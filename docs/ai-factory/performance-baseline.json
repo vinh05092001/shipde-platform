@@ -1,0 +1,60 @@
+{
+  "measuredAt": "2026-11-29",
+  "baseSha": "66d54a1b1ef61b6adddfdb737eacd200fba925a8",
+  "method": "Counts from git ls-files and wc -l at baseSha; prompt sizes from calling compilePrompt/lockedPack in memory; lint counts from eslint -f json per package.",
+  "oldHarness": {
+    "toolsAiBrainFiles": 730,
+    "toolsAiBrainAllTextLines": 171366,
+    "toolsAiBrainJsLinesAll": 150782,
+    "toolsAiBrainJsLinesNonTest": 64018,
+    "scriptsAiControlPs1Lines": 16071,
+    "scriptsAiFiles": 38,
+    "scriptsAiLines": 26302,
+    "emptyCatchBlocksInAiBrain": 147
+  },
+  "writerPrompt": {
+    "fixture": "author.foundation item with one allowed file (apps/api/src/branches/branches.service.ts)",
+    "promptChars": 36290,
+    "skillPackChars": 34157,
+    "skillPackShareOfChars": 0.94,
+    "uiRoleSkillPackChars": 97550,
+    "reviewerSkillPackChars": 13644,
+    "toolManifestEntries": 37,
+    "toolManifestEntriesWithCommand": 9,
+    "tokens": "UNKNOWN (characters only; no provider token count was taken)"
+  },
+  "sensorsBefore": {
+    "eslintBaseRules": 0,
+    "eslintRootRules": 0,
+    "astGrepRules": 1,
+    "astGrepScanPaths": ["apps", "packages"],
+    "semgrepScanPaths": ["apps", "packages"],
+    "layerImportViolationsCaught": false,
+    "q4MutantsEscapingAllLayers": ["M4 activateBranch lookup without merchant_id", "M5 unmatched scope sees all branches"],
+    "playwrightScreenshotAssertions": 0
+  },
+  "sensorsAfterM1": {
+    "rulesAdded": [
+      "@typescript-eslint/no-floating-promises (error, type-aware, source files)",
+      "@typescript-eslint/no-misused-promises (error, type-aware, source files)",
+      "apps/api controllers: no-restricted-imports @prisma/client and PrismaService",
+      "apps/web: no-restricted-imports of API source"
+    ],
+    "redProof": {
+      "apiControllerImportingPrismaClient": "error",
+      "apiUnawaitedPromise": "error",
+      "webImportingApiSource": "error"
+    },
+    "knownDebtAsWarnings": [
+      "apps/api/src/shops/shops.controller.ts:25 injects PrismaService",
+      "apps/worker/src/dispatcher/outbox.dispatcher.ts:52 async setInterval callback",
+      "apps/worker/src/queue/smoke.worker.ts:59 async worker.on callback",
+      "packages/testkit/src/carriers/server.ts:7,24,41 async request handlers"
+    ],
+    "pnpmLintExit": 0,
+    "pnpmLintSeconds": 28
+  },
+  "notChanged": {
+    "scriptsAiPrepushCheckStdioIgnore": "Kept. The comment at scripts/ai/prepush-check.mjs:121-122 says gate output may contain credentials; changing it is a security-policy decision for the operator."
+  }
+}
