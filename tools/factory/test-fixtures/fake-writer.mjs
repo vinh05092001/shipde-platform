@@ -47,6 +47,25 @@ if (mode === 'good') {
   write('src/answer.txt', 'ok\n');
   write('src/env.txt', JSON.stringify({ secret: process.env.SECRET_TOKEN ?? null }));
   commit('env probe');
+} else if (mode === 'wip-then-hang') {
+  write('src/wip.txt', 'unfinished work\n');
+  setTimeout(() => {}, 600_000);
+} else if (mode === 'leak') {
+  console.log('debug: using key sk-' + 'x'.repeat(32) + ' for the call');
+  write('src/answer.txt', 'ok\n');
+  commit('leak');
+} else if (mode === 'host-probe') {
+  // Wait for the runner to persist the job host, then report whether it did.
+  setTimeout(() => {
+    const cp = JSON.parse(
+      fs.readFileSync(
+        path.join(cwd, '.factory', 'items', 'FEAT-TEST-01', 'checkpoint.json'),
+        'utf8'
+      )
+    );
+    write('src/answer.txt', cp.host && cp.host.hostPid ? 'ok\n' : 'no host\n');
+    commit('host probe');
+  }, 1500);
 } else if (mode === 'quota') {
   console.log('Error: usage limit reached, try again later');
   process.exit(1);

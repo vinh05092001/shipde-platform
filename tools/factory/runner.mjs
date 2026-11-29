@@ -18,6 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { validateWorkItem } from './workitem.mjs';
 import { runGate, treeState } from './gate.mjs';
 import { runWithTimeout } from './proc.mjs';
+import { sanitiseLogFile } from './logs.mjs';
 import {
   appendJsonl,
   claim,
@@ -33,6 +34,11 @@ import {
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const WRITER_SLOT = 'WRITER-SLOT';
 
+/** The writer slot is per machine, not per checkout: one directory in the user profile. */
+export function defaultSlotRoot(env = process.env) {
+  return env.FACTORY_SLOT_DIR || path.join(os.homedir(), '.shipde-factory');
+}
+
 export const Status = Object.freeze({
   RUNNING: 'RUNNING',
   VERIFIED_LOCAL: 'VERIFIED_LOCAL',
@@ -40,6 +46,7 @@ export const Status = Object.freeze({
   BLOCKED_QUOTA: 'BLOCKED_QUOTA',
   BLOCKED_INVALID: 'BLOCKED_INVALID',
   BLOCKED_WORKTREE: 'BLOCKED_WORKTREE',
+  BLOCKED_DEADLINE: 'BLOCKED_DEADLINE',
   BLOCKED_STOP_UNVERIFIED: 'BLOCKED_STOP_UNVERIFIED',
   CLAIMED_ELSEWHERE: 'CLAIMED_ELSEWHERE',
   WRITER_SLOT_BUSY: 'WRITER_SLOT_BUSY',
@@ -185,8 +192,12 @@ export async function runItem({
   workdir,
   env = process.env,
   now = Date.now,
+  slotRoot = defaultSlotRoot(env),
+  runProcess = runWithTimeout,
 }) {
   const itemStarted = Date.now();
+  const deadline = itemStarted + item?.budget?.wallMinutes * 60_000;
+  const remainingMs = () => deadline - Date.now();
   const invalid = validateWorkItem(item);
   if (invalid.length) return { status: Status.BLOCKED_INVALID, reasons: invalid };
   if (!gitOk(repoRoot, ['cat-file', '-e', `${item.baseSha}:${item.source}`]))
@@ -205,11 +216,18 @@ export async function runItem({
   const resolved = resolveSteps(item, catalog);
   if (resolved.error) return { status: Status.BLOCKED_INVALID, reasons: [resolved.error] };
   const { steps } = resolved;
+  const required = catalog.requiredByRisk?.[item.risk] ?? [];
+  const missingRequired = required.filter((name) => !item.verify.includes(name));
+  if (missingRequired.length)
+    return {
+      status: Status.BLOCKED_INVALID,
+      reasons: [`risk ${item.risk} requires verify steps: ${missingRequired.join(', ')}`],
+    };
 
   const runId = randomUUID();
   const held = claim(repoRoot, item.id, { runId });
   if (!held.ok) return { status: Status.CLAIMED_ELSEWHERE, holder: held.holder };
-  const slot = claim(repoRoot, WRITER_SLOT, { runId });
+  const slot = claim(slotRoot, WRITER_SLOT, { runId });
   if (!slot.ok) {
     release(repoRoot, item.id, runId);
     return { status: Status.WRITER_SLOT_BUSY, holder: slot.holder };
@@ -234,10 +252,11 @@ export async function runItem({
     for (let round = 0; round <= item.budget.repairRounds; round += 1) {
       const roundStarted = Date.now();
       const start = treeState(wd);
-      writeCheckpoint(repoRoot, item.id, {
+      const running = {
         id: item.id,
         runId,
         owner: { pid: process.pid, host: os.hostname() },
+        slotRoot,
         attempt,
         round,
         workdir: wd,
@@ -245,7 +264,13 @@ export async function runItem({
         headSha: start.head,
         status: Status.RUNNING,
         lastFailures: failures,
-      });
+      };
+      writeCheckpoint(repoRoot, item.id, running);
+      const writerTimeout = remainingMs();
+      if (writerTimeout <= 0) {
+        result = { status: Status.BLOCKED_DEADLINE, failures: ['ITEM_DEADLINE: budget spent'] };
+        break;
+      }
       const roundDir = path.join(dir, `attempt-${attempt}`, `round-${round}`);
       fs.mkdirSync(roundDir, { recursive: true });
       const briefFile = path.join(roundDir, 'brief.md');
@@ -253,7 +278,7 @@ export async function runItem({
       const writerLog = path.join(roundDir, 'writer.log');
 
       const stopSampling = sampleFreeMemory();
-      const w = await runWithTimeout(
+      const w = await runProcess(
         adapter.command,
         fillArgs(adapter.args, { briefFile, workdir: wd, profile: item.writer.profile ?? '' }),
         {
@@ -263,13 +288,16 @@ export async function runItem({
             FACTORY_ITEM_ID: item.id,
             FACTORY_ALLOWED_PATHS: JSON.stringify(item.allowedPaths),
           }),
-          timeoutMs: item.budget.wallMinutes * 60_000,
+          timeoutMs: writerTimeout,
           logFile: writerLog,
+          // Persist the job host's identity as soon as it exists, so a restart
+          // can see a host that is still alive and keep the claim.
+          onStarted: (host) => writeCheckpoint(repoRoot, item.id, { ...running, host }),
           stdinText: adapter.briefOnStdin ? fs.readFileSync(briefFile, 'utf8') : undefined,
         }
       );
       const writerMemory = stopSampling();
-      const writerText = fs.readFileSync(writerLog, 'utf8');
+      const writerText = fs.existsSync(writerLog) ? sanitiseLogFile(writerLog) : '';
       const record = {
         at: new Date(now()).toISOString(),
         id: item.id,
@@ -335,9 +363,22 @@ export async function runItem({
               env: childEnv,
               protectedPatterns,
               logDir: path.join(roundDir, 'gate'),
-              timeoutMs: item.budget.wallMinutes * 60_000,
+              remainingMs,
+              runProcess,
             })
-          : { ok: false, failures: [], verify: [], verifyWallMs: 0 };
+          : { ok: false, failures: [], verify: [], verifyWallMs: 0, stopUnverified: false };
+      if (gate.stopUnverified) {
+        keepClaims = true;
+        result = { status: Status.BLOCKED_STOP_UNVERIFIED, failures: gate.failures, sha };
+        appendJsonl(telemetryFile, {
+          ...record,
+          sha,
+          gateFailures: gate.failures,
+          roundWallMs: Date.now() - roundStarted,
+          status: result.status,
+        });
+        break;
+      }
       const endHead = treeState(wd).head;
       const roundFailures = [...writerFailures, ...gate.failures];
       if (endHead !== sha) roundFailures.push('HEAD_MOVED: the commit changed during the gate');
@@ -382,7 +423,7 @@ export async function runItem({
       published: false,
     });
     if (!keepClaims) {
-      release(repoRoot, WRITER_SLOT, runId);
+      release(slotRoot, WRITER_SLOT, runId);
       release(repoRoot, item.id, runId);
     }
   }
@@ -396,7 +437,11 @@ async function main(argv) {
   const [cmd, arg] = argv;
   const repoRoot = git(process.cwd(), ['rev-parse', '--show-toplevel']);
   if (cmd === 'reconcile') {
-    console.log(JSON.stringify(reconcileClaims(repoRoot), null, 2));
+    const results = [
+      ...reconcileClaims(repoRoot),
+      ...reconcileClaims(defaultSlotRoot(), { checkpointRoot: repoRoot }),
+    ];
+    console.log(JSON.stringify(results, null, 2));
     return 0;
   }
   if (cmd === 'status') {
@@ -406,6 +451,7 @@ async function main(argv) {
   if (cmd === 'run') {
     const item = readJson(path.resolve(arg));
     reconcileClaims(repoRoot);
+    reconcileClaims(defaultSlotRoot(), { checkpointRoot: repoRoot });
     const result = await runItem({
       repoRoot,
       item,

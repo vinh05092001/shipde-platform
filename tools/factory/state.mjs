@@ -70,31 +70,78 @@ export function release(root, id, runId) {
   return true;
 }
 
-function runIdsWithUnprovenStop(root) {
-  const items = path.join(stateDir(root), 'items');
-  const ids = new Set();
-  if (!fs.existsSync(items)) return ids;
+/** Checkpoints by run id, read from the repository that owns the items. */
+function checkpointsByRun(checkpointRoot) {
+  const items = path.join(stateDir(checkpointRoot), 'items');
+  const byRun = new Map();
+  if (!fs.existsSync(items)) return byRun;
   for (const id of fs.readdirSync(items)) {
-    const cp = readCheckpoint(root, id);
-    if (cp && cp.status === 'BLOCKED_STOP_UNVERIFIED' && cp.runId) ids.add(cp.runId);
+    const cp = readCheckpoint(checkpointRoot, id);
+    if (cp && cp.runId) byRun.set(cp.runId, cp);
   }
-  return ids;
+  return byRun;
 }
 
 /**
- * After a restart. A claim is freed only when all of these hold: its owner file
- * is readable, the owner process is gone, the item's checkpoint (if any) names
- * the same run, and that run is not one whose writer stop was never proven.
- * Freed items with a RUNNING checkpoint are marked INTERRUPTED so they resume
- * from their checkpoint. Anything else is kept for a person to look at.
- *
- * @returns {{ id, action: string, owner }[]} action is FREED_STALE or one of
- *   KEPT_LIVE, KEPT_UNREADABLE, KEPT_RUN_MISMATCH, KEPT_STOP_UNVERIFIED
+ * Only one reconcile at a time per state directory. Returns a release
+ * function, or null when another live reconcile holds the lock.
  */
-export function reconcileClaims(root, { alive = isAlive, now = Date.now() } = {}) {
+function lockReconcile(root, alive) {
+  const dir = path.join(stateDir(root), 'reconcile.lock');
+  fs.mkdirSync(stateDir(root), { recursive: true });
+  for (let i = 0; i < 2; i += 1) {
+    try {
+      fs.mkdirSync(dir);
+      writeJsonAtomic(path.join(dir, 'owner.json'), { pid: process.pid });
+      return () => fs.rmSync(dir, { recursive: true, force: true });
+    } catch (err) {
+      if (!err || err.code !== 'EEXIST') throw err;
+      const owner = readJson(path.join(dir, 'owner.json'));
+      if (!owner || alive(owner.pid)) return null;
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+  return null;
+}
+
+/**
+ * After a restart. A claim is freed only when all of these hold: the owner file
+ * is readable, the owner runner is gone, the job host recorded for that run is
+ * gone, the item's checkpoint (if any) names the same run, and that run is not
+ * one whose stop was never proven. Freed items with a RUNNING checkpoint are
+ * marked INTERRUPTED so they resume from their checkpoint. Anything else is
+ * kept for a person to look at.
+ *
+ * @param root            directory whose .factory/claims is reconciled
+ * @param checkpointRoot  repository whose .factory/items hold the checkpoints
+ *                        (differs from root for the machine-wide writer slot)
+ * @returns {{ id, action: string, owner }[]} action is FREED_STALE or one of
+ *   KEPT_LIVE, KEPT_HOST_ALIVE, KEPT_UNREADABLE, KEPT_RUN_MISMATCH,
+ *   KEPT_STOP_UNVERIFIED, RECONCILE_BUSY
+ */
+export function reconcileClaims(
+  root,
+  { alive = isAlive, now = Date.now(), checkpointRoot = root } = {}
+) {
   const base = path.join(stateDir(root), 'claims');
   if (!fs.existsSync(base)) return [];
-  const unproven = runIdsWithUnprovenStop(root);
+  const unlock = lockReconcile(root, alive);
+  if (!unlock) return [{ id: null, action: 'RECONCILE_BUSY', owner: null }];
+  try {
+    return reconcileLocked(
+      root,
+      base,
+      checkpointsByRun(checkpointRoot),
+      checkpointRoot,
+      alive,
+      now
+    );
+  } finally {
+    unlock();
+  }
+}
+
+function reconcileLocked(root, base, byRun, checkpointRoot, alive, now) {
   const results = [];
   for (const id of fs.readdirSync(base)) {
     const dir = path.join(base, id);
@@ -107,17 +154,22 @@ export function reconcileClaims(root, { alive = isAlive, now = Date.now() } = {}
       results.push({ id, action: 'KEPT_LIVE', owner });
       continue;
     }
-    if (unproven.has(owner.runId)) {
+    const run = byRun.get(owner.runId);
+    if (run && run.status === 'BLOCKED_STOP_UNVERIFIED') {
       results.push({ id, action: 'KEPT_STOP_UNVERIFIED', owner });
       continue;
     }
-    const cp = readCheckpoint(root, id);
+    if (run && run.host && alive(run.host.hostPid)) {
+      results.push({ id, action: 'KEPT_HOST_ALIVE', owner });
+      continue;
+    }
+    const cp = readCheckpoint(checkpointRoot, id);
     if (cp && cp.runId && cp.runId !== owner.runId) {
       results.push({ id, action: 'KEPT_RUN_MISMATCH', owner });
       continue;
     }
     if (cp && cp.status === 'RUNNING') {
-      writeCheckpoint(root, id, {
+      writeCheckpoint(checkpointRoot, id, {
         ...cp,
         status: 'INTERRUPTED',
         interruptedAt: new Date(now).toISOString(),

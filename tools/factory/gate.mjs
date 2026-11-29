@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { findProtected, globToRegExp, normalisePath } from './protected-paths.mjs';
 import { runWithTimeout } from './proc.mjs';
+import { sanitiseLogFile } from './logs.mjs';
 
 function git(cwd, args) {
   return execFileSync('git', args, { cwd, encoding: 'utf8', windowsHide: true });
@@ -78,10 +79,65 @@ export function treeState(workdir) {
 }
 
 /**
+ * Playwright JSON reporter summary; null when the log holds no report.
+ * @returns {{ expected, unexpected, flaky, skipped } | null}
+ */
+export function parsePlaywrightStats(text) {
+  const start = text.indexOf('{');
+  const end = text.lastIndexOf('}');
+  if (start < 0 || end <= start) return null;
+  try {
+    const stats = JSON.parse(text.slice(start, end + 1)).stats;
+    if (!stats || typeof stats.expected !== 'number') return null;
+    return {
+      expected: stats.expected,
+      unexpected: stats.unexpected,
+      flaky: stats.flaky,
+      skipped: stats.skipped,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function checkCounts(step, text, failures) {
+  if (step.kind === 'node-test') {
+    const counts = parseTestCounts(text);
+    if (!counts) failures.push(`VERIFY_NO_COUNTS: ${step.name} printed no test summary`);
+    else {
+      if (counts.tests === 0) failures.push(`VERIFY_NO_TESTS: ${step.name} ran 0 tests`);
+      if (counts.fail !== 0 || counts.pass !== counts.tests)
+        failures.push(`VERIFY_COUNTS: ${step.name} pass ${counts.pass}/${counts.tests}`);
+      if (counts.skipped || counts.todo || counts.cancelled)
+        failures.push(`VERIFY_SKIPPED: ${step.name} skipped, todo or cancelled tests`);
+    }
+    return counts;
+  }
+  if (step.kind === 'playwright-json') {
+    const stats = parsePlaywrightStats(text);
+    if (!stats) failures.push(`VERIFY_NO_COUNTS: ${step.name} printed no Playwright JSON report`);
+    else {
+      if (stats.expected === 0) failures.push(`VERIFY_NO_TESTS: ${step.name} ran 0 tests`);
+      if (stats.unexpected || stats.flaky)
+        failures.push(
+          `VERIFY_COUNTS: ${step.name} ${stats.unexpected} failed, ${stats.flaky} flaky`
+        );
+      if (stats.skipped) failures.push(`VERIFY_SKIPPED: ${step.name} skipped ${stats.skipped}`);
+    }
+    return stats;
+  }
+  return null;
+}
+
+/**
  * @param {object} o
- * @param {object[]} o.steps   verify steps resolved from the trusted catalog
- * @param {object} o.env       environment for verify commands (already filtered)
- * @returns {Promise<{ ok: boolean, failures: string[], changes, verify: object[], verifyWallMs: number }>}
+ * @param {object[]} o.steps     verify steps resolved from the trusted catalog
+ * @param {object} o.env         environment for verify commands (already filtered)
+ * @param {() => number} o.remainingMs  time left in the item's budget
+ * @param {Function} [o.runProcess]     process runner (tests inject one)
+ * @returns {Promise<{ ok, failures, changes, verify, verifyWallMs, stopUnverified }>}
+ *   stopUnverified is true when a verify step's stop was not proven; the gate
+ *   stops at that step and the caller must keep its claims.
  */
 export async function runGate({
   workdir,
@@ -90,7 +146,8 @@ export async function runGate({
   env,
   protectedPatterns,
   logDir,
-  timeoutMs = 600_000,
+  remainingMs = () => 600_000,
+  runProcess = runWithTimeout,
 }) {
   const failures = [];
   const changes = collectChanges(workdir, item.baseSha);
@@ -109,19 +166,35 @@ export async function runGate({
 
   const verify = [];
   const verifyStarted = Date.now();
+  let stopUnverified = false;
   if (failures.length === 0) {
     fs.mkdirSync(logDir, { recursive: true });
     for (const [i, step] of steps.entries()) {
+      const timeoutMs = remainingMs();
+      if (timeoutMs <= 0) {
+        failures.push(`ITEM_DEADLINE: no time left before ${step.name}`);
+        break;
+      }
       const logFile = path.join(logDir, `verify-${i}-${step.name.replace(/[^\w.-]/g, '_')}.log`);
       const before = treeState(workdir);
-      const r = await runWithTimeout(step.command, step.args, {
+      const r = await runProcess(step.command, step.args, {
         cwd: path.join(workdir, step.cwd || '.'),
         env,
         timeoutMs,
         logFile,
       });
+      if (!r.stoppedVerified) {
+        // Something from this step may still be running in the worktree.
+        // Stop the whole pipeline here; nothing else runs.
+        failures.push(`VERIFY_STOP_UNVERIFIED: ${step.name}`);
+        verify.push({ name: step.name, kind: step.kind, stoppedVerified: false, logFile });
+        stopUnverified = true;
+        break;
+      }
       const after = treeState(workdir);
-      const counts = parseTestCounts(fs.readFileSync(logFile, 'utf8'));
+      const text = fs.existsSync(logFile) ? sanitiseLogFile(logFile) : '';
+      const stepFailures = [];
+      const counts = checkCounts(step, text, stepFailures);
       verify.push({
         name: step.name,
         kind: step.kind,
@@ -134,21 +207,12 @@ export async function runGate({
         counts,
         logFile,
       });
-      if (!r.stoppedVerified) failures.push(`VERIFY_STOP_UNVERIFIED: ${step.name}`);
       if (r.timedOut) failures.push(`VERIFY_TIMEOUT: ${step.name}`);
       else if (r.exitCode !== 0) failures.push(`VERIFY_FAILED: ${step.name} exit ${r.exitCode}`);
+      if (r.error) failures.push(`VERIFY_ERROR: ${step.name} ${r.error}`);
       if (before.head !== after.head || before.status !== after.status)
         failures.push(`VERIFY_DRIFT: ${step.name} changed the commit or the working tree`);
-      if (step.kind === 'node-test') {
-        if (!counts) failures.push(`VERIFY_NO_COUNTS: ${step.name} printed no test summary`);
-        else {
-          if (counts.tests === 0) failures.push(`VERIFY_NO_TESTS: ${step.name} ran 0 tests`);
-          if (counts.fail !== 0 || counts.pass !== counts.tests)
-            failures.push(`VERIFY_COUNTS: ${step.name} pass ${counts.pass}/${counts.tests}`);
-          if (counts.skipped || counts.todo || counts.cancelled)
-            failures.push(`VERIFY_SKIPPED: ${step.name} skipped, todo or cancelled tests`);
-        }
-      }
+      failures.push(...stepFailures);
     }
   }
   return {
@@ -157,5 +221,6 @@ export async function runGate({
     changes,
     verify,
     verifyWallMs: Date.now() - verifyStarted,
+    stopUnverified,
   };
 }

@@ -61,10 +61,10 @@ function killGroup(pid) {
  *   wallTimeMs: number, pid: number|null, peakJobMemoryMb: number|null, error?: string }>}
  * stdout and stderr go to logFile.
  */
-export function runWithTimeout(command, args, { cwd, env, timeoutMs, logFile, stdinText }) {
+export function runWithTimeout(command, args, options) {
   return process.platform === 'win32'
-    ? runInJob(command, args, { cwd, env, timeoutMs, logFile, stdinText })
-    : runInGroup(command, args, { cwd, env, timeoutMs, logFile, stdinText });
+    ? runInJob(command, args, options)
+    : runInGroup(command, args, options);
 }
 
 /**
@@ -88,12 +88,13 @@ export function resolveWindowsCommand(command, env) {
   return command;
 }
 
-function runInJob(command, args, { cwd, env, timeoutMs, logFile, stdinText }) {
+function runInJob(command, args, { cwd, env, timeoutMs, logFile, stdinText, onStarted }) {
   const started = Date.now();
   command = resolveWindowsCommand(command, env);
   const tag = randomUUID();
   const specPath = `${logFile}.${tag}.spec.json`;
   const receiptPath = `${logFile}.${tag}.receipt.json`;
+  const startedPath = `${logFile}.${tag}.started.json`;
   fs.writeFileSync(
     specPath,
     JSON.stringify({
@@ -101,6 +102,8 @@ function runInJob(command, args, { cwd, env, timeoutMs, logFile, stdinText }) {
       arguments: args.map(quoteWindowsArg).join(' '),
       cwd,
       timeoutMs,
+      parentPid: process.pid,
+      startedPath,
       receiptPath,
     })
   );
@@ -120,6 +123,17 @@ function runInJob(command, args, { cwd, env, timeoutMs, logFile, stdinText }) {
     { cwd, env, stdio: ['pipe', out, out], windowsHide: true }
   );
   host.stdin.end(stdinText ?? '');
+  let hostInfo = null;
+  const readStarted = () => {
+    if (hostInfo) return;
+    try {
+      hostInfo = JSON.parse(fs.readFileSync(startedPath, 'utf8'));
+      if (onStarted) onStarted(hostInfo);
+    } catch {
+      // Not written yet.
+    }
+  };
+  const startedPoll = setInterval(readStarted, 100);
   return new Promise((resolve) => {
     let hostKilled = false;
     // If the host itself hangs, killing it closes the job handle, which kills the tree.
@@ -132,6 +146,8 @@ function runInJob(command, args, { cwd, env, timeoutMs, logFile, stdinText }) {
     }, timeoutMs + HOST_GRACE_MS);
     host.on('exit', () => {
       clearTimeout(guard);
+      clearInterval(startedPoll);
+      readStarted();
       fs.closeSync(out);
       let receipt = null;
       try {
@@ -139,14 +155,15 @@ function runInJob(command, args, { cwd, env, timeoutMs, logFile, stdinText }) {
       } catch {
         receipt = null;
       }
-      fs.rmSync(specPath, { force: true });
-      fs.rmSync(receiptPath, { force: true });
+      for (const f of [specPath, receiptPath, startedPath]) fs.rmSync(f, { force: true });
       resolve({
         exitCode: receipt ? receipt.exitCode : null,
         timedOut: receipt ? receipt.timedOut : hostKilled,
         stoppedVerified: Boolean(receipt && receipt.activeAfter === 0),
         wallTimeMs: Date.now() - started,
         pid: receipt ? receipt.pid : null,
+        host: hostInfo,
+        receipt,
         peakJobMemoryMb: receipt ? receipt.peakJobMemoryMb : null,
         ...(receipt && receipt.error ? { error: receipt.error } : {}),
         ...(receipt ? {} : { error: hostKilled ? 'JOB_HOST_HUNG' : 'JOB_HOST_NO_RECEIPT' }),

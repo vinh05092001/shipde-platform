@@ -93,18 +93,24 @@ function readTelemetry(dir) {
     .map((l) => JSON.parse(l));
 }
 
+// Each test gets its own machine-level slot directory so tests do not share a slot.
+const newSlotRoot = () => fs.mkdtempSync(path.join(os.tmpdir(), 'factory-slot-'));
+
 async function run(mode, overrides, extra = {}) {
   const repo = extra.repo ?? makeRepo();
+  const slotRoot = extra.slotRoot ?? newSlotRoot();
   const result = await runItem({
     repoRoot: repo.dir,
     item: item(repo.baseSha, overrides),
     adapters: extra.adapters ?? adapters(mode),
-    catalog: CATALOG,
+    catalog: extra.catalog ?? CATALOG,
     protectedPatterns: PROTECTED,
     workdir: repo.dir,
     env: extra.env ?? process.env,
+    slotRoot,
+    ...(extra.runProcess ? { runProcess: extra.runProcess } : {}),
   });
-  return { dir: repo.dir, result, telemetry: readTelemetry(repo.dir) };
+  return { dir: repo.dir, slotRoot, result, telemetry: readTelemetry(repo.dir) };
 }
 
 const once = { budget: { wallMinutes: 1, repairRounds: 0 } };
@@ -249,14 +255,158 @@ test('an invalid work item is refused before anything runs', async () => {
   assert.ok(!fs.existsSync(path.join(dir, '.factory', 'telemetry.jsonl')));
 });
 
-test('one writer slot for the whole machine: a second item waits', async () => {
+test('one writer slot for the whole machine: an item in another checkout waits', async () => {
+  const slotRoot = newSlotRoot();
+  // A writer from a different checkout holds the machine slot.
+  const other = makeRepo();
+  claim(slotRoot, WRITER_SLOT, { runId: 'other-checkout-run', pid: process.pid });
   const repo = makeRepo();
-  claim(repo.dir, WRITER_SLOT, { runId: 'other-run', pid: process.pid });
-  const { result } = await run('good', { id: 'FEAT-TEST-02' }, { repo });
+  assert.notEqual(other.dir, repo.dir);
+  const { result } = await run('good', { id: 'FEAT-TEST-02' }, { repo, slotRoot });
   assert.equal(result.status, Status.WRITER_SLOT_BUSY);
   // The item claim was released so the item can run once the slot is free.
   assert.equal(claim(repo.dir, 'FEAT-TEST-02', { runId: 'later' }).ok, true);
 });
+
+test('a verify step whose stop is not proven halts everything and keeps both claims', async () => {
+  let callsAfterUnproven = 0;
+  let unprovenSeen = false;
+  const { runWithTimeout } = await import('./proc.mjs');
+  const runProcess = async (command, args, opts) => {
+    if (unprovenSeen) callsAfterUnproven += 1;
+    const isVerify = args[0] === '-e' && args[1] === ANSWER_OK;
+    if (isVerify) {
+      unprovenSeen = true;
+      return { exitCode: null, timedOut: false, stoppedVerified: false, error: 'simulated' };
+    }
+    return runWithTimeout(command, args, opts);
+  };
+  const { dir, slotRoot, result } = await run(
+    'fail-then-fix',
+    { verify: ['answer-is-ok', 'real-node-tests'] },
+    { runProcess }
+  );
+  assert.equal(result.status, Status.BLOCKED_STOP_UNVERIFIED);
+  assert.equal(callsAfterUnproven, 0, 'no writer or verify call may follow');
+  assert.equal(claim(dir, 'FEAT-TEST-01', { runId: 'x' }).ok, false, 'item claim kept');
+  assert.equal(claim(slotRoot, WRITER_SLOT, { runId: 'x' }).ok, false, 'slot kept');
+});
+
+test('the wall-time budget covers the whole item, not each round', async () => {
+  const { result, telemetry } = await run('hang', {
+    budget: { wallMinutes: 0.05, repairRounds: 2 },
+  });
+  assert.equal(telemetry.length, 1, 'no second round once the budget is spent');
+  assert.equal(result.status, Status.BLOCKED_DEADLINE);
+});
+
+test('each risk level requires the steps the catalog names', async () => {
+  const catalog = { ...CATALOG, requiredByRisk: { L1: ['answer-is-ok'] } };
+  const { result } = await run('good', { verify: ['real-node-tests'] }, { catalog });
+  assert.equal(result.status, Status.BLOCKED_INVALID);
+  assert.match(result.reasons[0], /L1 requires verify steps: answer-is-ok/);
+});
+
+test('a Playwright step must report every test passing and none skipped', async () => {
+  const report = (stats) =>
+    `process.stdout.write(JSON.stringify({config:{},suites:[],stats:${JSON.stringify(stats)}}))`;
+  const catalog = {
+    steps: {
+      ...CATALOG.steps,
+      'pw-ok': {
+        command: process.execPath,
+        args: ['-e', report({ expected: 3, unexpected: 0, flaky: 0, skipped: 0 })],
+        kind: 'playwright-json',
+      },
+      'pw-skip': {
+        command: process.execPath,
+        args: ['-e', report({ expected: 3, unexpected: 0, flaky: 0, skipped: 1 })],
+        kind: 'playwright-json',
+      },
+    },
+  };
+  const ok = await run('good', { ...once, verify: ['pw-ok'] }, { catalog });
+  assert.equal(ok.result.status, Status.VERIFIED_LOCAL);
+  const skip = await run('good', { ...once, verify: ['pw-skip'] }, { catalog });
+  assert.ok(skip.result.failures.some((f) => f.startsWith('VERIFY_SKIPPED: pw-skip')));
+});
+
+test('the job host identity is in the checkpoint while the writer runs', async () => {
+  const { result } = await run('host-probe', once);
+  assert.equal(result.status, Status.VERIFIED_LOCAL, JSON.stringify(result));
+});
+
+test('a secret printed by the writer is redacted in the kept log', async () => {
+  const { dir } = await run('leak', once);
+  const log = fs.readFileSync(
+    path.join(dir, '.factory', 'items', 'FEAT-TEST-01', 'attempt-1', 'round-0', 'writer.log'),
+    'utf8'
+  );
+  assert.match(log, /\[REDACTED\]/);
+  assert.doesNotMatch(log, /sk-x{32}/);
+});
+
+test(
+  'a real restart: the runner dies mid-run, the writer stops, WIP stays and nothing runs twice',
+  { skip: process.platform !== 'win32' && 'job host is Windows-only', timeout: 120_000 },
+  async () => {
+    const repo = makeRepo();
+    const slotRoot = newSlotRoot();
+    const specFile = path.join(os.tmpdir(), `victim-${process.pid}-${Date.now()}.json`);
+    fs.writeFileSync(
+      specFile,
+      JSON.stringify({
+        repoRoot: repo.dir,
+        slotRoot,
+        item: item(repo.baseSha, { budget: { wallMinutes: 1, repairRounds: 0 } }),
+        adapters: adapters('wip-then-hang'),
+        catalog: CATALOG,
+        protectedPatterns: PROTECTED,
+      })
+    );
+    const { spawn } = await import('node:child_process');
+    const victim = spawn(
+      process.execPath,
+      [path.join(HERE, 'test-fixtures', 'runner-victim.mjs'), specFile],
+      {
+        stdio: 'ignore',
+      }
+    );
+    // Wait until the writer runs inside its job and the host is recorded.
+    let cp = null;
+    for (let i = 0; i < 100 && !(cp && cp.host); i += 1) {
+      await new Promise((r) => setTimeout(r, 100));
+      cp = readCheckpoint(repo.dir, 'FEAT-TEST-01');
+    }
+    assert.ok(cp && cp.host && cp.host.childPid, 'host recorded in checkpoint');
+    for (let i = 0; i < 50 && !fs.existsSync(path.join(repo.dir, 'src', 'wip.txt')); i += 1)
+      await new Promise((r) => setTimeout(r, 100));
+
+    victim.kill(); // the runner process dies; its job host and writer are not killed by us
+    const { isAlive } = await import('./proc.mjs');
+    for (let i = 0; i < 100 && (isAlive(cp.host.childPid) || isAlive(cp.host.hostPid)); i += 1)
+      await new Promise((r) => setTimeout(r, 100));
+    assert.equal(isAlive(cp.host.childPid), false, 'writer stopped after the runner died');
+    assert.equal(isAlive(cp.host.hostPid), false, 'job host exited');
+
+    const repoActions = Object.fromEntries(reconcileClaims(repo.dir).map((r) => [r.id, r.action]));
+    const slotActions = Object.fromEntries(
+      reconcileClaims(slotRoot, { checkpointRoot: repo.dir }).map((r) => [r.id, r.action])
+    );
+    assert.equal(repoActions['FEAT-TEST-01'], 'FREED_STALE');
+    assert.equal(slotActions[WRITER_SLOT], 'FREED_STALE');
+    assert.equal(readCheckpoint(repo.dir, 'FEAT-TEST-01').status, Status.INTERRUPTED);
+    assert.equal(
+      fs.readFileSync(path.join(repo.dir, 'src', 'wip.txt'), 'utf8'),
+      'unfinished work\n',
+      'WIP is kept'
+    );
+
+    // Resuming does not start a second writer over the WIP.
+    const again = await run('good', {}, { repo, slotRoot });
+    assert.equal(again.result.status, Status.BLOCKED_WORKTREE);
+  }
+);
 
 test('a worktree with uncommitted work is kept, not reused', async () => {
   const repo = makeRepo();
@@ -345,4 +495,31 @@ test('work item validation names each problem', () => {
       errors.some((e) => e.includes(fragment)),
       fragment
     );
+});
+
+test('reconcile keeps a claim whose job host is still alive, and only one reconcile runs', () => {
+  const { dir } = makeRepo();
+  claim(dir, 'FEAT-HOST-01', { runId: 'h1', pid: 999_995 });
+  writeCheckpoint(dir, 'FEAT-HOST-01', {
+    id: 'FEAT-HOST-01',
+    runId: 'h1',
+    status: 'RUNNING',
+    host: { hostPid: process.pid, childPid: 999_996 },
+  });
+  const alive = (pid) => pid === process.pid;
+  const first = reconcileClaims(dir, { alive });
+  assert.deepEqual(
+    first.map((r) => r.action),
+    ['KEPT_HOST_ALIVE']
+  );
+
+  fs.mkdirSync(path.join(dir, '.factory', 'reconcile.lock'));
+  fs.writeFileSync(
+    path.join(dir, '.factory', 'reconcile.lock', 'owner.json'),
+    JSON.stringify({ pid: process.pid })
+  );
+  assert.deepEqual(
+    reconcileClaims(dir, { alive }).map((r) => r.action),
+    ['RECONCILE_BUSY']
+  );
 });
