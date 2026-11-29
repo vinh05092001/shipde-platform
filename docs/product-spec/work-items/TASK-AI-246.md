@@ -7,7 +7,7 @@
 | Work Item ID | `TASK-AI-246` |
 | Status | `READY_FOR_CODEX` |
 | Delivery order | 363 |
-| Base | `aca59b051d9af6e7e7d3747232516e487dabe61b` |
+| Base | `723b7d9f98670b5b6d5df19fa004ab8dbdf1e1e0` |
 | Assigned author | Codex |
 | Reviewer | AGY 08, independent, exact head |
 | Branch | `feat/task-ai-246-factory-windows-ci` |
