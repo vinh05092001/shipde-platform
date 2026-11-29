@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { makePrivateDir } from './logs.mjs';
-import { publishStaged } from './staged-publication.mjs';
+import { publishStaged, reviewStagedCandidate } from './staged-publication.mjs';
 
 function fixture(t, changed = 'src/result.txt') {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'factory-stage-'));
@@ -39,7 +39,7 @@ function fixture(t, changed = 'src/result.txt') {
     baseSha,
     headSha,
     writer: { family: 'codex' },
-    reviewer: { family: 'gemini' },
+    reviewer: { adapter: 'fixture-gemini', family: 'gemini' },
   };
   const key = { itemId: item.id, baseSha, headSha };
   const request = {
@@ -106,4 +106,59 @@ test('staging leaves the factory ref untouched when the base has changed', (t) =
   ref('update-ref', 'refs/heads/main', request.item.headSha);
   assert.equal(publishStaged(request).status, 'BLOCKED_PUBLICATION');
   assert.equal(ref('for-each-ref', '--format=%(refname)', 'refs/heads/factory/'), '');
+});
+
+test('a staged reviewer receives the immutable diff and returns independent publication evidence', async (t) => {
+  const { request } = fixture(t);
+  const { item, writer, modelFamilies, repository } = request;
+  const adapter = {
+    name: 'fixture-gemini',
+    verified: true,
+    issuer: 'reviewer',
+    family: 'gemini',
+    invoke: ({ itemId, baseSha, headSha, patch }) => {
+      assert.match(patch, /\+candidate/);
+      assert.equal(headSha, item.headSha);
+      return {
+        exitCode: 0,
+        stoppedVerified: true,
+        upstreamModel: 'fixture-gemini',
+        stdout: JSON.stringify({ itemId, baseSha, headSha, verdict: 'PASS' }),
+      };
+    },
+  };
+  const result = await reviewStagedCandidate({ repository, item, writer, adapter, modelFamilies });
+  assert.equal(result.status, 'REVIEWED', JSON.stringify(result));
+  assert.equal(publishStaged({ ...request, review: result.review }).status, 'STAGED');
+});
+
+test('review rejects unverified dispatch, wrong runtime model and verdict for a different head', async (t) => {
+  const { request } = fixture(t);
+  const good = {
+    name: 'fixture-gemini',
+    verified: true,
+    issuer: 'reviewer',
+    family: 'gemini',
+    invoke: ({ itemId, baseSha }) => ({
+      exitCode: 0,
+      stoppedVerified: true,
+      upstreamModel: 'fixture-gemini',
+      stdout: JSON.stringify({ itemId, baseSha, headSha: baseSha, verdict: 'PASS' }),
+    }),
+  };
+  for (const adapter of [
+    { ...good, verified: false, invoke: () => assert.fail('unexpected dispatch') },
+    { ...good, name: 'different-route', invoke: () => assert.fail('unexpected dispatch') },
+    {
+      ...good,
+      invoke: () => ({
+        exitCode: 0,
+        stoppedVerified: true,
+        upstreamModel: 'fixture-codex',
+        stdout: '{}',
+      }),
+    },
+    good,
+  ])
+    assert.equal((await reviewStagedCandidate({ ...request, adapter })).status, 'BLOCKED_REVIEW');
 });
