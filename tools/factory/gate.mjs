@@ -7,6 +7,21 @@ import path from 'node:path';
 import { findProtected, globToRegExp, normalisePath } from './protected-paths.mjs';
 import { runWithTimeout } from './proc.mjs';
 
+// The runner's own commits carry a fixed identity, set for that one command, so
+// they do not depend on (or change) the machine's Git configuration. Hooks run.
+export const RUNNER_GIT_IDENTITY = Object.freeze({
+  name: 'ShipDe Factory Runner',
+  email: 'factory-runner@shipde.invalid',
+});
+
+/** A bounded reason for a failed Git step; Git's own output is never copied. */
+function gitFailure(phase, err) {
+  const status = Number.isInteger(err?.status) ? err.status : 'unknown';
+  return (
+    phase + ': git ' + (phase === 'RUNNER_STAGE_FAILED' ? 'add' : 'commit') + ' exit ' + status
+  );
+}
+
 function git(cwd, args) {
   return execFileSync('git', args, { cwd, encoding: 'utf8', windowsHide: true });
 }
@@ -161,7 +176,11 @@ export function commitWriterChanges(workdir, startHead, item, protectedPatterns)
     const pending = collectChanges(workdir, startHead).paths;
     if (!pending.length) return []; // Re-verify an unchanged repair round.
 
-    git(workdir, ['--literal-pathspecs', 'add', '-A', '--', ...pending]);
+    try {
+      git(workdir, ['--literal-pathspecs', 'add', '-A', '--', ...pending]);
+    } catch (err) {
+      return [gitFailure('RUNNER_STAGE_FAILED', err)];
+    }
     const staged = git(workdir, ['diff', '--cached', '--raw', '-z', '--no-renames']);
     if (
       staged
@@ -175,7 +194,19 @@ export function commitWriterChanges(workdir, startHead, item, protectedPatterns)
       .map(normalisePath);
     if (stagedPaths.some((p) => !pending.includes(p)))
       return ['INDEX_CHANGED: unexpected staged files'];
-    git(workdir, ['commit', '-m', 'Factory replay ' + item.id]);
+    try {
+      git(workdir, [
+        '-c',
+        'user.name=' + RUNNER_GIT_IDENTITY.name,
+        '-c',
+        'user.email=' + RUNNER_GIT_IDENTITY.email,
+        'commit',
+        '-m',
+        'Factory replay ' + item.id,
+      ]);
+    } catch (err) {
+      return [gitFailure('RUNNER_COMMIT_FAILED', err)];
+    }
     return [];
   } catch {
     return ['RUNNER_COMMIT_FAILED: Git could not stage or commit the validated changes'];

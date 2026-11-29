@@ -1190,3 +1190,54 @@ test('every round asks for the risk level model and effort; a missing choice lau
     assert.equal(writerArgs.length, 0);
   }
 });
+
+// The machine running the factory may have no Git identity at all.
+async function runWithoutGitIdentity(prepare) {
+  const repo = makeRepo();
+  for (const key of ['user.name', 'user.email'])
+    execFileSync('git', ['config', '--unset', key], { cwd: repo.dir });
+  prepare?.(repo);
+  const emptyConfig = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'no-git-id-')), 'config');
+  fs.writeFileSync(emptyConfig, '');
+  const saved = { global: process.env.GIT_CONFIG_GLOBAL, system: process.env.GIT_CONFIG_NOSYSTEM };
+  process.env.GIT_CONFIG_GLOBAL = emptyConfig;
+  process.env.GIT_CONFIG_NOSYSTEM = '1';
+  try {
+    const config = adapters('wip');
+    config.fake.commitByRunner = true;
+    return { repo, ...(await run('wip', once, { repo, adapters: config })) };
+  } finally {
+    for (const [key, value] of [
+      ['GIT_CONFIG_GLOBAL', saved.global],
+      ['GIT_CONFIG_NOSYSTEM', saved.system],
+    ])
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+  }
+}
+
+test('the runner commits with its own identity on a machine without one', async () => {
+  const { repo, result } = await runWithoutGitIdentity();
+  assert.equal(result.status, Status.VERIFIED_LOCAL, JSON.stringify(result));
+  const author = execFileSync('git', ['log', '-1', '--format=%an <%ae>'], {
+    cwd: repo.dir,
+    encoding: 'utf8',
+  }).trim();
+  assert.equal(author, 'ShipDe Factory Runner <factory-runner@shipde.invalid>');
+  // The repository's own configuration is left untouched.
+  assert.throws(() =>
+    execFileSync('git', ['config', 'user.name'], { cwd: repo.dir, stdio: 'ignore' })
+  );
+});
+
+test('a commit hook still runs, and its rejection is reported without Git output', async () => {
+  const canary = 'hook-output-canary-do-not-print';
+  const { result } = await runWithoutGitIdentity((repo) => {
+    const hook = path.join(repo.dir, '.git', 'hooks', 'pre-commit');
+    fs.writeFileSync(hook, '#!/bin/sh\necho ' + canary + ' >&2\nexit 1\n');
+    fs.chmodSync(hook, 0o755);
+  });
+  assert.equal(result.status, Status.BLOCKED_REPAIR);
+  assert.deepEqual(result.failures, ['RUNNER_COMMIT_FAILED: git commit exit 1']);
+  assert.ok(!JSON.stringify(result).includes(canary));
+});
