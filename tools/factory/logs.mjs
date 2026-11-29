@@ -5,6 +5,22 @@
 import fs from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { StringDecoder } from 'node:string_decoder';
+import path from 'node:path';
+
+// Windows tools are run by absolute path under SystemRoot, so a same-named
+// program earlier on PATH (Git Bash ships POSIX ones) cannot answer instead.
+// Without SystemRoot there is no trusted path and the proof fails closed.
+export function systemTool(parts, env = process.env) {
+  const key = Object.keys(env).find((k) => k.toLowerCase() === 'systemroot');
+  const root = key ? env[key] : null;
+  return root ? path.join(root, 'System32', ...parts) : null;
+}
+function runSystemTool(parts, args) {
+  const exe = systemTool(parts);
+  if (!exe) return { status: null, stdout: '' };
+  return spawnSync(exe, args, { encoding: 'utf8', windowsHide: true });
+}
+const POWERSHELL = ['WindowsPowerShell', 'v1.0', 'powershell.exe'];
 
 const PATTERNS = [
   /\bsk-[A-Za-z0-9_-]{20,}/g,
@@ -164,10 +180,7 @@ function aclEntries(dir) {
     `[pscustomobject]@{ owner = $a.GetOwner([Security.Principal.SecurityIdentifier]).Value; protected = $a.AreAccessRulesProtected; entries = @($a.Access | ForEach-Object { ` +
     `[pscustomobject]@{ sid = $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value; ` +
     `type = [string]$_.AccessControlType; inherited = $_.IsInherited } }) } | ConvertTo-Json -Depth 4 -Compress`;
-  const r = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
-    encoding: 'utf8',
-    windowsHide: true,
-  });
+  const r = runSystemTool(POWERSHELL, ['-NoProfile', '-NonInteractive', '-Command', script]);
   if (r.status !== 0) return null;
   try {
     const parsed = JSON.parse(r.stdout);
@@ -184,16 +197,12 @@ function aclEntries(dir) {
 // The SID comes from the Windows identity API, not from `whoami`: in Git Bash
 // a POSIX whoami without /user comes first on PATH.
 function currentUserSid() {
-  const r = spawnSync(
-    'powershell.exe',
-    [
-      '-NoProfile',
-      '-NonInteractive',
-      '-Command',
-      '[Security.Principal.WindowsIdentity]::GetCurrent().User.Value',
-    ],
-    { encoding: 'utf8', windowsHide: true }
-  );
+  const r = runSystemTool(POWERSHELL, [
+    '-NoProfile',
+    '-NonInteractive',
+    '-Command',
+    '[Security.Principal.WindowsIdentity]::GetCurrent().User.Value',
+  ]);
   const m = r.status === 0 ? r.stdout.match(/S-1-[0-9-]+/) : null;
   return m ? m[0] : null;
 }
@@ -230,8 +239,7 @@ export function makePrivateDir(dir, { readOnly = false } = {}) {
   if (!userSid) return { ok: false, reason: 'cannot read the current user SID' };
   const allowed = new Set([userSid, 'S-1-5-18']);
   if (!readOnly) {
-    const icacls = (...args) =>
-      spawnSync('icacls', [dir, ...args], { encoding: 'utf8', windowsHide: true }).status === 0;
+    const icacls = (...args) => runSystemTool(['icacls.exe'], [dir, ...args]).status === 0;
     if (
       !icacls(
         '/inheritance:r',

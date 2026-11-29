@@ -136,3 +136,13 @@ test(
     assert.equal(result.ok, true, result.reason);
   }
 );
+
+test('Windows tools resolve under SystemRoot only; without it there is no trusted path', async () => {
+  const path = await import('node:path');
+  const { systemTool } = await import('./logs.mjs');
+  assert.equal(
+    systemTool(['icacls.exe'], { SYSTEMROOT: 'X:\Win' }),
+    path.join('X:\Win', 'System32', 'icacls.exe')
+  );
+  assert.equal(systemTool(['icacls.exe'], { PATH: '/usr/bin' }), null);
+});
