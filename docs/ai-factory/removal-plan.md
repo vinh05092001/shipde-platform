@@ -31,3 +31,24 @@ Real work still runs through the Controller until the operator approves the swit
 4. Decide the dashboard and controller-eval: port the few modules they use, or retire them.
 5. Add a check that fails while any file outside `tools/ai-brain` still references it.
 6. Delete `tools/ai-brain/` and `scripts/ai/control.ps1` in one commit, with the docs update.
+
+## Caller inventory at `fa72b09f` (G4.1)
+
+Produced by `node tools/factory/old-harness-callers.mjs` (add `--json` for every line number;
+`--check` exits 1 while a runtime caller remains). It scans tracked files outside
+`tools/ai-brain/` and `scripts/ai/control.ps1` for those paths, relative `../ai-brain` requires
+and the `test:brain` script. 26 runtime files and 109 docs files.
+
+| Group | Runtime callers | Planned step |
+| --- | --- | --- |
+| CI and gates | `.github/workflows/ai-brain-tests.yml:31` (`test:brain`), `.github/workflows/feature-contract-gate.yml:48` (`control.ps1 -Action Test`), `package.json:28`, `scripts/ai/check-no-hardcode.mjs`, `scripts/ai/hardcode-allowlist.json`, `scripts/ai/hardcode-baseline.json`, `docs/product-spec/scripts/pr_contract_policy.json:7,46`, `docs/product-spec/scripts/validate_pr_contract.py:139` (reads `tools/ai-brain/data/tool-manifest.json`), `docs/product-spec/scripts/validate_docs.py:18` | Add `test:factory` beside `test:brain` first; retarget the hardcode guard; move or drop the tool-manifest read; remove `control.ps1` from the contract gate. Gate and `.github` changes. |
+| Controller entry scripts | `scripts/ai/goal-resume.ps1:76,78`, `hermes-chat.ps1:11`, `install-control-shortcut.ps1:9`, `schedule-task.ps1:71`, `start-work-item.ps1:28` | Retire with the Controller, or point at `tools/factory`. |
+| Isolation scripts | `scripts/ai/isolation/New-WorkerUser.ps1:17,32`, `Remove-WorkerIsolation.ps1:25` | Comments name an ai-brain test as the extraction contract; move that test or drop the coupling. |
+| Dashboard and eval (D7) | `tools/ai-dashboard/capacity-adapter.js`, `rotation.js`, `index.html`, `DASHBOARD.html:115`, `tools/controller-eval/render.js:5` | Retire per D7. |
+| Context pack | `tools/repomix/proof.js:8,19,30`, `tools/repomix/run.sh:3` | Port `context-pack` or retire the proof. |
+| Manifests and ignores | `tools/ecosystem-manifest.json:288,803,824`, `.gitignore`, `.prettierignore` | Remove the entries in the deletion commit. |
+
+`tools/ai-brain/jev.js` and `combo-jev-select.js` have no callers outside the old harness;
+inside it they are loaded by `orchestrate.js`, `routing.js`, `combo-jev-select.js` and 15 tests,
+so they go with the folder. No step deletes anything until `--check` reports 0 runtime callers
+and CI is green.
