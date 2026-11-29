@@ -181,13 +181,21 @@ function aclEntries(dir) {
   }
 }
 
+// The SID comes from the Windows identity API, not from `whoami`: in Git Bash
+// a POSIX whoami without /user comes first on PATH.
 function currentUserSid() {
-  const r = spawnSync('whoami', ['/user', '/fo', 'csv', '/nh'], {
-    encoding: 'utf8',
-    windowsHide: true,
-  });
-  const m = r.status === 0 ? r.stdout.match(/"(S-1-[0-9-]+)"/) : null;
-  return m ? m[1] : null;
+  const r = spawnSync(
+    'powershell.exe',
+    [
+      '-NoProfile',
+      '-NonInteractive',
+      '-Command',
+      '[Security.Principal.WindowsIdentity]::GetCurrent().User.Value',
+    ],
+    { encoding: 'utf8', windowsHide: true }
+  );
+  const m = r.status === 0 ? r.stdout.match(/S-1-[0-9-]+/) : null;
+  return m ? m[0] : null;
 }
 
 /**
