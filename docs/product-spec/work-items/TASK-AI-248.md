@@ -1,0 +1,37 @@
+# TASK-AI-248 — Show token use per AI and check the AGY pilot directories
+
+## Control
+
+| Field | Value |
+| --- | --- |
+| Work Item ID | `TASK-AI-248` |
+| Status | `READY_FOR_CODEX` |
+| Delivery order | 365 |
+| Base | `786fc139` |
+| Assigned author | Claude |
+| Reviewer | Codex, independent, exact head |
+| Branch | `feat/task-ai-248-token-usage-summary` |
+| Allowed paths | `tools/factory/usage-summary.mjs` and its test, `tools/factory/adapters/agy-pool.mjs` and its test, the `test:factory` list in `package.json`, this Work Item and its register row |
+
+## Outcome
+
+The operator asked on 2026-11-29 at 21:54 (relayed by AGY 08) to see the token use of each AI and
+to unlock the AGY pool. One read-only command now sums tokens per day, source and model from logs
+already on the machine. A second read-only command checks that each AGY pilot directory has
+exactly the ACL the operator provisioned.
+
+## Acceptance
+
+| ID | Criterion | Evidence |
+| --- | --- | --- |
+| AC1 | `node tools/factory/usage-summary.mjs [--days N] [--json]` sums input, cached input, cache writes and output per day, source and model from Claude Code transcripts, Codex sessions (the main home and `codex-1` to `codex-5`) and `.factory/telemetry.jsonl`. Each response counts once. Unreadable counts are `unknown`, never estimated. | `usage-summary.test.mjs`; on real Codex logs the summed records equal Codex's own running total (500,569 input for Run 3). |
+| AC2 | The output contains only dates, source labels, model names and counts: no message text, paths or account ids. | A canary in prompts, paths and account fields never reaches stdout or stderr. |
+| AC3 | `node tools/factory/adapters/agy-pool.mjs` reports `READY` only for an `agyNN` directory owned by the operator, not inheriting, with exactly `SYSTEM`, `Administrators` and the operator at full control and its own `agyNN` user at Modify. Anything else, or an unreadable ACL, is `BLOCKED_ISOLATION`, and errors carry no paths. | `agy-pool.test.mjs`; all seven real directories report `READY`. |
+
+## Limits
+
+- This is not an AGY writer adapter. Launching AGY as an `agyNN` user (AGY signs in per Windows
+  user) needs stored credentials or a scheduled task and is not built. POLICY D4 requires checking
+  that AGY is used through a route Google supports for scripted use before any AGY pilot.
+- AGY's own token use is not read: no AGY log format is parsed.
+- Token counts come from local logs only, so they say nothing about remaining quota.

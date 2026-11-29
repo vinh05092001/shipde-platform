@@ -1,0 +1,276 @@
+#!/usr/bin/env node
+// Token usage per day, source and model, read from logs that already exist on
+// this machine: Claude Code transcripts, Codex session logs (the main home and
+// each codex-N profile) and the factory's own telemetry. Read-only.
+//
+// Only counts, model names, dates and source labels are printed. Message text,
+// prompts, file paths and account ids are never read into the output. A record
+// whose counts cannot be read is counted as unknown, never estimated.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import readline from 'node:readline';
+import { fileURLToPath } from 'node:url';
+
+const FIELDS = ['input', 'cachedInput', 'cacheWrite', 'output'];
+const count = (v) => (Number.isSafeInteger(v) && v >= 0 ? v : null);
+
+/** Local calendar date of an ISO timestamp, or null. */
+export function localDate(ts) {
+  const t = Date.parse(ts ?? '');
+  if (Number.isNaN(t)) return null;
+  const d = new Date(t);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+/** Totals keyed by date, source and model. */
+export function createTotals() {
+  const rows = new Map();
+  return {
+    add(date, source, model, usage) {
+      const key = [date ?? 'UNKNOWN', source, model || 'UNKNOWN'].join('\u0000');
+      const row = rows.get(key) ?? {
+        date: date ?? 'UNKNOWN',
+        source,
+        model: model || 'UNKNOWN',
+        records: 0,
+        unknownRecords: 0,
+        input: 0,
+        cachedInput: 0,
+        cacheWrite: 0,
+        output: 0,
+      };
+      row.records += 1;
+      if (!usage) row.unknownRecords += 1;
+      else for (const f of FIELDS) row[f] += usage[f] ?? 0;
+      rows.set(key, row);
+    },
+    rows: () =>
+      [...rows.values()].sort(
+        (a, b) =>
+          a.date.localeCompare(b.date) ||
+          a.source.localeCompare(b.source) ||
+          a.model.localeCompare(b.model)
+      ),
+  };
+}
+
+/**
+ * One Claude Code transcript line. Each API response can appear on several
+ * lines (one per content block) with the same message id, so it counts once.
+ */
+export function claudeRecord(obj, seen) {
+  if (obj?.type !== 'assistant' || !obj.message?.usage) return null;
+  const id = obj.message.id ?? obj.requestId;
+  if (id) {
+    if (seen.has(id)) return null;
+    seen.add(id);
+  }
+  const u = obj.message.usage;
+  const input = count(u.input_tokens);
+  const output = count(u.output_tokens);
+  const usage =
+    input === null || output === null
+      ? null
+      : {
+          input:
+            input +
+            (count(u.cache_read_input_tokens) ?? 0) +
+            (count(u.cache_creation_input_tokens) ?? 0),
+          cachedInput: count(u.cache_read_input_tokens) ?? 0,
+          cacheWrite: count(u.cache_creation_input_tokens) ?? 0,
+          output,
+        };
+  return { date: localDate(obj.timestamp), model: obj.message.model, usage };
+}
+
+/**
+ * One Codex session line. turn_context gives the model for a turn;
+ * token_usage_record gives the usage of one response, counted once per id.
+ */
+export function codexRecord(obj, state) {
+  const p = obj?.payload;
+  if (obj?.type === 'turn_context' && p?.turn_id && typeof p.model === 'string') {
+    state.models.set(p.turn_id, p.model);
+    return null;
+  }
+  if (obj?.type !== 'token_usage_record' || !p?.usage) return null;
+  const id = p.response_id;
+  if (id) {
+    if (state.seen.has(id)) return null;
+    state.seen.add(id);
+  }
+  const input = count(p.usage.input_tokens);
+  const output = count(p.usage.output_tokens);
+  const cached = count(p.usage.cached_input_tokens);
+  const usage =
+    input === null || output === null || cached === null || cached > input
+      ? null
+      : {
+          input,
+          cachedInput: cached,
+          cacheWrite: count(p.usage.cache_write_input_tokens) ?? 0,
+          output,
+        };
+  return { date: localDate(obj.timestamp), model: state.models.get(p.turn_id), usage };
+}
+
+/** One factory telemetry round. Its tokens are already UNKNOWN when no receipt existed. */
+export function factoryRecord(obj) {
+  if (!obj || typeof obj !== 'object' || !('tokens' in obj)) return null;
+  const t = obj.tokens;
+  const usage =
+    t && typeof t === 'object'
+      ? {
+          input: count(t.input) ?? 0,
+          cachedInput: count(t.cachedInput ?? t.cacheRead) ?? 0,
+          cacheWrite: count(t.cacheWrite) ?? 0,
+          output: count(t.output) ?? 0,
+        }
+      : null;
+  const model =
+    obj.upstreamModel && obj.upstreamModel !== 'UNKNOWN' ? obj.upstreamModel : obj.requestedModel;
+  return { date: localDate(obj.at), model, usage, adapter: obj.adapter };
+}
+
+function jsonlFiles(root, since) {
+  const out = [];
+  const walk = (dir) => {
+    let entries;
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      const full = path.join(dir, e.name);
+      if (e.isDirectory()) walk(full);
+      else if (e.isFile() && e.name.endsWith('.jsonl')) {
+        try {
+          if (fs.statSync(full).mtimeMs >= since) out.push(full);
+        } catch {
+          // A file that disappears while scanning is skipped.
+        }
+      }
+    }
+  };
+  walk(root);
+  return out;
+}
+
+async function eachJson(file, marker, fn) {
+  const lines = readline.createInterface({
+    input: fs.createReadStream(file, 'utf8'),
+    crlfDelay: Infinity,
+  });
+  for await (const line of lines) {
+    if (!line.includes(marker)) continue;
+    try {
+      fn(JSON.parse(line));
+    } catch {
+      // A torn or partial line is not a record.
+    }
+  }
+}
+
+/** Codex homes: the main one and each codex-N profile, labelled without paths. */
+export function codexHomes(home = os.homedir()) {
+  const homes = [{ label: 'codex', dir: path.join(home, '.codex', 'sessions') }];
+  const pool = path.join(home, '.codex-pool');
+  for (let n = 1; n <= 5; n += 1)
+    homes.push({ label: 'codex-' + n, dir: path.join(pool, 'codex-' + n, 'sessions') });
+  return homes;
+}
+
+export async function summarize({
+  sinceDate,
+  home = os.homedir(),
+  claudeRoot = path.join(home, '.claude', 'projects'),
+  factoryFiles = [],
+} = {}) {
+  const totals = createTotals();
+  // Files untouched since the start date cannot hold newer records.
+  const since = Date.parse(sinceDate + 'T00:00:00') || 0;
+  const keep = (date) => date !== null && date >= sinceDate;
+
+  for (const file of jsonlFiles(claudeRoot, since)) {
+    const seen = new Set();
+    await eachJson(file, '"usage"', (obj) => {
+      const r = claudeRecord(obj, seen);
+      if (r && keep(r.date)) totals.add(r.date, 'claude', r.model, r.usage);
+    });
+  }
+  for (const { label, dir } of codexHomes(home)) {
+    for (const file of jsonlFiles(dir, since)) {
+      const state = { models: new Map(), seen: new Set() };
+      await eachJson(file, '"t', (obj) => {
+        const r = codexRecord(obj, state);
+        if (r && keep(r.date)) totals.add(r.date, label, r.model, r.usage);
+      });
+    }
+  }
+  for (const file of factoryFiles) {
+    if (!fs.existsSync(file)) continue;
+    await eachJson(file, '"tokens"', (obj) => {
+      const r = factoryRecord(obj);
+      if (r && keep(r.date))
+        totals.add(r.date, 'factory:' + (r.adapter ?? 'UNKNOWN'), r.model, r.usage);
+    });
+  }
+  return totals.rows();
+}
+
+function format(rows) {
+  const head = [
+    'date',
+    'source',
+    'model',
+    'calls',
+    'unknown',
+    'input',
+    'cached',
+    'cacheWrite',
+    'output',
+  ];
+  const body = rows.map((r) =>
+    [
+      r.date,
+      r.source,
+      r.model,
+      r.records,
+      r.unknownRecords,
+      r.input,
+      r.cachedInput,
+      r.cacheWrite,
+      r.output,
+    ].map(String)
+  );
+  const widths = head.map((h, i) => Math.max(h.length, ...body.map((b) => b[i].length)));
+  const line = (cells) =>
+    cells.map((c, i) => (i < 3 ? c.padEnd(widths[i]) : c.padStart(widths[i]))).join('  ');
+  return [line(head), ...body.map(line)].join('\n');
+}
+
+async function main(argv) {
+  const json = argv.includes('--json');
+  const daysAt = argv.indexOf('--days');
+  const days = daysAt >= 0 ? Number(argv[daysAt + 1]) : 7;
+  if (!Number.isInteger(days) || days < 1 || days > 366) {
+    console.error('Usage: node tools/factory/usage-summary.mjs [--days 1..366] [--json]');
+    return 2;
+  }
+  const start = new Date();
+  start.setDate(start.getDate() - (days - 1));
+  const sinceDate = localDate(start.toISOString());
+  const factoryFiles = [path.join(process.cwd(), '.factory', 'telemetry.jsonl')];
+  const rows = await summarize({ sinceDate, factoryFiles });
+  console.log(json ? JSON.stringify({ since: sinceDate, rows }, null, 2) : format(rows));
+  return 0;
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
+  main(process.argv.slice(2)).then((code) => {
+    process.exitCode = code;
+  });
+}

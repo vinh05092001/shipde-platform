@@ -1,0 +1,129 @@
+#!/usr/bin/env node
+// Read-only check of the AGY pilot directories the operator provisioned under
+// %ProgramData%\ShipDeFactoryPilot\agy01..agy07. AGY signs in per Windows
+// user, so each directory belongs to one agyNN user. The rule is exact: the
+// directory is owned by the current user, does not inherit, and grants only
+// SYSTEM, Administrators and the current user full control and its own agyNN
+// user Modify. Anything else, or an unreadable ACL, fails closed.
+//
+// This is not a writer adapter: launching AGY as an agyNN user is not built
+// (see docs/ai-factory/FREEZE.md), and POLICY D4 requires checking that AGY is
+// used through a route Google supports for scripted use before any pilot.
+import { spawnSync } from 'node:child_process';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { systemTool } from '../logs.mjs';
+
+export const AGY_USERS = [1, 2, 3, 4, 5, 6, 7].map((n) => 'agy0' + n);
+const SYSTEM_SID = 'S-1-5-18';
+const ADMINISTRATORS_SID = 'S-1-5-32-544';
+const POWERSHELL = ['WindowsPowerShell', 'v1.0', 'powershell.exe'];
+
+export function pilotRoot(env = process.env) {
+  const key = Object.keys(env).find((k) => k.toLowerCase() === 'programdata');
+  return key ? path.join(env[key], 'ShipDeFactoryPilot') : null;
+}
+
+function runPowerShell(script) {
+  const exe = systemTool(POWERSHELL);
+  if (!exe) return { status: null, stdout: '' };
+  return spawnSync(exe, ['-NoProfile', '-NonInteractive', '-Command', script], {
+    encoding: 'utf8',
+    windowsHide: true,
+  });
+}
+
+const quote = (s) => "'" + String(s).replace(/'/g, "''") + "'";
+
+/**
+ * The ACL of one directory in SID form, with rights, plus the SIDs of the
+ * current user and the named agy user. Only SIDs and rights names leave
+ * PowerShell; a failure reports its category, never paths.
+ */
+export function readPilotAcl(dir, user, { run = runPowerShell } = {}) {
+  const script =
+    "$ErrorActionPreference = 'Stop'; try { " +
+    "foreach ($m in @('Microsoft.PowerShell.Security', 'Microsoft.PowerShell.Utility')) { " +
+    'Import-Module "$PSHOME\\Modules\\$m\\$m.psd1" }; ' +
+    '$sid = [Security.Principal.SecurityIdentifier]; ' +
+    `$a = Microsoft.PowerShell.Security\\Get-Acl -LiteralPath ${quote(dir)}; ` +
+    `$agy = ([Security.Principal.NTAccount]${quote(user)}).Translate($sid).Value; ` +
+    '[pscustomobject]@{ me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value; agy = $agy; ' +
+    'owner = $a.GetOwner($sid).Value; protected = $a.AreAccessRulesProtected; ' +
+    'entries = @($a.GetAccessRules($true, $true, $sid) | ForEach-Object { [pscustomobject]@{ ' +
+    'sid = $_.IdentityReference.Value; type = [string]$_.AccessControlType; ' +
+    'rights = [string]$_.FileSystemRights; inherited = $_.IsInherited } }) } | ' +
+    'Microsoft.PowerShell.Utility\\ConvertTo-Json -Depth 4 -Compress ' +
+    '} catch { [Console]::Error.WriteLine("ACL_ERROR " + $_.CategoryInfo.Category + " " + ' +
+    '$_.Exception.GetType().Name); exit 3 }';
+  const r = run(script);
+  if (r.status !== 0) {
+    const diag = /ACL_ERROR (\S+) (\S+)/.exec(r.stderr ?? '');
+    return { error: `exit ${r.status}` + (diag ? `, ${diag[1]} ${diag[2]}` : '') };
+  }
+  try {
+    const acl = JSON.parse(r.stdout);
+    return { ...acl, entries: [acl.entries ?? []].flat() };
+  } catch {
+    return { error: 'output is not JSON' };
+  }
+}
+
+const rightsSet = (s) =>
+  new Set(
+    String(s)
+      .split(',')
+      .map((x) => x.trim())
+      .filter((x) => x && x !== 'Synchronize')
+  );
+const sameRights = (s, want) => {
+  const got = rightsSet(s);
+  return got.size === want.length && want.every((w) => got.has(w));
+};
+
+/** Decide whether one pilot directory's ACL matches the rule exactly. */
+export function judgePilotAcl(acl) {
+  if (acl.error) return { ok: false, reason: 'cannot read the ACL (' + acl.error + ')' };
+  if (!acl.me || !acl.agy) return { ok: false, reason: 'cannot resolve the user SIDs' };
+  if (acl.owner !== acl.me) return { ok: false, reason: 'unexpected owner' };
+  if (acl.protected !== true) return { ok: false, reason: 'ACL inherits from the parent' };
+  const want = new Map([
+    [SYSTEM_SID, ['FullControl']],
+    [ADMINISTRATORS_SID, ['FullControl']],
+    [acl.me, ['FullControl']],
+    [acl.agy, ['Modify']],
+  ]);
+  const seen = new Set();
+  for (const e of acl.entries) {
+    const rights = want.get(e.sid);
+    if (!rights || e.type !== 'Allow' || e.inherited || !sameRights(e.rights, rights))
+      return { ok: false, reason: 'unexpected entry ' + e.sid };
+    seen.add(e.sid);
+  }
+  for (const sid of want.keys())
+    if (!seen.has(sid)) return { ok: false, reason: 'missing entry ' + sid };
+  return {
+    ok: true,
+    reason: 'SYSTEM, Administrators and the operator full control; own agy user Modify',
+  };
+}
+
+export function checkPilotDirs({ root = pilotRoot(), read = readPilotAcl } = {}) {
+  if (!root)
+    return AGY_USERS.map((user) => ({ user, ok: false, reason: 'ProgramData is not set' }));
+  return AGY_USERS.map((user) => ({ user, ...judgePilotAcl(read(path.join(root, user), user)) }));
+}
+
+function main() {
+  if (process.platform !== 'win32') {
+    console.error('The AGY pilot directories exist only on Windows.');
+    return 2;
+  }
+  const results = checkPilotDirs();
+  for (const r of results)
+    console.log(r.user + ' ' + (r.ok ? 'READY' : 'BLOCKED_ISOLATION') + ' ' + r.reason);
+  return results.every((r) => r.ok) ? 0 : 1;
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1]))
+  process.exitCode = main();
