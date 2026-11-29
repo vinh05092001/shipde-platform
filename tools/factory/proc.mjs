@@ -110,7 +110,37 @@ function runInJob(
   const specPath = `${logFile}.${tag}.spec.json`;
   const receiptPath = `${logFile}.${tag}.receipt.json`;
   const startedPath = `${logFile}.${tag}.started.json`;
-  if (onLaunch) onLaunch({ launchId: tag, startedPath, receiptPath });
+  // No launch without its record: if the caller cannot persist where the proof
+  // will appear, nothing is started.
+  if (onLaunch) {
+    try {
+      onLaunch({ launchId: tag, startedPath, receiptPath });
+    } catch (err) {
+      return Promise.resolve({
+        exitCode: null,
+        timedOut: false,
+        stoppedVerified: true,
+        launched: false,
+        wallTimeMs: 0,
+        pid: null,
+        host: null,
+        receipt: null,
+        peakJobMemoryMb: null,
+        error: `LAUNCH_RECORD_FAILED: ${err.message}`,
+      });
+    }
+  }
+  const callbackErrors = [];
+  // Later callbacks must not break supervision: their failures are recorded,
+  // the host keeps being watched and its receipt is still collected.
+  const safely = (fn, arg) => {
+    if (!fn) return;
+    try {
+      fn(arg);
+    } catch (err) {
+      callbackErrors.push(err.message);
+    }
+  };
   fs.writeFileSync(
     specPath,
     JSON.stringify({
@@ -138,14 +168,14 @@ function runInJob(
     ],
     { cwd, env, stdio: ['pipe', out, out], windowsHide: true }
   );
-  if (onSpawn) onSpawn({ hostPid: host.pid });
+  safely(onSpawn, { hostPid: host.pid });
   host.stdin.end(stdinText ?? '');
   let hostInfo = null;
   const readStarted = () => {
     if (hostInfo) return;
     try {
       hostInfo = JSON.parse(fs.readFileSync(startedPath, 'utf8'));
-      if (onStarted) onStarted(hostInfo);
+      safely(onStarted, hostInfo);
     } catch {
       // Not written yet.
     }
@@ -181,6 +211,8 @@ function runInJob(
         pid: receipt ? receipt.pid : null,
         host: hostInfo,
         receipt,
+        launched: true,
+        callbackErrors,
         peakJobMemoryMb: receipt ? receipt.peakJobMemoryMb : null,
         ...(receipt && receipt.error ? { error: receipt.error } : {}),
         ...(receipt ? {} : { error: hostKilled ? 'JOB_HOST_HUNG' : 'JOB_HOST_NO_RECEIPT' }),

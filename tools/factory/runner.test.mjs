@@ -663,3 +663,98 @@ test(
     assert.equal(slotActions[WRITER_SLOT], 'FREED_STALE');
   }
 );
+
+for (const phase of ['writer', 'verify']) {
+  test(`a failure after the ${phase} launch keeps both claims and the launch on the checkpoint`, async () => {
+    const { runWithTimeout } = await import('./proc.mjs');
+    const runProcess = async (command, args, opts) => {
+      const isVerify = args[0] === '-e' && args[1] === ANSWER_OK;
+      if ((phase === 'verify') !== isVerify) return runWithTimeout(command, args, opts);
+      // The launch is recorded and the host spawned, then supervision breaks
+      // before any proof of stop exists.
+      opts.onLaunch({
+        launchId: 'fault',
+        startedPath: path.join(os.tmpdir(), `never-started-${Date.now()}.json`),
+        receiptPath: path.join(os.tmpdir(), `never-receipt-${Date.now()}.json`),
+      });
+      opts.onSpawn({ hostPid: 999_961 });
+      throw new Error('simulated failure after spawn');
+    };
+    const repo = makeRepo();
+    const slotRoot = newSlotRoot();
+    await assert.rejects(
+      runItem({
+        repoRoot: repo.dir,
+        item: item(repo.baseSha, once),
+        adapters: adapters('good'),
+        catalog: CATALOG,
+        protectedPatterns: PROTECTED,
+        workdir: repo.dir,
+        slotRoot,
+        runProcess,
+      }),
+      /simulated failure after spawn/
+    );
+    const cp = readCheckpoint(repo.dir, 'FEAT-TEST-01');
+    assert.equal(cp.claimsKept, true);
+    assert.equal(cp.launch.launchId, 'fault');
+    assert.equal(cp.launch.hostPid, 999_961);
+    assert.equal(claim(repo.dir, 'FEAT-TEST-01', { runId: 'x' }).ok, false, 'item claim kept');
+    assert.equal(claim(slotRoot, WRITER_SLOT, { runId: 'x' }).ok, false, 'slot kept');
+    // A later reconcile also keeps them: the launch has no proof of stop.
+    const alive = () => false;
+    assert.deepEqual(
+      reconcileClaims(repo.dir, { alive }).map((r) => r.action),
+      ['KEPT_LAUNCH_UNPROVEN']
+    );
+    assert.deepEqual(
+      reconcileClaims(slotRoot, { alive }).map((r) => r.action),
+      ['KEPT_LAUNCH_UNPROVEN']
+    );
+  });
+}
+
+test('a stale observation cannot free a claim that has a new owner', async () => {
+  const { freeStaleClaim } = await import('./state.mjs');
+  const { dir } = makeRepo();
+  claim(dir, 'FEAT-RACE-01', { runId: 'old', pid: 999_951 });
+  const observed = { runId: 'old', pid: 999_951 };
+  // First reconciler frees the stale claim.
+  assert.equal(freeStaleClaim(dir, 'FEAT-RACE-01', observed), true);
+  // A new runner claims the item.
+  assert.equal(claim(dir, 'FEAT-RACE-01', { runId: 'new', pid: process.pid }).ok, true);
+  // A second reconciler acting on the same old observation must not touch it.
+  assert.equal(freeStaleClaim(dir, 'FEAT-RACE-01', observed), false);
+  const again = claim(dir, 'FEAT-RACE-01', { runId: 'third' });
+  assert.equal(again.ok, false);
+  assert.equal(again.holder.runId, 'new', 'the new owner still holds the claim');
+});
+
+test('two takeovers of the same stale reconcile lock: only the first wins', async () => {
+  const { takeOverStaleLock } = await import('./state.mjs');
+  const { dir } = makeRepo();
+  const lockDir = path.join(dir, '.factory', 'reconcile.lock');
+  fs.mkdirSync(lockDir, { recursive: true });
+  const dead = { pid: 999_941, token: 'dead-token' };
+  fs.writeFileSync(path.join(lockDir, 'owner.json'), JSON.stringify(dead));
+  assert.equal(takeOverStaleLock(dir, dead), true);
+  // The winner creates its own lock.
+  fs.mkdirSync(lockDir);
+  fs.writeFileSync(
+    path.join(lockDir, 'owner.json'),
+    JSON.stringify({ pid: process.pid, token: 'live' })
+  );
+  // The second taker, from the same stale observation, fails and leaves it alone.
+  assert.equal(takeOverStaleLock(dir, dead), false);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(lockDir, 'owner.json'), 'utf8')).token, 'live');
+});
+
+test('a checkpoint without a run id is not evidence for a run', () => {
+  const { dir } = makeRepo();
+  claim(dir, 'FEAT-NORUN-01', { runId: 'r', pid: 999_931 });
+  writeCheckpoint(dir, 'FEAT-NORUN-01', { status: 'RUNNING' });
+  assert.deepEqual(
+    reconcileClaims(dir, { alive: () => false }).map((r) => r.action),
+    ['KEPT_RUN_MISMATCH']
+  );
+});

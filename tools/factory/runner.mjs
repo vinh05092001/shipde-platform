@@ -26,6 +26,7 @@ import {
   readCheckpoint,
   readJson,
   reconcileClaims,
+  launchStopProven,
   release,
   stateDir,
   writeCheckpoint,
@@ -244,6 +245,9 @@ export async function runItem({
   const attempt = (previous?.attempt ?? 0) + 1;
   let result = { status: Status.BLOCKED_REPAIR, failures: [] };
   let keepClaims = false;
+  // The most recent launch (writer or verify step) and its proof files. Claims
+  // are released only when this launch is proven stopped.
+  let lastLaunch = null;
   let wd = null;
   try {
     const prepared = prepareWorktree(repoRoot, item, workdir);
@@ -280,8 +284,14 @@ export async function runItem({
         writeCheckpoint(repoRoot, item.id, current);
       };
       const launchHooks = (phase) => ({
-        onLaunch: (launch) => persist({ phase, launch }),
-        onSpawn: ({ hostPid }) => persist({ launch: { ...current.launch, hostPid } }),
+        onLaunch: (launch) => {
+          lastLaunch = { ...launch, phase };
+          persist({ phase, launch });
+        },
+        onSpawn: ({ hostPid }) => {
+          lastLaunch = { ...lastLaunch, hostPid };
+          persist({ launch: { ...current.launch, hostPid } });
+        },
         onStarted: (started) => persist({ host: started, launch: { ...current.launch, started } }),
       });
       const writerTimeout = remainingMs();
@@ -296,25 +306,31 @@ export async function runItem({
       const writerLog = path.join(roundDir, 'writer.log');
 
       const stopSampling = sampleFreeMemory();
-      const w = await runProcess(
-        adapter.command,
-        fillArgs(adapter.args, { briefFile, workdir: wd, profile: item.writer.profile ?? '' }),
-        {
-          cwd: wd,
-          env: buildEnv(env, {
-            ...(adapter.env ?? {}),
-            FACTORY_ITEM_ID: item.id,
-            FACTORY_ALLOWED_PATHS: JSON.stringify(item.allowedPaths),
-          }),
-          timeoutMs: writerTimeout,
-          logFile: writerLog,
-          // Persist the job host's identity as soon as it exists, so a restart
-          // can see a host that is still alive and keep the claim.
-          ...launchHooks('WRITER'),
-          stdinText: adapter.briefOnStdin ? fs.readFileSync(briefFile, 'utf8') : undefined,
-        }
-      );
-      const writerMemory = stopSampling();
+      let writerMemory;
+      let w;
+      try {
+        w = await runProcess(
+          adapter.command,
+          fillArgs(adapter.args, { briefFile, workdir: wd, profile: item.writer.profile ?? '' }),
+          {
+            cwd: wd,
+            env: buildEnv(env, {
+              ...(adapter.env ?? {}),
+              FACTORY_ITEM_ID: item.id,
+              FACTORY_ALLOWED_PATHS: JSON.stringify(item.allowedPaths),
+            }),
+            timeoutMs: writerTimeout,
+            logFile: writerLog,
+            // Persist the job host's identity as soon as it exists, so a restart
+            // can see a host that is still alive and keep the claim.
+            ...launchHooks('WRITER'),
+            stdinText: adapter.briefOnStdin ? fs.readFileSync(briefFile, 'utf8') : undefined,
+          }
+        );
+      } finally {
+        // Stop sampling even when the launch throws, or the timer keeps the process alive.
+        writerMemory = stopSampling();
+      }
       const writerText = fs.existsSync(writerLog) ? sanitiseLogFile(writerLog) : '';
       const record = {
         at: new Date(now()).toISOString(),
@@ -429,6 +445,9 @@ export async function runItem({
     }
     return result;
   } finally {
+    // Whatever happened above, including a thrown error, a launch that is not
+    // proven stopped keeps both claims and stays on the checkpoint.
+    if (!launchStopProven(lastLaunch)) keepClaims = true;
     writeCheckpoint(repoRoot, item.id, {
       id: item.id,
       runId,
@@ -439,6 +458,8 @@ export async function runItem({
       headSha: wd ? treeState(wd).head : null,
       itemWallMs: Date.now() - itemStarted,
       ...result,
+      launch: lastLaunch,
+      claimsKept: keepClaims,
       published: false,
     });
     if (!keepClaims) {

@@ -82,3 +82,43 @@ test('Windows argument quoting round-trips the hard cases', () => {
   assert.equal(quoteWindowsArg('say "hi"'), '"say \\"hi\\""');
   assert.equal(quoteWindowsArg('C:\\dir with space\\'), '"C:\\dir with space\\\\"');
 });
+
+test('a failing callback after spawn does not break supervision', async () => {
+  const r = await runWithTimeout(node, ['-e', 'process.exit(0)'], {
+    cwd: dir,
+    env: process.env,
+    timeoutMs: 30_000,
+    logFile: log('cb'),
+    onSpawn: () => {
+      throw new Error('disk full');
+    },
+  });
+  assert.equal(r.exitCode, 0);
+  assert.equal(r.stoppedVerified, true);
+  if (process.platform === 'win32') assert.deepEqual(r.callbackErrors, ['disk full']);
+});
+
+test(
+  'nothing is started when the launch cannot be recorded',
+  { skip: process.platform !== 'win32' && 'launch records are Windows job-host only' },
+  async () => {
+    const marker = path.join(dir, 'must-not-exist.txt');
+    const r = await runWithTimeout(
+      node,
+      ['-e', `require('fs').writeFileSync(${JSON.stringify(marker)}, 'x')`],
+      {
+        cwd: dir,
+        env: process.env,
+        timeoutMs: 30_000,
+        logFile: log('norecord'),
+        onLaunch: () => {
+          throw new Error('cannot persist');
+        },
+      }
+    );
+    assert.equal(r.launched, false);
+    assert.match(r.error, /LAUNCH_RECORD_FAILED/);
+    await new Promise((res) => setTimeout(res, 500));
+    assert.equal(fs.existsSync(marker), false);
+  }
+);

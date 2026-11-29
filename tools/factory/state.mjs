@@ -73,22 +73,89 @@ export function release(root, id, runId) {
 }
 
 /**
+ * Move a directory out of the way under a name derived from the owner that
+ * was observed. rename is atomic and fails when the target exists, so a
+ * second actor working from the same old observation cannot move a directory
+ * that has since gained a new owner: its rename collides with the tombstone
+ * the first actor left. Tombstones are kept for this reason.
+ *
+ * @returns true when this call moved the directory
+ */
+export function moveToTombstone(dir, tombRoot, name) {
+  fs.mkdirSync(tombRoot, { recursive: true });
+  try {
+    fs.renameSync(dir, path.join(tombRoot, name));
+    return true;
+  } catch (err) {
+    if (err && ['ENOENT', 'EEXIST', 'ENOTEMPTY', 'EPERM', 'EBUSY'].includes(err.code)) return false;
+    throw err;
+  }
+}
+
+/**
+ * Free a claim judged stale from `observed`. The claim moves to a tombstone
+ * named after the observed run, and the moved owner file is checked to be the
+ * observed one; if it is not, it is moved back.
+ *
+ * @returns true when the observed stale claim was freed
+ */
+export function freeStaleClaim(root, id, observed) {
+  const dir = claimDir(root, id);
+  const tombs = path.join(stateDir(root), 'claims-freed');
+  const name = `${id}.${observed.runId}`;
+  if (!moveToTombstone(dir, tombs, name)) return false;
+  const moved = readJson(path.join(tombs, name, 'owner.json'));
+  if (!moved || moved.runId !== observed.runId) {
+    // Not the claim we judged. Put it back where its owner expects it.
+    fs.renameSync(path.join(tombs, name), dir);
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Take over a reconcile lock whose observed owner is dead, using the same
+ * tombstone rename keyed by that owner's token.
+ */
+export function takeOverStaleLock(root, observed) {
+  const dir = path.join(stateDir(root), 'reconcile.lock');
+  const tombs = path.join(stateDir(root), 'reconcile-locks-freed');
+  const name = String(observed.token);
+  if (!moveToTombstone(dir, tombs, name)) return false;
+  const moved = readJson(path.join(tombs, name, 'owner.json'));
+  if (!moved || moved.token !== observed.token) {
+    fs.renameSync(path.join(tombs, name), dir);
+    return false;
+  }
+  return true;
+}
+
+/**
  * Only one reconcile at a time per state directory. Returns a release
- * function, or null when another live reconcile holds the lock.
+ * function, or null when another live reconcile holds the lock or the lock
+ * cannot be proven stale.
  */
 function lockReconcile(root, alive) {
   const dir = path.join(stateDir(root), 'reconcile.lock');
   fs.mkdirSync(stateDir(root), { recursive: true });
+  const token = randomUUID();
   for (let i = 0; i < 2; i += 1) {
     try {
       fs.mkdirSync(dir);
-      writeJsonAtomic(path.join(dir, 'owner.json'), { pid: process.pid });
-      return () => fs.rmSync(dir, { recursive: true, force: true });
+      writeJsonAtomic(path.join(dir, 'owner.json'), { pid: process.pid, token });
+      return () => {
+        // Release only our own lock, by moving it to a name only we use.
+        const owner = readJson(path.join(dir, 'owner.json'));
+        if (!owner || owner.token !== token) return;
+        const tombs = path.join(stateDir(root), 'reconcile-locks-freed');
+        if (moveToTombstone(dir, tombs, `${token}.done`))
+          fs.rmSync(path.join(tombs, `${token}.done`), { recursive: true, force: true });
+      };
     } catch (err) {
       if (!err || err.code !== 'EEXIST') throw err;
       const owner = readJson(path.join(dir, 'owner.json'));
-      if (!owner || alive(owner.pid)) return null;
-      fs.rmSync(dir, { recursive: true, force: true });
+      if (!owner || !owner.token || alive(owner.pid)) return null;
+      if (!takeOverStaleLock(root, owner)) return null;
     }
   }
   return null;
@@ -124,7 +191,7 @@ export function launchStopProven(launch, alive = isAlive) {
  *
  * @returns {{ id, action: string, owner }[]} action is FREED_STALE or one of
  *   KEPT_LIVE, KEPT_UNREADABLE, KEPT_NO_EVIDENCE, KEPT_RUN_MISMATCH,
- *   KEPT_STOP_UNVERIFIED, KEPT_LAUNCH_UNPROVEN, RECONCILE_BUSY
+ *   KEPT_STOP_UNVERIFIED, KEPT_LAUNCH_UNPROVEN, KEPT_CHANGED_OWNER, RECONCILE_BUSY
  */
 export function reconcileClaims(
   root,
@@ -135,13 +202,13 @@ export function reconcileClaims(
   const unlock = lockReconcile(root, alive);
   if (!unlock) return [{ id: null, action: 'RECONCILE_BUSY', owner: null }];
   try {
-    return reconcileLocked(base, checkpointRoot, alive, now);
+    return reconcileLocked(root, base, checkpointRoot, alive, now);
   } finally {
     unlock();
   }
 }
 
-function reconcileLocked(base, checkpointRoot, alive, now) {
+function reconcileLocked(root, base, checkpointRoot, alive, now) {
   const results = [];
   for (const id of fs.readdirSync(base)) {
     const dir = path.join(base, id);
@@ -162,7 +229,8 @@ function reconcileLocked(base, checkpointRoot, alive, now) {
       results.push({ id, action: 'KEPT_NO_EVIDENCE', owner });
       continue;
     }
-    if (cp && cp.runId && cp.runId !== owner.runId) {
+    // A checkpoint with no run id is not evidence for this run either.
+    if (cp && cp.runId !== owner.runId) {
       results.push({ id, action: owner.itemId ? 'KEPT_NO_EVIDENCE' : 'KEPT_RUN_MISMATCH', owner });
       continue;
     }
@@ -182,7 +250,10 @@ function reconcileLocked(base, checkpointRoot, alive, now) {
         note: `owner pid ${owner.pid} was not running at reconcile`,
       });
     }
-    fs.rmSync(dir, { recursive: true, force: true });
+    if (!freeStaleClaim(root, id, owner)) {
+      results.push({ id, action: 'KEPT_CHANGED_OWNER', owner });
+      continue;
+    }
     results.push({ id, action: 'FREED_STALE', owner });
   }
   return results;
