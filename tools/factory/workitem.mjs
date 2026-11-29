@@ -3,6 +3,13 @@
 
 const ID = /^[A-Z][A-Z0-9]*(-[A-Z0-9]+)+$/;
 const SHA = /^[0-9a-f]{40}$/;
+const HINT_FIELDS = { path: 240, symbol: 96, note: 180 };
+const MAX_HINTS = 6;
+const singleLine = (value, limit) =>
+  typeof value === 'string' &&
+  value.trim().length > 0 &&
+  value.length <= limit &&
+  !/[\u0000-\u001f\u007f\u2028\u2029]/u.test(value);
 const RISKS = new Set(['L1', 'L2', 'L3', 'L4']);
 const TOP = new Set([
   'id',
@@ -12,6 +19,7 @@ const TOP = new Set([
   'risk',
   'allowedPaths',
   'acceptanceCriteria',
+  'targetHints',
   'verify',
   'writer',
   'reviewer',
@@ -50,6 +58,27 @@ export function validateWorkItem(item) {
       if (!ac || typeof ac.id !== 'string' || typeof ac.text !== 'string')
         errors.push(`acceptanceCriteria[${i}] needs id and text`);
     });
+  }
+
+  if (item.targetHints !== undefined) {
+    if (!Array.isArray(item.targetHints) || item.targetHints.length > MAX_HINTS)
+      errors.push('targetHints must be an array of at most six navigation hints');
+    else
+      item.targetHints.forEach((hint, i) => {
+        if (
+          !hint ||
+          typeof hint !== 'object' ||
+          Object.keys(hint).length !== 3 ||
+          Object.entries(HINT_FIELDS).some(([key, limit]) => !singleLine(hint[key], limit))
+        ) {
+          errors.push('targetHints[' + i + '] needs only short single-line path, symbol and note');
+        } else if (
+          /[\\:]/.test(hint.path) ||
+          hint.path.split('/').some((part) => !part || part === '.' || part === '..')
+        ) {
+          errors.push('targetHints[' + i + '].path must be a canonical repo-relative path');
+        }
+      });
   }
 
   // Verify steps are names from the trusted catalog (tools/factory/verify-catalog.json);
