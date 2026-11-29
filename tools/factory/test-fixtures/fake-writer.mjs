@@ -35,6 +35,18 @@ if (mode === 'good') {
 } else if (mode === 'always-wrong') {
   write('src/answer.txt', `wrong ${round}\n`);
   commit(`round ${round}`);
+} else if (mode === 'good-exit1') {
+  write('src/answer.txt', 'ok\n');
+  commit('good but failing exit');
+  process.exit(1);
+} else if (mode === 'good-then-hang') {
+  write('src/answer.txt', 'ok\n');
+  commit('good then hang');
+  setTimeout(() => {}, 600_000);
+} else if (mode === 'env-probe') {
+  write('src/answer.txt', 'ok\n');
+  write('src/env.txt', JSON.stringify({ secret: process.env.SECRET_TOKEN ?? null }));
+  commit('env probe');
 } else if (mode === 'quota') {
   console.log('Error: usage limit reached, try again later');
   process.exit(1);

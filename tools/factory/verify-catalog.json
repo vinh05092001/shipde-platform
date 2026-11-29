@@ -1,0 +1,36 @@
+{
+  "description": "Verify steps a work item may name. Commands live here, in a protected path, never in the work item. kind node-test requires a node:test summary with every test passing and none skipped.",
+  "steps": {
+    "lint": { "command": "pnpm", "args": ["lint"], "kind": "exit" },
+    "typecheck": { "command": "pnpm", "args": ["typecheck"], "kind": "exit" },
+    "format-check": { "command": "pnpm", "args": ["format:check"], "kind": "exit" },
+    "factory-tests": { "command": "pnpm", "args": ["test:factory"], "kind": "node-test" },
+    "api-branches-unit": {
+      "command": "pnpm",
+      "args": [
+        "exec",
+        "tsx",
+        "--tsconfig",
+        "tsconfig.json",
+        "--test",
+        "src/branches/branches.unit.spec.ts"
+      ],
+      "cwd": "apps/api",
+      "kind": "node-test"
+    },
+    "web-carrier-catalog-interactions": {
+      "command": "node",
+      "args": [
+        "node_modules/@playwright/test/cli.js",
+        "test",
+        "-c",
+        "playwright.interactions.config.ts",
+        "carrier-catalog.interactions.spec.ts",
+        "--workers=1",
+        "--retries=0"
+      ],
+      "cwd": "apps/web",
+      "kind": "exit"
+    }
+  }
+}

@@ -52,19 +52,19 @@ export function validateWorkItem(item) {
     });
   }
 
+  // Verify steps are names from the trusted catalog (tools/factory/verify-catalog.json);
+  // a work item never carries its own commands.
   if (!Array.isArray(item.verify) || item.verify.length === 0) {
-    errors.push('verify must list at least one command');
+    errors.push('verify must list at least one catalog step');
   } else {
     item.verify.forEach((v, i) => {
-      if (
-        !v ||
-        typeof v.name !== 'string' ||
-        typeof v.command !== 'string' ||
-        !Array.isArray(v.args)
-      )
-        errors.push(`verify[${i}] needs name, command and args`);
+      if (typeof v !== 'string' || !/^[a-z0-9][a-z0-9:-]*$/.test(v))
+        errors.push(`verify[${i}] must be a catalog step name`);
     });
   }
+
+  if (typeof item.source !== 'string' || !item.source.startsWith('docs/product-spec/'))
+    errors.push('source must be a spec path under docs/product-spec/');
 
   if (!item.writer || typeof item.writer.adapter !== 'string')
     errors.push('writer.adapter is required');

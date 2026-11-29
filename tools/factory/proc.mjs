@@ -1,6 +1,18 @@
-// Run a child process with a wall-time limit and stop its whole tree.
+// Run a child process with a wall-time limit and prove its whole tree stopped.
+//
+// On Windows the command runs inside a Job Object (tools/factory/job-host.ps1):
+// the tree is terminated on timeout, leftover descendants are terminated when
+// the root exits, and the receipt reports how many processes remain in the job.
+// Elsewhere the command runs in its own process group, which is killed.
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import path from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+
+const JOB_HOST = path.join(path.dirname(fileURLToPath(import.meta.url)), 'job-host.ps1');
+// Time the host itself may take beyond the command's limit (Add-Type compile, teardown).
+const HOST_GRACE_MS = 60_000;
 
 export function isAlive(pid) {
   if (!Number.isInteger(pid) || pid <= 0) return false;
@@ -12,79 +24,166 @@ export function isAlive(pid) {
   }
 }
 
-/** Kill a process and its descendants. Windows needs taskkill /T; POSIX uses the process group. */
-export function killTree(pid) {
-  if (!isAlive(pid)) return;
-  if (process.platform === 'win32') {
-    spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], {
-      windowsHide: true,
-      stdio: 'ignore',
-    });
-  } else {
+/** Quote one argument the way CommandLineToArgvW reads it back. */
+export function quoteWindowsArg(arg) {
+  const s = String(arg);
+  if (s !== '' && !/[\s"]/.test(s)) return s;
+  let out = '"';
+  let slashes = 0;
+  for (const ch of s) {
+    if (ch === '\\') {
+      slashes += 1;
+    } else if (ch === '"') {
+      out += '\\'.repeat(slashes * 2 + 1) + '"';
+      slashes = 0;
+    } else {
+      out += '\\'.repeat(slashes) + ch;
+      slashes = 0;
+    }
+  }
+  return out + '\\'.repeat(slashes * 2) + '"';
+}
+
+function killGroup(pid) {
+  try {
+    process.kill(-pid, 'SIGKILL');
+  } catch {
     try {
-      process.kill(-pid, 'SIGKILL');
+      process.kill(pid, 'SIGKILL');
     } catch {
-      // The group may already be gone; fall back to the single process.
-      try {
-        process.kill(pid, 'SIGKILL');
-      } catch {
-        // Already exited.
-      }
+      // Already exited.
     }
   }
 }
 
-function waitUntilGone(pid, ms) {
-  const end = Date.now() + ms;
-  while (Date.now() < end) {
-    if (!isAlive(pid)) return true;
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
-  }
-  return !isAlive(pid);
+/**
+ * @returns {Promise<{ exitCode: number|null, timedOut: boolean, stoppedVerified: boolean,
+ *   wallTimeMs: number, pid: number|null, peakJobMemoryMb: number|null, error?: string }>}
+ * stdout and stderr go to logFile.
+ */
+export function runWithTimeout(command, args, { cwd, env, timeoutMs, logFile, stdinText }) {
+  return process.platform === 'win32'
+    ? runInJob(command, args, { cwd, env, timeoutMs, logFile, stdinText })
+    : runInGroup(command, args, { cwd, env, timeoutMs, logFile, stdinText });
 }
 
 /**
- * @returns {Promise<{ exitCode: number|null, signal: string|null, timedOut: boolean,
- *   stoppedVerified: boolean, wallTimeMs: number, pid: number }>}
- * Output goes to logFile so nothing is lost and nothing is printed to the runner's console.
+ * CreateProcess only appends .exe, so `pnpm` (a .cmd shim) is not found by
+ * name. Resolve bare names through PATH and PATHEXT first.
  */
-export function runWithTimeout(command, args, { cwd, env, timeoutMs, logFile, stdinText }) {
+export function resolveWindowsCommand(command, env) {
+  if (path.isAbsolute(command) || /[\\/]/.test(command) || path.extname(command)) return command;
+  const dirs = String(env.PATH ?? env.Path ?? '')
+    .split(';')
+    .filter(Boolean);
+  const exts = String(env.PATHEXT ?? '.COM;.EXE;.BAT;.CMD')
+    .split(';')
+    .filter(Boolean);
+  for (const dir of dirs) {
+    for (const ext of exts) {
+      const candidate = path.join(dir, command + ext.toLowerCase());
+      if (fs.existsSync(candidate)) return candidate;
+    }
+  }
+  return command;
+}
+
+function runInJob(command, args, { cwd, env, timeoutMs, logFile, stdinText }) {
+  const started = Date.now();
+  command = resolveWindowsCommand(command, env);
+  const tag = randomUUID();
+  const specPath = `${logFile}.${tag}.spec.json`;
+  const receiptPath = `${logFile}.${tag}.receipt.json`;
+  fs.writeFileSync(
+    specPath,
+    JSON.stringify({
+      fileName: command,
+      arguments: args.map(quoteWindowsArg).join(' '),
+      cwd,
+      timeoutMs,
+      receiptPath,
+    })
+  );
+  const out = fs.openSync(logFile, 'a');
+  const host = spawn(
+    'powershell.exe',
+    [
+      '-NoProfile',
+      '-NonInteractive',
+      '-ExecutionPolicy',
+      'Bypass',
+      '-File',
+      JOB_HOST,
+      '-Spec',
+      specPath,
+    ],
+    { cwd, env, stdio: ['pipe', out, out], windowsHide: true }
+  );
+  host.stdin.end(stdinText ?? '');
+  return new Promise((resolve) => {
+    let hostKilled = false;
+    // If the host itself hangs, killing it closes the job handle, which kills the tree.
+    const guard = setTimeout(() => {
+      hostKilled = true;
+      spawnSync('taskkill', ['/PID', String(host.pid), '/T', '/F'], {
+        windowsHide: true,
+        stdio: 'ignore',
+      });
+    }, timeoutMs + HOST_GRACE_MS);
+    host.on('exit', () => {
+      clearTimeout(guard);
+      fs.closeSync(out);
+      let receipt = null;
+      try {
+        receipt = JSON.parse(fs.readFileSync(receiptPath, 'utf8'));
+      } catch {
+        receipt = null;
+      }
+      fs.rmSync(specPath, { force: true });
+      fs.rmSync(receiptPath, { force: true });
+      resolve({
+        exitCode: receipt ? receipt.exitCode : null,
+        timedOut: receipt ? receipt.timedOut : hostKilled,
+        stoppedVerified: Boolean(receipt && receipt.activeAfter === 0),
+        wallTimeMs: Date.now() - started,
+        pid: receipt ? receipt.pid : null,
+        peakJobMemoryMb: receipt ? receipt.peakJobMemoryMb : null,
+        ...(receipt && receipt.error ? { error: receipt.error } : {}),
+        ...(receipt ? {} : { error: hostKilled ? 'JOB_HOST_HUNG' : 'JOB_HOST_NO_RECEIPT' }),
+      });
+    });
+  });
+}
+
+function runInGroup(command, args, { cwd, env, timeoutMs, logFile, stdinText }) {
   const started = Date.now();
   const out = fs.openSync(logFile, 'a');
-  const child = spawn(command, args, {
-    cwd,
-    env,
-    stdio: ['pipe', out, out],
-    windowsHide: true,
-    detached: process.platform !== 'win32',
-    shell: false,
-  });
-  if (stdinText !== undefined) child.stdin.end(stdinText);
-  else child.stdin.end();
-
+  const child = spawn(command, args, { cwd, env, stdio: ['pipe', out, out], detached: true });
+  child.stdin.end(stdinText ?? '');
   return new Promise((resolve) => {
     let timedOut = false;
+    let done = false;
     const timer = setTimeout(() => {
       timedOut = true;
-      killTree(child.pid);
+      killGroup(child.pid);
     }, timeoutMs);
-    let done = false;
-    const finish = (exitCode, signal) => {
+    const finish = (exitCode, error) => {
       if (done) return;
       done = true;
       clearTimeout(timer);
       fs.closeSync(out);
-      const stoppedVerified = waitUntilGone(child.pid, 5000);
+      killGroup(child.pid);
       resolve({
         exitCode,
-        signal,
         timedOut,
-        stoppedVerified,
+        stoppedVerified: !isAlive(child.pid),
         wallTimeMs: Date.now() - started,
         pid: child.pid,
+        peakJobMemoryMb: null,
+        ...(error ? { error } : {}),
       });
     };
-    child.on('error', () => finish(null, 'SPAWN_ERROR'));
-    child.on('exit', (code, signal) => finish(code, signal));
+    child.on('error', (err) => finish(null, `SPAWN_ERROR: ${err.message}`));
+    child.on('exit', (code) => finish(code));
   });
 }

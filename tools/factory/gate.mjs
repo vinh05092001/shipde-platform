@@ -69,10 +69,29 @@ export function parseTestCounts(text) {
   };
 }
 
+/** Commit and working-tree fingerprint; any change during verification is drift. */
+export function treeState(workdir) {
+  return {
+    head: git(workdir, ['rev-parse', 'HEAD']).trim(),
+    status: git(workdir, ['status', '--porcelain', '--untracked-files=all']),
+  };
+}
+
 /**
- * @returns {Promise<{ ok: boolean, failures: string[], changes, verify: object[] }>}
+ * @param {object} o
+ * @param {object[]} o.steps   verify steps resolved from the trusted catalog
+ * @param {object} o.env       environment for verify commands (already filtered)
+ * @returns {Promise<{ ok: boolean, failures: string[], changes, verify: object[], verifyWallMs: number }>}
  */
-export async function runGate({ workdir, item, protectedPatterns, logDir, timeoutMs = 600_000 }) {
+export async function runGate({
+  workdir,
+  item,
+  steps,
+  env,
+  protectedPatterns,
+  logDir,
+  timeoutMs = 600_000,
+}) {
   const failures = [];
   const changes = collectChanges(workdir, item.baseSha);
   if (changes.paths.length === 0) failures.push('NO_CHANGES: the writer changed nothing');
@@ -89,31 +108,54 @@ export async function runGate({ workdir, item, protectedPatterns, logDir, timeou
   if (status) failures.push('DIRTY_TREE: uncommitted or untracked files remain');
 
   const verify = [];
+  const verifyStarted = Date.now();
   if (failures.length === 0) {
     fs.mkdirSync(logDir, { recursive: true });
-    for (const [i, step] of item.verify.entries()) {
+    for (const [i, step] of steps.entries()) {
       const logFile = path.join(logDir, `verify-${i}-${step.name.replace(/[^\w.-]/g, '_')}.log`);
+      const before = treeState(workdir);
       const r = await runWithTimeout(step.command, step.args, {
         cwd: path.join(workdir, step.cwd || '.'),
-        env: process.env,
+        env,
         timeoutMs,
         logFile,
       });
+      const after = treeState(workdir);
       const counts = parseTestCounts(fs.readFileSync(logFile, 'utf8'));
-      const record = {
+      verify.push({
         name: step.name,
+        kind: step.kind,
         exitCode: r.exitCode,
         timedOut: r.timedOut,
+        stoppedVerified: r.stoppedVerified,
+        wallTimeMs: r.wallTimeMs,
+        peakJobMemoryMb: r.peakJobMemoryMb,
+        head: before.head,
         counts,
         logFile,
-      };
-      verify.push(record);
+      });
+      if (!r.stoppedVerified) failures.push(`VERIFY_STOP_UNVERIFIED: ${step.name}`);
       if (r.timedOut) failures.push(`VERIFY_TIMEOUT: ${step.name}`);
       else if (r.exitCode !== 0) failures.push(`VERIFY_FAILED: ${step.name} exit ${r.exitCode}`);
-      if (counts && counts.tests === 0) failures.push(`VERIFY_NO_TESTS: ${step.name} ran 0 tests`);
-      if (counts && (counts.skipped || counts.todo || counts.cancelled))
-        failures.push(`VERIFY_SKIPPED: ${step.name} skipped, todo or cancelled tests`);
+      if (before.head !== after.head || before.status !== after.status)
+        failures.push(`VERIFY_DRIFT: ${step.name} changed the commit or the working tree`);
+      if (step.kind === 'node-test') {
+        if (!counts) failures.push(`VERIFY_NO_COUNTS: ${step.name} printed no test summary`);
+        else {
+          if (counts.tests === 0) failures.push(`VERIFY_NO_TESTS: ${step.name} ran 0 tests`);
+          if (counts.fail !== 0 || counts.pass !== counts.tests)
+            failures.push(`VERIFY_COUNTS: ${step.name} pass ${counts.pass}/${counts.tests}`);
+          if (counts.skipped || counts.todo || counts.cancelled)
+            failures.push(`VERIFY_SKIPPED: ${step.name} skipped, todo or cancelled tests`);
+        }
+      }
     }
   }
-  return { ok: failures.length === 0, failures, changes, verify };
+  return {
+    ok: failures.length === 0,
+    failures,
+    changes,
+    verify,
+    verifyWallMs: Date.now() - verifyStarted,
+  };
 }

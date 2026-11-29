@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 // Mini AI Factory runner, v1.
 //
-// One writer at a time. For a work item it: validates the item, claims it,
-// prepares an isolated worktree at the item's base, calls the writer adapter
-// with a short brief, runs the local gate, and repairs at most
-// budget.repairRounds times. Every round is appended to telemetry.jsonl.
-// v1 never pushes, opens a pull request or merges: publication is out of scope
-// and the final state is VERIFIED_LOCAL at best.
+// One writer at a time on the whole machine. For a work item it: validates the
+// item, checks its spec source exists at the base, claims the item and the
+// single writer slot, prepares or re-checks an isolated worktree, calls the
+// writer adapter with a short brief, runs the local gate with steps from the
+// trusted verify catalog, and repairs at most budget.repairRounds times.
+// Every round is appended to .factory/telemetry.jsonl.
+// v1 never pushes, opens a pull request or merges: the best final state is
+// VERIFIED_LOCAL.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -14,7 +16,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { validateWorkItem } from './workitem.mjs';
-import { runGate } from './gate.mjs';
+import { runGate, treeState } from './gate.mjs';
 import { runWithTimeout } from './proc.mjs';
 import {
   appendJsonl,
@@ -29,6 +31,7 @@ import {
 } from './state.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
+export const WRITER_SLOT = 'WRITER-SLOT';
 
 export const Status = Object.freeze({
   RUNNING: 'RUNNING',
@@ -36,12 +39,59 @@ export const Status = Object.freeze({
   BLOCKED_REPAIR: 'BLOCKED_REPAIR',
   BLOCKED_QUOTA: 'BLOCKED_QUOTA',
   BLOCKED_INVALID: 'BLOCKED_INVALID',
+  BLOCKED_WORKTREE: 'BLOCKED_WORKTREE',
   BLOCKED_STOP_UNVERIFIED: 'BLOCKED_STOP_UNVERIFIED',
+  CLAIMED_ELSEWHERE: 'CLAIMED_ELSEWHERE',
+  WRITER_SLOT_BUSY: 'WRITER_SLOT_BUSY',
   INTERRUPTED: 'INTERRUPTED',
 });
 
+// Variables a writer or verify step may inherit. Everything else, including
+// tokens and credentials in the runner's own environment, is dropped.
+export const ENV_ALLOWLIST = [
+  'PATH',
+  'Path',
+  'PATHEXT',
+  'SystemRoot',
+  'SYSTEMROOT',
+  'windir',
+  'ComSpec',
+  'TEMP',
+  'TMP',
+  'HOME',
+  'USERPROFILE',
+  'HOMEDRIVE',
+  'HOMEPATH',
+  'APPDATA',
+  'LOCALAPPDATA',
+  'ProgramData',
+  'ProgramFiles',
+  'ProgramFiles(x86)',
+  'NUMBER_OF_PROCESSORS',
+  'PROCESSOR_ARCHITECTURE',
+  'OS',
+  'LANG',
+  'TERM',
+  'CI',
+];
+
+export function buildEnv(source, extra = {}) {
+  const env = {};
+  for (const key of ENV_ALLOWLIST) if (source[key] !== undefined) env[key] = source[key];
+  return { ...env, ...extra };
+}
+
 function git(cwd, args) {
   return execFileSync('git', args, { cwd, encoding: 'utf8', windowsHide: true }).trim();
+}
+
+function gitOk(cwd, args) {
+  try {
+    execFileSync('git', args, { cwd, stdio: 'ignore', windowsHide: true });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Replace {name} placeholders in adapter arguments. */
@@ -49,9 +99,9 @@ export function fillArgs(args, values) {
   return args.map((a) => a.replace(/\{(\w+)\}/g, (_, k) => (k in values ? values[k] : `{${k}}`)));
 }
 
-export function buildBrief(item, previousFailures) {
+export function buildBrief(item, steps, previousFailures) {
   const lines = [
-    `Work item ${item.id} (${item.risk}). Base commit ${item.baseSha}.`,
+    `Work item ${item.id} (${item.risk}). Base commit ${item.baseSha}. Spec: ${item.source}`,
     `Goal: ${item.goal}`,
     '',
     'Acceptance criteria:',
@@ -59,7 +109,7 @@ export function buildBrief(item, previousFailures) {
     '',
     `Change only these paths: ${item.allowedPaths.join(', ')}`,
     'Verification the runner will run after you stop:',
-    ...item.verify.map((v) => `- ${v.name}: ${[v.command, ...v.args].join(' ')}`),
+    ...steps.map((s) => `- ${s.name}: ${[s.command, ...s.args].join(' ')}`),
     '',
     'Rules: finish with your changes committed in this worktree and a clean git status.',
     'Do not push, open a pull request, change tests under tests/holdout, or edit lint, CI or hook configuration.',
@@ -75,34 +125,75 @@ export function buildBrief(item, previousFailures) {
   return lines.join('\n') + '\n';
 }
 
-function ensureWorktree(repoRoot, item) {
+/** Steps from the trusted catalog; unknown names make the item invalid. */
+export function resolveSteps(item, catalog) {
+  const missing = item.verify.filter((name) => !catalog.steps?.[name]);
+  if (missing.length) return { error: `verify steps not in the catalog: ${missing.join(', ')}` };
+  return { steps: item.verify.map((name) => ({ name, ...catalog.steps[name] })) };
+}
+
+/**
+ * Create the item's worktree, or check an existing one is the same item at a
+ * descendant of the base with no uncommitted work, so it is never reused blind.
+ */
+function prepareWorktree(repoRoot, item, workdirOverride) {
   const slug = item.id.toLowerCase();
-  const workdir = path.join(repoRoot, '.worktrees', `factory-${slug}`);
-  if (!fs.existsSync(workdir)) {
+  const workdir = workdirOverride ?? path.join(repoRoot, '.worktrees', `factory-${slug}`);
+  if (!workdirOverride && !fs.existsSync(workdir)) {
     git(repoRoot, ['worktree', 'add', '-b', `factory/${slug}`, workdir, item.baseSha]);
+    return { workdir };
   }
-  return workdir;
+  if (!workdirOverride) {
+    const branch = git(workdir, ['rev-parse', '--abbrev-ref', 'HEAD']);
+    if (branch !== `factory/${slug}`)
+      return { error: `worktree ${workdir} is on ${branch}, expected factory/${slug}` };
+  }
+  if (!gitOk(workdir, ['merge-base', '--is-ancestor', item.baseSha, 'HEAD']))
+    return { error: `worktree HEAD does not descend from base ${item.baseSha}` };
+  const { status } = treeState(workdir);
+  if (status.trim())
+    return { error: 'worktree has uncommitted work; it is kept and not reused automatically' };
+  return { workdir };
+}
+
+function sampleFreeMemory() {
+  const samples = [os.freemem()];
+  const timer = setInterval(() => samples.push(os.freemem()), 1000);
+  return () => {
+    clearInterval(timer);
+    samples.push(os.freemem());
+    return { minFreeMemMb: Math.round(Math.min(...samples) / 1048576), samples: samples.length };
+  };
 }
 
 /**
  * Run one work item to a terminal status.
  * @param {object} o
- * @param {string} o.repoRoot   repository the runner and its rules live in
- * @param {object} o.item       validated work item
- * @param {object} o.adapters   adapter name -> { command, args, quotaPattern? }
+ * @param {string} o.repoRoot          repository the runner and its rules live in
+ * @param {object} o.item              work item
+ * @param {object} o.adapters          adapter name -> { verified, command, args, env?, quotaPattern?, briefOnStdin? }
+ * @param {object} o.catalog           trusted verify catalog
  * @param {string[]} o.protectedPatterns
- * @param {string} [o.workdir]  override (tests); otherwise a worktree is created
+ * @param {string} [o.workdir]         override (tests); otherwise a worktree is created
  */
 export async function runItem({
   repoRoot,
   item,
   adapters,
+  catalog,
   protectedPatterns,
   workdir,
+  env = process.env,
   now = Date.now,
 }) {
+  const itemStarted = Date.now();
   const invalid = validateWorkItem(item);
   if (invalid.length) return { status: Status.BLOCKED_INVALID, reasons: invalid };
+  if (!gitOk(repoRoot, ['cat-file', '-e', `${item.baseSha}:${item.source}`]))
+    return {
+      status: Status.BLOCKED_INVALID,
+      reasons: [`source ${item.source} does not exist at ${item.baseSha}`],
+    };
   const adapter = adapters[item.writer.adapter];
   if (!adapter)
     return { status: Status.BLOCKED_INVALID, reasons: [`unknown adapter ${item.writer.adapter}`] };
@@ -111,54 +202,73 @@ export async function runItem({
       status: Status.BLOCKED_INVALID,
       reasons: [`adapter ${item.writer.adapter} has not been verified by a pilot run`],
     };
+  const resolved = resolveSteps(item, catalog);
+  if (resolved.error) return { status: Status.BLOCKED_INVALID, reasons: [resolved.error] };
+  const { steps } = resolved;
 
   const runId = randomUUID();
   const held = claim(repoRoot, item.id, { runId });
-  if (!held.ok) return { status: 'CLAIMED_ELSEWHERE', holder: held.holder };
+  if (!held.ok) return { status: Status.CLAIMED_ELSEWHERE, holder: held.holder };
+  const slot = claim(repoRoot, WRITER_SLOT, { runId });
+  if (!slot.ok) {
+    release(repoRoot, item.id, runId);
+    return { status: Status.WRITER_SLOT_BUSY, holder: slot.holder };
+  }
 
   const dir = itemDir(repoRoot, item.id);
   const telemetryFile = path.join(stateDir(repoRoot), 'telemetry.jsonl');
   const previous = readCheckpoint(repoRoot, item.id);
   const attempt = (previous?.attempt ?? 0) + 1;
   let result = { status: Status.BLOCKED_REPAIR, failures: [] };
+  let keepClaims = false;
+  let wd = null;
   try {
-    const wd = workdir ?? ensureWorktree(repoRoot, item);
+    const prepared = prepareWorktree(repoRoot, item, workdir);
+    if (prepared.error) {
+      result = { status: Status.BLOCKED_WORKTREE, failures: [prepared.error] };
+      return result;
+    }
+    wd = prepared.workdir;
+    const childEnv = buildEnv(env);
     let failures = [];
     for (let round = 0; round <= item.budget.repairRounds; round += 1) {
+      const roundStarted = Date.now();
+      const start = treeState(wd);
       writeCheckpoint(repoRoot, item.id, {
         id: item.id,
         runId,
-        pid: process.pid,
+        owner: { pid: process.pid, host: os.hostname() },
         attempt,
         round,
         workdir: wd,
         baseSha: item.baseSha,
+        headSha: start.head,
         status: Status.RUNNING,
         lastFailures: failures,
       });
       const roundDir = path.join(dir, `attempt-${attempt}`, `round-${round}`);
       fs.mkdirSync(roundDir, { recursive: true });
       const briefFile = path.join(roundDir, 'brief.md');
-      fs.writeFileSync(briefFile, buildBrief(item, failures), 'utf8');
+      fs.writeFileSync(briefFile, buildBrief(item, steps, failures), 'utf8');
       const writerLog = path.join(roundDir, 'writer.log');
-      const minFreeStart = os.freemem();
 
+      const stopSampling = sampleFreeMemory();
       const w = await runWithTimeout(
         adapter.command,
         fillArgs(adapter.args, { briefFile, workdir: wd, profile: item.writer.profile ?? '' }),
         {
           cwd: wd,
-          env: {
-            ...process.env,
+          env: buildEnv(env, {
             ...(adapter.env ?? {}),
             FACTORY_ITEM_ID: item.id,
             FACTORY_ALLOWED_PATHS: JSON.stringify(item.allowedPaths),
-          },
+          }),
           timeoutMs: item.budget.wallMinutes * 60_000,
           logFile: writerLog,
           stdinText: adapter.briefOnStdin ? fs.readFileSync(briefFile, 'utf8') : undefined,
         }
       );
+      const writerMemory = stopSampling();
       const writerText = fs.readFileSync(writerLog, 'utf8');
       const record = {
         at: new Date(now()).toISOString(),
@@ -171,18 +281,27 @@ export async function runItem({
         writerExitCode: w.exitCode,
         writerTimedOut: w.timedOut,
         writerStopVerified: w.stoppedVerified,
-        wallTimeMs: w.wallTimeMs,
-        minFreeMemMb: Math.round(Math.min(minFreeStart, os.freemem()) / 1048576),
+        writerError: w.error ?? null,
+        writerWallMs: w.wallTimeMs,
+        writerPeakJobMemoryMb: w.peakJobMemoryMb,
+        minFreeMemMb: writerMemory.minFreeMemMb,
+        freeMemSamples: writerMemory.samples,
         tokens: 'UNKNOWN',
-        founderMinutes: 0,
+        founderMinutes: 'UNKNOWN',
       };
 
       if (!w.stoppedVerified) {
+        // A writer that may still be running owns the worktree; keep the claims.
+        keepClaims = true;
         result = {
           status: Status.BLOCKED_STOP_UNVERIFIED,
-          failures: [`writer pid ${w.pid} still alive`],
+          failures: [`writer stop not proven (${w.error ?? 'processes remain'})`],
         };
-        appendJsonl(telemetryFile, { ...record, status: result.status });
+        appendJsonl(telemetryFile, {
+          ...record,
+          roundWallMs: Date.now() - roundStarted,
+          status: result.status,
+        });
         break;
       }
       if (adapter.quotaPattern && new RegExp(adapter.quotaPattern, 'i').test(writerText)) {
@@ -191,58 +310,91 @@ export async function runItem({
           retryAt: 'UNKNOWN',
           failures: ['quota pattern matched'],
         };
-        appendJsonl(telemetryFile, { ...record, status: result.status });
+        appendJsonl(telemetryFile, {
+          ...record,
+          roundWallMs: Date.now() - roundStarted,
+          status: result.status,
+        });
         break;
       }
 
-      const gate = await runGate({
-        workdir: wd,
-        item,
-        protectedPatterns,
-        logDir: path.join(roundDir, 'gate'),
-        timeoutMs: item.budget.wallMinutes * 60_000,
-      });
-      const sha = git(wd, ['rev-parse', 'HEAD']);
+      // The writer's own outcome decides first: a failed or timed-out writer
+      // never reaches VERIFIED_LOCAL, whatever the files look like.
+      const writerFailures = [];
+      if (w.error) writerFailures.push(`WRITER_ERROR: ${w.error}`);
+      if (w.timedOut) writerFailures.push('WRITER_TIMEOUT: killed at the wall-time budget');
+      else if (w.exitCode !== 0) writerFailures.push(`WRITER_EXIT: ${w.exitCode}`);
+
+      const sha = treeState(wd).head;
+      const gate =
+        writerFailures.length === 0
+          ? await runGate({
+              workdir: wd,
+              item,
+              steps,
+              env: childEnv,
+              protectedPatterns,
+              logDir: path.join(roundDir, 'gate'),
+              timeoutMs: item.budget.wallMinutes * 60_000,
+            })
+          : { ok: false, failures: [], verify: [], verifyWallMs: 0 };
+      const endHead = treeState(wd).head;
+      const roundFailures = [...writerFailures, ...gate.failures];
+      if (endHead !== sha) roundFailures.push('HEAD_MOVED: the commit changed during the gate');
+      const ok = roundFailures.length === 0 && gate.ok;
       appendJsonl(telemetryFile, {
         ...record,
         sha,
         gateOk: gate.ok,
-        gateFailures: gate.failures,
-        verify: gate.verify.map(({ name, exitCode, counts }) => ({ name, exitCode, counts })),
-        firstPass: gate.ok && round === 0,
+        gateFailures: roundFailures,
+        verify: gate.verify.map(({ name, exitCode, counts, wallTimeMs, peakJobMemoryMb }) => ({
+          name,
+          exitCode,
+          counts,
+          wallTimeMs,
+          peakJobMemoryMb,
+        })),
+        verifyWallMs: gate.verifyWallMs,
+        roundWallMs: Date.now() - roundStarted,
+        firstPass: ok && round === 0,
         repairRounds: round,
-        status: gate.ok ? Status.VERIFIED_LOCAL : 'GATE_FAILED',
+        status: ok ? Status.VERIFIED_LOCAL : 'ROUND_FAILED',
       });
-      if (gate.ok) {
+      if (ok) {
         result = { status: Status.VERIFIED_LOCAL, sha, repairRounds: round };
         break;
       }
-      failures = gate.failures;
+      failures = roundFailures;
       result = { status: Status.BLOCKED_REPAIR, failures, sha };
     }
+    return result;
+  } finally {
     writeCheckpoint(repoRoot, item.id, {
       id: item.id,
       runId,
+      owner: { pid: process.pid, host: os.hostname() },
       attempt,
       workdir: wd,
       baseSha: item.baseSha,
+      headSha: wd ? treeState(wd).head : null,
+      itemWallMs: Date.now() - itemStarted,
       ...result,
       published: false,
     });
-    return result;
-  } finally {
-    release(repoRoot, item.id, runId);
+    if (!keepClaims) {
+      release(repoRoot, WRITER_SLOT, runId);
+      release(repoRoot, item.id, runId);
+    }
   }
 }
 
-function loadAdapters(repoRoot) {
-  return readJson(path.join(repoRoot, 'tools', 'factory', 'adapters.json'), {});
+function loadJson(name) {
+  return readJson(path.join(HERE, name), {});
 }
 
 async function main(argv) {
   const [cmd, arg] = argv;
   const repoRoot = git(process.cwd(), ['rev-parse', '--show-toplevel']);
-  const policy = readJson(path.join(HERE, 'protected-paths.json'));
   if (cmd === 'reconcile') {
     console.log(JSON.stringify(reconcileClaims(repoRoot), null, 2));
     return 0;
@@ -257,8 +409,9 @@ async function main(argv) {
     const result = await runItem({
       repoRoot,
       item,
-      adapters: loadAdapters(repoRoot),
-      protectedPatterns: policy.protected,
+      adapters: loadJson('adapters.json'),
+      catalog: loadJson('verify-catalog.json'),
+      protectedPatterns: loadJson('protected-paths.json').protected,
     });
     console.log(JSON.stringify(result, null, 2));
     return result.status === Status.VERIFIED_LOCAL ? 0 : 1;

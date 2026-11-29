@@ -70,17 +70,31 @@ export function release(root, id, runId) {
   return true;
 }
 
+function runIdsWithUnprovenStop(root) {
+  const items = path.join(stateDir(root), 'items');
+  const ids = new Set();
+  if (!fs.existsSync(items)) return ids;
+  for (const id of fs.readdirSync(items)) {
+    const cp = readCheckpoint(root, id);
+    if (cp && cp.status === 'BLOCKED_STOP_UNVERIFIED' && cp.runId) ids.add(cp.runId);
+  }
+  return ids;
+}
+
 /**
- * After a restart: a claim whose owner process is gone is stale. Record the
- * interrupted attempt on the checkpoint and free the claim, so the item can be
- * resumed from its last checkpoint. A claim without a readable owner is kept;
- * it may be mid-write by a live runner.
+ * After a restart. A claim is freed only when all of these hold: its owner file
+ * is readable, the owner process is gone, the item's checkpoint (if any) names
+ * the same run, and that run is not one whose writer stop was never proven.
+ * Freed items with a RUNNING checkpoint are marked INTERRUPTED so they resume
+ * from their checkpoint. Anything else is kept for a person to look at.
  *
- * @returns {{ id, action: 'KEPT_LIVE' | 'KEPT_UNREADABLE' | 'FREED_STALE', owner }[]}
+ * @returns {{ id, action: string, owner }[]} action is FREED_STALE or one of
+ *   KEPT_LIVE, KEPT_UNREADABLE, KEPT_RUN_MISMATCH, KEPT_STOP_UNVERIFIED
  */
 export function reconcileClaims(root, { alive = isAlive, now = Date.now() } = {}) {
   const base = path.join(stateDir(root), 'claims');
   if (!fs.existsSync(base)) return [];
+  const unproven = runIdsWithUnprovenStop(root);
   const results = [];
   for (const id of fs.readdirSync(base)) {
     const dir = path.join(base, id);
@@ -93,7 +107,15 @@ export function reconcileClaims(root, { alive = isAlive, now = Date.now() } = {}
       results.push({ id, action: 'KEPT_LIVE', owner });
       continue;
     }
+    if (unproven.has(owner.runId)) {
+      results.push({ id, action: 'KEPT_STOP_UNVERIFIED', owner });
+      continue;
+    }
     const cp = readCheckpoint(root, id);
+    if (cp && cp.runId && cp.runId !== owner.runId) {
+      results.push({ id, action: 'KEPT_RUN_MISMATCH', owner });
+      continue;
+    }
     if (cp && cp.status === 'RUNNING') {
       writeCheckpoint(root, id, {
         ...cp,
