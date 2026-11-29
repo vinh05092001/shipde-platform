@@ -117,11 +117,21 @@ export function buildBrief(item, steps, previousFailures, commitByRunner = false
     `Work item ${item.id} (${item.risk}). Base commit ${item.baseSha}. Spec: ${item.source}`,
     `Goal: ${item.goal}`,
     '',
+    ...(item.targetHints?.length
+      ? [
+          'Target hints (navigation only; start with these files and symbols):',
+          ...item.targetHints.map(
+            ({ path, symbol, note }) => '- ' + path + ' :: ' + symbol + ' — ' + note
+          ),
+          '',
+        ]
+      : []),
     'Acceptance criteria:',
     ...item.acceptanceCriteria.map((ac) => `- ${ac.id}: ${ac.text}`),
     '',
     `Change only these paths: ${item.allowedPaths.join(', ')}`,
     'Verification the runner will run after you stop:',
+    'Do not run the full test suite yourself. Use focused checks if needed; the runner will verify after you stop.',
     ...steps.map((s) => `- ${s.name}: ${[s.command, ...s.args].join(' ')}`),
     '',
     commitByRunner

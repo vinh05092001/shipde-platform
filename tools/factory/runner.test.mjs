@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildEnv, runItem, Status, WRITER_SLOT } from './runner.mjs';
+import { buildBrief, buildEnv, runItem, Status, WRITER_SLOT } from './runner.mjs';
 import { claim, readCheckpoint, reconcileClaims, writeCheckpoint } from './state.mjs';
 import { validateWorkItem } from './workitem.mjs';
 
@@ -976,3 +976,30 @@ for (const [mode, failure] of [
     }
   });
 }
+
+test('optional target hints put navigation before acceptance without changing scope', () => {
+  const wi = item('a'.repeat(40), {
+    targetHints: [{ path: 'src/answer.txt', symbol: 'answer', note: 'Read the current value.' }],
+  });
+  assert.deepEqual(validateWorkItem(wi), []);
+  const text = buildBrief(wi, [], []);
+  assert.match(text, /src\/answer\.txt :: answer/);
+  assert.ok(text.indexOf('Read the current value.') < text.indexOf('Acceptance criteria:'));
+  assert.match(text, /Change only these paths: src\/\*\*/);
+  assert.match(text, /Do not run the full test suite/);
+  assert.doesNotMatch(buildBrief(item('a'.repeat(40)), [], []), /Target hints/);
+});
+
+test('target hints reject traversal, multiline text, unbounded entries and extra fields', () => {
+  const hint = { path: 'src/answer.txt', symbol: 'answer', note: 'Read.' };
+  for (const targetHints of [
+    [{ ...hint, path: '../answer.txt' }],
+    [{ ...hint, path: 'C:/answer.txt' }],
+    [{ ...hint, note: 'Line one\nLine two' }],
+    [{ ...hint, note: 'x'.repeat(181) }],
+    [{ ...hint, command: 'unexpected' }],
+    Array(7).fill(hint),
+  ]) {
+    assert.match(validateWorkItem(item('a'.repeat(40), { targetHints })).join(' '), /targetHints/);
+  }
+});
