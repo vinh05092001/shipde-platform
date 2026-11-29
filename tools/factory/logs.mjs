@@ -21,6 +21,7 @@ function runSystemTool(parts, args) {
   return spawnSync(exe, args, { encoding: 'utf8', windowsHide: true });
 }
 const POWERSHELL = ['WindowsPowerShell', 'v1.0', 'powershell.exe'];
+const BUILTIN_ADMINISTRATORS_SID = 'S-1-5-32-544';
 
 const PATTERNS = [
   /\bsk-[A-Za-z0-9_-]{20,}/g,
@@ -216,8 +217,8 @@ export function aclEntries(dir, { run = runSystemTool } = {}) {
 
 // The SID comes from the Windows identity API, not from `whoami`: in Git Bash
 // a POSIX whoami without /user comes first on PATH.
-function currentUserSid() {
-  const r = runSystemTool(POWERSHELL, [
+function currentUserSid(run) {
+  const r = run(POWERSHELL, [
     '-NoProfile',
     '-NonInteractive',
     '-Command',
@@ -236,7 +237,7 @@ function currentUserSid() {
  * writer from the runner when both run as the same user.
  * With readOnly, verify an already provisioned directory without modifying it.
  */
-export function makePrivateDir(dir, { readOnly = false } = {}) {
+export function makePrivateDir(dir, { readOnly = false, run = runSystemTool } = {}) {
   try {
     if (!readOnly) fs.mkdirSync(dir, { recursive: true });
     if (!fs.lstatSync(dir).isDirectory()) return { ok: false, reason: 'not a real directory' };
@@ -255,11 +256,11 @@ export function makePrivateDir(dir, { readOnly = false } = {}) {
       return { ok: false, reason: err.code ?? 'cannot set private directory permissions' };
     }
   }
-  const userSid = currentUserSid();
+  const userSid = currentUserSid(run);
   if (!userSid) return { ok: false, reason: 'cannot read the current user SID' };
   const allowed = new Set([userSid, 'S-1-5-18']);
   if (!readOnly) {
-    const icacls = (...args) => runSystemTool(['icacls.exe'], [dir, ...args]).status === 0;
+    const icacls = (...args) => run(['icacls.exe'], [dir, ...args]).status === 0;
     if (
       !icacls(
         '/inheritance:r',
@@ -270,12 +271,16 @@ export function makePrivateDir(dir, { readOnly = false } = {}) {
       )
     )
       return { ok: false, reason: 'icacls could not set the ACL' };
-    const before = aclEntries(dir);
+    const before = aclEntries(dir, { run });
     if (before.error) return { ok: false, reason: `cannot read the ACL back (${before.error})` };
+    // An elevated Windows process can create directories with its group as owner.
+    // Provision to the individual user and require the regular owner proof below.
+    if (before.owner === BUILTIN_ADMINISTRATORS_SID && !icacls('/setowner', '*' + userSid))
+      return { ok: false, reason: 'icacls could not set the ACL owner' };
     for (const e of before.entries)
       if (!allowed.has(e.sid)) icacls('/remove:g', `*${e.sid}`, '/remove:d', `*${e.sid}`);
   }
-  const after = aclEntries(dir);
+  const after = aclEntries(dir, { run });
   if (after.error) return { ok: false, reason: `cannot read the ACL back (${after.error})` };
   if (!allowed.has(after.owner)) return { ok: false, reason: 'unexpected ACL owner' };
   if ([...allowed].some((sid) => !after.entries.some((e) => e.sid === sid)))

@@ -204,3 +204,50 @@ test(
     }
   }
 );
+
+test(
+  'ACL provisioning normalizes the Windows Administrators owner and verifies the result',
+  { skip: process.platform !== 'win32' && 'Windows-only' },
+  () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'acl-admin-owner-'));
+    const user = 'S-1-5-21-10-20-30-1001';
+    const admin = 'S-1-5-32-544';
+    const system = 'S-1-5-18';
+    const entries = [user, system].map((sid) => ({ sid, type: 'Allow', inherited: false }));
+    try {
+      for (const [original, readOnly, updateSticks, expected] of [
+        [admin, false, true, true],
+        [admin, false, false, false],
+        [admin, true, true, false],
+        ['S-1-5-21-10-20-30-2001', false, true, false],
+      ]) {
+        let owner = original;
+        let writes = 0;
+        let ownerWrites = 0;
+        const result = makePrivateDir(dir, {
+          readOnly,
+          run(parts, args) {
+            if (parts[0] === 'icacls.exe') {
+              writes++;
+              if (args[1] === '/setowner') {
+                assert.deepEqual(args, [dir, '/setowner', '*' + user]);
+                ownerWrites++;
+                if (updateSticks) owner = user;
+              }
+              return { status: 0, stdout: '' };
+            }
+            const stdout = args.at(-1).includes('WindowsIdentity')
+              ? user
+              : JSON.stringify({ owner, protected: true, entries });
+            return { status: 0, stdout };
+          },
+        });
+        assert.equal(result.ok, expected, result.reason);
+        assert.equal(ownerWrites, original === admin && !readOnly ? 1 : 0);
+        if (readOnly) assert.equal(writes, 0);
+      }
+    } finally {
+      fs.rmdirSync(dir);
+    }
+  }
+);

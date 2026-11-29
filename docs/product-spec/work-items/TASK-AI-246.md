@@ -25,6 +25,7 @@ Give Factory Work Items read-only validation and recovery commands. Run the Fact
 | AC2 | `runner.mjs validate` checks the JSON, pinned spec source, configured adapter and trusted verify catalog before dispatch without creating a claim or launching a writer. | CLI fixtures prove invalid inputs fail and leave Factory state absent. |
 | AC3 | `runner.mjs status` reports the checkpoint for a valid ID, rejects path input and exits 1 for a missing checkpoint. | CLI fixtures cover existing, missing and invalid IDs. |
 | AC4 | ACL readback uses the system PowerShell module manifests when cmdlet autoloading is unavailable. | A Windows regression test reproduces the command-not-found diagnostic with autoloading disabled and passes with explicit imports. |
+| AC5 | Provisioning can replace the built-in Administrators owner with the current user. Read-only validation still requires an approved owner and cannot change permissions. | Windows tests cover successful and ineffective owner updates, a read-only call, and a foreign owner. |
 
 ## Limits
 
