@@ -170,6 +170,9 @@ function lockReconcile(root, alive) {
  */
 export function launchStopProven(launch, alive = isAlive) {
   if (!launch) return true;
+  // The supervisor confirmed nothing was started (the launch record could not
+  // be written, so no host was spawned).
+  if (launch.notLaunched === true) return true;
   const receipt = launch.receiptPath ? readJson(launch.receiptPath) : null;
   if (receipt && receipt.activeAfter === 0) return true;
   const started = launch.startedPath ? readJson(launch.startedPath) : null;

@@ -758,3 +758,50 @@ test('a checkpoint without a run id is not evidence for a run', () => {
     ['KEPT_RUN_MISMATCH']
   );
 });
+
+for (const phase of ['writer', 'verify']) {
+  test(`a ${phase} launch the supervisor confirms was never started releases the slot`, async () => {
+    const { runWithTimeout } = await import('./proc.mjs');
+    const runProcess = async (command, args, opts) => {
+      const isVerify = args[0] === '-e' && args[1] === ANSWER_OK;
+      if ((phase === 'verify') !== isVerify) return runWithTimeout(command, args, opts);
+      // What proc.mjs returns when the launch record cannot be written: nothing spawned.
+      opts.onLaunch({
+        launchId: 'no-launch',
+        startedPath: path.join(os.tmpdir(), `no-started-${Date.now()}.json`),
+        receiptPath: path.join(os.tmpdir(), `no-receipt-${Date.now()}.json`),
+      });
+      return {
+        exitCode: null,
+        timedOut: false,
+        stoppedVerified: true,
+        launched: false,
+        wallTimeMs: 0,
+        pid: null,
+        host: null,
+        receipt: null,
+        peakJobMemoryMb: null,
+        error: 'LAUNCH_RECORD_FAILED: simulated',
+      };
+    };
+    const repo = makeRepo();
+    const slotRoot = newSlotRoot();
+    const first = await runItem({
+      repoRoot: repo.dir,
+      item: item(repo.baseSha, once),
+      adapters: adapters('good'),
+      catalog: CATALOG,
+      protectedPatterns: PROTECTED,
+      workdir: repo.dir,
+      slotRoot,
+      runProcess,
+    });
+    assert.equal(first.status, Status.BLOCKED_REPAIR);
+    const cp = readCheckpoint(repo.dir, 'FEAT-TEST-01');
+    assert.equal(cp.claimsKept, false);
+    assert.equal(cp.launch.notLaunched, true);
+    // A new item in another checkout gets the machine slot.
+    const next = await run('good', { id: 'FEAT-TEST-02' }, { slotRoot });
+    assert.equal(next.result.status, Status.VERIFIED_LOCAL);
+  });
+}

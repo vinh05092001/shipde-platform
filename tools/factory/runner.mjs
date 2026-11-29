@@ -248,6 +248,13 @@ export async function runItem({
   // The most recent launch (writer or verify step) and its proof files. Claims
   // are released only when this launch is proven stopped.
   let lastLaunch = null;
+  // Runs a launch and records a supervisor-confirmed "nothing started" result,
+  // so it does not hold the claims. A thrown launch is not such a result.
+  const supervised = async (...args) => {
+    const r = await runProcess(...args);
+    if (r && r.launched === false && lastLaunch) lastLaunch = { ...lastLaunch, notLaunched: true };
+    return r;
+  };
   let wd = null;
   try {
     const prepared = prepareWorktree(repoRoot, item, workdir);
@@ -309,7 +316,7 @@ export async function runItem({
       let writerMemory;
       let w;
       try {
-        w = await runProcess(
+        w = await supervised(
           adapter.command,
           fillArgs(adapter.args, { briefFile, workdir: wd, profile: item.writer.profile ?? '' }),
           {
@@ -398,7 +405,7 @@ export async function runItem({
               protectedPatterns,
               logDir: path.join(roundDir, 'gate'),
               remainingMs,
-              runProcess,
+              runProcess: supervised,
               launchHooks,
             })
           : { ok: false, failures: [], verify: [], verifyWallMs: 0, stopUnverified: false };
