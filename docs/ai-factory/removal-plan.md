@@ -42,3 +42,44 @@ Real work still runs through the Controller until the operator approves the swit
 4. Decide the dashboard and controller-eval: port the few modules they use, or retire them.
 5. Add a check that fails while any file outside `tools/ai-brain` still references it.
 6. Delete `tools/ai-brain/` and `scripts/ai/control.ps1` in one commit, with the docs update.
+
+## Caller inventory at `aca59b05` (G4.1)
+
+Produced by `node tools/factory/old-harness-callers.mjs` (`--json` for every line number). It
+greps tracked files, case-insensitively and NUL-separated, for any spelling of the old roots
+(`tools/ai-brain/`, `scripts/ai/control.ps1`, and `tools/ai-dashboard/` and
+`tools/controller-eval/`, which retire with it under D7) and for the `test:brain` and
+`test:prompts` scripts. Results fall into three groups:
+
+- **runtime** (code, config, workflows): 27 files;
+- **instructions** (`AGENTS.md`, `CLAUDE.md`, Markdown under `10-ai-collaboration/`, READMEs, at any depth): 24
+  files, because an agent reading them would be sent to a missing file;
+- **archive** (history, audits, evidence, data files such as the delivery register): 91 files, not
+  blocking.
+
+`--host` adds Windows scheduled tasks; only the task path and state are printed, never action
+arguments, and a failed query is an error, not "none". One task matches:
+`ShipDeShipDe-AA-Snapshot` (Ready), which runs `tools/ai-brain/aa-snapshot.js` from
+`.worktrees/p-run-main`.
+
+`--check` exits 1 while any runtime or instructions reference, matching task or failed host
+query remains. The file scan cannot see the host: without `--host` it says so, and the deletion
+needs a clean `--check --host` on the factory machine as well as green CI. The scan always covers
+the whole repository, whichever subdirectory it starts from, and an explicit `--host` that cannot
+run (not Windows, no `SystemRoot`, query error) fails the check; CI on Linux uses repo-only
+`--check`.
+
+| Group | Runtime callers | Planned step |
+| --- | --- | --- |
+| CI and gates | `.github/workflows/ai-brain-tests.yml` (`test:brain`), `current-application.yml` (`test:prompts`, i.e. controller-eval), `feature-contract-gate.yml` (`control.ps1 -Action Test`), `package.json`, `scripts/ai/check-no-hardcode.mjs` and its allowlist and baseline, `.gitleaks.toml`, `docs/product-spec/scripts/pr_contract_policy.json`, `validate_pr_contract.py` (reads `tools/ai-brain/data/tool-manifest.json`), `validate_docs.py`, `tools/ai-guard/test/verify-trivy.test.js` | `test:factory` runs beside `test:brain` first (Codex slice). Retarget the hardcode guard, move the tool-manifest read, remove `control.ps1` and `test:prompts` from the gates. |
+| Controller entry scripts | `scripts/ai/goal-resume.ps1`, `hermes-chat.ps1`, `install-control-shortcut.ps1`, `schedule-task.ps1`, `start-work-item.ps1` | Retire with the Controller, or point at `tools/factory`. |
+| Isolation scripts | `scripts/ai/isolation/New-WorkerUser.ps1`, `Remove-WorkerIsolation.ps1` | Comments name an ai-brain test as the extraction contract; move that test or drop the coupling. |
+| Dashboard launchers (D7) | `DASHBOARD.html`, `open-dashboard.bat`, `scripts/ai/start-ai-dashboard.ps1` | Retire with the dashboard. |
+| Context pack | `tools/repomix/proof.js`, `tools/repomix/run.sh` | Port `context-pack` or retire the proof. |
+| Manifests and ignores | `tools/ecosystem-manifest.json`, `.gitignore`, `.prettierignore` | Remove the entries in the deletion commit. |
+| Instructions | `AGENTS.md`, `docs/product-spec/AGENTS.md`, `scripts/ai/README.md`, `scripts/ai/agy-pool/README.md`, `docs/product-spec/README.md`, and 19 Markdown files under `10-ai-collaboration/` | Point at `tools/factory` or mark the passage historical. |
+| Scheduled task (host) | `ShipDeShipDe-AA-Snapshot` | Disable or delete before the folder goes; the operator owns host tasks. |
+
+`tools/ai-brain/jev.js` and `combo-jev-select.js` have no callers outside the retired set. Inside
+it they are loaded by `cli/commands.js:324`, `orchestrate.js:56`,
+`orchestrate/candidate-select.js:11,15`, `routing.js:29` and tests, so they go with the folder.
