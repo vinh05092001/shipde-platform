@@ -1,0 +1,48 @@
+name: Factory protected paths
+
+# A factory writer branch (factory/*) must not change holdout tests, workflows,
+# gate configs, dependency manifests or the factory itself. The rule and the
+# checker are read from the base commit, so the writer cannot edit them.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+jobs:
+  protected-paths:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out the trusted base
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Fetch the pull request head
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: git fetch --no-tags origin "$HEAD_SHA"
+      - name: Fail when a factory branch touches a protected path
+        env:
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ ! -f tools/factory/protected-paths.mjs ]; then
+            echo "Base has no factory checker yet; nothing to enforce."
+            exit 0
+          fi
+          prefix="$(node -e "console.log(require('./tools/factory/protected-paths.json').writerBranchPrefix)")"
+          case "$HEAD_REF" in
+            "$prefix"*) ;;
+            *) echo "Not a factory writer branch ($HEAD_REF); skipping."; exit 0 ;;
+          esac
+          node tools/factory/protected-paths.mjs --base "$BASE_SHA" --head "$HEAD_SHA" \
+            --policy tools/factory/protected-paths.json
