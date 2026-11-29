@@ -905,10 +905,36 @@ test('tokens and the upstream model come from the CLI JSON, otherwise UNKNOWN', 
     input: 120,
     output: 30,
     cacheRead: 800,
-    cacheWrite: 0,
+    cacheWrite: 'UNKNOWN',
   });
   assert.equal(parsed.telemetry[0].upstreamModel, 'fake-model-1');
   const noParser = await run('json-usage', once);
   assert.equal(noParser.telemetry[0].tokens, 'UNKNOWN');
   assert.equal(noParser.telemetry[0].upstreamModel, 'UNKNOWN');
 });
+
+for (const deniedRoot of ['state', 'slot']) {
+  test(
+    'unproven ' + deniedRoot + ' isolation blocks before reconcile, claim or launch',
+    async () => {
+      const { dir, baseSha } = makeRepo();
+      const slotRoot = newSlotRoot();
+      const deniedPath = path.join(deniedRoot === 'state' ? dir : slotRoot, '.factory');
+      const result = await runItem({
+        repoRoot: dir,
+        item: item(baseSha),
+        adapters: adapters('ok'),
+        catalog: CATALOG,
+        protectedPatterns: PROTECTED,
+        slotRoot,
+        reconcile: true,
+        isolate: (root) => ({ ok: root !== deniedPath, reason: 'fixture denied' }),
+        runProcess: () => assert.fail('must not dispatch'),
+      });
+      assert.equal(result.status, Status.BLOCKED_ISOLATION);
+      assert.deepEqual(result.reasons, [deniedRoot + ' directory: fixture denied']);
+      assert.equal(fs.existsSync(path.join(dir, '.factory')), false);
+      assert.equal(fs.existsSync(path.join(slotRoot, '.factory')), false);
+    }
+  );
+}

@@ -28,7 +28,8 @@ export async function checkAdapter(
   const reasons = [];
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), `contract-${name}-`));
   const acl = makePrivateDir(dir);
-  if (!acl.ok) return { adapter: name, ok: false, version: null, reasons: [`isolation: ${acl.reason}`] };
+  if (!acl.ok)
+    return { adapter: name, ok: false, version: null, reasons: [`isolation: ${acl.reason}`] };
   const versionLog = path.join(dir, 'version.log');
   const v = await runWithTimeout(adapter.command, adapter.versionArgs ?? ['--version'], {
     cwd,
@@ -36,7 +37,9 @@ export async function checkAdapter(
     timeoutMs: 60_000,
     logFile: versionLog,
   });
-  const versionText = fs.existsSync(versionLog) ? fs.readFileSync(versionLog, 'utf8').trim() : '';
+  const versionText = v.stdoutTail?.trim() ?? '';
+  if (v.streamDrained !== true || v.stdoutTruncated !== false)
+    reasons.push('version check: output not drained');
   if (!v.stoppedVerified) reasons.push('version check: stop not proven');
   if (v.exitCode !== 0)
     reasons.push(`version check: exit ${v.exitCode}${v.error ? ` (${v.error})` : ''}`);
@@ -56,15 +59,16 @@ export async function checkAdapter(
       stdinText: 'Reply with the single word: ok\n',
     });
     const usage = parseUsage(r.stdoutTail ?? '', adapter.usageParser, {
-      truncated: r.stdoutTruncated !== false,
+      truncated: r.streamDrained !== true || r.stdoutTruncated !== false,
     });
     const usageOk = !adapter.usageParser || usage.tokens !== 'UNKNOWN';
+    if (r.streamDrained !== true) reasons.push('live check: output not drained');
     if (!r.stoppedVerified) reasons.push('live check: stop not proven');
     if (r.exitCode !== 0) reasons.push(`live check: exit ${r.exitCode}`);
     if (adapter.usageParser && usage.tokens === 'UNKNOWN')
       reasons.push(`live check: ${adapter.usageParser} found no usage in the output`);
     result.live = {
-      ok: r.exitCode === 0 && r.stoppedVerified && usageOk,
+      ok: r.exitCode === 0 && r.stoppedVerified && r.streamDrained === true && usageOk,
       upstreamModel: usage.upstreamModel,
       tokens: usage.tokens,
     };

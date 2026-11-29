@@ -62,7 +62,7 @@ const STDOUT_TAIL_BYTES = 64 * 1024;
  * `stdoutTruncated` says whether that tail is incomplete.
  */
 export function createLogSink(file, { maxBytes = MAX_LOG_BYTES } = {}) {
-  const fd = fs.openSync(file, 'a');
+  const fd = fs.openSync(file, 'wx');
   const budget = Math.max(0, maxBytes - MARKER_RESERVE);
   const sources = new Map();
   let written = 0;
@@ -79,7 +79,8 @@ export function createLogSink(file, { maxBytes = MAX_LOG_BYTES } = {}) {
   const keepStdout = (text) => {
     stdoutTail += text;
     if (Buffer.byteLength(stdoutTail) > STDOUT_TAIL_BYTES) {
-      stdoutTail = stdoutTail.slice(-STDOUT_TAIL_BYTES);
+      stdoutTail = Buffer.from(stdoutTail).subarray(-STDOUT_TAIL_BYTES).toString('utf8');
+      while (Buffer.byteLength(stdoutTail) > STDOUT_TAIL_BYTES) stdoutTail = stdoutTail.slice(1);
       stdoutTruncated = true;
     }
   };
@@ -104,6 +105,11 @@ export function createLogSink(file, { maxBytes = MAX_LOG_BYTES } = {}) {
         // The tail of a line whose start was dropped: drop it and resume.
         dropped += Buffer.byteLength(line) + 1;
         s.dropping = false;
+        continue;
+      }
+      if (Buffer.byteLength(line) > budget) {
+        dropped += Buffer.byteLength(line) + 1;
+        if (name === 'stdout') stdoutTruncated = true;
         continue;
       }
       emit(name, line);
@@ -132,8 +138,10 @@ export function createLogSink(file, { maxBytes = MAX_LOG_BYTES } = {}) {
       }
       if (dropped) {
         const marker = `... [${dropped} bytes dropped by the runner at write time]\n`;
-        fs.writeSync(fd, marker);
-        written += Buffer.byteLength(marker);
+        if (written + Buffer.byteLength(marker) <= maxBytes) {
+          fs.writeSync(fd, marker);
+          written += Buffer.byteLength(marker);
+        }
       }
       fs.closeSync(fd);
       return { written, dropped, stdoutTail, stdoutTruncated };
@@ -144,7 +152,7 @@ export function createLogSink(file, { maxBytes = MAX_LOG_BYTES } = {}) {
 function aclEntries(dir) {
   const script =
     `$a = Get-Acl -LiteralPath '${dir.replace(/'/g, "''")}'; ` +
-    `[pscustomobject]@{ protected = $a.AreAccessRulesProtected; entries = @($a.Access | ForEach-Object { ` +
+    `[pscustomobject]@{ owner = $a.GetOwner([Security.Principal.SecurityIdentifier]).Value; protected = $a.AreAccessRulesProtected; entries = @($a.Access | ForEach-Object { ` +
     `[pscustomobject]@{ sid = $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value; ` +
     `type = [string]$_.AccessControlType; inherited = $_.IsInherited } }) } | ConvertTo-Json -Depth 4 -Compress`;
   const r = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
@@ -154,7 +162,11 @@ function aclEntries(dir) {
   if (r.status !== 0) return null;
   try {
     const parsed = JSON.parse(r.stdout);
-    return { protected: parsed.protected, entries: [].concat(parsed.entries ?? []) };
+    return {
+      owner: parsed.owner,
+      protected: parsed.protected,
+      entries: [].concat(parsed.entries ?? []),
+    };
   } catch {
     return null;
   }
@@ -178,10 +190,23 @@ function currentUserSid() {
  * writer from the runner when both run as the same user.
  */
 export function makePrivateDir(dir) {
-  fs.mkdirSync(dir, { recursive: true });
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    if (!fs.lstatSync(dir).isDirectory()) return { ok: false, reason: 'not a real directory' };
+  } catch (err) {
+    return { ok: false, reason: err.code ?? 'cannot prepare directory' };
+  }
   if (process.platform !== 'win32') {
-    fs.chmodSync(dir, 0o700);
-    return { ok: (fs.statSync(dir).mode & 0o077) === 0, reason: 'posix 0700' };
+    try {
+      fs.chmodSync(dir, 0o700);
+      const st = fs.lstatSync(dir);
+      return {
+        ok: st.uid === process.getuid() && (st.mode & 0o777) === 0o700,
+        reason: 'posix owner and mode 0700',
+      };
+    } catch (err) {
+      return { ok: false, reason: err.code ?? 'cannot set private directory permissions' };
+    }
   }
   const userSid = currentUserSid();
   if (!userSid) return { ok: false, reason: 'cannot read the current user SID' };
@@ -189,17 +214,31 @@ export function makePrivateDir(dir) {
   const icacls = (...args) =>
     spawnSync('icacls', [dir, ...args], { encoding: 'utf8', windowsHide: true }).status === 0;
   if (
-    !icacls('/inheritance:r', '/grant:r', `*${userSid}:(OI)(CI)F`, '/grant:r', '*S-1-5-18:(OI)(CI)F')
+    !icacls(
+      '/inheritance:r',
+      '/grant:r',
+      `*${userSid}:(OI)(CI)F`,
+      '/grant:r',
+      '*S-1-5-18:(OI)(CI)F'
+    )
   )
     return { ok: false, reason: 'icacls could not set the ACL' };
   const before = aclEntries(dir);
   if (!before) return { ok: false, reason: 'cannot read the ACL back' };
-  for (const e of before.entries) if (!allowed.has(e.sid)) icacls('/remove:g', `*${e.sid}`, '/remove:d', `*${e.sid}`);
+  for (const e of before.entries)
+    if (!allowed.has(e.sid)) icacls('/remove:g', `*${e.sid}`, '/remove:d', `*${e.sid}`);
   const after = aclEntries(dir);
   if (!after) return { ok: false, reason: 'cannot read the ACL back' };
+  if (!allowed.has(after.owner)) return { ok: false, reason: 'unexpected ACL owner' };
+  if ([...allowed].some((sid) => !after.entries.some((e) => e.sid === sid)))
+    return { ok: false, reason: 'required ACL entries are missing' };
   if (!after.protected) return { ok: false, reason: 'ACL still inherits from the parent' };
   const bad = after.entries.filter((e) => !allowed.has(e.sid) || e.type !== 'Allow' || e.inherited);
-  if (bad.length) return { ok: false, reason: `foreign or inherited entries remain: ${bad.map((e) => e.sid).join(', ')}` };
+  if (bad.length)
+    return {
+      ok: false,
+      reason: `foreign or inherited entries remain: ${bad.map((e) => e.sid).join(', ')}`,
+    };
   return { ok: true, reason: 'only the current user and SYSTEM' };
 }
 

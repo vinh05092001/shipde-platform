@@ -174,7 +174,11 @@ function runInJob(
   const streamErrors = [];
   host.stdout.on('data', (d) => sink.write('stdout', d));
   host.stderr.on('data', (d) => sink.write('stderr', d));
-  for (const [name, stream] of [['stdout', host.stdout], ['stderr', host.stderr], ['stdin', host.stdin]])
+  for (const [name, stream] of [
+    ['stdout', host.stdout],
+    ['stderr', host.stderr],
+    ['stdin', host.stdin],
+  ])
     stream.on('error', (err) => streamErrors.push(`${name}: ${err.message}`));
   safely(onSpawn, { hostPid: host.pid });
   host.stdin.end(stdinText ?? '');
@@ -254,7 +258,11 @@ function runInGroup(command, args, { cwd, env, timeoutMs, logFile, stdinText }) 
   child.stdout.on('data', (d) => sink.write('stdout', d));
   child.stderr.on('data', (d) => sink.write('stderr', d));
   const streamErrors = [];
-  for (const [name, stream] of [['stdout', child.stdout], ['stderr', child.stderr], ['stdin', child.stdin]])
+  for (const [name, stream] of [
+    ['stdout', child.stdout],
+    ['stderr', child.stderr],
+    ['stdin', child.stdin],
+  ])
     stream.on('error', (err) => streamErrors.push(`${name}: ${err.message}`));
   child.stdin.end(stdinText ?? '');
   return new Promise((resolve) => {

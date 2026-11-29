@@ -6,7 +6,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { findProtected, globToRegExp, normalisePath } from './protected-paths.mjs';
 import { runWithTimeout } from './proc.mjs';
-import { sanitiseLogFile } from './logs.mjs';
 
 function git(cwd, args) {
   return execFileSync('git', args, { cwd, encoding: 'utf8', windowsHide: true });
@@ -194,7 +193,7 @@ export async function runGate({
         break;
       }
       const after = treeState(workdir);
-      const text = fs.existsSync(logFile) ? sanitiseLogFile(logFile) : '';
+      const text = fs.existsSync(logFile) ? fs.readFileSync(logFile, 'utf8') : '';
       const stepFailures = [];
       const counts = checkCounts(step, text, stepFailures);
       verify.push({

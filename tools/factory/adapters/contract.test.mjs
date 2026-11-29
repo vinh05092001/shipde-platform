@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseUsage } from '../usage.mjs';
 import { checkAdapter } from './contract.mjs';
 
 const FAKE = path.join(
@@ -41,4 +42,24 @@ test('the live check reads usage with the declared parser, or fails', async () =
   });
   assert.equal(bad.ok, false);
   assert.ok(bad.reasons.some((x) => x.includes('found no usage')));
+});
+
+test('a failed version check skips the requested live call', async () => {
+  const r = await checkAdapter('fake', fake('no-version'), { live: true });
+  assert.equal(r.ok, false);
+  assert.deepEqual(r.live, { ok: false, skipped: 'version check failed' });
+});
+
+test('usage requires a complete final record with both main counts', () => {
+  const parse = (record, options) => parseUsage(JSON.stringify(record), 'json-usage', options);
+  for (const usage of [{}, { input_tokens: 0 }, { input_tokens: 1, output_tokens: -1 }])
+    assert.equal(parse({ usage }).tokens, 'UNKNOWN');
+  const usage = { input_tokens: 0, output_tokens: 0 };
+  assert.equal(parse({ usage }, { truncated: true }).tokens, 'UNKNOWN');
+  assert.deepEqual(parse({ usage }).tokens, {
+    input: 0,
+    output: 0,
+    cacheRead: 'UNKNOWN',
+    cacheWrite: 'UNKNOWN',
+  });
 });

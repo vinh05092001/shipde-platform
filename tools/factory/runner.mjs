@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { validateWorkItem } from './workitem.mjs';
 import { runGate, treeState } from './gate.mjs';
 import { runWithTimeout } from './proc.mjs';
-import { makePrivateDir, sanitiseLogFile } from './logs.mjs';
+import { makePrivateDir } from './logs.mjs';
 import { parseUsage } from './usage.mjs';
 
 // Risk levels that need the top model tier (POLICY.md, D6).
@@ -201,6 +201,7 @@ export async function runItem({
   slotRoot = defaultSlotRoot(env),
   runProcess = runWithTimeout,
   isolate = makePrivateDir,
+  reconcile = false,
 }) {
   const itemStarted = Date.now();
   const deadline = itemStarted + item?.budget?.wallMinutes * 60_000;
@@ -239,16 +240,9 @@ export async function runItem({
     };
 
   const runId = randomUUID();
-  // Isolation first: the state and slot directories must be proven private
-  // before any claim, brief or log is written. Otherwise nothing runs.
-  for (const [label, dir] of [
-    ['state', stateDir(repoRoot)],
-    ['slot', stateDir(slotRoot)],
-  ]) {
-    const acl = isolate(dir);
-    if (!acl.ok)
-      return { status: Status.BLOCKED_ISOLATION, reasons: [`${label} directory: ${acl.reason}`] };
-  }
+  const isolationFailure = checkIsolation(repoRoot, slotRoot, isolate);
+  if (isolationFailure) return isolationFailure;
+  if (reconcile) reconcileRoots(repoRoot, slotRoot);
   const held = claim(repoRoot, item.id, { runId });
   if (!held.ok) return { status: Status.CLAIMED_ELSEWHERE, holder: held.holder };
   // The slot records which repository and item own it, so a reconcile from any
@@ -361,9 +355,9 @@ export async function runItem({
         // Stop sampling even when the launch throws, or the timer keeps the process alive.
         writerMemory = stopSampling();
       }
-      const writerText = fs.existsSync(writerLog) ? sanitiseLogFile(writerLog) : '';
+      const writerText = fs.existsSync(writerLog) ? fs.readFileSync(writerLog, 'utf8') : '';
       const usage = parseUsage(w.stdoutTail ?? '', adapter.usageParser, {
-        truncated: w.stdoutTruncated !== false,
+        truncated: w.streamDrained !== true || w.stdoutTruncated !== false,
       });
       const record = {
         at: new Date(now()).toISOString(),
@@ -504,6 +498,22 @@ export async function runItem({
   }
 }
 
+function checkIsolation(repoRoot, slotRoot, isolate = makePrivateDir) {
+  for (const [label, dir] of [
+    ['state', stateDir(repoRoot)],
+    ['slot', stateDir(slotRoot)],
+  ]) {
+    const acl = isolate(dir);
+    if (!acl.ok)
+      return { status: Status.BLOCKED_ISOLATION, reasons: [label + ' directory: ' + acl.reason] };
+  }
+  return null;
+}
+
+function reconcileRoots(repoRoot, slotRoot) {
+  return [...reconcileClaims(repoRoot), ...reconcileClaims(slotRoot, { checkpointRoot: repoRoot })];
+}
+
 function loadJson(name) {
   return readJson(path.join(HERE, name), {});
 }
@@ -512,12 +522,10 @@ async function main(argv) {
   const [cmd, arg] = argv;
   const repoRoot = git(process.cwd(), ['rev-parse', '--show-toplevel']);
   if (cmd === 'reconcile') {
-    const results = [
-      ...reconcileClaims(repoRoot),
-      ...reconcileClaims(defaultSlotRoot(), { checkpointRoot: repoRoot }),
-    ];
-    console.log(JSON.stringify(results, null, 2));
-    return 0;
+    const slotRoot = defaultSlotRoot();
+    const failure = checkIsolation(repoRoot, slotRoot);
+    console.log(JSON.stringify(failure ?? reconcileRoots(repoRoot, slotRoot), null, 2));
+    return failure ? 1 : 0;
   }
   if (cmd === 'status') {
     console.log(JSON.stringify(readCheckpoint(repoRoot, arg), null, 2));
@@ -525,11 +533,10 @@ async function main(argv) {
   }
   if (cmd === 'run') {
     const item = readJson(path.resolve(arg));
-    reconcileClaims(repoRoot);
-    reconcileClaims(defaultSlotRoot(), { checkpointRoot: repoRoot });
     const result = await runItem({
       repoRoot,
       item,
+      reconcile: true,
       adapters: loadJson('adapters.json'),
       catalog: loadJson('verify-catalog.json'),
       protectedPatterns: loadJson('protected-paths.json').protected,
