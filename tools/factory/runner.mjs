@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { validateWorkItem } from './workitem.mjs';
 import { runGate, treeState } from './gate.mjs';
 import { runWithTimeout } from './proc.mjs';
-import { sanitiseLogFile } from './logs.mjs';
+import { makePrivateDir, sanitiseLogFile } from './logs.mjs';
 import { parseUsage } from './usage.mjs';
 
 // Risk levels that need the top model tier (POLICY.md, D6).
@@ -251,6 +251,8 @@ export async function runItem({
   }
 
   const dir = itemDir(repoRoot, item.id);
+  // Logs, briefs and receipts live here: only this user and SYSTEM may read them.
+  const privateState = makePrivateDir(stateDir(repoRoot));
   const telemetryFile = path.join(stateDir(repoRoot), 'telemetry.jsonl');
   const previous = readCheckpoint(repoRoot, item.id);
   const attempt = (previous?.attempt ?? 0) + 1;
@@ -370,6 +372,7 @@ export async function runItem({
         tokens: usage.tokens,
         upstreamModel: usage.upstreamModel,
         adapterTier: adapter.tier ?? null,
+        privateState,
         founderMinutes: 'UNKNOWN',
       };
 

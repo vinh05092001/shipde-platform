@@ -77,7 +77,8 @@ export function createLogSink(file, { maxBytes = MAX_LOG_BYTES } = {}) {
     end() {
       if (pending) emit(redact(pending));
       pending = '';
-      if (dropped) fs.writeSync(fd, `\n... [${dropped} bytes dropped by the runner at write time]\n`);
+      if (dropped)
+        fs.writeSync(fd, `\n... [${dropped} bytes dropped by the runner at write time]\n`);
       fs.closeSync(fd);
       return { written, dropped };
     },

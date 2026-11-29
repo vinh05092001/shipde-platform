@@ -29,3 +29,39 @@ test('large logs keep their head and tail', () => {
   assert.ok(out.endsWith('TAIL'));
   assert.match(out, /bytes dropped by the runner/);
 });
+
+test('the sink redacts and caps output while it streams', async () => {
+  const { createLogSink } = await import('./logs.mjs');
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const file = path.join(os.tmpdir(), `sink-${Date.now()}.log`);
+  const sink = createLogSink(file, { maxBytes: 200 });
+  // A secret split across two chunks is still redacted.
+  sink.write(Buffer.from('start key sk-' + 'a'.repeat(15)));
+  sink.write(Buffer.from('b'.repeat(15) + ' end\n'));
+  for (let i = 0; i < 50; i += 1) sink.write(Buffer.from(`line ${i} ${'x'.repeat(20)}\n`));
+  const { written, dropped } = sink.end();
+  const text = fs.readFileSync(file, 'utf8');
+  assert.match(text, /\[REDACTED\]/);
+  assert.doesNotMatch(text, /sk-a{15}b{15}/);
+  assert.ok(written <= 200);
+  assert.ok(dropped > 0);
+  assert.match(text, /bytes dropped by the runner at write time/);
+});
+
+test(
+  'the state directory is private to this user',
+  { skip: process.platform !== 'win32' && 'icacls is Windows-only' },
+  async () => {
+    const { makePrivateDir } = await import('./logs.mjs');
+    const { spawnSync } = await import('node:child_process');
+    const os = await import('node:os');
+    const path = await import('node:path');
+    const dir = path.join(os.tmpdir(), `private-${Date.now()}`);
+    assert.equal(makePrivateDir(dir), true);
+    const acl = spawnSync('icacls', [dir], { encoding: 'utf8' }).stdout;
+    assert.doesNotMatch(acl, /Authenticated Users|BUILTIN\\Users|Everyone/i);
+    assert.match(acl, new RegExp(process.env.USERNAME, 'i'));
+  }
+);
