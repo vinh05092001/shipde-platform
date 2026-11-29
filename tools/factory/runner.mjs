@@ -21,6 +21,7 @@ import { commitWriterChanges, runGate, treeState } from './gate.mjs';
 import { runWithTimeout } from './proc.mjs';
 import { makePrivateDir, MAX_LOG_BYTES } from './logs.mjs';
 import { parseUsage } from './usage.mjs';
+import { fillArgs, materializeArgs } from './model-choice.mjs';
 
 // Risk levels that need the top model tier (POLICY.md, D6).
 const TOP_TIER_RISKS = new Set(['L3', 'L4']);
@@ -117,10 +118,7 @@ function gitOk(cwd, args) {
   }
 }
 
-/** Replace {name} placeholders in adapter arguments. */
-export function fillArgs(args, values) {
-  return args.map((a) => a.replace(/\{(\w+)\}/g, (_, k) => (k in values ? values[k] : `{${k}}`)));
-}
+export { fillArgs };
 
 export function buildBrief(item, steps, previousFailures, commitByRunner = false) {
   const lines = [
@@ -191,7 +189,7 @@ function prepareWorktree(repoRoot, item, workdirOverride) {
   return { workdir };
 }
 
-function admitItem(repoRoot, item, adapters, catalog) {
+function admitItem(repoRoot, item, adapters, catalog, modelTiers) {
   const invalid = validateWorkItem(item);
   if (invalid.length) return { status: Status.BLOCKED_INVALID, reasons: invalid };
   if (!gitOk(repoRoot, ['cat-file', '-e', `${item.baseSha}:${item.source}`]))
@@ -214,6 +212,11 @@ function admitItem(repoRoot, item, adapters, catalog) {
         `risk ${item.risk} needs a top-tier writer; ${item.writer.adapter} is ${adapter.tier ?? 'untiered'}`,
       ],
     };
+  const planned = materializeArgs(item.writer.adapter, adapter, {
+    tiers: modelTiers,
+    risk: item.risk,
+  });
+  if (planned.error) return { status: Status.BLOCKED_INVALID, reasons: [planned.error] };
   const resolved = resolveSteps(item, catalog);
   if (resolved.error) return { status: Status.BLOCKED_INVALID, reasons: [resolved.error] };
   const required = catalog.requiredByRisk?.[item.risk] ?? [];
@@ -223,7 +226,7 @@ function admitItem(repoRoot, item, adapters, catalog) {
       status: Status.BLOCKED_INVALID,
       reasons: [`risk ${item.risk} requires verify steps: ${missingRequired.join(', ')}`],
     };
-  return { adapter, steps: resolved.steps };
+  return { adapter, steps: resolved.steps, step: planned.choice };
 }
 
 function sampleFreeMemory() {
@@ -245,6 +248,7 @@ function sampleFreeMemory() {
  * @param {object} o.catalog           trusted verify catalog
  * @param {string[]} o.protectedPatterns
  * @param {string} [o.workdir]         override (tests); otherwise a worktree is created
+ * @param {object} [o.modelTiers]      parsed model-tiers.json, for adapters whose args use {model}/{effort}
  */
 export async function runItem({
   repoRoot,
@@ -260,13 +264,14 @@ export async function runItem({
   isolate = makePrivateDir,
   reconcile = false,
   profileRoot,
+  modelTiers = {},
 }) {
   const itemStarted = Date.now();
   const deadline = itemStarted + item?.budget?.wallMinutes * 60_000;
   const remainingMs = () => deadline - Date.now();
-  const admission = admitItem(repoRoot, item, adapters, catalog);
+  const admission = admitItem(repoRoot, item, adapters, catalog, modelTiers);
   if (admission.status) return admission;
-  const { adapter, steps } = admission;
+  const { adapter, steps, step } = admission;
 
   const writerProfile = item.writerProfile ?? null;
   const profile = writerProfile ? checkCodexProfile(writerProfile, profileRoot) : null;
@@ -314,6 +319,17 @@ export async function runItem({
     return r;
   };
   let wd = null;
+  // The same builder the adapter contract check uses, so no placeholder is ever sent.
+  const writerArgs = (values) => {
+    const built = materializeArgs(item.writer.adapter, adapter, {
+      tiers: modelTiers,
+      risk: item.risk,
+      values,
+      prefix: writerProfile ? CODEX_PROFILE_ARGS : [],
+    });
+    if (built.error) throw new Error(built.error);
+    return built.args;
+  };
   try {
     const prepared = prepareWorktree(repoRoot, item, workdir);
     if (prepared.error) {
@@ -388,7 +404,7 @@ export async function runItem({
       try {
         w = await supervised(
           adapter.command,
-          fillArgs(writerProfile ? [...CODEX_PROFILE_ARGS, ...adapter.args] : adapter.args, {
+          writerArgs({
             briefFile,
             workdir: wd,
             profile: writerProfile ?? item.writer.profile ?? '',
@@ -440,6 +456,8 @@ export async function runItem({
         minFreeMemMb: writerMemory.minFreeMemMb,
         freeMemSamples: writerMemory.samples,
         tokens: usage.tokens,
+        requestedModel: step?.model ?? null,
+        requestedEffort: step?.effort ?? null,
         upstreamModel: usage.upstreamModel,
         adapterTier: adapter.tier ?? null,
         founderMinutes: 'UNKNOWN',
@@ -639,8 +657,9 @@ async function main(argv) {
     const item = readJson(path.resolve(arg));
     const adapters = loadJson('adapters.json');
     const catalog = loadJson('verify-catalog.json');
+    const modelTiers = loadJson('model-tiers.json');
     if (cmd === 'validate') {
-      const admission = admitItem(repoRoot, item, adapters, catalog);
+      const admission = admitItem(repoRoot, item, adapters, catalog, modelTiers);
       const result = admission.status ? admission : { status: 'VALID_ITEM', id: item.id };
       console.log(JSON.stringify(result, null, 2));
       return admission.status ? 1 : 0;
@@ -651,6 +670,7 @@ async function main(argv) {
       reconcile: true,
       adapters,
       catalog,
+      modelTiers,
       protectedPatterns: loadJson('protected-paths.json').protected,
     });
     console.log(JSON.stringify(result, null, 2));

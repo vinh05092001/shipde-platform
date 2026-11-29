@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseUsage } from '../usage.mjs';
+import fs from 'node:fs';
 import { checkAdapter } from './contract.mjs';
 
 const FAKE = path.join(
@@ -113,4 +114,34 @@ test('the Codex live contract rejects an otherwise valid receipt when the log wa
   );
   assert.equal(result.ok, false);
   assert.equal(result.live.tokens, 'UNKNOWN');
+});
+
+const real = (file) =>
+  JSON.parse(
+    fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', file), 'utf8')
+  );
+
+test('the live check sends the real adapter argv with the risk level model, never a placeholder', async () => {
+  const adapters = real('adapters.json');
+  const tiers = real('model-tiers.json');
+  for (const [name, mode] of [
+    ['claude', 'ok'],
+    ['codex', 'codex-jsonl'],
+  ]) {
+    // The real argv shape, run by the fake CLI instead of the real one: no quota is used.
+    const shaped = fake(mode, {
+      args: [FAKE, ...adapters[name].args],
+      usageParser: adapters[name].usageParser,
+    });
+    const r = await checkAdapter(name, shaped, { live: true, tiers, risk: 'L2' });
+    assert.equal(r.ok, true, name + ' ' + JSON.stringify(r));
+    assert.equal(r.live.requestedModel, tiers.adapters[name].risks.L2.model);
+    assert.equal(r.live.requestedEffort, tiers.adapters[name].risks.L2.effort);
+    if (name === 'claude') assert.equal(r.live.upstreamModel, tiers.adapters.claude.risks.L2.model);
+
+    const noRisk = await checkAdapter(name, shaped, { live: true, tiers });
+    assert.equal(noRisk.ok, false);
+    assert.deepEqual(noRisk.live, { ok: false, skipped: 'argv not built' });
+    assert.match(noRisk.reasons.join(' '), /unknown risk level/);
+  }
 });

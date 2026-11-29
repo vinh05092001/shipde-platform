@@ -1,0 +1,55 @@
+{
+  "description": "Model and effort per risk level for writer adapters, passed to the CLI on every round. L3 and L4 must use the adapter's top step (POLICY.md, D6). There is no automatic escalation. Model ids and effort values were read from the installed CLIs on 2026-11-29: codex-cli 0.167.1 (~/.codex/models_cache.json; effort via -c model_reasoning_effort) and Claude Code 2.1.332 (--model, --effort). A model listed here is not proof the account can call it.",
+  "adapters": {
+    "codex": {
+      "efforts": ["low", "medium", "high", "xhigh", "max", "ultra"],
+      "top": {
+        "model": "gpt-6.2-sol",
+        "effort": "high"
+      },
+      "risks": {
+        "L1": {
+          "model": "gpt-6.2-astra",
+          "effort": "low"
+        },
+        "L2": {
+          "model": "gpt-6.2-sol",
+          "effort": "medium"
+        },
+        "L3": {
+          "model": "gpt-6.2-sol",
+          "effort": "high"
+        },
+        "L4": {
+          "model": "gpt-6.2-sol",
+          "effort": "high"
+        }
+      }
+    },
+    "claude": {
+      "efforts": ["low", "medium", "high", "xhigh", "max"],
+      "top": {
+        "model": "claude-opus-5-5",
+        "effort": "high"
+      },
+      "risks": {
+        "L1": {
+          "model": "claude-sonnet-5-5",
+          "effort": "low"
+        },
+        "L2": {
+          "model": "claude-sonnet-5-5",
+          "effort": "medium"
+        },
+        "L3": {
+          "model": "claude-opus-5-5",
+          "effort": "high"
+        },
+        "L4": {
+          "model": "claude-opus-5-5",
+          "effort": "high"
+        }
+      }
+    }
+  }
+}

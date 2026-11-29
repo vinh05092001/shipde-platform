@@ -57,6 +57,9 @@ function makeRepo() {
   return { dir, baseSha: git('rev-parse', 'HEAD') };
 }
 
+// Hosted Windows Job Object startup can make ordinary repair fixtures take over a minute.
+const fixtureWallMinutes = 4;
+
 function item(baseSha, overrides = {}) {
   return {
     id: 'FEAT-TEST-01',
@@ -68,7 +71,7 @@ function item(baseSha, overrides = {}) {
     acceptanceCriteria: [{ id: 'AC-1', text: 'src/answer.txt contains ok' }],
     verify: ['answer-is-ok'],
     writer: { adapter: 'fake' },
-    budget: { wallMinutes: 1, repairRounds: 2 },
+    budget: { wallMinutes: fixtureWallMinutes, repairRounds: 2 },
     ...overrides,
   };
 }
@@ -110,11 +113,12 @@ async function run(mode, overrides, extra = {}) {
     env: extra.env ?? process.env,
     slotRoot,
     ...(extra.runProcess ? { runProcess: extra.runProcess } : {}),
+    ...(extra.modelTiers ? { modelTiers: extra.modelTiers } : {}),
   });
   return { dir: repo.dir, slotRoot, result, telemetry: readTelemetry(repo.dir) };
 }
 
-const once = { budget: { wallMinutes: 1, repairRounds: 0 } };
+const once = { budget: { wallMinutes: fixtureWallMinutes, repairRounds: 0 } };
 
 test('validate uses runner admission without creating state or launching a writer', () => {
   const { dir, baseSha } = makeRepo();
@@ -394,7 +398,7 @@ test(
       JSON.stringify({
         repoRoot: repo.dir,
         slotRoot,
-        item: item(repo.baseSha, { budget: { wallMinutes: 1, repairRounds: 0 } }),
+        item: item(repo.baseSha, { budget: { wallMinutes: fixtureWallMinutes, repairRounds: 0 } }),
         adapters: adapters('wip-then-hang'),
         catalog: CATALOG,
         protectedPatterns: PROTECTED,
@@ -663,7 +667,7 @@ test(
         slotRoot,
         item: item(repo.baseSha, {
           verify: ['hang-verify'],
-          budget: { wallMinutes: 1, repairRounds: 0 },
+          budget: { wallMinutes: fixtureWallMinutes, repairRounds: 0 },
         }),
         adapters: adapters('good'),
         catalog,
@@ -677,7 +681,7 @@ test(
       { stdio: 'ignore' }
     );
     let cp = null;
-    for (let i = 0; i < 200; i += 1) {
+    for (let i = 0; i < 600; i += 1) {
       await new Promise((r) => setTimeout(r, 100));
       cp = readCheckpoint(repo.dir, 'FEAT-TEST-01');
       if (cp && cp.phase === 'VERIFY:hang-verify' && cp.launch && cp.launch.started) break;
@@ -976,7 +980,9 @@ for (const deniedRoot of ['state', 'slot']) {
 }
 
 test('a quota phrase on a failed writer is not quota evidence by itself', async () => {
-  const { result } = await run('plain-quota', { budget: { wallMinutes: 1, repairRounds: 0 } });
+  const { result } = await run('plain-quota', {
+    budget: { wallMinutes: fixtureWallMinutes, repairRounds: 0 },
+  });
   assert.equal(result.status, Status.BLOCKED_REPAIR);
   assert.match(result.failures.join(' '), /WRITER_EXIT: 1/);
 });
@@ -994,7 +1000,10 @@ for (const [mode, failure] of [
     const repo = makeRepo();
     const { result, telemetry } = await run(
       mode,
-      { allowedPaths: ['src/**', 'tests/**'], budget: { wallMinutes: 1, repairRounds: 0 } },
+      {
+        allowedPaths: ['src/**', 'tests/**'],
+        budget: { wallMinutes: fixtureWallMinutes, repairRounds: 0 },
+      },
       { repo, adapters: config }
     );
     const head = execFileSync('git', ['rev-parse', 'HEAD'], {
@@ -1124,4 +1133,59 @@ test('the selected Codex home reaches only the writer and remains pinned after r
   assert.equal(changed.status, Status.BLOCKED_INVALID);
   assert.equal(calls.length, 2);
   assert.equal(readCheckpoint(dir, 'FEAT-TEST-01').writerProfile, 'codex-1');
+});
+
+test('every round asks for the risk level model and effort; a missing choice launches nothing', async () => {
+  const tiers = {
+    adapters: {
+      fake: {
+        efforts: ['low', 'medium'],
+        top: { model: 'm-top', effort: 'medium' },
+        risks: {
+          L1: { model: 'm-small', effort: 'low' },
+          L3: { model: 'm-small', effort: 'low' },
+        },
+      },
+    },
+  };
+  const fake = adapters('always-wrong').fake;
+  const withModel = {
+    fake: {
+      ...fake,
+      tier: 'top',
+      args: [...fake.args, '--model', '{model}', '--effort', '{effort}'],
+    },
+  };
+  const writerArgs = [];
+  const runProcess = (command, args, opts) => {
+    if (opts.logFile?.endsWith('writer.log')) writerArgs.push(args.slice(1));
+    return runWithTimeout(command, args, opts);
+  };
+  const { result, telemetry } = await run(
+    null,
+    {},
+    { adapters: withModel, modelTiers: tiers, runProcess }
+  );
+  assert.equal(result.status, Status.BLOCKED_REPAIR);
+  // Failed rounds do not change the model: there is no escalation.
+  assert.deepEqual(writerArgs, Array(3).fill(['--model', 'm-small', '--effort', 'low']));
+  assert.deepEqual(
+    telemetry.map((t) => [t.requestedModel, t.requestedEffort]),
+    Array(3).fill(['m-small', 'low'])
+  );
+
+  for (const [risk, reason] of [
+    ['L2', /no L2 model and effort/],
+    ['L3', /must use the top model/],
+  ]) {
+    writerArgs.length = 0;
+    const blocked = await run(
+      null,
+      { risk },
+      { adapters: withModel, modelTiers: tiers, runProcess }
+    );
+    assert.equal(blocked.result.status, Status.BLOCKED_INVALID, risk);
+    assert.match(blocked.result.reasons[0], reason);
+    assert.equal(writerArgs.length, 0);
+  }
 });

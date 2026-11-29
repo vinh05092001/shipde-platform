@@ -7,7 +7,7 @@
 | Work Item ID | `TASK-AI-246` |
 | Status | `READY_FOR_CODEX` |
 | Delivery order | 363 |
-| Base | `723b7d9f98670b5b6d5df19fa004ab8dbdf1e1e0` |
+| Base | `786fc139aa91ee2e38693ab98040738df2920094` |
 | Assigned author | Codex |
 | Reviewer | AGY 08, independent, exact head |
 | Branch | `feat/task-ai-246-factory-windows-ci` |
@@ -29,4 +29,4 @@ Give Factory Work Items read-only validation and recovery commands. Run the Fact
 
 ## Limits
 
-Hosted Windows results are pending until the PR runs. The legacy Markdown handoff and Controller jobs remain available during cutover.
+The first hosted Windows run proved ACL provisioning, but two repair fixtures exceeded their one-minute item budget and the job reached its 15-minute limit. Ordinary fixtures now use four minutes, explicit deadline tests keep their original budgets, and the job has 45 minutes to run the full suite. The legacy Markdown handoff and Controller jobs remain available during cutover.

@@ -41,3 +41,19 @@ Source: relayed by AGY 08 over intercom (message `1795922275151-faa3ce`).
 Recorded: the operator approved the Master Plan and decisions D1–D12 as proposed. They are
 written out in `POLICY.md`. D1 allows pushing this branch and opening its PR; merging still
 needs fully green GitHub CI.
+
+## 2026-11-29 18:39 (+07) · Model choice, and spreading Codex items across profiles
+
+Source: relayed by AGY 08 over intercom (message `1795952399311-4b34dc`). The relay is a summary, not
+the operator's words.
+
+Recorded: explicit model and effort per risk level (TASK-AI-247). Escalation is left out until the
+gate gives a structured receipt of a logical test failure. No extra MCP servers for headless Claude is a follow-up that needs a CLI preflight. The in-turn token, loop and diff-size
+cut-offs wait for telemetry from a real pilot run.
+
+Not applied: the operator also said yes to spreading Codex items across `codex-1` to `codex-5` by
+least recent use, skipping profiles in cooldown. The OpenAI Terms of Use, "Using our Services",
+forbid using the services to "circumvent any rate limits or restrictions"
+(https://openai.com/policies/row-terms-of-use/, raised by Codex). An internal decision does not
+change those terms, so D4 stays as written. It is open again only if the provider allows it, for
+example independent entitlements per account, under its own policy entry.
