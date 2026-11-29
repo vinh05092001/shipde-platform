@@ -197,17 +197,18 @@ function currentUserSid() {
  * allow entry for one of those two SIDs. Returns { ok, reason }.
  * This separates this user's files from other users; it does not separate a
  * writer from the runner when both run as the same user.
+ * With readOnly, verify an already provisioned directory without modifying it.
  */
-export function makePrivateDir(dir) {
+export function makePrivateDir(dir, { readOnly = false } = {}) {
   try {
-    fs.mkdirSync(dir, { recursive: true });
+    if (!readOnly) fs.mkdirSync(dir, { recursive: true });
     if (!fs.lstatSync(dir).isDirectory()) return { ok: false, reason: 'not a real directory' };
   } catch (err) {
     return { ok: false, reason: err.code ?? 'cannot prepare directory' };
   }
   if (process.platform !== 'win32') {
     try {
-      fs.chmodSync(dir, 0o700);
+      if (!readOnly) fs.chmodSync(dir, 0o700);
       const st = fs.lstatSync(dir);
       return {
         ok: st.uid === process.getuid() && (st.mode & 0o777) === 0o700,
@@ -220,22 +221,24 @@ export function makePrivateDir(dir) {
   const userSid = currentUserSid();
   if (!userSid) return { ok: false, reason: 'cannot read the current user SID' };
   const allowed = new Set([userSid, 'S-1-5-18']);
-  const icacls = (...args) =>
-    spawnSync('icacls', [dir, ...args], { encoding: 'utf8', windowsHide: true }).status === 0;
-  if (
-    !icacls(
-      '/inheritance:r',
-      '/grant:r',
-      `*${userSid}:(OI)(CI)F`,
-      '/grant:r',
-      '*S-1-5-18:(OI)(CI)F'
+  if (!readOnly) {
+    const icacls = (...args) =>
+      spawnSync('icacls', [dir, ...args], { encoding: 'utf8', windowsHide: true }).status === 0;
+    if (
+      !icacls(
+        '/inheritance:r',
+        '/grant:r',
+        `*${userSid}:(OI)(CI)F`,
+        '/grant:r',
+        '*S-1-5-18:(OI)(CI)F'
+      )
     )
-  )
-    return { ok: false, reason: 'icacls could not set the ACL' };
-  const before = aclEntries(dir);
-  if (!before) return { ok: false, reason: 'cannot read the ACL back' };
-  for (const e of before.entries)
-    if (!allowed.has(e.sid)) icacls('/remove:g', `*${e.sid}`, '/remove:d', `*${e.sid}`);
+      return { ok: false, reason: 'icacls could not set the ACL' };
+    const before = aclEntries(dir);
+    if (!before) return { ok: false, reason: 'cannot read the ACL back' };
+    for (const e of before.entries)
+      if (!allowed.has(e.sid)) icacls('/remove:g', `*${e.sid}`, '/remove:d', `*${e.sid}`);
+  }
   const after = aclEntries(dir);
   if (!after) return { ok: false, reason: 'cannot read the ACL back' };
   if (!allowed.has(after.owner)) return { ok: false, reason: 'unexpected ACL owner' };

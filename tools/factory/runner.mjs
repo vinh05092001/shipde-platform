@@ -15,6 +15,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { checkCodexProfile, CODEX_PROFILE_ARGS } from './codex-profiles.mjs';
 import { validateWorkItem } from './workitem.mjs';
 import { commitWriterChanges, runGate, treeState } from './gate.mjs';
 import { runWithTimeout } from './proc.mjs';
@@ -73,6 +74,7 @@ export const ENV_ALLOWLIST = [
   'TMP',
   'HOME',
   'USERPROFILE',
+  'CODEX_HOME',
   'HOMEDRIVE',
   'HOMEPATH',
   'APPDATA',
@@ -88,10 +90,18 @@ export const ENV_ALLOWLIST = [
   'CI',
 ];
 
-export function buildEnv(source, extra = {}) {
+export function buildEnv(source, extra = {}, codexHome) {
   const env = {};
-  for (const key of ENV_ALLOWLIST) if (source[key] !== undefined) env[key] = source[key];
-  return { ...env, ...extra };
+  for (const key of ENV_ALLOWLIST) {
+    if (key === 'CODEX_HOME') {
+      if (codexHome) env[key] = codexHome;
+    } else if (source[key] !== undefined) env[key] = source[key];
+  }
+  // CODEX_HOME is managed by the runner, including case-insensitive Windows keys.
+  for (const [key, value] of Object.entries(extra)) {
+    if (key.toUpperCase() !== 'CODEX_HOME') env[key] = value;
+  }
+  return env;
 }
 
 function git(cwd, args) {
@@ -214,6 +224,7 @@ export async function runItem({
   runProcess = runWithTimeout,
   isolate = makePrivateDir,
   reconcile = false,
+  profileRoot,
 }) {
   const itemStarted = Date.now();
   const deadline = itemStarted + item?.budget?.wallMinutes * 60_000;
@@ -251,12 +262,25 @@ export async function runItem({
       reasons: [`risk ${item.risk} requires verify steps: ${missingRequired.join(', ')}`],
     };
 
+  const writerProfile = item.writerProfile ?? null;
+  const profile = writerProfile ? checkCodexProfile(writerProfile, profileRoot) : null;
+  if (profile && !profile.ok)
+    return { status: Status.BLOCKED_ISOLATION, reasons: ['Codex profile: ' + profile.reason] };
+
   const runId = randomUUID();
   const isolationFailure = checkIsolation(repoRoot, slotRoot, isolate);
   if (isolationFailure) return isolationFailure;
   if (reconcile) reconcileRoots(repoRoot, slotRoot);
   const held = claim(repoRoot, item.id, { runId });
   if (!held.ok) return { status: Status.CLAIMED_ELSEWHERE, holder: held.holder };
+  const previous = readCheckpoint(repoRoot, item.id);
+  if (previous?.writerProfile && previous.writerProfile !== writerProfile) {
+    release(repoRoot, item.id, runId);
+    return {
+      status: Status.BLOCKED_INVALID,
+      reasons: ['Work Item is already pinned to a different Codex profile'],
+    };
+  }
   // The slot records which repository and item own it, so a reconcile from any
   // checkout reads the right checkpoint before freeing it.
   const slot = claim(slotRoot, WRITER_SLOT, {
@@ -270,7 +294,6 @@ export async function runItem({
 
   const dir = itemDir(repoRoot, item.id);
   const telemetryFile = path.join(stateDir(repoRoot), 'telemetry.jsonl');
-  const previous = readCheckpoint(repoRoot, item.id);
   const attempt = (previous?.attempt ?? 0) + 1;
   let result = { status: Status.BLOCKED_REPAIR, failures: [] };
   let keepClaims = false;
@@ -295,6 +318,13 @@ export async function runItem({
     const childEnv = buildEnv(env);
     let failures = [];
     for (let round = 0; round <= item.budget.repairRounds; round += 1) {
+      if (round > 0 && writerProfile && !checkCodexProfile(writerProfile, profileRoot).ok) {
+        result = {
+          status: Status.BLOCKED_ISOLATION,
+          failures: ['Codex profile ACL no longer verified'],
+        };
+        break;
+      }
       const roundStarted = Date.now();
       const start = treeState(wd);
       const running = {
@@ -307,6 +337,7 @@ export async function runItem({
         workdir: wd,
         baseSha: item.baseSha,
         headSha: start.head,
+        writerProfile,
         status: Status.RUNNING,
         lastFailures: failures,
       };
@@ -351,14 +382,22 @@ export async function runItem({
       try {
         w = await supervised(
           adapter.command,
-          fillArgs(adapter.args, { briefFile, workdir: wd, profile: item.writer.profile ?? '' }),
+          fillArgs(writerProfile ? [...CODEX_PROFILE_ARGS, ...adapter.args] : adapter.args, {
+            briefFile,
+            workdir: wd,
+            profile: writerProfile ?? item.writer.profile ?? '',
+          }),
           {
             cwd: wd,
-            env: buildEnv(env, {
-              ...(adapter.env ?? {}),
-              FACTORY_ITEM_ID: item.id,
-              FACTORY_ALLOWED_PATHS: JSON.stringify(item.allowedPaths),
-            }),
+            env: buildEnv(
+              env,
+              {
+                ...(adapter.env ?? {}),
+                FACTORY_ITEM_ID: item.id,
+                FACTORY_ALLOWED_PATHS: JSON.stringify(item.allowedPaths),
+              },
+              profile?.directory
+            ),
             timeoutMs: writerTimeout,
             logFile: writerLog,
             stdoutMaxBytes: adapter.usageParser === 'codex-jsonl' ? MAX_LOG_BYTES : undefined,
@@ -385,7 +424,7 @@ export async function runItem({
         attempt,
         round,
         adapter: item.writer.adapter,
-        profile: item.writer.profile ?? null,
+        profile: writerProfile ?? item.writer.profile ?? null,
         writerExitCode: w.exitCode,
         writerTimedOut: w.timedOut,
         writerStopVerified: w.stoppedVerified,
@@ -507,6 +546,7 @@ export async function runItem({
       workdir: wd,
       baseSha: item.baseSha,
       headSha: wd ? treeState(wd).head : null,
+      writerProfile,
       itemWallMs: Date.now() - itemStarted,
       ...result,
       launch: lastLaunch,

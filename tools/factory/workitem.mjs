@@ -1,3 +1,5 @@
+import { CODEX_PROFILE } from './codex-profiles.mjs';
+
 // Validate a factory work item against the fields the runner relies on.
 // Deliberately small: no schema library, only the rules the runner needs.
 
@@ -22,6 +24,7 @@ const TOP = new Set([
   'targetHints',
   'verify',
   'writer',
+  'writerProfile',
   'reviewer',
   'budget',
 ]);
@@ -97,6 +100,14 @@ export function validateWorkItem(item) {
 
   if (!item.writer || typeof item.writer.adapter !== 'string')
     errors.push('writer.adapter is required');
+  if (item.writerProfile !== undefined) {
+    if (typeof item.writerProfile !== 'string' || !CODEX_PROFILE.test(item.writerProfile))
+      errors.push('writerProfile must be codex-1 through codex-5');
+    if (item.writer?.adapter !== 'codex')
+      errors.push('writerProfile is supported only by the Codex adapter');
+    if (item.writer?.profile !== undefined && item.writer.profile !== item.writerProfile)
+      errors.push('writerProfile must match writer.profile when both are present');
+  }
   if (item.reviewer !== undefined && typeof item.reviewer?.adapter !== 'string')
     errors.push('reviewer.adapter must be a string');
 

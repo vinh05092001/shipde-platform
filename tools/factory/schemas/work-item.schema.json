@@ -17,6 +17,8 @@
     "source"
   ],
   "additionalProperties": false,
+  "if": { "required": ["writerProfile"] },
+  "then": { "properties": { "writer": { "properties": { "adapter": { "const": "codex" } } } } },
   "properties": {
     "id": {
       "type": "string",
@@ -126,6 +128,11 @@
           "type": "string"
         }
       }
+    },
+    "writerProfile": {
+      "type": "string",
+      "pattern": "^codex-[1-5]$",
+      "description": "Optional pinned native Codex home. Used only with the Codex adapter."
     },
     "reviewer": {
       "type": "object",
