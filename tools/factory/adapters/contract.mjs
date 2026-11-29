@@ -43,6 +43,14 @@ export async function checkAdapter(
 ) {
   const reasons = [];
   let codexHome;
+  if (profile !== null && name !== 'codex')
+    return {
+      adapter: name,
+      ok: false,
+      version: null,
+      profile,
+      reasons: ['profile ' + profile + ': only the codex adapter has named profiles'],
+    };
   if (profile !== null) {
     const checked = checkCodexProfile(profile, profileRoot);
     if (!checked.ok)
@@ -124,23 +132,46 @@ export async function checkAdapter(
   return result;
 }
 
+/**
+ * Only --live, --risk VALUE and --profile VALUE are accepted, each at most
+ * once. Anything else, including --profile=codex-1, is an error before any
+ * CLI starts, so a mistyped flag cannot fall back to the default home.
+ */
+export function parseArgs(argv) {
+  const out = { live: false, risk: undefined, profile: null, names: [] };
+  const seen = new Set();
+  for (let i = 0; i < argv.length; i += 1) {
+    const a = argv[i];
+    if (!a.startsWith('-')) {
+      out.names.push(a);
+      continue;
+    }
+    if (seen.has(a)) return { error: 'repeated option ' + a };
+    seen.add(a);
+    if (a === '--live') out.live = true;
+    else if (a === '--risk' || a === '--profile') {
+      const value = argv[i + 1];
+      if (value === undefined || value.startsWith('-')) return { error: a + ' needs a value' };
+      i += 1;
+      if (a === '--risk') out.risk = value;
+      else out.profile = value;
+    } else return { error: 'unknown option ' + a };
+  }
+  if (out.profile !== null && (out.names.length !== 1 || out.names[0] !== 'codex'))
+    return { error: '--profile codex-N applies only to the codex adapter' };
+  return out;
+}
+
 async function main(argv) {
-  const live = argv.includes('--live');
-  const valueOf = (flag) => {
-    const at = argv.indexOf(flag);
-    return at >= 0 ? { at: at + 1, value: argv[at + 1] } : null;
-  };
-  const riskArg = valueOf('--risk');
-  const profileArg = valueOf('--profile');
-  const risk = riskArg?.value;
-  const taken = new Set([riskArg?.at, profileArg?.at]);
-  const names = argv.filter((a, i) => !a.startsWith('--') && !taken.has(i));
-  if (profileArg && (names.length !== 1 || names[0] !== 'codex')) {
+  const parsed = parseArgs(argv);
+  if (parsed.error) {
+    console.error(parsed.error);
     console.error(
-      '--profile codex-N applies only to the codex adapter: contract.mjs codex --profile codex-N'
+      'Usage: contract.mjs [adapter...] [--live --risk L1..L4] | contract.mjs codex --profile codex-N [--live --risk L1..L4]'
     );
     return 2;
   }
+  const { live, risk, profile, names } = parsed;
   const read = (file) => JSON.parse(fs.readFileSync(path.join(HERE, '..', file), 'utf8'));
   const adapters = read('adapters.json');
   const tiers = read('model-tiers.json');
@@ -156,7 +187,7 @@ async function main(argv) {
       live,
       tiers,
       risk,
-      profile: profileArg ? (profileArg.value ?? '') : null,
+      profile,
     });
     console.log(JSON.stringify(r));
     if (!r.ok) failed += 1;

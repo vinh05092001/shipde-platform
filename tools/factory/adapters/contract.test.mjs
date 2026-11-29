@@ -4,7 +4,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseUsage } from '../usage.mjs';
 import fs from 'node:fs';
-import { checkAdapter } from './contract.mjs';
+import { spawnSync } from 'node:child_process';
+import { checkAdapter, parseArgs } from './contract.mjs';
 
 const FAKE = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -201,3 +202,40 @@ test(
     assert.deepEqual(prefixed, [false, true, false, false]);
   }
 );
+
+test('a malformed or misplaced option is refused before any CLI starts', async () => {
+  const contract = path.join(path.dirname(fileURLToPath(import.meta.url)), 'contract.mjs');
+  for (const argv of [
+    ['codex', '--live', '--risk', 'L1', '--profile=codex-1'],
+    ['codex', '--live', '--prolife', 'codex-1'],
+    ['codex', '--live', '--live'],
+    ['codex', '--profile'],
+    ['codex', '--profile', '--live'],
+    ['claude', '--profile', 'codex-1'],
+    ['codex', 'claude', '--profile', 'codex-1'],
+  ]) {
+    assert.ok(parseArgs(argv).error, JSON.stringify(argv));
+    // The real CLI exits 2 before reading adapters, so nothing can launch.
+    const r = spawnSync(process.execPath, [contract, ...argv], { encoding: 'utf8' });
+    assert.equal(r.status, 2, JSON.stringify(argv) + ' ' + r.stderr);
+    assert.equal(r.stdout, '');
+  }
+  assert.deepEqual(parseArgs(['codex', '--profile', 'codex-1', '--live', '--risk', 'L1']), {
+    live: true,
+    risk: 'L1',
+    profile: 'codex-1',
+    names: ['codex'],
+  });
+  // The exported check refuses a profile for another adapter, launching nothing.
+  let launches = 0;
+  const r = await checkAdapter('claude', fake('ok'), {
+    live: true,
+    profile: 'codex-1',
+    run: () => {
+      launches += 1;
+    },
+  });
+  assert.equal(r.ok, false);
+  assert.match(r.reasons[0], /only the codex adapter/);
+  assert.equal(launches, 0);
+});
