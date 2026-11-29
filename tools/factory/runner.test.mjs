@@ -5,6 +5,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { makePrivateDir } from './logs.mjs';
+import { runWithTimeout } from './proc.mjs';
 import { buildBrief, buildEnv, runItem, Status, WRITER_SLOT } from './runner.mjs';
 import { claim, readCheckpoint, reconcileClaims, writeCheckpoint } from './state.mjs';
 import { validateWorkItem } from './workitem.mjs';
@@ -1002,4 +1004,89 @@ test('target hints reject traversal, multiline text, unbounded entries and extra
   ]) {
     assert.match(validateWorkItem(item('a'.repeat(40), { targetHints })).join(' '), /targetHints/);
   }
+});
+
+test('writerProfile is restricted to a single named native Codex home', () => {
+  const baseSha = 'a'.repeat(40);
+  const writer = { adapter: 'codex' };
+  assert.deepEqual(validateWorkItem(item(baseSha, { writer, writerProfile: 'codex-5' })), []);
+  for (const overrides of [
+    { writer, writerProfile: '../codex-1' },
+    { writer, writerProfile: 'codex-6' },
+    { writer, writerProfile: 'all' },
+    { writerProfile: 'codex-1' },
+    { writer: { ...writer, profile: 'codex-2' }, writerProfile: 'codex-1' },
+  ]) {
+    assert.match(validateWorkItem(item(baseSha, overrides)).join(' '), /writerProfile/);
+  }
+  assert.equal(buildEnv({ CODEX_HOME: 'host' }, { Codex_Home: 'extra' }).CODEX_HOME, undefined);
+});
+
+test('a missing or unverified profile blocks without dispatching or repairing permissions', async () => {
+  const { dir, baseSha } = makeRepo();
+  const root = path.join(os.tmpdir(), 'missing-' + path.basename(dir));
+  const result = await runItem({
+    repoRoot: dir,
+    item: item(baseSha, { writer: { adapter: 'codex' }, writerProfile: 'codex-1' }),
+    adapters: { codex: adapters('good').fake },
+    catalog: CATALOG,
+    protectedPatterns: PROTECTED,
+    workdir: dir,
+    slotRoot: newSlotRoot(),
+    profileRoot: root,
+    runProcess: () => assert.fail('writer must not run with missing ACL'),
+  });
+  assert.equal(result.status, Status.BLOCKED_ISOLATION);
+  assert.equal(fs.existsSync(root), false);
+  assert.equal(fs.existsSync(path.join(dir, '.factory')), false);
+});
+
+test('the selected Codex home reaches only the writer and remains pinned after restart', async () => {
+  const { dir, baseSha } = makeRepo();
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'factory-codex-profiles-'));
+  for (const target of [root, path.join(root, 'codex-1'), path.join(root, 'codex-2')])
+    assert.equal(makePrivateDir(target).ok, true);
+
+  const calls = [];
+  const common = {
+    repoRoot: dir,
+    adapters: {
+      codex: { ...adapters('good').fake, env: { FAKE_MODE: 'good', Codex_Home: 'wrong' } },
+    },
+    catalog: CATALOG,
+    protectedPatterns: PROTECTED,
+    workdir: dir,
+    slotRoot: newSlotRoot(),
+    profileRoot: root,
+    env: { ...process.env, CODEX_HOME: 'wrong' },
+    runProcess: (command, args, options) => {
+      const writer = args.includes(FAKE);
+      calls.push({ writer, home: options.env.CODEX_HOME });
+      assert.equal(options.env.Codex_Home, undefined);
+      if (writer) {
+        assert.deepEqual(args.slice(0, 2), ['-c', 'cli_auth_credentials_store=file']);
+        args = args.slice(2); // The fixture is Node, not the native Codex executable.
+      }
+      return runWithTimeout(command, args, options);
+    },
+  };
+  const writer = { adapter: 'codex' };
+  const first = await runItem({
+    ...common,
+    item: item(baseSha, { writer, writerProfile: 'codex-1' }),
+  });
+  assert.equal(first.status, Status.VERIFIED_LOCAL, JSON.stringify(first));
+  assert.deepEqual(calls, [
+    { writer: true, home: path.join(root, 'codex-1') },
+    { writer: false, home: undefined },
+  ]);
+  assert.equal(readCheckpoint(dir, 'FEAT-TEST-01').writerProfile, 'codex-1');
+
+  const changed = await runItem({
+    ...common,
+    item: item(baseSha, { writer, writerProfile: 'codex-2' }),
+  });
+  assert.equal(changed.status, Status.BLOCKED_INVALID);
+  assert.equal(calls.length, 2);
+  assert.equal(readCheckpoint(dir, 'FEAT-TEST-01').writerProfile, 'codex-1');
 });
