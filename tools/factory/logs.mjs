@@ -5,6 +5,22 @@
 import fs from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { StringDecoder } from 'node:string_decoder';
+import path from 'node:path';
+
+// Windows tools are run by absolute path under SystemRoot, so a same-named
+// program earlier on PATH (Git Bash ships POSIX ones) cannot answer instead.
+// Without SystemRoot there is no trusted path and the proof fails closed.
+export function systemTool(parts, env = process.env) {
+  const key = Object.keys(env).find((k) => k.toLowerCase() === 'systemroot');
+  const root = key ? env[key] : null;
+  return root ? path.join(root, 'System32', ...parts) : null;
+}
+function runSystemTool(parts, args) {
+  const exe = systemTool(parts);
+  if (!exe) return { status: null, stdout: '' };
+  return spawnSync(exe, args, { encoding: 'utf8', windowsHide: true });
+}
+const POWERSHELL = ['WindowsPowerShell', 'v1.0', 'powershell.exe'];
 
 const PATTERNS = [
   /\bsk-[A-Za-z0-9_-]{20,}/g,
@@ -158,17 +174,31 @@ export function createLogSink(
   };
 }
 
-function aclEntries(dir) {
+/**
+ * Read a directory's owner and access rules as SIDs. Rules are requested in
+ * SID form directly, so no account-name translation can fail. On failure it
+ * returns { error } with the exit code and PowerShell error category only,
+ * never paths, arguments or output text.
+ */
+export function aclEntries(dir, { run = runSystemTool } = {}) {
   const script =
+    "$ErrorActionPreference = 'Stop'; " +
+    'try { ' +
     `$a = Get-Acl -LiteralPath '${dir.replace(/'/g, "''")}'; ` +
-    `[pscustomobject]@{ owner = $a.GetOwner([Security.Principal.SecurityIdentifier]).Value; protected = $a.AreAccessRulesProtected; entries = @($a.Access | ForEach-Object { ` +
-    `[pscustomobject]@{ sid = $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value; ` +
-    `type = [string]$_.AccessControlType; inherited = $_.IsInherited } }) } | ConvertTo-Json -Depth 4 -Compress`;
-  const r = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
-    encoding: 'utf8',
-    windowsHide: true,
-  });
-  if (r.status !== 0) return null;
+    '$sid = [Security.Principal.SecurityIdentifier]; ' +
+    '[pscustomobject]@{ owner = $a.GetOwner($sid).Value; protected = $a.AreAccessRulesProtected; ' +
+    'entries = @($a.GetAccessRules($true, $true, $sid) | ForEach-Object { ' +
+    '[pscustomobject]@{ sid = $_.IdentityReference.Value; type = [string]$_.AccessControlType; ' +
+    'inherited = $_.IsInherited } }) } | ConvertTo-Json -Depth 4 -Compress ' +
+    '} catch { [Console]::Error.WriteLine("ACL_ERROR " + $_.CategoryInfo.Category + " " + ' +
+    '$_.Exception.GetType().Name); exit 3 }';
+  const r = run(POWERSHELL, ['-NoProfile', '-NonInteractive', '-Command', script]);
+  if (r.status !== 0) {
+    const m = /ACL_ERROR (\w+) (\w+)/.exec(r.stderr ?? '');
+    return {
+      error: `exit ${r.status ?? 'none'}${m ? `, ${m[1]} ${m[2]}` : r.error ? `, ${r.error.code ?? 'spawn error'}` : ''}`,
+    };
+  }
   try {
     const parsed = JSON.parse(r.stdout);
     return {
@@ -177,17 +207,21 @@ function aclEntries(dir) {
       entries: [].concat(parsed.entries ?? []),
     };
   } catch {
-    return null;
+    return { error: 'output is not JSON' };
   }
 }
 
+// The SID comes from the Windows identity API, not from `whoami`: in Git Bash
+// a POSIX whoami without /user comes first on PATH.
 function currentUserSid() {
-  const r = spawnSync('whoami', ['/user', '/fo', 'csv', '/nh'], {
-    encoding: 'utf8',
-    windowsHide: true,
-  });
-  const m = r.status === 0 ? r.stdout.match(/"(S-1-[0-9-]+)"/) : null;
-  return m ? m[1] : null;
+  const r = runSystemTool(POWERSHELL, [
+    '-NoProfile',
+    '-NonInteractive',
+    '-Command',
+    '[Security.Principal.WindowsIdentity]::GetCurrent().User.Value',
+  ]);
+  const m = r.status === 0 ? r.stdout.match(/S-1-[0-9-]+/) : null;
+  return m ? m[0] : null;
 }
 
 /**
@@ -222,8 +256,7 @@ export function makePrivateDir(dir, { readOnly = false } = {}) {
   if (!userSid) return { ok: false, reason: 'cannot read the current user SID' };
   const allowed = new Set([userSid, 'S-1-5-18']);
   if (!readOnly) {
-    const icacls = (...args) =>
-      spawnSync('icacls', [dir, ...args], { encoding: 'utf8', windowsHide: true }).status === 0;
+    const icacls = (...args) => runSystemTool(['icacls.exe'], [dir, ...args]).status === 0;
     if (
       !icacls(
         '/inheritance:r',
@@ -235,12 +268,12 @@ export function makePrivateDir(dir, { readOnly = false } = {}) {
     )
       return { ok: false, reason: 'icacls could not set the ACL' };
     const before = aclEntries(dir);
-    if (!before) return { ok: false, reason: 'cannot read the ACL back' };
+    if (before.error) return { ok: false, reason: `cannot read the ACL back (${before.error})` };
     for (const e of before.entries)
       if (!allowed.has(e.sid)) icacls('/remove:g', `*${e.sid}`, '/remove:d', `*${e.sid}`);
   }
   const after = aclEntries(dir);
-  if (!after) return { ok: false, reason: 'cannot read the ACL back' };
+  if (after.error) return { ok: false, reason: `cannot read the ACL back (${after.error})` };
   if (!allowed.has(after.owner)) return { ok: false, reason: 'unexpected ACL owner' };
   if ([...allowed].some((sid) => !after.entries.some((e) => e.sid === sid)))
     return { ok: false, reason: 'required ACL entries are missing' };
