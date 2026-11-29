@@ -25,13 +25,15 @@ test('runtime callers and docs are told apart; the old harness itself is ignored
     'tools/repomix/proof.js': "const x = require('../ai-brain/context-pack');\n",
     'scripts/run.ps1': 'pwsh -File ./scripts/ai/control.ps1\n',
     'package.json': '{ "scripts": { "ci": "pnpm test:brain" } }\n',
+    '.github/workflows/app.yml': 'run: pnpm test:prompts\n',
+    'tools/controller-eval/render.js': "require('../ai-brain/prompt-compiler');\n",
     'docs/history.md': 'Old: tools/ai-brain/jev.js\n',
     'clean.js': 'console.log(1);\n',
   });
   const r = scan(dir);
   assert.deepEqual(
     r.runtime.map((h) => h.file),
-    ['package.json', 'scripts/run.ps1', 'tools/repomix/proof.js']
+    ['.github/workflows/app.yml', 'package.json', 'scripts/run.ps1', 'tools/repomix/proof.js']
   );
   assert.deepEqual(
     r.docs.map((h) => h.file),

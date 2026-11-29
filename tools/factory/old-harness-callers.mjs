@@ -1,17 +1,26 @@
 #!/usr/bin/env node
 // Lists every tracked file outside the old harness that still refers to it
-// (tools/ai-brain, scripts/ai/control.ps1), split into runtime callers (code,
+// (tools/ai-brain, scripts/ai/control.ps1, and the dashboard and controller-eval
+// tools retired with it), split into runtime callers (code,
 // config, workflows, package scripts) and docs. With --check it exits 1 while
-// any runtime caller remains, so it can guard the final deletion.
+// any runtime caller remains, so it can guard the final deletion; --host adds
+// Windows scheduled tasks, which live outside the repo.
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const OLD_ROOTS = ['tools/ai-brain/', 'scripts/ai/control.ps1'];
+// The harness plus the tools retired with it (D7), which call it directly.
+const OLD_ROOTS = [
+  'tools/ai-brain/',
+  'scripts/ai/control.ps1',
+  'tools/ai-dashboard/',
+  'tools/controller-eval/',
+];
 // Plain path references, relative requires such as '../ai-brain/jev', and the
-// test:brain package script (its CI job names only the script).
+// package scripts that run them (CI jobs often name only the script).
 // POSIX ERE, because git grep -E runs it.
-const PATTERN = 'tools[/\\\\]ai-brain|([.][.][/\\\\])+ai-brain|control[.]ps1|test:brain';
+const PATTERN =
+  'tools[/\\\\]ai-brain|([.][.][/\\\\])+ai-brain|control[.]ps1|ai-dashboard|controller-eval|test:brain|test:prompts';
 const DOC_EXT = new Set(['.md', '.mdx', '.txt', '.csv']);
 // This scanner and its test name the old paths on purpose.
 const SELF = new Set([
@@ -62,8 +71,32 @@ export function scan(cwd = process.cwd()) {
   return result;
 }
 
+/**
+ * Windows scheduled tasks whose actions still run the old harness. They live
+ * outside the repo, so the file scan cannot see them.
+ */
+export function scanScheduledTasks() {
+  if (process.platform !== 'win32') return [];
+  const script =
+    'Get-ScheduledTask | ForEach-Object { $t = $_; $t.Actions | ForEach-Object { ' +
+    '[pscustomobject]@{ task = $t.TaskPath + $t.TaskName; state = [string]$t.State; ' +
+    "action = ($_.Execute + ' ' + $_.Arguments) } } } | ConvertTo-Json -Compress";
+  const out = execFileSync(
+    'powershell.exe',
+    ['-NoProfile', '-NonInteractive', '-Command', script],
+    {
+      encoding: 'utf8',
+      maxBuffer: 1 << 26,
+      windowsHide: true,
+    }
+  );
+  const re = new RegExp(PATTERN.replace(/\\/g, '\\'), 'i');
+  return [].concat(out.trim() ? JSON.parse(out) : []).filter((a) => re.test(a.action ?? ''));
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const r = scan();
+  if (process.argv.includes('--host')) r.scheduledTasks = scanScheduledTasks();
   const check = process.argv.includes('--check');
   if (process.argv.includes('--json')) console.log(JSON.stringify(r, null, 2));
   else {
@@ -71,6 +104,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     for (const h of r.runtime)
       console.log(`  ${h.file}:${h.lines.slice(0, 6).join(',')}${h.lines.length > 6 ? ',…' : ''}`);
     console.log(`docs references: ${r.docs.length} files`);
+    if (r.scheduledTasks) {
+      console.log(`scheduled tasks: ${r.scheduledTasks.length}`);
+      for (const t of r.scheduledTasks) console.log(`  ${t.task} (${t.state})`);
+    }
   }
-  if (check && r.runtime.length) process.exitCode = 1;
+  if (check && (r.runtime.length || r.scheduledTasks?.length)) process.exitCode = 1;
 }
