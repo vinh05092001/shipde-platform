@@ -148,6 +148,7 @@ export async function runGate({
   logDir,
   remainingMs = () => 600_000,
   runProcess = runWithTimeout,
+  launchHooks = () => ({}),
 }) {
   const failures = [];
   const changes = collectChanges(workdir, item.baseSha);
@@ -182,6 +183,7 @@ export async function runGate({
         env,
         timeoutMs,
         logFile,
+        ...launchHooks(`VERIFY:${step.name}`),
       });
       if (!r.stoppedVerified) {
         // Something from this step may still be running in the worktree.

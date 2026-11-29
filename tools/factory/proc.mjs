@@ -88,13 +88,29 @@ export function resolveWindowsCommand(command, env) {
   return command;
 }
 
-function runInJob(command, args, { cwd, env, timeoutMs, logFile, stdinText, onStarted }) {
+/**
+ * Launch protocol, the same for writers and verify steps:
+ *   1. onLaunch({ launchId, startedPath, receiptPath }) runs BEFORE the host is
+ *      spawned, so the caller can persist where the proof will appear.
+ *   2. onSpawn({ hostPid }) runs synchronously right after the spawn call.
+ *   3. The host writes startedPath once the child is in the job, before the
+ *      child is resumed; onStarted(info) runs when the runner sees it.
+ *   4. The host writes receiptPath after the job is empty.
+ * The started and receipt files are kept (not deleted) as durable evidence
+ * for reconcile after a crash.
+ */
+function runInJob(
+  command,
+  args,
+  { cwd, env, timeoutMs, logFile, stdinText, onLaunch, onSpawn, onStarted }
+) {
   const started = Date.now();
   command = resolveWindowsCommand(command, env);
   const tag = randomUUID();
   const specPath = `${logFile}.${tag}.spec.json`;
   const receiptPath = `${logFile}.${tag}.receipt.json`;
   const startedPath = `${logFile}.${tag}.started.json`;
+  if (onLaunch) onLaunch({ launchId: tag, startedPath, receiptPath });
   fs.writeFileSync(
     specPath,
     JSON.stringify({
@@ -122,6 +138,7 @@ function runInJob(command, args, { cwd, env, timeoutMs, logFile, stdinText, onSt
     ],
     { cwd, env, stdio: ['pipe', out, out], windowsHide: true }
   );
+  if (onSpawn) onSpawn({ hostPid: host.pid });
   host.stdin.end(stdinText ?? '');
   let hostInfo = null;
   const readStarted = () => {
@@ -155,7 +172,7 @@ function runInJob(command, args, { cwd, env, timeoutMs, logFile, stdinText, onSt
       } catch {
         receipt = null;
       }
-      for (const f of [specPath, receiptPath, startedPath]) fs.rmSync(f, { force: true });
+      fs.rmSync(specPath, { force: true });
       resolve({
         exitCode: receipt ? receipt.exitCode : null,
         timedOut: receipt ? receipt.timedOut : hostKilled,

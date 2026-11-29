@@ -227,7 +227,12 @@ export async function runItem({
   const runId = randomUUID();
   const held = claim(repoRoot, item.id, { runId });
   if (!held.ok) return { status: Status.CLAIMED_ELSEWHERE, holder: held.holder };
-  const slot = claim(slotRoot, WRITER_SLOT, { runId });
+  // The slot records which repository and item own it, so a reconcile from any
+  // checkout reads the right checkpoint before freeing it.
+  const slot = claim(slotRoot, WRITER_SLOT, {
+    runId,
+    meta: { repoRoot: path.resolve(repoRoot), itemId: item.id },
+  });
   if (!slot.ok) {
     release(repoRoot, item.id, runId);
     return { status: Status.WRITER_SLOT_BUSY, holder: slot.holder };
@@ -266,6 +271,19 @@ export async function runItem({
         lastFailures: failures,
       };
       writeCheckpoint(repoRoot, item.id, running);
+      // Every launch (writer or verify step) is recorded before it starts, with
+      // the host pid right after spawn and the started proof when it appears,
+      // so a crash at any point leaves evidence for reconcile.
+      let current = running;
+      const persist = (patch) => {
+        current = { ...current, ...patch };
+        writeCheckpoint(repoRoot, item.id, current);
+      };
+      const launchHooks = (phase) => ({
+        onLaunch: (launch) => persist({ phase, launch }),
+        onSpawn: ({ hostPid }) => persist({ launch: { ...current.launch, hostPid } }),
+        onStarted: (started) => persist({ host: started, launch: { ...current.launch, started } }),
+      });
       const writerTimeout = remainingMs();
       if (writerTimeout <= 0) {
         result = { status: Status.BLOCKED_DEADLINE, failures: ['ITEM_DEADLINE: budget spent'] };
@@ -292,7 +310,7 @@ export async function runItem({
           logFile: writerLog,
           // Persist the job host's identity as soon as it exists, so a restart
           // can see a host that is still alive and keep the claim.
-          onStarted: (host) => writeCheckpoint(repoRoot, item.id, { ...running, host }),
+          ...launchHooks('WRITER'),
           stdinText: adapter.briefOnStdin ? fs.readFileSync(briefFile, 'utf8') : undefined,
         }
       );
@@ -365,6 +383,7 @@ export async function runItem({
               logDir: path.join(roundDir, 'gate'),
               remainingMs,
               runProcess,
+              launchHooks,
             })
           : { ok: false, failures: [], verify: [], verifyWallMs: 0, stopUnverified: false };
       if (gate.stopUnverified) {

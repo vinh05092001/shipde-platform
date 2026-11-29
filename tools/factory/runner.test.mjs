@@ -453,7 +453,11 @@ test('reconcile frees only provably stale claims', () => {
   });
   // Dead owner whose writer stop was never proven: item and slot kept.
   claim(dir, 'FEAT-UNPROVEN-01', { runId: 'r4', pid: 999_994 });
-  claim(dir, WRITER_SLOT, { runId: 'r4', pid: 999_994 });
+  claim(dir, WRITER_SLOT, {
+    runId: 'r4',
+    pid: 999_994,
+    meta: { repoRoot: dir, itemId: 'FEAT-UNPROVEN-01' },
+  });
   writeCheckpoint(dir, 'FEAT-UNPROVEN-01', {
     id: 'FEAT-UNPROVEN-01',
     runId: 'r4',
@@ -497,20 +501,20 @@ test('work item validation names each problem', () => {
     );
 });
 
-test('reconcile keeps a claim whose job host is still alive, and only one reconcile runs', () => {
+test('reconcile keeps a claim whose launch host is still alive, and only one reconcile runs', () => {
   const { dir } = makeRepo();
   claim(dir, 'FEAT-HOST-01', { runId: 'h1', pid: 999_995 });
   writeCheckpoint(dir, 'FEAT-HOST-01', {
     id: 'FEAT-HOST-01',
     runId: 'h1',
     status: 'RUNNING',
-    host: { hostPid: process.pid, childPid: 999_996 },
+    launch: { launchId: 'l1', hostPid: process.pid },
   });
   const alive = (pid) => pid === process.pid;
   const first = reconcileClaims(dir, { alive });
   assert.deepEqual(
     first.map((r) => r.action),
-    ['KEPT_HOST_ALIVE']
+    ['KEPT_LAUNCH_UNPROVEN']
   );
 
   fs.mkdirSync(path.join(dir, '.factory', 'reconcile.lock'));
@@ -523,3 +527,139 @@ test('reconcile keeps a claim whose job host is still alive, and only one reconc
     ['RECONCILE_BUSY']
   );
 });
+
+test('the writer slot is reconciled from its owner checkout, whichever checkout asks', () => {
+  const alive = (pid) => pid === process.pid;
+  const owner = makeRepo(); // the checkout that ran the writer
+  const asker = makeRepo(); // another checkout running reconcile
+  const slotRoot = newSlotRoot();
+  const takeSlot = (runId) =>
+    claim(slotRoot, WRITER_SLOT, {
+      runId,
+      pid: 999_981,
+      meta: { repoRoot: owner.dir, itemId: 'FEAT-OWN-01' },
+    });
+  const slotAction = () =>
+    reconcileClaims(slotRoot, { alive, checkpointRoot: asker.dir }).find(
+      (r) => r.id === WRITER_SLOT
+    ).action;
+  const free = () => fs.rmSync(path.join(slotRoot, '.factory', 'claims'), { recursive: true });
+
+  // No checkpoint in the owner checkout: no evidence, keep.
+  takeSlot('s1');
+  assert.equal(slotAction(), 'KEPT_NO_EVIDENCE');
+  free();
+
+  // The owner's job host is still alive: keep.
+  takeSlot('s2');
+  writeCheckpoint(owner.dir, 'FEAT-OWN-01', {
+    runId: 's2',
+    status: 'RUNNING',
+    launch: { hostPid: process.pid },
+  });
+  assert.equal(slotAction(), 'KEPT_LAUNCH_UNPROVEN');
+  free();
+
+  // The owner's run is stop-unverified: keep.
+  takeSlot('s3');
+  writeCheckpoint(owner.dir, 'FEAT-OWN-01', { runId: 's3', status: 'BLOCKED_STOP_UNVERIFIED' });
+  assert.equal(slotAction(), 'KEPT_STOP_UNVERIFIED');
+  free();
+
+  // Proven stopped by the host's receipt: freed.
+  takeSlot('s4');
+  const receiptPath = path.join(owner.dir, 'receipt.json');
+  fs.writeFileSync(receiptPath, JSON.stringify({ activeAfter: 0 }));
+  writeCheckpoint(owner.dir, 'FEAT-OWN-01', {
+    runId: 's4',
+    status: 'RUNNING',
+    launch: { hostPid: 999_982, receiptPath },
+  });
+  assert.equal(slotAction(), 'FREED_STALE');
+});
+
+test('a crash between launch and spawn keeps the claim until a stop is proven', () => {
+  const { dir } = makeRepo();
+  const alive = () => false;
+  const receiptPath = path.join(dir, 'launch.receipt.json');
+  const startedPath = path.join(dir, 'launch.started.json');
+  claim(dir, 'FEAT-HANDOFF-01', { runId: 'h', pid: 999_971 });
+  // The launch was recorded, but no host pid and no proof file exist yet.
+  writeCheckpoint(dir, 'FEAT-HANDOFF-01', {
+    runId: 'h',
+    status: 'RUNNING',
+    phase: 'WRITER',
+    launch: { launchId: 'x', receiptPath, startedPath },
+  });
+  assert.deepEqual(
+    reconcileClaims(dir, { alive }).map((r) => r.action),
+    ['KEPT_LAUNCH_UNPROVEN']
+  );
+  // The host later writes its receipt (it saw the runner die and emptied the job).
+  fs.writeFileSync(receiptPath, JSON.stringify({ activeAfter: 0, parentDied: true }));
+  assert.deepEqual(
+    reconcileClaims(dir, { alive }).map((r) => r.action),
+    ['FREED_STALE']
+  );
+});
+
+test(
+  'a real restart during verify: the verifier stops and the claims follow its proof',
+  { skip: process.platform !== 'win32' && 'job host is Windows-only', timeout: 120_000 },
+  async () => {
+    const repo = makeRepo();
+    const slotRoot = newSlotRoot();
+    const catalog = {
+      steps: {
+        ...CATALOG.steps,
+        'hang-verify': {
+          command: process.execPath,
+          args: ['-e', 'setTimeout(()=>{},120000)'],
+          kind: 'exit',
+        },
+      },
+    };
+    const specFile = path.join(os.tmpdir(), `victim-verify-${process.pid}-${Date.now()}.json`);
+    fs.writeFileSync(
+      specFile,
+      JSON.stringify({
+        repoRoot: repo.dir,
+        slotRoot,
+        item: item(repo.baseSha, {
+          verify: ['hang-verify'],
+          budget: { wallMinutes: 1, repairRounds: 0 },
+        }),
+        adapters: adapters('good'),
+        catalog,
+        protectedPatterns: PROTECTED,
+      })
+    );
+    const { spawn } = await import('node:child_process');
+    const victim = spawn(
+      process.execPath,
+      [path.join(HERE, 'test-fixtures', 'runner-victim.mjs'), specFile],
+      { stdio: 'ignore' }
+    );
+    let cp = null;
+    for (let i = 0; i < 200; i += 1) {
+      await new Promise((r) => setTimeout(r, 100));
+      cp = readCheckpoint(repo.dir, 'FEAT-TEST-01');
+      if (cp && cp.phase === 'VERIFY:hang-verify' && cp.launch && cp.launch.started) break;
+    }
+    assert.equal(cp.phase, 'VERIFY:hang-verify', 'checkpoint points at the verify launch');
+    const verifyChild = cp.launch.started.childPid;
+    const verifyHost = cp.launch.hostPid;
+    assert.ok(verifyChild && verifyHost);
+
+    victim.kill();
+    const { isAlive } = await import('./proc.mjs');
+    for (let i = 0; i < 100 && (isAlive(verifyChild) || isAlive(verifyHost)); i += 1)
+      await new Promise((r) => setTimeout(r, 100));
+    assert.equal(isAlive(verifyChild), false, 'verify child stopped after the runner died');
+
+    const repoActions = Object.fromEntries(reconcileClaims(repo.dir).map((r) => [r.id, r.action]));
+    const slotActions = Object.fromEntries(reconcileClaims(slotRoot).map((r) => [r.id, r.action]));
+    assert.equal(repoActions['FEAT-TEST-01'], 'FREED_STALE');
+    assert.equal(slotActions[WRITER_SLOT], 'FREED_STALE');
+  }
+);

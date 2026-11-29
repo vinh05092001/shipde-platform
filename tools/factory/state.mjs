@@ -44,7 +44,7 @@ function claimDir(root, id) {
 export function claim(
   root,
   id,
-  { runId = randomUUID(), pid = process.pid, now = Date.now() } = {}
+  { runId = randomUUID(), pid = process.pid, now = Date.now(), meta = {} } = {}
 ) {
   const dir = claimDir(root, id);
   fs.mkdirSync(path.dirname(dir), { recursive: true });
@@ -56,7 +56,9 @@ export function claim(
     }
     throw err;
   }
-  const owner = { id, runId, pid, claimedAt: new Date(now).toISOString() };
+  // meta locates the evidence for this claim (for the machine-wide writer
+  // slot: the repository and item whose checkpoint describes the run).
+  const owner = { id, runId, pid, claimedAt: new Date(now).toISOString(), ...meta };
   writeJsonAtomic(path.join(dir, 'owner.json'), owner);
   return { ok: true, claim: owner };
 }
@@ -68,18 +70,6 @@ export function release(root, id, runId) {
   if (!owner || owner.runId !== runId) return false;
   fs.rmSync(dir, { recursive: true, force: true });
   return true;
-}
-
-/** Checkpoints by run id, read from the repository that owns the items. */
-function checkpointsByRun(checkpointRoot) {
-  const items = path.join(stateDir(checkpointRoot), 'items');
-  const byRun = new Map();
-  if (!fs.existsSync(items)) return byRun;
-  for (const id of fs.readdirSync(items)) {
-    const cp = readCheckpoint(checkpointRoot, id);
-    if (cp && cp.runId) byRun.set(cp.runId, cp);
-  }
-  return byRun;
 }
 
 /**
@@ -105,19 +95,36 @@ function lockReconcile(root, alive) {
 }
 
 /**
+ * Whether the last launch recorded on a checkpoint is proven stopped.
+ * Proof is either the host's receipt with no active process left in the job,
+ * or the host gone after it wrote started.json (the child was in the job, and
+ * the job dies with the host's handle: KILL_ON_JOB_CLOSE). Anything else,
+ * including a launch whose host pid was never recorded, is not proof.
+ */
+export function launchStopProven(launch, alive = isAlive) {
+  if (!launch) return true;
+  const receipt = launch.receiptPath ? readJson(launch.receiptPath) : null;
+  if (receipt && receipt.activeAfter === 0) return true;
+  const started = launch.startedPath ? readJson(launch.startedPath) : null;
+  const hostPid = launch.hostPid ?? started?.hostPid;
+  if (hostPid && !alive(hostPid) && started) return true;
+  return false;
+}
+
+/**
  * After a restart. A claim is freed only when all of these hold: the owner file
- * is readable, the owner runner is gone, the job host recorded for that run is
- * gone, the item's checkpoint (if any) names the same run, and that run is not
- * one whose stop was never proven. Freed items with a RUNNING checkpoint are
- * marked INTERRUPTED so they resume from their checkpoint. Anything else is
- * kept for a person to look at.
+ * is readable, the owner runner is gone, a checkpoint for that exact run is
+ * found, that run is not stop-unverified, and its last launch (writer or verify
+ * step) is proven stopped. Freed items with a RUNNING checkpoint are marked
+ * INTERRUPTED so they resume from their checkpoint. Anything else is kept.
  *
- * @param root            directory whose .factory/claims is reconciled
- * @param checkpointRoot  repository whose .factory/items hold the checkpoints
- *                        (differs from root for the machine-wide writer slot)
+ * Item claims read checkpoints from `checkpointRoot` (default `root`). The
+ * machine-wide writer slot records the repository and item that own it, and
+ * its evidence is read from there, whichever checkout runs the reconcile.
+ *
  * @returns {{ id, action: string, owner }[]} action is FREED_STALE or one of
- *   KEPT_LIVE, KEPT_HOST_ALIVE, KEPT_UNREADABLE, KEPT_RUN_MISMATCH,
- *   KEPT_STOP_UNVERIFIED, RECONCILE_BUSY
+ *   KEPT_LIVE, KEPT_UNREADABLE, KEPT_NO_EVIDENCE, KEPT_RUN_MISMATCH,
+ *   KEPT_STOP_UNVERIFIED, KEPT_LAUNCH_UNPROVEN, RECONCILE_BUSY
  */
 export function reconcileClaims(
   root,
@@ -128,20 +135,13 @@ export function reconcileClaims(
   const unlock = lockReconcile(root, alive);
   if (!unlock) return [{ id: null, action: 'RECONCILE_BUSY', owner: null }];
   try {
-    return reconcileLocked(
-      root,
-      base,
-      checkpointsByRun(checkpointRoot),
-      checkpointRoot,
-      alive,
-      now
-    );
+    return reconcileLocked(base, checkpointRoot, alive, now);
   } finally {
     unlock();
   }
 }
 
-function reconcileLocked(root, base, byRun, checkpointRoot, alive, now) {
+function reconcileLocked(base, checkpointRoot, alive, now) {
   const results = [];
   for (const id of fs.readdirSync(base)) {
     const dir = path.join(base, id);
@@ -154,21 +154,27 @@ function reconcileLocked(root, base, byRun, checkpointRoot, alive, now) {
       results.push({ id, action: 'KEPT_LIVE', owner });
       continue;
     }
-    const run = byRun.get(owner.runId);
-    if (run && run.status === 'BLOCKED_STOP_UNVERIFIED') {
+    // Where the evidence for this claim lives: the slot names its owner item.
+    const evidenceRoot = owner.repoRoot ?? checkpointRoot;
+    const evidenceItem = owner.itemId ?? id;
+    const cp = readCheckpoint(evidenceRoot, evidenceItem);
+    if (owner.itemId && !cp) {
+      results.push({ id, action: 'KEPT_NO_EVIDENCE', owner });
+      continue;
+    }
+    if (cp && cp.runId && cp.runId !== owner.runId) {
+      results.push({ id, action: owner.itemId ? 'KEPT_NO_EVIDENCE' : 'KEPT_RUN_MISMATCH', owner });
+      continue;
+    }
+    if (cp && cp.status === 'BLOCKED_STOP_UNVERIFIED') {
       results.push({ id, action: 'KEPT_STOP_UNVERIFIED', owner });
       continue;
     }
-    if (run && run.host && alive(run.host.hostPid)) {
-      results.push({ id, action: 'KEPT_HOST_ALIVE', owner });
+    if (cp && !launchStopProven(cp.launch, alive)) {
+      results.push({ id, action: 'KEPT_LAUNCH_UNPROVEN', owner });
       continue;
     }
-    const cp = readCheckpoint(checkpointRoot, id);
-    if (cp && cp.runId && cp.runId !== owner.runId) {
-      results.push({ id, action: 'KEPT_RUN_MISMATCH', owner });
-      continue;
-    }
-    if (cp && cp.status === 'RUNNING') {
+    if (!owner.itemId && cp && cp.status === 'RUNNING') {
       writeCheckpoint(checkpointRoot, id, {
         ...cp,
         status: 'INTERRUPTED',
