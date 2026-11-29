@@ -5,13 +5,17 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { makePrivateDir } from './logs.mjs';
-import { publishStaged, reviewStagedCandidate } from './staged-publication.mjs';
+import { publishStaged } from './staged-publication.mjs';
+import { reviewStagedCandidate } from './reviewer.mjs';
+import { writeJsonAtomic } from './state.mjs';
 
 function fixture(t, changed = 'src/result.txt') {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'factory-stage-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const source = path.join(root, 'source');
   const repository = path.join(root, 'target.git');
+  const reviewDir = path.join(root, 'review');
+  assert.equal(makePrivateDir(reviewDir).ok, true);
   fs.mkdirSync(source);
   const git = (cwd, ...args) =>
     execFileSync('git', args, { cwd, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8' }).trim();
@@ -44,9 +48,17 @@ function fixture(t, changed = 'src/result.txt') {
   const key = { itemId: item.id, baseSha, headSha };
   const request = {
     repository,
+    reviewDir,
     item,
     writer: { ...key, issuer: 'writer', upstreamModel: 'fixture-codex' },
-    review: { ...key, issuer: 'reviewer', upstreamModel: 'fixture-gemini', verdict: 'PASS' },
+    review: {
+      ...key,
+      issuer: 'reviewer',
+      reviewerAdapter: 'fixture-gemini',
+      upstreamModel: 'fixture-gemini',
+      verdict: 'PASS',
+      findings: [],
+    },
     verification: {
       ...key,
       status: 'VERIFIED_LOCAL',
@@ -57,7 +69,10 @@ function fixture(t, changed = 'src/result.txt') {
     reviewerIssuer: 'reviewer',
     protectedPatterns: ['tests/holdout/**'],
   };
-  return { request, ref: (...args) => git(repository, ...args) };
+  const saveReview = (review) =>
+    writeJsonAtomic(path.join(reviewDir, 'review-verdict.json'), review);
+  saveReview(request.review);
+  return { request, saveReview, ref: (...args) => git(repository, ...args) };
 }
 
 test('staged ref is created once and a lost receipt reconciles the same effect', (t) => {
@@ -71,7 +86,7 @@ test('staged ref is created once and a lost receipt reconciles the same effect',
 });
 
 test('staging refuses the wrong SHA, a same-family reviewer, or missing runtime check', (t) => {
-  const { request, ref } = fixture(t);
+  const { request, ref, saveReview } = fixture(t);
   const { review, verification, item } = request;
   for (const bad of [
     { review: { ...review, headSha: item.baseSha } },
@@ -85,8 +100,10 @@ test('staging refuses the wrong SHA, a same-family reviewer, or missing runtime 
         checks: [{ ...verification.checks[0], stopVerified: false }],
       },
     },
-  ])
+  ]) {
+    saveReview(bad.review ?? review);
     assert.equal(publishStaged({ ...request, ...bad }).status, 'BLOCKED_PUBLICATION');
+  }
   assert.equal(ref('for-each-ref', '--format=%(refname)', 'refs/heads/factory/'), '');
 });
 
@@ -110,7 +127,10 @@ test('staging leaves the factory ref untouched when the base has changed', (t) =
 
 test('a staged reviewer receives the immutable diff and returns independent publication evidence', async (t) => {
   const { request } = fixture(t);
-  const { item, writer, modelFamilies, repository } = request;
+  const { item, writer, modelFamilies, repository, reviewDir } = request;
+  const file = path.join(reviewDir, 'review-verdict.json');
+  fs.unlinkSync(file);
+  assert.equal(publishStaged(request).status, 'BLOCKED_PUBLICATION');
   const adapter = {
     name: 'fixture-gemini',
     verified: true,
@@ -123,13 +143,28 @@ test('a staged reviewer receives the immutable diff and returns independent publ
         exitCode: 0,
         stoppedVerified: true,
         upstreamModel: 'fixture-gemini',
-        stdout: JSON.stringify({ itemId, baseSha, headSha, verdict: 'PASS' }),
+        stdout: JSON.stringify({
+          itemId,
+          baseSha,
+          headSha,
+          verdict: 'PASS',
+          findings: ['Checked target.'],
+        }),
       };
     },
   };
-  const result = await reviewStagedCandidate({ repository, item, writer, adapter, modelFamilies });
+  const result = await reviewStagedCandidate({
+    repository,
+    item,
+    writer,
+    adapter,
+    modelFamilies,
+    reviewDir,
+  });
   assert.equal(result.status, 'REVIEWED', JSON.stringify(result));
-  assert.equal(publishStaged({ ...request, review: result.review }).status, 'STAGED');
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), result.review);
+  assert.deepEqual(result.review.findings, ['Checked target.']);
+  assert.equal(publishStaged(request).status, 'STAGED');
 });
 
 test('review rejects unverified dispatch, wrong runtime model and verdict for a different head', async (t) => {
