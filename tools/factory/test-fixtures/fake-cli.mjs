@@ -1,5 +1,11 @@
 // Stand-in CLI for adapter contract tests. Behaviour comes from FAKE_CLI_MODE.
 const mode = process.env.FAKE_CLI_MODE;
+// A real CLI would reject or misread a literal placeholder; fail loudly instead.
+if (process.argv.some((a) => /\{(model|effort)\}/.test(a))) process.exit(19);
+const after = (flag) => {
+  const i = process.argv.indexOf(flag);
+  return i >= 0 ? process.argv[i + 1] : undefined;
+};
 if (process.argv.includes('--version')) {
   if (mode === 'no-version') {
     console.log('usage: fake-cli [options]');
@@ -35,7 +41,7 @@ process.stdin.on('end', () => {
     JSON.stringify({
       result: input.includes('ok') ? 'ok' : '?',
       usage: { input_tokens: 5, output_tokens: 1 },
-      model: 'fake-model-2',
+      model: after('--model') ?? after('-m') ?? 'fake-model-2',
     })
   );
 });

@@ -21,6 +21,7 @@ import { commitWriterChanges, runGate, treeState } from './gate.mjs';
 import { runWithTimeout } from './proc.mjs';
 import { makePrivateDir, MAX_LOG_BYTES } from './logs.mjs';
 import { parseUsage } from './usage.mjs';
+import { fillArgs, materializeArgs } from './model-choice.mjs';
 
 // Risk levels that need the top model tier (POLICY.md, D6).
 const TOP_TIER_RISKS = new Set(['L3', 'L4']);
@@ -117,10 +118,7 @@ function gitOk(cwd, args) {
   }
 }
 
-/** Replace {name} placeholders in adapter arguments. */
-export function fillArgs(args, values) {
-  return args.map((a) => a.replace(/\{(\w+)\}/g, (_, k) => (k in values ? values[k] : `{${k}}`)));
-}
+export { fillArgs };
 
 export function buildBrief(item, steps, previousFailures, commitByRunner = false) {
   const lines = [
@@ -210,6 +208,7 @@ function sampleFreeMemory() {
  * @param {object} o.catalog           trusted verify catalog
  * @param {string[]} o.protectedPatterns
  * @param {string} [o.workdir]         override (tests); otherwise a worktree is created
+ * @param {object} [o.modelTiers]      parsed model-tiers.json, for adapters whose args use {model}/{effort}
  */
 export async function runItem({
   repoRoot,
@@ -225,6 +224,7 @@ export async function runItem({
   isolate = makePrivateDir,
   reconcile = false,
   profileRoot,
+  modelTiers = {},
 }) {
   const itemStarted = Date.now();
   const deadline = itemStarted + item?.budget?.wallMinutes * 60_000;
@@ -251,6 +251,13 @@ export async function runItem({
         `risk ${item.risk} needs a top-tier writer; ${item.writer.adapter} is ${adapter.tier ?? 'untiered'}`,
       ],
     };
+  // The model and effort are checked before anything is claimed.
+  const planned = materializeArgs(item.writer.adapter, adapter, {
+    tiers: modelTiers,
+    risk: item.risk,
+  });
+  if (planned.error) return { status: Status.BLOCKED_INVALID, reasons: [planned.error] };
+  const step = planned.choice;
   const resolved = resolveSteps(item, catalog);
   if (resolved.error) return { status: Status.BLOCKED_INVALID, reasons: [resolved.error] };
   const { steps } = resolved;
@@ -308,6 +315,17 @@ export async function runItem({
     return r;
   };
   let wd = null;
+  // The same builder the adapter contract check uses, so no placeholder is ever sent.
+  const writerArgs = (values) => {
+    const built = materializeArgs(item.writer.adapter, adapter, {
+      tiers: modelTiers,
+      risk: item.risk,
+      values,
+      prefix: writerProfile ? CODEX_PROFILE_ARGS : [],
+    });
+    if (built.error) throw new Error(built.error);
+    return built.args;
+  };
   try {
     const prepared = prepareWorktree(repoRoot, item, workdir);
     if (prepared.error) {
@@ -382,7 +400,7 @@ export async function runItem({
       try {
         w = await supervised(
           adapter.command,
-          fillArgs(writerProfile ? [...CODEX_PROFILE_ARGS, ...adapter.args] : adapter.args, {
+          writerArgs({
             briefFile,
             workdir: wd,
             profile: writerProfile ?? item.writer.profile ?? '',
@@ -434,6 +452,8 @@ export async function runItem({
         minFreeMemMb: writerMemory.minFreeMemMb,
         freeMemSamples: writerMemory.samples,
         tokens: usage.tokens,
+        requestedModel: step?.model ?? null,
+        requestedEffort: step?.effort ?? null,
         upstreamModel: usage.upstreamModel,
         adapterTier: adapter.tier ?? null,
         founderMinutes: 'UNKNOWN',
@@ -631,6 +651,7 @@ async function main(argv) {
       item,
       reconcile: true,
       adapters: loadJson('adapters.json'),
+      modelTiers: loadJson('model-tiers.json'),
       catalog: loadJson('verify-catalog.json'),
       protectedPatterns: loadJson('protected-paths.json').protected,
     });
