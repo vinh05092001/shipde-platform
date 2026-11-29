@@ -19,6 +19,10 @@ import { validateWorkItem } from './workitem.mjs';
 import { runGate, treeState } from './gate.mjs';
 import { runWithTimeout } from './proc.mjs';
 import { sanitiseLogFile } from './logs.mjs';
+import { parseUsage } from './usage.mjs';
+
+// Risk levels that need the top model tier (POLICY.md, D6).
+const TOP_TIER_RISKS = new Set(['L3', 'L4']);
 import {
   appendJsonl,
   claim,
@@ -214,6 +218,13 @@ export async function runItem({
       status: Status.BLOCKED_INVALID,
       reasons: [`adapter ${item.writer.adapter} has not been verified by a pilot run`],
     };
+  if (TOP_TIER_RISKS.has(item.risk) && adapter.tier !== 'top')
+    return {
+      status: Status.BLOCKED_INVALID,
+      reasons: [
+        `risk ${item.risk} needs a top-tier writer; ${item.writer.adapter} is ${adapter.tier ?? 'untiered'}`,
+      ],
+    };
   const resolved = resolveSteps(item, catalog);
   if (resolved.error) return { status: Status.BLOCKED_INVALID, reasons: [resolved.error] };
   const { steps } = resolved;
@@ -339,6 +350,7 @@ export async function runItem({
         writerMemory = stopSampling();
       }
       const writerText = fs.existsSync(writerLog) ? sanitiseLogFile(writerLog) : '';
+      const usage = parseUsage(writerText, adapter.usageParser);
       const record = {
         at: new Date(now()).toISOString(),
         id: item.id,
@@ -355,7 +367,9 @@ export async function runItem({
         writerPeakJobMemoryMb: w.peakJobMemoryMb,
         minFreeMemMb: writerMemory.minFreeMemMb,
         freeMemSamples: writerMemory.samples,
-        tokens: 'UNKNOWN',
+        tokens: usage.tokens,
+        upstreamModel: usage.upstreamModel,
+        adapterTier: adapter.tier ?? null,
         founderMinutes: 'UNKNOWN',
       };
 

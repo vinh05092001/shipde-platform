@@ -882,3 +882,33 @@ test(
     assert.equal(claim(slotRoot, WRITER_SLOT, { runId: 'after' }).ok, true);
   }
 );
+
+test('L3 and L4 items need a top-tier writer', async () => {
+  const standard = { fake: { ...adapters('good').fake, tier: 'standard' } };
+  for (const risk of ['L3', 'L4']) {
+    const { result } = await run(null, { risk }, { adapters: standard });
+    assert.equal(result.status, Status.BLOCKED_INVALID, risk);
+    assert.match(result.reasons[0], /needs a top-tier writer/);
+  }
+  const top = { fake: { ...adapters('good').fake, tier: 'top' } };
+  const { result } = await run(null, { risk: 'L3', ...once }, { adapters: top });
+  assert.equal(result.status, Status.VERIFIED_LOCAL);
+  const lower = await run(null, { risk: 'L2', ...once }, { adapters: standard });
+  assert.equal(lower.result.status, Status.VERIFIED_LOCAL);
+});
+
+test('tokens and the upstream model come from the CLI JSON, otherwise UNKNOWN', async () => {
+  const withParser = { fake: { ...adapters('json-usage').fake, usageParser: 'json-usage' } };
+  const parsed = await run(null, once, { adapters: withParser });
+  assert.equal(parsed.result.status, Status.VERIFIED_LOCAL);
+  assert.deepEqual(parsed.telemetry[0].tokens, {
+    input: 120,
+    output: 30,
+    cacheRead: 800,
+    cacheWrite: 0,
+  });
+  assert.equal(parsed.telemetry[0].upstreamModel, 'fake-model-1');
+  const noParser = await run('json-usage', once);
+  assert.equal(noParser.telemetry[0].tokens, 'UNKNOWN');
+  assert.equal(noParser.telemetry[0].upstreamModel, 'UNKNOWN');
+});

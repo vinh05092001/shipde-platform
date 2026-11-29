@@ -18,7 +18,17 @@ const roundFile = path.join(cwd, '.git', 'fake-round');
 const round = fs.existsSync(roundFile) ? Number(fs.readFileSync(roundFile, 'utf8')) : 0;
 fs.writeFileSync(roundFile, String(round + 1));
 
-if (mode === 'slow-good') {
+if (mode === 'json-usage') {
+  write('src/answer.txt', 'ok\n');
+  commit('json usage');
+  console.log(
+    JSON.stringify({
+      type: 'result',
+      usage: { input_tokens: 120, output_tokens: 30, cache_read_input_tokens: 800 },
+      modelUsage: { 'fake-model-1': { inputTokens: 120 } },
+    })
+  );
+} else if (mode === 'slow-good') {
   // Holds the writer slot for a while so a racing runner must find it busy.
   setTimeout(() => {
     write('src/answer.txt', 'ok\n');

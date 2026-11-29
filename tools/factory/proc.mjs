@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { createLogSink } from './logs.mjs';
 
 const JOB_HOST = path.join(path.dirname(fileURLToPath(import.meta.url)), 'job-host.ps1');
 // Time the host itself may take beyond the command's limit (Add-Type compile, teardown).
@@ -153,7 +154,7 @@ function runInJob(
       receiptPath,
     })
   );
-  const out = fs.openSync(logFile, 'a');
+  const sink = createLogSink(logFile);
   const host = spawn(
     'powershell.exe',
     [
@@ -166,8 +167,10 @@ function runInJob(
       '-Spec',
       specPath,
     ],
-    { cwd, env, stdio: ['pipe', out, out], windowsHide: true }
+    { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true }
   );
+  host.stdout.on('data', (d) => sink.write(d));
+  host.stderr.on('data', (d) => sink.write(d));
   safely(onSpawn, { hostPid: host.pid });
   host.stdin.end(stdinText ?? '');
   let hostInfo = null;
@@ -195,7 +198,7 @@ function runInJob(
       clearTimeout(guard);
       clearInterval(startedPoll);
       readStarted();
-      fs.closeSync(out);
+      sink.end();
       let receipt = null;
       try {
         receipt = JSON.parse(fs.readFileSync(receiptPath, 'utf8'));
@@ -223,8 +226,10 @@ function runInJob(
 
 function runInGroup(command, args, { cwd, env, timeoutMs, logFile, stdinText }) {
   const started = Date.now();
-  const out = fs.openSync(logFile, 'a');
-  const child = spawn(command, args, { cwd, env, stdio: ['pipe', out, out], detached: true });
+  const sink = createLogSink(logFile);
+  const child = spawn(command, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], detached: true });
+  child.stdout.on('data', (d) => sink.write(d));
+  child.stderr.on('data', (d) => sink.write(d));
   child.stdin.end(stdinText ?? '');
   return new Promise((resolve) => {
     let timedOut = false;
@@ -237,7 +242,7 @@ function runInGroup(command, args, { cwd, env, timeoutMs, logFile, stdinText }) 
       if (done) return;
       done = true;
       clearTimeout(timer);
-      fs.closeSync(out);
+      sink.end();
       killGroup(child.pid);
       resolve({
         exitCode,
