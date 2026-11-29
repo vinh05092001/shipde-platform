@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { bound, createLogSink, makePrivateDir, redact } from './logs.mjs';
 
 test('common token shapes and secret-named variables are redacted', () => {
@@ -176,5 +177,30 @@ test(
     assert.match(r.owner, /^S-1-/);
     assert.ok(r.entries.length > 0);
     for (const e of r.entries) assert.match(e.sid, /^S-1-/);
+  }
+);
+
+test(
+  'ACL readback works with PowerShell module autoloading disabled',
+  { skip: process.platform !== 'win32' && 'Windows-only' },
+  async () => {
+    const { aclEntries, systemTool } = await import('./logs.mjs');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'acl-no-autoload-'));
+    try {
+      const result = aclEntries(dir, {
+        run(parts, args) {
+          const script = "$PSModuleAutoLoadingPreference = 'None'; " + args.at(-1);
+          return spawnSync(systemTool(parts), [...args.slice(0, -1), script], {
+            encoding: 'utf8',
+            windowsHide: true,
+          });
+        },
+      });
+      assert.equal(result.error, undefined, result.error);
+      assert.match(result.owner, /^S-1-/);
+      assert.ok(result.entries.length);
+    } finally {
+      fs.rmdirSync(dir);
+    }
   }
 );

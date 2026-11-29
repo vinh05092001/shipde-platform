@@ -184,12 +184,15 @@ export function aclEntries(dir, { run = runSystemTool } = {}) {
   const script =
     "$ErrorActionPreference = 'Stop'; " +
     'try { ' +
-    `$a = Get-Acl -LiteralPath '${dir.replace(/'/g, "''")}'; ` +
+    // The child can inherit a module path for a different PowerShell installation.
+    "foreach ($module in @('Microsoft.PowerShell.Security', 'Microsoft.PowerShell.Utility')) { " +
+    'Import-Module "$PSHOME\\Modules\\$module\\$module.psd1" }; ' +
+    `$a = Microsoft.PowerShell.Security\\Get-Acl -LiteralPath '${dir.replace(/'/g, "''")}'; ` +
     '$sid = [Security.Principal.SecurityIdentifier]; ' +
     '[pscustomobject]@{ owner = $a.GetOwner($sid).Value; protected = $a.AreAccessRulesProtected; ' +
     'entries = @($a.GetAccessRules($true, $true, $sid) | ForEach-Object { ' +
     '[pscustomobject]@{ sid = $_.IdentityReference.Value; type = [string]$_.AccessControlType; ' +
-    'inherited = $_.IsInherited } }) } | ConvertTo-Json -Depth 4 -Compress ' +
+    'inherited = $_.IsInherited } }) } | Microsoft.PowerShell.Utility\\ConvertTo-Json -Depth 4 -Compress ' +
     '} catch { [Console]::Error.WriteLine("ACL_ERROR " + $_.CategoryInfo.Category + " " + ' +
     '$_.Exception.GetType().Name); exit 3 }';
   const r = run(POWERSHELL, ['-NoProfile', '-NonInteractive', '-Command', script]);

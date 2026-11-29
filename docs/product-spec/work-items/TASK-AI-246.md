@@ -11,7 +11,7 @@
 | Assigned author | Codex |
 | Reviewer | AGY 08, independent, exact head |
 | Branch | `feat/task-ai-246-factory-windows-ci` |
-| Allowed paths | `.github/workflows/ai-brain-tests.yml`, Factory runner and work-item modules and tests, `docs/ai-factory/removal-plan.md`, this Work Item and its register row |
+| Allowed paths | `.github/workflows/ai-brain-tests.yml`, Factory runner and work-item modules and tests, `tools/factory/logs.mjs` and its tests for hosted ACL compatibility, `docs/ai-factory/removal-plan.md`, this Work Item and its register row |
 
 ## Outcome
 
@@ -24,6 +24,7 @@ Give Factory Work Items read-only validation and recovery commands. Run the Fact
 | AC1 | The new Windows job runs `pnpm test:factory`. The existing job retains its checks. | Compare parsed workflow structures and verify the hosted run. |
 | AC2 | `runner.mjs validate` checks the JSON, pinned spec source, configured adapter and trusted verify catalog before dispatch without creating a claim or launching a writer. | CLI fixtures prove invalid inputs fail and leave Factory state absent. |
 | AC3 | `runner.mjs status` reports the checkpoint for a valid ID, rejects path input and exits 1 for a missing checkpoint. | CLI fixtures cover existing, missing and invalid IDs. |
+| AC4 | ACL readback uses the system PowerShell module manifests when cmdlet autoloading is unavailable. | A Windows regression test reproduces the command-not-found diagnostic with autoloading disabled and passes with explicit imports. |
 
 ## Limits
 
