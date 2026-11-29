@@ -22,6 +22,7 @@ import { runWithTimeout } from './proc.mjs';
 import { makePrivateDir, MAX_LOG_BYTES } from './logs.mjs';
 import { parseUsage } from './usage.mjs';
 import { fillArgs, materializeArgs } from './model-choice.mjs';
+import { resolveRepro, runRepro } from './repro.mjs';
 
 // Risk levels that need the top model tier (POLICY.md, D6).
 const TOP_TIER_RISKS = new Set(['L3', 'L4']);
@@ -53,6 +54,7 @@ export const Status = Object.freeze({
   BLOCKED_QUOTA: 'BLOCKED_QUOTA',
   BLOCKED_INVALID: 'BLOCKED_INVALID',
   BLOCKED_DECISION: 'BLOCKED_DECISION',
+  BLOCKED_REPRO: 'BLOCKED_REPRO',
   BLOCKED_WORKTREE: 'BLOCKED_WORKTREE',
   BLOCKED_DEADLINE: 'BLOCKED_DEADLINE',
   BLOCKED_ISOLATION: 'BLOCKED_ISOLATION',
@@ -240,7 +242,9 @@ function admitItem(repoRoot, item, adapters, catalog, modelTiers) {
       status: Status.BLOCKED_INVALID,
       reasons: [`risk ${item.risk} requires a catalogued product behavior test`],
     };
-  return { adapter, steps: resolved.steps, step: planned.choice };
+  const reproCheck = resolveRepro(item, catalog);
+  if (reproCheck?.error) return { status: Status.BLOCKED_INVALID, reasons: [reproCheck.error] };
+  return { adapter, steps: resolved.steps, step: planned.choice, reproCheck };
 }
 
 function sampleFreeMemory() {
@@ -285,7 +289,7 @@ export async function runItem({
   const remainingMs = () => deadline - Date.now();
   const admission = admitItem(repoRoot, item, adapters, catalog, modelTiers);
   if (admission.status) return admission;
-  const { adapter, steps, step } = admission;
+  const { adapter, steps, step, reproCheck } = admission;
 
   const writerProfile = item.writerProfile ?? null;
   const profile = writerProfile ? checkCodexProfile(writerProfile, profileRoot) : null;
@@ -321,6 +325,7 @@ export async function runItem({
   const telemetryFile = path.join(stateDir(repoRoot), 'telemetry.jsonl');
   const attempt = (previous?.attempt ?? 0) + 1;
   let result = { status: Status.BLOCKED_REPAIR, failures: [] };
+  const repro = reproCheck ? { base: null, head: null } : null;
   let keepClaims = false;
   // The most recent launch (writer or verify step) and its proof files. Claims
   // are released only when this launch is proven stopped.
@@ -376,6 +381,7 @@ export async function runItem({
         writerProfile,
         status: Status.RUNNING,
         lastFailures: failures,
+        ...(repro ? { repro } : {}),
       };
       writeCheckpoint(repoRoot, item.id, running);
       // Every launch (writer or verify step) is recorded before it starts, with
@@ -397,13 +403,39 @@ export async function runItem({
         },
         onStarted: (started) => persist({ host: started, launch: { ...current.launch, started } }),
       });
+      const roundDir = path.join(dir, `attempt-${attempt}`, `round-${round}`);
+      fs.mkdirSync(roundDir, { recursive: true });
+      const prove = (sha, phase) =>
+        runRepro({
+          workdir: wd,
+          baseSha: item.baseSha,
+          sha,
+          check: reproCheck,
+          env: childEnv,
+          logFile: path.join(roundDir, `repro-${phase}.log`),
+          remainingMs,
+          runProcess: supervised,
+          launchHooks: launchHooks(`REPRO:${phase}`),
+        });
+      if (repro && round === 0) {
+        repro.base = await prove(item.baseSha, 'base');
+        persist({ repro });
+        if (repro.base.verdict !== 'RED') {
+          if (repro.base.stopUnverified) keepClaims = true;
+          result = {
+            status: repro.base.stopUnverified
+              ? Status.BLOCKED_STOP_UNVERIFIED
+              : Status.BLOCKED_REPRO,
+            repro,
+          };
+          break;
+        }
+      }
       const writerTimeout = remainingMs();
       if (writerTimeout <= 0) {
         result = { status: Status.BLOCKED_DEADLINE, failures: ['ITEM_DEADLINE: budget spent'] };
         break;
       }
-      const roundDir = path.join(dir, `attempt-${attempt}`, `round-${round}`);
-      fs.mkdirSync(roundDir, { recursive: true });
       const briefFile = path.join(roundDir, 'brief.md');
       fs.writeFileSync(
         briefFile,
@@ -542,15 +574,22 @@ export async function runItem({
         });
         break;
       }
-      const endHead = treeState(wd).head;
       const roundFailures = [...writerFailures, ...gate.failures];
+      if (repro) {
+        repro.head = gate.ok ? await prove(sha, 'head') : null;
+        persist({ repro });
+        if (repro.head && repro.head.verdict !== 'GREEN')
+          roundFailures.push(`REPRO_HEAD_${repro.head.verdict}: ${reproCheck.id}`);
+      }
+      const endHead = treeState(wd).head;
       if (endHead !== sha) roundFailures.push('HEAD_MOVED: the commit changed during the gate');
       const ok = roundFailures.length === 0 && gate.ok;
       appendJsonl(telemetryFile, {
         ...record,
         sha,
-        gateOk: gate.ok,
+        gateOk: gate.ok && (!repro || repro.head?.verdict === 'GREEN'),
         gateFailures: roundFailures,
+        ...(repro ? { repro } : {}),
         verify: gate.verify.map(({ name, exitCode, counts, wallTimeMs, peakJobMemoryMb }) => ({
           name,
           exitCode,
@@ -566,6 +605,16 @@ export async function runItem({
       });
       if (ok) {
         result = { status: Status.VERIFIED_LOCAL, sha, repairRounds: round };
+        break;
+      }
+      if (repro?.head?.verdict === 'UNKNOWN') {
+        if (repro.head.stopUnverified) keepClaims = true;
+        result = {
+          status: repro.head.stopUnverified ? Status.BLOCKED_STOP_UNVERIFIED : Status.BLOCKED_REPRO,
+          failures: roundFailures,
+          sha,
+          repro,
+        };
         break;
       }
       failures = roundFailures;
@@ -587,6 +636,7 @@ export async function runItem({
       writerProfile,
       itemWallMs: Date.now() - itemStarted,
       ...result,
+      ...(repro ? { repro } : {}),
       launch: lastLaunch,
       claimsKept: keepClaims,
       published: false,
