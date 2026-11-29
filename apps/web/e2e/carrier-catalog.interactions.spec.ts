@@ -209,7 +209,44 @@ test.beforeAll(async () => {
   styles = css;
 });
 
+// Runtime guard: a test fails on an uncaught page error, a console error, a
+// request to an origin the fixture does not serve, or an HTTP 4xx/5xx response
+// the test did not declare with expectHttpErrors.
+const FIXTURE_ORIGIN = 'http://catalog.test';
+type RuntimeProblems = { problems: string[]; allowed: string[] };
+const runtime = new WeakMap<import('@playwright/test').Page, RuntimeProblems>();
+
+function expectHttpErrors(page: import('@playwright/test').Page, ...pathSuffixes: string[]) {
+  runtime.get(page)!.allowed.push(...pathSuffixes);
+}
+
+function isAllowed(state: RuntimeProblems, url: string) {
+  const path = new URL(url).pathname;
+  return state.allowed.some((suffix) => path.endsWith(suffix));
+}
+
 test.beforeEach(async ({ page }) => {
+  const state: RuntimeProblems = { problems: [], allowed: [] };
+  runtime.set(page, state);
+  page.on('pageerror', (error) => state.problems.push(`pageerror: ${error.message}`));
+  page.on('console', (message) => {
+    if (message.type() !== 'error') return;
+    const url = message.location().url;
+    // Chromium logs every non-2xx fetch; those are judged by the response rule below.
+    if (message.text().startsWith('Failed to load resource') && url) return;
+    state.problems.push(`console.error: ${message.text()}`);
+  });
+  page.on('request', (request) => {
+    const url = request.url();
+    if (url.startsWith('data:') || url.startsWith('blob:')) return;
+    if (!url.startsWith(FIXTURE_ORIGIN)) state.problems.push(`unexpected request: ${url}`);
+  });
+  page.on('response', (response) => {
+    if (response.status() >= 400 && !isAllowed(state, response.url())) {
+      state.problems.push(`unexpected HTTP ${response.status()}: ${response.url()}`);
+    }
+  });
+
   await page.route('http://catalog.test/', (route) =>
     route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' })
   );
@@ -241,6 +278,10 @@ test.beforeEach(async ({ page }) => {
   await page.addScriptTag({ content: script });
   await page.evaluate(() => (window as unknown as { mountCatalog: () => void }).mountCatalog());
   await expect(page.getByTestId('carrier-card-GHN')).toBeVisible();
+});
+
+test.afterEach(async ({ page }) => {
+  expect(runtime.get(page)?.problems ?? []).toEqual([]);
 });
 
 // AC-CAR-01-11: each opened dialog passes axe on the same rules as the live journey.
@@ -279,6 +320,7 @@ test('late detail responses cannot replace the selected carrier', async ({ page 
 });
 for (const suffix of ['?tab=catalog', '?tab=catalog&carrier=UNKNOWN']) {
   test(`direct catalog URL ${suffix}`, async ({ page }) => {
+    expectHttpErrors(page, '/carrier-catalog/carriers/UNKNOWN');
     await page.route('**/carrier-catalog/carriers/UNKNOWN', (route) =>
       route.fulfill({ status: 404, json: { error: { code: 'RESOURCE_NOT_FOUND' } } })
     );
@@ -313,6 +355,7 @@ test('keyboard detail control is visibly revealed without hover', async ({ page 
 });
 for (const status of [500, 403]) {
   test(`detail ${status}, loading and retry`, async ({ page }) => {
+    expectHttpErrors(page, '/carrier-catalog/carriers/GHN');
     let calls = 0;
     let release!: () => void;
     const pending = new Promise<void>((resolve) => {
@@ -349,6 +392,7 @@ for (const status of [500, 403]) {
   });
 }
 test('partial taxonomy and reference retry', async ({ page }) => {
+  expectHttpErrors(page, '/carrier-catalog/fee-components');
   let calls = 0;
   await page.route('**/carrier-catalog/fee-components', (route) => {
     calls++;
@@ -373,6 +417,7 @@ test('partial taxonomy and reference retry', async ({ page }) => {
 });
 for (const status of [500, 403]) {
   test(`status reference ${status}, partial success and retry`, async ({ page }) => {
+    expectHttpErrors(page, '/carrier-catalog/statuses');
     let calls = 0;
     await page.route('**/carrier-catalog/statuses', (route) => {
       calls++;
@@ -462,6 +507,7 @@ test('carrier detail action opens real detail', async ({ page }) => {
   await expect(page.getByRole('dialog')).toContainText(MOCK_CARRIER_DETAIL.data.services[0].code);
 });
 test('list failure retry preserves filters and calls API', async ({ page }) => {
+  expectHttpErrors(page, '/carrier-catalog/carriers');
   await page.getByTestId('input-search-carrier').fill('GHN');
   await page.getByTestId('filter-evidence').selectOption('VERIFIED_OFFICIAL');
   let calls = 0;
@@ -483,6 +529,7 @@ test('list failure retry preserves filters and calls API', async ({ page }) => {
   expect(calls).toBe(2);
 });
 test('real list 403 envelope', async ({ page }) => {
+  expectHttpErrors(page, '/carrier-catalog/carriers');
   await page.route('**/carrier-catalog/carriers', (route) =>
     route.fulfill({ status: 403, json: { error: { code: 'FORBIDDEN' } } })
   );
