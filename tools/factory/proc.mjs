@@ -105,7 +105,7 @@ export function resolveWindowsCommand(command, env) {
 function runInJob(
   command,
   args,
-  { cwd, env, timeoutMs, logFile, stdinText, onLaunch, onSpawn, onStarted }
+  { cwd, env, timeoutMs, logFile, stdinText, stdoutMaxBytes, onLaunch, onSpawn, onStarted }
 ) {
   const started = Date.now();
   command = resolveWindowsCommand(command, env);
@@ -156,7 +156,7 @@ function runInJob(
       receiptPath,
     })
   );
-  const sink = createLogSink(logFile);
+  const sink = createLogSink(logFile, { stdoutMaxBytes });
   const host = spawn(
     'powershell.exe',
     [
@@ -251,9 +251,9 @@ function runInJob(
   });
 }
 
-function runInGroup(command, args, { cwd, env, timeoutMs, logFile, stdinText }) {
+function runInGroup(command, args, { cwd, env, timeoutMs, logFile, stdinText, stdoutMaxBytes }) {
   const started = Date.now();
-  const sink = createLogSink(logFile);
+  const sink = createLogSink(logFile, { stdoutMaxBytes });
   const child = spawn(command, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], detached: true });
   child.stdout.on('data', (d) => sink.write('stdout', d));
   child.stderr.on('data', (d) => sink.write('stderr', d));

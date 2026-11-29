@@ -63,3 +63,54 @@ test('usage requires a complete final record with both main counts', () => {
     cacheWrite: 'UNKNOWN',
   });
 });
+
+test('Codex JSONL accounts separately for cached input and output', () => {
+  const jsonl =
+    JSON.stringify({ type: 'thread.started' }) +
+    '\n' +
+    JSON.stringify({
+      type: 'turn.completed',
+      usage: {
+        input_tokens: 1482066,
+        cached_input_tokens: 1426816,
+        output_tokens: 3356,
+      },
+    }) +
+    '\n';
+  assert.deepEqual(parseUsage(jsonl, 'codex-jsonl'), {
+    tokens: { input: 1482066, cachedInput: 1426816, output: 3356, cacheHitPct: 96.2721 },
+    upstreamModel: 'UNKNOWN',
+  });
+  assert.equal(parseUsage(jsonl, 'codex-jsonl', { truncated: true }).tokens, 'UNKNOWN');
+  assert.equal(parseUsage(jsonl + '[partial', 'codex-jsonl').tokens, 'UNKNOWN');
+  assert.equal(parseUsage(jsonl + jsonl, 'codex-jsonl').tokens, 'UNKNOWN');
+});
+
+test('Codex JSONL rejects missing and inconsistent usage counters', () => {
+  for (const usage of [
+    { input_tokens: 10, output_tokens: 2 },
+    { input_tokens: 10, cached_input_tokens: 11, output_tokens: 2 },
+    { input_tokens: 10, cached_input_tokens: 0, output_tokens: -1 },
+  ]) {
+    const jsonl = JSON.stringify({ type: 'turn.completed', usage });
+    assert.equal(parseUsage(jsonl, 'codex-jsonl').tokens, 'UNKNOWN');
+  }
+});
+
+test('the live contract keeps complete Codex stdout beyond the diagnostic tail', async () => {
+  const result = await checkAdapter('fake', fake('codex-jsonl', { usageParser: 'codex-jsonl' }), {
+    live: true,
+  });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.deepEqual(result.live.tokens, { input: 100, cachedInput: 90, output: 3, cacheHitPct: 90 });
+});
+
+test('the Codex live contract rejects an otherwise valid receipt when the log was capped', async () => {
+  const result = await checkAdapter(
+    'fake',
+    fake('codex-jsonl-overflow', { usageParser: 'codex-jsonl' }),
+    { live: true }
+  );
+  assert.equal(result.ok, false);
+  assert.equal(result.live.tokens, 'UNKNOWN');
+});

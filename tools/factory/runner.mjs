@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { validateWorkItem } from './workitem.mjs';
 import { commitWriterChanges, runGate, treeState } from './gate.mjs';
 import { runWithTimeout } from './proc.mjs';
-import { makePrivateDir } from './logs.mjs';
+import { makePrivateDir, MAX_LOG_BYTES } from './logs.mjs';
 import { parseUsage } from './usage.mjs';
 
 // Risk levels that need the top model tier (POLICY.md, D6).
@@ -351,6 +351,7 @@ export async function runItem({
             }),
             timeoutMs: writerTimeout,
             logFile: writerLog,
+            stdoutMaxBytes: adapter.usageParser === 'codex-jsonl' ? MAX_LOG_BYTES : undefined,
             // Persist the job host's identity as soon as it exists, so a restart
             // can see a host that is still alive and keep the claim.
             ...launchHooks('WRITER'),
@@ -362,7 +363,10 @@ export async function runItem({
         writerMemory = stopSampling();
       }
       const usage = parseUsage(w.stdoutTail ?? '', adapter.usageParser, {
-        truncated: w.streamDrained !== true || w.stdoutTruncated !== false,
+        truncated:
+          w.streamDrained !== true ||
+          w.stdoutTruncated !== false ||
+          (adapter.usageParser === 'codex-jsonl' && w.logDroppedBytes > 0),
       });
       const record = {
         at: new Date(now()).toISOString(),

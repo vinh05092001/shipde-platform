@@ -61,13 +61,17 @@ const STDOUT_TAIL_BYTES = 64 * 1024;
  * It also keeps a bounded tail of stdout, redacted, for structured receipts;
  * `stdoutTruncated` says whether that tail is incomplete.
  */
-export function createLogSink(file, { maxBytes = MAX_LOG_BYTES } = {}) {
+export function createLogSink(
+  file,
+  { maxBytes = MAX_LOG_BYTES, stdoutMaxBytes = STDOUT_TAIL_BYTES } = {}
+) {
   const fd = fs.openSync(file, 'wx');
   const budget = Math.max(0, maxBytes - MARKER_RESERVE);
   const sources = new Map();
   let written = 0;
   let dropped = 0;
   let stdoutTail = '';
+  let stdoutBytes = 0;
   let stdoutTruncated = false;
   let closed = false;
 
@@ -76,18 +80,23 @@ export function createLogSink(file, { maxBytes = MAX_LOG_BYTES } = {}) {
       sources.set(name, { decoder: new StringDecoder('utf8'), pending: '', dropping: false });
     return sources.get(name);
   };
-  const keepStdout = (text) => {
+  const keepStdout = (text, bytes) => {
     stdoutTail += text;
-    if (Buffer.byteLength(stdoutTail) > STDOUT_TAIL_BYTES) {
-      stdoutTail = Buffer.from(stdoutTail).subarray(-STDOUT_TAIL_BYTES).toString('utf8');
-      while (Buffer.byteLength(stdoutTail) > STDOUT_TAIL_BYTES) stdoutTail = stdoutTail.slice(1);
-      stdoutTruncated = true;
+    stdoutBytes += bytes;
+    if (stdoutBytes <= stdoutMaxBytes) return;
+    stdoutTail = Buffer.from(stdoutTail).subarray(-STDOUT_TAIL_BYTES).toString('utf8');
+    stdoutBytes = Buffer.byteLength(stdoutTail);
+    while (stdoutBytes > STDOUT_TAIL_BYTES) {
+      stdoutTail = stdoutTail.slice(1);
+      stdoutBytes = Buffer.byteLength(stdoutTail);
     }
+    stdoutTruncated = true;
+    stdoutMaxBytes = STDOUT_TAIL_BYTES;
   };
   const emit = (name, line) => {
     const text = redact(line) + '\n';
-    if (name === 'stdout') keepStdout(text);
     const bytes = Buffer.byteLength(text);
+    if (name === 'stdout') keepStdout(text, bytes);
     if (written + bytes > budget) {
       dropped += bytes;
       return;

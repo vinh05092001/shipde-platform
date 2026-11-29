@@ -19,7 +19,35 @@ function finalJsonObject(stdout) {
   }
 }
 
-const count = (v) => (Number.isInteger(v) && v >= 0 ? v : UNKNOWN);
+const count = (v) => (Number.isSafeInteger(v) && v >= 0 ? v : UNKNOWN);
+
+// One codex exec invocation is one turn. A partial or ambiguous stream is not a receipt.
+function parseCodexUsage(stdout) {
+  let completed = false;
+  let usage;
+  for (const line of stdout.trim().split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    if (completed) return UNKNOWN;
+    try {
+      const event = JSON.parse(line);
+      if (typeof event?.type !== 'string') return UNKNOWN;
+      if (event.type === 'turn.failed') return UNKNOWN;
+      if (event.type === 'turn.completed') {
+        completed = true;
+        usage = event.usage;
+      }
+    } catch {
+      return UNKNOWN;
+    }
+  }
+  const input = count(usage?.input_tokens);
+  const cachedInput = count(usage?.cached_input_tokens);
+  const output = count(usage?.output_tokens);
+  if (input === UNKNOWN || cachedInput === UNKNOWN || output === UNKNOWN || cachedInput > input)
+    return UNKNOWN;
+  const cacheHitPct = input === 0 ? UNKNOWN : Number(((cachedInput / input) * 100).toFixed(4));
+  return { input, cachedInput, output, cacheHitPct };
+}
 
 /**
  * Parser `json-usage`: the final stdout line is a JSON object with `usage`
@@ -34,7 +62,11 @@ const count = (v) => (Number.isInteger(v) && v >= 0 ? v : UNKNOWN);
  */
 export function parseUsage(stdout, parser, { truncated = false } = {}) {
   const none = { tokens: UNKNOWN, upstreamModel: UNKNOWN };
-  if (parser !== 'json-usage' || truncated || typeof stdout !== 'string') return none;
+  if (truncated || typeof stdout !== 'string') return none;
+  if (parser === 'codex-jsonl') {
+    return { tokens: parseCodexUsage(stdout), upstreamModel: UNKNOWN };
+  }
+  if (parser !== 'json-usage') return none;
   const obj = finalJsonObject(stdout);
   if (!obj) return none;
 

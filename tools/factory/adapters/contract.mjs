@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { runWithTimeout } from '../proc.mjs';
 import { buildEnv } from '../runner.mjs';
 import { parseUsage } from '../usage.mjs';
-import { makePrivateDir } from '../logs.mjs';
+import { makePrivateDir, MAX_LOG_BYTES } from '../logs.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -56,10 +56,14 @@ export async function checkAdapter(
       env: buildEnv(env, adapter.env ?? {}),
       timeoutMs: 180_000,
       logFile: liveLog,
+      stdoutMaxBytes: adapter.usageParser === 'codex-jsonl' ? MAX_LOG_BYTES : undefined,
       stdinText: 'Reply with the single word: ok\n',
     });
     const usage = parseUsage(r.stdoutTail ?? '', adapter.usageParser, {
-      truncated: r.streamDrained !== true || r.stdoutTruncated !== false,
+      truncated:
+        r.streamDrained !== true ||
+        r.stdoutTruncated !== false ||
+        (adapter.usageParser === 'codex-jsonl' && r.logDroppedBytes > 0),
     });
     const usageOk = !adapter.usageParser || usage.tokens !== 'UNKNOWN';
     if (r.streamDrained !== true) reasons.push('live check: output not drained');
