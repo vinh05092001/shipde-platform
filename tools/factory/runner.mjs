@@ -52,6 +52,7 @@ export const Status = Object.freeze({
   BLOCKED_INVALID: 'BLOCKED_INVALID',
   BLOCKED_WORKTREE: 'BLOCKED_WORKTREE',
   BLOCKED_DEADLINE: 'BLOCKED_DEADLINE',
+  BLOCKED_ISOLATION: 'BLOCKED_ISOLATION',
   BLOCKED_STOP_UNVERIFIED: 'BLOCKED_STOP_UNVERIFIED',
   CLAIMED_ELSEWHERE: 'CLAIMED_ELSEWHERE',
   WRITER_SLOT_BUSY: 'WRITER_SLOT_BUSY',
@@ -199,6 +200,7 @@ export async function runItem({
   now = Date.now,
   slotRoot = defaultSlotRoot(env),
   runProcess = runWithTimeout,
+  isolate = makePrivateDir,
 }) {
   const itemStarted = Date.now();
   const deadline = itemStarted + item?.budget?.wallMinutes * 60_000;
@@ -237,6 +239,16 @@ export async function runItem({
     };
 
   const runId = randomUUID();
+  // Isolation first: the state and slot directories must be proven private
+  // before any claim, brief or log is written. Otherwise nothing runs.
+  for (const [label, dir] of [
+    ['state', stateDir(repoRoot)],
+    ['slot', stateDir(slotRoot)],
+  ]) {
+    const acl = isolate(dir);
+    if (!acl.ok)
+      return { status: Status.BLOCKED_ISOLATION, reasons: [`${label} directory: ${acl.reason}`] };
+  }
   const held = claim(repoRoot, item.id, { runId });
   if (!held.ok) return { status: Status.CLAIMED_ELSEWHERE, holder: held.holder };
   // The slot records which repository and item own it, so a reconcile from any
@@ -251,8 +263,6 @@ export async function runItem({
   }
 
   const dir = itemDir(repoRoot, item.id);
-  // Logs, briefs and receipts live here: only this user and SYSTEM may read them.
-  const privateState = makePrivateDir(stateDir(repoRoot));
   const telemetryFile = path.join(stateDir(repoRoot), 'telemetry.jsonl');
   const previous = readCheckpoint(repoRoot, item.id);
   const attempt = (previous?.attempt ?? 0) + 1;
@@ -352,7 +362,9 @@ export async function runItem({
         writerMemory = stopSampling();
       }
       const writerText = fs.existsSync(writerLog) ? sanitiseLogFile(writerLog) : '';
-      const usage = parseUsage(writerText, adapter.usageParser);
+      const usage = parseUsage(w.stdoutTail ?? '', adapter.usageParser, {
+        truncated: w.stdoutTruncated !== false,
+      });
       const record = {
         at: new Date(now()).toISOString(),
         id: item.id,
@@ -372,7 +384,6 @@ export async function runItem({
         tokens: usage.tokens,
         upstreamModel: usage.upstreamModel,
         adapterTier: adapter.tier ?? null,
-        privateState,
         founderMinutes: 'UNKNOWN',
       };
 

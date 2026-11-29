@@ -4,6 +4,7 @@
 // an allowlisted environment, so secrets should not reach the log at all.
 import fs from 'node:fs';
 import { spawnSync } from 'node:child_process';
+import { StringDecoder } from 'node:string_decoder';
 
 const PATTERNS = [
   /\bsk-[A-Za-z0-9_-]{20,}/g,
@@ -43,66 +44,163 @@ export function bound(text, max = MAX_LOG_BYTES) {
   return `${head}\n... [${buf.length - max} bytes dropped by the runner] ...\n${tail}`;
 }
 
+// Room kept inside the cap for the closing "bytes dropped" marker.
+const MARKER_RESERVE = 96;
+// The last part of stdout kept in memory for structured receipts (usage JSON).
+const STDOUT_TAIL_BYTES = 64 * 1024;
+
 /**
  * A log sink that redacts each line and stops writing at maxBytes while the
  * output is still streaming, so raw output never reaches the disk and a run
- * cannot fill it. Partial lines are held until their newline (or end()).
+ * cannot fill it. Each source (stdout, stderr) has its own decoder and line
+ * buffer, so lines from the two pipes are never spliced together and a UTF-8
+ * character split across chunks is decoded whole. Once part of a line is
+ * dropped, the rest of that line is dropped too. The closing marker counts
+ * toward the cap.
+ *
+ * It also keeps a bounded tail of stdout, redacted, for structured receipts;
+ * `stdoutTruncated` says whether that tail is incomplete.
  */
 export function createLogSink(file, { maxBytes = MAX_LOG_BYTES } = {}) {
   const fd = fs.openSync(file, 'a');
-  let pending = '';
+  const budget = Math.max(0, maxBytes - MARKER_RESERVE);
+  const sources = new Map();
   let written = 0;
   let dropped = 0;
-  const emit = (text) => {
+  let stdoutTail = '';
+  let stdoutTruncated = false;
+  let closed = false;
+
+  const source = (name) => {
+    if (!sources.has(name))
+      sources.set(name, { decoder: new StringDecoder('utf8'), pending: '', dropping: false });
+    return sources.get(name);
+  };
+  const keepStdout = (text) => {
+    stdoutTail += text;
+    if (Buffer.byteLength(stdoutTail) > STDOUT_TAIL_BYTES) {
+      stdoutTail = stdoutTail.slice(-STDOUT_TAIL_BYTES);
+      stdoutTruncated = true;
+    }
+  };
+  const emit = (name, line) => {
+    const text = redact(line) + '\n';
+    if (name === 'stdout') keepStdout(text);
     const bytes = Buffer.byteLength(text);
-    if (written + bytes > maxBytes) {
+    if (written + bytes > budget) {
       dropped += bytes;
       return;
     }
     fs.writeSync(fd, text);
     written += bytes;
   };
-  return {
-    write(chunk) {
-      pending += chunk.toString('utf8');
-      const lines = pending.split('\n');
-      pending = lines.pop();
-      for (const line of lines) emit(redact(line) + '\n');
-      // A single line longer than the cap is cut, not held in memory forever.
-      if (Buffer.byteLength(pending) > maxBytes) {
-        dropped += Buffer.byteLength(pending);
-        pending = '';
+  const feed = (name, text) => {
+    const s = source(name);
+    s.pending += text;
+    const lines = s.pending.split('\n');
+    s.pending = lines.pop();
+    for (const line of lines) {
+      if (s.dropping) {
+        // The tail of a line whose start was dropped: drop it and resume.
+        dropped += Buffer.byteLength(line) + 1;
+        s.dropping = false;
+        continue;
       }
+      emit(name, line);
+    }
+    // A single line longer than the budget is cut, not held in memory.
+    if (Buffer.byteLength(s.pending) > budget) {
+      dropped += Buffer.byteLength(s.pending);
+      if (name === 'stdout') stdoutTruncated = true;
+      s.pending = '';
+      s.dropping = true;
+    }
+  };
+  return {
+    write(name, chunk) {
+      if (closed) return;
+      feed(name, source(name).decoder.write(chunk));
     },
     end() {
-      if (pending) emit(redact(pending));
-      pending = '';
-      if (dropped)
-        fs.writeSync(fd, `\n... [${dropped} bytes dropped by the runner at write time]\n`);
+      if (closed) return { written, dropped, stdoutTail, stdoutTruncated };
+      closed = true;
+      for (const [name, s] of sources) {
+        const rest = s.pending + s.decoder.end();
+        s.pending = '';
+        if (rest && !s.dropping) emit(name, rest);
+        else if (rest) dropped += Buffer.byteLength(rest);
+      }
+      if (dropped) {
+        const marker = `... [${dropped} bytes dropped by the runner at write time]\n`;
+        fs.writeSync(fd, marker);
+        written += Buffer.byteLength(marker);
+      }
       fs.closeSync(fd);
-      return { written, dropped };
+      return { written, dropped, stdoutTail, stdoutTruncated };
     },
   };
 }
 
+function aclEntries(dir) {
+  const script =
+    `$a = Get-Acl -LiteralPath '${dir.replace(/'/g, "''")}'; ` +
+    `[pscustomobject]@{ protected = $a.AreAccessRulesProtected; entries = @($a.Access | ForEach-Object { ` +
+    `[pscustomobject]@{ sid = $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value; ` +
+    `type = [string]$_.AccessControlType; inherited = $_.IsInherited } }) } | ConvertTo-Json -Depth 4 -Compress`;
+  const r = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
+    encoding: 'utf8',
+    windowsHide: true,
+  });
+  if (r.status !== 0) return null;
+  try {
+    const parsed = JSON.parse(r.stdout);
+    return { protected: parsed.protected, entries: [].concat(parsed.entries ?? []) };
+  } catch {
+    return null;
+  }
+}
+
+function currentUserSid() {
+  const r = spawnSync('whoami', ['/user', '/fo', 'csv', '/nh'], {
+    encoding: 'utf8',
+    windowsHide: true,
+  });
+  const m = r.status === 0 ? r.stdout.match(/"(S-1-[0-9-]+)"/) : null;
+  return m ? m[1] : null;
+}
+
 /**
- * Restrict a directory to the current user and SYSTEM (Windows). Inherited
- * entries such as Authenticated Users are removed. Returns false when not on
- * Windows or when icacls fails, so the caller can record that.
+ * Restrict a directory to the current user and SYSTEM and prove it (Windows).
+ * Inheritance is removed, every other explicit entry is removed, and the
+ * resulting ACL is read back: it must be protected and every entry must be an
+ * allow entry for one of those two SIDs. Returns { ok, reason }.
+ * This separates this user's files from other users; it does not separate a
+ * writer from the runner when both run as the same user.
  */
-export function makePrivateDir(dir, env = process.env) {
+export function makePrivateDir(dir) {
   fs.mkdirSync(dir, { recursive: true });
   if (process.platform !== 'win32') {
     fs.chmodSync(dir, 0o700);
-    return true;
+    return { ok: (fs.statSync(dir).mode & 0o077) === 0, reason: 'posix 0700' };
   }
-  const user = env.USERDOMAIN ? `${env.USERDOMAIN}\\${env.USERNAME}` : env.USERNAME;
-  const r = spawnSync(
-    'icacls',
-    [dir, '/inheritance:r', '/grant:r', `${user}:(OI)(CI)F`, '/grant:r', '*S-1-5-18:(OI)(CI)F'],
-    { encoding: 'utf8', windowsHide: true }
-  );
-  return r.status === 0;
+  const userSid = currentUserSid();
+  if (!userSid) return { ok: false, reason: 'cannot read the current user SID' };
+  const allowed = new Set([userSid, 'S-1-5-18']);
+  const icacls = (...args) =>
+    spawnSync('icacls', [dir, ...args], { encoding: 'utf8', windowsHide: true }).status === 0;
+  if (
+    !icacls('/inheritance:r', '/grant:r', `*${userSid}:(OI)(CI)F`, '/grant:r', '*S-1-5-18:(OI)(CI)F')
+  )
+    return { ok: false, reason: 'icacls could not set the ACL' };
+  const before = aclEntries(dir);
+  if (!before) return { ok: false, reason: 'cannot read the ACL back' };
+  for (const e of before.entries) if (!allowed.has(e.sid)) icacls('/remove:g', `*${e.sid}`, '/remove:d', `*${e.sid}`);
+  const after = aclEntries(dir);
+  if (!after) return { ok: false, reason: 'cannot read the ACL back' };
+  if (!after.protected) return { ok: false, reason: 'ACL still inherits from the parent' };
+  const bad = after.entries.filter((e) => !allowed.has(e.sid) || e.type !== 'Allow' || e.inherited);
+  if (bad.length) return { ok: false, reason: `foreign or inherited entries remain: ${bad.map((e) => e.sid).join(', ')}` };
+  return { ok: true, reason: 'only the current user and SYSTEM' };
 }
 
 /** Rewrite a log file in place, redacted and bounded. Returns the new text. */

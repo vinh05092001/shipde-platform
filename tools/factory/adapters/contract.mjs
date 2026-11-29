@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { runWithTimeout } from '../proc.mjs';
 import { buildEnv } from '../runner.mjs';
 import { parseUsage } from '../usage.mjs';
+import { makePrivateDir } from '../logs.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -26,6 +27,8 @@ export async function checkAdapter(
 ) {
   const reasons = [];
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), `contract-${name}-`));
+  const acl = makePrivateDir(dir);
+  if (!acl.ok) return { adapter: name, ok: false, version: null, reasons: [`isolation: ${acl.reason}`] };
   const versionLog = path.join(dir, 'version.log');
   const v = await runWithTimeout(adapter.command, adapter.versionArgs ?? ['--version'], {
     cwd,
@@ -41,7 +44,9 @@ export async function checkAdapter(
   if (!version) reasons.push('version check: no version number printed');
 
   const result = { adapter: name, version, reasons };
-  if (live) {
+  // The live check spends quota; it runs only after the cheap check passed.
+  if (live && reasons.length) result.live = { ok: false, skipped: 'version check failed' };
+  else if (live) {
     const liveLog = path.join(dir, 'live.log');
     const r = await runWithTimeout(adapter.command, adapter.args, {
       cwd,
@@ -50,14 +55,16 @@ export async function checkAdapter(
       logFile: liveLog,
       stdinText: 'Reply with the single word: ok\n',
     });
-    const text = fs.existsSync(liveLog) ? fs.readFileSync(liveLog, 'utf8') : '';
-    const usage = parseUsage(text, adapter.usageParser);
+    const usage = parseUsage(r.stdoutTail ?? '', adapter.usageParser, {
+      truncated: r.stdoutTruncated !== false,
+    });
+    const usageOk = !adapter.usageParser || usage.tokens !== 'UNKNOWN';
     if (!r.stoppedVerified) reasons.push('live check: stop not proven');
     if (r.exitCode !== 0) reasons.push(`live check: exit ${r.exitCode}`);
     if (adapter.usageParser && usage.tokens === 'UNKNOWN')
       reasons.push(`live check: ${adapter.usageParser} found no usage in the output`);
     result.live = {
-      ok: r.exitCode === 0 && r.stoppedVerified,
+      ok: r.exitCode === 0 && r.stoppedVerified && usageOk,
       upstreamModel: usage.upstreamModel,
       tokens: usage.tokens,
     };
