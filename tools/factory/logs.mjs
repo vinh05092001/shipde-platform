@@ -174,14 +174,31 @@ export function createLogSink(
   };
 }
 
-function aclEntries(dir) {
+/**
+ * Read a directory's owner and access rules as SIDs. Rules are requested in
+ * SID form directly, so no account-name translation can fail. On failure it
+ * returns { error } with the exit code and PowerShell error category only,
+ * never paths, arguments or output text.
+ */
+export function aclEntries(dir, { run = runSystemTool } = {}) {
   const script =
+    "$ErrorActionPreference = 'Stop'; " +
+    'try { ' +
     `$a = Get-Acl -LiteralPath '${dir.replace(/'/g, "''")}'; ` +
-    `[pscustomobject]@{ owner = $a.GetOwner([Security.Principal.SecurityIdentifier]).Value; protected = $a.AreAccessRulesProtected; entries = @($a.Access | ForEach-Object { ` +
-    `[pscustomobject]@{ sid = $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value; ` +
-    `type = [string]$_.AccessControlType; inherited = $_.IsInherited } }) } | ConvertTo-Json -Depth 4 -Compress`;
-  const r = runSystemTool(POWERSHELL, ['-NoProfile', '-NonInteractive', '-Command', script]);
-  if (r.status !== 0) return null;
+    '$sid = [Security.Principal.SecurityIdentifier]; ' +
+    '[pscustomobject]@{ owner = $a.GetOwner($sid).Value; protected = $a.AreAccessRulesProtected; ' +
+    'entries = @($a.GetAccessRules($true, $true, $sid) | ForEach-Object { ' +
+    '[pscustomobject]@{ sid = $_.IdentityReference.Value; type = [string]$_.AccessControlType; ' +
+    'inherited = $_.IsInherited } }) } | ConvertTo-Json -Depth 4 -Compress ' +
+    '} catch { [Console]::Error.WriteLine("ACL_ERROR " + $_.CategoryInfo.Category + " " + ' +
+    '$_.Exception.GetType().Name); exit 3 }';
+  const r = run(POWERSHELL, ['-NoProfile', '-NonInteractive', '-Command', script]);
+  if (r.status !== 0) {
+    const m = /ACL_ERROR (\w+) (\w+)/.exec(r.stderr ?? '');
+    return {
+      error: `exit ${r.status ?? 'none'}${m ? `, ${m[1]} ${m[2]}` : r.error ? `, ${r.error.code ?? 'spawn error'}` : ''}`,
+    };
+  }
   try {
     const parsed = JSON.parse(r.stdout);
     return {
@@ -190,7 +207,7 @@ function aclEntries(dir) {
       entries: [].concat(parsed.entries ?? []),
     };
   } catch {
-    return null;
+    return { error: 'output is not JSON' };
   }
 }
 
@@ -251,12 +268,12 @@ export function makePrivateDir(dir, { readOnly = false } = {}) {
     )
       return { ok: false, reason: 'icacls could not set the ACL' };
     const before = aclEntries(dir);
-    if (!before) return { ok: false, reason: 'cannot read the ACL back' };
+    if (before.error) return { ok: false, reason: `cannot read the ACL back (${before.error})` };
     for (const e of before.entries)
       if (!allowed.has(e.sid)) icacls('/remove:g', `*${e.sid}`, '/remove:d', `*${e.sid}`);
   }
   const after = aclEntries(dir);
-  if (!after) return { ok: false, reason: 'cannot read the ACL back' };
+  if (after.error) return { ok: false, reason: `cannot read the ACL back (${after.error})` };
   if (!allowed.has(after.owner)) return { ok: false, reason: 'unexpected ACL owner' };
   if ([...allowed].some((sid) => !after.entries.some((e) => e.sid === sid)))
     return { ok: false, reason: 'required ACL entries are missing' };

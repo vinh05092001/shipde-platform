@@ -146,3 +146,35 @@ test('Windows tools resolve under SystemRoot only; without it there is no truste
   );
   assert.equal(systemTool(['icacls.exe'], { PATH: '/usr/bin' }), null);
 });
+
+test('a failed ACL readback reports exit code and error category, not paths or output', async () => {
+  const { aclEntries } = await import('./logs.mjs');
+  const failed = aclEntries('C:\secret-path', {
+    run: () => ({
+      status: 3,
+      stdout: '',
+      stderr: 'ACL_ERROR PermissionDenied UnauthorizedAccessException\nat C:\secret-path',
+    }),
+  });
+  assert.deepEqual(failed, { error: 'exit 3, PermissionDenied UnauthorizedAccessException' });
+  const notJson = aclEntries('C:\secret-path', {
+    run: () => ({ status: 0, stdout: 'C:\secret-path warning text', stderr: '' }),
+  });
+  assert.deepEqual(notJson, { error: 'output is not JSON' });
+});
+
+test(
+  'the ACL readback returns SIDs for a real directory',
+  { skip: process.platform !== 'win32' && 'Windows-only' },
+  async () => {
+    const fs = await import('node:fs');
+    const os = await import('node:os');
+    const path = await import('node:path');
+    const { aclEntries } = await import('./logs.mjs');
+    const r = aclEntries(fs.mkdtempSync(path.join(os.tmpdir(), 'acl-read-')));
+    assert.equal(r.error, undefined, r.error);
+    assert.match(r.owner, /^S-1-/);
+    assert.ok(r.entries.length > 0);
+    for (const e of r.entries) assert.match(e.sid, /^S-1-/);
+  }
+);
