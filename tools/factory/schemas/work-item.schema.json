@@ -126,6 +126,10 @@
         },
         "family": {
           "type": "string"
+        },
+        "escalate": {
+          "type": "boolean",
+          "description": "Move one step up the model-tiers.json ladder after a round whose catalog checks ran and failed. Off unless set."
         }
       }
     },

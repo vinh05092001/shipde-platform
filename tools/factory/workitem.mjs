@@ -100,6 +100,8 @@ export function validateWorkItem(item) {
 
   if (!item.writer || typeof item.writer.adapter !== 'string')
     errors.push('writer.adapter is required');
+  if (item.writer?.escalate !== undefined && typeof item.writer.escalate !== 'boolean')
+    errors.push('writer.escalate must be true or false');
   if (item.writerProfile !== undefined) {
     if (typeof item.writerProfile !== 'string' || !CODEX_PROFILE.test(item.writerProfile))
       errors.push('writerProfile must be codex-1 through codex-5');

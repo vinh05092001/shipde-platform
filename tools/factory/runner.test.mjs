@@ -110,6 +110,7 @@ async function run(mode, overrides, extra = {}) {
     env: extra.env ?? process.env,
     slotRoot,
     ...(extra.runProcess ? { runProcess: extra.runProcess } : {}),
+    ...(extra.modelTiers ? { modelTiers: extra.modelTiers } : {}),
   });
   return { dir: repo.dir, slotRoot, result, telemetry: readTelemetry(repo.dir) };
 }
@@ -1089,4 +1090,88 @@ test('the selected Codex home reaches only the writer and remains pinned after r
   assert.equal(changed.status, Status.BLOCKED_INVALID);
   assert.equal(calls.length, 2);
   assert.equal(readCheckpoint(dir, 'FEAT-TEST-01').writerProfile, 'codex-1');
+});
+
+test('each failed round asks for the next model only when the Work Item allows escalation', async () => {
+  const tiers = {
+    adapters: {
+      fake: {
+        efforts: ['low', 'medium'],
+        top: { model: 'm-top', effort: 'medium' },
+        ladders: {
+          L1: [
+            { model: 'm-small', effort: 'low' },
+            { model: 'm-top', effort: 'medium' },
+          ],
+          L3: [{ model: 'm-small', effort: 'low' }],
+        },
+      },
+    },
+  };
+  const fake = adapters('always-wrong').fake;
+  const withModel = {
+    fake: {
+      ...fake,
+      tier: 'top',
+      args: [...fake.args, '--model', '{model}', '--effort', '{effort}'],
+    },
+  };
+  const writerArgs = [];
+  const runProcess = (command, args, opts) => {
+    if (opts.logFile?.endsWith('writer.log')) writerArgs.push(args.slice(1));
+    return runWithTimeout(command, args, opts);
+  };
+  // Without escalate every round asks for the first step.
+  await run(null, {}, { adapters: withModel, modelTiers: tiers, runProcess });
+  assert.deepEqual(writerArgs, Array(3).fill(['--model', 'm-small', '--effort', 'low']));
+  writerArgs.length = 0;
+  const { result, telemetry } = await run(
+    null,
+    { writer: { adapter: 'fake', escalate: true } },
+    { adapters: withModel, modelTiers: tiers, runProcess }
+  );
+  assert.equal(result.status, Status.BLOCKED_REPAIR);
+  assert.deepEqual(writerArgs, [
+    ['--model', 'm-small', '--effort', 'low'],
+    ['--model', 'm-top', '--effort', 'medium'],
+    ['--model', 'm-top', '--effort', 'medium'],
+  ]);
+  assert.deepEqual(
+    telemetry.map((t) => [t.requestedModel, t.requestedEffort]),
+    [
+      ['m-small', 'low'],
+      ['m-top', 'medium'],
+      ['m-top', 'medium'],
+    ]
+  );
+
+  // A failed writer is not a confirmed RED, so even with escalate it stays on the first step.
+  writerArgs.length = 0;
+  const exitFake = adapters('good-exit1').fake;
+  await run(
+    null,
+    { writer: { adapter: 'fake', escalate: true } },
+    {
+      adapters: { fake: { ...withModel.fake, env: exitFake.env } },
+      modelTiers: tiers,
+      runProcess,
+    }
+  );
+  assert.deepEqual(writerArgs, Array(3).fill(['--model', 'm-small', '--effort', 'low']));
+
+  // A missing ladder or an L3 ladder below the top step stops before any launch.
+  for (const [risk, reason] of [
+    ['L2', /no L2 ladder/],
+    ['L3', /must use the top model/],
+  ]) {
+    writerArgs.length = 0;
+    const blocked = await run(
+      null,
+      { risk },
+      { adapters: withModel, modelTiers: tiers, runProcess }
+    );
+    assert.equal(blocked.result.status, Status.BLOCKED_INVALID, risk);
+    assert.match(blocked.result.reasons[0], reason);
+    assert.equal(writerArgs.length, 0);
+  }
 });

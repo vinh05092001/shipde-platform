@@ -21,6 +21,7 @@ import { commitWriterChanges, runGate, treeState } from './gate.mjs';
 import { runWithTimeout } from './proc.mjs';
 import { makePrivateDir, MAX_LOG_BYTES } from './logs.mjs';
 import { parseUsage } from './usage.mjs';
+import { confirmedRed, modelLadder, needsModelChoice, stepForRound } from './model-choice.mjs';
 
 // Risk levels that need the top model tier (POLICY.md, D6).
 const TOP_TIER_RISKS = new Set(['L3', 'L4']);
@@ -210,6 +211,7 @@ function sampleFreeMemory() {
  * @param {object} o.catalog           trusted verify catalog
  * @param {string[]} o.protectedPatterns
  * @param {string} [o.workdir]         override (tests); otherwise a worktree is created
+ * @param {object} [o.modelTiers]      parsed model-tiers.json, for adapters whose args use {model}/{effort}
  */
 export async function runItem({
   repoRoot,
@@ -225,6 +227,7 @@ export async function runItem({
   isolate = makePrivateDir,
   reconcile = false,
   profileRoot,
+  modelTiers = {},
 }) {
   const itemStarted = Date.now();
   const deadline = itemStarted + item?.budget?.wallMinutes * 60_000;
@@ -251,6 +254,13 @@ export async function runItem({
         `risk ${item.risk} needs a top-tier writer; ${item.writer.adapter} is ${adapter.tier ?? 'untiered'}`,
       ],
     };
+  // The model and effort ladder is checked before anything is claimed.
+  let ladder = null;
+  if (needsModelChoice(adapter)) {
+    const chosen = modelLadder(modelTiers, item.writer.adapter, item.risk);
+    if (chosen.error) return { status: Status.BLOCKED_INVALID, reasons: [chosen.error] };
+    ladder = chosen.ladder;
+  }
   const resolved = resolveSteps(item, catalog);
   if (resolved.error) return { status: Status.BLOCKED_INVALID, reasons: [resolved.error] };
   const { steps } = resolved;
@@ -317,6 +327,8 @@ export async function runItem({
     wd = prepared.workdir;
     const childEnv = buildEnv(env);
     let failures = [];
+    // Steps climbed on the ladder; only a confirmed RED round climbs, and only when allowed.
+    let level = 0;
     for (let round = 0; round <= item.budget.repairRounds; round += 1) {
       if (round > 0 && writerProfile && !checkCodexProfile(writerProfile, profileRoot).ok) {
         result = {
@@ -375,6 +387,7 @@ export async function runItem({
         'utf8'
       );
       const writerLog = path.join(roundDir, 'writer.log');
+      const step = ladder ? stepForRound(ladder, level) : null;
 
       const stopSampling = sampleFreeMemory();
       let writerMemory;
@@ -386,6 +399,7 @@ export async function runItem({
             briefFile,
             workdir: wd,
             profile: writerProfile ?? item.writer.profile ?? '',
+            ...(step ? { model: step.model, effort: step.effort } : {}),
           }),
           {
             cwd: wd,
@@ -434,6 +448,8 @@ export async function runItem({
         minFreeMemMb: writerMemory.minFreeMemMb,
         freeMemSamples: writerMemory.samples,
         tokens: usage.tokens,
+        requestedModel: step?.model ?? null,
+        requestedEffort: step?.effort ?? null,
         upstreamModel: usage.upstreamModel,
         adapterTier: adapter.tier ?? null,
         founderMinutes: 'UNKNOWN',
@@ -531,6 +547,7 @@ export async function runItem({
         break;
       }
       failures = roundFailures;
+      if (item.writer.escalate === true && confirmedRed(roundFailures)) level += 1;
       result = { status: Status.BLOCKED_REPAIR, failures, sha };
     }
     return result;
@@ -631,6 +648,7 @@ async function main(argv) {
       item,
       reconcile: true,
       adapters: loadJson('adapters.json'),
+      modelTiers: loadJson('model-tiers.json'),
       catalog: loadJson('verify-catalog.json'),
       protectedPatterns: loadJson('protected-paths.json').protected,
     });

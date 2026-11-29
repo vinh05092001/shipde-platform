@@ -50,6 +50,7 @@ are built in G2.1.
 
 - The work item pins the writer and the reviewer (adapter and profile). The reviewer is from a
   different model family than the writer.
+- `tools/factory/model-tiers.json` sets the model and effort each risk level asks for, passed to the CLI on every round. A round moves one step up only when the Work Item sets `writer.escalate` and catalog checks ran and failed; timeouts, writer errors and quota stops never climb.
 - Each adapter in `tools/factory/adapters.json` declares its tier. The runner refuses an L3/L4
   item whose adapter is below the top tier.
 - Every round records the model that actually answered (`upstreamModel`) when the CLI reports

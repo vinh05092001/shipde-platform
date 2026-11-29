@@ -8,7 +8,11 @@
       "--settings",
       "tools/factory/hooks/claude-factory-settings.json",
       "--output-format",
-      "json"
+      "json",
+      "--model",
+      "{model}",
+      "--effort",
+      "{effort}"
     ],
     "briefOnStdin": true,
     "tier": "top",
@@ -18,7 +22,17 @@
     "verified": false,
     "note": "Not yet proven by a pilot run on Windows 10. No PreToolUse hook equivalent is assumed; the local gate is the boundary.",
     "command": "codex",
-    "args": ["exec", "--json", "--sandbox", "workspace-write", "-"],
+    "args": [
+      "exec",
+      "--json",
+      "--sandbox",
+      "workspace-write",
+      "-m",
+      "{model}",
+      "-c",
+      "model_reasoning_effort={effort}",
+      "-"
+    ],
     "briefOnStdin": true,
     "commitByRunner": true,
     "tier": "top",
