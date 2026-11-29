@@ -78,7 +78,6 @@ function adapters(mode) {
       command: process.execPath,
       args: [FAKE],
       env: { FAKE_MODE: mode },
-      quotaPattern: 'usage limit reached',
     },
   };
 }
@@ -210,7 +209,7 @@ test('the spec source must exist at the base commit', async () => {
   assert.equal(result.status, Status.BLOCKED_INVALID);
 });
 
-test('a quota message stops with BLOCKED_QUOTA and an unknown retry time', async () => {
+test('a structured quota error stops with BLOCKED_QUOTA and an unknown retry time', async () => {
   const { result } = await run('quota');
   assert.equal(result.status, Status.BLOCKED_QUOTA);
   assert.equal(result.retryAt, 'UNKNOWN');
@@ -937,4 +936,43 @@ for (const deniedRoot of ['state', 'slot']) {
       assert.equal(fs.existsSync(path.join(slotRoot, '.factory')), false);
     }
   );
+}
+
+test('a quota phrase on a failed writer is not quota evidence by itself', async () => {
+  const { result } = await run('plain-quota', { budget: { wallMinutes: 1, repairRounds: 0 } });
+  assert.equal(result.status, Status.BLOCKED_REPAIR);
+  assert.match(result.failures.join(' '), /WRITER_EXIT: 1/);
+});
+
+for (const [mode, failure] of [
+  ['wip', null],
+  ['wip-outside', /OUT_OF_SCOPE/],
+  ['wip-staged', /INDEX_CHANGED/],
+  ['wip-protected', /PROTECTED_PATH/],
+  ['wip-symlink', /SYMLINK/],
+]) {
+  test('runner-commit validates scope and index before committing: ' + mode, async () => {
+    const config = adapters(mode);
+    config.fake.commitByRunner = true;
+    const repo = makeRepo();
+    const { result, telemetry } = await run(
+      mode,
+      { allowedPaths: ['src/**', 'tests/**'], budget: { wallMinutes: 1, repairRounds: 0 } },
+      { repo, adapters: config }
+    );
+    const head = execFileSync('git', ['rev-parse', 'HEAD'], {
+      cwd: repo.dir,
+      encoding: 'utf8',
+    }).trim();
+    if (mode === 'wip') {
+      assert.equal(result.status, Status.VERIFIED_LOCAL, JSON.stringify(result));
+      assert.notEqual(head, repo.baseSha);
+      assert.equal(telemetry[0].verify[0].exitCode, 0);
+    } else {
+      assert.equal(result.status, Status.BLOCKED_REPAIR);
+      assert.match(result.failures.join(' '), failure);
+      assert.equal(head, repo.baseSha);
+      assert.deepEqual(telemetry[0].verify, []);
+    }
+  });
 }

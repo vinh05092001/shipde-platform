@@ -11,7 +11,6 @@
       "json"
     ],
     "briefOnStdin": true,
-    "quotaPattern": "usage limit|rate limit|quota exceeded",
     "tier": "top",
     "usageParser": "json-usage"
   },
@@ -19,9 +18,9 @@
     "verified": false,
     "note": "Not yet proven by a pilot run on Windows 10. No PreToolUse hook equivalent is assumed; the local gate is the boundary.",
     "command": "codex",
-    "args": ["exec", "--sandbox", "workspace-write", "-"],
+    "args": ["exec", "--json", "--sandbox", "workspace-write", "-"],
     "briefOnStdin": true,
-    "quotaPattern": "usage limit|rate limit|quota exceeded",
+    "commitByRunner": true,
     "tier": "top",
     "usageParser": null
   }

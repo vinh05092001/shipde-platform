@@ -16,7 +16,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { validateWorkItem } from './workitem.mjs';
-import { runGate, treeState } from './gate.mjs';
+import { commitWriterChanges, runGate, treeState } from './gate.mjs';
 import { runWithTimeout } from './proc.mjs';
 import { makePrivateDir } from './logs.mjs';
 import { parseUsage } from './usage.mjs';
@@ -112,7 +112,7 @@ export function fillArgs(args, values) {
   return args.map((a) => a.replace(/\{(\w+)\}/g, (_, k) => (k in values ? values[k] : `{${k}}`)));
 }
 
-export function buildBrief(item, steps, previousFailures) {
+export function buildBrief(item, steps, previousFailures, commitByRunner = false) {
   const lines = [
     `Work item ${item.id} (${item.risk}). Base commit ${item.baseSha}. Spec: ${item.source}`,
     `Goal: ${item.goal}`,
@@ -124,7 +124,9 @@ export function buildBrief(item, steps, previousFailures) {
     'Verification the runner will run after you stop:',
     ...steps.map((s) => `- ${s.name}: ${[s.command, ...s.args].join(' ')}`),
     '',
-    'Rules: finish with your changes committed in this worktree and a clean git status.',
+    commitByRunner
+      ? 'Rules: leave edits unstaged in this worktree. The runner validates and commits; do not stage or commit.'
+      : 'Rules: finish with your changes committed in this worktree and a clean git status.',
     'Do not push, open a pull request, change tests under tests/holdout, or edit lint, CI or hook configuration.',
     'If something outside the allowed paths is required, stop and explain why in your last message.',
   ];
@@ -326,7 +328,11 @@ export async function runItem({
       const roundDir = path.join(dir, `attempt-${attempt}`, `round-${round}`);
       fs.mkdirSync(roundDir, { recursive: true });
       const briefFile = path.join(roundDir, 'brief.md');
-      fs.writeFileSync(briefFile, buildBrief(item, steps, failures), 'utf8');
+      fs.writeFileSync(
+        briefFile,
+        buildBrief(item, steps, failures, adapter.commitByRunner === true),
+        'utf8'
+      );
       const writerLog = path.join(roundDir, 'writer.log');
 
       const stopSampling = sampleFreeMemory();
@@ -355,7 +361,6 @@ export async function runItem({
         // Stop sampling even when the launch throws, or the timer keeps the process alive.
         writerMemory = stopSampling();
       }
-      const writerText = fs.existsSync(writerLog) ? fs.readFileSync(writerLog, 'utf8') : '';
       const usage = parseUsage(w.stdoutTail ?? '', adapter.usageParser, {
         truncated: w.streamDrained !== true || w.stdoutTruncated !== false,
       });
@@ -395,11 +400,11 @@ export async function runItem({
         });
         break;
       }
-      if (adapter.quotaPattern && new RegExp(adapter.quotaPattern, 'i').test(writerText)) {
+      if (hasQuotaError(w)) {
         result = {
           status: Status.BLOCKED_QUOTA,
           retryAt: 'UNKNOWN',
-          failures: ['quota pattern matched'],
+          failures: ['structured writer quota error'],
         };
         appendJsonl(telemetryFile, {
           ...record,
@@ -415,6 +420,9 @@ export async function runItem({
       if (w.error) writerFailures.push(`WRITER_ERROR: ${w.error}`);
       if (w.timedOut) writerFailures.push('WRITER_TIMEOUT: killed at the wall-time budget');
       else if (w.exitCode !== 0) writerFailures.push(`WRITER_EXIT: ${w.exitCode}`);
+
+      if (writerFailures.length === 0 && adapter.commitByRunner === true)
+        writerFailures.push(...commitWriterChanges(wd, start.head, item, protectedPatterns));
 
       const sha = treeState(wd).head;
       const gate =
@@ -496,6 +504,37 @@ export async function runItem({
       release(repoRoot, item.id, runId);
     }
   }
+}
+
+function hasQuotaError(writer) {
+  if (
+    !Number.isInteger(writer.exitCode) ||
+    writer.exitCode === 0 ||
+    writer.timedOut ||
+    writer.error ||
+    writer.streamDrained !== true
+  )
+    return false;
+
+  for (const line of (writer.stdoutTail ?? '').split(/\r?\n/)) {
+    try {
+      const event = JSON.parse(line);
+      const error =
+        event?.type === 'error' ? event : event?.type === 'turn.failed' ? event.error : null;
+      if (!error) continue;
+      if (['usage_limit_reached', 'rate_limit_exceeded', 'insufficient_quota'].includes(error.code))
+        return true;
+      if (
+        /^(?:You(?:'ve| have) hit your usage limit|Rate limit (?:reached|exceeded))\b/i.test(
+          error.message ?? ''
+        )
+      )
+        return true;
+    } catch {
+      // Plain diagnostic text is not a provider error event.
+    }
+  }
+  return false;
 }
 
 function checkIsolation(repoRoot, slotRoot, isolate = makePrivateDir) {
