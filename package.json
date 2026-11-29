@@ -43,13 +43,14 @@
     "test:load": "bash tools/k6/run-health-smoke.sh",
     "test:prompts": "bash tools/controller-eval/run.sh",
     "test:specs": "bash tools/openspec-check/run.sh",
+    "lint:style-money": "node tools/factory/style-money-guard.mjs",
     "lint:ast": "ast-grep test --skip-snapshot-tests && ast-grep scan apps packages",
     "security:semgrep": "semgrep --test tools/semgrep/rules && semgrep scan --config tools/semgrep/rules --error --metrics=off apps packages",
     "verify:inventory": "tsx scripts/verify-inventory.ts",
     "concierge:audit": "tsx scripts/concierge-audit.ts",
     "guard:install": "node tools/ai-guard/cli.js install",
     "guard:status": "node tools/ai-guard/cli.js status",
-    "test:factory": "node --test tools/factory/protected-paths.test.mjs tools/factory/logs.test.mjs tools/factory/proc.test.mjs tools/factory/runner.test.mjs tools/factory/hooks/scope-guard.test.mjs tools/factory/adapters/contract.test.mjs tools/factory/staged-publication.test.mjs tools/factory/report.test.mjs"
+    "test:factory": "node --test tools/factory/protected-paths.test.mjs tools/factory/logs.test.mjs tools/factory/proc.test.mjs tools/factory/runner.test.mjs tools/factory/hooks/scope-guard.test.mjs tools/factory/adapters/contract.test.mjs tools/factory/staged-publication.test.mjs tools/factory/report.test.mjs tools/factory/style-money-guard.test.mjs"
   },
   "devDependencies": {
     "@ast-grep/cli": "0.51.0",
