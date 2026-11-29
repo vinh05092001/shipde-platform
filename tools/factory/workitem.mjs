@@ -3,7 +3,7 @@ import { CODEX_PROFILE } from './codex-profiles.mjs';
 // Validate a factory work item against the fields the runner relies on.
 // Deliberately small: no schema library, only the rules the runner needs.
 
-const ID = /^[A-Z][A-Z0-9]*(-[A-Z0-9]+)+$/;
+export const WORK_ITEM_ID = /^[A-Z][A-Z0-9]*(-[A-Z0-9]+)+$/;
 const SHA = /^[0-9a-f]{40}$/;
 const HINT_FIELDS = { path: 240, symbol: 96, note: 180 };
 const MAX_HINTS = 6;
@@ -35,7 +35,7 @@ export function validateWorkItem(item) {
   if (!item || typeof item !== 'object' || Array.isArray(item))
     return ['work item must be an object'];
   for (const key of Object.keys(item)) if (!TOP.has(key)) errors.push(`unknown field: ${key}`);
-  if (typeof item.id !== 'string' || !ID.test(item.id))
+  if (typeof item.id !== 'string' || !WORK_ITEM_ID.test(item.id))
     errors.push('id must look like FEAT-ABC-01');
   if (typeof item.goal !== 'string' || item.goal.trim().length < 10)
     errors.push('goal is too short');

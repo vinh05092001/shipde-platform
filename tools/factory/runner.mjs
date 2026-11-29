@@ -16,7 +16,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { checkCodexProfile, CODEX_PROFILE_ARGS } from './codex-profiles.mjs';
-import { validateWorkItem } from './workitem.mjs';
+import { WORK_ITEM_ID, validateWorkItem } from './workitem.mjs';
 import { commitWriterChanges, runGate, treeState } from './gate.mjs';
 import { runWithTimeout } from './proc.mjs';
 import { makePrivateDir, MAX_LOG_BYTES } from './logs.mjs';
@@ -189,6 +189,46 @@ function prepareWorktree(repoRoot, item, workdirOverride) {
   return { workdir };
 }
 
+function admitItem(repoRoot, item, adapters, catalog, modelTiers) {
+  const invalid = validateWorkItem(item);
+  if (invalid.length) return { status: Status.BLOCKED_INVALID, reasons: invalid };
+  if (!gitOk(repoRoot, ['cat-file', '-e', `${item.baseSha}:${item.source}`]))
+    return {
+      status: Status.BLOCKED_INVALID,
+      reasons: [`source ${item.source} does not exist at ${item.baseSha}`],
+    };
+  const adapter = adapters[item.writer.adapter];
+  if (!adapter)
+    return { status: Status.BLOCKED_INVALID, reasons: [`unknown adapter ${item.writer.adapter}`] };
+  if (adapter.verified !== true)
+    return {
+      status: Status.BLOCKED_INVALID,
+      reasons: [`adapter ${item.writer.adapter} has not been verified by a pilot run`],
+    };
+  if (TOP_TIER_RISKS.has(item.risk) && adapter.tier !== 'top')
+    return {
+      status: Status.BLOCKED_INVALID,
+      reasons: [
+        `risk ${item.risk} needs a top-tier writer; ${item.writer.adapter} is ${adapter.tier ?? 'untiered'}`,
+      ],
+    };
+  const planned = materializeArgs(item.writer.adapter, adapter, {
+    tiers: modelTiers,
+    risk: item.risk,
+  });
+  if (planned.error) return { status: Status.BLOCKED_INVALID, reasons: [planned.error] };
+  const resolved = resolveSteps(item, catalog);
+  if (resolved.error) return { status: Status.BLOCKED_INVALID, reasons: [resolved.error] };
+  const required = catalog.requiredByRisk?.[item.risk] ?? [];
+  const missingRequired = required.filter((name) => !item.verify.includes(name));
+  if (missingRequired.length)
+    return {
+      status: Status.BLOCKED_INVALID,
+      reasons: [`risk ${item.risk} requires verify steps: ${missingRequired.join(', ')}`],
+    };
+  return { adapter, steps: resolved.steps, step: planned.choice };
+}
+
 function sampleFreeMemory() {
   const samples = [os.freemem()];
   const timer = setInterval(() => samples.push(os.freemem()), 1000);
@@ -229,45 +269,9 @@ export async function runItem({
   const itemStarted = Date.now();
   const deadline = itemStarted + item?.budget?.wallMinutes * 60_000;
   const remainingMs = () => deadline - Date.now();
-  const invalid = validateWorkItem(item);
-  if (invalid.length) return { status: Status.BLOCKED_INVALID, reasons: invalid };
-  if (!gitOk(repoRoot, ['cat-file', '-e', `${item.baseSha}:${item.source}`]))
-    return {
-      status: Status.BLOCKED_INVALID,
-      reasons: [`source ${item.source} does not exist at ${item.baseSha}`],
-    };
-  const adapter = adapters[item.writer.adapter];
-  if (!adapter)
-    return { status: Status.BLOCKED_INVALID, reasons: [`unknown adapter ${item.writer.adapter}`] };
-  if (adapter.verified !== true)
-    return {
-      status: Status.BLOCKED_INVALID,
-      reasons: [`adapter ${item.writer.adapter} has not been verified by a pilot run`],
-    };
-  if (TOP_TIER_RISKS.has(item.risk) && adapter.tier !== 'top')
-    return {
-      status: Status.BLOCKED_INVALID,
-      reasons: [
-        `risk ${item.risk} needs a top-tier writer; ${item.writer.adapter} is ${adapter.tier ?? 'untiered'}`,
-      ],
-    };
-  // The model and effort are checked before anything is claimed.
-  const planned = materializeArgs(item.writer.adapter, adapter, {
-    tiers: modelTiers,
-    risk: item.risk,
-  });
-  if (planned.error) return { status: Status.BLOCKED_INVALID, reasons: [planned.error] };
-  const step = planned.choice;
-  const resolved = resolveSteps(item, catalog);
-  if (resolved.error) return { status: Status.BLOCKED_INVALID, reasons: [resolved.error] };
-  const { steps } = resolved;
-  const required = catalog.requiredByRisk?.[item.risk] ?? [];
-  const missingRequired = required.filter((name) => !item.verify.includes(name));
-  if (missingRequired.length)
-    return {
-      status: Status.BLOCKED_INVALID,
-      reasons: [`risk ${item.risk} requires verify steps: ${missingRequired.join(', ')}`],
-    };
+  const admission = admitItem(repoRoot, item, adapters, catalog, modelTiers);
+  if (admission.status) return admission;
+  const { adapter, steps, step } = admission;
 
   const writerProfile = item.writerProfile ?? null;
   const profile = writerProfile ? checkCodexProfile(writerProfile, profileRoot) : null;
@@ -640,25 +644,39 @@ async function main(argv) {
     console.log(JSON.stringify(failure ?? reconcileRoots(repoRoot, slotRoot), null, 2));
     return failure ? 1 : 0;
   }
-  if (cmd === 'status') {
-    console.log(JSON.stringify(readCheckpoint(repoRoot, arg), null, 2));
-    return 0;
+  if (cmd === 'status' && arg) {
+    if (!WORK_ITEM_ID.test(arg)) {
+      console.error('Invalid Factory Work Item ID');
+      return 2;
+    }
+    const checkpoint = readCheckpoint(repoRoot, arg);
+    console.log(JSON.stringify(checkpoint, null, 2));
+    return checkpoint ? 0 : 1;
   }
-  if (cmd === 'run') {
+  if ((cmd === 'run' || cmd === 'validate') && arg) {
     const item = readJson(path.resolve(arg));
+    const adapters = loadJson('adapters.json');
+    const catalog = loadJson('verify-catalog.json');
+    const modelTiers = loadJson('model-tiers.json');
+    if (cmd === 'validate') {
+      const admission = admitItem(repoRoot, item, adapters, catalog, modelTiers);
+      const result = admission.status ? admission : { status: 'VALID_ITEM', id: item.id };
+      console.log(JSON.stringify(result, null, 2));
+      return admission.status ? 1 : 0;
+    }
     const result = await runItem({
       repoRoot,
       item,
       reconcile: true,
-      adapters: loadJson('adapters.json'),
-      modelTiers: loadJson('model-tiers.json'),
-      catalog: loadJson('verify-catalog.json'),
+      adapters,
+      catalog,
+      modelTiers,
       protectedPatterns: loadJson('protected-paths.json').protected,
     });
     console.log(JSON.stringify(result, null, 2));
     return result.status === Status.VERIFIED_LOCAL ? 0 : 1;
   }
-  console.error('usage: runner.mjs run <work-item.json> | status <ID> | reconcile');
+  console.error('usage: runner.mjs run|validate <work-item.json> | status <ID> | reconcile');
   return 2;
 }
 
