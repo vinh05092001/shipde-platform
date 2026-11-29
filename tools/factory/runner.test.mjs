@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -57,6 +57,10 @@ function makeRepo() {
   return { dir, baseSha: git('rev-parse', 'HEAD') };
 }
 
+// Hosted Windows Job Object startup can make ordinary repair fixtures take over a minute.
+const fixtureWallMinutes = 4;
+const restartStartupPolls = 600; // Allow up to 60 seconds for the hosted Windows job host.
+
 function item(baseSha, overrides = {}) {
   return {
     id: 'FEAT-TEST-01',
@@ -68,7 +72,7 @@ function item(baseSha, overrides = {}) {
     acceptanceCriteria: [{ id: 'AC-1', text: 'src/answer.txt contains ok' }],
     verify: ['answer-is-ok'],
     writer: { adapter: 'fake' },
-    budget: { wallMinutes: 1, repairRounds: 2 },
+    budget: { wallMinutes: fixtureWallMinutes, repairRounds: 2 },
     ...overrides,
   };
 }
@@ -115,7 +119,42 @@ async function run(mode, overrides, extra = {}) {
   return { dir: repo.dir, slotRoot, result, telemetry: readTelemetry(repo.dir) };
 }
 
-const once = { budget: { wallMinutes: 1, repairRounds: 0 } };
+const once = { budget: { wallMinutes: fixtureWallMinutes, repairRounds: 0 } };
+
+test('validate uses runner admission without creating state or launching a writer', () => {
+  const { dir, baseSha } = makeRepo();
+  const file = path.join(dir, 'item.json');
+  const spec = item(baseSha, { writer: { adapter: 'unknown-in-fixture' } });
+  for (const source of ['docs/product-spec/missing.md', spec.source]) {
+    fs.writeFileSync(file, JSON.stringify({ ...spec, source }));
+    const probe = spawnSync(process.execPath, [path.join(HERE, 'runner.mjs'), 'validate', file], {
+      cwd: dir,
+      encoding: 'utf8',
+    });
+    assert.equal(probe.status, 1, probe.stderr);
+    const result = JSON.parse(probe.stdout);
+    assert.equal(result.status, Status.BLOCKED_INVALID);
+    assert.match(
+      result.reasons[0],
+      source === spec.source ? /unknown adapter/ : /does not exist at/
+    );
+    assert.equal(fs.existsSync(path.join(dir, '.factory')), false);
+  }
+});
+
+test('status reads an exact item checkpoint and rejects path input and a missing checkpoint', () => {
+  const { dir } = makeRepo();
+  const runner = path.join(HERE, 'runner.mjs');
+  const status = (id) =>
+    spawnSync(process.execPath, [runner, 'status', id], { cwd: dir, encoding: 'utf8' });
+  assert.equal(status('../FEAT-TEST-01').status, 2);
+  assert.equal(status('FEAT-TEST-01').status, 1);
+  assert.equal(fs.existsSync(path.join(dir, '.factory')), false);
+  writeCheckpoint(dir, 'FEAT-TEST-01', { status: Status.INTERRUPTED, attempt: 1 });
+  const present = status('FEAT-TEST-01');
+  assert.equal(present.status, 0, present.stderr);
+  assert.equal(JSON.parse(present.stdout).status, Status.INTERRUPTED);
+});
 
 test('a correct first round is VERIFIED_LOCAL with honest telemetry', async () => {
   const { dir, result, telemetry } = await run('good');
@@ -360,7 +399,7 @@ test(
       JSON.stringify({
         repoRoot: repo.dir,
         slotRoot,
-        item: item(repo.baseSha, { budget: { wallMinutes: 1, repairRounds: 0 } }),
+        item: item(repo.baseSha, { budget: { wallMinutes: fixtureWallMinutes, repairRounds: 0 } }),
         adapters: adapters('wip-then-hang'),
         catalog: CATALOG,
         protectedPatterns: PROTECTED,
@@ -376,7 +415,7 @@ test(
     );
     // Wait until the writer runs inside its job and the host is recorded.
     let cp = null;
-    for (let i = 0; i < 100 && !(cp && cp.host); i += 1) {
+    for (let i = 0; i < restartStartupPolls && !cp?.host?.childPid; i += 1) {
       await new Promise((r) => setTimeout(r, 100));
       cp = readCheckpoint(repo.dir, 'FEAT-TEST-01');
     }
@@ -629,7 +668,7 @@ test(
         slotRoot,
         item: item(repo.baseSha, {
           verify: ['hang-verify'],
-          budget: { wallMinutes: 1, repairRounds: 0 },
+          budget: { wallMinutes: fixtureWallMinutes, repairRounds: 0 },
         }),
         adapters: adapters('good'),
         catalog,
@@ -643,7 +682,7 @@ test(
       { stdio: 'ignore' }
     );
     let cp = null;
-    for (let i = 0; i < 200; i += 1) {
+    for (let i = 0; i < restartStartupPolls; i += 1) {
       await new Promise((r) => setTimeout(r, 100));
       cp = readCheckpoint(repo.dir, 'FEAT-TEST-01');
       if (cp && cp.phase === 'VERIFY:hang-verify' && cp.launch && cp.launch.started) break;
@@ -942,7 +981,9 @@ for (const deniedRoot of ['state', 'slot']) {
 }
 
 test('a quota phrase on a failed writer is not quota evidence by itself', async () => {
-  const { result } = await run('plain-quota', { budget: { wallMinutes: 1, repairRounds: 0 } });
+  const { result } = await run('plain-quota', {
+    budget: { wallMinutes: fixtureWallMinutes, repairRounds: 0 },
+  });
   assert.equal(result.status, Status.BLOCKED_REPAIR);
   assert.match(result.failures.join(' '), /WRITER_EXIT: 1/);
 });
@@ -960,7 +1001,10 @@ for (const [mode, failure] of [
     const repo = makeRepo();
     const { result, telemetry } = await run(
       mode,
-      { allowedPaths: ['src/**', 'tests/**'], budget: { wallMinutes: 1, repairRounds: 0 } },
+      {
+        allowedPaths: ['src/**', 'tests/**'],
+        budget: { wallMinutes: fixtureWallMinutes, repairRounds: 0 },
+      },
       { repo, adapters: config }
     );
     const head = execFileSync('git', ['rev-parse', 'HEAD'], {
