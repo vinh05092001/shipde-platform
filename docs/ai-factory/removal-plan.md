@@ -20,6 +20,16 @@ then one commit deletes the old code.
 
 Real work still runs through the Controller until the operator approves the switch.
 
+## Factory-native handoff and CI
+
+- Run `node tools/factory/runner.mjs validate <work-item.json>` to check a Factory JSON item
+  against the same admission rules used at dispatch. This command does not claim a slot or run a model.
+- Run `node tools/factory/runner.mjs status <ID>` from the owning checkout to read a Factory
+  checkpoint. A missing checkpoint returns exit 1. Existing Controller checkpoints and Markdown
+  Work Items still use their original commands.
+- The Windows CI job runs `pnpm test:factory` alongside `pnpm test:brain` before either legacy
+  entry point is removed. Its first hosted run is part of the cutover evidence.
+
 ## Order
 
 1. Pilot the factory on a closed work item with a verified adapter (see `POLICY.md`).

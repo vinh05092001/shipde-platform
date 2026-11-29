@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -115,6 +115,41 @@ async function run(mode, overrides, extra = {}) {
 }
 
 const once = { budget: { wallMinutes: 1, repairRounds: 0 } };
+
+test('validate uses runner admission without creating state or launching a writer', () => {
+  const { dir, baseSha } = makeRepo();
+  const file = path.join(dir, 'item.json');
+  const spec = item(baseSha, { writer: { adapter: 'unknown-in-fixture' } });
+  for (const source of ['docs/product-spec/missing.md', spec.source]) {
+    fs.writeFileSync(file, JSON.stringify({ ...spec, source }));
+    const probe = spawnSync(process.execPath, [path.join(HERE, 'runner.mjs'), 'validate', file], {
+      cwd: dir,
+      encoding: 'utf8',
+    });
+    assert.equal(probe.status, 1, probe.stderr);
+    const result = JSON.parse(probe.stdout);
+    assert.equal(result.status, Status.BLOCKED_INVALID);
+    assert.match(
+      result.reasons[0],
+      source === spec.source ? /unknown adapter/ : /does not exist at/
+    );
+    assert.equal(fs.existsSync(path.join(dir, '.factory')), false);
+  }
+});
+
+test('status reads an exact item checkpoint and rejects path input and a missing checkpoint', () => {
+  const { dir } = makeRepo();
+  const runner = path.join(HERE, 'runner.mjs');
+  const status = (id) =>
+    spawnSync(process.execPath, [runner, 'status', id], { cwd: dir, encoding: 'utf8' });
+  assert.equal(status('../FEAT-TEST-01').status, 2);
+  assert.equal(status('FEAT-TEST-01').status, 1);
+  assert.equal(fs.existsSync(path.join(dir, '.factory')), false);
+  writeCheckpoint(dir, 'FEAT-TEST-01', { status: Status.INTERRUPTED, attempt: 1 });
+  const present = status('FEAT-TEST-01');
+  assert.equal(present.status, 0, present.stderr);
+  assert.equal(JSON.parse(present.stdout).status, Status.INTERRUPTED);
+});
 
 test('a correct first round is VERIFIED_LOCAL with honest telemetry', async () => {
   const { dir, result, telemetry } = await run('good');
