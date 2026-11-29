@@ -210,19 +210,27 @@ test.beforeAll(async () => {
 });
 
 // Runtime guard: a test fails on an uncaught page error, a console error, a
-// request to an origin the fixture does not serve, or an HTTP 4xx/5xx response
-// the test did not declare with expectHttpErrors.
+// request to any origin other than the fixture's, a request that fails without
+// a response, or an HTTP 4xx/5xx response the test did not declare with
+// expectHttpErrors (exact origin, exact pathname and status).
 const FIXTURE_ORIGIN = 'http://catalog.test';
-type RuntimeProblems = { problems: string[]; allowed: string[] };
+const API_PREFIX = '/api/v1';
+type ExpectedHttpError = { pathname: string; status: number };
+type RuntimeProblems = { problems: string[]; allowed: ExpectedHttpError[] };
 const runtime = new WeakMap<import('@playwright/test').Page, RuntimeProblems>();
 
-function expectHttpErrors(page: import('@playwright/test').Page, ...pathSuffixes: string[]) {
-  runtime.get(page)!.allowed.push(...pathSuffixes);
+/** Declare an HTTP error the test stubs on purpose: API path below /api/v1 and status. */
+function expectHttpErrors(page: import('@playwright/test').Page, ...errors: [string, number][]) {
+  for (const [apiPath, status] of errors) {
+    runtime.get(page)!.allowed.push({ pathname: API_PREFIX + apiPath, status });
+  }
 }
 
-function isAllowed(state: RuntimeProblems, url: string) {
-  const path = new URL(url).pathname;
-  return state.allowed.some((suffix) => path.endsWith(suffix));
+function isAllowed(state: RuntimeProblems, url: URL, status: number) {
+  return (
+    url.origin === FIXTURE_ORIGIN &&
+    state.allowed.some((e) => e.pathname === url.pathname && e.status === status)
+  );
 }
 
 test.beforeEach(async ({ page }) => {
@@ -231,19 +239,24 @@ test.beforeEach(async ({ page }) => {
   page.on('pageerror', (error) => state.problems.push(`pageerror: ${error.message}`));
   page.on('console', (message) => {
     if (message.type() !== 'error') return;
-    const url = message.location().url;
     // Chromium logs every non-2xx fetch; those are judged by the response rule below.
-    if (message.text().startsWith('Failed to load resource') && url) return;
+    if (message.text().startsWith('Failed to load resource')) return;
     state.problems.push(`console.error: ${message.text()}`);
   });
   page.on('request', (request) => {
-    const url = request.url();
-    if (url.startsWith('data:') || url.startsWith('blob:')) return;
-    if (!url.startsWith(FIXTURE_ORIGIN)) state.problems.push(`unexpected request: ${url}`);
+    const url = new URL(request.url());
+    if (url.protocol === 'data:' || url.protocol === 'blob:') return;
+    if (url.origin !== FIXTURE_ORIGIN) state.problems.push(`unexpected request: ${url.href}`);
+  });
+  page.on('requestfailed', (request) => {
+    state.problems.push(
+      `request failed: ${request.url()} (${request.failure()?.errorText ?? 'unknown'})`
+    );
   });
   page.on('response', (response) => {
-    if (response.status() >= 400 && !isAllowed(state, response.url())) {
-      state.problems.push(`unexpected HTTP ${response.status()}: ${response.url()}`);
+    const status = response.status();
+    if (status >= 400 && !isAllowed(state, new URL(response.url()), status)) {
+      state.problems.push(`unexpected HTTP ${status}: ${response.url()}`);
     }
   });
 
@@ -320,7 +333,7 @@ test('late detail responses cannot replace the selected carrier', async ({ page 
 });
 for (const suffix of ['?tab=catalog', '?tab=catalog&carrier=UNKNOWN']) {
   test(`direct catalog URL ${suffix}`, async ({ page }) => {
-    expectHttpErrors(page, '/carrier-catalog/carriers/UNKNOWN');
+    expectHttpErrors(page, ['/carrier-catalog/carriers/UNKNOWN', 404]);
     await page.route('**/carrier-catalog/carriers/UNKNOWN', (route) =>
       route.fulfill({ status: 404, json: { error: { code: 'RESOURCE_NOT_FOUND' } } })
     );
@@ -355,7 +368,7 @@ test('keyboard detail control is visibly revealed without hover', async ({ page 
 });
 for (const status of [500, 403]) {
   test(`detail ${status}, loading and retry`, async ({ page }) => {
-    expectHttpErrors(page, '/carrier-catalog/carriers/GHN');
+    expectHttpErrors(page, ['/carrier-catalog/carriers/GHN', status]);
     let calls = 0;
     let release!: () => void;
     const pending = new Promise<void>((resolve) => {
@@ -392,7 +405,7 @@ for (const status of [500, 403]) {
   });
 }
 test('partial taxonomy and reference retry', async ({ page }) => {
-  expectHttpErrors(page, '/carrier-catalog/fee-components');
+  expectHttpErrors(page, ['/carrier-catalog/fee-components', 500]);
   let calls = 0;
   await page.route('**/carrier-catalog/fee-components', (route) => {
     calls++;
@@ -417,7 +430,7 @@ test('partial taxonomy and reference retry', async ({ page }) => {
 });
 for (const status of [500, 403]) {
   test(`status reference ${status}, partial success and retry`, async ({ page }) => {
-    expectHttpErrors(page, '/carrier-catalog/statuses');
+    expectHttpErrors(page, ['/carrier-catalog/statuses', status]);
     let calls = 0;
     await page.route('**/carrier-catalog/statuses', (route) => {
       calls++;
@@ -507,7 +520,7 @@ test('carrier detail action opens real detail', async ({ page }) => {
   await expect(page.getByRole('dialog')).toContainText(MOCK_CARRIER_DETAIL.data.services[0].code);
 });
 test('list failure retry preserves filters and calls API', async ({ page }) => {
-  expectHttpErrors(page, '/carrier-catalog/carriers');
+  expectHttpErrors(page, ['/carrier-catalog/carriers', 500]);
   await page.getByTestId('input-search-carrier').fill('GHN');
   await page.getByTestId('filter-evidence').selectOption('VERIFIED_OFFICIAL');
   let calls = 0;
@@ -529,7 +542,7 @@ test('list failure retry preserves filters and calls API', async ({ page }) => {
   expect(calls).toBe(2);
 });
 test('real list 403 envelope', async ({ page }) => {
-  expectHttpErrors(page, '/carrier-catalog/carriers');
+  expectHttpErrors(page, ['/carrier-catalog/carriers', 403]);
   await page.route('**/carrier-catalog/carriers', (route) =>
     route.fulfill({ status: 403, json: { error: { code: 'FORBIDDEN' } } })
   );

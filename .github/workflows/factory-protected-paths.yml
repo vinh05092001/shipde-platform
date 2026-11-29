@@ -1,11 +1,16 @@
 name: Factory protected paths
 
 # A factory writer branch (factory/*) must not change holdout tests, workflows,
-# gate configs, dependency manifests or the factory itself. The rule and the
-# checker are read from the base commit, so the writer cannot edit them.
+# gate configs, dependency manifests or the factory itself.
+#
+# pull_request_target runs this workflow definition from the base branch, so a
+# writer cannot edit the job itself. The job checks out the base commit only,
+# fetches the head commit as data for `git diff`, and never runs code from the
+# head. It has read-only contents permission and no secrets.
+# https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target
 
 on:
-  pull_request:
+  pull_request_target:
     types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
@@ -25,24 +30,26 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Fetch the pull request head
+      - name: Fetch the pull request head as data
         env:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: git fetch --no-tags origin "$HEAD_SHA"
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.clone_url }}
+        run: git fetch --no-tags "$HEAD_REPO" "$HEAD_SHA"
       - name: Fail when a factory branch touches a protected path
         env:
           HEAD_REF: ${{ github.event.pull_request.head.ref }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          if [ ! -f tools/factory/protected-paths.mjs ]; then
-            echo "Base has no factory checker yet; nothing to enforce."
-            exit 0
-          fi
-          prefix="$(node -e "console.log(require('./tools/factory/protected-paths.json').writerBranchPrefix)")"
           case "$HEAD_REF" in
-            "$prefix"*) ;;
-            *) echo "Not a factory writer branch ($HEAD_REF); skipping."; exit 0 ;;
+            factory/*) ;;
+            *) echo "Not a factory writer branch ($HEAD_REF); nothing to enforce."; exit 0 ;;
           esac
+          # A factory branch is only valid against a base that carries the checker.
+          if [ ! -f tools/factory/protected-paths.mjs ] || [ ! -f tools/factory/protected-paths.json ]; then
+            echo "FACTORY_CHECKER_MISSING at base $BASE_SHA; failing closed."
+            exit 1
+          fi
+          echo "base=$BASE_SHA head=$HEAD_SHA"
           node tools/factory/protected-paths.mjs --base "$BASE_SHA" --head "$HEAD_SHA" \
             --policy tools/factory/protected-paths.json
