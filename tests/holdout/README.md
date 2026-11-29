@@ -6,3 +6,5 @@ its rule from the base commit.
 
 This repository is public, so these tests protect integrity, not secrecy: a
 writer can read them but cannot change them.
+
+Disposable factory protected-path verification fixture.
