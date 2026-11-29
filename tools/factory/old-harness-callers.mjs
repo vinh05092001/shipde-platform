@@ -1,10 +1,13 @@
 #!/usr/bin/env node
 // Lists every tracked file outside the old harness that still refers to it
 // (tools/ai-brain, scripts/ai/control.ps1, and the dashboard and controller-eval
-// tools retired with it), split into runtime callers (code,
-// config, workflows, package scripts) and docs. With --check it exits 1 while
-// any runtime caller remains, so it can guard the final deletion; --host adds
-// Windows scheduled tasks, which live outside the repo.
+// tools retired with it), split into three groups:
+//   runtime      code, config, workflows and package scripts
+//   instructions documents agents follow (AGENTS.md, CLAUDE.md, active runbooks)
+//   archive      other docs (history, evidence, research)
+// --check exits 1 while any runtime or instructions reference remains. A file
+// scan cannot see the host, so --check without --host says so; the deletion
+// needs a clean --check --host on the machine that runs the factory.
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,98 +19,127 @@ const OLD_ROOTS = [
   'tools/ai-dashboard/',
   'tools/controller-eval/',
 ];
-// Plain path references, relative requires such as '../ai-brain/jev', and the
-// package scripts that run them (CI jobs often name only the script).
-// POSIX ERE, because git grep -E runs it.
-const PATTERN =
-  'tools[/\\\\]ai-brain|([.][.][/\\\\])+ai-brain|control[.]ps1|ai-dashboard|controller-eval|test:brain|test:prompts';
+// Any spelling of the old folders (any case, any ./ or ../ prefix, either
+// slash), plus the package scripts that run them, since CI jobs often name
+// only the script. POSIX ERE for git grep, matched case-insensitively.
+export const PATTERN =
+  'ai-brain|control[.]ps1|ai-dashboard|controller-eval|test:brain|test:prompts';
 const DOC_EXT = new Set(['.md', '.mdx', '.txt', '.csv']);
+// Documents agents act on; a stale reference here sends an agent to a missing file.
+const INSTRUCTION_DOCS = [
+  /^agents\.md$/i,
+  /^claude\.md$/i,
+  /^docs\/product-spec\/docs\/10-ai-collaboration\//i,
+  /(^|\/)readme\.md$/i,
+];
 // This scanner and its test name the old paths on purpose.
 const SELF = new Set([
   'tools/factory/old-harness-callers.mjs',
   'tools/factory/old-harness-callers.test.mjs',
 ]);
 
+const inOldRoot = (f) =>
+  OLD_ROOTS.some((r) => (r.endsWith('/') ? f.toLowerCase().startsWith(r) : f.toLowerCase() === r));
+
 export function classify(file) {
-  if (DOC_EXT.has(path.extname(file).toLowerCase())) return 'docs';
-  return 'runtime';
+  if (!DOC_EXT.has(path.extname(file).toLowerCase())) return 'runtime';
+  // Data files such as the delivery register keep history rows; they are archive.
+  const prose = /.mdx?$/i.test(file);
+  return prose && INSTRUCTION_DOCS.some((re) => re.test(file)) ? 'instructions' : 'archive';
 }
 
 export function scan(cwd = process.cwd()) {
-  const files = execFileSync('git', ['ls-files', '-z'], {
-    cwd,
-    encoding: 'utf8',
-    maxBuffer: 1 << 28,
-  })
-    .split('\0')
-    .filter(Boolean)
-    .filter((f) => !OLD_ROOTS.some((r) => (r.endsWith('/') ? f.startsWith(r) : f === r)))
-    .filter((f) => !SELF.has(f));
   let out = '';
   try {
-    // -I skips binary files; -n gives line numbers.
-    out = execFileSync(
-      'git',
-      ['grep', '-I', '-n', '-E', PATTERN, '--', ...(files.length ? ['.'] : [])],
-      {
-        cwd,
-        encoding: 'utf8',
-        maxBuffer: 1 << 28,
-      }
-    );
+    // -z separates path, line number and text with NUL, so no path is quoted
+    // or split; -I skips binary files.
+    out = execFileSync('git', ['grep', '-z', '-I', '-n', '-i', '-E', PATTERN], {
+      cwd,
+      encoding: 'utf8',
+      maxBuffer: 1 << 28,
+    });
   } catch (e) {
     if (e.status !== 1) throw e; // 1 = no match
   }
-  const keep = new Set(files);
   const hits = new Map();
-  for (const line of out.split('\n')) {
-    const m = /^([^:]+):(\d+):/.exec(line);
-    if (!m || !keep.has(m[1])) continue;
-    if (!hits.has(m[1])) hits.set(m[1], []);
-    hits.get(m[1]).push(Number(m[2]));
+  for (const record of out.split('\n')) {
+    const [file, line] = record.split('\0');
+    if (!file || line === undefined || inOldRoot(file) || SELF.has(file)) continue;
+    if (!hits.has(file)) hits.set(file, []);
+    hits.get(file).push(Number(line));
   }
-  const result = { runtime: [], docs: [] };
+  const result = { runtime: [], instructions: [], archive: [] };
   for (const [file, lines] of [...hits].sort()) result[classify(file)].push({ file, lines });
   return result;
 }
 
 /**
- * Windows scheduled tasks whose actions still run the old harness. They live
- * outside the repo, so the file scan cannot see them.
+ * PowerShell that lists scheduled tasks whose action runs the old harness.
+ * The match happens inside PowerShell and only the task path, name and state
+ * leave it: action arguments can hold credentials and are never printed.
+ * Any query error is terminating, so a failed query is not read as "none".
  */
+export function scheduledTaskScript(pattern = PATTERN) {
+  const re = pattern.replace(/'/g, "''");
+  return [
+    "$ErrorActionPreference = 'Stop'",
+    `$re = '${re}'`,
+    '$found = @(Get-ScheduledTask | Where-Object {',
+    '  $hit = $false',
+    '  foreach ($a in @($_.Actions)) { if ((([string]$a.Execute) + " " + ([string]$a.Arguments)) -match $re) { $hit = $true } }',
+    '  $hit',
+    '} | ForEach-Object { [pscustomobject]@{ task = ([string]$_.TaskPath + [string]$_.TaskName); state = [string]$_.State } })',
+    'ConvertTo-Json -InputObject $found -Compress',
+  ].join('\n');
+}
+
 export function scanScheduledTasks() {
-  if (process.platform !== 'win32') return [];
-  const script =
-    'Get-ScheduledTask | ForEach-Object { $t = $_; $t.Actions | ForEach-Object { ' +
-    '[pscustomobject]@{ task = $t.TaskPath + $t.TaskName; state = [string]$t.State; ' +
-    "action = ($_.Execute + ' ' + $_.Arguments) } } } | ConvertTo-Json -Compress";
+  if (process.platform !== 'win32') return null;
   const out = execFileSync(
     'powershell.exe',
-    ['-NoProfile', '-NonInteractive', '-Command', script],
-    {
-      encoding: 'utf8',
-      maxBuffer: 1 << 26,
-      windowsHide: true,
-    }
+    ['-NoProfile', '-NonInteractive', '-Command', scheduledTaskScript()],
+    { encoding: 'utf8', maxBuffer: 1 << 24, windowsHide: true }
   );
-  const re = new RegExp(PATTERN.replace(/\\/g, '\\'), 'i');
-  return [].concat(out.trim() ? JSON.parse(out) : []).filter((a) => re.test(a.action ?? ''));
+  return [].concat(JSON.parse(out.trim() || '[]'));
+}
+
+export function main(argv, { cwd = process.cwd(), log = console.log } = {}) {
+  const r = scan(cwd);
+  const host = argv.includes('--host');
+  if (host) {
+    try {
+      r.scheduledTasks = scanScheduledTasks();
+    } catch {
+      r.scheduledTasks = null;
+      r.hostError = 'scheduled task query failed';
+    }
+  }
+  if (argv.includes('--json')) log(JSON.stringify(r, null, 2));
+  else {
+    for (const group of ['runtime', 'instructions']) {
+      log(`${group}: ${r[group].length} files`);
+      for (const h of r[group])
+        log(`  ${h.file}:${h.lines.slice(0, 6).join(',')}${h.lines.length > 6 ? ',…' : ''}`);
+    }
+    log(`archive docs: ${r.archive.length} files`);
+    if (host)
+      log(
+        r.hostError
+          ? `scheduled tasks: ${r.hostError}`
+          : `scheduled tasks: ${r.scheduledTasks?.length ?? 'not available on this platform'}`
+      );
+    for (const t of r.scheduledTasks ?? []) log(`  ${t.task} (${t.state})`);
+    if (!host) log('host not scanned: run with --host on the factory machine before deleting');
+  }
+  if (!argv.includes('--check')) return 0;
+  const blocking =
+    r.runtime.length +
+    r.instructions.length +
+    (r.scheduledTasks?.length ?? 0) +
+    (r.hostError ? 1 : 0);
+  return blocking ? 1 : 0;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const r = scan();
-  if (process.argv.includes('--host')) r.scheduledTasks = scanScheduledTasks();
-  const check = process.argv.includes('--check');
-  if (process.argv.includes('--json')) console.log(JSON.stringify(r, null, 2));
-  else {
-    console.log(`runtime callers: ${r.runtime.length} files`);
-    for (const h of r.runtime)
-      console.log(`  ${h.file}:${h.lines.slice(0, 6).join(',')}${h.lines.length > 6 ? ',…' : ''}`);
-    console.log(`docs references: ${r.docs.length} files`);
-    if (r.scheduledTasks) {
-      console.log(`scheduled tasks: ${r.scheduledTasks.length}`);
-      for (const t of r.scheduledTasks) console.log(`  ${t.task} (${t.state})`);
-    }
-  }
-  if (check && (r.runtime.length || r.scheduledTasks?.length)) process.exitCode = 1;
+  process.exitCode = main(process.argv.slice(2));
 }

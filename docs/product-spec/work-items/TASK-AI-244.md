@@ -7,7 +7,7 @@
 | Work Item ID | `TASK-AI-244` |
 | Status | `READY_FOR_CODEX` |
 | Delivery order | 361 |
-| Base | `fa72b09f` |
+| Base | `aca59b05` |
 | Assigned author | Claude |
 | Reviewer | Codex, independent, exact head |
 | Branch | `feat/task-ai-244-old-harness-caller-guard` |
@@ -26,12 +26,14 @@ zero-live-caller guard for the later deletion. The removal plan records the inve
 
 | ID | Criterion | Evidence |
 | --- | --- | --- |
-| AC1 | Path references, relative `../ai-brain` requires and the `test:brain` and `test:prompts` scripts are found; files inside the old roots and docs are kept apart from runtime callers. | Fixture-repo tests in `old-harness-callers.test.mjs`. |
-| AC2 | `--check` exits 1 while a runtime caller or (with `--host`) a scheduled task remains, and 0 on a clean repo. | Fixture test for the clean repo; real run at `fa72b09f` exits 1. |
-| AC3 | The removal plan lists the real inventory: 26 runtime files, 113 docs files, 1 scheduled task. | `node tools/factory/old-harness-callers.mjs --host` output in the PR. |
+| AC1 | Any spelling of the old roots is found (case, `./` and `../` prefixes, non-ASCII paths), plus the `test:brain` and `test:prompts` scripts; files inside the old roots are ignored. | Fixture-repo test; it fails on the first scanner (`0ff87ea7`) and passes now. |
+| AC2 | Instruction docs (`AGENTS.md`, `CLAUDE.md`, active runbooks, READMEs) block like code; archive docs and data files do not. `--check` exits 1 with a caller and 0 on a clean repo, and says when the host was not scanned. | Fixture and CLI tests. |
+| AC3 | `--host` prints only task path and state, never action arguments, and a failed query is an error, not "none". | PowerShell tests with a canary secret in the arguments and a failing query. |
+| AC4 | The removal plan lists the real inventory at `aca59b05`: 27 runtime files, 23 instruction docs, 1 scheduled task. | `node tools/factory/old-harness-callers.mjs --host` output in the PR. |
 
 ## Limits
 
-The scan is textual: a caller that builds the path at runtime from pieces is not found. The
-scheduled-task scan reads only the current Windows host. Gate, `.github` and deletion changes
+The scan is textual: a caller that builds the path at runtime from pieces is not found. A tracked-file
+scan does not prove the host clean; the scheduled-task scan reads only the current Windows host, and
+other host state (shortcuts, profiles, services) is not scanned. Gate, `.github` and deletion changes
 are later slices (B–E).
