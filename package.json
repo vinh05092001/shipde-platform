@@ -48,7 +48,8 @@
     "verify:inventory": "tsx scripts/verify-inventory.ts",
     "concierge:audit": "tsx scripts/concierge-audit.ts",
     "guard:install": "node tools/ai-guard/cli.js install",
-    "guard:status": "node tools/ai-guard/cli.js status"
+    "guard:status": "node tools/ai-guard/cli.js status",
+    "test:factory": "node --test tools/factory/protected-paths.test.mjs tools/factory/logs.test.mjs tools/factory/proc.test.mjs tools/factory/runner.test.mjs tools/factory/hooks/scope-guard.test.mjs"
   },
   "devDependencies": {
     "@ast-grep/cli": "0.51.0",

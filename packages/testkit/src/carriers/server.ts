@@ -4,6 +4,7 @@ import { CarrierMockFactory } from './carrier-mock-factory.js';
 const PORT = process.env.MOCK_CARRIER_PORT ? parseInt(process.env.MOCK_CARRIER_PORT, 10) : 4000;
 
 export function createMockCarrierServer() {
+  // eslint-disable-next-line @typescript-eslint/no-misused-promises -- known debt, see docs/ai-factory/performance-baseline.json
   return http.createServer(async (req, res) => {
     res.setHeader('Content-Type', 'application/json');
 
@@ -21,6 +22,7 @@ export function createMockCarrierServer() {
         if (action === 'quote' && req.method === 'POST') {
           let body = '';
           req.on('data', (chunk) => (body += chunk));
+          // eslint-disable-next-line @typescript-eslint/no-misused-promises -- known debt, see docs/ai-factory/performance-baseline.json
           req.on('end', async () => {
             try {
               const params = body ? JSON.parse(body) : {};
@@ -38,6 +40,7 @@ export function createMockCarrierServer() {
         if (action === 'orders' && req.method === 'POST') {
           let body = '';
           req.on('data', (chunk) => (body += chunk));
+          // eslint-disable-next-line @typescript-eslint/no-misused-promises -- known debt, see docs/ai-factory/performance-baseline.json
           req.on('end', async () => {
             try {
               const params = body ? JSON.parse(body) : {};
