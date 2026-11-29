@@ -1,0 +1,119 @@
+// Local gate: checks a writer's work before anything leaves the machine.
+// The writer cannot change these rules; the runner reads them from its own
+// checkout, not from the writer's worktree.
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { findProtected, globToRegExp, normalisePath } from './protected-paths.mjs';
+import { runWithTimeout } from './proc.mjs';
+
+function git(cwd, args) {
+  return execFileSync('git', args, { cwd, encoding: 'utf8', windowsHide: true });
+}
+
+/**
+ * Every path the writer changed relative to the base: committed changes,
+ * staged and unstaged edits, and untracked files. Renames and copies report
+ * both sides. Symlinks are listed separately.
+ */
+export function collectChanges(workdir, baseSha) {
+  const paths = new Set();
+  const symlinks = new Set();
+  const raw = git(workdir, ['diff', '--raw', '-z', '--find-renames', '--find-copies', baseSha]);
+  const fields = raw.split('\0').filter((f) => f !== '');
+  for (let i = 0; i < fields.length;) {
+    const meta = fields[i].split(' ');
+    const newMode = meta[1];
+    const status = meta[4] || '';
+    const count = /^[RC]/.test(status) ? 2 : 1;
+    const names = fields.slice(i + 1, i + 1 + count).map(normalisePath);
+    names.forEach((n) => paths.add(n));
+    if (newMode === '120000') symlinks.add(names[names.length - 1]);
+    i += 1 + count;
+  }
+  const untracked = git(workdir, ['ls-files', '--others', '--exclude-standard', '-z'])
+    .split('\0')
+    .filter(Boolean)
+    .map(normalisePath);
+  for (const p of untracked) {
+    paths.add(p);
+    try {
+      if (fs.lstatSync(path.join(workdir, p)).isSymbolicLink()) symlinks.add(p);
+    } catch {
+      // A path that vanished between listing and lstat is still reported above.
+    }
+  }
+  return { paths: [...paths].sort(), symlinks: [...symlinks].sort() };
+}
+
+export function outOfScope(paths, allowedPaths) {
+  const allowed = allowedPaths.map((p) => globToRegExp(normalisePath(p)));
+  return paths.filter((p) => !allowed.some((re) => re.test(p)));
+}
+
+/** Node test runner summary lines; null when the output has none. */
+export function parseTestCounts(text) {
+  const read = (name) => {
+    const m = text.match(new RegExp(`^ℹ ${name} (\\d+)$`, 'm'));
+    return m ? Number(m[1]) : null;
+  };
+  const tests = read('tests');
+  if (tests === null) return null;
+  return {
+    tests,
+    pass: read('pass'),
+    fail: read('fail'),
+    skipped: read('skipped'),
+    todo: read('todo'),
+    cancelled: read('cancelled'),
+  };
+}
+
+/**
+ * @returns {Promise<{ ok: boolean, failures: string[], changes, verify: object[] }>}
+ */
+export async function runGate({ workdir, item, protectedPatterns, logDir, timeoutMs = 600_000 }) {
+  const failures = [];
+  const changes = collectChanges(workdir, item.baseSha);
+  if (changes.paths.length === 0) failures.push('NO_CHANGES: the writer changed nothing');
+
+  for (const hit of findProtected(changes.paths, protectedPatterns)) {
+    failures.push(`PROTECTED_PATH: ${hit.path} (matches ${hit.pattern})`);
+  }
+  for (const p of outOfScope(changes.paths, item.allowedPaths)) {
+    failures.push(`OUT_OF_SCOPE: ${p}`);
+  }
+  for (const p of changes.symlinks) failures.push(`SYMLINK: ${p}`);
+
+  const status = git(workdir, ['status', '--porcelain']).trim();
+  if (status) failures.push('DIRTY_TREE: uncommitted or untracked files remain');
+
+  const verify = [];
+  if (failures.length === 0) {
+    fs.mkdirSync(logDir, { recursive: true });
+    for (const [i, step] of item.verify.entries()) {
+      const logFile = path.join(logDir, `verify-${i}-${step.name.replace(/[^\w.-]/g, '_')}.log`);
+      const r = await runWithTimeout(step.command, step.args, {
+        cwd: path.join(workdir, step.cwd || '.'),
+        env: process.env,
+        timeoutMs,
+        logFile,
+      });
+      const counts = parseTestCounts(fs.readFileSync(logFile, 'utf8'));
+      const record = {
+        name: step.name,
+        exitCode: r.exitCode,
+        timedOut: r.timedOut,
+        counts,
+        logFile,
+      };
+      verify.push(record);
+      if (r.timedOut) failures.push(`VERIFY_TIMEOUT: ${step.name}`);
+      else if (r.exitCode !== 0) failures.push(`VERIFY_FAILED: ${step.name} exit ${r.exitCode}`);
+      if (counts && counts.tests === 0) failures.push(`VERIFY_NO_TESTS: ${step.name} ran 0 tests`);
+      if (counts && (counts.skipped || counts.todo || counts.cancelled))
+        failures.push(`VERIFY_SKIPPED: ${step.name} skipped, todo or cancelled tests`);
+    }
+  }
+  return { ok: failures.length === 0, failures, changes, verify };
+}

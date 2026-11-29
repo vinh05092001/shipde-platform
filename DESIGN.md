@@ -31,3 +31,8 @@
    - Mandatory automated gates: `pnpm --filter @shipde/web test:a11y` (`axe-core` WCAG 2.1 A/AA) and `Lighthouse CI`.
    - Real **Playwright screenshots** on desktop and mobile with long Vietnamese strings, empty state, and error state, plus keyboard navigation / visible focus check.
 3. **Evaluate UX by task completion:** Measure steps, completion reliability, and error recovery — not visual polish alone.
+
+## 4. What is machine-enforced today
+
+- **Enforced:** axe-core accessibility runs in CI (`test:a11y`). The stubbed carrier catalog suite fails on console errors, page errors, unexpected requests and undeclared HTTP 4xx/5xx (`apps/web/e2e/carrier-catalog.interactions.spec.ts`).
+- **Not yet enforced:** token use and screenshots. At `66d54a1b` there are 141 Tailwind arbitrary hex classes and 160 hex literals in `apps/web/src/**/*.tsx` (`docs/ai-factory/performance-baseline.json`). A change must not add to them, but no rule blocks it yet. Screenshot baselines must come from the real build in a pinned Linux browser image.

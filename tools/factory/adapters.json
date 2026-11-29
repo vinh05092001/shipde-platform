@@ -1,0 +1,24 @@
+{
+  "claude": {
+    "verified": false,
+    "note": "Not yet proven by a pilot run on Windows 10. The runner refuses adapters until verified is true.",
+    "command": "claude",
+    "args": [
+      "-p",
+      "--settings",
+      "tools/factory/hooks/claude-factory-settings.json",
+      "--output-format",
+      "json"
+    ],
+    "briefOnStdin": true,
+    "quotaPattern": "usage limit|rate limit|quota exceeded"
+  },
+  "codex": {
+    "verified": false,
+    "note": "Not yet proven by a pilot run on Windows 10. No PreToolUse hook equivalent is assumed; the local gate is the boundary.",
+    "command": "codex",
+    "args": ["exec", "--sandbox", "workspace-write", "-"],
+    "briefOnStdin": true,
+    "quotaPattern": "usage limit|rate limit|quota exceeded"
+  }
+}

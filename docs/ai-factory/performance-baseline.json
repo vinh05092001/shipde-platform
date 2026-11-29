@@ -69,5 +69,11 @@
   },
   "notChanged": {
     "scriptsAiPrepushCheckStdioIgnore": "Kept. The comment at scripts/ai/prepush-check.mjs:121-122 says gate output may contain credentials; changing it is a security-policy decision for the operator."
+  },
+  "uiBefore": {
+    "cssCustomPropertiesInGlobalsCss": 29,
+    "tailwindArbitraryHexClassesInTsx": 141,
+    "hexColorLiteralsInTsx": 160,
+    "method": "grep over apps/web/src/**/*.tsx at baseSha"
   }
 }
