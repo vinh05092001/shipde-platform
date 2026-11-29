@@ -22,8 +22,9 @@ Real work still runs through the Controller until the operator approves the swit
 
 ## Factory-native handoff and CI
 
-- Run `node tools/factory/runner.mjs validate <work-item.json>` to check a Factory JSON item
-  against the same admission rules used at dispatch. This command does not claim a slot or run a model.
+- Run `node tools/factory/runner.mjs validate <work-item.json>` to check the JSON item, spec
+  source, adapter and verify catalog before dispatch. This command leaves profile and host
+  isolation checks to dispatch and does not claim a slot or run a model.
 - Run `node tools/factory/runner.mjs status <ID>` from the owning checkout to read a Factory
   checkpoint. A missing checkpoint returns exit 1. Existing Controller checkpoints and Markdown
   Work Items still use their original commands.
