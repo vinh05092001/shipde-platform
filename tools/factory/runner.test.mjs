@@ -805,3 +805,80 @@ for (const phase of ['writer', 'verify']) {
     assert.equal(next.result.status, Status.VERIFIED_LOCAL);
   });
 }
+
+async function race(specs) {
+  const { spawn } = await import('node:child_process');
+  const script = path.join(HERE, 'test-fixtures', 'contend.mjs');
+  const runs = specs.map((spec) => {
+    const file = path.join(
+      os.tmpdir(),
+      `contend-${process.pid}-${Math.random().toString(16).slice(2)}.json`
+    );
+    fs.writeFileSync(file, JSON.stringify(spec));
+    const child = spawn(process.execPath, [script, file], { stdio: ['ignore', 'pipe', 'inherit'] });
+    let out = '';
+    child.stdout.on('data', (d) => (out += d));
+    return new Promise((resolve) =>
+      child.on('exit', () => resolve(JSON.parse(out.trim().split('\n').pop())))
+    );
+  });
+  return Promise.all(runs);
+}
+
+test('stress: eight real processes race for the writer slot and exactly one wins', async () => {
+  for (let round = 0; round < 5; round += 1) {
+    const slotRoot = newSlotRoot();
+    const startAt = Date.now() + 1500;
+    const results = await race(
+      Array.from({ length: 8 }, () => ({ mode: 'claim', slotRoot, startAt }))
+    );
+    const winners = results.filter((r) => r.ok);
+    assert.equal(winners.length, 1, `round ${round}: ${JSON.stringify(results)}`);
+    const owner = JSON.parse(
+      fs.readFileSync(path.join(slotRoot, '.factory', 'claims', WRITER_SLOT, 'owner.json'), 'utf8')
+    );
+    assert.equal(owner.runId, `contender-${winners[0].pid}`, 'owner file names the winner');
+  }
+});
+
+test(
+  'stress: two real runners from different checkouts race; one writes, the other never launches',
+  { timeout: 180_000 },
+  async () => {
+    const slotRoot = newSlotRoot();
+    const startAt = Date.now() + 2500;
+    const repos = [makeRepo(), makeRepo()];
+    const results = await race(
+      repos.map((repo, i) => ({
+        mode: 'run',
+        slotRoot,
+        startAt,
+        run: {
+          repoRoot: repo.dir,
+          item: item(repo.baseSha, { id: `FEAT-RACE-0${i + 1}`, ...once }),
+          adapters: adapters('slow-good'),
+          catalog: CATALOG,
+          protectedPatterns: PROTECTED,
+        },
+      }))
+    );
+    const statuses = results.map((r) => r.status).sort();
+    assert.deepEqual(statuses, [Status.VERIFIED_LOCAL, Status.WRITER_SLOT_BUSY].sort());
+    for (const [i, repo] of repos.entries()) {
+      const id = `FEAT-RACE-0${i + 1}`;
+      const busy = results[i].status === Status.WRITER_SLOT_BUSY;
+      const telemetry = readTelemetry(repo.dir);
+      // The loser launched nothing: no telemetry round and no attempt directory.
+      if (busy) {
+        assert.equal(telemetry.length, 0, `${id} launched a writer`);
+        assert.equal(fs.existsSync(path.join(repo.dir, '.factory', 'items', id)), false);
+      } else {
+        assert.equal(telemetry.length, 1);
+        // State is well formed: the checkpoint parses and names one run.
+        assert.equal(readCheckpoint(repo.dir, id).status, Status.VERIFIED_LOCAL);
+      }
+    }
+    // The slot is free again afterwards.
+    assert.equal(claim(slotRoot, WRITER_SLOT, { runId: 'after' }).ok, true);
+  }
+);
