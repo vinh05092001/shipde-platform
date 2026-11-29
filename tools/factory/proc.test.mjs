@@ -122,3 +122,15 @@ test(
     assert.equal(fs.existsSync(marker), false);
   }
 );
+
+test('a child exit drains both pipes and keeps only stdout in usage evidence', async () => {
+  const r = await runWithTimeout(
+    node,
+    ['-e', "process.stderr.write('diagnostic'); process.stdout.write('receipt')"],
+    { cwd: dir, env: process.env, timeoutMs: 30_000, logFile: log('drain') }
+  );
+  assert.equal(r.exitCode, 0);
+  assert.equal(r.streamDrained, true);
+  assert.equal(r.stdoutTail, 'receipt\n');
+  assert.match(fs.readFileSync(log('drain'), 'utf8'), /diagnostic/);
+});

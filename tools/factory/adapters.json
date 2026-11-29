@@ -1,7 +1,7 @@
 {
   "claude": {
     "verified": false,
-    "note": "Not yet proven by a pilot run on Windows 10. The runner refuses adapters until verified is true.",
+    "note": "Not yet proven by a pilot run on Windows 10. The runner refuses adapters until verified is true. usageParser json-usage is unconfirmed until the contract test runs against the real CLI.",
     "command": "claude",
     "args": [
       "-p",
@@ -11,14 +11,17 @@
       "json"
     ],
     "briefOnStdin": true,
-    "quotaPattern": "usage limit|rate limit|quota exceeded"
+    "tier": "top",
+    "usageParser": "json-usage"
   },
   "codex": {
     "verified": false,
     "note": "Not yet proven by a pilot run on Windows 10. No PreToolUse hook equivalent is assumed; the local gate is the boundary.",
     "command": "codex",
-    "args": ["exec", "--sandbox", "workspace-write", "-"],
+    "args": ["exec", "--json", "--sandbox", "workspace-write", "-"],
     "briefOnStdin": true,
-    "quotaPattern": "usage limit|rate limit|quota exceeded"
+    "commitByRunner": true,
+    "tier": "top",
+    "usageParser": "codex-jsonl"
   }
 }

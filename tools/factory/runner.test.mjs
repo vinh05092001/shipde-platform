@@ -78,7 +78,6 @@ function adapters(mode) {
       command: process.execPath,
       args: [FAKE],
       env: { FAKE_MODE: mode },
-      quotaPattern: 'usage limit reached',
     },
   };
 }
@@ -210,7 +209,7 @@ test('the spec source must exist at the base commit', async () => {
   assert.equal(result.status, Status.BLOCKED_INVALID);
 });
 
-test('a quota message stops with BLOCKED_QUOTA and an unknown retry time', async () => {
+test('a structured quota error stops with BLOCKED_QUOTA and an unknown retry time', async () => {
   const { result } = await run('quota');
   assert.equal(result.status, Status.BLOCKED_QUOTA);
   assert.equal(result.retryAt, 'UNKNOWN');
@@ -882,3 +881,98 @@ test(
     assert.equal(claim(slotRoot, WRITER_SLOT, { runId: 'after' }).ok, true);
   }
 );
+
+test('L3 and L4 items need a top-tier writer', async () => {
+  const standard = { fake: { ...adapters('good').fake, tier: 'standard' } };
+  for (const risk of ['L3', 'L4']) {
+    const { result } = await run(null, { risk }, { adapters: standard });
+    assert.equal(result.status, Status.BLOCKED_INVALID, risk);
+    assert.match(result.reasons[0], /needs a top-tier writer/);
+  }
+  const top = { fake: { ...adapters('good').fake, tier: 'top' } };
+  const { result } = await run(null, { risk: 'L3', ...once }, { adapters: top });
+  assert.equal(result.status, Status.VERIFIED_LOCAL);
+  const lower = await run(null, { risk: 'L2', ...once }, { adapters: standard });
+  assert.equal(lower.result.status, Status.VERIFIED_LOCAL);
+});
+
+test('tokens and the upstream model come from the CLI JSON, otherwise UNKNOWN', async () => {
+  const withParser = { fake: { ...adapters('json-usage').fake, usageParser: 'json-usage' } };
+  const parsed = await run(null, once, { adapters: withParser });
+  assert.equal(parsed.result.status, Status.VERIFIED_LOCAL);
+  assert.deepEqual(parsed.telemetry[0].tokens, {
+    input: 120,
+    output: 30,
+    cacheRead: 800,
+    cacheWrite: 'UNKNOWN',
+  });
+  assert.equal(parsed.telemetry[0].upstreamModel, 'fake-model-1');
+  const noParser = await run('json-usage', once);
+  assert.equal(noParser.telemetry[0].tokens, 'UNKNOWN');
+  assert.equal(noParser.telemetry[0].upstreamModel, 'UNKNOWN');
+});
+
+for (const deniedRoot of ['state', 'slot']) {
+  test(
+    'unproven ' + deniedRoot + ' isolation blocks before reconcile, claim or launch',
+    async () => {
+      const { dir, baseSha } = makeRepo();
+      const slotRoot = newSlotRoot();
+      const deniedPath = path.join(deniedRoot === 'state' ? dir : slotRoot, '.factory');
+      const result = await runItem({
+        repoRoot: dir,
+        item: item(baseSha),
+        adapters: adapters('ok'),
+        catalog: CATALOG,
+        protectedPatterns: PROTECTED,
+        slotRoot,
+        reconcile: true,
+        isolate: (root) => ({ ok: root !== deniedPath, reason: 'fixture denied' }),
+        runProcess: () => assert.fail('must not dispatch'),
+      });
+      assert.equal(result.status, Status.BLOCKED_ISOLATION);
+      assert.deepEqual(result.reasons, [deniedRoot + ' directory: fixture denied']);
+      assert.equal(fs.existsSync(path.join(dir, '.factory')), false);
+      assert.equal(fs.existsSync(path.join(slotRoot, '.factory')), false);
+    }
+  );
+}
+
+test('a quota phrase on a failed writer is not quota evidence by itself', async () => {
+  const { result } = await run('plain-quota', { budget: { wallMinutes: 1, repairRounds: 0 } });
+  assert.equal(result.status, Status.BLOCKED_REPAIR);
+  assert.match(result.failures.join(' '), /WRITER_EXIT: 1/);
+});
+
+for (const [mode, failure] of [
+  ['wip', null],
+  ['wip-outside', /OUT_OF_SCOPE/],
+  ['wip-staged', /INDEX_CHANGED/],
+  ['wip-protected', /PROTECTED_PATH/],
+  ['wip-symlink', /SYMLINK/],
+]) {
+  test('runner-commit validates scope and index before committing: ' + mode, async () => {
+    const config = adapters(mode);
+    config.fake.commitByRunner = true;
+    const repo = makeRepo();
+    const { result, telemetry } = await run(
+      mode,
+      { allowedPaths: ['src/**', 'tests/**'], budget: { wallMinutes: 1, repairRounds: 0 } },
+      { repo, adapters: config }
+    );
+    const head = execFileSync('git', ['rev-parse', 'HEAD'], {
+      cwd: repo.dir,
+      encoding: 'utf8',
+    }).trim();
+    if (mode === 'wip') {
+      assert.equal(result.status, Status.VERIFIED_LOCAL, JSON.stringify(result));
+      assert.notEqual(head, repo.baseSha);
+      assert.equal(telemetry[0].verify[0].exitCode, 0);
+    } else {
+      assert.equal(result.status, Status.BLOCKED_REPAIR);
+      assert.match(result.failures.join(' '), failure);
+      assert.equal(head, repo.baseSha);
+      assert.deepEqual(telemetry[0].verify, []);
+    }
+  });
+}

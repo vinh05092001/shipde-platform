@@ -16,9 +16,13 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { validateWorkItem } from './workitem.mjs';
-import { runGate, treeState } from './gate.mjs';
+import { commitWriterChanges, runGate, treeState } from './gate.mjs';
 import { runWithTimeout } from './proc.mjs';
-import { sanitiseLogFile } from './logs.mjs';
+import { makePrivateDir, MAX_LOG_BYTES } from './logs.mjs';
+import { parseUsage } from './usage.mjs';
+
+// Risk levels that need the top model tier (POLICY.md, D6).
+const TOP_TIER_RISKS = new Set(['L3', 'L4']);
 import {
   appendJsonl,
   claim,
@@ -48,6 +52,7 @@ export const Status = Object.freeze({
   BLOCKED_INVALID: 'BLOCKED_INVALID',
   BLOCKED_WORKTREE: 'BLOCKED_WORKTREE',
   BLOCKED_DEADLINE: 'BLOCKED_DEADLINE',
+  BLOCKED_ISOLATION: 'BLOCKED_ISOLATION',
   BLOCKED_STOP_UNVERIFIED: 'BLOCKED_STOP_UNVERIFIED',
   CLAIMED_ELSEWHERE: 'CLAIMED_ELSEWHERE',
   WRITER_SLOT_BUSY: 'WRITER_SLOT_BUSY',
@@ -107,7 +112,7 @@ export function fillArgs(args, values) {
   return args.map((a) => a.replace(/\{(\w+)\}/g, (_, k) => (k in values ? values[k] : `{${k}}`)));
 }
 
-export function buildBrief(item, steps, previousFailures) {
+export function buildBrief(item, steps, previousFailures, commitByRunner = false) {
   const lines = [
     `Work item ${item.id} (${item.risk}). Base commit ${item.baseSha}. Spec: ${item.source}`,
     `Goal: ${item.goal}`,
@@ -119,7 +124,9 @@ export function buildBrief(item, steps, previousFailures) {
     'Verification the runner will run after you stop:',
     ...steps.map((s) => `- ${s.name}: ${[s.command, ...s.args].join(' ')}`),
     '',
-    'Rules: finish with your changes committed in this worktree and a clean git status.',
+    commitByRunner
+      ? 'Rules: leave edits unstaged in this worktree. The runner validates and commits; do not stage or commit.'
+      : 'Rules: finish with your changes committed in this worktree and a clean git status.',
     'Do not push, open a pull request, change tests under tests/holdout, or edit lint, CI or hook configuration.',
     'If something outside the allowed paths is required, stop and explain why in your last message.',
   ];
@@ -195,6 +202,8 @@ export async function runItem({
   now = Date.now,
   slotRoot = defaultSlotRoot(env),
   runProcess = runWithTimeout,
+  isolate = makePrivateDir,
+  reconcile = false,
 }) {
   const itemStarted = Date.now();
   const deadline = itemStarted + item?.budget?.wallMinutes * 60_000;
@@ -214,6 +223,13 @@ export async function runItem({
       status: Status.BLOCKED_INVALID,
       reasons: [`adapter ${item.writer.adapter} has not been verified by a pilot run`],
     };
+  if (TOP_TIER_RISKS.has(item.risk) && adapter.tier !== 'top')
+    return {
+      status: Status.BLOCKED_INVALID,
+      reasons: [
+        `risk ${item.risk} needs a top-tier writer; ${item.writer.adapter} is ${adapter.tier ?? 'untiered'}`,
+      ],
+    };
   const resolved = resolveSteps(item, catalog);
   if (resolved.error) return { status: Status.BLOCKED_INVALID, reasons: [resolved.error] };
   const { steps } = resolved;
@@ -226,6 +242,9 @@ export async function runItem({
     };
 
   const runId = randomUUID();
+  const isolationFailure = checkIsolation(repoRoot, slotRoot, isolate);
+  if (isolationFailure) return isolationFailure;
+  if (reconcile) reconcileRoots(repoRoot, slotRoot);
   const held = claim(repoRoot, item.id, { runId });
   if (!held.ok) return { status: Status.CLAIMED_ELSEWHERE, holder: held.holder };
   // The slot records which repository and item own it, so a reconcile from any
@@ -309,7 +328,11 @@ export async function runItem({
       const roundDir = path.join(dir, `attempt-${attempt}`, `round-${round}`);
       fs.mkdirSync(roundDir, { recursive: true });
       const briefFile = path.join(roundDir, 'brief.md');
-      fs.writeFileSync(briefFile, buildBrief(item, steps, failures), 'utf8');
+      fs.writeFileSync(
+        briefFile,
+        buildBrief(item, steps, failures, adapter.commitByRunner === true),
+        'utf8'
+      );
       const writerLog = path.join(roundDir, 'writer.log');
 
       const stopSampling = sampleFreeMemory();
@@ -328,6 +351,7 @@ export async function runItem({
             }),
             timeoutMs: writerTimeout,
             logFile: writerLog,
+            stdoutMaxBytes: adapter.usageParser === 'codex-jsonl' ? MAX_LOG_BYTES : undefined,
             // Persist the job host's identity as soon as it exists, so a restart
             // can see a host that is still alive and keep the claim.
             ...launchHooks('WRITER'),
@@ -338,7 +362,12 @@ export async function runItem({
         // Stop sampling even when the launch throws, or the timer keeps the process alive.
         writerMemory = stopSampling();
       }
-      const writerText = fs.existsSync(writerLog) ? sanitiseLogFile(writerLog) : '';
+      const usage = parseUsage(w.stdoutTail ?? '', adapter.usageParser, {
+        truncated:
+          w.streamDrained !== true ||
+          w.stdoutTruncated !== false ||
+          (adapter.usageParser === 'codex-jsonl' && w.logDroppedBytes > 0),
+      });
       const record = {
         at: new Date(now()).toISOString(),
         id: item.id,
@@ -355,7 +384,9 @@ export async function runItem({
         writerPeakJobMemoryMb: w.peakJobMemoryMb,
         minFreeMemMb: writerMemory.minFreeMemMb,
         freeMemSamples: writerMemory.samples,
-        tokens: 'UNKNOWN',
+        tokens: usage.tokens,
+        upstreamModel: usage.upstreamModel,
+        adapterTier: adapter.tier ?? null,
         founderMinutes: 'UNKNOWN',
       };
 
@@ -373,11 +404,11 @@ export async function runItem({
         });
         break;
       }
-      if (adapter.quotaPattern && new RegExp(adapter.quotaPattern, 'i').test(writerText)) {
+      if (hasQuotaError(w)) {
         result = {
           status: Status.BLOCKED_QUOTA,
           retryAt: 'UNKNOWN',
-          failures: ['quota pattern matched'],
+          failures: ['structured writer quota error'],
         };
         appendJsonl(telemetryFile, {
           ...record,
@@ -393,6 +424,9 @@ export async function runItem({
       if (w.error) writerFailures.push(`WRITER_ERROR: ${w.error}`);
       if (w.timedOut) writerFailures.push('WRITER_TIMEOUT: killed at the wall-time budget');
       else if (w.exitCode !== 0) writerFailures.push(`WRITER_EXIT: ${w.exitCode}`);
+
+      if (writerFailures.length === 0 && adapter.commitByRunner === true)
+        writerFailures.push(...commitWriterChanges(wd, start.head, item, protectedPatterns));
 
       const sha = treeState(wd).head;
       const gate =
@@ -476,6 +510,53 @@ export async function runItem({
   }
 }
 
+function hasQuotaError(writer) {
+  if (
+    !Number.isInteger(writer.exitCode) ||
+    writer.exitCode === 0 ||
+    writer.timedOut ||
+    writer.error ||
+    writer.streamDrained !== true
+  )
+    return false;
+
+  for (const line of (writer.stdoutTail ?? '').split(/\r?\n/)) {
+    try {
+      const event = JSON.parse(line);
+      const error =
+        event?.type === 'error' ? event : event?.type === 'turn.failed' ? event.error : null;
+      if (!error) continue;
+      if (['usage_limit_reached', 'rate_limit_exceeded', 'insufficient_quota'].includes(error.code))
+        return true;
+      if (
+        /^(?:You(?:'ve| have) hit your usage limit|Rate limit (?:reached|exceeded))\b/i.test(
+          error.message ?? ''
+        )
+      )
+        return true;
+    } catch {
+      // Plain diagnostic text is not a provider error event.
+    }
+  }
+  return false;
+}
+
+function checkIsolation(repoRoot, slotRoot, isolate = makePrivateDir) {
+  for (const [label, dir] of [
+    ['state', stateDir(repoRoot)],
+    ['slot', stateDir(slotRoot)],
+  ]) {
+    const acl = isolate(dir);
+    if (!acl.ok)
+      return { status: Status.BLOCKED_ISOLATION, reasons: [label + ' directory: ' + acl.reason] };
+  }
+  return null;
+}
+
+function reconcileRoots(repoRoot, slotRoot) {
+  return [...reconcileClaims(repoRoot), ...reconcileClaims(slotRoot, { checkpointRoot: repoRoot })];
+}
+
 function loadJson(name) {
   return readJson(path.join(HERE, name), {});
 }
@@ -484,12 +565,10 @@ async function main(argv) {
   const [cmd, arg] = argv;
   const repoRoot = git(process.cwd(), ['rev-parse', '--show-toplevel']);
   if (cmd === 'reconcile') {
-    const results = [
-      ...reconcileClaims(repoRoot),
-      ...reconcileClaims(defaultSlotRoot(), { checkpointRoot: repoRoot }),
-    ];
-    console.log(JSON.stringify(results, null, 2));
-    return 0;
+    const slotRoot = defaultSlotRoot();
+    const failure = checkIsolation(repoRoot, slotRoot);
+    console.log(JSON.stringify(failure ?? reconcileRoots(repoRoot, slotRoot), null, 2));
+    return failure ? 1 : 0;
   }
   if (cmd === 'status') {
     console.log(JSON.stringify(readCheckpoint(repoRoot, arg), null, 2));
@@ -497,11 +576,10 @@ async function main(argv) {
   }
   if (cmd === 'run') {
     const item = readJson(path.resolve(arg));
-    reconcileClaims(repoRoot);
-    reconcileClaims(defaultSlotRoot(), { checkpointRoot: repoRoot });
     const result = await runItem({
       repoRoot,
       item,
+      reconcile: true,
       adapters: loadJson('adapters.json'),
       catalog: loadJson('verify-catalog.json'),
       protectedPatterns: loadJson('protected-paths.json').protected,

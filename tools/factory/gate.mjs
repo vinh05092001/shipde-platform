@@ -6,7 +6,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { findProtected, globToRegExp, normalisePath } from './protected-paths.mjs';
 import { runWithTimeout } from './proc.mjs';
-import { sanitiseLogFile } from './logs.mjs';
 
 function git(cwd, args) {
   return execFileSync('git', args, { cwd, encoding: 'utf8', windowsHide: true });
@@ -36,12 +35,17 @@ export function collectChanges(workdir, baseSha) {
     .split('\0')
     .filter(Boolean)
     .map(normalisePath);
-  for (const p of untracked) {
-    paths.add(p);
-    try {
-      if (fs.lstatSync(path.join(workdir, p)).isSymbolicLink()) symlinks.add(p);
-    } catch {
-      // A path that vanished between listing and lstat is still reported above.
+  for (const p of untracked) paths.add(p);
+  for (const p of paths) {
+    let entry = workdir;
+    for (const part of p.split('/')) {
+      entry = path.join(entry, part);
+      const stat = fs.lstatSync(entry, { throwIfNoEntry: false });
+      if (!stat) break; // Deleted path.
+      if (stat.isSymbolicLink()) {
+        symlinks.add(p);
+        break;
+      }
     }
   }
   return { paths: [...paths].sort(), symlinks: [...symlinks].sort() };
@@ -129,6 +133,55 @@ function checkCounts(step, text, failures) {
   return null;
 }
 
+function changeFailures(changes, item, protectedPatterns) {
+  const failures = [];
+  if (changes.paths.length === 0) failures.push('NO_CHANGES: the writer changed nothing');
+
+  for (const hit of findProtected(changes.paths, protectedPatterns)) {
+    failures.push(`PROTECTED_PATH: ${hit.path} (matches ${hit.pattern})`);
+  }
+  for (const p of outOfScope(changes.paths, item.allowedPaths)) {
+    failures.push(`OUT_OF_SCOPE: ${p}`);
+  }
+  for (const p of changes.symlinks) failures.push(`SYMLINK: ${p}`);
+
+  return failures;
+}
+
+/** Stage only validated paths after a workspace-only writer exits. */
+export function commitWriterChanges(workdir, startHead, item, protectedPatterns) {
+  try {
+    if (treeState(workdir).head !== startHead) return ['HEAD_MOVED: writer changed HEAD'];
+    if (git(workdir, ['diff', '--cached', '--name-only', '-z']))
+      return ['INDEX_CHANGED: writer staged files'];
+
+    const changes = collectChanges(workdir, item.baseSha);
+    const failures = changeFailures(changes, item, protectedPatterns);
+    if (failures.length) return failures;
+    const pending = collectChanges(workdir, startHead).paths;
+    if (!pending.length) return []; // Re-verify an unchanged repair round.
+
+    git(workdir, ['--literal-pathspecs', 'add', '-A', '--', ...pending]);
+    const staged = git(workdir, ['diff', '--cached', '--raw', '-z', '--no-renames']);
+    if (
+      staged
+        .split('\0')
+        .some((field, index) => index % 2 === 0 && /^:[0-7]+ (120000|160000) /.test(field))
+    )
+      return ['UNSAFE_INDEX_MODE: staged symlink or gitlink'];
+    const stagedPaths = git(workdir, ['diff', '--cached', '--name-only', '-z', '--no-renames'])
+      .split('\0')
+      .filter(Boolean)
+      .map(normalisePath);
+    if (stagedPaths.some((p) => !pending.includes(p)))
+      return ['INDEX_CHANGED: unexpected staged files'];
+    git(workdir, ['commit', '-m', 'Factory replay ' + item.id]);
+    return [];
+  } catch {
+    return ['RUNNER_COMMIT_FAILED: Git could not stage or commit the validated changes'];
+  }
+}
+
 /**
  * @param {object} o
  * @param {object[]} o.steps     verify steps resolved from the trusted catalog
@@ -150,18 +203,8 @@ export async function runGate({
   runProcess = runWithTimeout,
   launchHooks = () => ({}),
 }) {
-  const failures = [];
   const changes = collectChanges(workdir, item.baseSha);
-  if (changes.paths.length === 0) failures.push('NO_CHANGES: the writer changed nothing');
-
-  for (const hit of findProtected(changes.paths, protectedPatterns)) {
-    failures.push(`PROTECTED_PATH: ${hit.path} (matches ${hit.pattern})`);
-  }
-  for (const p of outOfScope(changes.paths, item.allowedPaths)) {
-    failures.push(`OUT_OF_SCOPE: ${p}`);
-  }
-  for (const p of changes.symlinks) failures.push(`SYMLINK: ${p}`);
-
+  const failures = changeFailures(changes, item, protectedPatterns);
   const status = git(workdir, ['status', '--porcelain']).trim();
   if (status) failures.push('DIRTY_TREE: uncommitted or untracked files remain');
 
@@ -194,7 +237,7 @@ export async function runGate({
         break;
       }
       const after = treeState(workdir);
-      const text = fs.existsSync(logFile) ? sanitiseLogFile(logFile) : '';
+      const text = fs.existsSync(logFile) ? fs.readFileSync(logFile, 'utf8') : '';
       const stepFailures = [];
       const counts = checkCounts(step, text, stepFailures);
       verify.push({

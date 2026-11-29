@@ -18,7 +18,17 @@ const roundFile = path.join(cwd, '.git', 'fake-round');
 const round = fs.existsSync(roundFile) ? Number(fs.readFileSync(roundFile, 'utf8')) : 0;
 fs.writeFileSync(roundFile, String(round + 1));
 
-if (mode === 'slow-good') {
+if (mode === 'json-usage') {
+  write('src/answer.txt', 'ok\n');
+  commit('json usage');
+  console.log(
+    JSON.stringify({
+      type: 'result',
+      usage: { input_tokens: 120, output_tokens: 30, cache_read_input_tokens: 800 },
+      modelUsage: { 'fake-model-1': { inputTokens: 120 } },
+    })
+  );
+} else if (mode === 'slow-good') {
   // Holds the writer slot for a while so a racing runner must find it busy.
   setTimeout(() => {
     write('src/answer.txt', 'ok\n');
@@ -73,8 +83,20 @@ if (mode === 'slow-good') {
     commit('host probe');
   }, 1500);
 } else if (mode === 'quota') {
-  console.log('Error: usage limit reached, try again later');
+  console.log(JSON.stringify({ type: 'error', message: "You've hit your usage limit." }));
   process.exit(1);
+} else if (mode === 'plain-quota') {
+  console.log('usage limit reached');
+  process.exit(1);
+} else if (['wip', 'wip-outside', 'wip-staged', 'wip-protected', 'wip-symlink'].includes(mode)) {
+  write('src/answer.txt', 'ok\n');
+  console.log('Repository documentation mentions a usage limit reached error.');
+  if (mode === 'wip-outside') write('other/elsewhere.txt', 'x\n');
+  if (mode === 'wip-staged') git('add', '--', 'src/answer.txt');
+  if (mode === 'wip-protected') write('tests/holdout/cheat.txt', 'x\n');
+  if (mode === 'wip-symlink')
+    fs.symlinkSync(path.join(cwd, 'docs'), path.join(cwd, 'src', 'link'), 'junction');
+  if (mode === 'wip') console.log(JSON.stringify({ type: 'error', code: 'usage_limit_reached' }));
 } else if (mode === 'hang') {
   setTimeout(() => {}, 600_000);
 } else {

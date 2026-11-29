@@ -1,0 +1,116 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parseUsage } from '../usage.mjs';
+import { checkAdapter } from './contract.mjs';
+
+const FAKE = path.join(
+  path.dirname(fileURLToPath(import.meta.url)),
+  '..',
+  'test-fixtures',
+  'fake-cli.mjs'
+);
+const fake = (mode, extra = {}) => ({
+  command: process.execPath,
+  versionArgs: [FAKE, '--version'],
+  args: [FAKE],
+  env: { FAKE_CLI_MODE: mode },
+  ...extra,
+});
+
+test('a CLI that prints a version passes the cheap check', async () => {
+  const r = await checkAdapter('fake', fake('ok'));
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(r.version, 'fake-cli 1.2.3');
+});
+
+test('a CLI that cannot report a version fails', async () => {
+  const r = await checkAdapter('fake', fake('no-version'));
+  assert.equal(r.ok, false);
+  assert.ok(r.reasons.some((x) => x.includes('no version number')));
+});
+
+test('the live check reads usage with the declared parser, or fails', async () => {
+  const good = await checkAdapter('fake', fake('ok', { usageParser: 'json-usage' }), {
+    live: true,
+  });
+  assert.equal(good.ok, true, JSON.stringify(good));
+  assert.equal(good.live.upstreamModel, 'fake-model-2');
+  const bad = await checkAdapter('fake', fake('no-usage', { usageParser: 'json-usage' }), {
+    live: true,
+  });
+  assert.equal(bad.ok, false);
+  assert.ok(bad.reasons.some((x) => x.includes('found no usage')));
+});
+
+test('a failed version check skips the requested live call', async () => {
+  const r = await checkAdapter('fake', fake('no-version'), { live: true });
+  assert.equal(r.ok, false);
+  assert.deepEqual(r.live, { ok: false, skipped: 'version check failed' });
+});
+
+test('usage requires a complete final record with both main counts', () => {
+  const parse = (record, options) => parseUsage(JSON.stringify(record), 'json-usage', options);
+  for (const usage of [{}, { input_tokens: 0 }, { input_tokens: 1, output_tokens: -1 }])
+    assert.equal(parse({ usage }).tokens, 'UNKNOWN');
+  const usage = { input_tokens: 0, output_tokens: 0 };
+  assert.equal(parse({ usage }, { truncated: true }).tokens, 'UNKNOWN');
+  assert.deepEqual(parse({ usage }).tokens, {
+    input: 0,
+    output: 0,
+    cacheRead: 'UNKNOWN',
+    cacheWrite: 'UNKNOWN',
+  });
+});
+
+test('Codex JSONL accounts separately for cached input and output', () => {
+  const jsonl =
+    JSON.stringify({ type: 'thread.started' }) +
+    '\n' +
+    JSON.stringify({
+      type: 'turn.completed',
+      usage: {
+        input_tokens: 1482066,
+        cached_input_tokens: 1426816,
+        output_tokens: 3356,
+      },
+    }) +
+    '\n';
+  assert.deepEqual(parseUsage(jsonl, 'codex-jsonl'), {
+    tokens: { input: 1482066, cachedInput: 1426816, output: 3356, cacheHitPct: 96.2721 },
+    upstreamModel: 'UNKNOWN',
+  });
+  assert.equal(parseUsage(jsonl, 'codex-jsonl', { truncated: true }).tokens, 'UNKNOWN');
+  assert.equal(parseUsage(jsonl + '[partial', 'codex-jsonl').tokens, 'UNKNOWN');
+  assert.equal(parseUsage(jsonl + jsonl, 'codex-jsonl').tokens, 'UNKNOWN');
+});
+
+test('Codex JSONL rejects missing and inconsistent usage counters', () => {
+  for (const usage of [
+    { input_tokens: 10, output_tokens: 2 },
+    { input_tokens: 10, cached_input_tokens: 11, output_tokens: 2 },
+    { input_tokens: 10, cached_input_tokens: 0, output_tokens: -1 },
+  ]) {
+    const jsonl = JSON.stringify({ type: 'turn.completed', usage });
+    assert.equal(parseUsage(jsonl, 'codex-jsonl').tokens, 'UNKNOWN');
+  }
+});
+
+test('the live contract keeps complete Codex stdout beyond the diagnostic tail', async () => {
+  const result = await checkAdapter('fake', fake('codex-jsonl', { usageParser: 'codex-jsonl' }), {
+    live: true,
+  });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.deepEqual(result.live.tokens, { input: 100, cachedInput: 90, output: 3, cacheHitPct: 90 });
+});
+
+test('the Codex live contract rejects an otherwise valid receipt when the log was capped', async () => {
+  const result = await checkAdapter(
+    'fake',
+    fake('codex-jsonl-overflow', { usageParser: 'codex-jsonl' }),
+    { live: true }
+  );
+  assert.equal(result.ok, false);
+  assert.equal(result.live.tokens, 'UNKNOWN');
+});

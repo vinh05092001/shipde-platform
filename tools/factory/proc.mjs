@@ -9,10 +9,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { createLogSink } from './logs.mjs';
 
 const JOB_HOST = path.join(path.dirname(fileURLToPath(import.meta.url)), 'job-host.ps1');
 // Time the host itself may take beyond the command's limit (Add-Type compile, teardown).
 const HOST_GRACE_MS = 60_000;
+// How long to wait for the pipes to close after the process exits.
+const STREAM_DRAIN_MS = 5_000;
 
 export function isAlive(pid) {
   if (!Number.isInteger(pid) || pid <= 0) return false;
@@ -102,7 +105,7 @@ export function resolveWindowsCommand(command, env) {
 function runInJob(
   command,
   args,
-  { cwd, env, timeoutMs, logFile, stdinText, onLaunch, onSpawn, onStarted }
+  { cwd, env, timeoutMs, logFile, stdinText, stdoutMaxBytes, onLaunch, onSpawn, onStarted }
 ) {
   const started = Date.now();
   command = resolveWindowsCommand(command, env);
@@ -153,7 +156,7 @@ function runInJob(
       receiptPath,
     })
   );
-  const out = fs.openSync(logFile, 'a');
+  const sink = createLogSink(logFile, { stdoutMaxBytes });
   const host = spawn(
     'powershell.exe',
     [
@@ -166,8 +169,17 @@ function runInJob(
       '-Spec',
       specPath,
     ],
-    { cwd, env, stdio: ['pipe', out, out], windowsHide: true }
+    { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true }
   );
+  const streamErrors = [];
+  host.stdout.on('data', (d) => sink.write('stdout', d));
+  host.stderr.on('data', (d) => sink.write('stderr', d));
+  for (const [name, stream] of [
+    ['stdout', host.stdout],
+    ['stderr', host.stderr],
+    ['stdin', host.stdin],
+  ])
+    stream.on('error', (err) => streamErrors.push(`${name}: ${err.message}`));
   safely(onSpawn, { hostPid: host.pid });
   host.stdin.end(stdinText ?? '');
   let hostInfo = null;
@@ -191,11 +203,24 @@ function runInJob(
         stdio: 'ignore',
       });
     }, timeoutMs + HOST_GRACE_MS);
-    host.on('exit', () => {
+    host.on('error', (err) => streamErrors.push(`spawn: ${err.message}`));
+    // Output is collected until both pipes have closed ('close'), not only until
+    // the host exits; a bounded wait covers a pipe that never closes.
+    let exited = false;
+    let drainTimer = null;
+    const done = new Promise((r) => {
+      host.on('close', () => r('closed'));
+      host.on('exit', () => {
+        exited = true;
+        drainTimer = setTimeout(() => r('drain-timeout'), STREAM_DRAIN_MS);
+      });
+    });
+    done.then((how) => {
+      clearTimeout(drainTimer);
       clearTimeout(guard);
       clearInterval(startedPoll);
       readStarted();
-      fs.closeSync(out);
+      const log = sink.end();
       let receipt = null;
       try {
         receipt = JSON.parse(fs.readFileSync(receiptPath, 'utf8'));
@@ -213,6 +238,11 @@ function runInJob(
         receipt,
         launched: true,
         callbackErrors,
+        streamErrors,
+        streamDrained: how === 'closed' && exited,
+        stdoutTail: log.stdoutTail,
+        stdoutTruncated: log.stdoutTruncated,
+        logDroppedBytes: log.dropped,
         peakJobMemoryMb: receipt ? receipt.peakJobMemoryMb : null,
         ...(receipt && receipt.error ? { error: receipt.error } : {}),
         ...(receipt ? {} : { error: hostKilled ? 'JOB_HOST_HUNG' : 'JOB_HOST_NO_RECEIPT' }),
@@ -221,10 +251,19 @@ function runInJob(
   });
 }
 
-function runInGroup(command, args, { cwd, env, timeoutMs, logFile, stdinText }) {
+function runInGroup(command, args, { cwd, env, timeoutMs, logFile, stdinText, stdoutMaxBytes }) {
   const started = Date.now();
-  const out = fs.openSync(logFile, 'a');
-  const child = spawn(command, args, { cwd, env, stdio: ['pipe', out, out], detached: true });
+  const sink = createLogSink(logFile, { stdoutMaxBytes });
+  const child = spawn(command, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], detached: true });
+  child.stdout.on('data', (d) => sink.write('stdout', d));
+  child.stderr.on('data', (d) => sink.write('stderr', d));
+  const streamErrors = [];
+  for (const [name, stream] of [
+    ['stdout', child.stdout],
+    ['stderr', child.stderr],
+    ['stdin', child.stdin],
+  ])
+    stream.on('error', (err) => streamErrors.push(`${name}: ${err.message}`));
   child.stdin.end(stdinText ?? '');
   return new Promise((resolve) => {
     let timedOut = false;
@@ -233,13 +272,18 @@ function runInGroup(command, args, { cwd, env, timeoutMs, logFile, stdinText }) 
       timedOut = true;
       killGroup(child.pid);
     }, timeoutMs);
-    const finish = (exitCode, error) => {
+    const finish = (exitCode, error, drained) => {
       if (done) return;
       done = true;
       clearTimeout(timer);
-      fs.closeSync(out);
+      const log = sink.end();
       killGroup(child.pid);
       resolve({
+        streamErrors,
+        streamDrained: Boolean(drained),
+        stdoutTail: log.stdoutTail,
+        stdoutTruncated: log.stdoutTruncated,
+        logDroppedBytes: log.dropped,
         exitCode,
         timedOut,
         stoppedVerified: !isAlive(child.pid),
@@ -250,6 +294,15 @@ function runInGroup(command, args, { cwd, env, timeoutMs, logFile, stdinText }) 
       });
     };
     child.on('error', (err) => finish(null, `SPAWN_ERROR: ${err.message}`));
-    child.on('exit', (code) => finish(code));
+    let exitCode = null;
+    let drainTimer = null;
+    child.on('exit', (code) => {
+      exitCode = code;
+      drainTimer = setTimeout(() => finish(exitCode, null, false), STREAM_DRAIN_MS);
+    });
+    child.on('close', (code) => {
+      clearTimeout(drainTimer);
+      finish(exitCode ?? code, null, true);
+    });
   });
 }

@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { bound, redact } from './logs.mjs';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { bound, createLogSink, makePrivateDir, redact } from './logs.mjs';
 
 test('common token shapes and secret-named variables are redacted', () => {
   const text = [
@@ -28,4 +31,75 @@ test('large logs keep their head and tail', () => {
   assert.ok(out.startsWith('HEAD'));
   assert.ok(out.endsWith('TAIL'));
   assert.match(out, /bytes dropped by the runner/);
+});
+
+test('the sink redacts and caps output while it streams', () => {
+  const file = path.join(os.tmpdir(), `sink-${Date.now()}.log`);
+  const sink = createLogSink(file, { maxBytes: 200 });
+  // A secret split across two chunks is still redacted.
+  sink.write('stdout', Buffer.from('start key sk-' + 'a'.repeat(15)));
+  sink.write('stdout', Buffer.from('b'.repeat(15) + ' end\n'));
+  for (let i = 0; i < 50; i += 1)
+    sink.write('stdout', Buffer.from(`line ${i} ${'x'.repeat(20)}\n`));
+  const { written, dropped } = sink.end();
+  const text = fs.readFileSync(file, 'utf8');
+  assert.match(text, /\[REDACTED\]/);
+  assert.doesNotMatch(text, /sk-a{15}b{15}/);
+  assert.ok(written <= 200);
+  assert.ok(dropped > 0);
+  assert.match(text, /bytes dropped by the runner at write time/);
+});
+
+test(
+  'the state directory is private to this user',
+  { skip: process.platform !== 'win32' && 'icacls is Windows-only' },
+  async () => {
+    const { spawnSync } = await import('node:child_process');
+    const dir = path.join(os.tmpdir(), `private-${Date.now()}`);
+    fs.mkdirSync(dir);
+    const foreign = spawnSync('icacls', [dir, '/grant', '*S-1-1-0:(OI)(CI)RX'], {
+      encoding: 'utf8',
+    });
+    assert.equal(foreign.status, 0, foreign.stderr);
+    const result = makePrivateDir(dir);
+    assert.equal(result.ok, true, JSON.stringify(result));
+    const acl = spawnSync('icacls', [dir], { encoding: 'utf8' }).stdout;
+    assert.doesNotMatch(acl, /Authenticated Users|BUILTIN\\Users|Everyone/i);
+    assert.match(acl, new RegExp(process.env.USERNAME, 'i'));
+  }
+);
+
+test('split UTF-8 and redaction stay on their own streams through end', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'factory-log-streams-'));
+  const file = path.join(dir, 'stream.log');
+  const sink = createLogSink(file);
+  const text = Buffer.from('café');
+  sink.write('stdout', text.subarray(0, text.length - 1));
+  sink.write('stderr', Buffer.from('GITHUB_TOKEN=fixture-value\n'));
+  sink.write('stdout', text.subarray(text.length - 1));
+  assert.equal(sink.end().stdoutTail, 'café\n');
+  assert.equal(fs.readFileSync(file, 'utf8'), 'GITHUB_TOKEN=[REDACTED]\ncafé\n');
+});
+
+test('log caps include markers and never append to an existing log', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'factory-log-cap-'));
+  for (const cap of [8, 128]) {
+    const file = path.join(dir, String(cap));
+    const sink = createLogSink(file, { maxBytes: cap });
+    sink.write('stdout', Buffer.from('x'.repeat(150)));
+    sink.write('stdout', Buffer.from('discarded suffix\nOK\n'));
+    const result = sink.end();
+    assert.ok(result.dropped > 0);
+    assert.ok(fs.statSync(file).size <= cap);
+    assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /discarded suffix/);
+    if (cap === 128) assert.match(fs.readFileSync(file, 'utf8'), /^OK\n/);
+    assert.throws(() => createLogSink(file, { maxBytes: cap }), { code: 'EEXIST' });
+  }
+});
+
+test('a complete oversized stdout line cannot prove structured usage', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'factory-log-incomplete-'));
+  const sink = createLogSink(path.join(dir, 'stream.log'), { maxBytes: 128 });
+  sink.write('stdout', Buffer.from('x'.repeat(200) + '\n'));
+  assert.equal(sink.end().stdoutTruncated, true);
 });
