@@ -43,8 +43,10 @@ keeps it off.
 
 ## Model choice and identity
 
-Status: the pinning below is enforced today. The tier check and the `upstreamModel` field are
-built in G2.1; until then the runner does not check tiers and records no upstream model.
+Status: today the runner only enforces the chosen writer adapter. Reviewer pinning and the
+cross-family rule are policy without enforcement yet (the work item's `reviewer` field is
+optional and the runner does not run reviews). The tier check and the `upstreamModel` field
+are built in G2.1.
 
 - The work item pins the writer and the reviewer (adapter and profile). The reviewer is from a
   different model family than the writer.
