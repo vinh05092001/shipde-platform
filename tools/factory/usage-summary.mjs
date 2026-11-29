@@ -14,6 +14,9 @@ import { fileURLToPath } from 'node:url';
 
 const FIELDS = ['input', 'cachedInput', 'cacheWrite', 'output'];
 const count = (v) => (Number.isSafeInteger(v) && v >= 0 ? v : null);
+// Model and adapter names come from logs, so only short plain identifiers are printed.
+export const label = (v) =>
+  typeof v === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,63}$/.test(v) ? v : 'UNKNOWN';
 
 /** Local calendar date of an ISO timestamp, or null. */
 export function localDate(ts) {
@@ -29,11 +32,12 @@ export function createTotals() {
   const rows = new Map();
   return {
     add(date, source, model, usage) {
-      const key = [date ?? 'UNKNOWN', source, model || 'UNKNOWN'].join('\u0000');
+      model = label(model);
+      const key = [date ?? 'UNKNOWN', source, model].join('\u0000');
       const row = rows.get(key) ?? {
         date: date ?? 'UNKNOWN',
         source,
-        model: model || 'UNKNOWN',
+        model,
         records: 0,
         unknownRecords: 0,
         input: 0,
@@ -47,12 +51,18 @@ export function createTotals() {
       rows.set(key, row);
     },
     rows: () =>
-      [...rows.values()].sort(
-        (a, b) =>
-          a.date.localeCompare(b.date) ||
-          a.source.localeCompare(b.source) ||
-          a.model.localeCompare(b.model)
-      ),
+      [...rows.values()]
+        .map((r) =>
+          r.records === r.unknownRecords
+            ? { ...r, ...Object.fromEntries(FIELDS.map((f) => [f, 'UNKNOWN'])) }
+            : r
+        )
+        .sort(
+          (a, b) =>
+            a.date.localeCompare(b.date) ||
+            a.source.localeCompare(b.source) ||
+            a.model.localeCompare(b.model)
+        ),
   };
 }
 
@@ -119,28 +129,35 @@ export function codexRecord(obj, state) {
 /** One factory telemetry round. Its tokens are already UNKNOWN when no receipt existed. */
 export function factoryRecord(obj) {
   if (!obj || typeof obj !== 'object' || !('tokens' in obj)) return null;
-  const t = obj.tokens;
+  const t = obj.tokens && typeof obj.tokens === 'object' ? obj.tokens : null;
+  const input = count(t?.input);
+  const output = count(t?.output);
+  const cachedField = t && ('cachedInput' in t ? t.cachedInput : t.cacheRead);
+  const cached = cachedField === undefined || cachedField === 'UNKNOWN' ? 0 : count(cachedField);
   const usage =
-    t && typeof t === 'object'
-      ? {
-          input: count(t.input) ?? 0,
-          cachedInput: count(t.cachedInput ?? t.cacheRead) ?? 0,
-          cacheWrite: count(t.cacheWrite) ?? 0,
-          output: count(t.output) ?? 0,
-        }
-      : null;
+    !t ||
+    typeof t !== 'object' ||
+    input === null ||
+    output === null ||
+    cached === null ||
+    cached > input
+      ? null
+      : { input, cachedInput: cached, cacheWrite: count(t.cacheWrite) ?? 0, output };
   const model =
     obj.upstreamModel && obj.upstreamModel !== 'UNKNOWN' ? obj.upstreamModel : obj.requestedModel;
   return { date: localDate(obj.at), model, usage, adapter: obj.adapter };
 }
 
-function jsonlFiles(root, since) {
+function jsonlFiles(root, since, status) {
   const out = [];
   const walk = (dir) => {
     let entries;
     try {
       entries = fs.readdirSync(dir, { withFileTypes: true });
-    } catch {
+    } catch (err) {
+      // A missing root means no data; any other failure means the collection is incomplete.
+      if (dir !== root || err.code !== 'ENOENT') status.unreadable += 1;
+      else status.missing = true;
       return;
     }
     for (const e of entries) {
@@ -156,6 +173,7 @@ function jsonlFiles(root, since) {
     }
   };
   walk(root);
+  status.files += out.length;
   return out;
 }
 
@@ -190,11 +208,13 @@ export async function summarize({
   factoryFiles = [],
 } = {}) {
   const totals = createTotals();
+  const sources = {};
+  const statusFor = (name) => (sources[name] ??= { files: 0, unreadable: 0, missing: false });
   // Files untouched since the start date cannot hold newer records.
   const since = Date.parse(sinceDate + 'T00:00:00') || 0;
   const keep = (date) => date !== null && date >= sinceDate;
 
-  for (const file of jsonlFiles(claudeRoot, since)) {
+  for (const file of jsonlFiles(claudeRoot, since, statusFor('claude'))) {
     const seen = new Set();
     await eachJson(file, '"usage"', (obj) => {
       const r = claudeRecord(obj, seen);
@@ -202,7 +222,7 @@ export async function summarize({
     });
   }
   for (const { label, dir } of codexHomes(home)) {
-    for (const file of jsonlFiles(dir, since)) {
+    for (const file of jsonlFiles(dir, since, statusFor(label))) {
       const state = { models: new Map(), seen: new Set() };
       await eachJson(file, '"t', (obj) => {
         const r = codexRecord(obj, state);
@@ -211,14 +231,18 @@ export async function summarize({
     }
   }
   for (const file of factoryFiles) {
-    if (!fs.existsSync(file)) continue;
+    const status = statusFor('factory');
+    if (!fs.existsSync(file)) {
+      status.missing = true;
+      continue;
+    }
+    status.files += 1;
     await eachJson(file, '"tokens"', (obj) => {
       const r = factoryRecord(obj);
-      if (r && keep(r.date))
-        totals.add(r.date, 'factory:' + (r.adapter ?? 'UNKNOWN'), r.model, r.usage);
+      if (r && keep(r.date)) totals.add(r.date, 'factory:' + label(r.adapter), r.model, r.usage);
     });
   }
-  return totals.rows();
+  return { rows: totals.rows(), sources };
 }
 
 function format(rows) {
@@ -252,6 +276,22 @@ function format(rows) {
   return [line(head), ...body.map(line)].join('\n');
 }
 
+// Factory rounds are also in the writer CLI's own session log, so the two are
+// overlapping evidence of the same calls and are never added together.
+const OVERLAP_NOTE =
+  'factory:* rows repeat calls that also appear in the codex/claude rows; do not add them together.';
+
+function collectionLines(sources) {
+  return Object.entries(sources).map(([name, s]) => {
+    const state = s.unreadable
+      ? 'INCOMPLETE (' + s.unreadable + ' unreadable)'
+      : s.missing && !s.files
+        ? 'no data'
+        : 'ok';
+    return name + ': ' + s.files + ' files, ' + state;
+  });
+}
+
 async function main(argv) {
   const json = argv.includes('--json');
   const daysAt = argv.indexOf('--days');
@@ -264,9 +304,12 @@ async function main(argv) {
   start.setDate(start.getDate() - (days - 1));
   const sinceDate = localDate(start.toISOString());
   const factoryFiles = [path.join(process.cwd(), '.factory', 'telemetry.jsonl')];
-  const rows = await summarize({ sinceDate, factoryFiles });
-  console.log(json ? JSON.stringify({ since: sinceDate, rows }, null, 2) : format(rows));
-  return 0;
+  const { rows, sources } = await summarize({ sinceDate, factoryFiles });
+  if (json)
+    console.log(JSON.stringify({ since: sinceDate, note: OVERLAP_NOTE, sources, rows }, null, 2));
+  else console.log([format(rows), '', OVERLAP_NOTE, ...collectionLines(sources)].join('\n'));
+  // An incomplete collection is reported and fails, so a partial table is never read as complete.
+  return Object.values(sources).some((x) => x.unreadable) ? 1 : 0;
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {

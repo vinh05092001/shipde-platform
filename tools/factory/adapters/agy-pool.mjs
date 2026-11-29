@@ -10,6 +10,7 @@
 // (see docs/ai-factory/FREEZE.md), and POLICY D4 requires checking that AGY is
 // used through a route Google supports for scripted use before any pilot.
 import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { systemTool } from '../logs.mjs';
@@ -47,7 +48,9 @@ export function readPilotAcl(dir, user, { run = runPowerShell } = {}) {
     'Import-Module "$PSHOME\\Modules\\$m\\$m.psd1" }; ' +
     '$sid = [Security.Principal.SecurityIdentifier]; ' +
     `$a = Microsoft.PowerShell.Security\\Get-Acl -LiteralPath ${quote(dir)}; ` +
-    `$agy = ([Security.Principal.NTAccount]${quote(user)}).Translate($sid).Value; ` +
+    (user === null
+      ? '$agy = $null; '
+      : `$agy = ([Security.Principal.NTAccount]${quote(user)}).Translate($sid).Value; `) +
     '[pscustomobject]@{ me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value; agy = $agy; ' +
     'owner = $a.GetOwner($sid).Value; protected = $a.AreAccessRulesProtected; ' +
     'entries = @($a.GetAccessRules($true, $true, $sid) | ForEach-Object { [pscustomobject]@{ ' +
@@ -81,17 +84,20 @@ const sameRights = (s, want) => {
   return got.size === want.length && want.every((w) => got.has(w));
 };
 
-/** Decide whether one pilot directory's ACL matches the rule exactly. */
-export function judgePilotAcl(acl) {
+/**
+ * Decide whether a directory's ACL matches the rule exactly. The root has no
+ * agy user; each agyNN directory adds its own user at Modify.
+ */
+export function judgePilotAcl(acl, { root = false } = {}) {
   if (acl.error) return { ok: false, reason: 'cannot read the ACL (' + acl.error + ')' };
-  if (!acl.me || !acl.agy) return { ok: false, reason: 'cannot resolve the user SIDs' };
+  if (!acl.me || (!root && !acl.agy)) return { ok: false, reason: 'cannot resolve the user SIDs' };
   if (acl.owner !== acl.me) return { ok: false, reason: 'unexpected owner' };
   if (acl.protected !== true) return { ok: false, reason: 'ACL inherits from the parent' };
   const want = new Map([
     [SYSTEM_SID, ['FullControl']],
     [ADMINISTRATORS_SID, ['FullControl']],
     [acl.me, ['FullControl']],
-    [acl.agy, ['Modify']],
+    ...(root ? [] : [[acl.agy, ['Modify']]]),
   ]);
   const seen = new Set();
   for (const e of acl.entries) {
@@ -104,14 +110,38 @@ export function judgePilotAcl(acl) {
     if (!seen.has(sid)) return { ok: false, reason: 'missing entry ' + sid };
   return {
     ok: true,
-    reason: 'SYSTEM, Administrators and the operator full control; own agy user Modify',
+    reason: root
+      ? 'ACL only: SYSTEM, Administrators and the operator full control'
+      : 'ACL only: SYSTEM, Administrators and the operator full control; own agy user Modify',
   };
 }
 
-export function checkPilotDirs({ root = pilotRoot(), read = readPilotAcl } = {}) {
-  if (!root)
-    return AGY_USERS.map((user) => ({ user, ok: false, reason: 'ProgramData is not set' }));
-  return AGY_USERS.map((user) => ({ user, ...judgePilotAcl(read(path.join(root, user), user)) }));
+/** A real directory, not a link or junction that could point somewhere else. */
+export function isRealDirectory(dir, lstat = fs.lstatSync) {
+  try {
+    const st = lstat(dir);
+    return st.isDirectory() && !st.isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
+export function checkPilotDirs({
+  root = pilotRoot(),
+  read = readPilotAcl,
+  realDir = isRealDirectory,
+} = {}) {
+  const all = (reason) => AGY_USERS.map((user) => ({ user, ok: false, reason }));
+  if (!root) return all('ProgramData is not set');
+  if (!realDir(root)) return all('pilot root is not a real directory');
+  // Each agyNN directory is only as private as the root above it.
+  const top = judgePilotAcl(read(root, null), { root: true });
+  if (!top.ok) return all('pilot root: ' + top.reason);
+  return AGY_USERS.map((user) => {
+    const dir = path.join(root, user);
+    if (!realDir(dir)) return { user, ok: false, reason: 'not a real directory' };
+    return { user, ...judgePilotAcl(read(dir, user)) };
+  });
 }
 
 function main() {

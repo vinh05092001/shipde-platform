@@ -5,7 +5,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { claudeRecord, codexRecord, factoryRecord, summarize } from './usage-summary.mjs';
+import {
+  claudeRecord,
+  codexRecord,
+  createTotals,
+  factoryRecord,
+  label,
+  summarize,
+} from './usage-summary.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SECRET = 'canary-prompt-text-must-not-print';
@@ -119,11 +126,32 @@ test('factory rounds without a receipt stay unknown', () => {
   });
   assert.equal(r.model, 'gpt-test');
   assert.deepEqual(r.usage, { input: 50, cachedInput: 40, cacheWrite: 0, output: 2 });
+  // Missing or impossible counts are unknown, never zero.
+  for (const tokens of [
+    {},
+    { input: 5 },
+    { output: 1 },
+    { input: 1, output: 1, cachedInput: 9 },
+    { input: -1, output: 1 },
+  ])
+    assert.equal(factoryRecord({ at: TS, tokens }).usage, null, JSON.stringify(tokens));
+});
+
+test('a bucket with only unknown records shows unknown counts, and labels are plain identifiers', () => {
+  const totals = createTotals();
+  totals.add('2026-11-29', 'codex', 'gpt-test', null);
+  const [row] = totals.rows();
+  assert.equal(row.unknownRecords, 1);
+  assert.equal(row.input, 'UNKNOWN');
+  assert.equal(row.output, 'UNKNOWN');
+  assert.equal(label('gpt-6.2-astra'), 'gpt-6.2-astra');
+  for (const bad of ['', 'x'.repeat(65), 'C:\\Users\\me', 'a b', '\u001b[31m', 42, null])
+    assert.equal(label(bad), 'UNKNOWN', JSON.stringify(bad));
 });
 
 test('the summary groups by date, source and model and labels Codex homes', async () => {
   const home = makeHome();
-  const rows = await summarize({ sinceDate: '2026-11-01', home });
+  const { rows, sources } = await summarize({ sinceDate: '2026-11-01', home });
   const by = Object.fromEntries(rows.map((r) => [r.source + '/' + r.model, r]));
   assert.deepEqual(Object.keys(by).sort(), [
     'claude/claude-test',
@@ -135,7 +163,11 @@ test('the summary groups by date, source and model and labels Codex homes', asyn
   assert.equal(by['claude/claude-test'].input, 1060);
   assert.equal(by['codex/gpt-test'].records, 1);
   assert.equal(by['codex-2/gpt-test'].cachedInput, 90);
-  assert.deepEqual(await summarize({ sinceDate: '2026-12-01', home }), []);
+  assert.deepEqual((await summarize({ sinceDate: '2026-12-01', home })).rows, []);
+  // Each source reports what was collected; a missing home is "no data", not an error.
+  assert.equal(sources.claude.files, 1);
+  assert.equal(sources['codex-3'].missing, true);
+  assert.equal(sources['codex-3'].unreadable, 0);
 });
 
 test('the CLI prints counts and labels only, never content, paths or account ids', () => {
@@ -155,6 +187,7 @@ test('the CLI prints counts and labels only, never content, paths or account ids
     assert.ok(!r.stdout.includes(SECRET) && !r.stderr.includes(SECRET), 'canary printed');
     assert.ok(!r.stdout.includes(home), 'home path printed');
     assert.match(r.stdout, /claude-test/);
+    assert.match(r.stdout, /do not add them together/);
   }
   const bad = spawnSync(process.execPath, [path.join(HERE, 'usage-summary.mjs'), '--days', '0'], {
     encoding: 'utf8',

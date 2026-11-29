@@ -3,7 +3,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { checkPilotDirs, judgePilotAcl, pilotRoot, readPilotAcl } from './agy-pool.mjs';
+import {
+  checkPilotDirs,
+  isRealDirectory,
+  judgePilotAcl,
+  pilotRoot,
+  readPilotAcl,
+} from './agy-pool.mjs';
 
 const ME = 'S-1-5-21-1-2-3-1001';
 const AGY = 'S-1-5-21-1-2-3-1002';
@@ -47,27 +53,71 @@ test('any extra, inherited, denied or wider entry fails closed', () => {
   );
 });
 
-test('every agy user is checked in its own directory', () => {
+const rootAcl = () => {
+  const a = good();
+  a.agy = null;
+  a.entries = a.entries.slice(0, 3);
+  return a;
+};
+
+test('every agy user is checked in its own directory under a private root', () => {
   const seen = [];
   const results = checkPilotDirs({
     root: 'X:\\Pilot',
+    realDir: () => true,
     read: (dir, user) => {
-      seen.push([path.basename(dir), user]);
+      seen.push(user);
+      if (user === null) return rootAcl();
       return user === 'agy04' ? { error: 'exit 3' } : good();
     },
   });
-  assert.deepEqual(
-    seen.map(([d, u]) => d === u),
-    Array(7).fill(true)
-  );
+  assert.deepEqual(seen, [null, 'agy01', 'agy02', 'agy03', 'agy04', 'agy05', 'agy06', 'agy07']);
   assert.deepEqual(
     results.filter((r) => !r.ok).map((r) => r.user),
     ['agy04']
   );
+  assert.match(results[0].reason, /^ACL only/);
   assert.equal(pilotRoot({}), null);
   assert.equal(
     checkPilotDirs({ root: null }).every((r) => !r.ok),
     true
+  );
+});
+
+test('a root with an extra entry, or a link instead of a directory, blocks every agy user', () => {
+  const widerRoot = () => {
+    const a = rootAcl();
+    a.entries.push(entry('S-1-5-11', 'ReadAndExecute'));
+    return a;
+  };
+  for (const [read, realDir, reason] of [
+    [
+      (dir, user) => (user === null ? widerRoot() : good()),
+      () => true,
+      /pilot root: unexpected entry/,
+    ],
+    [
+      (dir, user) => (user === null ? rootAcl() : good()),
+      (dir) => dir === 'X:\\Pilot',
+      /not a real directory/,
+    ],
+    [() => good(), () => false, /pilot root is not a real directory/],
+  ]) {
+    const results = checkPilotDirs({ root: 'X:\\Pilot', read, realDir });
+    assert.equal(results.length, 7);
+    assert.ok(results.every((r) => !r.ok));
+    assert.match(results[0].reason, reason);
+  }
+  const link = { isDirectory: () => true, isSymbolicLink: () => true };
+  assert.equal(
+    isRealDirectory('x', () => link),
+    false
+  );
+  assert.equal(
+    isRealDirectory('x', () => {
+      throw new Error('ENOENT');
+    }),
+    false
   );
 });
 
