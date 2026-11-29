@@ -1,13 +1,19 @@
-// Which model and effort a writer round asks for, read from model-tiers.json.
-// Each adapter has a ladder per risk level: round 0 uses the first step, and
-// every failed round moves one step up, staying on the last step. L3 and L4
-// must use the adapter's top step on every round (POLICY.md, D6), so a ladder
-// that starts lower is refused rather than silently corrected.
+// Which model and effort a writer asks for, read from model-tiers.json, and
+// the adapter argv built from it. The runner and the adapter contract check
+// both build argv here, so neither can hand a CLI a literal {model}. Each risk
+// level names one model and effort per adapter; L3 and L4 must name the
+// adapter's top step (POLICY.md, D6). There is no automatic escalation.
 
+const RISKS = ['L1', 'L2', 'L3', 'L4'];
 const TOP_ONLY = new Set(['L3', 'L4']);
 const PLACEHOLDER = /\{(model|effort)\}/;
 
-/** True when the adapter's arguments ask the runner for a model or an effort. */
+/** Replace {name} placeholders in adapter arguments. */
+export function fillArgs(args, values) {
+  return args.map((a) => a.replace(/\{(\w+)\}/g, (_, k) => (k in values ? values[k] : `{${k}}`)));
+}
+
+/** True when the adapter's arguments ask for a model or an effort. */
 export function needsModelChoice(adapter) {
   return (adapter?.args ?? []).some((a) => PLACEHOLDER.test(a));
 }
@@ -23,45 +29,42 @@ const isStep = (s) =>
  * @param {object} tiers        parsed model-tiers.json
  * @param {string} adapterName
  * @param {string} risk         L1..L4
- * @returns {{ ladder: {model: string, effort: string}[] } | { error: string }}
+ * @returns {{ model: string, effort: string } | { error: string }}
  */
-export function modelLadder(tiers, adapterName, risk) {
+export function modelFor(tiers, adapterName, risk) {
+  if (!RISKS.includes(risk)) return { error: `unknown risk level ${risk}` };
   const entry = tiers?.adapters?.[adapterName];
   if (!entry) return { error: `model-tiers.json has no entry for adapter ${adapterName}` };
-  const ladder = entry.ladders?.[risk];
-  if (!Array.isArray(ladder) || ladder.length === 0)
-    return { error: `model-tiers.json has no ${risk} ladder for adapter ${adapterName}` };
-  const efforts = entry.efforts;
-  for (const step of ladder) {
-    if (!isStep(step))
-      return { error: `${adapterName} ${risk} ladder has a step without model and effort` };
-    if (Array.isArray(efforts) && !efforts.includes(step.effort))
-      return {
-        error: `${adapterName} ${risk} ladder uses effort ${step.effort}, not one the CLI accepts`,
-      };
-  }
+  const step = entry.risks?.[risk];
+  if (!isStep(step))
+    return { error: `model-tiers.json has no ${risk} model and effort for ${adapterName}` };
+  if (Array.isArray(entry.efforts) && !entry.efforts.includes(step.effort))
+    return { error: `${adapterName} ${risk} uses effort ${step.effort}, not one the CLI accepts` };
   if (TOP_ONLY.has(risk)) {
     if (!isStep(entry.top))
       return { error: `model-tiers.json has no top step for adapter ${adapterName}` };
-    const notTop = ladder.some((s) => s.model !== entry.top.model || s.effort !== entry.top.effort);
-    if (notTop)
-      return {
-        error: `${risk} must use the top model and effort of ${adapterName} on every round`,
-      };
+    if (step.model !== entry.top.model || step.effort !== entry.top.effort)
+      return { error: `${risk} must use the top model and effort of ${adapterName}` };
   }
-  return { ladder: ladder.map(({ model, effort }) => ({ model, effort })) };
+  return { model: step.model, effort: step.effort };
 }
 
 /**
- * True only when the round failed because catalog checks ran to the end and
- * reported failures. A timeout, writer error, quota stop, missing counts or a
- * scope violation is not evidence that a stronger model is needed.
+ * The argv for one launch. An adapter that asks for a model gets the risk
+ * level's choice; any {model} or {effort} left over is an error, never sent.
+ * @returns {{ args: string[], choice: object|null } | { error: string }}
  */
-export function confirmedRed(failures) {
-  return failures.length > 0 && failures.every((f) => /^VERIFY_(?:FAILED|COUNTS): /.test(f));
-}
-
-/** The step for a round: one step up per failed round, capped at the last step. */
-export function stepForRound(ladder, round) {
-  return ladder[Math.min(round, ladder.length - 1)];
+export function materializeArgs(adapterName, adapter, { tiers, risk, values = {}, prefix = [] }) {
+  let choice = null;
+  if (needsModelChoice(adapter)) {
+    choice = modelFor(tiers, adapterName, risk);
+    if (choice.error) return { error: choice.error };
+  }
+  const args = fillArgs([...prefix, ...adapter.args], {
+    ...values,
+    ...(choice ? { model: choice.model, effort: choice.effort } : {}),
+  });
+  if (args.some((a) => PLACEHOLDER.test(a)))
+    return { error: `adapter ${adapterName} argv still has a model or effort placeholder` };
+  return { args, choice };
 }

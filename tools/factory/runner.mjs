@@ -21,7 +21,7 @@ import { commitWriterChanges, runGate, treeState } from './gate.mjs';
 import { runWithTimeout } from './proc.mjs';
 import { makePrivateDir, MAX_LOG_BYTES } from './logs.mjs';
 import { parseUsage } from './usage.mjs';
-import { confirmedRed, modelLadder, needsModelChoice, stepForRound } from './model-choice.mjs';
+import { fillArgs, materializeArgs } from './model-choice.mjs';
 
 // Risk levels that need the top model tier (POLICY.md, D6).
 const TOP_TIER_RISKS = new Set(['L3', 'L4']);
@@ -118,10 +118,7 @@ function gitOk(cwd, args) {
   }
 }
 
-/** Replace {name} placeholders in adapter arguments. */
-export function fillArgs(args, values) {
-  return args.map((a) => a.replace(/\{(\w+)\}/g, (_, k) => (k in values ? values[k] : `{${k}}`)));
-}
+export { fillArgs };
 
 export function buildBrief(item, steps, previousFailures, commitByRunner = false) {
   const lines = [
@@ -254,13 +251,13 @@ export async function runItem({
         `risk ${item.risk} needs a top-tier writer; ${item.writer.adapter} is ${adapter.tier ?? 'untiered'}`,
       ],
     };
-  // The model and effort ladder is checked before anything is claimed.
-  let ladder = null;
-  if (needsModelChoice(adapter)) {
-    const chosen = modelLadder(modelTiers, item.writer.adapter, item.risk);
-    if (chosen.error) return { status: Status.BLOCKED_INVALID, reasons: [chosen.error] };
-    ladder = chosen.ladder;
-  }
+  // The model and effort are checked before anything is claimed.
+  const planned = materializeArgs(item.writer.adapter, adapter, {
+    tiers: modelTiers,
+    risk: item.risk,
+  });
+  if (planned.error) return { status: Status.BLOCKED_INVALID, reasons: [planned.error] };
+  const step = planned.choice;
   const resolved = resolveSteps(item, catalog);
   if (resolved.error) return { status: Status.BLOCKED_INVALID, reasons: [resolved.error] };
   const { steps } = resolved;
@@ -318,6 +315,17 @@ export async function runItem({
     return r;
   };
   let wd = null;
+  // The same builder the adapter contract check uses, so no placeholder is ever sent.
+  const writerArgs = (values) => {
+    const built = materializeArgs(item.writer.adapter, adapter, {
+      tiers: modelTiers,
+      risk: item.risk,
+      values,
+      prefix: writerProfile ? CODEX_PROFILE_ARGS : [],
+    });
+    if (built.error) throw new Error(built.error);
+    return built.args;
+  };
   try {
     const prepared = prepareWorktree(repoRoot, item, workdir);
     if (prepared.error) {
@@ -327,8 +335,6 @@ export async function runItem({
     wd = prepared.workdir;
     const childEnv = buildEnv(env);
     let failures = [];
-    // Steps climbed on the ladder; only a confirmed RED round climbs, and only when allowed.
-    let level = 0;
     for (let round = 0; round <= item.budget.repairRounds; round += 1) {
       if (round > 0 && writerProfile && !checkCodexProfile(writerProfile, profileRoot).ok) {
         result = {
@@ -387,7 +393,6 @@ export async function runItem({
         'utf8'
       );
       const writerLog = path.join(roundDir, 'writer.log');
-      const step = ladder ? stepForRound(ladder, level) : null;
 
       const stopSampling = sampleFreeMemory();
       let writerMemory;
@@ -395,11 +400,10 @@ export async function runItem({
       try {
         w = await supervised(
           adapter.command,
-          fillArgs(writerProfile ? [...CODEX_PROFILE_ARGS, ...adapter.args] : adapter.args, {
+          writerArgs({
             briefFile,
             workdir: wd,
             profile: writerProfile ?? item.writer.profile ?? '',
-            ...(step ? { model: step.model, effort: step.effort } : {}),
           }),
           {
             cwd: wd,
@@ -547,7 +551,6 @@ export async function runItem({
         break;
       }
       failures = roundFailures;
-      if (item.writer.escalate === true && confirmedRed(roundFailures)) level += 1;
       result = { status: Status.BLOCKED_REPAIR, failures, sha };
     }
     return result;

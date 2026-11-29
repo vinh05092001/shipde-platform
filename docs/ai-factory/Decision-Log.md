@@ -47,8 +47,8 @@ needs fully green GitHub CI.
 Source: relayed by AGY 08 over intercom (message `1795952399311-4b34dc`). The relay is a summary, not
 the operator's words.
 
-Recorded: explicit model and effort per risk level, escalation only where a Work Item allows it
-(TASK-AI-247). No extra MCP servers for headless Claude is a follow-up that needs a CLI preflight. The in-turn token, loop and diff-size
+Recorded: explicit model and effort per risk level (TASK-AI-247). Escalation is left out until the
+gate gives a structured receipt of a logical test failure. No extra MCP servers for headless Claude is a follow-up that needs a CLI preflight. The in-turn token, loop and diff-size
 cut-offs wait for telemetry from a real pilot run.
 
 Not applied: the operator also said yes to spreading Codex items across `codex-1` to `codex-5` by

@@ -5,6 +5,8 @@
 // version, with the same allowlisted environment the runner uses. The live
 // check (--live): one tiny prompt that must come back as JSON the adapter's
 // usageParser can read. The live check uses quota, so it runs only on request.
+// It builds argv exactly as the runner does, for the risk level given with
+// --risk, so it checks the same flags a real round would send.
 // A failure means the adapter must stay, or go back to, verified: false.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -14,6 +16,7 @@ import { runWithTimeout } from '../proc.mjs';
 import { buildEnv } from '../runner.mjs';
 import { parseUsage } from '../usage.mjs';
 import { makePrivateDir, MAX_LOG_BYTES } from '../logs.mjs';
+import { materializeArgs } from '../model-choice.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -23,7 +26,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 export async function checkAdapter(
   name,
   adapter,
-  { live = false, env = process.env, cwd = process.cwd() } = {}
+  { live = false, env = process.env, cwd = process.cwd(), tiers = {}, risk } = {}
 ) {
   const reasons = [];
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), `contract-${name}-`));
@@ -47,11 +50,15 @@ export async function checkAdapter(
   if (!version) reasons.push('version check: no version number printed');
 
   const result = { adapter: name, version, reasons };
+  const built = live ? materializeArgs(name, adapter, { tiers, risk }) : null;
   // The live check spends quota; it runs only after the cheap check passed.
   if (live && reasons.length) result.live = { ok: false, skipped: 'version check failed' };
-  else if (live) {
+  else if (live && built.error) {
+    reasons.push('live check: ' + built.error);
+    result.live = { ok: false, skipped: 'argv not built' };
+  } else if (live) {
     const liveLog = path.join(dir, 'live.log');
-    const r = await runWithTimeout(adapter.command, adapter.args, {
+    const r = await runWithTimeout(adapter.command, built.args, {
       cwd,
       env: buildEnv(env, adapter.env ?? {}),
       timeoutMs: 180_000,
@@ -73,6 +80,8 @@ export async function checkAdapter(
       reasons.push(`live check: ${adapter.usageParser} found no usage in the output`);
     result.live = {
       ok: r.exitCode === 0 && r.stoppedVerified && r.streamDrained === true && usageOk,
+      requestedModel: built.choice?.model ?? null,
+      requestedEffort: built.choice?.effort ?? null,
       upstreamModel: usage.upstreamModel,
       tokens: usage.tokens,
     };
@@ -83,8 +92,12 @@ export async function checkAdapter(
 
 async function main(argv) {
   const live = argv.includes('--live');
-  const names = argv.filter((a) => !a.startsWith('--'));
-  const adapters = JSON.parse(fs.readFileSync(path.join(HERE, '..', 'adapters.json'), 'utf8'));
+  const riskAt = argv.indexOf('--risk');
+  const risk = riskAt >= 0 ? argv[riskAt + 1] : undefined;
+  const names = argv.filter((a, i) => !a.startsWith('--') && (riskAt < 0 || i !== riskAt + 1));
+  const read = (file) => JSON.parse(fs.readFileSync(path.join(HERE, '..', file), 'utf8'));
+  const adapters = read('adapters.json');
+  const tiers = read('model-tiers.json');
   const targets = names.length ? names : Object.keys(adapters);
   let failed = 0;
   for (const name of targets) {
@@ -93,7 +106,7 @@ async function main(argv) {
       failed += 1;
       continue;
     }
-    const r = await checkAdapter(name, adapters[name], { live });
+    const r = await checkAdapter(name, adapters[name], { live, tiers, risk });
     console.log(JSON.stringify(r));
     if (!r.ok) failed += 1;
   }

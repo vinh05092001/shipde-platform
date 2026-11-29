@@ -3,68 +3,66 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { confirmedRed, modelLadder, needsModelChoice, stepForRound } from './model-choice.mjs';
+import { materializeArgs, modelFor, needsModelChoice } from './model-choice.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const read = (name) => JSON.parse(fs.readFileSync(path.join(HERE, name), 'utf8'));
 
-test('every adapter that asks for a model has a valid ladder for every risk level', () => {
+test('every adapter that asks for a model has a valid choice for every risk level', () => {
   const adapters = read('adapters.json');
   const tiers = read('model-tiers.json');
   const asking = Object.entries(adapters).filter(([, a]) => needsModelChoice(a));
   assert.deepEqual(asking.map(([name]) => name).sort(), ['claude', 'codex']);
-  for (const [name] of asking) {
+  for (const [name] of asking)
     for (const risk of ['L1', 'L2', 'L3', 'L4']) {
-      const chosen = modelLadder(tiers, name, risk);
+      const chosen = modelFor(tiers, name, risk);
       assert.equal(chosen.error, undefined, `${name} ${risk}: ${chosen.error}`);
     }
-  }
 });
 
-test('L3 and L4 must use the top step on every round', () => {
+test('the real adapters get the documented CLI flags', () => {
+  const adapters = read('adapters.json');
+  const tiers = read('model-tiers.json');
+  const codex = materializeArgs('codex', adapters.codex, { tiers, risk: 'L3' }).args;
+  const top = tiers.adapters.codex.top;
+  assert.deepEqual(codex.slice(codex.indexOf('-m'), codex.indexOf('-m') + 4), [
+    '-m',
+    top.model,
+    '-c',
+    'model_reasoning_effort=' + top.effort,
+  ]);
+  const claude = materializeArgs('claude', adapters.claude, { tiers, risk: 'L1' }).args;
+  const l1 = tiers.adapters.claude.risks.L1;
+  assert.deepEqual(claude.slice(-4), ['--model', l1.model, '--effort', l1.effort]);
+});
+
+test('L3 and L4 must use the top step', () => {
   const top = { model: 'big', effort: 'high' };
-  const tiers = (ladder) => ({ adapters: { a: { top, ladders: { L4: ladder } } } });
-  assert.deepEqual(modelLadder(tiers([top, top]), 'a', 'L4').ladder, [top, top]);
+  const tiers = (step) => ({ adapters: { a: { top, risks: { L4: step } } } });
+  assert.deepEqual(modelFor(tiers(top), 'a', 'L4'), top);
+  assert.match(modelFor(tiers({ model: 'small', effort: 'high' }), 'a', 'L4').error, /top model/);
   assert.match(
-    modelLadder(tiers([{ model: 'small', effort: 'high' }, top]), 'a', 'L4').error,
-    /must use the top model/
-  );
-  assert.match(
-    modelLadder({ adapters: { a: { ladders: { L3: [top] } } } }, 'a', 'L3').error,
+    modelFor({ adapters: { a: { risks: { L3: top } } } }, 'a', 'L3').error,
     /no top step/
   );
 });
 
-test('a ladder with a missing field or an effort the CLI rejects is refused', () => {
-  const ladder = (step) => ({
-    adapters: { a: { efforts: ['low', 'high'], ladders: { L1: [step] } } },
-  });
-  assert.match(modelLadder(ladder({ model: 'm' }), 'a', 'L1').error, /without model and effort/);
-  assert.match(
-    modelLadder(ladder({ model: 'm', effort: 'ultra' }), 'a', 'L1').error,
-    /effort ultra/
-  );
-  assert.match(modelLadder({}, 'a', 'L1').error, /no entry for adapter a/);
+test('a missing field, an effort the CLI rejects or an unknown risk is refused', () => {
+  const one = (step) => ({ adapters: { a: { efforts: ['low', 'high'], risks: { L1: step } } } });
+  assert.match(modelFor(one({ model: 'm' }), 'a', 'L1').error, /no L1 model and effort/);
+  assert.match(modelFor(one({ model: 'm', effort: 'ultra' }), 'a', 'L1').error, /effort ultra/);
+  assert.match(modelFor(one({ model: 'm', effort: 'low' }), 'a', 'L9').error, /unknown risk/);
+  assert.match(modelFor({}, 'a', 'L1').error, /no entry for adapter a/);
 });
 
-test('the step moves up one per round and stays on the last', () => {
-  const l = ['s0', 's1'];
+test('argv is never built with a model or effort placeholder left in it', () => {
+  const adapter = { args: ['--model', '{model}', '--effort', '{effort}', '{briefFile}'] };
+  const tiers = { adapters: { a: { risks: { L1: { model: 'm', effort: 'low' } } } } };
   assert.deepEqual(
-    [0, 1, 2, 5].map((r) => stepForRound(l, r)),
-    ['s0', 's1', 's1', 's1']
+    materializeArgs('a', adapter, { tiers, risk: 'L1', values: { briefFile: 'b' } }).args,
+    ['--model', 'm', '--effort', 'low', 'b']
   );
-});
-
-test('only catalog checks that ran and failed count as a confirmed RED', () => {
-  assert.equal(confirmedRed(['VERIFY_FAILED: unit exit 1', 'VERIFY_COUNTS: unit pass 3/4']), true);
-  for (const f of [
-    [],
-    ['VERIFY_TIMEOUT: unit'],
-    ['WRITER_TIMEOUT: killed at the wall-time budget'],
-    ['WRITER_EXIT: 1'],
-    ['VERIFY_NO_COUNTS: unit printed no test summary'],
-    ['OUT_OF_SCOPE: other.txt'],
-    ['VERIFY_FAILED: unit exit 1', 'ITEM_DEADLINE: no time left before e2e'],
-  ])
-    assert.equal(confirmedRed(f), false, JSON.stringify(f));
+  assert.match(materializeArgs('a', adapter, { tiers: {}, risk: 'L1' }).error, /no entry/);
+  // An adapter without placeholders is passed through unchanged.
+  assert.deepEqual(materializeArgs('x', { args: ['exec'] }, {}).args, ['exec']);
 });
