@@ -18,10 +18,4 @@ export default [
     files: ['src/**/*.controller.ts'],
     rules: { 'no-restricted-imports': ['error', CONTROLLER_PRISMA_BAN] },
   },
-  {
-    // Known debt recorded in docs/ai-factory/performance-baseline.json:
-    // this controller already reads roles through PrismaService.
-    files: ['src/shops/shops.controller.ts'],
-    rules: { 'no-restricted-imports': ['warn', CONTROLLER_PRISMA_BAN] },
-  },
 ];

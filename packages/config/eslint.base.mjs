@@ -8,6 +8,11 @@ const TEST_FILES = ['**/*.spec.ts', '**/*.test.ts', '**/test-support/**'];
 
 export const baseEslintConfig = [
   {
+    // Existing violations are silenced line by line with a reason. A disable
+    // comment that no longer matches a violation fails the lint.
+    linterOptions: { reportUnusedDisableDirectives: 'error' },
+  },
+  {
     ignores: [
       'dist/**',
       'build/**',

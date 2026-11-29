@@ -27,10 +27,19 @@
     "eslintBaseRules": 0,
     "eslintRootRules": 0,
     "astGrepRules": 1,
-    "astGrepScanPaths": ["apps", "packages"],
-    "semgrepScanPaths": ["apps", "packages"],
+    "astGrepScanPaths": [
+      "apps",
+      "packages"
+    ],
+    "semgrepScanPaths": [
+      "apps",
+      "packages"
+    ],
     "layerImportViolationsCaught": false,
-    "q4MutantsEscapingAllLayers": ["M4 activateBranch lookup without merchant_id", "M5 unmatched scope sees all branches"],
+    "q4MutantsEscapingAllLayers": [
+      "M4 activateBranch lookup without merchant_id",
+      "M5 unmatched scope sees all branches"
+    ],
     "playwrightScreenshotAssertions": 0
   },
   "sensorsAfterM1": {
@@ -43,16 +52,20 @@
     "redProof": {
       "apiControllerImportingPrismaClient": "error",
       "apiUnawaitedPromise": "error",
-      "webImportingApiSource": "error"
+      "webImportingApiSource": "error",
+      "newRestrictedImportInDebtFile": "error",
+      "newMisusedPromiseInDebtFile": "error",
+      "staleDisableDirective": "error"
     },
-    "knownDebtAsWarnings": [
+    "pnpmLintExit": 0,
+    "pnpmLintSeconds": 28,
+    "knownDebtSilencedPerLine": [
       "apps/api/src/shops/shops.controller.ts:25 injects PrismaService",
       "apps/worker/src/dispatcher/outbox.dispatcher.ts:52 async setInterval callback",
       "apps/worker/src/queue/smoke.worker.ts:59 async worker.on callback",
       "packages/testkit/src/carriers/server.ts:7,24,41 async request handlers"
     ],
-    "pnpmLintExit": 0,
-    "pnpmLintSeconds": 28
+    "debtPolicy": "Each existing violation has its own eslint-disable-next-line comment with a reason; reportUnusedDisableDirectives is error, so a stale comment fails and any new violation in the same file fails."
   },
   "notChanged": {
     "scriptsAiPrepushCheckStdioIgnore": "Kept. The comment at scripts/ai/prepush-check.mjs:121-122 says gate output may contain credentials; changing it is a security-policy decision for the operator."

@@ -56,6 +56,7 @@ export class SmokeWorker implements OnModuleInit, OnModuleDestroy {
       }
     );
 
+    // eslint-disable-next-line @typescript-eslint/no-misused-promises -- known debt, see docs/ai-factory/performance-baseline.json
     this.worker.on('failed', async (job, err) => {
       await this.handleJobFailure(job, err);
     });
