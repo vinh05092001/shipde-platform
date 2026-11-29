@@ -103,3 +103,78 @@ test('a complete oversized stdout line cannot prove structured usage', () => {
   sink.write('stdout', Buffer.from('x'.repeat(200) + '\n'));
   assert.equal(sink.end().stdoutTruncated, true);
 });
+
+test(
+  'the private-dir proof works when a POSIX whoami comes first on PATH (Git Bash)',
+  { skip: process.platform !== 'win32' && 'Windows-only' },
+  async () => {
+    const { execFileSync, spawnSync } = await import('node:child_process');
+    const fs = await import('node:fs');
+    const os = await import('node:os');
+    const path = await import('node:path');
+    // Git for Windows ships its POSIX tools in <git>/usr/bin, next to mingw64.
+    const execPath = execFileSync('git', ['--exec-path'], { encoding: 'utf8' }).trim();
+    const posixBin = path.resolve(execPath, '..', '..', '..', 'usr', 'bin');
+    if (!fs.existsSync(path.join(posixBin, 'whoami.exe'))) return;
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sid-path-'));
+    const logs = new URL('./logs.mjs', import.meta.url).href;
+    const r = spawnSync(
+      process.execPath,
+      [
+        '--input-type=module',
+        '-e',
+        `const { makePrivateDir } = await import(${JSON.stringify(logs)});` +
+          `console.log(JSON.stringify(makePrivateDir(${JSON.stringify(dir)})));`,
+      ],
+      {
+        encoding: 'utf8',
+        env: { ...process.env, PATH: `${posixBin}${path.delimiter}${process.env.PATH}` },
+      }
+    );
+    assert.equal(r.status, 0, r.stderr);
+    const result = JSON.parse(r.stdout.trim().split('\n').pop());
+    assert.equal(result.ok, true, result.reason);
+  }
+);
+
+test('Windows tools resolve under SystemRoot only; without it there is no trusted path', async () => {
+  const path = await import('node:path');
+  const { systemTool } = await import('./logs.mjs');
+  assert.equal(
+    systemTool(['icacls.exe'], { SYSTEMROOT: 'X:\Win' }),
+    path.join('X:\Win', 'System32', 'icacls.exe')
+  );
+  assert.equal(systemTool(['icacls.exe'], { PATH: '/usr/bin' }), null);
+});
+
+test('a failed ACL readback reports exit code and error category, not paths or output', async () => {
+  const { aclEntries } = await import('./logs.mjs');
+  const failed = aclEntries('C:\secret-path', {
+    run: () => ({
+      status: 3,
+      stdout: '',
+      stderr: 'ACL_ERROR PermissionDenied UnauthorizedAccessException\nat C:\secret-path',
+    }),
+  });
+  assert.deepEqual(failed, { error: 'exit 3, PermissionDenied UnauthorizedAccessException' });
+  const notJson = aclEntries('C:\secret-path', {
+    run: () => ({ status: 0, stdout: 'C:\secret-path warning text', stderr: '' }),
+  });
+  assert.deepEqual(notJson, { error: 'output is not JSON' });
+});
+
+test(
+  'the ACL readback returns SIDs for a real directory',
+  { skip: process.platform !== 'win32' && 'Windows-only' },
+  async () => {
+    const fs = await import('node:fs');
+    const os = await import('node:os');
+    const path = await import('node:path');
+    const { aclEntries } = await import('./logs.mjs');
+    const r = aclEntries(fs.mkdtempSync(path.join(os.tmpdir(), 'acl-read-')));
+    assert.equal(r.error, undefined, r.error);
+    assert.match(r.owner, /^S-1-/);
+    assert.ok(r.entries.length > 0);
+    for (const e of r.entries) assert.match(e.sid, /^S-1-/);
+  }
+);
