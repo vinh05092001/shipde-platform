@@ -27,8 +27,8 @@ export const PATTERN =
 const DOC_EXT = new Set(['.md', '.mdx', '.txt', '.csv']);
 // Documents agents act on; a stale reference here sends an agent to a missing file.
 const INSTRUCTION_DOCS = [
-  /^agents\.md$/i,
-  /^claude\.md$/i,
+  /(^|\/)agents\.md$/i,
+  /(^|\/)claude\.md$/i,
   /^docs\/product-spec\/docs\/10-ai-collaboration\//i,
   /(^|\/)readme\.md$/i,
 ];
@@ -44,17 +44,23 @@ const inOldRoot = (f) =>
 export function classify(file) {
   if (!DOC_EXT.has(path.extname(file).toLowerCase())) return 'runtime';
   // Data files such as the delivery register keep history rows; they are archive.
-  const prose = /.mdx?$/i.test(file);
+  const prose = /\.mdx?$/i.test(file);
   return prose && INSTRUCTION_DOCS.some((re) => re.test(file)) ? 'instructions' : 'archive';
 }
 
 export function scan(cwd = process.cwd()) {
+  // Always scan the whole repository: git grep from a subdirectory only sees
+  // that subdirectory, which would report a false zero.
+  const root = execFileSync('git', ['rev-parse', '--show-toplevel'], {
+    cwd,
+    encoding: 'utf8',
+  }).trim();
   let out = '';
   try {
     // -z separates path, line number and text with NUL, so no path is quoted
     // or split; -I skips binary files.
     out = execFileSync('git', ['grep', '-z', '-I', '-n', '-i', '-E', PATTERN], {
-      cwd,
+      cwd: root,
       encoding: 'utf8',
       maxBuffer: 1 << 28,
     });
@@ -93,25 +99,37 @@ export function scheduledTaskScript(pattern = PATTERN) {
   ].join('\n');
 }
 
-export function scanScheduledTasks() {
-  if (process.platform !== 'win32') return null;
+// An explicit host scan that cannot run is a failure, not a clean result.
+export function scanScheduledTasks({ platform = process.platform, env = process.env } = {}) {
+  if (platform !== 'win32') throw new Error('scheduled task scan needs Windows');
+  const key = Object.keys(env).find((k) => k.toLowerCase() === 'systemroot');
+  if (!key) throw new Error('SystemRoot is not set');
+  // By absolute path, so a same-named program earlier on PATH cannot answer.
+  const exe = path.join(env[key], 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
   const out = execFileSync(
-    'powershell.exe',
+    exe,
     ['-NoProfile', '-NonInteractive', '-Command', scheduledTaskScript()],
-    { encoding: 'utf8', maxBuffer: 1 << 24, windowsHide: true }
+    {
+      encoding: 'utf8',
+      maxBuffer: 1 << 24,
+      windowsHide: true,
+    }
   );
   return [].concat(JSON.parse(out.trim() || '[]'));
 }
 
-export function main(argv, { cwd = process.cwd(), log = console.log } = {}) {
+export function main(
+  argv,
+  { cwd = process.cwd(), log = console.log, hostScan = scanScheduledTasks } = {}
+) {
   const r = scan(cwd);
   const host = argv.includes('--host');
   if (host) {
     try {
-      r.scheduledTasks = scanScheduledTasks();
-    } catch {
+      r.scheduledTasks = hostScan();
+    } catch (err) {
       r.scheduledTasks = null;
-      r.hostError = 'scheduled task query failed';
+      r.hostError = `scheduled task scan failed: ${err.message.split('\n')[0]}`;
     }
   }
   if (argv.includes('--json')) log(JSON.stringify(r, null, 2));
@@ -122,12 +140,7 @@ export function main(argv, { cwd = process.cwd(), log = console.log } = {}) {
         log(`  ${h.file}:${h.lines.slice(0, 6).join(',')}${h.lines.length > 6 ? ',…' : ''}`);
     }
     log(`archive docs: ${r.archive.length} files`);
-    if (host)
-      log(
-        r.hostError
-          ? `scheduled tasks: ${r.hostError}`
-          : `scheduled tasks: ${r.scheduledTasks?.length ?? 'not available on this platform'}`
-      );
+    if (host) log(r.hostError ? r.hostError : `scheduled tasks: ${r.scheduledTasks.length}`);
     for (const t of r.scheduledTasks ?? []) log(`  ${t.task} (${t.state})`);
     if (!host) log('host not scanned: run with --host on the factory machine before deleting');
   }

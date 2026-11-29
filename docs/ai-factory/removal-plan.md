@@ -41,9 +41,10 @@ greps tracked files, case-insensitively and NUL-separated, for any spelling of t
 `test:prompts` scripts. Results fall into three groups:
 
 - **runtime** (code, config, workflows): 27 files;
-- **instructions** (`AGENTS.md`, `CLAUDE.md`, Markdown under `10-ai-collaboration/`, READMEs): 23
+- **instructions** (`AGENTS.md`, `CLAUDE.md`, Markdown under `10-ai-collaboration/`, READMEs, at any depth): 24
   files, because an agent reading them would be sent to a missing file;
-- **archive** (history, audits, evidence, data files such as the delivery register): not blocking.
+- **archive** (history, audits, evidence, data files such as the delivery register): 91 files, not
+  blocking.
 
 `--host` adds Windows scheduled tasks; only the task path and state are printed, never action
 arguments, and a failed query is an error, not "none". One task matches:
@@ -52,7 +53,10 @@ arguments, and a failed query is an error, not "none". One task matches:
 
 `--check` exits 1 while any runtime or instructions reference, matching task or failed host
 query remains. The file scan cannot see the host: without `--host` it says so, and the deletion
-needs a clean `--check --host` on the factory machine as well as green CI.
+needs a clean `--check --host` on the factory machine as well as green CI. The scan always covers
+the whole repository, whichever subdirectory it starts from, and an explicit `--host` that cannot
+run (not Windows, no `SystemRoot`, query error) fails the check; CI on Linux uses repo-only
+`--check`.
 
 | Group | Runtime callers | Planned step |
 | --- | --- | --- |
@@ -62,7 +66,7 @@ needs a clean `--check --host` on the factory machine as well as green CI.
 | Dashboard launchers (D7) | `DASHBOARD.html`, `open-dashboard.bat`, `scripts/ai/start-ai-dashboard.ps1` | Retire with the dashboard. |
 | Context pack | `tools/repomix/proof.js`, `tools/repomix/run.sh` | Port `context-pack` or retire the proof. |
 | Manifests and ignores | `tools/ecosystem-manifest.json`, `.gitignore`, `.prettierignore` | Remove the entries in the deletion commit. |
-| Instructions | `AGENTS.md`, `scripts/ai/README.md`, `scripts/ai/agy-pool/README.md`, `docs/product-spec/README.md`, and 19 Markdown files under `10-ai-collaboration/` | Point at `tools/factory` or mark the passage historical. |
+| Instructions | `AGENTS.md`, `docs/product-spec/AGENTS.md`, `scripts/ai/README.md`, `scripts/ai/agy-pool/README.md`, `docs/product-spec/README.md`, and 19 Markdown files under `10-ai-collaboration/` | Point at `tools/factory` or mark the passage historical. |
 | Scheduled task (host) | `ShipDeShipDe-AA-Snapshot` | Disable or delete before the folder goes; the operator owns host tasks. |
 
 `tools/ai-brain/jev.js` and `combo-jev-select.js` have no callers outside the retired set. Inside

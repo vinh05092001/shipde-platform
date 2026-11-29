@@ -27,9 +27,9 @@ zero-live-caller guard for the later deletion. The removal plan records the inve
 | ID | Criterion | Evidence |
 | --- | --- | --- |
 | AC1 | Any spelling of the old roots is found (case, `./` and `../` prefixes, non-ASCII paths), plus the `test:brain` and `test:prompts` scripts; files inside the old roots are ignored. | Fixture-repo test; it fails on the first scanner (`0ff87ea7`) and passes now. |
-| AC2 | Instruction docs (`AGENTS.md`, `CLAUDE.md`, active runbooks, READMEs) block like code; archive docs and data files do not. `--check` exits 1 with a caller and 0 on a clean repo, and says when the host was not scanned. | Fixture and CLI tests. |
-| AC3 | `--host` prints only task path and state, never action arguments, and a failed query is an error, not "none". | PowerShell tests with a canary secret in the arguments and a failing query. |
-| AC4 | The removal plan lists the real inventory at `aca59b05`: 27 runtime files, 23 instruction docs, 1 scheduled task. | `node tools/factory/old-harness-callers.mjs --host` output in the PR. |
+| AC2 | Instruction docs (`AGENTS.md` and `CLAUDE.md` at any depth, active runbooks, READMEs) block like code; archive docs and data files do not. `--check` exits 1 with a caller and 0 on a clean repo, and says when the host was not scanned. A scan started in a subdirectory covers the whole repository. | Fixture and CLI tests. |
+| AC3 | `--host` prints only task path and state, never action arguments, and a host scan that cannot run (failed query, not Windows, no `SystemRoot`) fails `--check`. | PowerShell tests with a canary secret in the arguments and a failing query; unit tests for the unsupported host. |
+| AC4 | The removal plan lists the real inventory at `aca59b05`: 27 runtime files, 24 instruction docs, 1 scheduled task. | `node tools/factory/old-harness-callers.mjs --host` output in the PR. |
 
 ## Limits
 

@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { scan, scheduledTaskScript } from './old-harness-callers.mjs';
+import { main, scan, scanScheduledTasks, scheduledTaskScript } from './old-harness-callers.mjs';
 
 const CLI = fileURLToPath(new URL('./old-harness-callers.mjs', import.meta.url));
 
@@ -55,12 +55,18 @@ test('instruction docs block like code; archive docs do not', () => {
     'AGENTS.md': 'Run node tools/ai-brain/resume-status.js\n',
     'docs/product-spec/docs/10-ai-collaboration/RUNBOOK.md': 'tools/ai-brain/cli.js\n',
     'scripts/ai/README.md': 'control.ps1\n',
+    'apps/api/AGENTS.md': 'node tools/ai-brain/cli.js goal resume\n',
     'docs/ai-audit/2026-11-07.md': 'Old: tools/ai-brain/jev.js\n',
   });
   const r = scan(dir);
   assert.deepEqual(
     r.instructions.map((h) => h.file),
-    ['AGENTS.md', 'docs/product-spec/docs/10-ai-collaboration/RUNBOOK.md', 'scripts/ai/README.md']
+    [
+      'AGENTS.md',
+      'apps/api/AGENTS.md',
+      'docs/product-spec/docs/10-ai-collaboration/RUNBOOK.md',
+      'scripts/ai/README.md',
+    ]
   );
   assert.deepEqual(
     r.archive.map((h) => h.file),
@@ -112,3 +118,29 @@ test(
     assert.doesNotMatch(r.stdout, /\[\]/);
   }
 );
+
+test('a scan started from a subdirectory still covers the whole repository', () => {
+  const dir = repo({
+    'tools/entry.cjs': "require('./ai-brain/cli.js');\n",
+    'apps/web/src/index.ts': 'export {};\n',
+  });
+  const sub = path.join(dir, 'apps', 'web');
+  assert.deepEqual(
+    scan(sub).runtime.map((h) => h.file),
+    ['tools/entry.cjs']
+  );
+  assert.equal(check(sub).status, 1);
+});
+
+test('an explicit --host scan that cannot run fails the check', () => {
+  const clean = repo({ 'a.js': 'y\n' });
+  const quiet = () => {};
+  assert.throws(() => scanScheduledTasks({ platform: 'linux' }), /needs Windows/);
+  assert.throws(() => scanScheduledTasks({ platform: 'win32', env: {} }), /SystemRoot/);
+  const failing = () => {
+    throw new Error('scheduled task scan needs Windows');
+  };
+  assert.equal(main(['--check', '--host'], { cwd: clean, log: quiet, hostScan: failing }), 1);
+  assert.equal(main(['--check'], { cwd: clean, log: quiet, hostScan: failing }), 0);
+  assert.equal(main(['--check', '--host'], { cwd: clean, log: quiet, hostScan: () => [] }), 0);
+});
