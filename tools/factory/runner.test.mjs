@@ -59,6 +59,7 @@ function makeRepo() {
 
 // Hosted Windows Job Object startup can make ordinary repair fixtures take over a minute.
 const fixtureWallMinutes = 4;
+const restartStartupPolls = 600; // Allow up to 60 seconds for the hosted Windows job host.
 
 function item(baseSha, overrides = {}) {
   return {
@@ -414,7 +415,7 @@ test(
     );
     // Wait until the writer runs inside its job and the host is recorded.
     let cp = null;
-    for (let i = 0; i < 100 && !(cp && cp.host); i += 1) {
+    for (let i = 0; i < restartStartupPolls && !cp?.host?.childPid; i += 1) {
       await new Promise((r) => setTimeout(r, 100));
       cp = readCheckpoint(repo.dir, 'FEAT-TEST-01');
     }
@@ -681,7 +682,7 @@ test(
       { stdio: 'ignore' }
     );
     let cp = null;
-    for (let i = 0; i < 600; i += 1) {
+    for (let i = 0; i < restartStartupPolls; i += 1) {
       await new Promise((r) => setTimeout(r, 100));
       cp = readCheckpoint(repo.dir, 'FEAT-TEST-01');
       if (cp && cp.phase === 'VERIFY:hang-verify' && cp.launch && cp.launch.started) break;
