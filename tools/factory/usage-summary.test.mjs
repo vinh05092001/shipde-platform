@@ -35,7 +35,12 @@ const codexLines = [
     payload: {
       turn_id: 't1',
       response_id: 'r1',
-      usage: { input_tokens: 100, cached_input_tokens: 90, output_tokens: 5 },
+      usage: {
+        input_tokens: 100,
+        cached_input_tokens: 90,
+        cache_write_input_tokens: 0,
+        output_tokens: 5,
+      },
     },
   },
   // The same response logged twice counts once.
@@ -45,7 +50,12 @@ const codexLines = [
     payload: {
       turn_id: 't1',
       response_id: 'r1',
-      usage: { input_tokens: 100, cached_input_tokens: 90, output_tokens: 5 },
+      usage: {
+        input_tokens: 100,
+        cached_input_tokens: 90,
+        cache_write_input_tokens: 0,
+        output_tokens: 5,
+      },
     },
   },
   { type: 'response_item', timestamp: TS, payload: { type: 'message', content: SECRET } },
@@ -122,7 +132,7 @@ test('factory rounds without a receipt stay unknown', () => {
     adapter: 'codex',
     requestedModel: 'gpt-test',
     upstreamModel: 'UNKNOWN',
-    tokens: { input: 50, cachedInput: 40, output: 2, cacheHitPct: 80 },
+    tokens: { input: 50, cachedInput: 40, cacheWrite: 0, output: 2, cacheHitPct: 80 },
   });
   assert.equal(r.model, 'gpt-test');
   assert.deepEqual(r.usage, { input: 50, cachedInput: 40, cacheWrite: 0, output: 2 });
@@ -183,7 +193,9 @@ test('the CLI prints counts and labels only, never content, paths or account ids
         encoding: 'utf8',
       }
     );
+    // The torn fixture line is the file's last line with no newline: a write in progress.
     assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /claude: 1 files, ok, 1 last line still being written|"inProgress": 1/);
     assert.ok(!r.stdout.includes(SECRET) && !r.stderr.includes(SECRET), 'canary printed');
     assert.ok(!r.stdout.includes(home), 'home path printed');
     assert.match(r.stdout, /claude-test/);
@@ -193,4 +205,101 @@ test('the CLI prints counts and labels only, never content, paths or account ids
     encoding: 'utf8',
   });
   assert.equal(bad.status, 2);
+});
+
+test('a response repeated across files counts once per source', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'usage-dup-'));
+  const dir = path.join(home, '.codex', 'sessions', '2026', '11', '29');
+  fs.mkdirSync(dir, { recursive: true });
+  const lines = (turn) =>
+    [
+      { type: 'turn_context', timestamp: TS, payload: { turn_id: turn, model: 'gpt-test' } },
+      {
+        type: 'token_usage_record',
+        timestamp: TS,
+        payload: {
+          turn_id: turn,
+          response_id: 'shared',
+          usage: {
+            input_tokens: 13,
+            cached_input_tokens: 0,
+            cache_write_input_tokens: 0,
+            output_tokens: 3,
+          },
+        },
+      },
+    ]
+      .map((o) => JSON.stringify(o))
+      .join('\n');
+  // A resumed session copies the earlier response into a second file.
+  fs.writeFileSync(path.join(dir, 'a.jsonl'), lines('t1'));
+  fs.writeFileSync(path.join(dir, 'b.jsonl'), lines('t2'));
+  const claude = path.join(home, '.claude', 'projects', 'p');
+  fs.mkdirSync(claude, { recursive: true });
+  const usage = {
+    input_tokens: 1,
+    cache_read_input_tokens: 0,
+    cache_creation_input_tokens: 0,
+    output_tokens: 1,
+  };
+  fs.writeFileSync(path.join(claude, 'a.jsonl'), claudeLine('same', usage));
+  fs.writeFileSync(path.join(claude, 'b.jsonl'), claudeLine('same', usage));
+  const { rows } = await summarize({ sinceDate: '2026-11-01', home });
+  const by = Object.fromEntries(rows.map((r) => [r.source, r]));
+  assert.equal(by.codex.records, 1);
+  assert.equal(by.codex.input, 13);
+  assert.equal(by.claude.records, 1);
+});
+
+test('an unknown optional count stays unknown in its bucket, an observed zero does not', () => {
+  const unknownCached = factoryRecord({
+    at: TS,
+    adapter: 'codex',
+    tokens: { input: 13, cachedInput: 'UNKNOWN', cacheWrite: 0, output: 3 },
+  });
+  assert.equal(unknownCached.usage.cachedInput, null);
+  const totals = createTotals();
+  totals.add('2026-11-29', 'factory:codex', 'm', unknownCached.usage);
+  totals.add('2026-11-29', 'factory:codex', 'm', {
+    input: 5,
+    cachedInput: 0,
+    cacheWrite: 0,
+    output: 1,
+  });
+  const [row] = totals.rows();
+  assert.equal(row.input, 18);
+  assert.equal(row.cachedInput, 'UNKNOWN');
+  assert.equal(row.cacheWrite, 0);
+  // Claude transcripts without cache fields: the total input cannot be known either.
+  const r = claudeRecord(
+    JSON.parse(claudeLine('x', { input_tokens: 4, output_tokens: 1 })),
+    new Set()
+  );
+  assert.deepEqual(r.usage, { input: null, cachedInput: null, cacheWrite: null, output: 1 });
+});
+
+test('a damaged record before the end of a file makes the source incomplete and fails', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'usage-corrupt-'));
+  const claude = path.join(home, '.claude', 'projects', 'p');
+  fs.mkdirSync(claude, { recursive: true });
+  const usage = {
+    input_tokens: 1,
+    cache_read_input_tokens: 0,
+    cache_creation_input_tokens: 0,
+    output_tokens: 1,
+  };
+  fs.writeFileSync(
+    path.join(claude, 'a.jsonl'),
+    ['{"type":"assistant","usage" torn', claudeLine('ok', usage)].join('\n') + '\n'
+  );
+  const { sources } = await summarize({ sinceDate: '2026-11-01', home });
+  assert.equal(sources.claude.corrupt, 1);
+  assert.equal(sources.claude.inProgress, 0);
+  const r = spawnSync(process.execPath, [path.join(HERE, 'usage-summary.mjs'), '--days', '366'], {
+    env: { ...process.env, USERPROFILE: home, HOME: home },
+    cwd: home,
+    encoding: 'utf8',
+  });
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /claude: 1 files, INCOMPLETE \(1 corrupt\)/);
 });
