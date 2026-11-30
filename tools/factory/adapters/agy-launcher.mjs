@@ -4,12 +4,13 @@
 // in C:\Tools\agy-pool and C:\Tools\agy-runs is never used: any local user can
 // write there.
 //
-// One claim, one job, one receipt. The launcher takes an exclusive claim on the
+// One claim, one job, one answer. The launcher takes an exclusive claim on the
 // user's mailbox (a directory only one creator can make), writes the job under
-// jobs/<jobId>/, and accepts only jobs/<jobId>/result.json carrying the same
-// jobId and attempt. The launch counts as stopped only when that result holds
-// the Job Object receipt with activeAfter 0; then the claim is released.
-// Anything else keeps the claim, so no later job can overwrite this one.
+// jobs/<jobId>/, and reads only jobs/<jobId>/result.json carrying the same
+// jobId and attempt. AGY can write to that mailbox, so the result and its
+// activeAfter are only a report: they never prove a stop. Once the task is
+// asked to start, stoppedVerified stays false and the claim stays. Releasing it
+// needs a receipt from a supervisor AGY cannot write to, which is not built.
 // Nothing here is enabled: the adapter stays verified:false.
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -50,17 +51,6 @@ function runSchtasks(args) {
 }
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-/** The worker's result proves a stop only through its Job Object receipt. */
-export function provenStop(result, jobId, attempt) {
-  return Boolean(
-    result &&
-    result.jobId === jobId &&
-    result.attempt === attempt &&
-    result.state !== 'stop-unproven' &&
-    result.activeAfter === 0
-  );
-}
 
 /**
  * @returns {Promise<{ launched: boolean, jobId?: string, exitCode: number|null, timedOut: boolean,
@@ -151,16 +141,13 @@ export async function runAgyJob({
   let result = null;
   while (now() < deadline) {
     const r = readJsonOrNull(resultFile);
-    if (r && r.jobId === jobId) {
+    if (r && r.jobId === jobId && r.attempt === attempt) {
       result = r;
       break;
     }
     await wait(POLL_MS);
   }
   if (!result) schtasks(['/End', '/TN', factoryTaskName(user)]);
-  const stoppedVerified = provenStop(result, jobId, attempt);
-  // An unproven stop keeps the claim: the job and its mailbox stay as they are.
-  if (stoppedVerified) fs.rmSync(claimDir, { recursive: true, force: true });
 
   // The worker's AGY output, redacted; a cut log is reported so usage is never read from it.
   let stdout = '';
@@ -177,8 +164,9 @@ export async function runAgyJob({
     state: result?.state ?? 'no-result',
     exitCode: Number.isInteger(result?.exitCode) ? result.exitCode : null,
     timedOut: !result || result.timedOut === true,
-    stoppedVerified,
-    claimKept: !stoppedVerified,
+    // The result matches this job, but AGY could have written it: not a proven stop.
+    stoppedVerified: false,
+    claimKept: true,
     streamDrained: Boolean(result),
     stdoutTruncated,
     stdoutTail: result && !stdoutTruncated ? redact(stdout) : '',

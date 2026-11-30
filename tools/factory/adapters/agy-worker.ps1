@@ -6,8 +6,9 @@
   This worker reads <Root>\<Name>\jobs\<jobId>\job.json, runs AGY inside a
   Windows Job Object (job-host.ps1, deployed next to this script) with the
   prompt on stdin, and writes jobs\<jobId>\result.json atomically. The result
-  carries the jobId, the attempt and the Job Object receipt, whose activeAfter
-  must be 0 for the run to count as stopped.
+  carries the jobId, the attempt and the Job Object host's activeAfter (null
+  when no Job Object ran). AGY can write to this mailbox, so the launcher treats
+  the result as a report, never as proof of a stop.
 
   It never reads credentials and never runs a job outside the work root the
   scheduled task names, checked with no reparse point on the way.
@@ -69,7 +70,7 @@ $valid = $job -and [string]$job.jobId -eq $jobId -and
   ($job.prompt -is [string]) -and $job.prompt.Length -gt 0 -and
   ($model -eq '' -or $model -match '^[A-Za-z0-9._-]{1,64}$')
 if (-not $valid) {
-  Write-Result @{ attempt = $attempt; state = 'invalid'; exitCode = $null; timedOut = $false; activeAfter = 0 }
+  Write-Result @{ attempt = $attempt; state = 'invalid'; exitCode = $null; timedOut = $false; activeAfter = $null }
   exit 2
 }
 

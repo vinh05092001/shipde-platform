@@ -68,7 +68,7 @@ function base(root, extra) {
   };
 }
 
-test('a matching result with an empty Job Object is the answer and frees the claim', async (t) => {
+test('a matching result is the answer but never proof of a stop', async (t) => {
   const { root, box, claim } = pilot(t);
   let seen;
   const { calls, schtasks } = fakeTask(box, (job, jobDir) => {
@@ -83,9 +83,9 @@ test('a matching result with an empty Job Object is the answer and frees the cla
   assert.equal(r.launched, true);
   assert.equal(r.state, 'ok');
   assert.equal(r.exitCode, 0);
-  assert.equal(r.stoppedVerified, true);
-  assert.equal(r.claimKept, false);
-  assert.equal(fs.existsSync(claim), false);
+  assert.equal(r.stoppedVerified, false);
+  assert.equal(r.claimKept, true);
+  assert.equal(fs.existsSync(claim), true);
   assert.match(r.jobId, /^[0-9a-f]{32}$/);
   assert.ok(!r.stdoutTail.includes('sk-aaaa'), 'secret-shaped text is redacted');
   assert.deepEqual(calls, [['/Run', '/TN', factoryTaskName('agy01')]]);
@@ -101,16 +101,17 @@ test('a matching result with an empty Job Object is the answer and frees the cla
   ]);
 });
 
-test('without a proven stop the claim stays and a second launch overwrites nothing', async (t) => {
-  for (const extra of [
-    { jobId: 'e'.repeat(32) },
-    { attempt: 9 },
-    { activeAfter: 1 },
-    { activeAfter: null },
-    { state: 'stop-unproven' },
+test('no result frees the claim and a second launch overwrites nothing', async (t) => {
+  // A result for another job or attempt is not this job's answer.
+  for (const [extra, state] of [
+    [{}, 'ok'],
+    [{ state: 'invalid' }, 'invalid'],
+    [{ jobId: 'e'.repeat(32) }, 'no-result'],
+    [{ attempt: 9 }, 'no-result'],
   ]) {
     const { root, box, claim } = pilot(t);
     const first = await runAgyJob(base(root, { schtasks: fakeTask(box, reply(extra)).schtasks }));
+    assert.equal(first.state, state);
     assert.equal(first.stoppedVerified, false, JSON.stringify(extra));
     assert.equal(first.claimKept, true);
     assert.equal(readJson(path.join(claim, 'claim.json')).jobId, first.jobId);
@@ -261,6 +262,7 @@ test('the worker refuses a cwd outside the work root or through a link', windows
     const { jobDir, result } = claimJob(p, String(i).repeat(32), { cwd });
     assert.equal(runWorker({ root: p.root, workRoot }).status, 2, cwd);
     assert.equal(result().state, 'invalid');
+    assert.equal(result().activeAfter, null, 'no Job Object ran');
     assert.equal(fs.existsSync(path.join(jobDir, 'started.json')), false);
   }
   // Without a valid claimed id there is nobody to answer.

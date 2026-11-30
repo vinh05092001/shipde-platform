@@ -3,8 +3,12 @@
   PowerShell; no agent runs it. For each agy01..agy07 it asks for that user's
   Windows password (used only to register the task, never written anywhere).
 
-  - Copies agy-worker.ps1 and job-host.ps1 to %ProgramData%\ShipDeFactoryPilot\bin, a folder
-    only SYSTEM and Administrators can change (Users may read and run).
+  - Copies agy-worker.ps1 and job-host.ps1 to ShipDeFactoryAgy in Program Files, a
+    folder only SYSTEM and Administrators can change (Users may read and run). It is
+    not under ShipDeFactoryPilot: the operator's full control there would let a
+    process without elevation replace it. The owner and ACL of the folder and both
+    files are read back first; any difference or error stops the script before a
+    task is registered. An existing folder that differs is refused, not repaired.
   - Registers \ShipDe\ShipDe-Factory-agyNN to run that copy as agyNN. The task
     only runs jobs inside -WorkRoot, an existing plain directory the operator
     names. This script does not change that directory's permissions.
@@ -20,26 +24,74 @@ $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdenti
   [Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $admin) { throw 'Run this in an elevated PowerShell.' }
 
+# A real directory or file, reached through no link.
+function Assert-Plain([string]$path, [bool]$directory) {
+  $item = Get-Item -LiteralPath $path -Force
+  if ($item.PSIsContainer -ne $directory) { throw "Unexpected kind of item: $path" }
+  for ($d = $item; $d; $d = $(if ($d -is [IO.FileInfo]) { $d.Directory } else { $d.Parent })) {
+    if ($d.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Must not pass through a link: $path" }
+  }
+}
+
+# Owner Administrators. SYSTEM and Administrators: full control. Users: read and run. Nothing else.
+function New-AdminOnlyAcl([bool]$directory) {
+  $kind = if ($directory) { 'DirectorySecurity' } else { 'FileSecurity' }
+  $acl = New-Object "Security.AccessControl.$kind"
+  $acl.SetAccessRuleProtection($true, $false)
+  $acl.SetOwner([Security.Principal.SecurityIdentifier]'S-1-5-32-544')
+  $inherit = if ($directory) { 'ContainerInherit, ObjectInherit' } else { 'None' }
+  foreach ($e in @(@('S-1-5-18', 'FullControl'), @('S-1-5-32-544', 'FullControl'), @('S-1-5-32-545', 'ReadAndExecute'))) {
+    $acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule(
+          [Security.Principal.SecurityIdentifier]$e[0], $e[1], $inherit, 'None', 'Allow')))
+  }
+  return $acl
+}
+
+function Get-AclText($acl) {
+  $sid = [Security.Principal.SecurityIdentifier]
+  $rules = foreach ($r in $acl.GetAccessRules($true, $true, $sid)) {
+    "$($r.IdentityReference.Value) $($r.AccessControlType) $([int]$r.FileSystemRights) " +
+    "$($r.InheritanceFlags) $($r.PropagationFlags) $($r.IsInherited)"
+  }
+  "$($acl.GetOwner($sid).Value) $($acl.AreAccessRulesProtected) " + (@($rules | Sort-Object) -join '; ')
+}
+
+function Assert-AdminOnly([string]$path, [bool]$directory) {
+  Assert-Plain $path $directory
+  if ((Get-AclText (Get-Acl -LiteralPath $path)) -ne (Get-AclText (New-AdminOnlyAcl $directory))) {
+    throw "Unexpected owner or permissions: $path"
+  }
+}
+
+function Install-Protected([string]$bin, [string[]]$sources) {
+  # A new folder gets its ACL as it is created. An existing one must already match.
+  if (-not (Test-Path -LiteralPath $bin)) {
+    [IO.Directory]::CreateDirectory($bin, (New-AdminOnlyAcl $true)) | Out-Null
+  }
+  Assert-AdminOnly $bin $true
+  $files = foreach ($source in $sources) {
+    $file = Join-Path $bin (Split-Path -Leaf $source)
+    # A fresh file, so no old permissions or links carry over.
+    if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file -Force }
+    Copy-Item -LiteralPath $source -Destination $file
+    [IO.File]::SetAccessControl($file, (New-AdminOnlyAcl $false))
+    $file
+  }
+  foreach ($file in $files) { Assert-AdminOnly $file $false }
+}
+
 if (-not [IO.Path]::IsPathRooted($WorkRoot)) { throw 'WorkRoot must be an absolute path.' }
 $work = Get-Item -LiteralPath $WorkRoot -Force
-if (-not $work.PSIsContainer) { throw 'WorkRoot must be a directory.' }
-for ($d = $work; $d; $d = $d.Parent) {
-  if ($d.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'WorkRoot must not pass through a link.' }
-}
+Assert-Plain $WorkRoot $true
 $workPath = $work.FullName.TrimEnd('\')
 # A drive root would allow every directory on the drive.
 if (-not $work.Parent) { throw 'WorkRoot must not be a drive root.' }
 
 $root = Join-Path $env:ProgramData 'ShipDeFactoryPilot'
-$bin = Join-Path $root 'bin'
-New-Item -ItemType Directory -Force -Path $bin | Out-Null
-$icacls = Join-Path $env:SystemRoot 'System32\icacls.exe'
-& $icacls $bin /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-32-545:(OI)(CI)RX' | Out-Null
-& $icacls $bin /setowner '*S-1-5-32-544' | Out-Null
+$bin = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'ShipDeFactoryAgy'
 $worker = Join-Path $bin 'agy-worker.ps1'
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'agy-worker.ps1') -Destination $worker -Force
-# The worker runs AGY through this Job Object host, so it needs the same protection.
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\job-host.ps1') -Destination (Join-Path $bin 'job-host.ps1') -Force
+# The worker runs AGY through the Job Object host, so both need the same protection.
+Install-Protected $bin @((Join-Path $PSScriptRoot 'agy-worker.ps1'), (Join-Path $PSScriptRoot '..\job-host.ps1'))
 
 $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 foreach ($user in $Users) {
