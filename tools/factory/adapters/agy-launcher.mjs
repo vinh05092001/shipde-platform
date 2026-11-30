@@ -1,13 +1,16 @@
 // Run one AGY job as an agyNN user through the factory's own scheduled task
-// \ShipDe\ShipDe-Factory-agyNN (deploy-agy-pool.ps1 registers it; agy-worker.ps1
-// is what it runs). The legacy pool in C:\Tools\agy-pool and C:\Tools\agy-runs
-// is never used: any local user can write there.
+// \ShipDe\ShipDe-Factory-agyNN (deploy-agy-pool.ps1 registers it; it runs
+// agy-worker.ps1, which runs AGY inside a Windows Job Object). The legacy pool
+// in C:\Tools\agy-pool and C:\Tools\agy-runs is never used: any local user can
+// write there.
 //
-// One job, one result: the job carries a fresh id, the result must carry the
-// same id, and the launch counts as stopped only when no agy.exe owned by that
-// user is left. Anything else fails closed. Nothing here is enabled: the
-// adapter stays verified:false until a pilot, and POLICY D4 still requires
-// checking that AGY may be used this way.
+// One claim, one job, one receipt. The launcher takes an exclusive claim on the
+// user's mailbox (a directory only one creator can make), writes the job under
+// jobs/<jobId>/, and accepts only jobs/<jobId>/result.json carrying the same
+// jobId and attempt. The launch counts as stopped only when that result holds
+// the Job Object receipt with activeAfter 0; then the claim is released.
+// Anything else keeps the claim, so no later job can overwrite this one.
+// Nothing here is enabled: the adapter stays verified:false.
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
@@ -17,7 +20,6 @@ import { AGY_USERS, checkPilotDirs, pilotRoot } from './agy-pool.mjs';
 
 export const FACTORY_TASK_FOLDER = '\\ShipDe\\';
 export const factoryTaskName = (user) => FACTORY_TASK_FOLDER + 'ShipDe-Factory-' + user;
-const POWERSHELL = ['WindowsPowerShell', 'v1.0', 'powershell.exe'];
 const POLL_MS = 1000;
 // How long past the job's own timeout the worker may take to write its result.
 const RESULT_GRACE_MS = 90_000;
@@ -47,33 +49,22 @@ function runSchtasks(args) {
   return { status: r.status };
 }
 
-/** Owners of running agy.exe processes, or { error } when they cannot be listed. */
-export function listAgyOwners() {
-  const exe = systemTool(POWERSHELL);
-  if (!exe) return { error: 'no PowerShell' };
-  const script =
-    "$ErrorActionPreference = 'Stop'; try { @(Get-CimInstance Win32_Process -Filter \"Name='agy.exe'\" | " +
-    'ForEach-Object { (Invoke-CimMethod -InputObject $_ -MethodName GetOwner).User }) | ConvertTo-Json -Compress ' +
-    '} catch { exit 3 }';
-  const r = spawnSync(exe, ['-NoProfile', '-NonInteractive', '-Command', script], {
-    encoding: 'utf8',
-    windowsHide: true,
-  });
-  if (r.status !== 0) return { error: 'cannot list processes' };
-  const text = (r.stdout ?? '').trim();
-  if (!text) return { owners: [] };
-  try {
-    return { owners: [JSON.parse(text)].flat().map(String) };
-  } catch {
-    return { error: 'process list is not JSON' };
-  }
-}
-
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** The worker's result proves a stop only through its Job Object receipt. */
+export function provenStop(result, jobId, attempt) {
+  return Boolean(
+    result &&
+    result.jobId === jobId &&
+    result.attempt === attempt &&
+    result.state !== 'stop-unproven' &&
+    result.activeAfter === 0
+  );
+}
 
 /**
  * @returns {Promise<{ launched: boolean, jobId?: string, exitCode: number|null, timedOut: boolean,
- *   stoppedVerified: boolean, state?: string, stdoutTail?: string, error?: string }>}
+ *   stoppedVerified: boolean, claimKept?: boolean, state?: string, stdoutTail?: string, error?: string }>}
  */
 export async function runAgyJob({
   user,
@@ -81,10 +72,10 @@ export async function runAgyJob({
   cwd,
   model = '',
   timeoutSec,
+  attempt = 1,
   root = pilotRoot(),
   checkDirs = checkPilotDirs,
   schtasks = runSchtasks,
-  agyOwners = listAgyOwners,
   wait = sleep,
   now = Date.now,
   graceMs = RESULT_GRACE_MS,
@@ -99,20 +90,63 @@ export async function runAgyJob({
   if (!AGY_USERS.includes(user)) return refused('unknown agy user');
   if (!Number.isInteger(timeoutSec) || timeoutSec < 1 || timeoutSec > 14400)
     return refused('timeoutSec must be 1 to 14400');
+  if (!Number.isInteger(attempt) || attempt < 1)
+    return refused('attempt must be a positive integer');
   if (typeof prompt !== 'string' || !prompt) return refused('empty prompt');
   if (!path.isAbsolute(String(cwd ?? ''))) return refused('cwd must be absolute');
   const dir = checkDirs({ root }).find((r) => r.user === user);
   if (!dir?.ok) return refused('pilot directory: ' + (dir?.reason ?? 'not checked'));
 
   const box = path.join(root, user);
-  const resultFile = path.join(box, 'result.json');
-  // No earlier result may be read as this job's answer.
-  fs.rmSync(resultFile, { force: true });
+  const claimDir = path.join(box, 'claim');
+  // Only one creator can make this directory: a second launch, or one left
+  // unproven, finds it and stops.
+  try {
+    fs.mkdirSync(claimDir);
+  } catch (err) {
+    return refused(
+      err?.code === 'EEXIST' ? 'mailbox is claimed by another job' : 'cannot claim mailbox'
+    );
+  }
   const jobId = randomBytes(16).toString('hex');
-  writeJsonAtomic(path.join(box, 'job.json'), { jobId, cwd, prompt, model, timeoutSec });
-  if (schtasks(['/Run', '/TN', factoryTaskName(user)]).status !== 0)
-    return { ...refused('scheduled task did not start'), jobId };
+  const jobDir = path.join(box, 'jobs', jobId);
+  try {
+    fs.mkdirSync(jobDir, { recursive: true });
+    writeJsonAtomic(path.join(jobDir, 'job.json'), {
+      jobId,
+      attempt,
+      cwd,
+      prompt,
+      model,
+      timeoutSec,
+    });
+    writeJsonAtomic(path.join(claimDir, 'claim.json'), {
+      jobId,
+      attempt,
+      at: new Date(now()).toISOString(),
+    });
+  } catch {
+    // The task was never asked to start, so nothing can run under this claim.
+    fs.rmSync(claimDir, { recursive: true, force: true });
+    return refused('cannot write the job');
+  }
+  if (schtasks(['/Run', '/TN', factoryTaskName(user)]).status !== 0) {
+    // An error here does not prove the task did not start, so this is reported
+    // as a launch with no proven stop, and the claim stays until reconciled.
+    return {
+      launched: true,
+      jobId,
+      attempt,
+      state: 'start-unconfirmed',
+      exitCode: null,
+      timedOut: false,
+      stoppedVerified: false,
+      claimKept: true,
+      error: 'the scheduler did not confirm the start',
+    };
+  }
 
+  const resultFile = path.join(jobDir, 'result.json');
   const deadline = now() + timeoutSec * 1000 + graceMs;
   let result = null;
   while (now() < deadline) {
@@ -123,15 +157,15 @@ export async function runAgyJob({
     }
     await wait(POLL_MS);
   }
-  // A launch is stopped only when that user runs no AGY process any more.
   if (!result) schtasks(['/End', '/TN', factoryTaskName(user)]);
-  const left = agyOwners();
-  const stoppedVerified =
-    !left.error && !left.owners.some((owner) => owner.toLowerCase() === user.toLowerCase());
+  const stoppedVerified = provenStop(result, jobId, attempt);
+  // An unproven stop keeps the claim: the job and its mailbox stay as they are.
+  if (stoppedVerified) fs.rmSync(claimDir, { recursive: true, force: true });
+
   // The worker's AGY output, redacted; a cut log is reported so usage is never read from it.
   let stdout = '';
   try {
-    stdout = fs.readFileSync(path.join(box, 'out.json'), 'utf8');
+    stdout = fs.readFileSync(path.join(jobDir, 'out.json'), 'utf8');
   } catch {
     // No output file: nothing to parse.
   }
@@ -139,10 +173,12 @@ export async function runAgyJob({
   return {
     launched: true,
     jobId,
+    attempt,
     state: result?.state ?? 'no-result',
     exitCode: Number.isInteger(result?.exitCode) ? result.exitCode : null,
     timedOut: !result || result.timedOut === true,
     stoppedVerified,
+    claimKept: !stoppedVerified,
     streamDrained: Boolean(result),
     stdoutTruncated,
     stdoutTail: result && !stdoutTruncated ? redact(stdout) : '',

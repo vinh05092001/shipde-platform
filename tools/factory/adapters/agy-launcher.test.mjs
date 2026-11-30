@@ -9,115 +9,157 @@ import { factoryTaskName, runAgyJob } from './agy-launcher.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const FAKE_AGY = path.join(HERE, '..', 'test-fixtures', 'fake-agy.mjs');
+const JOB_HOST = path.join(HERE, '..', 'job-host.ps1');
 const WORKER = path.join(HERE, 'agy-worker.ps1');
 const ready = () => [{ user: 'agy01', ok: true }];
+const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
 
-function pilot() {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-pilot-'));
-  fs.mkdirSync(path.join(root, 'agy01'));
-  return root;
+function pilot(t) {
+  // The real path: the worker refuses a path that passes through a link.
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'agy-pilot-')));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const box = path.join(root, 'agy01');
+  fs.mkdirSync(box);
+  return { root, box, claim: path.join(box, 'claim') };
 }
 
 // A stand-in for the scheduled task: on /Run it answers like the worker would.
-function fakeTask(root, answer) {
+function fakeTask(box, answer, status = 0) {
   const calls = [];
   const schtasks = (args) => {
     calls.push(args);
-    if (args[0] === '/Run') {
-      const box = path.join(root, 'agy01');
-      const job = JSON.parse(fs.readFileSync(path.join(box, 'job.json'), 'utf8'));
-      answer(job, box);
-    }
-    return { status: 0 };
+    if (args[0] !== '/Run') return { status: 0 };
+    const { jobId } = readJson(path.join(box, 'claim', 'claim.json'));
+    const jobDir = path.join(box, 'jobs', jobId);
+    answer(readJson(path.join(jobDir, 'job.json')), jobDir);
+    return { status };
   };
   return { calls, schtasks };
 }
+const reply = (extra) => (job, jobDir) =>
+  fs.writeFileSync(
+    path.join(jobDir, 'result.json'),
+    JSON.stringify({
+      jobId: job.jobId,
+      attempt: job.attempt,
+      state: 'ok',
+      exitCode: 0,
+      activeAfter: 0,
+      ...extra,
+    })
+  );
 
-const base = (root, extra) => ({
-  user: 'agy01',
-  prompt: 'say ok',
-  cwd: root,
-  timeoutSec: 1,
-  root,
-  checkDirs: ready,
-  agyOwners: () => ({ owners: [] }),
-  wait: async () => {},
-  graceMs: 0,
-  ...extra,
-});
+// The clock moves one second per poll, so a missing result reaches the deadline.
+function base(root, extra) {
+  let clock = 0;
+  return {
+    user: 'agy01',
+    prompt: 'say ok',
+    cwd: root,
+    timeoutSec: 1,
+    root,
+    checkDirs: ready,
+    now: () => clock,
+    wait: async () => {
+      clock += 1000;
+    },
+    graceMs: 0,
+    ...extra,
+  };
+}
 
-test('a result with the job id is the answer; the run counts as stopped with no AGY left', async () => {
-  const root = pilot();
-  const { calls, schtasks } = fakeTask(root, (job, box) => {
+test('a matching result with an empty Job Object is the answer and frees the claim', async (t) => {
+  const { root, box, claim } = pilot(t);
+  let seen;
+  const { calls, schtasks } = fakeTask(box, (job, jobDir) => {
+    seen = job;
     fs.writeFileSync(
-      path.join(box, 'out.json'),
+      path.join(jobDir, 'out.json'),
       JSON.stringify({ status: 'SUCCESS', token: 'sk-' + 'a'.repeat(30) })
     );
-    fs.writeFileSync(
-      path.join(box, 'result.json'),
-      JSON.stringify({ jobId: job.jobId, state: 'ok', exitCode: 0 })
-    );
+    reply()(job, jobDir);
   });
-  const r = await runAgyJob(base(root, { schtasks }));
+  const r = await runAgyJob(base(root, { schtasks, attempt: 2 }));
   assert.equal(r.launched, true);
   assert.equal(r.state, 'ok');
   assert.equal(r.exitCode, 0);
-  assert.equal(r.timedOut, false);
   assert.equal(r.stoppedVerified, true);
+  assert.equal(r.claimKept, false);
+  assert.equal(fs.existsSync(claim), false);
   assert.match(r.jobId, /^[0-9a-f]{32}$/);
   assert.ok(!r.stdoutTail.includes('sk-aaaa'), 'secret-shaped text is redacted');
   assert.deepEqual(calls, [['/Run', '/TN', factoryTaskName('agy01')]]);
   assert.equal(factoryTaskName('agy01'), '\\ShipDe\\ShipDe-Factory-agy01');
-  const job = JSON.parse(fs.readFileSync(path.join(root, 'agy01', 'job.json'), 'utf8'));
-  assert.deepEqual(Object.keys(job).sort(), ['cwd', 'jobId', 'model', 'prompt', 'timeoutSec']);
+  assert.equal(seen.attempt, 2);
+  assert.deepEqual(Object.keys(seen).sort(), [
+    'attempt',
+    'cwd',
+    'jobId',
+    'model',
+    'prompt',
+    'timeoutSec',
+  ]);
 });
 
-test('a stale or foreign result is never taken as the answer', async () => {
-  const root = pilot();
-  fs.writeFileSync(
-    path.join(root, 'agy01', 'result.json'),
-    JSON.stringify({ jobId: 'f'.repeat(32), state: 'ok', exitCode: 0 })
+test('without a proven stop the claim stays and a second launch overwrites nothing', async (t) => {
+  for (const extra of [
+    { jobId: 'e'.repeat(32) },
+    { attempt: 9 },
+    { activeAfter: 1 },
+    { activeAfter: null },
+    { state: 'stop-unproven' },
+  ]) {
+    const { root, box, claim } = pilot(t);
+    const first = await runAgyJob(base(root, { schtasks: fakeTask(box, reply(extra)).schtasks }));
+    assert.equal(first.stoppedVerified, false, JSON.stringify(extra));
+    assert.equal(first.claimKept, true);
+    assert.equal(readJson(path.join(claim, 'claim.json')).jobId, first.jobId);
+    const again = fakeTask(box, reply());
+    const second = await runAgyJob(base(root, { schtasks: again.schtasks }));
+    assert.equal(second.launched, false);
+    assert.match(second.error, /claimed by another job/);
+    assert.deepEqual(again.calls, []);
+    assert.deepEqual(fs.readdirSync(path.join(box, 'jobs')), [first.jobId]);
+  }
+});
+
+test('no result ends the task, gives no output and keeps the claim', async (t) => {
+  const { root, box, claim } = pilot(t);
+  const { calls, schtasks } = fakeTask(box, (job, jobDir) =>
+    fs.writeFileSync(path.join(jobDir, 'out.json'), 'partial')
   );
-  const { calls, schtasks } = fakeTask(root, (job, box) => {
-    fs.writeFileSync(
-      path.join(box, 'result.json'),
-      JSON.stringify({ jobId: 'e'.repeat(32), state: 'ok', exitCode: 0 })
-    );
-  });
   const r = await runAgyJob(base(root, { schtasks }));
   assert.equal(r.state, 'no-result');
   assert.equal(r.timedOut, true);
   assert.equal(r.exitCode, null);
   assert.equal(r.stdoutTail, '');
-  // Without an answer the task is ended.
+  assert.equal(r.stoppedVerified, false);
+  assert.equal(fs.existsSync(claim), true);
   assert.deepEqual(calls.at(-1), ['/End', '/TN', factoryTaskName('agy01')]);
 });
 
-test('AGY still running as that user, or an unreadable process list, is not a proven stop', async () => {
-  const root = pilot();
-  const answer = (job, box) =>
-    fs.writeFileSync(
-      path.join(box, 'result.json'),
-      JSON.stringify({ jobId: job.jobId, state: 'ok', exitCode: 0 })
-    );
-  for (const agyOwners of [
-    () => ({ owners: ['someone', 'AGY01'] }),
-    () => ({ error: 'cannot list processes' }),
-  ]) {
-    const r = await runAgyJob(base(root, { schtasks: fakeTask(root, answer).schtasks, agyOwners }));
-    assert.equal(r.stoppedVerified, false);
-  }
-  const other = await runAgyJob(
-    base(root, {
-      schtasks: fakeTask(root, answer).schtasks,
-      agyOwners: () => ({ owners: ['agy02'] }),
-    })
-  );
-  assert.equal(other.stoppedVerified, true);
+test('a start error after the task took the job keeps that job and its claim', async (t) => {
+  const { root, box, claim } = pilot(t);
+  let taken;
+  const { schtasks } = fakeTask(box, (job) => (taken = job.jobId), 1);
+  const first = await runAgyJob(base(root, { schtasks }));
+  // Not "launched: false": the runner frees its own claims on that.
+  assert.equal(first.launched, true);
+  assert.equal(first.state, 'start-unconfirmed');
+  assert.equal(first.stoppedVerified, false);
+  assert.equal(first.jobId, taken);
+  const jobFile = path.join(box, 'jobs', taken, 'job.json');
+  const before = fs.readFileSync(jobFile, 'utf8');
+  const second = await runAgyJob(base(root, { schtasks, prompt: 'other work' }));
+  assert.equal(second.launched, false);
+  assert.match(second.error, /claimed by another job/);
+  assert.equal(readJson(path.join(claim, 'claim.json')).jobId, taken);
+  assert.equal(fs.readFileSync(jobFile, 'utf8'), before);
+  assert.deepEqual(fs.readdirSync(path.join(box, 'jobs')), [taken]);
 });
 
-test('bad input, an unproven directory or a task that will not start launch nothing', async () => {
-  const root = pilot();
+test('bad input or an unproven directory launches and writes nothing', async (t) => {
+  const { root, box } = pilot(t);
   let runs = 0;
   const schtasks = () => {
     runs += 1;
@@ -126,6 +168,7 @@ test('bad input, an unproven directory or a task that will not start launch noth
   for (const [extra, reason] of [
     [{ user: 'agy08' }, /unknown agy user/],
     [{ timeoutSec: 0 }, /timeoutSec/],
+    [{ attempt: 0 }, /attempt/],
     [{ prompt: '' }, /empty prompt/],
     [{ cwd: 'relative/dir' }, /absolute/],
     [
@@ -138,12 +181,10 @@ test('bad input, an unproven directory or a task that will not start launch noth
     assert.match(r.error, reason);
   }
   assert.equal(runs, 0);
-  assert.equal(fs.existsSync(path.join(root, 'agy01', 'job.json')), false);
-  const down = await runAgyJob(base(root, { schtasks: () => ({ status: 1 }) }));
-  assert.equal(down.launched, false);
-  assert.match(down.error, /did not start/);
+  assert.deepEqual(fs.readdirSync(box), []);
 });
 
+const windows = { skip: process.platform !== 'win32' };
 const powershell = () =>
   path.join(
     process.env.SystemRoot ?? 'C:\\Windows',
@@ -152,77 +193,77 @@ const powershell = () =>
     'v1.0',
     'powershell.exe'
   );
-function runWorker(root, mode, extraArgs = []) {
-  return spawnSync(
-    powershell(),
-    [
-      '-NoProfile',
-      '-NonInteractive',
-      '-ExecutionPolicy',
-      'Bypass',
-      '-File',
-      WORKER,
-      '-Name',
-      'agy01',
-      '-Root',
-      root,
-      '-AgyExe',
-      process.execPath,
-      '-AgyPrefix',
-      FAKE_AGY,
-      '-GraceSec',
-      '0',
-      ...extraArgs,
-    ],
-    { encoding: 'utf8', env: { ...process.env, FAKE_AGY_MODE: mode }, timeout: 60_000 }
-  );
+// The real worker and Job Object host, with a stand-in AGY.
+function runWorker({ root, workRoot, mode = 'ok' }) {
+  const args = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', WORKER];
+  args.push('-Name', 'agy01', '-Root', root, '-WorkRoot', workRoot, '-JobHost', JOB_HOST);
+  args.push('-AgyExe', process.execPath, '-AgyPrefix', FAKE_AGY);
+  // The worker clears AGY's memory under USERPROFILE: never the real one in a test.
+  const env = { ...process.env, FAKE_AGY_MODE: mode, USERPROFILE: path.join(root, 'profile') };
+  return spawnSync(powershell(), args, { encoding: 'utf8', env, timeout: 60_000 });
 }
-const writeJob = (root, job) =>
-  fs.writeFileSync(path.join(root, 'agy01', 'job.json'), JSON.stringify(job));
-const readResult = (root) =>
-  JSON.parse(fs.readFileSync(path.join(root, 'agy01', 'result.json'), 'utf8'));
+function claimJob({ box, claim }, jobId, job) {
+  const jobDir = path.join(box, 'jobs', jobId);
+  fs.mkdirSync(jobDir, { recursive: true });
+  fs.mkdirSync(claim, { recursive: true });
+  fs.writeFileSync(path.join(claim, 'claim.json'), JSON.stringify({ jobId }));
+  fs.writeFileSync(
+    path.join(jobDir, 'job.json'),
+    JSON.stringify({ jobId, attempt: 1, model: '', timeoutSec: 30, prompt: 'hello', ...job })
+  );
+  return { jobDir, result: () => readJson(path.join(jobDir, 'result.json')) };
+}
+function workDirs(root) {
+  const workRoot = path.join(root, 'work');
+  const cwd = path.join(workRoot, 'item');
+  fs.mkdirSync(cwd, { recursive: true });
+  return { workRoot, cwd };
+}
 
-test(
-  'the worker runs a valid job and answers with its id',
-  { skip: process.platform !== 'win32' },
-  () => {
-    const root = pilot();
-    const jobId = 'a'.repeat(32);
-    writeJob(root, { jobId, cwd: root, prompt: 'hello', model: '', timeoutSec: 30 });
-    const r = runWorker(root, 'ok');
-    assert.equal(r.status, 0, r.stderr);
-    const result = readResult(root);
-    assert.equal(result.jobId, jobId);
-    assert.equal(result.state, 'ok');
-    assert.equal(result.exitCode, 0);
-    assert.match(fs.readFileSync(path.join(root, 'agy01', 'out.json'), 'utf8'), /"echoed":5/);
-    assert.equal(
-      fs.existsSync(path.join(root, 'agy01', 'prompt.txt')),
-      false,
-      'prompt file removed'
-    );
-  }
-);
+test('the worker runs a claimed job once, inside a Job Object', windows, (t) => {
+  const p = pilot(t);
+  const { workRoot, cwd } = workDirs(p.root);
+  const { jobDir, result } = claimJob(p, 'a'.repeat(32), { cwd });
+  const r = runWorker({ root: p.root, workRoot });
+  assert.equal(r.status, 0, r.stderr);
+  const done = result();
+  assert.equal(done.jobId, 'a'.repeat(32));
+  assert.equal(done.attempt, 1);
+  assert.equal(done.state, 'ok');
+  assert.equal(done.exitCode, 0);
+  assert.equal(done.activeAfter, 0);
+  assert.match(fs.readFileSync(path.join(jobDir, 'out.json'), 'utf8'), /"echoed":5/);
+  assert.equal(fs.existsSync(path.join(jobDir, 'prompt.txt')), false, 'prompt file removed');
+  assert.ok(!fs.readFileSync(path.join(jobDir, 'spec.json'), 'utf8').includes('hello'));
+  // The same claim again neither reruns the job nor replaces its answer.
+  assert.equal(runWorker({ root: p.root, workRoot }).status, 3);
+  assert.deepEqual(result(), done);
+});
 
-test(
-  'the worker refuses a malformed job and stops a hung AGY at the timeout',
-  { skip: process.platform !== 'win32' },
-  () => {
-    const root = pilot();
-    writeJob(root, { jobId: 'b'.repeat(32), cwd: 'not-absolute', prompt: 'x', timeoutSec: 30 });
-    assert.equal(runWorker(root, 'ok').status, 2);
-    assert.equal(readResult(root).state, 'invalid');
-    // No valid id: no result at all.
-    fs.rmSync(path.join(root, 'agy01', 'result.json'));
-    writeJob(root, { jobId: 'nope', cwd: root, prompt: 'x', timeoutSec: 30 });
-    assert.equal(runWorker(root, 'ok').status, 2);
-    assert.equal(fs.existsSync(path.join(root, 'agy01', 'result.json')), false);
-    // A hung AGY is stopped with its tree after the timeout.
-    writeJob(root, { jobId: 'c'.repeat(32), cwd: root, prompt: 'x', timeoutSec: 1 });
-    assert.equal(runWorker(root, 'hang').status, 0);
-    const result = readResult(root);
-    assert.equal(result.state, 'timeout');
-    assert.equal(result.timedOut, true);
-    assert.equal(result.exitCode, null);
+test('a hung AGY is stopped at the timeout with an empty Job Object', windows, (t) => {
+  const p = pilot(t);
+  const { workRoot, cwd } = workDirs(p.root);
+  const { result } = claimJob(p, 'c'.repeat(32), { cwd, timeoutSec: 1 });
+  assert.equal(runWorker({ root: p.root, workRoot, mode: 'hang' }).status, 0);
+  assert.equal(result().state, 'timeout');
+  assert.equal(result().timedOut, true);
+  assert.equal(result().activeAfter, 0);
+});
+
+test('the worker refuses a cwd outside the work root or through a link', windows, (t) => {
+  const p = pilot(t);
+  const { workRoot } = workDirs(p.root);
+  const sibling = workRoot + '-other';
+  fs.mkdirSync(sibling);
+  const link = path.join(workRoot, 'link');
+  fs.symlinkSync(sibling, link, 'junction');
+  for (const [i, cwd] of [sibling, link, 'not-absolute'].entries()) {
+    const { jobDir, result } = claimJob(p, String(i).repeat(32), { cwd });
+    assert.equal(runWorker({ root: p.root, workRoot }).status, 2, cwd);
+    assert.equal(result().state, 'invalid');
+    assert.equal(fs.existsSync(path.join(jobDir, 'started.json')), false);
   }
-);
+  // Without a valid claimed id there is nobody to answer.
+  fs.writeFileSync(path.join(p.claim, 'claim.json'), JSON.stringify({ jobId: 'nope' }));
+  assert.equal(runWorker({ root: p.root, workRoot }).status, 2);
+});

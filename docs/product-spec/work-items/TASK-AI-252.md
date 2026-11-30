@@ -7,7 +7,7 @@
 | Work Item ID | `TASK-AI-252` |
 | Status | `READY_FOR_CODEX` |
 | Delivery order | 369 |
-| Base | `bf1d7ce8` (TASK-AI-248), then `main` once it merges |
+| Base | `28827f58` |
 | Assigned author | Claude |
 | Reviewer | Codex, independent, exact head |
 | Branch | `feat/task-ai-252-agy-pool-adapter` |
@@ -26,11 +26,11 @@ adapter stays `verified: false`.
 
 | ID | Criterion | Evidence |
 | --- | --- | --- |
-| AC1 | The launcher refuses an unknown user, a bad timeout, an empty prompt, a relative `cwd` or a pilot directory that fails the ACL check, and writes nothing. Otherwise it writes `job.json` atomically with a fresh 32-hex `jobId`, removes any earlier `result.json`, and starts `\ShipDe\ShipDe-Factory-agyNN`. | `agy-launcher.test.mjs` |
-| AC2 | Only a `result.json` carrying the same `jobId` is an answer. A stale or foreign result, or none before the deadline, ends the task and reports no result and no output. | Launcher test |
-| AC3 | A launch counts as stopped only when no `agy.exe` owned by that user is left. An unreadable process list is not a proven stop. Output is redacted, and a log over the size limit gives no output for usage. | Launcher test |
-| AC4 | The worker runs only a job with a valid id, an absolute existing `cwd`, a non-empty prompt, a plain model name and a 1 to 14400 s timeout. It answers with that id, refuses others with `invalid` (or with no result when there is no valid id), and stops a hung AGY with its process tree at the timeout. | Launcher test running the real worker with a stand-in AGY (Windows) |
-| AC5 | The deployment script refuses to run without elevation. It installs the worker in a folder that only SYSTEM and Administrators can change, and registers `ShipDe-Factory-agy01..07` with each user's password, which is never stored. The legacy tasks and folders are left alone, with a warning printed about them. | Script review; it is not run by an agent |
+| AC1 | The launcher refuses an unknown user, a bad timeout or attempt, an empty prompt, a relative `cwd` or a pilot directory that fails the ACL check, and writes nothing. Otherwise it takes an exclusive claim on that user's mailbox (a directory only one creator can make), writes `jobs/<jobId>/job.json` with a fresh 32-hex `jobId` and the attempt, and starts `\ShipDe\ShipDe-Factory-agyNN`. | `agy-launcher.test.mjs` |
+| AC2 | A launch counts as stopped only when `jobs/<jobId>/result.json` has the same `jobId` and attempt and the worker's Job Object reports 0 active processes. Only then is the claim released. No result, a foreign or unproven result, or a scheduler error on start keeps the claim. A second launch is then refused and overwrites nothing, including when the start failed but the task took the job. | Launcher tests |
+| AC3 | Output is redacted. No result, or a log over the size limit, gives no output for usage. | Launcher tests for redaction and no result; the size limit is checked by review |
+| AC4 | The worker runs only the claimed job, once, inside the Job Object host (`job-host.ps1`), with the prompt on stdin and not on the command line. It answers with the job's id and attempt. At the timeout it stops AGY and its process tree. It refuses, as `invalid`, a `cwd` outside the work root or reached through a link. Without a valid claimed id it writes no result. | Launcher tests running the real worker and Job Object host with a stand-in AGY (Windows) |
+| AC5 | The deployment script refuses to run without elevation. It needs `-WorkRoot`: an existing directory that is not a drive root and is not reached through a link. It installs the worker and `job-host.ps1` in a folder that only SYSTEM and Administrators can change, and registers `ShipDe-Factory-agy01..07` for that work root with each user's password, which is never stored. The legacy tasks and folders are left alone, with a warning printed about them. | Script review; it is not run by an agent |
 
 ## Limits
 
@@ -38,3 +38,7 @@ adapter stays `verified: false`.
 - The operator must run the deployment script. POLICY D4 requires checking, before any AGY pilot,
   that AGY is used through a route Google supports for scripted use.
 - AGY token use is not parsed.
+- The agy user can write to its own mailbox, so AGY could forge its result. The receipt shows how
+  the worker ended this job; it is not independent proof against AGY itself.
+- Nothing clears a kept claim automatically. The operator checks the job, then removes the claim.
+- The script does not change permissions on the work root. The agy users need access to it.
