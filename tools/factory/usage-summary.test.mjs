@@ -10,7 +10,10 @@ import {
   codexRecord,
   createTotals,
   factoryRecord,
+  factoryRound,
+  factoryRounds,
   label,
+  parseArgs,
   summarize,
 } from './usage-summary.mjs';
 
@@ -330,4 +333,133 @@ test('one record without counts makes every total of its bucket unknown', () => 
   assert.equal(row.unknownRecords, 1);
   for (const field of ['input', 'cachedInput', 'cacheWrite', 'output'])
     assert.equal(row[field], 'UNKNOWN', field);
+});
+
+test('a line finished by the writer after the read started is pending, not corrupt', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'usage-race-'));
+  const claude = path.join(home, '.claude', 'projects', 'p');
+  fs.mkdirSync(claude, { recursive: true });
+  const file = path.join(claude, 'live.jsonl');
+  // The snapshot ends in the middle of a record.
+  fs.writeFileSync(file, '{"type":"assistant","usage"');
+  const realOpen = fs.openSync;
+  let finished = false;
+  fs.openSync = (target, ...rest) => {
+    // The writer completes the line after the record was read and just before
+    // the end-of-file check opens the file.
+    if (target === file && !finished) {
+      finished = true;
+      fs.appendFileSync(file, ':{}}\n');
+    }
+    return realOpen(target, ...rest);
+  };
+  try {
+    const { sources } = await summarize({ sinceDate: '2026-01-01', home });
+    assert.equal(finished, true, 'the end-of-file check ran');
+    assert.equal(sources.claude.corrupt, 0);
+    assert.equal(sources.claude.inProgress, 1);
+  } finally {
+    fs.openSync = realOpen;
+  }
+});
+
+test('per-item rows show what was asked, what answered, tokens, time and outcome', () => {
+  const row = factoryRound({
+    at: '2026-11-29T23:21:04.414Z',
+    id: 'FEAT-CAR-01',
+    attempt: 2,
+    round: 0,
+    adapter: 'codex',
+    profile: 'codex-1',
+    requestedModel: 'gpt-6.2-astra',
+    requestedEffort: 'low',
+    upstreamModel: 'UNKNOWN',
+    tokens: { input: 156452, cachedInput: 128640, output: 534, cacheHitPct: 82.2 },
+    roundWallMs: 322983,
+    status: 'ROUND_FAILED',
+  });
+  assert.deepEqual(row, {
+    at: '2026-11-29T23:21:04.414Z',
+    workItemId: 'FEAT-CAR-01',
+    attempt: 2,
+    round: 0,
+    adapter: 'codex',
+    profile: 'codex-1',
+    requestedModel: 'gpt-6.2-astra',
+    requestedEffort: 'low',
+    upstreamModel: 'UNKNOWN',
+    input: 156452,
+    cached: 128640,
+    uncached: 27812,
+    output: 534,
+    wallSec: 323,
+    status: 'ROUND_FAILED',
+  });
+  // No receipt, no cached count or unsafe labels: unknown, never zero or raw text.
+  const bare = factoryRound({ id: 'FEAT-X-01', tokens: 'UNKNOWN', status: 'C:\secret path' });
+  assert.equal(bare.input, 'UNKNOWN');
+  assert.equal(bare.uncached, 'UNKNOWN');
+  assert.equal(bare.wallSec, 'UNKNOWN');
+  assert.equal(bare.status, 'UNKNOWN');
+  const noCache = factoryRound({ id: 'FEAT-X-01', tokens: { input: 10, output: 1 } });
+  assert.equal(noCache.cached, 'UNKNOWN');
+  assert.equal(noCache.uncached, 'UNKNOWN');
+  assert.equal(factoryRound({ tokens: {} }), null);
+});
+
+test('the per-item CLI reads the named telemetry and prints no raw text', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'usage-items-'));
+  const file = path.join(dir, 'telemetry.jsonl');
+  fs.writeFileSync(
+    file,
+    [
+      JSON.stringify({
+        at: TS,
+        id: 'FEAT-A-01',
+        round: 0,
+        adapter: 'codex',
+        tokens: { input: 5, cachedInput: 1, output: 1 },
+        status: 'VERIFIED_LOCAL',
+        writerError: SECRET,
+      }),
+      JSON.stringify({
+        at: TS,
+        id: 'FEAT-A-01',
+        round: 1,
+        adapter: 'codex',
+        tokens: 'UNKNOWN',
+        status: 'ROUND_FAILED',
+      }),
+    ].join('\n') + '\n'
+  );
+  const { rows, status } = await factoryRounds(file);
+  assert.equal(rows.length, 2);
+  assert.equal(status.corrupt + status.unreadable + status.inProgress, 0);
+  const r = spawnSync(
+    process.execPath,
+    [path.join(HERE, 'usage-summary.mjs'), '--per-item', '--telemetry', file],
+    {
+      encoding: 'utf8',
+    }
+  );
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /FEAT-A-01 .* VERIFIED_LOCAL/);
+  assert.ok(!r.stdout.includes(SECRET) && !r.stdout.includes(dir));
+  const missing = await factoryRounds(path.join(dir, 'none.jsonl'));
+  assert.equal(missing.status.missing, true);
+});
+
+test('only the documented options are accepted', () => {
+  assert.deepEqual(parseArgs([]), { json: false, perItem: false, days: 7, telemetry: null });
+  assert.equal(parseArgs(['--per-item', '--telemetry', 'x.jsonl', '--json']).telemetry, 'x.jsonl');
+  for (const argv of [
+    ['--days', '0'],
+    ['--days'],
+    ['--json', '--json'],
+    ['--perItem'],
+    ['--telemetry', 'x.jsonl'],
+    ['--per-item', '--days', '3'],
+    ['--per-item', '--telemetry'],
+  ])
+    assert.ok(parseArgs(argv).error, JSON.stringify(argv));
 });

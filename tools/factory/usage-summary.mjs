@@ -152,6 +152,55 @@ export function factoryRecord(obj) {
   return { date: localDate(obj.at), model, usage, adapter: obj.adapter };
 }
 
+const known = (v) => (Number.isSafeInteger(v) && v >= 0 ? v : 'UNKNOWN');
+
+/**
+ * One row per factory round: what was asked for, what answered, the tokens it
+ * took and how the round ended. Counts follow the same unknown rules as the
+ * summary; labels are plain identifiers or UNKNOWN.
+ */
+export function factoryRound(obj) {
+  if (!obj || typeof obj !== 'object' || typeof obj.id !== 'string') return null;
+  const usage = factoryRecord({ ...obj, tokens: obj.tokens ?? 'UNKNOWN' })?.usage ?? null;
+  const input = usage?.input ?? null;
+  const cached = usage?.cachedInput ?? null;
+  const wallMs = Number.isFinite(obj.roundWallMs) ? obj.roundWallMs : obj.writerWallMs;
+  return {
+    at: typeof obj.at === 'string' && !Number.isNaN(Date.parse(obj.at)) ? obj.at : 'UNKNOWN',
+    workItemId: label(obj.id),
+    attempt: known(obj.attempt),
+    round: known(obj.round),
+    adapter: label(obj.adapter),
+    profile: label(obj.profile),
+    requestedModel: label(obj.requestedModel),
+    requestedEffort: label(obj.requestedEffort),
+    upstreamModel: label(obj.upstreamModel),
+    input: input ?? 'UNKNOWN',
+    cached: cached ?? 'UNKNOWN',
+    uncached: input !== null && cached !== null ? input - cached : 'UNKNOWN',
+    output: usage?.output ?? 'UNKNOWN',
+    wallSec: Number.isFinite(wallMs) && wallMs >= 0 ? Math.round(wallMs / 100) / 10 : 'UNKNOWN',
+    status: label(obj.status),
+  };
+}
+
+export async function factoryRounds(file) {
+  const status = { files: 0, unreadable: 0, corrupt: 0, inProgress: 0, missing: false };
+  const rows = [];
+  if (!fs.existsSync(file)) return { rows, status: { ...status, missing: true } };
+  status.files = 1;
+  await eachJson(
+    file,
+    '"id"',
+    (obj) => {
+      const r = factoryRound(obj);
+      if (r) rows.push(r);
+    },
+    status
+  );
+  return { rows, status };
+}
+
 function jsonlFiles(root, since, status) {
   const out = [];
   const walk = (dir) => {
@@ -183,8 +232,12 @@ function jsonlFiles(root, since, status) {
 
 async function eachJson(file, marker, fn, status) {
   try {
+    // Read a fixed snapshot: a writer appending meanwhile cannot change what is
+    // judged, and the last-byte check below looks at the same snapshot.
+    const size = fs.statSync(file).size;
+    if (size === 0) return;
     const lines = readline.createInterface({
-      input: fs.createReadStream(file, 'utf8'),
+      input: fs.createReadStream(file, { encoding: 'utf8', start: 0, end: size - 1 }),
       crlfDelay: Infinity,
     });
     // A failed line is held until the next line arrives: only the very last line
@@ -203,7 +256,7 @@ async function eachJson(file, marker, fn, status) {
       }
     }
     if (held) {
-      if (endsWithNewline(file)) status.corrupt += 1;
+      if (byteIsNewline(file, size - 1)) status.corrupt += 1;
       else status.inProgress += 1;
     }
   } catch {
@@ -211,15 +264,14 @@ async function eachJson(file, marker, fn, status) {
   }
 }
 
-function endsWithNewline(file) {
+/** Whether the byte at offset is a newline: the end of the snapshot that was read. */
+function byteIsNewline(file, offset) {
   let fd;
   try {
     fd = fs.openSync(file, 'r');
-    const size = fs.fstatSync(fd).size;
-    if (size === 0) return true;
-    const last = Buffer.alloc(1);
-    fs.readSync(fd, last, 0, 1, size - 1);
-    return last[0] === 0x0a;
+    const one = Buffer.alloc(1);
+    if (fs.readSync(fd, one, 0, 1, offset) !== 1) return true;
+    return one[0] === 0x0a;
   } catch {
     return true;
   } finally {
@@ -299,6 +351,35 @@ export async function summarize({
   return { rows: totals.rows(), sources };
 }
 
+const ROUND_COLUMNS = [
+  'at',
+  'workItemId',
+  'attempt',
+  'round',
+  'adapter',
+  'profile',
+  'requestedModel',
+  'requestedEffort',
+  'upstreamModel',
+  'input',
+  'cached',
+  'uncached',
+  'output',
+  'wallSec',
+  'status',
+];
+const NUMERIC = new Set(['attempt', 'round', 'input', 'cached', 'uncached', 'output', 'wallSec']);
+
+function formatRounds(rows) {
+  const body = rows.map((r) => ROUND_COLUMNS.map((c) => String(r[c])));
+  const widths = ROUND_COLUMNS.map((h, i) => Math.max(h.length, ...body.map((b) => b[i].length)));
+  const line = (cells) =>
+    cells
+      .map((c, i) => (NUMERIC.has(ROUND_COLUMNS[i]) ? c.padStart(widths[i]) : c.padEnd(widths[i])))
+      .join('  ');
+  return [line(ROUND_COLUMNS), ...body.map(line)].join('\n');
+}
+
 function format(rows) {
   const head = [
     'date',
@@ -353,20 +434,55 @@ function collectionLines(sources) {
   });
 }
 
+const USAGE =
+  'Usage: node tools/factory/usage-summary.mjs [--days 1..366] [--json]\n' +
+  '       node tools/factory/usage-summary.mjs --per-item [--telemetry FILE] [--json]';
+
+/** Only the documented options, each once; anything else is a usage error. */
+export function parseArgs(argv) {
+  const out = { json: false, perItem: false, days: 7, telemetry: null };
+  const seen = new Set();
+  for (let i = 0; i < argv.length; i += 1) {
+    const a = argv[i];
+    if (seen.has(a)) return { error: 'repeated option ' + a };
+    seen.add(a);
+    if (a === '--json') out.json = true;
+    else if (a === '--per-item') out.perItem = true;
+    else if (a === '--days' || a === '--telemetry') {
+      const value = argv[i + 1];
+      if (value === undefined || value.startsWith('--')) return { error: a + ' needs a value' };
+      i += 1;
+      if (a === '--days') out.days = Number(value);
+      else out.telemetry = value;
+    } else return { error: 'unknown option ' + a };
+  }
+  if (!Number.isInteger(out.days) || out.days < 1 || out.days > 366)
+    return { error: '--days must be 1 to 366' };
+  if (out.telemetry && !out.perItem) return { error: '--telemetry applies to --per-item' };
+  if (out.perItem && seen.has('--days')) return { error: '--days does not apply to --per-item' };
+  return out;
+}
+
 async function main(argv) {
-  const json = argv.includes('--json');
-  const daysAt = argv.indexOf('--days');
-  const days = daysAt >= 0 ? Number(argv[daysAt + 1]) : 7;
-  if (!Number.isInteger(days) || days < 1 || days > 366) {
-    console.error('Usage: node tools/factory/usage-summary.mjs [--days 1..366] [--json]');
+  const opts = parseArgs(argv);
+  if (opts.error) {
+    console.error(opts.error);
+    console.error(USAGE);
     return 2;
   }
+  const telemetryFile = path.resolve(opts.telemetry ?? path.join('.factory', 'telemetry.jsonl'));
+  if (opts.perItem) {
+    const { rows, status } = await factoryRounds(telemetryFile);
+    const state = collectionLines({ factory: status })[0];
+    if (opts.json) console.log(JSON.stringify({ source: state, rows }, null, 2));
+    else console.log([formatRounds(rows), '', state].join('\n'));
+    return status.unreadable || status.corrupt || status.inProgress ? 1 : 0;
+  }
   const start = new Date();
-  start.setDate(start.getDate() - (days - 1));
+  start.setDate(start.getDate() - (opts.days - 1));
   const sinceDate = localDate(start.toISOString());
-  const factoryFiles = [path.join(process.cwd(), '.factory', 'telemetry.jsonl')];
-  const { rows, sources } = await summarize({ sinceDate, factoryFiles });
-  if (json)
+  const { rows, sources } = await summarize({ sinceDate, factoryFiles: [telemetryFile] });
+  if (opts.json)
     console.log(JSON.stringify({ since: sinceDate, note: OVERLAP_NOTE, sources, rows }, null, 2));
   else console.log([format(rows), '', OVERLAP_NOTE, ...collectionLines(sources)].join('\n'));
   // An incomplete collection is reported and fails, so a partial table is never read as complete.
