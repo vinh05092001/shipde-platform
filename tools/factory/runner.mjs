@@ -24,6 +24,8 @@ import { parseUsage } from './usage.mjs';
 import { fillArgs, materializeArgs } from './model-choice.mjs';
 import { resolveRepro, runRepro } from './repro.mjs';
 import { reviewAndStage } from './staged-publication.mjs';
+import { runAgyJob } from './adapters/agy-launcher.mjs';
+import { launcherProblem, runAgyWriter } from './adapters/agy-writer.mjs';
 
 // Risk levels that need the top model tier (POLICY.md, D6).
 const TOP_TIER_RISKS = new Set(['L3', 'L4']);
@@ -221,10 +223,12 @@ function admitItem(repoRoot, item, adapters, catalog, modelTiers) {
         `risk ${item.risk} needs a top-tier writer; ${item.writer.adapter} is ${adapter.tier ?? 'untiered'}`,
       ],
     };
-  const planned = materializeArgs(item.writer.adapter, adapter, {
-    tiers: modelTiers,
-    risk: item.risk,
-  });
+  const problem = adapter.launcher ? launcherProblem(adapter, item) : null;
+  if (problem) return { status: Status.BLOCKED_INVALID, reasons: [problem] };
+  // A launcher builds its own command line, so there is no argv to plan.
+  const planned = adapter.launcher
+    ? { choice: null }
+    : materializeArgs(item.writer.adapter, adapter, { tiers: modelTiers, risk: item.risk });
   if (planned.error) return { status: Status.BLOCKED_INVALID, reasons: [planned.error] };
   const resolved = resolveSteps(item, catalog);
   if (resolved.error) return { status: Status.BLOCKED_INVALID, reasons: [resolved.error] };
@@ -284,6 +288,7 @@ export async function runItem({
   now = Date.now,
   slotRoot = defaultSlotRoot(env),
   runProcess = runWithTimeout,
+  runAgy = runAgyJob,
   isolate = makePrivateDir,
   reconcile = false,
   profileRoot,
@@ -302,6 +307,9 @@ export async function runItem({
   if (profile && !profile.ok)
     return { status: Status.BLOCKED_ISOLATION, reasons: ['Codex profile: ' + profile.reason] };
 
+  // One pinned profile per item (POLICY.md, D4): a Codex home or an agy user.
+  const pinnedProfile = adapter.launcher ? item.writer.profile : writerProfile;
+
   const runId = randomUUID();
   const isolationFailure = checkIsolation(repoRoot, slotRoot, isolate);
   if (isolationFailure) return isolationFailure;
@@ -309,11 +317,11 @@ export async function runItem({
   const held = claim(repoRoot, item.id, { runId });
   if (!held.ok) return { status: Status.CLAIMED_ELSEWHERE, holder: held.holder };
   const previous = readCheckpoint(repoRoot, item.id);
-  if (previous?.writerProfile && previous.writerProfile !== writerProfile) {
+  if (previous?.writerProfile && previous.writerProfile !== pinnedProfile) {
     release(repoRoot, item.id, runId);
     return {
       status: Status.BLOCKED_INVALID,
-      reasons: ['Work Item is already pinned to a different Codex profile'],
+      reasons: ['Work Item is already pinned to a different profile'],
     };
   }
   // The slot records which repository and item own it, so a reconcile from any
@@ -338,11 +346,12 @@ export async function runItem({
   let lastLaunch = null;
   // Runs a launch and records a supervisor-confirmed "nothing started" result,
   // so it does not hold the claims. A thrown launch is not such a result.
-  const supervised = async (...args) => {
-    const r = await runProcess(...args);
+  const supervise = async (pending) => {
+    const r = await pending;
     if (r && r.launched === false && lastLaunch) lastLaunch = { ...lastLaunch, notLaunched: true };
     return r;
   };
+  const supervised = async (...args) => supervise(runProcess(...args));
   let wd = null;
   // The same builder the adapter contract check uses, so no placeholder is ever sent.
   const writerArgs = (values) => {
@@ -384,7 +393,7 @@ export async function runItem({
         workdir: wd,
         baseSha: item.baseSha,
         headSha: start.head,
-        writerProfile,
+        writerProfile: pinnedProfile,
         status: Status.RUNNING,
         lastFailures: failures,
         ...(repro ? { repro } : {}),
@@ -454,33 +463,45 @@ export async function runItem({
       let writerMemory;
       let w;
       try {
-        w = await supervised(
-          adapter.command,
-          writerArgs({
-            briefFile,
-            workdir: wd,
-            profile: writerProfile ?? item.writer.profile ?? '',
-          }),
-          {
-            cwd: wd,
-            env: buildEnv(
-              env,
+        w = adapter.launcher
+          ? await supervise(
+              runAgyWriter({
+                runAgy,
+                user: pinnedProfile,
+                prompt: fs.readFileSync(briefFile, 'utf8'),
+                cwd: wd,
+                attempt,
+                deadlineAt: deadline,
+                onLaunch: launchHooks('WRITER').onLaunch,
+              })
+            )
+          : await supervised(
+              adapter.command,
+              writerArgs({
+                briefFile,
+                workdir: wd,
+                profile: writerProfile ?? item.writer.profile ?? '',
+              }),
               {
-                ...(adapter.env ?? {}),
-                FACTORY_ITEM_ID: item.id,
-                FACTORY_ALLOWED_PATHS: JSON.stringify(item.allowedPaths),
-              },
-              profile?.directory
-            ),
-            timeoutMs: writerTimeout,
-            logFile: writerLog,
-            stdoutMaxBytes: adapter.usageParser === 'codex-jsonl' ? MAX_LOG_BYTES : undefined,
-            // Persist the job host's identity as soon as it exists, so a restart
-            // can see a host that is still alive and keep the claim.
-            ...launchHooks('WRITER'),
-            stdinText: adapter.briefOnStdin ? fs.readFileSync(briefFile, 'utf8') : undefined,
-          }
-        );
+                cwd: wd,
+                env: buildEnv(
+                  env,
+                  {
+                    ...(adapter.env ?? {}),
+                    FACTORY_ITEM_ID: item.id,
+                    FACTORY_ALLOWED_PATHS: JSON.stringify(item.allowedPaths),
+                  },
+                  profile?.directory
+                ),
+                timeoutMs: writerTimeout,
+                logFile: writerLog,
+                stdoutMaxBytes: adapter.usageParser === 'codex-jsonl' ? MAX_LOG_BYTES : undefined,
+                // Persist the job host's identity as soon as it exists, so a restart
+                // can see a host that is still alive and keep the claim.
+                ...launchHooks('WRITER'),
+                stdinText: adapter.briefOnStdin ? fs.readFileSync(briefFile, 'utf8') : undefined,
+              }
+            );
       } finally {
         // Stop sampling even when the launch throws, or the timer keeps the process alive.
         writerMemory = stopSampling();
@@ -522,6 +543,17 @@ export async function runItem({
           status: Status.BLOCKED_STOP_UNVERIFIED,
           failures: [`writer stop not proven (${w.error ?? 'processes remain'})`],
         };
+        appendJsonl(telemetryFile, {
+          ...record,
+          roundWallMs: Date.now() - roundStarted,
+          status: result.status,
+        });
+        break;
+      }
+      if (adapter.launcher) {
+        // The launcher refused before the start. A repair round cannot fix that.
+        const status = w.deadlinePassed ? Status.BLOCKED_DEADLINE : Status.BLOCKED_ISOLATION;
+        result = { status, failures: ['AGY launcher: ' + w.error] };
         appendJsonl(telemetryFile, {
           ...record,
           roundWallMs: Date.now() - roundStarted,
@@ -657,7 +689,7 @@ export async function runItem({
       workdir: wd,
       baseSha: item.baseSha,
       headSha: wd ? treeState(wd).head : null,
-      writerProfile,
+      writerProfile: pinnedProfile,
       itemWallMs: Date.now() - itemStarted,
       ...result,
       ...(repro ? { repro } : {}),

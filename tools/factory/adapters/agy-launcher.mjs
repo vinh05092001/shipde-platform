@@ -24,6 +24,9 @@ export const factoryTaskName = (user) => FACTORY_TASK_FOLDER + 'ShipDe-Factory-'
 const POLL_MS = 1000;
 // How long past the job's own timeout the worker may take to write its result.
 const RESULT_GRACE_MS = 90_000;
+// The longest one scheduler call may take. A call cut off here may still have worked.
+const SCHEDULER_MS = 10_000;
+export const MAX_TIMEOUT_SEC = 14_400;
 
 function writeJsonAtomic(file, value) {
   const tmp = file + '.' + randomBytes(8).toString('hex') + '.tmp';
@@ -45,6 +48,7 @@ function runSchtasks(args) {
   const r = spawnSync(exe, args, {
     encoding: 'utf8',
     windowsHide: true,
+    timeout: SCHEDULER_MS,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   return { status: r.status };
@@ -53,8 +57,14 @@ function runSchtasks(args) {
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
+ * `deadlineAt` is the caller's absolute limit on the `now` clock. The job gets
+ * at most `timeoutSec`, less when the deadline is nearer, and the wait for its
+ * result ends early enough to end the task. Too little time left before the
+ * start is a refusal with `deadlinePassed`.
+ *
  * @returns {Promise<{ launched: boolean, jobId?: string, exitCode: number|null, timedOut: boolean,
- *   stoppedVerified: boolean, claimKept?: boolean, state?: string, stdoutTail?: string, error?: string }>}
+ *   stoppedVerified: boolean, claimKept?: boolean, state?: string, stdoutTail?: string, error?: string,
+ *   deadlinePassed?: boolean }>}
  */
 export async function runAgyJob({
   user,
@@ -63,6 +73,7 @@ export async function runAgyJob({
   model = '',
   timeoutSec,
   attempt = 1,
+  deadlineAt = Infinity,
   root = pilotRoot(),
   checkDirs = checkPilotDirs,
   schtasks = runSchtasks,
@@ -77,8 +88,11 @@ export async function runAgyJob({
     stoppedVerified: true,
     error,
   });
+  const late = () => ({ ...refused('not enough time left to start'), deadlinePassed: true });
+  if (typeof deadlineAt !== 'number' || Number.isNaN(deadlineAt))
+    return refused('deadlineAt must be a time');
   if (!AGY_USERS.includes(user)) return refused('unknown agy user');
-  if (!Number.isInteger(timeoutSec) || timeoutSec < 1 || timeoutSec > 14400)
+  if (!Number.isInteger(timeoutSec) || timeoutSec < 1 || timeoutSec > MAX_TIMEOUT_SEC)
     return refused('timeoutSec must be 1 to 14400');
   if (!Number.isInteger(attempt) || attempt < 1)
     return refused('attempt must be a positive integer');
@@ -86,6 +100,10 @@ export async function runAgyJob({
   if (!path.isAbsolute(String(cwd ?? ''))) return refused('cwd must be absolute');
   const dir = checkDirs({ root }).find((r) => r.user === user);
   if (!dir?.ok) return refused('pilot directory: ' + (dir?.reason ?? 'not checked'));
+
+  // Counted after the directory check, which can be slow.
+  const jobSec = Math.min(timeoutSec, Math.floor((deadlineAt - now() - graceMs) / 1000));
+  if (jobSec < 1) return late();
 
   const box = path.join(root, user);
   const claimDir = path.join(box, 'claim');
@@ -108,7 +126,7 @@ export async function runAgyJob({
       cwd,
       prompt,
       model,
-      timeoutSec,
+      timeoutSec: jobSec,
     });
     writeJsonAtomic(path.join(claimDir, 'claim.json'), {
       jobId,
@@ -119,6 +137,12 @@ export async function runAgyJob({
     // The task was never asked to start, so nothing can run under this claim.
     fs.rmSync(claimDir, { recursive: true, force: true });
     return refused('cannot write the job');
+  }
+  // The job already names its time, so check that it still fits, with the
+  // start and end calls. Nothing was asked to start, so the claim can go.
+  if (now() + jobSec * 1000 + 2 * SCHEDULER_MS > deadlineAt) {
+    fs.rmSync(claimDir, { recursive: true, force: true });
+    return late();
   }
   if (schtasks(['/Run', '/TN', factoryTaskName(user)]).status !== 0) {
     // An error here does not prove the task did not start, so this is reported
@@ -137,7 +161,8 @@ export async function runAgyJob({
   }
 
   const resultFile = path.join(jobDir, 'result.json');
-  const deadline = now() + timeoutSec * 1000 + graceMs;
+  // Leaves room to end the task before the caller's deadline.
+  const deadline = Math.min(now() + jobSec * 1000 + graceMs, deadlineAt - SCHEDULER_MS);
   let result = null;
   while (now() < deadline) {
     const r = readJsonOrNull(resultFile);
@@ -145,7 +170,7 @@ export async function runAgyJob({
       result = r;
       break;
     }
-    await wait(POLL_MS);
+    await wait(Math.min(POLL_MS, deadline - now()));
   }
   if (!result) schtasks(['/End', '/TN', factoryTaskName(user)]);
 
