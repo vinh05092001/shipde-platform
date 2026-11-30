@@ -1,7 +1,8 @@
 <#
   One-time setup of the factory AGY pool. The operator runs it in an elevated
-  PowerShell; no agent runs it. For each agy01..agy07 it asks for that user's
-  Windows password (used only to register the task, never written anywhere).
+  PowerShell; no agent runs it. For each worker in -Users (never agy08, the
+  coordinator) it asks for that user's Windows password (used only to register
+  the task, never written anywhere).
 
   - Copies agy-worker.ps1 and job-host.ps1 to ShipDeFactoryAgy in Program Files, a
     folder only SYSTEM and Administrators can change (Users may read and run). It is
@@ -17,7 +18,7 @@
 #>
 param(
   [Parameter(Mandatory)][string]$WorkRoot,
-  [string[]]$Users = @('agy01', 'agy02', 'agy03', 'agy04', 'agy05', 'agy06', 'agy07')
+  [string[]]$Users = @('agy01', 'agy02', 'agy03', 'agy04', 'agy05', 'agy06', 'agy07', 'agy09', 'agy10')
 )
 $ErrorActionPreference = 'Stop'
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
@@ -95,7 +96,7 @@ Install-Protected $bin @((Join-Path $PSScriptRoot 'agy-worker.ps1'), (Join-Path 
 
 $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 foreach ($user in $Users) {
-  if ($user -notmatch '^agy0[1-7]$') { throw "Unexpected user $user" }
+  if ($user -notmatch '^agy(?:0[1-79]|10)$') { throw "Unexpected user $user" }
   if (-not (Test-Path -LiteralPath (Join-Path $root $user) -PathType Container)) { throw "Missing $root\$user" }
   $cred = Get-Credential -UserName "$env:COMPUTERNAME\$user" -Message "Windows password for $user"
   $action = New-ScheduledTaskAction -Execute $powershell `

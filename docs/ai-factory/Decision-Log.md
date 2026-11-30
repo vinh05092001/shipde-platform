@@ -79,3 +79,17 @@ Recorded from the relay, in four points:
 Points 3 and 4 are recorded here and not implemented yet.
 
 A disposable proof on 2026-11-30 (no model call, synthetic credentials) supports point 2. With only that non-inheriting read on a pool root, the elevated sandbox ran and wrote in its workspace, and it could not read the profile's `auth.json`. It did not add an inheriting entry back.
+
+## 2026-12-01 00:56 (+07) · agy09 and agy10 become workers, agy08 stays coordinator
+
+Source: the operator's direct answers in Claude's session.
+
+- 00:51:22 (+07): "thêm vào.". Claude had asked four questions: whether to add agy09 and agy10 as workers, keep agy08 as coordinator and change D4 and this log; whether to do that in #696 or in a separate PR; whether to merge #696; and whether to change `job-host.ps1`. The answer does not name a question. Claude read it as yes to the first, done in #696, and told the operator. Nothing was edited on that reading.
+- 00:56:20 (+07): Claude asked again where to do it. The question said that agy08 still coordinates. The operator chose "PR riêng, TASK-AI-261 (Recommended)". That option said the operator agrees to create TASK-AI-261, that work starts from `main` after #696 merges, and that the PR changes D4 and this log.
+- In the same reply, for merging #696 at exact head `7f77df46`, the operator chose "Duyệt, tôi tự merge". That option left out deployment and AGY pilots.
+
+Relays, not the operator's words: AGY 08 relayed an instruction at 00:22 to add the two workers (message `1796059403558-94f084`; Codex message `1796059415009-75aa7d`). It later relayed keeping #696 at its reviewed head and using TASK-AI-261 (messages `1796061118755-909923` and `1796061163051-510134`, as reported by Codex).
+
+#696 was merged at 01:03:42 (+07) as `0bafd976`, with the same content as `7f77df46`. Codex reported that it did the merge because the operator asked it to directly (message `1796061828870-b8b32b`). Claude did not see that request.
+
+Recorded: the AGY workers are agy01 to agy07, agy09 and agy10. agy08 is the coordinator and never a worker. The rest of D4 is unchanged. The `agy` adapter stays `verified: false`. These answers do not approve merging TASK-AI-261, deployment, an AGY pilot or the `job-host.ps1` change.

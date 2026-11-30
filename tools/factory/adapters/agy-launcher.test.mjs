@@ -195,9 +195,9 @@ const powershell = () =>
     'powershell.exe'
   );
 // The real worker and Job Object host, with a stand-in AGY.
-function runWorker({ root, workRoot, mode = 'ok' }) {
+function runWorker({ root, workRoot, mode = 'ok', name = 'agy01' }) {
   const args = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', WORKER];
-  args.push('-Name', 'agy01', '-Root', root, '-WorkRoot', workRoot, '-JobHost', JOB_HOST);
+  args.push('-Name', name, '-Root', root, '-WorkRoot', workRoot, '-JobHost', JOB_HOST);
   args.push('-AgyExe', process.execPath, '-AgyPrefix', FAKE_AGY);
   // The worker clears AGY's memory under USERPROFILE: never the real one in a test.
   const env = { ...process.env, FAKE_AGY_MODE: mode, USERPROFILE: path.join(root, 'profile') };
@@ -220,6 +220,19 @@ function workDirs(root) {
   fs.mkdirSync(cwd, { recursive: true });
   return { workRoot, cwd };
 }
+
+test('the worker accepts agy09 and agy10, and never agy08', windows, (t) => {
+  const { root } = pilot(t);
+  const { workRoot } = workDirs(root);
+  // No claim exists, so an accepted name exits with code 2 and runs nothing.
+  for (const name of ['agy09', 'agy10'])
+    assert.equal(runWorker({ root, workRoot, name }).status, 2, name);
+  for (const name of ['agy08', 'agy00', 'agy010', 'agy11']) {
+    const r = runWorker({ root, workRoot, name });
+    assert.equal(r.status, 1, name);
+    assert.match(r.stderr, /ParameterArgumentValidationError/, name);
+  }
+});
 
 test('the worker runs a claimed job once, inside a Job Object', windows, (t) => {
   const p = pilot(t);

@@ -11,7 +11,7 @@ const LAUNCHER = 'agy-pool';
 export function launcherProblem(adapter, item) {
   if (adapter.launcher !== LAUNCHER) return `unknown launcher ${adapter.launcher}`;
   if (!AGY_USERS.includes(item.writer.profile))
-    return 'writer.profile must name one agy user, agy01 to agy07';
+    return 'writer.profile must name one agy worker: ' + AGY_USERS.join(', ');
   return null;
 }
 

@@ -20,7 +20,8 @@ function setup(t) {
     dirs[name] = path.join(root, name);
     fs.mkdirSync(dirs[name]);
   }
-  for (const user of ['agy01', 'agy02']) fs.mkdirSync(path.join(dirs.pilot, user));
+  for (const user of ['agy01', 'agy02', 'agy09', 'agy10'])
+    fs.mkdirSync(path.join(dirs.pilot, user));
   const git = (...args) => execFileSync('git', args, { cwd: dirs.repo, encoding: 'utf8' }).trim();
   git('init', '-q', '-b', 'main');
   git('config', 'user.email', 'factory-test@example.invalid');
@@ -47,7 +48,7 @@ function launcher(s, { onRun = () => {}, status = 0, aclMs = 0, writeMs = 0, ste
       root: s.pilot,
       checkDirs: () => {
         clock += aclMs;
-        return ['agy01', 'agy02'].map((user) => ({ user, ok: true }));
+        return ['agy01', 'agy02', 'agy09', 'agy10'].map((user) => ({ user, ok: true }));
       },
       now: () =>
         clock + (fs.existsSync(path.join(s.pilot, job.user, 'claim', 'claim.json')) ? writeMs : 0),
@@ -192,8 +193,8 @@ test('a launch refused before the start ends the run, frees the claims and pins 
 test('nothing launches without a named agy user, a known launcher or verification', async (t) => {
   const never = () => assert.fail('must not launch');
   for (const [overrides, adapter, reason] of [
-    [{ writer: { adapter: 'agy' } }, AGY, /agy01 to agy07/],
-    [{ writer: { adapter: 'agy', profile: 'agy08' } }, AGY, /agy01 to agy07/],
+    [{ writer: { adapter: 'agy' } }, AGY, /must name one agy worker/],
+    [{ writer: { adapter: 'agy', profile: 'agy08' } }, AGY, /must name one agy worker/],
     [{}, { ...AGY, launcher: 'other' }, /unknown launcher other/],
     [{}, { ...AGY, verified: false }, /has not been verified/],
     [{ risk: 'L3' }, AGY, /needs a top-tier writer/],
@@ -203,6 +204,21 @@ test('nothing launches without a named agy user, a known launcher or verificatio
     assert.equal(result.status, Status.BLOCKED_INVALID);
     assert.match(result.reasons.join(' '), reason);
     assert.equal(fs.existsSync(path.join(s.repo, '.factory')), false);
+  }
+});
+
+test('agy09 and agy10 launch as their own users and keep the claims', async (t) => {
+  for (const user of ['agy09', 'agy10']) {
+    const s = setup(t);
+    const fake = launcher(s, { onRun: answerOk });
+    const result = await run(s, fake.runAgy, { writer: { adapter: 'agy', profile: user } });
+    assert.equal(result.status, Status.BLOCKED_STOP_UNVERIFIED, user);
+    assert.deepEqual(
+      fake.calls.map((job) => job.user),
+      [user]
+    );
+    assert.deepEqual(held(s), [true, true], user);
+    assert.equal(readCheckpoint(s.repo, ID).writerProfile, user);
   }
 });
 

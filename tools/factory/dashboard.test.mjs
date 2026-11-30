@@ -5,7 +5,13 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { clipStyled, collectDashboard, frameUpdate, renderDashboard } from './dashboard.mjs';
+import {
+  clipStyled,
+  collectDashboard,
+  frameUpdate,
+  readinessProbes,
+  renderDashboard,
+} from './dashboard.mjs';
 
 const script = fileURLToPath(new URL('./dashboard.mjs', import.meta.url));
 const quotaWriter = fileURLToPath(new URL('./statusline-quota-writer.mjs', import.meta.url));
@@ -240,15 +246,20 @@ test('account windows distinguish clean no activity from unavailable counts and 
   for (const line of lines) assert.deepEqual(separators(line), separators(lines[0]));
 });
 
-test('the account view shows all ten AGY tasks without extending factory eligibility', async (t) => {
+test('the account view shows all ten AGY accounts, and only their own check makes a worker READY', async (t) => {
   const { root } = fixture(t);
   const data = await collectDashboard({
     repoRoot: root,
     home: root,
     now,
     probes: {
-      agy01: 'READY',
-      agy08: 'READY',
+      ...readinessProbes(
+        [
+          'agy01 READY (ACL only)',
+          'agy08 READY (ACL only)',
+          'agy10 BLOCKED_ISOLATION unexpected entry',
+        ].join('\r\n')
+      ),
       'task:agy01': 'TASK_READY',
       'task:agy08': 'TASK_READY',
       'task:agy09': 'TASK_RUNNING',
@@ -256,16 +267,22 @@ test('the account view shows all ten AGY tasks without extending factory eligibi
     },
   });
   const rows = data.accounts.filter(({ id }) => id.startsWith('agy'));
-  assert.equal(rows.length, 10);
+  assert.deepEqual(
+    rows.map(({ id }) => id),
+    Array.from({ length: 10 }, (_, i) => 'agy' + String(i + 1).padStart(2, '0'))
+  );
+  assert.equal(rows[0].status, 'READY');
+  // agy09 has a running task but no check result, so it is not READY.
   assert.deepEqual(
     rows.slice(-3).map(({ status, task }) => [status, task]),
     [
       ['COORDINATOR', 'TASK_READY'],
-      ['MONITOR_ONLY', 'TASK_RUNNING'],
-      ['MONITOR_ONLY', 'TASK_READY'],
+      ['-', 'TASK_RUNNING'],
+      ['BLOCKED_ISOLATION', 'TASK_READY'],
     ]
   );
   assert.match(renderDashboard(data, 1), /agy10.*TASK_READY/);
+  assert.deepEqual(readinessProbes('agy08 READY\nagy09 READY\nagy11 READY'), { agy09: 'READY' });
 });
 
 test('refresh redraws only changed lines and clears rows removed from the viewport', () => {

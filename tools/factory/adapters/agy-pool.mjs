@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Read-only check of the AGY pilot directories the operator provisioned under
-// %ProgramData%\ShipDeFactoryPilot\agy01..agy07. AGY signs in per Windows
-// user, so each directory belongs to one agyNN user. The rule is exact: the
+// %ProgramData%\ShipDeFactoryPilot, one per worker in AGY_USERS. AGY signs in per
+// Windows user, so each directory belongs to one agyNN user. The rule is exact: the
 // directory is owned by the current user, does not inherit, and grants only
 // SYSTEM, Administrators and the current user full control and its own agyNN
 // user Modify. Anything else, or an unreadable ACL, fails closed.
@@ -15,7 +15,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { systemTool } from '../logs.mjs';
 
-export const AGY_USERS = [1, 2, 3, 4, 5, 6, 7].map((n) => 'agy0' + n);
+// The AGY workers. agy08 is the coordinator and never takes a job. The patterns
+// in agy-worker.ps1 and deploy-agy-pool.ps1 must name the same users.
+export const AGY_USERS = ['01', '02', '03', '04', '05', '06', '07', '09', '10'].map(
+  (n) => 'agy' + n
+);
 const SYSTEM_SID = 'S-1-5-18';
 const ADMINISTRATORS_SID = 'S-1-5-32-544';
 const POWERSHELL = ['WindowsPowerShell', 'v1.0', 'powershell.exe'];

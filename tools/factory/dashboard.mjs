@@ -9,7 +9,7 @@ import { AGY_USERS } from './adapters/agy-pool.mjs';
 import { factoryRecord, label, localDate, summarize } from './usage-summary.mjs';
 import { WORK_ITEM_ID } from './workitem.mjs';
 
-const agyAccounts = [...AGY_USERS, 'agy08', 'agy09', 'agy10'];
+const agyAccounts = [...AGY_USERS, 'agy08'].sort();
 const accounts = [
   'codex-main',
   ...Array.from({ length: 5 }, (_, i) => 'codex-' + (i + 1)),
@@ -308,7 +308,6 @@ export async function collectDashboard({
   const statuses = await probes;
   for (const row of Object.values(rows)) {
     if (row.id === 'agy08') row.status = 'COORDINATOR';
-    else if (row.id === 'agy09' || row.id === 'agy10') row.status = 'MONITOR_ONLY';
     else if (!quotaBlock(row.status)) row.status = statuses[row.id] ?? '-';
     if (agyAccounts.includes(row.id)) row.task = statuses['task:' + row.id];
     const source = coverage[row.id === 'codex-main' ? 'codex' : row.id];
@@ -360,7 +359,7 @@ const partial = (gap) => 'PARTIAL (' + gap + ')';
 
 function cellColor(cell) {
   if (cell === '-') return 90;
-  if (['COORDINATOR', 'MONITOR_ONLY', 'TASK_RUNNING'].includes(cell)) return 36;
+  if (['COORDINATOR', 'TASK_RUNNING'].includes(cell)) return 36;
   if (
     ['LOGGED_IN', 'READY', 'TASK_READY', 'VERIFIED', 'VERIFIED_LOCAL', 'VERIFIED_PR'].includes(cell)
   )
@@ -497,7 +496,7 @@ export function renderDashboard(data, tab, { color = false, width = Infinity } =
         ...tableRows(compactAccountRows(data), true, true),
         'Quota used and reset in local time. STALE = reset passed. - = no data. UNKNOWN = read error.',
         'Token pairs: input/cache, then uncached/output. Rounded K/M/B. --once shows exact counts.',
-        'TASK_READY = Windows Scheduler. READY = Factory ACL only. agy08 coordinates; agy09/10 are monitored.'
+        'TASK_READY = Windows Scheduler. READY = Factory ACL only. agy08 coordinates.'
       );
       return lines.join('\n');
     }
@@ -549,7 +548,7 @@ export function renderDashboard(data, tab, { color = false, width = Infinity } =
         ]),
       ]),
       'STALE = reset passed. - = no data. UNKNOWN = read error.',
-      'TASK_READY = Windows Scheduler. READY = Factory ACL only. agy08 coordinates; agy09/10 are monitored.'
+      'TASK_READY = Windows Scheduler. READY = Factory ACL only. agy08 coordinates.'
     );
   } else if (tab === 2) {
     const columns = [
@@ -596,6 +595,18 @@ export function renderDashboard(data, tab, { color = false, width = Infinity } =
     if (!alerts.length) lines.push('No alerts in local receipts.');
   }
   return lines.join('\n');
+}
+
+export function readinessProbes(text) {
+  const probes = {};
+  for (const line of text.split(/\r?\n/)) {
+    const match =
+      /^(codex-[1-5]|agy(?:0[1-79]|10)) (LOGGED_IN|NOT_LOGGED_IN|READY|BLOCKED_ISOLATION)(?:\s|$)/.exec(
+        line
+      );
+    if (match) probes[match[1]] = match[2];
+  }
+  return probes;
 }
 
 async function probeAccounts(signal) {
@@ -668,13 +679,7 @@ async function probeAccounts(signal) {
       if (match) probes['task:' + match[1]] = match[2];
     }
   }
-  for (const line of ((pool.stdout ?? '') + '\n' + (agy.stdout ?? '')).split(/\r?\n/)) {
-    const match =
-      /^(codex-[1-5]|agy0[1-7]) (LOGGED_IN|NOT_LOGGED_IN|READY|BLOCKED_ISOLATION)(?:\s|$)/.exec(
-        line
-      );
-    if (match) probes[match[1]] = match[2];
-  }
+  Object.assign(probes, readinessProbes((pool.stdout ?? '') + '\n' + (agy.stdout ?? '')));
   const login = (codex.stdout ?? '') + '\n' + (codex.stderr ?? '');
   if (/^Logged in\b/m.test(login)) probes['codex-main'] = 'LOGGED_IN';
   if (/^Not logged in\b/m.test(login)) probes['codex-main'] = 'NOT_LOGGED_IN';
