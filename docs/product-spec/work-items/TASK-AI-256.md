@@ -34,8 +34,8 @@ adapter asks for the elevated sandbox. The operator's approval is quoted in the 
 
 ## WHERE (key files and lines)
 
-- `tools/factory/codex-pool-acl.mjs:27` reads the root ACL by SID.
-- `tools/factory/codex-pool-acl.mjs:69` judges it.
+- `tools/factory/codex-pool-acl.mjs:28` reads the root ACL by SID.
+- `tools/factory/codex-pool-acl.mjs:70` judges it; `:99` first requires a real directory.
 - `tools/factory/codex-profiles.mjs:12` checks the root, then the profile.
 - `tools/factory/adapters.json:35` passes the sandbox setting.
 

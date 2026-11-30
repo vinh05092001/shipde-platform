@@ -6,6 +6,7 @@
 // rights, fails closed. Each profile directory keeps the strict
 // operator-and-SYSTEM rule of makePrivateDir.
 import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
 import { systemTool } from './logs.mjs';
 
 const SYSTEM_SID = 'S-1-5-18';
@@ -94,4 +95,12 @@ export function judgePoolRootAcl(acl) {
   return { ok: true, reason: 'operator and SYSTEM, plus at most a non-inheriting sandbox read' };
 }
 
-export const checkPoolRoot = (dir, { read = readPoolRootAcl } = {}) => judgePoolRootAcl(read(dir));
+/** Get-Acl reads a junction's own ACL, not its target's, so only a real directory is judged. */
+export function checkPoolRoot(dir, { read = readPoolRootAcl } = {}) {
+  try {
+    if (!fs.lstatSync(dir).isDirectory()) return { ok: false, reason: 'not a real directory' };
+  } catch (err) {
+    return { ok: false, reason: err.code ?? 'cannot check the pool root' };
+  }
+  return judgePoolRootAcl(read(dir));
+}
