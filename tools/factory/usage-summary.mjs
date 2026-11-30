@@ -228,6 +228,8 @@ export async function summarize({
   sinceDate,
   home = os.homedir(),
   claudeRoot = path.join(home, '.claude', 'projects'),
+  repoRoot,
+  claudeConfigDir,
   factoryFiles = [],
   onRecord,
   onCodexQuota,
@@ -242,7 +244,18 @@ export async function summarize({
 
   // A response copied into a resumed or forked transcript counts once per source.
   const claudeSeen = new Set();
-  for (const file of jsonlFiles(claudeRoot, since, statusFor('claude'))) {
+  const claudeRoots = new Set(
+    [
+      claudeRoot,
+      repoRoot && path.join(repoRoot, '.claude', 'projects'),
+      claudeConfigDir && path.join(claudeConfigDir, 'projects'),
+    ]
+      .filter(Boolean)
+      .map((dir) => path.resolve(dir))
+  );
+  const claudeStatus = statusFor('claude');
+  const claudeFiles = [...claudeRoots].flatMap((dir) => jsonlFiles(dir, since, claudeStatus));
+  for (const file of claudeFiles) {
     await eachJson(
       file,
       '"usage"',
@@ -253,7 +266,7 @@ export async function summarize({
           else totals.add(r.date, 'claude', r.model, r.usage);
         }
       },
-      statusFor('claude')
+      claudeStatus
     );
   }
   for (const { label, dir } of codexHomes(home)) {
@@ -367,8 +380,14 @@ async function main(argv) {
   const start = new Date();
   start.setDate(start.getDate() - (days - 1));
   const sinceDate = localDate(start.toISOString());
-  const factoryFiles = [path.join(process.cwd(), '.factory', 'telemetry.jsonl')];
-  const { rows, sources } = await summarize({ sinceDate, factoryFiles });
+  const repoRoot = process.cwd();
+  const factoryFiles = [path.join(repoRoot, '.factory', 'telemetry.jsonl')];
+  const { rows, sources } = await summarize({
+    sinceDate,
+    factoryFiles,
+    repoRoot,
+    claudeConfigDir: process.env.CLAUDE_CONFIG_DIR,
+  });
   if (json)
     console.log(JSON.stringify({ since: sinceDate, note: OVERLAP_NOTE, sources, rows }, null, 2));
   else console.log([format(rows), '', OVERLAP_NOTE, ...collectionLines(sources)].join('\n'));

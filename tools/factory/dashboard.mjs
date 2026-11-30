@@ -208,6 +208,7 @@ function quotaText(window, now, bar = false, unreadable = false) {
 export async function collectDashboard({
   repoRoot = process.cwd(),
   home = os.homedir(),
+  claudeConfigDir,
   now = Date.now(),
   includeUsage = true,
   probes = {},
@@ -284,6 +285,8 @@ export async function collectDashboard({
   if (includeUsage) {
     const { sources } = await summarize({
       home,
+      repoRoot,
+      claudeConfigDir,
       sinceDate: localDate(new Date(weekStart).toISOString()),
       onRecord: (source, timestamp, usage, model) =>
         add(source === 'codex' ? 'codex-main' : source, Date.parse(timestamp), usage, model),
@@ -706,9 +709,11 @@ async function main(args) {
     return 2;
   }
   let tab = Number(values.tab ?? 1);
+  const claudeConfigDir = process.env.CLAUDE_CONFIG_DIR;
   if (values.once || !process.stdout.isTTY || !process.stdin.isTTY) {
     const probes = tab === 2 ? {} : probeAccounts();
-    console.log(renderDashboard(await collectDashboard({ probes, includeUsage: tab === 1 }), tab));
+    const data = await collectDashboard({ probes, claudeConfigDir, includeUsage: tab === 1 });
+    console.log(renderDashboard(data, tab));
     return 0;
   }
   const input = process.stdin;
@@ -775,6 +780,7 @@ async function main(args) {
           : probes;
       const snapshot = await collectDashboard({
         probes: currentProbes,
+        claudeConfigDir,
         includeUsage: activeTab === 1,
       });
       if (activeTab === tab) {

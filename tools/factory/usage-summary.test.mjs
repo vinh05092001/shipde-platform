@@ -189,7 +189,7 @@ test('the summary groups by date, source and model and labels Codex homes', asyn
 
 test('the CLI prints counts and labels only, never content, paths or account ids', () => {
   const home = makeHome();
-  const env = { ...process.env, USERPROFILE: home, HOME: home };
+  const env = { ...process.env, USERPROFILE: home, HOME: home, CLAUDE_CONFIG_DIR: '' };
   for (const args of [[], ['--json']]) {
     const r = spawnSync(
       process.execPath,
@@ -303,7 +303,7 @@ test('a damaged record before the end of a file makes the source incomplete and 
   assert.equal(sources.claude.corrupt, 1);
   assert.equal(sources.claude.inProgress, 0);
   const r = spawnSync(process.execPath, [path.join(HERE, 'usage-summary.mjs'), '--days', '366'], {
-    env: { ...process.env, USERPROFILE: home, HOME: home },
+    env: { ...process.env, USERPROFILE: home, HOME: home, CLAUDE_CONFIG_DIR: '' },
     cwd: home,
     encoding: 'utf8',
   });

@@ -76,6 +76,38 @@ test('accounts attribute exact local-day and rolling windows, deduping responses
   assert.ok(narrow.split('\n').every((line) => line.length <= 169));
 });
 
+test('Claude usage combines home, checkout and configured logs without counting copies', async (t) => {
+  const { root, write } = fixture(t);
+  const row = (id, input) =>
+    JSON.stringify({
+      type: 'assistant',
+      timestamp: iso(-1),
+      message: {
+        id,
+        model: 'claude-test',
+        usage: {
+          input_tokens: input,
+          cache_read_input_tokens: 0,
+          cache_creation_input_tokens: 0,
+          output_tokens: 2,
+        },
+      },
+    });
+  write('home/.claude/projects/history/a.jsonl', row('duplicate', 10));
+  write('checkout/.claude/projects/project/b.jsonl', row('local', 20));
+  write('config/projects/configured/c.jsonl', [row('duplicate', 10), row('new', 30)].join('\n'));
+  const data = await collectDashboard({
+    repoRoot: path.join(root, 'checkout'),
+    home: path.join(root, 'home'),
+    claudeConfigDir: path.join(root, 'config'),
+    now,
+  });
+  const claude = data.accounts.find((entry) => entry.id === 'claude');
+  assert.equal(claude.rolling.input, 60);
+  assert.equal(claude.today.input, 60);
+  assert.equal(claude.rolling.output, 6);
+});
+
 test('items sum distinct rounds across attempts and prefer a matching checkpoint', async (t) => {
   const { root, write } = fixture(t);
   const row = {
