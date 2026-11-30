@@ -25,7 +25,7 @@ import { fillArgs, materializeArgs } from './model-choice.mjs';
 import { resolveRepro, runRepro } from './repro.mjs';
 import { reviewAndStage } from './staged-publication.mjs';
 import { runAgyJob } from './adapters/agy-launcher.mjs';
-import { launcherGraceMs, launcherProblem, runAgyWriter } from './adapters/agy-writer.mjs';
+import { launcherProblem, runAgyWriter } from './adapters/agy-writer.mjs';
 
 // Risk levels that need the top model tier (POLICY.md, D6).
 const TOP_TIER_RISKS = new Set(['L3', 'L4']);
@@ -446,7 +446,7 @@ export async function runItem({
           break;
         }
       }
-      const writerTimeout = remainingMs() - launcherGraceMs(adapter);
+      const writerTimeout = remainingMs();
       if (writerTimeout <= 0) {
         result = { status: Status.BLOCKED_DEADLINE, failures: ['ITEM_DEADLINE: budget spent'] };
         break;
@@ -471,7 +471,7 @@ export async function runItem({
                 prompt: fs.readFileSync(briefFile, 'utf8'),
                 cwd: wd,
                 attempt,
-                timeoutMs: writerTimeout,
+                deadlineAt: deadline,
                 onLaunch: launchHooks('WRITER').onLaunch,
               })
             )
@@ -552,7 +552,8 @@ export async function runItem({
       }
       if (adapter.launcher) {
         // The launcher refused before the start. A repair round cannot fix that.
-        result = { status: Status.BLOCKED_ISOLATION, failures: ['AGY launcher: ' + w.error] };
+        const status = w.deadlinePassed ? Status.BLOCKED_DEADLINE : Status.BLOCKED_ISOLATION;
+        result = { status, failures: ['AGY launcher: ' + w.error] };
         appendJsonl(telemetryFile, {
           ...record,
           roundWallMs: Date.now() - roundStarted,

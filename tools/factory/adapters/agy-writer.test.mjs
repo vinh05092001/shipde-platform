@@ -33,30 +33,40 @@ function setup(t) {
   return { ...dirs, baseSha: git('rev-parse', 'HEAD') };
 }
 
-// The real launcher with a stand-in scheduler and clock.
-function launcher(s, { onRun = () => {}, status = 0 } = {}) {
+// The real launcher with a stand-in scheduler and clock. It shares the runner's
+// clock at the start; aclMs and writeMs are how long those steps take.
+function launcher(s, { onRun = () => {}, status = 0, aclMs = 0, writeMs = 0, step = 60_000 } = {}) {
   const calls = [];
-  let clock = 0;
+  const tasks = [];
+  const start = Date.now();
+  let clock = start;
   const runAgy = (job) => {
     calls.push(job);
     return runAgyJob({
       ...job,
       root: s.pilot,
-      checkDirs: () => ['agy01', 'agy02'].map((user) => ({ user, ok: true })),
-      now: () => clock,
-      wait: async () => {
-        clock += 60_000;
+      checkDirs: () => {
+        clock += aclMs;
+        return ['agy01', 'agy02'].map((user) => ({ user, ok: true }));
+      },
+      now: () =>
+        clock + (fs.existsSync(path.join(s.pilot, job.user, 'claim', 'claim.json')) ? writeMs : 0),
+      wait: async (ms) => {
+        clock += Math.max(ms, step);
       },
       schtasks: (args) => {
+        tasks.push([args[0], clock - start]);
         if (args[0] !== '/Run') return { status: 0 };
         const box = path.join(s.pilot, job.user);
         const { jobId } = JSON.parse(fs.readFileSync(path.join(box, 'claim', 'claim.json')));
-        onRun({ jobId, attempt: job.attempt, jobDir: path.join(box, 'jobs', jobId) });
+        const jobDir = path.join(box, 'jobs', jobId);
+        const { timeoutSec } = JSON.parse(fs.readFileSync(path.join(jobDir, 'job.json')));
+        onRun({ jobId, attempt: job.attempt, jobDir, timeoutSec });
         return { status };
       },
     });
   };
-  return { calls, runAgy };
+  return { calls, tasks, runAgy };
 }
 
 const answerOk = ({ jobId, attempt, jobDir }) =>
@@ -104,10 +114,12 @@ test('a requested AGY start keeps every claim, whatever comes back', async (t) =
   ]) {
     const s = setup(t);
     let atStart;
+    let timeoutSec;
     const fake = launcher(s, {
       ...options,
       onRun: (job) => {
         atStart = readCheckpoint(s.repo, ID);
+        timeoutSec = job.timeoutSec;
         options.onRun?.(job);
       },
     });
@@ -134,7 +146,7 @@ test('a requested AGY start keeps every claim, whatever comes back', async (t) =
     assert.deepEqual([job.user, job.cwd, job.attempt], ['agy01', s.repo, 1], name);
     assert.match(job.prompt, /Work item FEAT-TEST-01/, name);
     // The launcher's own wait for a result also fits in the item's budget.
-    assert.ok(job.timeoutSec > 14_000 && job.timeoutSec <= 14_310, name);
+    assert.ok(timeoutSec > 14_000 && timeoutSec <= 14_310, name);
   }
 });
 
@@ -177,7 +189,7 @@ test('a launch refused before the start ends the run, frees the claims and pins 
   assert.deepEqual(held(s), [false, false]);
 });
 
-test('nothing launches without a named agy user, a known launcher, verification or time', async (t) => {
+test('nothing launches without a named agy user, a known launcher or verification', async (t) => {
   const never = () => assert.fail('must not launch');
   for (const [overrides, adapter, reason] of [
     [{ writer: { adapter: 'agy' } }, AGY, /agy01 to agy07/],
@@ -192,8 +204,44 @@ test('nothing launches without a named agy user, a known launcher, verification 
     assert.match(result.reasons.join(' '), reason);
     assert.equal(fs.existsSync(path.join(s.repo, '.factory')), false);
   }
+});
+
+test('the item deadline holds through the launch', async (t) => {
+  const minutes = (wallMinutes) => ({ budget: { wallMinutes, repairRounds: 2 } });
+  // Too little time from the start, after the ACL check, or after the job is written.
+  for (const [wallMinutes, slow] of [
+    [1, {}],
+    [2, { aclMs: 125_000 }],
+    [2, { writeMs: 125_000 }],
+    // AGY would fit here, but the start and end calls would not.
+    [2, { writeMs: 75_000 }],
+  ]) {
+    const s = setup(t);
+    const fake = launcher(s, slow);
+    const result = await run(s, fake.runAgy, minutes(wallMinutes));
+    assert.deepEqual(fake.tasks, [], JSON.stringify(slow));
+    assert.equal(result.status, Status.BLOCKED_DEADLINE);
+    assert.deepEqual(held(s), [false, false]);
+    assert.equal(fs.existsSync(path.join(s.pilot, 'agy01', 'claim')), false);
+  }
+
+  // A slow check shortens AGY's time, and the wait leaves room to end the task.
   const s = setup(t);
-  const short = await run(s, never, { budget: { wallMinutes: 1, repairRounds: 0 } });
-  assert.equal(short.status, Status.BLOCKED_DEADLINE);
-  assert.deepEqual(held(s), [false, false]);
+  let timeoutSec;
+  const fake = launcher(s, {
+    aclMs: 10_000,
+    step: 0,
+    onRun: (job) => {
+      timeoutSec = job.timeoutSec;
+    },
+  });
+  const result = await run(s, fake.runAgy, minutes(2));
+  assert.equal(result.status, Status.BLOCKED_STOP_UNVERIFIED);
+  assert.deepEqual(held(s), [true, true]);
+  assert.ok(timeoutSec >= 15 && timeoutSec <= 22, String(timeoutSec));
+  assert.deepEqual(
+    fake.tasks.map(([name]) => name),
+    ['/Run', '/End']
+  );
+  assert.ok(fake.tasks[1][1] <= 112_000, String(fake.tasks[1][1]));
 });

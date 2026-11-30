@@ -2,13 +2,10 @@
 // user's scheduled task, so no local job host can prove that it stopped. The
 // launch record therefore has no proof files: state.mjs never reads it as
 // stopped, and the runner keeps the item and the writer slot claimed.
-import { RESULT_GRACE_MS } from './agy-launcher.mjs';
+import { MAX_TIMEOUT_SEC } from './agy-launcher.mjs';
 import { AGY_USERS } from './agy-pool.mjs';
 
 const LAUNCHER = 'agy-pool';
-
-/** Time kept back from the item's budget for the launcher's wait for a result. */
-export const launcherGraceMs = (adapter) => (adapter.launcher ? RESULT_GRACE_MS : 0);
 
 /** Why a launcher adapter cannot run this item, or null. */
 export function launcherProblem(adapter, item) {
@@ -19,12 +16,20 @@ export function launcherProblem(adapter, item) {
 }
 
 /** Run one AGY job and report it in the shape the runner reads. */
-export async function runAgyWriter({ runAgy, user, prompt, cwd, attempt, timeoutMs, onLaunch }) {
+export async function runAgyWriter({ runAgy, user, prompt, cwd, attempt, deadlineAt, onLaunch }) {
   const launch = { launcher: LAUNCHER, user, attempt };
   // Recorded before the start, so a crash at any later point keeps the claims.
   onLaunch(launch);
   const startedAt = Date.now();
-  const r = await runAgy({ user, prompt, cwd, attempt, timeoutSec: Math.ceil(timeoutMs / 1000) });
+  // The launcher cuts the time to what the item's deadline leaves.
+  const r = await runAgy({
+    user,
+    prompt,
+    cwd,
+    attempt,
+    deadlineAt,
+    timeoutSec: MAX_TIMEOUT_SEC,
+  });
   const launched = r.launched !== false;
   if (launched) onLaunch({ ...launch, jobId: r.jobId });
   return {
