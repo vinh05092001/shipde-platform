@@ -7,7 +7,7 @@
 | Work Item ID | `TASK-AI-253` |
 | Status | `READY_FOR_CODEX` |
 | Delivery order | 373 |
-| Base | `b23060bd5059c6bca1c1dc5d2d73b153a456ce16` (TASK-AI-250) |
+| Base | `34649d9df593d2ee27d22fd51263c532b976f5aa` (TASK-AI-255) |
 | Assigned author | Codex |
 | Reviewer | Claude or AGY 08, independent, exact head |
 | Branch | `feat/task-ai-253-staged-runner` |

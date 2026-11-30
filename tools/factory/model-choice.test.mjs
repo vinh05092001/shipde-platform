@@ -66,3 +66,37 @@ test('argv is never built with a model or effort placeholder left in it', () => 
   // An adapter without placeholders is passed through unchanged.
   assert.deepEqual(materializeArgs('x', { args: ['exec'] }, {}).args, ['exec']);
 });
+
+test('the top step is the strongest model and no risk level asks for more than a higher one', () => {
+  const tiers = read('model-tiers.json');
+  const efforts = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
+  for (const [name, entry] of Object.entries(tiers.adapters)) {
+    const strength = entry.strength;
+    assert.ok(
+      Array.isArray(strength) && strength.length > 0,
+      name + ' lists no model strength order'
+    );
+    const rank = (model) => strength.indexOf(model);
+    assert.equal(
+      rank(entry.top.model),
+      strength.length - 1,
+      name + ' top is not its strongest model'
+    );
+    const levels = ['L1', 'L2', 'L3', 'L4'].map((risk) => entry.risks[risk]);
+    for (const step of levels)
+      assert.notEqual(rank(step.model), -1, name + ' ' + step.model + ' has no rank');
+    for (let i = 1; i < levels.length; i += 1) {
+      const lower = levels[i - 1];
+      const higher = levels[i];
+      assert.ok(
+        rank(lower.model) <= rank(higher.model),
+        name + ' a lower risk asks for a stronger model'
+      );
+      if (lower.model === higher.model)
+        assert.ok(
+          efforts.indexOf(lower.effort) <= efforts.indexOf(higher.effort),
+          name + ' effort goes down'
+        );
+    }
+  }
+});
