@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
+  AGY_USERS,
   checkPilotDirs,
   isRealDirectory,
   judgePilotAcl,
@@ -71,7 +72,10 @@ test('every agy user is checked in its own directory under a private root', () =
       return user === 'agy04' ? { error: 'exit 3' } : good();
     },
   });
-  assert.deepEqual(seen, [null, 'agy01', 'agy02', 'agy03', 'agy04', 'agy05', 'agy06', 'agy07']);
+  // agy08 coordinates and is never a worker.
+  const workers = [1, 2, 3, 4, 5, 6, 7, 9].map((n) => 'agy0' + n).concat('agy10');
+  assert.deepEqual(AGY_USERS, workers);
+  assert.deepEqual(seen, [null, ...workers]);
   assert.deepEqual(
     results.filter((r) => !r.ok).map((r) => r.user),
     ['agy04']
@@ -104,7 +108,7 @@ test('a root with an extra entry, or a link instead of a directory, blocks every
     [() => good(), () => false, /pilot root is not a real directory/],
   ]) {
     const results = checkPilotDirs({ root: 'X:\\Pilot', read, realDir });
-    assert.equal(results.length, 7);
+    assert.equal(results.length, 9);
     assert.ok(results.every((r) => !r.ok));
     assert.match(results[0].reason, reason);
   }

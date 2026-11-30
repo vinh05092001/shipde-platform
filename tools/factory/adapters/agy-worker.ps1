@@ -14,7 +14,7 @@
   scheduled task names, checked with no reparse point on the way.
 #>
 param(
-  [Parameter(Mandatory)][ValidatePattern('^agy0[1-7]$')][string]$Name,
+  [Parameter(Mandatory)][ValidatePattern('^agy(?:0[1-79]|10)$')][string]$Name,
   [string]$Root = (Join-Path $env:ProgramData 'ShipDeFactoryPilot'),
   [Parameter(Mandatory)][string]$WorkRoot,
   [string]$AgyExe = 'C:\Tools\agy\agy.exe',
