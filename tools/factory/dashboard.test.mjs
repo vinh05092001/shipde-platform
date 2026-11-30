@@ -316,7 +316,7 @@ test('interactive ANSI styling frames every tab and colors individual cells', as
   assert.match(accounts, /\x1b\[32mLOGGED_IN/);
   assert.match(accounts, /\x1b\[33mCOOLDOWN/);
   assert.match(accounts, /\x1b\[90m-/);
-  assert.match(accounts, /█{3}░{5} 42% @/);
+  assert.match(accounts, /█{3}░{5} 42%/);
   assert.match(renderDashboard(data, 2, { color: true }), /\x1b\[31mBLOCKED_DECISION/);
   assert.match(renderDashboard(data, 3, { color: true }), /\x1b\[31mBLOCKED_DECISION/);
   assert.doesNotMatch(renderDashboard(data, 1), /[╭█\x1b]/);
@@ -324,4 +324,40 @@ test('interactive ANSI styling frames every tab and colors individual cells', as
     clipStyled('xx\x1b[32mgreen\x1b[0m \x1b[31mred\x1b[0mxx', 4, 6),
     '\x1b[32meen\x1b[0m \x1b[31mre\x1b[0m'
   );
+});
+
+test('the interactive account table fits a 115-column terminal with quota and token windows', () => {
+  const usage = { input: 1_861_104_285, cachedInput: 1_844_566_656, output: 1_568_091 };
+  const resetMs = new Date(2026, 10, 30, 9, 15).getTime();
+  const snapshot = (usedPercent) => ({ usedPercent, resetMs });
+  const data = {
+    now,
+    accounts: [
+      {
+        id: 'codex-main',
+        status: 'BLOCKED_ISOLATION',
+        model: 'claude-opus-5-5-extended-description',
+        rolling: usage,
+        today: usage,
+        week: usage,
+        quota: { fiveHour: snapshot(34), sevenDay: snapshot(85) },
+      },
+      {
+        id: 'claude',
+        status: 'LOGGED_IN',
+        quota: { fiveHour: snapshot(86), sevenDay: snapshot(100) },
+      },
+    ],
+  };
+  const ansi = renderDashboard(data, 1, { color: true, width: 115 });
+  const plain = ansi.replace(/\x1b\[[0-9]+m/g, '');
+  assert.equal((plain.match(/╭/g) ?? []).length, 1);
+  assert.ok(plain.split('\n').every((line) => line.length <= 115));
+  assert.match(plain, /Account.*Status.*5h %.*7d %.*5h tokens.*Today.*7d tokens/);
+  assert.match(ansi, /\x1b\[32m███░░░░░ 34%/);
+  assert.match(ansi, /\x1b\[33m███████░ 85%/);
+  assert.match(ansi, /\x1b\[31m███████░ 86%/);
+  assert.match(plain, /30\/11 09:15/);
+  assert.match(plain, /codex-main/);
+  assert.match(plain, /1\.9B\/1\.8B/);
 });

@@ -188,13 +188,21 @@ function recordCodexQuota(row, at, limits, now) {
   }
 }
 
-function quotaText(window, now, bar) {
+const localReset = new Intl.DateTimeFormat('sv-SE', {
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
+
+function quotaText(window, now, bar = false) {
   if (!window) return unknown;
   if (window.resetMs <= now) return 'STALE';
-  const reset = new Date(window.resetMs).toISOString().slice(0, 16).replace('T', ' ');
+  if (!bar) return window.usedPercent + '% @ ' + localReset.format(window.resetMs);
   const filled = Math.round((window.usedPercent / 100) * 8);
-  const progress = bar ? '█'.repeat(filled) + '░'.repeat(8 - filled) + ' ' : '';
-  return progress + window.usedPercent + '% @ ' + reset;
+  const percentage = Number(window.usedPercent.toFixed(1));
+  return '█'.repeat(filled) + '░'.repeat(8 - filled) + ' ' + percentage + '%';
 }
 export async function collectDashboard({
   repoRoot = process.cwd(),
@@ -321,6 +329,11 @@ const compactTokens = new Intl.NumberFormat('en-US', {
   notation: 'compact',
   maximumSignificantDigits: 4,
 });
+const shortTokens = new Intl.NumberFormat('en-US', {
+  notation: 'compact',
+  maximumSignificantDigits: 2,
+  useGrouping: false,
+});
 function usageText(u, format = fmt) {
   const values = [
     u?.input,
@@ -342,11 +355,16 @@ const windowText = (row, usage, format) =>
 
 function cellColor(cell) {
   if (cell === '-') return 90;
-  if (['LOGGED_IN', 'READY', 'VERIFIED_LOCAL'].includes(cell)) return 32;
+  if (['LOGGED_IN', 'READY', 'VERIFIED', 'VERIFIED_LOCAL', 'VERIFIED_PR'].includes(cell)) return 32;
   if (cell.startsWith('BLOCKED_') || cell.endsWith(' failed rounds')) return 31;
   if (['COOLDOWN', 'INCOMPLETE', 'STALE'].includes(cell)) return 33;
-  if (cell === unknown) return 90;
-  if (/^[█░]/u.test(cell)) return 36;
+  if (cell === unknown || cell === '?') return 90;
+  const bar = /^[█░]{8} (\d+(?:\.\d+)?)%$/u.exec(cell);
+  if (bar) {
+    const used = Number(bar[1]);
+    if (used > 85) return 31;
+    return used >= 60 ? 33 : 32;
+  }
   return null;
 }
 
@@ -370,7 +388,7 @@ export function clipStyled(line, start, width) {
   return result;
 }
 
-function tableRows(rows, color) {
+function tableRows(rows, color, compact = false) {
   const widths = rows[0].map((_, column) =>
     rows.reduce((max, row) => Math.max(max, row[column].length), 0)
   );
@@ -382,7 +400,10 @@ function tableRows(rows, color) {
         .trimEnd()
     );
 
-  const stroke = '─'.repeat(widths.reduce((sum, width) => sum + width, 0) + 3 * widths.length - 1);
+  const separator = compact ? ' │' : ' │ ';
+  const stroke = '─'.repeat(
+    widths.reduce((sum, width) => sum + width, 0) + separator.length * (widths.length - 1) + 2
+  );
   const border = (left, right) => sgr(left + stroke + right, 90);
   const cells = (row, header) =>
     sgr('│ ', 90) +
@@ -391,7 +412,7 @@ function tableRows(rows, color) {
         const code = header ? 36 : cellColor(cell);
         return (code ? sgr(cell, code) : cell) + ' '.repeat(widths[i] - cell.length);
       })
-      .join(sgr(' │ ', 90)) +
+      .join(sgr(separator, 90)) +
     sgr(' │', 90);
   return [
     border('╭', '╮'),
@@ -400,6 +421,41 @@ function tableRows(rows, color) {
     ...rows.slice(1).map((row) => cells(row, false)),
     border('╰', '╯'),
   ];
+}
+
+function compactAccountRows(data) {
+  const rows = [
+    ['Account/model', 'Status/retry', '5h %', '7d %', '5h tokens', 'Today', '7d tokens'],
+  ];
+  const format = (value) => (count(value) ? shortTokens.format(value) : '?');
+  for (const row of data.accounts) {
+    const model = row.model ?? (row.incomplete ? unknown : '-');
+    const quota = [row.quota?.fiveHour, row.quota?.sevenDay];
+    const windows = [row.rolling, row.today, row.week].map((usage) =>
+      windowText(row, usage, format).split('/')
+    );
+    const retryAt = retryText(row);
+    const retry =
+      retryAt === '-' || retryAt === unknown ? retryAt : localReset.format(new Date(retryAt));
+    rows.push([
+      row.id,
+      row.status,
+      ...quota.map((window) => quotaText(window, data.now, true)),
+      ...windows.map((parts) => parts.slice(0, 2).join('/')),
+    ]);
+    rows.push([
+      model.length > 18 ? model.slice(0, 17) + '…' : model,
+      row.incomplete ? 'INCOMPLETE' : retry,
+      ...quota.map((window) =>
+        window?.resetMs > data.now ? localReset.format(window.resetMs) : ''
+      ),
+      ...windows.map((parts) => parts.slice(2).join('/')),
+    ]);
+    if (row.incomplete && quotaBlock(row.status)) {
+      rows.push(['', retry, '', '', '', '', '']);
+    }
+  }
+  return rows;
 }
 
 export function renderDashboard(data, tab, { color = false, width = Infinity } = {}) {
@@ -416,6 +472,15 @@ export function renderDashboard(data, tab, { color = false, width = Infinity } =
   if (data.incomplete)
     lines.push(paint('INCOMPLETE Factory telemetry. Item totals are UNKNOWN.', 33));
   if (tab === 1) {
+    if (color) {
+      lines.push(
+        ...tableRows(compactAccountRows(data), true, true),
+        'Quota used and reset shown in local time. STALE = reset passed. UNKNOWN = no valid receipt.',
+        'Token pairs: input/cache, then uncached/output. Rounded K/M/B. --once shows exact counts.',
+        'AGY READY checks directory ACL only. agy08 is monitored only.'
+      );
+      return lines.join('\n');
+    }
     const columns = [
       'Account',
       'Status',
@@ -451,13 +516,13 @@ export function renderDashboard(data, tab, { color = false, width = Infinity } =
     lines.push(
       '',
 
-      'Provider quota used (% @ reset UTC, last local receipt)',
+      'Provider quota used (% @ local reset, last local receipt)',
       ...table([
         ['Account', '5h', '7d'],
         ...data.accounts.map((row) => [
           row.id,
-          quotaText(row.quota?.fiveHour, data.now, color),
-          quotaText(row.quota?.sevenDay, data.now, color),
+          quotaText(row.quota?.fiveHour, data.now),
+          quotaText(row.quota?.sevenDay, data.now),
         ]),
       ]),
       'STALE = reset passed. UNKNOWN = no valid receipt.',
@@ -496,11 +561,10 @@ export function renderDashboard(data, tab, { color = false, width = Infinity } =
       if (quotaBlock(account.status) || account.status === 'BLOCKED_ISOLATION')
         alerts.push([account.id, account.status, 'Retry ' + retryText(account)]);
     }
-    if (alerts.length) {
+    if (alerts.length || color) {
       lines.push(...table([['Item / account', 'Status', 'Detail'], ...alerts]));
-    } else {
-      lines.push('No alerts in local receipts.');
     }
+    if (!alerts.length) lines.push('No alerts in local receipts.');
   }
   return lines.join('\n');
 }
