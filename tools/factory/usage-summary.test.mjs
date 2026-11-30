@@ -134,8 +134,14 @@ test('factory rounds without a receipt stay unknown', () => {
     upstreamModel: 'UNKNOWN',
     tokens: { input: 50, cachedInput: 40, cacheWrite: 0, output: 2, cacheHitPct: 80 },
   });
-  assert.equal(r.model, 'gpt-test');
+  // Without an observed upstream model the row names what was requested, not what answered.
+  assert.equal(r.model, 'requested:gpt-test');
   assert.deepEqual(r.usage, { input: 50, cachedInput: 40, cacheWrite: 0, output: 2 });
+  assert.equal(
+    factoryRecord({ at: TS, upstreamModel: 'gpt-real', requestedModel: 'gpt-test', tokens: {} })
+      .model,
+    'gpt-real'
+  );
   // Missing or impossible counts are unknown, never zero.
   for (const tokens of [
     {},
@@ -170,7 +176,8 @@ test('the summary groups by date, source and model and labels Codex homes', asyn
   ]);
   assert.equal(by['claude/claude-test'].records, 2);
   assert.equal(by['claude/claude-test'].unknownRecords, 1);
-  assert.equal(by['claude/claude-test'].input, 1060);
+  // One of the two responses has no input count, so the bucket total is unknown.
+  assert.equal(by['claude/claude-test'].input, 'UNKNOWN');
   assert.equal(by['codex/gpt-test'].records, 1);
   assert.equal(by['codex-2/gpt-test'].cachedInput, 90);
   assert.deepEqual((await summarize({ sinceDate: '2026-12-01', home })).rows, []);
@@ -194,8 +201,8 @@ test('the CLI prints counts and labels only, never content, paths or account ids
       }
     );
     // The torn fixture line is the file's last line with no newline: a write in progress.
-    assert.equal(r.status, 0, r.stderr);
-    assert.match(r.stdout, /claude: 1 files, ok, 1 last line still being written|"inProgress": 1/);
+    assert.equal(r.status, 1, r.stderr);
+    assert.match(r.stdout, /claude: 1 files, INCOMPLETE \(1 pending last line\)|"inProgress": 1/);
     assert.ok(!r.stdout.includes(SECRET) && !r.stderr.includes(SECRET), 'canary printed');
     assert.ok(!r.stdout.includes(home), 'home path printed');
     assert.match(r.stdout, /claude-test/);
@@ -302,4 +309,25 @@ test('a damaged record before the end of a file makes the source incomplete and 
   });
   assert.equal(r.status, 1);
   assert.match(r.stdout, /claude: 1 files, INCOMPLETE \(1 corrupt\)/);
+});
+
+test('one record without counts makes every total of its bucket unknown', () => {
+  const totals = createTotals();
+  totals.add('2026-11-29', 'factory:codex', 'm', {
+    input: 13,
+    cachedInput: 0,
+    cacheWrite: 0,
+    output: 3,
+  });
+  totals.add(
+    '2026-11-29',
+    'factory:codex',
+    'm',
+    factoryRecord({ at: TS, tokens: 'UNKNOWN' }).usage
+  );
+  const [row] = totals.rows();
+  assert.equal(row.records, 2);
+  assert.equal(row.unknownRecords, 1);
+  for (const field of ['input', 'cachedInput', 'cacheWrite', 'output'])
+    assert.equal(row[field], 'UNKNOWN', field);
 });

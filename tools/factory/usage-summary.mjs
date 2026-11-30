@@ -58,7 +58,7 @@ export function createTotals() {
     rows: () =>
       [...rows.values()]
         .map(({ unknownFields, ...r }) => {
-          const allUnknown = r.records === r.unknownRecords;
+          const allUnknown = r.unknownRecords > 0;
           for (const f of FIELDS) if (allUnknown || unknownFields.has(f)) r[f] = 'UNKNOWN';
           return r;
         })
@@ -144,7 +144,11 @@ export function factoryRecord(obj) {
       ? null
       : { input, cachedInput: cached, cacheWrite: count(t.cacheWrite), output };
   const model =
-    obj.upstreamModel && obj.upstreamModel !== 'UNKNOWN' ? obj.upstreamModel : obj.requestedModel;
+    obj.upstreamModel && obj.upstreamModel !== 'UNKNOWN'
+      ? obj.upstreamModel
+      : obj.requestedModel
+        ? 'requested:' + obj.requestedModel
+        : 'UNKNOWN';
   return { date: localDate(obj.at), model, usage, adapter: obj.adapter };
 }
 
@@ -336,6 +340,7 @@ function collectionLines(sources) {
     const problems = [
       s.unreadable && s.unreadable + ' unreadable',
       s.corrupt && s.corrupt + ' corrupt',
+      s.inProgress && s.inProgress + ' pending last line',
     ]
       .filter(Boolean)
       .join(', ');
@@ -344,8 +349,7 @@ function collectionLines(sources) {
       : s.missing && !s.files
         ? 'no data'
         : 'ok';
-    const note = s.inProgress ? ', ' + s.inProgress + ' last line still being written' : '';
-    return name + ': ' + s.files + ' files, ' + state + note;
+    return name + ': ' + s.files + ' files, ' + state;
   });
 }
 
@@ -366,7 +370,7 @@ async function main(argv) {
     console.log(JSON.stringify({ since: sinceDate, note: OVERLAP_NOTE, sources, rows }, null, 2));
   else console.log([format(rows), '', OVERLAP_NOTE, ...collectionLines(sources)].join('\n'));
   // An incomplete collection is reported and fails, so a partial table is never read as complete.
-  return Object.values(sources).some((x) => x.unreadable || x.corrupt) ? 1 : 0;
+  return Object.values(sources).some((x) => x.unreadable || x.corrupt || x.inProgress) ? 1 : 0;
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
