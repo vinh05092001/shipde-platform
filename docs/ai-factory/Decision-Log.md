@@ -57,3 +57,25 @@ forbid using the services to "circumvent any rate limits or restrictions"
 (https://openai.com/policies/row-terms-of-use/, raised by Codex). An internal decision does not
 change those terms, so D4 stays as written. It is open again only if the provider allows it, for
 example independent entitlements per account, under its own policy entry.
+
+## 2026-11-30 09:20 (+07) · Codex and AGY pools get full working rights
+
+Source: relayed by AGY 08 over intercom (messages `1796005266360-64325d`, `1796005338234-751db1`). The relay is a summary, not the operator's words: "mấy cái agy pool và codex pool cũng phải full quyền như các bạn".
+
+The operator then wrote to Claude directly in its own session on 2026-11-30. These are the exact words:
+
+- 15:04:46 (+07): "tôi duyệt cho codexx pool toàn quyền"
+- 15:05:07 (+07): "ok làm 256 -> #689 -> #688/257, duyệt đổi ACL pool root + elevated + POLICY + Pilot 4d (Claude chạy song song với Codex luôn); HOẶC" (the message ends there)
+
+The direct messages approve the Codex pool, the pool root ACL change, the elevated sandbox, the POLICY change and Pilot 4d. They do not mention points 3 and 4 or any merge. Those points rest on the relay alone.
+
+Recorded from the relay, in four points:
+
+1. Model tiers: L1/L2 `gpt-6.2-sol` and L3/L4 `gpt-6.2-astra` (TASK-AI-255).
+2. The Codex pool root may grant `CodexSandboxUsers` ReadAndExecute without inheritance. Each `codex-N` stays operator and SYSTEM only, and factory clones live outside `%LOCALAPPDATA%` (TASK-AI-256).
+3. An adapter may be set `verified: true` once its live contract check and one pilot reach `VERIFIED_LOCAL`.
+4. The factory may open `VERIFIED_PR` pull requests, with no auto-merge before five clean nights (D5).
+
+Points 3 and 4 are recorded here and not implemented yet.
+
+A disposable proof on 2026-11-30 (no model call, synthetic credentials) supports point 2. With only that non-inheriting read on a pool root, the elevated sandbox ran and wrote in its workspace, and it could not read the profile's `auth.json`. It did not add an inheriting entry back.

@@ -3,18 +3,24 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { makePrivateDir } from './logs.mjs';
+import { checkPoolRoot } from './codex-pool-acl.mjs';
 
 export const CODEX_PROFILE = /^codex-[1-5]$/;
 export const CODEX_PROFILE_ARGS = ['-c', 'cli_auth_credentials_store=file'];
 export const codexPoolRoot = () => path.join(os.homedir(), '.codex-pool');
 
-export function checkCodexProfile(profile, root = codexPoolRoot()) {
+export function checkCodexProfile(
+  profile,
+  root = codexPoolRoot(),
+  { rootCheck = checkPoolRoot } = {}
+) {
   if (!CODEX_PROFILE.test(profile)) return { ok: false, reason: 'invalid Codex profile' };
   const directory = path.join(root, profile);
-  for (const target of [root, directory]) {
-    const acl = makePrivateDir(target, { readOnly: true });
-    if (!acl.ok) return { ok: false, reason: acl.reason };
-  }
+  // The root may let the Codex sandbox read it; the profile stays operator and SYSTEM only.
+  const top = rootCheck(root);
+  if (!top.ok) return { ok: false, reason: top.reason };
+  const acl = makePrivateDir(directory, { readOnly: true });
+  if (!acl.ok) return { ok: false, reason: acl.reason };
   return { ok: true, directory };
 }
 

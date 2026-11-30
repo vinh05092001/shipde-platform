@@ -51,6 +51,7 @@ are built in G2.1.
 - The work item pins the writer and the reviewer (adapter and profile). The reviewer is from a
   different model family than the writer.
 - `tools/factory/model-tiers.json` sets the model and effort each risk level asks for, passed to the CLI on every round and by the adapter contract check. There is no automatic escalation.
+- Codex profiles live in `~/.codex-pool/codex-1` to `codex-5`. Each profile directory grants only the operator and SYSTEM. The pool root may also grant Codex's sandbox group `CodexSandboxUsers` ReadAndExecute with no inheritance, and nothing more (operator, 2026-11-30 15:05). The Codex adapter runs with `-c windows.sandbox=elevated`.
 - Each adapter in `tools/factory/adapters.json` declares its tier. The runner refuses an L3/L4
   item whose adapter is below the top tier.
 - Every round records the model that actually answered (`upstreamModel`) when the CLI reports
