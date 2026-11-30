@@ -25,7 +25,8 @@ An empty CLI usage window shows a dash. Unavailable counts show UNKNOWN. Retry d
 | AC2 | Retry is a dash outside quota and cooldown states. Active states show the observed timestamp or UNKNOWN. | Account fixtures exercise a missing retry, an observed retry and unrelated statuses. |
 | AC3 | Columns align by their widest cell without changing the counts or adding dependencies. | Fixtures compare separators and verify the model and token columns fit a narrow terminal. |
 | AC4 | The account view waits for the account status probes and reads all three usage windows in a single scan. | Fixtures exercise asynchronous status, seven-day cutoff, latest observed model and exact totals. |
+| AC5 | Account quota shows the latest valid provider percentage used and reset in UTC for 5h and 7d independently. Expired receipts are STALE and missing receipts are UNKNOWN. | Fixture covers out-of-order and future events, other buckets, invalid values, an observed zero and expiration. |
 
 ## Limits
 
-The dashboard reads local receipts. A narrow terminal uses rounded K/M/B counts to fit the columns. Use `--once` for exact counts. Provider quota remaining is UNKNOWN.
+The dashboard reads local receipts. A narrow terminal uses rounded K/M/B counts to fit the columns. Use `--once` for exact counts. Quota comes from Codex session events or the optional Claude status-line receipt at `~/.factory-cache/claude-rate-limits.json`. The Claude file contains only the `five_hour` and `seven_day` objects from status-line `rate_limits`, with numeric `used_percentage` and Unix-second `resets_at`. AGY quota remains UNKNOWN.

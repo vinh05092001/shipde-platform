@@ -199,6 +199,50 @@ test('account windows distinguish clean no activity from unavailable counts and 
   assert.deepEqual(cells('codex-5').slice(3, 6), ['-', '-', '-']);
   assert.deepEqual(cells('agy01').slice(3, 6), ['-', 'UNKNOWN', 'UNKNOWN']);
   const separators = (line) => Array.from(line.matchAll(/\|/g), (match) => match.index);
-  const lines = output.split('\n').filter((line) => /^(Account\s|codex|claude|agy0)/.test(line));
+  const lines = output
+    .split('Provider quota used')[0]
+    .split('\n')
+    .filter((line) => /^(Account\s|codex|claude|agy0)/.test(line));
   for (const line of lines) assert.deepEqual(separators(line), separators(lines[0]));
+});
+
+test('account quotas use the latest provider receipt per window and mark expired samples stale', async (t) => {
+  const { root, write } = fixture(t);
+  const at = (hours) => Math.floor((now + hours * hour) / 1_000);
+  const limit = (window_minutes, used_percent, resets_at) => ({
+    window_minutes,
+    used_percent,
+    resets_at,
+  });
+  const row = (time, primary, secondary, limit_id = 'codex') =>
+    JSON.stringify({
+      type: 'event_msg',
+      timestamp: iso(time),
+      payload: { type: 'token_count', rate_limits: { limit_id, primary, secondary } },
+    });
+  write(
+    '.codex/sessions/limits.jsonl',
+    [
+      row(-0.25, limit(300, 42, at(4)), limit(10080, 12, at(40))),
+      row(-0.5, limit(300, 13, at(3)), limit(10080, 10, at(40))),
+      row(-0.1, limit(300, 99, at(4)), null, 'different-quota'),
+      row(0.1, limit(300, 99, at(4)), null),
+      row(0, limit(60, 80, at(1)), limit(10080, 101, at(40))),
+    ].join('\n') + '\n'
+  );
+  write('.codex-pool/codex-1/sessions/limits.jsonl', row(-2, limit(300, 19, at(-1)), null) + '\n');
+  write(
+    '.factory-cache/claude-rate-limits.json',
+    JSON.stringify({
+      five_hour: { used_percentage: 0, resets_at: at(4) },
+      seven_day: { used_percentage: '12', resets_at: at(40) },
+    })
+  );
+  const data = await collectDashboard({ repoRoot: root, home: root, now });
+  const output = renderDashboard(data, 1, { width: 169 });
+  assert.match(output, /codex-main\s+\| 42% @ .*\| 12% @/);
+  assert.match(output, /codex-1\s+\| STALE\s+\| UNKNOWN/);
+  assert.match(output, /claude\s+\| 0% @ .*\| UNKNOWN/);
+  assert.match(output, /codex-2\s+\| UNKNOWN\s+\| UNKNOWN/);
+  assert.ok(output.split('\n').every((line) => line.length <= 169));
 });

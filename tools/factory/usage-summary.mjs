@@ -242,6 +242,7 @@ export async function summarize({
   claudeRoot = path.join(home, '.claude', 'projects'),
   factoryFiles = [],
   onRecord,
+  onCodexQuota,
 } = {}) {
   const totals = createTotals();
   const sources = {};
@@ -276,6 +277,13 @@ export async function summarize({
         file,
         '"t',
         (obj) => {
+          if (
+            onCodexQuota &&
+            obj.type === 'event_msg' &&
+            obj.payload?.type === 'token_count' &&
+            obj.payload.rate_limits
+          )
+            onCodexQuota(label, obj.timestamp, obj.payload.rate_limits);
           const r = codexRecord(obj, state);
           if (r && keep(r.date)) {
             if (onRecord) onRecord(label, obj.timestamp, r.usage, r.model);

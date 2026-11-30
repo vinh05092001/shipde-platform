@@ -119,6 +119,65 @@ async function factorySnapshot(repoRoot, now) {
   return { rounds: [...rounds.values()].sort((a, b) => a.at - b.at), checkpoints, incomplete };
 }
 
+function quotaWindow(value, usedPercent) {
+  const resetMs = value?.resets_at * 1_000;
+  if (
+    !Number.isFinite(usedPercent) ||
+    usedPercent < 0 ||
+    usedPercent > 100 ||
+    !Number.isSafeInteger(value?.resets_at) ||
+    resetMs <= 0 ||
+    resetMs > 8.64e15
+  )
+    return undefined;
+  return { usedPercent, resetMs };
+}
+
+async function claudeQuota(home) {
+  try {
+    const file = await fs.promises.open(
+      path.join(home, '.factory-cache', 'claude-rate-limits.json')
+    );
+    try {
+      const buffer = Buffer.alloc(4_097);
+      const { bytesRead } = await file.read(buffer);
+      if (bytesRead > 4_096) return {};
+      const { five_hour, seven_day } = JSON.parse(buffer.toString('utf8', 0, bytesRead));
+      return {
+        fiveHour: quotaWindow(five_hour, five_hour?.used_percentage),
+        sevenDay: quotaWindow(seven_day, seven_day?.used_percentage),
+      };
+    } finally {
+      await file.close();
+    }
+  } catch {
+    return {};
+  }
+}
+
+function recordCodexQuota(row, at, limits, now) {
+  if (!Number.isFinite(at) || at > now || limits?.limit_id !== 'codex') return;
+  for (const [key, minutes] of [
+    ['fiveHour', 300],
+    ['sevenDay', 10_080],
+  ]) {
+    const candidate = [limits.primary, limits.secondary].find(
+      (window) => window?.window_minutes === minutes
+    );
+    const parsed = quotaWindow(candidate, candidate?.used_percent);
+    if (parsed && at >= (row.quota?.[key]?.at ?? -Infinity)) {
+      row.quota ??= {};
+      row.quota[key] = { ...parsed, at };
+    }
+  }
+}
+
+function quotaText(window, now) {
+  if (!window) return unknown;
+  if (window.resetMs <= now) return 'STALE';
+  const reset = new Date(window.resetMs).toISOString().slice(0, 16).replace('T', ' ');
+  return window.usedPercent + '% @ ' + reset;
+}
 export async function collectDashboard({
   repoRoot = process.cwd(),
   home = os.homedir(),
@@ -201,8 +260,16 @@ export async function collectDashboard({
       sinceDate: localDate(new Date(weekStart).toISOString()),
       onRecord: (source, timestamp, usage, model) =>
         add(source === 'codex' ? 'codex-main' : source, Date.parse(timestamp), usage, model),
+      onCodexQuota: (source, timestamp, limits) =>
+        recordCodexQuota(
+          rows[source === 'codex' ? 'codex-main' : source],
+          Date.parse(timestamp),
+          limits,
+          now
+        ),
     });
     coverage = sources;
+    rows.claude.quota = await claudeQuota(home);
   }
   const statuses = await probes;
   for (const row of Object.values(rows)) {
@@ -224,7 +291,7 @@ export async function collectDashboard({
       item.usage = null;
       item.wallMs = null;
     }
-  return { accounts: Object.values(rows), items, incomplete };
+  return { accounts: Object.values(rows), items, incomplete, now };
 }
 
 const fmt = (n) => (count(n) ? n.toLocaleString('en-US') : unknown);
@@ -308,7 +375,19 @@ export function renderDashboard(data, tab, { color = false, width = Infinity } =
     }
     lines.push(
       '',
-      'Local usage receipts. Provider quota remaining percentage (5h/weekly): UNKNOWN.',
+
+      'Provider quota used (% @ reset UTC, last local receipt)',
+      ...tableRows([
+        ['Account', '5h', '7d'],
+        ...data.accounts
+          .filter((row) => !AGY_USERS.includes(row.id))
+          .map((row) => [
+            row.id,
+            quotaText(row.quota?.fiveHour, data.now),
+            quotaText(row.quota?.sevenDay, data.now),
+          ]),
+      ]),
+      'STALE = reset passed. AGY quota: UNKNOWN.',
       'Model uses the latest observed receipt in the scanned logs. AGY READY checks directory ACL only.'
     );
   } else if (tab === 2) {
