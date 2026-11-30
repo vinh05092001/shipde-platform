@@ -246,3 +246,37 @@ test('account quotas use the latest provider receipt per window and mark expired
   assert.match(output, /codex-2\s+\| UNKNOWN\s+\| UNKNOWN/);
   assert.ok(output.split('\n').every((line) => line.length <= 169));
 });
+
+test('normalized status-line receipts keep AGY account and window quota separate', async (t) => {
+  const { root, write } = fixture(t);
+  const seconds = now / 1000;
+  const receipt = (id, fields) =>
+    write('.factory-cache/quota-snapshots/' + id + '.json', JSON.stringify(fields));
+  receipt('agy01', {
+    updatedAt: seconds - 60,
+    fiveHourUsedPct: 37.5,
+    fiveHourResetAt: seconds + 3600,
+    weeklyUsedPct: 81,
+    weeklyResetAt: seconds - 5,
+  });
+  receipt('agy02', {
+    updatedAt: seconds + 60,
+    fiveHourUsedPct: 100,
+    fiveHourResetAt: seconds + 3600,
+  });
+  receipt('agy08', {
+    updatedAt: seconds,
+    weeklyUsedPct: 0,
+    weeklyResetAt: seconds + 3600,
+  });
+  receipt('claude', {
+    updatedAt: seconds,
+    fiveHourUsedPct: 12,
+    fiveHourResetAt: seconds + 3600,
+  });
+  const output = renderDashboard(await collectDashboard({ repoRoot: root, home: root, now }), 1);
+  assert.match(output, /agy01\s+\| 37\.5% @ .*\| STALE/);
+  assert.match(output, /agy02\s+\| UNKNOWN\s+\| UNKNOWN/);
+  assert.match(output, /agy08\s+\| UNKNOWN\s+\| 0% @/);
+  assert.match(output, /claude\s+\| 12% @ .*\| UNKNOWN/);
+});

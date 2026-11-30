@@ -9,11 +9,12 @@ import { AGY_USERS } from './adapters/agy-pool.mjs';
 import { factoryRecord, label, localDate, summarize } from './usage-summary.mjs';
 import { WORK_ITEM_ID } from './workitem.mjs';
 
+const agyAccounts = [...AGY_USERS, 'agy08'];
 const accounts = [
   'codex-main',
   ...Array.from({ length: 5 }, (_, i) => 'codex-' + (i + 1)),
   'claude',
-  ...AGY_USERS,
+  ...agyAccounts,
 ];
 const fields = ['input', 'cachedInput', 'output'];
 const count = (n) => Number.isSafeInteger(n) && n >= 0;
@@ -119,13 +120,13 @@ async function factorySnapshot(repoRoot, now) {
   return { rounds: [...rounds.values()].sort((a, b) => a.at - b.at), checkpoints, incomplete };
 }
 
-function quotaWindow(value, usedPercent) {
-  const resetMs = value?.resets_at * 1_000;
+function quotaWindow(resetSeconds, usedPercent) {
+  const resetMs = resetSeconds * 1_000;
   if (
     !Number.isFinite(usedPercent) ||
     usedPercent < 0 ||
     usedPercent > 100 ||
-    !Number.isSafeInteger(value?.resets_at) ||
+    !Number.isSafeInteger(resetSeconds) ||
     resetMs <= 0 ||
     resetMs > 8.64e15
   )
@@ -133,26 +134,41 @@ function quotaWindow(value, usedPercent) {
   return { usedPercent, resetMs };
 }
 
-async function claudeQuota(home) {
+async function quotaReceipt(filePath) {
   try {
-    const file = await fs.promises.open(
-      path.join(home, '.factory-cache', 'claude-rate-limits.json')
-    );
+    const file = await fs.promises.open(filePath);
     try {
       const buffer = Buffer.alloc(4_097);
       const { bytesRead } = await file.read(buffer);
-      if (bytesRead > 4_096) return {};
-      const { five_hour, seven_day } = JSON.parse(buffer.toString('utf8', 0, bytesRead));
-      return {
-        fiveHour: quotaWindow(five_hour, five_hour?.used_percentage),
-        sevenDay: quotaWindow(seven_day, seven_day?.used_percentage),
-      };
+      if (bytesRead > 4_096) return null;
+      return JSON.parse(buffer.toString('utf8', 0, bytesRead));
     } finally {
       await file.close();
     }
   } catch {
-    return {};
+    return null;
   }
+}
+
+async function statusLineQuota(home, account, now) {
+  const cache = path.join(home, '.factory-cache');
+  const receipt = await quotaReceipt(path.join(cache, 'quota-snapshots', account + '.json'));
+  if (
+    Number.isSafeInteger(receipt?.updatedAt) &&
+    receipt.updatedAt > 0 &&
+    receipt.updatedAt * 1_000 <= now
+  ) {
+    return {
+      fiveHour: quotaWindow(receipt.fiveHourResetAt, receipt.fiveHourUsedPct),
+      sevenDay: quotaWindow(receipt.weeklyResetAt, receipt.weeklyUsedPct),
+    };
+  }
+  if (account !== 'claude') return undefined;
+  const legacy = await quotaReceipt(path.join(cache, 'claude-rate-limits.json'));
+  return {
+    fiveHour: quotaWindow(legacy?.five_hour?.resets_at, legacy?.five_hour?.used_percentage),
+    sevenDay: quotaWindow(legacy?.seven_day?.resets_at, legacy?.seven_day?.used_percentage),
+  };
 }
 
 function recordCodexQuota(row, at, limits, now) {
@@ -164,7 +180,7 @@ function recordCodexQuota(row, at, limits, now) {
     const candidate = [limits.primary, limits.secondary].find(
       (window) => window?.window_minutes === minutes
     );
-    const parsed = quotaWindow(candidate, candidate?.used_percent);
+    const parsed = quotaWindow(candidate?.resets_at, candidate?.used_percent);
     if (parsed && at >= (row.quota?.[key]?.at ?? -Infinity)) {
       row.quota ??= {};
       row.quota[key] = { ...parsed, at };
@@ -223,7 +239,7 @@ export async function collectDashboard({
         Number(row.failed || row.status.startsWith('BLOCKED') || row.status === 'VERIFY_FAILED'),
     });
     if (rows[row.route]) latestByRoute.set(row.route, row);
-    if (includeUsage && AGY_USERS.includes(row.route))
+    if (includeUsage && agyAccounts.includes(row.route))
       add(row.route, row.at, row.usage, row.observedModel);
   }
   for (const [id, checkpoint] of checkpoints) {
@@ -269,7 +285,11 @@ export async function collectDashboard({
         ),
     });
     coverage = sources;
-    rows.claude.quota = await claudeQuota(home);
+    await Promise.all(
+      ['claude', ...agyAccounts].map(async (account) => {
+        rows[account].quota = await statusLineQuota(home, account, now);
+      })
+    );
   }
   const statuses = await probes;
   for (const row of Object.values(rows)) {
@@ -279,7 +299,7 @@ export async function collectDashboard({
       source?.unreadable ||
       source?.corrupt ||
       source?.inProgress ||
-      (AGY_USERS.includes(row.id) && incomplete)
+      (agyAccounts.includes(row.id) && incomplete)
     );
     if (row.incomplete || (!source && !row.rolling)) row.rolling = combine(undefined, null);
     if (row.incomplete || (!source && !row.today)) row.today = combine(undefined, null);
@@ -379,16 +399,14 @@ export function renderDashboard(data, tab, { color = false, width = Infinity } =
       'Provider quota used (% @ reset UTC, last local receipt)',
       ...tableRows([
         ['Account', '5h', '7d'],
-        ...data.accounts
-          .filter((row) => !AGY_USERS.includes(row.id))
-          .map((row) => [
-            row.id,
-            quotaText(row.quota?.fiveHour, data.now),
-            quotaText(row.quota?.sevenDay, data.now),
-          ]),
+        ...data.accounts.map((row) => [
+          row.id,
+          quotaText(row.quota?.fiveHour, data.now),
+          quotaText(row.quota?.sevenDay, data.now),
+        ]),
       ]),
-      'STALE = reset passed. AGY quota: UNKNOWN.',
-      'Model uses the latest observed receipt in the scanned logs. AGY READY checks directory ACL only.'
+      'STALE = reset passed. UNKNOWN = no valid receipt.',
+      'Model uses the latest observed receipt in the scanned logs. AGY READY checks directory ACL only. agy08 is monitored only.'
     );
   } else if (tab === 2) {
     const columns = [
