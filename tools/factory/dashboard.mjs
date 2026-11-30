@@ -9,7 +9,7 @@ import { AGY_USERS } from './adapters/agy-pool.mjs';
 import { factoryRecord, label, localDate, summarize } from './usage-summary.mjs';
 import { WORK_ITEM_ID } from './workitem.mjs';
 
-const agyAccounts = [...AGY_USERS, 'agy08'];
+const agyAccounts = [...AGY_USERS, 'agy08', 'agy09', 'agy10'];
 const accounts = [
   'codex-main',
   ...Array.from({ length: 5 }, (_, i) => 'codex-' + (i + 1)),
@@ -145,8 +145,8 @@ async function quotaReceipt(filePath) {
     } finally {
       await file.close();
     }
-  } catch {
-    return null;
+  } catch (error) {
+    return error.code === 'ENOENT' ? undefined : null;
   }
 }
 
@@ -163,9 +163,10 @@ async function statusLineQuota(home, account, now) {
       sevenDay: quotaWindow(receipt.weeklyResetAt, receipt.weeklyUsedPct),
     };
   }
-  if (account !== 'claude') return undefined;
+  if (account !== 'claude' || receipt !== undefined) return { unreadable: receipt === null };
   const legacy = await quotaReceipt(path.join(cache, 'claude-rate-limits.json'));
   return {
+    unreadable: legacy === null,
     fiveHour: quotaWindow(legacy?.five_hour?.resets_at, legacy?.five_hour?.used_percentage),
     sevenDay: quotaWindow(legacy?.seven_day?.resets_at, legacy?.seven_day?.used_percentage),
   };
@@ -196,8 +197,8 @@ const localReset = new Intl.DateTimeFormat('sv-SE', {
   hourCycle: 'h23',
 });
 
-function quotaText(window, now, bar = false) {
-  if (!window) return unknown;
+function quotaText(window, now, bar = false, unreadable = false) {
+  if (!window) return unreadable ? unknown : '-';
   if (window.resetMs <= now) return 'STALE';
   if (!bar) return window.usedPercent + '% @ ' + localReset.format(window.resetMs);
   const filled = Math.round((window.usedPercent / 100) * 8);
@@ -207,6 +208,7 @@ function quotaText(window, now, bar = false) {
 export async function collectDashboard({
   repoRoot = process.cwd(),
   home = os.homedir(),
+  claudeConfigDir,
   now = Date.now(),
   includeUsage = true,
   probes = {},
@@ -283,6 +285,8 @@ export async function collectDashboard({
   if (includeUsage) {
     const { sources } = await summarize({
       home,
+      repoRoot,
+      claudeConfigDir,
       sinceDate: localDate(new Date(weekStart).toISOString()),
       onRecord: (source, timestamp, usage, model) =>
         add(source === 'codex' ? 'codex-main' : source, Date.parse(timestamp), usage, model),
@@ -303,17 +307,17 @@ export async function collectDashboard({
   }
   const statuses = await probes;
   for (const row of Object.values(rows)) {
-    if (!quotaBlock(row.status)) row.status = statuses[row.id] ?? unknown;
+    if (row.id === 'agy08') row.status = 'COORDINATOR';
+    else if (row.id === 'agy09' || row.id === 'agy10') row.status = 'MONITOR_ONLY';
+    else if (!quotaBlock(row.status)) row.status = statuses[row.id] ?? '-';
+    if (agyAccounts.includes(row.id)) row.task = statuses['task:' + row.id];
     const source = coverage[row.id === 'codex-main' ? 'codex' : row.id];
-    row.incomplete = Boolean(
-      source?.unreadable ||
-      source?.corrupt ||
-      source?.inProgress ||
-      (agyAccounts.includes(row.id) && incomplete)
-    );
-    if (row.incomplete || (!source && !row.rolling)) row.rolling = combine(undefined, null);
-    if (row.incomplete || (!source && !row.today)) row.today = combine(undefined, null);
-    if (row.incomplete || (!source && !row.week)) row.week = combine(undefined, null);
+    row.unreadable = Boolean(source?.unreadable || (agyAccounts.includes(row.id) && incomplete));
+    row.gaps = [
+      source?.corrupt && source.corrupt + ' bad',
+      source?.inProgress && source.inProgress + ' pending',
+      row.unreadable && 'I/O',
+    ].filter(Boolean);
   }
   const items = [...byItem.values()].sort((a, b) => b.at - a.at);
   if (incomplete)
@@ -351,13 +355,30 @@ const cachePct = (u) =>
 const quotaBlock = (status) => status === 'BLOCKED_QUOTA' || status === 'COOLDOWN';
 const retryText = (row) => (quotaBlock(row.status) ? (row.retryAt ?? unknown) : '-');
 const windowText = (row, usage, format) =>
-  row.incomplete ? unknown : usage ? usageText(usage, format) : '-';
+  usage ? usageText(usage, format) : row.unreadable ? unknown : '-';
+const partial = (gap) => 'PARTIAL (' + gap + ')';
 
 function cellColor(cell) {
   if (cell === '-') return 90;
-  if (['LOGGED_IN', 'READY', 'VERIFIED', 'VERIFIED_LOCAL', 'VERIFIED_PR'].includes(cell)) return 32;
+  if (['COORDINATOR', 'MONITOR_ONLY', 'TASK_RUNNING'].includes(cell)) return 36;
+  if (
+    ['LOGGED_IN', 'READY', 'TASK_READY', 'VERIFIED', 'VERIFIED_LOCAL', 'VERIFIED_PR'].includes(cell)
+  )
+    return 32;
   if (cell.startsWith('BLOCKED_') || cell.endsWith(' failed rounds')) return 31;
-  if (['COOLDOWN', 'INCOMPLETE', 'STALE'].includes(cell)) return 33;
+  if (
+    [
+      'COOLDOWN',
+      'INCOMPLETE',
+      'STALE',
+      'TASK_DISABLED',
+      'TASK_QUEUED',
+      'TASK_MISSING',
+      'TASK_UNKNOWN',
+    ].includes(cell) ||
+    cell.startsWith('PARTIAL (')
+  )
+    return 33;
   if (cell === unknown || cell === '?') return 90;
   const bar = /^[█░]{8} (\d+(?:\.\d+)?)%$/u.exec(cell);
   if (bar) {
@@ -429,7 +450,7 @@ function compactAccountRows(data) {
   ];
   const format = (value) => (count(value) ? shortTokens.format(value) : '?');
   for (const row of data.accounts) {
-    const model = row.model ?? (row.incomplete ? unknown : '-');
+    const model = row.model ?? (row.unreadable ? unknown : '-');
     const quota = [row.quota?.fiveHour, row.quota?.sevenDay];
     const windows = [row.rolling, row.today, row.week].map((usage) =>
       windowText(row, usage, format).split('/')
@@ -440,20 +461,19 @@ function compactAccountRows(data) {
     rows.push([
       row.id,
       row.status,
-      ...quota.map((window) => quotaText(window, data.now, true)),
+      ...quota.map((window) => quotaText(window, data.now, true, row.quota?.unreadable)),
       ...windows.map((parts) => parts.slice(0, 2).join('/')),
     ]);
     rows.push([
       model.length > 18 ? model.slice(0, 17) + '…' : model,
-      row.incomplete ? 'INCOMPLETE' : retry,
+      row.task ?? retry,
       ...quota.map((window) =>
         window?.resetMs > data.now ? localReset.format(window.resetMs) : ''
       ),
       ...windows.map((parts) => parts.slice(2).join('/')),
     ]);
-    if (row.incomplete && quotaBlock(row.status)) {
-      rows.push(['', retry, '', '', '', '', '']);
-    }
+    if (row.task && retry !== '-') rows.push(['', retry, '', '', '', '', '']);
+    for (const gap of row.gaps ?? []) rows.push(['', partial(gap), '', '', '', '', '']);
   }
   return rows;
 }
@@ -475,9 +495,9 @@ export function renderDashboard(data, tab, { color = false, width = Infinity } =
     if (color) {
       lines.push(
         ...tableRows(compactAccountRows(data), true, true),
-        'Quota used and reset shown in local time. STALE = reset passed. UNKNOWN = no valid receipt.',
+        'Quota used and reset in local time. STALE = reset passed. - = no data. UNKNOWN = read error.',
         'Token pairs: input/cache, then uncached/output. Rounded K/M/B. --once shows exact counts.',
-        'AGY READY checks directory ACL only. agy08 is monitored only.'
+        'TASK_READY = Windows Scheduler. READY = Factory ACL only. agy08 coordinates; agy09/10 are monitored.'
       );
       return lines.join('\n');
     }
@@ -490,7 +510,9 @@ export function renderDashboard(data, tab, { color = false, width = Infinity } =
       'Today I/C/U/O',
       '7d I/C/U/O',
     ];
-    const showCoverage = data.accounts.some((row) => row.incomplete);
+    const showCoverage = data.accounts.some((row) => row.gaps?.length);
+    const showTasks = data.accounts.some((row) => row.task);
+    if (showTasks) columns.push('Task Scheduler');
     if (showCoverage) columns.push('Coverage');
     const renderAccounts = (format) =>
       table([
@@ -498,12 +520,13 @@ export function renderDashboard(data, tab, { color = false, width = Infinity } =
         ...data.accounts.map((row) => [
           row.id,
           row.status,
-          row.model ?? (row.incomplete ? unknown : '-'),
+          row.model ?? (row.unreadable ? unknown : '-'),
           retryText(row),
           windowText(row, row.rolling, format),
           windowText(row, row.today, format),
           windowText(row, row.week, format),
-          ...(showCoverage ? [row.incomplete ? 'INCOMPLETE' : ''] : []),
+          ...(showTasks ? [row.task ?? '-'] : []),
+          ...(showCoverage ? [row.gaps?.length ? partial(row.gaps.join(', ')) : ''] : []),
         ]),
       ]);
     const exact = renderAccounts(fmt);
@@ -521,12 +544,12 @@ export function renderDashboard(data, tab, { color = false, width = Infinity } =
         ['Account', '5h', '7d'],
         ...data.accounts.map((row) => [
           row.id,
-          quotaText(row.quota?.fiveHour, data.now),
-          quotaText(row.quota?.sevenDay, data.now),
+          quotaText(row.quota?.fiveHour, data.now, false, row.quota?.unreadable),
+          quotaText(row.quota?.sevenDay, data.now, false, row.quota?.unreadable),
         ]),
       ]),
-      'STALE = reset passed. UNKNOWN = no valid receipt.',
-      'Model uses the latest observed receipt in the scanned logs. AGY READY checks directory ACL only. agy08 is monitored only.'
+      'STALE = reset passed. - = no data. UNKNOWN = read error.',
+      'TASK_READY = Windows Scheduler. READY = Factory ACL only. agy08 coordinates; agy09/10 are monitored.'
     );
   } else if (tab === 2) {
     const columns = [
@@ -559,7 +582,13 @@ export function renderDashboard(data, tab, { color = false, width = Infinity } =
     }
     for (const account of data.accounts) {
       if (quotaBlock(account.status) || account.status === 'BLOCKED_ISOLATION')
-        alerts.push([account.id, account.status, 'Retry ' + retryText(account)]);
+        alerts.push([
+          account.id,
+          account.status,
+          account.status === 'BLOCKED_ISOLATION'
+            ? 'Factory rejected the directory permissions'
+            : 'Retry ' + retryText(account),
+        ]);
     }
     if (alerts.length || color) {
       lines.push(...table([['Item / account', 'Status', 'Detail'], ...alerts]));
@@ -596,13 +625,49 @@ async function probeAccounts(signal) {
           environment
         )
       : output(command, args, environment);
-  const [pool, agy, codex, claude] = await Promise.all([
+  const scheduler =
+    process.platform === 'win32'
+      ? output(
+          path.join(
+            process.env.SystemRoot ?? 'C:\\Windows',
+            'System32',
+            'WindowsPowerShell',
+            'v1.0',
+            'powershell.exe'
+          ),
+          [
+            '-NoLogo',
+            '-NoProfile',
+            '-NonInteractive',
+            '-Command',
+            String.raw`$ErrorActionPreference = 'Stop'
+        Get-ScheduledTask -TaskPath '\ShipDe\' | ForEach-Object {
+          if ($_.TaskName -match '^ShipDe-(agy(?:0[1-9]|10))$') {
+            $Matches[1] + ' TASK_' + $_.State.ToString().ToUpperInvariant()
+          }
+        }`,
+          ]
+        )
+      : null;
+  const [pool, agy, codex, claude, tasks] = await Promise.all([
     output(process.execPath, [tool('./codex-profiles.mjs'), 'status']),
     output(process.execPath, [tool('./adapters/agy-pool.mjs')]),
     native('codex', ['login', 'status'], mainEnv),
     native('claude', ['auth', 'status', '--json']),
+    scheduler,
   ]);
   const probes = {};
+  if (tasks) {
+    for (const account of agyAccounts)
+      probes['task:' + account] =
+        tasks.stderr || tasks.stdout === undefined ? 'TASK_UNKNOWN' : 'TASK_MISSING';
+    for (const line of (tasks.stdout ?? '').split(/\r?\n/)) {
+      const match = /^(agy(?:0[1-9]|10)) (TASK_(?:READY|RUNNING|DISABLED|QUEUED|UNKNOWN))$/.exec(
+        line
+      );
+      if (match) probes['task:' + match[1]] = match[2];
+    }
+  }
   for (const line of ((pool.stdout ?? '') + '\n' + (agy.stdout ?? '')).split(/\r?\n/)) {
     const match =
       /^(codex-[1-5]|agy0[1-7]) (LOGGED_IN|NOT_LOGGED_IN|READY|BLOCKED_ISOLATION)(?:\s|$)/.exec(
@@ -622,6 +687,15 @@ async function probeAccounts(signal) {
   return probes;
 }
 
+export function frameUpdate(previous, next) {
+  const changes = [];
+  for (let index = 0; index < Math.max(previous.length, next.length); index++) {
+    if (previous[index] !== next[index])
+      changes.push(`\x1b[${index + 1};1H\x1b[2K` + (next[index] ?? ''));
+  }
+  return changes.join('');
+}
+
 async function main(args) {
   let values;
   try {
@@ -635,16 +709,20 @@ async function main(args) {
     return 2;
   }
   let tab = Number(values.tab ?? 1);
+  const claudeConfigDir = process.env.CLAUDE_CONFIG_DIR;
   if (values.once || !process.stdout.isTTY || !process.stdin.isTTY) {
     const probes = tab === 2 ? {} : probeAccounts();
-    console.log(renderDashboard(await collectDashboard({ probes, includeUsage: tab === 1 }), tab));
+    const data = await collectDashboard({ probes, claudeConfigDir, includeUsage: tab === 1 });
+    console.log(renderDashboard(data, tab));
     return 0;
   }
   const input = process.stdin;
   const output = process.stdout;
   const originalRaw = input.isRaw;
   let data;
-  let dataTab;
+  const snapshots = new Map();
+  let frame = [];
+  let readError = false;
   let probes = {};
   let probeAt = 0;
   let busy = false;
@@ -656,11 +734,12 @@ async function main(args) {
   const draw = () => {
     if (stopped) return;
     const width = Math.max(1, (output.columns || 80) - 1);
-    const lines =
-      dataTab === tab
-        ? renderDashboard(data, tab, { color: true, width }).split('\n')
-        : ['Checking account access and reading receipts. q Quit'];
-    const height = Math.max(1, (output.rows || 24) - 4);
+    const snapshot = snapshots.get(tab) ?? data;
+    const lines = snapshot
+      ? renderDashboard(snapshot, tab, { color: true, width }).split('\n')
+      : ['Checking account access and reading receipts. q Quit'];
+    const rows = output.rows || 24;
+    const height = Math.max(0, rows - 4);
     offset = Math.min(offset, Math.max(0, lines.length - 3 - height));
     column = Math.min(
       column,
@@ -671,10 +750,14 @@ async function main(args) {
       ...lines
         .slice(3 + offset, 3 + offset + height)
         .map((line) => clipStyled(line, column, width)),
-    ];
-    output.write(
-      '\x1b[H\x1b[2J' + visible.join('\n') + '\n' + '  j/k Up/down   h/l Left/right'.slice(0, width)
-    );
+      (readError
+        ? '  Unable to refresh receipts. r Retry   q Quit'
+        : '  j/k Up/down   h/l Left/right'
+      ).slice(0, width),
+    ].slice(0, rows);
+    const update = frameUpdate(frame.slice(0, rows), visible);
+    if (update) output.write(update);
+    frame = visible;
   };
   const refresh = async () => {
     if (stopped) return;
@@ -697,15 +780,18 @@ async function main(args) {
           : probes;
       const snapshot = await collectDashboard({
         probes: currentProbes,
+        claudeConfigDir,
         includeUsage: activeTab === 1,
       });
       if (activeTab === tab) {
         data = snapshot;
-        dataTab = activeTab;
+        snapshots.set(activeTab, snapshot);
+        readError = false;
         draw();
       }
     } catch {
-      if (!stopped) output.write('\x1b[H\x1b[2JUnable to read receipts. r Refresh   q Quit');
+      readError = true;
+      draw();
     } finally {
       busy = false;
       if (pendingRefresh) {
@@ -725,7 +811,7 @@ async function main(args) {
       process.off('SIGTERM', leave);
       input.setRawMode(originalRaw);
       input.pause();
-      output.write('\x1b[?25h\n');
+      output.write('\x1b[?25h\x1b[?1049l');
       resolve(0);
     };
     const key = (bytes) => {
@@ -755,7 +841,7 @@ async function main(args) {
     process.once('SIGINT', leave);
     process.once('SIGTERM', leave);
     const timer = setInterval(refresh, 5000);
-    output.write('\x1b[?25l');
+    output.write('\x1b[?1049h\x1b[?25l');
     draw();
     void refresh();
   });
