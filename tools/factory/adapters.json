@@ -31,6 +31,8 @@
       "{model}",
       "-c",
       "model_reasoning_effort={effort}",
+      "-c",
+      "windows.sandbox=elevated",
       "-"
     ],
     "briefOnStdin": true,
