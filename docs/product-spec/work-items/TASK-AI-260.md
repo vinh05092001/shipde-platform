@@ -7,7 +7,7 @@
 | Work Item ID | `TASK-AI-260` |
 | Status | `READY_FOR_CODEX` |
 | Delivery order | 377 |
-| Base | `75c181168f4d3e1000e913fc3d68238fb85a8fd2` (TASK-AI-259 PR head) |
+| Base | `f4e525cbf94df6a23a099e7b37c59a566f37d974` (TASK-AI-259 squash merge) |
 | Assigned author | Codex |
 | Reviewer | AGY 08, independent, exact head |
 | Branch | `feat/task-ai-260-dashboard-coverage` |
