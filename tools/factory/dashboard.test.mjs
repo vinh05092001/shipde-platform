@@ -1,0 +1,131 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { collectDashboard, renderDashboard } from './dashboard.mjs';
+
+const script = fileURLToPath(new URL('./dashboard.mjs', import.meta.url));
+const now = new Date(2026, 10, 30, 2, 0, 0).getTime();
+const hour = 3_600_000;
+const iso = (hours) => new Date(now + hours * hour).toISOString();
+const tokens = { input: 100, cachedInput: 80, output: 8 };
+
+function fixture(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'factory-dash-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const write = (file, content) => {
+    const target = path.join(root, file);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, content);
+  };
+  return { root, write };
+}
+
+test('accounts attribute exact local-day and rolling windows, deduping responses', async (t) => {
+  const { root, write } = fixture(t);
+  const row = (time, id) =>
+    JSON.stringify({
+      type: 'token_usage_record',
+      timestamp: iso(time),
+      payload: {
+        response_id: id,
+        usage: { input_tokens: 100, cached_input_tokens: 80, output_tokens: 8 },
+      },
+    });
+  write(
+    '.codex-pool/codex-1/sessions/test.jsonl',
+    [
+      row(-6, 'old'),
+      row(-5, 'boundary'),
+      row(-1, 'today'),
+      row(-1, 'today'),
+      row(1, 'future'),
+    ].join('\n') + '\n'
+  );
+  const data = await collectDashboard({ repoRoot: root, home: root, now });
+  const account = data.accounts.find((r) => r.id === 'codex-1');
+  assert.deepEqual(account.rolling, { input: 200, cachedInput: 160, output: 16 });
+  assert.deepEqual(account.today, tokens);
+  assert.equal(data.accounts.find((r) => r.id === 'agy01').rolling.input, null);
+});
+
+test('items sum distinct rounds across attempts and prefer a matching checkpoint', async (t) => {
+  const { root, write } = fixture(t);
+  const row = {
+    id: 'FEAT-TEST-01',
+    at: iso(-1),
+    adapter: 'codex',
+    profile: 'codex-2',
+    upstreamModel: 'gpt-test',
+    requestedEffort: 'low',
+    runId: 'run-1',
+    attempt: 1,
+    round: 0,
+    roundWallMs: 2000,
+    status: 'BLOCKED_REPAIR',
+    gateOk: false,
+    tokens,
+    writerError: '\u001b[31mprivate-canary',
+  };
+  const terminal = {
+    ...row,
+    at: iso(0),
+    runId: 'run-2',
+    attempt: 2,
+    tokens: { ...tokens, cachedInput: 'UNKNOWN' },
+    gateOk: false,
+    status: 'BLOCKED_QUOTA',
+  };
+  write('.factory/telemetry.jsonl', [row, row, terminal].map(JSON.stringify).join('\n') + '\n');
+  write(
+    '.factory/items/FEAT-TEST-01/checkpoint.json',
+    JSON.stringify({
+      id: row.id,
+      runId: terminal.runId,
+      status: 'BLOCKED_QUOTA',
+      retryAt: iso(1),
+    })
+  );
+  const data = await collectDashboard({ repoRoot: root, home: root, now });
+  assert.deepEqual(data.items[0].usage, { input: 200, cachedInput: null, output: 16 });
+  assert.equal(data.items[0].rounds, 2);
+  assert.equal(data.items[0].wallMs, 4000);
+  assert.equal(data.accounts.find((r) => r.id === 'codex-2').retryAt, iso(1));
+  assert.match(renderDashboard(data, 3), /FEAT-TEST-01.*2 failed rounds/);
+  assert.doesNotMatch(renderDashboard(data, 2), /private-canary|\u001b/);
+});
+
+test('an incomplete telemetry line prevents partial totals being presented as complete', async (t) => {
+  const { root, write } = fixture(t);
+  write('.factory/telemetry.jsonl', '{"at":"2026-11-30T02:');
+  const data = await collectDashboard({ repoRoot: root, home: root, now });
+  assert.equal(data.incomplete, true);
+  assert.match(renderDashboard(data, 2), /INCOMPLETE/);
+});
+
+test('non-interactive execution renders one plain-text tab without probing credentials', (t) => {
+  const { root } = fixture(t);
+  const result = spawnSync(process.execPath, [script, '--once', '--tab', '2'], {
+    cwd: root,
+    encoding: 'utf8',
+    timeout: 5000,
+  });
+  assert.equal(result.status, 0);
+  assert.match(result.stdout, /Work items/);
+  assert.doesNotMatch(result.stdout, /\u001b/);
+});
+
+test('a checkpoint can report a blocked item before any telemetry is written', async (t) => {
+  const { root, write } = fixture(t);
+  write(
+    '.factory/items/FEAT-TEST-02/checkpoint.json',
+    JSON.stringify({ id: 'FEAT-TEST-02', status: 'BLOCKED_DECISION' })
+  );
+  const data = await collectDashboard({ repoRoot: root, home: root, now });
+  assert.equal(data.items[0].route, 'UNKNOWN');
+  assert.equal(data.items[0].rounds, 0);
+  assert.match(renderDashboard(data, 3), /FEAT-TEST-02.*BLOCKED_DECISION/);
+});
