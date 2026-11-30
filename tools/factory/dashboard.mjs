@@ -145,8 +145,8 @@ async function quotaReceipt(filePath) {
     } finally {
       await file.close();
     }
-  } catch {
-    return null;
+  } catch (error) {
+    return error.code === 'ENOENT' ? undefined : null;
   }
 }
 
@@ -163,9 +163,10 @@ async function statusLineQuota(home, account, now) {
       sevenDay: quotaWindow(receipt.weeklyResetAt, receipt.weeklyUsedPct),
     };
   }
-  if (account !== 'claude') return undefined;
+  if (account !== 'claude' || receipt !== undefined) return { unreadable: receipt === null };
   const legacy = await quotaReceipt(path.join(cache, 'claude-rate-limits.json'));
   return {
+    unreadable: legacy === null,
     fiveHour: quotaWindow(legacy?.five_hour?.resets_at, legacy?.five_hour?.used_percentage),
     sevenDay: quotaWindow(legacy?.seven_day?.resets_at, legacy?.seven_day?.used_percentage),
   };
@@ -196,8 +197,8 @@ const localReset = new Intl.DateTimeFormat('sv-SE', {
   hourCycle: 'h23',
 });
 
-function quotaText(window, now, bar = false) {
-  if (!window) return unknown;
+function quotaText(window, now, bar = false, unreadable = false) {
+  if (!window) return unreadable ? unknown : '-';
   if (window.resetMs <= now) return 'STALE';
   if (!bar) return window.usedPercent + '% @ ' + localReset.format(window.resetMs);
   const filled = Math.round((window.usedPercent / 100) * 8);
@@ -303,17 +304,15 @@ export async function collectDashboard({
   }
   const statuses = await probes;
   for (const row of Object.values(rows)) {
-    if (!quotaBlock(row.status)) row.status = statuses[row.id] ?? unknown;
+    if (row.id === 'agy08') row.status = 'COORDINATOR';
+    else if (!quotaBlock(row.status)) row.status = statuses[row.id] ?? '-';
     const source = coverage[row.id === 'codex-main' ? 'codex' : row.id];
-    row.incomplete = Boolean(
-      source?.unreadable ||
-      source?.corrupt ||
-      source?.inProgress ||
-      (agyAccounts.includes(row.id) && incomplete)
-    );
-    if (row.incomplete || (!source && !row.rolling)) row.rolling = combine(undefined, null);
-    if (row.incomplete || (!source && !row.today)) row.today = combine(undefined, null);
-    if (row.incomplete || (!source && !row.week)) row.week = combine(undefined, null);
+    row.unreadable = Boolean(source?.unreadable || (agyAccounts.includes(row.id) && incomplete));
+    row.gaps = [
+      source?.corrupt && source.corrupt + ' bad',
+      source?.inProgress && source.inProgress + ' pending',
+      row.unreadable && 'I/O',
+    ].filter(Boolean);
   }
   const items = [...byItem.values()].sort((a, b) => b.at - a.at);
   if (incomplete)
@@ -351,13 +350,15 @@ const cachePct = (u) =>
 const quotaBlock = (status) => status === 'BLOCKED_QUOTA' || status === 'COOLDOWN';
 const retryText = (row) => (quotaBlock(row.status) ? (row.retryAt ?? unknown) : '-');
 const windowText = (row, usage, format) =>
-  row.incomplete ? unknown : usage ? usageText(usage, format) : '-';
+  usage ? usageText(usage, format) : row.unreadable ? unknown : '-';
+const partial = (gap) => 'PARTIAL (' + gap + ')';
 
 function cellColor(cell) {
   if (cell === '-') return 90;
+  if (cell === 'COORDINATOR') return 36;
   if (['LOGGED_IN', 'READY', 'VERIFIED', 'VERIFIED_LOCAL', 'VERIFIED_PR'].includes(cell)) return 32;
   if (cell.startsWith('BLOCKED_') || cell.endsWith(' failed rounds')) return 31;
-  if (['COOLDOWN', 'INCOMPLETE', 'STALE'].includes(cell)) return 33;
+  if (['COOLDOWN', 'INCOMPLETE', 'STALE'].includes(cell) || cell.startsWith('PARTIAL (')) return 33;
   if (cell === unknown || cell === '?') return 90;
   const bar = /^[█░]{8} (\d+(?:\.\d+)?)%$/u.exec(cell);
   if (bar) {
@@ -429,7 +430,7 @@ function compactAccountRows(data) {
   ];
   const format = (value) => (count(value) ? shortTokens.format(value) : '?');
   for (const row of data.accounts) {
-    const model = row.model ?? (row.incomplete ? unknown : '-');
+    const model = row.model ?? (row.unreadable ? unknown : '-');
     const quota = [row.quota?.fiveHour, row.quota?.sevenDay];
     const windows = [row.rolling, row.today, row.week].map((usage) =>
       windowText(row, usage, format).split('/')
@@ -440,20 +441,18 @@ function compactAccountRows(data) {
     rows.push([
       row.id,
       row.status,
-      ...quota.map((window) => quotaText(window, data.now, true)),
+      ...quota.map((window) => quotaText(window, data.now, true, row.quota?.unreadable)),
       ...windows.map((parts) => parts.slice(0, 2).join('/')),
     ]);
     rows.push([
       model.length > 18 ? model.slice(0, 17) + '…' : model,
-      row.incomplete ? 'INCOMPLETE' : retry,
+      retry,
       ...quota.map((window) =>
         window?.resetMs > data.now ? localReset.format(window.resetMs) : ''
       ),
       ...windows.map((parts) => parts.slice(2).join('/')),
     ]);
-    if (row.incomplete && quotaBlock(row.status)) {
-      rows.push(['', retry, '', '', '', '', '']);
-    }
+    for (const gap of row.gaps ?? []) rows.push(['', partial(gap), '', '', '', '', '']);
   }
   return rows;
 }
@@ -475,7 +474,7 @@ export function renderDashboard(data, tab, { color = false, width = Infinity } =
     if (color) {
       lines.push(
         ...tableRows(compactAccountRows(data), true, true),
-        'Quota used and reset shown in local time. STALE = reset passed. UNKNOWN = no valid receipt.',
+        'Quota used and reset in local time. STALE = reset passed. - = no data. UNKNOWN = read error.',
         'Token pairs: input/cache, then uncached/output. Rounded K/M/B. --once shows exact counts.',
         'AGY READY checks directory ACL only. agy08 is monitored only.'
       );
@@ -490,7 +489,7 @@ export function renderDashboard(data, tab, { color = false, width = Infinity } =
       'Today I/C/U/O',
       '7d I/C/U/O',
     ];
-    const showCoverage = data.accounts.some((row) => row.incomplete);
+    const showCoverage = data.accounts.some((row) => row.gaps?.length);
     if (showCoverage) columns.push('Coverage');
     const renderAccounts = (format) =>
       table([
@@ -498,12 +497,12 @@ export function renderDashboard(data, tab, { color = false, width = Infinity } =
         ...data.accounts.map((row) => [
           row.id,
           row.status,
-          row.model ?? (row.incomplete ? unknown : '-'),
+          row.model ?? (row.unreadable ? unknown : '-'),
           retryText(row),
           windowText(row, row.rolling, format),
           windowText(row, row.today, format),
           windowText(row, row.week, format),
-          ...(showCoverage ? [row.incomplete ? 'INCOMPLETE' : ''] : []),
+          ...(showCoverage ? [row.gaps?.length ? partial(row.gaps.join(', ')) : ''] : []),
         ]),
       ]);
     const exact = renderAccounts(fmt);
@@ -521,11 +520,11 @@ export function renderDashboard(data, tab, { color = false, width = Infinity } =
         ['Account', '5h', '7d'],
         ...data.accounts.map((row) => [
           row.id,
-          quotaText(row.quota?.fiveHour, data.now),
-          quotaText(row.quota?.sevenDay, data.now),
+          quotaText(row.quota?.fiveHour, data.now, false, row.quota?.unreadable),
+          quotaText(row.quota?.sevenDay, data.now, false, row.quota?.unreadable),
         ]),
       ]),
-      'STALE = reset passed. UNKNOWN = no valid receipt.',
+      'STALE = reset passed. - = no data. UNKNOWN = read error.',
       'Model uses the latest observed receipt in the scanned logs. AGY READY checks directory ACL only. agy08 is monitored only.'
     );
   } else if (tab === 2) {

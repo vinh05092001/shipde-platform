@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { clipStyled, collectDashboard, renderDashboard } from './dashboard.mjs';
 
 const script = fileURLToPath(new URL('./dashboard.mjs', import.meta.url));
+const quotaWriter = fileURLToPath(new URL('./statusline-quota-writer.mjs', import.meta.url));
 const now = new Date(2026, 10, 30, 2, 0, 0).getTime();
 const hour = 3_600_000;
 const iso = (hours) => new Date(now + hours * hour).toISOString();
@@ -59,7 +60,7 @@ test('accounts attribute exact local-day and rolling windows, deduping responses
   assert.deepEqual(account.week, { input: 400, cachedInput: 320, output: 32 });
   assert.equal(account.model, 'gpt-latest');
   assert.match(renderDashboard(data, 1), /codex-1.*gpt-latest.*400\/320\/80\/32/);
-  assert.equal(data.accounts.find((r) => r.id === 'agy01').rolling.input, null);
+  assert.equal(data.accounts.find((r) => r.id === 'agy01').rolling, undefined);
   const withProbes = await collectDashboard({
     repoRoot: root,
     home: root,
@@ -193,11 +194,12 @@ test('account windows distinguish clean no activity from unavailable counts and 
       .split('|')
       .map((cell) => cell.trim());
   assert.deepEqual(cells('codex-1').slice(3, 6), ['-', '-', '-']);
-  assert.deepEqual(cells('codex-2').slice(3), ['-', 'UNKNOWN', 'UNKNOWN', 'UNKNOWN', 'INCOMPLETE']);
+  assert.deepEqual(cells('codex-2').slice(3), ['-', '-', '-', '-', 'PARTIAL (1 pending)']);
   assert.deepEqual(cells('codex-3').slice(3, 6), ['-', '0/0/0/0', '0/0/0/0']);
   assert.deepEqual(cells('codex-4').slice(3, 6), ['UNKNOWN', '-', '-']);
   assert.deepEqual(cells('codex-5').slice(3, 6), ['-', '-', '-']);
-  assert.deepEqual(cells('agy01').slice(3, 6), ['-', 'UNKNOWN', 'UNKNOWN']);
+  assert.deepEqual(cells('agy01').slice(3, 6), ['-', '-', '-']);
+  assert.equal(cells('agy08')[1], 'COORDINATOR');
   const separators = (line) => Array.from(line.matchAll(/\|/g), (match) => match.index);
   const lines = output
     .split('Provider quota used')[0]
@@ -241,9 +243,9 @@ test('account quotas use the latest provider receipt per window and mark expired
   const data = await collectDashboard({ repoRoot: root, home: root, now });
   const output = renderDashboard(data, 1, { width: 169 });
   assert.match(output, /codex-main\s+\| 42% @ .*\| 12% @/);
-  assert.match(output, /codex-1\s+\| STALE\s+\| UNKNOWN/);
-  assert.match(output, /claude\s+\| 0% @ .*\| UNKNOWN/);
-  assert.match(output, /codex-2\s+\| UNKNOWN\s+\| UNKNOWN/);
+  assert.match(output, /codex-1\s+\| STALE\s+\| -/);
+  assert.match(output, /claude\s+\| 0% @ .*\| -/);
+  assert.match(output, /codex-2\s+\| -\s+\| -/);
   assert.ok(output.split('\n').every((line) => line.length <= 169));
 });
 
@@ -274,11 +276,13 @@ test('normalized status-line receipts keep AGY account and window quota separate
     fiveHourUsedPct: 12,
     fiveHourResetAt: seconds + 3600,
   });
+  fs.mkdirSync(path.join(root, '.factory-cache/quota-snapshots/agy04.json'));
   const output = renderDashboard(await collectDashboard({ repoRoot: root, home: root, now }), 1);
   assert.match(output, /agy01\s+\| 37\.5% @ .*\| STALE/);
-  assert.match(output, /agy02\s+\| UNKNOWN\s+\| UNKNOWN/);
-  assert.match(output, /agy08\s+\| UNKNOWN\s+\| 0% @/);
-  assert.match(output, /claude\s+\| 12% @ .*\| UNKNOWN/);
+  assert.match(output, /agy02\s+\| -\s+\| -/);
+  assert.match(output, /agy04\s+\| UNKNOWN\s+\| UNKNOWN/);
+  assert.match(output, /agy08\s+\| -\s+\| 0% @/);
+  assert.match(output, /claude\s+\| 12% @ .*\| -/);
 });
 
 test('interactive ANSI styling frames every tab and colors individual cells', async (t) => {
@@ -324,6 +328,101 @@ test('interactive ANSI styling frames every tab and colors individual cells', as
     clipStyled('xx\x1b[32mgreen\x1b[0m \x1b[31mred\x1b[0mxx', 4, 6),
     '\x1b[32meen\x1b[0m \x1b[31mre\x1b[0m'
   );
+});
+
+test('Claude retains observed usage alongside a count of bad log rows', async (t) => {
+  const { root, write } = fixture(t);
+  write(
+    '.claude/projects/test/claude.jsonl',
+    [
+      '{"usage":broken}',
+      JSON.stringify({
+        type: 'assistant',
+        timestamp: iso(-1),
+        message: {
+          id: 'claude-complete',
+          model: 'claude-test',
+          usage: {
+            input_tokens: 10,
+            cache_read_input_tokens: 80,
+            cache_creation_input_tokens: 10,
+            output_tokens: 8,
+          },
+        },
+      }),
+    ].join('\n') + '\n'
+  );
+  const data = await collectDashboard({
+    repoRoot: root,
+    home: root,
+    now,
+    probes: { claude: 'LOGGED_IN' },
+  });
+  assert.match(renderDashboard(data, 1), /claude.*100\/80\/20\/8.*PARTIAL \(1 bad\)/);
+  assert.match(renderDashboard(data, 1, { color: true, width: 115 }), /\x1b\[33mPARTIAL \(1 bad\)/);
+});
+
+test('status-line writers publish only validated percentages and resets for the named account', async (t) => {
+  const { root } = fixture(t);
+  const reset = Math.floor(Date.now() / 1000) + 3600;
+  const snapshots = path.join(root, '.factory-cache', 'quota-snapshots');
+  const run = (args, payload) =>
+    spawnSync(process.execPath, [quotaWriter, ...args], {
+      env: { ...process.env, HOME: root, USERPROFILE: root },
+      input: JSON.stringify(payload),
+      encoding: 'utf8',
+    });
+  const read = (id) => JSON.parse(fs.readFileSync(path.join(snapshots, id + '.json'), 'utf8'));
+  const payload = {
+    session_id: 'receipt-canary-must-not-leak',
+    rate_limits: {
+      five_hour: { used_percentage: 0, resets_at: reset },
+      seven_day: { used_percentage: 83.4, resets_at: reset },
+    },
+  };
+  const first = run(['claude'], payload);
+  assert.equal(first.status, 0, first.stderr);
+  const claude = read('claude');
+  assert.deepEqual(claude, {
+    updatedAt: claude.updatedAt,
+    fiveHourUsedPct: 0,
+    fiveHourResetAt: reset,
+    weeklyUsedPct: 83.4,
+    weeklyResetAt: reset,
+  });
+  assert.ok(Number.isSafeInteger(claude.updatedAt));
+  const bucket = { remaining_fraction: 0.9378, reset_time: new Date(reset * 1000).toISOString() };
+  const agy = run(['agy01'], { quota: { 'gemini-weekly': bucket, 'unknown-five-hour': bucket } });
+  assert.equal(agy.status, 0, agy.stderr);
+  assert.equal(read('agy01').weeklyUsedPct, 6.22);
+  assert.equal(read('agy01').fiveHourUsedPct, undefined);
+  assert.equal(
+    run(['agy08', 'configured-5h', '-'], {
+      quota: { 'configured-5h': { ...bucket, remaining_fraction: 0.25 } },
+    }).status,
+    0
+  );
+  assert.equal(read('agy08').fiveHourUsedPct, 75);
+  assert.equal(
+    run(['agy01', 'other', 'gemini-weekly'], {
+      quota: {
+        'gemini-weekly': { ...bucket, disabled: true },
+        other: { ...bucket, remaining_fraction: -1 },
+      },
+    }).status,
+    0
+  );
+  assert.equal(read('agy01').weeklyUsedPct, 6.22);
+  assert.equal(run(['../outside'], payload).status, 1);
+  assert.equal(
+    run(['claude'], {
+      ...payload,
+      rate_limits: { five_hour: { used_percentage: 10, resets_at: reset } },
+    }).status,
+    0
+  );
+  assert.equal(read('claude').fiveHourUsedPct, 10);
+  assert.deepEqual(fs.readdirSync(snapshots).sort(), ['agy01.json', 'agy08.json', 'claude.json']);
 });
 
 test('the interactive account table fits a 115-column terminal with quota and token windows', () => {

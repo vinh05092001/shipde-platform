@@ -1,0 +1,34 @@
+# TASK-AI-260 — Show observed account usage and capture provider quota
+
+## Control
+
+| Field | Value |
+| --- | --- |
+| Work Item ID | `TASK-AI-260` |
+| Status | `READY_FOR_CODEX` |
+| Delivery order | 377 |
+| Base | `75c181168f4d3e1000e913fc3d68238fb85a8fd2` (TASK-AI-259 PR head) |
+| Assigned author | Codex |
+| Reviewer | AGY 08, independent, exact head |
+| Branch | `feat/task-ai-260-dashboard-coverage` |
+| Allowed paths | Dashboard, dashboard tests, statusline quota writer, this Work Item and its register row |
+
+## Outcome
+
+Accounts with absent evidence show a dash. Partial usage remains visible as an observed subtotal, accompanied by the reason for incomplete coverage. The statusline writer publishes only account-level quota percentages and reset times.
+
+## Acceptance
+
+| ID | Criterion | Evidence |
+| --- | --- | --- |
+| AC1 | Unobserved usage or quota shows a dash. Unreadable data shows UNKNOWN when no subtotal is available. The coordinator is cyan and displayed as COORDINATOR. | Account fixtures cover empty, unreadable, partial and observed-zero data. |
+| AC2 | Valid Claude usage remains visible beside a yellow PARTIAL marker with the number of malformed rows. | A mixed valid and corrupt transcript fails the old renderer and passes the new one. |
+| AC3 | The statusline writer validates account, percentages and reset timestamps, then atomically publishes a numeric receipt for account-scoped consumption. | Standalone process fixtures cover Claude, default and explicit AGY buckets, zero, invalid payloads, replacement and disallowed account names. |
+
+## Local statusline setup
+
+Use the current provider's statusline command to pipe JSON to the writer. Configure Claude with the command `node <absolute-forward-slash-path>/tools/factory/statusline-quota-writer.mjs claude`. Claude emits the five-hour and seven-day fields independently after an eligible response. The script keeps the previous snapshot when no valid window arrives. It never sends a provider request.
+
+For AGY, use `node <absolute-path>/tools/factory/statusline-quota-writer.mjs agy01 <five-hour-bucket> <weekly-bucket>`. The documented example weekly bucket is `gemini-weekly`. If a bucket is unverified or inapplicable, pass `-` for that window. Omitting both bucket arguments selects only the documented weekly bucket. Use the current Windows user's account name. Each writer publishes to its own home. A dashboard running as a different user needs a separately configured, authorized receipt handoff.
+
+Sources are the [Claude Code statusline](https://code.claude.com/docs/en/statusline) and the [Antigravity CLI statusline](https://antigravity.google/docs/cli/statusline/).
