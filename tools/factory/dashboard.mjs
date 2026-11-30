@@ -176,7 +176,7 @@ export async function collectDashboard({
     const checkpoint = latest && checkpoints.get(latest.id);
     const matching = checkpoint?.runId === latest?.runId ? checkpoint : null;
     const status = matching ? statusOf(matching) : latest?.status;
-    if (status === 'BLOCKED_QUOTA' || status === 'COOLDOWN') {
+    if (quotaBlock(status)) {
       const retry = Date.parse(matching?.retryAt);
       if (!Number.isFinite(retry) || retry > now) row.status = status;
       if (Number.isFinite(retry)) row.retryAt = new Date(retry).toISOString();
@@ -200,8 +200,8 @@ export async function collectDashboard({
       source?.inProgress ||
       (AGY_USERS.includes(row.id) && incomplete)
     );
-    if (row.incomplete || !row.rolling) row.rolling = combine(undefined, null);
-    if (row.incomplete || !row.today) row.today = combine(undefined, null);
+    if (row.incomplete || (!source && !row.rolling)) row.rolling = combine(undefined, null);
+    if (row.incomplete || (!source && !row.today)) row.today = combine(undefined, null);
   }
   const items = [...byItem.values()].sort((a, b) => b.at - a.at);
   if (incomplete)
@@ -213,19 +213,35 @@ export async function collectDashboard({
 }
 
 const fmt = (n) => (count(n) ? n.toLocaleString('en-US') : unknown);
-const usageText = (u) =>
-  [
+function usageText(u) {
+  const values = [
     u?.input,
     u?.cachedInput,
     u && count(u.input) && count(u.cachedInput) ? u.input - u.cachedInput : null,
     u?.output,
-  ]
-    .map(fmt)
-    .join('/');
+  ];
+  return values.some(count) ? values.map(fmt).join('/') : unknown;
+}
 const cachePct = (u) =>
   u?.input > 0 && count(u.cachedInput)
     ? ((100 * u.cachedInput) / u.input).toFixed(1) + '%'
     : unknown;
+
+const quotaBlock = (status) => status === 'BLOCKED_QUOTA' || status === 'COOLDOWN';
+const retryText = (row) => (quotaBlock(row.status) ? (row.retryAt ?? unknown) : '-');
+const windowText = (row, usage) => (row.incomplete ? unknown : usage ? usageText(usage) : '-');
+
+function tableRows(rows) {
+  const widths = rows[0].map((_, column) =>
+    rows.reduce((max, row) => Math.max(max, row[column].length), 0)
+  );
+  return rows.map((row) =>
+    row
+      .map((cell, i) => cell.padEnd(widths[i]))
+      .join(' | ')
+      .trimEnd()
+  );
+}
 
 export function renderDashboard(data, tab, { color = false } = {}) {
   const paint = (str, code) => (color ? '\x1b[' + code + 'm' + str + '\x1b[0m' : str);
@@ -238,56 +254,70 @@ export function renderDashboard(data, tab, { color = false } = {}) {
   if (data.incomplete)
     lines.push(paint('INCOMPLETE Factory telemetry. Item totals are UNKNOWN.', 33));
   if (tab === 1) {
-    lines.push('Account | Status | Retry (UTC) | 5h I/C/U/O | Today I/C/U/O');
-    for (const row of data.accounts) {
-      lines.push(
-        [row.id, row.status, row.retryAt, usageText(row.rolling), usageText(row.today)].join(
-          ' | '
-        ) + (row.incomplete ? ' | INCOMPLETE' : '')
-      );
-    }
+    const columns = ['Account', 'Status', 'Retry (UTC)', '5h I/C/U/O', 'Today I/C/U/O'];
+    const showCoverage = data.accounts.some((row) => row.incomplete);
+    if (showCoverage) columns.push('Coverage');
+    const rows = data.accounts.map((row) => [
+      row.id,
+      row.status,
+      retryText(row),
+      windowText(row, row.rolling),
+      windowText(row, row.today),
+      ...(showCoverage ? [row.incomplete ? 'INCOMPLETE' : ''] : []),
+    ]);
+    lines.push(...tableRows([columns, ...rows]));
     lines.push(
       '',
       'Local usage receipts. Provider quota remaining: UNKNOWN. AGY READY checks directory ACL only.'
     );
   } else if (tab === 2) {
-    lines.push(
-      'Item | AI/Profile | Latest model / effort | I/C/U/O | Cache | Round time | Rounds | Status'
-    );
-    for (const row of data.items) {
-      lines.push(
-        [
-          row.id,
-          row.route ?? unknown,
-          (row.model ?? unknown) + ' / ' + (row.effort ?? unknown),
-          usageText(row.usage),
-          cachePct(row.usage),
-          count(row.wallMs) ? (row.wallMs / 1000).toFixed(1) + 's' : unknown,
-          row.rounds,
-          row.status,
-        ].join(' | ')
-      );
-    }
+    const columns = [
+      'Item',
+      'AI/Profile',
+      'Latest model / effort',
+      'I/C/U/O',
+      'Cache',
+      'Round time',
+      'Rounds',
+      'Status',
+    ];
+    const rows = data.items.map((row) => [
+      row.id,
+      row.route ?? unknown,
+      (row.model ?? unknown) + ' / ' + (row.effort ?? unknown),
+      usageText(row.usage),
+      cachePct(row.usage),
+      count(row.wallMs) ? (row.wallMs / 1000).toFixed(1) + 's' : unknown,
+      String(row.rounds),
+      row.status,
+    ]);
+    lines.push(...tableRows([columns, ...rows]));
     if (!data.items.length) lines.push('No local work item receipts.');
   } else {
     const alerts = [];
     for (const item of data.items) {
       if (item.status.startsWith('BLOCKED') || item.failed > 1)
-        alerts.push(
-          paint(
-            item.id +
-              ' | ' +
-              item.status +
-              (item.failed > 1 ? ' | ' + item.failed + ' failed rounds' : ''),
-            31
-          )
-        );
+        alerts.push({
+          cells: [item.id, item.status, item.failed > 1 ? item.failed + ' failed rounds' : ''],
+          color: 31,
+        });
     }
     for (const account of data.accounts) {
-      if (['COOLDOWN', 'BLOCKED_QUOTA', 'BLOCKED_ISOLATION'].includes(account.status))
-        alerts.push(paint(account.id + ' | ' + account.status + ' | Retry ' + account.retryAt, 33));
+      if (quotaBlock(account.status) || account.status === 'BLOCKED_ISOLATION')
+        alerts.push({
+          cells: [account.id, account.status, 'Retry ' + retryText(account)],
+          color: 33,
+        });
     }
-    lines.push(...(alerts.length ? alerts : ['No alerts in local receipts.']));
+    if (alerts.length) {
+      const [header, ...rows] = tableRows([
+        ['Item / account', 'Status', 'Detail'],
+        ...alerts.map((alert) => alert.cells),
+      ]);
+      lines.push(header, ...rows.map((row, i) => paint(row, alerts[i].color)));
+    } else {
+      lines.push('No alerts in local receipts.');
+    }
   }
   return lines.join('\n');
 }

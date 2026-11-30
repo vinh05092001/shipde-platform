@@ -129,3 +129,53 @@ test('a checkpoint can report a blocked item before any telemetry is written', a
   assert.equal(data.items[0].rounds, 0);
   assert.match(renderDashboard(data, 3), /FEAT-TEST-02.*BLOCKED_DECISION/);
 });
+
+test('account windows distinguish clean no activity from unavailable counts and align columns', async (t) => {
+  const { root, write } = fixture(t);
+  const usagePath = (id) => '.codex-pool/' + id + '/sessions/rows.jsonl';
+  write(
+    usagePath('codex-1'),
+    JSON.stringify({
+      type: 'token_usage_record',
+      timestamp: iso(-6),
+      payload: {
+        response_id: 'old',
+        usage: { input_tokens: 100, cached_input_tokens: 80, output_tokens: 8 },
+      },
+    }) + '\n'
+  );
+  write(usagePath('codex-2'), '{"type":"token_usage_record"');
+  write(
+    usagePath('codex-3'),
+    JSON.stringify({
+      type: 'token_usage_record',
+      timestamp: iso(-1),
+      payload: {
+        response_id: 'zero',
+        usage: { input_tokens: 0, cached_input_tokens: 0, output_tokens: 0 },
+      },
+    }) + '\n'
+  );
+  const data = await collectDashboard({
+    repoRoot: root,
+    home: root,
+    now,
+    probes: { 'codex-1': 'LOGGED_IN', 'codex-4': 'COOLDOWN', 'codex-5': 'BLOCKED_ISOLATION' },
+  });
+  const output = renderDashboard(data, 1);
+  const cells = (id) =>
+    output
+      .split('\n')
+      .find((line) => line.startsWith(id))
+      .split('|')
+      .map((cell) => cell.trim());
+  assert.deepEqual(cells('codex-1').slice(2, 5), ['-', '-', '-']);
+  assert.deepEqual(cells('codex-2').slice(2), ['-', 'UNKNOWN', 'UNKNOWN', 'INCOMPLETE']);
+  assert.deepEqual(cells('codex-3').slice(2, 5), ['-', '0/0/0/0', '0/0/0/0']);
+  assert.deepEqual(cells('codex-4').slice(2, 5), ['UNKNOWN', '-', '-']);
+  assert.deepEqual(cells('codex-5').slice(2, 5), ['-', '-', '-']);
+  assert.deepEqual(cells('agy01').slice(2, 5), ['-', 'UNKNOWN', 'UNKNOWN']);
+  const separators = (line) => Array.from(line.matchAll(/\|/g), (match) => match.index);
+  const lines = output.split('\n').filter((line) => /^(Account\s|codex|claude|agy0)/.test(line));
+  for (const line of lines) assert.deepEqual(separators(line), separators(lines[0]));
+});
