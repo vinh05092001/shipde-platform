@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { clipStyled, collectDashboard, renderDashboard } from './dashboard.mjs';
+import { clipStyled, collectDashboard, frameUpdate, renderDashboard } from './dashboard.mjs';
 
 const script = fileURLToPath(new URL('./dashboard.mjs', import.meta.url));
 const quotaWriter = fileURLToPath(new URL('./statusline-quota-writer.mjs', import.meta.url));
@@ -208,6 +208,40 @@ test('account windows distinguish clean no activity from unavailable counts and 
   for (const line of lines) assert.deepEqual(separators(line), separators(lines[0]));
 });
 
+test('the account view shows all ten AGY tasks without extending factory eligibility', async (t) => {
+  const { root } = fixture(t);
+  const data = await collectDashboard({
+    repoRoot: root,
+    home: root,
+    now,
+    probes: {
+      agy01: 'READY',
+      agy08: 'READY',
+      'task:agy01': 'TASK_READY',
+      'task:agy08': 'TASK_READY',
+      'task:agy09': 'TASK_RUNNING',
+      'task:agy10': 'TASK_READY',
+    },
+  });
+  const rows = data.accounts.filter(({ id }) => id.startsWith('agy'));
+  assert.equal(rows.length, 10);
+  assert.deepEqual(
+    rows.slice(-3).map(({ status, task }) => [status, task]),
+    [
+      ['COORDINATOR', 'TASK_READY'],
+      ['MONITOR_ONLY', 'TASK_RUNNING'],
+      ['MONITOR_ONLY', 'TASK_READY'],
+    ]
+  );
+  assert.match(renderDashboard(data, 1), /agy10.*TASK_READY/);
+});
+
+test('refresh redraws only changed lines and clears rows removed from the viewport', () => {
+  const old = ['one', 'two', 'three'];
+  assert.equal(frameUpdate(old, old), '');
+  assert.equal(frameUpdate(old, ['one', 'updated']), '\x1b[2;1H\x1b[2Kupdated\x1b[3;1H\x1b[2K');
+});
+
 test('account quotas use the latest provider receipt per window and mark expired samples stale', async (t) => {
   const { root, write } = fixture(t);
   const at = (hours) => Math.floor((now + hours * hour) / 1_000);
@@ -403,6 +437,9 @@ test('status-line writers publish only validated percentages and resets for the 
     0
   );
   assert.equal(read('agy08').fiveHourUsedPct, 75);
+  assert.equal(run(['agy10'], { quota: { 'gemini-weekly': bucket } }).status, 0);
+  assert.equal(read('agy10').weeklyUsedPct, 6.22);
+  assert.equal(run(['agy11'], payload).status, 1);
   assert.equal(
     run(['agy01', 'other', 'gemini-weekly'], {
       quota: {
@@ -422,7 +459,12 @@ test('status-line writers publish only validated percentages and resets for the 
     0
   );
   assert.equal(read('claude').fiveHourUsedPct, 10);
-  assert.deepEqual(fs.readdirSync(snapshots).sort(), ['agy01.json', 'agy08.json', 'claude.json']);
+  assert.deepEqual(fs.readdirSync(snapshots).sort(), [
+    'agy01.json',
+    'agy08.json',
+    'agy10.json',
+    'claude.json',
+  ]);
 });
 
 test('the interactive account table fits a 115-column terminal with quota and token windows', () => {

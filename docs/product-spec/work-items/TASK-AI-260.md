@@ -24,6 +24,8 @@ Accounts with absent evidence show a dash. Partial usage remains visible as an o
 | AC1 | Unobserved usage or quota shows a dash. Unreadable data shows UNKNOWN when no subtotal is available. The coordinator is cyan and displayed as COORDINATOR. | Account fixtures cover empty, unreadable, partial and observed-zero data. |
 | AC2 | Valid Claude usage remains visible beside a yellow PARTIAL marker with the number of malformed rows. | A mixed valid and corrupt transcript fails the old renderer and passes the new one. |
 | AC3 | The statusline writer validates account, percentages and reset timestamps, then atomically publishes a numeric receipt for account-scoped consumption. | Standalone process fixtures cover Claude, default and explicit AGY buckets, zero, invalid payloads, replacement and disallowed account names. |
+| AC4 | Refresh updates only changed terminal rows and preserves the current view while reading receipts. | Frame regression verifies unchanged, changed and removed lines. |
+| AC5 | Account monitoring lists agy01 through agy10 and displays the Windows task state separately from Factory ACL readiness. | Regression covers all ten profiles and checks that the three monitor-only lanes stay outside Factory dispatch. |
 
 ## Local statusline setup
 

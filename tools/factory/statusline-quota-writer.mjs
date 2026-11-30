@@ -10,7 +10,7 @@ const [account, fiveHourBucket = '-', weeklyBucket = 'gemini-weekly', ...extra] 
 try {
   const claude = account === 'claude';
   if (
-    (!claude && !/^agy0[1-8]$/.test(account)) ||
+    (!claude && !/^agy(?:0[1-9]|10)$/.test(account)) ||
     extra.length ||
     (claude && process.argv.length !== 3) ||
     (fiveHourBucket !== '-' && !bucketId.test(fiveHourBucket)) ||
