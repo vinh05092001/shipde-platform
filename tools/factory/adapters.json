@@ -37,5 +37,10 @@
     "commitByRunner": true,
     "tier": "top",
     "usageParser": "codex-jsonl"
+  },
+  "agy": {
+    "verified": false,
+    "note": "Runs through tools/factory/adapters/agy-launcher.mjs as one agy01..agy07 user via the scheduled task ShipDe-Factory-agyNN in the ShipDe task folder (deploy-agy-pool.ps1). Not wired into the runner. Stays unverified until the operator deploys it, a pilot passes and POLICY D4 is checked (AGY used through a route Google supports for scripted use).",
+    "launcher": "agy-pool"
   }
 }

@@ -50,7 +50,7 @@
     "concierge:audit": "tsx scripts/concierge-audit.ts",
     "guard:install": "node tools/ai-guard/cli.js install",
     "guard:status": "node tools/ai-guard/cli.js status",
-    "test:factory": "node --test tools/factory/protected-paths.test.mjs tools/factory/logs.test.mjs tools/factory/proc.test.mjs tools/factory/runner.test.mjs tools/factory/hooks/scope-guard.test.mjs tools/factory/adapters/contract.test.mjs tools/factory/staged-publication.test.mjs tools/factory/report.test.mjs tools/factory/style-money-guard.test.mjs tools/factory/old-harness-callers.test.mjs tools/factory/model-choice.test.mjs tools/factory/usage-summary.test.mjs tools/factory/adapters/agy-pool.test.mjs"
+    "test:factory": "node --test tools/factory/protected-paths.test.mjs tools/factory/logs.test.mjs tools/factory/proc.test.mjs tools/factory/runner.test.mjs tools/factory/hooks/scope-guard.test.mjs tools/factory/adapters/contract.test.mjs tools/factory/staged-publication.test.mjs tools/factory/report.test.mjs tools/factory/style-money-guard.test.mjs tools/factory/old-harness-callers.test.mjs tools/factory/model-choice.test.mjs tools/factory/usage-summary.test.mjs tools/factory/adapters/agy-pool.test.mjs tools/factory/adapters/agy-launcher.test.mjs"
   },
   "devDependencies": {
     "@ast-grep/cli": "0.51.0",

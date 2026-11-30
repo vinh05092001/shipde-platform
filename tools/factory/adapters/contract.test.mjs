@@ -239,3 +239,12 @@ test('a malformed or misplaced option is refused before any CLI starts', async (
   assert.match(r.reasons[0], /only the codex adapter/);
   assert.equal(launches, 0);
 });
+
+test('an adapter run through its own launcher is reported, not run as a CLI', () => {
+  const contract = path.join(path.dirname(fileURLToPath(import.meta.url)), 'contract.mjs');
+  const r = spawnSync(process.execPath, [contract, 'agy'], { encoding: 'utf8' });
+  assert.equal(r.status, 1);
+  assert.deepEqual(JSON.parse(r.stdout.trim()).reasons, [
+    'launcher agy-pool has no CLI contract check',
+  ]);
+});
