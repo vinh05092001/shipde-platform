@@ -23,7 +23,7 @@ export const FACTORY_TASK_FOLDER = '\\ShipDe\\';
 export const factoryTaskName = (user) => FACTORY_TASK_FOLDER + 'ShipDe-Factory-' + user;
 const POLL_MS = 1000;
 // How long past the job's own timeout the worker may take to write its result.
-const RESULT_GRACE_MS = 90_000;
+export const RESULT_GRACE_MS = 90_000;
 
 function writeJsonAtomic(file, value) {
   const tmp = file + '.' + randomBytes(8).toString('hex') + '.tmp';
