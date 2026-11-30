@@ -116,11 +116,117 @@ async function run(mode, overrides, extra = {}) {
     slotRoot,
     ...(extra.runProcess ? { runProcess: extra.runProcess } : {}),
     ...(extra.modelTiers ? { modelTiers: extra.modelTiers } : {}),
+    ...(extra.staging ? { staging: extra.staging } : {}),
   });
   return { dir: repo.dir, slotRoot, result, telemetry: readTelemetry(repo.dir) };
 }
 
 const once = { budget: { wallMinutes: fixtureWallMinutes, repairRounds: 0 } };
+
+test('opt-in review stages only an independently verified exact-head candidate', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'factory-run-stage-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  for (const outcome of ['PASS', 'CHANGES_REQUIRED', 'same issuer', 'unknown model', 'no stop']) {
+    const repo = makeRepo();
+    const slotRoot = newSlotRoot();
+    t.after(() => {
+      fs.rmSync(repo.dir, { recursive: true, force: true });
+      fs.rmSync(slotRoot, { recursive: true, force: true });
+    });
+    const repository = path.join(root, outcome + '.git');
+    const git = (...args) =>
+      execFileSync('git', args, {
+        cwd: root,
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+      }).trim();
+    git('clone', '--bare', repo.dir, repository);
+    git('--git-dir', repository, 'remote', 'remove', 'origin');
+    assert.equal(makePrivateDir(repository).ok, true);
+    let seen;
+    const staged = await run(
+      'json-usage',
+      {
+        ...once,
+        writer: { adapter: 'fake', family: 'codex' },
+        reviewer: { adapter: 'fixture', family: 'gemini' },
+      },
+      {
+        repo,
+        slotRoot,
+        adapters: {
+          fake: { ...adapters('json-usage').fake, usageParser: 'json-usage', issuer: 'writer' },
+        },
+        staging: {
+          repository,
+          modelFamilies: { 'fake-model-1': 'codex', 'fixture-model': 'gemini' },
+          reviewers: {
+            fixture: {
+              name: 'fixture',
+              family: 'gemini',
+              verified: true,
+              issuer: outcome === 'same issuer' ? 'writer' : 'reviewer',
+              invoke(input) {
+                seen = input;
+                const { itemId, baseSha, headSha } = input;
+                return {
+                  exitCode: 0,
+                  stoppedVerified: outcome !== 'no stop',
+                  upstreamModel: outcome === 'unknown model' ? 'UNKNOWN' : 'fixture-model',
+                  stdout: JSON.stringify({
+                    itemId,
+                    baseSha,
+                    headSha,
+                    verdict: outcome === 'CHANGES_REQUIRED' ? outcome : 'PASS',
+                    findings: [],
+                  }),
+                };
+              },
+            },
+          },
+        },
+      }
+    );
+    assert.equal(
+      staged.result.status,
+      {
+        PASS: 'STAGED',
+        'no stop': 'BLOCKED_STOP_UNVERIFIED',
+      }[outcome] ?? 'BLOCKED_REVIEW',
+      JSON.stringify(staged.result)
+    );
+    assert.equal(Boolean(seen), outcome !== 'same issuer');
+    const cp = readCheckpoint(repo.dir, 'FEAT-TEST-01');
+    assert.equal(cp.claimsKept, outcome === 'no stop');
+    assert.equal(cp.published, false);
+    assert.equal(
+      git('--git-dir', repository, 'for-each-ref', '--format=%(objectname)', 'refs/heads/factory/'),
+      outcome === 'PASS' ? cp.headSha : ''
+    );
+    if (seen) {
+      assert.deepEqual(Object.keys(seen).sort(), [
+        'acceptanceCriteria',
+        'baseSha',
+        'headSha',
+        'itemId',
+        'patch',
+        'repro',
+        'verification',
+      ]);
+      assert.deepEqual(seen.acceptanceCriteria, item(repo.baseSha).acceptanceCriteria);
+      assert.match(seen.patch, /\+ok/);
+      assert.deepEqual(
+        seen.verification.checks.map(({ name, headSha, exitCode, stopVerified }) => [
+          name,
+          headSha,
+          exitCode,
+          stopVerified,
+        ]),
+        [['answer-is-ok', cp.headSha, 0, true]]
+      );
+    }
+  }
+});
 
 test('validate uses runner admission without creating state or launching a writer', () => {
   const { dir, baseSha } = makeRepo();
@@ -403,6 +509,115 @@ test('a pending product decision blocks validate and run without creating state'
     /short decision ID/
   );
 });
+
+test('a catalogued assertion is RED on the exact base and GREEN on the changed head', async () => {
+  const repo = reproRepo();
+  const { result, dir } = await run(
+    'good',
+    { reproCheck: 'answer-focus', ...once },
+    { repo, catalog: repo.catalog }
+  );
+  assert.equal(result.status, Status.VERIFIED_LOCAL);
+  const receipt = readCheckpoint(dir, 'FEAT-TEST-01').repro;
+  assert.equal(receipt.base.sha, repo.baseSha);
+  assert.equal(receipt.base.verdict, 'RED');
+  assert.equal(receipt.head.sha, result.sha);
+  assert.equal(receipt.head.verdict, 'GREEN');
+  assert.equal(receipt.base.testBlob, receipt.head.testBlob);
+  assert.equal(receipt.head.checkId, 'answer-focus');
+  assert.equal(receipt.head.acId, 'AC-1');
+});
+
+test('a skipped or unrelated failure, or already-green base, never launches the writer', async () => {
+  for (const [body, verdict] of [
+    ["assert.equal(1, 2, 'wrong assertion');", 'UNKNOWN'],
+    ["throw new Error('fixture unavailable');", 'UNKNOWN'],
+    ["t.skip('fixture unavailable');", 'UNKNOWN'],
+    ["assert.equal(1, 1, 'expected answer');", 'GREEN'],
+  ]) {
+    const repo = reproRepo(body);
+    let writerCalls = 0;
+    const runProcess = (command, args, options) => {
+      if (options.logFile.endsWith('writer.log')) writerCalls += 1;
+      return runWithTimeout(command, args, options);
+    };
+    const { result } = await run(
+      'good',
+      { reproCheck: 'answer-focus', ...once },
+      { repo, catalog: repo.catalog, runProcess }
+    );
+    assert.equal(result.status, 'BLOCKED_REPRO');
+    assert.equal(result.repro.base.verdict, verdict);
+    assert.equal(writerCalls, 0);
+  }
+});
+
+test('a base probe timeout stays UNKNOWN and prevents any writer launch', async () => {
+  const runProcess = (command, args, options) => {
+    assert.ok(options.logFile.endsWith('repro-base.log'));
+    return { timedOut: true, stoppedVerified: true, exitCode: 1, stdoutTail: 'RED' };
+  };
+  const repo = reproRepo();
+  const { result } = await run(
+    'good',
+    { reproCheck: 'answer-focus', ...once },
+    { repo, catalog: repo.catalog, runProcess }
+  );
+  assert.equal(result.status, Status.BLOCKED_REPRO);
+  assert.equal(result.repro.base.verdict, 'UNKNOWN');
+});
+
+test('a skipped head proof blocks an otherwise green gate without spending another writer round', async () => {
+  const repo = reproRepo(
+    "if (readFileSync('src/answer.txt', 'utf8').trim() === 'ok') t.skip('head skipped'); " +
+      "else assert.fail('expected answer');"
+  );
+  const { result, telemetry } = await run(
+    'good',
+    { reproCheck: 'answer-focus' },
+    { repo, catalog: repo.catalog }
+  );
+  assert.equal(result.status, Status.BLOCKED_REPRO);
+  assert.equal(result.repro.base.verdict, 'RED');
+  assert.equal(result.repro.head.verdict, 'UNKNOWN');
+  assert.equal(telemetry.length, 1);
+  assert.equal(telemetry[0].gateOk, false);
+});
+
+const reproCatalog = {
+  ...CATALOG,
+  reproChecks: {
+    'answer-focus': {
+      acId: 'AC-1',
+      testFile: 'tests/holdout/answer.test.mjs',
+      testName: 'answer is ok',
+      assertion: 'expected answer',
+    },
+  },
+};
+
+function reproRepo(
+  body = "assert.equal(readFileSync('src/answer.txt', 'utf8').trim(), 'ok', 'expected answer');"
+) {
+  const repo = makeRepo();
+  fs.mkdirSync(path.join(repo.dir, 'tests', 'holdout'), { recursive: true });
+  fs.writeFileSync(
+    path.join(repo.dir, reproCatalog.reproChecks['answer-focus'].testFile),
+    "import test from 'node:test'; import assert from 'node:assert/strict'; import { readFileSync } from 'node:fs';\n" +
+      `test('answer is ok', (t) => { ${body} });\n`
+  );
+  const git = (...args) => execFileSync('git', args, { cwd: repo.dir, encoding: 'utf8' }).trim();
+  git('add', 'tests/holdout');
+  git('commit', '-m', 'pin trusted holdout');
+  const baseSha = git('rev-parse', 'HEAD');
+  const check = reproCatalog.reproChecks['answer-focus'];
+  const testBlob = git('rev-parse', `${baseSha}:${check.testFile}`);
+  return {
+    ...repo,
+    baseSha,
+    catalog: { ...reproCatalog, reproChecks: { 'answer-focus': { ...check, testBlob } } },
+  };
+}
 
 test('a Playwright step must report every test passing and none skipped', async () => {
   const report = (stats) =>

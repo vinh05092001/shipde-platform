@@ -189,7 +189,7 @@ test('the summary groups by date, source and model and labels Codex homes', asyn
 
 test('the CLI prints counts and labels only, never content, paths or account ids', () => {
   const home = makeHome();
-  const env = { ...process.env, USERPROFILE: home, HOME: home };
+  const env = { ...process.env, USERPROFILE: home, HOME: home, CLAUDE_CONFIG_DIR: '' };
   for (const args of [[], ['--json']]) {
     const r = spawnSync(
       process.execPath,
@@ -303,12 +303,32 @@ test('a damaged record before the end of a file makes the source incomplete and 
   assert.equal(sources.claude.corrupt, 1);
   assert.equal(sources.claude.inProgress, 0);
   const r = spawnSync(process.execPath, [path.join(HERE, 'usage-summary.mjs'), '--days', '366'], {
-    env: { ...process.env, USERPROFILE: home, HOME: home },
+    env: { ...process.env, USERPROFILE: home, HOME: home, CLAUDE_CONFIG_DIR: '' },
     cwd: home,
     encoding: 'utf8',
   });
   assert.equal(r.status, 1);
   assert.match(r.stdout, /claude: 1 files, INCOMPLETE \(1 corrupt\)/);
+});
+
+test('a newline appended after the read keeps the partial record in progress', async (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'usage-append-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const claude = path.join(home, '.claude', 'projects', 'p');
+  fs.mkdirSync(claude, { recursive: true });
+  const file = path.join(claude, 'a.jsonl');
+  const row = claudeLine('append', { input_tokens: 1 });
+  fs.writeFileSync(file, row.slice(0, -1));
+  const createReadStream = fs.createReadStream;
+  t.mock.method(fs, 'createReadStream', (name, options) => {
+    const stream = createReadStream(name, options);
+    if (name === file) stream.once('end', () => fs.appendFileSync(file, '}\n'));
+    return stream;
+  });
+  const { sources } = await summarize({ sinceDate: '2026-11-01', home });
+  assert.equal(fs.readFileSync(file, 'utf8'), row + '\n');
+  assert.equal(sources.claude.corrupt, 0);
+  assert.equal(sources.claude.inProgress, 1);
 });
 
 test('one record without counts makes every total of its bucket unknown', () => {

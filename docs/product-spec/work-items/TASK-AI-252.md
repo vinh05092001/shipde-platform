@@ -8,6 +8,9 @@
 | Status | `READY_FOR_CODEX` |
 | Delivery order | 369 |
 | Base | `28827f58` |
+| Difficulty | L4 |
+| Risk | Security: runs AGY as other Windows users, with a deployment script that sets ACLs and takes passwords. Explicit human sign-off is needed before merge. |
+| Reuse Decision | IN_REPO: `tools/factory/job-host.ps1` runs and stops each job; `checkPilotDirs` in `tools/factory/adapters/agy-pool.mjs` checks the mailbox |
 | Assigned author | Claude |
 | Reviewer | Codex, independent, exact head |
 | Branch | `feat/task-ai-252-agy-pool-adapter` |
@@ -31,6 +34,39 @@ adapter stays `verified: false`.
 | AC3 | Output is redacted. No result, or a log over the size limit, gives no output for usage. | Launcher tests for redaction and no result; the size limit is checked by review |
 | AC4 | The worker runs only the claimed job, once, inside the Job Object host (`job-host.ps1`), with the prompt on stdin and not on the command line. It answers with the job's id and attempt. At the timeout it stops AGY and its process tree. It refuses, as `invalid`, a `cwd` outside the work root or reached through a link. Without a valid claimed id it writes no result. | Launcher tests running the real worker and Job Object host with a stand-in AGY (Windows) |
 | AC5 | The deployment script refuses to run without elevation. It needs `-WorkRoot`: an existing directory that is not a drive root and is not reached through a link. It installs the worker and `job-host.ps1` in a folder that only SYSTEM and Administrators can change, and registers `ShipDe-Factory-agy01..07` for that work root with each user's password, which is never stored. The legacy tasks and folders are left alone, with a warning printed about them. | Script review; it is not run by an agent |
+
+## WHERE (key files and lines)
+
+- `tools/factory/adapters/agy-launcher.mjs:55` judges the stop proof; `:105` takes the claim; `:140` reports an unconfirmed start.
+- `tools/factory/adapters/agy-worker.ps1:63` checks the work root; `:104` starts the Job Object host; `:110` reads its receipt.
+- `tools/factory/adapters/deploy-agy-pool.ps1:15` requires `-WorkRoot`; `:37` protects the worker folder; `:53` registers the tasks.
+
+## Verification commands
+
+```sh
+node --test tools/factory/adapters/agy-launcher.test.mjs tools/factory/adapters/agy-pool.test.mjs tools/factory/adapters/contract.test.mjs
+npm run test:factory
+node tools/ai-brain/validate-work-item.js --wi TASK-AI-252 --file docs/product-spec/work-items/TASK-AI-252.md --register docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv --strict
+```
+
+## Verify & RED
+
+```sh
+node --test tools/factory/adapters/agy-launcher.test.mjs
+```
+
+The code was written before RED was measured, so this is not a test-first run. The new tests fail
+8 of 8 on the old code (`2363caaf`), but 7 of those fail only because the old code has no claim file
+or no `-WorkRoot`. That does not show which guard each test covers. So each guard was removed, one
+at a time, in a scratch copy on Windows. The unchanged copy passes 8 of 8. Each removal below makes
+at least one test fail:
+
+- AC2, launcher: the exclusive claim; the `jobId` match (poll and proof); the attempt match; the
+  `activeAfter` check; the `stop-unproven` check; keeping the claim on a start error; keeping it
+  without a proven stop.
+- AC4, worker: the check for an existing result; the work-root check; the link check.
+
+AC1's input checks, AC3 and AC5 were not part of this comparison. AC5 is checked by review only.
 
 ## Limits
 

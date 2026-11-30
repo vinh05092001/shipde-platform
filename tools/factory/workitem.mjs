@@ -22,6 +22,7 @@ const TOP = new Set([
   'allowedPaths',
   'acceptanceCriteria',
   'pendingDecision',
+  'reproCheck',
   'targetHints',
   'verify',
   'writer',
@@ -48,6 +49,11 @@ export function validateWorkItem(item) {
     (!singleLine(item.pendingDecision, 80) || !WORK_ITEM_ID.test(item.pendingDecision))
   )
     errors.push('pendingDecision must be a short decision ID');
+  if (
+    item.reproCheck !== undefined &&
+    (typeof item.reproCheck !== 'string' || !/^[a-z0-9][a-z0-9:-]{0,79}$/u.test(item.reproCheck))
+  )
+    errors.push('reproCheck must be a catalog check ID');
 
   if (!Array.isArray(item.allowedPaths) || item.allowedPaths.length === 0) {
     errors.push('allowedPaths must list at least one path');
