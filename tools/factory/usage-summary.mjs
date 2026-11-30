@@ -236,13 +236,13 @@ function jsonlFiles(root, since, status) {
 
 async function eachJson(file, marker, fn, status) {
   try {
-    // Read a fixed snapshot: a writer appending meanwhile cannot change what is
-    // judged, and the last-byte check below looks at the same snapshot.
-    const size = fs.statSync(file).size;
+    const size = (await fs.promises.stat(file)).size;
     if (size === 0) return;
-    const lines = readline.createInterface({
-      input: fs.createReadStream(file, { encoding: 'utf8', start: 0, end: size - 1 }),
-      crlfDelay: Infinity,
+    const input = fs.createReadStream(file, { encoding: 'utf8', start: 0, end: size - 1 });
+    const lines = readline.createInterface({ input, crlfDelay: Infinity });
+    let endedWithNewline = false;
+    input.on('data', (chunk) => {
+      endedWithNewline = chunk.endsWith('\n');
     });
     // A failed line is held until the next line arrives: only the very last line
     // of a file still being written (no newline yet) is "in progress", not corrupt.
@@ -261,26 +261,11 @@ async function eachJson(file, marker, fn, status) {
       }
     }
     if (held) {
-      if (byteIsNewline(file, size - 1)) status.corrupt += 1;
+      if (endedWithNewline) status.corrupt += 1;
       else status.inProgress += 1;
     }
   } catch {
     status.unreadable += 1;
-  }
-}
-
-/** Whether the byte at offset is a newline: the end of the snapshot that was read. */
-function byteIsNewline(file, offset) {
-  let fd;
-  try {
-    fd = fs.openSync(file, 'r');
-    const one = Buffer.alloc(1);
-    if (fs.readSync(fd, one, 0, 1, offset) !== 1) return true;
-    return one[0] === 0x0a;
-  } catch {
-    return true;
-  } finally {
-    if (fd !== undefined) fs.closeSync(fd);
   }
 }
 
@@ -297,7 +282,11 @@ export async function summarize({
   sinceDate,
   home = os.homedir(),
   claudeRoot = path.join(home, '.claude', 'projects'),
+  repoRoot,
+  claudeConfigDir,
   factoryFiles = [],
+  onRecord,
+  onCodexQuota,
 } = {}) {
   const totals = createTotals();
   const sources = {};
@@ -309,15 +298,29 @@ export async function summarize({
 
   // A response copied into a resumed or forked transcript counts once per source.
   const claudeSeen = new Set();
-  for (const file of jsonlFiles(claudeRoot, since, statusFor('claude'))) {
+  const claudeRoots = new Set(
+    [
+      claudeRoot,
+      repoRoot && path.join(repoRoot, '.claude', 'projects'),
+      claudeConfigDir && path.join(claudeConfigDir, 'projects'),
+    ]
+      .filter(Boolean)
+      .map((dir) => path.resolve(dir))
+  );
+  const claudeStatus = statusFor('claude');
+  const claudeFiles = [...claudeRoots].flatMap((dir) => jsonlFiles(dir, since, claudeStatus));
+  for (const file of claudeFiles) {
     await eachJson(
       file,
       '"usage"',
       (obj) => {
         const r = claudeRecord(obj, claudeSeen);
-        if (r && keep(r.date)) totals.add(r.date, 'claude', r.model, r.usage);
+        if (r && keep(r.date)) {
+          if (onRecord) onRecord('claude', obj.timestamp, r.usage, r.model);
+          else totals.add(r.date, 'claude', r.model, r.usage);
+        }
       },
-      statusFor('claude')
+      claudeStatus
     );
   }
   for (const { label, dir } of codexHomes(home)) {
@@ -329,8 +332,18 @@ export async function summarize({
         file,
         '"t',
         (obj) => {
+          if (
+            onCodexQuota &&
+            obj.type === 'event_msg' &&
+            obj.payload?.type === 'token_count' &&
+            obj.payload.rate_limits
+          )
+            onCodexQuota(label, obj.timestamp, obj.payload.rate_limits);
           const r = codexRecord(obj, state);
-          if (r && keep(r.date)) totals.add(r.date, label, r.model, r.usage);
+          if (r && keep(r.date)) {
+            if (onRecord) onRecord(label, obj.timestamp, r.usage, r.model);
+            else totals.add(r.date, label, r.model, r.usage);
+          }
         },
         statusFor(label)
       );
@@ -486,7 +499,12 @@ async function main(argv) {
   const start = new Date();
   start.setDate(start.getDate() - (opts.days - 1));
   const sinceDate = localDate(start.toISOString());
-  const { rows, sources } = await summarize({ sinceDate, factoryFiles: [telemetryFile] });
+  const { rows, sources } = await summarize({
+    sinceDate,
+    factoryFiles: [telemetryFile],
+    repoRoot: process.cwd(),
+    claudeConfigDir: process.env.CLAUDE_CONFIG_DIR,
+  });
   if (opts.json)
     console.log(JSON.stringify({ since: sinceDate, note: OVERLAP_NOTE, sources, rows }, null, 2));
   else console.log([format(rows), '', OVERLAP_NOTE, ...collectionLines(sources)].join('\n'));

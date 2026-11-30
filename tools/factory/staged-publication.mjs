@@ -1,13 +1,116 @@
 // Staging publisher. The caller supplies receipts from trusted processes and a
 // private bare repository. This module has no network or PR credentials.
-import { checkReviewEvidence, privateBareGit, readReviewVerdict } from './reviewer.mjs';
-import { outOfScope } from './gate.mjs';
+import path from 'node:path';
+import { makePrivateDir } from './logs.mjs';
+import {
+  checkReviewEvidence,
+  importReviewSnapshot,
+  privateBareGit,
+  readReviewVerdict,
+  reviewStagedCandidate,
+} from './reviewer.mjs';
+import { outOfScope, treeState } from './gate.mjs';
 import { findProtected, normalisePath } from './protected-paths.mjs';
 
 const SHA = /^[a-f0-9]{40}$/;
 const ITEM = /^[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+$/;
 const BASE_REF = 'refs/heads/main';
 const blocked = (reason) => ({ status: 'BLOCKED_PUBLICATION', reason });
+
+export async function reviewAndStage({
+  staging,
+  item,
+  adapter,
+  usage,
+  gate,
+  repro,
+  sha,
+  wd,
+  roundDir,
+  protectedPatterns,
+  remainingMs,
+  persist,
+}) {
+  const failReview = (reason) => ({ status: 'BLOCKED_REVIEW', reason });
+  const { repository, modelFamilies, reviewers } = staging;
+  const reviewer = Object.hasOwn(reviewers ?? {}, item.reviewer.adapter)
+    ? reviewers[item.reviewer.adapter]
+    : null;
+  if (item.risk !== 'L1' || reviewer?.verified !== true || typeof reviewer.invoke !== 'function')
+    return failReview('independent staging review unavailable');
+  const reviewDir = path.join(roundDir, 'review');
+  if (!makePrivateDir(reviewDir).ok || !importReviewSnapshot(repository, wd, sha))
+    return failReview('private review snapshot unavailable');
+  const key = { itemId: item.id, baseSha: item.baseSha, headSha: sha };
+  const snapshot = { ...item, headSha: sha };
+  const writer = { ...key, upstreamModel: usage.upstreamModel, issuer: adapter.issuer };
+  const checks = gate.verify.map(({ name, head, exitCode, stoppedVerified, counts }) => ({
+    name,
+    headSha: head,
+    exitCode,
+    stopVerified: stoppedVerified,
+    counts,
+  }));
+  const verification = { ...key, status: 'VERIFIED_LOCAL', checks };
+  let reviewStopProven = true;
+  const verdict = await reviewStagedCandidate({
+    repository,
+    item: snapshot,
+    writer,
+    modelFamilies,
+    reviewDir,
+    evidence: structuredClone({
+      acceptanceCriteria: item.acceptanceCriteria.map(({ id, text }) => ({ id, text })),
+      verification,
+      repro,
+    }),
+    adapter: {
+      ...reviewer,
+      async invoke(input) {
+        const timeoutMs = remainingMs();
+        if (timeoutMs <= 0) return null;
+        persist({ status: 'BLOCKED_STOP_UNVERIFIED', phase: 'REVIEW' });
+        reviewStopProven = false;
+        let timer;
+        try {
+          const result = await Promise.race([
+            reviewer.invoke(input, { timeoutMs }),
+            new Promise((resolve) => {
+              timer = setTimeout(() => resolve(null), timeoutMs);
+            }),
+          ]);
+          reviewStopProven = result?.stoppedVerified === true;
+          return result;
+        } finally {
+          clearTimeout(timer);
+        }
+      },
+    },
+  });
+  if (!reviewStopProven)
+    return { status: 'BLOCKED_STOP_UNVERIFIED', reason: 'reviewer stop not proven' };
+  if (verdict.status !== 'REVIEWED') return verdict;
+  const { review } = verdict;
+  if (review.verdict !== 'PASS') return { ...failReview('changes required'), review };
+  if (remainingMs() <= 0) return { ...blocked('item deadline'), review };
+  const current = treeState(wd);
+  if (current.head !== sha || current.status)
+    return { ...blocked('worktree changed after verification'), review };
+  const publication = publishStaged({
+    repository,
+    item: snapshot,
+    writer,
+    reviewDir,
+    verification,
+    requiredChecks: item.verify,
+    modelFamilies,
+    reviewerIssuer: reviewer.issuer,
+    protectedPatterns,
+  });
+  return publication.status === 'STAGED'
+    ? { status: 'STAGED', review, staging: publication }
+    : { ...publication, review };
+}
 
 export function publishStaged({
   repository,

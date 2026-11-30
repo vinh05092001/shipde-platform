@@ -12,6 +12,12 @@ const number = (value) => (known(value) ? String(value) : 'UNKNOWN');
 const normalStatus = (value) => (/^[A-Z_]{1,40}$/.test(value ?? '') ? value : 'NO_CHECKPOINT');
 
 function publishedGroup(checkpoint) {
+  if (
+    checkpoint.published === false &&
+    SHA.test(checkpoint.headSha ?? '') &&
+    ['VERIFIED_LOCAL', 'STAGED'].includes(checkpoint.status)
+  )
+    return 'VERIFIED_LOCAL';
   const proof = checkpoint.publication;
   if (
     checkpoint.published !== true ||
@@ -25,7 +31,8 @@ function publishedGroup(checkpoint) {
   return 'BLOCKED';
 }
 
-function reportRow(checkpoint, row) {
+function reportRow(checkpoint, group, rounds) {
+  const row = [...rounds].reverse().find((entry) => entry.sha === checkpoint.headSha);
   const checks = Array.isArray(row?.verify) ? row.verify : [];
   const counts = checks.flatMap((step) => {
     const c = step?.counts;
@@ -34,20 +41,27 @@ function reportRow(checkpoint, row) {
       return [c.expected + '/' + (c.expected + c.unexpected + c.flaky + c.skipped)];
     return [];
   });
-  const peaks = [row?.writerPeakJobMemoryMb, ...checks.map((step) => step?.peakJobMemoryMb)].filter(
-    known
+  const peaks = rounds.flatMap((entry) =>
+    [
+      entry.writerPeakJobMemoryMb,
+      ...(Array.isArray(entry.verify) ? entry.verify.map((step) => step?.peakJobMemoryMb) : []),
+    ].filter(known)
   );
   const peak = peaks.length ? Math.max(...peaks) : null;
   const wall = known(checkpoint.itemWallMs)
     ? (checkpoint.itemWallMs / 1000).toFixed(2) + ' s'
     : 'UNKNOWN';
   const sha = SHA.test(checkpoint.headSha ?? '') ? checkpoint.headSha : 'UNKNOWN';
-  const url =
-    publishedGroup(checkpoint) === 'BLOCKED' ? '' : ' · [PR](' + checkpoint.publication.url + ')';
-  const merge =
-    publishedGroup(checkpoint) === 'MERGED'
-      ? ' · merge `' + checkpoint.publication.mergeSha + '`'
-      : '';
+  const url = ['MERGED', 'VERIFIED_PR'].includes(group)
+    ? ' · [PR](' + checkpoint.publication.url + ')'
+    : '';
+  const merge = group === 'MERGED' ? ' · merge `' + checkpoint.publication.mergeSha + '`' : '';
+  const sum = (field) => {
+    const values = rounds.map((round) => round.tokens?.[field]);
+    return values.length && values.every(known) ? values.reduce((a, b) => a + b, 0) : null;
+  };
+  const input = sum('input');
+  const cached = sum('cachedInput');
   return (
     '- ' +
     checkpoint.id +
@@ -60,11 +74,15 @@ function reportRow(checkpoint, row) {
     ' · tests ' +
     (counts.join(', ') || 'UNKNOWN') +
     ' · tokens in/out ' +
-    number(row?.tokens?.input) +
+    number(input) +
     '/' +
-    number(row?.tokens?.output) +
+    number(sum('output')) +
     ' · cache ' +
-    number(row?.tokens?.cacheHitPct) +
+    number(
+      input > 0 && cached !== null && cached <= input
+        ? Number(((cached / input) * 100).toFixed(4))
+        : null
+    ) +
     '%' +
     ' · peak Job RAM ' +
     number(peak) +
@@ -78,7 +96,7 @@ function reportRow(checkpoint, row) {
 
 export async function buildMorningReport(repoRoot) {
   const state = stateDir(repoRoot);
-  const groups = { MERGED: [], VERIFIED_PR: [], BLOCKED: [] };
+  const groups = { MERGED: [], VERIFIED_PR: [], VERIFIED_LOCAL: [], BLOCKED: [] };
   const items = path.join(state, 'items');
   const checkpoints = new Map();
   let skippedRows = 0;
@@ -96,7 +114,7 @@ export async function buildMorningReport(repoRoot) {
     }
   }
 
-  const finalRound = new Map();
+  const roundsByItem = new Map();
   const log = path.join(state, 'telemetry.jsonl');
   if (fs.lstatSync(log, { throwIfNoEntry: false })?.isFile()) {
     const reader = createInterface({
@@ -110,13 +128,8 @@ export async function buildMorningReport(repoRoot) {
         const cp = checkpoints.get(row?.id);
         if (!cp?.runId || row.runId !== cp.runId || row.attempt !== cp.attempt || !known(row.round))
           continue;
-        if (
-          ['MERGED', 'VERIFIED_PR', 'VERIFIED_LOCAL'].includes(cp.status) &&
-          row.sha !== cp.headSha
-        )
-          continue;
-        if (!finalRound.has(row.id) || row.round >= finalRound.get(row.id).round)
-          finalRound.set(row.id, row);
+        if (!roundsByItem.has(row.id)) roundsByItem.set(row.id, new Map());
+        roundsByItem.get(row.id).set(row.round, row);
       } catch {
         skippedRows += 1;
       }
@@ -125,12 +138,14 @@ export async function buildMorningReport(repoRoot) {
 
   for (const id of [...checkpoints.keys()].sort()) {
     const checkpoint = checkpoints.get(id);
-    groups[publishedGroup(checkpoint)].push(reportRow(checkpoint, finalRound.get(id)));
+    const group = publishedGroup(checkpoint);
+    const rounds = [...(roundsByItem.get(id)?.values() ?? [])].sort((a, b) => a.round - b.round);
+    groups[group].push(reportRow(checkpoint, group, rounds));
   }
   return [
     '# Factory morning report',
     '',
-    'Token and test metrics are from the latest matching round. Wall time is for the item.',
+    'Token totals and peak RAM cover all rounds of the checkpoint attempt. Test counts match the head SHA.',
     ...(skippedRows ? ['Unreadable telemetry rows: ' + skippedRows + '.'] : []),
     ...Object.entries(groups).flatMap(([group, rows]) => [
       '',

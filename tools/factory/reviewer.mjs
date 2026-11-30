@@ -55,6 +55,29 @@ export function privateBareGit(repository) {
     : null;
 }
 
+export function importReviewSnapshot(repository, workdir, headSha) {
+  const git = privateBareGit(repository);
+  if (!git || !SHA.test(headSha) || !path.isAbsolute(workdir) || /^[\\/]{2}/.test(workdir))
+    return false;
+  if (git(['cat-file', '-t', headSha]).stdout?.trim() === 'commit') return true;
+  return (
+    git([
+      '-c',
+      'protocol.allow=never',
+      '-c',
+      'protocol.file.allow=always',
+      'fetch',
+      '--no-tags',
+      '--no-write-fetch-head',
+      '--no-auto-maintenance',
+      '--no-recurse-submodules',
+      '--',
+      workdir,
+      headSha,
+    ]).status === 0
+  );
+}
+
 // A verified transport receives the exact patch as data. It returns the actual
 // upstream model and stop evidence outside the model-authored verdict JSON.
 export async function reviewStagedCandidate({
@@ -64,6 +87,7 @@ export async function reviewStagedCandidate({
   adapter,
   modelFamilies,
   reviewDir,
+  evidence,
 }) {
   const miss = (reason) => ({ status: 'BLOCKED_REVIEW', reason });
   if (
@@ -116,7 +140,19 @@ export async function reviewStagedCandidate({
 
     const { id: itemId, baseSha, headSha } = item;
     const result = await adapter.invoke(
-      Object.freeze({ itemId, baseSha, headSha, patch: diff.stdout })
+      Object.freeze({
+        itemId,
+        baseSha,
+        headSha,
+        patch: diff.stdout,
+        ...(evidence
+          ? {
+              acceptanceCriteria: evidence.acceptanceCriteria,
+              verification: evidence.verification,
+              repro: evidence.repro,
+            }
+          : {}),
+      })
     );
     if (
       !result ||
