@@ -7,8 +7,50 @@ import path from 'node:path';
 import { findProtected, globToRegExp, normalisePath } from './protected-paths.mjs';
 import { runWithTimeout } from './proc.mjs';
 
-function git(cwd, args) {
-  return execFileSync('git', args, { cwd, encoding: 'utf8', windowsHide: true });
+// The runner's own commits carry a fixed identity, set for that one command, so
+// they do not depend on (or change) the machine's Git configuration. Hooks run.
+export const RUNNER_GIT_IDENTITY = Object.freeze({
+  name: 'ShipDe Factory Runner',
+  email: 'factory-runner@shipde.invalid',
+});
+
+/** A bounded reason for a failed Git step; Git's own output is never copied. */
+function gitFailure(phase, err) {
+  const status = Number.isInteger(err?.status) ? err.status : 'unknown';
+  return (
+    phase + ': git ' + (phase === 'RUNNER_STAGE_FAILED' ? 'add' : 'commit') + ' exit ' + status
+  );
+}
+
+// Git's output, including any hook output, stays in private pipes and never
+// reaches the runner's own stdout or stderr.
+function git(cwd, args, env) {
+  return execFileSync('git', args, {
+    cwd,
+    encoding: 'utf8',
+    windowsHide: true,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    ...(env ? { env } : {}),
+  });
+}
+
+/**
+ * The environment for the runner's commit: author and committer variables
+ * override -c user.* in Git, so ambient values are replaced for this command.
+ */
+export function runnerCommitEnv(source = process.env) {
+  const env = { ...source };
+  for (const role of ['AUTHOR', 'COMMITTER']) {
+    for (const key of Object.keys(env))
+      if (
+        key.toUpperCase() === 'GIT_' + role + '_NAME' ||
+        key.toUpperCase() === 'GIT_' + role + '_EMAIL'
+      )
+        delete env[key];
+    env['GIT_' + role + '_NAME'] = RUNNER_GIT_IDENTITY.name;
+    env['GIT_' + role + '_EMAIL'] = RUNNER_GIT_IDENTITY.email;
+  }
+  return env;
 }
 
 /**
@@ -161,7 +203,11 @@ export function commitWriterChanges(workdir, startHead, item, protectedPatterns)
     const pending = collectChanges(workdir, startHead).paths;
     if (!pending.length) return []; // Re-verify an unchanged repair round.
 
-    git(workdir, ['--literal-pathspecs', 'add', '-A', '--', ...pending]);
+    try {
+      git(workdir, ['--literal-pathspecs', 'add', '-A', '--', ...pending]);
+    } catch (err) {
+      return [gitFailure('RUNNER_STAGE_FAILED', err)];
+    }
     const staged = git(workdir, ['diff', '--cached', '--raw', '-z', '--no-renames']);
     if (
       staged
@@ -175,7 +221,23 @@ export function commitWriterChanges(workdir, startHead, item, protectedPatterns)
       .map(normalisePath);
     if (stagedPaths.some((p) => !pending.includes(p)))
       return ['INDEX_CHANGED: unexpected staged files'];
-    git(workdir, ['commit', '-m', 'Factory replay ' + item.id]);
+    try {
+      git(
+        workdir,
+        [
+          '-c',
+          'user.name=' + RUNNER_GIT_IDENTITY.name,
+          '-c',
+          'user.email=' + RUNNER_GIT_IDENTITY.email,
+          'commit',
+          '-m',
+          'Factory replay ' + item.id,
+        ],
+        runnerCommitEnv()
+      );
+    } catch (err) {
+      return [gitFailure('RUNNER_COMMIT_FAILED', err)];
+    }
     return [];
   } catch {
     return ['RUNNER_COMMIT_FAILED: Git could not stage or commit the validated changes'];

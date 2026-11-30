@@ -1250,3 +1250,107 @@ test('every round asks for the risk level model and effort; a missing choice lau
     assert.equal(writerArgs.length, 0);
   }
 });
+
+// The machine running the factory may have no Git identity at all.
+async function runWithoutGitIdentity(prepare, ambient = {}) {
+  const repo = makeRepo();
+  for (const key of ['user.name', 'user.email'])
+    execFileSync('git', ['config', '--unset', key], { cwd: repo.dir });
+  prepare?.(repo);
+  const emptyConfig = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'no-git-id-')), 'config');
+  fs.writeFileSync(emptyConfig, '');
+  const vars = { GIT_CONFIG_GLOBAL: emptyConfig, GIT_CONFIG_NOSYSTEM: '1', ...ambient };
+  const saved = Object.fromEntries(Object.keys(vars).map((k) => [k, process.env[k]]));
+  Object.assign(process.env, vars);
+  try {
+    const config = adapters('wip');
+    config.fake.commitByRunner = true;
+    return { repo, ...(await run('wip', once, { repo, adapters: config })) };
+  } finally {
+    for (const [key, value] of Object.entries(saved))
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+  }
+}
+
+test('the runner commits with its own identity on a machine without one', async () => {
+  const { repo, result } = await runWithoutGitIdentity();
+  assert.equal(result.status, Status.VERIFIED_LOCAL, JSON.stringify(result));
+  const author = execFileSync('git', ['log', '-1', '--format=%an <%ae>'], {
+    cwd: repo.dir,
+    encoding: 'utf8',
+  }).trim();
+  assert.equal(author, 'ShipDe Factory Runner <factory-runner@shipde.invalid>');
+  // The repository's own configuration is left untouched.
+  assert.throws(() =>
+    execFileSync('git', ['config', 'user.name'], { cwd: repo.dir, stdio: 'ignore' })
+  );
+});
+
+test('a commit hook still runs, and its rejection is reported without Git output', async () => {
+  const canary = 'hook-output-canary-do-not-print';
+  const { result } = await runWithoutGitIdentity((repo) => {
+    const hook = path.join(repo.dir, '.git', 'hooks', 'pre-commit');
+    fs.writeFileSync(hook, '#!/bin/sh\necho ' + canary + ' >&2\nexit 1\n');
+    fs.chmodSync(hook, 0o755);
+  });
+  assert.equal(result.status, Status.BLOCKED_REPAIR);
+  assert.deepEqual(result.failures, ['RUNNER_COMMIT_FAILED: git commit exit 1']);
+  assert.ok(!JSON.stringify(result).includes(canary));
+});
+
+test('ambient Git author and committer variables do not replace the runner identity', async () => {
+  const ambient = {
+    GIT_AUTHOR_NAME: 'Ambient Author',
+    GIT_AUTHOR_EMAIL: 'ambient-author@example.invalid',
+    GIT_COMMITTER_NAME: 'Ambient Committer',
+    GIT_COMMITTER_EMAIL: 'ambient-committer@example.invalid',
+  };
+  const { repo, result } = await runWithoutGitIdentity(undefined, ambient);
+  assert.equal(result.status, Status.VERIFIED_LOCAL, JSON.stringify(result));
+  const people = execFileSync('git', ['log', '-1', '--format=%an <%ae>|%cn <%ce>'], {
+    cwd: repo.dir,
+    encoding: 'utf8',
+  }).trim();
+  const runner = 'ShipDe Factory Runner <factory-runner@shipde.invalid>';
+  assert.equal(people, runner + '|' + runner);
+  for (const key of Object.keys(ambient)) assert.equal(process.env[key], undefined, key);
+});
+
+test('a rejecting hook runs but its output never reaches the runner process output', () => {
+  const canary = 'hook-output-canary-must-stay-private';
+  const repo = makeRepo();
+  const hook = path.join(repo.dir, '.git', 'hooks', 'pre-commit');
+  fs.writeFileSync(
+    hook,
+    ['#!/bin/sh', 'echo ' + canary, 'echo ' + canary + ' >&2', 'exit 1', ''].join('\n')
+  );
+  fs.chmodSync(hook, 0o755);
+  fs.writeFileSync(path.join(repo.dir, 'src', 'answer.txt'), 'ok\n');
+  const gateUrl = new URL('./gate.mjs', import.meta.url).href;
+  // A separate process, so anything Git or the hook writes to inherited stdio is captured here.
+  const probe = spawnSync(
+    process.execPath,
+    [
+      '--input-type=module',
+      '-e',
+      'const { commitWriterChanges } = await import(process.argv[1]);' +
+        'const [dir, base] = process.argv.slice(2);' +
+        "const item = { id: 'FEAT-TEST-01', baseSha: base, allowedPaths: ['src/**'] };" +
+        'console.log(JSON.stringify(commitWriterChanges(dir, base, item, [])));',
+      gateUrl,
+      repo.dir,
+      repo.baseSha,
+    ],
+    { encoding: 'utf8' }
+  );
+  assert.equal(probe.status, 0, probe.stderr);
+  assert.deepEqual(JSON.parse(probe.stdout.trim()), ['RUNNER_COMMIT_FAILED: git commit exit 1']);
+  assert.ok(!probe.stdout.includes(canary) && !probe.stderr.includes(canary), 'hook output leaked');
+  // The hook did run: nothing was committed.
+  const head = execFileSync('git', ['rev-parse', 'HEAD'], {
+    cwd: repo.dir,
+    encoding: 'utf8',
+  }).trim();
+  assert.equal(head, repo.baseSha);
+});
