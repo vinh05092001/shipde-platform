@@ -260,7 +260,7 @@ export async function summarize({
       (obj) => {
         const r = claudeRecord(obj, claudeSeen);
         if (r && keep(r.date)) {
-          if (onRecord) onRecord('claude', obj.timestamp, r.usage);
+          if (onRecord) onRecord('claude', obj.timestamp, r.usage, r.model);
           else totals.add(r.date, 'claude', r.model, r.usage);
         }
       },
@@ -278,7 +278,7 @@ export async function summarize({
         (obj) => {
           const r = codexRecord(obj, state);
           if (r && keep(r.date)) {
-            if (onRecord) onRecord(label, obj.timestamp, r.usage);
+            if (onRecord) onRecord(label, obj.timestamp, r.usage, r.model);
             else totals.add(r.date, label, r.model, r.usage);
           }
         },

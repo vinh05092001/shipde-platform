@@ -79,6 +79,7 @@ async function factorySnapshot(repoRoot, now) {
             at: Date.parse(row.at),
             route: route(row),
             model: label(receipt?.model),
+            observedModel: label(row.upstreamModel),
             effort: label(row.requestedEffort),
             usage: receipt?.usage,
             wallMs: row.roundWallMs,
@@ -127,14 +128,24 @@ export async function collectDashboard({
 } = {}) {
   const { rounds, checkpoints, incomplete } = await factorySnapshot(repoRoot, now);
   const midnight = new Date(now).setHours(0, 0, 0, 0);
-  const start = now - 5 * 60 * 60 * 1000;
+  const hour = 60 * 60 * 1000;
+  const start = now - 5 * hour;
+  const weekStart = now - 7 * 24 * hour;
   const rows = Object.fromEntries(
-    accounts.map((id) => [id, { id, status: probes[id] ?? unknown, retryAt: unknown }])
+    accounts.map((id) => [id, { id, status: unknown, retryAt: unknown }])
   );
-  const add = (id, at, usage) => {
+  const latestModel = new Map();
+  const add = (id, at, usage, model) => {
+    if (!Number.isFinite(at) || at > now) return;
     const row = rows[id];
-    if (at <= now && at >= start) row.rolling = combine(row.rolling, usage);
-    if (at <= now && at >= midnight) row.today = combine(row.today, usage);
+    if (at >= start) row.rolling = combine(row.rolling, usage);
+    if (at >= midnight) row.today = combine(row.today, usage);
+    if (at >= weekStart) row.week = combine(row.week, usage);
+    const observed = label(model);
+    if (observed !== unknown && at >= (latestModel.get(id) ?? -Infinity)) {
+      latestModel.set(id, at);
+      row.model = observed;
+    }
   };
   const byItem = new Map();
   const latestByRoute = new Map();
@@ -153,7 +164,8 @@ export async function collectDashboard({
         Number(row.failed || row.status.startsWith('BLOCKED') || row.status === 'VERIFY_FAILED'),
     });
     if (rows[row.route]) latestByRoute.set(row.route, row);
-    if (includeUsage && AGY_USERS.includes(row.route)) add(row.route, row.at, row.usage);
+    if (includeUsage && AGY_USERS.includes(row.route))
+      add(row.route, row.at, row.usage, row.observedModel);
   }
   for (const [id, checkpoint] of checkpoints) {
     const item = byItem.get(id);
@@ -186,13 +198,15 @@ export async function collectDashboard({
   if (includeUsage) {
     const { sources } = await summarize({
       home,
-      sinceDate: localDate(new Date(Math.min(midnight, start)).toISOString()),
-      onRecord: (source, timestamp, usage) =>
-        add(source === 'codex' ? 'codex-main' : source, Date.parse(timestamp), usage),
+      sinceDate: localDate(new Date(weekStart).toISOString()),
+      onRecord: (source, timestamp, usage, model) =>
+        add(source === 'codex' ? 'codex-main' : source, Date.parse(timestamp), usage, model),
     });
     coverage = sources;
   }
+  const statuses = await probes;
   for (const row of Object.values(rows)) {
+    if (!quotaBlock(row.status)) row.status = statuses[row.id] ?? unknown;
     const source = coverage[row.id === 'codex-main' ? 'codex' : row.id];
     row.incomplete = Boolean(
       source?.unreadable ||
@@ -202,6 +216,7 @@ export async function collectDashboard({
     );
     if (row.incomplete || (!source && !row.rolling)) row.rolling = combine(undefined, null);
     if (row.incomplete || (!source && !row.today)) row.today = combine(undefined, null);
+    if (row.incomplete || (!source && !row.week)) row.week = combine(undefined, null);
   }
   const items = [...byItem.values()].sort((a, b) => b.at - a.at);
   if (incomplete)
@@ -213,14 +228,18 @@ export async function collectDashboard({
 }
 
 const fmt = (n) => (count(n) ? n.toLocaleString('en-US') : unknown);
-function usageText(u) {
+const compactTokens = new Intl.NumberFormat('en-US', {
+  notation: 'compact',
+  maximumSignificantDigits: 4,
+});
+function usageText(u, format = fmt) {
   const values = [
     u?.input,
     u?.cachedInput,
     u && count(u.input) && count(u.cachedInput) ? u.input - u.cachedInput : null,
     u?.output,
   ];
-  return values.some(count) ? values.map(fmt).join('/') : unknown;
+  return values.some(count) ? values.map(format).join('/') : unknown;
 }
 const cachePct = (u) =>
   u?.input > 0 && count(u.cachedInput)
@@ -229,7 +248,8 @@ const cachePct = (u) =>
 
 const quotaBlock = (status) => status === 'BLOCKED_QUOTA' || status === 'COOLDOWN';
 const retryText = (row) => (quotaBlock(row.status) ? (row.retryAt ?? unknown) : '-');
-const windowText = (row, usage) => (row.incomplete ? unknown : usage ? usageText(usage) : '-');
+const windowText = (row, usage, format) =>
+  row.incomplete ? unknown : usage ? usageText(usage, format) : '-';
 
 function tableRows(rows) {
   const widths = rows[0].map((_, column) =>
@@ -243,7 +263,7 @@ function tableRows(rows) {
   );
 }
 
-export function renderDashboard(data, tab, { color = false } = {}) {
+export function renderDashboard(data, tab, { color = false, width = Infinity } = {}) {
   const paint = (str, code) => (color ? '\x1b[' + code + 'm' + str + '\x1b[0m' : str);
   const headings = ['Accounts and limits', 'Work items', 'Alerts'];
   const lines = [
@@ -254,21 +274,42 @@ export function renderDashboard(data, tab, { color = false } = {}) {
   if (data.incomplete)
     lines.push(paint('INCOMPLETE Factory telemetry. Item totals are UNKNOWN.', 33));
   if (tab === 1) {
-    const columns = ['Account', 'Status', 'Retry (UTC)', '5h I/C/U/O', 'Today I/C/U/O'];
+    const columns = [
+      'Account',
+      'Status',
+      'Model',
+      'Retry (UTC)',
+      '5h I/C/U/O',
+      'Today I/C/U/O',
+      '7d I/C/U/O',
+    ];
     const showCoverage = data.accounts.some((row) => row.incomplete);
     if (showCoverage) columns.push('Coverage');
-    const rows = data.accounts.map((row) => [
-      row.id,
-      row.status,
-      retryText(row),
-      windowText(row, row.rolling),
-      windowText(row, row.today),
-      ...(showCoverage ? [row.incomplete ? 'INCOMPLETE' : ''] : []),
-    ]);
-    lines.push(...tableRows([columns, ...rows]));
+    const renderAccounts = (format) =>
+      tableRows([
+        columns,
+        ...data.accounts.map((row) => [
+          row.id,
+          row.status,
+          row.model ?? (row.incomplete ? unknown : '-'),
+          retryText(row),
+          windowText(row, row.rolling, format),
+          windowText(row, row.today, format),
+          windowText(row, row.week, format),
+          ...(showCoverage ? [row.incomplete ? 'INCOMPLETE' : ''] : []),
+        ]),
+      ]);
+    const exact = renderAccounts(fmt);
+    if (exact.some((line) => line.length > width)) {
+      lines.push(...renderAccounts((n) => (count(n) ? compactTokens.format(n) : unknown)));
+      lines.push('', 'K/M/B are rounded for display. --once shows exact counts.');
+    } else {
+      lines.push(...exact);
+    }
     lines.push(
       '',
-      'Local usage receipts. Provider quota remaining: UNKNOWN. AGY READY checks directory ACL only.'
+      'Local usage receipts. Provider quota remaining percentage (5h/weekly): UNKNOWN.',
+      'Model uses the latest observed receipt in the scanned logs. AGY READY checks directory ACL only.'
     );
   } else if (tab === 2) {
     const columns = [
@@ -389,7 +430,7 @@ async function main(args) {
   }
   let tab = Number(values.tab ?? 1);
   if (values.once || !process.stdout.isTTY || !process.stdin.isTTY) {
-    const probes = tab === 2 ? {} : await probeAccounts();
+    const probes = tab === 2 ? {} : probeAccounts();
     console.log(renderDashboard(await collectDashboard({ probes, includeUsage: tab === 1 }), tab));
     return 0;
   }
@@ -397,22 +438,24 @@ async function main(args) {
   const output = process.stdout;
   const originalRaw = input.isRaw;
   let data;
+  let dataTab;
   let probes = {};
   let probeAt = 0;
   let busy = false;
-  let probing = false;
+  let pendingRefresh = false;
   const controller = new AbortController();
   let stopped = false;
   let offset = 0;
   let column = 0;
   const draw = () => {
     if (stopped) return;
-    const lines = data
-      ? renderDashboard(data, tab, { color: tab === 3 }).split('\n')
-      : ['Reading receipts...'];
+    const width = Math.max(1, (output.columns || 80) - 1);
+    const lines =
+      dataTab === tab
+        ? renderDashboard(data, tab, { color: tab === 3, width }).split('\n')
+        : ['Checking account access and reading receipts. q Quit'];
     const height = Math.max(1, (output.rows || 24) - 4);
     offset = Math.min(offset, Math.max(0, lines.length - 3 - height));
-    const width = Math.max(1, (output.columns || 80) - 1);
     const clip = (line, start) => {
       const plain = line.replace(/\x1b\[[0-9]+m/g, '');
       const color = /^\x1b\[([0-9]+)m/.exec(line)?.[0];
@@ -432,30 +475,41 @@ async function main(args) {
     );
   };
   const refresh = async () => {
-    if (busy || stopped) return;
-    if (!probing && Date.now() - probeAt >= 60_000) {
-      probing = true;
-      probeAccounts(controller.signal)
-        .then((result) => {
-          probes = result;
-        })
-        .catch(() => {
-          probes = {};
-        })
-        .finally(() => {
-          probeAt = Date.now();
-          probing = false;
-          void refresh();
-        });
+    if (stopped) return;
+    if (busy) {
+      pendingRefresh = true;
+      return;
     }
     busy = true;
+    const activeTab = tab;
     try {
-      data = await collectDashboard({ probes, includeUsage: tab === 1 });
-      draw();
+      const currentProbes =
+        Date.now() - probeAt >= 60_000
+          ? probeAccounts(controller.signal)
+              .catch(() => ({}))
+              .then((result) => {
+                probes = result;
+                probeAt = Date.now();
+                return result;
+              })
+          : probes;
+      const snapshot = await collectDashboard({
+        probes: currentProbes,
+        includeUsage: activeTab === 1,
+      });
+      if (activeTab === tab) {
+        data = snapshot;
+        dataTab = activeTab;
+        draw();
+      }
     } catch {
       if (!stopped) output.write('\x1b[H\x1b[2JUnable to read receipts. r Refresh   q Quit');
     } finally {
       busy = false;
+      if (pendingRefresh) {
+        pendingRefresh = false;
+        void refresh();
+      }
     }
   };
   return new Promise((resolve) => {

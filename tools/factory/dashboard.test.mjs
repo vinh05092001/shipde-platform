@@ -26,30 +26,53 @@ function fixture(t) {
 
 test('accounts attribute exact local-day and rolling windows, deduping responses', async (t) => {
   const { root, write } = fixture(t);
-  const row = (time, id) =>
+  const row = (time, id, turn = 'regular') =>
     JSON.stringify({
       type: 'token_usage_record',
       timestamp: iso(time),
       payload: {
         response_id: id,
+        turn_id: turn,
         usage: { input_tokens: 100, cached_input_tokens: 80, output_tokens: 8 },
       },
     });
   write(
     '.codex-pool/codex-1/sessions/test.jsonl',
     [
+      ...['regular', 'latest', 'future'].map((turn) =>
+        JSON.stringify({ type: 'turn_context', payload: { turn_id: turn, model: 'gpt-' + turn } })
+      ),
+      row(-168, 'week-boundary'),
+      row(-169, 'too-old'),
+      row(-1, 'today', 'latest'),
       row(-6, 'old'),
       row(-5, 'boundary'),
       row(-1, 'today'),
       row(-1, 'today'),
-      row(1, 'future'),
+      row(1, 'future', 'future'),
     ].join('\n') + '\n'
   );
   const data = await collectDashboard({ repoRoot: root, home: root, now });
   const account = data.accounts.find((r) => r.id === 'codex-1');
   assert.deepEqual(account.rolling, { input: 200, cachedInput: 160, output: 16 });
   assert.deepEqual(account.today, tokens);
+  assert.deepEqual(account.week, { input: 400, cachedInput: 320, output: 32 });
+  assert.equal(account.model, 'gpt-latest');
+  assert.match(renderDashboard(data, 1), /codex-1.*gpt-latest.*400\/320\/80\/32/);
   assert.equal(data.accounts.find((r) => r.id === 'agy01').rolling.input, null);
+  const withProbes = await collectDashboard({
+    repoRoot: root,
+    home: root,
+    now,
+    probes: Promise.resolve({ 'codex-1': 'LOGGED_IN' }),
+  });
+  assert.equal(withProbes.accounts.find((row) => row.id === 'codex-1').status, 'LOGGED_IN');
+  const large = { input: 1_861_104_285, cachedInput: 1_844_566_656, output: 1_568_091 };
+  Object.assign(account, { rolling: large, today: large, week: large });
+  const narrow = renderDashboard(data, 1, { width: 169 });
+  assert.match(narrow, /codex-1.*gpt-latest.*1\.861B/);
+  assert.match(narrow, /rounded for display/);
+  assert.ok(narrow.split('\n').every((line) => line.length <= 169));
 });
 
 test('items sum distinct rounds across attempts and prefer a matching checkpoint', async (t) => {
@@ -169,12 +192,12 @@ test('account windows distinguish clean no activity from unavailable counts and 
       .find((line) => line.startsWith(id))
       .split('|')
       .map((cell) => cell.trim());
-  assert.deepEqual(cells('codex-1').slice(2, 5), ['-', '-', '-']);
-  assert.deepEqual(cells('codex-2').slice(2), ['-', 'UNKNOWN', 'UNKNOWN', 'INCOMPLETE']);
-  assert.deepEqual(cells('codex-3').slice(2, 5), ['-', '0/0/0/0', '0/0/0/0']);
-  assert.deepEqual(cells('codex-4').slice(2, 5), ['UNKNOWN', '-', '-']);
-  assert.deepEqual(cells('codex-5').slice(2, 5), ['-', '-', '-']);
-  assert.deepEqual(cells('agy01').slice(2, 5), ['-', 'UNKNOWN', 'UNKNOWN']);
+  assert.deepEqual(cells('codex-1').slice(3, 6), ['-', '-', '-']);
+  assert.deepEqual(cells('codex-2').slice(3), ['-', 'UNKNOWN', 'UNKNOWN', 'UNKNOWN', 'INCOMPLETE']);
+  assert.deepEqual(cells('codex-3').slice(3, 6), ['-', '0/0/0/0', '0/0/0/0']);
+  assert.deepEqual(cells('codex-4').slice(3, 6), ['UNKNOWN', '-', '-']);
+  assert.deepEqual(cells('codex-5').slice(3, 6), ['-', '-', '-']);
+  assert.deepEqual(cells('agy01').slice(3, 6), ['-', 'UNKNOWN', 'UNKNOWN']);
   const separators = (line) => Array.from(line.matchAll(/\|/g), (match) => match.index);
   const lines = output.split('\n').filter((line) => /^(Account\s|codex|claude|agy0)/.test(line));
   for (const line of lines) assert.deepEqual(separators(line), separators(lines[0]));

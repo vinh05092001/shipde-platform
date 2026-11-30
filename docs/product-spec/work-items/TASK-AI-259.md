@@ -11,11 +11,11 @@
 | Assigned author | Codex |
 | Reviewer | AGY 08, independent, exact head |
 | Branch | `feat/task-ai-259-dashboard-display` |
-| Allowed paths | Factory dashboard and its tests, this Work Item and its register row |
+| Allowed paths | Factory dashboard and its tests, shared usage reader, this Work Item and its register row |
 
 ## Outcome
 
-An empty CLI usage window shows a dash. Unavailable counts show UNKNOWN. Retry dates only appear for quota blocks or cooldowns. Columns align on all three tabs.
+An empty CLI usage window shows a dash. Unavailable counts show UNKNOWN. Retry dates only appear for quota blocks or cooldowns. Columns align on all three tabs. Accounts display the latest observed model and token totals for the last five hours, today in local time, and the last 168 hours.
 
 ## Acceptance
 
@@ -23,8 +23,9 @@ An empty CLI usage window shows a dash. Unavailable counts show UNKNOWN. Retry d
 | --- | --- | --- |
 | AC1 | Clean empty CLI windows show a dash, observed zeroes remain numeric, and incomplete or unavailable counts remain UNKNOWN. | Account fixture covers old, corrupt, zero-valued and missing receipts. |
 | AC2 | Retry is a dash outside quota and cooldown states. Active states show the observed timestamp or UNKNOWN. | Account fixtures exercise a missing retry, an observed retry and unrelated statuses. |
-| AC3 | Columns align by their widest cell without changing the counts or adding dependencies. | Fixture compares separator positions across the account table. |
+| AC3 | Columns align by their widest cell without changing the counts or adding dependencies. | Fixtures compare separators and verify the model and token columns fit a narrow terminal. |
+| AC4 | The account view waits for the account status probes and reads all three usage windows in a single scan. | Fixtures exercise asynchronous status, seven-day cutoff, latest observed model and exact totals. |
 
 ## Limits
 
-The dashboard still reads local receipts only. It does not query provider quotas.
+The dashboard reads local receipts. A narrow terminal uses rounded K/M/B counts to fit the columns. Use `--once` for exact counts. Provider quota remaining is UNKNOWN.
