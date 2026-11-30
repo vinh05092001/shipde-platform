@@ -32,6 +32,7 @@ const CATALOG = {
       command: process.execPath,
       args: ['--test', 'src/ok.test.mjs'],
       kind: 'node-test',
+      productTest: true,
     },
   },
 };
@@ -342,10 +343,65 @@ test('the wall-time budget covers the whole item, not each round', async () => {
 });
 
 test('each risk level requires the steps the catalog names', async () => {
-  const catalog = { ...CATALOG, requiredByRisk: { L1: ['answer-is-ok'] } };
+  const catalog = { ...CATALOG, requiredByRisk: { L1: { steps: ['answer-is-ok'] } } };
   const { result } = await run('good', { verify: ['real-node-tests'] }, { catalog });
   assert.equal(result.status, Status.BLOCKED_INVALID);
   assert.match(result.reasons[0], /L1 requires verify steps: answer-is-ok/);
+});
+
+test('L3 and L4 require a catalogued product behavior test before launch', async () => {
+  const production = JSON.parse(fs.readFileSync(path.join(HERE, 'verify-catalog.json'), 'utf8'));
+  const steps = Object.fromEntries(
+    Object.entries(production.steps).map(([name, step]) => [
+      name,
+      {
+        ...step,
+        command: process.execPath,
+        args: step.kind === 'node-test' ? ['--test', 'src/ok.test.mjs'] : ['-e', '0'],
+        cwd: '.',
+      },
+    ])
+  );
+  const catalog = { ...production, steps };
+  const top = adapters('good');
+  top.fake.tier = 'top';
+  const basics = ['lint', 'typecheck', 'format-check'];
+  for (const risk of ['L3', 'L4']) {
+    for (const verify of [basics, [...basics, 'factory-tests']]) {
+      const { dir, result } = await run('good', { risk, verify }, { catalog, adapters: top });
+      assert.equal(result.status, 'BLOCKED_INVALID');
+      assert.match(result.reasons[0], /product behavior test/);
+      assert.equal(fs.existsSync(path.join(dir, '.factory')), false);
+    }
+  }
+  const { result } = await run(
+    'good',
+    { risk: 'L4', verify: [...basics, 'api-branches-unit'] },
+    { catalog, adapters: top }
+  );
+  assert.equal(result.status, Status.VERIFIED_LOCAL);
+});
+
+test('a pending product decision blocks validate and run without creating state', () => {
+  const { dir, baseSha } = makeRepo();
+  const filename = path.join(dir, 'decision.json');
+  fs.writeFileSync(filename, JSON.stringify(item(baseSha, { pendingDecision: 'DEC-TEST-01' })));
+  for (const command of ['validate', 'run']) {
+    const result = spawnSync(process.execPath, [path.join(HERE, 'runner.mjs'), command, filename], {
+      cwd: dir,
+      encoding: 'utf8',
+    });
+    assert.equal(result.status, 1, result.stderr);
+    assert.deepEqual(JSON.parse(result.stdout), {
+      status: 'BLOCKED_DECISION',
+      decisionId: 'DEC-TEST-01',
+    });
+    assert.equal(fs.existsSync(path.join(dir, '.factory')), false);
+  }
+  assert.match(
+    validateWorkItem(item(baseSha, { pendingDecision: 'invalid free text' })).join(' '),
+    /short decision ID/
+  );
 });
 
 test('a Playwright step must report every test passing and none skipped', async () => {
@@ -932,7 +988,11 @@ test('L3 and L4 items need a top-tier writer', async () => {
     assert.match(result.reasons[0], /needs a top-tier writer/);
   }
   const top = { fake: { ...adapters('good').fake, tier: 'top' } };
-  const { result } = await run(null, { risk: 'L3', ...once }, { adapters: top });
+  const { result } = await run(
+    null,
+    { risk: 'L3', ...once, verify: ['real-node-tests'] },
+    { adapters: top }
+  );
   assert.equal(result.status, Status.VERIFIED_LOCAL);
   const lower = await run(null, { risk: 'L2', ...once }, { adapters: standard });
   assert.equal(lower.result.status, Status.VERIFIED_LOCAL);

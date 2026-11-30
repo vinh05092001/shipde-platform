@@ -52,6 +52,7 @@ export const Status = Object.freeze({
   BLOCKED_REPAIR: 'BLOCKED_REPAIR',
   BLOCKED_QUOTA: 'BLOCKED_QUOTA',
   BLOCKED_INVALID: 'BLOCKED_INVALID',
+  BLOCKED_DECISION: 'BLOCKED_DECISION',
   BLOCKED_WORKTREE: 'BLOCKED_WORKTREE',
   BLOCKED_DEADLINE: 'BLOCKED_DEADLINE',
   BLOCKED_ISOLATION: 'BLOCKED_ISOLATION',
@@ -197,6 +198,8 @@ function admitItem(repoRoot, item, adapters, catalog, modelTiers) {
       status: Status.BLOCKED_INVALID,
       reasons: [`source ${item.source} does not exist at ${item.baseSha}`],
     };
+  if (item.pendingDecision)
+    return { status: Status.BLOCKED_DECISION, decisionId: item.pendingDecision };
   const adapter = adapters[item.writer.adapter];
   if (!adapter)
     return { status: Status.BLOCKED_INVALID, reasons: [`unknown adapter ${item.writer.adapter}`] };
@@ -219,12 +222,23 @@ function admitItem(repoRoot, item, adapters, catalog, modelTiers) {
   if (planned.error) return { status: Status.BLOCKED_INVALID, reasons: [planned.error] };
   const resolved = resolveSteps(item, catalog);
   if (resolved.error) return { status: Status.BLOCKED_INVALID, reasons: [resolved.error] };
-  const required = catalog.requiredByRisk?.[item.risk] ?? [];
+  const rule = catalog.requiredByRisk?.[item.risk];
+  const required = Array.isArray(rule) ? rule : (rule?.steps ?? []);
   const missingRequired = required.filter((name) => !item.verify.includes(name));
   if (missingRequired.length)
     return {
       status: Status.BLOCKED_INVALID,
       reasons: [`risk ${item.risk} requires verify steps: ${missingRequired.join(', ')}`],
+    };
+  if (
+    (rule?.productTest || TOP_TIER_RISKS.has(item.risk)) &&
+    !resolved.steps.some(
+      (step) => step.productTest === true && ['node-test', 'playwright-json'].includes(step.kind)
+    )
+  )
+    return {
+      status: Status.BLOCKED_INVALID,
+      reasons: [`risk ${item.risk} requires a catalogued product behavior test`],
     };
   return { adapter, steps: resolved.steps, step: planned.choice };
 }
