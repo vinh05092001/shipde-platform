@@ -7,7 +7,7 @@
 | Work Item ID | `TASK-AI-250` |
 | Status | `READY_FOR_CODEX` |
 | Delivery order | 367 |
-| Base | `ba78b6367d71295e71c55bb1e67b5d888c013746` (TASK-AI-249 implementation) |
+| Base | `cbe8b78b7343fdd9aae638f19b7dc163adaf330e` (TASK-AI-249) |
 | Assigned author | Codex |
 | Reviewer | AGY 08, independent, exact head |
 | Branch | `feat/task-ai-250-repro-evidence` |
