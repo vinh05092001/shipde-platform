@@ -183,6 +183,18 @@ async function main(argv) {
       failed += 1;
       continue;
     }
+    // An adapter run through its own launcher has no CLI to check here.
+    if (adapters[name].launcher) {
+      console.log(
+        JSON.stringify({
+          adapter: name,
+          ok: false,
+          reasons: ['launcher ' + adapters[name].launcher + ' has no CLI contract check'],
+        })
+      );
+      failed += 1;
+      continue;
+    }
     const r = await checkAdapter(name, adapters[name], {
       live,
       tiers,
