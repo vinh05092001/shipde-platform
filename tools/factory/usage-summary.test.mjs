@@ -463,3 +463,46 @@ test('only the documented options are accepted', () => {
   ])
     assert.ok(parseArgs(argv).error, JSON.stringify(argv));
 });
+
+test('every factory telemetry line counts: a torn prefix or a malformed line is never clean', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'usage-torn-'));
+  const torn = path.join(dir, 'torn.jsonl');
+  // The runner writes "at" before "id": a cut before the id key has no id to match.
+  fs.writeFileSync(torn, '{"at":"2026-11-30T02:');
+  const pending = await factoryRounds(torn);
+  assert.equal(pending.status.inProgress, 1);
+  const cli = spawnSync(
+    process.execPath,
+    [path.join(HERE, 'usage-summary.mjs'), '--per-item', '--telemetry', torn],
+    {
+      encoding: 'utf8',
+    }
+  );
+  assert.equal(cli.status, 1);
+  assert.match(cli.stdout, /INCOMPLETE \(1 pending last line\)/);
+  // The default summary reads the same file the same way.
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'usage-torn-home-'));
+  const { sources } = await summarize({ sinceDate: '2026-01-01', home, factoryFiles: [torn] });
+  assert.equal(sources.factory.inProgress, 1);
+  // A complete but malformed line, and a torn prefix followed by more data, are corrupt.
+  const bad = path.join(dir, 'bad.jsonl');
+  fs.writeFileSync(
+    bad,
+    [
+      '{"at": nope}',
+      '{"at":"2026-11-30T02:',
+      JSON.stringify({ id: 'FEAT-A-01', tokens: 'UNKNOWN' }),
+    ].join('\n') + '\n'
+  );
+  assert.equal((await factoryRounds(bad)).status.corrupt, 2);
+});
+
+test('round timestamps are printed in one canonical form, never as raw text', () => {
+  const row = factoryRound({ id: 'FEAT-A-01', at: '11/30/2026\n', tokens: 'UNKNOWN' });
+  assert.ok(!row.at.includes('\n'));
+  assert.match(row.at, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+  assert.equal(
+    factoryRound({ id: 'FEAT-A-01', at: 'not a date', tokens: 'UNKNOWN' }).at,
+    'UNKNOWN'
+  );
+});

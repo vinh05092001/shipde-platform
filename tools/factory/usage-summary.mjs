@@ -166,7 +166,11 @@ export function factoryRound(obj) {
   const cached = usage?.cachedInput ?? null;
   const wallMs = Number.isFinite(obj.roundWallMs) ? obj.roundWallMs : obj.writerWallMs;
   return {
-    at: typeof obj.at === 'string' && !Number.isNaN(Date.parse(obj.at)) ? obj.at : 'UNKNOWN',
+    // One canonical form, so a row is always one physical line.
+    at:
+      typeof obj.at === 'string' && !Number.isNaN(Date.parse(obj.at))
+        ? new Date(Date.parse(obj.at)).toISOString()
+        : 'UNKNOWN',
     workItemId: label(obj.id),
     attempt: known(obj.attempt),
     round: known(obj.round),
@@ -191,7 +195,7 @@ export async function factoryRounds(file) {
   status.files = 1;
   await eachJson(
     file,
-    '"id"',
+    null,
     (obj) => {
       const r = factoryRound(obj);
       if (r) rows.push(r);
@@ -248,7 +252,8 @@ async function eachJson(file, marker, fn, status) {
         status.corrupt += 1;
         held = false;
       }
-      if (!line.includes(marker)) continue;
+      // A null marker means every non-blank line must be a record (factory telemetry).
+      if (!line.trim() || (marker !== null && !line.includes(marker))) continue;
       try {
         fn(JSON.parse(line));
       } catch {
@@ -340,7 +345,7 @@ export async function summarize({
     status.files += 1;
     await eachJson(
       file,
-      '"tokens"',
+      null,
       (obj) => {
         const r = factoryRecord(obj);
         if (r && keep(r.date)) totals.add(r.date, 'factory:' + label(r.adapter), r.model, r.usage);
