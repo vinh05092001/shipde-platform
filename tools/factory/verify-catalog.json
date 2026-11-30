@@ -32,7 +32,8 @@
         "src/branches/branches.unit.spec.ts"
       ],
       "cwd": "apps/api",
-      "kind": "node-test"
+      "kind": "node-test",
+      "productTest": true
     },
     "web-carrier-catalog-interactions": {
       "command": "node",
@@ -47,13 +48,14 @@
         "--reporter=json"
       ],
       "cwd": "apps/web",
-      "kind": "playwright-json"
+      "kind": "playwright-json",
+      "productTest": true
     }
   },
   "requiredByRisk": {
-    "L1": ["lint", "typecheck", "format-check"],
-    "L2": ["lint", "typecheck", "format-check"],
-    "L3": ["lint", "typecheck", "format-check"],
-    "L4": ["lint", "typecheck", "format-check"]
+    "L1": { "steps": ["lint", "typecheck", "format-check"] },
+    "L2": { "steps": ["lint", "typecheck", "format-check"] },
+    "L3": { "steps": ["lint", "typecheck", "format-check"], "productTest": true },
+    "L4": { "steps": ["lint", "typecheck", "format-check"], "productTest": true }
   }
 }

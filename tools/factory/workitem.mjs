@@ -21,6 +21,7 @@ const TOP = new Set([
   'risk',
   'allowedPaths',
   'acceptanceCriteria',
+  'pendingDecision',
   'targetHints',
   'verify',
   'writer',
@@ -42,6 +43,11 @@ export function validateWorkItem(item) {
   if (typeof item.baseSha !== 'string' || !SHA.test(item.baseSha))
     errors.push('baseSha must be a full 40-character commit');
   if (!RISKS.has(item.risk)) errors.push('risk must be L1, L2, L3 or L4');
+  if (
+    item.pendingDecision !== undefined &&
+    (!singleLine(item.pendingDecision, 80) || !WORK_ITEM_ID.test(item.pendingDecision))
+  )
+    errors.push('pendingDecision must be a short decision ID');
 
   if (!Array.isArray(item.allowedPaths) || item.allowedPaths.length === 0) {
     errors.push('allowedPaths must list at least one path');
