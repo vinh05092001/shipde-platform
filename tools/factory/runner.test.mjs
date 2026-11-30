@@ -116,11 +116,117 @@ async function run(mode, overrides, extra = {}) {
     slotRoot,
     ...(extra.runProcess ? { runProcess: extra.runProcess } : {}),
     ...(extra.modelTiers ? { modelTiers: extra.modelTiers } : {}),
+    ...(extra.staging ? { staging: extra.staging } : {}),
   });
   return { dir: repo.dir, slotRoot, result, telemetry: readTelemetry(repo.dir) };
 }
 
 const once = { budget: { wallMinutes: fixtureWallMinutes, repairRounds: 0 } };
+
+test('opt-in review stages only an independently verified exact-head candidate', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'factory-run-stage-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  for (const outcome of ['PASS', 'CHANGES_REQUIRED', 'same issuer', 'unknown model', 'no stop']) {
+    const repo = makeRepo();
+    const slotRoot = newSlotRoot();
+    t.after(() => {
+      fs.rmSync(repo.dir, { recursive: true, force: true });
+      fs.rmSync(slotRoot, { recursive: true, force: true });
+    });
+    const repository = path.join(root, outcome + '.git');
+    const git = (...args) =>
+      execFileSync('git', args, {
+        cwd: root,
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+      }).trim();
+    git('clone', '--bare', repo.dir, repository);
+    git('--git-dir', repository, 'remote', 'remove', 'origin');
+    assert.equal(makePrivateDir(repository).ok, true);
+    let seen;
+    const staged = await run(
+      'json-usage',
+      {
+        ...once,
+        writer: { adapter: 'fake', family: 'codex' },
+        reviewer: { adapter: 'fixture', family: 'gemini' },
+      },
+      {
+        repo,
+        slotRoot,
+        adapters: {
+          fake: { ...adapters('json-usage').fake, usageParser: 'json-usage', issuer: 'writer' },
+        },
+        staging: {
+          repository,
+          modelFamilies: { 'fake-model-1': 'codex', 'fixture-model': 'gemini' },
+          reviewers: {
+            fixture: {
+              name: 'fixture',
+              family: 'gemini',
+              verified: true,
+              issuer: outcome === 'same issuer' ? 'writer' : 'reviewer',
+              invoke(input) {
+                seen = input;
+                const { itemId, baseSha, headSha } = input;
+                return {
+                  exitCode: 0,
+                  stoppedVerified: outcome !== 'no stop',
+                  upstreamModel: outcome === 'unknown model' ? 'UNKNOWN' : 'fixture-model',
+                  stdout: JSON.stringify({
+                    itemId,
+                    baseSha,
+                    headSha,
+                    verdict: outcome === 'CHANGES_REQUIRED' ? outcome : 'PASS',
+                    findings: [],
+                  }),
+                };
+              },
+            },
+          },
+        },
+      }
+    );
+    assert.equal(
+      staged.result.status,
+      {
+        PASS: 'STAGED',
+        'no stop': 'BLOCKED_STOP_UNVERIFIED',
+      }[outcome] ?? 'BLOCKED_REVIEW',
+      JSON.stringify(staged.result)
+    );
+    assert.equal(Boolean(seen), outcome !== 'same issuer');
+    const cp = readCheckpoint(repo.dir, 'FEAT-TEST-01');
+    assert.equal(cp.claimsKept, outcome === 'no stop');
+    assert.equal(cp.published, false);
+    assert.equal(
+      git('--git-dir', repository, 'for-each-ref', '--format=%(objectname)', 'refs/heads/factory/'),
+      outcome === 'PASS' ? cp.headSha : ''
+    );
+    if (seen) {
+      assert.deepEqual(Object.keys(seen).sort(), [
+        'acceptanceCriteria',
+        'baseSha',
+        'headSha',
+        'itemId',
+        'patch',
+        'repro',
+        'verification',
+      ]);
+      assert.deepEqual(seen.acceptanceCriteria, item(repo.baseSha).acceptanceCriteria);
+      assert.match(seen.patch, /\+ok/);
+      assert.deepEqual(
+        seen.verification.checks.map(({ name, headSha, exitCode, stopVerified }) => [
+          name,
+          headSha,
+          exitCode,
+          stopVerified,
+        ]),
+        [['answer-is-ok', cp.headSha, 0, true]]
+      );
+    }
+  }
+});
 
 test('validate uses runner admission without creating state or launching a writer', () => {
   const { dir, baseSha } = makeRepo();

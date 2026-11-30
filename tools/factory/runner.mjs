@@ -7,8 +7,8 @@
 // writer adapter with a short brief, runs the local gate with steps from the
 // trusted verify catalog, and repairs at most budget.repairRounds times.
 // Every round is appended to .factory/telemetry.jsonl.
-// v1 never pushes, opens a pull request or merges: the best final state is
-// VERIFIED_LOCAL.
+// v1 never pushes, opens a pull request or merges. An operator-supplied
+// reviewer can advance an L1 candidate to a local bare staging ref.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -23,6 +23,7 @@ import { makePrivateDir, MAX_LOG_BYTES } from './logs.mjs';
 import { parseUsage } from './usage.mjs';
 import { fillArgs, materializeArgs } from './model-choice.mjs';
 import { resolveRepro, runRepro } from './repro.mjs';
+import { reviewAndStage } from './staged-publication.mjs';
 
 // Risk levels that need the top model tier (POLICY.md, D6).
 const TOP_TIER_RISKS = new Set(['L3', 'L4']);
@@ -50,6 +51,9 @@ export function defaultSlotRoot(env = process.env) {
 export const Status = Object.freeze({
   RUNNING: 'RUNNING',
   VERIFIED_LOCAL: 'VERIFIED_LOCAL',
+  STAGED: 'STAGED',
+  BLOCKED_REVIEW: 'BLOCKED_REVIEW',
+  BLOCKED_PUBLICATION: 'BLOCKED_PUBLICATION',
   BLOCKED_REPAIR: 'BLOCKED_REPAIR',
   BLOCKED_QUOTA: 'BLOCKED_QUOTA',
   BLOCKED_INVALID: 'BLOCKED_INVALID',
@@ -267,6 +271,7 @@ function sampleFreeMemory() {
  * @param {string[]} o.protectedPatterns
  * @param {string} [o.workdir]         override (tests); otherwise a worktree is created
  * @param {object} [o.modelTiers]      parsed model-tiers.json, for adapters whose args use {model}/{effort}
+ * @param {object} [o.staging]         trusted repository, modelFamilies and reviewer transports
  */
 export async function runItem({
   repoRoot,
@@ -283,6 +288,7 @@ export async function runItem({
   reconcile = false,
   profileRoot,
   modelTiers = {},
+  staging,
 }) {
   const itemStarted = Date.now();
   const deadline = itemStarted + item?.budget?.wallMinutes * 60_000;
@@ -605,6 +611,24 @@ export async function runItem({
       });
       if (ok) {
         result = { status: Status.VERIFIED_LOCAL, sha, repairRounds: round };
+        if (staging && item.reviewer) {
+          const staged = await reviewAndStage({
+            staging,
+            item,
+            adapter,
+            usage,
+            gate,
+            repro,
+            sha,
+            wd,
+            roundDir,
+            protectedPatterns,
+            remainingMs,
+            persist,
+          });
+          if (staged.status === Status.BLOCKED_STOP_UNVERIFIED) keepClaims = true;
+          result = { ...result, ...staged };
+        }
         break;
       }
       if (repro?.head?.verdict === 'UNKNOWN') {
