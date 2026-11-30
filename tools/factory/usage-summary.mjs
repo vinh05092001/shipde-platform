@@ -241,6 +241,7 @@ export async function summarize({
   home = os.homedir(),
   claudeRoot = path.join(home, '.claude', 'projects'),
   factoryFiles = [],
+  onRecord,
 } = {}) {
   const totals = createTotals();
   const sources = {};
@@ -258,7 +259,10 @@ export async function summarize({
       '"usage"',
       (obj) => {
         const r = claudeRecord(obj, claudeSeen);
-        if (r && keep(r.date)) totals.add(r.date, 'claude', r.model, r.usage);
+        if (r && keep(r.date)) {
+          if (onRecord) onRecord('claude', obj.timestamp, r.usage);
+          else totals.add(r.date, 'claude', r.model, r.usage);
+        }
       },
       statusFor('claude')
     );
@@ -273,7 +277,10 @@ export async function summarize({
         '"t',
         (obj) => {
           const r = codexRecord(obj, state);
-          if (r && keep(r.date)) totals.add(r.date, label, r.model, r.usage);
+          if (r && keep(r.date)) {
+            if (onRecord) onRecord(label, obj.timestamp, r.usage);
+            else totals.add(r.date, label, r.model, r.usage);
+          }
         },
         statusFor(label)
       );
