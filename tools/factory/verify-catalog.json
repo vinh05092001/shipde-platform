@@ -52,6 +52,15 @@
       "productTest": true
     }
   },
+  "reproChecks": {
+    "carrier-focus-return": {
+      "acId": "AC-CAR-01-11",
+      "testFile": "tests/holdout/carrier-focus.test.mjs",
+      "testBlob": "950536f9fe90404c5340b68403b49f22297adc75",
+      "testName": "carrier dialog returns focus to its connected opener after Escape",
+      "assertion": "carrier dialog did not restore opener focus"
+    }
+  },
   "requiredByRisk": {
     "L1": { "steps": ["lint", "typecheck", "format-check"] },
     "L2": { "steps": ["lint", "typecheck", "format-check"] },

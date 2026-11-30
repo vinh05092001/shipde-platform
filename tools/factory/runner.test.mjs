@@ -404,6 +404,115 @@ test('a pending product decision blocks validate and run without creating state'
   );
 });
 
+test('a catalogued assertion is RED on the exact base and GREEN on the changed head', async () => {
+  const repo = reproRepo();
+  const { result, dir } = await run(
+    'good',
+    { reproCheck: 'answer-focus', ...once },
+    { repo, catalog: repo.catalog }
+  );
+  assert.equal(result.status, Status.VERIFIED_LOCAL);
+  const receipt = readCheckpoint(dir, 'FEAT-TEST-01').repro;
+  assert.equal(receipt.base.sha, repo.baseSha);
+  assert.equal(receipt.base.verdict, 'RED');
+  assert.equal(receipt.head.sha, result.sha);
+  assert.equal(receipt.head.verdict, 'GREEN');
+  assert.equal(receipt.base.testBlob, receipt.head.testBlob);
+  assert.equal(receipt.head.checkId, 'answer-focus');
+  assert.equal(receipt.head.acId, 'AC-1');
+});
+
+test('a skipped or unrelated failure, or already-green base, never launches the writer', async () => {
+  for (const [body, verdict] of [
+    ["assert.equal(1, 2, 'wrong assertion');", 'UNKNOWN'],
+    ["throw new Error('fixture unavailable');", 'UNKNOWN'],
+    ["t.skip('fixture unavailable');", 'UNKNOWN'],
+    ["assert.equal(1, 1, 'expected answer');", 'GREEN'],
+  ]) {
+    const repo = reproRepo(body);
+    let writerCalls = 0;
+    const runProcess = (command, args, options) => {
+      if (options.logFile.endsWith('writer.log')) writerCalls += 1;
+      return runWithTimeout(command, args, options);
+    };
+    const { result } = await run(
+      'good',
+      { reproCheck: 'answer-focus', ...once },
+      { repo, catalog: repo.catalog, runProcess }
+    );
+    assert.equal(result.status, 'BLOCKED_REPRO');
+    assert.equal(result.repro.base.verdict, verdict);
+    assert.equal(writerCalls, 0);
+  }
+});
+
+test('a base probe timeout stays UNKNOWN and prevents any writer launch', async () => {
+  const runProcess = (command, args, options) => {
+    assert.ok(options.logFile.endsWith('repro-base.log'));
+    return { timedOut: true, stoppedVerified: true, exitCode: 1, stdoutTail: 'RED' };
+  };
+  const repo = reproRepo();
+  const { result } = await run(
+    'good',
+    { reproCheck: 'answer-focus', ...once },
+    { repo, catalog: repo.catalog, runProcess }
+  );
+  assert.equal(result.status, Status.BLOCKED_REPRO);
+  assert.equal(result.repro.base.verdict, 'UNKNOWN');
+});
+
+test('a skipped head proof blocks an otherwise green gate without spending another writer round', async () => {
+  const repo = reproRepo(
+    "if (readFileSync('src/answer.txt', 'utf8').trim() === 'ok') t.skip('head skipped'); " +
+      "else assert.fail('expected answer');"
+  );
+  const { result, telemetry } = await run(
+    'good',
+    { reproCheck: 'answer-focus' },
+    { repo, catalog: repo.catalog }
+  );
+  assert.equal(result.status, Status.BLOCKED_REPRO);
+  assert.equal(result.repro.base.verdict, 'RED');
+  assert.equal(result.repro.head.verdict, 'UNKNOWN');
+  assert.equal(telemetry.length, 1);
+  assert.equal(telemetry[0].gateOk, false);
+});
+
+const reproCatalog = {
+  ...CATALOG,
+  reproChecks: {
+    'answer-focus': {
+      acId: 'AC-1',
+      testFile: 'tests/holdout/answer.test.mjs',
+      testName: 'answer is ok',
+      assertion: 'expected answer',
+    },
+  },
+};
+
+function reproRepo(
+  body = "assert.equal(readFileSync('src/answer.txt', 'utf8').trim(), 'ok', 'expected answer');"
+) {
+  const repo = makeRepo();
+  fs.mkdirSync(path.join(repo.dir, 'tests', 'holdout'), { recursive: true });
+  fs.writeFileSync(
+    path.join(repo.dir, reproCatalog.reproChecks['answer-focus'].testFile),
+    "import test from 'node:test'; import assert from 'node:assert/strict'; import { readFileSync } from 'node:fs';\n" +
+      `test('answer is ok', (t) => { ${body} });\n`
+  );
+  const git = (...args) => execFileSync('git', args, { cwd: repo.dir, encoding: 'utf8' }).trim();
+  git('add', 'tests/holdout');
+  git('commit', '-m', 'pin trusted holdout');
+  const baseSha = git('rev-parse', 'HEAD');
+  const check = reproCatalog.reproChecks['answer-focus'];
+  const testBlob = git('rev-parse', `${baseSha}:${check.testFile}`);
+  return {
+    ...repo,
+    baseSha,
+    catalog: { ...reproCatalog, reproChecks: { 'answer-focus': { ...check, testBlob } } },
+  };
+}
+
 test('a Playwright step must report every test passing and none skipped', async () => {
   const report = (stats) =>
     `process.stdout.write(JSON.stringify({config:{},suites:[],stats:${JSON.stringify(stats)}}))`;
