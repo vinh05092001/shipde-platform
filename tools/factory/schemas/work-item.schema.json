@@ -104,6 +104,12 @@
         }
       }
     },
+    "pendingDecision": {
+      "type": "string",
+      "maxLength": 80,
+      "pattern": "^[A-Z][A-Z0-9]*(-[A-Z0-9]+)+$",
+      "description": "An unresolved operator decision ID. A work item with this field cannot launch."
+    },
     "verify": {
       "type": "array",
       "minItems": 1,

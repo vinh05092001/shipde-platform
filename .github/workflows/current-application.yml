@@ -115,6 +115,8 @@ jobs:
           fi
       - name: ast-grep structural rules
         run: pnpm lint:ast
+      - name: Check Tailwind token debt and fractional VND writes
+        run: pnpm lint:style-money
       - name: Controller prompt contract (promptfoo, offline echo provider)
         run: pnpm test:prompts
       - name: Work Item acceptance matrices (OpenSpec strict validate)
