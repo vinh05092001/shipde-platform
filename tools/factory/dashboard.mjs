@@ -188,11 +188,13 @@ function recordCodexQuota(row, at, limits, now) {
   }
 }
 
-function quotaText(window, now) {
+function quotaText(window, now, bar) {
   if (!window) return unknown;
   if (window.resetMs <= now) return 'STALE';
   const reset = new Date(window.resetMs).toISOString().slice(0, 16).replace('T', ' ');
-  return window.usedPercent + '% @ ' + reset;
+  const filled = Math.round((window.usedPercent / 100) * 8);
+  const progress = bar ? '█'.repeat(filled) + '░'.repeat(8 - filled) + ' ' : '';
+  return progress + window.usedPercent + '% @ ' + reset;
 }
 export async function collectDashboard({
   repoRoot = process.cwd(),
@@ -338,24 +340,77 @@ const retryText = (row) => (quotaBlock(row.status) ? (row.retryAt ?? unknown) : 
 const windowText = (row, usage, format) =>
   row.incomplete ? unknown : usage ? usageText(usage, format) : '-';
 
-function tableRows(rows) {
+function cellColor(cell) {
+  if (cell === '-') return 90;
+  if (['LOGGED_IN', 'READY', 'VERIFIED_LOCAL'].includes(cell)) return 32;
+  if (cell.startsWith('BLOCKED_') || cell.endsWith(' failed rounds')) return 31;
+  if (['COOLDOWN', 'INCOMPLETE', 'STALE'].includes(cell)) return 33;
+  if (cell === unknown) return 90;
+  if (/^[█░]/u.test(cell)) return 36;
+  return null;
+}
+
+const sgr = (text, code) => '\x1b[' + code + 'm' + text + '\x1b[0m';
+const visibleWidth = (line) => line.replace(/\x1b\[[0-9]+m/g, '').length;
+
+export function clipStyled(line, start, width) {
+  let column = 0;
+  let style = '';
+  let result = '';
+  for (const part of line.split(/(\x1b\[[0-9]+m)/)) {
+    if (part.startsWith('\x1b[')) {
+      style = part === '\x1b[0m' ? '' : part;
+      continue;
+    }
+    const from = Math.max(0, start - column);
+    const to = Math.min(part.length, start + width - column);
+    if (from < to) result += style + part.slice(from, to) + (style ? '\x1b[0m' : '');
+    column += part.length;
+  }
+  return result;
+}
+
+function tableRows(rows, color) {
   const widths = rows[0].map((_, column) =>
     rows.reduce((max, row) => Math.max(max, row[column].length), 0)
   );
-  return rows.map((row) =>
+  if (!color)
+    return rows.map((row) =>
+      row
+        .map((cell, i) => cell.padEnd(widths[i]))
+        .join(' | ')
+        .trimEnd()
+    );
+
+  const stroke = '─'.repeat(widths.reduce((sum, width) => sum + width, 0) + 3 * widths.length - 1);
+  const border = (left, right) => sgr(left + stroke + right, 90);
+  const cells = (row, header) =>
+    sgr('│ ', 90) +
     row
-      .map((cell, i) => cell.padEnd(widths[i]))
-      .join(' | ')
-      .trimEnd()
-  );
+      .map((cell, i) => {
+        const code = header ? 36 : cellColor(cell);
+        return (code ? sgr(cell, code) : cell) + ' '.repeat(widths[i] - cell.length);
+      })
+      .join(sgr(' │ ', 90)) +
+    sgr(' │', 90);
+  return [
+    border('╭', '╮'),
+    cells(rows[0], true),
+    border('├', '┤'),
+    ...rows.slice(1).map((row) => cells(row, false)),
+    border('╰', '╯'),
+  ];
 }
 
 export function renderDashboard(data, tab, { color = false, width = Infinity } = {}) {
-  const paint = (str, code) => (color ? '\x1b[' + code + 'm' + str + '\x1b[0m' : str);
+  const paint = (str, code) => (color ? sgr(str, code) : str);
+  const table = (rows) => tableRows(rows, color);
   const headings = ['Accounts and limits', 'Work items', 'Alerts'];
   const lines = [
     'AI Factory | ' + headings[tab - 1],
-    '1 Accounts   2 Work items   3 Alerts   r Refresh   q Quit',
+    ['Accounts', 'Work items', 'Alerts']
+      .map((name, i) => paint(' ' + (i + 1) + ' ' + name + ' ', tab === i + 1 ? 7 : 90))
+      .join(' ') + '   r Refresh   q Quit',
     '',
   ];
   if (data.incomplete)
@@ -373,7 +428,7 @@ export function renderDashboard(data, tab, { color = false, width = Infinity } =
     const showCoverage = data.accounts.some((row) => row.incomplete);
     if (showCoverage) columns.push('Coverage');
     const renderAccounts = (format) =>
-      tableRows([
+      table([
         columns,
         ...data.accounts.map((row) => [
           row.id,
@@ -387,7 +442,7 @@ export function renderDashboard(data, tab, { color = false, width = Infinity } =
         ]),
       ]);
     const exact = renderAccounts(fmt);
-    if (exact.some((line) => line.length > width)) {
+    if (exact.some((line) => visibleWidth(line) > width)) {
       lines.push(...renderAccounts((n) => (count(n) ? compactTokens.format(n) : unknown)));
       lines.push('', 'K/M/B are rounded for display. --once shows exact counts.');
     } else {
@@ -397,12 +452,12 @@ export function renderDashboard(data, tab, { color = false, width = Infinity } =
       '',
 
       'Provider quota used (% @ reset UTC, last local receipt)',
-      ...tableRows([
+      ...table([
         ['Account', '5h', '7d'],
         ...data.accounts.map((row) => [
           row.id,
-          quotaText(row.quota?.fiveHour, data.now),
-          quotaText(row.quota?.sevenDay, data.now),
+          quotaText(row.quota?.fiveHour, data.now, color),
+          quotaText(row.quota?.sevenDay, data.now, color),
         ]),
       ]),
       'STALE = reset passed. UNKNOWN = no valid receipt.',
@@ -429,30 +484,20 @@ export function renderDashboard(data, tab, { color = false, width = Infinity } =
       String(row.rounds),
       row.status,
     ]);
-    lines.push(...tableRows([columns, ...rows]));
+    lines.push(...table([columns, ...rows]));
     if (!data.items.length) lines.push('No local work item receipts.');
   } else {
     const alerts = [];
     for (const item of data.items) {
       if (item.status.startsWith('BLOCKED') || item.failed > 1)
-        alerts.push({
-          cells: [item.id, item.status, item.failed > 1 ? item.failed + ' failed rounds' : ''],
-          color: 31,
-        });
+        alerts.push([item.id, item.status, item.failed > 1 ? item.failed + ' failed rounds' : '']);
     }
     for (const account of data.accounts) {
       if (quotaBlock(account.status) || account.status === 'BLOCKED_ISOLATION')
-        alerts.push({
-          cells: [account.id, account.status, 'Retry ' + retryText(account)],
-          color: 33,
-        });
+        alerts.push([account.id, account.status, 'Retry ' + retryText(account)]);
     }
     if (alerts.length) {
-      const [header, ...rows] = tableRows([
-        ['Item / account', 'Status', 'Detail'],
-        ...alerts.map((alert) => alert.cells),
-      ]);
-      lines.push(header, ...rows.map((row, i) => paint(row, alerts[i].color)));
+      lines.push(...table([['Item / account', 'Status', 'Detail'], ...alerts]));
     } else {
       lines.push('No alerts in local receipts.');
     }
@@ -549,23 +594,19 @@ async function main(args) {
     const width = Math.max(1, (output.columns || 80) - 1);
     const lines =
       dataTab === tab
-        ? renderDashboard(data, tab, { color: tab === 3, width }).split('\n')
+        ? renderDashboard(data, tab, { color: true, width }).split('\n')
         : ['Checking account access and reading receipts. q Quit'];
     const height = Math.max(1, (output.rows || 24) - 4);
     offset = Math.min(offset, Math.max(0, lines.length - 3 - height));
-    const clip = (line, start) => {
-      const plain = line.replace(/\x1b\[[0-9]+m/g, '');
-      const color = /^\x1b\[([0-9]+)m/.exec(line)?.[0];
-      const sliced = plain.slice(start, start + width);
-      return color ? color + sliced + '\x1b[0m' : sliced;
-    };
     column = Math.min(
       column,
-      lines.slice(3).reduce((max, line) => Math.max(max, line.length - width), 0)
+      lines.slice(3).reduce((max, line) => Math.max(max, visibleWidth(line) - width), 0)
     );
     const visible = [
-      ...lines.slice(0, 3).map((line) => clip(line, 0)),
-      ...lines.slice(3 + offset, 3 + offset + height).map((line) => clip(line, column)),
+      ...lines.slice(0, 3).map((line) => clipStyled(line, 0, width)),
+      ...lines
+        .slice(3 + offset, 3 + offset + height)
+        .map((line) => clipStyled(line, column, width)),
     ];
     output.write(
       '\x1b[H\x1b[2J' + visible.join('\n') + '\n' + '  j/k Up/down   h/l Left/right'.slice(0, width)

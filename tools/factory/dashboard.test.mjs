@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { collectDashboard, renderDashboard } from './dashboard.mjs';
+import { clipStyled, collectDashboard, renderDashboard } from './dashboard.mjs';
 
 const script = fileURLToPath(new URL('./dashboard.mjs', import.meta.url));
 const now = new Date(2026, 10, 30, 2, 0, 0).getTime();
@@ -279,4 +279,49 @@ test('normalized status-line receipts keep AGY account and window quota separate
   assert.match(output, /agy02\s+\| UNKNOWN\s+\| UNKNOWN/);
   assert.match(output, /agy08\s+\| UNKNOWN\s+\| 0% @/);
   assert.match(output, /claude\s+\| 12% @ .*\| UNKNOWN/);
+});
+
+test('interactive ANSI styling frames every tab and colors individual cells', async (t) => {
+  const { root, write } = fixture(t);
+  const seconds = now / 1000;
+  write(
+    '.factory-cache/quota-snapshots/agy01.json',
+    JSON.stringify({
+      updatedAt: seconds,
+      fiveHourUsedPct: 42,
+      fiveHourResetAt: seconds + 3600,
+    })
+  );
+  write(
+    '.factory/items/FEAT-TEST-02/checkpoint.json',
+    JSON.stringify({
+      id: 'FEAT-TEST-02',
+      status: 'BLOCKED_DECISION',
+      updatedAt: iso(-1),
+    })
+  );
+  const data = await collectDashboard({
+    repoRoot: root,
+    home: root,
+    now,
+    probes: { 'codex-main': 'LOGGED_IN', 'codex-1': 'COOLDOWN' },
+  });
+  for (const tab of [1, 2, 3]) {
+    const output = renderDashboard(data, tab, { color: true, width: 169 });
+    assert.match(output, /╭─+╮/);
+    assert.match(output, /╰─+╯/);
+    assert.match(output, new RegExp('\\x1b\\[7m ' + tab + ' '));
+  }
+  const accounts = renderDashboard(data, 1, { color: true });
+  assert.match(accounts, /\x1b\[32mLOGGED_IN/);
+  assert.match(accounts, /\x1b\[33mCOOLDOWN/);
+  assert.match(accounts, /\x1b\[90m-/);
+  assert.match(accounts, /█{3}░{5} 42% @/);
+  assert.match(renderDashboard(data, 2, { color: true }), /\x1b\[31mBLOCKED_DECISION/);
+  assert.match(renderDashboard(data, 3, { color: true }), /\x1b\[31mBLOCKED_DECISION/);
+  assert.doesNotMatch(renderDashboard(data, 1), /[╭█\x1b]/);
+  assert.equal(
+    clipStyled('xx\x1b[32mgreen\x1b[0m \x1b[31mred\x1b[0mxx', 4, 6),
+    '\x1b[32meen\x1b[0m \x1b[31mre\x1b[0m'
+  );
 });

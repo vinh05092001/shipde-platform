@@ -183,9 +183,13 @@ function jsonlFiles(root, since, status) {
 
 async function eachJson(file, marker, fn, status) {
   try {
-    const lines = readline.createInterface({
-      input: fs.createReadStream(file, 'utf8'),
-      crlfDelay: Infinity,
+    const size = (await fs.promises.stat(file)).size;
+    if (size === 0) return;
+    const input = fs.createReadStream(file, { encoding: 'utf8', start: 0, end: size - 1 });
+    const lines = readline.createInterface({ input, crlfDelay: Infinity });
+    let endedWithNewline = false;
+    input.on('data', (chunk) => {
+      endedWithNewline = chunk.endsWith('\n');
     });
     // A failed line is held until the next line arrives: only the very last line
     // of a file still being written (no newline yet) is "in progress", not corrupt.
@@ -203,27 +207,11 @@ async function eachJson(file, marker, fn, status) {
       }
     }
     if (held) {
-      if (endsWithNewline(file)) status.corrupt += 1;
+      if (endedWithNewline) status.corrupt += 1;
       else status.inProgress += 1;
     }
   } catch {
     status.unreadable += 1;
-  }
-}
-
-function endsWithNewline(file) {
-  let fd;
-  try {
-    fd = fs.openSync(file, 'r');
-    const size = fs.fstatSync(fd).size;
-    if (size === 0) return true;
-    const last = Buffer.alloc(1);
-    fs.readSync(fd, last, 0, 1, size - 1);
-    return last[0] === 0x0a;
-  } catch {
-    return true;
-  } finally {
-    if (fd !== undefined) fs.closeSync(fd);
   }
 }
 

@@ -11,7 +11,7 @@
 | Assigned author | Codex |
 | Reviewer | AGY 08, independent, exact head |
 | Branch | `feat/task-ai-259-dashboard-display` |
-| Allowed paths | Factory dashboard and its tests, shared usage reader, this Work Item and its register row |
+| Allowed paths | Factory dashboard, shared usage reader and their tests, this Work Item and its register row |
 
 ## Outcome
 
@@ -26,6 +26,7 @@ An empty CLI usage window shows a dash. Unavailable counts show UNKNOWN. Retry d
 | AC3 | Columns align by their widest cell without changing the counts or adding dependencies. | Fixtures compare separators and verify the model and token columns fit a narrow terminal. |
 | AC4 | The account view waits for the account status probes and reads all three usage windows in a single scan. | Fixtures exercise asynchronous status, seven-day cutoff, latest observed model and exact totals. |
 | AC5 | Account quota shows the latest valid provider percentage used and reset in UTC for 5h and 7d independently. Expired receipts are STALE and missing receipts are UNKNOWN. | Fixture covers out-of-order and future events, other buckets, invalid values, an observed zero and expiration. |
+| AC6 | Interactive tabs show a Unicode frame, highlighted active tab, status colors and quota bars. Plain output stays uncolored. Appending to a live transcript cannot change the classification of an already-read partial line. | Rendering and stream tests cover all three tabs, horizontal clipping, and the concurrent append. |
 
 ## Limits
 
