@@ -33,6 +33,17 @@ process.stdin.on('end', () => {
     );
     return;
   }
+  if (mode === 'echo-home') {
+    // Reports which Codex home the check really used.
+    const home = process.env.CODEX_HOME ? process.env.CODEX_HOME.split(/[\\/]/).pop() : 'none';
+    console.log(
+      JSON.stringify({
+        usage: { input_tokens: 1, output_tokens: 1 },
+        model: 'home-' + home,
+      })
+    );
+    return;
+  }
   if (mode === 'no-usage') {
     console.log('ok');
     return;

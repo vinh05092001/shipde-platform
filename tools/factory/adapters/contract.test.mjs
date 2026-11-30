@@ -4,7 +4,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseUsage } from '../usage.mjs';
 import fs from 'node:fs';
-import { checkAdapter } from './contract.mjs';
+import { spawnSync } from 'node:child_process';
+import { checkAdapter, parseArgs } from './contract.mjs';
 
 const FAKE = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -144,4 +145,97 @@ test('the live check sends the real adapter argv with the risk level model, neve
     assert.deepEqual(noRisk.live, { ok: false, skipped: 'argv not built' });
     assert.match(noRisk.reasons.join(' '), /unknown risk level/);
   }
+});
+
+test(
+  'a named Codex profile runs both checks in that home and never falls back to the default',
+  { skip: process.platform !== 'win32' },
+  async () => {
+    const { makePrivateDir } = await import('../logs.mjs');
+    const os = await import('node:os');
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'contract-pool-'));
+    for (const target of [root, path.join(root, 'codex-2')])
+      assert.equal(makePrivateDir(target).ok, true);
+    const echo = fake('echo-home', { usageParser: 'json-usage' });
+    const { runWithTimeout } = await import('../proc.mjs');
+    const { CODEX_PROFILE_ARGS } = await import('../codex-profiles.mjs');
+    const prefixed = [];
+    // The fixture is Node, not the native Codex executable: check and strip the profile prefix.
+    const run = (command, args, options) => {
+      prefixed.push(args[0] === CODEX_PROFILE_ARGS[0]);
+      if (args[0] === CODEX_PROFILE_ARGS[0]) {
+        assert.deepEqual(args.slice(0, 2), CODEX_PROFILE_ARGS);
+        args = args.slice(2);
+      }
+      return runWithTimeout(command, args, options);
+    };
+    const env = { ...process.env, CODEX_HOME: path.join(root, 'default-home-must-not-be-used') };
+    const r = await checkAdapter('codex', echo, {
+      live: true,
+      profile: 'codex-2',
+      profileRoot: root,
+      env,
+      run,
+    });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.equal(r.profile, 'codex-2');
+    // The fake reports the home it ran in; the shim recorded the credential-store prefix.
+    assert.equal(r.live.upstreamModel, 'home-codex-2');
+    // Without a profile the runner's environment rules apply: no inherited CODEX_HOME.
+    const plain = await checkAdapter('codex', echo, { live: true, env, run });
+    assert.equal(plain.live.upstreamModel, 'home-none');
+    // An unknown, missing or unproven profile launches nothing at all.
+    for (const profile of ['codex-9', '', 'codex-3']) {
+      const bad = await checkAdapter('codex', echo, {
+        live: true,
+        profile,
+        profileRoot: root,
+        env,
+        run,
+      });
+      assert.equal(bad.ok, false, profile);
+      assert.equal(bad.version, null);
+      assert.equal(bad.live, undefined);
+      assert.match(bad.reasons[0], /^profile /);
+    }
+    // Version and live for the profile, then version and live without one; the bad profiles launched nothing.
+    assert.deepEqual(prefixed, [false, true, false, false]);
+  }
+);
+
+test('a malformed or misplaced option is refused before any CLI starts', async () => {
+  const contract = path.join(path.dirname(fileURLToPath(import.meta.url)), 'contract.mjs');
+  for (const argv of [
+    ['codex', '--live', '--risk', 'L1', '--profile=codex-1'],
+    ['codex', '--live', '--prolife', 'codex-1'],
+    ['codex', '--live', '--live'],
+    ['codex', '--profile'],
+    ['codex', '--profile', '--live'],
+    ['claude', '--profile', 'codex-1'],
+    ['codex', 'claude', '--profile', 'codex-1'],
+  ]) {
+    assert.ok(parseArgs(argv).error, JSON.stringify(argv));
+    // The real CLI exits 2 before reading adapters, so nothing can launch.
+    const r = spawnSync(process.execPath, [contract, ...argv], { encoding: 'utf8' });
+    assert.equal(r.status, 2, JSON.stringify(argv) + ' ' + r.stderr);
+    assert.equal(r.stdout, '');
+  }
+  assert.deepEqual(parseArgs(['codex', '--profile', 'codex-1', '--live', '--risk', 'L1']), {
+    live: true,
+    risk: 'L1',
+    profile: 'codex-1',
+    names: ['codex'],
+  });
+  // The exported check refuses a profile for another adapter, launching nothing.
+  let launches = 0;
+  const r = await checkAdapter('claude', fake('ok'), {
+    live: true,
+    profile: 'codex-1',
+    run: () => {
+      launches += 1;
+    },
+  });
+  assert.equal(r.ok, false);
+  assert.match(r.reasons[0], /only the codex adapter/);
+  assert.equal(launches, 0);
 });
