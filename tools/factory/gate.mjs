@@ -22,8 +22,35 @@ function gitFailure(phase, err) {
   );
 }
 
-function git(cwd, args) {
-  return execFileSync('git', args, { cwd, encoding: 'utf8', windowsHide: true });
+// Git's output, including any hook output, stays in private pipes and never
+// reaches the runner's own stdout or stderr.
+function git(cwd, args, env) {
+  return execFileSync('git', args, {
+    cwd,
+    encoding: 'utf8',
+    windowsHide: true,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    ...(env ? { env } : {}),
+  });
+}
+
+/**
+ * The environment for the runner's commit: author and committer variables
+ * override -c user.* in Git, so ambient values are replaced for this command.
+ */
+export function runnerCommitEnv(source = process.env) {
+  const env = { ...source };
+  for (const role of ['AUTHOR', 'COMMITTER']) {
+    for (const key of Object.keys(env))
+      if (
+        key.toUpperCase() === 'GIT_' + role + '_NAME' ||
+        key.toUpperCase() === 'GIT_' + role + '_EMAIL'
+      )
+        delete env[key];
+    env['GIT_' + role + '_NAME'] = RUNNER_GIT_IDENTITY.name;
+    env['GIT_' + role + '_EMAIL'] = RUNNER_GIT_IDENTITY.email;
+  }
+  return env;
 }
 
 /**
@@ -195,15 +222,19 @@ export function commitWriterChanges(workdir, startHead, item, protectedPatterns)
     if (stagedPaths.some((p) => !pending.includes(p)))
       return ['INDEX_CHANGED: unexpected staged files'];
     try {
-      git(workdir, [
-        '-c',
-        'user.name=' + RUNNER_GIT_IDENTITY.name,
-        '-c',
-        'user.email=' + RUNNER_GIT_IDENTITY.email,
-        'commit',
-        '-m',
-        'Factory replay ' + item.id,
-      ]);
+      git(
+        workdir,
+        [
+          '-c',
+          'user.name=' + RUNNER_GIT_IDENTITY.name,
+          '-c',
+          'user.email=' + RUNNER_GIT_IDENTITY.email,
+          'commit',
+          '-m',
+          'Factory replay ' + item.id,
+        ],
+        runnerCommitEnv()
+      );
     } catch (err) {
       return [gitFailure('RUNNER_COMMIT_FAILED', err)];
     }
