@@ -15,6 +15,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { CanonicalApiException } from '../auth/auth.service';
 import { assertRecoveryOperator } from './notifications.access';
 import { UUID_REGEX } from './notifications.paging';
+import { isRecordedRepeat } from './notifications.redeliver-repeat';
 
 export async function redeliverNotificationDelivery(
   prisma: PrismaService,
@@ -141,14 +142,8 @@ export async function redeliverNotificationDelivery(
         );
       }
 
-      // 3. Repeating same resolution when already in resulting state returns current row (D5)
-      if (
-        (body.resolution === 'MARK_SENT' &&
-          delivery.state === NotificationDeliveryStateEnum.SENT) ||
-        (body.resolution === 'RELEASE_FOR_RETRY' &&
-          (delivery.state === NotificationDeliveryStateEnum.PENDING ||
-            delivery.state === NotificationDeliveryStateEnum.IN_FLIGHT))
-      ) {
+      // 3. Repeating the recorded resolution of the current attempt returns the current row (D5)
+      if (await isRecordedRepeat(tx, merchantId, delivery, body, requestFingerprint)) {
         const snapshot = {
           id: delivery.id,
           notification_id: delivery.notification_id,
