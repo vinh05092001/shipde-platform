@@ -55,9 +55,16 @@ export async function formatImportDetail(
   // Actual mapping metadata: prefer the source-header mapping captured from the uploaded
   // file (persisted on the import record during parsing); fall back to the canonical
   // template definition only for legacy records created before mapping was captured.
+  // Earlier revisions stored just the source columns; the public mapping stays an array.
+  const stored = imp.header_mapping;
+  const columns = Array.isArray(stored)
+    ? stored
+    : stored && typeof stored === 'object' && Array.isArray(stored.columns)
+      ? stored.columns
+      : null;
   let mapping: Array<Record<string, any>>;
-  if (Array.isArray(imp.header_mapping) && imp.header_mapping.length > 0) {
-    mapping = imp.header_mapping.map((m: any) => ({
+  if (columns?.length) {
+    mapping = columns.map((m: any) => ({
       col: m.source_header || m.header || m.field,
       field: m.field,
       header: m.source_header || m.header || null,
@@ -99,7 +106,7 @@ export async function formatImportDetail(
         error_rows: imp.error_rows,
         warning_rows: imp.warning_rows,
         control_totals: imp.control_totals,
-        header_mapping: imp.header_mapping ?? null,
+        header_mapping: columns,
         mapping,
         created_by_user_id: imp.created_by_user_id,
         created_at:

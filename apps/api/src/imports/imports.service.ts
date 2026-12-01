@@ -11,6 +11,7 @@ import { branchTemplate } from './imports.constants';
 import { generateCsv } from './imports.parser';
 import type { UploadImportDto, ListImportRowsDto, ListImportsDto } from './imports.dto';
 import { checkFile } from './import-file';
+import { IMPORT_RULE_VERSIONS } from './import-mapping';
 import { findReplay } from './import-replay';
 import { auditImport } from './import-audit';
 import { findImport, formatImportDetail } from './import-detail';
@@ -42,8 +43,8 @@ export class ImportsService implements OnModuleInit, OnModuleDestroy {
     clearInterval(this.sweepTimer);
   }
   recoverStaleImports(): Promise<void> {
-    return this.worker.recoverStale().catch((err) => {
-      console.error('[ImportsService] Import recovery sweep failed:', err?.message);
+    return this.worker.recoverStale().catch(() => {
+      console.error('[ImportsService] Import recovery sweep failed', { code: 'RECOVERY_ERROR' });
     });
   }
 
@@ -99,12 +100,15 @@ export class ImportsService implements OnModuleInit, OnModuleDestroy {
         // Private storage persistence (fails closed). Each attempt writes its own key, so the
         // compensation of a rolled-back attempt can never delete a later retry's object.
         const storageKey = `imports/${merchantId}/${dto.template_type}/rev${nextRevision}_${fileHash}_${randomUUID()}.dat`;
-        let storagePath: string;
+        const storagePath = this.storageService.objectPath(storageKey);
+        storagePathForCompensation = storagePath;
         try {
-          storagePath = await this.storageService.putObject(storageKey, fileBuffer, mimeType);
-          storagePathForCompensation = storagePath;
-        } catch (storageErr: any) {
-          console.error('[ImportsService] Private storage write failed:', storageErr?.message);
+          await this.storageService.putObject(storageKey, fileBuffer, mimeType);
+        } catch {
+          console.error('[ImportsService] Private storage write failed', {
+            correlationId,
+            code: 'STORAGE_ERROR',
+          });
           throw new CanonicalApiException(
             HttpStatus.INTERNAL_SERVER_ERROR,
             'STORAGE_ERROR',
@@ -131,6 +135,7 @@ export class ImportsService implements OnModuleInit, OnModuleDestroy {
             error_rows: 0,
             warning_rows: 0,
             control_totals: {},
+            header_mapping: IMPORT_RULE_VERSIONS,
             created_by_user_id: actor.userId || null,
           },
         });

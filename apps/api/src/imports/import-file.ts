@@ -47,7 +47,7 @@ export function checkFile(
     throw new CanonicalApiException(
       HttpStatus.BAD_REQUEST,
       'INVALID_FILE_TYPE',
-      `Định dạng tệp tin (${fileName}, MIME: ${mimeType}) không được hỗ trợ hoặc không tương thích cấu hình`,
+      'Định dạng tệp không được hỗ trợ. Kiểm tra phần mở rộng và MIME của tệp.',
       false,
       undefined,
       [

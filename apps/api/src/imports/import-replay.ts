@@ -32,11 +32,20 @@ export async function findReplay(
   }
   if (existing && !boundId) {
     if (!existing.idempotency_key) {
-      await tx.import.updateMany({
-        where: { id: existing.id, merchant_id: merchantId },
-        data: { idempotency_key: key },
+      // A key binding must not renew or invalidate an active validation claim.
+      const activeClaim =
+        existing.status === 'VALIDATING' ? { updated_at: existing.updated_at } : {};
+      const bound = await tx.import.updateMany({
+        where: {
+          id: existing.id,
+          merchant_id: merchantId,
+          status: existing.status,
+          ...activeClaim,
+        },
+        data: { idempotency_key: key, ...activeClaim },
       });
-      return { ...existing, idempotency_key: key };
+      if (bound.count) return { ...existing, idempotency_key: key };
+      // A worker claimed or completed the import after the read. Bind the alias independently.
     }
     await tx.$executeRaw`INSERT INTO import_replay_keys (merchant_id, idempotency_key, import_id)
      VALUES (${merchantId}::uuid, ${key}, ${existing.id}::uuid)`;

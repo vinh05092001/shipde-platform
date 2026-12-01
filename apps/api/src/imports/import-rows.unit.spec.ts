@@ -24,10 +24,11 @@ test('COM-04-03: an over-long code is reported without a value that overflows sc
 
 test('COM-04-05: malformed CSV never loses a source row silently', () => {
   assert.throws(() => parseCsv('code,name\nBR-1,"unterminated'), /unterminated/i);
+  assert.throws(() => parseCsv('code,notes,notes\nBR-1,,\n,keep,\nBR-3,,'), /duplicate/i);
   // The second record's only value sits under an empty header: it must survive as a row.
   const parsed = parseCsv('code,,name\nBR-1,,One\n,ghost,\nBR-3,,Three');
   assert.equal(parsed.rows.length, 3);
-  assert.deepEqual(parsed.rows[1], { code: '', name: '', __extra_1: 'ghost' });
+  assert.deepEqual({ ...parsed.rows[1] }, { code: '', name: '', __extra_1: 'ghost' });
 });
 
 test('COM-04-05: the issue report encodes untrusted cells as spreadsheet text', async () => {
@@ -42,7 +43,8 @@ test('COM-04-05: the issue report encodes untrusted cells as spreadsheet text', 
   assert.doesNotMatch(report, /,"=HYPERLINK/);
 });
 
-test('COM-04-09: audit, issue report and failure details carry no submitted PII or internals', async () => {
+test('COM-04-09: audit, issue report and diagnostics carry no submitted PII or internals', async (t) => {
+  const logs = t.mock.method(console, 'error', () => {});
   const f = importsFixture();
   await f.upload(csv('BR-1,Branch One,active,true,An,0912-PII-99,1 Le Loi,Ben Nghe,Quan 1,HCM'), {
     name: 'nguyen-van-a-0901234567.csv',
@@ -58,9 +60,21 @@ test('COM-04-09: audit, issue report and failure details carry no submitted PII 
     throw new Error('connect ECONNREFUSED 10.0.0.7:9000 bucket=private-imports');
   };
   const { record } = await g.upload(csv(ROW));
-  assert.equal(record.status, 'FAILED');
-  assert.deepEqual(record.control_totals, {
-    error_code: 'PROCESSING_ERROR',
-    error_message: 'Lỗi xử lý nội bộ khi kiểm tra tệp tin',
-  });
+  assert.equal(logs.mock.calls.length, 1);
+  for (const call of logs.mock.calls) {
+    assert.doesNotMatch(
+      call.arguments
+        .map((value) => (value instanceof Error ? value.message : JSON.stringify(value)))
+        .join(' '),
+      /ECONNREFUSED|private-imports/
+    );
+  }
+  assert.equal(record.status, 'VALIDATING');
+  await assert.rejects(
+    f.upload(csv(ROW), { name: 'private-name.csv', mime: 'unknown/type' }),
+    (err: any) => {
+      assert.doesNotMatch(JSON.stringify(err.getResponse()), /private-name|unknown\/type/);
+      return err.code === 'INVALID_FILE_TYPE';
+    }
+  );
 });

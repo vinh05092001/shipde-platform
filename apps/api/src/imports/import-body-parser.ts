@@ -1,5 +1,6 @@
 import type { IncomingMessage } from 'node:http';
-import type { AppConfig } from '@shipde/config';
+import type { Response } from 'express';
+import { CORRELATION_ID_HEADER, normalizeCorrelationId, type AppConfig } from '@shipde/config';
 
 export const IMPORT_UPLOAD_PATHS = ['/api/v1/imports/upload', '/imports/upload'];
 const JSON_ENVELOPE_BYTES = 64 * 1024;
@@ -13,8 +14,19 @@ export function importUploadBodyLimit(config: Pick<AppConfig, 'MAX_IMPORT_FILE_S
   return Math.ceil(maxFileBytes / 3) * 4 + JSON_ENVELOPE_BYTES;
 }
 
-function httpError(status: number, message: string) {
-  return Object.assign(new Error(message), { status, expose: true });
+function rejectBody(req: UploadRequest, res: Response, status: 400 | 413) {
+  const raw = req.headers[CORRELATION_ID_HEADER];
+  const correlationId = normalizeCorrelationId(Array.isArray(raw) ? raw[0] : raw);
+  const tooLarge = status === 413;
+  res.setHeader(CORRELATION_ID_HEADER, correlationId);
+  res.status(status).json({
+    error: {
+      code: tooLarge ? 'FILE_TOO_LARGE' : 'VALIDATION_ERROR',
+      message: tooLarge ? 'Dung lượng yêu cầu vượt quá giới hạn' : 'Nội dung JSON không hợp lệ',
+      retryable: false,
+    },
+    meta: { correlation_id: correlationId },
+  });
 }
 
 /**
@@ -30,10 +42,11 @@ export function registerImportUploadParser(
   // A distinct name keeps Nest from treating its global `jsonParser` as already registered.
   app.use(
     IMPORT_UPLOAD_PATHS,
-    function importUploadJsonParser(req: UploadRequest, _res: unknown, next: Next) {
+    function importUploadJsonParser(req: UploadRequest, res: Response, next: Next) {
       if (!/^application\/json\b/i.test(String(req.headers['content-type'] ?? ''))) return next();
       if (Number(req.headers['content-length']) > limit) {
-        return next(httpError(413, 'request entity too large'));
+        req.resume();
+        return rejectBody(req, res, 413);
       }
       const chunks: Buffer[] = [];
       let size = 0;
@@ -45,21 +58,24 @@ export function registerImportUploadParser(
         }
       };
       req.on('data', (chunk: Buffer) => {
+        if (done) return;
         size += chunk.length;
         if (size > limit) {
           chunks.length = 0;
-          return finish(httpError(413, 'request entity too large'));
+          done = true;
+          return rejectBody(req, res, 413);
         }
-        if (!done) chunks.push(chunk);
+        chunks.push(chunk);
       });
       req.on('end', () => {
         if (done) return;
         try {
           req.body = size ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {};
-          finish();
         } catch {
-          finish(httpError(400, 'invalid JSON body'));
+          done = true;
+          return rejectBody(req, res, 400);
         }
+        finish();
       });
       req.on('error', finish);
     }

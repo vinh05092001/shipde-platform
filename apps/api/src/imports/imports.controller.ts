@@ -88,7 +88,7 @@ export class ImportsController {
       throw new CanonicalApiException(
         HttpStatus.BAD_REQUEST,
         'INVALID_FILE_TYPE',
-        `Định dạng tệp tin (${fileName}) không được hỗ trợ. Chỉ hỗ trợ định dạng .csv`,
+        'Phần mở rộng tệp phải là .csv',
         false,
         undefined,
         [

@@ -129,3 +129,44 @@ test('COM-04-06: a checksum replay returns the original import and a reused key 
   assert.equal(conflict.status, 409);
   assert.equal(conflict.body.error.code, 'IDEMPOTENCY_CONFLICT');
 });
+
+test('COM-04-06/07: import reads, writes and replay keys respect the session tenant and permission', async () => {
+  const lines = [row('ISO-1', 'Isolation Branch')];
+  const shared = 'shared-' + suite.suffix;
+  const first = await suite.upload(suite.owner.token, lines, { key: 'original-' + suite.suffix });
+  assert.equal(first.status, 202);
+  const id = first.body.data.import.id;
+  await suite.settled(id, suite.owner.token);
+  assert.equal((await suite.upload(suite.owner.token, lines, { key: shared })).status, 200);
+
+  const auth = 'Bearer ' + suite.foreignOwner.token;
+  for (const suffix of ['', '/rows', '/issues/export']) {
+    const response = await suite
+      .http()
+      .get('/api/v1/imports/' + id + suffix)
+      .set('Authorization', auth);
+    assert.equal(response.status, 404);
+    assert.equal(response.body.error.code, 'IMPORT_NOT_FOUND');
+  }
+  const second = await suite.upload(suite.foreignOwner.token, lines, { key: shared });
+  assert.equal(second.status, 202);
+  const ownId = second.body.data.import.id;
+  assert.notEqual(ownId, id);
+  await suite.settled(ownId, suite.foreignOwner.token);
+  const list = await suite.http().get('/api/v1/imports').set('Authorization', auth);
+  assert.equal(list.status, 200);
+  assert.deepEqual(
+    list.body.data.map((item: { id: string }) => item.id),
+    [ownId]
+  );
+
+  const template = await suite
+    .http()
+    .get('/api/v1/imports/templates/branches')
+    .set('Authorization', 'Bearer ' + suite.staff.token);
+  const deniedUpload = await suite.upload(suite.staff.token, lines);
+  for (const denied of [template, deniedUpload]) {
+    assert.equal(denied.status, 403);
+    assert.equal(denied.body.error.code, 'FORBIDDEN');
+  }
+});

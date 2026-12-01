@@ -47,14 +47,21 @@ test('COM-04-05: control totals match the durable row breakdown, rows paginate a
   const { record } = await upload(
     csv(
       VALID,
+      '',
       'BR-2,Branch Two,active,false,Binh,,2 Le Loi,Ben Nghe,Quan 1,HCM',
       'BR-3,X,active,false,Chi,0901234569,3 Le Loi,Ben Nghe,Quan 1,HCM'
     )
   );
   const totals = { total_rows: 3, valid_rows: 1, error_rows: 1, warning_rows: 1 };
   assert.deepEqual(record.control_totals, totals);
+  assert.equal(record.header_mapping.mapping_version, 1);
+  assert.equal(record.header_mapping.normalization_version, 1);
   const detail = await service.getImportDetail(record.id, merchantId);
   assert.equal(detail.data.preview_rows.length, totals.total_rows);
+  assert.deepEqual(detail.data.import.header_mapping, record.header_mapping.columns);
+  record.header_mapping = record.header_mapping.columns; // Previously stored unversioned mapping.
+  const legacy = await service.getImportDetail(record.id, merchantId);
+  assert.deepEqual(legacy.data.mapping, detail.data.mapping);
   for (const status of ['VALID', 'ERROR', 'WARNING']) {
     const count = detail.data.preview_rows.filter((r: any) => r.status === status).length;
     assert.equal(count, (totals as any)[`${status.toLowerCase()}_rows`]);
@@ -63,7 +70,7 @@ test('COM-04-05: control totals match the durable row breakdown, rows paginate a
   assert.deepEqual(page.meta, { correlation_id: '', total: 3, page: 2, limit: 2 });
   assert.deepEqual(
     page.data.map((r) => r.row_number),
-    [3]
+    [4]
   );
   const report = await service.exportIssuesCsv(record.id, merchantId);
   assert.deepEqual(
@@ -71,6 +78,6 @@ test('COM-04-05: control totals match the durable row breakdown, rows paginate a
       .split('\r\n')
       .slice(1)
       .map((line) => line.split(',').slice(0, 5).join(',')),
-    ['2,BR-2,WARNING,contact_phone,DATA_INCOMPLETE', '3,BR-3,ERROR,name,INVALID_LENGTH']
+    ['3,BR-2,WARNING,contact_phone,DATA_INCOMPLETE', '4,BR-3,ERROR,name,INVALID_LENGTH']
   );
 });

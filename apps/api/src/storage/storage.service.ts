@@ -63,6 +63,10 @@ export class StorageService implements OnModuleDestroy {
     }
   }
 
+  objectPath(key: string): string {
+    return `s3://${this.config.S3_BUCKET}/${key}`;
+  }
+
   /**
    * Puts an object into private S3 storage (FEAT-COM-04, ADR-005).
    * Fails closed: an S3 error is thrown to the caller and never redirected to local disk.
@@ -80,7 +84,7 @@ export class StorageService implements OnModuleDestroy {
         ContentType: contentType,
       })
     );
-    return `s3://${this.config.S3_BUCKET}/${key}`;
+    return this.objectPath(key);
   }
 
   private parseStoragePath(storagePath: string): { bucket: string; key: string } {
@@ -123,13 +127,8 @@ export class StorageService implements OnModuleDestroy {
         new DeleteObjectCommand({ Bucket: parsed.bucket, Key: parsed.key })
       );
       return true;
-    } catch (err) {
-      // Best-effort compensation: log the leaked key for operational cleanup, never throw.
-      console.error(
-        `[StorageService] Failed to compensate-delete storage object ${storagePath}: ${
-          (err as Error)?.message || 'unknown error'
-        }`
-      );
+    } catch {
+      console.error('[StorageService] Object cleanup failed', { code: 'STORAGE_DELETE_ERROR' });
       return false;
     }
   }

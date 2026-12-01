@@ -39,3 +39,32 @@ test('COM-04-07: all six import routes require iam:shop_config', () => {
     assert.deepEqual(Reflect.getMetadata(PERMISSIONS_KEY, handler), ['iam:shop_config'], name);
   }
 });
+
+test('COM-04-06/07: a replay alias in another tenant cannot prevent an independent upload', async () => {
+  const f = importsFixture();
+  const first = await f.upload(csv(ROW), { key: 'first' });
+  await f.upload(csv(ROW), { key: 'shared' });
+  const tenant = 'tenant-b';
+  const second = await f.service.uploadAndProcess(
+    tenant,
+    { ...f.actor, merchantId: tenant },
+    { template_type: 'branches' },
+    csv(ROW),
+    'branches.csv',
+    'text/csv',
+    'shared'
+  );
+  assert.equal(second.statusCode, 202);
+  assert.notEqual(second.data.import.id, first.record.id);
+  for (const read of [
+    () => f.service.getImportDetail(first.record.id, tenant),
+    () => f.service.listImportRows(first.record.id, tenant, {}),
+    () => f.service.exportIssuesCsv(first.record.id, tenant),
+  ])
+    await assert.rejects(read, { status: 404, code: 'IMPORT_NOT_FOUND' });
+  const list = await f.service.listImports(tenant, {});
+  assert.deepEqual(
+    list.data.map((i) => i.id),
+    [second.data.import.id]
+  );
+});

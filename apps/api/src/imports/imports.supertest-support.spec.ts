@@ -1,7 +1,6 @@
 import 'reflect-metadata';
 import { createHash, randomUUID } from 'node:crypto';
-import * as fs from 'node:fs';
-import * as path from 'node:path';
+import { StorageService } from '../storage/storage.service';
 import { Test } from '@nestjs/testing';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
@@ -55,10 +54,17 @@ async function bootTestApp() {
   }
 }
 
-async function removeTenant(prisma: PrismaService, merchantId: string) {
-  const storageBase = process.env.LOCAL_STORAGE_DIR || path.join(process.cwd(), '.storage');
-  fs.rmSync(path.resolve(storageBase, 'imports', merchantId), { recursive: true, force: true });
+async function removeTenant(
+  prisma: PrismaService,
+  merchantId: string,
+  storage: Pick<StorageService, 'deleteObject'>
+) {
   const where = { merchant_id: merchantId };
+  const imports = await prisma.import.findMany({ where, select: { storage_path: true } });
+  for (const { storage_path } of imports) {
+    if (!(await storage.deleteObject(storage_path)))
+      throw new Error('Import test object cleanup failed');
+  }
   await prisma.import.deleteMany({ where });
   await prisma.branch.deleteMany({ where });
   await prisma.auditLog.deleteMany({ where });
@@ -70,20 +76,19 @@ async function removeTenant(prisma: PrismaService, merchantId: string) {
 export async function startImportsSuite() {
   const { app, prisma } = await bootTestApp();
   const merchantId = randomUUID();
+  const otherTenant = randomUUID();
   const suffix = merchantId.slice(0, 8);
 
   async function close() {
     try {
-      await removeTenant(prisma, merchantId);
+      for (const tenant of [merchantId, otherTenant])
+        await removeTenant(prisma, tenant, app.get(StorageService));
     } finally {
       await app.close();
     }
   }
 
-  // Creates an active owner with a live session and returns its bearer token.
-  async function login() {
-    const tenant = merchantId;
-    const role = 'OWNER';
+  async function login(tenant: string, role: 'OWNER' | 'OPS_CSKH') {
     const user = await prisma.user.create({
       data: {
         merchant_id: tenant,
@@ -146,15 +151,21 @@ export async function startImportsSuite() {
   }
 
   try {
-    await prisma.merchant.create({
-      data: { id: merchantId, name: 'Imports test shop', code: `IMP_${merchantId}` },
-    });
-    const owner = await login();
+    for (const tenant of [merchantId, otherTenant]) {
+      await prisma.merchant.create({
+        data: { id: tenant, name: 'Imports test shop', code: `IMP_${tenant}` },
+      });
+    }
+    const owner = await login(merchantId, 'OWNER');
+    const staff = await login(merchantId, 'OPS_CSKH');
+    const foreignOwner = await login(otherTenant, 'OWNER');
     return {
       merchantId,
       suffix,
       prisma,
       owner,
+      staff,
+      foreignOwner,
       http,
       upload,
       settled,

@@ -1,19 +1,29 @@
-import { ArgumentsHost, Catch, ExceptionFilter, HttpStatus } from '@nestjs/common';
+import {
+  ArgumentsHost,
+  Catch,
+  ExceptionFilter,
+  HttpStatus,
+  UnauthorizedException,
+  ForbiddenException,
+} from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { CanonicalApiException } from '../auth/auth.service';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const BASE64_RE = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+const INVALID_BASE64_CHAR = /[^A-Za-z0-9+/]/;
 const MAX_IDEMPOTENCY_KEY_LENGTH = 255;
 
 /** Canonical error body plus the request correlation ID required by the OpenAPI `ErrorResponse`. */
-@Catch(CanonicalApiException)
+@Catch(CanonicalApiException, UnauthorizedException, ForbiddenException)
 export class ImportsExceptionFilter implements ExceptionFilter {
-  catch(exception: CanonicalApiException, host: ArgumentsHost) {
+  catch(
+    exception: CanonicalApiException | UnauthorizedException | ForbiddenException,
+    host: ArgumentsHost
+  ) {
     const http = host.switchToHttp();
     const response = http.getResponse<Response>();
     const correlationId = http.getRequest<Request & { correlationId?: string }>()?.correlationId;
-    if (exception.retryAfterSeconds !== undefined) {
+    if (exception instanceof CanonicalApiException && exception.retryAfterSeconds !== undefined) {
       response.setHeader('Retry-After', exception.retryAfterSeconds.toString());
     }
     response.status(exception.getStatus()).json({
@@ -51,7 +61,11 @@ export function assertIdempotencyKey(key: string | undefined): void {
 /** Strict base64 decode: `Buffer.from` silently skips invalid characters. */
 export function decodeBase64(value: string): Buffer {
   const compact = value.replace(/\s+/g, '');
-  if (!BASE64_RE.test(compact)) {
+  const padding = compact.endsWith('==') ? 2 : compact.endsWith('=') ? 1 : 0;
+  if (
+    compact.length % 4 !== 0 ||
+    INVALID_BASE64_CHAR.test(compact.slice(0, compact.length - padding))
+  ) {
     throw new CanonicalApiException(
       HttpStatus.BAD_REQUEST,
       'INVALID_BASE64',

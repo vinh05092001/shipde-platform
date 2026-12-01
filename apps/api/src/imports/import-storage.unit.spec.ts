@@ -53,3 +53,15 @@ test('H2: each attempt gets its own object, and compensation never deletes a com
   assert.equal(keys.length, 2);
   assert.notEqual(keys[0], keys[1]);
 });
+
+test('COM-04-01: a lost PUT acknowledgement leaves no unreferenced private upload', async () => {
+  const f = importsFixture();
+  const put = f.storage.putObject;
+  f.storage.putObject = async (key, body) => {
+    await put(key, body);
+    throw new Error('acknowledgement lost');
+  };
+  await assert.rejects(f.upload(csv(ROW)), { code: 'STORAGE_ERROR' });
+  assert.equal(f.imports.rows.length, 0);
+  assert.equal(f.objects.size, 0);
+});

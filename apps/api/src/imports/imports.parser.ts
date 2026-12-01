@@ -1,3 +1,5 @@
+import { DuplicateHeaderMappingError } from './import-mapping';
+
 const MAX_CSV_ROWS = 50_000;
 const MAX_CSV_FIELDS_PER_ROW = 10_000;
 const MAX_RETAINED_SURPLUS_COLUMNS = 10;
@@ -5,7 +7,7 @@ const MAX_RETAINED_SURPLUS_COLUMNS = 10;
 /**
  * Standard RFC-4180 CSV parser supporting quoted values, commas, and CRLF.
  */
-export function parseCsv(csvText: string): { headers: string[]; rows: Record<string, string>[] } {
+export function parseCsv(csvText: string) {
   // Strip UTF-8 BOM if present
   let text = csvText;
   if (text.charCodeAt(0) === 0xfeff) {
@@ -13,6 +15,8 @@ export function parseCsv(csvText: string): { headers: string[]; rows: Record<str
   }
 
   const rawRows: string[][] = [];
+  const sourceOrdinals: number[] = [];
+  let ordinal = 0;
   const overflowedRowIndexes = new Set<number>();
   let currentRow: string[] = [];
   let currentField = '';
@@ -32,10 +36,10 @@ export function parseCsv(csvText: string): { headers: string[]; rows: Record<str
     if (rawRows.length >= MAX_CSV_ROWS) {
       throw new Error(`CSV contains too many rows (more than ${MAX_CSV_ROWS})`);
     }
-    if (rowOverflowed) {
-      overflowedRowIndexes.add(rawRows.length);
-      rawRows.push(currentRow);
-    } else if (currentRow.some((f) => f.length > 0)) {
+    ordinal++;
+    if (rowOverflowed || currentRow.some((field) => field.length > 0)) {
+      if (rowOverflowed) overflowedRowIndexes.add(rawRows.length);
+      sourceOrdinals.push(ordinal);
       rawRows.push(currentRow);
     }
     currentRow = [];
@@ -87,15 +91,18 @@ export function parseCsv(csvText: string): { headers: string[]; rows: Record<str
   }
 
   if (rawRows.length === 0) {
-    return { headers: [], rows: [] };
+    return { headers: [], rows: [], rowNumbers: [] };
   }
 
   const headers = rawRows[0].map((h) => h.trim());
+  const namedHeaders = headers.filter(Boolean).map((header) => header.toLowerCase());
+  if (new Set(namedHeaders).size !== namedHeaders.length) throw new DuplicateHeaderMappingError();
   const rows: Record<string, string>[] = [];
+  // Data records are one-based after the header, including intervening blank records.
 
   for (let r = 1; r < rawRows.length; r++) {
     const rowValues = rawRows[r];
-    const rowObj: Record<string, string> = {};
+    const rowObj: Record<string, string> = Object.create(null);
     for (let c = 0; c < rowValues.length; c++) {
       const value = rowValues[c] ?? '';
       if (c < headers.length) {
@@ -115,13 +122,10 @@ export function parseCsv(csvText: string): { headers: string[]; rows: Record<str
     if (overflowedRowIndexes.has(r)) {
       rowObj['__extra_overflow'] = '1';
     }
-    // Only keep rows that have at least one non-empty value (surplus included)
-    if (Object.values(rowObj).some((v) => v.length > 0)) {
-      rows.push(rowObj);
-    }
+    rows.push(rowObj);
   }
 
-  return { headers, rows };
+  return { headers, rows, rowNumbers: sourceOrdinals.slice(1).map((n) => n - sourceOrdinals[0]) };
 }
 
 /**

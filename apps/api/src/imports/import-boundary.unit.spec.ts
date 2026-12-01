@@ -1,6 +1,13 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import {
+  FILTER_CATCH_EXCEPTIONS,
+  EXCEPTION_FILTERS_METADATA,
+  GUARDS_METADATA,
+} from '@nestjs/common/constants';
+import { ExceptionsHandler } from '@nestjs/core/exceptions/exceptions-handler';
+import { SessionGuard } from '../session/session.guard';
 import { CanonicalApiException } from '../auth/auth.service';
 import { ImportsController } from './imports.controller';
 import { calls, importsFixture } from './imports-fixture.test';
@@ -24,6 +31,13 @@ test('COM-04-09: import errors carry the correlation ID and malformed input stop
   await assert.rejects(upload({ ...body, file_name: `${'a'.repeat(300)}.csv`, content: 'a' }), {
     status: 400,
   });
+  await assert.rejects(
+    upload({ ...body, file_name: 'private-name.xlsx', content: 'a' }),
+    (err: any) => {
+      assert.doesNotMatch(JSON.stringify(err.getResponse()), /private-name/);
+      return err.code === 'INVALID_FILE_TYPE';
+    }
+  );
   assert.deepEqual(seen, []);
 
   const [Filter] = Reflect.getMetadata('__exceptionFilters__', ImportsController);
@@ -64,4 +78,51 @@ test('COM-04-05: detail pages revision history and the issue export selects boun
   assert.ok(exportReads.args.take && exportReads.args.take <= 1000);
   assert.equal(exportReads.args.select?.raw_data, undefined);
   assert.equal(exportReads.args.select?.issues_json, true);
+});
+
+test('COM-04-07/09: an invalid session on the import template route returns a correlated 401', async () => {
+  const req = {
+    path: '/api/v1/imports/templates/branches',
+    headers: { authorization: 'Bearer invalid' },
+    correlationId: 'corr-session',
+  };
+  let sent: unknown;
+  let status: number | undefined;
+  const res = {
+    status: (value: number) => {
+      status = value;
+      return res;
+    },
+    json: (body: unknown) => {
+      sent = body;
+    },
+  };
+  const context: any = {
+    switchToHttp: () => ({ getRequest: () => req, getResponse: () => res }),
+    getArgByIndex: () => res,
+  };
+  const errors = new ExceptionsHandler({
+    isHeadersSent: () => false,
+    reply: (_res: unknown, body: unknown, value: number) => res.status(value).json(body),
+  } as never);
+  errors.setCustomFilters(
+    Reflect.getMetadata(EXCEPTION_FILTERS_METADATA, ImportsController).map((Filter: any) => ({
+      exceptionMetatypes: Reflect.getMetadata(FILTER_CATCH_EXCEPTIONS, Filter),
+      func: new Filter().catch,
+    }))
+  );
+  assert.ok(Reflect.getMetadata(GUARDS_METADATA, ImportsController).includes(SessionGuard));
+  await new SessionGuard({} as never)
+    .canActivate(context)
+    .catch((err) => errors.next(err, context));
+  assert.equal(status, 401);
+  assert.deepEqual(sent, {
+    error: {
+      code: 'SESSION_INVALID',
+      message: 'Phiên đăng nhập không hợp lệ hoặc định dạng token không được hỗ trợ',
+      retryable: false,
+      next_action: 'LOGIN',
+    },
+    meta: { correlation_id: 'corr-session' },
+  });
 });

@@ -1,4 +1,7 @@
 import type { TemplateDefinition } from './imports.constants';
+
+export const IMPORT_RULE_VERSIONS = { mapping_version: 1, normalization_version: 1 } as const;
+
 export interface HeaderMappingEntry {
   source_header: string | null;
   field: string;
@@ -16,15 +19,8 @@ export interface HeaderMappingEntry {
  * so they are rejected before staging.
  */
 export class DuplicateHeaderMappingError extends Error {
-  constructor(public readonly conflicts: Array<{ field: string; headers: string[] }>) {
-    super(
-      'Ambiguous header mapping: ' +
-        conflicts
-          .map(
-            (c) => `field '${c.field}' is supplied by multiple columns (${c.headers.join(', ')})`
-          )
-          .join('; ')
-    );
+  constructor() {
+    super('Duplicate source headers or multiple columns mapped to the same field');
     this.name = 'DuplicateHeaderMappingError';
   }
 }
@@ -38,7 +34,8 @@ export class DuplicateHeaderMappingError extends Error {
 export function normalizeRowsWithTemplate(
   template: TemplateDefinition,
   rawHeaders: string[],
-  rawRows: Record<string, string>[]
+  rawRows: Record<string, string>[],
+  rowNumbers: number[]
 ): {
   normalizedRows: Array<{
     rowNumber: number;
@@ -59,24 +56,13 @@ export function normalizeRowsWithTemplate(
   // Reject ambiguous mappings before staging: if two different source columns both
   // resolve to the same canonical template field, last-wins row mapping would silently
   // change imported values relative to the first-match mapping metadata.
-  const fieldSources = new Map<string, string[]>();
-  for (const rawHeader of rawHeaders) {
-    const cleanKey = rawHeader.trim().toLowerCase();
-    if (!cleanKey) continue;
-    const canonicalKey = headerMap.get(cleanKey) || headerMap.get(stripDiacritics(cleanKey));
-    if (!canonicalKey) continue;
-    const sources = fieldSources.get(canonicalKey);
-    if (sources) {
-      sources.push(rawHeader.trim());
-    } else {
-      fieldSources.set(canonicalKey, [rawHeader.trim()]);
-    }
-  }
-  const conflicts = [...fieldSources.entries()]
-    .filter(([, sources]) => sources.length > 1)
-    .map(([field, headers]) => ({ field, headers }));
-  if (conflicts.length > 0) {
-    throw new DuplicateHeaderMappingError(conflicts);
+  const fields = new Set<string>();
+  for (const header of rawHeaders) {
+    const key = header.trim().toLowerCase();
+    const field = headerMap.get(key) || headerMap.get(stripDiacritics(key));
+    if (!field) continue;
+    if (fields.has(field)) throw new DuplicateHeaderMappingError();
+    fields.add(field);
   }
 
   const normalizedRows = rawRows.map((rawRow, idx) => {
@@ -88,7 +74,7 @@ export function normalizeRowsWithTemplate(
       mapped[canonicalKey] = typeof val === 'string' ? val.trim() : String(val ?? '').trim();
     }
     return {
-      rowNumber: idx + 1,
+      rowNumber: rowNumbers[idx],
       rawData: rawRow,
       mappedData: mapped,
     };

@@ -60,7 +60,7 @@ function table(prefix: string, rows: Rec[] = [], rel: Relations = {}) {
       Object.assign(all(where)[0], data, { updated_at: new Date() }),
     updateMany: ({ where, data }: Rec) => {
       const hit = all(where);
-      for (const r of hit) Object.assign(r, data, { updated_at: new Date() });
+      for (const r of hit) Object.assign(r, { updated_at: new Date() }, data);
       return { count: hit.length };
     },
     deleteMany: ({ where }: Rec) => {
@@ -99,15 +99,18 @@ export function importsFixture(overrides: Partial<AppConfig> = {}) {
   const objects = new Map<string, Buffer>();
   const db: Rec = {
     $transaction: (run: (tx: unknown) => unknown) => run(db),
-    $queryRaw: (_sql: TemplateStringsArray, _tenant: string, key?: string) =>
-      key && replayKeys.has(key) ? [{ import_id: replayKeys.get(key) }] : [],
-    $executeRaw: (_sql: TemplateStringsArray, _tenant: string, key: string, id: string) =>
-      replayKeys.set(key, id),
+    $queryRaw: (_sql: TemplateStringsArray, tenant: string, key?: string) =>
+      key && replayKeys.has(JSON.stringify([tenant, key]))
+        ? [{ import_id: replayKeys.get(JSON.stringify([tenant, key])) }]
+        : [],
+    $executeRaw: (_sql: TemplateStringsArray, tenant: string, key: string, id: string) =>
+      replayKeys.set(JSON.stringify([tenant, key]), id),
     import: imports,
     importRow: importRows,
     auditLog: { create: ({ data }: Rec) => audits.push(data) },
   };
   const storage = {
+    objectPath: (key: string) => `mem://${key}`,
     putObject: async (key: string, body: Buffer) => {
       objects.set(`mem://${key}`, body);
       return `mem://${key}`;
@@ -144,5 +147,5 @@ export function importsFixture(overrides: Partial<AppConfig> = {}) {
     return { ...result, record: imports.rows.find((r) => r.id === result.data.import.id)! };
   }
 
-  return { merchantId, service, upload, imports, importRows, audits, objects, storage, actor };
+  return { db, merchantId, service, upload, imports, importRows, audits, objects, storage, actor };
 }
