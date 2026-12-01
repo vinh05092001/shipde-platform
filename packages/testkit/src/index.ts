@@ -189,6 +189,7 @@ export function createValidTestConfig(overrides: Partial<AppConfig> = {}): AppCo
     MAX_IMPORT_FILE_SIZE_BYTES: 10 * 1024 * 1024,
     ALLOWED_IMPORT_MIME_TYPES: ['text/csv'],
     MALWARE_SCANNER_ENABLED: false,
+    BULK_ACTION_MAX_ITEMS: 100,
     ...overrides,
   };
 }

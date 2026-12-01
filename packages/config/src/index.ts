@@ -64,6 +64,8 @@ export interface AppConfig {
   ALLOWED_IMPORT_MIME_TYPES: string[];
   /** Whether the malware scanner verification is enabled (FEAT-COM-04) */
   MALWARE_SCANNER_ENABLED: boolean;
+  /** Maximum number of items accepted in a single bulk action batch (FEAT-COM-03). Default 100, bounded 1..1000. */
+  BULK_ACTION_MAX_ITEMS: number;
   /** FEAT-COM-09 D5/D6 validated notification delivery & retention configuration */
   NOTIFICATION_EMAIL_PROVIDER_MODE?: 'unconfigured' | 'smtp';
   NOTIFICATION_EMAIL_LOOKUP_SUPPORTED?: boolean;
@@ -433,6 +435,27 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
       invalidFields.push('MALWARE_SCANNER_ENABLED (must be boolean true or false)');
     }
   }
+  // --- FEAT-COM-03: Bulk action max items ---
+  const bulkActionMaxItemsRaw = rawEnv.BULK_ACTION_MAX_ITEMS;
+  let bulkActionMaxItemsParsed: number | null = 100;
+  if (bulkActionMaxItemsRaw !== undefined && bulkActionMaxItemsRaw !== '') {
+    if (!/^\d+$/.test(bulkActionMaxItemsRaw)) {
+      bulkActionMaxItemsParsed = null;
+    } else {
+      const maxNum = Number(bulkActionMaxItemsRaw);
+      if (!Number.isSafeInteger(maxNum) || maxNum < 1 || maxNum > 1000) {
+        bulkActionMaxItemsParsed = null;
+      } else {
+        bulkActionMaxItemsParsed = maxNum;
+      }
+    }
+  }
+  if (bulkActionMaxItemsParsed === null) {
+    invalidFields.push(
+      'BULK_ACTION_MAX_ITEMS (must be an integer between 1 and 1000 when provided)'
+    );
+  }
+  const BULK_ACTION_MAX_ITEMS = bulkActionMaxItemsParsed ?? 100;
   // --- FEAT-COM-09 D5/D6: Notification delivery, pagination & retention configuration ---
   const notifEmailModeRaw = rawEnv.NOTIFICATION_EMAIL_PROVIDER_MODE || 'unconfigured';
   if (notifEmailModeRaw !== 'unconfigured' && notifEmailModeRaw !== 'smtp') {
@@ -564,6 +587,7 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
     MAX_IMPORT_FILE_SIZE_BYTES,
     ALLOWED_IMPORT_MIME_TYPES,
     MALWARE_SCANNER_ENABLED,
+    BULK_ACTION_MAX_ITEMS,
     NOTIFICATION_EMAIL_PROVIDER_MODE,
     NOTIFICATION_EMAIL_LOOKUP_SUPPORTED,
     NOTIFICATION_EMAIL_MAX_ATTEMPTS,
@@ -575,6 +599,35 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
     NOTIFICATION_ESCALATION_HOURS,
     NOTIFICATION_CLAIM_REMINDER_HOURS,
   };
+}
+
+/**
+ * Resolves the configured maximum items per bulk action batch (FEAT-COM-03).
+ * Fails closed on invalid configuration.
+ */
+export function resolveBulkActionMaxItems(override?: number): number {
+  if (override !== undefined) {
+    if (!Number.isSafeInteger(override) || override < 1 || override > 1000) {
+      throw new ConfigValidationError([
+        'BULK_ACTION_MAX_ITEMS (override must be between 1 and 1000)',
+      ]);
+    }
+    return override;
+  }
+  const raw = process.env.BULK_ACTION_MAX_ITEMS;
+  if (raw !== undefined && raw !== '') {
+    if (!/^\d+$/.test(raw)) {
+      throw new ConfigValidationError([
+        'BULK_ACTION_MAX_ITEMS (must be an integer between 1 and 1000)',
+      ]);
+    }
+    const parsed = Number(raw);
+    if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > 1000) {
+      throw new ConfigValidationError(['BULK_ACTION_MAX_ITEMS (must be between 1 and 1000)']);
+    }
+    return parsed;
+  }
+  return 100;
 }
 
 // --- Correlation Identification ---

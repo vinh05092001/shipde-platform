@@ -16,6 +16,12 @@ import {
   ActivateUserDto,
   DeactivateUserDto,
 } from './users.dto';
+import {
+  assertAnotherActiveOwner,
+  assertRoleCeiling,
+  lockGrantChange,
+  lockOwnerChange,
+} from './owner-lock';
 
 export { isActiveStatus };
 
@@ -132,6 +138,26 @@ export function validateScopeArray(
 /**
  * Enforces scope privilege ceiling: an actor cannot grant scopes they do not possess.
  */
+/** The scope ceiling of an actor row (null scopes mean none). */
+function ceilingOf(
+  user:
+    | {
+        role?: unknown;
+        store_scopes?: string[] | null;
+        warehouse_scopes?: string[] | null;
+        carrier_account_scopes?: string[] | null;
+      }
+    | null
+    | undefined
+) {
+  return {
+    role: user?.role as any,
+    store_scopes: user?.store_scopes || [],
+    warehouse_scopes: user?.warehouse_scopes || [],
+    carrier_account_scopes: user?.carrier_account_scopes || [],
+  };
+}
+
 export function enforceScopePrivilegeCeiling(
   dto: UpdateUserScopesDto,
   actor: {
@@ -578,7 +604,7 @@ export class UsersService {
   async updateUser(
     targetUserId: string,
     dto: UpdateUserDto,
-    actor: { userId: string; merchantId: string; role?: string },
+    actor: { userId: string; merchantId: string; role?: string; sessionId?: string },
     clientIp: string,
     correlationId: string
   ) {
@@ -647,49 +673,8 @@ export class UsersService {
         );
       }
 
-      // Privilege ceiling: Non-owner cannot assign OWNER role (BR-USR-05, AC-USR-02-14)
-      if (!isActorOwner) {
-        if (String(dto.role) === 'OWNER') {
-          throw new CanonicalApiException(
-            HttpStatus.FORBIDDEN,
-            'FORBIDDEN',
-            'Vượt quá hạn mức phân quyền: Bạn không có quyền chỉ định vai trò Chủ cửa hàng (OWNER)',
-            false
-          );
-        }
-        if (dto.role !== actorUser?.role) {
-          throw new CanonicalApiException(
-            HttpStatus.FORBIDDEN,
-            'FORBIDDEN',
-            `Vượt quá hạn mức phân quyền: Bạn không thể phân quyền vai trò ${dto.role} vượt quá quyền hạn của mình`,
-            false
-          );
-        }
-      }
-
-      // Last Owner Invariant (BR-USR-01): Demoting sole remaining active owner is prohibited
-      if (
-        String(targetUser.role) === 'OWNER' &&
-        dto.role !== RoleEnum.OWNER &&
-        isActiveStatus(targetUser.status)
-      ) {
-        const activeOwnersCount = await this.prisma.user.count({
-          where: {
-            merchant_id: actor.merchantId,
-            role: RoleEnum.OWNER,
-            status: { in: ['active', 'ACTIVE'] },
-          },
-        });
-        if (activeOwnersCount <= 1) {
-          throw new CanonicalApiException(
-            HttpStatus.BAD_REQUEST,
-            'CANNOT_REMOVE_LAST_OWNER',
-            'Không thể hạ quyền chủ sở hữu duy nhất còn hoạt động của cửa hàng',
-            false,
-            'Vui lòng chỉ định một chủ sở hữu (Owner) khác trước khi thực hiện thao tác này'
-          );
-        }
-      }
+      // Privilege ceiling (BR-USR-05, AC-USR-02-14). Checked again under the lock below.
+      assertRoleCeiling(String(dto.role), actorUser?.role);
 
       dataToUpdate.role = dto.role as RoleEnum;
     }
@@ -700,24 +685,17 @@ export class UsersService {
       dto.warehouse_scopes !== undefined ||
       dto.carrier_account_scopes !== undefined;
 
+    const scopeGrant = {
+      store_scopes: dto.store_scopes,
+      warehouse_scopes: dto.warehouse_scopes,
+      carrier_account_scopes: dto.carrier_account_scopes,
+    };
     if (hasScopeUpdate) {
       validateScopeArray(dto.store_scopes, 'store_scopes');
       validateScopeArray(dto.warehouse_scopes, 'warehouse_scopes');
       validateScopeArray(dto.carrier_account_scopes, 'carrier_account_scopes');
 
-      enforceScopePrivilegeCeiling(
-        {
-          store_scopes: dto.store_scopes,
-          warehouse_scopes: dto.warehouse_scopes,
-          carrier_account_scopes: dto.carrier_account_scopes,
-        },
-        {
-          role: actorUser?.role,
-          store_scopes: actorUser?.store_scopes || [],
-          warehouse_scopes: actorUser?.warehouse_scopes || [],
-          carrier_account_scopes: actorUser?.carrier_account_scopes || [],
-        }
-      );
+      enforceScopePrivilegeCeiling(scopeGrant, ceilingOf(actorUser));
 
       if (dto.carrier_account_scopes !== undefined) {
         await this.validateCarrierAccountScopes(dto.carrier_account_scopes, actor.merchantId);
@@ -741,6 +719,31 @@ export class UsersService {
     let updatedUser: any;
     try {
       updatedUser = await this.prisma.$transaction(async (tx) => {
+        // Last Owner Invariant (BR-USR-01): a role change can demote an OWNER, so it takes the
+        // merchant lock shared with suspension and bulk actions and checks current rows under it.
+        if (dto.role !== undefined || hasScopeUpdate) {
+          const { target: locked, grantor } = await lockGrantChange(
+            tx,
+            this.rbacService,
+            actor,
+            targetUserId
+          );
+          if (dto.role !== undefined) assertRoleCeiling(String(dto.role), grantor.role);
+          if (hasScopeUpdate) enforceScopePrivilegeCeiling(scopeGrant, ceilingOf(grantor));
+          if (
+            dto.role !== undefined &&
+            String(locked.role) === 'OWNER' &&
+            dto.role !== RoleEnum.OWNER &&
+            isActiveStatus(locked.status)
+          ) {
+            await assertAnotherActiveOwner(
+              tx,
+              actor.merchantId,
+              targetUserId,
+              'Không thể hạ quyền chủ sở hữu duy nhất còn hoạt động của cửa hàng'
+            );
+          }
+        }
         let lockedTargetUser: any;
         try {
           if (typeof tx.$queryRaw === 'function') {
@@ -876,6 +879,7 @@ export class UsersService {
       userId: string;
       merchantId: string;
       role?: string;
+      sessionId?: string;
     },
     correlationId: string,
     clientIp: string
@@ -920,6 +924,21 @@ export class UsersService {
     // 5. Atomic transaction with row locking
     try {
       return await this.prisma.$transaction(async (tx) => {
+        // BR-SCOPE-03: re-check the ceiling against the actor's scopes as they are under the lock.
+        const { grantor } = await lockGrantChange(
+          tx,
+          this.rbacService,
+          actor,
+          targetUserId,
+          () =>
+            new CanonicalApiException(
+              HttpStatus.NOT_FOUND,
+              'USER_NOT_FOUND',
+              'Không tìm thấy người dùng được chỉ định',
+              false
+            )
+        );
+        enforceScopePrivilegeCeiling(dto, ceilingOf(grantor));
         let targetUser: any;
         try {
           if (typeof tx.$queryRaw === 'function') {
@@ -1044,7 +1063,7 @@ export class UsersService {
   async suspendUser(
     targetUserId: string,
     dto: SuspendUserDto,
-    actor: { userId: string; merchantId: string; role?: string },
+    actor: { userId: string; merchantId: string; role?: string; sessionId?: string },
     clientIp: string,
     correlationId: string
   ) {
@@ -1116,30 +1135,31 @@ export class UsersService {
       );
     }
 
-    // 6. Sole Owner Protection (BR-USR-01, AC-USR-02-11)
-    if (String(targetUser.role) === 'OWNER') {
-      const activeOwnersCount = await this.prisma.user.count({
-        where: {
-          merchant_id: actor.merchantId,
-          role: RoleEnum.OWNER,
-          status: { in: ['active', 'ACTIVE'] },
-        },
-      });
-      if (activeOwnersCount <= 1) {
-        throw new CanonicalApiException(
-          HttpStatus.BAD_REQUEST,
-          'CANNOT_REMOVE_LAST_OWNER',
-          'Không thể tạm dừng chủ sở hữu duy nhất còn hoạt động của cửa hàng',
-          false,
-          'Vui lòng chỉ định một chủ sở hữu (Owner) khác trước khi thực hiện thao tác này'
-        );
-      }
-    }
-
-    // 7. Atomic Execution in Database Transaction (BR-USR-03, BR-USR-08, AC-USR-02-04, AC-USR-02-17)
+    // 6. Atomic Execution in Database Transaction (BR-USR-03, BR-USR-08, AC-USR-02-04, AC-USR-02-17)
     let result: any;
     try {
       result = await this.prisma.$transaction(async (tx) => {
+        // 7. Under the merchant lock shared with POST /bulk-actions: re-check the actor, lock and
+        // re-read the target, then apply status and Sole Owner rules (BR-USR-01, BR-USR-04).
+        const locked = await lockOwnerChange(tx, this.rbacService, actor, targetUserId);
+        if (!isActiveStatus(locked.status)) {
+          throw new CanonicalApiException(
+            HttpStatus.CONFLICT,
+            'INVALID_STATUS_TRANSITION',
+            `Không thể tạm dừng người dùng có trạng thái hiện tại là ${locked.status.toUpperCase()}`,
+            false,
+            'Chỉ có thể tạm dừng tài khoản đang ở trạng thái ACTIVE'
+          );
+        }
+        if (String(locked.role) === 'OWNER') {
+          await assertAnotherActiveOwner(
+            tx,
+            actor.merchantId,
+            targetUserId,
+            'Không thể tạm dừng chủ sở hữu duy nhất còn hoạt động của cửa hàng'
+          );
+        }
+
         await tx.user.update({
           where: { id: targetUserId },
           data: { status: 'suspended' },
@@ -1164,7 +1184,7 @@ export class UsersService {
             entity_id: targetUserId,
             reason: dto.reason.trim(),
             ip_address: clientIp,
-            old_value: { status: targetUser.status.toUpperCase() },
+            old_value: { status: locked.status.toUpperCase() },
             new_value: {
               status: 'SUSPENDED',
               target_user_id: targetUserId,
@@ -1311,7 +1331,7 @@ export class UsersService {
   async deactivateUser(
     targetUserId: string,
     dto: DeactivateUserDto,
-    actor: { userId: string; merchantId: string; role?: string },
+    actor: { userId: string; merchantId: string; role?: string; sessionId?: string },
     clientIp: string,
     correlationId: string
   ) {
@@ -1372,29 +1392,31 @@ export class UsersService {
       );
     }
 
-    // Sole Owner Protection (BR-USR-01, AC-USR-02-11)
-    if (String(targetUser.role) === 'OWNER' && isActiveStatus(targetUser.status)) {
-      const activeOwnersCount = await this.prisma.user.count({
-        where: {
-          merchant_id: actor.merchantId,
-          role: RoleEnum.OWNER,
-          status: { in: ['active', 'ACTIVE'] },
-        },
-      });
-      if (activeOwnersCount <= 1) {
-        throw new CanonicalApiException(
-          HttpStatus.BAD_REQUEST,
-          'CANNOT_REMOVE_LAST_OWNER',
-          'Không thể vô hiệu hóa chủ sở hữu duy nhất còn hoạt động của cửa hàng',
-          false,
-          'Vui lòng chỉ định một chủ sở hữu (Owner) khác trước khi thực hiện thao tác này'
-        );
-      }
-    }
-
     let result: any;
     try {
       result = await this.prisma.$transaction(async (tx) => {
+        // Under the merchant lock shared with POST /bulk-actions: re-check the actor, lock and
+        // re-read the target, then apply status and Sole Owner rules (BR-USR-01, BR-USR-04).
+        const locked = await lockOwnerChange(tx, this.rbacService, actor, targetUserId);
+        const lockedStatus = (locked.status || '').toLowerCase();
+        if (lockedStatus !== 'active' && lockedStatus !== 'suspended') {
+          throw new CanonicalApiException(
+            HttpStatus.CONFLICT,
+            'INVALID_STATUS_TRANSITION',
+            `Không thể vô hiệu hóa tài khoản có trạng thái là ${locked.status.toUpperCase()}`,
+            false,
+            'Chỉ có thể vô hiệu hóa tài khoản đang ở trạng thái ACTIVE hoặc SUSPENDED'
+          );
+        }
+        if (String(locked.role) === 'OWNER' && isActiveStatus(locked.status)) {
+          await assertAnotherActiveOwner(
+            tx,
+            actor.merchantId,
+            targetUserId,
+            'Không thể vô hiệu hóa chủ sở hữu duy nhất còn hoạt động của cửa hàng'
+          );
+        }
+
         await tx.user.update({
           where: { id: targetUserId },
           data: { status: 'disabled' },
@@ -1419,7 +1441,7 @@ export class UsersService {
             entity_id: targetUserId,
             reason: dto?.reason?.trim() || 'Vô hiệu hóa tài khoản',
             ip_address: clientIp,
-            old_value: { status: targetUser.status.toUpperCase() },
+            old_value: { status: locked.status.toUpperCase() },
             new_value: {
               status: 'DISABLED',
               target_user_id: targetUserId,
