@@ -74,11 +74,16 @@ function launcher(
   return { calls, tasks, runAgy };
 }
 
-const answerOk = ({ jobId, attempt, jobDir }) =>
+const answerOk = ({ jobId, attempt, jobDir }) => {
   fs.writeFileSync(
     path.join(jobDir, 'result.json'),
     JSON.stringify({ jobId, attempt, state: 'ok', exitCode: 0, activeAfter: 0 })
   );
+  fs.writeFileSync(
+    path.join(jobDir, 'out.json'),
+    JSON.stringify({ event: 'result', result: { status: 'SUCCESS' } })
+  );
+};
 
 const run = (s, runAgy, overrides = {}, adapter = AGY) =>
   runItem({

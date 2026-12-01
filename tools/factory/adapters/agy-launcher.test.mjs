@@ -76,7 +76,10 @@ test('a matching terminal receipt and a Ready task prove the stop', async (t) =>
     seen = job;
     fs.writeFileSync(
       path.join(jobDir, 'out.json'),
-      JSON.stringify({ status: 'SUCCESS', token: 'sk-' + 'a'.repeat(30) })
+      JSON.stringify({
+        event: 'result',
+        result: { status: 'SUCCESS', token: 'sk-' + 'a'.repeat(30) },
+      })
     );
     reply()(job, jobDir);
   });
@@ -84,6 +87,7 @@ test('a matching terminal receipt and a Ready task prove the stop', async (t) =>
   assert.equal(r.launched, true);
   assert.equal(r.state, 'ok');
   assert.equal(r.exitCode, 0);
+  assert.equal(r.error, undefined);
   assert.equal(r.stoppedVerified, true);
   assert.equal(r.claimKept, false);
   assert.equal(fs.existsSync(claim), false);
@@ -180,6 +184,7 @@ test('a start call that times out can still have a matching stopped job', async 
   const { calls, schtasks } = fakeTask(box, reply(), null);
   const result = await runAgyJob(base(root, { schtasks }));
   assert.equal(result.stoppedVerified, true);
+  assert.match(result.error, /did not report a successful completed turn/);
   assert.equal(fs.existsSync(claim), false);
   assert.equal(calls.length, 1);
 });
@@ -280,8 +285,10 @@ test('the worker runs a claimed job once, inside a Job Object', windows, (t) => 
   assert.equal(fs.existsSync(path.join(jobDir, 'prompt.txt')), false, 'prompt file removed');
   const spec = readJson(path.join(jobDir, 'spec.json'));
   assert.ok(!spec.arguments.includes('hello'));
-  assert.match(spec.arguments, /"--print"/);
+  assert.doesNotMatch(spec.arguments, /"--print"/);
   assert.match(spec.arguments, /"--mode" "accept-edits"/);
+  assert.match(spec.arguments, /"--input-format" "stream-json"/);
+  assert.match(spec.arguments, /"--output-format" "stream-json"/);
   assert.doesNotMatch(spec.arguments, /"--sandbox"/);
   assert.doesNotMatch(spec.arguments, /--dangerously-skip-permissions/);
   // The same claim again neither reruns the job nor replaces its answer.

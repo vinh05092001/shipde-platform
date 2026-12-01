@@ -84,11 +84,12 @@ if (Test-Path -LiteralPath $implicit) {
 }
 
 $promptFile = Join-Path $jobDir 'prompt.txt'
-[IO.File]::WriteAllText($promptFile, [string]$job.prompt, $utf8)
+$message = @{ event = 'user'; message = @{ content = [string]$job.prompt } }
+[IO.File]::WriteAllText($promptFile, (($message | ConvertTo-Json -Compress) + "`n"), $utf8)
 $quote = { param($a) '"' + ([string]$a -replace '"', '\"') + '"' }
-# Use the supported non-interactive route without overriding tool approvals.
-$agyArgs = @($AgyPrefix) + @('--print', '--mode', 'accept-edits',
-  '--input-format', 'text', '--output-format', 'json', '--print-timeout', "$($timeout)s")
+# Send one turn over stdin, keeping the prompt out of the command line.
+$agyArgs = @($AgyPrefix) + @('--mode', 'accept-edits',
+  '--input-format', 'stream-json', '--output-format', 'stream-json', '--print-timeout', "$($timeout)s")
 if ($model) { $agyArgs += @('--model', $model) }
 $receiptFile = Join-Path $jobDir 'receipt.json'
 $spec = [ordered]@{

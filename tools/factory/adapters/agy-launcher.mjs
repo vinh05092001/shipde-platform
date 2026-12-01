@@ -235,6 +235,12 @@ export async function runAgyJob({
     // No output file: nothing to parse.
   }
   const stdoutTruncated = Buffer.byteLength(stdout) > MAX_LOG_BYTES;
+  const terminal = !stdoutTruncated && readTerminalEvent(stdout);
+  const error =
+    result?.state === 'ok' &&
+    (terminal?.event !== 'result' || terminal.result?.status !== 'SUCCESS')
+      ? 'AGY did not report a successful completed turn'
+      : undefined;
   return {
     launched: true,
     jobId,
@@ -248,5 +254,15 @@ export async function runAgyJob({
     streamDrained: Boolean(result),
     stdoutTruncated,
     stdoutTail: result && !stdoutTruncated ? redact(stdout) : '',
+    error,
   };
+}
+
+function readTerminalEvent(stdout) {
+  const output = stdout.trimEnd();
+  try {
+    return JSON.parse(output.slice(output.lastIndexOf('\n') + 1));
+  } catch {
+    return null;
+  }
 }
