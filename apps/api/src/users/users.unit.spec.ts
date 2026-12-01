@@ -78,6 +78,7 @@ class MockPrismaService {
       return this.users.filter((u) => {
         if (where.merchant_id && u.merchant_id !== where.merchant_id) return false;
         if (where.role && u.role !== where.role) return false;
+        if (where.id?.not && u.id === where.id.not) return false;
         if (where.status?.in) {
           const lowerList = where.status.in.map((s: string) => s.toLowerCase());
           if (!lowerList.includes((u.status || '').toLowerCase())) return false;
@@ -105,6 +106,13 @@ class MockPrismaService {
       this.auditLogs.push(row);
       return row;
     },
+  };
+
+  // Row locks: the merchant lock returns nothing; a users lock returns the tenant-scoped row.
+  $queryRaw = async (sql: TemplateStringsArray, ...values: any[]) => {
+    if (!sql.join('?').includes('FROM users')) return [];
+    const row = this.users.find((u) => u.id === values[0] && u.merchant_id === values[1]);
+    return row ? [{ ...row }] : [];
   };
 
   $transaction = async (fn: (tx: any) => Promise<any>) => {
@@ -145,6 +153,17 @@ class MockSessionService {
  * Mock RbacService for UsersService unit testing.
  */
 class MockRbacService {
+  // Re-check under the merchant lock: the actor must still exist and be active.
+  async lockAndAuthorizeActor(tx: any, actor: any) {
+    const row = await tx.user.findFirst({
+      where: { id: actor.userId, merchant_id: actor.merchantId },
+    });
+    if (!row || (row.status || '').toLowerCase() !== 'active') {
+      throw new CanonicalApiException(403, 'FORBIDDEN', 'Actor is no longer authorized');
+    }
+    return { actorSnapshot: { ...actor, role: row.role } };
+  }
+
   async resolveActorFromSession(input: any) {
     return {
       userId: input.userId,
@@ -440,6 +459,11 @@ describe('FEAT-USR-02 — UsersService Unit Tests', () => {
         merchant_id: MERCHANT_ID,
         role: RoleEnum.OWNER,
         status: 'suspended', // inactive owner so active owners count = 1
+      });
+      // An active OWNER actor always leaves another owner, so the guard is defence in depth;
+      // let the re-check pass to reach it directly.
+      mockRbac.lockAndAuthorizeActor = async (_tx: any, actor: any) => ({
+        actorSnapshot: { ...actor, role: 'OWNER' },
       });
 
       await assert.rejects(
