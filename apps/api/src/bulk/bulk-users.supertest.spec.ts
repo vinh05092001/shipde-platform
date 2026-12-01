@@ -74,10 +74,17 @@ test('hides users in another tenant', async () => {
   assert.equal(stored.status, 'suspended');
 });
 
+const suspendBody = {
+  entity_type: 'users',
+  action: 'deactivate',
+  confirm: true,
+  params: { reason: 'Rotation' },
+};
+
 test('prevents self-suspension', async () => {
   const res = await suite
     .post(suite.ownerToken)
-    .send({ entity_type: 'users', action: 'deactivate', ids: [suite.owner.id], confirm: true })
+    .send({ ...suspendBody, ids: [suite.owner.id] })
     .expect(200);
   assert.equal(res.body.data.failure_count, 1);
   assert.equal(res.body.data.results[0].error.code, 'SELF_SUSPENSION_PROHIBITED');
@@ -86,7 +93,7 @@ test('prevents self-suspension', async () => {
 test('prevents a delegated admin from suspending the sole owner', async () => {
   const res = await suite
     .post(admin.token)
-    .send({ entity_type: 'users', action: 'deactivate', ids: [suite.owner.id], confirm: true })
+    .send({ ...suspendBody, ids: [suite.owner.id] })
     .expect(200);
   assert.equal(res.body.data.failure_count, 1);
   assert.equal(res.body.data.results[0].error.code, 'FORBIDDEN');

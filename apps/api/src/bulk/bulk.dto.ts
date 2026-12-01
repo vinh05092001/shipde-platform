@@ -72,20 +72,14 @@ export function validateBulkActionDto(input: unknown, maxItems: number): Validat
   } else {
     const et = raw.entity_type.trim().toLowerCase();
     if (et !== BulkEntityType.USERS) {
-      if (['orders', 'shipments', 'carrier_accounts', 'branches', 'warehouses'].includes(et)) {
-        throw new CanonicalApiException(
-          HttpStatus.BAD_REQUEST,
-          'UNSUPPORTED_BULK_ENTITY',
-          `Loại thực thể '${et}' không được hỗ trợ`,
-          false,
-          'Chỉ hỗ trợ thực thi hàng loạt cho users'
-        );
-      }
-      errors.push({
-        field: 'entity_type',
-        code: 'INVALID_ENTITY_TYPE',
-        message: 'entity_type phải là users',
-      });
+      // BR-COM03-11: every unsupported entity string gets the same actionable code.
+      throw new CanonicalApiException(
+        HttpStatus.BAD_REQUEST,
+        'UNSUPPORTED_BULK_ENTITY',
+        `Loại thực thể '${et}' không được hỗ trợ`,
+        false,
+        'Chỉ hỗ trợ thực thi hàng loạt cho users'
+      );
     }
   }
 
@@ -153,7 +147,7 @@ export function validateBulkActionDto(input: unknown, maxItems: number): Validat
     );
   }
 
-  // Optional reason for the user audit
+  // Reason: required to deactivate (BR-USR-07); audited only as [REDACTED].
   let validatedParams: ValidatedBulkActionDto['params'] = undefined;
   if (raw.params && typeof raw.params === 'object' && !Array.isArray(raw.params)) {
     const paramsObj = raw.params as Record<string, unknown>;
@@ -176,6 +170,14 @@ export function validateBulkActionDto(input: unknown, maxItems: number): Validat
         validatedParams.reason = paramsObj.reason.trim();
       }
     }
+  }
+
+  if (normalizedAction === BulkActionType.DEACTIVATE && !validatedParams?.reason) {
+    errors.push({
+      field: 'params.reason',
+      code: 'REQUIRED',
+      message: 'Lý do tạm dừng người dùng là bắt buộc',
+    });
   }
 
   // 6. Idempotency key validation

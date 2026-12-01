@@ -33,7 +33,14 @@ test('AC-COM-03-02 partitions a missing item and a successful sibling', async ()
   assert.equal(data.results[0].status, 'FAILED');
   assert.equal(data.results[0].error?.code, 'ITEM_NOT_FOUND');
   assert.match(sql[0], /FOR NO KEY UPDATE/);
-  assert.deepEqual(sql.slice(1), ['SAVEPOINT bulk_item_sp_0', 'SAVEPOINT bulk_item_sp_1']);
+  const lockTarget = 'SELECT id FROM users WHERE id = ?::uuid AND merchant_id = ?::uuid FOR UPDATE';
+  assert.deepEqual(sql.slice(1), [
+    'LOCK_ACTOR',
+    'SAVEPOINT bulk_item_sp_0',
+    lockTarget,
+    'SAVEPOINT bulk_item_sp_1',
+    lockTarget,
+  ]);
 });
 
 test('AC-COM-03-03 foreign and missing users have identical errors and no mutation', async () => {
@@ -81,7 +88,7 @@ test('AC-COM-03-05 requires both store and warehouse scope for each user', async
 });
 
 test('AC-COM-03-10 enforces owner, self and state guards and revokes suspended staff sessions', async () => {
-  const { owner, suspended, staff, users, sessions, execute } = bulkFixture();
+  const { owner, suspended, staff, users, sessions, hooks, execute } = bulkFixture();
   const deactivate = { action: 'deactivate', confirm: true } as const;
   const pending = { ...staff, id: randomUUID(), status: 'pending_verification' };
   users.push(pending);
@@ -98,11 +105,16 @@ test('AC-COM-03-10 enforces owner, self and state guards and revokes suspended s
   assert.equal(sessions[0].revoke_reason, 'BULK_DEACTIVATION');
   assert.equal((await execute([pending.id])).results[0].error?.code, 'INVALID_STATUS_TRANSITION');
   assert.equal(pending.status, 'pending_verification');
+  staff.status = 'active';
   staff.store_scopes = staff.warehouse_scopes = ['*'];
   assert.equal((await execute([owner.id], deactivate, staff)).results[0].error?.code, 'FORBIDDEN');
-  // A distinct OWNER who is not counted among active owners reaches the last-owner guard.
-  suspended.role = 'OWNER';
-  suspended.store_scopes = suspended.warehouse_scopes = ['*'];
+  // A second OWNER passes the caller re-check, then stops counting as active before the
+  // owner count, so the last-owner guard is what blocks the suspension.
+  Object.assign(suspended, { role: 'OWNER', status: 'active', store_scopes: ['*'] });
+  suspended.warehouse_scopes = ['*'];
+  hooks.onLock = (query) => {
+    if (query.includes('FROM users')) suspended.status = 'suspended';
+  };
   assert.equal(
     (await execute([owner.id], deactivate, suspended)).results[0].error?.code,
     'CANNOT_REMOVE_LAST_OWNER'
@@ -130,4 +142,31 @@ test('AC-COM-03-13 writes one masked audit per mutation and skips failed and no-
     email: 'u**r@example.invalid',
     phone: '090****567',
   });
+});
+
+test('AC-COM-03-04 re-checks the caller after the tenant lock and before any batch', async () => {
+  const { owner, suspended, sql, audits, batches, hooks, execute } = bulkFixture();
+  // The caller is suspended by a commit that lands while this request waits for the lock.
+  hooks.onLock = (query) => {
+    if (query.includes('FROM merchants')) owner.status = 'suspended';
+  };
+  await assert.rejects(
+    execute([suspended.id], { idempotency_key: 'revoked-while-waiting' }),
+    (err) => err instanceof CanonicalApiException && err.getStatus() === 403
+  );
+  assert.match(sql[0], /FROM merchants .*FOR NO KEY UPDATE/);
+  assert.equal(sql[1], 'LOCK_ACTOR');
+  assert.deepEqual([audits.length, batches.length, suspended.status], [0, 0, 'suspended']);
+});
+
+test('AC-COM-03-05 locks the target row before reading its scopes', async () => {
+  const { staff, suspended, sql, audits, hooks, execute } = bulkFixture();
+  // A scope change commits while the target lock waits; the executor must see it.
+  hooks.onLock = (query) => {
+    if (/FROM users .*FOR UPDATE/.test(query)) suspended.store_scopes = ['south'];
+  };
+  const data = await execute([suspended.id], {}, staff);
+  assert.equal(data.results[0].error?.code, 'SCOPE_FORBIDDEN');
+  assert.ok(sql.some((query) => /FROM users .*merchant_id.*FOR UPDATE/.test(query)));
+  assert.deepEqual([suspended.status, audits.length], ['suspended', 0]);
 });

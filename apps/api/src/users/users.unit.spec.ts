@@ -394,6 +394,9 @@ describe('FEAT-USR-02 — UsersService Unit Tests', () => {
   // 4. suspendUser
   // =========================================================================
   describe('suspendUser (AC-USR-02-04, AC-USR-02-10..13, AC-USR-02-17)', () => {
+    // suspendUser takes the merchant row lock shared with POST /bulk-actions.
+    beforeEach(() => Object.assign(mockPrisma, { $queryRaw: async () => [] }));
+
     test('rejects blank suspension reason with 400 VALIDATION_ERROR (AC-USR-02-12, BR-USR-07)', async () => {
       const actor = { userId: OWNER_USER_ID, merchantId: MERCHANT_ID, role: 'OWNER' };
       await assert.rejects(

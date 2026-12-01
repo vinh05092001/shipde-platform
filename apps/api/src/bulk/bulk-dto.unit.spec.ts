@@ -43,8 +43,23 @@ test('AC-COM-03-09 requires explicit confirmation to deactivate', () => {
   assert.equal(dto.params?.reason, 'Scheduled rotation');
 });
 
+test('BR-USR-07 requires a nonblank reason to deactivate', () => {
+  const deactivate = { ...request, action: 'deactivate', confirm: true };
+  for (const params of [undefined, {}, { reason: '' }, { reason: '   ' }]) {
+    rejects({ ...deactivate, params }, 'VALIDATION_ERROR', 'REQUIRED');
+  }
+});
+
 test('AC-COM-03-14 rejects unsupported entities and deferred actions', () => {
-  for (const entity_type of ['orders', 'shipments', 'carrier_accounts', 'branches', 'warehouses']) {
+  const entities = [
+    'orders',
+    'shipments',
+    'carrier_accounts',
+    'branches',
+    'warehouses',
+    'invoices',
+  ];
+  for (const entity_type of entities) {
     rejects({ ...request, entity_type }, 'UNSUPPORTED_BULK_ENTITY');
   }
   for (const action of ['assign_scopes', 'export_csv']) {

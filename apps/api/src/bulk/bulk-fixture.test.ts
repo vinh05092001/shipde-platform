@@ -6,6 +6,7 @@ import type { ValidatedBulkActionDto } from './bulk.dto';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { RbacService } from '../rbac/rbac.service';
 import { SessionService } from '../session/session.service';
+import { CanonicalApiException } from '../auth/auth.service';
 
 export function bulkFixture(permission = true) {
   const merchantId = randomUUID();
@@ -32,6 +33,8 @@ export function bulkFixture(permission = true) {
   const audits: Prisma.AuditLogUncheckedCreateInput[] = [];
   const batches: BulkActionBatch[] = [];
   const sql: string[] = [];
+  // Simulates a concurrent commit that lands while a lock query waits.
+  const hooks: { onLock?: (query: string) => void } = {};
   const sessions = [
     {
       user_id: staff.id,
@@ -45,7 +48,10 @@ export function bulkFixture(permission = true) {
   const findUser = (where: UserKey) =>
     users.find((user) => user.id === where.id && user.merchant_id === where.merchant_id);
   const tx = {
-    $queryRaw: (query: TemplateStringsArray) => sql.push(query.join('?')),
+    $queryRaw: (query: TemplateStringsArray) => {
+      sql.push(query.join('?'));
+      hooks.onLock?.(query.join('?'));
+    },
     $executeRaw: (statement: Prisma.Sql) => sql.push(statement.sql),
     user: {
       findFirst: ({ where }: { where: UserKey }) => {
@@ -118,7 +124,14 @@ export function bulkFixture(permission = true) {
   const rbac = {
     actorHasPermissions: async (_actor: unknown, permissions: string[]) =>
       permission && permissions.length === 1 && permissions[0] === 'iam:manage_users',
-  } as RbacService;
+    lockAndAuthorizeActor: async (_tx: unknown, actor: { userId: string }) => {
+      sql.push('LOCK_ACTOR');
+      const caller = users.find((u) => u.id === actor.userId);
+      if (!permission || caller?.status !== 'active')
+        throw new CanonicalApiException(403, 'FORBIDDEN', 'Caller lost authority');
+      return { actorSnapshot: actor };
+    },
+  } as unknown as RbacService;
   const service = new BulkService(prisma, rbac, new SessionService(prisma));
   async function execute(
     ids: string[],
@@ -134,5 +147,17 @@ export function bulkFixture(permission = true) {
     );
     return result.data;
   }
-  return { owner, staff, suspended, foreign, users, sessions, audits, batches, sql, execute };
+  return {
+    owner,
+    staff,
+    suspended,
+    foreign,
+    users,
+    sessions,
+    audits,
+    batches,
+    sql,
+    hooks,
+    execute,
+  };
 }

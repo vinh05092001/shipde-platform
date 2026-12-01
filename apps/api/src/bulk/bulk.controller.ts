@@ -15,7 +15,7 @@ import { BulkService } from './bulk.service';
 import { validateBulkActionDto, validateBulkIdempotencyKey } from './bulk.dto';
 import { SessionGuard } from '../session/session.guard';
 import { RbacSeedGuard } from '../rbac/rbac.guard';
-import { CanonicalExceptionFilter } from '../auth/canonical-exception.filter';
+import { BulkExceptionFilter } from './bulk-exception.filter';
 import { RbacService } from '../rbac/rbac.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { normalizeCorrelationId, resolveBulkActionMaxItems } from '@shipde/config';
@@ -24,7 +24,7 @@ import { CanonicalApiException } from '../auth/auth.service';
 
 @Controller(['api/v1/bulk-actions', 'bulk-actions'])
 @UseGuards(RbacSeedGuard, SessionGuard)
-@UseFilters(CanonicalExceptionFilter)
+@UseFilters(BulkExceptionFilter)
 export class BulkController {
   constructor(
     @Inject(BulkService) private readonly bulkService: BulkService,

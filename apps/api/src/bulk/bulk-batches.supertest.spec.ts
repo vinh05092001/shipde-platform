@@ -120,6 +120,7 @@ test('rejects a changed payload for a reserved key', async () => {
   assert.deepEqual(initial.body.data.succeeded_ids, [first.id]);
   const conflict = await activate(second.id).expect(409);
   assert.equal(conflict.body.error.code, 'IDEMPOTENCY_CONFLICT');
+  assert.equal(conflict.body.meta.correlation_id, conflict.headers['x-correlation-id']);
   const where = { merchant_id: suite.merchantId, id: second.id };
   assert.equal((await suite.prisma.user.findUniqueOrThrow({ where })).status, 'suspended');
 });

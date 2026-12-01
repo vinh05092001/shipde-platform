@@ -13,7 +13,13 @@ import type { ActorContext } from '../rbac/rbac.dto';
 import { CanonicalApiException } from '../auth/auth.service';
 import { SessionService } from '../session/session.service';
 import { type ValidatedBulkActionDto, validateBulkIdempotencyKey } from './bulk.dto';
-import { batchResult, finishBatch, reserveBatch, replayItems } from './bulk-batch.store';
+import {
+  batchResult,
+  finishBatch,
+  lockMerchant,
+  reserveBatch,
+  replayItems,
+} from './bulk-batch.store';
 import { executeUserItem, type BulkActor } from './bulk-user.executor';
 
 @Injectable()
@@ -59,6 +65,9 @@ export class BulkService {
     const ids = [...new Set(dto.ids.map((id) => id.trim().toLowerCase()))];
     try {
       return await this.prisma.$transaction(async (tx) => {
+        // Re-check the caller under the tenant lock: authority may change while queued.
+        await lockMerchant(tx, merchantId);
+        await this.rbacService.lockAndAuthorizeActor(tx, actor, ['iam:manage_users']);
         const userId = actor.userId;
         const batch = await reserveBatch(tx, { merchantId, userId }, dto, ids, key);
         const grants = await tx.user.findFirst({

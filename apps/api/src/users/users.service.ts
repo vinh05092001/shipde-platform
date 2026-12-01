@@ -1116,30 +1116,32 @@ export class UsersService {
       );
     }
 
-    // 6. Sole Owner Protection (BR-USR-01, AC-USR-02-11)
-    if (String(targetUser.role) === 'OWNER') {
-      const activeOwnersCount = await this.prisma.user.count({
-        where: {
-          merchant_id: actor.merchantId,
-          role: RoleEnum.OWNER,
-          status: { in: ['active', 'ACTIVE'] },
-        },
-      });
-      if (activeOwnersCount <= 1) {
-        throw new CanonicalApiException(
-          HttpStatus.BAD_REQUEST,
-          'CANNOT_REMOVE_LAST_OWNER',
-          'Không thể tạm dừng chủ sở hữu duy nhất còn hoạt động của cửa hàng',
-          false,
-          'Vui lòng chỉ định một chủ sở hữu (Owner) khác trước khi thực hiện thao tác này'
-        );
-      }
-    }
-
-    // 7. Atomic Execution in Database Transaction (BR-USR-03, BR-USR-08, AC-USR-02-04, AC-USR-02-17)
+    // 6. Atomic Execution in Database Transaction (BR-USR-03, BR-USR-08, AC-USR-02-04, AC-USR-02-17)
     let result: any;
     try {
       result = await this.prisma.$transaction(async (tx) => {
+        // 7. Sole Owner Protection (BR-USR-01, AC-USR-02-11) under the merchant lock that
+        // POST /bulk-actions also takes, so concurrent suspensions cannot remove every owner.
+        await tx.$queryRaw`SELECT id FROM merchants WHERE id = ${actor.merchantId}::uuid FOR NO KEY UPDATE`;
+        if (String(targetUser.role) === 'OWNER') {
+          const activeOwnersCount = await tx.user.count({
+            where: {
+              merchant_id: actor.merchantId,
+              role: RoleEnum.OWNER,
+              status: { in: ['active', 'ACTIVE'] },
+            },
+          });
+          if (activeOwnersCount <= 1) {
+            throw new CanonicalApiException(
+              HttpStatus.BAD_REQUEST,
+              'CANNOT_REMOVE_LAST_OWNER',
+              'Không thể tạm dừng chủ sở hữu duy nhất còn hoạt động của cửa hàng',
+              false,
+              'Vui lòng chỉ định một chủ sở hữu (Owner) khác trước khi thực hiện thao tác này'
+            );
+          }
+        }
+
         await tx.user.update({
           where: { id: targetUserId },
           data: { status: 'suspended' },

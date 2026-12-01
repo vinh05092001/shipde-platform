@@ -21,6 +21,11 @@ function requestHash(dto: ValidatedBulkActionDto, ids: string[]) {
   return createHash('sha256').update(payload).digest('hex');
 }
 
+/** Serializes bulk and single-user status changes for one tenant (BR-USR-01). */
+export async function lockMerchant(tx: Prisma.TransactionClient, merchantId: string) {
+  await tx.$queryRaw`SELECT id FROM merchants WHERE id = ${merchantId}::uuid FOR NO KEY UPDATE`;
+}
+
 export async function reserveBatch(
   tx: Prisma.TransactionClient,
   actor: { merchantId: string; userId: string },
@@ -28,7 +33,6 @@ export async function reserveBatch(
   ids: string[],
   key?: string
 ): Promise<{ id: string; cached?: BulkActionResponseData }> {
-  await tx.$queryRaw`SELECT id FROM merchants WHERE id = ${actor.merchantId}::uuid FOR NO KEY UPDATE`;
   if (!key) return { id: randomUUID() };
   const merchant_id = actor.merchantId;
   const batch = await tx.bulkActionBatch.findUnique({

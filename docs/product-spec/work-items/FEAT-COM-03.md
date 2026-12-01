@@ -22,10 +22,11 @@
 
 ### A1 — bulk framework and user activation
 
-- **Allowed paths**: `apps/api/src/bulk/`, `apps/api/package.json`, `packages/config/`, `packages/contracts/`, `packages/testkit/`, `prisma/schema.prisma`, `prisma/migrations/20261201000000_feat_com_03_bulk_actions/`, `docs/product-spec/contracts/openapi.yaml`, and `docs/product-spec/work-items/FEAT-COM-03.md`.
-- `POST /api/v1/bulk-actions` accepts `users` with `activate` or `deactivate`. The DTO enforces the configured item limit, UUIDs and confirmation for deactivation. Deferred entities and actions are rejected before execution (AC-COM-03-08, 09, 14).
+- **Allowed paths**: `apps/api/src/bulk/`, `apps/api/src/app.module.ts` (module wiring), `apps/api/package.json`, `packages/config/`, `packages/contracts/`, `packages/testkit/`, `prisma/schema.prisma`, `prisma/migrations/20261201000000_feat_com_03_bulk_actions/`, `docs/product-spec/contracts/openapi.yaml`, `docs/product-spec/work-items/FEAT-COM-03.md` and its row in `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`.
+- **Also allowed**: `apps/api/src/users/users.service.ts` and its unit specs (`users.unit.spec.ts`, `users.suspend-lock.unit.spec.ts`), only so single-user suspension takes the merchant lock bulk takes and counts active owners under it (BR-USR-01 across endpoints).
+- `POST /api/v1/bulk-actions` accepts `users` with `activate` or `deactivate`. The DTO enforces the configured item limit, UUIDs, and confirmation plus a nonblank `params.reason` for deactivation (BR-USR-07). Every unsupported entity returns `UNSUPPORTED_BULK_ENTITY`. Request-level errors carry `meta.correlation_id`. Deferred entities and actions are rejected before execution (AC-COM-03-08, 09, 14).
 - The API checks `iam:manage_users`, tenant membership and each user's store and warehouse scopes. It reports each success and failure, with separate ID lists for retry (AC-COM-03-01 through 05).
-- The tenant row lock serializes batches. Keyed requests reserve before mutation, replay matching results after current scope checks, reject changed payloads and resume interrupted reservations. Per-item savepoints isolate failures (AC-COM-03-02, 06, 07).
+- The tenant row lock serializes batches and single-user suspension. Under it the caller is re-checked (`RbacService.lockAndAuthorizeActor`) before reservation, replay or mutation, and each target row is locked before its scopes are read. Keyed requests reserve before mutation, replay matching results after current scope checks, reject changed payloads and resume interrupted reservations. Per-item savepoints isolate failures (AC-COM-03-02, 06, 07).
 - Only suspended users can transition to active, and only active users can transition to suspended. Activating an already active user retains the existing no-op response. Only an OWNER can change an OWNER. Self-suspension and suspension of the last active owner are guarded. Suspension revokes sessions through `SessionService.revokeTargetUserSessions` (AC-COM-03-10).
 - Each status mutation writes one tenant-scoped user audit with masked identifiers. Session revocation retains its own audit (AC-COM-03-13).
 
@@ -45,19 +46,19 @@
 
 ## WHERE (key files)
 
-- `apps/api/src/bulk/bulk.service.ts:27` — request checks, tenant lock and per-item savepoints.
-- `apps/api/src/bulk/bulk-batch.store.ts:24` — idempotency reservation, replay with current scope, conflict.
-- `apps/api/src/bulk/bulk-user.executor.ts:63` — per-user scope, owner, self and status rules; session revocation through `SessionService.revokeTargetUserSessions`.
+- `apps/api/src/bulk/bulk.service.ts:33` — request checks, tenant lock, caller re-check under it and per-item savepoints.
+- `apps/api/src/bulk/bulk-batch.store.ts:25` — tenant lock; `:29` idempotency reservation, replay with current scope, conflict.
+- `apps/api/src/bulk/bulk-user.executor.ts:63` — target row lock, per-user scope, owner, self and status rules; session revocation through `SessionService.revokeTargetUserSessions`.
 - `apps/api/src/bulk/bulk-audit.ts:10` — one masked audit row per mutated user.
-- `apps/api/src/users/users.service.ts:1044` and `:1206` — single-user suspend and activate rules (BR-USR-04, BR-USR-05); the bulk rules must match them.
+- `apps/api/src/users/users.service.ts:1044` and `:1208` — single-user suspend (owner count under the shared merchant lock) and activate rules (BR-USR-04, BR-USR-05); the bulk rules must match them.
 
 ## Verify & RED
 
 Slice A1 adds `POST /api/v1/bulk-actions`, which does not exist on `main`. RED is the Supertest suite run with only the test present: the authenticated request must reach the router and fail its `200` assertion with `404`. A failed login or setup is not RED. Record the command and output in the PR.
 
 ```sh
-pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/bulk/bulk.supertest.spec.ts
-pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/bulk/bulk-users.unit.spec.ts src/bulk/bulk-batch.unit.spec.ts src/bulk/bulk-dto.unit.spec.ts
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test --test-concurrency=1 src/bulk/bulk-requests.supertest.spec.ts src/bulk/bulk-users.supertest.spec.ts src/bulk/bulk-batches.supertest.spec.ts
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/bulk/bulk-dto.unit.spec.ts src/bulk/bulk-batch.unit.spec.ts src/bulk/bulk-users.unit.spec.ts src/bulk/bulk-errors.unit.spec.ts src/users/users.suspend-lock.unit.spec.ts
 ```
 
 The Supertest suite needs its own PostgreSQL and Redis, never the shared development stores.
@@ -185,10 +186,10 @@ pnpm typecheck
 pnpm lint
 
 # Backend Unit tests
-pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/bulk/bulk-dto.unit.spec.ts src/bulk/bulk-batch.unit.spec.ts src/bulk/bulk-users.unit.spec.ts
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/bulk/bulk-dto.unit.spec.ts src/bulk/bulk-batch.unit.spec.ts src/bulk/bulk-users.unit.spec.ts src/bulk/bulk-errors.unit.spec.ts src/users/users.suspend-lock.unit.spec.ts
 
 # Supertest HTTP integration tests
-pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json src/bulk/bulk.supertest.spec.ts
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test --test-concurrency=1 src/bulk/bulk-requests.supertest.spec.ts src/bulk/bulk-users.supertest.spec.ts src/bulk/bulk-batches.supertest.spec.ts
 
 # Frontend Web tests
 pnpm --filter @shipde/web test

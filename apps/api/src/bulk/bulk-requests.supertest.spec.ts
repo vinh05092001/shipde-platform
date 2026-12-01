@@ -9,11 +9,17 @@ before(async () => {
 });
 after(() => suite?.close());
 
+function assertCorrelation(res: { body: any; headers: Record<string, string> }) {
+  assert.ok(res.headers['x-correlation-id']);
+  assert.equal(res.body.meta.correlation_id, res.headers['x-correlation-id']);
+}
+
 test('rejects unauthenticated requests', async () => {
-  await suite
+  const res = await suite
     .post()
     .send({ entity_type: 'users', action: 'activate', ids: [randomUUID()] })
     .expect(401);
+  assertCorrelation(res);
 });
 
 test('rejects an unsupported entity', async () => {
@@ -23,6 +29,7 @@ test('rejects an unsupported entity', async () => {
     .expect(400);
   assert.equal(res.body.error.code, 'UNSUPPORTED_BULK_ENTITY');
   assert.ok(res.body.error.next_action);
+  assertCorrelation(res);
 });
 
 test('rejects an empty ID list', async () => {
@@ -54,6 +61,7 @@ test('requires permission to manage users', async () => {
     .send({ entity_type: 'users', action: 'activate', ids: [user.id] })
     .expect(403);
   assert.equal(res.body.error.code, 'FORBIDDEN');
+  assertCorrelation(res);
   const where = { merchant_id: suite.merchantId, id: user.id };
   assert.equal((await suite.prisma.user.findUniqueOrThrow({ where })).status, 'suspended');
 });

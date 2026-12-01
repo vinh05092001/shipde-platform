@@ -70,6 +70,8 @@ export async function executeUserItem(
   correlationId: string
 ): Promise<BulkActionItemResult> {
   const where = { id, merchant_id: actor.merchantId };
+  // Lock the target first so a concurrent scope or role change cannot slip past the checks.
+  await tx.$queryRaw`SELECT id FROM users WHERE id = ${id}::uuid AND merchant_id = ${actor.merchantId}::uuid FOR UPDATE`;
   const user = await tx.user.findFirst({
     where,
     select: {
