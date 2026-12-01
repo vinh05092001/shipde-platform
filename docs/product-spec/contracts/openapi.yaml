@@ -98,6 +98,89 @@ paths:
         '404': { $ref: '#/components/responses/UserExportError' }
         '409': { $ref: '#/components/responses/UserExportError' }
         '410': { $ref: '#/components/responses/UserExportError' }
+  /support/requests:
+    post:
+      tags: [Support]
+      operationId: createSupportRequest
+      summary: Submit a support ticket for the authenticated shop
+      description: Requires support:request_create. Reusing the same shop key and body within 24 hours returns the original ticket ID.
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SupportRequestCreate' }
+      responses:
+        '201':
+          description: Ticket created or replayed
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [id]
+                    properties:
+                      id: { type: string, format: uuid }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409':
+          description: IDEMPOTENCY_CONFLICT when this shop reuses an unexpired key with a different body
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+    get:
+      tags: [Support]
+      operationId: listSupportRequests
+      summary: List support requests for the authenticated shop
+      parameters:
+        - { in: query, name: status, schema: { $ref: '#/components/schemas/SupportStatus' } }
+        - { in: query, name: context_type, schema: { $ref: '#/components/schemas/SupportContext' } }
+        - { in: query, name: limit, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+        - { in: query, name: offset, schema: { type: integer, minimum: 0, maximum: 2147483647, default: 0 } }
+      responses:
+        '200':
+          description: Tickets in descending creation order
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/SupportRequestSummary' } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403': { $ref: '#/components/responses/Error' }
+  /support/requests/{id}:
+    get:
+      tags: [Support]
+      operationId: getSupportRequest
+      summary: Read a ticket belonging to the authenticated shop
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      responses:
+        '200':
+          description: Ticket with the description submitted by the shop
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    allOf:
+                      - { $ref: '#/components/schemas/SupportRequestSummary' }
+                      - type: object
+                        required: [description]
+                        properties:
+                          description: { type: string }
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
   /search:
     get:
       tags: [Search]
@@ -2721,6 +2804,39 @@ components:
                 truncation_note: { type: string }
             created_at: { type: string, format: date-time }
             completed_at: { type: string, format: date-time }
+    SupportStatus: { type: string, enum: [OPEN, IN_PROGRESS, WAITING_FOR_SHOP, RESOLVED] }
+    SupportContext: { type: string, enum: [NONE, ORDER, SHIPMENT, STATEMENT, CLAIM, DISCREPANCY] }
+    SupportRequestCreate:
+      type: object
+      additionalProperties: false
+      required: [subject, description]
+      properties:
+        subject: { type: string, minLength: 5, maxLength: 200, description: Minimum length applies after trimming. }
+        description: { type: string, minLength: 10, maxLength: 5000, description: Minimum length applies after trimming. }
+        context_type: { $ref: '#/components/schemas/SupportContext' }
+        context_id: { type: [string, 'null'], format: uuid }
+      oneOf:
+        - properties:
+            context_type: { const: NONE }
+            context_id: { type: 'null' }
+        - required: [context_type, context_id]
+          properties:
+            context_type: { type: string, enum: [ORDER, SHIPMENT, STATEMENT, CLAIM, DISCREPANCY] }
+            context_id: { type: string, format: uuid, description: Must belong to the authenticated shop. }
+    SupportRequestSummary:
+      type: object
+      required: [id, merchant_id, creator_id, subject, status, version, context_type, context_id, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        merchant_id: { type: string, format: uuid }
+        creator_id: { type: string, format: uuid }
+        subject: { type: string }
+        status: { $ref: '#/components/schemas/SupportStatus' }
+        version: { type: integer }
+        context_type: { $ref: '#/components/schemas/SupportContext' }
+        context_id: { type: [string, 'null'] }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
     AdminCreateShopInput:
       type: object
       required:

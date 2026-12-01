@@ -54,6 +54,44 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/support/requests': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List support requests for the authenticated shop */
+    get: operations['listSupportRequests'];
+    put?: never;
+    /**
+     * Submit a support ticket for the authenticated shop
+     * @description Requires support:request_create. Reusing the same shop key and body within 24 hours returns the original ticket ID.
+     */
+    post: operations['createSupportRequest'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/support/requests/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read a ticket belonging to the authenticated shop */
+    get: operations['getSupportRequest'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/search': {
     parameters: {
       query?: never;
@@ -1692,6 +1730,51 @@ export interface components {
         completed_at?: string;
       };
     };
+    /** @enum {string} */
+    SupportStatus: 'OPEN' | 'IN_PROGRESS' | 'WAITING_FOR_SHOP' | 'RESOLVED';
+    /** @enum {string} */
+    SupportContext: 'NONE' | 'ORDER' | 'SHIPMENT' | 'STATEMENT' | 'CLAIM' | 'DISCREPANCY';
+    SupportRequestCreate: {
+      /** @description Minimum length applies after trimming. */
+      subject: string;
+      /** @description Minimum length applies after trimming. */
+      description: string;
+      context_type?: components['schemas']['SupportContext'];
+      /** Format: uuid */
+      context_id?: string | null;
+    } & (
+      | {
+          /** @constant */
+          context_type?: 'NONE';
+          context_id?: null;
+        }
+      | {
+          /** @enum {string} */
+          context_type: 'ORDER' | 'SHIPMENT' | 'STATEMENT' | 'CLAIM' | 'DISCREPANCY';
+          /**
+           * Format: uuid
+           * @description Must belong to the authenticated shop.
+           */
+          context_id: string;
+        }
+    );
+    SupportRequestSummary: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      merchant_id: string;
+      /** Format: uuid */
+      creator_id: string;
+      subject: string;
+      status: components['schemas']['SupportStatus'];
+      version: number;
+      context_type: components['schemas']['SupportContext'];
+      context_id: string | null;
+      /** Format: date-time */
+      created_at: string;
+      /** Format: date-time */
+      updated_at: string;
+    };
     AdminCreateShopInput: {
       merchant_name: string;
       full_name?: string;
@@ -3259,6 +3342,108 @@ export interface operations {
       404: components['responses']['UserExportError'];
       409: components['responses']['UserExportError'];
       410: components['responses']['UserExportError'];
+    };
+  };
+  listSupportRequests: {
+    parameters: {
+      query?: {
+        status?: components['schemas']['SupportStatus'];
+        context_type?: components['schemas']['SupportContext'];
+        limit?: number;
+        offset?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Tickets in descending creation order */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            data: components['schemas']['SupportRequestSummary'][];
+          };
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+    };
+  };
+  createSupportRequest: {
+    parameters: {
+      query?: never;
+      header: {
+        'Idempotency-Key': components['parameters']['IdempotencyKey'];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SupportRequestCreate'];
+      };
+    };
+    responses: {
+      /** @description Ticket created or replayed */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            data: {
+              /** Format: uuid */
+              id: string;
+            };
+          };
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      /** @description IDEMPOTENCY_CONFLICT when this shop reuses an unexpired key with a different body */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+    };
+  };
+  getSupportRequest: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Ticket with the description submitted by the shop */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            data: components['schemas']['SupportRequestSummary'] & {
+              description: string;
+            };
+          };
+        };
+      };
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
     };
   };
   globalSearch: {
