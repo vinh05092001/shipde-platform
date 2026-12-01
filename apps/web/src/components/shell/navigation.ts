@@ -7,6 +7,8 @@ import {
   TrendingUp,
   FileText,
   Settings,
+  Bell,
+  MailWarning,
   Store,
   GitBranch,
   Users,
@@ -23,6 +25,8 @@ export interface NavTarget {
   group: string;
   icon: typeof Package;
   permissions: readonly string[];
+  /** Shown by profile role instead of permission. The API still decides access. */
+  audience?: 'member' | 'OWNER';
 }
 
 // Existing console tab destinations and canonical implemented settings routes.
@@ -144,10 +148,37 @@ const targets: NavTarget[] = [
     icon: Key,
     permissions: ['iam:connect_observe_token'],
   },
+  {
+    id: 'notifications',
+    label: 'Thông báo',
+    href: '/settings/notifications',
+    group: 'Cấu hình',
+    icon: Bell,
+    permissions: [],
+    audience: 'member',
+  },
+  {
+    id: 'notification-deliveries',
+    label: 'Job/queue',
+    href: '/admin/jobs/notification-deliveries',
+    group: 'Quản trị Ship Dễ',
+    icon: MailWarning,
+    permissions: [],
+    audience: 'OWNER',
+  },
 ];
 
-export function getNavigation(permissions: readonly string[]): NavTarget[] {
-  return targets.filter((t) => t.permissions.some((p) => permissions.includes(p)));
+/**
+ * `role` comes from the loaded profile. A member with no permission keeps the empty menu and opens the
+ * notification center from the account menu (`personalTargets`).
+ */
+export function getNavigation(permissions: readonly string[], role?: string): NavTarget[] {
+  if (!targets.some((t) => t.permissions.some((p) => permissions.includes(p)))) return [];
+  return targets.filter((t) =>
+    t.audience
+      ? t.audience === role || (t.audience === 'member' && !!role)
+      : t.permissions.some((p) => permissions.includes(p))
+  );
 }
 
 export interface RoleConfiguration {
@@ -174,6 +205,7 @@ export const personalTargets = [
   { href: '/settings/profile', label: 'Hồ sơ cá nhân', icon: User },
   { href: '/settings/security', label: 'Bảo mật tài khoản', icon: Shield },
   { href: '/sessions', label: 'Phiên đăng nhập', icon: Lock },
+  { href: '/settings/notifications', label: 'Thông báo', icon: Bell },
 ];
 
 export function currentHref(pathname: string, query: string): string {

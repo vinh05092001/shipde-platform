@@ -70,6 +70,8 @@
 | SCR-REPORT-01 | /reports | Báo cáo |
 | SCR-BILL-01 | /settings/billing | Gói và bảng kê |
 | SCR-AUDIT-01 | /admin/audit | Audit log |
+| SCR-COM-09 | /settings/notifications | Thông báo |
+| SCR-COM-09-JOBS | /admin/jobs/notification-deliveries | Job/queue: khôi phục email thông báo |
 
 ## Global interaction capabilities
 

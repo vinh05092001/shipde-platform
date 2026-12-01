@@ -300,7 +300,10 @@ export function AppShell({
         const roles = (await rolesResponse.json()).data.roles as RoleConfiguration[];
         if (!Array.isArray(roles) || !profile?.role) throw new Error('Invalid navigation response');
         if (!abort.signal.aborted)
-          setNavigation({ token, targets: getNavigation(resolveRolePermissions(profile, roles)) });
+          setNavigation({
+            token,
+            targets: getNavigation(resolveRolePermissions(profile, roles), profile.role),
+          });
       } catch {
         if (!abort.signal.aborted) setNavigation({ token, targets: [], error: 'error' });
       }

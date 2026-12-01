@@ -160,6 +160,9 @@ export default function CarriersSettingsPage({
                   Tài khoản của bạn không có quyền xem tài khoản hãng vận chuyển. Vui lòng liên hệ
                   Chủ cửa hàng (OWNER) để được cấp quyền.
                 </p>
+                <Link href="/settings/notifications" className="btn-secondary">
+                  Về trang Thông báo
+                </Link>
               </div>
             ) : accountsError ? (
               <div
