@@ -20,6 +20,7 @@ import { BulkModule } from './bulk/bulk.module';
 import { BranchesModule } from './branches/branches.module';
 import { WarehousesModule } from './warehouses/warehouses.module';
 import { ExportsModule } from './exports/exports.module';
+import { AttachmentsModule } from './attachments/attachments.module';
 import { OnboardingModule } from './onboarding/onboarding.module';
 import { SearchModule } from './search/search.module';
 import { SupportModule } from './support/support.module';
@@ -38,6 +39,7 @@ import { NotificationsModule } from './notifications/notifications.module';
     BranchesModule,
     WarehousesModule,
     ExportsModule,
+    AttachmentsModule,
     OnboardingModule,
     SearchModule,
     CarrierCatalogModule,
