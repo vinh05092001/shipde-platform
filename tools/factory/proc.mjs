@@ -10,6 +10,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { createLogSink } from './logs.mjs';
+import { SANDBOX_LOOP } from './sandbox-breaker.mjs';
 
 const JOB_HOST = path.join(path.dirname(fileURLToPath(import.meta.url)), 'job-host.ps1');
 // Time the host itself may take beyond the command's limit (Add-Type compile, teardown).
@@ -105,7 +106,18 @@ export function resolveWindowsCommand(command, env) {
 function runInJob(
   command,
   args,
-  { cwd, env, timeoutMs, logFile, stdinText, stdoutMaxBytes, onLaunch, onSpawn, onStarted }
+  {
+    cwd,
+    env,
+    timeoutMs,
+    logFile,
+    stdinText,
+    stdoutMaxBytes,
+    circuitBreaker,
+    onLaunch,
+    onSpawn,
+    onStarted,
+  }
 ) {
   const started = Date.now();
   command = resolveWindowsCommand(command, env);
@@ -113,6 +125,7 @@ function runInJob(
   const specPath = `${logFile}.${tag}.spec.json`;
   const receiptPath = `${logFile}.${tag}.receipt.json`;
   const startedPath = `${logFile}.${tag}.started.json`;
+  const stopPath = circuitBreaker ? `${logFile}.${tag}.stop` : null;
   // No launch without its record: if the caller cannot persist where the proof
   // will appear, nothing is started.
   if (onLaunch) {
@@ -154,6 +167,7 @@ function runInJob(
       parentPid: process.pid,
       startedPath,
       receiptPath,
+      stopPath,
     })
   );
   const sink = createLogSink(logFile, { stdoutMaxBytes });
@@ -172,7 +186,17 @@ function runInJob(
     { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true }
   );
   const streamErrors = [];
-  host.stdout.on('data', (d) => sink.write('stdout', d));
+  let breakerError;
+  host.stdout.on('data', (d) => {
+    sink.write('stdout', d);
+    if (!circuitBreaker || breakerError || !circuitBreaker(d)) return;
+    breakerError = SANDBOX_LOOP;
+    try {
+      fs.writeFileSync(stopPath, '', { flag: 'wx' });
+    } catch {
+      breakerError = `${SANDBOX_LOOP}: STOP_REQUEST_FAILED`;
+    }
+  });
   host.stderr.on('data', (d) => sink.write('stderr', d));
   for (const [name, stream] of [
     ['stdout', host.stdout],
@@ -228,6 +252,16 @@ function runInJob(
         receipt = null;
       }
       fs.rmSync(specPath, { force: true });
+      if (stopPath) {
+        try {
+          fs.rmSync(stopPath, { force: true });
+        } catch {
+          streamErrors.push('stop request cleanup failed');
+        }
+      }
+      const error =
+        breakerError ??
+        (receipt ? receipt.error : hostKilled ? 'JOB_HOST_HUNG' : 'JOB_HOST_NO_RECEIPT');
       resolve({
         exitCode: receipt ? receipt.exitCode : null,
         timedOut: receipt ? receipt.timedOut : hostKilled,
@@ -244,8 +278,8 @@ function runInJob(
         stdoutTruncated: log.stdoutTruncated,
         logDroppedBytes: log.dropped,
         peakJobMemoryMb: receipt ? receipt.peakJobMemoryMb : null,
-        ...(receipt && receipt.error ? { error: receipt.error } : {}),
-        ...(receipt ? {} : { error: hostKilled ? 'JOB_HOST_HUNG' : 'JOB_HOST_NO_RECEIPT' }),
+        ...(breakerError ? { circuitBreakerTripped: true } : {}),
+        ...(error ? { error } : {}),
       });
     });
   });

@@ -4,7 +4,7 @@
 # so no code of the child runs outside the job. The job has
 # KILL_ON_JOB_CLOSE: if this host dies, every process in the job dies with it.
 # The host also watches the runner process (parentPid): if the runner dies,
-# the job is terminated. On timeout the job is terminated. After a normal exit
+# the job is terminated. A timeout or stop request also terminates the job. After a normal exit
 # leftover descendants are terminated.
 #
 # Two files are written:
@@ -13,7 +13,7 @@
 #                peak job memory, and whether the runner died
 #
 # Called by tools/factory/proc.mjs with -Spec <file.json>:
-#   { fileName, arguments, cwd, timeoutMs, parentPid, startedPath, receiptPath }
+#   { fileName, arguments, cwd, timeoutMs, parentPid, startedPath, receiptPath, stopPath }
 # The child inherits this host's stdin, stdout and stderr.
 param([Parameter(Mandatory = $true)][string]$Spec)
 $ErrorActionPreference = 'Stop'
@@ -96,7 +96,7 @@ public static class FactoryJob {
         return h;
     }
 
-    public static string Run(string fileName, string arguments, string cwd, int timeoutMs, int parentPid, string startedPath) {
+    public static string Run(string fileName, string arguments, string cwd, int timeoutMs, int parentPid, string startedPath, string stopPath) {
         IntPtr job = CreateJobObject(IntPtr.Zero, null);
         if (job == IntPtr.Zero) throw new Exception("CreateJobObject failed: " + Marshal.GetLastWin32Error());
         var limit = new ExtendedLimit();
@@ -126,18 +126,20 @@ public static class FactoryJob {
         ResumeThread(pi.hThread);
         CloseHandle(pi.hThread);
 
-        bool timedOut = false, parentDied = false;
+        bool timedOut = false, parentDied = false, stopRequested = false;
         var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
         while (WaitForSingleObject(pi.hProcess, 200) != 0) {
+            if (!String.IsNullOrEmpty(stopPath) && System.IO.File.Exists(stopPath)) { stopRequested = true; break; }
             if (DateTime.UtcNow >= deadline) { timedOut = true; break; }
             if (parentPid > 0 && !Alive(parentPid)) { parentDied = true; break; }
         }
-        if (timedOut || parentDied) TerminateJobObject(job, 124);
+        bool cancelled = timedOut || parentDied || stopRequested;
+        if (cancelled) TerminateJobObject(job, 124);
         WaitForSingleObject(pi.hProcess, 10000);
         uint code;
         bool exited = GetExitCodeProcess(pi.hProcess, out code) && code != 259;
         // Children may outlive the root; the job is done only when none remain.
-        TerminateJobObject(job, timedOut || parentDied ? 124u : 0u);
+        TerminateJobObject(job, cancelled ? 124u : 0u);
         uint active = 0;
         var stopBy = DateTime.UtcNow.AddSeconds(10);
         while ((active = Active(job)) > 0 && DateTime.UtcNow < stopBy) System.Threading.Thread.Sleep(50);
@@ -157,7 +159,7 @@ public static class FactoryJob {
 
 $s = Get-Content -LiteralPath $Spec -Raw | ConvertFrom-Json
 try {
-    $receipt = [FactoryJob]::Run($s.fileName, $s.arguments, $s.cwd, [int]$s.timeoutMs, [int]$s.parentPid, $s.startedPath)
+    $receipt = [FactoryJob]::Run($s.fileName, $s.arguments, $s.cwd, [int]$s.timeoutMs, [int]$s.parentPid, $s.startedPath, [string]$s.stopPath)
 } catch {
     $receipt = '{"exitCode":null,"timedOut":false,"activeAfter":null,"error":' + (ConvertTo-Json ([string]$_.Exception.Message)) + '}'
 }
