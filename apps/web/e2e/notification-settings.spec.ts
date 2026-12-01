@@ -63,7 +63,13 @@ test('AC-COM-09-03: preferences are saved, reloaded from the server, and refusal
   page,
 }) => {
   await signIn(page);
-  let stored = profile();
+  // Not the default of 15, so a lost value shows up in the saved request
+  let stored = profile({
+    notification_preferences: {
+      ...profile().notification_preferences,
+      digest_window_minutes: 30,
+    },
+  });
   const routes: Record<string, Handler> = {
     'GET /me': (route) => ok(route, stored),
     'PATCH /me': (route) => fail(route, 400, 'Không thể tắt thông báo bắt buộc'),
@@ -84,17 +90,17 @@ test('AC-COM-09-03: preferences are saved, reloaded from the server, and refusal
     return ok(route, stored);
   };
   await email.uncheck();
-  await page.locator('select').last().selectOption('60');
+  await expect(page.getByText('Digest interval')).toHaveCount(0);
   await save.click();
   await expect(page.getByText('Đã cập nhật thông tin cá nhân thành công')).toBeVisible();
   await page.reload();
   await expect(email).not.toBeChecked();
-  await expect(page.locator('select').last()).toHaveValue('60');
   expect(calls.filter((call) => call.key === 'PATCH /me').at(-1)?.body).toMatchObject({
     notification_preferences: {
-      // `push` has no control, so its stored value is sent back unchanged.
+      // `push` and the digest interval have no control, so their stored values are sent back
+      // unchanged.
       channels: { email: false, in_app: true, push: true },
-      digest_window_minutes: 60,
+      digest_window_minutes: 30,
       subscriptions: { security_alerts: true, create_unknown: true, claim_deadline_warning: true },
     },
   });

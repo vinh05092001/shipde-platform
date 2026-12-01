@@ -492,7 +492,7 @@ export const ProfileSettingsTab: React.FC<{
           </div>
 
           <div className="p-6 space-y-6">
-            {/* Channels & Digest */}
+            {/* Channels. The stored digest interval has no control until delivery uses it. */}
             <div className="p-4 bg-slate-50 rounded-lg border border-slate-200 space-y-4">
               <h3 className="text-xs font-bold text-slate-600 uppercase tracking-wider">
                 Kênh nhận thông báo
@@ -539,29 +539,6 @@ export const ProfileSettingsTab: React.FC<{
                   />
                   <span>Email tóm tắt</span>
                 </label>
-              </div>
-
-              <div className="pt-2 border-t border-slate-200 flex items-center justify-between">
-                <span className="text-xs text-slate-500">
-                  Khoảng thời gian gộp báo cáo (Digest interval):
-                </span>
-                <select
-                  value={formData.notification_preferences.digest_window_minutes}
-                  onChange={(e) =>
-                    setFormData({
-                      ...formData,
-                      notification_preferences: {
-                        ...formData.notification_preferences,
-                        digest_window_minutes: Number(e.target.value),
-                      },
-                    })
-                  }
-                  className="px-2.5 py-1 text-xs rounded border border-slate-300 bg-white"
-                >
-                  <option value={15}>15 phút</option>
-                  <option value={30}>30 phút</option>
-                  <option value={60}>60 phút</option>
-                </select>
               </div>
             </div>
 
