@@ -124,6 +124,40 @@ describe('FEAT-COM-09 Slice A — Notification Contracts & Rules Unit Suite', ()
     assert.equal(resolved.listMaxLimit, 100);
   });
 
+  it('TEST-COM-09-10 & 11: retry backoff, escalation and claim reminder steps come from validated configuration', () => {
+    const env = {
+      NODE_ENV: 'test',
+      DATABASE_URL: 'postgresql://postgres:postgres@localhost:5433/shipde_dev',
+      S3_ACCESS_KEY: 'test-access-key',
+      S3_SECRET_KEY: 'test-secret-key',
+    };
+    const configured = resolveNotificationDeliveryConfig(
+      validateConfig({
+        ...env,
+        NOTIFICATION_EMAIL_BACKOFF_MS: '200, 400',
+        NOTIFICATION_ESCALATION_HOURS: '2,8',
+        NOTIFICATION_CLAIM_REMINDER_HOURS: '72,12',
+      })
+    );
+    assert.deepEqual(configured.emailBackoffMs, [200, 400]);
+    assert.deepEqual(configured.escalationHours, [2, 8]);
+    assert.deepEqual(configured.claimReminderHours, [72, 12]);
+
+    for (const name of [
+      'NOTIFICATION_EMAIL_BACKOFF_MS',
+      'NOTIFICATION_ESCALATION_HOURS',
+      'NOTIFICATION_CLAIM_REMINDER_HOURS',
+    ]) {
+      for (const bad of ['0', '-1', '1.5', '4,,8', '4,x', '999999999']) {
+        assert.throws(
+          () => validateConfig({ ...env, [name]: bad }),
+          (err: Error) => err.message.includes(name),
+          `${name}=${bad} must be rejected`
+        );
+      }
+    }
+  });
+
   it('TEST-COM-09-11: evaluateRecipientSchedule observes recipient IANA timezone and configured tiers', () => {
     // 2026-11-28T23:30:00Z is 2026-11-29 06:30 in Asia/Ho_Chi_Minh (UTC+7), before 08:00 digest hour
     const instant = new Date('2026-11-28T23:30:00Z');

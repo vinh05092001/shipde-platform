@@ -418,6 +418,38 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
     return n;
   };
 
+  const parsePositiveIntListField = (
+    envName: string,
+    defaultVal: number[],
+    max: number
+  ): number[] => {
+    const raw = rawEnv[envName];
+    if (raw === undefined || raw === '') return defaultVal;
+    const items = raw.split(',').map((item) => item.trim());
+    const values = items.map(Number);
+    if (!items.every((item) => /^\d+$/.test(item)) || values.some((n) => n < 1 || n > max)) {
+      invalidFields.push(`${envName} (must be comma-separated integers between 1 and ${max})`);
+      return defaultVal;
+    }
+    return values;
+  };
+
+  // Each wait stays below the 60-second stale-job recovery window.
+  const NOTIFICATION_EMAIL_BACKOFF_MS = parsePositiveIntListField(
+    'NOTIFICATION_EMAIL_BACKOFF_MS',
+    [1000, 5000, 30000],
+    30000
+  );
+  const NOTIFICATION_ESCALATION_HOURS = parsePositiveIntListField(
+    'NOTIFICATION_ESCALATION_HOURS',
+    [4, 12, 24],
+    8760
+  );
+  const NOTIFICATION_CLAIM_REMINDER_HOURS = parsePositiveIntListField(
+    'NOTIFICATION_CLAIM_REMINDER_HOURS',
+    [48, 24, 6],
+    8760
+  );
   const NOTIFICATION_EMAIL_MAX_ATTEMPTS = parsePositiveIntField(
     'NOTIFICATION_EMAIL_MAX_ATTEMPTS',
     3,
@@ -483,13 +515,13 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
     NOTIFICATION_EMAIL_PROVIDER_MODE,
     NOTIFICATION_EMAIL_LOOKUP_SUPPORTED,
     NOTIFICATION_EMAIL_MAX_ATTEMPTS,
-    NOTIFICATION_EMAIL_BACKOFF_MS: [1000, 5000, 30000],
+    NOTIFICATION_EMAIL_BACKOFF_MS,
     NOTIFICATION_LIST_DEFAULT_LIMIT,
     NOTIFICATION_LIST_MAX_LIMIT,
     NOTIFICATION_RETENTION_DAYS,
     NOTIFICATION_DIGEST_HOUR_LOCAL,
-    NOTIFICATION_ESCALATION_HOURS: [4, 12, 24],
-    NOTIFICATION_CLAIM_REMINDER_HOURS: [48, 24, 6],
+    NOTIFICATION_ESCALATION_HOURS,
+    NOTIFICATION_CLAIM_REMINDER_HOURS,
   };
 }
 

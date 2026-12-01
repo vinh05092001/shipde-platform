@@ -1,6 +1,6 @@
 import 'reflect-metadata';
 import { createApiTestModule } from '../../test-support/test-module';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomInt, randomUUID } from 'node:crypto';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
 import { AppModule } from '../app.module';
@@ -20,6 +20,9 @@ import { signAccessToken, resolveAccessTokenSecret } from '../auth/token.util';
  * dispatcher, BullMQ/Redis and NotificationsWorker. It boots the real AppModule in-process, signs an
  * OWNER session for the seeded merchant, sends RELEASE_FOR_RETRY, replays the same idempotency key, and
  * prints one JSON line prefixed with RELEASE_E2E_RESULT. Input: env RELEASE_E2E_INPUT (JSON).
+ *
+ * With `inviteEmail` instead of a delivery, it sends one real invitation (the D1 live producer) and prints
+ * its id, so the worker suite can process the outbox row which that request committed (TEST-COM-09-01).
  */
 interface ReleaseInput {
   merchantId: string;
@@ -28,12 +31,13 @@ interface ReleaseInput {
   expectedAttempt: number;
   expectedSubmissionId: string;
   idempotencyKey: string;
+  inviteEmail?: string;
 }
 
 async function main(): Promise<void> {
   const input = JSON.parse(process.env.RELEASE_E2E_INPUT || '{}') as ReleaseInput;
   const databaseUrl = (process.env.DATABASE_URL || '').trim().replace(/^["']|["']$/g, '');
-  if (!databaseUrl || !input.deliveryId) {
+  if (!databaseUrl || !(input.deliveryId || input.inviteEmail)) {
     throw new Error('[FAIL_CLOSED] DATABASE_URL and RELEASE_E2E_INPUT are required');
   }
   // The real AppModule connects to Redis (rate limiting): never fall back to a shared dev Redis.
@@ -100,6 +104,25 @@ async function main(): Promise<void> {
         expires_at: new Date(Date.now() + 60 * 60 * 1000),
       },
     });
+    if (input.inviteEmail) {
+      const invite = await request(app.getHttpServer())
+        .post('/api/v1/invitations')
+        .set('Authorization', `Bearer ${token}`)
+        // The per-IP invitation limit is shared through Redis: do not inherit another run's count.
+        .set('X-Forwarded-For', `10.${randomInt(256)}.${randomInt(256)}.${randomInt(1, 255)}`)
+        .send({
+          email: input.inviteEmail,
+          role: RoleEnum.WAREHOUSE,
+          store_scopes: [],
+          warehouse_scopes: ['*'],
+        });
+      process.stdout.write(
+        'RELEASE_E2E_RESULT ' +
+          JSON.stringify({ inviteStatus: invite.status, invitationId: invite.body?.data?.id }) +
+          '\n'
+      );
+      return;
+    }
     const body = {
       expected_attempt: input.expectedAttempt,
       expected_provider_submission_id: input.expectedSubmissionId,

@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { PGlite } from '@electric-sql/pglite';
+import { QUEUE_SMOKE_EVENT_TYPE } from '@shipde/contracts';
 
 const TARGET = '20261128000000_feat_com_09_notifications';
 const directory = fileURLToPath(new URL('../../../prisma/migrations/', import.meta.url));
@@ -47,7 +48,7 @@ const legacyRows = [
   { name: 'no stored preferences', before: null, after: null },
 ];
 
-test('TEST-COM-09-14: the migration turns on protected subscriptions and keeps every other preference', async () => {
+test('TEST-COM-09-14: the migration turns on protected subscriptions and keeps other preferences and queued events', async () => {
   const names = (await readdir(directory, { withFileTypes: true }))
     .filter((entry) => entry.isDirectory())
     .map((entry) => entry.name)
@@ -76,8 +77,25 @@ test('TEST-COM-09-14: the migration turns on protected subscriptions and keeps e
       );
     }
 
+    // Queued smoke events saved before the migration, including a key at the old 128-character limit.
+    for (const [status, key] of [
+      ['PENDING', 'k'.repeat(128)],
+      ['FAILED', null],
+    ]) {
+      await pg.query(
+        `INSERT INTO outbox_events
+           (id, event_type, payload, correlation_id, status, attempts, last_error, idempotency_key)
+         VALUES (gen_random_uuid(), $1, '{"legacy": true}', $2, $3::"OutboxStatusEnum", 2, 'legacy error', $4)`,
+        [QUEUE_SMOKE_EVENT_TYPE, `legacy-${status}`, status, key]
+      );
+    }
+    const queued = () => pg.query('SELECT * FROM outbox_events ORDER BY correlation_id');
+    const queuedBefore = (await queued()).rows;
+    assert.equal(queuedBefore.length, 2);
+
     await pg.exec(await migrationSql(TARGET));
 
+    assert.deepEqual((await queued()).rows, queuedBefore, 'queued events are unchanged');
     const { rows } = await pg.query<{ email: string; preferences: unknown }>(
       'SELECT email, notification_preferences AS preferences FROM users'
     );

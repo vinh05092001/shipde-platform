@@ -60,6 +60,44 @@ function requireTestRedisConfig(): { host: string; port: number; password?: stri
   };
 }
 
+/** Runs the real API in a child process (notifications.release-e2e.spec.ts) and returns its result. */
+function runHttpLeg(input: Record<string, unknown>) {
+  const repoRoot = path.resolve(process.cwd(), '..', '..');
+  const httpLeg = spawnSync(
+    'pnpm',
+    [
+      '--dir',
+      path.join(repoRoot, 'apps', 'api'),
+      'exec',
+      'tsx',
+      '--tsconfig',
+      'tsconfig.json',
+      'src/notifications/notifications.release-e2e.spec.ts',
+    ],
+    {
+      encoding: 'utf8',
+      shell: process.platform === 'win32',
+      env: { ...process.env, RELEASE_E2E_INPUT: JSON.stringify(input) },
+      timeout: 120_000,
+    }
+  );
+  // The helper prints before closing the app: only a clean exit makes the printed result trustworthy.
+  assert.equal(httpLeg.error, undefined, `HTTP leg failed to spawn: ${httpLeg.error?.message}`);
+  assert.equal(
+    httpLeg.status,
+    0,
+    `HTTP leg exited ${httpLeg.status} (signal ${httpLeg.signal}): ${(httpLeg.stderr || '').slice(-400)}`
+  );
+  const resultLine = (httpLeg.stdout || '')
+    .split(/\r?\n/)
+    .find((l) => l.startsWith('RELEASE_E2E_RESULT '));
+  assert.ok(
+    resultLine,
+    `HTTP leg produced no result (exit ${httpLeg.status}): ${(httpLeg.stderr || '').slice(-400)}`
+  );
+  return JSON.parse(resultLine.slice('RELEASE_E2E_RESULT '.length));
+}
+
 test('FEAT-COM-09 Slice A Worker Integration: D3/D4/D5/D6 processor, email state machine, real BullMQ/Redis dispatch, resolution, and retention', async () => {
   process.env.DATABASE_URL = requireTestDatabaseUrl();
   const redisCfg = requireTestRedisConfig();
@@ -92,12 +130,14 @@ test('FEAT-COM-09 Slice A Worker Integration: D3/D4/D5/D6 processor, email state
     NOTIFICATION_EMAIL_PROVIDER_MODE: 'unconfigured',
     NOTIFICATION_EMAIL_LOOKUP_SUPPORTED: false,
     NOTIFICATION_EMAIL_MAX_ATTEMPTS: 2,
+    NOTIFICATION_EMAIL_BACKOFF_MS: [400],
     NOTIFICATION_RETENTION_DAYS: 30,
   };
 
   const controlledTransport = new ControlledNotificationEmailTransport();
   const processor = new NotificationProcessor(prisma, config, controlledTransport);
   const createdMerchants: string[] = [];
+  let createdPermissionId: string | null = null;
 
   try {
     const m1 = await prisma.merchant.create({
@@ -163,6 +203,40 @@ test('FEAT-COM-09 Slice A Worker Integration: D3/D4/D5/D6 processor, email state
       },
     });
 
+    // Two custom roles in warehouse A's scope: only one holds the EVT-COM-09-06 capability (TEST-COM-09-08).
+    // The base role is ACCOUNTANT, which EVT-COM-09-06 never addresses, so only the capability can match.
+    let pickupManage = await prisma.permission.findUnique({ where: { code: 'pickup.manage' } });
+    if (!pickupManage) {
+      pickupManage = await prisma.permission.create({
+        data: { code: 'pickup.manage', name: 'Pickup manage', category: 'pickup' },
+      });
+      createdPermissionId = pickupManage.id;
+    }
+    const makeCustomRoleUser = async (name: string, permissionIds: string[]) => {
+      const role = await prisma.role.create({
+        data: {
+          merchant_id: m1.id,
+          name,
+          name_lower: name.toLowerCase(),
+          permissions: { create: permissionIds.map((permission_id) => ({ permission_id })) },
+        },
+      });
+      return prisma.user.create({
+        data: {
+          merchant_id: m1.id,
+          email: `${name.toLowerCase().replace(/ /g, '-')}.${suffix}@example.invalid`,
+          full_name: name,
+          password_hash: 'hash',
+          role: RoleEnum.ACCOUNTANT,
+          custom_role_id: role.id,
+          status: 'active',
+          warehouse_scopes: [whA],
+        },
+      });
+    };
+    const customWithCapability = await makeCustomRoleUser('Pickup custom', [pickupManage.id]);
+    const customWithoutCapability = await makeCustomRoleUser('Plain custom', []);
+
     // Verified owner in m2 for email transport tests (NOT_CONFIGURED / UNKNOWN / DEAD_LETTER)
     const ownerM2 = await prisma.user.create({
       data: {
@@ -203,6 +277,18 @@ test('FEAT-COM-09 Slice A Worker Integration: D3/D4/D5/D6 processor, email state
       warehouseId: whA,
     });
     await processor.processEnvelope(envPickup, 'corr-w2');
+    for (const [user, expected] of [
+      [customWithCapability, 1],
+      [customWithoutCapability, 0],
+    ] as const) {
+      assert.equal(
+        await prisma.notification.count({
+          where: { merchant_id: m1.id, recipient_user_id: user.id, event_type: 'EVT-COM-09-06' },
+        }),
+        expected,
+        `${user.full_name} must have ${expected} pickup notices`
+      );
+    }
     const countA = await prisma.notification.count({
       where: { merchant_id: m1.id, recipient_user_id: whUserA.id, event_type: 'EVT-COM-09-06' },
     });
@@ -249,8 +335,13 @@ test('FEAT-COM-09 Slice A Worker Integration: D3/D4/D5/D6 processor, email state
       carrierAccountId: ca1,
       incidentId: 'inc-fail-2', // distinct incident_id -> new notice (TEST-COM-09-04)
     });
+    const failStartedAt = Date.now();
     await processor.processEnvelope(envFailEmail, 'corr-w4');
     assert.equal(controlledTransport.calls.length, 2);
+    assert.ok(
+      Date.now() - failStartedAt >= 390,
+      'A FAILED email must wait the configured backoff before its retry'
+    );
     const dlRow = await prisma.notificationChannelDelivery.findFirst({
       where: {
         channel: NotificationChannelEnum.EMAIL,
@@ -294,12 +385,42 @@ test('FEAT-COM-09 Slice A Worker Integration: D3/D4/D5/D6 processor, email state
 
     // 6. TEST-COM-09-16: Tenant-scoped retention purge deletes m1 expired rows without touching m2 or AuditLog
     const futureClock = new Date(Date.now() + 60 * 86400 * 1000);
+    const m1Before = await prisma.notification.count({ where: { merchant_id: m1.id } });
+    const auditFailure = prisma.$extends({
+      query: {
+        auditLog: {
+          create: async () => {
+            throw new Error('Simulated audit write failure');
+          },
+        },
+      },
+    });
+    await assert.rejects(
+      new NotificationProcessor(
+        auditFailure as unknown as PrismaService,
+        config,
+        controlledTransport
+      ).purgeExpiredForTenant(m1.id, futureClock, 'corr-w6-audit-failure'),
+      /Simulated audit write failure/
+    );
+    assert.equal(
+      await prisma.notification.count({ where: { merchant_id: m1.id } }),
+      m1Before,
+      'A purge whose audit write fails must not delete anything'
+    );
     const purgeRes = await processor.purgeExpiredForTenant(m1.id, futureClock, 'corr-w6');
     assert.ok(purgeRes.deletedCount >= 1);
     const m2Remaining = await prisma.notification.count({ where: { merchant_id: m2.id } });
     assert.ok(m2Remaining >= 1, 'Purging m1 must not touch m2 notifications');
     const m1AuditCount = await prisma.auditLog.count({ where: { merchant_id: m1.id } });
     assert.ok(m1AuditCount >= 1, 'Retention purge must preserve immutable AuditLog');
+    assert.equal(
+      await prisma.auditLog.count({
+        where: { merchant_id: m1.id, action: 'NOTIFICATION_RETENTION_PURGED' },
+      }),
+      1,
+      'Only the committed purge is audited'
+    );
 
     // 7. Real BullMQ Queue -> Redis -> NotificationsWorker end-to-end dispatch + replay idempotency
     const liveOutboxKey = buildNotificationOutboxKey({
@@ -439,50 +560,14 @@ test('FEAT-COM-09 Slice A Worker Integration: D3/D4/D5/D6 processor, email state
           provider_message_id: null,
         },
       });
-      const repoRoot = path.resolve(process.cwd(), '..', '..');
-      const httpLeg = spawnSync(
-        'pnpm',
-        [
-          '--dir',
-          path.join(repoRoot, 'apps', 'api'),
-          'exec',
-          'tsx',
-          '--tsconfig',
-          'tsconfig.json',
-          'src/notifications/notifications.release-e2e.spec.ts',
-        ],
-        {
-          encoding: 'utf8',
-          shell: process.platform === 'win32',
-          env: {
-            ...process.env,
-            RELEASE_E2E_INPUT: JSON.stringify({
-              merchantId: m2.id,
-              ownerUserId: ownerM2.id,
-              deliveryId: dlRow.id,
-              expectedAttempt: atCapAttempt,
-              expectedSubmissionId: atCapSubId,
-              idempotencyKey: `idem-e2e-release-${suffix}`,
-            }),
-          },
-          timeout: 120_000,
-        }
-      );
-      // The helper prints before closing the app: only a clean exit makes the printed result trustworthy.
-      assert.equal(httpLeg.error, undefined, `HTTP leg failed to spawn: ${httpLeg.error?.message}`);
-      assert.equal(
-        httpLeg.status,
-        0,
-        `HTTP leg exited ${httpLeg.status} (signal ${httpLeg.signal}): ${(httpLeg.stderr || '').slice(-400)}`
-      );
-      const resultLine = (httpLeg.stdout || '')
-        .split(/\r?\n/)
-        .find((l) => l.startsWith('RELEASE_E2E_RESULT '));
-      assert.ok(
-        resultLine,
-        `HTTP leg produced no result (exit ${httpLeg.status}): ${(httpLeg.stderr || '').slice(-400)}`
-      );
-      const httpResult = JSON.parse(resultLine.slice('RELEASE_E2E_RESULT '.length));
+      const httpResult = runHttpLeg({
+        merchantId: m2.id,
+        ownerUserId: ownerM2.id,
+        deliveryId: dlRow.id,
+        expectedAttempt: atCapAttempt,
+        expectedSubmissionId: atCapSubId,
+        idempotencyKey: `idem-e2e-release-${suffix}`,
+      });
       assert.equal(httpResult.releaseStatus, 200, JSON.stringify(httpResult.release));
       assert.equal(httpResult.release.state, 'PENDING');
       assert.equal(httpResult.release.attempts, reservedAttempt);
@@ -565,6 +650,52 @@ test('FEAT-COM-09 Slice A Worker Integration: D3/D4/D5/D6 processor, email state
         assert.equal(stillPublished?.status, OutboxStatusEnum.PUBLISHED);
       } finally {
         await prisma.outboxEvent.delete({ where: { id: retryOutboxRow.id } }).catch(() => {});
+      }
+
+      // 8b. TEST-COM-09-01: a real HTTP invitation (the D1 live producer) -> the outbox row it committed
+      //     -> real dispatcher -> BullMQ/Redis -> NotificationsWorker -> the owner's stored notice.
+      const inviteResult = runHttpLeg({
+        merchantId: m2.id,
+        ownerUserId: ownerM2.id,
+        inviteEmail: `live-invite.${suffix}@example.invalid`,
+      });
+      assert.equal(inviteResult.inviteStatus, 201, JSON.stringify(inviteResult));
+      const inviteOutbox = await prisma.outboxEvent.findFirstOrThrow({
+        where: {
+          event_type: NOTIFICATION_EVENT,
+          idempotency_key: { contains: inviteResult.invitationId },
+        },
+      });
+      try {
+        assert.equal(inviteOutbox.status, OutboxStatusEnum.PENDING);
+        const inviteDeadline = Date.now() + 10000;
+        let inviteRow = inviteOutbox;
+        while (inviteRow.status !== OutboxStatusEnum.PUBLISHED && Date.now() < inviteDeadline) {
+          await dispatcher.dispatchPendingNotifications(10);
+          await new Promise((r) => setTimeout(r, 200));
+          inviteRow = await prisma.outboxEvent.findUniqueOrThrow({
+            where: { id: inviteOutbox.id },
+          });
+        }
+        assert.equal(
+          inviteRow.status,
+          OutboxStatusEnum.PUBLISHED,
+          `Invite outbox row: attempts=${inviteRow.attempts} last_error=${inviteRow.last_error}`
+        );
+        const inviteNotices = await prisma.notification.findMany({
+          where: { merchant_id: m2.id, source_id: inviteResult.invitationId },
+          include: { deliveries: true },
+        });
+        assert.equal(inviteNotices.length, 1);
+        assert.equal(inviteNotices[0].recipient_user_id, ownerM2.id);
+        assert.equal(inviteNotices[0].event_type, 'EVT-COM-09-01');
+        assert.equal(inviteNotices[0].severity, 'HIGH');
+        assert.deepEqual(inviteNotices[0].deliveries.map((d) => d.channel).sort(), [
+          NotificationChannelEnum.EMAIL,
+          NotificationChannelEnum.IN_APP,
+        ]);
+      } finally {
+        await prisma.outboxEvent.delete({ where: { id: inviteOutbox.id } }).catch(() => {});
       }
 
       // 9. P1 #2: Transport throw transitions IN_FLIGHT -> UNKNOWN + stranded IN_FLIGHT crash recovery -> UNKNOWN (no re-send)
@@ -746,6 +877,9 @@ test('FEAT-COM-09 Slice A Worker Integration: D3/D4/D5/D6 processor, email state
   } finally {
     for (const mid of createdMerchants) {
       await prisma.merchant.delete({ where: { id: mid } }).catch(() => {});
+    }
+    if (createdPermissionId) {
+      await prisma.permission.delete({ where: { id: createdPermissionId } }).catch(() => {});
     }
     await prisma.$disconnect();
   }

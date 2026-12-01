@@ -309,6 +309,48 @@ test('FEAT-COM-09 Slice A API: list/count/read isolation, D1 live invite outbox,
       .set('Authorization', `Bearer ${ops1Token}`);
     assert.equal(revokedRes.status, 401);
 
+    // Expired session -> 401; setup-only token -> 403 on every recipient endpoint. Neither returns data.
+    const { token: expiredToken, tokenHash: expiredHash } = await makeToken(
+      owner1.id,
+      m1.id,
+      RoleEnum.OWNER
+    );
+    await prisma.deviceSession.updateMany({
+      where: { session_token_hash: expiredHash },
+      data: { expires_at: new Date(Date.now() - 60_000) },
+    });
+    const { token: setupToken } = signAccessToken(
+      {
+        sub: owner1.id,
+        sid: randomUUID(),
+        mid: m1.id,
+        role: RoleEnum.OWNER,
+        st: 'ACTIVE',
+        scope: 'setup',
+      },
+      resolveAccessTokenSecret(process.env.AUTH_TOKEN_SECRET),
+      43200
+    );
+    for (const [deniedToken, status] of [
+      [expiredToken, 401],
+      [setupToken, 403],
+    ] as const) {
+      for (const [method, path] of [
+        ['get', '/api/v1/notifications'],
+        ['get', '/api/v1/notifications/unread-count'],
+        ['post', `/api/v1/notifications/${nMedium.id}/read`],
+        ['post', '/api/v1/notifications/read-all'],
+      ] as const) {
+        const denied = await request(app.getHttpServer())
+          [method](path)
+          .set('Authorization', `Bearer ${deniedToken}`);
+        assert.equal(denied.status, status, `${method} ${path}`);
+        assert.equal(denied.body.data, undefined, `${method} ${path} must not return data`);
+      }
+    }
+    const untouched = await prisma.notification.findUniqueOrThrow({ where: { id: nMedium.id } });
+    assert.equal(untouched.read_at, null, 'Denied sessions must not change read state');
+
     // 5. TEST-COM-09-10: Recovery listing (masked email) + redeliver preconditions (409) + idempotency
     const subId1 = buildProviderSubmissionId(nCritical.id, 1);
     const unknownDelivery = await prisma.notificationChannelDelivery.create({

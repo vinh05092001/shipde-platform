@@ -1,9 +1,11 @@
+import { setTimeout as sleep } from 'node:timers/promises';
 import { Injectable, Inject, Optional } from '@nestjs/common';
 import {
   NotificationChannelEnum,
   NotificationDeliveryStateEnum,
   NotificationSeverityEnum,
   NotificationStatusEnum,
+  Prisma,
   RoleEnum,
 } from '@prisma/client';
 import {
@@ -621,6 +623,9 @@ export class NotificationProcessor {
       if (finalState !== NotificationDeliveryStateEnum.FAILED) {
         break;
       }
+      // D5: wait the configured step before the next attempt; the last step repeats.
+      const steps = deliveryCfg.emailBackoffMs;
+      await sleep(steps[Math.min(attemptCount, steps.length) - 1]);
     }
 
     if (params.isProtected) {
@@ -861,25 +866,32 @@ export class NotificationProcessor {
     asOf: Date,
     correlationId: string
   ): Promise<{ deletedCount: number }> {
-    const res = await this.prisma.notification.deleteMany({
-      where: {
-        merchant_id: merchantId,
-        retention_until: { lte: asOf },
-      },
-    });
-    if (res.count > 0) {
-      await this.recordAudit(merchantId, {
-        action: 'NOTIFICATION_RETENTION_PURGED',
-        entityId: merchantId,
-        newValue: {
-          deleted_count: res.count,
-          as_of: asOf.toISOString(),
-          correlation_id: normalizeCorrelationId(correlationId),
+    // One transaction: rows are never deleted without their audit entry.
+    return this.prisma.$transaction(async (tx) => {
+      const res = await tx.notification.deleteMany({
+        where: {
+          merchant_id: merchantId,
+          retention_until: { lte: asOf },
         },
-        reason: 'Tenant-scoped notification retention cleanup',
       });
-    }
-    return { deletedCount: res.count };
+      if (res.count > 0) {
+        await this.recordAudit(
+          merchantId,
+          {
+            action: 'NOTIFICATION_RETENTION_PURGED',
+            entityId: merchantId,
+            newValue: {
+              deleted_count: res.count,
+              as_of: asOf.toISOString(),
+              correlation_id: normalizeCorrelationId(correlationId),
+            },
+            reason: 'Tenant-scoped notification retention cleanup',
+          },
+          tx
+        );
+      }
+      return { deletedCount: res.count };
+    });
   }
 
   private async recordAudit(
@@ -889,9 +901,10 @@ export class NotificationProcessor {
       entityId: string;
       newValue: Record<string, unknown>;
       reason: string;
-    }
+    },
+    db: Prisma.TransactionClient = this.prisma
   ): Promise<void> {
-    await this.prisma.auditLog.create({
+    await db.auditLog.create({
       data: {
         merchant_id: merchantId,
         user_id: null,
