@@ -22,10 +22,8 @@ import {
 import { OutboxStatusEnum, OutboxEvent, Prisma } from '@prisma/client';
 import { SmokeJobData } from '../queue/smoke.worker';
 import { NotificationJobData } from '../notifications/notifications.worker';
-import {
-  NotificationProcessor,
-  deadLetterUnsentRetry,
-} from '../notifications/notification.processor';
+import { NotificationProcessor } from '../notifications/notification.processor';
+import { deadLetterUnsentRetry } from '../notifications/notification-email.retry';
 
 // BullMQ 5 forbids ':' in custom jobId; keep full colon-delimited idempotencyKey in DB & job payload,
 // and use deterministic colon-free UUID + attempt generation for BullMQ jobId dedupe.
