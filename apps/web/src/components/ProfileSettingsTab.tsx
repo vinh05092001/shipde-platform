@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '@/context/AuthContext';
+import { EmailUnusableNotice, ErrorPanel } from '@/components/notifications/StatePanels';
 import {
   User as UserIcon,
   Phone,
@@ -85,11 +86,15 @@ export const ProfileSettingsTab: React.FC<{
 }> = ({ initialProfile, mockLoading = false }) => {
   const { user, getProfile, updateProfile } = useAuth();
 
-  const [loading, setLoading] = useState(mockLoading || (!initialProfile && !user));
+  const [loading, setLoading] = useState(mockLoading || !initialProfile);
   const [submitting, setSubmitting] = useState(false);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  /** The form is shown only with data from the server, so saving never sends stale preferences. */
+  const [profileReady, setProfileReady] = useState(Boolean(initialProfile));
+  const [emailUsable, setEmailUsable] = useState<boolean | undefined>(initialProfile?.email_usable);
+  const [serverEmail, setServerEmail] = useState<string>(initialProfile?.email || '');
 
   const [formData, setFormData] = useState<ProfileFormState>(() => {
     const u = initialProfile || user || {};
@@ -122,6 +127,9 @@ export const ProfileSettingsTab: React.FC<{
   });
 
   const populateFromUser = useCallback((u: any) => {
+    setProfileReady(true);
+    setEmailUsable(u.email_usable);
+    setServerEmail(u.email || '');
     const prefs = u.notification_preferences || {};
     setFormData({
       full_name: u.full_name || '',
@@ -159,25 +167,20 @@ export const ProfileSettingsTab: React.FC<{
 
     setLoading(true);
     setErrorMsg(null);
+    setProfileReady(false);
     try {
       const res = await getProfile();
       if (res.success && res.data) {
         populateFromUser(res.data);
-      } else if (user) {
-        populateFromUser(user);
       } else {
         setErrorMsg(res.error || 'Không thể tải thông tin hồ sơ.');
       }
     } catch {
-      if (user) {
-        populateFromUser(user);
-      } else {
-        setErrorMsg('Không thể kết nối đến máy chủ. Vui lòng thử lại.');
-      }
+      setErrorMsg('Không thể kết nối đến máy chủ. Vui lòng thử lại.');
     } finally {
       setLoading(false);
     }
-  }, [initialProfile, getProfile, user, populateFromUser]);
+  }, [initialProfile, getProfile, populateFromUser]);
 
   useEffect(() => {
     if (!mockLoading) {
@@ -243,6 +246,22 @@ export const ProfileSettingsTab: React.FC<{
     );
   }
 
+  if (!profileReady) {
+    return (
+      <div className="space-y-6">
+        {successMsg && <p role="status">{successMsg}</p>}
+        <ErrorPanel
+          title="Không tải được hồ sơ"
+          error={{
+            message: errorMsg || 'Không thể tải thông tin hồ sơ.',
+            correlationId: null,
+          }}
+          onRetry={loadData}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
       {/* Notifications / Alerts */}
@@ -275,6 +294,8 @@ export const ProfileSettingsTab: React.FC<{
           </button>
         </div>
       )}
+
+      {emailUsable === false && <EmailUnusableNotice onProfile />}
 
       <form onSubmit={handleSubmit} className="space-y-8">
         {/* Section 1: Thông tin cơ bản */}
@@ -357,7 +378,8 @@ export const ProfileSettingsTab: React.FC<{
                   <input
                     type="email"
                     disabled
-                    value={user?.email || 'user@shipde.net'}
+                    value={serverEmail || 'Chưa có email'}
+                    aria-label="Email đăng nhập"
                     className="w-full pl-9 pr-3.5 py-2 rounded-lg border border-slate-200 bg-slate-50 text-slate-500 text-sm cursor-not-allowed"
                   />
                 </div>
@@ -516,27 +538,6 @@ export const ProfileSettingsTab: React.FC<{
                     className="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500 border-slate-300"
                   />
                   <span>Email tóm tắt</span>
-                </label>
-
-                <label className="flex items-center gap-2.5 text-sm font-medium text-slate-700 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={formData.notification_preferences.channels.push}
-                    onChange={(e) =>
-                      setFormData({
-                        ...formData,
-                        notification_preferences: {
-                          ...formData.notification_preferences,
-                          channels: {
-                            ...formData.notification_preferences.channels,
-                            push: e.target.checked,
-                          },
-                        },
-                      })
-                    }
-                    className="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500 border-slate-300"
-                  />
-                  <span>Trình duyệt (Web Push)</span>
                 </label>
               </div>
 
