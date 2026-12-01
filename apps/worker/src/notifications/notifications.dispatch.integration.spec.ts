@@ -1,8 +1,12 @@
 import 'reflect-metadata';
 import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { OutboxStatusEnum } from '@prisma/client';
-import { NOTIFICATION_EVENT, buildNotificationOutboxKey } from '@shipde/contracts';
+import { OutboxStatusEnum, RoleEnum } from '@prisma/client';
+import {
+  NOTIFICATION_EVENT,
+  buildNotificationOutboxKey,
+  validateNotificationEnvelope,
+} from '@shipde/contracts';
 import { buildFixtureNotificationEnvelope } from '@shipde/testkit';
 import { withPipeline, withWorkerFixture } from './notifications.integration-support.spec';
 
@@ -126,3 +130,82 @@ test('TEST-COM-09-04: a job from an old outbox attempt has no side effects', () 
       }
     });
   }));
+
+const REVISION_CASES = [
+  { event: 'EVT-COM-09-03', field: 'inputRevision' },
+  { event: 'EVT-COM-09-09', field: 'importRevision' },
+] as const;
+
+for (const { event, field } of REVISION_CASES) {
+  test(`AC05: each ${event} ${field} creates its own notice, and a duplicate adds none`, () =>
+    withWorkerFixture(async (fx) => {
+      const { prisma, suffix, processor } = fx;
+      const merchant = await fx.createMerchant('R');
+      const recipient = await fx.createUser(merchant.id, 'ops', {
+        role: RoleEnum.OPS_CSKH,
+        store_scopes: ['*'],
+      });
+      const sourceId = `src-rev-${suffix}`;
+      const expectedKeys = [`${sourceId}:1`, `${sourceId}:2`];
+      const envelopes = [1, 2].map((revision) =>
+        buildFixtureNotificationEnvelope(event, {
+          merchantId: merchant.id,
+          sourceId,
+          [field]: revision,
+        })
+      );
+      const readNotices = () =>
+        prisma.notification.findMany({
+          where: { merchant_id: merchant.id },
+          orderBy: { group_key: 'asc' },
+          select: { event_type: true, group_key: true, recipient_user_id: true, source_id: true },
+        });
+      const expectedNotices = expectedKeys.map((group_key) => ({
+        event_type: event,
+        group_key,
+        recipient_user_id: recipient.id,
+        source_id: sourceId,
+      }));
+
+      const rowData = envelopes.map((envelope, i) => {
+        const { sourceFingerprint } = validateNotificationEnvelope(envelope);
+        assert.equal(sourceFingerprint, expectedKeys[i]);
+        return {
+          event_type: NOTIFICATION_EVENT,
+          payload: envelope as any,
+          correlation_id: `corr-rev-${i + 1}-${suffix}`,
+          idempotency_key: buildNotificationOutboxKey({
+            merchantId: merchant.id,
+            eventType: event,
+            sourceFingerprint: expectedKeys[i],
+          }),
+          status: OutboxStatusEnum.PENDING,
+          scheduled_at: new Date(Date.now() - 60_000),
+        };
+      });
+      // D6: the outbox accepts both revisions, but not the same revision twice
+      const ids: string[] = [];
+      for (const data of rowData) ids.push((await prisma.outboxEvent.create({ data })).id);
+      await assert.rejects(prisma.outboxEvent.create({ data: rowData[0] }), { code: 'P2002' });
+
+      await withPipeline(fx, async ({ dispatcher }) => {
+        await dispatcher.dispatchPendingNotifications(10);
+        const countPublished = () =>
+          prisma.outboxEvent.count({
+            where: { id: { in: ids }, status: OutboxStatusEnum.PUBLISHED },
+          });
+        const deadline = Date.now() + 10_000;
+        while ((await countPublished()) < ids.length && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 100));
+        }
+        assert.equal(await countPublished(), ids.length, 'Both revisions must be published');
+      });
+      assert.deepEqual(await readNotices(), expectedNotices);
+
+      // D5: processing the same revision again reaches the notice key and adds nothing
+      for (const envelope of envelopes) {
+        await processor.processEnvelope(envelope, `corr-rev-dup-${suffix}`);
+      }
+      assert.deepEqual(await readNotices(), expectedNotices);
+    }));
+}
