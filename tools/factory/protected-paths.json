@@ -1,0 +1,27 @@
+{
+  "description": "Paths a factory writer branch must not change. Read from the trusted base, never from the PR head.",
+  "writerBranchPrefix": "factory/",
+  "protected": [
+    "tests/holdout/**",
+    ".github/**",
+    "tools/factory/**",
+    "POLICY.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "eslint.config.mjs",
+    "packages/config/eslint.base.mjs",
+    "apps/*/eslint.config.mjs",
+    "packages/*/eslint.config.mjs",
+    "sgconfig.yml",
+    "tools/ast-grep/**",
+    "tools/semgrep/**",
+    "lefthook.yml",
+    ".gitleaks*",
+    "scripts/ai/check-no-hardcode.mjs",
+    "scripts/ai/hardcode-*.json",
+    "docs/product-spec/scripts/pr_contract_policy.json",
+    "pnpm-lock.yaml",
+    "package.json",
+    "**/package.json"
+  ]
+}

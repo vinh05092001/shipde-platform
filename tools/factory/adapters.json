@@ -1,0 +1,48 @@
+{
+  "claude": {
+    "verified": false,
+    "note": "Not yet proven by a pilot run on Windows 10. The runner refuses adapters until verified is true. usageParser json-usage is unconfirmed until the contract test runs against the real CLI.",
+    "command": "claude",
+    "args": [
+      "-p",
+      "--settings",
+      "tools/factory/hooks/claude-factory-settings.json",
+      "--output-format",
+      "json",
+      "--model",
+      "{model}",
+      "--effort",
+      "{effort}"
+    ],
+    "briefOnStdin": true,
+    "tier": "top",
+    "usageParser": "json-usage"
+  },
+  "codex": {
+    "verified": false,
+    "note": "Not yet proven by a pilot run on Windows 10. No PreToolUse hook equivalent is assumed; the local gate is the boundary.",
+    "command": "codex",
+    "args": [
+      "exec",
+      "--json",
+      "--sandbox",
+      "workspace-write",
+      "-m",
+      "{model}",
+      "-c",
+      "model_reasoning_effort={effort}",
+      "-c",
+      "windows.sandbox=elevated",
+      "-"
+    ],
+    "briefOnStdin": true,
+    "commitByRunner": true,
+    "tier": "top",
+    "usageParser": "codex-jsonl"
+  },
+  "agy": {
+    "verified": false,
+    "note": "Runs through tools/factory/adapters/agy-launcher.mjs as one agy01..agy07, agy09 or agy10 user via the scheduled task ShipDe-Factory-agyNN in the ShipDe task folder (deploy-agy-pool.ps1). The runner calls it through agy-writer.mjs and treats every requested start as not stopped. Stays unverified until the operator deploys it, a pilot passes and POLICY D4 is checked (AGY used through a route Google supports for scripted use).",
+    "launcher": "agy-pool"
+  }
+}

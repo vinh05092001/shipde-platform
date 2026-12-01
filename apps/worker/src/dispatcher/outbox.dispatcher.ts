@@ -60,6 +60,7 @@ export class OutboxDispatcher implements OnModuleInit, OnModuleDestroy {
     this.notificationQueue = new Queue<NotificationJobData>(NOTIFICATION_QUEUE_NAME, queueOpts);
 
     // Serialize interval ticks to prevent overlapping execution (Finding 5)
+    // eslint-disable-next-line @typescript-eslint/no-misused-promises -- known debt, see docs/ai-factory/performance-baseline.json
     this.pollInterval = setInterval(async () => {
       if (this.isTickRunning) {
         return;

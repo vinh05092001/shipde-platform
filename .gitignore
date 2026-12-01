@@ -45,3 +45,6 @@ k6-api.log
 .serena/memories/
 .serena/project.local.yml
 .serena/cache/
+
+# Mini AI Factory runner state (claims, checkpoints, telemetry)
+.factory/

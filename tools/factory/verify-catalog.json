@@ -1,0 +1,70 @@
+{
+  "description": "Verify steps a work item may name, and the steps each risk level must include. Commands live here, in a protected path, never in the work item. kind node-test needs a node:test summary and playwright-json a Playwright JSON report, each with every test passing and none skipped.",
+  "steps": {
+    "lint": {
+      "command": "pnpm",
+      "args": ["lint"],
+      "kind": "exit"
+    },
+    "typecheck": {
+      "command": "pnpm",
+      "args": ["typecheck"],
+      "kind": "exit"
+    },
+    "format-check": {
+      "command": "pnpm",
+      "args": ["format:check"],
+      "kind": "exit"
+    },
+    "factory-tests": {
+      "command": "pnpm",
+      "args": ["test:factory"],
+      "kind": "node-test"
+    },
+    "api-branches-unit": {
+      "command": "pnpm",
+      "args": [
+        "exec",
+        "tsx",
+        "--tsconfig",
+        "tsconfig.json",
+        "--test",
+        "src/branches/branches.unit.spec.ts"
+      ],
+      "cwd": "apps/api",
+      "kind": "node-test",
+      "productTest": true
+    },
+    "web-carrier-catalog-interactions": {
+      "command": "node",
+      "args": [
+        "node_modules/@playwright/test/cli.js",
+        "test",
+        "-c",
+        "playwright.interactions.config.ts",
+        "carrier-catalog.interactions.spec.ts",
+        "--workers=1",
+        "--retries=0",
+        "--reporter=json"
+      ],
+      "cwd": "apps/web",
+      "kind": "playwright-json",
+      "productTest": true
+    }
+  },
+  "reproChecks": {
+    "carrier-focus-return": {
+      "acId": "AC-CAR-01-11",
+      "testFile": "tests/holdout/carrier-focus.test.mjs",
+      "testBlob": "950536f9fe90404c5340b68403b49f22297adc75",
+      "testName": "carrier dialog returns focus to its connected opener after Escape",
+      "assertion": "carrier dialog did not restore opener focus"
+    }
+  },
+  "requiredByRisk": {
+    "L1": { "steps": ["lint", "typecheck", "format-check"] },
+    "L2": { "steps": ["lint", "typecheck", "format-check"] },
+    "L3": { "steps": ["lint", "typecheck", "format-check"], "productTest": true },
+    "L4": { "steps": ["lint", "typecheck", "format-check"], "productTest": true }
+  }
+}

@@ -22,6 +22,7 @@ import type { ActorContext } from '../rbac/rbac.dto';
 import { normalizeCorrelationId } from '@shipde/config';
 import { extractClientIp } from '../utils/ip.util';
 import { CanonicalApiException } from '../auth/auth.service';
+// eslint-disable-next-line no-restricted-imports -- known debt, see docs/ai-factory/performance-baseline.json
 import { PrismaService } from '../prisma/prisma.service';
 
 @Controller(['api/v1/shops', 'shops'])
