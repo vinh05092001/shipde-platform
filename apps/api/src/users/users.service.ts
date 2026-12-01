@@ -879,6 +879,7 @@ export class UsersService {
       userId: string;
       merchantId: string;
       role?: string;
+      sessionId?: string;
     },
     correlationId: string,
     clientIp: string

@@ -116,3 +116,13 @@ test('BR-USR-05 a role grant is checked against the caller as it is under the lo
   assert.equal(state.target.role, 'OPS_CSKH');
   assert.ok(!log.includes('UPDATE'));
 });
+
+test('PATCH /users/:id/scopes forwards the session so the locked re-check can see a revocation', async () => {
+  const { UsersController } = await import('./users.controller');
+  const seen: { sessionId?: string }[] = [];
+  const users = { updateUserScopes: async (...args: unknown[]) => seen.push(args[3] as never) };
+  const controller = new UsersController(users as never);
+  const req = { userId: randomUUID(), merchantId: randomUUID(), sessionId: randomUUID() };
+  await controller.updateUserScopes(randomUUID(), { store_scopes: [] } as never, req);
+  assert.equal(seen[0]?.sessionId, req.sessionId);
+});

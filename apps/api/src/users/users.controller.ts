@@ -92,6 +92,7 @@ export class UsersController {
       userId: req.userId as string,
       merchantId,
       role: req.userRole || req.jwtClaims?.role,
+      sessionId: req.sessionId as string | undefined,
     };
 
     return this.usersService.updateUserScopes(
