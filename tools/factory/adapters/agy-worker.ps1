@@ -84,8 +84,9 @@ if (Test-Path -LiteralPath $implicit) {
 $promptFile = Join-Path $jobDir 'prompt.txt'
 [IO.File]::WriteAllText($promptFile, [string]$job.prompt, $utf8)
 $quote = { param($a) '"' + ([string]$a -replace '"', '\"') + '"' }
-$agyArgs = @($AgyPrefix) + @('--input-format', 'text', '--output-format', 'json', '--print-timeout', "$($timeout)s",
-  '--dangerously-skip-permissions')
+# Use the supported non-interactive route without overriding tool approvals.
+$agyArgs = @($AgyPrefix) + @('--print', '--mode', 'default', '--sandbox',
+  '--input-format', 'text', '--output-format', 'json', '--print-timeout', "$($timeout)s")
 if ($model) { $agyArgs += @('--model', $model) }
 $receiptFile = Join-Path $jobDir 'receipt.json'
 $spec = [ordered]@{

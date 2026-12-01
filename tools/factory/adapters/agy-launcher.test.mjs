@@ -248,7 +248,12 @@ test('the worker runs a claimed job once, inside a Job Object', windows, (t) => 
   assert.equal(done.activeAfter, 0);
   assert.match(fs.readFileSync(path.join(jobDir, 'out.json'), 'utf8'), /"echoed":5/);
   assert.equal(fs.existsSync(path.join(jobDir, 'prompt.txt')), false, 'prompt file removed');
-  assert.ok(!fs.readFileSync(path.join(jobDir, 'spec.json'), 'utf8').includes('hello'));
+  const spec = readJson(path.join(jobDir, 'spec.json'));
+  assert.ok(!spec.arguments.includes('hello'));
+  assert.match(spec.arguments, /"--print"/);
+  assert.match(spec.arguments, /"--mode" "default"/);
+  assert.match(spec.arguments, /"--sandbox"/);
+  assert.doesNotMatch(spec.arguments, /--dangerously-skip-permissions/);
   // The same claim again neither reruns the job nor replaces its answer.
   assert.equal(runWorker({ root: p.root, workRoot }).status, 3);
   assert.deepEqual(result(), done);
