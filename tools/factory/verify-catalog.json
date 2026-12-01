@@ -1,5 +1,5 @@
 {
-  "description": "Verify steps a work item may name, and the steps each risk level must include. Commands live here, in a protected path, never in the work item. kind node-test needs a node:test summary and playwright-json a Playwright JSON report, each with every test passing and none skipped.",
+  "description": "Verify steps a work item may name, and the steps each risk level must include. Commands live here, in a protected path, never in the work item. kind node-test needs a node:test summary and playwright-json a Playwright JSON report, each with every test passing and none skipped. Set heavyGate to true only for trusted Docker or database wrappers whose exit 0 proves teardown, including when test assertions fail. The test report still determines whether assertions pass.",
   "steps": {
     "lint": {
       "command": "pnpm",

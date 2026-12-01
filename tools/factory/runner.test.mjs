@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runGate } from './gate.mjs';
 import { makePrivateDir } from './logs.mjs';
 import { runWithTimeout } from './proc.mjs';
 import { buildBrief, buildEnv, runItem, Status, WRITER_SLOT } from './runner.mjs';
@@ -122,6 +123,78 @@ async function run(mode, overrides, extra = {}) {
 }
 
 const once = { budget: { wallMinutes: fixtureWallMinutes, repairRounds: 0 } };
+
+function makeGateFixture(slotRoot) {
+  const repo = makeRepo();
+  fs.writeFileSync(path.join(repo.dir, 'src', 'answer.txt'), 'ok\n');
+  execFileSync('git', ['commit', '-qam', 'answer'], { cwd: repo.dir });
+  return (heavyGate, runProcess, timeoutMs = 10_000) => {
+    const deadline = Date.now() + timeoutMs;
+    return runGate({
+      workdir: repo.dir,
+      item: item(repo.baseSha),
+      steps: [{ name: 'fixture', kind: 'exit', command: 'unused', args: [], heavyGate }],
+      env: {},
+      protectedPatterns: PROTECTED,
+      logDir: path.join(repo.dir, '.factory', 'gate-fixture'),
+      slotRoot,
+      remainingMs: () => deadline - Date.now(),
+      runProcess,
+    });
+  };
+}
+
+test('heavy gate steps queue across worktrees while light steps continue', async () => {
+  const slotRoot = newSlotRoot();
+  const runFirstGate = makeGateFixture(slotRoot);
+  const runSecondGate = makeGateFixture(slotRoot);
+  const proof = { exitCode: 0, stoppedVerified: true };
+  let notifyFirst;
+  const firstEntered = new Promise((resolve) => (notifyFirst = resolve));
+  let finishFirst;
+  const firstStop = new Promise((resolve) => (finishFirst = resolve));
+  const firstRun = runFirstGate(true, () => {
+    notifyFirst();
+    return firstStop;
+  });
+  await Promise.race([
+    firstEntered,
+    firstRun.then(() => assert.fail('the first verify step never started')),
+  ]);
+  let secondEntered = false;
+  const secondRun = runSecondGate(true, () => {
+    secondEntered = true;
+    return proof;
+  });
+  try {
+    assert.equal((await runSecondGate(false, () => proof)).ok, true);
+    assert.equal(secondEntered, false);
+  } finally {
+    finishFirst(proof);
+    const results = await Promise.all([firstRun, secondRun]);
+    assert.equal(
+      results.every((result) => result.ok),
+      true
+    );
+  }
+  assert.equal(secondEntered, true);
+});
+
+test('heavy gate with unknown cleanup keeps the shared claim after runner reconcile', async () => {
+  const slotRoot = newSlotRoot();
+  const runFirstGate = makeGateFixture(slotRoot);
+  const runSecondGate = makeGateFixture(slotRoot);
+  const invalidCleanup = await runFirstGate(true, () => ({ exitCode: 1, stoppedVerified: true }));
+  assert.equal(invalidCleanup.stopUnverified, true);
+  assert.ok(invalidCleanup.failures.includes('VERIFY_HEAVY_CLEANUP_UNVERIFIED: fixture'));
+  assert.deepEqual(reconcileClaims(slotRoot, { alive: () => false }), []);
+  const blocked = await runSecondGate(
+    true,
+    () => assert.fail('a second heavy verify step started without cleanup proof'),
+    500
+  );
+  assert.ok(blocked.failures.includes('ITEM_DEADLINE: waiting for heavy verify step fixture'));
+});
 
 test('opt-in review stages only an independently verified exact-head candidate', async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'factory-run-stage-'));

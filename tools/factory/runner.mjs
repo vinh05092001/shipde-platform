@@ -613,6 +613,7 @@ export async function runItem({
               env: childEnv,
               protectedPatterns,
               logDir: path.join(roundDir, 'gate'),
+              slotRoot,
               remainingMs,
               runProcess: supervised,
               launchHooks,
