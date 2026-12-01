@@ -777,4 +777,4 @@ export {
   resolveExportMaxRows,
   resolveExportJobTtlSeconds,
   resolveExportRuleVersion,
-} from './exports';
+} from './exports.js';

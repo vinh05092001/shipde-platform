@@ -790,7 +790,7 @@ export type ActivateUserResponse = components['schemas']['ActivateUserResponse']
 export type DeactivateUserRequest = components['schemas']['DeactivateUserRequest'];
 export type DeactivateUserResponse = components['schemas']['DeactivateUserResponse'];
 // --- Export Contracts (FEAT-COM-05) ---
-export * from './exports';
+export * from './exports.js';
 
 // --- Shared Bulk Actions Framework (FEAT-COM-03) ---
 export const BulkEntityType = {
