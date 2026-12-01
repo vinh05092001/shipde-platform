@@ -256,7 +256,15 @@ async function acquireHeavyGate(slotRoot, owner, remainingMs) {
   const deadline = performance.now() + remainingMs();
   const waitRemaining = () => Math.min(deadline - performance.now(), remainingMs());
   while (waitRemaining() > 0) {
-    if (claim(root, id, { runId, meta: owner }).ok) return () => release(root, id, runId);
+    if (claim(root, id, { runId, meta: owner }).ok) {
+      return () => {
+        try {
+          return release(root, id, runId);
+        } catch {
+          return false;
+        }
+      };
+    }
     const waitMs = Math.min(250, waitRemaining());
     if (waitMs > 0) await delay(waitMs);
   }
@@ -333,7 +341,10 @@ export async function runGate({
       }
       const timeoutMs = remainingMs();
       if (timeoutMs <= 0) {
-        releaseHeavyGate?.();
+        if (releaseHeavyGate && !releaseHeavyGate()) {
+          failures.push(`VERIFY_HEAVY_RELEASE_FAILED: ${step.name}`);
+          stopUnverified = true;
+        }
         failures.push(`ITEM_DEADLINE: no time left before ${step.name}`);
         break;
       }
