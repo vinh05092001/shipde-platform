@@ -135,11 +135,18 @@ async function main(): Promise<void> {
         .post(`/api/v1/admin/notification-deliveries/${input.deliveryId}/redeliver`)
         .set('Authorization', `Bearer ${token}`)
         .send(body);
+    const list = await request(app.getHttpServer())
+      .get('/api/v1/admin/notification-deliveries?limit=100')
+      .set('Authorization', `Bearer ${token}`);
+    const listed = (list.body?.data?.items ?? []).find(
+      (item: { id: string }) => item.id === input.deliveryId
+    );
     const release = await post();
     const replay = await post();
     process.stdout.write(
       'RELEASE_E2E_RESULT ' +
         JSON.stringify({
+          listedState: listed?.state,
           releaseStatus: release.status,
           release: release.body?.data ?? release.body,
           replayStatus: replay.status,

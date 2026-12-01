@@ -17,11 +17,15 @@ import {
   QUEUE_SMOKE_EVENT_TYPE,
   NOTIFICATION_QUEUE_NAME,
   NOTIFICATION_EVENT,
+  isDeliveryRetryEnvelope,
 } from '@shipde/contracts';
-import { OutboxStatusEnum, OutboxEvent } from '@prisma/client';
+import { OutboxStatusEnum, OutboxEvent, Prisma } from '@prisma/client';
 import { SmokeJobData } from '../queue/smoke.worker';
 import { NotificationJobData } from '../notifications/notifications.worker';
-import { NotificationProcessor } from '../notifications/notification.processor';
+import {
+  NotificationProcessor,
+  deadLetterUnsentRetry,
+} from '../notifications/notification.processor';
 
 // BullMQ 5 forbids ':' in custom jobId; keep full colon-delimited idempotencyKey in DB & job payload,
 // and use deterministic colon-free UUID + attempt generation for BullMQ jobId dedupe.
@@ -328,19 +332,48 @@ export class OutboxDispatcher implements OnModuleInit, OnModuleDestroy {
         const errorMessage = sanitizeErrorMessage(err);
         const nextAttempts = event.attempts + 1;
         const isExhausted = nextAttempts >= 3;
-        await this.prisma.outboxEvent.updateMany({
-          where: { id: event.id, status: OutboxStatusEnum.PROCESSING },
-          data: {
+        await this.finishNotificationAttempt(
+          event,
+          { id: event.id, status: OutboxStatusEnum.PROCESSING, attempts: event.attempts },
+          {
             status: isExhausted ? OutboxStatusEnum.FAILED : OutboxStatusEnum.PENDING,
             attempts: nextAttempts,
             last_error: errorMessage,
             scheduled_at: new Date(Date.now() + Math.min(1000 * Math.pow(2, nextAttempts), 30000)),
-          },
-        });
+          }
+        );
       }
     }
 
     return { dispatched, failed };
+  }
+
+  /**
+   * Saves a notification outbox row's failed pass. When the row is out of attempts and is a delivery
+   * retry, the email it could not send moves to DEAD_LETTER in the same transaction.
+   */
+  private async finishNotificationAttempt(
+    event: OutboxEvent,
+    where: Prisma.OutboxEventWhereInput,
+    data: Prisma.OutboxEventUpdateManyMutationInput
+  ): Promise<number> {
+    return this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.outboxEvent.updateMany({ where, data });
+      const payload: unknown = event.payload;
+      if (
+        count > 0 &&
+        data.status === OutboxStatusEnum.FAILED &&
+        isDeliveryRetryEnvelope(payload)
+      ) {
+        await deadLetterUnsentRetry(
+          tx,
+          payload,
+          'RETRY_JOB_EXHAUSTED',
+          normalizeCorrelationId(event.correlation_id)
+        );
+      }
+      return count;
+    });
   }
 
   /**
@@ -368,14 +401,15 @@ export class OutboxDispatcher implements OnModuleInit, OnModuleDestroy {
       if (!['completed', 'failed', 'unknown'].includes(jobState)) continue;
       const nextAttempts = event.attempts + 1;
       const isExhausted = nextAttempts >= 3;
-      const updateResult = await this.prisma.outboxEvent.updateMany({
-        where: {
+      const updatedCount = await this.finishNotificationAttempt(
+        event,
+        {
           id: event.id,
           status: OutboxStatusEnum.PROCESSING,
           scheduled_at: event.scheduled_at,
           attempts: event.attempts,
         },
-        data: {
+        {
           status: isExhausted ? OutboxStatusEnum.FAILED : OutboxStatusEnum.PENDING,
           attempts: nextAttempts,
           last_error: isExhausted
@@ -384,9 +418,9 @@ export class OutboxDispatcher implements OnModuleInit, OnModuleDestroy {
           scheduled_at: isExhausted
             ? new Date()
             : new Date(Date.now() + Math.min(1000 * Math.pow(2, nextAttempts), 30000)),
-        },
-      });
-      if (updateResult.count > 0) {
+        }
+      );
+      if (updatedCount > 0) {
         if (isExhausted) failed++;
         else recovered++;
       }

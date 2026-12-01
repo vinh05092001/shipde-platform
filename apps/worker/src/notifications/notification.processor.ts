@@ -103,6 +103,76 @@ function buildSafeNotificationSnapshot(envelope: NotificationOutboxEnvelope): {
   }
 }
 
+/** The only row a retry event may act on, matched by exact state, attempt and submission. */
+function retryRowWhere(
+  envelope: NotificationDeliveryRetryEnvelope
+): Prisma.NotificationChannelDeliveryWhereInput {
+  const row = { id: envelope.delivery_id, notification_id: envelope.notification_id };
+  const previousAttempt = envelope.expected_attempt - 1;
+  return envelope.automatic
+    ? {
+        ...row,
+        state: NotificationDeliveryStateEnum.FAILED,
+        attempts: previousAttempt,
+        provider_submission_id: buildProviderSubmissionId(
+          envelope.notification_id,
+          previousAttempt
+        ),
+      }
+    : {
+        ...row,
+        state: NotificationDeliveryStateEnum.PENDING,
+        attempts: envelope.expected_attempt,
+        provider_submission_id: envelope.provider_submission_id,
+      };
+}
+
+/**
+ * D5: moves the row of a retry that was never sent to DEAD_LETTER, where an operator can recover it.
+ * It keeps the row's attempt and submission. Sent, in-flight, UNKNOWN and newer rows do not match.
+ */
+export async function deadLetterUnsentRetry(
+  tx: Prisma.TransactionClient,
+  envelope: NotificationDeliveryRetryEnvelope,
+  errorCode: 'RETRY_JOB_EXHAUSTED' | 'ATTEMPT_CAP_REACHED',
+  correlationId: string
+): Promise<boolean> {
+  const delivery = await tx.notificationChannelDelivery.findFirst({
+    where: {
+      id: envelope.delivery_id,
+      channel: NotificationChannelEnum.EMAIL,
+      notification: { id: envelope.notification_id, merchant_id: envelope.merchant_id },
+    },
+  });
+  if (!delivery) return false;
+  const moved = await tx.notificationChannelDelivery.updateMany({
+    where: retryRowWhere(envelope),
+    data: { state: NotificationDeliveryStateEnum.DEAD_LETTER, last_error_code: errorCode },
+  });
+  if (moved.count === 0) return false;
+  await tx.auditLog.create({
+    data: {
+      merchant_id: envelope.merchant_id,
+      user_id: null,
+      actor: 'system',
+      action: 'NOTIFICATION_EMAIL_DEAD_LETTERED',
+      entity_type: 'Notification',
+      entity_id: envelope.notification_id,
+      new_value: {
+        delivery_id: envelope.delivery_id,
+        channel: 'email',
+        attempts: delivery.attempts,
+        provider_submission_id: delivery.provider_submission_id,
+        previous_error_code: delivery.last_error_code,
+        last_error_code: errorCode,
+        correlation_id: correlationId,
+      },
+      reason: 'Email retry was not sent and cannot run; moved to DEAD_LETTER for operator recovery',
+    },
+  });
+  return true;
+}
+
 export interface ProcessNotificationResult {
   status: 'PROCESSED' | 'RESOLVED' | 'DEAD_LETTER_INVALID_CONTRACT';
   recipientCount: number;
@@ -136,7 +206,7 @@ export class NotificationProcessor {
   ): Promise<ProcessNotificationResult> {
     const correlationId = normalizeCorrelationId(correlationIdRaw);
 
-    // D5: Handle explicit operator RELEASE_FOR_RETRY durable outbox job
+    // D5: Automatic retries and operator releases arrive as DELIVERY_RETRY events
     if (isDeliveryRetryEnvelope(rawEnvelope)) {
       await this.processDeliveryRetry(rawEnvelope, correlationId, now);
       return { status: 'PROCESSED', recipientCount: 1, resolvedCount: 0 };
@@ -601,6 +671,12 @@ export class NotificationProcessor {
       now: params.now,
       exhaustedOnFail: deliveryCfg.emailMaxAttempts <= 1,
     });
+    if (outcome === null) {
+      const latest = await this.prisma.notificationChannelDelivery.findUnique({
+        where: { id: delivery.id },
+      });
+      return latest?.state ?? NotificationDeliveryStateEnum.UNKNOWN;
+    }
 
     if (params.isProtected) {
       await this.recordAudit(params.merchantId, {
@@ -624,6 +700,7 @@ export class NotificationProcessor {
    * D5: Executes one DELIVERY_RETRY outbox job with at most ONE provider call. It is either:
    * - an operator RELEASE_FOR_RETRY of a reserved PENDING row (works even at the attempt cap), or
    * - the automatic retry of a FAILED row, which the dispatcher holds until its backoff has passed.
+   * Returns null when there is no such row, or when the provider's result was not saved.
    */
   async processDeliveryRetry(
     envelope: NotificationDeliveryRetryEnvelope,
@@ -647,19 +724,15 @@ export class NotificationProcessor {
     });
     if (!delivery) return null;
 
-    const isAutomatic = delivery.state === NotificationDeliveryStateEnum.FAILED;
-    const claimWhere: Prisma.NotificationChannelDeliveryWhereInput = isAutomatic
-      ? {
-          id: delivery.id,
-          state: NotificationDeliveryStateEnum.FAILED,
-          attempts: envelope.expected_attempt - 1,
-        }
-      : {
-          id: delivery.id,
-          state: NotificationDeliveryStateEnum.PENDING,
-          attempts: envelope.expected_attempt,
-          provider_submission_id: envelope.provider_submission_id,
-        };
+    const claimWhere = retryRowWhere(envelope);
+    const maxAttempts = resolveNotificationDeliveryConfig(this.config).emailMaxAttempts;
+    // The cap may have been lowered while this retry waited.
+    if (envelope.automatic && envelope.expected_attempt > maxAttempts) {
+      const moved = await this.prisma.$transaction((tx) =>
+        deadLetterUnsentRetry(tx, envelope, 'ATTEMPT_CAP_REACHED', correlationId)
+      );
+      return moved ? NotificationDeliveryStateEnum.DEAD_LETTER : delivery.state;
+    }
 
     const recipientEmail = delivery.notification.recipient?.email;
     const verifiedAt = delivery.notification.recipient?.email_verified_at;
@@ -702,11 +775,9 @@ export class NotificationProcessor {
       correlationId,
       now,
       // An operator release runs exactly 1 attempt: failure -> DEAD_LETTER
-      exhaustedOnFail:
-        !isAutomatic ||
-        envelope.expected_attempt >=
-          resolveNotificationDeliveryConfig(this.config).emailMaxAttempts,
+      exhaustedOnFail: !envelope.automatic || envelope.expected_attempt >= maxAttempts,
     });
+    if (outcome === null) return null;
     const eventType = delivery.notification.event_type as NotificationEventType;
     if (NOTIFICATION_MATRIX_RULES[eventType]?.protectedSubscriptionKey) {
       await this.recordAudit(envelope.merchant_id, {
@@ -737,7 +808,7 @@ export class NotificationProcessor {
     correlationId: string;
     now: Date;
     exhaustedOnFail: boolean;
-  }): Promise<NotificationDeliveryStateEnum> {
+  }): Promise<NotificationDeliveryStateEnum | null> {
     let res: {
       outcome: 'SENT' | 'FAILED' | 'UNKNOWN' | 'NOT_CONFIGURED';
       providerMessageId?: string | null;
@@ -768,106 +839,125 @@ export class NotificationProcessor {
       provider_submission_id: params.submissionId,
     };
 
+    let next: {
+      state: NotificationDeliveryStateEnum;
+      last_error_code: string | null;
+      provider_message_id?: string;
+      sent_at?: Date;
+    };
     if (res.outcome === 'NOT_CONFIGURED') {
-      await this.prisma.notificationChannelDelivery.updateMany({
-        where: finalizeWhere,
-        data: {
-          state: NotificationDeliveryStateEnum.NOT_CONFIGURED,
-          last_error_code: res.errorCode || 'EMAIL_PROVIDER_NOT_CONFIGURED',
-        },
-      });
-      return NotificationDeliveryStateEnum.NOT_CONFIGURED;
+      next = {
+        state: NotificationDeliveryStateEnum.NOT_CONFIGURED,
+        last_error_code: res.errorCode || 'EMAIL_PROVIDER_NOT_CONFIGURED',
+      };
+    } else if (res.outcome === 'SENT' && res.providerMessageId) {
+      next = {
+        state: NotificationDeliveryStateEnum.SENT,
+        last_error_code: null,
+        provider_message_id: res.providerMessageId,
+        sent_at: params.now,
+      };
+    } else if (res.outcome === 'FAILED') {
+      next = {
+        state: params.exhaustedOnFail
+          ? NotificationDeliveryStateEnum.DEAD_LETTER
+          : NotificationDeliveryStateEnum.FAILED,
+        last_error_code: res.errorCode || 'EMAIL_DELIVERY_FAILED',
+      };
+    } else {
+      next = {
+        state: NotificationDeliveryStateEnum.UNKNOWN,
+        last_error_code: res.errorCode || 'MISSING_PROVIDER_MESSAGE_ID',
+      };
     }
 
-    if (res.outcome === 'SENT' && res.providerMessageId) {
-      await this.prisma.notificationChannelDelivery.updateMany({
-        where: finalizeWhere,
-        data: {
-          state: NotificationDeliveryStateEnum.SENT,
-          provider_message_id: res.providerMessageId,
-          sent_at: params.now,
-          last_error_code: null,
-        },
-      });
-      return NotificationDeliveryStateEnum.SENT;
-    }
-
-    if (res.outcome === 'UNKNOWN' || (res.outcome === 'SENT' && !res.providerMessageId)) {
-      await this.prisma.notificationChannelDelivery.updateMany({
-        where: finalizeWhere,
-        data: {
-          state: NotificationDeliveryStateEnum.UNKNOWN,
-          last_error_code: res.errorCode || 'MISSING_PROVIDER_MESSAGE_ID',
-        },
-      });
-      return NotificationDeliveryStateEnum.UNKNOWN;
-    }
-
-    const nextState = params.exhaustedOnFail
-      ? NotificationDeliveryStateEnum.DEAD_LETTER
-      : NotificationDeliveryStateEnum.FAILED;
-    const errorCode = res.errorCode || 'EMAIL_DELIVERY_FAILED';
-
-    // One transaction: a FAILED row always has its next attempt stored, due after the backoff.
-    const changed = await this.prisma.$transaction(async (tx) => {
+    // One transaction: the state, its audit entry and (for FAILED) the stored next attempt.
+    return this.prisma.$transaction(async (tx) => {
       const finalized = await tx.notificationChannelDelivery.updateMany({
         where: finalizeWhere,
-        data: {
-          state: nextState,
-          last_error_code: errorCode,
-        },
+        data: next,
       });
-      if (finalized.count === 0 || params.exhaustedOnFail) return finalized.count > 0;
-      const nextAttempt = params.attemptCount + 1;
-      const steps = resolveNotificationDeliveryConfig(this.config).emailBackoffMs;
-      const failedAt = new Date();
-      await tx.outboxEvent.create({
-        data: {
-          event_type: NOTIFICATION_EVENT,
-          payload: {
-            schema_version: 1,
-            kind: 'DELIVERY_RETRY',
-            merchant_id: params.merchantId,
-            notification_id: params.notificationId,
-            delivery_id: params.deliveryId,
-            expected_attempt: nextAttempt,
-            provider_submission_id: buildProviderSubmissionId(params.notificationId, nextAttempt),
-            occurred_at: failedAt.toISOString(),
+      if (finalized.count === 0) {
+        // Recovery or an operator already took over this attempt: record what the provider said,
+        // but never as a saved outcome.
+        await this.recordAudit(
+          params.merchantId,
+          {
+            action: 'NOTIFICATION_EMAIL_LATE_RESULT_NOT_SAVED',
+            entityId: params.notificationId,
+            newValue: {
+              committed: false,
+              delivery_id: params.deliveryId,
+              channel: 'email',
+              attempt: params.attemptCount,
+              provider_submission_id: params.submissionId,
+              observed_outcome: res.outcome,
+              observed_provider_message_id: res.providerMessageId ?? null,
+              correlation_id: params.correlationId,
+            },
+            reason:
+              'Provider result arrived after this attempt was superseded; nothing was changed',
           },
-          correlation_id: params.correlationId,
-          idempotency_key: buildDeliveryRetryOutboxKey({
-            merchantId: params.merchantId,
-            deliveryId: params.deliveryId,
-            attempt: nextAttempt,
-          }),
-          status: OutboxStatusEnum.PENDING,
-          // The last configured step repeats.
-          scheduled_at: new Date(
-            failedAt.getTime() + steps[Math.min(params.attemptCount, steps.length) - 1]
-          ),
-        },
-      });
-      return true;
+          tx
+        );
+        return null;
+      }
+
+      if (next.state === NotificationDeliveryStateEnum.DEAD_LETTER) {
+        await this.recordAudit(
+          params.merchantId,
+          {
+            action: 'NOTIFICATION_EMAIL_DEAD_LETTERED',
+            entityId: params.notificationId,
+            newValue: {
+              delivery_id: params.deliveryId,
+              channel: 'email',
+              attempts: params.attemptCount,
+              last_error_code: next.last_error_code,
+              recipient_email_masked: maskNotificationEmail(params.recipientEmail),
+              correlation_id: params.correlationId,
+            },
+            reason: 'Email delivery exhausted configured attempts and moved to DEAD_LETTER',
+          },
+          tx
+        );
+      }
+
+      if (next.state === NotificationDeliveryStateEnum.FAILED) {
+        const nextAttempt = params.attemptCount + 1;
+        const steps = resolveNotificationDeliveryConfig(this.config).emailBackoffMs;
+        const failedAt = new Date();
+        await tx.outboxEvent.create({
+          data: {
+            event_type: NOTIFICATION_EVENT,
+            payload: {
+              schema_version: 1,
+              kind: 'DELIVERY_RETRY',
+              automatic: true,
+              merchant_id: params.merchantId,
+              notification_id: params.notificationId,
+              delivery_id: params.deliveryId,
+              expected_attempt: nextAttempt,
+              provider_submission_id: buildProviderSubmissionId(params.notificationId, nextAttempt),
+              occurred_at: failedAt.toISOString(),
+            },
+            correlation_id: params.correlationId,
+            idempotency_key: buildDeliveryRetryOutboxKey({
+              merchantId: params.merchantId,
+              deliveryId: params.deliveryId,
+              attempt: nextAttempt,
+              automatic: true,
+            }),
+            status: OutboxStatusEnum.PENDING,
+            // The last configured step repeats.
+            scheduled_at: new Date(
+              failedAt.getTime() + steps[Math.min(params.attemptCount, steps.length) - 1]
+            ),
+          },
+        });
+      }
+      return next.state;
     });
-
-    // Recovery may already have moved a late result to UNKNOWN: do not audit a change that did not happen.
-    if (changed && params.exhaustedOnFail) {
-      await this.recordAudit(params.merchantId, {
-        action: 'NOTIFICATION_EMAIL_DEAD_LETTERED',
-        entityId: params.notificationId,
-        newValue: {
-          delivery_id: params.deliveryId,
-          channel: 'email',
-          attempts: params.attemptCount,
-          last_error_code: errorCode,
-          recipient_email_masked: maskNotificationEmail(params.recipientEmail),
-          correlation_id: params.correlationId,
-        },
-        reason: 'Email delivery exhausted configured attempts and moved to DEAD_LETTER',
-      });
-    }
-
-    return nextState;
   }
 
   /**

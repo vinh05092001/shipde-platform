@@ -1717,6 +1717,8 @@ export interface NotificationDeliveryRetryEnvelope {
   expected_attempt: number;
   provider_submission_id: string;
   occurred_at: string;
+  /** Set only by the worker's own retry of a FAILED row; absent on an operator release. */
+  automatic?: true;
 }
 
 export function isDeliveryRetryEnvelope(raw: unknown): raw is NotificationDeliveryRetryEnvelope {
@@ -1735,16 +1737,23 @@ export function isDeliveryRetryEnvelope(raw: unknown): raw is NotificationDelive
     Number.isSafeInteger(obj.expected_attempt) &&
     obj.expected_attempt >= 1 &&
     typeof obj.provider_submission_id === 'string' &&
-    obj.provider_submission_id.length > 0
+    obj.provider_submission_id.length > 0 &&
+    (obj.automatic === undefined || obj.automatic === true)
   );
 }
 
+/**
+ * Automatic retries use their own keys. An operator can release the same attempt number after an
+ * automatic retry was lost, and must never reuse that retry's finished outbox row.
+ */
 export function buildDeliveryRetryOutboxKey(params: {
   merchantId: string;
   deliveryId: string;
   attempt: number;
+  automatic?: boolean;
 }): string {
-  return `com09:outbox:${params.merchantId}:delivery-retry:${params.deliveryId}:${params.attempt}`;
+  const key = `com09:outbox:${params.merchantId}:delivery-retry:${params.deliveryId}:${params.attempt}`;
+  return params.automatic ? `${key}:auto` : key;
 }
 
 /**

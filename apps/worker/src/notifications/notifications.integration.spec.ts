@@ -349,6 +349,7 @@ test('FEAT-COM-09 Slice A Worker Integration: D3/D4/D5/D6 processor, email state
       merchantId: m2.id,
       deliveryId: failedRow.id,
       attempt: 2,
+      automatic: true,
     });
     const autoRetry = () =>
       prisma.outboxEvent.findUniqueOrThrow({ where: { idempotency_key: autoRetryKey } });
@@ -505,6 +506,185 @@ test('FEAT-COM-09 Slice A Worker Integration: D3/D4/D5/D6 processor, email state
       await liveQueue.close().catch(() => {});
       await prisma.outboxEvent.deleteMany({ where: { id: { in: [liveRow.id, lostRow.id] } } });
     }
+
+    // 4c. TEST-COM-09-10: a late result never changes, or is audited as changing, a recovered row
+    const failOnce = async (incidentId: string) => {
+      controlledTransport.mode = 'FAILED';
+      await processor.processEnvelope(
+        // A protected event, so its dispatch outcomes are audited too
+        buildFixtureNotificationEnvelope('EVT-COM-09-05', {
+          merchantId: m2.id,
+          sourceId: incidentId,
+        }),
+        `corr-${incidentId}`
+      );
+      const row = await prisma.notificationChannelDelivery.findFirstOrThrow({
+        where: {
+          channel: NotificationChannelEnum.EMAIL,
+          state: NotificationDeliveryStateEnum.FAILED,
+          notification: { merchant_id: m2.id },
+        },
+        orderBy: { created_at: 'desc' },
+      });
+      const retry = await prisma.outboxEvent.findUniqueOrThrow({
+        where: {
+          idempotency_key: buildDeliveryRetryOutboxKey({
+            merchantId: m2.id,
+            deliveryId: row.id,
+            attempt: 2,
+            automatic: true,
+          }),
+        },
+      });
+      return { row, retry };
+    };
+    const readDelivery = (id: string) =>
+      prisma.notificationChannelDelivery.findUniqueOrThrow({ where: { id } });
+    const auditsFor = (notificationId: string) =>
+      prisma.auditLog.findMany({
+        where: { merchant_id: m2.id, entity_id: notificationId },
+        orderBy: { created_at: 'asc' },
+      });
+    for (const [label, operatorReleased] of [
+      ['recovered', false],
+      ['released', true],
+    ] as const) {
+      const { row, retry } = await failOnce(`inc-late-${label}`);
+      const auditsBefore = (await auditsFor(row.notification_id)).length;
+      let stateDuringSend: NotificationDeliveryStateEnum | null = null;
+      const lateProcessor = new NotificationProcessor(prisma, config, {
+        send: async ({ submissionId }) => {
+          // While the provider is still working, recovery gives up on this attempt.
+          await prisma.notificationChannelDelivery.update({
+            where: { id: row.id },
+            data: { updated_at: new Date(Date.now() - 120_000) },
+          });
+          await processor.recoverStaleInFlightDeliveries();
+          stateDuringSend = (await readDelivery(row.id)).state;
+          if (operatorReleased) {
+            await prisma.notificationChannelDelivery.update({
+              where: { id: row.id },
+              data: {
+                state: NotificationDeliveryStateEnum.PENDING,
+                attempts: 3,
+                provider_submission_id: buildProviderSubmissionId(row.notification_id, 3),
+              },
+            });
+          }
+          return { outcome: 'SENT', providerMessageId: `late-${submissionId}` };
+        },
+      });
+      await lateProcessor.processEnvelope(retry.payload, `corr-late-${label}`);
+      assert.equal(stateDuringSend, NotificationDeliveryStateEnum.UNKNOWN);
+      const after = await readDelivery(row.id);
+      const attempt = operatorReleased ? 3 : 2;
+      assert.deepEqual(
+        [after.state, after.attempts, after.provider_submission_id, after.provider_message_id],
+        [
+          operatorReleased
+            ? NotificationDeliveryStateEnum.PENDING
+            : NotificationDeliveryStateEnum.UNKNOWN,
+          attempt,
+          buildProviderSubmissionId(row.notification_id, attempt),
+          null,
+        ]
+      );
+      const lateAudits = (await auditsFor(row.notification_id)).slice(auditsBefore);
+      assert.deepEqual(
+        lateAudits.map((audit) => audit.action),
+        ['NOTIFICATION_EMAIL_LATE_RESULT_NOT_SAVED']
+      );
+      const lateValue = lateAudits[0].new_value as Record<string, unknown>;
+      assert.equal(lateValue.committed, false);
+      assert.equal(
+        lateValue.provider_submission_id,
+        buildProviderSubmissionId(row.notification_id, 2)
+      );
+      await prisma.outboxEvent.delete({ where: { id: retry.id } });
+    }
+
+    // 4d. TEST-COM-09-10: an unsent retry that can no longer run becomes a recoverable DEAD_LETTER row
+    const exhaustRetry = async (id: string) => {
+      await prisma.outboxEvent.update({
+        where: { id },
+        data: {
+          status: OutboxStatusEnum.PROCESSING,
+          attempts: 2,
+          scheduled_at: new Date(Date.now() - 120_000),
+        },
+      });
+      const lostJobDispatcher = new OutboxDispatcher(config, prisma);
+      (lostJobDispatcher as any).notificationQueue = { getJobState: async () => 'unknown' };
+      await lostJobDispatcher.recoverStaleNotificationProcessing();
+      assert.equal((await readRow(id)).status, OutboxStatusEnum.FAILED);
+    };
+    const lost = await failOnce('inc-lost-retry');
+    controlledTransport.calls.length = 0;
+    await exhaustRetry(lost.retry.id);
+    const deadLettered = await readDelivery(lost.row.id);
+    assert.deepEqual(
+      [deadLettered.state, deadLettered.attempts, deadLettered.provider_submission_id],
+      [NotificationDeliveryStateEnum.DEAD_LETTER, 1, lost.row.provider_submission_id]
+    );
+    assert.equal(deadLettered.last_error_code, 'RETRY_JOB_EXHAUSTED');
+    assert.equal(
+      (await auditsFor(lost.row.notification_id)).filter(
+        (audit) => audit.action === 'NOTIFICATION_EMAIL_DEAD_LETTERED'
+      ).length,
+      1
+    );
+    // The real API lists it, and the release commits its own live retry row.
+    const lostRelease = runHttpLeg({
+      merchantId: m2.id,
+      ownerUserId: ownerM2.id,
+      deliveryId: lost.row.id,
+      expectedAttempt: 1,
+      expectedSubmissionId: lost.row.provider_submission_id,
+      idempotencyKey: `idem-lost-${suffix}`,
+    });
+    assert.equal(lostRelease.listedState, 'DEAD_LETTER');
+    assert.equal(lostRelease.releaseStatus, 200, JSON.stringify(lostRelease.release));
+    const operatorRetry = await prisma.outboxEvent.findUniqueOrThrow({
+      where: {
+        idempotency_key: buildDeliveryRetryOutboxKey({
+          merchantId: m2.id,
+          deliveryId: lost.row.id,
+          attempt: 2,
+        }),
+      },
+    });
+    assert.equal(operatorRetry.status, OutboxStatusEnum.PENDING);
+    // The old automatic event can neither send nor dead-letter the row the operator released.
+    await processor.processEnvelope(lost.retry.payload, 'corr-stale-auto');
+    await exhaustRetry(lost.retry.id);
+    assert.equal((await readDelivery(lost.row.id)).state, NotificationDeliveryStateEnum.PENDING);
+    assert.equal(controlledTransport.calls.length, 0);
+    // A released row whose own retry job is lost stays recoverable too.
+    await exhaustRetry(operatorRetry.id);
+    const releasedLost = await readDelivery(lost.row.id);
+    assert.deepEqual(
+      [releasedLost.state, releasedLost.attempts],
+      [NotificationDeliveryStateEnum.DEAD_LETTER, 2]
+    );
+    await prisma.outboxEvent.deleteMany({
+      where: { id: { in: [lost.retry.id, operatorRetry.id] } },
+    });
+
+    // The cap is checked again when the retry runs: a lowered cap stops it before any send.
+    const capped = await failOnce('inc-lower-cap');
+    controlledTransport.calls.length = 0;
+    await new NotificationProcessor(
+      prisma,
+      { ...config, NOTIFICATION_EMAIL_MAX_ATTEMPTS: 1 },
+      controlledTransport
+    ).processEnvelope(capped.retry.payload, 'corr-lower-cap');
+    const cappedRow = await readDelivery(capped.row.id);
+    assert.equal(controlledTransport.calls.length, 0);
+    assert.deepEqual(
+      [cappedRow.state, cappedRow.attempts, cappedRow.provider_submission_id],
+      [NotificationDeliveryStateEnum.DEAD_LETTER, 1, capped.row.provider_submission_id]
+    );
+    await prisma.outboxEvent.delete({ where: { id: capped.retry.id } });
 
     // 5. TEST-COM-09-11: Resolution envelope marks matching active notice RESOLVED idempotently
     const resolveRes = await processor.processEnvelope(
