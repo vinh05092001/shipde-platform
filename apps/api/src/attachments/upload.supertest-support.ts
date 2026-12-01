@@ -71,9 +71,18 @@ export async function withUpload(
       : undefined);
   if (!databaseUrl) throw Error('Inject DATABASE_URL for the attachment integration database.');
   // Config validation and PrismaService read the URL from the environment, so bind it there
-  // before anything is imported or constructed, and restore the caller's value afterwards.
+  // before anything is imported or constructed, and restore the caller's value whatever happens.
   const inheritedUrl = process.env.DATABASE_URL;
   process.env.DATABASE_URL = databaseUrl;
+  try {
+    await runFixture(databaseUrl, run);
+  } finally {
+    if (inheritedUrl === undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = inheritedUrl;
+  }
+}
+
+async function runFixture(databaseUrl: string, run: (fixture: Fixture) => Promise<void>) {
   // Load the application and Prisma only after verifying the runner supplied the URL.
   const { AppModule } = await import('../app.module');
   const { AttachmentsModule } = await import('./attachments.module');
@@ -197,8 +206,6 @@ export async function withUpload(
         assert.equal(await db.auditLog.count({ where: tenants }), 0);
       } finally {
         await app.close();
-        if (inheritedUrl === undefined) delete process.env.DATABASE_URL;
-        else process.env.DATABASE_URL = inheritedUrl;
       }
     }
   }
