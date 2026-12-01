@@ -852,7 +852,7 @@ export type {
   ImportDetailResponse,
   ListImportsResponse,
   ListImportRowsResponse,
-} from './imports';
+} from './imports.js';
 
 // --- Shared Bulk Actions Framework (FEAT-COM-03) ---
 export const BulkEntityType = {
