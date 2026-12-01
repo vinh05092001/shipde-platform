@@ -1,4 +1,4 @@
-import { Injectable, Inject, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
+import { Injectable, Inject, Optional, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import { Queue } from 'bullmq';
 import { PrismaService } from '../prisma/prisma.service';
 import {
@@ -12,26 +12,42 @@ import {
   injectTraceContext,
 } from '@shipde/config';
 import { APP_CONFIG } from '../config.token';
-import { SMOKE_QUEUE_NAME, QUEUE_SMOKE_EVENT_TYPE } from '@shipde/contracts';
-import { OutboxStatusEnum, OutboxEvent } from '@prisma/client';
+import {
+  SMOKE_QUEUE_NAME,
+  QUEUE_SMOKE_EVENT_TYPE,
+  NOTIFICATION_QUEUE_NAME,
+  NOTIFICATION_EVENT,
+  isDeliveryRetryEnvelope,
+} from '@shipde/contracts';
+import { OutboxStatusEnum, OutboxEvent, Prisma } from '@prisma/client';
 import { SmokeJobData } from '../queue/smoke.worker';
+import { NotificationJobData } from '../notifications/notifications.worker';
+import { NotificationProcessor } from '../notifications/notification.processor';
+import { deadLetterUnsentRetry } from '../notifications/notification-email.retry';
+
+// BullMQ 5 forbids ':' in custom jobId; keep full colon-delimited idempotencyKey in DB & job payload,
+// and use deterministic colon-free UUID + attempt generation for BullMQ jobId dedupe.
+const notificationJobId = (event: Pick<OutboxEvent, 'id' | 'attempts'>) =>
+  `notif-${event.id}-del-${event.attempts}`;
 
 @Injectable()
 export class OutboxDispatcher implements OnModuleInit, OnModuleDestroy {
   private queue: Queue<SmokeJobData> | null = null;
+  private notificationQueue: Queue<NotificationJobData> | null = null;
   private pollInterval: NodeJS.Timeout | null = null;
   private isTickRunning = false;
   private readonly config: AppConfig;
 
   constructor(
     @Inject(APP_CONFIG) config: AppConfig,
-    private readonly prisma: PrismaService
+    private readonly prisma: PrismaService,
+    @Optional() private readonly notificationProcessor?: NotificationProcessor
   ) {
     this.config = config;
   }
 
   async onModuleInit(): Promise<void> {
-    this.queue = new Queue<SmokeJobData>(SMOKE_QUEUE_NAME, {
+    const queueOpts = {
       connection: {
         host: this.config.REDIS_HOST,
         port: this.config.REDIS_PORT,
@@ -46,7 +62,9 @@ export class OutboxDispatcher implements OnModuleInit, OnModuleDestroy {
         removeOnComplete: false,
         removeOnFail: false,
       },
-    });
+    };
+    this.queue = new Queue<SmokeJobData>(SMOKE_QUEUE_NAME, queueOpts);
+    this.notificationQueue = new Queue<NotificationJobData>(NOTIFICATION_QUEUE_NAME, queueOpts);
 
     // Serialize interval ticks to prevent overlapping execution (Finding 5)
     // eslint-disable-next-line @typescript-eslint/no-misused-promises -- known debt, see docs/ai-factory/performance-baseline.json
@@ -57,7 +75,9 @@ export class OutboxDispatcher implements OnModuleInit, OnModuleDestroy {
       this.isTickRunning = true;
       try {
         await this.dispatchPending();
+        await this.dispatchPendingNotifications();
         await this.recoverStaleProcessing();
+        await this.recoverStaleNotificationProcessing();
       } catch {
         // Errors logged internally in dispatchPending / recoverStaleProcessing
       } finally {
@@ -257,6 +277,167 @@ export class OutboxDispatcher implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
+   * FEAT-COM-09: Dedicated NOTIFICATION_EVENT outbox dispatch preserving smoke dispatcher isolation.
+   */
+  async dispatchPendingNotifications(limit = 10): Promise<{ dispatched: number; failed: number }> {
+    if (!this.notificationQueue) {
+      return { dispatched: 0, failed: 0 };
+    }
+    const now = new Date();
+    const pendingEvents = await this.prisma.outboxEvent.findMany({
+      where: {
+        event_type: NOTIFICATION_EVENT,
+        status: OutboxStatusEnum.PENDING,
+        scheduled_at: { lte: now },
+      },
+      take: limit,
+      orderBy: { scheduled_at: 'asc' },
+    });
+
+    let dispatched = 0;
+    let failed = 0;
+
+    for (const event of pendingEvents) {
+      const correlationId = normalizeCorrelationId(event.correlation_id);
+      try {
+        const claimResult = await this.prisma.outboxEvent.updateMany({
+          // Same attempt and still due: the row may have been rescheduled since it was selected.
+          where: {
+            id: event.id,
+            status: OutboxStatusEnum.PENDING,
+            attempts: event.attempts,
+            scheduled_at: { lte: now },
+          },
+          data: { status: OutboxStatusEnum.PROCESSING, scheduled_at: new Date() },
+        });
+        if (claimResult.count === 0) continue;
+
+        const payloadObj = event.payload as Record<string, unknown>;
+        const attemptJobId = notificationJobId(event);
+        const traceCarrier: Record<string, string> = {};
+        injectTraceContext(traceCarrier);
+
+        await this.notificationQueue.add(
+          'notification-job',
+          {
+            outboxId: event.id,
+            attempt: event.attempts,
+            correlationId,
+            eventType: NOTIFICATION_EVENT,
+            payload: payloadObj,
+            idempotencyKey: event.idempotency_key || undefined,
+            traceContext: traceCarrier,
+          },
+          { jobId: attemptJobId }
+        );
+        dispatched++;
+      } catch (err: unknown) {
+        failed++;
+        // Redis may have accepted the job without confirming it. Keep this attempt: stale recovery
+        // looks the job up and charges the attempt only when the job is missing or finished.
+        await this.prisma.outboxEvent.updateMany({
+          where: { id: event.id, status: OutboxStatusEnum.PROCESSING, attempts: event.attempts },
+          data: { last_error: sanitizeErrorMessage(err) },
+        });
+      }
+    }
+
+    return { dispatched, failed };
+  }
+
+  /**
+   * Saves a notification outbox row's failed pass. When the row is out of attempts and is a delivery
+   * retry, the email it could not send moves to DEAD_LETTER in the same transaction.
+   */
+  private async finishNotificationAttempt(
+    event: OutboxEvent,
+    where: Prisma.OutboxEventWhereInput,
+    data: Prisma.OutboxEventUpdateManyMutationInput
+  ): Promise<number> {
+    return this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.outboxEvent.updateMany({ where, data });
+      const payload: unknown = event.payload;
+      if (
+        count > 0 &&
+        data.status === OutboxStatusEnum.FAILED &&
+        isDeliveryRetryEnvelope(payload)
+      ) {
+        await deadLetterUnsentRetry(
+          tx,
+          payload,
+          'RETRY_JOB_EXHAUSTED',
+          normalizeCorrelationId(event.correlation_id)
+        );
+      }
+      return count;
+    });
+  }
+
+  /**
+   * Returns claimed notification events to PENDING, but only when their job is lost or finished.
+   * BullMQ renews the lock of a running job and requeues a crashed worker's job, so a job that is
+   * still queued or running keeps its outbox attempts however long it takes.
+   */
+  async recoverStaleNotificationProcessing(
+    olderThanMs = 60000
+  ): Promise<{ recovered: number; failed: number }> {
+    const cutoff = new Date(Date.now() - olderThanMs);
+    const staleEvents = await this.prisma.outboxEvent.findMany({
+      where: {
+        event_type: NOTIFICATION_EVENT,
+        status: OutboxStatusEnum.PROCESSING,
+        scheduled_at: { lte: cutoff },
+      },
+    });
+
+    let recovered = 0;
+    let failed = 0;
+    for (const event of staleEvents) {
+      // No queue or a failed lookup proves nothing about the job; check again on a later pass.
+      if (!this.notificationQueue) continue;
+      let jobState: string;
+      try {
+        jobState = await this.notificationQueue.getJobState(notificationJobId(event));
+      } catch {
+        continue;
+      }
+      if (!['completed', 'failed', 'unknown'].includes(jobState)) continue;
+      const nextAttempts = event.attempts + 1;
+      const isExhausted = nextAttempts >= 3;
+      const updatedCount = await this.finishNotificationAttempt(
+        event,
+        {
+          id: event.id,
+          status: OutboxStatusEnum.PROCESSING,
+          scheduled_at: event.scheduled_at,
+          attempts: event.attempts,
+        },
+        {
+          status: isExhausted ? OutboxStatusEnum.FAILED : OutboxStatusEnum.PENDING,
+          attempts: nextAttempts,
+          last_error: isExhausted
+            ? event.last_error || 'Exhausted processing attempts'
+            : 'Recovered from stale notification processing state',
+          scheduled_at: isExhausted
+            ? new Date()
+            : new Date(Date.now() + Math.min(1000 * Math.pow(2, nextAttempts), 30000)),
+        }
+      );
+      if (updatedCount > 0) {
+        if (isExhausted) failed++;
+        else recovered++;
+      }
+    }
+
+    // FEAT-COM-09 D5: Single canonical caller for recovering stranded IN_FLIGHT email attempts to UNKNOWN
+    if (this.notificationProcessor) {
+      await this.notificationProcessor.recoverStaleInFlightDeliveries(olderThanMs);
+    }
+
+    return { recovered, failed };
+  }
+
+  /**
    * Manually resets a FAILED outbox event back to PENDING.
    * Uses an atomic conditional FAILED-to-PENDING claim to prevent republishing completed events (Finding 1).
    * Uses exact match or delimited prefix cleanup to avoid prefix collisions (Finding 4).
@@ -335,6 +516,10 @@ export class OutboxDispatcher implements OnModuleInit, OnModuleDestroy {
     if (this.queue) {
       await this.queue.close();
       this.queue = null;
+    }
+    if (this.notificationQueue) {
+      await this.notificationQueue.close();
+      this.notificationQueue = null;
     }
   }
 }
