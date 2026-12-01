@@ -9,32 +9,38 @@ keeps it off.
 
 Vinh authorized continuous engineering on 2026-12-01. Claude and Codex may
 choose approved backlog items, decide routine implementation scope and merge
-PRs under the checks below. This decision updates D4 and D5 and takes
-precedence over per-PR merge sign-off requirements for Ship Dễ engineering.
-The existing author and reviewer tier requirements still apply.
+L1–L3 PRs under the checks below. For those tiers this replaces the prior
+per-PR operator merge step. The existing author and reviewer tiers still
+apply. L4 sign-off remains in the binding role rules pending a coordinated
+update of those rules.
 
 - Assign independent items to separate worktrees. Keep an exclusive claim
   for each item and each writer profile across runner instances. Serialize
-  Docker and database gates on the 16 GB host.
-- Select a verified profile with confirmed account authorization and available
-  quota. Respect provider terms and cooldowns. A quota-blocked attempt must
-  finish with its actual writer and outcome recorded. Start a replacement
-  attempt after the earlier writer has stopped, when provider rules permit
-  the route. Preserve the actual adapter, profile and model for review.
+  Docker and database gates on the 16 GB host. Parallel mode requires a
+  reviewed and merged runner, proven account isolation, and gate recovery.
+- Admit a verified profile with confirmed account authorization. Preserve
+  the pinned profile, writer family and actual model. Record
+  `BLOCKED_QUOTA` and a provider-confirmed retry time when available.
+  Automatic same-provider account selection or fallback stays disabled
+  while provider permission for that use is unverified.
 - Merge after a reviewer from a different model family gives PASS for the
   exact head and required CI succeeds for that head and applicable base.
-  Use an exact-head condition when submitting the merge. Repeat affected
-  checks when the head changes.
+  Use an exact-head condition when submitting the merge. A new head requires
+  a new exact-head review and applicable CI. A cancelled, skipped or missing
+  required check does not qualify.
 - Resume the eligible backlog after recording the actual result. AGY 08
   reports progress. A blocked item leaves unrelated eligible items available.
 - Windows AGY uses the existing Task Scheduler lane on Windows 10 with
   `--mode accept-edits` and without `--sandbox`. The accepted stop check is a
   matching worker receipt followed by Scheduler Ready, with gumac trusted.
-  Use profiles verified on a provider-supported route.
+  The worker can write the receipt. Use profiles verified on a
+  provider-supported route.
 
-Release to production and product requirements outside the approved backlog
-retain their existing ownership. A runner capability becomes available once
-its implementation is verified.
+Release to production, protected gate changes and product requirements
+outside the approved backlog retain their existing ownership. Changes to
+`.github/`, gate configs, scan allowlists or baselines require explicit scope
+approval. A runner capability becomes available once its implementation is
+verified.
 
 ## What the factory may do on its own
 
@@ -57,20 +63,20 @@ its implementation is verified.
 
 ## Decisions D1–D12
 
-| ID  | Decision                                                                                                                                                                                                                                                                                                                                 |
-| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| D1  | `feat/mini-ai-factory-v1` may be pushed and its PR opened, though it changes `.github/`, ESLint config and `pnpm-lock.yaml`. It merges only with GitHub CI fully green; `Factory protected paths` becomes a required check on `main`; bot approvals do not count.                                                                        |
-| D2  | `scripts/ai/prepush-check.mjs` keeps `stdio: 'ignore'` so gate output cannot leak credentials. Diagnosis uses structured, redacted receipts.                                                                                                                                                                                             |
-| D3  | Work queue: GitHub Issues labelled `factory:ready`. Morning report: one standing issue "Factory Report", plus a short note through AGY 08.                                                                                                                                                                                               |
-| D4  | Choose quota-eligible, independently authorized profiles under the standing engineering authorization. Never proxy OAuth or switch profiles to evade provider limits. A provider limit records the attempt as `BLOCKED_QUOTA`; an eligible replacement follows the standing rule. AGY requires a route Google supports for scripted use. |
-| D5  | Merge under the standing engineering authorization after exact-head cross-family PASS and required green CI.                                                                                                                                                                                                                             |
-| D6  | L3 and L4 use the highest model tier available. A vision model's judgement of UI is advisory and is never a gate.                                                                                                                                                                                                                        |
-| D7  | `tools/ai-dashboard` and `tools/controller-eval` retire with `tools/ai-brain` in Goal 4. A new view reads `.factory/telemetry.jsonl` directly.                                                                                                                                                                                           |
-| D8  | `pg_amcheck` may run on the dev database (report first if an extension is missing; no DDL without asking), and a backup/restore drill runs on a disposable instance.                                                                                                                                                                     |
-| D9  | One-time permission to register a background Task Scheduler task for a low-privilege user, in the logon mode that is verified to run while the machine is locked.                                                                                                                                                                        |
-| D10 | Close the 35 candidate PRs by the verified ID+SHA manifest. Keep `#670` and the 11 PRs awaiting the operator. No bulk deletion of the 134 refs.                                                                                                                                                                                          |
-| D11 | At least 80% of runs and time go to product work, at most 20% to AI infrastructure.                                                                                                                                                                                                                                                      |
-| D12 | JEV leaves the main path: it does not block or choose models. It may run in shadow for an A/B comparison in Goal 2, before removal in Goal 4.                                                                                                                                                                                            |
+| ID  | Decision                                                                                                                                                                                                                                                                                                                                                                                                    |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| D1  | `feat/mini-ai-factory-v1` may be pushed and its PR opened, though it changes `.github/`, ESLint config and `pnpm-lock.yaml`. It merges only with GitHub CI fully green; `Factory protected paths` becomes a required check on `main`; bot approvals do not count.                                                                                                                                           |
+| D2  | `scripts/ai/prepush-check.mjs` keeps `stdio: 'ignore'` so gate output cannot leak credentials. Diagnosis uses structured, redacted receipts.                                                                                                                                                                                                                                                                |
+| D3  | Work queue: GitHub Issues labelled `factory:ready`. Morning report: one standing issue "Factory Report", plus a short note through AGY 08.                                                                                                                                                                                                                                                                  |
+| D4  | One pinned profile per Work Item (agy01–agy07, agy09, agy10, codex-1–codex-5). agy08 coordinates and is never a worker. No OAuth proxy or switching accounts to evade provider limits. A limit stops the item as `BLOCKED_QUOTA` with retry time `UNKNOWN` unless the provider states it. Take another approved item on an eligible route. Confirm the Google-supported scripted route before an AGY pilot. |
+| D5  | Merge L1–L3 under the standing authorization after exact-head cross-family PASS and required green CI. L4 and production retain their explicit sign-off rules. Changes to `.github/`, gate configs, scan allowlists or baselines retain their scope approval requirements.                                                                                                                                  |
+| D6  | L3 and L4 use the highest model tier available. A vision model's judgement of UI is advisory and is never a gate.                                                                                                                                                                                                                                                                                           |
+| D7  | `tools/ai-dashboard` and `tools/controller-eval` retire with `tools/ai-brain` in Goal 4. A new view reads `.factory/telemetry.jsonl` directly.                                                                                                                                                                                                                                                              |
+| D8  | `pg_amcheck` may run on the dev database (report first if an extension is missing; no DDL without asking), and a backup/restore drill runs on a disposable instance.                                                                                                                                                                                                                                        |
+| D9  | One-time permission to register a background Task Scheduler task for a low-privilege user, in the logon mode that is verified to run while the machine is locked.                                                                                                                                                                                                                                           |
+| D10 | Close the 35 candidate PRs by the verified ID+SHA manifest. Keep `#670` and the 11 PRs awaiting the operator. No bulk deletion of the 134 refs.                                                                                                                                                                                                                                                             |
+| D11 | At least 80% of runs and time go to product work, at most 20% to AI infrastructure.                                                                                                                                                                                                                                                                                                                         |
+| D12 | JEV leaves the main path: it does not block or choose models. It may run in shadow for an A/B comparison in Goal 2, before removal in Goal 4.                                                                                                                                                                                                                                                               |
 
 ## Model choice and identity
 
@@ -95,8 +101,8 @@ are built in G2.1.
 | --------------------------------------------- | --------------------------------------------------------------------------------------------- |
 | L1                                            | Required CI and independent cross-family PASS for the exact head under D5.                    |
 | L2                                            | Required CI and independent cross-family PASS for the exact head under D5.                    |
-| L3 (migration, webhook, job, multi-table)     | High-tier author and high-tier cross-family review (`AGENTS.md`), then the normal merge rule. |
-| L4 (money, auth, RBAC, tenant, gate/security) | Strongest cross-family pair, exact-head PASS and required green CI under D5.                  |
+| L3 (migration, webhook, job, multi-table)     | High-tier author and high-tier exact-head cross-family PASS, then required green CI under D5. |
+| L4 (money, auth, RBAC, tenant, gate/security) | As L3 with the strongest cross-family pair and explicit human sign-off (`AGENTS.md`).         |
 | Release to production                         | The operator.                                                                                 |
 | Product decision not in the spec              | The operator. The item stops as `BLOCKED_DECISION`.                                           |
 
