@@ -79,7 +79,7 @@ If more than one implementation Pull Request is open during bootstrap or recover
 
 ### 6. Human merge, governed auto-merge and workspace sync
 
-The human merges only when CI is green, every acceptance row has evidence, Codex returns `PASS`, review conversations are resolved and residual limitations are explicitly accepted.
+The human or a delegated Claude or Codex merge operator follows the [binding role rules](AGENT-CONTRACT-DETAILS.md#role-separation). Merge requires green required CI, acceptance evidence, independent cross-family PASS on the exact head, resolved review conversations and expressly accepted residual limitations.
 
 Under `TASK-AI-13` (`HUMAN-DECISION-ORCHESTRATOR-CORE-PRIORITY-2026-09-08`), the supervisor supports deterministic exact-HEAD auto-merge after `READY_FOR_HUMAN_MERGE`. The controller performs single-snapshot preflight (exact 40-character commit OID, required GitHub Actions `SUCCESS` checks, trusted `chatgpt-codex-connector[bot]` terminal `PASS`, zero unresolved threads, mergeable status, push permission), persists a crash-safe `MERGE_INTENT_PERSISTED` checkpoint, and executes one GraphQL `mergePullRequest` mutation with `expectedHeadOid`.
 

@@ -44,6 +44,19 @@ Claude route is possible. Using another OpenAI account to get around the limit r
 outside D4. Selection and fallback stay manual and subject to provider terms. Preserve
 independent review against the family that actually wrote the change.
 
+## 2026-12-01 (+07) · Standing L4 merge sign-off
+
+Source is Claude's intercom relay `1796141501076-b30564` of Vinh's direct reply.
+
+> sau này bạn và codex pool toàn quyền merge
+
+Recorded: Claude and Codex can merge eligible L1–L4 PRs after an independent cross-family
+PASS on the exact head and green required CI for that head and applicable base. The
+strongest cross-family pair remains required for L4. This supplies the standing
+operator sign-off for the merge. Protected gate changes, `.github/`, scan allowlists,
+baselines and production release retain their separate approvals. The deterministic
+controller's existing preflight stays in force.
+
 ## 2026-11-29 06:25 (+07) · Codex account pool
 
 Source: relayed by AGY 08 over intercom (message `1795908350050-d66871`).
