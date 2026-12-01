@@ -1342,6 +1342,38 @@ test('writerProfile is restricted to a single named native Codex home', () => {
   assert.equal(buildEnv({ CODEX_HOME: 'host' }, { Codex_Home: 'extra' }).CODEX_HOME, undefined);
 });
 
+for (const profile of [undefined, 'codex-1']) {
+  test(`Codex requires an explicit pool writerProfile (writer.profile=${profile})`, async (t) => {
+    const repo = makeRepo();
+    const slotRoot = newSlotRoot();
+    t.after(() => {
+      fs.rmSync(repo.dir, { recursive: true, force: true });
+      fs.rmSync(slotRoot, { recursive: true, force: true });
+    });
+
+    let launches = 0;
+    const { result, telemetry } = await run(
+      'good',
+      { writer: { adapter: 'codex', profile }, ...once },
+      {
+        repo,
+        slotRoot,
+        adapters: { codex: adapters('good').fake },
+        runProcess: () => {
+          launches++;
+          return { launched: false, stoppedVerified: true, exitCode: null };
+        },
+      }
+    );
+    assert.equal(launches, 0);
+    assert.equal(result.status, Status.BLOCKED_INVALID);
+    assert.match(result.reasons.join(' '), /writerProfile/);
+    assert.deepEqual(telemetry, []);
+    assert.equal(fs.existsSync(path.join(repo.dir, '.factory')), false);
+    assert.deepEqual(fs.readdirSync(slotRoot), []);
+  });
+}
+
 test('a missing or unverified profile blocks without dispatching or repairing permissions', async () => {
   const { dir, baseSha } = makeRepo();
   const root = path.join(os.tmpdir(), 'missing-' + path.basename(dir));

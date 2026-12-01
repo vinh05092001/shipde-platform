@@ -223,6 +223,11 @@ function admitItem(repoRoot, item, adapters, catalog, modelTiers) {
         `risk ${item.risk} needs a top-tier writer; ${item.writer.adapter} is ${adapter.tier ?? 'untiered'}`,
       ],
     };
+  if (item.writer.adapter === 'codex' && !item.writerProfile)
+    return {
+      status: Status.BLOCKED_INVALID,
+      reasons: ['Codex requires an explicit writerProfile (codex-1 through codex-5)'],
+    };
   const problem = adapter.launcher ? launcherProblem(adapter, item) : null;
   if (problem) return { status: Status.BLOCKED_INVALID, reasons: [problem] };
   // A launcher builds its own command line, so there is no argv to plan.
@@ -409,8 +414,8 @@ export async function runItem({
       };
       const launchHooks = (phase) => ({
         onLaunch: (launch) => {
-          lastLaunch = { ...launch, phase };
           persist({ phase, launch });
+          lastLaunch = { ...launch, phase };
         },
         onSpawn: ({ hostPid }) => {
           lastLaunch = { ...lastLaunch, hostPid };
@@ -550,10 +555,23 @@ export async function runItem({
         });
         break;
       }
-      if (adapter.launcher) {
+      if (adapter.launcher && !w.launched) {
         // The launcher refused before the start. A repair round cannot fix that.
         const status = w.deadlinePassed ? Status.BLOCKED_DEADLINE : Status.BLOCKED_ISOLATION;
         result = { status, failures: ['AGY launcher: ' + w.error] };
+        appendJsonl(telemetryFile, {
+          ...record,
+          roundWallMs: Date.now() - roundStarted,
+          status: result.status,
+        });
+        break;
+      }
+      if (adapter.launcher && w.claimKept) {
+        keepClaims = true;
+        result = {
+          status: Status.BLOCKED_ISOLATION,
+          failures: ['AGY stopped but its mailbox claim could not be released'],
+        };
         appendJsonl(telemetryFile, {
           ...record,
           roundWallMs: Date.now() - roundStarted,

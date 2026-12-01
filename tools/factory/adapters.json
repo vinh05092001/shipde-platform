@@ -19,8 +19,8 @@
     "usageParser": "json-usage"
   },
   "codex": {
-    "verified": false,
-    "note": "Not yet proven by a pilot run on Windows 10. No PreToolUse hook equivalent is assumed; the local gate is the boundary.",
+    "verified": true,
+    "note": "Windows 10 Pilot 4d reached VERIFIED_LOCAL on codex-1. The runner checks each profile before launch and applies the local gate.",
     "command": "codex",
     "args": [
       "exec",
@@ -42,7 +42,8 @@
   },
   "agy": {
     "verified": false,
-    "note": "Runs through tools/factory/adapters/agy-launcher.mjs as one agy01..agy07, agy09 or agy10 user via the scheduled task ShipDe-Factory-agyNN in the ShipDe task folder (deploy-agy-pool.ps1). The runner calls it through agy-writer.mjs and treats every requested start as not stopped. Stays unverified until the operator deploys it, a pilot passes and POLICY D4 is checked (AGY used through a route Google supports for scripted use).",
-    "launcher": "agy-pool"
+    "note": "Uses the assigned ShipDe-Factory-agyNN task. Stop confirmation requires a matching worker receipt and Task Scheduler Ready state. Verification requires a real pilot on a Google-supported route under POLICY D4.",
+    "launcher": "agy-pool",
+    "commitByRunner": true
   }
 }

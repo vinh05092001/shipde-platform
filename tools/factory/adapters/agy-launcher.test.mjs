@@ -59,6 +59,8 @@ function base(root, extra) {
     timeoutSec: 1,
     root,
     checkDirs: ready,
+    readTaskState: () => 'Ready',
+    onStop: () => {},
     now: () => clock,
     wait: async () => {
       clock += 1000;
@@ -68,14 +70,17 @@ function base(root, extra) {
   };
 }
 
-test('a matching result is the answer but never proof of a stop', async (t) => {
+test('a matching terminal receipt and a Ready task prove the stop', async (t) => {
   const { root, box, claim } = pilot(t);
   let seen;
   const { calls, schtasks } = fakeTask(box, (job, jobDir) => {
     seen = job;
     fs.writeFileSync(
       path.join(jobDir, 'out.json'),
-      JSON.stringify({ status: 'SUCCESS', token: 'sk-' + 'a'.repeat(30) })
+      JSON.stringify({
+        event: 'result',
+        result: { status: 'SUCCESS', token: 'sk-' + 'a'.repeat(30) },
+      })
     );
     reply()(job, jobDir);
   });
@@ -83,9 +88,10 @@ test('a matching result is the answer but never proof of a stop', async (t) => {
   assert.equal(r.launched, true);
   assert.equal(r.state, 'ok');
   assert.equal(r.exitCode, 0);
-  assert.equal(r.stoppedVerified, false);
-  assert.equal(r.claimKept, true);
-  assert.equal(fs.existsSync(claim), true);
+  assert.equal(r.error, undefined);
+  assert.equal(r.stoppedVerified, true);
+  assert.equal(r.claimKept, false);
+  assert.equal(fs.existsSync(claim), false);
   assert.match(r.jobId, /^[0-9a-f]{32}$/);
   assert.ok(!r.stdoutTail.includes('sk-aaaa'), 'secret-shaped text is redacted');
   assert.deepEqual(calls, [['/Run', '/TN', factoryTaskName('agy01')]]);
@@ -101,10 +107,10 @@ test('a matching result is the answer but never proof of a stop', async (t) => {
   ]);
 });
 
-test('no result frees the claim and a second launch overwrites nothing', async (t) => {
+test('an unproven stop keeps the claim and a second launch overwrites nothing', async (t) => {
   // A result for another job or attempt is not this job's answer.
   for (const [extra, state] of [
-    [{}, 'ok'],
+    [{ activeAfter: 1 }, 'ok'],
     [{ state: 'invalid' }, 'invalid'],
     [{ jobId: 'e'.repeat(32) }, 'no-result'],
     [{ attempt: 9 }, 'no-result'],
@@ -122,6 +128,21 @@ test('no result frees the claim and a second launch overwrites nothing', async (
     assert.deepEqual(again.calls, []);
     assert.deepEqual(fs.readdirSync(path.join(box, 'jobs')), [first.jobId]);
   }
+});
+
+test('a Ready task is required before launch and after the receipt', async (t) => {
+  const { root, box, claim } = pilot(t);
+  const { calls, schtasks } = fakeTask(box, reply());
+  const refused = await runAgyJob(base(root, { schtasks, readTaskState: () => null }));
+  assert.equal(refused.launched, false);
+  assert.deepEqual(calls, []);
+  assert.equal(fs.existsSync(claim), false);
+
+  const unknownStop = await runAgyJob(
+    base(root, { schtasks, readTaskState: () => (calls.length === 0 ? 'Ready' : 'Running') })
+  );
+  assert.equal(unknownStop.stoppedVerified, false);
+  assert.equal(fs.existsSync(claim), true);
 });
 
 test('no result ends the task, gives no output and keeps the claim', async (t) => {
@@ -157,6 +178,16 @@ test('a start error after the task took the job keeps that job and its claim', a
   assert.equal(readJson(path.join(claim, 'claim.json')).jobId, taken);
   assert.equal(fs.readFileSync(jobFile, 'utf8'), before);
   assert.deepEqual(fs.readdirSync(path.join(box, 'jobs')), [taken]);
+});
+
+test('a start call that times out can still have a matching stopped job', async (t) => {
+  const { root, box, claim } = pilot(t);
+  const { calls, schtasks } = fakeTask(box, reply(), null);
+  const result = await runAgyJob(base(root, { schtasks }));
+  assert.equal(result.stoppedVerified, true);
+  assert.match(result.error, /did not report a successful completed turn/);
+  assert.equal(fs.existsSync(claim), false);
+  assert.equal(calls.length, 1);
 });
 
 test('bad input or an unproven directory launches and writes nothing', async (t) => {
@@ -195,9 +226,10 @@ const powershell = () =>
     'powershell.exe'
   );
 // The real worker and Job Object host, with a stand-in AGY.
-function runWorker({ root, workRoot, mode = 'ok', name = 'agy01' }) {
-  const args = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', WORKER];
-  args.push('-Name', name, '-Root', root, '-WorkRoot', workRoot, '-JobHost', JOB_HOST);
+function runWorker({ root, workRoot, mode = 'ok', name = 'agy01', worker = WORKER }) {
+  const args = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', worker];
+  args.push('-Name', name, '-Root', root, '-WorkRoot', workRoot);
+  if (worker === WORKER) args.push('-JobHost', JOB_HOST);
   args.push('-AgyExe', process.execPath, '-AgyPrefix', FAKE_AGY);
   // The worker clears AGY's memory under USERPROFILE: never the real one in a test.
   const env = { ...process.env, FAKE_AGY_MODE: mode, USERPROFILE: path.join(root, 'profile') };
@@ -238,7 +270,11 @@ test('the worker runs a claimed job once, inside a Job Object', windows, (t) => 
   const p = pilot(t);
   const { workRoot, cwd } = workDirs(p.root);
   const { jobDir, result } = claimJob(p, 'a'.repeat(32), { cwd });
-  const r = runWorker({ root: p.root, workRoot });
+  // The deployed scripts sit together, and Task Scheduler omits -JobHost.
+  const worker = path.join(p.root, 'agy-worker.ps1');
+  fs.copyFileSync(WORKER, worker);
+  fs.copyFileSync(JOB_HOST, path.join(p.root, 'job-host.ps1'));
+  const r = runWorker({ root: p.root, workRoot, worker });
   assert.equal(r.status, 0, r.stderr);
   const done = result();
   assert.equal(done.jobId, 'a'.repeat(32));
@@ -248,7 +284,14 @@ test('the worker runs a claimed job once, inside a Job Object', windows, (t) => 
   assert.equal(done.activeAfter, 0);
   assert.match(fs.readFileSync(path.join(jobDir, 'out.json'), 'utf8'), /"echoed":5/);
   assert.equal(fs.existsSync(path.join(jobDir, 'prompt.txt')), false, 'prompt file removed');
-  assert.ok(!fs.readFileSync(path.join(jobDir, 'spec.json'), 'utf8').includes('hello'));
+  const spec = readJson(path.join(jobDir, 'spec.json'));
+  assert.ok(!spec.arguments.includes('hello'));
+  assert.doesNotMatch(spec.arguments, /"--print"/);
+  assert.match(spec.arguments, /"--mode" "accept-edits"/);
+  assert.match(spec.arguments, /"--input-format" "stream-json"/);
+  assert.match(spec.arguments, /"--output-format" "stream-json"/);
+  assert.doesNotMatch(spec.arguments, /"--sandbox"/);
+  assert.doesNotMatch(spec.arguments, /--dangerously-skip-permissions/);
   // The same claim again neither reruns the job nor replaces its answer.
   assert.equal(runWorker({ root: p.root, workRoot }).status, 3);
   assert.deepEqual(result(), done);
