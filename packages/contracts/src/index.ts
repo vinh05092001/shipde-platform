@@ -791,6 +791,58 @@ export type DeactivateUserRequest = components['schemas']['DeactivateUserRequest
 export type DeactivateUserResponse = components['schemas']['DeactivateUserResponse'];
 export type FormattedAttachment = components['schemas']['FormattedAttachment'];
 
+// --- Shared Bulk Actions Framework (FEAT-COM-03) ---
+export const BulkEntityType = {
+  USERS: 'users',
+} as const;
+export type BulkEntityType = (typeof BulkEntityType)[keyof typeof BulkEntityType];
+
+export const BulkActionType = {
+  ACTIVATE: 'activate',
+  DEACTIVATE: 'deactivate',
+} as const;
+export type BulkActionType = (typeof BulkActionType)[keyof typeof BulkActionType];
+
+export const BulkItemStatus = {
+  SUCCEEDED: 'SUCCEEDED',
+  FAILED: 'FAILED',
+} as const;
+export type BulkItemStatus = (typeof BulkItemStatus)[keyof typeof BulkItemStatus];
+
+export interface BulkActionItemError {
+  code: string;
+  message: string;
+  details?: unknown;
+}
+
+export interface BulkActionItemResult<T = unknown> {
+  id: string;
+  status: BulkItemStatus;
+  data?: T;
+  error?: BulkActionItemError;
+}
+
+export interface BulkActionResponseData {
+  batch_id: string;
+  entity_type: string;
+  action: string;
+  total_count: number;
+  success_count: number;
+  failure_count: number;
+  is_partial_failure: boolean;
+  results: BulkActionItemResult[];
+  succeeded_ids: string[];
+  failed_ids: string[];
+}
+
+export interface BulkActionResponse {
+  data: BulkActionResponseData;
+  meta: {
+    correlation_id: string;
+    timestamp: string;
+  };
+}
+
 // --- Guided Onboarding Contracts (FEAT-ONB-01) ---
 export const OnboardingStepId = {
   SHOP_PROFILE: 'SHOP_PROFILE',
