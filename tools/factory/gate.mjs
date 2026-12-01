@@ -303,14 +303,29 @@ export async function runGate({
       }
       const logFile = path.join(logDir, `verify-${i}-${step.name.replace(/[^\w.-]/g, '_')}.log`);
       const before = treeState(workdir);
+      if (step.heavyGate === true && !['node-test', 'playwright-json'].includes(step.kind)) {
+        failures.push(`VERIFY_HEAVY_REPORT_REQUIRED: ${step.name}`);
+        break;
+      }
+      let hooks;
+      try {
+        hooks = launchHooks(`VERIFY:${step.name}`);
+      } catch (error) {
+        if (step.heavyGate !== true) throw error;
+        failures.push(`VERIFY_PREPARE_FAILED: ${step.name}`);
+        break;
+      }
       let releaseHeavyGate;
+      let queueWallMs = 0;
       if (step.heavyGate === true) {
         if (!slotRoot) throw new Error('Heavy verification requires the shared slot root');
+        const queuedAt = performance.now();
         releaseHeavyGate = await acquireHeavyGate(
           slotRoot,
           { itemId: item.id, workdir, step: step.name },
           remainingMs
         );
+        queueWallMs = Math.ceil(performance.now() - queuedAt);
         if (!releaseHeavyGate) {
           failures.push(`ITEM_DEADLINE: waiting for heavy verify step ${step.name}`);
           break;
@@ -322,13 +337,30 @@ export async function runGate({
         failures.push(`ITEM_DEADLINE: no time left before ${step.name}`);
         break;
       }
-      const r = await runProcess(step.command, step.args, {
-        cwd: path.join(workdir, step.cwd || '.'),
-        env,
-        timeoutMs,
-        logFile,
-        ...launchHooks(`VERIFY:${step.name}`),
-      });
+      let r;
+      try {
+        r = await runProcess(step.command, step.args, {
+          cwd: path.join(workdir, step.cwd || '.'),
+          env,
+          timeoutMs,
+          logFile,
+          ...hooks,
+        });
+      } catch (error) {
+        if (!releaseHeavyGate) throw error;
+      }
+      if (!r && releaseHeavyGate) {
+        failures.push(`VERIFY_HEAVY_LAUNCH_UNPROVEN: ${step.name}`);
+        verify.push({
+          name: step.name,
+          kind: step.kind,
+          stoppedVerified: false,
+          queueWallMs,
+          logFile,
+        });
+        stopUnverified = true;
+        break;
+      }
       // Heavy wrappers must exit zero only after their external resources are
       // cleaned up. Retry after an ambiguous stop or cleanup requires evidence.
       if (releaseHeavyGate) {
@@ -361,6 +393,7 @@ export async function runGate({
         exitCode: r.exitCode,
         timedOut: r.timedOut,
         stoppedVerified: r.stoppedVerified,
+        ...(releaseHeavyGate ? { queueWallMs } : {}),
         wallTimeMs: r.wallTimeMs,
         peakJobMemoryMb: r.peakJobMemoryMb,
         head: before.head,
