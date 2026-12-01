@@ -18,6 +18,7 @@ export async function runAgyWriter({ runAgy, user, prompt, cwd, attempt, deadlin
   // Recorded before the start, so a crash at any later point keeps the claims.
   onLaunch(launch);
   const startedAt = Date.now();
+  let saved = false;
   // The launcher cuts the time to what the item's deadline leaves.
   const r = await runAgy({
     user,
@@ -26,11 +27,15 @@ export async function runAgyWriter({ runAgy, user, prompt, cwd, attempt, deadlin
     attempt,
     deadlineAt,
     timeoutSec: MAX_TIMEOUT_SEC,
+    onStop: (stopped) => {
+      onLaunch({ ...launch, ...stopped });
+      saved = true;
+    },
   });
   const launched = r.launched !== false;
   const completed = { ...launch, jobId: r.jobId, stopEvidence: r.stopEvidence };
   const stoppedVerified = !launched || agyStopProven(completed);
-  if (launched) onLaunch(completed);
+  if (launched && !saved) onLaunch(completed);
   return {
     ...r,
     launched,

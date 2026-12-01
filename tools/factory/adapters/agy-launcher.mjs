@@ -8,7 +8,9 @@
 // user's mailbox (a directory only one creator can make), writes the job under
 // jobs/<jobId>/, and reads only jobs/<jobId>/result.json carrying the same
 // jobId and attempt. Under the local operator's trust model, the receipt and
-// a subsequent Ready state from Task Scheduler together confirm the stop.
+// a subsequent Ready state from Task Scheduler are the normal stop check
+// accepted by Vinh on 2026-12-01. The worker can forge its receipt, so this
+// check depends on trusting the worker and operator.
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
@@ -86,6 +88,35 @@ export function agyStopProven(launch) {
   );
 }
 
+// Move the claim atomically, leaving a per-job marker so a second reconciler
+// cannot move a newer claim into the same destination.
+export function releaseAgyMailbox(launch) {
+  const { mailboxRoot, user, jobId, attempt } = launch;
+  if (typeof mailboxRoot !== 'string' || !path.isAbsolute(mailboxRoot) || !AGY_USERS.includes(user))
+    return false;
+  if (!agyStopProven(launch)) return false;
+  const box = path.join(mailboxRoot, user);
+  const claim = path.join(box, 'claim');
+  const released = path.join(box, 'jobs', jobId, 'released-claim');
+  const matches = (dir) => {
+    const receipt = readJsonOrNull(path.join(dir, 'claim.json'));
+    return receipt?.user === user && receipt.jobId === jobId && receipt.attempt === attempt;
+  };
+  if (matches(released)) return true;
+  try {
+    fs.lstatSync(claim);
+  } catch (error) {
+    return error.code === 'ENOENT';
+  }
+  if (!matches(claim)) return false;
+  try {
+    fs.renameSync(claim, released);
+    return true;
+  } catch {
+    return matches(released);
+  }
+}
+
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
@@ -93,6 +124,8 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
  * at most `timeoutSec`, less when the deadline is nearer, and the wait for its
  * result ends early enough to end the task. Too little time left before the
  * start is a refusal with `deadlinePassed`.
+ * `onStop` must synchronously persist the proof before the mailbox is released.
+ * Without that callback a proven stop leaves the mailbox claimed.
  *
  * @returns {Promise<{ launched: boolean, jobId?: string, exitCode: number|null, timedOut: boolean,
  *   stoppedVerified: boolean, claimKept?: boolean, state?: string, stdoutTail?: string, error?: string,
@@ -110,6 +143,7 @@ export async function runAgyJob({
   checkDirs = checkPilotDirs,
   schtasks = runSchtasks,
   readTaskState = queryTaskState,
+  onStop,
   wait = sleep,
   now = Date.now,
   graceMs = RESULT_GRACE_MS,
@@ -172,6 +206,7 @@ export async function runAgyJob({
       timeoutSec: jobSec,
     });
     writeJsonAtomic(path.join(claimDir, 'claim.json'), {
+      user,
       jobId,
       attempt,
       at: new Date(now()).toISOString(),
@@ -219,12 +254,17 @@ export async function runAgyJob({
       };
       if (agyStopProven({ jobId, attempt, stopEvidence: proof })) {
         stopEvidence = proof;
-        fs.rmSync(claimDir, { recursive: true, force: true });
         break;
       }
       const remaining = stopDeadline - now();
       if (remaining > 0) await wait(Math.min(POLL_MS, remaining));
     }
+  }
+  let claimKept = true;
+  if (stopEvidence && onStop) {
+    const stopped = { user, jobId, attempt, mailboxRoot: root, stopEvidence };
+    onStop(stopped);
+    claimKept = !releaseAgyMailbox(stopped);
   }
 
   // The worker's AGY output, redacted; a cut log is reported so usage is never read from it.
@@ -249,7 +289,7 @@ export async function runAgyJob({
     exitCode: Number.isInteger(result?.exitCode) ? result.exitCode : null,
     timedOut: result?.timedOut === true || (!result && startConfirmed),
     stoppedVerified: Boolean(stopEvidence),
-    claimKept: !stopEvidence,
+    claimKept,
     stopEvidence,
     streamDrained: Boolean(result),
     stdoutTruncated,

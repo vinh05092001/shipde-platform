@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { isAlive } from './proc.mjs';
-import { agyStopProven } from './adapters/agy-launcher.mjs';
+import { agyStopProven, releaseAgyMailbox } from './adapters/agy-launcher.mjs';
 
 export function stateDir(root) {
   return path.join(root, '.factory');
@@ -196,7 +196,7 @@ export function launchStopProven(launch, alive = isAlive) {
  *
  * @returns {{ id, action: string, owner }[]} action is FREED_STALE or one of
  *   KEPT_LIVE, KEPT_UNREADABLE, KEPT_NO_EVIDENCE, KEPT_RUN_MISMATCH,
- *   KEPT_STOP_UNVERIFIED, KEPT_LAUNCH_UNPROVEN, KEPT_CHANGED_OWNER, RECONCILE_BUSY
+ *   KEPT_STOP_UNVERIFIED, KEPT_LAUNCH_UNPROVEN, KEPT_MAILBOX, KEPT_CHANGED_OWNER, RECONCILE_BUSY
  */
 export function reconcileClaims(
   root,
@@ -245,6 +245,14 @@ function reconcileLocked(root, base, checkpointRoot, alive, now) {
     }
     if (cp && !launchStopProven(cp.launch, alive)) {
       results.push({ id, action: 'KEPT_LAUNCH_UNPROVEN', owner });
+      continue;
+    }
+    if (
+      cp?.launch?.launcher === 'agy-pool' &&
+      cp.launch.mailboxRoot &&
+      !releaseAgyMailbox(cp.launch)
+    ) {
+      results.push({ id, action: 'KEPT_MAILBOX', owner });
       continue;
     }
     if (!owner.itemId && cp && cp.status === 'RUNNING') {

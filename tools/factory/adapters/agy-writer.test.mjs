@@ -4,8 +4,9 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { runWithTimeout } from '../proc.mjs';
 import { runItem, Status, WRITER_SLOT } from '../runner.mjs';
-import { launchStopProven, readCheckpoint } from '../state.mjs';
+import { launchStopProven, readCheckpoint, reconcileClaims, writeCheckpoint } from '../state.mjs';
 import { runAgyJob } from './agy-launcher.mjs';
 
 const ID = 'FEAT-TEST-01';
@@ -85,7 +86,7 @@ const answerOk = ({ jobId, attempt, jobDir }) => {
   );
 };
 
-const run = (s, runAgy, overrides = {}, adapter = AGY) =>
+const run = (s, runAgy, overrides = {}, adapter = AGY, verifyOptions = {}) =>
   runItem({
     repoRoot: s.repo,
     workdir: s.repo,
@@ -95,6 +96,7 @@ const run = (s, runAgy, overrides = {}, adapter = AGY) =>
     catalog: { steps: { pass: { command: process.execPath, args: ['-e', '0'], kind: 'exit' } } },
     protectedPatterns: [],
     runProcess: () => assert.fail('no local process may start'),
+    ...verifyOptions,
     runAgy,
     item: {
       id: ID,
@@ -171,6 +173,87 @@ test('a proven AGY stop moves on to normal writer validation and releases claims
   const { launch } = readCheckpoint(s.repo, ID);
   assert.equal(launchStopProven(launch), true);
   assert.equal(launchStopProven({ ...launch, attempt: launch.attempt + 1 }), false);
+});
+
+test('AGY persists stop proof before mailbox release and reconcile can finish the release', async (t) => {
+  const s = setup(t);
+  const fake = launcher(s, { onRun: answerOk });
+  const mailbox = path.join(s.pilot, 'agy01', 'claim');
+  const move = fs.renameSync;
+  let persisted;
+  t.mock.method(fs, 'renameSync', (from, to) => {
+    if (from === mailbox) {
+      persisted = readCheckpoint(s.repo, ID);
+      throw Object.assign(new Error('simulated mailbox access failure'), { code: 'EPERM' });
+    }
+    return move(from, to);
+  });
+
+  const result = await run(s, fake.runAgy);
+  assert.equal(result.status, Status.BLOCKED_ISOLATION);
+  assert.match(result.failures.join(' '), /mailbox claim/);
+  assert.equal(fake.tasks.filter(([verb]) => verb === '/Run').length, 1);
+  assert.equal(launchStopProven(persisted.launch), true);
+  assert.equal(launchStopProven(readCheckpoint(s.repo, ID).launch), true);
+  assert.deepEqual(held(s), [true, true]);
+  assert.equal(fs.existsSync(mailbox), true);
+
+  t.mock.restoreAll();
+  // The state on disk at the release boundary is what a dead runner leaves.
+  writeCheckpoint(s.repo, ID, persisted);
+  const claimFile = path.join(mailbox, 'claim.json');
+  const original = fs.readFileSync(claimFile, 'utf8');
+  fs.writeFileSync(claimFile, JSON.stringify({ ...JSON.parse(original), attempt: 2 }));
+  assert.equal(reconcileClaims(s.repo, { alive: () => false })[0].action, 'KEPT_MAILBOX');
+  assert.deepEqual(held(s), [true, true]);
+  fs.writeFileSync(claimFile, original);
+  assert.equal(reconcileClaims(s.repo, { alive: () => false })[0].action, 'FREED_STALE');
+  assert.equal(reconcileClaims(s.slot, { alive: () => false })[0].action, 'FREED_STALE');
+  assert.equal(fs.existsSync(mailbox), false);
+  assert.deepEqual(held(s), [false, false]);
+});
+
+test('AGY commits the correct edit and passes the gate, including on a fresh repair job', async (t) => {
+  for (const repair of [false, true]) {
+    const s = setup(t);
+    const jobIds = [];
+    const fake = launcher(s, {
+      onRun: (job) => {
+        jobIds.push(job.jobId);
+        if (!repair || jobIds.length > 1) {
+          fs.mkdirSync(path.join(s.repo, 'src'), { recursive: true });
+          fs.writeFileSync(path.join(s.repo, 'src', 'answer.txt'), 'ok\n');
+        }
+        answerOk(job);
+      },
+    });
+    const result = await run(
+      s,
+      fake.runAgy,
+      { budget: { wallMinutes: 5, repairRounds: 1 } },
+      { ...AGY, commitByRunner: true },
+      {
+        runProcess: runWithTimeout,
+        catalog: {
+          steps: {
+            pass: {
+              command: process.execPath,
+              args: [
+                '-e',
+                "if (require('node:fs').readFileSync('src/answer.txt', 'utf8').trim() !== 'ok') process.exit(1)",
+              ],
+              kind: 'exit',
+            },
+          },
+        },
+      }
+    );
+    assert.equal(result.status, Status.VERIFIED_LOCAL);
+    assert.notEqual(result.sha, s.baseSha);
+    assert.equal(new Set(jobIds).size, repair ? 2 : 1);
+    assert.equal(fs.existsSync(path.join(s.pilot, 'agy01', 'claim')), false);
+    assert.deepEqual(held(s), [false, false]);
+  }
 });
 
 test('a claimed stop or a thrown launch never frees the claims', async (t) => {

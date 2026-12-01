@@ -60,6 +60,7 @@ function base(root, extra) {
     root,
     checkDirs: ready,
     readTaskState: () => 'Ready',
+    onStop: () => {},
     now: () => clock,
     wait: async () => {
       clock += 1000;
