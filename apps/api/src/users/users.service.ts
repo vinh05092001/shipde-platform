@@ -16,7 +16,12 @@ import {
   ActivateUserDto,
   DeactivateUserDto,
 } from './users.dto';
-import { assertAnotherActiveOwner, lockOwnerChange } from './owner-lock';
+import {
+  assertAnotherActiveOwner,
+  assertRoleCeiling,
+  lockGrantChange,
+  lockOwnerChange,
+} from './owner-lock';
 
 export { isActiveStatus };
 
@@ -133,6 +138,26 @@ export function validateScopeArray(
 /**
  * Enforces scope privilege ceiling: an actor cannot grant scopes they do not possess.
  */
+/** The scope ceiling of an actor row (null scopes mean none). */
+function ceilingOf(
+  user:
+    | {
+        role?: unknown;
+        store_scopes?: string[] | null;
+        warehouse_scopes?: string[] | null;
+        carrier_account_scopes?: string[] | null;
+      }
+    | null
+    | undefined
+) {
+  return {
+    role: user?.role as any,
+    store_scopes: user?.store_scopes || [],
+    warehouse_scopes: user?.warehouse_scopes || [],
+    carrier_account_scopes: user?.carrier_account_scopes || [],
+  };
+}
+
 export function enforceScopePrivilegeCeiling(
   dto: UpdateUserScopesDto,
   actor: {
@@ -648,25 +673,8 @@ export class UsersService {
         );
       }
 
-      // Privilege ceiling: Non-owner cannot assign OWNER role (BR-USR-05, AC-USR-02-14)
-      if (!isActorOwner) {
-        if (String(dto.role) === 'OWNER') {
-          throw new CanonicalApiException(
-            HttpStatus.FORBIDDEN,
-            'FORBIDDEN',
-            'Vượt quá hạn mức phân quyền: Bạn không có quyền chỉ định vai trò Chủ cửa hàng (OWNER)',
-            false
-          );
-        }
-        if (dto.role !== actorUser?.role) {
-          throw new CanonicalApiException(
-            HttpStatus.FORBIDDEN,
-            'FORBIDDEN',
-            `Vượt quá hạn mức phân quyền: Bạn không thể phân quyền vai trò ${dto.role} vượt quá quyền hạn của mình`,
-            false
-          );
-        }
-      }
+      // Privilege ceiling (BR-USR-05, AC-USR-02-14). Checked again under the lock below.
+      assertRoleCeiling(String(dto.role), actorUser?.role);
 
       dataToUpdate.role = dto.role as RoleEnum;
     }
@@ -677,24 +685,17 @@ export class UsersService {
       dto.warehouse_scopes !== undefined ||
       dto.carrier_account_scopes !== undefined;
 
+    const scopeGrant = {
+      store_scopes: dto.store_scopes,
+      warehouse_scopes: dto.warehouse_scopes,
+      carrier_account_scopes: dto.carrier_account_scopes,
+    };
     if (hasScopeUpdate) {
       validateScopeArray(dto.store_scopes, 'store_scopes');
       validateScopeArray(dto.warehouse_scopes, 'warehouse_scopes');
       validateScopeArray(dto.carrier_account_scopes, 'carrier_account_scopes');
 
-      enforceScopePrivilegeCeiling(
-        {
-          store_scopes: dto.store_scopes,
-          warehouse_scopes: dto.warehouse_scopes,
-          carrier_account_scopes: dto.carrier_account_scopes,
-        },
-        {
-          role: actorUser?.role,
-          store_scopes: actorUser?.store_scopes || [],
-          warehouse_scopes: actorUser?.warehouse_scopes || [],
-          carrier_account_scopes: actorUser?.carrier_account_scopes || [],
-        }
-      );
+      enforceScopePrivilegeCeiling(scopeGrant, ceilingOf(actorUser));
 
       if (dto.carrier_account_scopes !== undefined) {
         await this.validateCarrierAccountScopes(dto.carrier_account_scopes, actor.merchantId);
@@ -720,9 +721,17 @@ export class UsersService {
       updatedUser = await this.prisma.$transaction(async (tx) => {
         // Last Owner Invariant (BR-USR-01): a role change can demote an OWNER, so it takes the
         // merchant lock shared with suspension and bulk actions and checks current rows under it.
-        if (dto.role !== undefined) {
-          const locked = await lockOwnerChange(tx, this.rbacService, actor, targetUserId);
+        if (dto.role !== undefined || hasScopeUpdate) {
+          const { target: locked, grantor } = await lockGrantChange(
+            tx,
+            this.rbacService,
+            actor,
+            targetUserId
+          );
+          if (dto.role !== undefined) assertRoleCeiling(String(dto.role), grantor.role);
+          if (hasScopeUpdate) enforceScopePrivilegeCeiling(scopeGrant, ceilingOf(grantor));
           if (
+            dto.role !== undefined &&
             String(locked.role) === 'OWNER' &&
             dto.role !== RoleEnum.OWNER &&
             isActiveStatus(locked.status)
@@ -914,6 +923,9 @@ export class UsersService {
     // 5. Atomic transaction with row locking
     try {
       return await this.prisma.$transaction(async (tx) => {
+        // BR-SCOPE-03: re-check the ceiling against the actor's scopes as they are under the lock.
+        const { grantor } = await lockGrantChange(tx, this.rbacService, actor, targetUserId);
+        enforceScopePrivilegeCeiling(dto, ceilingOf(grantor));
         let targetUser: any;
         try {
           if (typeof tx.$queryRaw === 'function') {

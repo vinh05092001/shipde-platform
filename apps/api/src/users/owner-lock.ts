@@ -60,6 +60,60 @@ export async function lockOwnerChange(
   return target;
 }
 
+export type LockedGrantor = {
+  role: string;
+  store_scopes: string[] | null;
+  warehouse_scopes: string[] | null;
+  carrier_account_scopes: string[] | null;
+};
+
+/**
+ * Role and scope grants (BR-USR-05, BR-SCOPE-03). After lockOwnerChange has locked the actor row,
+ * re-reads the actor's current role and scopes, so a ceiling is never checked against values the
+ * actor lost while the request waited for the lock.
+ */
+export async function lockGrantChange(
+  tx: Prisma.TransactionClient,
+  rbac: RbacService | undefined,
+  actor: OwnerChangeActor,
+  targetUserId: string
+): Promise<{ target: LockedTarget; grantor: LockedGrantor }> {
+  const target = await lockOwnerChange(tx, rbac, actor, targetUserId);
+  const rows = await tx.$queryRaw<LockedGrantor[]>`
+    SELECT role::text AS role, store_scopes, warehouse_scopes, carrier_account_scopes FROM users
+    WHERE id = ${actor.userId}::uuid AND merchant_id = ${actor.merchantId}::uuid`;
+  const grantor = rows?.[0];
+  if (!grantor) {
+    throw new CanonicalApiException(
+      HttpStatus.FORBIDDEN,
+      'FORBIDDEN',
+      'Không thể xác minh quyền của người thực hiện'
+    );
+  }
+  return { target, grantor };
+}
+
+/** BR-USR-05: only an OWNER grants OWNER, and a non-owner grants only its own role. */
+export function assertRoleCeiling(role: string, grantorRole: string | undefined) {
+  if (String(grantorRole) === 'OWNER') return;
+  if (role === 'OWNER') {
+    throw new CanonicalApiException(
+      HttpStatus.FORBIDDEN,
+      'FORBIDDEN',
+      'Vượt quá hạn mức phân quyền: Bạn không có quyền chỉ định vai trò Chủ cửa hàng (OWNER)',
+      false
+    );
+  }
+  if (role !== String(grantorRole)) {
+    throw new CanonicalApiException(
+      HttpStatus.FORBIDDEN,
+      'FORBIDDEN',
+      `Vượt quá hạn mức phân quyền: Bạn không thể phân quyền vai trò ${role} vượt quá quyền hạn của mình`,
+      false
+    );
+  }
+}
+
 /** Counts the other active owners under the lock taken by lockOwnerChange. */
 export async function assertAnotherActiveOwner(
   tx: Prisma.TransactionClient,

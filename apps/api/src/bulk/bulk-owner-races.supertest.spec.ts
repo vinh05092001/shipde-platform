@@ -52,12 +52,19 @@ async function start(send: () => request.Test, waiters: number) {
   const response = new Promise<Res>((resolve, reject) =>
     send().end((err, res) => (err ? reject(err) : resolve(res)))
   ).finally(() => (settled = true));
+  let seen = 0;
   for (let i = 0; i < 100 && !settled; i++) {
     const [row] = await suite.prisma.$queryRaw<{ n: bigint }[]>`
       SELECT count(*) AS n FROM pg_stat_activity
       WHERE datname = current_database() AND wait_event_type = 'Lock'`;
-    if (Number(row.n) >= waiters) break;
+    seen = Number(row.n);
+    if (seen >= waiters) break;
     await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  // The proof needs the request to be waiting on the lock, not answered early by a guard.
+  if (settled || seen < waiters) {
+    const early = settled ? JSON.stringify(await response) : 'still running';
+    throw new Error(`request did not queue: ${seen}/${waiters} lock waiters; response ${early}`);
   }
   return { response };
 }

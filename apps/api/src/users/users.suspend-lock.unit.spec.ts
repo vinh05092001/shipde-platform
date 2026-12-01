@@ -39,7 +39,7 @@ function setup(onMerchantLock: (state: ReturnType<typeof rows>) => void = () => 
         onMerchantLock(state);
         return [];
       }
-      log.push('LOCK_TARGET');
+      log.push(query.includes('FOR UPDATE') ? 'LOCK_TARGET' : 'READ_GRANTOR');
       return state.users.filter((u) => u.id === values[0]).map((u) => ({ ...u }));
     },
     $transaction: (run: (tx: unknown) => unknown) => run(db),
@@ -60,6 +60,7 @@ function setup(onMerchantLock: (state: ReturnType<typeof rows>) => void = () => 
     deactivate: () => service.deactivateUser(state.target.id, { reason: 'Left' }, actor, '', 'c'),
     demote: () =>
       service.updateUser(state.target.id, { role: 'OPS_CSKH' } as never, actor, '', 'c'),
+    promote: () => service.updateUser(state.target.id, { role: 'OWNER' } as never, actor, '', 'c'),
   };
   return { state, log, calls };
 }
@@ -79,7 +80,7 @@ for (const path of ['suspend', 'deactivate', 'demote'] as const) {
   test(`BR-USR-01 ${path}: merchant lock, actor re-check and target lock precede any write`, async () => {
     const { log, calls } = setup();
     await calls[path]();
-    assert.deepEqual(log.slice(0, 4), [
+    assert.deepEqual(log.filter((entry) => entry !== 'READ_GRANTOR').slice(0, 4), [
       'LOCK_MERCHANT',
       'LOCK_ACTOR',
       'LOCK_TARGET',
@@ -104,5 +105,14 @@ test('BR-USR-04 suspend re-reads the target status under the lock', async () => 
   const { state, log, calls } = setup((s) => (s.target.status = 'disabled'));
   await assert.rejects(calls.suspend(), rejectsWith('INVALID_STATUS_TRANSITION'));
   assert.equal(state.target.status, 'disabled');
+  assert.ok(!log.includes('UPDATE'));
+});
+
+test('BR-USR-05 a role grant is checked against the caller as it is under the lock', async () => {
+  // The caller loses OWNER (keeping iam:manage_users) while the PATCH waits for the lock.
+  const { state, log, calls } = setup((s) => (s.actor.role = 'OPS_CSKH'));
+  state.target.role = 'OPS_CSKH';
+  await assert.rejects(calls.promote(), rejectsWith('FORBIDDEN'));
+  assert.equal(state.target.role, 'OPS_CSKH');
   assert.ok(!log.includes('UPDATE'));
 });
