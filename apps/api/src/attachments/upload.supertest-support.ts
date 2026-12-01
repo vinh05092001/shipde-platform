@@ -59,8 +59,14 @@ export async function withUpload(
   databaseUrl: string | undefined,
   run: (fixture: Fixture) => Promise<void>
 ) {
-  if (!databaseUrl?.trim())
-    throw Error('Inject DATABASE_URL for the attachment integration database.');
+  // Locally the URL must be injected, so a run never falls back to the shared development
+  // database. CI provides its own throwaway PostgreSQL on 5433, as the other API suites use.
+  databaseUrl =
+    databaseUrl?.trim() ||
+    (process.env.CI === 'true' || process.env.CI === '1'
+      ? 'postgresql://postgres:postgres@localhost:5433/shipde_dev?schema=public'
+      : undefined);
+  if (!databaseUrl) throw Error('Inject DATABASE_URL for the attachment integration database.');
   // Load the application and Prisma only after verifying the runner supplied the URL.
   const { AppModule } = await import('../app.module');
   const { AttachmentsModule } = await import('./attachments.module');
