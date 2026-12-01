@@ -64,10 +64,10 @@ test('AC-COM-07-08 keeps microsecond order inside one millisecond', async () => 
 });
 
 test('AC-COM-07-01 returns a legacy event stored with mixed-case branch ID', async () => {
-  const { id } = await branch();
-  // Alternate the case of the letters themselves, so the stored ID always mixes cases.
-  let n = 0;
-  const mixed = [...id].map((c) => (/[a-f]/.test(c) && n++ % 2 ? c.toUpperCase() : c)).join('');
+  // A chosen ID with a fixed letter prefix, so the stored form always mixes cases.
+  const id = `abcdef00-0000-4000-8000-${randomUUID().slice(24)}`;
+  await db.branch.create({ data: { id, merchant_id: shop, code: id, name: 'Legacy branch' } });
+  const mixed = 'aBcDeF00' + id.slice(8);
   assert.ok(mixed !== id && mixed !== id.toUpperCase());
   const legacy = await event(mixed, { created_at: new Date('2026-09-01T00:00:00.000Z') });
   await event(id);
