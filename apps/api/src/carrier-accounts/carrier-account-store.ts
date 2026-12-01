@@ -19,18 +19,19 @@ export interface Accepted {
 
 export const keyHash = (key: string) => createHash('sha256').update(key).digest('hex');
 
-/** Returns the original command for an exact replay; a changed intent under the key conflicts. */
-export async function findReplay(
-  tx: Prisma.TransactionClient,
-  merchant_id: string,
-  key_hash: string,
-  fingerprint: string
-): Promise<Accepted | undefined> {
-  const prior = await tx.carrierTestRequest.findUnique({
+/** The command already accepted under this key, if any. */
+export function findPrior(tx: Prisma.TransactionClient, merchant_id: string, key_hash: string) {
+  return tx.carrierTestRequest.findUnique({
     where: { merchant_id_key_hash: { merchant_id, key_hash } },
     select: { id: true, account_id: true, fingerprint: true },
   });
-  if (!prior) return undefined;
+}
+
+/** Returns the original command for an exact replay; a changed intent under the key conflicts. */
+export function replay(
+  prior: { id: string; account_id: string; fingerprint: string },
+  fingerprint: string
+): Accepted {
   if (prior.fingerprint !== fingerprint) {
     throw new CanonicalApiException(
       409,

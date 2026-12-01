@@ -1234,7 +1234,7 @@ export interface paths {
     /** @description FEAT-CAR-02. Redacted metadata of connected accounts, visible only to owners and principals allowed to connect in the same scope (D2). Credentials and vault references are never returned. */
     get: operations['listCarrierAccounts'];
     put?: never;
-    /** @description FEAT-CAR-02. Saves the credential in the vault and queues a connection test in one commit. The same Idempotency-Key and body replay the original command; a changed body returns 409 IDEMPOTENCY_CONFLICT. When no test consumer can service the environment the call returns 503 CARRIER_VERIFICATION_UNAVAILABLE and saves nothing (D1). */
+    /** @description FEAT-CAR-02. Saves the credential in the vault and queues a connection test in one commit. The same Idempotency-Key and body replay the original command; a changed body returns 409 IDEMPOTENCY_CONFLICT. When no test consumer can service the environment the call returns 503 CARRIER_VERIFICATION_UNAVAILABLE and saves nothing (D1); an already accepted key still replays. A request missing the header or required fields gets 400 VALIDATION_ERROR listing each missing name (D11). */
     post: operations['connectCarrierAccount'];
     delete?: never;
     options?: never;

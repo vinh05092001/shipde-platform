@@ -15,6 +15,7 @@ const tenants: string[] = [];
 const captured: unknown[][] = [];
 const vault = new CarrierVault(randomBytes(32));
 const route = '/api/v1/carrier-accounts';
+type Commit = (...args: unknown[]) => Promise<unknown>;
 let app: INestApplication;
 let db: PrismaService;
 let queue: VerificationQueue;
@@ -270,19 +271,29 @@ test('AC-CAR-02-05 local failures roll back and the same command recovers after 
       assert.ok(failed.headers['x-correlation-id'] && failed.body.error.next_action);
       assert.equal(failed.body.meta.correlation_id, failed.headers['x-correlation-id']);
       assert.deepEqual(await counts(s.id), [0, 0, 0]);
-      assert.equal(
-        await db.auditLog.count({
-          where: { merchant_id: s.id, action: 'carrier.connect.accepted' },
-        }),
-        0
-      );
+      const accepted = { merchant_id: s.id, action: 'carrier.connect.accepted' };
+      assert.equal(await db.auditLog.count({ where: accepted }), 0);
     } finally {
       spy.mock.restore();
     }
   }
   await app.close();
   await boot();
-  await post(s.owner, body, key).expect(202);
-  await post(s.owner, body, key).expect(202);
+  // Lost acknowledgement: the transaction commits, then the caller sees a failure.
+  const { CarrierAccountsService, OUTCOME_UNKNOWN } = await import('./carrier-accounts.service.js');
+  const svc = app.get(CarrierAccountsService) as unknown as { db: PrismaService };
+  const real = svc.db;
+  const commit: Commit = (...args) => (real.$transaction as Commit).apply(real, args);
+  const lostAck: Commit = async (...args) => {
+    await commit(...args);
+    throw Error('acknowledgement lost');
+  };
+  svc.db = new Proxy(real, { get: (o, p) => (p === '$transaction' ? lostAck : Reflect.get(o, p)) });
+  const unknown = await post(s.owner, body, key).expect(503);
+  svc.db = real;
+  assert.equal(unknown.body.error.message, OUTCOME_UNKNOWN);
+  const { data } = (await post(s.owner, body, key).expect(202)).body;
+  const where = { merchant_id: s.id };
+  assert.equal(data.resource_id, (await db.carrierAccount.findFirstOrThrow({ where })).id);
   assert.deepEqual(await counts(s.id), [1, 1, 1]);
 });

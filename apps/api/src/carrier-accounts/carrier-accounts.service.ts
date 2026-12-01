@@ -5,13 +5,17 @@ import { CanonicalApiException } from '../auth/auth.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { RbacService } from '../rbac/rbac.service';
 import type { ActorContext } from '../rbac/rbac.dto';
-import { connectInput, idempotencyKey } from './carrier-account-input';
+import { connectRequest } from './carrier-account-input';
 import { accountScope, authorizeTarget, loadGrants } from './carrier-account-scope';
-import { createAccount, findReplay, keyHash } from './carrier-account-store';
+import { createAccount, findPrior, keyHash, replay } from './carrier-account-store';
 import { CarrierVault } from './carrier-vault';
 import { VerificationQueue } from './verification-queue';
 
 const RETRY = 'Thử lại sau với cùng Idempotency-Key';
+/** A lost acknowledgement is also an error path, so the outcome is unknown, not "nothing saved". */
+export const OUTCOME_UNKNOWN =
+  'Chưa xác nhận được kết quả kết nối; hãy thử lại với cùng Idempotency-Key';
+const PAGE = { page: 1, page_size: 50 };
 
 /** Connect (FEAT-CAR-02 A1) and list GHN accounts within the caller's live grants. */
 @Injectable()
@@ -25,19 +29,23 @@ export class CarrierAccountsService {
     @Inject(VerificationQueue) private readonly queue: VerificationQueue
   ) {}
 
-  async list(actor: ActorContext, page: { page: number; page_size: number }) {
+  async list(actor: ActorContext, page = PAGE) {
     try {
-      return await this.listInScope(actor, page);
+      // One snapshot for permissions, grants and rows, so a concurrent role and grant change
+      // cannot be combined half-old, half-new.
+      return await this.db.$transaction((tx) => this.listInScope(tx, actor, page), {
+        isolationLevel: 'RepeatableRead',
+      });
     } catch (err) {
       if (err instanceof CanonicalApiException) throw err;
       throw new CanonicalApiException(503, 'SERVICE_UNAVAILABLE', 'Chưa tải được tài khoản', true);
     }
   }
 
-  private async listInScope(actor: ActorContext, page: { page: number; page_size: number }) {
-    const permissions = new Set(await this.rbac.getActorPermissions(actor));
-    const grants = await loadGrants(this.db, actor, permissions);
-    const rows = await this.db.carrierAccount.findMany({
+  private async listInScope(tx: Prisma.TransactionClient, actor: ActorContext, page = PAGE) {
+    const permissions = new Set(await this.rbac.getActorPermissions(actor, tx));
+    const grants = await loadGrants(tx, actor, permissions);
+    const rows = await tx.carrierAccount.findMany({
       // Legacy rows have no environment and stay outside this projection until migrated (A2).
       where: {
         AND: [{ merchant_id: actor.merchantId, environment: { not: null } }, accountScope(grants)],
@@ -78,8 +86,9 @@ export class CarrierAccountsService {
       throw new CanonicalApiException(403, 'FORBIDDEN', 'Cần phiên làm việc của cửa hàng');
     }
     const caller = { merchantId, userId, correlationId };
-    const key_hash = keyHash(idempotencyKey(key));
-    const intent = connectInput(body);
+    const request = connectRequest(body, key);
+    const intent = request.intent;
+    const key_hash = keyHash(request.key);
     try {
       return await this.db.$transaction(
         async (tx) => {
@@ -87,9 +96,9 @@ export class CarrierAccountsService {
           const { permSet } = await this.rbac.lockAndAuthorizeActor(tx, actor, []);
           const grants = await loadGrants(tx, actor, permSet);
           await authorizeTarget(tx, grants, merchantId, intent.shop_id, intent.warehouse_id);
-          const fingerprint = this.vault.fingerprint(merchantId, JSON.stringify(intent));
-          const replay = await findReplay(tx, merchantId, key_hash, fingerprint);
-          if (replay) return replay;
+          const prior = await findPrior(tx, merchantId, key_hash);
+          // An accepted command stays replayable even when the consumer is down (D1).
+          if (prior) return replay(prior, this.fingerprint(merchantId, intent));
           if (!this.queue.canService(intent.environment)) {
             throw new CanonicalApiException(
               503,
@@ -100,6 +109,7 @@ export class CarrierAccountsService {
             );
           }
           const deps = { vault: this.vault, queue: this.queue };
+          const fingerprint = this.fingerprint(merchantId, intent);
           return createAccount(tx, deps, caller, intent, { key_hash, fingerprint });
         },
         { isolationLevel: 'ReadCommitted' }
@@ -111,14 +121,12 @@ export class CarrierAccountsService {
       }
       // Never log the error itself: driver messages can echo query arguments.
       this.logger.warn(`carrier connect failed correlation_id=${correlationId}`);
-      throw new CanonicalApiException(
-        503,
-        'SERVICE_UNAVAILABLE',
-        'Chưa lưu được kết nối, không có thay đổi nào được ghi',
-        true,
-        RETRY
-      );
+      throw new CanonicalApiException(503, 'SERVICE_UNAVAILABLE', OUTCOME_UNKNOWN, true, RETRY);
     }
+  }
+
+  private fingerprint(merchantId: string, intent: object) {
+    return this.vault.fingerprint(merchantId, JSON.stringify(intent));
   }
 
   /** Denials are audited outside the rolled-back transaction, without the submitted body. */

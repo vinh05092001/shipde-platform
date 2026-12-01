@@ -58,6 +58,8 @@ The following are recommendations for **Claude as controller** under standing au
 9. **D9 — Handoff and traceability.** CAR-01's register status trails the merged code. The traceability table has no dedicated CAR-02 row. Recommend Claude verify the merged catalog surface, record the discrepancy separately, and bind CAR-02 to PR-01, SCR-CAR-01 and the local AC IDs on implementation. This assignment explicitly routes authoring to CODEX and review to Claude, superseding the template's older author examples. The row moved to IN_PROGRESS when D1–D4 were adopted and Slice A1 started.
 10. **D10 — Legacy credentials and access.** Seeds currently place synthetic JSON in encrypted_credentials. Legacy tier, lowercase status and placeholder tokens cannot prove an assigned profile, environment or successful test. Recommend an additive migration, an idempotent restricted import of independently validated legacy ciphertext into the vault, and re-entry for unrecognized material. Preserve relational IDs and dependent history. Clear a legacy copy only after verified migration under an approved cleanup procedure. Unmigrated rows cannot authorize operations. Keep real secrets out of data migrations and fixtures.
 
+11. **D11 — POST contract compatibility. DECIDED 2026-12-02 by the controller (Claude) under the Operator's standing authorization.** The A1 OpenAPI change adds a required Idempotency-Key and the D3/D4 body fields to the unversioned POST. The repository has no earlier Nest implementation of this POST and no POST caller (only a GET caller), so A1 is the first implementation of the operation, not a breaking change to a live contract. Older or incomplete clients receive 400 VALIDATION_ERROR listing every missing name. No version bump is needed for A1.
+
 ## Author boundary
 
 CODEX is the assigned L4 author. Claude reviews this plan, resolves technical choices and independently reviews implementation. The operator owns D1–D4. Stop at unresolved clarification before assigning code. Protect gates, baselines and production configuration.
@@ -96,10 +98,10 @@ On SCR-CAR-01 keep the Accounts and Catalog tabs and catalog deep links. Present
 Slice A1 implementation:
 
 - `apps/api/src/carrier-accounts/carrier-accounts.controller.ts:53` — guarded GET (connect permission, paging) and `:68` POST 202 with Idempotency-Key.
-- `apps/api/src/carrier-accounts/carrier-accounts.service.ts:74` — connect: tenant lock, `lockAndAuthorizeActor` at `:87`, D1 availability at `:93`, denial audit at `:109`; list projection at `:37`.
+- `apps/api/src/carrier-accounts/carrier-accounts.service.ts:82` — connect: tenant lock, `lockAndAuthorizeActor`, prior command replay at `:99` before the D1 availability check at `:102`, outcome-unknown failure at `:124`; list on one RepeatableRead snapshot at `:37`, permissions read on that client at `:46`.
 - `apps/api/src/carrier-accounts/carrier-account-scope.ts:20` — live grants (D2, PLATFORM_ADMIN denied), row filter `:43`, target authorization `:57`.
-- `apps/api/src/carrier-accounts/carrier-account-store.ts:23` — replay receipt and IDEMPOTENCY_CONFLICT; `:47` atomic account, sealed version, test request and audit.
-- `apps/api/src/carrier-accounts/carrier-account-input.ts:48` — GHN OBSERVE input with D3 shop ID and D4 environment/scope.
+- `apps/api/src/carrier-accounts/carrier-account-store.ts:23` — prior command lookup, `:31` replay or IDEMPOTENCY_CONFLICT; `createAccount` writes account, sealed version, test request and audit atomically.
+- `apps/api/src/carrier-accounts/carrier-account-input.ts:42` — D11 missing-field listing, then GHN OBSERVE input with D3 shop ID and D4 environment/scope.
 - `apps/api/src/carrier-accounts/carrier-vault.ts:29` — AES-GCM seal with a dedicated key bound to tenant, account and version; keyed request fingerprint `:25`.
 - `apps/api/src/carrier-accounts/verification-queue.ts:10` — durable, secret-free test request; `carrier-accounts.module.ts:19` keeps D1 closed until CAR-04 ships a consumer.
 - `apps/api/src/carrier-accounts/carrier-accounts-exception.filter.ts:11` — errors carry `meta.correlation_id`.
@@ -117,7 +119,7 @@ Planning anchors:
 
 ## Acceptance matrix
 
-Each row is one named executable test (parameterized examples share that test). IDs are local to this Work Item. AC-01–05 are implemented by Slice A1 in `apps/api/src/carrier-accounts/carrier-accounts.supertest.spec.ts:136`–`:251`; AC-06–14 are pending. D1–D4 rows follow the adopted recommendations.
+Each row is one named executable test (parameterized examples share that test). IDs are local to this Work Item. AC-01–05 are implemented by Slice A1 in `apps/api/src/carrier-accounts/carrier-accounts.supertest.spec.ts:137`–`:252` and `carrier-accounts.service.unit.spec.ts:67`–`:73`; `:101` covers only the D11 missing-field part of AC-07. AC-06–14 are pending. D1–D4 rows follow the adopted recommendations.
 
 | AC/Test ID | Scenario | Expected result | Evidence required |
 |---|---|---|---|
@@ -173,6 +175,8 @@ Slice A1 receipts (2026-12-02, private PostgreSQL 16.8 and Redis 7.4.2 container
 - RED, before the controller and service existed (module wired with vault and queue only): `tsx --test src/carrier-accounts/carrier-accounts.supertest.spec.ts` → pass 0, fail 5. AC-01 `expected 202 "Accepted", got 404`; AC-02 and AC-03 the same on the positive control POST; AC-04 `actual [404, 404]` vs `[202, 409]`; AC-05 `expected 503, got 404`.
 - RED, unit: `carrier-vault.unit.spec.ts` with the version key bound to the tenant only → `AssertionError: Missing expected exception` (ciphertext opened under another account/version).
 - GREEN: the same Supertest → pass 5, fail 0; the vault unit spec → pass 1, fail 0.
+- Queue evidence: the test overrides the availability provider and reads `carrier_test_requests` directly. That proves the durable, secret-free enqueue, not a consumer; no consumer is implemented and the deployed connect path stays 503 until CAR-04.
+- Review round 1 (Codex CHANGES_REQUIRED on `b77b3a4a`). RED: `carrier-accounts.service.unit.spec.ts` → pass 0, fail 3. The list read outside the transaction (root client refused → 503); the default providers with no `CARRIER_VAULT_KEY` returned generic SERVICE_UNAVAILABLE instead of CARRIER_VERIFICATION_UNAVAILABLE; an older client got only `['Idempotency-Key']` instead of all four missing names. Supertest AC-05 lost acknowledgement, run with the old copy in place: `actual 'Chưa lưu được kết nối, không có thay đổi nào được ghi'` vs the outcome-unknown copy. GREEN: unit spec pass 3, fail 0; Supertest pass 5, fail 0, with the same-key retry after the lost acknowledgement returning the committed account and one account/version/request.
 
 ## Verification commands
 
@@ -222,6 +226,6 @@ git diff --check
 
 ## Residual limitations
 
-Slice A1: connect accepts GHN OBSERVE only. No CAR-04 consumer exists, so the deployed module answers 503 CARRIER_VERIFICATION_UNAVAILABLE for every environment (D1). Tests inject a sandbox-only consumer that witnesses the durable handoff. `CARRIER_VAULT_KEY` (64 hex) must be provisioned before any environment is enabled; without it connect fails closed with 503. Legacy rows (no environment) stay out of the list until A2 migrates them.
+Slice A1: connect accepts GHN OBSERVE only. No CAR-04 consumer exists, so the deployed module answers 503 CARRIER_VERIFICATION_UNAVAILABLE for every environment (D1). Tests override availability for sandbox and read the durable request directly; that proves the enqueue, not a consumer. `CARRIER_VAULT_KEY` (64 hex) must be provisioned before any environment is enabled; until then new requests get CARRIER_VERIFICATION_UNAVAILABLE first, and with availability but no key connect fails closed with 503. Legacy rows (no environment) stay out of the list until A2 migrates them.
 
 The operator owns the four open product choices. Claude owns technical review, including legacy migration and queue integration. Live carrier verification, partner confirmation and production vault provisioning have no delivery evidence in this plan. The register row is IN_PROGRESS for Slice A1.

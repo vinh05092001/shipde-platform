@@ -3,14 +3,17 @@ import { CanonicalApiException } from '../auth/auth.service';
 export const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 
 // Field names only: submitted values, including the credential, never enter an error.
-function invalid(field: string): never {
+function invalid(field: string | string[], code = 'INVALID_VALUE'): never {
+  const fields = [field]
+    .flat()
+    .map((name) => ({ field: name, code, message: 'Kiểm tra trường này' }));
   throw new CanonicalApiException(
     400,
     'VALIDATION_ERROR',
     'Dữ liệu kết nối không hợp lệ',
     false,
     undefined,
-    [{ field, code: 'INVALID_VALUE', message: 'Kiểm tra trường này' }]
+    fields
   );
 }
 
@@ -35,7 +38,16 @@ const CONNECT_FIELDS = [
   'credential',
 ];
 
-export function idempotencyKey(key: unknown): string {
+/** D11: older clients that omit the header or the new fields learn every missing name at once. */
+export function connectRequest(body: unknown, key: unknown) {
+  const missing = key === undefined ? ['Idempotency-Key'] : [];
+  if (body && typeof body === 'object' && !Array.isArray(body))
+    missing.push(...CONNECT_FIELDS.filter((field) => !(field in body)));
+  if (missing.length) invalid(missing, 'REQUIRED');
+  return { key: idempotencyKey(key), intent: connectInput(body) };
+}
+
+function idempotencyKey(key: unknown): string {
   if (typeof key !== 'string' || key.length < 16 || key.length > 128 || !/^[\x21-\x7e]+$/.test(key))
     invalid('Idempotency-Key');
   return key;
@@ -45,7 +57,7 @@ export function idempotencyKey(key: unknown): string {
  * A1 accepts GHN OBSERVE only. D3: GHN shop ID is required. D4: environment and whole-shop or
  * warehouse scope are explicit; there is no production default.
  */
-export function connectInput(body: unknown) {
+function connectInput(body: unknown) {
   const b = record(body, CONNECT_FIELDS, 'body');
   if (b.carrier_code !== 'GHN') invalid('carrier_code');
   if (b.permission_profile !== 'OBSERVE') invalid('permission_profile');
