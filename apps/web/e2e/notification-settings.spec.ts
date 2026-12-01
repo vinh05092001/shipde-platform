@@ -203,7 +203,8 @@ test('AC-COM-09-07 and AC-COM-09-15: fixture notices keep the worker wording and
   await forbidden.getByRole('link', { name: 'Về trang Thông báo' }).click();
   await expect(rows).toHaveCount(5);
 
-  // Destinations that are not built yet open the shared 404, with no record data.
+  // Destinations that are not built yet open the shared 404, with no record data. This shows
+  // safe failure only; reaching those authorized destinations is deferred (AC-COM-09-15 note).
   for (const index of [0, 2, 3, 4]) {
     await rows.nth(index).getByRole('link').click();
     const notFound = page.getByTestId('state-not-found');

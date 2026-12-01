@@ -62,6 +62,15 @@ function RecoveryContent({ token, onSignIn }: { token: string; onSignIn: () => v
   const { current, denied, tracked, outcome } = recovery;
   const [selected, setSelected] = useState<NotificationDeliveryRecoveryItemDto | null>(null);
   const result = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+  // "Tải thêm" disappears after the last page, so its keyboard focus moves to the list.
+  const pagingFocus = useRef(false);
+  const nextCursor = current?.nextCursor;
+  useEffect(() => {
+    if (!pagingFocus.current || recovery.loadingMore) return;
+    pagingFocus.current = false;
+    if (!nextCursor) list.current?.focus();
+  }, [recovery.loadingMore, nextCursor]);
 
   // A settled command closes its dialog, and its row may be gone, so focus goes to the result.
   const [seenOutcome, setSeenOutcome] = useState(outcome);
@@ -158,7 +167,7 @@ function RecoveryContent({ token, onSignIn }: { token: string; onSignIn: () => v
               Chưa tải được múi giờ của bạn, nên giờ được hiển thị theo UTC.
             </p>
           )}
-          <ul className="space-y-3" aria-label="Email cần xử lý">
+          <ul ref={list} tabIndex={-1} className="space-y-3" aria-label="Email cần xử lý">
             {current.items.map((item) => (
               <DeliveryRow
                 key={item.id}
@@ -180,7 +189,10 @@ function RecoveryContent({ token, onSignIn }: { token: string; onSignIn: () => v
               type="button"
               className="btn-secondary"
               aria-disabled={recovery.loadingMore}
-              onClick={() => void recovery.loadMore()}
+              onClick={() => {
+                pagingFocus.current = true;
+                void recovery.loadMore();
+              }}
             >
               {recovery.loadingMore ? 'Đang tải…' : 'Tải thêm'}
             </button>

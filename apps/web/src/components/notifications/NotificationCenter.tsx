@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useRef } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { NotificationEventType, type NotificationItemDto } from '@shipde/contracts';
 import { EmptyState } from '@/components/ui/OperationalComponents';
 import { useAuth } from '@/context/AuthContext';
@@ -85,6 +85,15 @@ function CenterContent({ token, onSignIn }: { token: string; onSignIn: () => voi
   const center = useNotificationCenter(token);
   const { current, denied, filters, busy } = center;
   const heading = useRef<HTMLParagraphElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+  // "Tải thêm" disappears after the last page, so its keyboard focus moves to the list.
+  const pagingFocus = useRef(false);
+  const nextCursor = current?.nextCursor;
+  useEffect(() => {
+    if (!pagingFocus.current || busy === 'load-more') return;
+    pagingFocus.current = false;
+    if (!nextCursor) list.current?.focus();
+  }, [busy, nextCursor]);
 
   if (denied?.kind === 'unauthenticated') return <SignInPanel onSignIn={onSignIn} />;
   if (denied) {
@@ -184,7 +193,7 @@ function CenterContent({ token, onSignIn }: { token: string; onSignIn: () => voi
               />
             )
           ) : (
-            <ul className="space-y-3" aria-label="Danh sách thông báo">
+            <ul ref={list} tabIndex={-1} className="space-y-3" aria-label="Danh sách thông báo">
               {current.items.map((item) => (
                 <NotificationRow
                   key={item.id}
@@ -204,7 +213,10 @@ function CenterContent({ token, onSignIn }: { token: string; onSignIn: () => voi
               type="button"
               className="btn-secondary"
               aria-disabled={busy !== null}
-              onClick={() => void center.loadMore()}
+              onClick={() => {
+                pagingFocus.current = true;
+                void center.loadMore();
+              }}
             >
               {busy === 'load-more' ? 'Đang tải…' : 'Tải thêm'}
             </button>
