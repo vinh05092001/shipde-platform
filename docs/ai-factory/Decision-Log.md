@@ -28,6 +28,22 @@ separately. This authorization establishes Ship Dễ's intent for account use. T
 rate limits. The automatic same-provider selector and quota fallback stay disabled
 pending provider confirmation.
 
+## 2026-12-01 (+07) · Assignment after a quota stop
+
+Source: Claude relayed Vinh's direct reply in intercom message `1796140172614-302651`
+after showing Vinh the OpenAI rate-limit clause.
+
+> thì đâu phải chuyển job. mỗi account mỗi việc. account nào hết thì account đang trống hoặc bạn vào làm tiếp mà
+
+Recorded: each running attempt has its own pinned profile and Work Item. After a quota
+stop, retain the blocked receipt, the original profile and any provider-confirmed
+retry time. Idle eligible profiles can take separate approved items. To continue the
+same item, the controller may create a recorded attempt on an authorized route after
+confirming that the blocked attempt stopped. For a Codex quota block, an authorized
+Claude route is possible. Using another OpenAI account to get around the limit remains
+outside D4. Selection and fallback stay manual and subject to provider terms. Preserve
+independent review against the family that actually wrote the change.
+
 ## 2026-11-29 06:25 (+07) · Codex account pool
 
 Source: relayed by AGY 08 over intercom (message `1795908350050-d66871`).
