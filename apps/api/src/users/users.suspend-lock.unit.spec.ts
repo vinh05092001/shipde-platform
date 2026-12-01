@@ -5,45 +5,104 @@ import { CanonicalApiException } from '../auth/auth.service';
 import { UsersService } from './users.service';
 
 /**
- * BR-USR-01 across endpoints: single-user suspension takes the same merchant lock as
- * POST /bulk-actions and counts active owners under it. A fake proves ordering only;
- * the two-connection proof needs the database Supertest.
+ * BR-USR-01 across entry points. Suspension, deactivation and demotion take the merchant lock
+ * POST /bulk-actions takes, then re-check the actor and lock and re-read the target before any
+ * write. The fake records statement order and lets a "concurrent commit" land while the merchant
+ * lock waits. Real two-connection proof is bulk-owner-races.supertest.spec.ts.
  */
-test('BR-USR-01 counts active owners under the merchant lock shared with bulk actions', async () => {
-  const merchant_id = randomUUID();
-  const owner = (id: string) => ({ id, merchant_id, role: 'OWNER', status: 'active' });
-  const actor = owner(randomUUID());
-  const target = owner(randomUUID());
-  const users = [actor, target];
-  const sql: string[] = [];
+function setup(onMerchantLock: (state: ReturnType<typeof rows>) => void = () => {}) {
+  const state = rows();
+  const log: string[] = [];
   const db = {
     user: {
-      findFirst: ({ where }: { where: { id: string } }) => users.find((u) => u.id === where.id),
-      count: ({ where }: { where: { status: { in: string[] } } }) =>
-        users.filter((u) => u.role === 'OWNER' && where.status.in.includes(u.status)).length,
-      update: ({ where, data }: { where: { id: string }; data: { status: string } }) =>
-        Object.assign(users.find((u) => u.id === where.id) ?? {}, data),
+      findFirst: ({ where }: { where: { id: string } }) =>
+        state.users.find((u) => u.id === where.id) ?? null,
+      count: ({ where }: { where: { status: { in: string[] }; id?: { not: string } } }) => {
+        log.push('COUNT_OWNERS');
+        return state.users.filter(
+          (u) => u.role === 'OWNER' && where.status.in.includes(u.status) && u.id !== where.id?.not
+        ).length;
+      },
+      update: ({ where, data }: { where: { id: string }; data: object }) => {
+        log.push('UPDATE');
+        return Object.assign(state.users.find((u) => u.id === where.id) ?? {}, data, {
+          created_at: new Date(),
+          updated_at: new Date(),
+        });
+      },
     },
-    auditLog: { create: () => undefined },
-    $queryRaw: (query: TemplateStringsArray) => {
-      sql.push(query.join('?'));
-      // A concurrent bulk suspension of the actor commits while this lock waits.
-      if (query.join('?').includes('FROM merchants')) actor.status = 'suspended';
+    auditLog: { create: () => log.push('AUDIT') },
+    $queryRaw: (sql: TemplateStringsArray, ...values: string[]) => {
+      const query = sql.join('?');
+      if (query.includes('FROM merchants')) {
+        log.push('LOCK_MERCHANT');
+        onMerchantLock(state);
+        return [];
+      }
+      log.push('LOCK_TARGET');
+      return state.users.filter((u) => u.id === values[0]).map((u) => ({ ...u }));
     },
     $transaction: (run: (tx: unknown) => unknown) => run(db),
   };
-  const sessions = { revokeTargetUserSessions: async () => 0 };
-  const service = new UsersService(db as never, sessions as never);
-  await assert.rejects(
-    service.suspendUser(
-      target.id,
-      { reason: 'Rotation' },
-      { userId: actor.id, merchantId: merchant_id, role: 'OWNER' },
-      '',
-      'corr'
-    ),
-    (err) => err instanceof CanonicalApiException && err.code === 'CANNOT_REMOVE_LAST_OWNER'
-  );
-  assert.match(sql[0] ?? '', /FROM merchants .*FOR NO KEY UPDATE/);
-  assert.equal(target.status, 'active');
+  const sessions = { revokeTargetUserSessions: async () => log.push('REVOKE') };
+  const rbac = {
+    lockAndAuthorizeActor: async (tx: typeof db, actor: { userId: string }) => {
+      log.push('LOCK_ACTOR');
+      const row = tx.user.findFirst({ where: { id: actor.userId } });
+      if (row?.status !== 'active') throw new CanonicalApiException(403, 'FORBIDDEN', 'revoked');
+      return { actorSnapshot: { ...actor, role: row.role } };
+    },
+  };
+  const service = new UsersService(db as never, sessions as never, rbac as never);
+  const actor = { userId: state.actor.id, merchantId: state.merchant_id, role: 'OWNER' };
+  const calls = {
+    suspend: () => service.suspendUser(state.target.id, { reason: 'Rotation' }, actor, '', 'c'),
+    deactivate: () => service.deactivateUser(state.target.id, { reason: 'Left' }, actor, '', 'c'),
+    demote: () =>
+      service.updateUser(state.target.id, { role: 'OPS_CSKH' } as never, actor, '', 'c'),
+  };
+  return { state, log, calls };
+}
+
+function rows() {
+  const merchant_id = randomUUID();
+  const owner = () => ({ id: randomUUID(), merchant_id, role: 'OWNER', status: 'active' });
+  const actor = owner();
+  const target = owner();
+  return { merchant_id, actor, target, users: [actor, target] };
+}
+
+const rejectsWith = (code: string) => (err: unknown) =>
+  err instanceof CanonicalApiException && err.code === code;
+
+for (const path of ['suspend', 'deactivate', 'demote'] as const) {
+  test(`BR-USR-01 ${path}: merchant lock, actor re-check and target lock precede any write`, async () => {
+    const { log, calls } = setup();
+    await calls[path]();
+    assert.deepEqual(log.slice(0, 4), [
+      'LOCK_MERCHANT',
+      'LOCK_ACTOR',
+      'LOCK_TARGET',
+      'COUNT_OWNERS',
+    ]);
+    assert.ok(log.indexOf('UPDATE') > log.indexOf('COUNT_OWNERS'));
+  });
+
+  test(`BR-USR-01 ${path}: a caller suspended while queued is rejected with no write`, async () => {
+    const { state, log, calls } = setup((s) => (s.actor.status = 'suspended'));
+    await assert.rejects(calls[path](), rejectsWith('FORBIDDEN'));
+    assert.equal(state.target.status, 'active');
+    assert.equal(state.target.role, 'OWNER');
+    assert.deepEqual(
+      log.filter((entry) => ['UPDATE', 'REVOKE', 'AUDIT'].includes(entry)),
+      []
+    );
+  });
+}
+
+test('BR-USR-04 suspend re-reads the target status under the lock', async () => {
+  const { state, log, calls } = setup((s) => (s.target.status = 'disabled'));
+  await assert.rejects(calls.suspend(), rejectsWith('INVALID_STATUS_TRANSITION'));
+  assert.equal(state.target.status, 'disabled');
+  assert.ok(!log.includes('UPDATE'));
 });

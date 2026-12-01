@@ -1815,8 +1815,10 @@ paths:
         Each item is checked for tenant, store and warehouse scope and the single-user status rules,
         and gets its own outcome. Suspension requires confirm true and a nonblank params.reason
         (BR-USR-07), revokes the user's sessions and audits the reason only as [REDACTED]. Any
-        entity_type other than users returns 400 UNSUPPORTED_BULK_ENTITY. Error bodies carry
-        meta.correlation_id equal to the X-Correlation-Id response header.
+        entity_type other than users returns 400 UNSUPPORTED_BULK_ENTITY. Once bulk request
+        handling starts (guards, validation and execution), error bodies carry meta.correlation_id
+        equal to the X-Correlation-Id response header. Malformed JSON rejected by the body parser
+        before routing is outside this guarantee.
         A repeated idempotency key with the same body returns the stored result, rechecked against the
         caller's current scope; with a different body it returns 409 IDEMPOTENCY_CONFLICT.
       operationId: runBulkAction

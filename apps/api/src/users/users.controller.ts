@@ -145,6 +145,7 @@ export class UsersController {
       userId: req.userId as string,
       merchantId: req.merchantId as string,
       role: req.actorContext?.role || req.userRole || req.jwtClaims?.role,
+      sessionId: req.sessionId as string | undefined,
     };
     return this.usersService.updateUser(targetUserId, dto, actor, clientIp, correlationId);
   }
@@ -167,6 +168,7 @@ export class UsersController {
       userId: req.userId as string,
       merchantId: req.merchantId as string,
       role: req.actorContext?.role || req.userRole || req.jwtClaims?.role,
+      sessionId: req.sessionId as string | undefined,
     };
     return this.usersService.suspendUser(targetUserId, dto, actor, clientIp, correlationId);
   }
@@ -211,6 +213,7 @@ export class UsersController {
       userId: req.userId as string,
       merchantId: req.merchantId as string,
       role: req.actorContext?.role || req.userRole || req.jwtClaims?.role,
+      sessionId: req.sessionId as string | undefined,
     };
     return this.usersService.deactivateUser(targetUserId, dto, actor, clientIp, correlationId);
   }

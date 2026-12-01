@@ -140,6 +140,7 @@ export async function startBulkSuite() {
       createSession,
       post,
       close,
+      server: app.getHttpServer(),
     };
   } catch (err) {
     await close();

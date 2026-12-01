@@ -23,7 +23,7 @@
 ### A1 — bulk framework and user activation
 
 - **Allowed paths**: `apps/api/src/bulk/`, `apps/api/src/app.module.ts` (module wiring), `apps/api/package.json`, `packages/config/`, `packages/contracts/`, `packages/testkit/`, `prisma/schema.prisma`, `prisma/migrations/20261201000000_feat_com_03_bulk_actions/`, `docs/product-spec/contracts/openapi.yaml`, `docs/product-spec/work-items/FEAT-COM-03.md` and its row in `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`.
-- **Also allowed**: `apps/api/src/users/users.service.ts` and its unit specs (`users.unit.spec.ts`, `users.suspend-lock.unit.spec.ts`), only so single-user suspension takes the merchant lock bulk takes and counts active owners under it (BR-USR-01 across endpoints).
+- **Also allowed**: `apps/api/src/users/users.service.ts`, `apps/api/src/users/owner-lock.ts`, `apps/api/src/users/users.controller.ts` (passes the session ID) and their unit specs (`users.unit.spec.ts`, `users.suspend-lock.unit.spec.ts`), only so single-user suspension, deactivation and demotion take the merchant lock bulk takes, re-check the actor, and lock and re-read the target before counting active owners (BR-USR-01 across entry points).
 - `POST /api/v1/bulk-actions` accepts `users` with `activate` or `deactivate`. The DTO enforces the configured item limit, UUIDs, and confirmation plus a nonblank `params.reason` for deactivation (BR-USR-07). Every unsupported entity returns `UNSUPPORTED_BULK_ENTITY`. Request-level errors carry `meta.correlation_id`. Deferred entities and actions are rejected before execution (AC-COM-03-08, 09, 14).
 - The API checks `iam:manage_users`, tenant membership and each user's store and warehouse scopes. It reports each success and failure, with separate ID lists for retry (AC-COM-03-01 through 05).
 - The tenant row lock serializes batches and single-user suspension. Under it the caller is re-checked (`RbacService.lockAndAuthorizeActor`) before reservation, replay or mutation, and each target row is locked before its scopes are read. Keyed requests reserve before mutation, replay matching results after current scope checks, reject changed payloads and resume interrupted reservations. Per-item savepoints isolate failures (AC-COM-03-02, 06, 07).
@@ -57,7 +57,7 @@
 Slice A1 adds `POST /api/v1/bulk-actions`, which does not exist on `main`. RED is the Supertest suite run with only the test present: the authenticated request must reach the router and fail its `200` assertion with `404`. A failed login or setup is not RED. Record the command and output in the PR.
 
 ```sh
-pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test --test-concurrency=1 src/bulk/bulk-requests.supertest.spec.ts src/bulk/bulk-users.supertest.spec.ts src/bulk/bulk-batches.supertest.spec.ts
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test --test-concurrency=1 src/bulk/bulk-owner-races.supertest.spec.ts src/bulk/bulk-requests.supertest.spec.ts src/bulk/bulk-users.supertest.spec.ts src/bulk/bulk-batches.supertest.spec.ts
 pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/bulk/bulk-dto.unit.spec.ts src/bulk/bulk-batch.unit.spec.ts src/bulk/bulk-users.unit.spec.ts src/bulk/bulk-errors.unit.spec.ts src/users/users.suspend-lock.unit.spec.ts
 ```
 
@@ -189,11 +189,15 @@ pnpm lint
 pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/bulk/bulk-dto.unit.spec.ts src/bulk/bulk-batch.unit.spec.ts src/bulk/bulk-users.unit.spec.ts src/bulk/bulk-errors.unit.spec.ts src/users/users.suspend-lock.unit.spec.ts
 
 # Supertest HTTP integration tests
-pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test --test-concurrency=1 src/bulk/bulk-requests.supertest.spec.ts src/bulk/bulk-users.supertest.spec.ts src/bulk/bulk-batches.supertest.spec.ts
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test --test-concurrency=1 src/bulk/bulk-owner-races.supertest.spec.ts src/bulk/bulk-requests.supertest.spec.ts src/bulk/bulk-users.supertest.spec.ts src/bulk/bulk-batches.supertest.spec.ts
 
 # Frontend Web tests
 pnpm --filter @shipde/web test
 ```
+
+## Follow-up (outside FEAT-COM-03, non-blocking)
+
+- The app-wide malformed-JSON response has no `meta.correlation_id`, because the Express body parser rejects the body before routing reaches any controller filter. The bulk endpoint's guarantee therefore starts once bulk request handling starts. Fixing it needs a global bootstrap change, which this Work Item does not make.
 
 ## Codex review record
 
