@@ -2,7 +2,7 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { AlertTriangle, Lock, MailWarning } from 'lucide-react';
+import { AlertTriangle as WarningIcon, Lock, MailWarning } from 'lucide-react';
 import type { NotificationApiError } from './notifications-api';
 
 export const CENTER_PATH = '/settings/notifications';
@@ -101,7 +101,7 @@ export function ErrorPanel({
   return (
     <section role="alert" data-testid="state-error" className="modern-card space-y-3 p-6">
       <h2 className="flex items-center gap-2 font-semibold">
-        <AlertTriangle aria-hidden="true" className="h-5 w-5 text-(--status-risk-text)" />
+        <WarningIcon aria-hidden="true" className="h-5 w-5 text-(--status-risk-text)" />
         {title}
       </h2>
       <p className="text-sm text-(--text-secondary)">{error.message}</p>
