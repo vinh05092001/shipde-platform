@@ -1355,50 +1355,80 @@ test('FEAT-COM-09 Slice A Worker Integration: D3/D4/D5/D6 processor, email state
         await prisma.outboxEvent.delete({ where: { id: retryOutboxRow.id } }).catch(() => {});
       }
 
-      // 8b. TEST-COM-09-01: a real HTTP invitation (the D1 live producer) -> the outbox row it committed
-      //     -> real dispatcher -> BullMQ/Redis -> NotificationsWorker -> the owner's stored notice.
-      const inviteResult = runHttpLeg({
-        merchantId: m2.id,
-        ownerUserId: ownerM2.id,
-        inviteEmail: `live-invite.${suffix}@example.invalid`,
+      // 8b. TEST-COM-09-01: the four live D1 paths over real HTTP -> the outbox rows they committed
+      //     -> real dispatcher -> BullMQ/Redis -> NotificationsWorker -> stored notices.
+      //     The email transport is a fixture. Events 02-14 stay fixture evidence.
+      const m4 = await prisma.merchant.create({
+        data: { name: `WorkerM4 ${suffix}`, code: `WM4${suffix}`, status: 'ACTIVE' },
       });
-      assert.equal(inviteResult.inviteStatus, 201, JSON.stringify(inviteResult));
-      const inviteOutbox = await prisma.outboxEvent.findFirstOrThrow({
-        where: {
-          event_type: NOTIFICATION_EVENT,
-          idempotency_key: { contains: inviteResult.invitationId },
+      createdMerchants.push(m4.id);
+      const ownerM4 = await prisma.user.create({
+        data: {
+          merchant_id: m4.id,
+          email: `ownerm4.${suffix}@example.invalid`,
+          email_verified_at: new Date(),
+          full_name: 'Owner M4',
+          password_hash: 'hash',
+          role: RoleEnum.OWNER,
+          status: 'active',
         },
       });
+      const live = runHttpLeg({
+        merchantId: m4.id,
+        ownerUserId: ownerM4.id,
+        inviteEmail: `live-invite.${suffix}@example.invalid`,
+      });
+      assert.deepEqual(live.statuses, [201, 200, 200, 200], JSON.stringify(live));
+      const liveOutboxRows = () =>
+        prisma.outboxEvent.findMany({
+          where: {
+            event_type: NOTIFICATION_EVENT,
+            payload: { path: ['merchant_id'], equals: m4.id },
+          },
+        });
       try {
-        assert.equal(inviteOutbox.status, OutboxStatusEnum.PENDING);
-        const inviteDeadline = Date.now() + 10000;
-        let inviteRow = inviteOutbox;
-        while (inviteRow.status !== OutboxStatusEnum.PUBLISHED && Date.now() < inviteDeadline) {
+        let liveRows = await liveOutboxRows();
+        assert.equal(liveRows.length, 4, 'Each path must commit exactly one outbox row');
+        const liveDeadline = Date.now() + 15000;
+        while (
+          liveRows.some((row) => row.status !== OutboxStatusEnum.PUBLISHED) &&
+          Date.now() < liveDeadline
+        ) {
           await dispatcher.dispatchPendingNotifications(10);
           await new Promise((r) => setTimeout(r, 200));
-          inviteRow = await prisma.outboxEvent.findUniqueOrThrow({
-            where: { id: inviteOutbox.id },
-          });
+          liveRows = await liveOutboxRows();
         }
-        assert.equal(
-          inviteRow.status,
-          OutboxStatusEnum.PUBLISHED,
-          `Invite outbox row: attempts=${inviteRow.attempts} last_error=${inviteRow.last_error}`
+        assert.deepEqual(
+          liveRows.map((row) => [row.status, row.last_error]),
+          Array(4).fill([OutboxStatusEnum.PUBLISHED, null])
         );
-        const inviteNotices = await prisma.notification.findMany({
-          where: { merchant_id: m2.id, source_id: inviteResult.invitationId },
+        const liveNotices = await prisma.notification.findMany({
+          where: { merchant_id: m4.id },
           include: { deliveries: true },
         });
-        assert.equal(inviteNotices.length, 1);
-        assert.equal(inviteNotices[0].recipient_user_id, ownerM2.id);
-        assert.equal(inviteNotices[0].event_type, 'EVT-COM-09-01');
-        assert.equal(inviteNotices[0].severity, 'HIGH');
-        assert.deepEqual(inviteNotices[0].deliveries.map((d) => d.channel).sort(), [
-          NotificationChannelEnum.EMAIL,
-          NotificationChannelEnum.IN_APP,
-        ]);
+        // D4: the affected user and every OWNER.
+        assert.deepEqual(
+          liveNotices.map((n) => `${n.group_key.split(':')[1]} -> ${n.recipient_user_id}`).sort(),
+          [
+            `invite_accepted -> ${live.invitedUserId}`,
+            `invite_accepted -> ${ownerM4.id}`,
+            `invite_sent -> ${ownerM4.id}`,
+            `mfa_changed -> ${ownerM4.id}`,
+            `password_reset -> ${ownerM4.id}`,
+          ].sort()
+        );
+        for (const notice of liveNotices) {
+          assert.equal(notice.event_type, 'EVT-COM-09-01');
+          assert.equal(notice.severity, 'HIGH');
+          assert.deepEqual(notice.deliveries.map((d) => d.channel).sort(), [
+            NotificationChannelEnum.EMAIL,
+            NotificationChannelEnum.IN_APP,
+          ]);
+        }
       } finally {
-        await prisma.outboxEvent.delete({ where: { id: inviteOutbox.id } }).catch(() => {});
+        await prisma.outboxEvent
+          .deleteMany({ where: { payload: { path: ['merchant_id'], equals: m4.id } } })
+          .catch(() => {});
       }
 
       // 9. P1 #2: Transport throw transitions IN_FLIGHT -> UNKNOWN + stranded IN_FLIGHT crash recovery -> UNKNOWN (no re-send)

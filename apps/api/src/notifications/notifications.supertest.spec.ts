@@ -500,6 +500,109 @@ test('FEAT-COM-09 Slice A API: list/count/read isolation, D1 live invite outbox,
     assert.equal(conflictRes.status, 409);
     assert.equal(conflictRes.body.error.code, 'IDEMPOTENCY_CONFLICT');
 
+    // MARK_SENT closes the row with the operator's evidence and sends nothing: no retry row, no new attempt.
+    const subIdMark = buildProviderSubmissionId(nMedium.id, 1);
+    const markDelivery = await prisma.notificationChannelDelivery.create({
+      data: {
+        notification_id: nMedium.id,
+        channel: NotificationChannelEnum.EMAIL,
+        state: NotificationDeliveryStateEnum.UNKNOWN,
+        attempts: 1,
+        provider_submission_id: subIdMark,
+        last_error_code: 'PROVIDER_TIMEOUT',
+        correlation_id: 'corr-com09-mark',
+      },
+    });
+    const redeliverPath = `/api/v1/admin/notification-deliveries/${markDelivery.id}/redeliver`;
+    const markBody = {
+      expected_attempt: 1,
+      expected_provider_submission_id: subIdMark,
+      idempotency_key: 'idem-mark-1',
+      resolution: 'MARK_SENT',
+      provider_message_id: 'msg-mark-1',
+    };
+    const readMarked = () =>
+      prisma.notificationChannelDelivery.findUniqueOrThrow({ where: { id: markDelivery.id } });
+
+    // TEST-COM-09-08: PLATFORM_ADMIN gets nothing on any endpoint; only OWNER may use recovery.
+    const deniedRoles: Array<[string, string, string]> = [
+      ['get', '/api/v1/notifications', padminToken],
+      ['get', '/api/v1/notifications/unread-count', padminToken],
+      ['post', `/api/v1/notifications/${nMedium.id}/read`, padminToken],
+      ['post', '/api/v1/notifications/read-all', padminToken],
+    ];
+    const recoveryDeniedTokens = [padminToken];
+    for (const role of [RoleEnum.OPS_CSKH, RoleEnum.WAREHOUSE, RoleEnum.ACCOUNTANT]) {
+      const user = await prisma.user.create({
+        data: {
+          merchant_id: m1.id,
+          email: `denied.${role.toLowerCase()}.${suffix}@shipde.vn`,
+          full_name: `Denied ${role}`,
+          password_hash: 'hashedpassword',
+          role,
+          status: 'active',
+        },
+      });
+      recoveryDeniedTokens.push((await makeToken(user.id, m1.id, role)).token);
+    }
+    for (const token of recoveryDeniedTokens) {
+      deniedRoles.push(['get', '/api/v1/admin/notification-deliveries', token]);
+      deniedRoles.push(['post', redeliverPath, token]);
+    }
+    for (const [method, path, token] of deniedRoles) {
+      const denied = await request(app.getHttpServer())
+        [method as 'get' | 'post'](path)
+        .set('Authorization', `Bearer ${token}`)
+        .send(method === 'post' ? markBody : undefined);
+      assert.equal(denied.status, 403, `${method} ${path}`);
+      assert.equal(denied.body.data, undefined, `${method} ${path} must not return data`);
+    }
+    assert.equal((await readMarked()).state, NotificationDeliveryStateEnum.UNKNOWN);
+
+    const redeliver = (body: object) =>
+      request(app.getHttpServer())
+        .post(redeliverPath)
+        .set('Authorization', `Bearer ${owner1Token}`)
+        .send(body);
+    const marked = await redeliver(markBody);
+    const markedReplay = await redeliver(markBody);
+    for (const res of [marked, markedReplay]) {
+      assert.equal(res.status, 200, JSON.stringify(res.body));
+      assert.equal(res.body.data.state, 'SENT');
+    }
+    const releaseAfterMark = await redeliver({
+      ...markBody,
+      idempotency_key: 'idem-mark-2',
+      resolution: 'RELEASE_FOR_RETRY',
+      provider_message_id: null,
+    });
+    assert.equal(releaseAfterMark.status, 409);
+    const markedRow = await readMarked();
+    assert.deepEqual(
+      [
+        markedRow.state,
+        markedRow.attempts,
+        markedRow.provider_submission_id,
+        markedRow.provider_message_id,
+      ],
+      [NotificationDeliveryStateEnum.SENT, 1, subIdMark, 'msg-mark-1']
+    );
+    assert.ok(markedRow.sent_at);
+    assert.equal(
+      await prisma.outboxEvent.count({
+        where: { payload: { path: ['delivery_id'], equals: markDelivery.id } },
+      }),
+      0,
+      'MARK_SENT must not queue a send'
+    );
+    assert.equal(
+      await prisma.auditLog.count({
+        where: { entity_id: markDelivery.id, action: 'NOTIFICATION_DELIVERY_MARKED_SENT' },
+      }),
+      1,
+      'A replay must not add a second audit entry'
+    );
+
     // 6. TEST-COM-09-02 & 13: D3 protected preference rejection audited
     const rejectPrefRes = await request(app.getHttpServer())
       .patch('/api/v1/me/preferences')

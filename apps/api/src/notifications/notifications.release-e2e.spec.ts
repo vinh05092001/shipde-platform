@@ -11,6 +11,7 @@ import { AppConfig } from '@shipde/config';
 import { MockVerificationDeliveryAdapter } from '@shipde/testkit';
 import { RoleEnum, SessionStatusEnum } from '@prisma/client';
 import { signAccessToken, resolveAccessTokenSecret } from '../auth/token.util';
+import { generateTotpCode } from '../auth/totp.util';
 
 /**
  * FEAT-COM-09 Slice A — HTTP leg of the combined D5 recovery acceptance path.
@@ -21,8 +22,9 @@ import { signAccessToken, resolveAccessTokenSecret } from '../auth/token.util';
  * OWNER session for the seeded merchant, sends RELEASE_FOR_RETRY, replays the same idempotency key, and
  * prints one JSON line prefixed with RELEASE_E2E_RESULT. Input: env RELEASE_E2E_INPUT (JSON).
  *
- * With `inviteEmail` instead of a delivery, it sends one real invitation (the D1 live producer) and prints
- * its id, so the worker suite can process the outbox row which that request committed (TEST-COM-09-01).
+ * With `inviteEmail` instead of a delivery, it drives the four live D1 paths over HTTP: send an invitation,
+ * accept it, reset the owner's password and turn on the owner's MFA. The worker suite then processes the
+ * outbox rows which those requests committed (TEST-COM-09-01).
  */
 interface ReleaseInput {
   merchantId: string;
@@ -68,18 +70,19 @@ async function main(): Promise<void> {
     FRONTEND_URL: 'http://localhost:3000',
     AUDIT_IDENTIFIER_HMAC_KEY: ['test', 'key', '32', 'chars', 'long', 'for', 'hmac'].join('-'),
   };
+  const mailbox = new MockVerificationDeliveryAdapter();
   const moduleFixture = await createApiTestModule({ imports: [AppModule] })
     .overrideProvider(APP_CONFIG)
     .useValue(testConfig)
     .overrideProvider(VERIFICATION_ADAPTER)
-    .useValue(new MockVerificationDeliveryAdapter())
+    .useValue(mailbox)
     .compile();
   const app = moduleFixture.createNestApplication<NestExpressApplication>();
   app.set('trust proxy', 1);
   await app.init();
   const prisma = app.get(PrismaService);
-  let sessionHash: string | null = null;
-  try {
+  const sessionHashes: string[] = [];
+  const openOwnerSession = async () => {
     const { token } = signAccessToken(
       {
         sub: input.ownerUserId,
@@ -91,7 +94,8 @@ async function main(): Promise<void> {
       resolveAccessTokenSecret(process.env.AUTH_TOKEN_SECRET),
       43200
     );
-    sessionHash = createHash('sha256').update(token).digest('hex');
+    const sessionHash = createHash('sha256').update(token).digest('hex');
+    sessionHashes.push(sessionHash);
     await prisma.deviceSession.create({
       data: {
         user_id: input.ownerUserId,
@@ -104,21 +108,58 @@ async function main(): Promise<void> {
         expires_at: new Date(Date.now() + 60 * 60 * 1000),
       },
     });
+    return token;
+  };
+  try {
+    const token = await openOwnerSession();
     if (input.inviteEmail) {
-      const invite = await request(app.getHttpServer())
-        .post('/api/v1/invitations')
-        .set('Authorization', `Bearer ${token}`)
-        // The per-IP invitation limit is shared through Redis: do not inherit another run's count.
-        .set('X-Forwarded-For', `10.${randomInt(256)}.${randomInt(256)}.${randomInt(1, 255)}`)
-        .send({
+      // The per-IP limits are shared through Redis: do not inherit another run's count.
+      const clientIp = `10.${randomInt(256)}.${randomInt(256)}.${randomInt(1, 255)}`;
+      const send = (path: string, body: object, bearer?: string) => {
+        const req = request(app.getHttpServer()).post(path).set('X-Forwarded-For', clientIp);
+        return (bearer ? req.set('Authorization', `Bearer ${bearer}`) : req).send(body);
+      };
+      const mailedToken = () =>
+        // Invitation links carry the token after '#', reset links after '?'.
+        /[?#&]token=([^&#]+)/.exec(mailbox.getLastMessage()?.link ?? '')?.[1];
+      const invite = await send(
+        '/api/v1/invitations',
+        {
           email: input.inviteEmail,
           role: RoleEnum.WAREHOUSE,
           store_scopes: [],
           warehouse_scopes: ['*'],
-        });
+        },
+        token
+      );
+      const password = `Aa1!${randomUUID()}`;
+      const accept = await send('/api/v1/invitations/accept', {
+        token: mailedToken(),
+        full_name: 'Invited Operator',
+        password,
+        password_confirm: password,
+      });
+      const owner = await prisma.user.findUniqueOrThrow({ where: { id: input.ownerUserId } });
+      await send('/auth/forgot-password', { identifier: owner.email });
+      const reset = await send('/auth/reset-password', {
+        token: mailedToken(),
+        password,
+        password_confirm: password,
+      });
+      // The reset revoked the first session, so MFA setup needs a new one.
+      const mfaToken = await openOwnerSession();
+      const mfaSetup = await send('/auth/mfa/setup', { password }, mfaToken);
+      const mfa = await send(
+        '/auth/mfa/setup/verify',
+        { code: generateTotpCode(mfaSetup.body?.data?.secret_key ?? '') },
+        mfaToken
+      );
       process.stdout.write(
         'RELEASE_E2E_RESULT ' +
-          JSON.stringify({ inviteStatus: invite.status, invitationId: invite.body?.data?.id }) +
+          JSON.stringify({
+            statuses: [invite.status, accept.status, reset.status, mfa.status],
+            invitedUserId: accept.body?.data?.user_id,
+          }) +
           '\n'
       );
       return;
@@ -155,11 +196,9 @@ async function main(): Promise<void> {
         '\n'
     );
   } finally {
-    if (sessionHash) {
-      await prisma.deviceSession
-        .deleteMany({ where: { session_token_hash: sessionHash } })
-        .catch(() => {});
-    }
+    await prisma.deviceSession
+      .deleteMany({ where: { session_token_hash: { in: sessionHashes } } })
+      .catch(() => {});
     await app.close();
   }
 }
