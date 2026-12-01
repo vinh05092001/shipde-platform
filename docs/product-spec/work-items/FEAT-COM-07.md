@@ -56,7 +56,7 @@ D1–D3 were adopted by the controller on 2026-12-02 under the Operator's standi
 
 Planning authority covers the Work Item and its register row. Conditional implementation paths for the recommended pilot are:
 
-- API and acceptance tests in `apps/api/src/branches/activity/**`, branch wiring in `apps/api/src/branches/branches.controller.ts` and `apps/api/src/branches/branches.module.ts`, and test registration in `apps/api/package.json`.
+- API and acceptance tests in `apps/api/src/branches/activity/**`, branch wiring in `apps/api/src/branches/branches.controller.ts` and `apps/api/src/branches/branches.module.ts`, lower-case audit `entity_id` on branch writes in `apps/api/src/branches/branches.service.ts` (so the history read stays an indexed equality), and test registration in `apps/api/package.json`.
 - Contracts in `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts` and `packages/contracts/src/index.ts`. Trace the accepted feature in `docs/product-spec/docs/00-control/TRACEABILITY.md`. The product owner controls the change-control entry in `docs/product-spec/docs/00-control/BASELINE-AND-DECISIONS.md`.
 - Branch UI in `apps/web/src/app/settings/branches/page.tsx`, `apps/web/src/components/BranchManagementView.tsx` and `apps/web/src/features/branch-activity/**`. Tests in `apps/web/src/tests/branch-activity.test.tsx` and `apps/web/e2e/branch-activity.spec.ts`, with registration in `apps/web/package.json`.
 
@@ -138,7 +138,8 @@ A1 writer receipt, 2026-12-02. From `apps/api`, both runs used `../../../../apps
 |---|---|---|
 | AC-COM-07-05 | `apps/api/src/branches/activity/activity.unit.spec.ts:15` | RED — empty projection `{}` failed the expected DTO assertion. GREEN — typed fields, protected summary and marker checks passed. |
 | AC-COM-07-06 | `apps/api/src/branches/activity/activity.unit.spec.ts:53` | RED — create evidence was `undefined`, expected `created`. GREEN — create and legacy assertions passed. |
-| AC-COM-07-01–04, 07–09 | `apps/api/src/branches/activity/activity.supertest.spec.ts:125` | Seven individually named HTTP tests registered in `apps/api/package.json:12`. The operator excluded DB/Supertest runs from this checkout. Integration RED/GREEN and persisted outcomes await isolated PostgreSQL verification. |
+| AC-COM-07-01–04, 07 | `apps/api/src/branches/activity/activity.supertest.spec.ts` | Private PostgreSQL 16.8 and Redis 7.4.2 (Claude, 2026-12-02): 5/5 pass. |
+| AC-COM-07-08–09 | `apps/api/src/branches/activity/activity-paging.supertest.spec.ts` | Same run: 3/3 pass, including two events 100 µs apart inside one millisecond whose UUID order is the reverse of their time order. A millisecond cursor would skip one of them. Branch Supertest also passes. |
 
 The unit runner reported 2 failed on RED and 2 passed, 0 skipped on GREEN. An intermediate run could not import the generated Prisma client. The pure projector now validates opaque UUIDs without loading the database module.
 
@@ -146,7 +147,11 @@ The pnpm wrapper stopped before `exec prisma generate` and both contract command
 
 Focused Prettier checks passed on the changed TypeScript and package manifest. The full YAML Prettier check also flags the base OpenAPI file. The documentation validator passed (208 Markdown files, 349 register rows), strict Work Item validation matched the branch and IN_PROGRESS status with zero warnings, and `git diff --check` passed. The full API typecheck and repository secret scan remain outstanding for the verification environment.
 
-The isolated integration command is `tsx --tsconfig tsconfig.json --test src/branches/activity/activity.supertest.spec.ts` from `apps/api`. Local runs require an injected DATABASE_URL. CI uses the bulk suite's throwaway database fallback.
+Indexed read (Claude, private PostgreSQL, 60,000 branch audit rows across 30 shops, `ANALYZE`d): the page query for a sparse branch on a busy shop plans as `Index Scan using audit_logs_merchant_id_entity_type_entity_id_idx` with `entity_id = ANY ('{lower,UPPER}')`, 15 shared buffers, 0.17 ms. Branch writes now store the lower-case ID. The read matches the lower- and upper-case forms by equality instead of `lower(entity_id)`, which could not seek the index.
+
+Reviews: Claude reviewed the Codex (codex-1) implementation and replaced its hand-written role lookup with `RbacService.getActorPermissions` in the same transaction. Codex reviewed that delta and the whole slice at `99fb95fa` (CHANGES_REQUIRED: indexed read, sub-millisecond fixture, traceability), addressed here.
+
+The isolated integration commands are `tsx --tsconfig tsconfig.json --test src/branches/activity/activity.supertest.spec.ts src/branches/activity/activity-paging.supertest.spec.ts` from `apps/api`. Local runs require an injected DATABASE_URL. CI uses the bulk suite's throwaway database fallback.
 
 For B, run `pnpm --filter @shipde/web exec tsx --test src/tests/branch-activity.test.tsx` and `pnpm --filter @shipde/web exec playwright test e2e/branch-activity.spec.ts`. Expect the history control and recovery behavior to be absent before wiring. Use live API and persisted data for AC-10.
 
@@ -196,4 +201,4 @@ Local planning verification at the base SHA above: the documentation validator a
 
 ## Residual limitations
 
-A1 covers current branch detail. HTTP/PostgreSQL execution, independent Claude review and the B screen remain pending. Further entity rollout belongs to the product owner.
+A1 covers current branch detail. A pre-A1 audit row whose `entity_id` mixes upper- and lower-case letters (only possible if a client typed such a URL) is not shown; rows stay immutable, so they are not rewritten. The B screen remains pending. Further entity rollout belongs to the product owner.

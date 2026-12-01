@@ -1,126 +1,25 @@
-import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { after, before, test } from 'node:test';
-import { Test } from '@nestjs/testing';
-import type { NestExpressApplication } from '@nestjs/platform-express';
-import type { Prisma, RoleEnum } from '@prisma/client';
-import request from 'supertest';
-import { resolveAccessTokenSecret, signAccessToken } from '../../auth/token.util';
-import type { PrismaService } from '../../prisma/prisma.service';
+import { test } from 'node:test';
 import type { BranchActivityResponse } from '@shipde/contracts';
+import request from 'supertest';
+import {
+  app,
+  branch,
+  branchEvents,
+  db,
+  denied,
+  event,
+  get,
+  other,
+  owner,
+  platformEvent,
+  session,
+  shop,
+  useActivitySuite,
+} from './activity.supertest-support';
 
-const shop = randomUUID();
-const other = randomUUID();
-const platformEvent = randomUUID();
-let app: NestExpressApplication;
-let db: PrismaService;
-let owner: Awaited<ReturnType<typeof session>>;
-
-async function session(role: RoleEnum, scopes: string[] = ['*'], permissions?: string[]) {
-  const customRole =
-    permissions &&
-    (await db.role.create({
-      data: {
-        merchant_id: shop,
-        name: randomUUID(),
-        permissions: { create: permissions.map((code) => ({ permission: { connect: { code } } })) },
-      },
-    }));
-  const user = await db.user.create({
-    data: {
-      merchant_id: shop,
-      full_name: 'Activity fixture',
-      password_hash: 'fixture',
-      role,
-      status: 'active',
-      store_scopes: scopes,
-      custom_role_id: customRole?.id,
-    },
-  });
-  const sid = randomUUID();
-  const { token } = signAccessToken(
-    { sub: user.id, sid, mid: shop, role, st: 'ACTIVE' },
-    resolveAccessTokenSecret(process.env.AUTH_TOKEN_SECRET),
-    3600
-  );
-  const { SessionService } = await import('../../session/session.service.js');
-  await app
-    .get(SessionService)
-    .create({ sessionId: sid, userId: user.id, merchantId: shop, token });
-  return { token, id: user.id };
-}
-
-before(async () => {
-  const ciDatabaseUrl =
-    process.env.CI === 'true' || process.env.CI === '1'
-      ? 'postgresql://postgres:postgres@localhost:5433/shipde_dev?schema=public'
-      : undefined;
-  const url =
-    process.env.DATABASE_URL?.trim()
-      .replace(/^["']|["']$/g, '')
-      .trim() || ciDatabaseUrl;
-  if (!url) throw new Error('[FAIL_CLOSED] Activity Supertests require an injected DATABASE_URL.');
-  process.env.DATABASE_URL = url;
-  const { AppModule } = await import('../../app.module.js');
-  const { PrismaService } = await import('../../prisma/prisma.service.js');
-  const { RbacService } = await import('../../rbac/rbac.service.js');
-  const fixture = await Test.createTestingModule({ imports: [AppModule] }).compile();
-  app = fixture.createNestApplication<NestExpressApplication>();
-  await app.init();
-  db = app.get(PrismaService);
-  await app.get(RbacService).ensurePlatformSeed();
-  await db.merchant.createMany({
-    data: [shop, other].map((id) => ({ id, code: id, name: 'Activity shop' })),
-  });
-  await db.branch.create({
-    data: { merchant_id: shop, code: 'DEFAULT', name: 'Default branch', is_default: true },
-  });
-  owner = await session('OWNER');
-});
-
-after(async () => {
-  try {
-    if (db) {
-      await db.auditLog.deleteMany({ where: { id: platformEvent, merchant_id: null } });
-      await db.merchant.deleteMany({ where: { id: { in: [shop, other] } } });
-    }
-  } finally {
-    await app?.close();
-  }
-});
-
-function branch(merchant_id = shop) {
-  return db.branch.create({ data: { merchant_id, code: randomUUID(), name: 'Activity branch' } });
-}
-
-function branchEvents(entity_id: string) {
-  return { entity_type: 'branch', merchant_id: shop, entity_id };
-}
-
-function event(entity_id: string, overrides: Partial<Prisma.AuditLogUncheckedCreateInput> = {}) {
-  return db.auditLog.create({
-    data: {
-      ...branchEvents(entity_id),
-      action: 'BRANCH_UPDATED',
-      reason: 'correlation_id:activity-shared',
-      ...overrides,
-    },
-  });
-}
-
-function get(id: string, token: string | null = owner.token, correlation = randomUUID() as string) {
-  const req = request(app.getHttpServer())
-    .get(`/api/v1/branches/${id}/activity`)
-    .set('x-correlation-id', correlation);
-  return token === null ? req : req.set('Authorization', `Bearer ${token}`);
-}
-
-function denied(body: Record<string, unknown> & { error: { code: string } }, code: string) {
-  assert.equal(body.error.code, code);
-  assert.equal(body.data, undefined);
-  assert.doesNotMatch(JSON.stringify(body), /"items"|"next_cursor"/);
-}
+useActivitySuite();
 
 test('AC-COM-07-01 deactivation commits the history returned by the guarded read', async () => {
   const { id } = await branch();
@@ -242,57 +141,4 @@ test('AC-COM-07-07 repeat reads leave an empty branch and its history untouched'
     original
   );
   assert.equal(await db.auditLog.count({ where: branchEvents(original.id) }), 0);
-});
-
-test('AC-COM-07-08 visits tied events once while newer events arrive', async () => {
-  const { id } = await branch();
-  const created_at = new Date('2026-10-01T00:00:00.000Z');
-  const original = await Promise.all(Array.from({ length: 3 }, () => event(id, { created_at })));
-  const expected = original
-    .map((row) => row.id)
-    .sort()
-    .reverse();
-  const seen: string[] = [];
-  let cursor: string | null = null;
-  for (let i = 0; i < expected.length; i++) {
-    const query = cursor ? { limit: 1, cursor } : { limit: 1 };
-    const { body } = await get(id).query(query).expect(200);
-    const page: BranchActivityResponse['data'] = body.data;
-    assert.equal(page.items.length, 1);
-    seen.push(page.items[0].id);
-    cursor = page.next_cursor;
-    assert.equal(Boolean(cursor), i + 1 < expected.length);
-    if (i === 0) await event(id, { created_at: new Date(created_at.getTime() + 1000) });
-  }
-  assert.deepEqual(seen, expected);
-  const fresh = (await get(id).expect(200)).body.data.items;
-  assert.equal(fresh.length, 4);
-  assert.ok(!seen.includes(fresh[0].id));
-});
-
-test('AC-COM-07-09 rejects invalid pagination and accepts a corrected request', async () => {
-  const a = await branch();
-  const b = await branch();
-  await event(a.id);
-  await event(a.id);
-  const cursor = (await get(a.id).query({ limit: 1 }).expect(200)).body.data.next_cursor;
-  assert.ok(cursor);
-  for (const query of [
-    { cursor },
-    { cursor: 'PRIVATE_FIXTURE' },
-    { limit: 0 },
-    { limit: 101 },
-    { limit: '1.5' },
-  ]) {
-    const correlation = randomUUID();
-    const bad = await get(b.id, owner.token, correlation).query(query).expect(400);
-    denied(bad.body, 'VALIDATION_ERROR');
-    assert.equal(bad.headers['x-correlation-id'], correlation);
-    assert.equal(bad.body.meta.correlation_id, correlation);
-    assert.doesNotMatch(JSON.stringify(bad.body), /PRIVATE_FIXTURE|activity-shared/);
-  }
-  assert.deepEqual((await get(b.id).query({ limit: 1 }).expect(200)).body.data, {
-    items: [],
-    next_cursor: null,
-  });
 });
