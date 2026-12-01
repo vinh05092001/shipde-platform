@@ -19,6 +19,7 @@
     "db:generate": "prisma generate",
     "version:next": "next --version",
     "test:a11y": "playwright test",
+    "test:live": "playwright test -c e2e/live/playwright.config.ts",
     "test:lighthouse": "lhci autorun --config=./lighthouserc.cjs",
     "test:interactions": "playwright test -c playwright.interactions.config.ts"
   },

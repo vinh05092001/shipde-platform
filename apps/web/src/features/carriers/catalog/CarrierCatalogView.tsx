@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import Link from 'next/link';
 import {
   Search,
   Filter,
@@ -312,6 +313,9 @@ export const CarrierCatalogView: React.FC<CarrierCatalogViewProps> = ({
             hãng vận chuyển. Vui lòng liên hệ Chủ cửa hàng (OWNER) hoặc Quản trị viên để được cấp
             quyền.
           </p>
+          <Link href="/settings/notifications" className="btn-secondary">
+            Về trang Thông báo
+          </Link>
         </div>
       </div>
     );

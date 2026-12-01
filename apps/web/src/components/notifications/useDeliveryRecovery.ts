@@ -10,7 +10,7 @@ import {
   type RecoveryState,
 } from './notifications-api';
 import { isUncertainAfter, type RedeliverCommand } from './redeliver-command';
-import { toApiError } from './useNotificationCenter';
+import { isDenied, nullUnlessDenied, toApiError } from './useNotificationCenter';
 
 interface Loaded {
   state: RecoveryState;
@@ -48,6 +48,12 @@ export function useDeliveryRecovery(token: string) {
   /** Blocks a second send in the same tick, before React has rendered the first one. */
   const inFlight = useRef(new Set<string>());
 
+  /** Only a list requested after the refusal may show deliveries again. */
+  const deny = (error: NotificationApiError) => {
+    listVersion.current += 1;
+    setDenied(error);
+  };
+
   useEffect(() => {
     mounted.current = true;
     const onOnline = () => setReload((value) => value + 1);
@@ -60,15 +66,15 @@ export function useDeliveryRecovery(token: string) {
 
   useEffect(() => {
     const abort = new AbortController();
-    listVersion.current += 1;
+    const version = ++listVersion.current;
     const load = async () => {
       const base = { state, reload, items: [], nextCursor: null, timezone: null };
       try {
         const [page, profile] = await Promise.all([
           fetchRecoverableDeliveries(token, state, null, abort.signal),
-          fetchRecipientProfile(token, abort.signal).catch(() => null),
+          fetchRecipientProfile(token, abort.signal).catch(nullUnlessDenied),
         ]);
-        if (abort.signal.aborted) return;
+        if (abort.signal.aborted || version !== listVersion.current) return;
         setDenied(null);
         setMoreError(null);
         setLoaded({
@@ -79,9 +85,9 @@ export function useDeliveryRecovery(token: string) {
           error: null,
         });
       } catch (caught) {
-        if (abort.signal.aborted) return;
+        if (abort.signal.aborted || version !== listVersion.current) return;
         const error = toApiError(caught);
-        if (error.kind === 'unauthenticated' || error.kind === 'forbidden') setDenied(error);
+        if (isDenied(error)) setDenied(error);
         setLoaded({ ...base, error });
       }
     };
@@ -125,7 +131,7 @@ export function useDeliveryRecovery(token: string) {
         settle();
         setOutcome({ kind: 'rejected', command, error });
       }
-      if (error.kind === 'unauthenticated' || error.kind === 'forbidden') setDenied(error);
+      if (isDenied(error)) deny(error);
       // Show the current rows. The command is never sent again without the operator.
       else if (error.kind !== 'unavailable') refresh();
     } finally {
@@ -153,7 +159,7 @@ export function useDeliveryRecovery(token: string) {
     } catch (caught) {
       if (!mounted.current || version !== listVersion.current) return;
       const error = toApiError(caught);
-      if (error.kind === 'unauthenticated' || error.kind === 'forbidden') setDenied(error);
+      if (isDenied(error)) deny(error);
       else setMoreError(error);
     } finally {
       if (mounted.current) setLoadingMore(false);

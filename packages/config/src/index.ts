@@ -334,6 +334,10 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
     }
   }
 
+  // Only a missing value gets the default; an empty one is a configuration error.
+  if (rawEnv.FRONTEND_URL !== undefined && rawEnv.FRONTEND_URL.trim() === '') {
+    invalidFields.push('FRONTEND_URL (cannot be empty)');
+  }
   const FRONTEND_URL =
     rawEnv.FRONTEND_URL ||
     (NODE_ENV === 'production' ? 'https://shipde.vn' : 'http://localhost:3000');

@@ -105,7 +105,8 @@ export class NotificationsService {
     }
 
     let eventTypeFilter: NotificationEventType | undefined;
-    if (query.event_type !== undefined && query.event_type !== '') {
+    // An empty value is refused too: the contract allows only omission or a known event type.
+    if (query.event_type !== undefined) {
       eventTypeFilter = ALL_NOTIFICATION_EVENT_TYPES.find((type) => type === query.event_type);
       if (!eventTypeFilter) {
         throw new CanonicalApiException(

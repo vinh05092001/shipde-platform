@@ -118,6 +118,20 @@ describe('FEAT-COM-09 Slice A — Notification Contracts & Rules Unit Suite', ()
       NOTIFICATION_EMAIL_MAX_ATTEMPTS: '3',
     });
     const resolved = resolveNotificationDeliveryConfig(cfg);
+    // An empty FRONTEND_URL must stop startup, not fall back to a default CORS origin
+    for (const FRONTEND_URL of ['', '  ']) {
+      assert.throws(
+        () =>
+          validateConfig({
+            NODE_ENV: 'test',
+            DATABASE_URL: 'postgresql://postgres:postgres@localhost:5433/shipde_dev',
+            S3_ACCESS_KEY: 'test-access-key',
+            S3_SECRET_KEY: 'test-secret-key',
+            FRONTEND_URL,
+          }),
+        /FRONTEND_URL \(cannot be empty\)/
+      );
+    }
     assert.equal(resolved.emailProviderMode, 'unconfigured');
     assert.equal(resolved.emailLookupSupported, false);
     assert.equal(resolved.emailMaxAttempts, 3);

@@ -210,7 +210,15 @@ export const ProfileSettingsTab: React.FC<{
         language: formData.language,
         timezone: formData.timezone,
         default_warehouse_id: formData.default_warehouse_id || null,
-        notification_preferences: formData.notification_preferences,
+        // Push and the digest interval have no control here. Leaving them out keeps the values
+        // stored on the server, even if they changed after this page loaded.
+        notification_preferences: {
+          channels: {
+            email: formData.notification_preferences.channels.email,
+            in_app: formData.notification_preferences.channels.in_app,
+          },
+          subscriptions: formData.notification_preferences.subscriptions,
+        },
       };
 
       const res = await updateProfile(payload);

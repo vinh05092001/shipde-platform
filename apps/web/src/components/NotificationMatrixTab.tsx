@@ -12,8 +12,8 @@ export const NotificationMatrixTab: React.FC = () => (
       Thông báo
     </h2>
     <p className="text-sm text-(--text-secondary)">
-      Mỗi thành viên tự chọn kênh nhận và thời gian gộp thông báo trong hồ sơ cá nhân. Không thể tắt
-      hoàn toàn thông báo bảo mật, đơn tạo chưa rõ kết quả và hạn khiếu nại.
+      Mỗi thành viên tự chọn kênh nhận thông báo trong hồ sơ cá nhân. Không thể tắt hoàn toàn thông
+      báo bảo mật, đơn tạo chưa rõ kết quả và hạn khiếu nại.
     </p>
     <div className="flex flex-wrap gap-2">
       <Link href="/settings/notifications" className="btn-primary">

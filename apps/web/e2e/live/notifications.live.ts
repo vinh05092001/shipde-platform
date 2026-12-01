@@ -9,10 +9,15 @@ import {
   signIn,
   startStack,
   stopStack,
+  unexpectedRequests,
 } from './live-stack';
 
 test.beforeAll(startStack);
 test.afterAll(stopStack);
+test.afterEach(() => {
+  // A browser request to any other origin would mean the web build calls another API
+  expect(unexpectedRequests).toEqual([]);
+});
 
 const channels = (notice: { deliveries: { channel: string }[] }) =>
   notice.deliveries.map((delivery) => delivery.channel).sort();
@@ -61,6 +66,17 @@ test('AC-COM-09-03 (channel part): turning email off survives a restart and chan
   const owner = await createUser('OWNER');
   expect(channels(await deliver(owner, 'EVT-COM-09-02'))).toEqual(['EMAIL', 'IN_APP']);
 
+  // Stored values that the profile has no control for. Saving must leave them as they are.
+  await prisma.user.update({
+    where: { id: owner.id },
+    data: {
+      notification_preferences: {
+        channels: { email: true, in_app: true, push: true },
+        digest_window_minutes: 30,
+        subscriptions: {},
+      },
+    },
+  });
   await signIn(page, owner);
   await page.goto('/settings/profile');
   const email = page.getByLabel('Email tóm tắt');
@@ -73,6 +89,13 @@ test('AC-COM-09-03 (channel part): turning email off survives a restart and chan
   expect((await saved).status()).toBe(200);
   await page.reload();
   await expect(email).not.toBeChecked();
+  const { notification_preferences: saved_prefs } = await prisma.user.findUniqueOrThrow({
+    where: { id: owner.id },
+  });
+  expect(saved_prefs).toMatchObject({
+    channels: { email: false, in_app: true, push: true },
+    digest_window_minutes: 30,
+  });
 
   const { before, after } = await restartBackend();
   expect(after[0]).not.toBe(before[0]);
@@ -143,49 +166,52 @@ test('AC-COM-09-06: two browsers mark one notice read at the same time and agree
   await second.context().close();
 });
 
-test('AC-COM-09-07: authorized and removed destinations', async ({ page }) => {
+test('AC-COM-09-07: a link to a page that does not exist yet opens the shared 404', async ({
+  page,
+}) => {
   const owner = await createUser('OWNER');
-  const authorized = await deliver(owner, 'EVT-COM-09-01');
-  const removed = await deliver(owner, 'EVT-COM-09-05');
+  const missing = await deliver(owner, 'EVT-COM-09-05');
   await signIn(page, owner);
-
   await openCenter(page);
-  await row(page, authorized.id).getByRole('link').click();
-  await expect(page).toHaveURL(`${WEB}/settings/notifications`);
-  await expect(row(page, authorized.id)).toBeVisible();
 
-  // There is no shipment page yet, so the link opens the shared 404
-  const link = row(page, removed.id).getByRole('link');
-  expect(await link.getAttribute('href')).toBe(`/shipments/${removed.source_id}`);
+  // There is no shipment page yet. A deleted record is not tested here (see the Work Item).
+  const link = row(page, missing.id).getByRole('link');
+  expect(await link.getAttribute('href')).toBe(`/shipments/${missing.source_id}`);
   await link.click();
   const notFound = page.getByTestId('state-not-found');
   await expect(notFound).toBeVisible();
-  await expect(notFound).not.toContainText(removed.source_id);
+  await expect(notFound).not.toContainText(missing.source_id);
   await notFound.getByRole('link').click();
-  await expect(row(page, removed.id)).toContainText('Chưa đọc');
+  await expect(page).toHaveURL(`${WEB}/settings/notifications`);
+  await expect(row(page, missing.id)).toContainText('Chưa đọc');
 });
 
 /**
- * The accounts panel on this page calls an API that does not exist yet, so its 403 state is not
- * proven here. The carrier catalog on the same page has a real permission check.
+ * The accounts panel on this page calls an API that does not exist yet, so its 403 is not tested
+ * here (see the Work Item). The carrier catalog on the same page has a real permission check.
  */
-test('AC-COM-09-07: a destination that becomes forbidden, checked by the catalog API', async ({
+test('AC-COM-09-07: the same link before and after the destination becomes forbidden', async ({
   page,
 }) => {
   const ops = await createUser('OPS_CSKH');
   const notice = await deliver(ops, 'EVT-COM-09-04');
-  const token = await signIn(page, ops);
-  await openCenter(page);
-  const catalog = '/carrier-catalog/carriers';
-  expect(await browserRead(page, catalog, token)).toMatchObject({ status: 200 });
+  await signIn(page, ops);
+  const follow = async () => {
+    await openCenter(page);
+    await row(page, notice.id).getByRole('link').click();
+    await expect(page).toHaveURL(`${WEB}/settings/carriers`);
+    await page.getByTestId('tab-catalog').click();
+  };
+
+  await follow();
+  await expect(page.getByTestId('carrier-catalog-view')).toBeVisible();
+  await expect(page.getByTestId('catalog-forbidden-banner')).toHaveCount(0);
 
   await prisma.user.update({ where: { id: ops.id }, data: { role: 'WAREHOUSE' } });
-  expect(await browserRead(page, catalog, token)).toMatchObject({ status: 403 });
-  await row(page, notice.id).getByRole('link').click();
-  await expect(page).toHaveURL(`${WEB}/settings/carriers`);
-  await page.getByTestId('tab-catalog').click();
-  await expect(page.getByTestId('catalog-forbidden-banner')).toBeVisible();
-
-  await openCenter(page);
+  await follow();
+  const banner = page.getByTestId('catalog-forbidden-banner');
+  await expect(banner).toBeVisible();
+  await banner.getByRole('link', { name: 'Về trang Thông báo' }).click();
+  await expect(page).toHaveURL(`${WEB}/settings/notifications`);
   await expect(row(page, notice.id)).toContainText('Chưa đọc');
 });

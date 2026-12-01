@@ -95,14 +95,15 @@ test('AC-COM-09-03: preferences are saved, reloaded from the server, and refusal
   await expect(page.getByText('Đã cập nhật thông tin cá nhân thành công')).toBeVisible();
   await page.reload();
   await expect(email).not.toBeChecked();
-  expect(calls.filter((call) => call.key === 'PATCH /me').at(-1)?.body).toMatchObject({
-    notification_preferences: {
-      // `push` and the digest interval have no control, so their stored values are sent back
-      // unchanged.
-      channels: { email: false, in_app: true, push: true },
-      digest_window_minutes: 30,
-      subscriptions: { security_alerts: true, create_unknown: true, claim_deadline_warning: true },
-    },
+  // `push` and the digest interval have no control, so they are left out and the server keeps them
+  const sent = (calls.filter((call) => call.key === 'PATCH /me').at(-1)?.body as any)
+    ?.notification_preferences;
+  expect(sent.channels).toEqual({ email: false, in_app: true });
+  expect(sent).not.toHaveProperty('digest_window_minutes');
+  expect(sent.subscriptions).toMatchObject({
+    security_alerts: true,
+    create_unknown: true,
+    claim_deadline_warning: true,
   });
 });
 

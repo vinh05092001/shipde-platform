@@ -67,6 +67,7 @@ test('TEST-COM-09-12: an unknown event_type is a validation error', () =>
     for (const query of [
       'event_type=EVT-COM-09-99',
       'event_type=toString',
+      'event_type=',
       'event_type=EVT-COM-09-01&event_type=EVT-COM-09-02',
     ]) {
       const res = await request(app.getHttpServer())

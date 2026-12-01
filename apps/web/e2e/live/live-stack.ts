@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
+import { connect } from 'node:net';
 import * as path from 'node:path';
 import type { Page } from '@playwright/test';
 import { PrismaClient, type Prisma, type RoleEnum } from '@prisma/client';
@@ -18,12 +19,19 @@ const APPS = path.resolve(__dirname, '../../..');
 const LOGS = path.join(APPS, 'web/test-results/live-logs');
 const secret = randomBytes(32).toString('hex');
 
-/** The tests write to these services, so the shared development ones are refused. */
+/**
+ * The tests write to these services and start a worker that takes every pending job, so the shared
+ * development ones are refused. The run that created the stores marks both with LIVE_E2E_RUN_ID
+ * (see the run script), and startStack checks the marks before anything starts.
+ */
 function privateServices() {
   const databaseUrl = process.env.LIVE_E2E_DATABASE_URL;
   const redisPort = process.env.LIVE_E2E_REDIS_PORT;
-  if (!databaseUrl || !redisPort) {
-    throw new Error('[FAIL_CLOSED] Set LIVE_E2E_DATABASE_URL and LIVE_E2E_REDIS_PORT');
+  const runId = process.env.LIVE_E2E_RUN_ID;
+  if (!databaseUrl || !redisPort || !runId || !/^[\w-]{16,}$/.test(runId)) {
+    throw new Error(
+      '[FAIL_CLOSED] Set LIVE_E2E_DATABASE_URL, LIVE_E2E_REDIS_PORT and LIVE_E2E_RUN_ID'
+    );
   }
   const db = new URL(databaseUrl);
   if (
@@ -34,7 +42,7 @@ function privateServices() {
   ) {
     throw new Error('[FAIL_CLOSED] The live E2E needs its own local PostgreSQL and Redis');
   }
-  return { databaseUrl, redisPort };
+  return { databaseUrl, redisPort, runId };
 }
 
 const services = privateServices();
@@ -57,6 +65,42 @@ const env: NodeJS.ProcessEnv = {
   CARRIER_MODE: 'disabled',
   NOTIFICATION_EMAIL_PROVIDER_MODE: 'unconfigured',
 };
+
+export const OWNER_MARK = (runId: string) => `shipde-live-e2e:${runId}`;
+
+/** Reads one Redis key with a plain RESP command, so the web app needs no Redis client. */
+function redisGet(port: number, key: string): Promise<string | null> {
+  return new Promise((resolve, reject) => {
+    const socket = connect(port, '127.0.0.1');
+    let data = '';
+    socket.setTimeout(5000, () => socket.destroy(new Error('Redis did not answer')));
+    socket.on('error', reject);
+    socket.on('data', (chunk) => {
+      data += chunk.toString('utf8');
+      const bulk = /^\$(-?\d+)\r\n/.exec(data);
+      if (!bulk) return;
+      const size = Number(bulk[1]);
+      const start = bulk[0].length;
+      if (size < 0) resolve(null);
+      else if (data.length >= start + size) resolve(data.slice(start, start + size));
+      else return;
+      socket.end();
+    });
+    socket.write(`*2\r\n$3\r\nGET\r\n$${key.length}\r\n${key}\r\n`);
+  });
+}
+
+/** Both stores must carry this run's mark, which shared or reused stores do not have. */
+async function assertOwnedStores() {
+  const mark = OWNER_MARK(services.runId);
+  const [row] = await prisma.$queryRaw<{ mark: string | null }[]>`
+    SELECT shobj_description(oid, 'pg_database') AS mark
+    FROM pg_database WHERE datname = current_database()`;
+  if (row?.mark !== mark) throw new Error('[FAIL_CLOSED] PostgreSQL is not marked for this run');
+  if ((await redisGet(Number(services.redisPort), 'shipde:live-e2e:owner')) !== mark) {
+    throw new Error('[FAIL_CLOSED] Redis is not marked for this run');
+  }
+}
 
 const answers = (url: string) =>
   fetch(url).then(
@@ -117,6 +161,7 @@ export async function restartBackend() {
 }
 
 export async function startStack() {
+  await assertOwnedStores();
   await startBackend();
   const next = require.resolve('next/dist/bin/next', { paths: [path.join(APPS, 'web')] });
   web = await start('web', [next, 'start', '-p', '3000'], WEB, 'production');
@@ -172,6 +217,10 @@ function accessToken(user: LiveUser) {
   return `${signed}.${createHmac('sha256', secret).update(signed).digest('base64url')}`;
 }
 
+/** The test origins. Any other request means the build or a test is wrong. */
+const ALLOWED_ORIGINS = new Set([WEB, API, WEB.replace('localhost', '127.0.0.1')]);
+export const unexpectedRequests: string[] = [];
+
 /** Signs in with a new device session, so each browser has its own token. */
 export async function signIn(page: Page, user: LiveUser) {
   const token = accessToken(user);
@@ -187,6 +236,16 @@ export async function signIn(page: Page, user: LiveUser) {
       expires_at: new Date(Date.now() + 3_600_000),
     },
   });
+  await page.context().route(
+    (url) => !ALLOWED_ORIGINS.has(url.origin),
+    (route) => {
+      // Fonts and other page assets are blocked quietly. A data request must never leave.
+      if (['fetch', 'xhr', 'websocket', 'eventsource'].includes(route.request().resourceType())) {
+        unexpectedRequests.push(route.request().url());
+      }
+      return route.abort();
+    }
+  );
   const { id, merchant_id, full_name, role } = user;
   await page.addInitScript(
     ([savedToken, savedUser, savedMerchant]) => {
