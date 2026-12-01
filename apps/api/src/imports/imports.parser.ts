@@ -66,6 +66,10 @@ export function parseCsv(csvText: string) {
       }
     } else {
       if (char === '"') {
+        // RFC 4180: a quote may only open a field; mid-field it means a malformed row.
+        if (currentField.trim().length > 0) {
+          throw new Error('CSV contains a quote inside an unquoted field');
+        }
         insideQuotes = true;
       } else if (char === ',') {
         pushField(currentField.trim());

@@ -99,7 +99,15 @@ export async function markImportFailed(
 
 // A transient failure is retried by the stale sweep; past this age the import fails terminally.
 export const MAX_IMPORT_PROCESSING_MS = 60 * 60 * 1000;
-const TRANSIENT_PRISMA_CODES = new Set(['P1001', 'P1002', 'P1008', 'P1017', 'P2024', 'P2034']);
+const TRANSIENT_PRISMA_CODES = new Set([
+  'P1001',
+  'P1002',
+  'P1008',
+  'P1017',
+  'P2024',
+  'P2028',
+  'P2034',
+]);
 
 /**
  * Splits processing errors into terminal and retryable. A missing or empty stored object and a
