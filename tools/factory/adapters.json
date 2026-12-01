@@ -19,8 +19,8 @@
     "usageParser": "json-usage"
   },
   "codex": {
-    "verified": false,
-    "note": "Not yet proven by a pilot run on Windows 10. No PreToolUse hook equivalent is assumed; the local gate is the boundary.",
+    "verified": true,
+    "note": "Windows 10 Pilot 4d reached VERIFIED_LOCAL on codex-1. The runner checks each profile before launch and applies the local gate.",
     "command": "codex",
     "args": [
       "exec",
