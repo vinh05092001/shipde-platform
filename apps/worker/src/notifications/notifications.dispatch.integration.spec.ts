@@ -139,7 +139,7 @@ const REVISION_CASES = [
 for (const { event, field } of REVISION_CASES) {
   test(`AC05: each ${event} ${field} creates its own notice, and a duplicate adds none`, () =>
     withWorkerFixture(async (fx) => {
-      const { prisma, suffix, processor } = fx;
+      const { prisma, suffix } = fx;
       const merchant = await fx.createMerchant('R');
       const recipient = await fx.createUser(merchant.id, 'ops', {
         role: RoleEnum.OPS_CSKH,
@@ -189,23 +189,30 @@ for (const { event, field } of REVISION_CASES) {
       await assert.rejects(prisma.outboxEvent.create({ data: rowData[0] }), { code: 'P2002' });
 
       await withPipeline(fx, async ({ dispatcher }) => {
-        await dispatcher.dispatchPendingNotifications(10);
-        const countPublished = () =>
-          prisma.outboxEvent.count({
-            where: { id: { in: ids }, status: OutboxStatusEnum.PUBLISHED },
-          });
-        const deadline = Date.now() + 10_000;
-        while ((await countPublished()) < ids.length && Date.now() < deadline) {
-          await new Promise((r) => setTimeout(r, 100));
-        }
-        assert.equal(await countPublished(), ids.length, 'Both revisions must be published');
-      });
-      assert.deepEqual(await readNotices(), expectedNotices);
+        const deliver = async (rowIds: string[]) => {
+          await dispatcher.dispatchPendingNotifications(10);
+          const countPublished = () =>
+            prisma.outboxEvent.count({
+              where: { id: { in: rowIds }, status: OutboxStatusEnum.PUBLISHED },
+            });
+          const deadline = Date.now() + 10_000;
+          while ((await countPublished()) < rowIds.length && Date.now() < deadline) {
+            await new Promise((r) => setTimeout(r, 100));
+          }
+          assert.equal(await countPublished(), rowIds.length, 'Every event must be published');
+        };
+        await deliver(ids);
+        assert.deepEqual(await readNotices(), expectedNotices);
 
-      // D5: processing the same revision again reaches the notice key and adds nothing
-      for (const envelope of envelopes) {
-        await processor.processEnvelope(envelope, `corr-rev-dup-${suffix}`);
-      }
-      assert.deepEqual(await readNotices(), expectedNotices);
+        // D5: a new transport event for the same revision has its own outbox key, so only the
+        // notice key can stop a second notice
+        const repeatIds: string[] = [];
+        for (const data of rowData) {
+          const repeat = { ...data, idempotency_key: `${data.idempotency_key}:repeat` };
+          repeatIds.push((await prisma.outboxEvent.create({ data: repeat })).id);
+        }
+        await deliver(repeatIds);
+        assert.deepEqual(await readNotices(), expectedNotices);
+      });
     }));
 }
