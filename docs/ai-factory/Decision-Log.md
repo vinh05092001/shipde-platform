@@ -1,7 +1,48 @@
 # Factory decision log
 
-Operator decisions the factory relies on. Quotes are verbatim as relayed; the relay message id
-is the source. No credentials or tokens are recorded here.
+Operator decisions the factory relies on. Each entry identifies the direct message or relay
+it uses as a source. No credentials or tokens are recorded here.
+
+## 2026-12-01 (+07) · Standing Ship Dễ engineering authorization
+
+Source: Vinh's direct message in the Codex session. Terminal line wraps removed.
+
+> Tôi (Vinh) ủy quyền toàn phần cho Claude và Codex tự quyết 100% để dev xong ShipDe, chạy xuyên ngày xuyên đêm không cần hỏi lại tôi nữa:
+> 1. Cho phép sửa POLICY.md và runner để bật chế độ tự trị 24/7: chia nhiều worker chạy song song trên nhiều worktree độc lập (codex-1..5, claude, agy), chỉ xếp hàng tuần tự ở bước chạy Docker/DB gate nặng để an toàn cho máy 16 GB RAM.
+> 2. Cho phép tự chọn/phân bổ Work Item qua tất cả các account còn quota (codex-1..5, claude, agy) để tận dụng tối đa hạn mức.
+> 3. Cho phép tự động merge mọi PR (kể cả #699, #670 và các PR tiếp theo) ngay khi có review chéo khác họ model (Claude ↔ Codex) đạt PASS và CI bắt buộc xanh — không cần chờ tôi duyệt merge hay duyệt scope nhỏ.
+> 4. Cứ tự quyết kỹ thuật, tự lấy Work Item tiếp theo trong backlog ShipDe làm liên tục cho tới khi xong. AGY 08 sẽ chỉ đứng ngoài đọc tiến độ và báo cáo định kỳ cho tôi.
+
+Claude separately reported receiving direct authorization with these four points in
+intercom message `1796131883808-762174`. Claude also relayed this later direction from
+Vinh in message `1796134209786-ef106c`:
+
+> codex hết quota đổi qua pool của nó đi
+
+Recorded: the standing merge authority replaces the human merge-owner step for L1–L3
+with cross-family exact-head PASS and required green CI. The broad direction includes
+all PRs. L4 automation still requires resolving the explicit sign-off wording in
+`AGENTS.md` and the binding agent rules. Protected gates and production stay governed
+separately. This authorization establishes Ship Dễ's intent for account use. The
+[OpenAI Terms of Use](https://openai.com/policies/terms-of-use/) prohibit circumventing
+rate limits. The automatic same-provider selector and quota fallback stay disabled
+pending provider confirmation.
+
+## 2026-12-01 (+07) · Assignment after a quota stop
+
+Source: Claude relayed Vinh's direct reply in intercom message `1796140172614-302651`
+after showing Vinh the OpenAI rate-limit clause.
+
+> thì đâu phải chuyển job. mỗi account mỗi việc. account nào hết thì account đang trống hoặc bạn vào làm tiếp mà
+
+Recorded: each running attempt has its own pinned profile and Work Item. After a quota
+stop, retain the blocked receipt, the original profile and any provider-confirmed
+retry time. Idle eligible profiles can take separate approved items. To continue the
+same item, the controller may create a recorded attempt on an authorized route after
+confirming that the blocked attempt stopped. For a Codex quota block, an authorized
+Claude route is possible. Using another OpenAI account to get around the limit remains
+outside D4. Selection and fallback stay manual and subject to provider terms. Preserve
+independent review against the family that actually wrote the change.
 
 ## 2026-11-29 06:25 (+07) · Codex account pool
 
