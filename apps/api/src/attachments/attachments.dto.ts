@@ -1,0 +1,226 @@
+import type { CanonicalFieldError } from '../auth/auth.service';
+import { ATTACHMENT_DISALLOWED_EXTENSIONS } from '@shipde/config';
+import { hasPngSignature, scanPolyglotMalware } from './png-content';
+export interface UploadAttachmentDto {
+  file_name: string;
+  mime_type: string;
+  content_base64: string;
+  checksum_sha256?: string;
+  entity_type: string;
+  entity_id: string;
+  branch_id?: string;
+  warehouse_id?: string;
+  retention_days?: number;
+  metadata?: Record<string, unknown>;
+}
+
+const SHA256_REGEX = /^[0-9a-f]{64}$/i;
+
+export function sanitizeFileName(name: string): string {
+  if (!name || typeof name !== 'string') return 'attachment';
+  // Strip path traversal characters and non-printable chars
+  const base = name.replace(/^.*[\\/]/, '').replace(/[^\w\.\-\s]/gi, '_');
+  return base.trim().substring(0, 255) || 'attachment';
+}
+
+export function getFileExtension(name: string): string {
+  const sanitized = sanitizeFileName(name);
+  const dotIndex = sanitized.lastIndexOf('.');
+  return dotIndex !== -1 ? sanitized.substring(dotIndex).toLowerCase() : '';
+}
+
+function rejected(errorCode: string, message: string, field: string, code: string, detail: string) {
+  return { valid: false, errorCode, message, fields: [{ field, code, message: detail }] };
+}
+
+/** JSON body limit that admits the base64 form of maxBytes plus the other fields. */
+export function uploadBodyLimit(maxBytes: number) {
+  return Math.ceil((maxBytes * 4) / 3) + 64 * 1024;
+}
+
+export function validateUploadAttachmentDto(
+  body: any,
+  maxSizeBytes: number
+): {
+  valid: boolean;
+  buffer?: Buffer;
+  errorCode?: string;
+  message?: string;
+  fields?: CanonicalFieldError[];
+} {
+  const fields: CanonicalFieldError[] = [];
+
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return rejected(
+      'VALIDATION_ERROR',
+      'Yêu cầu không hợp lệ: body phải là đối tượng JSON.',
+      'body',
+      'INVALID_TYPE',
+      'Body must be an object'
+    );
+  }
+
+  if (typeof body.file_name !== 'string' || body.file_name.trim().length === 0) {
+    fields.push({ field: 'file_name', code: 'REQUIRED', message: 'Tên tệp không được để trống.' });
+  } else if (body.file_name.length > 255) {
+    fields.push({
+      field: 'file_name',
+      code: 'MAX_LENGTH',
+      message: 'Tên tệp không được vượt quá 255 ký tự.',
+    });
+  } else {
+    const ext = getFileExtension(body.file_name);
+    if (ATTACHMENT_DISALLOWED_EXTENSIONS.has(ext)) {
+      return rejected(
+        'INVALID_FILE_TYPE',
+        `Định dạng tệp ${ext} bị cấm vì lý do an toàn bảo mật.`,
+        'file_name',
+        'DISALLOWED_EXTENSION',
+        `Extension ${ext} is disallowed.`
+      );
+    }
+  }
+
+  if (typeof body.mime_type !== 'string' || body.mime_type.trim().length === 0) {
+    fields.push({
+      field: 'mime_type',
+      code: 'REQUIRED',
+      message: 'MIME type không được để trống.',
+    });
+  } else {
+    const mime = body.mime_type.trim().toLowerCase();
+    const isAllowed = mime === 'image/png';
+    if (!isAllowed) {
+      return rejected(
+        'INVALID_FILE_TYPE',
+        `Loại tệp MIME '${body.mime_type}' không được hỗ trợ. Chỉ chấp nhận ảnh PNG.`,
+        'mime_type',
+        'INVALID_MIME_TYPE',
+        `MIME type '${body.mime_type}' is not allowed.`
+      );
+    }
+  }
+
+  if (typeof body.content_base64 !== 'string' || body.content_base64.trim().length === 0) {
+    return rejected(
+      'EMPTY_FILE',
+      'Nội dung tệp rỗng hoặc không được truyền đúng định dạng base64.',
+      'content_base64',
+      'EMPTY_CONTENT',
+      'File content cannot be empty.'
+    );
+  }
+
+  let buffer: Buffer;
+  try {
+    const cleanBase64 = body.content_base64.replace(/^data:[^;]+;base64,/, '');
+    buffer = Buffer.from(cleanBase64, 'base64');
+    if (buffer.length === 0) {
+      return rejected(
+        'EMPTY_FILE',
+        'Nội dung tệp rỗng (0 bytes).',
+        'content_base64',
+        'EMPTY_BUFFER',
+        'Decoded buffer has 0 bytes.'
+      );
+    }
+  } catch {
+    return rejected(
+      'VALIDATION_ERROR',
+      'Không thể giải mã nội dung base64 của tệp.',
+      'content_base64',
+      'INVALID_BASE64',
+      'Invalid base64 encoding.'
+    );
+  }
+
+  if (buffer.length > maxSizeBytes) {
+    return rejected(
+      'FILE_TOO_LARGE',
+      `Dung lượng tệp (${buffer.length} bytes) vượt quá giới hạn cho phép (${maxSizeBytes} bytes).`,
+      'content_base64',
+      'MAX_SIZE_EXCEEDED',
+      `File size exceeds ${maxSizeBytes} bytes limit.`
+    );
+  }
+
+  const detection = scanPolyglotMalware(buffer);
+  if (detection.isSuspicious) {
+    return rejected(
+      'INVALID_FILE_TYPE',
+      'Nội dung tệp chứa mã độc hoặc tệp thực thi bị cấm.',
+      'content_base64',
+      'MALWARE_SIGNATURE_DETECTED',
+      detection.reason || 'Dangerous executable or script signature detected.'
+    );
+  }
+
+  if (!hasPngSignature(buffer)) {
+    return rejected(
+      'INVALID_FILE_TYPE',
+      `Nội dung tệp không hợp lệ đối với định dạng '${body.mime_type}'.`,
+      'content_base64',
+      'CORRUPTED_OR_INVALID_CONTENT',
+      `File content does not conform to valid '${body.mime_type}' binary format.`
+    );
+  }
+
+  if (body.checksum_sha256 !== undefined && body.checksum_sha256 !== null) {
+    if (
+      typeof body.checksum_sha256 !== 'string' ||
+      !SHA256_REGEX.test(body.checksum_sha256.trim())
+    ) {
+      fields.push({
+        field: 'checksum_sha256',
+        code: 'INVALID_HASH_FORMAT',
+        message: 'Mã kiểm tra checksum_sha256 phải là chuỗi 64 ký tự hex.',
+      });
+    }
+  }
+
+  if (typeof body.entity_type !== 'string' || body.entity_type.trim().toUpperCase() !== 'RETURN') {
+    fields.push({
+      field: 'entity_type',
+      code: 'INVALID_ENTITY_TYPE',
+      message: 'Chỉ chấp nhận bằng chứng hàng hoàn.',
+    });
+  }
+  if (
+    typeof body.entity_id !== 'string' ||
+    !body.entity_id.trim() ||
+    body.entity_id.trim().length > 255
+  ) {
+    fields.push({
+      field: 'entity_id',
+      code: 'INVALID_ENTITY_ID',
+      message: 'Cần mã hồ sơ hàng hoàn hợp lệ.',
+    });
+  }
+  for (const field of ['warehouse_id', 'branch_id']) {
+    if (body[field] != null && typeof body[field] !== 'string') {
+      fields.push({ field, code: 'INVALID_TYPE', message: 'Phạm vi phải là chuỗi.' });
+    }
+  }
+
+  if (body.retention_days !== undefined && body.retention_days !== null) {
+    const rDays = Number(body.retention_days);
+    if (!Number.isSafeInteger(rDays) || rDays < 1 || rDays > 3650) {
+      fields.push({
+        field: 'retention_days',
+        code: 'INVALID_RETENTION_RANGE',
+        message: 'Thời gian lưu trữ (retention_days) phải là số nguyên từ 1 đến 3650 ngày.',
+      });
+    }
+  }
+
+  if (fields.length > 0) {
+    return {
+      valid: false,
+      errorCode: 'VALIDATION_ERROR',
+      message: 'Dữ liệu tải tệp không hợp lệ.',
+      fields,
+    };
+  }
+
+  return { valid: true, buffer };
+}
