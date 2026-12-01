@@ -63,13 +63,15 @@ function RecoveryContent({ token, onSignIn }: { token: string; onSignIn: () => v
   const [selected, setSelected] = useState<NotificationDeliveryRecoveryItemDto | null>(null);
   const result = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLUListElement>(null);
-  // "Tải thêm" disappears after the last page, so its keyboard focus moves to the list.
+  // "Tải thêm" disappears after the last page. If it still had focus, that focus is lost
+  // with it, so it moves to the list. Focus the user moved elsewhere stays where it is.
   const pagingFocus = useRef(false);
   const nextCursor = current?.nextCursor;
   useEffect(() => {
     if (!pagingFocus.current || recovery.loadingMore) return;
     pagingFocus.current = false;
-    if (!nextCursor) list.current?.focus();
+    const lost = document.activeElement === null || document.activeElement === document.body;
+    if (!nextCursor && lost) list.current?.focus();
   }, [recovery.loadingMore, nextCursor]);
 
   // A settled command closes its dialog, and its row may be gone, so focus goes to the result.

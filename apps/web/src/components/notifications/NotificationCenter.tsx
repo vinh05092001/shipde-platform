@@ -86,13 +86,15 @@ function CenterContent({ token, onSignIn }: { token: string; onSignIn: () => voi
   const { current, denied, filters, busy } = center;
   const heading = useRef<HTMLParagraphElement>(null);
   const list = useRef<HTMLUListElement>(null);
-  // "Tải thêm" disappears after the last page, so its keyboard focus moves to the list.
+  // "Tải thêm" disappears after the last page. If it still had focus, that focus is lost
+  // with it, so it moves to the list. Focus the user moved elsewhere stays where it is.
   const pagingFocus = useRef(false);
   const nextCursor = current?.nextCursor;
   useEffect(() => {
     if (!pagingFocus.current || busy === 'load-more') return;
     pagingFocus.current = false;
-    if (!nextCursor) list.current?.focus();
+    const lost = document.activeElement === null || document.activeElement === document.body;
+    if (!nextCursor && lost) list.current?.focus();
   }, [busy, nextCursor]);
 
   if (denied?.kind === 'unauthenticated') return <SignInPanel onSignIn={onSignIn} />;
