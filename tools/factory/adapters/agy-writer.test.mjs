@@ -4,8 +4,9 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { runWithTimeout } from '../proc.mjs';
 import { runItem, Status, WRITER_SLOT } from '../runner.mjs';
-import { launchStopProven, readCheckpoint } from '../state.mjs';
+import { launchStopProven, readCheckpoint, reconcileClaims, writeCheckpoint } from '../state.mjs';
 import { runAgyJob } from './agy-launcher.mjs';
 
 const ID = 'FEAT-TEST-01';
@@ -36,7 +37,10 @@ function setup(t) {
 
 // The real launcher with a stand-in scheduler and clock. It shares the runner's
 // clock at the start; aclMs and writeMs are how long those steps take.
-function launcher(s, { onRun = () => {}, status = 0, aclMs = 0, writeMs = 0, step = 60_000 } = {}) {
+function launcher(
+  s,
+  { onRun = () => {}, status = 0, aclMs = 0, writeMs = 0, step = 60_000, afterState = 'Ready' } = {}
+) {
   const calls = [];
   const tasks = [];
   const start = Date.now();
@@ -55,6 +59,7 @@ function launcher(s, { onRun = () => {}, status = 0, aclMs = 0, writeMs = 0, ste
       wait: async (ms) => {
         clock += Math.max(ms, step);
       },
+      readTaskState: () => (tasks.length === 0 ? 'Ready' : afterState),
       schtasks: (args) => {
         tasks.push([args[0], clock - start]);
         if (args[0] !== '/Run') return { status: 0 };
@@ -70,13 +75,18 @@ function launcher(s, { onRun = () => {}, status = 0, aclMs = 0, writeMs = 0, ste
   return { calls, tasks, runAgy };
 }
 
-const answerOk = ({ jobId, attempt, jobDir }) =>
+const answerOk = ({ jobId, attempt, jobDir }) => {
   fs.writeFileSync(
     path.join(jobDir, 'result.json'),
     JSON.stringify({ jobId, attempt, state: 'ok', exitCode: 0, activeAfter: 0 })
   );
+  fs.writeFileSync(
+    path.join(jobDir, 'out.json'),
+    JSON.stringify({ event: 'result', result: { status: 'SUCCESS' } })
+  );
+};
 
-const run = (s, runAgy, overrides = {}, adapter = AGY) =>
+const run = (s, runAgy, overrides = {}, adapter = AGY, verifyOptions = {}) =>
   runItem({
     repoRoot: s.repo,
     workdir: s.repo,
@@ -86,6 +96,7 @@ const run = (s, runAgy, overrides = {}, adapter = AGY) =>
     catalog: { steps: { pass: { command: process.execPath, args: ['-e', '0'], kind: 'exit' } } },
     protectedPatterns: [],
     runProcess: () => assert.fail('no local process may start'),
+    ...verifyOptions,
     runAgy,
     item: {
       id: ID,
@@ -107,9 +118,9 @@ const held = (s) => [
   fs.existsSync(path.join(s.slot, '.factory', 'claims', WRITER_SLOT)),
 ];
 
-test('a requested AGY start keeps every claim, whatever comes back', async (t) => {
+test('an unconfirmed AGY stop keeps every claim', async (t) => {
   for (const [name, options] of [
-    ['reported ok', { onRun: answerOk }],
+    ['reported ok while running', { onRun: answerOk, afterState: 'Running' }],
     ['no result', {}],
     ['start not confirmed', { status: 1 }],
   ]) {
@@ -148,6 +159,100 @@ test('a requested AGY start keeps every claim, whatever comes back', async (t) =
     assert.match(job.prompt, /Work item FEAT-TEST-01/, name);
     // The launcher's own wait for a result also fits in the item's budget.
     assert.ok(timeoutSec > 14_000 && timeoutSec <= 14_310, name);
+  }
+});
+
+test('a proven AGY stop moves on to normal writer validation and releases claims', async (t) => {
+  const s = setup(t);
+  const fake = launcher(s, { onRun: answerOk });
+  const result = await run(s, fake.runAgy, {
+    budget: { wallMinutes: 5, repairRounds: 0 },
+  });
+  assert.equal(result.status, Status.BLOCKED_REPAIR);
+  assert.deepEqual(held(s), [false, false]);
+  const { launch } = readCheckpoint(s.repo, ID);
+  assert.equal(launchStopProven(launch), true);
+  assert.equal(launchStopProven({ ...launch, attempt: launch.attempt + 1 }), false);
+});
+
+test('AGY persists stop proof before mailbox release and reconcile can finish the release', async (t) => {
+  const s = setup(t);
+  const fake = launcher(s, { onRun: answerOk });
+  const mailbox = path.join(s.pilot, 'agy01', 'claim');
+  const move = fs.renameSync;
+  let persisted;
+  t.mock.method(fs, 'renameSync', (from, to) => {
+    if (from === mailbox) {
+      persisted = readCheckpoint(s.repo, ID);
+      throw Object.assign(new Error('simulated mailbox access failure'), { code: 'EPERM' });
+    }
+    return move(from, to);
+  });
+
+  const result = await run(s, fake.runAgy);
+  assert.equal(result.status, Status.BLOCKED_ISOLATION);
+  assert.match(result.failures.join(' '), /mailbox claim/);
+  assert.equal(fake.tasks.filter(([verb]) => verb === '/Run').length, 1);
+  assert.equal(launchStopProven(persisted.launch), true);
+  assert.equal(launchStopProven(readCheckpoint(s.repo, ID).launch), true);
+  assert.deepEqual(held(s), [true, true]);
+  assert.equal(fs.existsSync(mailbox), true);
+
+  t.mock.restoreAll();
+  // The state on disk at the release boundary is what a dead runner leaves.
+  writeCheckpoint(s.repo, ID, persisted);
+  const claimFile = path.join(mailbox, 'claim.json');
+  const original = fs.readFileSync(claimFile, 'utf8');
+  fs.writeFileSync(claimFile, JSON.stringify({ ...JSON.parse(original), attempt: 2 }));
+  assert.equal(reconcileClaims(s.repo, { alive: () => false })[0].action, 'KEPT_MAILBOX');
+  assert.deepEqual(held(s), [true, true]);
+  fs.writeFileSync(claimFile, original);
+  assert.equal(reconcileClaims(s.repo, { alive: () => false })[0].action, 'FREED_STALE');
+  assert.equal(reconcileClaims(s.slot, { alive: () => false })[0].action, 'FREED_STALE');
+  assert.equal(fs.existsSync(mailbox), false);
+  assert.deepEqual(held(s), [false, false]);
+});
+
+test('AGY commits the correct edit and passes the gate, including on a fresh repair job', async (t) => {
+  for (const repair of [false, true]) {
+    const s = setup(t);
+    const jobIds = [];
+    const fake = launcher(s, {
+      onRun: (job) => {
+        jobIds.push(job.jobId);
+        if (!repair || jobIds.length > 1) {
+          fs.mkdirSync(path.join(s.repo, 'src'), { recursive: true });
+          fs.writeFileSync(path.join(s.repo, 'src', 'answer.txt'), 'ok\n');
+        }
+        answerOk(job);
+      },
+    });
+    const result = await run(
+      s,
+      fake.runAgy,
+      { budget: { wallMinutes: 5, repairRounds: 1 } },
+      { ...AGY, commitByRunner: true },
+      {
+        runProcess: runWithTimeout,
+        catalog: {
+          steps: {
+            pass: {
+              command: process.execPath,
+              args: [
+                '-e',
+                "if (require('node:fs').readFileSync('src/answer.txt', 'utf8').trim() !== 'ok') process.exit(1)",
+              ],
+              kind: 'exit',
+            },
+          },
+        },
+      }
+    );
+    assert.equal(result.status, Status.VERIFIED_LOCAL);
+    assert.notEqual(result.sha, s.baseSha);
+    assert.equal(new Set(jobIds).size, repair ? 2 : 1);
+    assert.equal(fs.existsSync(path.join(s.pilot, 'agy01', 'claim')), false);
+    assert.deepEqual(held(s), [false, false]);
   }
 });
 
@@ -210,7 +315,7 @@ test('nothing launches without a named agy user, a known launcher or verificatio
 test('agy09 and agy10 launch as their own users and keep the claims', async (t) => {
   for (const user of ['agy09', 'agy10']) {
     const s = setup(t);
-    const fake = launcher(s, { onRun: answerOk });
+    const fake = launcher(s, { onRun: answerOk, afterState: 'Running' });
     const result = await run(s, fake.runAgy, { writer: { adapter: 'agy', profile: user } });
     assert.equal(result.status, Status.BLOCKED_STOP_UNVERIFIED, user);
     assert.deepEqual(

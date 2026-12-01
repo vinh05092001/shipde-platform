@@ -7,6 +7,9 @@ process.stdin.on('end', () => {
   else if (mode === 'fail') process.exit(3);
   else
     console.log(
-      JSON.stringify({ status: 'SUCCESS', echoed: input.length, usage: { total_tokens: 7 } })
+      JSON.stringify({
+        event: 'result',
+        result: { status: 'SUCCESS', echoed: JSON.parse(input).message.content.length },
+      })
     );
 });

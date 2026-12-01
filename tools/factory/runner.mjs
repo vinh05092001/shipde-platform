@@ -414,8 +414,8 @@ export async function runItem({
       };
       const launchHooks = (phase) => ({
         onLaunch: (launch) => {
-          lastLaunch = { ...launch, phase };
           persist({ phase, launch });
+          lastLaunch = { ...launch, phase };
         },
         onSpawn: ({ hostPid }) => {
           lastLaunch = { ...lastLaunch, hostPid };
@@ -555,10 +555,23 @@ export async function runItem({
         });
         break;
       }
-      if (adapter.launcher) {
+      if (adapter.launcher && !w.launched) {
         // The launcher refused before the start. A repair round cannot fix that.
         const status = w.deadlinePassed ? Status.BLOCKED_DEADLINE : Status.BLOCKED_ISOLATION;
         result = { status, failures: ['AGY launcher: ' + w.error] };
+        appendJsonl(telemetryFile, {
+          ...record,
+          roundWallMs: Date.now() - roundStarted,
+          status: result.status,
+        });
+        break;
+      }
+      if (adapter.launcher && w.claimKept) {
+        keepClaims = true;
+        result = {
+          status: Status.BLOCKED_ISOLATION,
+          failures: ['AGY stopped but its mailbox claim could not be released'],
+        };
         appendJsonl(telemetryFile, {
           ...record,
           roundWallMs: Date.now() - roundStarted,
