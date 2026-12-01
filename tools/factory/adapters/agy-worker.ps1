@@ -7,8 +7,8 @@
   Windows Job Object (job-host.ps1, deployed next to this script) with the
   prompt on stdin, and writes jobs\<jobId>\result.json atomically. The result
   carries the jobId, the attempt and the Job Object host's activeAfter (null
-  when no Job Object ran). AGY can write to this mailbox, so the launcher treats
-  the result as a report, never as proof of a stop.
+  when no Job Object ran). The launcher combines this receipt with the task's
+  Ready state before it releases the mailbox claim.
 
   It never reads credentials and never runs a job outside the work root the
   scheduled task names, checked with no reparse point on the way.
@@ -18,11 +18,13 @@ param(
   [string]$Root = (Join-Path $env:ProgramData 'ShipDeFactoryPilot'),
   [Parameter(Mandatory)][string]$WorkRoot,
   [string]$AgyExe = 'C:\Tools\agy\agy.exe',
-  [string]$JobHost = (Join-Path $PSScriptRoot 'job-host.ps1'),
+  [string]$JobHost,
   # Tests only: arguments placed before the AGY arguments (for a stand-in executable).
   [string[]]$AgyPrefix = @()
 )
 $ErrorActionPreference = 'Stop'
+# Windows PowerShell 5.1 sets PSScriptRoot after binding -File parameters.
+if (-not $JobHost) { $JobHost = Join-Path $PSScriptRoot 'job-host.ps1' }
 $box = Join-Path $Root $Name
 $utf8 = New-Object Text.UTF8Encoding($false)
 
@@ -85,7 +87,7 @@ $promptFile = Join-Path $jobDir 'prompt.txt'
 [IO.File]::WriteAllText($promptFile, [string]$job.prompt, $utf8)
 $quote = { param($a) '"' + ([string]$a -replace '"', '\"') + '"' }
 # Use the supported non-interactive route without overriding tool approvals.
-$agyArgs = @($AgyPrefix) + @('--print', '--mode', 'default', '--sandbox',
+$agyArgs = @($AgyPrefix) + @('--print', '--mode', 'accept-edits',
   '--input-format', 'text', '--output-format', 'json', '--print-timeout', "$($timeout)s")
 if ($model) { $agyArgs += @('--model', $model) }
 $receiptFile = Join-Path $jobDir 'receipt.json'

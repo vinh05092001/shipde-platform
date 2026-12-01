@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { isAlive } from './proc.mjs';
+import { agyStopProven } from './adapters/agy-launcher.mjs';
 
 export function stateDir(root) {
   return path.join(root, '.factory');
@@ -173,6 +174,7 @@ export function launchStopProven(launch, alive = isAlive) {
   // The supervisor confirmed nothing was started (the launch record could not
   // be written, so no host was spawned).
   if (launch.notLaunched === true) return true;
+  if (launch.launcher === 'agy-pool') return agyStopProven(launch);
   const receipt = launch.receiptPath ? readJson(launch.receiptPath) : null;
   if (receipt && receipt.activeAfter === 0) return true;
   const started = launch.startedPath ? readJson(launch.startedPath) : null;

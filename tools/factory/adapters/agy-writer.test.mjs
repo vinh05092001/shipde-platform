@@ -36,7 +36,10 @@ function setup(t) {
 
 // The real launcher with a stand-in scheduler and clock. It shares the runner's
 // clock at the start; aclMs and writeMs are how long those steps take.
-function launcher(s, { onRun = () => {}, status = 0, aclMs = 0, writeMs = 0, step = 60_000 } = {}) {
+function launcher(
+  s,
+  { onRun = () => {}, status = 0, aclMs = 0, writeMs = 0, step = 60_000, afterState = 'Ready' } = {}
+) {
   const calls = [];
   const tasks = [];
   const start = Date.now();
@@ -55,6 +58,7 @@ function launcher(s, { onRun = () => {}, status = 0, aclMs = 0, writeMs = 0, ste
       wait: async (ms) => {
         clock += Math.max(ms, step);
       },
+      readTaskState: () => (tasks.length === 0 ? 'Ready' : afterState),
       schtasks: (args) => {
         tasks.push([args[0], clock - start]);
         if (args[0] !== '/Run') return { status: 0 };
@@ -107,9 +111,9 @@ const held = (s) => [
   fs.existsSync(path.join(s.slot, '.factory', 'claims', WRITER_SLOT)),
 ];
 
-test('a requested AGY start keeps every claim, whatever comes back', async (t) => {
+test('an unconfirmed AGY stop keeps every claim', async (t) => {
   for (const [name, options] of [
-    ['reported ok', { onRun: answerOk }],
+    ['reported ok while running', { onRun: answerOk, afterState: 'Running' }],
     ['no result', {}],
     ['start not confirmed', { status: 1 }],
   ]) {
@@ -149,6 +153,19 @@ test('a requested AGY start keeps every claim, whatever comes back', async (t) =
     // The launcher's own wait for a result also fits in the item's budget.
     assert.ok(timeoutSec > 14_000 && timeoutSec <= 14_310, name);
   }
+});
+
+test('a proven AGY stop moves on to normal writer validation and releases claims', async (t) => {
+  const s = setup(t);
+  const fake = launcher(s, { onRun: answerOk });
+  const result = await run(s, fake.runAgy, {
+    budget: { wallMinutes: 5, repairRounds: 0 },
+  });
+  assert.equal(result.status, Status.BLOCKED_REPAIR);
+  assert.deepEqual(held(s), [false, false]);
+  const { launch } = readCheckpoint(s.repo, ID);
+  assert.equal(launchStopProven(launch), true);
+  assert.equal(launchStopProven({ ...launch, attempt: launch.attempt + 1 }), false);
 });
 
 test('a claimed stop or a thrown launch never frees the claims', async (t) => {
@@ -210,7 +227,7 @@ test('nothing launches without a named agy user, a known launcher or verificatio
 test('agy09 and agy10 launch as their own users and keep the claims', async (t) => {
   for (const user of ['agy09', 'agy10']) {
     const s = setup(t);
-    const fake = launcher(s, { onRun: answerOk });
+    const fake = launcher(s, { onRun: answerOk, afterState: 'Running' });
     const result = await run(s, fake.runAgy, { writer: { adapter: 'agy', profile: user } });
     assert.equal(result.status, Status.BLOCKED_STOP_UNVERIFIED, user);
     assert.deepEqual(

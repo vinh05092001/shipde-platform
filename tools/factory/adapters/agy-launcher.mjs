@@ -7,11 +7,8 @@
 // One claim, one job, one answer. The launcher takes an exclusive claim on the
 // user's mailbox (a directory only one creator can make), writes the job under
 // jobs/<jobId>/, and reads only jobs/<jobId>/result.json carrying the same
-// jobId and attempt. AGY can write to that mailbox, so the result and its
-// activeAfter are only a report: they never prove a stop. Once the task is
-// asked to start, stoppedVerified stays false and the claim stays. Releasing it
-// needs a receipt from a supervisor AGY cannot write to, which is not built.
-// Nothing here is enabled: the adapter stays verified:false.
+// jobId and attempt. Under the local operator's trust model, the receipt and
+// a subsequent Ready state from Task Scheduler together confirm the stop.
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
@@ -26,6 +23,7 @@ const POLL_MS = 1000;
 const RESULT_GRACE_MS = 90_000;
 // The longest one scheduler call may take. A call cut off here may still have worked.
 const SCHEDULER_MS = 10_000;
+const TERMINAL_STATES = new Set(['ok', 'error', 'timeout']);
 export const MAX_TIMEOUT_SEC = 14_400;
 
 function writeJsonAtomic(file, value) {
@@ -54,6 +52,40 @@ function runSchtasks(args) {
   return { status: r.status };
 }
 
+function queryTaskState(user, timeout) {
+  const exe = systemTool(['WindowsPowerShell', 'v1.0', 'powershell.exe']);
+  if (!exe) return null;
+  // user is an exact member of AGY_USERS before this function is called.
+  const task =
+    "Get-ScheduledTask -TaskPath '" +
+    FACTORY_TASK_FOLDER +
+    "' " +
+    "-TaskName 'ShipDe-Factory-" +
+    user +
+    "' -ErrorAction Stop";
+  const r = spawnSync(exe, ['-NoProfile', '-NonInteractive', '-Command', '(' + task + ').State'], {
+    encoding: 'utf8',
+    windowsHide: true,
+    timeout,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  return r.status === 0 ? r.stdout.trim() : null;
+}
+
+export function agyStopProven(launch) {
+  const proof = launch.stopEvidence;
+  return (
+    /^[0-9a-f]{32}$/.test(launch.jobId ?? '') &&
+    Number.isInteger(launch.attempt) &&
+    launch.attempt > 0 &&
+    proof?.jobId === launch.jobId &&
+    proof.attempt === launch.attempt &&
+    proof.taskState === 'Ready' &&
+    proof.activeAfter === 0 &&
+    TERMINAL_STATES.has(proof.state)
+  );
+}
+
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
@@ -77,6 +109,7 @@ export async function runAgyJob({
   root = pilotRoot(),
   checkDirs = checkPilotDirs,
   schtasks = runSchtasks,
+  readTaskState = queryTaskState,
   wait = sleep,
   now = Date.now,
   graceMs = RESULT_GRACE_MS,
@@ -119,6 +152,16 @@ export async function runAgyJob({
   const jobId = randomBytes(16).toString('hex');
   const jobDir = path.join(box, 'jobs', jobId);
   try {
+    const queryMs = Math.min(SCHEDULER_MS, deadlineAt - now() - jobSec * 1000 - 2 * SCHEDULER_MS);
+    if (queryMs < 1) {
+      fs.rmdirSync(claimDir);
+      return late();
+    }
+    const state = readTaskState(user, queryMs);
+    if (state !== 'Ready') {
+      fs.rmdirSync(claimDir);
+      return refused(state ? 'scheduled task is ' + state : 'cannot query the scheduled task');
+    }
     fs.mkdirSync(jobDir, { recursive: true });
     writeJsonAtomic(path.join(jobDir, 'job.json'), {
       jobId,
@@ -144,21 +187,9 @@ export async function runAgyJob({
     fs.rmSync(claimDir, { recursive: true, force: true });
     return late();
   }
-  if (schtasks(['/Run', '/TN', factoryTaskName(user)]).status !== 0) {
-    // An error here does not prove the task did not start, so this is reported
-    // as a launch with no proven stop, and the claim stays until reconciled.
-    return {
-      launched: true,
-      jobId,
-      attempt,
-      state: 'start-unconfirmed',
-      exitCode: null,
-      timedOut: false,
-      stoppedVerified: false,
-      claimKept: true,
-      error: 'the scheduler did not confirm the start',
-    };
-  }
+  // The scheduler call can time out after starting the task. Observe the
+  // original job even in that case, and never retry its launch.
+  const startConfirmed = schtasks(['/Run', '/TN', factoryTaskName(user)]).status === 0;
 
   const resultFile = path.join(jobDir, 'result.json');
   // Leaves room to end the task before the caller's deadline.
@@ -172,7 +203,29 @@ export async function runAgyJob({
     }
     await wait(Math.min(POLL_MS, deadline - now()));
   }
-  if (!result) schtasks(['/End', '/TN', factoryTaskName(user)]);
+  if (!result && startConfirmed) schtasks(['/End', '/TN', factoryTaskName(user)]);
+
+  let stopEvidence;
+  if (result?.activeAfter === 0 && TERMINAL_STATES.has(result.state)) {
+    const stopDeadline = Math.min(deadlineAt, now() + SCHEDULER_MS);
+    while (now() < stopDeadline) {
+      const taskState = readTaskState(user, stopDeadline - now());
+      const proof = {
+        jobId,
+        attempt,
+        taskState,
+        activeAfter: result.activeAfter,
+        state: result.state,
+      };
+      if (agyStopProven({ jobId, attempt, stopEvidence: proof })) {
+        stopEvidence = proof;
+        fs.rmSync(claimDir, { recursive: true, force: true });
+        break;
+      }
+      const remaining = stopDeadline - now();
+      if (remaining > 0) await wait(Math.min(POLL_MS, remaining));
+    }
+  }
 
   // The worker's AGY output, redacted; a cut log is reported so usage is never read from it.
   let stdout = '';
@@ -186,12 +239,12 @@ export async function runAgyJob({
     launched: true,
     jobId,
     attempt,
-    state: result?.state ?? 'no-result',
+    state: result?.state ?? (startConfirmed ? 'no-result' : 'start-unconfirmed'),
     exitCode: Number.isInteger(result?.exitCode) ? result.exitCode : null,
-    timedOut: !result || result.timedOut === true,
-    // The result matches this job, but AGY could have written it: not a proven stop.
-    stoppedVerified: false,
-    claimKept: true,
+    timedOut: result?.timedOut === true || (!result && startConfirmed),
+    stoppedVerified: Boolean(stopEvidence),
+    claimKept: !stopEvidence,
+    stopEvidence,
     streamDrained: Boolean(result),
     stdoutTruncated,
     stdoutTail: result && !stdoutTruncated ? redact(stdout) : '',

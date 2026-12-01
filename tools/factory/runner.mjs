@@ -555,7 +555,7 @@ export async function runItem({
         });
         break;
       }
-      if (adapter.launcher) {
+      if (adapter.launcher && !w.launched) {
         // The launcher refused before the start. A repair round cannot fix that.
         const status = w.deadlinePassed ? Status.BLOCKED_DEADLINE : Status.BLOCKED_ISOLATION;
         result = { status, failures: ['AGY launcher: ' + w.error] };
