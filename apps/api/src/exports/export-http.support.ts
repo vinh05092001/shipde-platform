@@ -14,6 +14,14 @@ const databaseUrl =
     : undefined);
 export async function exportHttpFixture(t: TestContext) {
   if (!databaseUrl?.trim()) throw new Error('Inject DATABASE_URL for export HTTP tests');
+  // AppModule's config validation and every Prisma client read the environment, so bind the
+  // chosen URL there before importing or compiling anything, and restore it afterwards.
+  const inheritedUrl = process.env.DATABASE_URL;
+  process.env.DATABASE_URL = databaseUrl;
+  t.after(() => {
+    if (inheritedUrl === undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = inheritedUrl;
+  });
   const { Test } = await import('@nestjs/testing');
   const { AppModule } = await import('../app.module');
   const { PrismaService } = await import('../prisma/prisma.service');
