@@ -125,15 +125,18 @@ export async function signIn(page: Page, name = 'a', role = 'OWNER') {
   );
 }
 
-/** AC-COM-09-12 evidence for one UI state: axe A/AA, no sideways scroll, and a screenshot per viewport. */
-export async function checkState(page: Page, info: TestInfo, name: string) {
+/**
+ * AC-COM-09-12 evidence for one UI state: axe A/AA, no sideways scroll, and a screenshot per viewport.
+ * On older pages, `scope` limits axe to the part FEAT-COM-09 changed.
+ */
+export async function checkState(page: Page, info: TestInfo, name: string, scope = 'main') {
   for (const [label, width, height] of [
     ['desktop', 1280, 800],
     ['mobile', 375, 812],
   ] as const) {
     await page.setViewportSize({ width, height });
     const axe = await new AxeBuilder({ page })
-      .include('main')
+      .include(scope)
       .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
       .analyze();
     expect(axe.violations, `${name} (${label})`).toEqual([]);

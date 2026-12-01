@@ -51,10 +51,7 @@ test('AC-COM-09-02: an unusable email is explained without a resend control', as
   await expect(page.getByLabel('Email đăng nhập')).toHaveValue('Chưa có email');
   await expect(page.getByText('Web Push')).toHaveCount(0);
   await expect(page.locator('input[type=checkbox]:disabled')).toHaveCount(3);
-  await info.attach('profile-email-unusable', {
-    body: await page.screenshot({ fullPage: true }),
-    contentType: 'image/png',
-  });
+  await checkState(page, info, 'profile-email-unusable', '[data-testid="email-unusable"]');
 
   routes['GET /me'] = (route) => ok(route, profile());
   await page.reload();
@@ -112,10 +109,7 @@ test('a profile that fails to load cannot be saved over real preferences', async
   await page.goto('/settings/profile');
   await expect(page.getByTestId('state-error')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Lưu thay đổi' })).toHaveCount(0);
-  await info.attach('profile-error', {
-    body: await page.screenshot({ fullPage: true }),
-    contentType: 'image/png',
-  });
+  await checkState(page, info, 'profile-error', '[data-testid="state-error"]');
 
   routes['GET /me'] = (route) => ok(route, profile());
   await page.getByTestId('state-error').getByRole('button', { name: 'Thử lại' }).click();
@@ -133,10 +127,7 @@ test('the shop notification tab links to the real screens', async ({ page }, inf
   const open = page.getByRole('link', { name: 'Mở trang Thông báo' });
   await expect(open).toBeVisible();
   await expect(page.getByText(/FCM|APNS|Bắn Test Thử|Lưu Cấu Hình/)).toHaveCount(0);
-  await info.attach('shop-notification-tab', {
-    body: await page.screenshot({ fullPage: true }),
-    contentType: 'image/png',
-  });
+  await checkState(page, info, 'shop-notification-tab', '[data-testid="shop-notifications"]');
   await open.click();
   await expect(page.getByText('Bạn chưa có thông báo nào')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Job/queue' })).toHaveAttribute(
@@ -201,10 +192,7 @@ test('AC-COM-09-07 and AC-COM-09-15: fixture notices keep the worker wording and
   await rows.nth(1).getByRole('link').click();
   const forbidden = page.getByTestId('accounts-forbidden');
   await expect(forbidden).toBeVisible();
-  await info.attach('carriers-forbidden', {
-    body: await page.screenshot({ fullPage: true }),
-    contentType: 'image/png',
-  });
+  await checkState(page, info, 'carriers-forbidden', '[data-testid="accounts-forbidden"]');
   await forbidden.getByRole('link', { name: 'Về trang Thông báo' }).click();
   await expect(rows).toHaveCount(5);
 
