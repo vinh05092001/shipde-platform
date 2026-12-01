@@ -4,54 +4,63 @@
 
 | Field | Value |
 | --- | --- |
-| Work Item ID / Feature ID | `FEAT-COM-03` |
-| Status | `READY_FOR_CODEX` |
+| Work Item ID | `FEAT-COM-03` |
+| Feature ID | `FEAT-COM-03` |
+| Status | `IN_PROGRESS` |
 | Delivery order | 22 |
 | Dependencies | `TASK-FOUND-04`, `FEAT-AUTH-01`..`06`, `FEAT-USR-01`, `FEAT-USR-02`, `FEAT-RBAC-01`, `FEAT-RBAC-02`, `FEAT-ORG-01` |
-| Assigned author | `GEMINI` |
+| Assigned author | `CODEX` (Slice A1 cut by Codex pool profile codex-4 from the earlier `GEMINI` branch, with fixes by Claude, 2026-12-01, under the Operator's standing authorization) |
+| Difficulty | `L4` |
+| Reuse Decision | `IN_REPO` |
 | Risk | HIGH — authorization, tenant isolation, privilege ceiling and destructive action safety |
 | Allowed paths | `apps/api/src/` relevant bulk and action modules and tests; `apps/web/src/` relevant components, pages and tests; `apps/web/package.json`; `packages/contracts/src/`; `packages/config/src/`; `prisma/schema.prisma` and migrations; `docs/product-spec/contracts/openapi.yaml`; this Work Item and its register row |
-| Reviewer | Codex — fresh independent task |
-| Branch | `feat/feat-com-03-api` (Slice A) / `feat/feat-com-03` (Slice B) |
-| Pull Request | #480 (Slice A) / #468 (Slice B) |
+| Reviewer | Claude reviews Codex-written code and Codex reviews Claude-written fixes (cross-family, exact head); L4 also needs the Operator's explicit sign-off |
+| Branch | `feat/feat-com-03-a1-user-bulk` |
+| Pull Request | Slice A1: new PR, superseding #480; #468 (Slice B) |
 
 ## Slice A (API)
 
-Pursuant to operator decision (31/10 split) to decouple server-side foundation from user interface delivery, FEAT-COM-03 is partitioned into two sequential delivery slices:
+### A1 — bulk framework and user activation
 
-### Scope of Slice A (PR #480)
-- **Allowed paths**: `apps/api/src/bulk/`, `apps/api/package.json`, `packages/config/`, `packages/contracts/`, `packages/testkit/`, `prisma/schema.prisma`, `prisma/migrations/20261031120000_feat_com_03_bulk_operations/`, and `docs/product-spec/work-items/FEAT-COM-03.md`.
-- **Framework & Endpoints**: POST `/api/v1/bulk-actions` supporting up to `BULK_ACTION_MAX_ITEMS` with fail-closed configuration validation.
-- **Idempotency & Concurrency**: Atomic upfront idempotency reservation (`bulk_action_batches`) under tenant row lock (`FOR NO KEY UPDATE`), request hash verification, matching replay with re-verified resource scope, altered payload conflict detection (409 `IDEMPOTENCY_CONFLICT`), and safe resumption of interrupted `IN_PROGRESS` batches.
-- **Savepoint Isolation**: Per-item PostgreSQL savepoints (`SAVEPOINT bulk_item_sp_${i}`) ensuring individual item failures do not abort sibling mutations or durable batch outcome persistence.
-- **Business Operations**:
-  - `users`: activate, deactivate (session revocation, last owner protection `CANNOT_REMOVE_LAST_OWNER`, self-deactivation guard `SELF_SUSPENSION_PROHIBITED`), assign_scopes (`store_scopes`, `warehouse_scopes` with privilege ceiling enforcement), export_csv (RFC 4180 format with masked PII).
-  - `branches`: activate, deactivate (default branch protection `CANNOT_DEACTIVATE_DEFAULT_BRANCH`), export_csv.
-  - `warehouses`: activate, deactivate (default warehouse protection `CANNOT_DEACTIVATE_DEFAULT_WAREHOUSE`), export_csv.
-- **Tenancy, RBAC & Audit**: Multi-tenant isolation server-side (404 `ITEM_NOT_FOUND` on foreign IDs), dynamic permission enforcement (`iam:manage_users`, `iam:shop_config`), FEAT-RBAC-02 scope checks per item, and exactly one tenant-scoped audit record per mutated item with phone/email masked.
-- **Test coverage**: Unit test suite (`apps/api/src/bulk/bulk.unit.spec.ts`) and Supertest integration suite (`apps/api/src/bulk/bulk.supertest.spec.ts`) creating and tearing down isolated test tenants.
+- **Allowed paths**: `apps/api/src/bulk/`, `apps/api/package.json`, `packages/config/`, `packages/contracts/`, `packages/testkit/`, `prisma/schema.prisma`, `prisma/migrations/20261201000000_feat_com_03_bulk_actions/`, `docs/product-spec/contracts/openapi.yaml`, and `docs/product-spec/work-items/FEAT-COM-03.md`.
+- `POST /api/v1/bulk-actions` accepts `users` with `activate` or `deactivate`. The DTO enforces the configured item limit, UUIDs and confirmation for deactivation. Deferred entities and actions are rejected before execution (AC-COM-03-08, 09, 14).
+- The API checks `iam:manage_users`, tenant membership and each user's store and warehouse scopes. It reports each success and failure, with separate ID lists for retry (AC-COM-03-01 through 05).
+- The tenant row lock serializes batches. Keyed requests reserve before mutation, replay matching results after current scope checks, reject changed payloads and resume interrupted reservations. Per-item savepoints isolate failures (AC-COM-03-02, 06, 07).
+- Only suspended users can transition to active, and only active users can transition to suspended. Activating an already active user retains the existing no-op response. Only an OWNER can change an OWNER. Self-suspension and suspension of the last active owner are guarded. Suspension revokes sessions through `SessionService.revokeTargetUserSessions` (AC-COM-03-10).
+- Each status mutation writes one tenant-scoped user audit with masked identifiers. Session revocation retains its own audit (AC-COM-03-13).
 
-### Acceptance IDs Covered in Slice A
-- `AC-COM-03-01`: Valid items bulk action execution and truthful outcome report.
-- `AC-COM-03-02`: Partial failure handling with truthful `succeeded_ids` and `failed_ids` partitioning.
-- `AC-COM-03-03`: Multi-tenant isolation (foreign or non-existent target IDs return 404 `ITEM_NOT_FOUND`).
-- `AC-COM-03-04`: Server-side RBAC permission checks fail closed with 403 `FORBIDDEN`.
-- `AC-COM-03-05`: FEAT-RBAC-02 store/warehouse scope checks per item (403 `SCOPE_FORBIDDEN`).
-- `AC-COM-03-06`: Idempotency replay with matching payload returns cached batch result.
-- `AC-COM-03-07`: Idempotency replay with altered payload fails with 409 `IDEMPOTENCY_CONFLICT`.
-- `AC-COM-03-08`: DTO bounds validation (`MAX_ITEMS_EXCEEDED`, `EMPTY_ID_LIST`, `INVALID_UUID`).
-- `AC-COM-03-09`: Destructive action confirmation guard (`CONFIRMATION_REQUIRED` when `confirm: true` is missing).
-- `AC-COM-03-10`: User safety invariants (sole active owner protection, self-deactivation guard, session revocation).
-- `AC-COM-03-11`: Privilege ceiling enforcement on scope assignment.
-- `AC-COM-03-12`: RFC 4180 CSV export with masked PII and RFC 4180 multiline quote parsing.
-- `AC-COM-03-13`: Immutable audit log trail with one record per mutated item and masked sensitive data.
-- `AC-COM-03-14`: Unsupported entity rejection with 400 `UNSUPPORTED_BULK_ENTITY`.
+### Subsequent API PRs
+
+| Slice | Scope | Acceptance |
+| --- | --- | --- |
+| A2 | User `assign_scopes` with the actor's privilege ceiling | AC-COM-03-11 and shared scope and audit criteria 05, 13 |
+| A3 | `export_csv` for users, with masked identifiers, RFC 4180 escaping, formula protection and scope filtering on replay | AC-COM-03-12 and replay criteria 05, 06 |
+| A4 | Branch and warehouse actions, including default-entity safeguards and export | Shared AC-COM-03-01 through 09, 12 through 14 and BR-COM03-09 |
 
 ### What Remains for Slice B (UI Slice)
 - **Branch / PR**: `feat/feat-com-03` / PR #468.
 - **Acceptance IDs**: `AC-COM-03-15` through `AC-COM-03-22`.
 - **UI Components & Pages**: Multi-select table headers and row checkboxes, `BulkActionBar`, `BulkConfirmModal`, `BulkAssignScopesModal`, `BulkResultsModal`, and integration into `UserManagementTab` across users, branches, and warehouses lists.
 - **UI States & Scenarios**: Selection counts, progress spinners, granular outcome badges, partial-failure retry workflow (retrying only failed IDs), dynamic API permission checking without hardcoded role strings, and axe-core accessibility compliance (`verify-a11y.ts`).
+
+## WHERE (key files)
+
+- `apps/api/src/bulk/bulk.service.ts:27` — request checks, tenant lock and per-item savepoints.
+- `apps/api/src/bulk/bulk-batch.store.ts:24` — idempotency reservation, replay with current scope, conflict.
+- `apps/api/src/bulk/bulk-user.executor.ts:63` — per-user scope, owner, self and status rules; session revocation through `SessionService.revokeTargetUserSessions`.
+- `apps/api/src/bulk/bulk-audit.ts:10` — one masked audit row per mutated user.
+- `apps/api/src/users/users.service.ts:1044` and `:1206` — single-user suspend and activate rules (BR-USR-04, BR-USR-05); the bulk rules must match them.
+
+## Verify & RED
+
+Slice A1 adds `POST /api/v1/bulk-actions`, which does not exist on `main`. RED is the Supertest suite run with only the test present: the authenticated request must reach the router and fail its `200` assertion with `404`. A failed login or setup is not RED. Record the command and output in the PR.
+
+```sh
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/bulk/bulk.supertest.spec.ts
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/bulk/bulk-users.unit.spec.ts src/bulk/bulk-batch.unit.spec.ts src/bulk/bulk-dto.unit.spec.ts
+```
+
+The Supertest suite needs its own PostgreSQL and Redis, never the shared development stores.
 
 ## Business outcome and sources
 
@@ -176,7 +185,7 @@ pnpm typecheck
 pnpm lint
 
 # Backend Unit tests
-pnpm --filter @shipde/api exec tsx --test src/bulk/bulk.unit.spec.ts
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/bulk/bulk-dto.unit.spec.ts src/bulk/bulk-batch.unit.spec.ts src/bulk/bulk-users.unit.spec.ts
 
 # Supertest HTTP integration tests
 pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json src/bulk/bulk.supertest.spec.ts
@@ -215,8 +224,8 @@ The current commands, exact outcomes, complete finding inventory and AC-01 throu
 ## Residual limitations
 
 - `BLOCKED_BY_SANDBOX`: PostgreSQL integration cannot execute with the stopped local services and prohibited Docker access. The suite now fails rather than reporting an offline pass. Live acceptance, concurrency and rollback proof require coordinator/CI execution.
-- `NEEDS_DECISION`: Author boundary item 10 and the API operating card require OpenAPI updates, but the explicit Slice A allowed paths omit `docs/product-spec/contracts/openapi.yaml`, which has no bulk endpoint/schema. Reconcile the path boundary before claiming machine-contract completion.
-- `NEEDS_DECISION`: The Slice A migration boundary names `20261031120000_feat_com_03_bulk_operations`, but the existing PR migration is `20261029030000_feat_com_03_bulk_actions`. No migration rename or boundary expansion was made.
+- Resolved 2026-12-01 under the Operator's standing authorization: `docs/product-spec/contracts/openapi.yaml` is an allowed path, and it documents `POST /api/v1/bulk-actions` for Slice A1 (users, activate/deactivate). Later slices extend the enums.
+- Resolved 2026-12-01 under the Operator's standing authorization: the migration is `20261201000000_feat_com_03_bulk_actions`, dated after every migration on `main`. It creates only `bulk_action_batches`; `branches` and `warehouses` already come from FEAT-ORG-02 and FEAT-WH-01.
 - `NEEDS_DECISION` if review finding 4 intends deduplication without a key: the linked specifications define same-key replay, not an at-most-once window for identical bodies without keys. No new mandatory-key rule or implicit deduplication window was invented.
 - User-facing acceptance `AC-COM-03-15` through `AC-COM-03-22` remains in Slice B (PR #468).
 - Orders, shipments and carrier actions remain excluded. Remote CI and fresh independent review have not run for this repair.

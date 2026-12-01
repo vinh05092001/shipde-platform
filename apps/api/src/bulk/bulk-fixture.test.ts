@@ -1,0 +1,138 @@
+import { randomUUID } from 'node:crypto';
+import type { BulkActionBatch, Prisma } from '@prisma/client';
+import type { BulkActionResponseData } from '@shipde/contracts';
+import { BulkService } from './bulk.service';
+import type { ValidatedBulkActionDto } from './bulk.dto';
+import type { PrismaService } from '../prisma/prisma.service';
+import type { RbacService } from '../rbac/rbac.service';
+import { SessionService } from '../session/session.service';
+
+export function bulkFixture(permission = true) {
+  const merchantId = randomUUID();
+  const newUser = (status: string) => ({
+    id: randomUUID(),
+    merchant_id: merchantId,
+    role: 'OPS_CSKH',
+    status,
+    email: 'user@example.invalid',
+    phone: '0901234567',
+    store_scopes: ['north'],
+    warehouse_scopes: ['warehouse'],
+  });
+  const owner = {
+    ...newUser('active'),
+    role: 'OWNER',
+    store_scopes: ['*'],
+    warehouse_scopes: ['*'],
+  };
+  const staff = newUser('active');
+  const suspended = newUser('suspended');
+  const foreign = { ...newUser('suspended'), merchant_id: randomUUID() };
+  const users = [owner, staff, suspended, foreign];
+  const audits: Prisma.AuditLogUncheckedCreateInput[] = [];
+  const batches: BulkActionBatch[] = [];
+  const sql: string[] = [];
+  const sessions = [
+    {
+      user_id: staff.id,
+      merchant_id: merchantId,
+      status: 'ACTIVE',
+      revoke_reason: '',
+      revoked_by: '',
+    },
+  ];
+  type UserKey = { id: string; merchant_id: string };
+  const findUser = (where: UserKey) =>
+    users.find((user) => user.id === where.id && user.merchant_id === where.merchant_id);
+  const tx = {
+    $queryRaw: (query: TemplateStringsArray) => sql.push(query.join('?')),
+    $executeRaw: (statement: Prisma.Sql) => sql.push(statement.sql),
+    user: {
+      findFirst: ({ where }: { where: UserKey }) => {
+        const user = findUser(where);
+        return user ? { ...user } : null;
+      },
+      count: ({
+        where,
+      }: {
+        where: { merchant_id: string; role: string; status: { in: string[] }; id: { not: string } };
+      }) =>
+        users.filter(
+          (u) =>
+            u.merchant_id === where.merchant_id &&
+            u.id !== where.id.not &&
+            u.role === where.role &&
+            where.status.in.includes(u.status)
+        ).length,
+      update: ({ where, data }: { where: UserKey; data: { status: string } }) => {
+        const user = findUser(where);
+        if (!user) throw new Error('Missing test user');
+        Object.assign(user, data);
+      },
+    },
+    auditLog: {
+      create: ({ data }: { data: Prisma.AuditLogUncheckedCreateInput }) => audits.push(data),
+    },
+    deviceSession: {
+      updateMany: ({
+        where,
+        data,
+      }: {
+        where: { user_id: string; merchant_id: string; status: string };
+        data: Partial<(typeof sessions)[number]>;
+      }) => {
+        const matches = sessions.filter(
+          (s) =>
+            s.user_id === where.user_id &&
+            s.merchant_id === where.merchant_id &&
+            s.status === where.status
+        );
+        matches.forEach((s) => Object.assign(s, data));
+        return { count: matches.length };
+      },
+    },
+    bulkActionBatch: {
+      findUnique: ({
+        where,
+      }: {
+        where: {
+          merchant_id_idempotency_key: Pick<BulkActionBatch, 'merchant_id' | 'idempotency_key'>;
+        };
+      }) => {
+        const key = where.merchant_id_idempotency_key;
+        return batches.find(
+          (b) => b.merchant_id === key.merchant_id && b.idempotency_key === key.idempotency_key
+        );
+      },
+      create: ({ data }: { data: BulkActionBatch }) => batches.push({ ...data }),
+      update: ({ where, data }: { where: UserKey; data: Partial<BulkActionBatch> }) => {
+        const batch = batches.find((b) => b.id === where.id && b.merchant_id === where.merchant_id);
+        if (!batch) throw new Error('Missing test batch');
+        Object.assign(batch, data);
+      },
+    },
+  };
+  const prisma = {
+    $transaction: (run: (transaction: typeof tx) => unknown) => run(tx),
+  } as unknown as PrismaService;
+  const rbac = {
+    actorHasPermissions: async (_actor: unknown, permissions: string[]) =>
+      permission && permissions.length === 1 && permissions[0] === 'iam:manage_users',
+  } as RbacService;
+  const service = new BulkService(prisma, rbac, new SessionService(prisma));
+  async function execute(
+    ids: string[],
+    options: Partial<ValidatedBulkActionDto> = {},
+    caller = owner
+  ): Promise<BulkActionResponseData> {
+    const result = await service.executeBulkAction(
+      merchantId,
+      { userId: caller.id, merchantId, role: caller.role },
+      { entity_type: 'users', action: 'activate', ids, ...options },
+      '',
+      'test-correlation'
+    );
+    return result.data;
+  }
+  return { owner, staff, suspended, foreign, users, sessions, audits, batches, sql, execute };
+}

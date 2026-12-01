@@ -9,11 +9,7 @@ export interface ValidatedBulkActionDto {
   action: BulkActionType;
   ids: string[];
   params?: {
-    store_scopes?: string[];
-    warehouse_scopes?: string[];
-    carrier_account_scopes?: string[];
     reason?: string;
-    [key: string]: unknown;
   };
   confirm?: boolean;
   idempotency_key?: string;
@@ -75,21 +71,20 @@ export function validateBulkActionDto(input: unknown, maxItems: number): Validat
     });
   } else {
     const et = raw.entity_type.trim().toLowerCase();
-    const validEntities = Object.values(BulkEntityType);
-    if (!validEntities.includes(et as BulkEntityType)) {
-      if (['orders', 'shipments', 'carrier_accounts'].includes(et)) {
+    if (et !== BulkEntityType.USERS) {
+      if (['orders', 'shipments', 'carrier_accounts', 'branches', 'warehouses'].includes(et)) {
         throw new CanonicalApiException(
           HttpStatus.BAD_REQUEST,
           'UNSUPPORTED_BULK_ENTITY',
-          'Thực thi hàng loạt cho đơn hàng và vận đơn chưa được hỗ trợ tại phiên bản này (yêu cầu quy trình phê duyệt và đối soát chuyên biệt)',
+          `Loại thực thể '${et}' không được hỗ trợ`,
           false,
-          'Chỉ hỗ trợ thực thi hàng loạt cho users, branches và warehouses'
+          'Chỉ hỗ trợ thực thi hàng loạt cho users'
         );
       }
       errors.push({
         field: 'entity_type',
         code: 'INVALID_ENTITY_TYPE',
-        message: `entity_type phải là một trong: ${validEntities.join(', ')}`,
+        message: 'entity_type phải là users',
       });
     }
   }
@@ -103,18 +98,12 @@ export function validateBulkActionDto(input: unknown, maxItems: number): Validat
     });
   } else {
     const act = raw.action.trim().toLowerCase();
-    const validActions = Object.values(BulkActionType);
-    if (!validActions.includes(act as BulkActionType)) {
+    const validActions = [BulkActionType.ACTIVATE, BulkActionType.DEACTIVATE];
+    if (!validActions.some((action) => action === act)) {
       errors.push({
         field: 'action',
         code: 'INVALID_ACTION',
         message: `action phải là một trong: ${validActions.join(', ')}`,
-      });
-    } else if (act === BulkActionType.ASSIGN_SCOPES && raw.entity_type !== BulkEntityType.USERS) {
-      errors.push({
-        field: 'action',
-        code: 'ACTION_NOT_SUPPORTED_FOR_ENTITY',
-        message: 'Tác vụ assign_scopes chỉ áp dụng cho người dùng (users)',
       });
     }
   }
@@ -164,52 +153,11 @@ export function validateBulkActionDto(input: unknown, maxItems: number): Validat
     );
   }
 
-  // 5. Params validation for assign_scopes
+  // Optional reason for the user audit
   let validatedParams: ValidatedBulkActionDto['params'] = undefined;
   if (raw.params && typeof raw.params === 'object' && !Array.isArray(raw.params)) {
     const paramsObj = raw.params as Record<string, unknown>;
     validatedParams = {};
-
-    if (normalizedAction === BulkActionType.ASSIGN_SCOPES) {
-      const hasStoreScopes = Array.isArray(paramsObj.store_scopes);
-      const hasWarehouseScopes = Array.isArray(paramsObj.warehouse_scopes);
-      const hasCarrierScopes = Array.isArray(paramsObj.carrier_account_scopes);
-
-      if (!hasStoreScopes && !hasWarehouseScopes && !hasCarrierScopes) {
-        errors.push({
-          field: 'params',
-          code: 'MISSING_SCOPES',
-          message:
-            'Tác vụ assign_scopes yêu cầu ít nhất một trong các mảng: store_scopes, warehouse_scopes hoặc carrier_account_scopes',
-        });
-      }
-
-      for (const field of ['store_scopes', 'warehouse_scopes', 'carrier_account_scopes'] as const) {
-        const scopes = paramsObj[field];
-        if (scopes === undefined) continue;
-        if (!Array.isArray(scopes)) {
-          errors.push({
-            field: `params.${field}`,
-            code: 'INVALID_ARRAY',
-            message: 'Phạm vi phải là một mảng chuỗi',
-          });
-          continue;
-        }
-        const normalized: string[] = [];
-        for (const [index, scope] of scopes.entries()) {
-          if (typeof scope !== 'string' || !scope.trim()) {
-            errors.push({
-              field: `params.${field}[${index}]`,
-              code: 'INVALID_SCOPE',
-              message: 'Mỗi phạm vi phải là chuỗi không rỗng',
-            });
-          } else {
-            normalized.push(scope.trim());
-          }
-        }
-        validatedParams[field] = normalized;
-      }
-    }
 
     if (paramsObj.reason !== undefined) {
       if (typeof paramsObj.reason !== 'string') {
@@ -228,13 +176,6 @@ export function validateBulkActionDto(input: unknown, maxItems: number): Validat
         validatedParams.reason = paramsObj.reason.trim();
       }
     }
-  } else if (normalizedAction === BulkActionType.ASSIGN_SCOPES) {
-    errors.push({
-      field: 'params',
-      code: 'REQUIRED',
-      message:
-        'Tác vụ assign_scopes yêu cầu đối tượng params chứa phạm vi chi nhánh hoặc kho hàng cần gán',
-    });
   }
 
   // 6. Idempotency key validation
