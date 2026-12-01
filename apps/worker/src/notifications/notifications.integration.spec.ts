@@ -5,6 +5,7 @@ import * as path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import {
   NotificationChannelEnum,
+  Prisma,
   NotificationDeliveryStateEnum,
   NotificationStatusEnum,
   RoleEnum,
@@ -1065,7 +1066,64 @@ test('FEAT-COM-09 Slice A Worker Integration: D3/D4/D5/D6 processor, email state
     assert.equal(await purgeDuringInsert, 0, 'The purge must see the email that was being added');
     assert.equal(await prisma.notification.count({ where: { id: raced.id } }), 1);
     assert.equal(await prisma.notification.count({ where: { id: neighbour.id } }), 1);
-    await prisma.notification.deleteMany({ where: { id: { in: [raced.id, neighbour.id] } } });
+
+    // So must a notice committed after the purge took its locks, with its email still uncommitted.
+    let late = raced;
+    let lateEmail: Promise<unknown> = Promise.resolve();
+    const purgePausedAfterLock = new NotificationProcessor(
+      {
+        $transaction: (run: (tx: unknown) => Promise<unknown>) =>
+          prisma.$transaction((tx) =>
+            run(
+              new Proxy(tx, {
+                get: (target, key) =>
+                  key !== 'notification'
+                    ? Reflect.get(target, key)
+                    : {
+                        deleteMany: async (args: Prisma.NotificationDeleteManyArgs) => {
+                          late = await prisma.notification.create({
+                            data: { ...templateData, source_id: 'ret-late', group_key: 'ret-late' },
+                          });
+                          await new Promise<void>((emailAdded) => {
+                            lateEmail = prisma.$transaction(async (emailTx) => {
+                              await emailTx.notificationChannelDelivery.create({
+                                data: {
+                                  notification_id: late.id,
+                                  channel: NotificationChannelEnum.EMAIL,
+                                  state: NotificationDeliveryStateEnum.PENDING,
+                                  correlation_id: 'corr-w6b-late',
+                                },
+                              });
+                              emailAdded();
+                              await new Promise((r) => setTimeout(r, 1000));
+                            });
+                          });
+                          return target.notification.deleteMany(args);
+                        },
+                      },
+              })
+            )
+          ),
+      } as any,
+      config
+    );
+    // One deletable notice that the purge does lock, so the delete has something to remove.
+    const locked = await prisma.notification.create({
+      data: { ...templateData, source_id: 'ret-locked', group_key: 'ret-locked' },
+    });
+    const pausedPurge = await purgePausedAfterLock.purgeExpiredForTenant(
+      m3.id,
+      expiresAt,
+      'corr-w6b-late'
+    );
+    await lateEmail;
+    assert.equal(await prisma.notification.count({ where: { id: late.id } }), 1, 'Late notice');
+    assert.equal(pausedPurge.deletedCount, 1, 'Only the locked notice may be deleted');
+    assert.equal(await prisma.notification.count({ where: { id: locked.id } }), 0);
+    assert.equal(await purgeM3(), 0, 'A later purge sees the committed email');
+    await prisma.notification.deleteMany({
+      where: { id: { in: [raced.id, neighbour.id, late.id] } },
+    });
 
     // 7. Real BullMQ Queue -> Redis -> NotificationsWorker end-to-end dispatch + replay idempotency
     const liveOutboxKey = buildNotificationOutboxKey({

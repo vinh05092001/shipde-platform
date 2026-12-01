@@ -113,6 +113,9 @@ const UNFINISHED_EMAIL_STATES = [
   NotificationDeliveryStateEnum.DEAD_LETTER,
 ];
 
+/** Keeps one purge delete below PostgreSQL's bind-parameter limit. */
+const PURGE_IDS_PER_DELETE = 1000;
+
 /** The only row a retry event may act on, matched by exact state, attempt and submission. */
 function retryRowWhere(
   envelope: NotificationDeliveryRetryEnvelope
@@ -1008,33 +1011,39 @@ export class NotificationProcessor {
   ): Promise<{ deletedCount: number }> {
     // One transaction: rows are never deleted without their audit entry.
     return this.prisma.$transaction(async (tx) => {
-      // Lock first, then check: adding a delivery locks its notice through the foreign key, so the
-      // delete below sees any email row that was being added.
-      await tx.$executeRaw`
+      // Lock first, then check: adding a delivery locks its notice through the foreign key, so each
+      // delete below sees any email row that was being added. Delete only the locked ids: a notice
+      // committed after this statement isn't locked and waits for a later purge.
+      const locked = await tx.$queryRaw<Array<{ id: string }>>`
         SELECT "id" FROM "notifications"
         WHERE "merchant_id" = ${merchantId}::uuid AND "retention_until" <= ${asOf}
         ORDER BY "id" FOR UPDATE`;
-      const res = await tx.notification.deleteMany({
-        where: {
-          merchant_id: merchantId,
-          retention_until: { lte: asOf },
-          OR: [{ retain_until_resolved: false }, { status: NotificationStatusEnum.RESOLVED }],
-          deliveries: {
-            none: {
-              channel: NotificationChannelEnum.EMAIL,
-              state: { in: UNFINISHED_EMAIL_STATES },
+      let deletedCount = 0;
+      for (let i = 0; i < locked.length; i += PURGE_IDS_PER_DELETE) {
+        const res = await tx.notification.deleteMany({
+          where: {
+            id: { in: locked.slice(i, i + PURGE_IDS_PER_DELETE).map((row) => row.id) },
+            merchant_id: merchantId,
+            retention_until: { lte: asOf },
+            OR: [{ retain_until_resolved: false }, { status: NotificationStatusEnum.RESOLVED }],
+            deliveries: {
+              none: {
+                channel: NotificationChannelEnum.EMAIL,
+                state: { in: UNFINISHED_EMAIL_STATES },
+              },
             },
           },
-        },
-      });
-      if (res.count > 0) {
+        });
+        deletedCount += res.count;
+      }
+      if (deletedCount > 0) {
         await this.recordAudit(
           merchantId,
           {
             action: 'NOTIFICATION_RETENTION_PURGED',
             entityId: merchantId,
             newValue: {
-              deleted_count: res.count,
+              deleted_count: deletedCount,
               as_of: asOf.toISOString(),
               correlation_id: normalizeCorrelationId(correlationId),
             },
@@ -1043,7 +1052,7 @@ export class NotificationProcessor {
           tx
         );
       }
-      return { deletedCount: res.count };
+      return { deletedCount };
     });
   }
 
