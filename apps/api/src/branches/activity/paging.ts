@@ -66,13 +66,13 @@ export async function readActivityPage(
   const boundary = continuation(query.cursor, shop, branch);
   // timestamptz retains microseconds. A JS Date in the cursor could skip events
   // between two milliseconds, even with an ID tie-breaker.
-  // Branch mutations used to store the request UUID as typed. Lower- and upper-case forms are
-  // matched by equality, so the (merchant_id, entity_type, entity_id) index seeks both.
+  // Older branch writers stored the request UUID as typed (any letter case). The expression
+  // index audit_logs_merchant_entity_lower_created_idx serves this predicate and the order.
   const rows = await tx.$queryRaw<RecordedActivity[]>`
     SELECT id, action, user_id, reason, old_value, new_value,
            to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS occurred_at
       FROM audit_logs
-     WHERE merchant_id = ${shop}::uuid AND entity_type = 'branch' AND entity_id IN (${branch}, ${branch.toUpperCase()})
+     WHERE merchant_id = ${shop}::uuid AND entity_type = 'branch' AND lower(entity_id) = ${branch}
        AND action IN (${Prisma.join(activityActions)})
        ${boundary}
      ORDER BY created_at DESC, id DESC

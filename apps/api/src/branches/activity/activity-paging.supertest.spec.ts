@@ -63,6 +63,17 @@ test('AC-COM-07-08 keeps microsecond order inside one millisecond', async () => 
   assert.deepEqual([first.items[0].id, second.items[0].id], [low, high]);
 });
 
+test('AC-COM-07-01 returns a legacy event stored with mixed-case branch ID', async () => {
+  const { id } = await branch();
+  const mixed = [...id].map((c, i) => (i % 2 ? c.toUpperCase() : c)).join('');
+  const legacy = await event(mixed, { created_at: new Date('2026-09-01T00:00:00.000Z') });
+  await event(id);
+  const first = (await get(id).query({ limit: 1 }).expect(200)).body.data;
+  const second = (await get(id).query({ limit: 1, cursor: first.next_cursor }).expect(200)).body
+    .data;
+  assert.equal(second.items[0].id, legacy.id);
+});
+
 test('AC-COM-07-09 rejects invalid pagination and accepts a corrected request', async () => {
   const a = await branch();
   const b = await branch();

@@ -56,7 +56,7 @@ D1–D3 were adopted by the controller on 2026-12-02 under the Operator's standi
 
 Planning authority covers the Work Item and its register row. Conditional implementation paths for the recommended pilot are:
 
-- API and acceptance tests in `apps/api/src/branches/activity/**`, branch wiring in `apps/api/src/branches/branches.controller.ts` and `apps/api/src/branches/branches.module.ts`, lower-case audit `entity_id` on branch writes in `apps/api/src/branches/branches.service.ts` (so the history read stays an indexed equality), and test registration in `apps/api/package.json`.
+- API and acceptance tests in `apps/api/src/branches/activity/**`, branch wiring in `apps/api/src/branches/branches.controller.ts` and `apps/api/src/branches/branches.module.ts`, lower-case audit `entity_id` on branch writes in `apps/api/src/branches/branches.service.ts`, one additive expression index in `prisma/migrations/20261202140000_feat_com_07_branch_activity_index/` (plan revision 2026-12-02: the no-migration plan could not keep legacy case-insensitive matches indexed), and test registration in `apps/api/package.json`.
 - Contracts in `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts` and `packages/contracts/src/index.ts`. Trace the accepted feature in `docs/product-spec/docs/00-control/TRACEABILITY.md`. The product owner controls the change-control entry in `docs/product-spec/docs/00-control/BASELINE-AND-DECISIONS.md`.
 - Branch UI in `apps/web/src/app/settings/branches/page.tsx`, `apps/web/src/components/BranchManagementView.tsx` and `apps/web/src/features/branch-activity/**`. Tests in `apps/web/src/tests/branch-activity.test.tsx` and `apps/web/e2e/branch-activity.spec.ts`, with registration in `apps/web/package.json`.
 
@@ -139,7 +139,7 @@ A1 writer receipt, 2026-12-02. From `apps/api`, both runs used `../../../../apps
 | AC-COM-07-05 | `apps/api/src/branches/activity/activity.unit.spec.ts:15` | RED — empty projection `{}` failed the expected DTO assertion. GREEN — typed fields, protected summary and marker checks passed. |
 | AC-COM-07-06 | `apps/api/src/branches/activity/activity.unit.spec.ts:53` | RED — create evidence was `undefined`, expected `created`. GREEN — create and legacy assertions passed. |
 | AC-COM-07-01–04, 07 | `apps/api/src/branches/activity/activity.supertest.spec.ts` | Private PostgreSQL 16.8 and Redis 7.4.2 (Claude, 2026-12-02): 5/5 pass. |
-| AC-COM-07-08–09 | `apps/api/src/branches/activity/activity-paging.supertest.spec.ts` | Same run: 3/3 pass, including two events 100 µs apart inside one millisecond whose UUID order is the reverse of their time order. A millisecond cursor would skip one of them. Branch Supertest also passes. |
+| AC-COM-07-01 (legacy), 08–09 | `apps/api/src/branches/activity/activity-paging.supertest.spec.ts` | Same run: 4/4 pass, including a mixed-case legacy row and including two events 100 µs apart inside one millisecond whose UUID order is the reverse of their time order. A millisecond cursor would skip one of them. Branch Supertest also passes. |
 
 The unit runner reported 2 failed on RED and 2 passed, 0 skipped on GREEN. An intermediate run could not import the generated Prisma client. The pure projector now validates opaque UUIDs without loading the database module.
 
@@ -147,7 +147,7 @@ The pnpm wrapper stopped before `exec prisma generate` and both contract command
 
 Focused Prettier checks passed on the changed TypeScript and package manifest. The full YAML Prettier check also flags the base OpenAPI file. The documentation validator passed (208 Markdown files, 349 register rows), strict Work Item validation matched the branch and IN_PROGRESS status with zero warnings, and `git diff --check` passed. The full API typecheck and repository secret scan remain outstanding for the verification environment.
 
-Indexed read (Claude, private PostgreSQL, 60,000 branch audit rows across 30 shops, `ANALYZE`d): the page query for a sparse branch on a busy shop plans as `Index Scan using audit_logs_merchant_id_entity_type_entity_id_idx` with `entity_id = ANY ('{lower,UPPER}')`, 15 shared buffers, 0.17 ms. Branch writes now store the lower-case ID. The read matches the lower- and upper-case forms by equality instead of `lower(entity_id)`, which could not seek the index.
+Indexed read (Claude, private PostgreSQL, 60,000 branch audit rows across 30 shops, a third stored upper-case, `ANALYZE`d). Older branch writers stored the request UUID as typed, so the read keeps `lower(entity_id) = branch`. The additive index `audit_logs_merchant_entity_lower_created_idx (merchant_id, entity_type, lower(entity_id), created_at DESC, id DESC)` serves it: `Index Scan using audit_logs_merchant_entity_lower_created_idx`, no Sort node, 0.075 ms. Audit rows are not modified. Branch writes now store the lower-case ID. Mixed-case legacy proof: `activity-paging.supertest.spec.ts` seeds an event whose `entity_id` alternates letter case and reads it on page 2. RED with the interim equality query (`IN (lower, UPPER)`): 1 of 4 failed. GREEN: 4/4.
 
 Reviews: Claude reviewed the Codex (codex-1) implementation and replaced its hand-written role lookup with `RbacService.getActorPermissions` in the same transaction. Codex reviewed that delta and the whole slice at `99fb95fa` (CHANGES_REQUIRED: indexed read, sub-millisecond fixture, traceability), addressed here.
 
@@ -201,4 +201,4 @@ Local planning verification at the base SHA above: the documentation validator a
 
 ## Residual limitations
 
-A1 covers current branch detail. A pre-A1 audit row whose `entity_id` mixes upper- and lower-case letters (only possible if a client typed such a URL) is not shown; rows stay immutable, so they are not rewritten. The B screen remains pending. Further entity rollout belongs to the product owner.
+A1 covers current branch detail. Legacy rows in any letter case are shown through the expression index. The B screen remains pending. Further entity rollout belongs to the product owner.
