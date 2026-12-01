@@ -9,9 +9,16 @@ import { resolveAccessTokenSecret, signAccessToken } from '../auth/token.util';
 import type { PrismaService } from '../prisma/prisma.service';
 
 async function bootTestApp() {
-  const databaseUrl = process.env.DATABASE_URL?.trim()
-    .replace(/^["']|["']$/g, '')
-    .trim();
+  // Locally the URL must be injected, so a run never falls back to the shared development
+  // database. CI provides its own throwaway PostgreSQL on 5433, as the other API suites use.
+  const ciDatabaseUrl =
+    process.env.CI === 'true' || process.env.CI === '1'
+      ? 'postgresql://postgres:postgres@localhost:5433/shipde_dev?schema=public'
+      : undefined;
+  const databaseUrl =
+    process.env.DATABASE_URL?.trim()
+      .replace(/^["']|["']$/g, '')
+      .trim() || ciDatabaseUrl;
   if (!databaseUrl) {
     throw new Error('[FAIL_CLOSED] DATABASE_URL must be explicitly injected for bulk Supertests.');
   }
