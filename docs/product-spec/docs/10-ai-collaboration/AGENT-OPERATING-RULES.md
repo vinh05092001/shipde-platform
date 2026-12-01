@@ -74,7 +74,7 @@ A feature is vertical, not UI-only. Where applicable it includes:
 - **Codex — planner/document owner:** prepares the dependency-ready Work Item from approved sources, chooses `GEMINI`, `CLAUDE`, or `9ROUTER`, sets the register to `READY_FOR_AUTHOR`; no production code during planning.
 - **9Router worker — constrained author:** assigned low-risk deterministic work only; stop at architecture, authentication, authorization, tenant isolation, money, carrier side effects, database ownership or product UX decisions.
 - **Gemini — primary author:** plans and implements complete foundation or vertical Work Items, adds evidence and opens/updates the Pull Request.
-- **Codex — independent reviewer:** fresh review-only task against the full Pull Request, Work Item and sources; `PASS`, `CHANGES_REQUIRED` or `BLOCKED`; does not merge or silently fix. **Human — product and merge owner:** resolves decisions, triggers gates, accepts residual risk and merges only after green CI and Codex `PASS`; the [existing conditional controller merge authorization](AGENT-CONTRACT-DETAILS.md#role-separation) remains unchanged.
+- **Codex — independent reviewer:** fresh review-only task against the full Pull Request, Work Item and sources; `PASS`, `CHANGES_REQUIRED` or `BLOCKED`; does not silently fix the author's branch. **Merge authority:** Claude and Codex may merge L1–L4 under the [standing authorization](AGENT-CONTRACT-DETAILS.md#role-separation). The human owns product decisions and approvals outside that authorization.
 
 ## Shared coding guidelines
 
@@ -94,7 +94,7 @@ For delegated work, include these four rules or explicitly tell the worker to re
 - **Difficulty routing (`L1`–`L4`):**
   - `L1` (1–3 low-risk files) / `L2` (4–8 file standard vertical) → standard author + cross-family independent review.
   - `L3` (multi-table, migration, webhook, job) → high-tier author + high-tier cross-family review.
-  - `L4` (money VND, auth, RBAC, tenant isolation, gate/security) → strongest cross-family pair + explicit human sign-off.
+  - `L4` (money VND, auth, RBAC, tenant isolation, gate/security) → strongest cross-family pair + standing operator merge sign-off under D5.
 - **Reuse Gate (3 tiers):** Prefer (1) existing repo modules → (2) approved dependencies in `package.json` → (3) external OSS compliant with the repository license/security policy (record source URL, pinned version/commit and exact SPDX identifier in the Work Item and PR).
 - **Hard retry budget & cache discipline:** Prefer keeping one Work Item sticky to one account to preserve prompt cache, subject to quota. Environment errors → fix environment; `429`/quota exhaustion → route account switching through Controller/JEV rather than unconditional manual switching; logic failures → **max 2 repair rounds** before escalating to a stronger reviewer/author.
 - **0-token self-check & hygiene:** Run `git diff --check`, secret scan and focused tests before requesting review. After merge, `node tools/ai-brain/hygiene-check.js --wi <ID> --checkpoint <PATH> --dry-run` is **preview-only** and conservatively retains unknown/unobserved worktrees; real cleanup requires verified evidence of owner, merged commit, clean tree, inactive session, and link-safe removal (unlink junctions before removing worktrees), and `CLEANED` is recorded only with a real cleanup receipt.
