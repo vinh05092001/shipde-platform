@@ -8,6 +8,7 @@ import type { StorageService } from '../storage/storage.service';
 import { resolveAccessTokenSecret, signAccessToken } from '../auth/token.util';
 import type { AppConfig } from '@shipde/config';
 import { uploadBodyLimit } from './attachments.dto';
+import { enableWebCors } from '../cors';
 
 const png = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jExsAAAAASUVORK5CYII=',
@@ -21,6 +22,8 @@ interface Fixture {
   user: string;
   returnId: string;
   upload: (changes?: Record<string, unknown>, token?: string, key?: string) => request.Test;
+  server: Parameters<typeof request>[0];
+  origin: string;
   secondToken: string;
 }
 
@@ -67,6 +70,10 @@ export async function withUpload(
       ? 'postgresql://postgres:postgres@localhost:5433/shipde_dev?schema=public'
       : undefined);
   if (!databaseUrl) throw Error('Inject DATABASE_URL for the attachment integration database.');
+  // Config validation and PrismaService read the URL from the environment, so bind it there
+  // before anything is imported or constructed, and restore the caller's value afterwards.
+  const inheritedUrl = process.env.DATABASE_URL;
+  process.env.DATABASE_URL = databaseUrl;
   // Load the application and Prisma only after verifying the runner supplied the URL.
   const { AppModule } = await import('../app.module');
   const { AttachmentsModule } = await import('./attachments.module');
@@ -86,7 +93,9 @@ export async function withUpload(
     .useValue(config)
     .compile();
   const app = module.createNestApplication<NestExpressApplication>();
-  // Same parser as main.ts at the default size, so a real photo reaches the size check.
+  // Same order as main.ts: CORS first, then the parser at the default size, so a real photo
+  // reaches the size check and a parser rejection still carries the CORS headers.
+  enableWebCors(app, defaults.FRONTEND_URL);
   app.useBodyParser('json', { limit: uploadBodyLimit(defaults.MAX_ATTACHMENT_SIZE_BYTES) });
   const db = app.select(AttachmentsModule).get(PrismaService, { strict: true });
   const storage = app.select(AttachmentsModule).get(StorageService, { strict: true });
@@ -163,6 +172,8 @@ export async function withUpload(
       user: owner.user,
       returnId: record.id,
       upload,
+      server: app.getHttpServer(),
+      origin: new URL(defaults.FRONTEND_URL).origin,
       secondToken: outsider.token,
     });
   } finally {
@@ -186,6 +197,8 @@ export async function withUpload(
         assert.equal(await db.auditLog.count({ where: tenants }), 0);
       } finally {
         await app.close();
+        if (inheritedUrl === undefined) delete process.env.DATABASE_URL;
+        else process.env.DATABASE_URL = inheritedUrl;
       }
     }
   }

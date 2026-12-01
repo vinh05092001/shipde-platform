@@ -68,10 +68,10 @@ export async function bootstrap(): Promise<void> {
   });
 
   app.set('trust proxy', config.TRUST_PROXY_HOPS);
+  // CORS first, so a body-parser rejection still carries the allowed-origin headers (#670).
+  enableWebCors(app, config.FRONTEND_URL);
   // Nest's 100 KB JSON default would answer 413 before the attachment size check (FEAT-COM-06).
   app.useBodyParser('json', { limit: uploadBodyLimit(config.MAX_ATTACHMENT_SIZE_BYTES) });
-
-  enableWebCors(app, config.FRONTEND_URL);
 
   app.enableShutdownHooks();
 

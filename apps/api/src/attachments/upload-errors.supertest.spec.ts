@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import request from 'supertest';
 import { withUpload } from './upload.supertest-support';
 
 test('AC-COM-06-03..06 rejects invalid uploads before reserving storage', async () => {
@@ -32,5 +33,17 @@ test('AC-COM-06-24 reports an ambiguous storage failure without publishing an at
       }),
       1
     );
+  });
+});
+
+test('AC-COM-06-05 a body-parser rejection still carries CORS headers for the web origin', async () => {
+  await withUpload(process.env.DATABASE_URL, async ({ server, origin }) => {
+    const res = await request(server)
+      .post('/api/v1/attachments/upload')
+      .set('Origin', origin)
+      .set('Content-Type', 'application/json')
+      .send('{"truncated":');
+    assert.equal(res.status, 400);
+    assert.equal(res.headers['access-control-allow-origin'], origin);
   });
 });
