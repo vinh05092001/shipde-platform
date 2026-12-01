@@ -223,6 +223,11 @@ function admitItem(repoRoot, item, adapters, catalog, modelTiers) {
         `risk ${item.risk} needs a top-tier writer; ${item.writer.adapter} is ${adapter.tier ?? 'untiered'}`,
       ],
     };
+  if (item.writer.adapter === 'codex' && !item.writerProfile)
+    return {
+      status: Status.BLOCKED_INVALID,
+      reasons: ['Codex requires an explicit writerProfile (codex-1 through codex-5)'],
+    };
   const problem = adapter.launcher ? launcherProblem(adapter, item) : null;
   if (problem) return { status: Status.BLOCKED_INVALID, reasons: [problem] };
   // A launcher builds its own command line, so there is no argv to plan.
