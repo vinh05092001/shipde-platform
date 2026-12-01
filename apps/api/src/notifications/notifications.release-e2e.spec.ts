@@ -16,7 +16,7 @@ import { generateTotpCode } from '../auth/totp.util';
 /**
  * FEAT-COM-09 Slice A — HTTP leg of the combined D5 recovery acceptance path.
  *
- * Not a standalone suite: notifications.integration.spec.ts (apps/worker) runs this script with the
+ * Not a standalone suite: runHttpLeg() in the apps/worker integration tests runs this script with the
  * delivery it seeded, then feeds the outbox row this real HTTP request committed through the real
  * dispatcher, BullMQ/Redis and NotificationsWorker. It boots the real AppModule in-process, signs an
  * OWNER session for the seeded merchant, sends RELEASE_FOR_RETRY, replays the same idempotency key, and

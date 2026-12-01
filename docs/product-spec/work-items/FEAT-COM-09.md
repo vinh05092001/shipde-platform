@@ -351,7 +351,7 @@ Pilot entry is **Slice A only**. Before editing production code, write the focus
 pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/notifications/notifications.supertest.spec.ts
 ```
 
-RED must reach the real authenticated `GET /api/v1/notifications` request and fail the expected `200` assertion because the route is absent (`404`). A missing fixture, failed login, or failed setup is not RED. Record the real exit and assertion output, then run the same command after the fix and assert recipient/merchant isolation per the matrix. RED has not been run at planning time.
+RED must reach the real authenticated `GET /api/v1/notifications` request and fail the expected `200` assertion because the route is absent (`404`). A missing fixture, failed login, or failed setup is not RED. Record the real exit and assertion output, then run the same command after the fix and assert recipient/merchant isolation per the matrix. RED has not been run at planning time. That suite has since been split by topic: on current heads this case is in `src/notifications/notifications.inbox.supertest.spec.ts`.
 
 For the Slice A review, report its listed API/worker/DB acceptance rows and the one-migration check. Keep all web paths and Slice B out of this checkpoint. Retain the existing one-branch, one-implementation-PR contract and all 16 acceptance rows for final feature merge.
 
