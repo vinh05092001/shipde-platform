@@ -22,7 +22,7 @@ Gitleaks remains secrets/Git-history authority; Trivy scans vuln,config with HIG
 Input includes baseline/config and benign/malicious fixtures. Output separates clean scan (exit 0),
 findings (exit 1), operational error (exit 2), unavailable and skipped/no-target. A skip is not a clean scan.
 Suppression requires a documented reason and a regression test; no suppression is introduced here.
-Do not replace existing coverage with Nox or Cisco scanners before measured coverage parity.
+Do not replace existing coverage with Cisco or other external scanners before measured coverage parity.
 
 The group test executes existing adapters with injected benign, malicious, missing executable, thrown
 spawn, invalid report and operational-error fixtures. These are adapter tests, not native scanner runs.
@@ -99,6 +99,16 @@ remain unavailable. Scanner unavailable/error must never become PASS even when a
   }
 ]
 ```
+
+## CI vs local reconciliation (2026-11-27)
+
+- **Trivy (`aquasecurity/trivy`)**: Provisioned and executed in CI workflow `.github/workflows/security-baseline.yml`, job `dependency-scan`, steps `Install Pinned Trivy` (pinned version from `scripts/verify-trivy.ts`) and `Trivy vulnerability and misconfiguration gate`, command `pnpm security:trivy`. Local binary installation is not assumed or promoted (`tool-manifest.json` keeps `installed: false`, evidence stays `DECLARED`).
+- **Semgrep (`semgrep/semgrep`)**: Provisioned and executed in CI workflow `.github/workflows/security-baseline.yml`, job `code-scan`, steps `Install pinned Semgrep` (pinned version from `tools/ecosystem-manifest.json`) and `Semgrep rule fixtures and blocking scan`, commands `semgrep --test tools/semgrep/rules` and `semgrep scan --config tools/semgrep/rules --error --metrics=off apps packages` (local wrapper script `pnpm security:semgrep`). Local binary installation is not assumed or promoted (`tool-manifest.json` keeps `installed: false`, evidence stays `DECLARED`).
+
+## Current runnable verification
+
+- `node --test tools/ai-brain/test/repo-integration-groups.test.js tools/ai-brain/test/repo-integration-evidence.test.js` (consolidated from `repo-integration-group-6.test.js` in PR #655)
+- `python docs/product-spec/scripts/validate_docs.py`
 
 ## Local verification ? 2026-10-17
 

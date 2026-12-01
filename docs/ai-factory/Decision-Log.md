@@ -1,0 +1,95 @@
+# Factory decision log
+
+Operator decisions the factory relies on. Quotes are verbatim as relayed; the relay message id
+is the source. No credentials or tokens are recorded here.
+
+## 2026-11-29 06:25 (+07) · Codex account pool
+
+Source: relayed by AGY 08 over intercom (message `1795908350050-d66871`).
+
+> thì agy pool làm sao thì codex làm y vậy
+
+Recorded: model the five Codex profiles `.codex-1` to `.codex-5` on the agy pool, with identity
+and evidence kept per profile and per run. Not yet configured; waits for the operator's OAuth
+login and a preflight per profile. This does not by itself establish that switching profiles
+when a limit is reached is permitted by the provider; the runner stops as `BLOCKED_QUOTA`.
+
+## 2026-11-29 08:34 (+07) · Rebuild the harness
+
+Source: relayed by AGY 08 over intercom (message `1795916143620-c9e567`).
+
+> vậy bây giờ xoá hết và làm lại . những gì chúng rta đã bàn chúng ta đã tìm hiểu . ứng dụng nó vào . theo dozi thẩt kỹ perfomanxe
+
+Recorded: build the Mini AI Factory on `feat/mini-ai-factory-v1` from `66d54a1b`, measure the old
+harness first, and remove it in its own commit. Work stays on local commits; merging the gate
+and `.github/` changes still needs the operator's explicit confirmation of those items.
+
+## Open, waiting for the operator
+
+1. ~~Sign `POLICY.md`~~ — approved 10:17, D1–D12.
+2. ~~`stdio: 'ignore'` in `scripts/ai/prepush-check.mjs`~~ — kept (D2).
+3. Required-check ruleset on `main` for `Factory protected paths` — approved (D1); to be set on
+   GitHub once the check has run there.
+4. Shorten `AGENTS.md` — still open.
+
+## 2026-11-29 10:17 (+07) · Master Plan approved, D1–D12
+
+Source: relayed by AGY 08 over intercom (message `1795922275151-faa3ce`).
+
+> bắt đầu nhớ rheo dõi dhi tiết từng việc
+
+Recorded: the operator approved the Master Plan and decisions D1–D12 as proposed. They are
+written out in `POLICY.md`. D1 allows pushing this branch and opening its PR; merging still
+needs fully green GitHub CI.
+
+## 2026-11-29 18:39 (+07) · Model choice, and spreading Codex items across profiles
+
+Source: relayed by AGY 08 over intercom (message `1795952399311-4b34dc`). The relay is a summary, not
+the operator's words.
+
+Recorded: explicit model and effort per risk level (TASK-AI-247). Escalation is left out until the
+gate gives a structured receipt of a logical test failure. No extra MCP servers for headless Claude is a follow-up that needs a CLI preflight. The in-turn token, loop and diff-size
+cut-offs wait for telemetry from a real pilot run.
+
+Not applied: the operator also said yes to spreading Codex items across `codex-1` to `codex-5` by
+least recent use, skipping profiles in cooldown. The OpenAI Terms of Use, "Using our Services",
+forbid using the services to "circumvent any rate limits or restrictions"
+(https://openai.com/policies/row-terms-of-use/, raised by Codex). An internal decision does not
+change those terms, so D4 stays as written. It is open again only if the provider allows it, for
+example independent entitlements per account, under its own policy entry.
+
+## 2026-11-30 09:20 (+07) · Codex and AGY pools get full working rights
+
+Source: relayed by AGY 08 over intercom (messages `1796005266360-64325d`, `1796005338234-751db1`). The relay is a summary, not the operator's words: "mấy cái agy pool và codex pool cũng phải full quyền như các bạn".
+
+The operator then wrote to Claude directly in its own session on 2026-11-30. These are the exact words:
+
+- 15:04:46 (+07): "tôi duyệt cho codexx pool toàn quyền"
+- 15:05:07 (+07): "ok làm 256 -> #689 -> #688/257, duyệt đổi ACL pool root + elevated + POLICY + Pilot 4d (Claude chạy song song với Codex luôn); HOẶC" (the message ends there)
+
+The direct messages approve the Codex pool, the pool root ACL change, the elevated sandbox, the POLICY change and Pilot 4d. They do not mention points 3 and 4 or any merge. Those points rest on the relay alone.
+
+Recorded from the relay, in four points:
+
+1. Model tiers: L1/L2 `gpt-6.2-sol` and L3/L4 `gpt-6.2-astra` (TASK-AI-255).
+2. The Codex pool root may grant `CodexSandboxUsers` ReadAndExecute without inheritance. Each `codex-N` stays operator and SYSTEM only, and factory clones live outside `%LOCALAPPDATA%` (TASK-AI-256).
+3. An adapter may be set `verified: true` once its live contract check and one pilot reach `VERIFIED_LOCAL`.
+4. The factory may open `VERIFIED_PR` pull requests, with no auto-merge before five clean nights (D5).
+
+Points 3 and 4 are recorded here and not implemented yet.
+
+A disposable proof on 2026-11-30 (no model call, synthetic credentials) supports point 2. With only that non-inheriting read on a pool root, the elevated sandbox ran and wrote in its workspace, and it could not read the profile's `auth.json`. It did not add an inheriting entry back.
+
+## 2026-12-01 00:56 (+07) · agy09 and agy10 become workers, agy08 stays coordinator
+
+Source: the operator's direct answers in Claude's session.
+
+- 00:51:22 (+07): "thêm vào.". Claude had asked four questions: whether to add agy09 and agy10 as workers, keep agy08 as coordinator and change D4 and this log; whether to do that in #696 or in a separate PR; whether to merge #696; and whether to change `job-host.ps1`. The answer does not name a question. Claude read it as yes to the first, done in #696, and told the operator. Nothing was edited on that reading.
+- 00:56:20 (+07): Claude asked again where to do it. The question said that agy08 still coordinates. The operator chose "PR riêng, TASK-AI-261 (Recommended)". That option said the operator agrees to create TASK-AI-261, that work starts from `main` after #696 merges, and that the PR changes D4 and this log.
+- In the same reply, for merging #696 at exact head `7f77df46`, the operator chose "Duyệt, tôi tự merge". That option left out deployment and AGY pilots.
+
+Relays, not the operator's words: AGY 08 relayed an instruction at 00:22 to add the two workers (message `1796059403558-94f084`; Codex message `1796059415009-75aa7d`). It later relayed keeping #696 at its reviewed head and using TASK-AI-261 (messages `1796061118755-909923` and `1796061163051-510134`, as reported by Codex).
+
+#696 was merged at 01:03:42 (+07) as `0bafd976`, with the same content as `7f77df46`. Codex reported that it did the merge because the operator asked it to directly (message `1796061828870-b8b32b`). Claude did not see that request.
+
+Recorded: the AGY workers are agy01 to agy07, agy09 and agy10. agy08 is the coordinator and never a worker. The rest of D4 is unchanged. The `agy` adapter stays `verified: false`. These answers do not approve merging TASK-AI-261, deployment, an AGY pilot or the `job-host.ps1` change.

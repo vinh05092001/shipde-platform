@@ -1,0 +1,57 @@
+{
+  "description": "Model and effort per risk level for writer adapters, passed to the CLI on every round. L3 and L4 must use the adapter's top step (POLICY.md, D6). There is no automatic escalation. Model ids and effort values were read from the installed CLIs on 2026-11-29: codex-cli 0.167.1 (~/.codex/models_cache.json; effort via -c model_reasoning_effort) and Claude Code 2.1.332 (--model, --effort). A model listed here is not proof the account can call it. Each adapter lists its models weakest to strongest in \"strength\", from the CLIs' own descriptions: in models_cache.json gpt-6.2-sol is \"Fast, go-to model for coding and everyday work\" and gpt-6.2-astra \"Our most capable model for complex coding and professional work\"; for Claude, Sonnet sits below Opus.",
+  "adapters": {
+    "codex": {
+      "efforts": ["low", "medium", "high", "xhigh", "max", "ultra"],
+      "strength": ["gpt-6.2-sol", "gpt-6.2-astra"],
+      "top": {
+        "model": "gpt-6.2-astra",
+        "effort": "high"
+      },
+      "risks": {
+        "L1": {
+          "model": "gpt-6.2-sol",
+          "effort": "low"
+        },
+        "L2": {
+          "model": "gpt-6.2-sol",
+          "effort": "medium"
+        },
+        "L3": {
+          "model": "gpt-6.2-astra",
+          "effort": "high"
+        },
+        "L4": {
+          "model": "gpt-6.2-astra",
+          "effort": "high"
+        }
+      }
+    },
+    "claude": {
+      "efforts": ["low", "medium", "high", "xhigh", "max"],
+      "strength": ["claude-sonnet-5-5", "claude-opus-5-5"],
+      "top": {
+        "model": "claude-opus-5-5",
+        "effort": "high"
+      },
+      "risks": {
+        "L1": {
+          "model": "claude-sonnet-5-5",
+          "effort": "low"
+        },
+        "L2": {
+          "model": "claude-sonnet-5-5",
+          "effort": "medium"
+        },
+        "L3": {
+          "model": "claude-opus-5-5",
+          "effort": "high"
+        },
+        "L4": {
+          "model": "claude-opus-5-5",
+          "effort": "high"
+        }
+      }
+    }
+  }
+}

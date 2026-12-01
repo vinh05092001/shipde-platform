@@ -28,7 +28,7 @@
     "roles": ["security-review"],
     "triggers": ["**/Dockerfile", "**/*.tf", "**/*.yaml", "**/*.yml", "secrets"],
     "gate": false,
-    "command": null,
+    "command": "security:trivy",
     "installed": false,
     "evidenceRef": "docs/product-spec/docs/10-ai-collaboration/REPOSITORY-CLI-MANIFEST.md"
   },
@@ -39,9 +39,9 @@
     "roles": ["reviewer"],
     "triggers": ["**/*.js", "**/*.ts", "**/*.jsx", "**/*.tsx"],
     "gate": false,
-    "command": null,
-    "installed": false,
-    "evidenceRef": "docs/product-spec/docs/10-ai-collaboration/REPOSITORY-CLI-MANIFEST.md"
+    "command": "lint:ast",
+    "installed": true,
+    "evidenceRef": "package.json:devDependencies"
   },
   {
     "id": "axe-core",
@@ -51,8 +51,8 @@
     "triggers": ["**/*.tsx", "**/*.jsx", "ui"],
     "gate": false,
     "command": null,
-    "installed": false,
-    "evidenceRef": "docs/product-spec/docs/10-ai-collaboration/REPOSITORY-CLI-MANIFEST.md"
+    "installed": true,
+    "evidenceRef": "apps/web/package.json:devDependencies"
   },
   {
     "id": "compose",
@@ -160,9 +160,9 @@
     "roles": ["ui"],
     "triggers": ["**/*.tsx", "**/*.jsx", "ui"],
     "gate": false,
-    "command": null,
-    "installed": false,
-    "evidenceRef": "docs/product-spec/docs/10-ai-collaboration/REPOSITORY-CLI-MANIFEST.md"
+    "command": "test:a11y",
+    "installed": true,
+    "evidenceRef": "apps/web/package.json:devDependencies"
   },
   {
     "id": "playwright-cli",
@@ -220,17 +220,6 @@
     "evidenceRef": "apps/api/package.json:dependencies"
   },
   {
-    "id": "nock",
-    "repo": "nock/nock",
-    "purpose": "HTTP mocking and expectations for Node.js",
-    "roles": ["author"],
-    "triggers": ["**/*.test.js", "**/*.spec.js", "**/*test*.ts"],
-    "gate": false,
-    "command": null,
-    "installed": false,
-    "evidenceRef": "docs/product-spec/docs/10-ai-collaboration/REPOSITORY-CLI-MANIFEST.md"
-  },
-  {
     "id": "node",
     "repo": "nodejs/node",
     "purpose": "JavaScript runtime for server-side execution",
@@ -273,17 +262,6 @@
     "command": null,
     "installed": true,
     "evidenceRef": "package.json:devDependencies"
-  },
-  {
-    "id": "pact-js",
-    "repo": "pact-foundation/pact-js",
-    "purpose": "Contract testing framework for API consumers and providers",
-    "roles": ["author"],
-    "triggers": ["**/*.test.js", "**/*.spec.js", "**/*pact*"],
-    "gate": false,
-    "command": null,
-    "installed": false,
-    "evidenceRef": "docs/product-spec/docs/10-ai-collaboration/REPOSITORY-CLI-MANIFEST.md"
   },
   {
     "id": "pnpm",
@@ -336,18 +314,7 @@
     "roles": ["security-review", "reviewer"],
     "triggers": ["**/*.js", "**/*.ts", "**/*.jsx", "**/*.tsx", "secrets"],
     "gate": false,
-    "command": null,
-    "installed": false,
-    "evidenceRef": "docs/product-spec/docs/10-ai-collaboration/REPOSITORY-CLI-MANIFEST.md"
-  },
-  {
-    "id": "toxiproxy",
-    "repo": "shopify/toxiproxy",
-    "purpose": "TCP proxy to simulate chaotic network conditions for testing",
-    "roles": ["author"],
-    "triggers": ["**/*.test.js", "**/*.spec.js", "**/*integration*"],
-    "gate": false,
-    "command": null,
+    "command": "security:semgrep",
     "installed": false,
     "evidenceRef": "docs/product-spec/docs/10-ai-collaboration/REPOSITORY-CLI-MANIFEST.md"
   },
@@ -364,17 +331,6 @@
     "blockedReason": "No command on this host: scanner not installed. As a gate it records TOOL_GATE_UNAVAILABLE and never counts as a pass.",
     "evidenceRef": "docs/product-spec/docs/10-ai-collaboration/REPOSITORY-CLI-MANIFEST.md",
     "note": "No command on this host: the scanner is not installed here. As a gate it records TOOL_GATE_UNAVAILABLE, never blocks and never counts as a pass."
-  },
-  {
-    "id": "hoverfly",
-    "repo": "spectolabs/hoverfly",
-    "purpose": "Service virtualization and API simulation tool",
-    "roles": ["author"],
-    "triggers": ["**/*.test.js", "**/*.spec.js", "**/*mock*"],
-    "gate": false,
-    "command": null,
-    "installed": false,
-    "evidenceRef": "docs/product-spec/docs/10-ai-collaboration/REPOSITORY-CLI-MANIFEST.md"
   },
   {
     "id": "prism",
@@ -441,17 +397,6 @@
     "command": null,
     "installed": true,
     "evidenceRef": "package.json:devDependencies"
-  },
-  {
-    "id": "tokentracker",
-    "repo": "xiufengsun/tokentracker",
-    "purpose": "Token telemetry for before/after measurements",
-    "roles": ["analyst"],
-    "triggers": [],
-    "gate": false,
-    "command": null,
-    "installed": false,
-    "evidenceRef": "docs/product-spec/docs/10-ai-collaboration/REPOSITORY-CLI-MANIFEST.md"
   },
   {
     "id": "repomix",

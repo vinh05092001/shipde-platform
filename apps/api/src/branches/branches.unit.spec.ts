@@ -80,6 +80,18 @@ function createMockPrismaService() {
       role: 'OPS_CSKH',
       store_scopes: ['HCM-TB', 'HCM-NEW-SCOPED'],
     },
+    {
+      id: 'u-scoped-none',
+      merchant_id: 'm-tenant-1',
+      role: 'OPS_CSKH',
+      store_scopes: ['NO-SUCH-BRANCH'],
+    },
+    {
+      id: 'u-scoped-empty',
+      merchant_id: 'm-tenant-1',
+      role: 'OPS_CSKH',
+      store_scopes: [],
+    },
   ];
 
   const auditLogs: any[] = [];
@@ -140,6 +152,7 @@ function createMockPrismaService() {
       findMany: async ({ where, orderBy }: any) => {
         let result = branches.filter((b) => {
           if (where.merchant_id && b.merchant_id !== where.merchant_id) return false;
+          if (typeof where.id === 'string' && b.id !== where.id) return false;
           if (where.status && b.status !== where.status) return false;
           if (where.is_default !== undefined && b.is_default !== where.is_default) return false;
           if (where.id?.not && b.id === where.id.not) return false;
@@ -826,6 +839,61 @@ describe('FEAT-ORG-02: Branches Unit Test Suite', () => {
         }
       );
     });
+
+    // Tenant isolation for the state-changing endpoints: an Owner of tenant 1
+    // must not reach tenant 2's branch by id. Each call must fail as not found
+    // and leave the foreign branch untouched.
+    for (const operation of ['activate', 'deactivate', 'delete'] as const) {
+      it(`Tenant isolation: ${operation}Branch on another tenant's branch returns 404 BRANCH_NOT_FOUND`, async () => {
+        const mockPrisma = createMockPrismaService();
+        const service = new BranchesService(mockPrisma as any);
+        const actor: ActorContext = {
+          userId: 'u-owner-1',
+          merchantId: 'm-tenant-1',
+          role: 'OWNER',
+        };
+        const call = {
+          activate: () =>
+            service.activateBranch(B_FOREIGN_ID, 'm-tenant-1', actor, '127.0.0.1', 'corr-x-act'),
+          deactivate: () =>
+            service.deactivateBranch(
+              B_FOREIGN_ID,
+              'm-tenant-1',
+              actor,
+              '127.0.0.1',
+              'corr-x-deact'
+            ),
+          delete: () =>
+            service.deleteBranch(B_FOREIGN_ID, 'm-tenant-1', actor, '127.0.0.1', 'corr-x-del'),
+        }[operation];
+
+        await assert.rejects(call, (err: any) => {
+          assert.strictEqual(err.getStatus(), 404);
+          assert.strictEqual(err.code, 'BRANCH_NOT_FOUND');
+          return true;
+        });
+        const foreign = await mockPrisma.branch.findFirst({
+          where: { id: B_FOREIGN_ID, merchant_id: 'm-tenant-2' },
+        });
+        assert.ok(foreign, 'the foreign branch must still exist');
+        assert.strictEqual(foreign.status, 'ACTIVE');
+      });
+    }
+
+    for (const [userId, label] of [
+      ['u-scoped-none', 'scopes that match no branch'],
+      ['u-scoped-empty', 'an empty scope list'],
+    ] as const) {
+      it(`Scope isolation: a non-owner with ${label} sees an empty list`, async () => {
+        const mockPrisma = createMockPrismaService();
+        const service = new BranchesService(mockPrisma as any);
+        const actor: ActorContext = { userId, merchantId: 'm-tenant-1', role: 'OPS_CSKH' };
+
+        const result = await service.listBranches('m-tenant-1', actor, {}, 'corr-scope-none');
+        assert.strictEqual(result.success, true);
+        assert.strictEqual(result.data.branches.length, 0);
+      });
+    }
 
     it('Finding 3: createBranch rejects is_default: true when an existing default branch is outside actor scope (out-of-scope default remains unchanged)', async () => {
       const mockPrisma = createMockPrismaService();

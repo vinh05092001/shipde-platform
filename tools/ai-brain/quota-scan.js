@@ -15,7 +15,7 @@
  *     451 → REGION
  *     503 → NO_CHANNEL
  * - Persists quota state to data/quota-state.json with timestamp and retryAfter.
- * - capability-probe and probe-order / dry-run consult quota-state.json to skip dead scopes.
+ * - probe-order and dry-run consult quota-state.json to skip dead scopes.
  */
 
 const fs = require('fs');
@@ -727,8 +727,13 @@ function getSourcePrefixes(source) {
     .map((p) => `${p}/`);
 }
 
+function isOneModelProbe(entry) {
+  return Boolean(entry.model && entry.upstream && entry.upstream !== entry.source);
+}
+
 function isScopeBlocked(scopeEntry, now = Date.now(), options = {}) {
   if (!scopeEntry) return false;
+  if (scopeEntry.requiresProbe === true) return true;
   if (scopeEntry.error && !scopeEntry.code) return true;
   if (!scopeEntry.code) return false;
   const isSourceScoped =
@@ -758,6 +763,11 @@ function isScopeBlocked(scopeEntry, now = Date.now(), options = {}) {
     }
   } else if (!BLOCKING_CODES.has(scopeEntry.code)) {
     return false;
+  } else if (scopeEntry.code === 'AUTH' && isOneModelProbe(scopeEntry)) {
+    // One model's 401 behind a gateway says nothing about its sibling models.
+    const cand = options.routeCandidate || options.candidate || options.cand;
+    const strip = (id) => String(id || '').replace(/^(ninerouter\/|9router\/)/, '');
+    if (cand && strip(cand.modelId || cand.model) !== strip(scopeEntry.model)) return false;
   }
 
   // Check retryAfter / expiresAt
@@ -2157,9 +2167,9 @@ async function scanCliLanes(quotaState, options = {}) {
       }
       if (reading && reading.available && Array.isArray(reading.rows)) {
         let allFamiliesExhausted = reading.rows.length > 0;
-        for (const row of reading.rows) {
+        for (const row of mergeQuotaWindows(reading.rows, now)) {
           const remaining = Number(row.remainingPercent);
-          const isExhausted = Number.isFinite(remaining) && remaining <= 0;
+          const isExhausted = row.known === false || (Number.isFinite(remaining) && remaining <= 0);
           if (!isExhausted) {
             allFamiliesExhausted = false;
             poolHasAnyQuota = true;
@@ -2172,9 +2182,16 @@ async function scanCliLanes(quotaState, options = {}) {
             scope: famScope,
             upstream: row.family,
             model: null,
-            code: isExhausted ? QUOTA_STATUS_CODES.QUOTA : QUOTA_STATUS_CODES.OK,
+            code:
+              row.known === false
+                ? QUOTA_STATUS_CODES.STATE_ERROR
+                : isExhausted
+                  ? QUOTA_STATUS_CODES.QUOTA
+                  : QUOTA_STATUS_CODES.OK,
             status: isExhausted ? 429 : 200,
-            reason: isExhausted ? 'QUOTA_EXHAUSTED' : 'OK',
+            reason:
+              row.known === false ? 'TELEMETRY_REQUIRED' : isExhausted ? 'QUOTA_EXHAUSTED' : 'OK',
+            requiresProbe: row.known === false,
             at: new Date(now).toISOString(),
             retryAfter: isExhausted && row.resetsAt ? row.resetsAt : null,
             evidence: 'QUOTA_READING',
@@ -2182,7 +2199,12 @@ async function scanCliLanes(quotaState, options = {}) {
           quotaState.scopes[famScope] = famEntry;
           quotaState.scopes[`agy-pool::${famScope}`] = famEntry;
         }
-        const accCode = allFamiliesExhausted ? QUOTA_STATUS_CODES.QUOTA : QUOTA_STATUS_CODES.OK;
+        const accCode =
+          reading.rows.length === 0
+            ? QUOTA_STATUS_CODES.STATE_ERROR
+            : allFamiliesExhausted
+              ? QUOTA_STATUS_CODES.QUOTA
+              : QUOTA_STATUS_CODES.OK;
         const accEntry = {
           source: 'agy-pool',
           accountId: accId,
@@ -2190,8 +2212,14 @@ async function scanCliLanes(quotaState, options = {}) {
           upstream: 'agy-pool',
           model: null,
           code: accCode,
-          status: allFamiliesExhausted ? 429 : 200,
-          reason: allFamiliesExhausted ? 'QUOTA_EXHAUSTED' : 'OK',
+          requiresProbe: reading.rows.length === 0,
+          status: accCode === QUOTA_STATUS_CODES.OK ? 200 : 429,
+          reason:
+            accCode === QUOTA_STATUS_CODES.STATE_ERROR
+              ? 'TELEMETRY_REQUIRED'
+              : allFamiliesExhausted
+                ? 'QUOTA_EXHAUSTED'
+                : 'OK',
           at: new Date(now).toISOString(),
           retryAfter: null,
           evidence: 'QUOTA_READING',
@@ -2838,93 +2866,6 @@ function validateCompletion(bodyText) {
   return { ok: true };
 }
 
-async function scanTargetsForSource(src, options = {}) {
-  if (!src || src.servesModels === false) return [];
-  if (src.kind === 'router') {
-    return discover9RouterScopes(src, options);
-  }
-  if (src.kind !== 'model-source' && !src.endpoint) return [];
-  let repModel =
-    (Array.isArray(src.models) && src.models.length > 0
-      ? selectRepresentativeModel(src.models, options)
-      : null) || src.verify?.model;
-
-  if (!repModel && src.servesModels === true) {
-    try {
-      const liveModels = await fetchSourceModels(src, options);
-      if (liveModels.length > 0) {
-        repModel = selectRepresentativeModel(liveModels, options);
-      }
-    } catch {
-      // Source cannot be scanned if live models fetch fails
-    }
-  }
-
-  // A source with no configured, verified or live model has nothing honest to scan.
-  if (!repModel) return [];
-  return [
-    {
-      source: src.id,
-      scope: src.id,
-      upstream: src.routerAlias || src.id,
-      model: repModel,
-      endpoint: src.endpoint,
-      apiKeyEnv: src.credential?.env,
-      headers: src.headers,
-    },
-  ];
-}
-
-// Keys are always source-qualified so a router prefix can never collide with another source.
-function recordScanResult(quotaState, target, result) {
-  const scopeKey = `${target.source}::${target.scope}`;
-  quotaState.scopes[scopeKey] = result;
-  if (target.source === target.scope) {
-    quotaState.scopes[target.source] = result;
-  }
-}
-
-// Scans one source's quota scopes (per key, or per router upstream) and records them.
-// Unlike a full scan it leaves the full-scan timestamp alone.
-async function scanSourceQuotas(src, options = {}) {
-  const quotaState = loadQuotaState(options);
-  quotaState.scopes = quotaState.scopes || {};
-  const reg = options.registry || sourcesApi.loadSources(options.sourceOpts);
-  const isCliSrc =
-    src &&
-    (src.id === 'agy-pool' ||
-      src.kind === 'agent-cli' ||
-      Object.prototype.hasOwnProperty.call(reg?.dispatch?.providers || {}, src.id));
-  if (isCliSrc) {
-    await scanCliLanes(quotaState, {
-      ...options,
-      now: options.now ?? Date.now(),
-      source: src.id,
-      registry: reg,
-    });
-    if (options.persist !== false) {
-      saveQuotaState(quotaState, options);
-    }
-    return Object.values(quotaState.scopes);
-  }
-  const targets = Array.isArray(options.targets)
-    ? options.targets
-    : await scanTargetsForSource(src, options);
-  const results = await Promise.all(
-    targets.map(async (target) => {
-      const result = await scanScope(target, options);
-      return { target, result };
-    })
-  );
-  for (const { target, result } of results) {
-    recordScanResult(quotaState, target, result);
-  }
-  if (targets.length > 0 && options.persist !== false) {
-    saveQuotaState(quotaState, options);
-  }
-  return results.map((r) => r.result);
-}
-
 async function syncNinerouterModelsToOpenCode(options = {}) {
   const fetchFn = options.fetch || globalThis.fetch;
   const registry = options.registry || sourcesApi.loadSources?.(options.sourceOpts);
@@ -3004,7 +2945,48 @@ async function syncNinerouterModelsToOpenCode(options = {}) {
   };
 }
 
+// One family shares every reported window; a later weekly row cannot erase a spent short window.
+// A family stays blocked until the last exhausted window resets, so keep the furthest reset.
+function mergeQuotaWindows(rows, now) {
+  const families = new Map();
+  for (const row of rows) {
+    const known =
+      row.known !== false &&
+      Number.isFinite(row.remainingPercent) &&
+      (!row.resetsAt || Date.parse(row.resetsAt) > now);
+    const current = families.get(row.family);
+    if (!current) {
+      families.set(row.family, { ...row, known });
+      continue;
+    }
+    const remainingPercent_ =
+      current.known && row.known !== false && Number.isFinite(row.remainingPercent)
+        ? Math.min(current.remainingPercent, row.remainingPercent)
+        : known
+          ? row.remainingPercent
+          : current.remainingPercent;
+    const currentSpent = current.known && current.remainingPercent <= 0;
+    const rowSpent = known && row.remainingPercent <= 0;
+    const resetsAt =
+      currentSpent && rowSpent && current.resetsAt && row.resetsAt
+        ? Date.parse(current.resetsAt) > Date.parse(row.resetsAt)
+          ? current.resetsAt
+          : row.resetsAt
+        : !current.known || (known && !currentSpent)
+          ? row.resetsAt
+          : current.resetsAt;
+    families.set(row.family, {
+      ...current,
+      remainingPercent: remainingPercent_,
+      resetsAt,
+      known: current.known && known,
+    });
+  }
+  return [...families.values()];
+}
+
 module.exports = {
+  mergeQuotaWindows,
   DEFAULT_QUOTA_STATE_FILE,
   QUOTA_STATUS_CODES,
   BLOCKING_CODES,
@@ -3020,8 +3002,6 @@ module.exports = {
   discover9RouterScopes,
   scanAllQuotas,
   scanAllFullRoutes,
-  scanSourceQuotas,
-  scanTargetsForSource,
   scanCliLanes,
   validateCompletion,
   withinSignal,

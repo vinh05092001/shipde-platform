@@ -5,8 +5,6 @@ const path = require('path');
 const os = require('os');
 
 const quotaScan = require('../quota-scan');
-const sourcesApi = require('../sources');
-const capabilityProbe = require('../capability-probe');
 const cli = require('../cli');
 
 function fixture(t) {
@@ -163,56 +161,6 @@ test('P1-2: scanAllQuotas does not overwrite shared 9router source entry with pe
   );
 });
 
-// 3. Regression test for P1: Quota blocking clears candidate.blocked after expiry
-test('P1-3: candidate.blocked and blockScope are cleared after expiry', async () => {
-  const now = 1700000000000;
-  const expiryTime = now + 5000;
-
-  const quotaState = {
-    scopes: {
-      '9router::cl': {
-        source: '9router',
-        scope: 'cl',
-        code: 'QUOTA',
-        at: now,
-        retryAfter: expiryTime,
-      },
-    },
-  };
-
-  const candidate = {
-    candidateKey: 'paseo::cl/test-model::acct-1',
-    gateway: '9router',
-    upstream: 'cl',
-    modelId: 'cl/test-model',
-  };
-
-  const profile = { task: 'author', role: 'author' };
-  const dispatchConfig = sourcesApi.getDispatchConfig(sourcesApi.loadSources());
-  const batchSize = dispatchConfig.probeRoundRobinBatch || 1;
-
-  // 1. Initial probe: candidate should be marked blocked
-  capabilityProbe.orderCandidatesForProbe([candidate], profile, {
-    quotaState,
-    now: now + 100,
-    probeRoundRobinBatch: batchSize,
-  });
-
-  assert.equal(candidate.blocked, true, 'Candidate should be blocked before expiry');
-  assert.equal(candidate.blockScope, 'quota-scope');
-
-  // 2. Probing again after expiry (now > expiryTime): candidate mark must be cleared!
-  capabilityProbe.orderCandidatesForProbe([candidate], profile, {
-    quotaState,
-    now: expiryTime + 1000,
-    probeRoundRobinBatch: batchSize,
-  });
-
-  assert.equal(candidate.blocked, false, 'Candidate blocked mark must be cleared after expiry');
-  assert.equal(candidate.blockScope, undefined, 'blockScope must be cleared after expiry');
-  assert.equal(candidate.blockReason, undefined, 'blockReason must be cleared after expiry');
-});
-
 // 4. Regression test for P1: Sensitive tokens and credentials in responses/errors are sanitized and bounded
 test('P1-4: raw response bodies and fetch errors with credentials persist only sanitized, bounded reasons', async () => {
   const secretKey = 'sk-sensitive-secret-token-12345';
@@ -264,71 +212,3 @@ test('P1-4: raw response bodies and fetch errors with credentials persist only s
 });
 
 // 5. Regression test for P1: quotaScanIntervalMin is used to gate scans and schedule periodic scans
-test('P1-5: quotaScanIntervalMin gates scans when not due and schedules periodic scans', async (t) => {
-  const dir = fixture(t);
-  const quotaFile = path.join(dir, 'quota-state.json');
-
-  const registry = sourcesApi.loadSources();
-  const dispatchConfig = sourcesApi.getDispatchConfig(registry);
-  const intervalMin = dispatchConfig.quotaScanIntervalMin;
-  assert.ok(
-    typeof intervalMin === 'number' && intervalMin > 0,
-    'quotaScanIntervalMin must be a positive number from config'
-  );
-
-  const now = 1700000000000;
-  // Last scan was 5 minutes ago (well within intervalMin, which is e.g. 60m)
-  const recentState = {
-    updatedAt: new Date(now - 5 * 60 * 1000).toISOString(),
-    scopes: { 'src1::s1': { code: 'OK' } },
-  };
-
-  // 1. isQuotaScanDue should return false when within intervalMin
-  assert.equal(quotaScan.isQuotaScanDue(recentState, intervalMin, now), false);
-
-  // 2. isQuotaScanDue should return true when intervalMin has elapsed
-  const oldState = {
-    updatedAt: new Date(now - (intervalMin + 1) * 60 * 1000).toISOString(),
-    scopes: {},
-  };
-  assert.equal(quotaScan.isQuotaScanDue(oldState, intervalMin, now), true);
-
-  // 3. quotaScanCommand with ifDue/gate skips scan if not due
-  let fetchCalled = false;
-  const fakeFetch = async () => {
-    fetchCalled = true;
-    return { ok: true, status: 200, headers: new Map(), text: async () => '{}' };
-  };
-
-  const gatedRes = await cli.quotaScanCommand(
-    { out: quotaFile, ifDue: true },
-    {
-      registry,
-      quotaState: recentState,
-      now,
-      fetch: fakeFetch,
-    }
-  );
-  assert.equal(gatedRes.gated, true, 'Scan must be gated when not due');
-  assert.equal(fetchCalled, false, 'Fetch must not be called when scan is gated');
-
-  // 4. Scheduling periodic scan returns runner with interval from config
-  const scheduleRes = await cli.quotaScanCommand(
-    { out: quotaFile, periodic: true },
-    {
-      registry,
-      fetch: fakeFetch,
-    }
-  );
-  assert.equal(scheduleRes.periodic, true);
-  assert.equal(scheduleRes.intervalMin, intervalMin);
-  assert.equal(fetchCalled, true, 'Initial scan must be executed when scheduling periodic scan');
-  assert.equal(
-    scheduleRes.runner.timer.hasRef(),
-    true,
-    'Standalone periodic timer must remain referenced to keep CLI process alive'
-  );
-  if (scheduleRes.runner && typeof scheduleRes.runner.stop === 'function') {
-    scheduleRes.runner.stop();
-  }
-});

@@ -31,7 +31,8 @@
       },
       "verify": {
         "method": "models-list",
-        "path": "/models"
+        "path": "/models",
+        "timeoutMs": 60000
       },
       "modelPrefix": "ninerouter/",
       "comment": "A gateway, not a model vendor. Its catalog is the union of the accounts logged into it, so a model id here is evidence of routing, never of capacity."
@@ -41,19 +42,24 @@
       "label": "xKiro",
       "kind": "model-source",
       "servesModels": true,
-      "reachedVia": "9router",
-      "routerAlias": "kr",
+      "harness": "opencode-direct",
+      "accessPath": "direct",
+      "endpoint": "https://api.xkiro.com/v1",
+      "opencodeProvider": "xkiro",
+      "modelListing": "CONFIGURED_NOT_LIVE",
+      "freeAllowance": {
+        "modelsPath": "/models",
+        "usagePath": "/usage"
+      },
+      "budget": {
+        "state": "UNKNOWN"
+      },
       "credential": {
-        "type": "oauth",
-        "store": "9router:providerConnections"
+        "type": "api-key",
+        "env": "XKIRO_API_KEY"
       },
       "verify": {
         "method": "completion"
-      },
-      "quota": {
-        "unit": "credit",
-        "perMonth": 50,
-        "scope": "account"
       }
     },
     {
@@ -429,6 +435,7 @@
       },
       "mayWriteCode": false,
       "minConfidence": 0.7,
+      "maxOptions": 8,
       "weightingMinConfidence": 0.5,
       "comment": "Closed choices retain minConfidence. Numeric weighting uses weightingMinConfidence per dimension; low-confidence dimensions fall back to Controller presets."
     },
@@ -534,6 +541,11 @@
     }
   ],
   "dispatch": {
+    "launchModes": {
+      "claude": ["plan", "default", "acceptEdits", "auto", "bypassPermissions"],
+      "opencode": ["full-access"],
+      "codex": ["auto", "auto-review", "full-access"]
+    },
     "routeHealthFile": "tools/ai-brain/data/model-route-health.json",
     "hermesOrchestrator": {
       "qualityFloor": 60,
@@ -547,6 +559,15 @@
     "nineRouterWriterComboLimits": {
       "contextWindow": 128000,
       "maxOutputTokens": 8192
+    },
+    "agyPoolShortlistEnabled": false,
+    "agyPool": {
+      "minHeadroom": 0.15,
+      "openHeadroom": 0.4
+    },
+    "modelStemAliases": {
+      "o": "gpt",
+      "codex": "gpt"
     },
     "fullRouteScan": {
       "timeoutMs": 45000,

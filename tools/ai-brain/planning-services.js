@@ -337,10 +337,18 @@ function loadPool(rootDir, ctx) {
     // an empty discovery leaves the pool to the remaining sources
   }
   const evidenceData = evidence.loadEvidence(path.join(__dirname, 'data', 'evidence'));
-  const assembled = require('./cli').assembleForDispatch(discovery, accounts, registry, {
-    evidenceData,
+  const assembled = require('./orchestrate/runtime-helpers').assembleForDispatch(
+    discovery,
+    accounts,
+    registry,
+    {
+      evidenceData,
+    }
+  );
+  const annotated = candidatesApi.annotateCandidates(assembled, evidenceData, {
+    now: Date.now(),
+    loadQuotaState: false,
   });
-  const annotated = candidatesApi.annotateCandidates(assembled, evidenceData, { now: Date.now() });
   return { annotated, evidenceData, accounts, registry };
 }
 
@@ -389,9 +397,9 @@ function isReviewerIndependent(authorKey, reviewerKey) {
       return false;
     }
   }
-  const routing = require('./routing');
-  const dAuthor = routing.canonicalFailureDomain(authorKey);
-  const dReviewer = routing.canonicalFailureDomain(reviewerKey);
+  const failureDomain = require('./failure-domain');
+  const dAuthor = failureDomain.canonicalFailureDomain(authorKey);
+  const dReviewer = failureDomain.canonicalFailureDomain(reviewerKey);
   if (dAuthor && dReviewer && dAuthor === dReviewer) {
     return false;
   }
@@ -510,7 +518,6 @@ function createPlanningServices(ctx) {
       Object.assign({}, process.env, o.env || {}),
       { timeoutMs: c.probeTimeoutMs, fetch: c.fetch }
     );
-    require('./route-health').rememberProbe(candidate, result, o);
     return result || { ok: false };
   }
 
@@ -779,7 +786,9 @@ function createPlanningServices(ctx) {
     const parsedAuthor = authorKey
       ? require('./discovery/identity').parseCandidateKey(authorKey)
       : null;
-    const authorDomain = authorKey ? require('./routing').canonicalFailureDomain(authorKey) : null;
+    const authorDomain = authorKey
+      ? require('./failure-domain').canonicalFailureDomain(authorKey)
+      : null;
     const forbidden = [
       parsedAuthor && parsedAuthor.upstream,
       parsedAuthor && parsedAuthor.gateway,

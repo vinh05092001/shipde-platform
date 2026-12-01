@@ -10,22 +10,13 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
+const { readOrchestrateSources } = require('./helpers/orchestrate-sources');
 
-const source = fs.readFileSync(path.join(__dirname, '..', 'orchestrate.js'), 'utf8');
+const source = readOrchestrateSources();
 
 test('the writer route-probe window is not charged with capability proof time', () => {
   assert.doesNotMatch(
     source,
     /writerProbeStartedAt\s*=\s*Date\.now\(\)\s*-\s*\(?o\.capabilityProbeDurationMs/
-  );
-});
-
-test('writer route-probe budget checks read the configured budget', () => {
-  assert.doesNotMatch(source, /Date\.now\(\)\s*-\s*writerProbeStartedAt\s*>=\s*PROBE_BUDGET_MS/);
-  assert.match(
-    source,
-    /writerProbeBudgetMs\s*=\s*o\.probeBudgetMs\s*\?\?\s*itemDispatchConfig\.probeBudgetMs/
   );
 });

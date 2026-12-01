@@ -3,8 +3,23 @@ const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
 const { randomUUID } = require('crypto');
-const { sanitizeErrorSnippet } = require('./quota-scan');
 const { safeText } = require('./coordinator-text');
+
+function sanitizeErrorSnippet(text, maxLength = 200, env = {}) {
+  if (!text) return '';
+  let str = typeof text === 'string' ? text : JSON.stringify(text);
+  const allEnv = { ...process.env, ...(env || {}) };
+  for (const v of Object.values(allEnv)) {
+    if (typeof v === 'string' && v.length >= 8 && str.includes(v)) {
+      str = str.split(v).join('[REDACTED]');
+    }
+  }
+  str = str.replace(/Bearer\s+[A-Za-z0-9._-]+/gi, 'Bearer [REDACTED]');
+  str = str.replace(/(?:api[-_]?key|token|secret)[=:][\s"']*[A-Za-z0-9._-]+/gi, 'key=[REDACTED]');
+  str = str.replace(/sk-[A-Za-z0-9_-]+/gi, '[REDACTED]');
+  str = str.replace(/[\r\n\t]+/g, ' ').trim();
+  return str.length > maxLength ? str.slice(0, maxLength) : str;
+}
 const DATA_DIR = path.join(__dirname, 'data', 'discovery');
 const MAX_AGE_MS = 48 * 60 * 60 * 1000;
 // Filesystem timestamp granularity tolerance when proving a stage wrote its
@@ -50,11 +65,96 @@ function sanitizeScope(rawScope) {
     );
 }
 
+function sourceFreshness(sourceIdOrObj, options = {}) {
+  const doc =
+    options.freshness !== undefined
+      ? options.freshness
+      : readJson(path.join(options.dataDir || DATA_DIR, 'freshness.json'), null);
+  const now = Number(options.now ?? Date.now());
+  const maxAgeMs = options.maxAgeMs ?? MAX_AGE_MS;
+  const id =
+    typeof sourceIdOrObj === 'string'
+      ? sourceIdOrObj
+      : sourceIdOrObj?.gateway ||
+        sourceIdOrObj?.sourceId ||
+        sourceIdOrObj?.id ||
+        sourceIdOrObj?.source;
+
+  const rej = (ts = null) => ({
+    sourceId: id || null,
+    admitted: false,
+    stale: true,
+    code: 'SOURCE_CATALOGUE_STALE',
+    reason: 'SOURCE_CATALOGUE_STALE',
+    lastSuccessfulAt: ts,
+    staleListingRetained: false,
+    status: 'rejected',
+  });
+
+  // Rule: agy-pool runtime accounts are not catalogue-listed sources.
+  // Source: discovery/adapters.js (CLI harness has no catalogue endpoint),
+  // discovery.js:128 (presence-only), and sources.json (agent-cli, no endpoint).
+  if (
+    id === 'agy-pool' ||
+    sourceIdOrObj?.harness === 'agy-pool' ||
+    sourceIdOrObj?.source === 'agy-pool' ||
+    sourceIdOrObj?.kind === 'evidence'
+  ) {
+    return {
+      sourceId: id || 'agy-pool',
+      admitted: true,
+      stale: false,
+      code: null,
+      reason: null,
+      lastSuccessfulAt: null,
+      staleListingRetained: false,
+      status: 'admitted',
+    };
+  }
+
+  if (!doc || !id) return rej();
+  const match = (s) => s && (s.id === id || s.id === 'opencode:' + id || s.id.endsWith(':' + id));
+  const src = (doc.sources || []).find(match);
+  const failed = (doc.failedSources || []).find(match);
+  if (!src && !failed) return rej();
+
+  const isEnum = src && (src.status === 'enumerated' || src.status === 'enumerated-via-route');
+  const hasModels = Boolean(
+    src &&
+    (src.advertised > 0 ||
+      (src.catalogs || []).some((c) => c.count > 0 || (c.models || []).length > 0))
+  );
+  const failedThisRun = Boolean(
+    failed ||
+    !src ||
+    src.incomplete ||
+    src.staleListingRetained ||
+    !isEnum ||
+    !hasModels ||
+    (src.reason && !src.advertised)
+  );
+
+  const ts = failedThisRun ? src?.lastSuccessfulAt || src?.lastGoodAt : src.lastSuccessfulAt;
+  if (!ts) return rej();
+  const age = now - Date.parse(ts);
+  if (!Number.isFinite(age) || age < 0 || age > maxAgeMs) return rej(ts || null);
+  return {
+    sourceId: id,
+    admitted: true,
+    stale: false,
+    code: null,
+    reason: null,
+    lastSuccessfulAt: ts,
+    staleListingRetained: failedThisRun,
+    status: failedThisRun ? 'stale-listing-retained' : 'admitted',
+  };
+}
+
 /**
  * The 48h gate derives from exactly one persisted observation record
  * (freshness.json), which refreshCatalogue replaces atomically and advances
- * `lastSuccessfulAt` only after every stage of one refresh genuinely
- * succeeded (BR-166-01). A failed later attempt keeps the last good
+ * `lastSuccessfulAt` after verified discovery lists at least one source.
+ * Optional probes cannot revoke a finished listing. A failed later attempt keeps the last good
  * observation and never advances it, so a catalogue whose last success is
  * inside the 48h window stays dispatchable even when the newest attempt
  * failed. refresh-report.json is a detail artifact, never a second gate
@@ -63,16 +163,18 @@ function sanitizeScope(rawScope) {
 function catalogueFreshness(options = {}) {
   const dataDir = options.dataDir || DATA_DIR;
   const doc = options.freshness || readJson(path.join(dataDir, 'freshness.json'), null);
+  const now = Number(options.now ?? Date.now());
+
   if (!doc || !doc.lastSuccessfulAt) {
     return {
       stale: true,
       code: 'STALE_CATALOGUE',
       lastSuccessfulAt: null,
       ageHours: null,
+      doc: doc || null,
     };
   }
   const observed = Date.parse(doc.lastSuccessfulAt);
-  const now = Number(options.now ?? Date.now());
   const ageMs = now - observed;
   const futureSkew = ageMs < 0;
   const expired = ageMs > MAX_AGE_MS;
@@ -82,13 +184,16 @@ function catalogueFreshness(options = {}) {
     code: stale ? 'STALE_CATALOGUE' : null,
     lastSuccessfulAt: doc.lastSuccessfulAt || null,
     ageHours: Number.isFinite(ageMs) && ageMs >= 0 ? ageMs / 3600000 : null,
+    doc,
   };
 }
 
 function runStage(args, context) {
   return new Promise((resolve) => {
     const stageArgs =
-      args[0] === 'discovery' ? [...args, '--freshness-file', context.discoveryFile] : args;
+      args[0] === 'discovery'
+        ? [...args, '--data-dir', context.dataDir, '--freshness-file', context.discoveryFile]
+        : args;
     const child = spawn(process.execPath, [path.join(__dirname, 'cli.js'), ...stageArgs], {
       windowsHide: true,
       shell: false,
@@ -114,24 +219,26 @@ async function refreshCatalogue(options = {}) {
   const dataDir = options.dataDir || DATA_DIR;
   const freshnessFile = options.freshnessFile || path.join(dataDir, 'freshness.json');
   const reportFile = options.reportFile || path.join(dataDir, 'refresh-report.json');
-  // Last good observation before this run. A failed run preserves it and can
-  // never advance it (BR-166-01); it is captured before any stage runs so a
-  // stage that writes freshness mid-run cannot leak into a failed overall run.
+  // Preserve the last listing when discovery fails; probing is independent.
   const previousFreshness = readJson(freshnessFile, {});
-  // Discovery writes this attempt's observation, not the dispatch gate. A
-  // crash or failed quota stage leaves the previous canonical success intact.
+  // Verify the private discovery observation before publishing it atomically.
   const discoveryFile = freshnessFile + '.' + randomUUID() + '.observation.json';
   const stages = [];
   const stageDefs = [
     { args: ['priors', 'refresh'], name: 'priors refresh' },
     { args: ['discovery', 'run'], name: 'discovery run' },
-    { args: ['quota-scan'], name: 'quota-scan' },
+    ...(options.probe === true ? [{ args: ['quota-scan'], name: 'quota-scan' }] : []),
   ];
+  const log = options.log || console.error;
+  let discovery = null;
+  let discoveryPublished = false;
 
   for (const { args, name } of stageDefs) {
+    const stageStarted = Date.now();
+    log(`Refresh: ${name} started`);
     let result;
     try {
-      result = await (options.run || runStage)(args, { discoveryFile });
+      result = await (options.run || runStage)(args, { discoveryFile, dataDir });
     } catch (error) {
       result = { exitCode: 1, stderr: error.code || 'REFRESH_FAILED' };
     }
@@ -169,7 +276,7 @@ async function refreshCatalogue(options = {}) {
         } else if (!writtenThisRun(freshness.lastAttemptAt, startedEpoch)) {
           stageExitCode = 1;
           stageError = 'DISCOVERY_EVIDENCE_STALE';
-        } else if (freshness.complete !== true || (freshness.failedSources || []).length > 0) {
+        } else if (!(freshness.listedSources > 0)) {
           stageExitCode = 1;
           stageError = 'DISCOVERY_INCOMPLETE';
         }
@@ -189,17 +296,65 @@ async function refreshCatalogue(options = {}) {
     stages.push({
       command: args.join(' '),
       exitCode: stageExitCode,
+      durationMs: Date.now() - stageStarted,
       ...(stageError ? { error: stageError } : {}),
     });
+    if (name === 'discovery run') {
+      discovery = readJson(discoveryFile, null);
+      if (options.persist !== false && stageExitCode === 0 && discovery?.listedSources > 0) {
+        const isRecent = (ts) => Boolean(ts && startedEpoch - Date.parse(ts) <= MAX_AGE_MS);
+        for (const src of discovery.sources || []) {
+          const failed = (discovery.failedSources || []).some((f) => f.id === src.id);
+          const ok =
+            !failed &&
+            (src.status === 'enumerated' || src.status === 'enumerated-via-route') &&
+            !src.incomplete &&
+            (src.advertised > 0 || (src.catalogs || []).some((c) => c.count > 0));
+          const prev = (previousFreshness.sources || []).find((s) => s.id === src.id);
+          src.lastSuccessfulAt = ok
+            ? src.lastSuccessfulAt || discovery.lastAttemptAt || startedAt
+            : prev?.lastSuccessfulAt || src.lastSuccessfulAt || null;
+          src.lastAttemptAt = src.lastAttemptAt || discovery.lastAttemptAt || startedAt;
+          src.staleListingRetained = !ok && isRecent(src.lastSuccessfulAt);
+        }
+        const seen = new Set((discovery.sources || []).map((s) => s.id));
+        for (const prev of previousFreshness.sources || []) {
+          if (!seen.has(prev.id)) {
+            discovery.sources.push({
+              ...prev,
+              staleListingRetained: isRecent(prev.lastSuccessfulAt),
+            });
+            seen.add(prev.id);
+          }
+        }
+        writeJson(freshnessFile, discovery);
+        discoveryPublished = true;
+      }
+      if (options.persist !== false) {
+        writeJson(reportFile, { startedAt, stages, sources: discovery?.sources || [] });
+      }
+    }
+    log(
+      `Refresh: ${name} ${stageExitCode === 0 ? 'finished' : 'failed'} (${Date.now() - stageStarted}ms)`
+    );
   }
 
-  const allStagesOk = stages.every((stage) => stage.exitCode === 0);
+  // One failing source must not stop the Controller: a public score fetch failure keeps the
+  // last scores, and discovery passes when at least one source listed its models.
+  const priorsFile = options.priorsFile || path.join(__dirname, 'data', 'model-priors-live.json');
+  const keptPriors = readJson(priorsFile, null);
+  const allStagesOk = stages.every(
+    (stage) =>
+      stage.exitCode === 0 ||
+      (stage.command === 'priors refresh' && Array.isArray(keptPriors?.ranking))
+  );
   const finishedAt = new Date(options.now ?? Date.now()).toISOString();
   const report = {
     startedAt,
     finishedAt,
     ok: allStagesOk,
     stages,
+    sources: discovery?.sources || [],
   };
 
   if (options.persist !== false && stages.find((s) => s.command === 'quota-scan')?.exitCode === 0) {
@@ -234,21 +389,18 @@ async function refreshCatalogue(options = {}) {
   }
 
   if (options.persist !== false) {
-    // Detail artifact first, then the single canonical observation record,
-    // each replaced atomically (fsync + rename) by the same verified outcome.
+    // Probe failures belong in the report, never in discovery freshness.
     writeJson(reportFile, report);
     const stageEntries = stages
       .filter((s) => s.exitCode !== 0)
       .map((s) => ({ id: s.command, reason: s.error || 'FAILED' }));
     let failedSources = stageEntries;
-    if (!allStagesOk) {
+    {
       // Keep the discovery stage's per-source failure detail when it is the
       // evidence this run produced; fall back to stage-level entries only when
       // the stage crashed before writing its own observation.
       const left = readJson(discoveryFile, {});
-      const discoveryStage = stages.find((s) => s.command === 'discovery run');
       if (
-        discoveryStage?.exitCode !== 0 &&
         writtenThisRun(left.lastAttemptAt, startedEpoch) &&
         Array.isArray(left.failedSources) &&
         left.failedSources.length > 0
@@ -259,14 +411,19 @@ async function refreshCatalogue(options = {}) {
         ];
       }
     }
-    writeJson(freshnessFile, {
-      lastAttemptAt: report.finishedAt,
-      lastSuccessfulAt: allStagesOk
-        ? report.finishedAt
-        : previousFreshness.lastSuccessfulAt || null,
-      complete: allStagesOk,
-      failedSources,
-    });
+    if (!discoveryPublished) {
+      const isRecent = (ts) => Boolean(ts && startedEpoch - Date.parse(ts) <= MAX_AGE_MS);
+      writeJson(freshnessFile, {
+        sources: (previousFreshness.sources || []).map((s) => ({
+          ...s,
+          staleListingRetained: isRecent(s.lastSuccessfulAt),
+        })),
+        lastAttemptAt: report.finishedAt,
+        lastSuccessfulAt: previousFreshness.lastSuccessfulAt || null,
+        complete: false,
+        failedSources,
+      });
+    }
   }
 
   fs.rmSync(discoveryFile, { force: true });
@@ -275,7 +432,7 @@ async function refreshCatalogue(options = {}) {
 }
 
 if (require.main === module)
-  refreshCatalogue()
+  refreshCatalogue({ probe: process.argv.includes('--probe') })
     .then((result) => {
       console.log(JSON.stringify(result, null, 2));
       process.exitCode = result.ok ? 0 : 1;
@@ -287,6 +444,7 @@ if (require.main === module)
 
 module.exports = {
   catalogueFreshness,
+  sourceFreshness,
   refreshCatalogue,
   readJson,
   writeJson,

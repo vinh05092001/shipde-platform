@@ -44,7 +44,7 @@ The complete installation classification is maintained in `REPOSITORY-CLI-MANIFE
 
 ## External orchestration layer
 
-[Agent Orchestrator](https://github.com/Untrivial-ai/agent-orchestrator) is the control layer around the adopted ecosystem, not another adopted repository/provider. Ship Dễ pins the installed Windows runtime at `0.13.0` (raised from `0.12.12`, see AI-AO-PIN-2026-09-16), checks it with `ao status --json`, and starts it only through `scripts/ai/start-agent-orchestrator.ps1`. Its provenance is recorded in the top-level `orchestrator_runtime` object of `tools/ecosystem-manifest.json`, outside `adopted`.
+[Agent Orchestrator](https://github.com/Untrivial-ai/agent-orchestrator) has been **RETIRED** (TASK-AI-238 Addendum 4): its launcher (`scripts/ai/start-agent-orchestrator.ps1`), executable discovery, and `orchestrator_runtime` entry in `tools/ecosystem-manifest.json` are removed. Use the Controller (`tools/ai-brain/cli.js`) or Paseo lane instead.
 
 ## Explicitly not adopted
 
@@ -253,16 +253,15 @@ The machine-readable source of truth is `tools/ecosystem-manifest.json`. The cat
 
 ### 1. Internal Repositories (2)
 
-- `vinh05092001/shipde-platform`: Primary monorepo across 5 isolated worktrees.
-- `vinh05092001/shipde-brain`: Agent brain, memory, prompts, and knowledge base.
+- `vinh05092001/shipde-platform`: Primary monorepo across isolated worktrees (reviewed lessons live in the repository-local `tools/ai-brain/lessons/` workflow; external `vinh05092001/shipde-brain` declaration retired in TASK-AI-238 Addendum 5).
 
 ### 2. External Baseline Repositories (28)
 
 - Gateway & Execution: `decolua/9router`, `deepseek-ai/deepseek-harness`, `google-gemini/gemini-cli`, `google/antigravity`, `openai/codex`, `anthropic-ai/claude-code`, `microsoft/playwright-cli`, `cli/cli`, `docker/compose`.
 - MCP & Diagnostic: `ChromeDevTools/chrome-devtools-mcp`.
 - Testing & Quality Guidance: `vercel-labs/agent-skills`, `GoogleChrome/lighthouse-ci`, `storybookjs/storybook`, `mswjs/msw`, `openapi-ts/openapi-typescript`.
-- Knowledge & Specification: `Fission-AI/OpenSpec`, `github/spec-kit`, `gastownhall/beads`, `getnao/sylph`, `upstash/context7`, `NousResearch/hermes-agent`.
-- Security & Hygiene: `snyk/agent-scan`, `xiufengsun/TokenTracker`, `renovatebot/renovate`, `evilmartians/lefthook`.
+- Knowledge & Specification: `Fission-AI/OpenSpec`, `upstash/context7`, `NousResearch/hermes-agent`.
+- Security & Hygiene: `snyk/agent-scan`, `renovatebot/renovate`, `evilmartians/lefthook`.
 - Development Toolkits: `oraios/serena`, `yamadashy/repomix`, `stoplightio/prism`.
 
 ### 3. Approved Additions (7)
@@ -357,20 +356,22 @@ Profiles enforce concurrency limits (maximum 1 implementation author and 1 resea
 3. **AI-TOOL-03**: Only one implementation agent and one research agent may run concurrently; the same Work Item never has parallel writers.
 4. **AI-TOOL-04**: 9Router is localhost-only, authenticated, request logging/cloud sync off, and never routes Codex review verdicts.
 5. **AI-TOOL-05**: Skills/content are commit-pinned, admission-scanned and loaded only by task trigger; no blanket prompt injection.
-6. **AI-TOOL-06**: Hermes memory and self-created skills are untrusted until human-reviewed into shipde-brain; no PII or credential persistence.
+6. **AI-TOOL-06**: Hermes memory and self-created skills are untrusted until human-reviewed into the repository-local lesson workflow; no PII or credential persistence.
 7. **AI-TOOL-07**: Playwright Test is acceptance evidence; Playwright CLI is token-efficient agent interaction; Playwright MCP is stateful exploration; Chrome DevTools MCP is deep runtime diagnosis.
 8. **AI-TOOL-08**: MSW owns behavioral mocks and Prism owns schema validation. Neither silently becomes production carrier evidence.
 9. **AI-TOOL-09**: Community Vietnamese address data is a versioned input, not legal or carrier source of truth; import requires provenance and validation.
 10. **AI-TOOL-10**: A failed or partial installation reports exact state and rollback; it must not be recorded as installed or healthy.
 11. **AI-TOOL-11**: A supplied authoritative version/ref/path is fail closed; no fallback to latest, another branch or a broader filesystem path.
 12. **AI-TOOL-12**: GitHub merged state is reconciled by PR identity and merge SHA; repeated synchronization is a no-op and never rewrites unrelated rows.
-13. **AI-TOOL-13**: AO is a separately versioned external orchestration runtime with canonical source and health check; it is not counted in `adopted`.
+13. **AI-TOOL-13 (Historical / Superseded — AO retired in TASK-AI-238 Addendum 4)**: AO is a separately versioned external orchestration runtime with canonical source and health check; it is not counted in `adopted`.
 14. **AI-TOOL-14**: TASK-AI-06 through TASK-AI-12 add no repositories or providers. Profile compilation resolves only governed manifest IDs and stops fail-closed when a required capability is absent.
-15. **AI-TOOL-15**: The final unattended entrypoint is `control.ps1 -Action Resume`; `Supervise` remains a stage-specific recovery action until TASK-AI-12 completes convergence.
+15. **AI-TOOL-15 (Historical / Superseded — AO retired in TASK-AI-238 Addendum 4)**: The final unattended entrypoint is `control.ps1 -Action Resume`; `Supervise` remains a stage-specific recovery action until TASK-AI-12 completes convergence. (Superseded by Controller: `node tools/ai-brain/cli.js intake --work-item <ID>` / `orchestrate --goal ...`.)
 
-## Orchestrator Supervisor Policy (`AI-SUP-01` to `AI-SUP-21`)
+## Orchestrator Supervisor Policy (`AI-SUP-01` to `AI-SUP-21`) — Historical / Superseded
 
-The deterministic orchestrator supervisor (`scripts/ai/control.ps1 -Action Supervise`) automates routine Work Item processing while preserving human merge authority and fail-closed safety. It is a PowerShell state machine, not an LLM agent loop.
+> **Superseded (TASK-AI-238 Addendum 4):** `scripts/ai/control.ps1 -Action Supervise` and Agent Orchestrator (`ao`) are retired; use the Controller (`tools/ai-brain/cli.js`) or Paseo lane. The historical rules below are retained for traceability.
+
+The deterministic orchestrator supervisor (`scripts/ai/control.ps1 -Action Supervise`) automated routine Work Item processing while preserving human merge authority and fail-closed safety. It was a PowerShell state machine, not an LLM agent loop.
 
 ### Core principles
 
@@ -533,7 +534,7 @@ devDependency pin that the manifest audit probes as `dependency "lefthook"`
 
 - `tools/ai-brain/scheduler.js` (`planDispatch`) plans and never launches; it references no process-launching API (`AC-AI-24-06`).
 - `tools/ai-brain/executor.js` (`executePlan`) is the only consumer of a plan and its only side effect is one `ao spawn` per `plan.assignments[]` entry, with the argument vector of `New-ShipDeAoSpawnArguments` in `scripts/ai/control.ps1` (`AC-AI-24-02`), passed as an array without a shell.
-- Dry run is the default (`node tools/ai-brain/cli.js dispatch`); launching requires `--execute`. Deferred entries and alternatives are never launched, a second writer or an implementation beyond `plan.utilisation.maxImplementation` is refused, and any AO failure is `FAILED`, never `LAUNCHED`, with no in-call retry.
+- Historical note (Lat C-2b-2): `cli.js dispatch` has been retired in favor of `node tools/ai-brain/cli.js intake` and `node tools/ai-brain/cli.js orchestrate` (dry-run by default; live launch requires `--run`). Deferred entries and alternatives are never launched, a second writer or an implementation beyond `plan.utilisation.maxImplementation` is refused, and any AO failure is `FAILED`, never `LAUNCHED`, with no in-call retry.
 - A provider without a harness the controller already uses (`antigravity`/`gemini` → `agy`, `9router`/`anthropic`/`claude` → `claude-code`) is refused as `INCOMPLETE_ASSIGNMENT` rather than guessed.
 - The controller keeps its own launch path; switching it to the executor is a separate Work Item.
 

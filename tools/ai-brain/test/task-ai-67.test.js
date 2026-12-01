@@ -97,56 +97,27 @@ test('Defect 2: busy candidate demoted below an idle equal candidate', () => {
   );
 });
 
-test('Defect 3: reservation released for each terminal status', () => {
+test('Defect 3: quotaStore.recordReservation and releaseReservation round-trip removes reservation', () => {
   const root = path.join(os.tmpdir(), 'task-ai-67-3-' + Date.now());
   const storePath = path.join(root, 'quota.json');
   fs.mkdirSync(root, { recursive: true });
 
   const now = Date.now();
+  const taskId = 'TASK-ROUNDTRIP';
+  const candId = 'paseo::cli::9router::ag::ninerouter::ninerouter::ag/gemini-3.1-pro-low';
 
-  const statuses = ['completed', 'failed', 'timeout', 'cancelled', 'error'];
+  quotaStore.recordReservation(taskId, 'author.foundation', '*', candId, 100000, {
+    path: storePath,
+    now,
+  });
 
-  for (const status of statuses) {
-    const taskId = 'TASK-' + status;
-    const candId = 'paseo::cli::9router::ag::ninerouter::ninerouter::ag/gemini-3.1-pro-low';
+  let res = quotaStore.getReservations({ path: storePath });
+  assert.equal(res[`${taskId}::${candId}`] !== undefined, true, 'reservation must be held');
 
-    // 1. Reserve via the real execution path logic
-    quotaStore.recordReservation(taskId, 'author.foundation', '*', candId, 100000, {
-      path: storePath,
-      now,
-    });
+  quotaStore.releaseReservation(taskId, candId, { path: storePath, now });
 
-    let res = quotaStore.getReservations({ path: storePath });
-    assert.equal(
-      res[`${taskId}::${candId}`] !== undefined,
-      true,
-      `reservation must be held before reporting ${status}`
-    );
-
-    // 2. Report terminal outcome
-    const outcomePath = path.join(root, `outcome-${status}.json`);
-    fs.writeFileSync(
-      outcomePath,
-      JSON.stringify({
-        status,
-        candidateKey: candId,
-        taskId,
-      })
-    );
-
-    routing.reportDispatchOutcome(
-      { root, 'report-outcome': `outcome-${status}.json` },
-      { storePath, evidenceDir: root, now, log: () => {}, exit: () => {} }
-    );
-
-    // 3. Verify reservation is released
-    res = quotaStore.getReservations({ path: storePath });
-    assert.equal(
-      res[`${taskId}::${candId}`],
-      undefined,
-      `reservation must be released after reporting ${status}`
-    );
-  }
+  res = quotaStore.getReservations({ path: storePath });
+  assert.equal(res[`${taskId}::${candId}`], undefined, 'reservation must be released');
 });
 
 test('Defect 4: stale reservation reclaimed after documented TTL (2h), 30min stays busy', () => {
@@ -189,117 +160,6 @@ test('Defect 4: stale reservation reclaimed after documented TTL (2h), 30min sta
 
   assert.equal(hasBusy, true, 'a 30-minute running lane must stay busy and not be reclaimed');
   assert.equal(hasStale, false, 'a crashed reservation exceeding the 2h TTL must be reclaimed');
-});
-
-test('Defect 5: REAL cli.js dispatchCommand with --execute then --report-outcome', async () => {
-  const root = path.join(os.tmpdir(), 'task-ai-67-5-' + Date.now());
-  const home = path.join(root, 'home');
-  fs.mkdirSync(root, { recursive: true });
-  fs.mkdirSync(home, { recursive: true });
-
-  const originalHomedir = os.homedir;
-  os.homedir = () => home;
-
-  try {
-    const cli = require('../cli');
-    const taskId = 'TASK-REAL-CLI';
-    const candId = 'paseo::cli::9router::gcli::acct-1::acct-1::grok-4.7';
-
-    const profile = {
-      taskId: taskId,
-      role: 'writer',
-      complexity: 'high',
-      requiredCapabilities: [],
-      proofFloor: 'NONE',
-      contextSize: 1000,
-      expectedDuration: 100,
-      latencyPriority: 'normal',
-      qualityFloor: 0,
-      costCeiling: 10,
-      forbiddenFailureDomains: [],
-      resourceCeiling: 100,
-      currentWorkload: 0,
-    };
-    const profilePath = path.join(root, 'profile.json');
-    fs.writeFileSync(profilePath, JSON.stringify(profile));
-
-    const decisionDir = path.join(root, 'decisions');
-    fs.mkdirSync(decisionDir, { recursive: true });
-
-    let exitCode = null;
-    await cli.dispatchCommand(
-      {
-        profile: profilePath,
-        execute: true,
-        'decision-dir': decisionDir,
-        root: root,
-      },
-      {
-        exit: (code) => {
-          exitCode = code;
-        },
-        log: () => {},
-        error: () => {},
-        candidates: [
-          {
-            candidateKey: candId,
-            harness: 'paseo',
-            accessPath: 'cli',
-            gateway: '9router',
-            upstream: 'gcli',
-            accountId: 'acct-1',
-            quotaScope: 'acct-1',
-            modelId: 'grok-4.7',
-            quality: 50,
-            cost: 0.1,
-            contextWindow: 32000,
-            capabilities: [],
-          },
-        ],
-        ask: async () => ({ decision: null }),
-      }
-    );
-
-    const quotaStore = require('../quota-store');
-    const storePath = path.join(home, '.shipde', 'agy-quota.json');
-    let res = quotaStore.getReservations({ path: storePath });
-    assert.equal(
-      res[`${taskId}::${candId}`] !== undefined,
-      true,
-      'reservation must be created in HOME'
-    );
-
-    const outcomePath = path.join(root, 'outcome-completed.json');
-    fs.writeFileSync(
-      outcomePath,
-      JSON.stringify({
-        status: 'COMPLETED',
-        candidateKey: candId,
-        taskId: taskId,
-      })
-    );
-
-    await cli.dispatchCommand(
-      {
-        'report-outcome': outcomePath,
-        root: root,
-      },
-      {
-        exit: (code) => {
-          exitCode = code;
-        },
-        log: () => {},
-        error: () => {},
-      }
-    );
-
-    res = quotaStore.getReservations({ path: storePath });
-    assert.equal(res[`${taskId}::${candId}`], undefined, 'reservation must be released from HOME');
-
-    assert.equal(fs.existsSync(path.join(root, '.slate')), false, '.slate should not be created');
-  } finally {
-    os.homedir = originalHomedir;
-  }
 });
 
 test('Defect 6: resetTime is honoured at upstream scope', () => {

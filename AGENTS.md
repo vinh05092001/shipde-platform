@@ -1,79 +1,37 @@
-# Ship Dễ — Operating card
+# Ship Dễ operating card
 
 ## Source of truth
 
-Read these sources before changing code, in this precedence order:
+Use [baseline and decisions](docs/product-spec/docs/00-control/BASELINE-AND-DECISIONS.md) → [vision and scope](docs/product-spec/docs/01-product/PRODUCT-VISION-SCOPE.md) → [feature catalog](docs/product-spec/docs/01-product/MASTER-FEATURE-CATALOG.md) → domain rules, states and API/data/UI contracts → Work Item and acceptance criteria → code. Code is implementation evidence. Record contradictions and stop.
 
-1. `docs/product-spec/docs/00-control/BASELINE-AND-DECISIONS.md`
-2. `docs/product-spec/docs/01-product/PRODUCT-VISION-SCOPE.md`
-3. `docs/product-spec/docs/01-product/MASTER-FEATURE-CATALOG.md`
-4. Business rules, state machines, API/data contracts and screen specifications under `docs/product-spec/docs/`
-5. The current Work Item and its acceptance matrix
-6. Existing code
+Read the applicable sections of the [binding operating rules](docs/product-spec/docs/10-ai-collaboration/AGENT-OPERATING-RULES.md) and [shared contract](docs/product-spec/docs/10-ai-collaboration/AGENT-CONTRACT-DETAILS.md) before acting. This card is the entry point to those rules.
 
-Existing code is implementation evidence, not business authority. If code and specification conflict, stop and record the conflict; do not silently choose one.
+## Start and hand off
 
-## One Work Item per branch and Pull Request
+- Identify the Work Item, allowed paths, acceptance criteria, base SHA, checkout, owner and authority. Use the [Work Item template](docs/product-spec/docs/10-ai-collaboration/WORK-ITEM-TEMPLATE.md) and validate handoffs with `node tools/ai-brain/validate-work-item.js --wi <ID> --file <PATH> --register <REG> --strict`.
+- After compaction or a handoff on active work, run `node tools/ai-brain/resume-status.js --wi <ID> --checkpoint <PATH> --checkout <PATH>`.
+- The [protected-base policy](docs/product-spec/scripts/pr_contract_policy.json) and actual diff determine the PR route. Required CI and independent exact-head review apply to every route.
+  - Tier A maintenance uses Goal, Scope and Verification.
+  - Tier G governance adds Preservation and `READY_FOR_CODEX`. Check the protected-path exceptions first.
+  - Tier B covers product, gate/security and mixed or unknown changes. One Work Item per branch/PR. Branch `feat/<wi>-<slug>` or `fix/<wi>-<slug>`. Title `[<WORK_ITEM_ID>] <business outcome>`.
+  - Tier A and G carry no Work Item or register row. Follow the binding rules for title prefixes and closed Work Item cleanup.
 
-- One branch and one Pull Request contain exactly one `FEAT-*`, `TASK-FOUND-*`, `TASK-AI-*` or Controller goal item `GOAL-<GOAL>-<n>` Work Item.
-- Branch: `feat/<lowercase-work-item-id>-<short-slug>` or `fix/<lowercase-work-item-id>-<short-slug>`.
-- Pull Request title: `[<WORK_ITEM_ID>] <business outcome>`.
-- Do not combine unrelated cleanup, refactoring or another feature.
+## Build and verify
 
-## Verification commands
+1. **Think before coding.** Trace callers and evidence. State assumptions and resolve conflicts.
+2. **Keep it small.** Reuse repository logic first, approved dependencies second, and license-compliant OSS with recorded source, pin and SPDX third.
+3. **Stay in scope.** One verifiable vertical slice. Preserve behavior outside the Work Item.
+4. **Prove the outcome.** Use causal RED/GREEN for changed behavior. Run focused checks and record the command, result and unverified limits.
 
-- `pnpm install --prod --frozen-lockfile` (production-install regression gate; run from a clean checkout)
-- `pnpm install --frozen-lockfile`
-- `pnpm db:generate`
-- `pnpm lint`
-- `pnpm format:check`
-- `pnpm typecheck`
-- `pnpm test`
-- `pnpm test:e2e`
-- `pnpm test:baseline`
-- `pnpm test:brain`
-- `pnpm security:secrets`
-- `pnpm build`
+Before review run `git diff --check`, secret scan, the focused tests and the [applicable verification commands](docs/product-spec/docs/10-ai-collaboration/AGENT-CONTRACT-DETAILS.md#foundation-verification-commands). Use the [vertical definition of done and command list](docs/product-spec/docs/10-ai-collaboration/AGENT-OPERATING-RULES.md#definition-of-done) and the [PR evidence contract](docs/product-spec/docs/10-ai-collaboration/AGENT-CONTRACT-DETAILS.md#pull-request-evidence). Changed contracts require consumer, schema and compatibility checks. Apply the four engineering rules to delegated work.
 
-## Definition of Done
+## Hard limits and ownership
 
-A feature is vertical, not UI-only. Where applicable it includes:
+- Keep secrets and unnecessary PII out of logs, snapshots, errors and fixtures. Scope every tenant-owned read and write server-side. Use integer VND.
+- Reconcile timed-out external create, cancel, redelivery and claim operations before retry. Primary actions and success states require real outcomes.
+- Gate configs, allowlists, baselines, semgrep and `.github/` require explicit approval. Writers never approve their own work.
+- Follow [role separation and routing](docs/product-spec/docs/10-ai-collaboration/AGENT-OPERATING-RULES.md#role-separation). L1/L2 require standard author and cross-family review. L3 requires high-tier author and high-tier cross-family review. L4 requires the strongest cross-family pair and explicit human sign-off. Merge ownership and conditional controller authorization follow the binding contract.
+- Keep one account for the Work Item when quota permits. Fix environment failures at the source. Route quota recovery through Controller/JEV under applicable provider rules. Escalate after at most two logic-repair rounds.
+- Record real READY-to-merge time, repairs, gate time and cleanup in the PR receipt. Report tokens from receipts. Preview cleanup with `hygiene-check.js --dry-run`. Remove a worktree after verified ownership, merge, clean checkout, stopped session and link-safe removal. Record `CLEANED` from the cleanup receipt.
 
-- [ ] user-visible flow and loading, empty, validation, error, forbidden, partial, success and recovery states;
-- [ ] API/application behavior and canonical errors;
-- [ ] persistence, migrations and seed/test fixtures;
-- [ ] tenant scope, authorization, audit and sensitive-data handling;
-- [ ] external adapter behavior, timeout, idempotency, reconciliation and manual fallback;
-- [ ] unit, integration and end-to-end acceptance evidence;
-- [ ] OpenAPI/schema, traceability and operational documentation updates.
-
-- [ ] No fake primary action, production hardcode, hidden TODO or success toast without a real committed outcome is allowed.
-- [ ] New behavior requires tests at the lowest useful level plus the Work Item acceptance path.
-- [ ] A changed contract requires consumer, schema and compatibility checks.
-- [ ] Pull Request evidence includes every [required item](docs/product-spec/docs/10-ai-collaboration/AGENT-CONTRACT-DETAILS.md#pull-request-evidence).
-- [ ] `scripts/ai/check-no-hardcode.mjs` passes.
-
-## Hard prohibitions
-
-- Secrets and unnecessary PII must not appear in logs, snapshots, errors or fixtures.
-- Every tenant-owned read and write is scoped server-side; never trust client-supplied ownership.
-- VND must not use floating-point arithmetic.
-- A timed-out create, cancel, redelivery or claim command must reconcile remote state before retry; blind retries that can duplicate an external effect are prohibited.
-- No fake primary action.
-- Never touch gate configs, allowlists, baselines, semgrep, or `.github/` without explicit approval.
-- The author never approves its own work. A feature is not complete because an author says it is complete.
-
-## Role separation
-
-- **Claude — analyst, secondary author and reviewer fallback:** host-authenticated Claude Code CLI only; independent review fallback when cloud reviewers hit rate limits and assigned repair/authoring; never third-party API quotas.
-- **Codex — planner/document owner:** prepares the dependency-ready Work Item from approved sources, chooses `GEMINI`, `CLAUDE`, or `9ROUTER`, sets the register to `READY_FOR_AUTHOR`; no production code during planning.
-- **9Router worker — constrained author:** assigned low-risk deterministic work only; stop at architecture, authentication, authorization, tenant isolation, money, carrier side effects, database ownership or product UX decisions.
-- **Gemini — primary author:** plans and implements complete foundation or vertical Work Items, adds evidence and opens/updates the Pull Request.
-- **Codex — independent reviewer:** fresh review-only task against the full Pull Request, Work Item and sources; `PASS`, `CHANGES_REQUIRED` or `BLOCKED`; does not merge or silently fix. **Human — product and merge owner:** resolves decisions, triggers gates, accepts residual risk and merges only after green CI and Codex `PASS`; the [existing conditional controller merge authorization](docs/product-spec/docs/10-ai-collaboration/AGENT-CONTRACT-DETAILS.md#role-separation) remains unchanged.
-
-## Detailed contract
-
-- [Full contract and section map](docs/product-spec/docs/10-ai-collaboration/AGENT-CONTRACT-DETAILS.md)
-- [Workflow](docs/product-spec/docs/10-ai-collaboration/SEMI-MANUAL-AI-WORKFLOW.md), [register](docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv), [Work Item template](docs/product-spec/docs/10-ai-collaboration/WORK-ITEM-TEMPLATE.md)
-- [Planning, author and review prompts; toolchain, CLI manifest and Windows setup](docs/product-spec/docs/10-ai-collaboration/AGENT-CONTRACT-DETAILS.md#required-handoff-documents)
-- [Safe control scripts](scripts/ai/README.md)
+[Workflow](docs/product-spec/docs/10-ai-collaboration/SEMI-MANUAL-AI-WORKFLOW.md) · [Register](docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv) · [Control scripts](scripts/ai/README.md).

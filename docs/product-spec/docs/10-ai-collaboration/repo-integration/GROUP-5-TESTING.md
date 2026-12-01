@@ -38,14 +38,14 @@ accessibility incomplete/violations become findings, performance budget breaches
     "workItemId": "GOAL-AUTOCLAW-REPOS-6",
     "toolId": "playwright",
     "repo": "microsoft/playwright",
-    "state": "DECLARED",
-    "evidenceRef": "docs/product-spec/docs/10-ai-collaboration/REPOSITORY-CLI-MANIFEST.md",
-    "command": null,
-    "blocked": true,
-    "blockedReason": "No repository-pinned dependency/executable proven; execution unavailable for this evidence entry.",
-    "verifiedAt": "2026-10-16T17:26:01.000Z",
-    "verifiedBy": "codex",
-    "versionRef": "Unresolved; declaration only",
+    "state": "WIRED",
+    "evidenceRef": "apps/web/package.json:devDependencies",
+    "command": "test:a11y",
+    "blocked": false,
+    "blockedReason": null,
+    "verifiedAt": "2026-11-08T00:00:00.000Z",
+    "verifiedBy": "gemini",
+    "versionRef": "^1.64.1",
     "baselineSha": "c69b59a3d71bd94376342248d331a3c9b33c2d6a",
     "execution": "NOT_RUN",
     "acceptance": "PENDING"
@@ -70,14 +70,14 @@ accessibility incomplete/violations become findings, performance budget breaches
     "workItemId": "GOAL-AUTOCLAW-REPOS-6",
     "toolId": "axe-core",
     "repo": "dequelabs/axe-core",
-    "state": "DECLARED",
-    "evidenceRef": "docs/product-spec/docs/10-ai-collaboration/REPOSITORY-CLI-MANIFEST.md",
+    "state": "INSTALLED",
+    "evidenceRef": "apps/web/package.json:devDependencies",
     "command": null,
-    "blocked": true,
-    "blockedReason": "No repository-pinned dependency/executable proven; execution unavailable for this evidence entry.",
-    "verifiedAt": "2026-10-16T17:26:01.000Z",
-    "verifiedBy": "codex",
-    "versionRef": "Unresolved; declaration only",
+    "blocked": false,
+    "blockedReason": null,
+    "verifiedAt": "2026-11-08T00:00:00.000Z",
+    "verifiedBy": "gemini",
+    "versionRef": "4.14.0",
     "baselineSha": "c69b59a3d71bd94376342248d331a3c9b33c2d6a",
     "execution": "NOT_RUN",
     "acceptance": "PENDING"
@@ -164,6 +164,16 @@ accessibility incomplete/violations become findings, performance budget breaches
   }
 ]
 ```
+
+## CI vs local reconciliation (2026-11-27)
+
+- **Lighthouse CI (`googlechrome/lighthouse-ci`)**: Enforced in CI workflow `.github/workflows/current-application.yml`, job `current-application`, step `Lighthouse CI budgets`, command `pnpm --filter @shipde/web test:lighthouse` (uploads `lighthouse-report` from `apps/web/lhci-report/`). Local installation is not assumed or promoted (`tool-manifest.json` keeps `installed: false`, evidence stays `DECLARED`).
+- **k6 (`grafana/k6`)**: Provisioned and executed in CI workflow `.github/workflows/current-application.yml`, job `current-application`, steps `Install pinned k6` and `k6 API load thresholds`, command `pnpm test:load` (installs pinned k6 `2.3.0` from `tools/ecosystem-manifest.json` on `ubuntu-latest`). Local binary installation is not assumed or promoted (`tool-manifest.json` keeps `installed: false`, evidence stays `DECLARED`).
+
+## Current runnable verification
+
+- `node --test tools/ai-brain/test/repo-integration-groups.test.js tools/ai-brain/test/repo-integration-evidence.test.js` (consolidated from `repo-integration-group-5.test.js` in PR #655)
+- `python docs/product-spec/scripts/validate_docs.py`
 
 ## Local verification ? 2026-10-17
 

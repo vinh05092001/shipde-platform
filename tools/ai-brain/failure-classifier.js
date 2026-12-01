@@ -26,6 +26,7 @@ const Cause = {
   ACCOUNT_QUOTA_EXHAUSTED: 'account_quota_exhausted',
   GENUINE_CAPACITY: 'genuine_capacity',
   ACCOUNT_AUTH_FAILED: 'account_auth_failed',
+  AUTH_SCOPE_UNKNOWN: 'auth_scope_unknown',
   EXHAUSTION_HIDING: 'exhaustion_hiding',
   HARNESS_FAILED: 'harness_failed',
   LAUNCH_CONFIG: 'launch_config',
@@ -48,6 +49,7 @@ const Scope = {
   UPSTREAM: 'upstream',
   ACCOUNT: 'account',
   ACCESS_PATH: 'access_path',
+  CONNECTION: 'connection',
   GATEWAY: 'gateway',
   HARNESS: 'harness',
   LOCAL: 'local',
@@ -251,6 +253,7 @@ const DEFAULT_COOLDOWNS = {
   [Cause.ACCOUNT_QUOTA_EXHAUSTED]: 60 * 60 * 1000, // 1 hour
   [Cause.GENUINE_CAPACITY]: 10 * 60 * 1000, // 10 minutes
   [Cause.ACCOUNT_AUTH_FAILED]: null, // never recovers
+  [Cause.AUTH_SCOPE_UNKNOWN]: 5 * 60 * 1000, // only the failed attempt
   [Cause.EXHAUSTION_HIDING]: 60 * 60 * 1000, // 1 hour
   [Cause.HARNESS_FAILED]: 5 * 60 * 1000, // 5 minutes
   [Cause.LAUNCH_CONFIG]: 5 * 60 * 1000, // 5 minutes (finite cooldown)
@@ -272,7 +275,9 @@ function requiresHumanAction(cause) {
  */
 function extractInnerStatus(text) {
   if (!text) return null;
-  const match = String(text).match(/[\[(]\s*(401|402|403|404|429)\s*[\])]/);
+  const match =
+    String(text).match(/[\[(]\s*(401|402|403|404|429)\s*[\])]/) ||
+    String(text).match(/[\[(]\s*(503)\s*[\])]/);
   return match ? parseInt(match[1], 10) : null;
 }
 
@@ -854,12 +859,43 @@ function classifyFailure(input) {
     });
   }
 
+  // Behind a gateway a 401 can come from three layers. Only stated evidence widens it.
+  if (effectiveStatus === 401 && input?.gateway && input?.upstream !== input.gateway) {
+    // A connection layer without a confirmed ID says nothing about any connection.
+    const stated = input.authLayer === 'connection' && !input.connectionId ? null : input.authLayer;
+    const layer =
+      stated ||
+      (/no active credentials for provider:\s*\S+/i.test(text) ? 'upstream-credential' : null) ||
+      (upstreamAuthSignal(rawBodyText || text, input) ? 'upstream-route' : null);
+    const byLayer = {
+      'gateway-key': [Cause.ACCOUNT_AUTH_FAILED, Scope.ACCOUNT, HumanAction.REQUIRED],
+      'upstream-credential': [Cause.UPSTREAM_CREDENTIAL, Scope.UPSTREAM, HumanAction.NONE],
+      'upstream-route': [Cause.AUTH_SCOPE_UNKNOWN, Scope.UNKNOWN, HumanAction.NONE],
+      connection: [Cause.UPSTREAM_CREDENTIAL, Scope.CONNECTION, HumanAction.NONE],
+    }[layer] || [Cause.AUTH_SCOPE_UNKNOWN, Scope.UNKNOWN, HumanAction.NONE];
+    return addRetryFields({
+      cause: byLayer[0],
+      scope: byLayer[1],
+      cooldownMs: DEFAULT_COOLDOWNS[byLayer[0]],
+      humanAction: byLayer[2],
+      authLayer: layer || null,
+      connectionId: input.connectionId || null,
+      evidence,
+      resetTime: null,
+    });
+  }
+
+  const is9RouterNoCreds =
+    (!effectiveStatus || effectiveStatus === 401) &&
+    /no active credentials for provider:\s*\S+/i.test(text);
+
   // Account auth failure on 401 or auth text with account
   if (
-    (effectiveStatus === 401 && accountId && accountId !== '*') ||
-    /authentication failed|login.required|not logged in|requires login|no [a-z0-9 -]*credentials stored/i.test(
-      text
-    )
+    !is9RouterNoCreds &&
+    ((effectiveStatus === 401 && accountId && accountId !== '*') ||
+      /authentication failed|login.required|not logged in|requires login|no [a-z0-9 -]*credentials stored/i.test(
+        text
+      ))
   ) {
     return addRetryFields({
       cause: Cause.ACCOUNT_AUTH_FAILED,
@@ -872,7 +908,11 @@ function classifyFailure(input) {
   }
 
   // Case 5: upstream credential problem (401 unauthorized on upstream)
-  if (effectiveStatus === 401 || /invalid.*token|invalid.*credential/i.test(text)) {
+  if (
+    effectiveStatus === 401 ||
+    /invalid.*token|invalid.*credential/i.test(text) ||
+    is9RouterNoCreds
+  ) {
     return addRetryFields({
       cause: Cause.UPSTREAM_CREDENTIAL,
       scope: Scope.UPSTREAM,
@@ -929,11 +969,30 @@ function classifyFailure(input) {
     });
   }
 
+  // 9Router model concurrency limit: "<model> has reached its concurrency capacity"
+  const is9RouterConcurrency =
+    (!effectiveStatus || effectiveStatus === 503 || exitCode !== 0) &&
+    /has reached its\s+concurrency\s+capacity/i.test(text);
+
+  if (is9RouterConcurrency) {
+    const resetMs = parseResetTime(text);
+    return addRetryFields({
+      cause: Cause.GENUINE_CAPACITY,
+      scope: Scope.MODEL,
+      cooldownMs: resetMs ?? DEFAULT_COOLDOWNS[Cause.GENUINE_CAPACITY],
+      humanAction: HumanAction.NONE,
+      evidence,
+      resetTime: resetMs ? classificationNow + resetMs : null,
+      retryAfterMs: resetMs,
+    });
+  }
+
   // Case 9: genuine capacity (503 with "no capacity available")
-  if (
+  const isGenuineCapacity =
     (effectiveStatus === 503 || exitCode !== 0) &&
-    /no capacity available|capacity.{0,10}unavailable|server.{0,10}capacity/i.test(text)
-  ) {
+    /no capacity available|capacity.{0,10}unavailable|server.{0,10}capacity/i.test(text);
+
+  if (isGenuineCapacity) {
     const resetMs = parseResetTime(text);
     return addRetryFields({
       cause: Cause.GENUINE_CAPACITY,
@@ -1006,6 +1065,23 @@ function classifyFailure(input) {
   });
 }
 
+/**
+ * A gateway reports an upstream refusal as `[provider/model] [401]: ...`. This shows only that the
+ * upstream refused this route, so it never names a connection, an account or the whole upstream.
+ * Provider labels differ from route prefixes, so the model after the first segment is compared.
+ */
+function upstreamAuthSignal(text, route) {
+  const tag = /\[([^\]\s]+\/[^\]\s]+)\]\s*\[401\]:/.exec(String(text || ''));
+  if (!tag) return null;
+  const modelOf = (id) =>
+    String(id || '')
+      .split('/')
+      .slice(1)
+      .join('/');
+  const model = modelOf(route?.modelId || route?.model);
+  return model && model === modelOf(tag[1]) ? { tag: tag[1] } : null;
+}
+
 module.exports = {
   Cause,
   Scope,
@@ -1017,6 +1093,9 @@ module.exports = {
   MAX_RESET_MS,
   DEFAULT_COOLDOWNS,
   requiresHumanAction,
+  extractInnerStatus,
+  extractProviderErrorText,
   classifyFailure,
+  upstreamAuthSignal,
   isReplayable,
 };

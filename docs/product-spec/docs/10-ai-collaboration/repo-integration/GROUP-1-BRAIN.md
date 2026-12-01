@@ -49,25 +49,6 @@ no new lifecycle or manifest entry is introduced.
   {
     "workItemId": "GOAL-AUTOCLAW-REPOS-2",
     "toolId": null,
-    "repo": "vinh05092001/shipde-brain",
-    "state": "DECLARED",
-    "evidenceRef": "docs/product-spec/docs/10-ai-collaboration/repo-integration/GROUP-1-BRAIN.md:declaration",
-    "command": null,
-    "blocked": true,
-    "blockedReason": "No complete integration execution evidence at an exact reviewed SHA; requested external behavior remains unverified.",
-    "verifiedAt": "2026-10-17T00:00:00.000Z",
-    "verifiedBy": "codex",
-    "registrationPending": true,
-    "requestedRef": "unresolved",
-    "versionRef": "unresolved; requestedRef is specification inventory, not observed installation",
-    "capability": "task facts, lessons and prompts with provenance",
-    "caller": "tools/ai-brain/facts.js",
-    "execution": "NOT_RUN",
-    "acceptance": "PENDING"
-  },
-  {
-    "workItemId": "GOAL-AUTOCLAW-REPOS-2",
-    "toolId": null,
     "repo": "decolua/9router",
     "state": "DECLARED",
     "evidenceRef": "docs/product-spec/docs/10-ai-collaboration/repo-integration/GROUP-1-BRAIN.md:declaration",
@@ -229,7 +210,7 @@ Baseline inspected: `88933580ab502132a24ca18573db4e1efba69688`.
 SHA: pending Claude commit. Changes remain uncommitted; CI and independent review
 are pending. No EXECUTION_VERIFIED or ACCEPTED claim.
 
-- `node --test tools/ai-brain/test/repo-integration-group-1.test.js tools/ai-brain/test/repo-integration-evidence.test.js`
+- `node --test tools/ai-brain/test/repo-integration-groups.test.js tools/ai-brain/test/repo-integration-evidence.test.js` (consolidated from `repo-integration-group-1.test.js` in PR #655)
 - `python docs/product-spec/scripts/validate_docs.py`
 - Check worktree status against the item's four allowed deliverable files.
 - PR contract deferred to Claude after commit per operator update 17/10.

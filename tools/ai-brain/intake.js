@@ -219,6 +219,8 @@ function pathLike(token) {
   return /[\\/]/.test(token) || /\.[a-z0-9]+$/i.test(token);
 }
 
+const { parseWriterPaths, validateWriterPaths } = require('./writer-scope');
+
 function deriveAllowedPaths(text) {
   const value = controlValue(text, ['allowed paths', 'allowed files', 'files']);
   let tokens = value ? extractBackticks(value) : [];
@@ -234,6 +236,12 @@ function deriveAllowedPaths(text) {
     paths = extractBackticks(body).filter(pathLike);
   }
   return unique(paths);
+}
+
+function deriveWriterPaths(text) {
+  const value = controlValue(text, ['writer paths', 'writer files']);
+  if (value === null) return undefined;
+  return parseWriterPaths(value);
 }
 
 function deriveAcceptanceCriteria(text) {
@@ -331,6 +339,11 @@ function deriveSpec({ id, workItemText, registerItem, root, deps }) {
   const allowedPaths = deriveAllowedPaths(workItemText);
   if (allowedPaths.length === 0) missing.push('allowedPaths');
 
+  const rawWriterPaths = deriveWriterPaths(workItemText);
+  const writerPaths =
+    rawWriterPaths !== undefined ? validateWriterPaths(rawWriterPaths, allowedPaths) : undefined;
+  const complexityPaths = writerPaths !== undefined ? writerPaths : allowedPaths;
+
   if (!registerItem) missing.push('register row');
   const dependencies = registerItem ? parseDependencies(registerItem.dependencies) : [];
 
@@ -343,7 +356,7 @@ function deriveSpec({ id, workItemText, registerItem, root, deps }) {
     workItemText,
     acceptanceCriteria,
     riskDomains,
-    allowedPaths
+    complexityPaths
   );
   const complexityRank = { standard: 0, large: 1, complex: 2 };
   const normalizedExplicitComplexity = explicitComplexity
@@ -371,6 +384,7 @@ function deriveSpec({ id, workItemText, registerItem, root, deps }) {
     complexity,
     riskDomains,
     allowedPaths: allowedPaths.slice(),
+    ...(writerPaths !== undefined ? { writerPaths: writerPaths.slice() } : {}),
     files: allowedPaths.slice(),
     dependencies: dependencies.slice(),
     acceptanceCriteria: acceptanceCriteria.slice(),
@@ -386,6 +400,7 @@ function deriveSpec({ id, workItemText, registerItem, root, deps }) {
     complexity,
     riskDomains,
     allowedPaths,
+    ...(writerPaths !== undefined ? { writerPaths } : {}),
     dependencies,
     acceptanceCriteria,
     verification,
@@ -539,6 +554,38 @@ function parseModelListing(output) {
 async function realRead9routerModels(deps) {
   try {
     const registry = deps.sourcesRegistry || sourcesApi.loadSources();
+    // Combo-only (TASK-AI-186, proposal by agy08): the Controller only needs to
+    // know that 9router serves the configured combo. GET /api/combos answers
+    // that in milliseconds, where /v1/models lists every model (about 3,700,
+    // about 18 s). A down router or a missing combo still fails closed here.
+    // Only an endpoint without /api/combos (404/405), or an injected httpGet,
+    // falls back to the models listing.
+    const cfg = require('./combo').configuredCombo(registry);
+    if (cfg && !deps.httpGet) {
+      const read = deps.readComboConfig || require('./combo-reader').readComboConfig;
+      // Bounded like the models listing it replaces: the router source's
+      // verify.timeoutMs, else the discovery HTTP default. A router that
+      // accepts the connection but never answers fails closed (#608 review, F1).
+      const verifyTimeout = Number(cfg.source.verify && cfg.source.verify.timeoutMs);
+      const timeoutMs =
+        Number.isFinite(verifyTimeout) && verifyTimeout > 0
+          ? verifyTimeout
+          : require('./discovery/http').DEFAULT_TIMEOUT_MS;
+      const combo = await read({
+        name: cfg.name,
+        endpoint: cfg.source.endpoint,
+        registry,
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (combo && combo.state === 'READ') return { ok: true, models: [cfg.name], modelMeta: {} };
+      const status = combo && (combo.status || combo.state);
+      if (status !== 404 && status !== 405) {
+        return {
+          ok: false,
+          error: `9router combo "${cfg.name}" unavailable: ${status || 'unavailable'}`,
+        };
+      }
+    }
     const source = (registry.sources || []).find(
       (s) => s && s.endpoint && s.verify && s.verify.method === 'models-list'
     );
@@ -949,118 +996,6 @@ function assertIsolationClosed({ verdictPath, now, stat, readFile }) {
   return verdict;
 }
 
-function runIsolatedReviewed(options, deps) {
-  const o = options || {};
-  const d = deps || {};
-  const root = path.resolve(d.root || path.join(__dirname, '..', '..'));
-  const now = typeof d.now === 'function' ? d.now() : d.now || Date.now();
-  assertIsolationClosed({
-    verdictPath: d.verdictPath || defaultVerdictPath(),
-    now,
-    stat: d.stat,
-    readFile: d.readFile,
-  });
-  if (!o.item || o.item.kind !== 'qualification' || o.item.risk !== 'low') {
-    throw intakeError('QUALIFICATION_ITEM_INVALID', 'QUALIFICATION_ITEM_INVALID');
-  }
-  const candidate = o.candidate || {};
-  const candidateKey = o.candidateKey || candidate.candidateKey;
-  const candidates = Array.isArray(o.candidates) ? o.candidates : [candidate];
-  const reviewerKey = o.reviewerKey;
-  const baseSha = o.baseSha || (typeof d.baseSha === 'function' ? d.baseSha() : d.baseSha);
-  if (!/^[a-f0-9]{40}$/i.test(String(baseSha || ''))) {
-    throw intakeError('QUALIFICATION_BASE_INVALID', 'QUALIFICATION_BASE_INVALID');
-  }
-  const runStamp = new Date(now).toISOString().replace(/[:.]/g, '-');
-  const runDir = path.join(
-    root,
-    'tools',
-    'ai-brain',
-    'data',
-    'qualification-runs',
-    String(o.item.id),
-    runStamp + '-' + require('crypto').randomBytes(6).toString('hex')
-  );
-  fs.mkdirSync(runDir, { recursive: true });
-  const decisionDir = path.join(runDir, 'decisions');
-  fs.mkdirSync(decisionDir, { recursive: true });
-  const spec = Object.assign({}, o.item, {
-    id: o.item.id,
-    title: o.item.title || 'Bounded qualification: ' + o.item.id,
-    role: o.item.role || 'author.foundation',
-    proofFloor: o.item.proofFloor || 'NONE',
-    complexity: o.item.complexity || 'standard',
-    allowedPaths: o.item.allowedPaths || [],
-    verification: o.item.verification || null,
-    exploration: true,
-    kind: 'qualification',
-  });
-  const { runOrchestration } = require('./orchestrate');
-  const { listAccounts } = require('./accounts');
-  const sources = require('./sources');
-  const registry = d.registry || sources.loadSources();
-  const accountList = Array.isArray(d.accounts) ? d.accounts : listAccounts() || [];
-  const run = d.runOrchestration || runOrchestration;
-  return Promise.resolve(
-    run('Bounded model qualification', {
-      specs: [spec],
-      specText: JSON.stringify(spec),
-      candidates,
-      accounts: accountList,
-      registry,
-      evidenceDir: d.evidenceDir || path.join(__dirname, 'data', 'evidence'),
-      run: d.run,
-      tests: d.tests,
-      reviewer: d.reviewer,
-      isolatedWorker: true,
-      enforceProofFloors: false,
-      decisionDir,
-      cwd: root,
-      baseSha,
-      sha: null,
-      workerRoot: d.workerRoot,
-      reviewerIdentity: reviewerKey,
-      now,
-      publication: null,
-      autoMerge: false,
-      merge: false,
-      mergeAfterPublish: false,
-      checkpointFile: path.join(runDir, 'checkpoint.json'),
-    })
-  ).then((result) => {
-    const checkpoint = result && result.checkpoint;
-    const rawReceipt =
-      checkpoint && (checkpoint.reviews || []).find((entry) => entry.workItemId === o.item.id);
-    const receipt = rawReceipt && {
-      ...rawReceipt,
-      sha: rawReceipt.sha || rawReceipt.reviewedSha,
-      reviewedSha: rawReceipt.reviewedSha || rawReceipt.sha,
-      workerHead: rawReceipt.workerHead || rawReceipt.headSha || null,
-    };
-    if (
-      !receipt ||
-      result.status !== 'COMPLETED' ||
-      !/^[a-f0-9]{40}$/i.test(String(receipt.reviewedSha || receipt.sha || '')) ||
-      (receipt.workerHead && receipt.reviewedSha !== receipt.workerHead) ||
-      (receipt.reviewedSha && receipt.reviewedSha !== receipt.sha)
-    )
-      return { verdict: 'REFUSED' };
-    const routing = require('./routing');
-    const writerDomain = routing.canonicalFailureDomain(candidate);
-    const reviewerDomain = routing.canonicalFailureDomain(receipt.reviewer);
-    return {
-      verdict: receipt.verdict,
-      sha: receipt.sha || receipt.reviewedSha,
-      reviewedSha: receipt.reviewedSha || receipt.sha,
-      workerHead: receipt.workerHead || receipt.headSha || receipt.sha,
-      reviewer: receipt.reviewer,
-      independent: Boolean(reviewerDomain && writerDomain && reviewerDomain !== writerDomain),
-      productItem: false,
-      workItemId: receipt.workItemId,
-    };
-  });
-}
-
 /**
  * Isolation pre-flight: the verdict must be fresh (24h) and the
  * pinned base must be contained in local main. This never changes an ACL or a
@@ -1229,38 +1164,10 @@ async function runIntake(opts, deps) {
     fs.mkdirSync(targetDecisionDir, { recursive: true });
   }
 
-  const routeHealthApi = require('./route-health');
-  const routeHealthFile =
-    d.routeHealthFile || path.join(root, 'tools', 'ai-brain', 'data', 'model-route-health.json');
-  const routeHealth =
-    d.routeHealth || routeHealthApi.loadStore(routeHealthFile, { allowMissing: true });
-  const refreshedRoutes = await routeHealthApi.recheckBeforeSelection(
-    routeHealth,
-    d.probeRoute ||
-      ((modelId, routeId, probeOptions) =>
-        routeHealthApi.probeGatewayModel(
-          modelId,
-          routeId,
-          Object.assign({ registry: d.registry }, probeOptions)
-        )),
-    {
-      decisionDir: targetDecisionDir,
-      workItemId: id,
-      env: d.env,
-      catalogue: catalogue.models,
-      fallbackCatalogue: catalogue.models,
-      skipFallbackDiscovery: false,
-      registry: d.registry || sourcesApi.loadSources(),
-      accounts,
-      now,
-      cap: d.probeCap,
-      timeoutMs: d.probeTimeoutMs,
-      allowUnprobed: true,
-    }
-  );
-  if (d.persistRouteHealth !== false) routeHealthApi.saveStore(routeHealthFile, routeHealth);
-  if (typeof d.onRouteRefresh === 'function') d.onRouteRefresh(refreshedRoutes);
-
+  // Combo-only (TASK-AI-171): the Controller no longer probes or ranks
+  // individual model routes; 9router owns the combo's health and failover, so
+  // the intake route-health recheck and the gateway/account candidate pool are
+  // gone. The writer is the single combo, built in `cli orchestrate`.
   const repoRoot = path.resolve(root);
   const hasPoolQuota = Boolean(agyPoolHasQuota(d));
   const riskDomains = Array.isArray(derived.specItem.riskDomains)
@@ -1296,28 +1203,6 @@ async function runIntake(opts, deps) {
     JSON.stringify(catalogue.sourceModels || {}, null, 2)
   );
   fs.writeFileSync(path.join(runDir, 'accounts.json'), JSON.stringify(allAccounts, null, 2));
-  const accountContributions = [];
-  const intakeCandidates = require('./candidates').gatewayAccountCandidates({
-    registry: d.registry || sourcesApi.loadSources(),
-    accounts,
-    catalogue: catalogue.models,
-    routeHealth,
-    now,
-    onAccountCount: (accountId, count) => accountContributions.push({ accountId, count }),
-  });
-  fs.writeFileSync(
-    path.join(runDir, 'decisions', 'gateway-account-contributions.json'),
-    JSON.stringify(
-      {
-        type: 'gateway_account_contributions',
-        candidateCount: intakeCandidates.length,
-        accounts: accountContributions,
-      },
-      null,
-      2
-    )
-  );
-
   const rtkDecision = {
     enabled: rtkEnabled,
     reason: rtkEnabled ? 'low_risk_item' : 'risk_domains_block_rtk',
@@ -1345,8 +1230,6 @@ async function runIntake(opts, deps) {
     catalogue: catalogue.models,
     warnings: catalogue.warnings,
     sourceStatus: catalogue.sourceStatus,
-    routeRefresh: refreshedRoutes,
-    accountContributions,
     accounts: allAccounts,
     baseSha,
     repoRoot,
@@ -1401,6 +1284,7 @@ module.exports = {
   DEFAULT_TOKEN_BUDGETS,
   deriveSpec,
   deriveAllowedPaths,
+  deriveWriterPaths,
   deriveAcceptanceCriteria,
   deriveRiskDomains,
   resolveDependencies,
@@ -1410,7 +1294,6 @@ module.exports = {
   composeOrchestrateCommand,
   assertIsolationFresh,
   assertIsolationClosed,
-  runIsolatedReviewed,
   revParseOriginMain,
   parseModelListing,
   extractModelIds,

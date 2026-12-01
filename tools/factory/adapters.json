@@ -1,0 +1,49 @@
+{
+  "claude": {
+    "verified": false,
+    "note": "Not yet proven by a pilot run on Windows 10. The runner refuses adapters until verified is true. usageParser json-usage is unconfirmed until the contract test runs against the real CLI.",
+    "command": "claude",
+    "args": [
+      "-p",
+      "--settings",
+      "tools/factory/hooks/claude-factory-settings.json",
+      "--output-format",
+      "json",
+      "--model",
+      "{model}",
+      "--effort",
+      "{effort}"
+    ],
+    "briefOnStdin": true,
+    "tier": "top",
+    "usageParser": "json-usage"
+  },
+  "codex": {
+    "verified": true,
+    "note": "Windows 10 Pilot 4d reached VERIFIED_LOCAL on codex-1. The runner checks each profile before launch and applies the local gate.",
+    "command": "codex",
+    "args": [
+      "exec",
+      "--json",
+      "--sandbox",
+      "workspace-write",
+      "-m",
+      "{model}",
+      "-c",
+      "model_reasoning_effort={effort}",
+      "-c",
+      "windows.sandbox=elevated",
+      "-"
+    ],
+    "briefOnStdin": true,
+    "commitByRunner": true,
+    "tier": "top",
+    "usageParser": "codex-jsonl"
+  },
+  "agy": {
+    "verified": false,
+    "note": "Uses the assigned ShipDe-Factory-agyNN task. Stop confirmation requires a matching worker receipt and Task Scheduler Ready state. Verification requires a real pilot on a Google-supported route under POLICY D4.",
+    "launcher": "agy-pool",
+    "commitByRunner": true
+  }
+}
