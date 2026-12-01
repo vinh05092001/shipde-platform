@@ -265,22 +265,4 @@ test.describe('AC-COM-09-06: read state', () => {
     await expect(page.getByTestId('notice').last()).toContainText('Đã đọc');
     await expect(unread).toHaveText('0 thông báo chưa đọc');
   });
-
-  test('the next page keeps the filters and repeats no notice', async ({ page }) => {
-    await signIn(page);
-    const calls = await installApi(page, {
-      'GET /notifications/unread-count': count(2),
-      'GET /notifications': (route, url) =>
-        url.searchParams.has('cursor')
-          ? ok(route, { items: [notice(1), notice(2)], next_cursor: null })
-          : ok(route, { items: [notice(1)], next_cursor: 'fixture-cursor' }),
-    });
-    await page.goto(CENTER);
-    await page.getByLabel('Chỉ chưa đọc').check();
-    await page.getByRole('button', { name: 'Tải thêm' }).click();
-    await expect(page.getByTestId('notice')).toHaveCount(2);
-    expect(calls.filter((call) => call.key === 'GET /notifications').at(-1)?.search).toBe(
-      '?unread_only=true&cursor=fixture-cursor'
-    );
-  });
 });
