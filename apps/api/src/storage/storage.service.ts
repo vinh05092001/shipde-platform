@@ -5,6 +5,7 @@ import {
   PutObjectCommand,
   GetObjectCommand,
   DeleteObjectCommand,
+  HeadObjectCommand,
 } from '@aws-sdk/client-s3';
 import { AppConfig } from '@shipde/config';
 import { APP_CONFIG } from '../config.token';
@@ -68,13 +69,14 @@ export class StorageService implements OnModuleDestroy {
   }
 
   /**
-   * Puts an object into private S3 storage (FEAT-COM-04, ADR-005).
+   * Puts an object into private S3 storage (FEAT-COM-04/06, ADR-005) and returns its storage path.
    * Fails closed: an S3 error is thrown to the caller and never redirected to local disk.
    */
   async putObject(
     key: string,
     body: Buffer | Uint8Array | string,
-    contentType?: string
+    contentType?: string,
+    metadata?: Record<string, string>
   ): Promise<string> {
     await this.getClient().send(
       new PutObjectCommand({
@@ -82,6 +84,7 @@ export class StorageService implements OnModuleDestroy {
         Key: key,
         Body: body,
         ContentType: contentType,
+        Metadata: metadata,
       })
     );
     return this.objectPath(key);
@@ -119,7 +122,7 @@ export class StorageService implements OnModuleDestroy {
    * durable record commit, so unsuccessful ingestion never accumulates untracked
    * storage objects. Returns true when nothing needed to be deleted or deletion succeeded.
    */
-  async deleteObject(storagePath: string | null | undefined): Promise<boolean> {
+  async discardObject(storagePath: string | null | undefined): Promise<boolean> {
     if (!storagePath) {
       return true;
     }
@@ -132,6 +135,46 @@ export class StorageService implements OnModuleDestroy {
     } catch {
       console.error('[StorageService] Object cleanup failed', { code: 'STORAGE_DELETE_ERROR' });
       return false;
+    }
+  }
+
+  /**
+   * Delete object from private S3 bucket.
+   */
+  async deleteObject(key: string): Promise<void> {
+    const s3 = this.getClient();
+    await s3.send(
+      new DeleteObjectCommand({
+        Bucket: this.config.S3_BUCKET,
+        Key: key,
+      })
+    );
+  }
+
+  /**
+   * Check if object exists in S3.
+   */
+  async headObject(
+    key: string
+  ): Promise<{ exists: boolean; contentLength?: number; contentType?: string }> {
+    try {
+      const s3 = this.getClient();
+      const res = await s3.send(
+        new HeadObjectCommand({
+          Bucket: this.config.S3_BUCKET,
+          Key: key,
+        })
+      );
+      return {
+        exists: true,
+        contentLength: res.ContentLength,
+        contentType: res.ContentType,
+      };
+    } catch (err: any) {
+      if (err.name === 'NotFound' || err.$metadata?.httpStatusCode === 404) {
+        return { exists: false };
+      }
+      throw err;
     }
   }
 }

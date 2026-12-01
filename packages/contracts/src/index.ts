@@ -853,6 +853,7 @@ export type {
   ListImportsResponse,
   ListImportRowsResponse,
 } from './imports.js';
+export type FormattedAttachment = components['schemas']['FormattedAttachment'];
 
 // --- Shared Bulk Actions Framework (FEAT-COM-03) ---
 export const BulkEntityType = {

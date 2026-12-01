@@ -42,7 +42,7 @@ export function assertValidMonorepoPackage(pkgName: string, fromUrl?: string): b
 }
 
 import type { LivenessResponse, ReadinessResponse } from '@shipde/contracts';
-import type { AppConfig } from '@shipde/config';
+import { WORKSPACE_ENV, type AppConfig } from '@shipde/config';
 
 /**
  * Asserts that the given response conforms strictly to the LivenessResponse contract.
@@ -189,6 +189,8 @@ export function createValidTestConfig(overrides: Partial<AppConfig> = {}): AppCo
     MAX_IMPORT_FILE_SIZE_BYTES: 10 * 1024 * 1024,
     ALLOWED_IMPORT_MIME_TYPES: ['text/csv'],
     MALWARE_SCANNER_ENABLED: false,
+    MAX_ATTACHMENT_SIZE_BYTES: WORKSPACE_ENV.DEFAULT_MAX_ATTACHMENT_SIZE_BYTES,
+    ATTACHMENT_DEFAULT_RETENTION_DAYS: WORKSPACE_ENV.DEFAULT_ATTACHMENT_RETENTION_DAYS,
     BULK_ACTION_MAX_ITEMS: 100,
     ...overrides,
   };

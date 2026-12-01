@@ -199,7 +199,7 @@ export class ImportsService implements OnModuleInit, OnModuleDestroy {
     } catch {
       return; // Cannot verify: keep the object rather than risk deleting a committed one.
     }
-    await this.storageService.deleteObject(storagePath);
+    await this.storageService.discardObject(storagePath);
   }
 
   async getImportDetail(id: string, merchantId: string, correlationId?: string) {

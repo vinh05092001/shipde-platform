@@ -57,12 +57,12 @@ async function bootTestApp() {
 async function removeTenant(
   prisma: PrismaService,
   merchantId: string,
-  storage: Pick<StorageService, 'deleteObject'>
+  storage: Pick<StorageService, 'discardObject'>
 ) {
   const where = { merchant_id: merchantId };
   const imports = await prisma.import.findMany({ where, select: { storage_path: true } });
   for (const { storage_path } of imports) {
-    if (!(await storage.deleteObject(storage_path)))
+    if (!(await storage.discardObject(storage_path)))
       throw new Error('Import test object cleanup failed');
   }
   await prisma.import.deleteMany({ where });

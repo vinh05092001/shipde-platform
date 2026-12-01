@@ -117,7 +117,7 @@ export function importsFixture(overrides: Partial<AppConfig> = {}) {
       return `mem://${key}`;
     },
     getObject: async (path: string) => objects.get(path)!,
-    deleteObject: async (path: string) => objects.delete(path),
+    discardObject: async (path: string) => objects.delete(path),
   };
   const config = {
     MAX_IMPORT_FILE_SIZE_BYTES: 4096,

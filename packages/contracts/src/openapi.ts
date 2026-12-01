@@ -1610,6 +1610,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/attachments/upload': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Upload attachment (FEAT-COM-06)
+     * @description Upload one PNG as evidence for a return in the current merchant and actor scope.
+     */
+    post: operations['uploadAttachment'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/notifications': {
     parameters: {
       query?: never;
@@ -3236,6 +3256,50 @@ export interface components {
         provider_message_id: string | null;
       };
       meta: components['schemas']['Meta'];
+    };
+    FormattedAttachment: {
+      /** Format: uuid */
+      id: string;
+      merchant_id: string;
+      file_name: string;
+      file_size: number;
+      mime_type: string;
+      checksum_sha256: string;
+      storage_key: string;
+      entity_type: string;
+      entity_id: string | null;
+      branch_id: string | null;
+      warehouse_id: string | null;
+      uploaded_by: string;
+      status: string;
+      retention_days: number | null;
+      expires_at: string | null;
+      metadata: {
+        [key: string]: unknown;
+      } | null;
+      created_at: string;
+      updated_at: string;
+    };
+    AttachmentSingleResponse: {
+      success: boolean;
+      data: components['schemas']['FormattedAttachment'];
+      meta: {
+        correlation_id?: string;
+      };
+    };
+    UploadAttachmentRequest: {
+      file_name: string;
+      /** @enum {string} */
+      mime_type: 'image/png';
+      content_base64: string;
+      checksum_sha256?: string;
+      /** @enum {string} */
+      entity_type: 'RETURN';
+      entity_id: string;
+      branch_id?: string;
+      warehouse_id?: string;
+      retention_days?: number;
+      metadata?: Record<string, never>;
     };
   };
   responses: {
@@ -5895,6 +5959,38 @@ export interface operations {
         content?: never;
       };
       409: components['responses']['Error'];
+    };
+  };
+  uploadAttachment: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Replaying the same request returns its stored attachment. Reusing the key for another request returns IDEMPOTENCY_CONFLICT. */
+        'Idempotency-Key'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['UploadAttachmentRequest'];
+      };
+    };
+    responses: {
+      /** @description Attachment uploaded successfully */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AttachmentSingleResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      409: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   listNotifications: {

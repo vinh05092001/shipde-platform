@@ -1,0 +1,188 @@
+# FEAT-COM-06 — Attachments
+
+## Control
+
+| Field | Value |
+| --- | --- |
+| Work Item ID | `FEAT-COM-06` |
+| Feature ID | `FEAT-COM-06` |
+| Status | `IN_PROGRESS` |
+| Delivery order | 25 |
+| Dependencies | `TASK-FOUND-04`, `FEAT-AUTH-01`, `FEAT-AUTH-06`, `FEAT-RBAC-01`, `FEAT-RBAC-02`, `FEAT-ORG-01` |
+| Assigned author | `CODEX` |
+| Difficulty | L3 |
+| Reuse Decision | IN_REPO |
+| Risk | HIGH |
+| Risk domains | `tenant isolation`, `rbac`, `FEAT-RBAC-02 scopes`, `s3 private storage`, `tamper-proof sha256`, `access audit`, `retention lifecycle`, `malware/mime validation` |
+| Allowed paths | `docs/product-spec/work-items/FEAT-COM-06.md`, `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`, `packages/config/src/*`, `packages/contracts/src/*`, `packages/testkit/src/*`, `prisma/schema.prisma`, `prisma/migrations/20261202000000_feat_com_06_return_upload/*`, `prisma/migrations/20261029010000_feat_com_06_attachments/*` and `prisma/migrations/20261030120000_feat_com_06_orphan_cleanup/*` (remove old migrations), `docs/product-spec/contracts/openapi.yaml`, `apps/api/package.json`, `apps/api/src/attachments/*`, `apps/api/src/app.module.ts`, `apps/api/src/storage/storage.service.ts`, `apps/api/src/main.ts` (raises the JSON body limit so a base64 file up to `MAX_ATTACHMENT_SIZE_BYTES` reaches the upload size check) |
+| Reviewer | Claude — independent exact-head review |
+| Branch | `feat/feat-com-06-a1-return-upload` |
+| Starting head | `09b679eb9f026edb574bc4e4af13452394248c93` |
+| Integration base | `origin/main` started at `cfe58917bff7e5a5b0f6819499be2a83ca16c8c0` and advanced to `5d10b8ca67b0a2153b00489ed8e1a3741138ee75` during verification. Branch merge base is `86c881cdeb7a1e7ff6728d11620693253b5497e2`. |
+
+## Slice A (API)
+
+| PR | Scope | Acceptance IDs |
+| --- | --- | --- |
+| A1, this checkout | Upload one PNG to a return identified by UUID or tracking code. Validate content, resolve the merchant and both location scopes, store private bytes, then commit the attachment, retention deadline and masked audit together. | AC-COM-06-01 through 06, upload case of 24, 25, BR-IDEM-02 replay and conflict |
+| A2 | Extend upload to the other entity types and formats, including archive inspection. | Additional format/entity cases of 01 through 06, 24 and 25 |
+| A3 | List, metadata and download with scope filtering, clearance and access audit. | 07 through 14, read cases of 22 through 25 |
+| A4 | Confirmed single/bulk delete, retention purge, quarantine and orphan reconciliation. | 15 through 21, remaining cases of 22 through 25 |
+
+Controller decision of 2026-12-02 under operator authority (BR-IDEM-02). The optional `Idempotency-Key` header is unique per merchant. Reserve the key and request hash in the upload cleanup intent before writing to S3. On completion, commit the stored result with the attachment and audit. A matching replay returns that result after scope checks. A different request gets 409 `IDEMPOTENCY_CONFLICT` without writes. An unkeyed upload keeps its independent object and receipt. The existing JSON contract has no body key.
+
+A storage failure keeps the durable cleanup intent. A concurrent retry can return retryable 503 `UPLOAD_PENDING` while the original upload is incomplete. A key whose upload failed replays its original error with `retryable: false` and a `next_action` to upload again with a new `Idempotency-Key`. An ambiguous commit reply never deletes the object of a committed attachment, with or without a key. Recovery of abandoned intents belongs to A4.
+
+Other entities and formats fail input validation. Deferred routes return 404. The web management interface is tracked in Slice B on the existing UI branch.
+
+## Business outcome
+
+Merchant operators, warehouse supervisors, and CS staff can securely upload, link, retrieve, download, and manage private evidence attachments (such as return damage photos, carrier claim documents, statement spreadsheets, and discrepancy proofs) with cryptographic SHA-256 integrity verification, S3-compatible private object storage, server-side tenant isolation, per-row FEAT-RBAC-02 warehouse and branch scoping, immutable access audit trails, configurable retention policies, and asynchronous retention cleanup / bulk processing with truthful per-row results.
+
+## Source references
+
+- `docs/product-spec/docs/01-product/MASTER-FEATURE-CATALOG.md` — `FEAT-COM-06`: Attachments ("Private upload, hash, access audit and retention").
+- `docs/product-spec/docs/02-business/RBAC-APPROVAL-MATRIX.md` — Capabilities: `shipment:receive_return` (return evidence), `claim:verify_submit` (claim evidence), `reconciliation:import_settlement_bank` (statements), `order:view_create` / `iam:shop_config` (general/shop attachments), `audit:view` (access audit).
+- `docs/product-spec/docs/04-data/DATA-DICTIONARY.md` — Section Case & claim: `Evidence.sha256` (cryptographic integrity after ingestion), `Evidence.server_captured_at`. Section Data classification: "Restricted: credentials, bank statements, raw files, recipient contact/address, evidence media. Access is narrower than normalized operational data."
+- `docs/product-spec/docs/04-data/DATA-LIFECYCLE-IMPORTS.md` — Section Import lifecycle: "1. UPLOADED: private object stored; malware check and hash."
+- `docs/product-spec/docs/06-architecture/ADR.md` — `ADR-005`: S3-compatible private object storage for raw files, labels, contract sources, and evidence. `ADR-007`: Immutable event/evidence and audit snapshots; raw evidence is never overwritten.
+- `docs/product-spec/docs/06-architecture/SECURITY-NFR-OBSERVABILITY.md` — Section Threat highlights: "Malicious upload: Type/size/malware scan and private staging." "Privacy: Raw source/evidence access is narrower than normalized operational data. Retention is configurable and documented; deletion is audited."
+- `docs/product-spec/docs/05-api-integrations/INTERNAL-API.md` — Canonical error envelope `{ error: { code, message, details, next_action }, meta: { correlation_id } }`, ISO-8601 UTC timestamps, session-derived tenant context.
+- `docs/product-spec/docs/05-api-integrations/ERROR-IDEMPOTENCY-RETRY.md` — Canonical error codes: `VALIDATION_ERROR`, `UNAUTHORIZED`, `FORBIDDEN`, `SCOPE_FORBIDDEN`, `NOT_FOUND`, `CHECKSUM_MISMATCH`, `CONFIRMATION_REQUIRED`, `IDEMPOTENCY_CONFLICT`.
+
+## Preconditions and dependencies
+
+- Foundation architecture, multi-tenancy, and authentication (`TASK-FOUND-04`, `FEAT-AUTH-01`, `FEAT-AUTH-06`) are merged.
+- Platform RBAC and FEAT-RBAC-02 scope enforcement (`FEAT-RBAC-01`, `FEAT-RBAC-02`) are merged and provide `RbacService`, `SessionGuard`, `store_scopes`, and `warehouse_scopes`.
+- Shop configuration (`FEAT-ORG-01`) is merged.
+- S3 storage client foundation (`StorageService` using `@aws-sdk/client-s3`) is available in `apps/api/src/storage/storage.service.ts`.
+
+## Out of scope
+
+- Direct browser-to-S3 presigned multipart upload for multi-gigabyte files (deferred to bulk import engine FEAT-COM-04).
+- Antivirus daemon sidecar installation (ClamAV daemon process container orchestration is an infrastructure ops task; A1 records the heuristic PNG scan result and leaves external clearance and quarantine to later work).
+
+## Business rules and edge cases
+
+- `BR-COM06-01`: Tenant isolation: all attachments strictly belong to the session merchant. Access across tenants returns 404 `ATTACHMENT_NOT_FOUND`.
+- `BR-COM06-02`: Integrity hash: Every uploaded file has its cryptographic SHA-256 hash computed on the server. If the client supplies `checksum_sha256`, it must match server computation; mismatch returns 400 `CHECKSUM_MISMATCH`.
+- `BR-COM06-03`: Dangerous file blocking: Executable, script, or active media MIME types (`application/x-msdownload`, `application/x-sh`, `text/html`, `application/javascript`, `image/svg+xml`) are strictly rejected with 400 `INVALID_FILE_TYPE`. Allowed types: standard images (`image/jpeg`, `image/png`, `image/webp`), PDF (`application/pdf`), and tabular spreadsheets/data (`text/csv`, `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`).
+- `BR-COM06-04`: Size bounds: Uploads exceeding `MAX_ATTACHMENT_SIZE_BYTES` are rejected with 400 `FILE_TOO_LARGE`. Empty files (0 bytes) are rejected with 400 `EMPTY_FILE`.
+- `BR-COM06-05`: FEAT-RBAC-02 Scope enforcement per row: Non-wildcard users cannot view, download, or delete attachments linked to warehouses or branches outside their assigned scopes. Unauthorized access returns 403 `SCOPE_FORBIDDEN`.
+- `BR-COM06-06`: Access audit: Every retrieval of file content (`/download`) records an immutable `AuditLog` entry with action `ATTACHMENT_ACCESSED`, recording actor ID, tenant ID, attachment ID, and masked IP address.
+- `BR-COM06-07`: Destructive action confirmation: Deletion requires explicit `confirm: true`. Omitting confirmation returns 400 `CONFIRMATION_REQUIRED`.
+- `BR-COM06-08`: Retention computation: Attachments inherit tenant default retention (`ATTACHMENT_DEFAULT_RETENTION_DAYS`) unless overridden by explicit `retention_days`. `expires_at` is set to `created_at + retention_days`.
+- `BR-COM06-09`: Retention purge: Retention purge processes only expired items (`expires_at <= NOW()`), removes S3 objects, marks records `DELETED`, and returns truthful per-row results (`succeeded_ids`, `failed_ids`, `results`).
+- `BR-COM06-10`: Bulk delete: Bulk deletion checks permissions and scopes per item, returning partial failure results without aborting valid items.
+
+## Acceptance matrix
+
+| AC / Test ID | Scenario | Expected result | Evidence required |
+| --- | --- | --- | --- |
+| `AC-COM-06-01` | Upload valid attachment (PNG image, valid size, valid entity) | 201 Created; S3 object stored; SHA-256 computed; metadata returned with status ACTIVE | Supertest & Unit test |
+| `AC-COM-06-02` | Upload file with matching client checksum | 201 Created; server verifies hash matches; attachment created | Supertest & Unit test |
+| `AC-COM-06-03` | Upload file with mismatched checksum | 400 `CHECKSUM_MISMATCH`; no S3 object stored; zero DB rows | Supertest & Unit test |
+| `AC-COM-06-04` | Upload file with disallowed MIME type (.exe, .html, .svg) | 400 `INVALID_FILE_TYPE`; fail closed | Supertest & Unit test |
+| `AC-COM-06-05` | Upload file exceeding size limit | 400 `FILE_TOO_LARGE`; fail closed | Supertest & Unit test |
+| `AC-COM-06-06` | Upload empty file (0 bytes) | 400 `EMPTY_FILE`; fail closed | Supertest & Unit test |
+| `AC-COM-06-07` | List attachments with pagination and entity filter | 200 OK; returns paginated array conforming to list contract; metadata includes total and correlation_id | Supertest & Unit test |
+| `AC-COM-06-08` | List attachments with FEAT-RBAC-02 warehouse scope | User with restricted warehouse scope only receives attachments for assigned warehouse; other warehouses omitted | Supertest & Unit test |
+| `AC-COM-06-09` | Actor with empty scopes lists attachments | Returns empty list (fail-closed); no unauthorized access | Supertest & Unit test |
+| `AC-COM-06-10` | Get attachment metadata by ID within same tenant | 200 OK; returns complete metadata without exposing S3 secret credentials | Supertest & Unit test |
+| `AC-COM-06-11` | Cross-tenant access attempt to get attachment | 404 `ATTACHMENT_NOT_FOUND`; zero cross-tenant leakage | Supertest & Unit test |
+| `AC-COM-06-12` | Actor with restricted warehouse scope accesses attachment of another warehouse | 403 `SCOPE_FORBIDDEN`; request denied | Supertest & Unit test |
+| `AC-COM-06-13` | Download attachment content | 200 OK; binary stream returned with correct MIME type and Content-Disposition; creates `ATTACHMENT_ACCESSED` audit log | Supertest & Unit test |
+| `AC-COM-06-14` | Download attachment of another warehouse without scope | 403 `SCOPE_FORBIDDEN`; no audit or data leak | Supertest & Unit test |
+| `AC-COM-06-15` | Delete attachment with `confirm: true` | 200 OK; attachment marked DELETED; S3 object removed; creates `ATTACHMENT_DELETED` audit log | Supertest & Unit test |
+| `AC-COM-06-16` | Delete attachment without `confirm: true` | 400 `CONFIRMATION_REQUIRED`; record unchanged | Supertest & Unit test |
+| `AC-COM-06-17` | Delete attachment belonging to another tenant | 404 `ATTACHMENT_NOT_FOUND`; record unchanged | Supertest & Unit test |
+| `AC-COM-06-18` | Delete attachment outside actor's warehouse scope | 403 `SCOPE_FORBIDDEN`; record unchanged | Supertest & Unit test |
+| `AC-COM-06-19` | Run retention purge job for expired attachments | 200 OK; expired items purged; unexpired items preserved; truthful per-row results returned | Supertest & Unit test |
+| `AC-COM-06-20` | Bulk delete attachments with partial valid and invalid IDs | 200 OK; per-row results returned; `succeeded_ids` and `failed_ids` clearly partitioned | Supertest & Unit test |
+| `AC-COM-06-21` | Bulk delete without `confirm: true` | 400 `CONFIRMATION_REQUIRED`; zero items deleted | Supertest & Unit test |
+| `AC-COM-06-22` | Audit trail verification: All access and deletions generate audit entries | `audit_logs` contains entries with actor, merchant_id, action, masked IP, and correlation ID | Supertest & Unit test |
+| `AC-COM-06-23` | Negative test: Invalid UUID formats return canonical 400 | 400 `VALIDATION_ERROR` with canonical error envelope | Supertest & Unit test |
+| `AC-COM-06-24` | S3 storage error resilience: S3 failure returns 503 `STORAGE_UNAVAILABLE` | Graceful failure without leaking stack trace or credentials | Supertest & Unit test |
+| `AC-COM-06-25` | Test tenant isolation & cleanup | Tests create and delete only their own tenant rows in finally blocks | Clean DB state |
+
+## WHERE (key files)
+
+- `apps/api/src/attachments/attachments.controller.ts:41` handles the guarded upload.
+- `apps/api/src/attachments/return-scope.ts:70` checks live return permissions and tenant-owned location references.
+- `apps/api/src/attachments/upload-request.store.ts:96` reserves the merchant key and reads the stored result.
+- `prisma/migrations/20261202000000_feat_com_06_return_upload/migration.sql:1` creates the two upload tables. The foundation migration supplies merchants, returns and audit logs.
+
+## Inherited issues observed during the cut
+
+- At `09b679eb:apps/api/src/attachments/attachments.service.ts:257`, a warehouse or branch code also enters a native UUID predicate. PostgreSQL can reject a non-UUID code before matching the code column. A1 fixes this for upload: `return-scope.ts` matches the id column only for a UUID.
+- At `09b679eb:apps/api/src/attachments/attachments.dto.ts:837`, validation accepts a numeric string for retention. The upload passes the original value to Prisma’s integer field.
+- At `09b679eb:apps/api/src/attachments/attachments.dto.ts:722`, the Node base64 decoder tolerates malformed characters. The PNG gate checks the signature and scans for embedded content, so a signature alone can pass.
+- At `09b679eb:apps/api/src/main.ts:64`, Nest’s default 100 KB JSON parser rejected a large base64 request with 413 before the configured decoded-byte limit produced the application’s 400. A1 sets the JSON limit from `MAX_ATTACHMENT_SIZE_BYTES` in `main.ts` and the HTTP fixture.
+- At `09b679eb:apps/api/src/attachments/attachments.service.ts:718`, an ambiguous database commit reply can trigger object deletion. A1 claims the pending intent before any compensation, keyed or not, and keeps the object when the claim fails.
+
+Two A1 boundary changes also affect malformed or inconsistent inputs. A missing MIME type on the old head could reach an unconditional `.trim()` at `09b679eb:apps/api/src/attachments/attachments.dto.ts:776`. The PNG-only DTO returns validation fields. The return lookup also checks the linked shipment's merchant when deriving scope.
+
+## Verification
+
+The unit suite has twelve cases. The two HTTP specs require an injected test DATABASE_URL, configured private object storage and the A1 migration. Their fixture checks isolation, object removal and tenant row cleanup in finally blocks.
+
+## Verify & RED
+
+From `apps/api`, the two BR-IDEM-02 cases failed against starting head `09b679eb`. An identical retry produced a different attachment ID and object key. Changing only the filename produced a second success.
+
+Review repairs on `5f7bd72f`: three new unit cases failed before the source change. The ambiguous-commit case lost the committed object. The warehouse-code case threw the simulated P2023. The failed-key case replayed `retryable: true`. A scratch Nest probe answered 413 for a 109 KB JSON body without `useBodyParser` and 201 with it, also for a 10 MB file. The `FILE_TOO_LARGE` HTTP case now sends a body over 100 KB.
+
+```powershell
+pnpm.cmd exec tsx --tsconfig tsconfig.json --test src/attachments/upload-idempotency.unit.spec.ts
+pnpm.cmd exec tsx --tsconfig tsconfig.json --test src/attachments/upload.unit.spec.ts
+pnpm.cmd exec tsx --tsconfig tsconfig.json --test src/attachments/png-validation.unit.spec.ts
+pnpm.cmd exec tsc --noEmit -p tsconfig.json
+pnpm.cmd exec eslint src/attachments
+```
+
+From the repository root:
+
+```powershell
+pnpm.cmd contract:generate
+pnpm.cmd contract:check
+python docs/product-spec/scripts/validate_docs.py
+node tools/ai-brain/validate-work-item.js --wi FEAT-COM-06 --file docs/product-spec/work-items/FEAT-COM-06.md --register docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv --strict
+git diff --check
+```
+
+## Review inventory
+
+At writer handoff, line counts include imports and blank lines. A dagger marks an untracked file. Paths starting with `attachments/` are under `apps/api/src/`.
+
+| File | Lines | Scope |
+| --- | ---: | --- |
+| `apps/api/package.json` | 42 | Runs all five A1 specs |
+| `apps/api/src/app.module.ts` | 59 | Registers the attachment module |
+| `attachments/attachments.controller.ts` | 79 | HTTP entry point |
+| `attachments/attachments.dto.ts` | 226 | Request and content validation |
+| `attachments/attachments.module.ts` | 25 | Nest wiring |
+| `attachments/attachments.service.ts` | 180 | Upload and transactional commit |
+| `attachments/png-content.ts` † | 46 | PNG signature and embedded-content scan |
+| `attachments/png-validation.unit.spec.ts` † | 29 | 04, 05, 06 |
+| `attachments/return-scope.ts` † | 138 | Return authorization |
+| `attachments/return-upload.supertest.spec.ts` † | 54 | 01, 02, 25, keyed concurrency and conflict |
+| `attachments/upload-audit.ts` † | 92 | Masked upload audit |
+| `attachments/upload-errors.supertest.spec.ts` † | 36 | 03 through 06, upload 24 |
+| `attachments/upload-idempotency.unit.spec.ts` † | 38 | BR-IDEM-02 replay, conflict and failed key |
+| `attachments/upload-request.store.ts` † | 143 | Request reservation and replay |
+| `attachments/upload-result.ts` † | 24 | Public response fields |
+| `attachments/upload.supertest-support.ts` † | 186 | Shared isolated fixtures and verified cleanup (25) |
+| `attachments/upload.unit-support.ts` † | 108 | In-memory upload fixture |
+| `attachments/upload.unit.spec.ts` † | 67 | 01, 02, 03, upload 24, 25 location code |
+| `apps/api/src/main.ts` | 102 | JSON body limit for uploads |
+| `apps/api/src/storage/storage.service.ts` | 126 | Put, existence check and compensation |
+| `docs/product-spec/contracts/openapi.yaml` | 5195 | Upload HTTP contract |
+| `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv` | 351 | Delivery status |
+| `docs/product-spec/work-items/FEAT-COM-06.md` | 188 | Scope, ACs and verification |
+| `packages/config/src/attachments.ts` † | 51 | Upload limits and blocked extensions |
+| `packages/config/src/index.ts` | 549 | Exports upload configuration |
+| `packages/contracts/src/index.ts` | 994 | Exports the generated response type |
+| `packages/contracts/src/openapi.ts` | 5115 | Generated API types |
+| `packages/testkit/src/index.ts` | 209 | Shared test configuration |
+| `prisma/migrations/20261202000000_feat_com_06_return_upload/migration.sql` † | 48 | Creates attachments and attachment_orphan_cleanups |
+| `prisma/schema.prisma` | 1083 | Attachment and durable upload intent |

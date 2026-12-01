@@ -3,6 +3,8 @@
  * Shared workspace configuration, environment validation, correlation, and structured logging.
  */
 import { randomUUID } from 'node:crypto';
+import { attachmentDefaults, attachmentLimits } from './attachments.js';
+export { ATTACHMENT_DISALLOWED_EXTENSIONS } from './attachments.js';
 
 export const WORKSPACE_ENV = {
   DEFAULT_NODE_VERSION: '24',
@@ -12,6 +14,7 @@ export const WORKSPACE_ENV = {
   DEFAULT_RBAC_SEED_RETRY_INTERVAL_MS: 1000,
   DEFAULT_RBAC_SEED_MAX_ATTEMPTS: 10,
   DEFAULT_RBAC_SEED_BACKOFF_FACTOR: 1.5,
+  ...attachmentDefaults,
 } as const;
 
 export type WorkspaceEnvironment = typeof WORKSPACE_ENV;
@@ -64,6 +67,10 @@ export interface AppConfig {
   ALLOWED_IMPORT_MIME_TYPES: string[];
   /** Whether the malware scanner verification is enabled (FEAT-COM-04) */
   MALWARE_SCANNER_ENABLED: boolean;
+  /** Maximum allowed size in bytes for attachment uploads (FEAT-COM-06). Default 10MB (10485760). */
+  MAX_ATTACHMENT_SIZE_BYTES: number;
+  /** Default retention period in days for evidence attachments (FEAT-COM-06). Default 90 days. */
+  ATTACHMENT_DEFAULT_RETENTION_DAYS: number;
   /** Maximum number of items accepted in a single bulk action batch (FEAT-COM-03). Default 100, bounded 1..1000. */
   BULK_ACTION_MAX_ITEMS: number;
   /** FEAT-COM-09 D5/D6 validated notification delivery & retention configuration */
@@ -435,6 +442,7 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
       invalidFields.push('MALWARE_SCANNER_ENABLED (must be boolean true or false)');
     }
   }
+  const attachmentConfig = attachmentLimits(rawEnv, invalidFields);
   // --- FEAT-COM-03: Bulk action max items ---
   const bulkActionMaxItemsRaw = rawEnv.BULK_ACTION_MAX_ITEMS;
   let bulkActionMaxItemsParsed: number | null = 100;
@@ -587,6 +595,7 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
     MAX_IMPORT_FILE_SIZE_BYTES,
     ALLOWED_IMPORT_MIME_TYPES,
     MALWARE_SCANNER_ENABLED,
+    ...attachmentConfig,
     BULK_ACTION_MAX_ITEMS,
     NOTIFICATION_EMAIL_PROVIDER_MODE,
     NOTIFICATION_EMAIL_LOOKUP_SUPPORTED,

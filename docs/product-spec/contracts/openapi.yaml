@@ -23,6 +23,7 @@ tags:
   - name: Health
   - name: Search
   - name: Imports
+  - name: Attachments
 paths:
   /support/requests:
     post:
@@ -2572,6 +2573,43 @@ paths:
         '201':
           description: Case transition recorded
         '409':
+          $ref: '#/components/responses/Error'
+  /attachments/upload:
+    post:
+      tags: [Attachments]
+      summary: Upload attachment (FEAT-COM-06)
+      description: Upload one PNG as evidence for a return in the current merchant and actor scope.
+      operationId: uploadAttachment
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: false
+          description: Replaying the same request returns its stored attachment. Reusing the key for another request returns IDEMPOTENCY_CONFLICT.
+          schema: { type: string, minLength: 1, maxLength: 128 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UploadAttachmentRequest'
+      responses:
+        '201':
+          description: Attachment uploaded successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AttachmentSingleResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '503':
           $ref: '#/components/responses/Error'
   /notifications:
     get:
@@ -6122,3 +6160,118 @@ components:
               nullable: true
         meta:
           $ref: '#/components/schemas/Meta'
+    FormattedAttachment:
+      type: object
+      required:
+        - id
+        - merchant_id
+        - file_name
+        - file_size
+        - mime_type
+        - checksum_sha256
+        - storage_key
+        - entity_type
+        - entity_id
+        - branch_id
+        - warehouse_id
+        - uploaded_by
+        - status
+        - retention_days
+        - expires_at
+        - metadata
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        merchant_id:
+          type: string
+        file_name:
+          type: string
+        file_size:
+          type: integer
+        mime_type:
+          type: string
+        checksum_sha256:
+          type: string
+        storage_key:
+          type: string
+        entity_type:
+          type: string
+        entity_id:
+          type: string
+          nullable: true
+        branch_id:
+          type: string
+          nullable: true
+        warehouse_id:
+          type: string
+          nullable: true
+        uploaded_by:
+          type: string
+        status:
+          type: string
+        retention_days:
+          type: integer
+          nullable: true
+        expires_at:
+          type: string
+          nullable: true
+        metadata:
+          type: object
+          additionalProperties: true
+          nullable: true
+        created_at:
+          type: string
+        updated_at:
+          type: string
+    AttachmentSingleResponse:
+      type: object
+      required:
+        - success
+        - data
+        - meta
+      properties:
+        success:
+          type: boolean
+        data:
+          $ref: '#/components/schemas/FormattedAttachment'
+        meta:
+          type: object
+          properties:
+            correlation_id:
+              type: string
+    UploadAttachmentRequest:
+      type: object
+      required:
+        - file_name
+        - mime_type
+        - content_base64
+        - entity_type
+        - entity_id
+      properties:
+        file_name:
+          type: string
+        mime_type:
+          type: string
+          enum: [image/png]
+        content_base64:
+          type: string
+        checksum_sha256:
+          type: string
+        entity_type:
+          type: string
+          enum: [RETURN]
+        entity_id:
+          type: string
+        branch_id:
+          type: string
+        warehouse_id:
+          type: string
+        retention_days:
+          type: integer
+          minimum: 1
+          maximum: 3650
+        metadata:
+          type: object
