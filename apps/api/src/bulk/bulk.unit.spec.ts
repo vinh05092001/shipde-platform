@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import 'reflect-metadata';
 import { describe, it } from 'node:test';
 import * as assert from 'node:assert';
@@ -145,12 +146,14 @@ function createMockPrismaService() {
       user_id: '22222222-2222-4222-8222-222222222222',
       merchant_id: 'm-tenant-1',
       token: 'tok-1',
+      status: 'ACTIVE',
     },
     {
       id: 'sess-2',
       user_id: '33333333-3333-4333-8333-333333333333',
       merchant_id: 'm-tenant-1',
       token: 'tok-2',
+      status: 'ACTIVE',
     },
   ];
 
@@ -242,6 +245,20 @@ function createMockPrismaService() {
   };
 
   const deviceSessionModel = {
+    updateMany: async ({ where, data }: any) => {
+      let count = 0;
+      for (const session of deviceSessions) {
+        if (
+          session.user_id === where.user_id &&
+          session.merchant_id === where.merchant_id &&
+          (!where.status || session.status === where.status)
+        ) {
+          Object.assign(session, data);
+          count += 1;
+        }
+      }
+      return { count };
+    },
     deleteMany: async ({ where }: any) => {
       const initial = deviceSessions.length;
       const remaining = deviceSessions.filter(
@@ -310,6 +327,27 @@ function createMockRbacService(allowPermissions: boolean = true) {
     },
   };
 }
+
+/** Revokes like SessionService: status REVOKED with actor and reason, never deleted. */
+function createSessionRevoker(prisma: ReturnType<typeof createMockPrismaService>) {
+  return {
+    revokeTargetUserSessions: async (
+      userId: string,
+      merchantId: string,
+      actorUserId: string,
+      reason: string
+    ) =>
+      (
+        await prisma.deviceSession.updateMany({
+          where: { user_id: userId, merchant_id: merchantId, status: 'ACTIVE' },
+          data: { status: 'REVOKED', revoked_by: actorUserId, revoke_reason: reason },
+        })
+      ).count,
+  } as any;
+}
+
+// SessionService pseudonymizes IPs in its audit, like session.supertest.spec.ts
+process.env.AUDIT_IDENTIFIER_HMAC_KEY ??= randomBytes(32).toString('hex');
 
 async function createBulkTestApp(
   prisma: ReturnType<typeof createMockPrismaService>,
@@ -910,6 +948,8 @@ describe('FEAT-COM-03: Bulk Actions Unit Tests', () => {
 
     it('Review 4: HTTP omitted keys are independent; bounded opaque keys replay without repeated audits', async () => {
       const prisma = createMockPrismaService();
+      // Only an active user can be suspended
+      prisma.users[2].status = 'active';
       const app = await createBulkTestApp(prisma, callerOwner);
       try {
         await app.init();
@@ -938,6 +978,8 @@ describe('FEAT-COM-03: Bulk Actions Unit Tests', () => {
               .send({ ...body, ...(source === 'body' ? { idempotency_key: key } : {}) })
               .expect(200);
           };
+          // Each key suspends the user again, so start from an active user
+          prisma.users[2].status = 'active';
           const before = prisma.auditLogs.length;
           const keyed = await send();
           const replay = await send();
@@ -952,7 +994,11 @@ describe('FEAT-COM-03: Bulk Actions Unit Tests', () => {
     it('AC-COM-03-01: activates valid suspended user and records truthful outcome & audit log', async () => {
       const mockPrisma = createMockPrismaService();
       const mockRbac = createMockRbacService();
-      const service = new BulkService(mockPrisma as any, mockRbac as any);
+      const service = new BulkService(
+        mockPrisma as any,
+        mockRbac as any,
+        createSessionRevoker(mockPrisma)
+      );
 
       const targetId = '33333333-3333-4333-8333-333333333333';
       const res = await service.executeBulkAction(
@@ -988,7 +1034,11 @@ describe('FEAT-COM-03: Bulk Actions Unit Tests', () => {
     it('AC-COM-03-02: handles partial failure truthfully (valid + non-existent item)', async () => {
       const mockPrisma = createMockPrismaService();
       const mockRbac = createMockRbacService();
-      const service = new BulkService(mockPrisma as any, mockRbac as any);
+      const service = new BulkService(
+        mockPrisma as any,
+        mockRbac as any,
+        createSessionRevoker(mockPrisma)
+      );
 
       const validId = '33333333-3333-4333-8333-333333333333';
       const nonExistentId = '99999999-9999-4999-8999-999999999999';
@@ -1022,7 +1072,11 @@ describe('FEAT-COM-03: Bulk Actions Unit Tests', () => {
     it('AC-COM-03-03: enforces tenant isolation (cross-tenant item fails with ITEM_NOT_FOUND)', async () => {
       const mockPrisma = createMockPrismaService();
       const mockRbac = createMockRbacService();
-      const service = new BulkService(mockPrisma as any, mockRbac as any);
+      const service = new BulkService(
+        mockPrisma as any,
+        mockRbac as any,
+        createSessionRevoker(mockPrisma)
+      );
 
       const crossTenantId = '44444444-4444-4444-8444-444444444444'; // Belongs to m-tenant-2
 
@@ -1052,7 +1106,11 @@ describe('FEAT-COM-03: Bulk Actions Unit Tests', () => {
     it('AC-COM-03-04: rejects request with 403 FORBIDDEN when actor lacks entity permission', async () => {
       const mockPrisma = createMockPrismaService();
       const mockRbac = createMockRbacService(false); // Permission denied
-      const service = new BulkService(mockPrisma as any, mockRbac as any);
+      const service = new BulkService(
+        mockPrisma as any,
+        mockRbac as any,
+        createSessionRevoker(mockPrisma)
+      );
 
       await assert.rejects(
         () =>
@@ -1077,7 +1135,11 @@ describe('FEAT-COM-03: Bulk Actions Unit Tests', () => {
     it('AC-COM-03-05: enforces FEAT-RBAC-02 scope per item (SCOPE_FORBIDDEN for out-of-scope targets)', async () => {
       const mockPrisma = createMockPrismaService();
       const mockRbac = createMockRbacService(true);
-      const service = new BulkService(mockPrisma as any, mockRbac as any);
+      const service = new BulkService(
+        mockPrisma as any,
+        mockRbac as any,
+        createSessionRevoker(mockPrisma)
+      );
 
       // callerOpsStaff has store_scopes = ['branch-north']
       // Target user 3 has store_scopes = ['branch-south'] (no overlap)
@@ -1142,7 +1204,11 @@ describe('FEAT-COM-03: Bulk Actions Unit Tests', () => {
       for (const actor of [callerOwner, callerOpsStaff]) {
         for (const [index, scopes] of scopeCases.entries()) {
           const mockPrisma = createMockPrismaService();
-          const service = new BulkService(mockPrisma as any, createMockRbacService() as any);
+          const service = new BulkService(
+            mockPrisma as any,
+            createMockRbacService() as any,
+            createSessionRevoker(mockPrisma)
+          );
           const target = mockPrisma.users[2];
           const actorUser = mockPrisma.users.find((u) => u.id === actor.userId)!;
           const exportDto = {
@@ -1198,7 +1264,11 @@ describe('FEAT-COM-03: Bulk Actions Unit Tests', () => {
 
     it('reservation failure aborts before any item mutation or audit', async () => {
       const mockPrisma = createMockPrismaService();
-      const service = new BulkService(mockPrisma as any, createMockRbacService() as any);
+      const service = new BulkService(
+        mockPrisma as any,
+        createMockRbacService() as any,
+        createSessionRevoker(mockPrisma)
+      );
       let mutations = 0;
       mockPrisma.user.update = async () => {
         mutations += 1;
@@ -1232,7 +1302,11 @@ describe('FEAT-COM-03: Bulk Actions Unit Tests', () => {
 
     it('a failed tenant lock cannot be ignored or permit execution', async () => {
       const mockPrisma = createMockPrismaService();
-      const service = new BulkService(mockPrisma as any, createMockRbacService() as any);
+      const service = new BulkService(
+        mockPrisma as any,
+        createMockRbacService() as any,
+        createSessionRevoker(mockPrisma)
+      );
       mockPrisma.$transaction = async (callback: any) =>
         callback({
           ...mockPrisma,
@@ -1585,6 +1659,8 @@ describe('FEAT-COM-03: Bulk Actions Unit Tests', () => {
     it('HTTP deactivation revokes only sessions belonging to the actor tenant', async () => {
       const prisma = createMockPrismaService();
       const target = prisma.users[2];
+      // Only an active user can be suspended
+      target.status = 'active';
       prisma.deviceSessions.push({
         ...prisma.deviceSessions[1],
         id: 'foreign-session',
@@ -1601,10 +1677,17 @@ describe('FEAT-COM-03: Bulk Actions Unit Tests', () => {
         assert.deepStrictEqual(
           prisma.deviceSessions
             .filter((session) => session.user_id === target.id)
-            .map((session) => session.id),
-          ['foreign-session']
+            .map((session) => [session.id, session.status]),
+          [
+            ['sess-2', 'REVOKED'],
+            ['foreign-session', 'ACTIVE'],
+          ]
         );
-        assert.strictEqual(prisma.auditLogs.length, 1);
+        // The suspension and the session revocation are each audited
+        assert.deepStrictEqual(prisma.auditLogs.map((log) => log.action).sort(), [
+          'SESSIONS_REVOKED_ALL',
+          'USER_SUSPENDED',
+        ]);
       } finally {
         await app.close();
       }
@@ -1670,7 +1753,11 @@ describe('FEAT-COM-03: Bulk Actions Unit Tests', () => {
         [BulkEntityType.WAREHOUSES, BulkActionType.DEACTIVATE],
       ] as const) {
         const mockPrisma = createMockPrismaService();
-        const service = new BulkService(mockPrisma as any, createMockRbacService() as any);
+        const service = new BulkService(
+          mockPrisma as any,
+          createMockRbacService() as any,
+          createSessionRevoker(mockPrisma)
+        );
         const target =
           entity === BulkEntityType.USERS
             ? mockPrisma.users[2]
@@ -1724,7 +1811,11 @@ describe('FEAT-COM-03: Bulk Actions Unit Tests', () => {
     it('AC-COM-03-06 & 07: enforces idempotency replay and detects conflict on altered payload', async () => {
       const mockPrisma = createMockPrismaService();
       const mockRbac = createMockRbacService(true);
-      const service = new BulkService(mockPrisma as any, mockRbac as any);
+      const service = new BulkService(
+        mockPrisma as any,
+        mockRbac as any,
+        createSessionRevoker(mockPrisma)
+      );
 
       const targetId = '33333333-3333-4333-8333-333333333333';
       const replayBatchIdempotency = 'req-replay-batch-id-01';
@@ -1787,7 +1878,11 @@ describe('FEAT-COM-03: Bulk Actions Unit Tests', () => {
     it('Finding 2: cached replay revalidates current per-item resource authorization before disclosing cached item data / export CSV', async () => {
       const mockPrisma = createMockPrismaService();
       const mockRbac = createMockRbacService(true);
-      const service = new BulkService(mockPrisma as any, mockRbac as any);
+      const service = new BulkService(
+        mockPrisma as any,
+        mockRbac as any,
+        createSessionRevoker(mockPrisma)
+      );
 
       const targetNorth = '22222222-2222-4222-8222-222222222222'; // branch-north, wh-north
       const targetSouth = '33333333-3333-4333-8333-333333333333'; // branch-south, wh-south
@@ -1844,7 +1939,11 @@ describe('FEAT-COM-03: Bulk Actions Unit Tests', () => {
     it('Finding 1 (round 4): cached replay CSV with quoted multiline field discards the whole forbidden record, no continuation fragments', async () => {
       const mockPrisma = createMockPrismaService();
       const mockRbac = createMockRbacService(true);
-      const service = new BulkService(mockPrisma as any, mockRbac as any);
+      const service = new BulkService(
+        mockPrisma as any,
+        mockRbac as any,
+        createSessionRevoker(mockPrisma)
+      );
 
       const northId = '22222222-2222-4222-8222-222222222222'; // branch-north scope -> allowed
       const southId = '33333333-3333-4333-8333-333333333333'; // branch-south scope -> forbidden
@@ -1935,7 +2034,11 @@ describe('FEAT-COM-03: Bulk Actions Unit Tests', () => {
     it('Finding 3 (round 4): per-item savepoints isolate a failed item so remaining items and batch persistence succeed', async () => {
       const mockPrisma = createMockPrismaService();
       const mockRbac = createMockRbacService(true);
-      const service = new BulkService(mockPrisma as any, mockRbac as any);
+      const service = new BulkService(
+        mockPrisma as any,
+        mockRbac as any,
+        createSessionRevoker(mockPrisma)
+      );
 
       const failingId = '33333333-3333-4333-8333-333333333333'; // suspended -> activate mutates + audits
       const healthyId = '22222222-2222-4222-8222-222222222222'; // active -> ALREADY_ACTIVE success
@@ -2002,7 +2105,11 @@ describe('FEAT-COM-03: Bulk Actions Unit Tests', () => {
     it('Finding 4: safely resumes an interrupted IN_PROGRESS batch under tenant lock without permanent conflict', async () => {
       const mockPrisma = createMockPrismaService();
       const mockRbac = createMockRbacService(true);
-      const service = new BulkService(mockPrisma as any, mockRbac as any);
+      const service = new BulkService(
+        mockPrisma as any,
+        mockRbac as any,
+        createSessionRevoker(mockPrisma)
+      );
 
       const targetId = '33333333-3333-4333-8333-333333333333';
       const recoveryKey = 'test-not-a-secret-recovery-batch';
@@ -2052,7 +2159,11 @@ describe('FEAT-COM-03: Bulk Actions Unit Tests', () => {
     it('AC-COM-03-10: protects sole active owner and prevents self-deactivation during bulk deactivation', async () => {
       const mockPrisma = createMockPrismaService();
       const mockRbac = createMockRbacService(true);
-      const service = new BulkService(mockPrisma as any, mockRbac as any);
+      const service = new BulkService(
+        mockPrisma as any,
+        mockRbac as any,
+        createSessionRevoker(mockPrisma)
+      );
 
       const ownerId = '11111111-1111-4111-8111-111111111111';
       const staffId = '22222222-2222-4222-8222-222222222222';
@@ -2089,8 +2200,13 @@ describe('FEAT-COM-03: Bulk Actions Unit Tests', () => {
       assert.strictEqual(staffInDb?.status, 'suspended');
 
       // Device sessions for staff revoked
-      const remainingSessions = mockPrisma.deviceSessions.filter((s) => s.user_id === staffId);
-      assert.strictEqual(remainingSessions.length, 0);
+      // Revoked with actor and reason, not deleted
+      const staffSessions = mockPrisma.deviceSessions.filter((s) => s.user_id === staffId);
+      assert.ok(staffSessions.length > 0);
+      for (const session of staffSessions) {
+        assert.strictEqual(session.status, 'REVOKED');
+        assert.strictEqual(session.revoke_reason, 'BULK_DEACTIVATION');
+      }
 
       // A real delegated actor with wildcard scopes attempts to deactivate the sole owner.
       // Must reach transaction and fail with CANNOT_REMOVE_LAST_OWNER
@@ -2124,13 +2240,20 @@ describe('FEAT-COM-03: Bulk Actions Unit Tests', () => {
       assert.strictEqual(resNonSelfOwnerDeact.data.failure_count, 1);
       const soleOwnerResult = resNonSelfOwnerDeact.data.results.find((r) => r.id === ownerId);
       assert.strictEqual(soleOwnerResult?.status, BulkItemStatus.FAILED);
-      assert.strictEqual(soleOwnerResult?.error?.code, 'CANNOT_REMOVE_LAST_OWNER');
+      // A non-owner may not change an owner at all (BR-USR-05), so this stops before the
+      // last-owner check. The owner stays active.
+      assert.strictEqual(soleOwnerResult?.error?.code, 'FORBIDDEN');
+      assert.strictEqual(mockPrisma.users.find((u) => u.id === ownerId)?.status, 'active');
     });
 
     it('AC-COM-03-11: enforces privilege ceiling when bulk assigning scopes', async () => {
       const mockPrisma = createMockPrismaService();
       const mockRbac = createMockRbacService(true);
-      const service = new BulkService(mockPrisma as any, mockRbac as any);
+      const service = new BulkService(
+        mockPrisma as any,
+        mockRbac as any,
+        createSessionRevoker(mockPrisma)
+      );
 
       // callerOpsStaff has store_scopes: ['branch-north']
       // Attempting to assign 'branch-south' (unheld) must fail
@@ -2197,7 +2320,11 @@ describe('FEAT-COM-03: Bulk Actions Unit Tests', () => {
     it('AC-COM-03-12: bulk exports selected users to valid RFC 4180 CSV with masked PII', async () => {
       const mockPrisma = createMockPrismaService();
       const mockRbac = createMockRbacService(true);
-      const service = new BulkService(mockPrisma as any, mockRbac as any);
+      const service = new BulkService(
+        mockPrisma as any,
+        mockRbac as any,
+        createSessionRevoker(mockPrisma)
+      );
 
       const ids = ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222'];
 
@@ -2226,7 +2353,11 @@ describe('FEAT-COM-03: Bulk Actions Unit Tests', () => {
     it('executes bulk actions on branches (activate, deactivate, default branch protection, export)', async () => {
       const mockPrisma = createMockPrismaService();
       const mockRbac = createMockRbacService(true);
-      const service = new BulkService(mockPrisma as any, mockRbac as any);
+      const service = new BulkService(
+        mockPrisma as any,
+        mockRbac as any,
+        createSessionRevoker(mockPrisma)
+      );
 
       const defaultBranchId = '55555555-5555-4555-8555-555555555555';
       const regularBranchId = '66666666-6666-4666-8666-666666666666';
@@ -2297,7 +2428,11 @@ describe('FEAT-COM-03: Bulk Actions Unit Tests', () => {
     it('executes bulk actions on warehouses (activate, deactivate, default warehouse protection, export)', async () => {
       const mockPrisma = createMockPrismaService();
       const mockRbac = createMockRbacService(true);
-      const service = new BulkService(mockPrisma as any, mockRbac as any);
+      const service = new BulkService(
+        mockPrisma as any,
+        mockRbac as any,
+        createSessionRevoker(mockPrisma)
+      );
 
       const defaultWhId = '77777777-7777-4777-8777-777777777777';
       const regularWhId = '88888888-8888-4888-8888-888888888888';

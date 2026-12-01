@@ -16,6 +16,8 @@ import { redactSensitiveData, resolveBulkActionMaxItems } from '@shipde/config';
 import { CanonicalApiException } from '../auth/auth.service';
 import { maskIdentifier } from '../invitations/invitations.service';
 import { ValidatedBulkActionDto, validateBulkIdempotencyKey } from './bulk.dto';
+import { SessionService } from '../session/session.service';
+import { isActiveStatus } from '@shipde/contracts';
 
 /**
  * Escapes a cell value for RFC 4180 CSV compliance.
@@ -152,7 +154,8 @@ export function parseCsvRecords(csv: string): { cells: string[]; raw: string }[]
 export class BulkService {
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
-    @Inject(RbacService) private readonly rbacService: RbacService
+    @Inject(RbacService) private readonly rbacService: RbacService,
+    @Inject(SessionService) private readonly sessionService: SessionService
   ) {}
 
   /**
@@ -519,7 +522,9 @@ export class BulkService {
                   targetId,
                   dto.action,
                   dto.params,
-                  clientIp
+                  clientIp,
+                  String(actorUser?.role) === 'OWNER',
+                  correlationId
                 );
                 results.push(itemOutcome.result);
                 if (itemOutcome.exportRow) {
@@ -695,8 +700,14 @@ export class BulkService {
     targetUserId: string,
     action: BulkActionType,
     params?: ValidatedBulkActionDto['params'],
-    clientIp?: string
+    clientIp?: string,
+    /** From the database, not the token: the role may have changed since sign-in. */
+    actorIsOwner = false,
+    correlationId?: string
   ): Promise<{ result: BulkActionItemResult; exportRow?: Record<string, unknown> }> {
+    const failed = (code: string, message: string) => ({
+      result: { id: targetUserId, status: BulkItemStatus.FAILED, error: { code, message } },
+    });
     // 1. Fetch user scoped strictly to merchant (no cross-tenant oracle)
     const targetUser = await tx.user.findFirst({
       where: {
@@ -757,6 +768,14 @@ export class BulkService {
       };
     }
 
+    // Same rule as the single-user endpoints: only an OWNER may change an OWNER (BR-USR-05)
+    if (targetUser.role === 'OWNER' && !actorIsOwner && action !== BulkActionType.EXPORT_CSV) {
+      return failed(
+        'FORBIDDEN',
+        'Vượt quá hạn mức phân quyền: Bạn không có quyền thay đổi tài khoản của Chủ cửa hàng'
+      );
+    }
+
     // 3. Execute requested action
     switch (action) {
       case BulkActionType.ACTIVATE: {
@@ -768,6 +787,15 @@ export class BulkService {
               data: { id: targetUserId, status: 'active', note: 'ALREADY_ACTIVE' },
             },
           };
+        }
+
+        // Only SUSPENDED -> ACTIVE, as for one user (BR-USR-04). Activation must not skip
+        // email verification or reopen a deactivated account.
+        if ((targetUser.status || '').toLowerCase() !== 'suspended') {
+          return failed(
+            'INVALID_STATUS_TRANSITION',
+            'Chỉ có thể kích hoạt lại tài khoản đang ở trạng thái SUSPENDED'
+          );
         }
 
         await tx.user.update({
@@ -816,13 +844,21 @@ export class BulkService {
           };
         }
 
+        // Only ACTIVE -> SUSPENDED, as for one user (BR-USR-04)
+        if (!isActiveStatus(targetUser.status)) {
+          return failed(
+            'INVALID_STATUS_TRANSITION',
+            'Chỉ có thể tạm dừng tài khoản đang ở trạng thái ACTIVE'
+          );
+        }
+
         // Invariant: Cannot deactivate sole active owner
         if (targetUser.role === 'OWNER') {
           const activeOwnerCount = await tx.user.count({
             where: {
               merchant_id: merchantId,
               role: 'OWNER',
-              status: 'active',
+              status: { in: ['active', 'ACTIVE'] },
               id: { not: targetUserId },
             },
           });
@@ -846,10 +882,16 @@ export class BulkService {
           data: { status: 'suspended' },
         });
 
-        // Revoke active device sessions
-        await tx.deviceSession.deleteMany({
-          where: { user_id: targetUserId, merchant_id: merchantId },
-        });
+        // Revoke, not delete, so each session keeps who revoked it and why (BR-SESS)
+        await this.sessionService.revokeTargetUserSessions(
+          targetUserId,
+          merchantId,
+          actor.userId,
+          'BULK_DEACTIVATION',
+          correlationId || '',
+          clientIp,
+          tx
+        );
 
         await tx.auditLog.create({
           data: {
@@ -884,7 +926,7 @@ export class BulkService {
         const targetCarrierScopes = params?.carrier_account_scopes;
 
         // Enforce privilege ceiling
-        if (actor.role !== 'OWNER') {
+        if (!actorIsOwner) {
           if (targetStoreScopes && targetStoreScopes.length > 0) {
             const actorStores = new Set(actorStoreScopes || []);
             if (!actorStores.has('*')) {
