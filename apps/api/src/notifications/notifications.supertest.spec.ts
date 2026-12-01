@@ -2,7 +2,7 @@ import 'reflect-metadata';
 import { describeDatabaseTarget, createApiTestModule } from '../../test-support/test-module';
 import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomInt, randomUUID } from 'node:crypto';
 import { TestingModule } from '@nestjs/testing';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
@@ -523,6 +523,8 @@ test('FEAT-COM-09 Slice A API: list/count/read isolation, D1 live invite outbox,
     const inviteRes = await request(app.getHttpServer())
       .post('/api/v1/invitations')
       .set('Authorization', `Bearer ${owner1Token}`)
+      // The per-IP invitation limit is shared through Redis: do not inherit another run's count.
+      .set('X-Forwarded-For', `10.${randomInt(256)}.${randomInt(256)}.${randomInt(1, 255)}`)
       .send({
         email: `invited.${suffix}@shipde.vn`,
         role: RoleEnum.WAREHOUSE,

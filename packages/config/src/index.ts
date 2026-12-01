@@ -434,11 +434,10 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
     return values;
   };
 
-  // Each wait stays below the 60-second stale-job recovery window.
   const NOTIFICATION_EMAIL_BACKOFF_MS = parsePositiveIntListField(
     'NOTIFICATION_EMAIL_BACKOFF_MS',
     [1000, 5000, 30000],
-    30000
+    86400000
   );
   const NOTIFICATION_ESCALATION_HOURS = parsePositiveIntListField(
     'NOTIFICATION_ESCALATION_HOURS',

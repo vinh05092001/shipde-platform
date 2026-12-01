@@ -23,6 +23,11 @@ import { SmokeJobData } from '../queue/smoke.worker';
 import { NotificationJobData } from '../notifications/notifications.worker';
 import { NotificationProcessor } from '../notifications/notification.processor';
 
+// BullMQ 5 forbids ':' in custom jobId; keep full colon-delimited idempotencyKey in DB & job payload,
+// and use deterministic colon-free UUID + attempt generation for BullMQ jobId dedupe.
+const notificationJobId = (event: Pick<OutboxEvent, 'id' | 'attempts'>) =>
+  `notif-${event.id}-del-${event.attempts}`;
+
 @Injectable()
 export class OutboxDispatcher implements OnModuleInit, OnModuleDestroy {
   private queue: Queue<SmokeJobData> | null = null;
@@ -300,9 +305,7 @@ export class OutboxDispatcher implements OnModuleInit, OnModuleDestroy {
         if (claimResult.count === 0) continue;
 
         const payloadObj = event.payload as Record<string, unknown>;
-        // BullMQ 5 forbids ':' in custom jobId; keep full colon-delimited idempotencyKey in DB & job payload,
-        // and use deterministic colon-free UUID + attempt generation for BullMQ jobId dedupe.
-        const attemptJobId = `notif-${event.id}-del-${event.attempts}`;
+        const attemptJobId = notificationJobId(event);
         const traceCarrier: Record<string, string> = {};
         injectTraceContext(traceCarrier);
 
@@ -340,6 +343,11 @@ export class OutboxDispatcher implements OnModuleInit, OnModuleDestroy {
     return { dispatched, failed };
   }
 
+  /**
+   * Returns claimed notification events to PENDING, but only when their job is lost or finished.
+   * BullMQ renews the lock of a running job and requeues a crashed worker's job, so a job that is
+   * still queued or running keeps its outbox attempts however long it takes.
+   */
   async recoverStaleNotificationProcessing(
     olderThanMs = 60000
   ): Promise<{ recovered: number; failed: number }> {
@@ -355,6 +363,9 @@ export class OutboxDispatcher implements OnModuleInit, OnModuleDestroy {
     let recovered = 0;
     let failed = 0;
     for (const event of staleEvents) {
+      const jobState =
+        (await this.notificationQueue?.getJobState(notificationJobId(event))) ?? 'unknown';
+      if (!['completed', 'failed', 'unknown'].includes(jobState)) continue;
       const nextAttempts = event.attempts + 1;
       const isExhausted = nextAttempts >= 3;
       const updateResult = await this.prisma.outboxEvent.updateMany({

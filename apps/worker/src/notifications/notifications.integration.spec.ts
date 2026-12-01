@@ -12,7 +12,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { NotificationProcessor } from './notification.processor';
 import { OutboxDispatcher } from '../dispatcher/outbox.dispatcher';
-import { NotificationsWorker } from './notifications.worker';
+import { NotificationJobData, NotificationsWorker } from './notifications.worker';
 import {
   NOTIFICATION_EVENT,
   NOTIFICATION_QUEUE_NAME,
@@ -130,7 +130,7 @@ test('FEAT-COM-09 Slice A Worker Integration: D3/D4/D5/D6 processor, email state
     NOTIFICATION_EMAIL_PROVIDER_MODE: 'unconfigured',
     NOTIFICATION_EMAIL_LOOKUP_SUPPORTED: false,
     NOTIFICATION_EMAIL_MAX_ATTEMPTS: 2,
-    NOTIFICATION_EMAIL_BACKOFF_MS: [400],
+    NOTIFICATION_EMAIL_BACKOFF_MS: [90_000],
     NOTIFICATION_RETENTION_DAYS: 30,
   };
 
@@ -337,11 +337,79 @@ test('FEAT-COM-09 Slice A Worker Integration: D3/D4/D5/D6 processor, email state
     });
     const failStartedAt = Date.now();
     await processor.processEnvelope(envFailEmail, 'corr-w4');
-    assert.equal(controlledTransport.calls.length, 2);
+    assert.equal(controlledTransport.calls.length, 1, 'The retry must not run before its backoff');
+    const failedRow = await prisma.notificationChannelDelivery.findFirstOrThrow({
+      where: {
+        channel: NotificationChannelEnum.EMAIL,
+        state: NotificationDeliveryStateEnum.FAILED,
+        notification: { merchant_id: m2.id },
+      },
+    });
+    const autoRetryKey = buildDeliveryRetryOutboxKey({
+      merchantId: m2.id,
+      deliveryId: failedRow.id,
+      attempt: 2,
+    });
+    const autoRetry = () =>
+      prisma.outboxEvent.findUniqueOrThrow({ where: { idempotency_key: autoRetryKey } });
+    const scheduled = await autoRetry();
     assert.ok(
-      Date.now() - failStartedAt >= 390,
-      'A FAILED email must wait the configured backoff before its retry'
+      scheduled.scheduled_at.getTime() >= failStartedAt + 90_000,
+      'The stored retry must wait the configured backoff'
     );
+    const retryJobs: NotificationJobData[] = [];
+    const retryDispatcher = new OutboxDispatcher(config, prisma);
+    (retryDispatcher as any).notificationQueue = {
+      add: async (_name: string, data: NotificationJobData) => {
+        if (data.outboxId === scheduled.id) retryJobs.push(data);
+      },
+      getJobState: async () => 'unknown',
+    };
+    // Not due yet: a replayed event, the dispatcher and a recovery pass 60 seconds ahead all leave it alone.
+    await processor.processEnvelope(envFailEmail, 'corr-w4-replay');
+    await retryDispatcher.dispatchPendingNotifications(10);
+    await retryDispatcher.recoverStaleNotificationProcessing(-60_000);
+    assert.equal(controlledTransport.calls.length, 1);
+    assert.equal(retryJobs.length, 0);
+    assert.deepEqual(await autoRetry(), scheduled, 'Waiting must not use up outbox attempts');
+    // Due: one attempt, even when the job is delivered twice. It is the last one allowed.
+    await prisma.outboxEvent.update({
+      where: { id: scheduled.id },
+      data: { scheduled_at: new Date(Date.now() - 1000) },
+    });
+    await retryDispatcher.dispatchPendingNotifications(10);
+    assert.equal(retryJobs.length, 1);
+    // Both deliveries of the job read the FAILED row before either can claim it.
+    let readers = 0;
+    let releaseReaders = () => {};
+    const bothRead = new Promise<void>((resolve) => (releaseReaders = resolve));
+    const barrierPrisma = prisma.$extends({
+      query: {
+        notificationChannelDelivery: {
+          findFirst: async ({ args, query }) => {
+            const row = await query(args);
+            readers += 1;
+            if (readers === 2) releaseReaders();
+            // Bounded, so a missing second reader fails the assertion below instead of hanging.
+            await Promise.race([bothRead, new Promise((r) => setTimeout(r, 10_000).unref())]);
+            return row;
+          },
+        },
+      },
+    }) as unknown as PrismaService;
+    const retryWorker = new NotificationsWorker(
+      config,
+      prisma,
+      new NotificationProcessor(barrierPrisma, config, controlledTransport)
+    );
+    await Promise.all([retryWorker.handleJob(retryJobs[0]), retryWorker.handleJob(retryJobs[0])]);
+    assert.equal(readers, 2);
+    assert.deepEqual(
+      controlledTransport.calls.map((call) => call.submissionId),
+      [1, 2].map((attempt) => buildProviderSubmissionId(failedRow.notification_id, attempt))
+    );
+    assert.equal((await autoRetry()).status, OutboxStatusEnum.PUBLISHED);
+    await prisma.outboxEvent.delete({ where: { id: scheduled.id } });
     const dlRow = await prisma.notificationChannelDelivery.findFirst({
       where: {
         channel: NotificationChannelEnum.EMAIL,
@@ -354,6 +422,89 @@ test('FEAT-COM-09 Slice A Worker Integration: D3/D4/D5/D6 processor, email state
       where: { merchant_id: m2.id, action: 'NOTIFICATION_EMAIL_DEAD_LETTERED' },
     });
     assert.ok(dlAudit, 'DEAD_LETTER escalation must record immutable AuditLog');
+
+    // 4b. TEST-COM-09-10: recovery never takes attempts from a queued or running job, only from a lost one
+    const livePrefix = `com09-live-${suffix}`;
+    const liveQueue = new Queue(NOTIFICATION_QUEUE_NAME, {
+      prefix: livePrefix,
+      connection: redisCfg,
+    });
+    const sends: string[] = [];
+    let sendStarted = () => {};
+    let releaseSend = () => {};
+    const started = new Promise<void>((resolve) => (sendStarted = resolve));
+    const released = new Promise<void>((resolve) => (releaseSend = resolve));
+    const liveWorker = new NotificationsWorker(
+      config,
+      prisma,
+      new NotificationProcessor(prisma, config, {
+        send: async ({ submissionId }) => {
+          sends.push(submissionId);
+          sendStarted();
+          await released;
+          return { outcome: 'SENT', providerMessageId: `msg-${submissionId}` };
+        },
+      })
+    );
+    const liveEnvelope = buildFixtureNotificationEnvelope('EVT-COM-09-02', {
+      merchantId: m2.id,
+      sourceId: ca1,
+      carrierAccountId: ca1,
+      incidentId: 'inc-live-1',
+    });
+    const [liveRow, lostRow] = await Promise.all(
+      ['live', 'lost'].map((name) =>
+        prisma.outboxEvent.create({
+          data: {
+            event_type: NOTIFICATION_EVENT,
+            payload: liveEnvelope as object,
+            correlation_id: `corr-${name}-${suffix}`,
+            idempotency_key: `com09-${name}-${suffix}`,
+            // The lost row was claimed, but its job never reached Redis.
+            status: name === 'lost' ? OutboxStatusEnum.PROCESSING : OutboxStatusEnum.PENDING,
+          },
+        })
+      )
+    );
+    const liveDispatcher = new OutboxDispatcher(config, prisma);
+    (liveDispatcher as any).notificationQueue = liveQueue;
+    const readRow = (id: string) => prisma.outboxEvent.findUniqueOrThrow({ where: { id } });
+    const recoverAfterTwoMinutes = async (id: string) => {
+      await prisma.outboxEvent.update({
+        where: { id },
+        data: { scheduled_at: new Date(Date.now() - 120_000) },
+      });
+      await liveDispatcher.recoverStaleNotificationProcessing();
+      const row = await readRow(id);
+      return [row.status, row.attempts];
+    };
+    try {
+      await liveDispatcher.dispatchPendingNotifications(50);
+      const untouched = [OutboxStatusEnum.PROCESSING, 0];
+      assert.deepEqual(await recoverAfterTwoMinutes(liveRow.id), untouched, 'queued job');
+      await liveWorker.onModuleInit({ prefix: livePrefix });
+      await Promise.race([started, new Promise((r) => setTimeout(r, 10_000).unref())]);
+      assert.equal(sends.length, 1, 'The first send must be running');
+      assert.deepEqual(await recoverAfterTwoMinutes(liveRow.id), untouched, 'running job');
+      assert.deepEqual(await recoverAfterTwoMinutes(lostRow.id), [OutboxStatusEnum.PENDING, 1]);
+      releaseSend();
+      const liveDeadline = Date.now() + 10_000;
+      while (
+        (await readRow(liveRow.id)).status !== OutboxStatusEnum.PUBLISHED &&
+        Date.now() < liveDeadline
+      ) {
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      const published = await readRow(liveRow.id);
+      assert.deepEqual([published.status, published.attempts], [OutboxStatusEnum.PUBLISHED, 0]);
+      assert.equal(new Set(sends).size, sends.length, 'No submission may be sent twice');
+    } finally {
+      releaseSend();
+      await liveWorker.onModuleDestroy().catch(() => {});
+      await liveQueue.obliterate({ force: true }).catch(() => {});
+      await liveQueue.close().catch(() => {});
+      await prisma.outboxEvent.deleteMany({ where: { id: { in: [liveRow.id, lostRow.id] } } });
+    }
 
     // 5. TEST-COM-09-11: Resolution envelope marks matching active notice RESOLVED idempotently
     const resolveRes = await processor.processEnvelope(
