@@ -303,7 +303,13 @@ export class OutboxDispatcher implements OnModuleInit, OnModuleDestroy {
       const correlationId = normalizeCorrelationId(event.correlation_id);
       try {
         const claimResult = await this.prisma.outboxEvent.updateMany({
-          where: { id: event.id, status: OutboxStatusEnum.PENDING },
+          // Same attempt and still due: the row may have been rescheduled since it was selected.
+          where: {
+            id: event.id,
+            status: OutboxStatusEnum.PENDING,
+            attempts: event.attempts,
+            scheduled_at: { lte: now },
+          },
           data: { status: OutboxStatusEnum.PROCESSING, scheduled_at: new Date() },
         });
         if (claimResult.count === 0) continue;
@@ -329,19 +335,12 @@ export class OutboxDispatcher implements OnModuleInit, OnModuleDestroy {
         dispatched++;
       } catch (err: unknown) {
         failed++;
-        const errorMessage = sanitizeErrorMessage(err);
-        const nextAttempts = event.attempts + 1;
-        const isExhausted = nextAttempts >= 3;
-        await this.finishNotificationAttempt(
-          event,
-          { id: event.id, status: OutboxStatusEnum.PROCESSING, attempts: event.attempts },
-          {
-            status: isExhausted ? OutboxStatusEnum.FAILED : OutboxStatusEnum.PENDING,
-            attempts: nextAttempts,
-            last_error: errorMessage,
-            scheduled_at: new Date(Date.now() + Math.min(1000 * Math.pow(2, nextAttempts), 30000)),
-          }
-        );
+        // Redis may have accepted the job without confirming it. Keep this attempt: stale recovery
+        // looks the job up and charges the attempt only when the job is missing or finished.
+        await this.prisma.outboxEvent.updateMany({
+          where: { id: event.id, status: OutboxStatusEnum.PROCESSING, attempts: event.attempts },
+          data: { last_error: sanitizeErrorMessage(err) },
+        });
       }
     }
 
@@ -396,8 +395,14 @@ export class OutboxDispatcher implements OnModuleInit, OnModuleDestroy {
     let recovered = 0;
     let failed = 0;
     for (const event of staleEvents) {
-      const jobState =
-        (await this.notificationQueue?.getJobState(notificationJobId(event))) ?? 'unknown';
+      let jobState: string;
+      try {
+        jobState =
+          (await this.notificationQueue?.getJobState(notificationJobId(event))) ?? 'unknown';
+      } catch {
+        // A failed lookup proves nothing about the job; check again on a later pass.
+        continue;
+      }
       if (!['completed', 'failed', 'unknown'].includes(jobState)) continue;
       const nextAttempts = event.attempts + 1;
       const isExhausted = nextAttempts >= 3;
