@@ -116,7 +116,7 @@ export function terminalFailure(err: unknown, createdAt?: Date): ImportProcessin
   ) {
     return new ImportProcessingError(
       'STORAGE_OBJECT_MISSING',
-      'Không tìm thấy tệp đã tải lên, vui lòng tải lại'
+      'Không tìm thấy tệp đã tải lên, vui lòng liên hệ hỗ trợ'
     );
   }
   if (
@@ -126,13 +126,13 @@ export function terminalFailure(err: unknown, createdAt?: Date): ImportProcessin
   ) {
     return new ImportProcessingError(
       'PERSISTENCE_REJECTED',
-      'Không thể lưu kết quả kiểm tra, vui lòng tải lại tệp'
+      'Không thể lưu kết quả kiểm tra, vui lòng liên hệ hỗ trợ'
     );
   }
   if (createdAt && Date.now() - createdAt.getTime() > MAX_IMPORT_PROCESSING_MS) {
     return new ImportProcessingError(
       'PROCESSING_TIMEOUT',
-      'Quá thời gian xử lý tệp, vui lòng tải lại'
+      'Quá thời gian xử lý tệp, vui lòng liên hệ hỗ trợ'
     );
   }
   return null;

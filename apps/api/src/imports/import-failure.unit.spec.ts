@@ -15,18 +15,16 @@ test('COM-04-06: a missing stored object fails the import instead of leaving it 
   assert.equal(record.control_totals.error_code, 'STORAGE_OBJECT_MISSING');
 });
 
-test('COM-04-06: re-sending the file after a failure stages a new revision', async () => {
+test('COM-04-06: re-sending the same bytes after a failure returns that import (checksum identity)', async () => {
   const f = importsFixture();
-  const read = f.storage.getObject;
   f.storage.getObject = async () => {
     throw missing();
   };
   const first = await f.upload(csv(ROW));
-  assert.equal(first.record.status, 'FAILED');
-  f.storage.getObject = read;
-  const second = await f.upload(csv(ROW));
-  assert.notEqual(second.record.id, first.record.id);
-  assert.equal(second.record.status, 'STAGED');
+  const second = await f.upload(csv(ROW), { key: 'another-key' });
+  assert.equal(second.record.id, first.record.id);
+  assert.equal(second.record.status, 'FAILED');
+  assert.equal(f.imports.rows.length, 1);
 });
 
 test('COM-04-06: a transient failure is retried, but fails terminally past the age bound', async () => {
