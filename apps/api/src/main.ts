@@ -2,6 +2,7 @@ import * as path from 'path';
 import { NestFactory } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
+import { registerImportUploadParser } from './imports/import-body-parser';
 import {
   validateConfig,
   formatStructuredLog,
@@ -66,6 +67,7 @@ export async function bootstrap(): Promise<void> {
   });
 
   app.set('trust proxy', config.TRUST_PROXY_HOPS);
+  registerImportUploadParser(app, config);
 
   app.enableShutdownHooks();
 

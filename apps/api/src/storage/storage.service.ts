@@ -1,5 +1,11 @@
 import { Injectable, Inject, OnModuleDestroy } from '@nestjs/common';
-import { S3Client, HeadBucketCommand } from '@aws-sdk/client-s3';
+import {
+  S3Client,
+  HeadBucketCommand,
+  PutObjectCommand,
+  GetObjectCommand,
+  DeleteObjectCommand,
+} from '@aws-sdk/client-s3';
 import { AppConfig } from '@shipde/config';
 import { APP_CONFIG } from '../config.token';
 
@@ -54,6 +60,77 @@ export class StorageService implements OnModuleDestroy {
       return 'up';
     } catch {
       return 'down';
+    }
+  }
+
+  /**
+   * Puts an object into private S3 storage (FEAT-COM-04, ADR-005).
+   * Fails closed: an S3 error is thrown to the caller and never redirected to local disk.
+   */
+  async putObject(
+    key: string,
+    body: Buffer | Uint8Array | string,
+    contentType?: string
+  ): Promise<string> {
+    await this.getClient().send(
+      new PutObjectCommand({
+        Bucket: this.config.S3_BUCKET,
+        Key: key,
+        Body: body,
+        ContentType: contentType,
+      })
+    );
+    return `s3://${this.config.S3_BUCKET}/${key}`;
+  }
+
+  private parseStoragePath(storagePath: string): { bucket: string; key: string } {
+    const rest = storagePath.startsWith('s3://') ? storagePath.slice('s3://'.length) : '';
+    const idx = rest.indexOf('/');
+    if (idx <= 0) {
+      throw new Error('Unsupported storage path');
+    }
+    return { bucket: rest.slice(0, idx), key: rest.slice(idx + 1) };
+  }
+
+  /**
+   * Reads an object back from private storage (FEAT-COM-04 async processing).
+   * The durable import record references the storage path, so asynchronous workers can
+   * re-read the exact uploaded bytes without relying on in-memory buffers.
+   */
+  async getObject(storagePath: string): Promise<Buffer> {
+    const parsed = this.parseStoragePath(storagePath);
+    const res = await this.getClient().send(
+      new GetObjectCommand({ Bucket: parsed.bucket, Key: parsed.key })
+    );
+    if (!res.Body) {
+      throw new Error(`S3 GetObject returned empty body for key ${parsed.key}`);
+    }
+    return Buffer.from(await res.Body.transformToByteArray());
+  }
+
+  /**
+   * Best-effort compensating delete for storage objects written before a failed
+   * durable record commit, so unsuccessful ingestion never accumulates untracked
+   * storage objects. Returns true when nothing needed to be deleted or deletion succeeded.
+   */
+  async deleteObject(storagePath: string | null | undefined): Promise<boolean> {
+    if (!storagePath) {
+      return true;
+    }
+    try {
+      const parsed = this.parseStoragePath(storagePath);
+      await this.getClient().send(
+        new DeleteObjectCommand({ Bucket: parsed.bucket, Key: parsed.key })
+      );
+      return true;
+    } catch (err) {
+      // Best-effort compensation: log the leaked key for operational cleanup, never throw.
+      console.error(
+        `[StorageService] Failed to compensate-delete storage object ${storagePath}: ${
+          (err as Error)?.message || 'unknown error'
+        }`
+      );
+      return false;
     }
   }
 }

@@ -1,0 +1,172 @@
+const MAX_CSV_ROWS = 50_000;
+const MAX_CSV_FIELDS_PER_ROW = 10_000;
+const MAX_RETAINED_SURPLUS_COLUMNS = 10;
+
+/**
+ * Standard RFC-4180 CSV parser supporting quoted values, commas, and CRLF.
+ */
+export function parseCsv(csvText: string): { headers: string[]; rows: Record<string, string>[] } {
+  // Strip UTF-8 BOM if present
+  let text = csvText;
+  if (text.charCodeAt(0) === 0xfeff) {
+    text = text.slice(1);
+  }
+
+  const rawRows: string[][] = [];
+  const overflowedRowIndexes = new Set<number>();
+  let currentRow: string[] = [];
+  let currentField = '';
+  let insideQuotes = false;
+  let rowOverflowed = false;
+
+  const pushField = (value: string): void => {
+    if (currentRow.length < MAX_CSV_FIELDS_PER_ROW) {
+      currentRow.push(value);
+    } else {
+      rowOverflowed = true;
+    }
+  };
+
+  const finishRow = (): void => {
+    pushField(currentField.trim());
+    if (rawRows.length >= MAX_CSV_ROWS) {
+      throw new Error(`CSV contains too many rows (more than ${MAX_CSV_ROWS})`);
+    }
+    if (rowOverflowed) {
+      overflowedRowIndexes.add(rawRows.length);
+      rawRows.push(currentRow);
+    } else if (currentRow.some((f) => f.length > 0)) {
+      rawRows.push(currentRow);
+    }
+    currentRow = [];
+    currentField = '';
+    rowOverflowed = false;
+  };
+
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i];
+    const nextChar = text[i + 1];
+
+    if (insideQuotes) {
+      if (char === '"') {
+        if (nextChar === '"') {
+          // Escaped quote
+          currentField += '"';
+          i++; // Skip next quote
+        } else {
+          // Closing quote
+          insideQuotes = false;
+        }
+      } else {
+        currentField += char;
+      }
+    } else {
+      if (char === '"') {
+        insideQuotes = true;
+      } else if (char === ',') {
+        pushField(currentField.trim());
+        currentField = '';
+      } else if (char === '\r') {
+        if (nextChar === '\n') {
+          i++; // Consume \n
+        }
+        finishRow();
+      } else if (char === '\n') {
+        finishRow();
+      } else {
+        currentField += char;
+      }
+    }
+  }
+
+  if (insideQuotes) {
+    throw new Error('CSV contains an unterminated quoted field');
+  }
+  if (currentField.length > 0 || currentRow.length > 0) {
+    finishRow();
+  }
+
+  if (rawRows.length === 0) {
+    return { headers: [], rows: [] };
+  }
+
+  const headers = rawRows[0].map((h) => h.trim());
+  const rows: Record<string, string>[] = [];
+
+  for (let r = 1; r < rawRows.length; r++) {
+    const rowValues = rawRows[r];
+    const rowObj: Record<string, string> = {};
+    for (let c = 0; c < rowValues.length; c++) {
+      const value = rowValues[c] ?? '';
+      if (c < headers.length) {
+        const header = headers[c];
+        if (header) {
+          rowObj[header] = value;
+        } else {
+          // A populated cell under an empty header is a structural error, never dropped.
+          appendSurplusValue(rowObj, c, value);
+        }
+      } else if (value.length > 0) {
+        // Preserve surplus values beyond the header width so structurally malformed
+        // rows survive parsing and are reported instead of disappearing silently.
+        appendSurplusValue(rowObj, c, value);
+      }
+    }
+    if (overflowedRowIndexes.has(r)) {
+      rowObj['__extra_overflow'] = '1';
+    }
+    // Only keep rows that have at least one non-empty value (surplus included)
+    if (Object.values(rowObj).some((v) => v.length > 0)) {
+      rows.push(rowObj);
+    }
+  }
+
+  return { headers, rows };
+}
+
+/**
+ * Standard RFC-4180 CSV serializer
+ */
+export function generateCsv(headers: string[], rows: Record<string, string>[]): string {
+  const escapeCell = (cell: string | undefined | null): string => {
+    const str = cell === null || cell === undefined ? '' : String(cell);
+    if (str.includes(',') || str.includes('"') || str.includes('\n') || str.includes('\r')) {
+      return `"${str.replace(/"/g, '""')}"`;
+    }
+    return str;
+  };
+
+  const lines: string[] = [];
+  lines.push(headers.map(escapeCell).join(','));
+  for (const row of rows) {
+    lines.push(headers.map((h) => escapeCell(row[h])).join(','));
+  }
+  return lines.join('\r\n');
+}
+/** Neutralizes spreadsheet formula prefixes in untrusted report cells (CSV injection). */
+export function spreadsheetSafe(value: unknown): string {
+  const str = value === null || value === undefined ? '' : String(value);
+  return /^[-=+@\t\r]/.test(str) ? `'${str}` : str;
+}
+
+export function columnIndexToLetters(idx: number): string {
+  let letters = '';
+  let temp = idx;
+  while (temp >= 0) {
+    letters = String.fromCharCode((temp % 26) + 65) + letters;
+    temp = Math.floor(temp / 26) - 1;
+  }
+  return letters;
+}
+
+function appendSurplusValue(rowObj: Record<string, string>, colIndex: number, value: string): void {
+  if (!value) return;
+  const retained = Object.keys(rowObj).filter(
+    (k) => k.startsWith('__extra_') && k !== '__extra_overflow'
+  ).length;
+  if (retained < MAX_RETAINED_SURPLUS_COLUMNS) {
+    rowObj[`__extra_${colIndex}`] = value;
+  } else if (!rowObj['__extra_overflow']) {
+    rowObj['__extra_overflow'] = '1';
+  }
+}
