@@ -19,10 +19,11 @@ import {
   buildDeliveryRetryOutboxKey,
   buildNotificationOutboxKey,
   buildProviderSubmissionId,
+  evaluateRecipientSchedule,
 } from '@shipde/contracts';
 import { OutboxStatusEnum } from '@prisma/client';
 import { Queue } from 'bullmq';
-import { AppConfig } from '@shipde/config';
+import { AppConfig, resolveNotificationDeliveryConfig } from '@shipde/config';
 import {
   ControlledNotificationEmailTransport,
   buildFixtureNotificationEnvelope,
@@ -1325,6 +1326,96 @@ test('FEAT-COM-09 Slice A Worker Integration: D3/D4/D5/D6 processor, email state
         sameRows[0].digest_count,
         1,
         'Concurrent replay of one outbox event counts once'
+      );
+
+      // TEST-COM-09-11: a fake clock drives the governed schedule, as the future D1 producers will.
+      // Fixture producer evidence only: nothing in this feature emits these events live.
+      const scheduleAt = (timezone: string, now: string, eventAgeHours?: number) =>
+        evaluateRecipientSchedule({
+          ...resolveNotificationDeliveryConfig(config),
+          timezone,
+          now: new Date(now),
+          eventAgeHours,
+        });
+      // Digest hour 8 in the recipient's timezone (UTC+7 here): 00:59Z is 07:59 local, 01:00Z is 08:00.
+      let clockRevision = 10;
+      for (const day of ['2026-12-10', '2026-12-11']) {
+        assert.equal(scheduleAt(acctM2.timezone, `${day}T00:59:00Z`).digestDue, false);
+        const due = scheduleAt(acctM2.timezone, `${day}T01:00:00Z`);
+        assert.deepEqual([due.digestDue, due.localDate], [true, day]);
+        clockRevision += 1;
+        const envelope = buildFixtureNotificationEnvelope('EVT-COM-09-10', {
+          merchantId: m2.id,
+          digestWindow: due.localDate,
+          queueRevision: clockRevision,
+        });
+        const outboxId = `outbox-clock-${due.localDate}-${suffix}`;
+        await processor.processEnvelope(envelope, 'corr-clock', new Date(), outboxId);
+        await processor.processEnvelope(envelope, 'corr-clock-replay', new Date(), outboxId);
+      }
+      for (const day of ['2026-12-10', '2026-12-11']) {
+        assert.deepEqual(
+          (await digestGroupRow(day)).map((row) => row.digest_count),
+          [1],
+          `${day} must have its own digest notice, counted once`
+        );
+      }
+
+      // Escalation tiers 4/12/24 hours: each boundary adds one notice, a replay adds none.
+      const overdueShipment = `shp-tier-${suffix}`;
+      const tierRows = () =>
+        prisma.notification.findMany({
+          where: {
+            merchant_id: m1.id,
+            recipient_user_id: whUserA.id,
+            event_type: 'EVT-COM-09-06',
+            source_id: overdueShipment,
+          },
+          orderBy: { group_key: 'asc' },
+        });
+      for (const [age, tier] of [
+        [3.99, null],
+        [4, 1],
+        [11.99, 1],
+        [12, 2],
+      ] as const) {
+        const due = scheduleAt(whUserA.timezone, '2026-12-10T01:00:00Z', age);
+        assert.equal(due.escalationTier, tier, `${age} hours`);
+        if (due.escalationTier === null) continue;
+        const envelope = buildFixtureNotificationEnvelope('EVT-COM-09-06', {
+          merchantId: m1.id,
+          sourceId: overdueShipment,
+          warehouseId: whA,
+        });
+        (envelope.payload as any).overdue_tier = due.escalationTier;
+        await processor.processEnvelope(envelope, `corr-tier-${age}`);
+      }
+      assert.deepEqual(
+        (await tierRows()).map((row) => row.group_key),
+        [`${overdueShipment}:1`, `${overdueShipment}:2`]
+      );
+      // Reading resolves nothing; a resolution closes only the tier it targets.
+      await prisma.notification.updateMany({
+        where: { merchant_id: m1.id, source_id: overdueShipment },
+        data: { read_at: new Date() },
+      });
+      await processor.processEnvelope(
+        {
+          ...buildFixtureNotificationEnvelope('EVT-COM-09-06', {
+            merchantId: m1.id,
+            sourceId: overdueShipment,
+            warehouseId: whA,
+          }),
+          is_resolution: true,
+          target_group_key: `${overdueShipment}:1`,
+          resolution_id: `res-${overdueShipment}`,
+          payload: {},
+        },
+        'corr-tier-resolve'
+      );
+      assert.deepEqual(
+        (await tierRows()).map((row) => row.status),
+        [NotificationStatusEnum.RESOLVED, NotificationStatusEnum.ACTIVE]
       );
 
       // Cross-midnight replay for EVT-COM-09-08 with digest_window: null must stay 1 row & digest_count=1.
