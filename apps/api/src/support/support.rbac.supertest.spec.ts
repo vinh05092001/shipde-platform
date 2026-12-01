@@ -9,7 +9,6 @@ import { APP_CONFIG } from '../config.token';
 import { signAccessToken } from '../auth/token.util';
 import { PrismaService } from '../prisma/prisma.service';
 import { RbacService } from '../rbac/rbac.service';
-import { SupportCreateService } from './support.create.service';
 import { SupportModule } from './support.module';
 
 describe('Shop support requests', () => {
@@ -88,7 +87,13 @@ describe('Shop support requests', () => {
     });
     const get = (path: string) =>
       request(app.getHttpServer()).get(path).set('Authorization', `Bearer ${token}`);
-    return { merchantId, userId, sessionId, get };
+    const post = (body: object, key: string) =>
+      request(app.getHttpServer())
+        .post(route)
+        .set('Authorization', `Bearer ${token}`)
+        .set('Idempotency-Key', key)
+        .send(body);
+    return { merchantId, userId, sessionId, get, post };
   }
 
   it('AC-SUP-01: a persisted order ticket is immediately readable by its shop', async () => {
@@ -112,14 +117,18 @@ describe('Shop support requests', () => {
       context_id: order.id,
     };
     const key = randomUUID();
-    // Exercise the persistence command until the public create consent contract is decided.
-    const submit = () => app.get(SupportCreateService).create(shop, body, key, randomUUID());
-    const [first, retry] = await Promise.all([submit(), submit()]);
-    assert.deepEqual(retry, first);
+    // Concurrent POSTs with one key: both 201 with the same ticket, and only one row persisted.
+    const [first, retry] = await Promise.all([shop.post(body, key), shop.post(body, key)]);
+    assert.deepEqual([first.status, retry.status], [201, 201]);
+    assert.deepEqual(retry.body, first.body);
+    // AC-SUP-03: the same key with a changed body is refused.
+    const changed = await shop.post({ ...body, subject: 'Another question' }, key).expect(409);
+    assert.equal(changed.body.error.code, 'IDEMPOTENCY_CONFLICT');
+    assert.ok(changed.body.meta.correlation_id);
     const list = await shop.get(route).expect(200);
     assert.equal(list.body.data.length, 1);
     const id = list.body.data[0].id;
-    assert.deepEqual(first, { data: { id } });
+    assert.deepEqual(first.body, { data: { id } });
     const row = await db.supportRequest.findFirstOrThrow({
       where: { id, merchant_id: shop.merchantId },
     });
@@ -132,6 +141,12 @@ describe('Shop support requests', () => {
     await other.get(route).expect(200, { data: [] });
     const denied = await other.get(`${route}/${id}`).expect(404);
     assert.equal(denied.body.error.code, 'RESOURCE_NOT_FOUND');
+    assert.ok(denied.body.meta.correlation_id);
+    // AC-SUP-02: another shop's order and a malformed body are refused over HTTP with no ticket.
+    const foreign = await other.post(body, randomUUID()).expect(400);
+    assert.equal(foreign.body.error.code, 'INVALID_CONTEXT_ENTITY');
+    await other.post({ subject: 'x' }, randomUUID()).expect(400);
+    assert.equal(await db.supportRequest.count({ where: { merchant_id: other.merchantId } }), 0);
   });
 
   it('AC-SUP-06: reads require an active session and the live support capability', async () => {

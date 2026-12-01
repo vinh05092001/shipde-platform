@@ -22,7 +22,7 @@ Planning assessment: 2026-10-31. On 2026-10-31, the product owner (operator) APP
 
 ## Current A1 author handoff (2026-12-02)
 
-Operator assignment supersedes the historical planning handoff below. CODEX writes A1 in `.worktrees/sup01`, Claude reviews and commits. HEAD and local `origin/main` both resolve to `5d10b8ca67b0a2153b00489ed8e1a3741138ee75`.
+Operator assignment supersedes the historical planning handoff below. Codex (codex-2) wrote A1 in `.worktrees/sup01`. Claude finished it after that workspace ran out of credits, and Codex reviews. The branch is rebased on `origin/main` `daf651a9`.
 
 | A1 acceptance | Boundary and evidence |
 |---|---|
@@ -54,9 +54,11 @@ From `apps/api`, run `pnpm exec tsx --test src/support/support.create.unit.spec.
 | AC-SUP-02/03/10 | From apps/api, `pnpm.cmd exec tsx --test src/support/support.create.unit.spec.ts` failed all three named tests before SupportCreateService existed, each with ERR_MODULE_NOT_FOUND. |
 | AC-SUP-05 | From apps/api, `pnpm.cmd exec tsx --test src/support/support.read.unit.spec.ts` failed the named test with ERR_MODULE_NOT_FOUND before SupportReadService existed. |
 | Unit GREEN | `pnpm.cmd exec tsx --test src/support/support.create.unit.spec.ts src/support/support.read.unit.spec.ts` passed 4/4. Replay and rollback use a transaction double. Concurrent database transactions require integration verification. |
-| HTTP / database | `apps/api/src/support/support.rbac.supertest.spec.ts:91` covers concurrent persistence commands followed by actual HTTP reads, tenant isolation, live RBAC and revoked sessions. Supertest and migration execution were excluded by the operator. |
-| Generated client | `pnpm.cmd contract:generate` and `pnpm.cmd contract:check` passed for the read endpoints. API tsc reports five TS2339 errors for the two new delegates because the installed Prisma client predates this migration. Prisma client generation is outside the permitted commands. |
-| Static checks | API ESLint and Prettier on the changed TypeScript files, `git diff --check`, `python docs/product-spec/scripts/validate_docs.py` and strict Work Item/register validation pass. No database, Docker or supertest commands ran. |
+| Controller POST | `support.controller.unit.spec.ts` failed before the POST handler existed and passes after. Support unit specs pass 5/5. |
+| HTTP / database (private PostgreSQL 16.8 and Redis 7.4.2, migrations applied) | `support.rbac.supertest.spec.ts` passes 2/2. Two concurrent POSTs with one key both return 201 with the same ID, and one row is persisted. The same key with a changed body returns 409 `IDEMPOTENCY_CONFLICT`. Another shop's order context returns 400 `INVALID_CONTEXT_ENTITY`, and a malformed body returns 400, with no ticket. Reads are tenant-isolated, and live RBAC and revoked sessions are enforced. |
+| Error envelope | Route errors carry `meta.correlation_id` (`SupportExceptionFilter`). RED: with the old `CanonicalExceptionFilter` the Supertest failed 1/2 on the missing `meta`. |
+| Generated client | `contract:generate` and `contract:check` pass, covering the create route. API `tsc` is clean after `prisma generate`. |
+| Static checks | API ESLint and Prettier on the changed files, `git diff --check`, `validate_docs.py` and strict Work Item/register validation pass. Full isolated `pnpm ai:check` runs before publication. |
 
 ## Business outcome
 

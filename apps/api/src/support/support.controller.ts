@@ -12,12 +12,12 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { normalizeCorrelationId } from '@shipde/config';
-import { CanonicalExceptionFilter } from '../auth/canonical-exception.filter';
 import { CanonicalApiException } from '../auth/auth.service';
 import { RbacSeedGuard } from '../rbac/rbac.guard';
 import { RbacService } from '../rbac/rbac.service';
 import { SessionGuard } from '../session/session.guard';
 import { SupportCreateService } from './support.create.service';
+import { SupportExceptionFilter } from './support-exception.filter';
 import { supportListQuery } from './support.query';
 import { SupportReadService } from './support.read.service';
 
@@ -30,7 +30,7 @@ type ShopSession = {
 
 @Controller('api/v1/support/requests')
 @UseGuards(SessionGuard, RbacSeedGuard)
-@UseFilters(CanonicalExceptionFilter)
+@UseFilters(SupportExceptionFilter)
 export class SupportController {
   constructor(
     @Inject(RbacService) private readonly rbac: RbacService,
