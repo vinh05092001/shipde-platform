@@ -201,9 +201,9 @@ export const SettingsWorkspace: React.FC<Props> = ({
               },
               {
                 id: 'notifications',
-                label: 'Cấu Hình Cảnh Báo',
+                label: 'Thông báo',
                 icon: Bell,
-                desc: 'Ma trận thông báo & PII',
+                desc: 'Trung tâm và cách nhận',
               },
               {
                 id: 'security',
