@@ -1,0 +1,180 @@
+import { Injectable, Inject, HttpStatus } from '@nestjs/common';
+import { createHash, randomUUID } from 'node:crypto';
+import type { Prisma } from '@prisma/client';
+import type { AppConfig } from '@shipde/config';
+import type { FormattedAttachment } from '@shipde/contracts';
+import { PrismaService } from '../prisma/prisma.service';
+import { StorageService } from '../storage/storage.service';
+import { RbacService } from '../rbac/rbac.service';
+import type { ActorContext } from '../rbac/rbac.dto';
+import { CanonicalApiException } from '../auth/auth.service';
+import { APP_CONFIG } from '../config.token';
+import { type UploadAttachmentDto, sanitizeFileName, getFileExtension } from './attachments.dto';
+import { maskAttachmentAuditObject, writeUploadAudit } from './upload-audit';
+import { returnScopes, resolveReturnScope } from './return-scope';
+import { formatAttachment } from './upload-result';
+import {
+  requestIdentity,
+  existingReceipt,
+  reserveUpload,
+  saveReceipt,
+  recordFailure,
+  claimRollback,
+  uploadFailed,
+  storageUnavailable,
+} from './upload-request.store';
+
+@Injectable()
+export class AttachmentsService {
+  constructor(
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Inject(StorageService) private readonly storage: StorageService,
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
+    @Inject(RbacService) private readonly rbacService: RbacService
+  ) {}
+
+  async uploadAttachment(
+    actor: ActorContext,
+    dto: UploadAttachmentDto,
+    buffer: Buffer,
+    ipAddress: string,
+    correlationId: string,
+    key?: string
+  ): Promise<FormattedAttachment> {
+    const scopes = await returnScopes(this.prisma, this.rbacService, actor);
+    const identity = requestIdentity(dto, key);
+    const cached = await existingReceipt(this.prisma, actor.merchantId, identity);
+    const scope = await resolveReturnScope(this.prisma, actor, dto, scopes);
+    const authorizeReplay = (cached: FormattedAttachment) => {
+      if (cached.warehouse_id !== scope.warehouse_id || cached.branch_id !== scope.branch_id)
+        throw new CanonicalApiException(403, 'SCOPE_FORBIDDEN', 'Phạm vi bằng chứng đã thay đổi.');
+      return cached;
+    };
+    if (cached) return authorizeReplay(cached);
+    const computedSha256 = createHash('sha256').update(buffer).digest('hex');
+
+    if (dto.checksum_sha256 && dto.checksum_sha256.trim().toLowerCase() !== computedSha256) {
+      throw new CanonicalApiException(
+        HttpStatus.BAD_REQUEST,
+        'CHECKSUM_MISMATCH',
+        `Mã kiểm tra SHA-256 không khớp. Nhận được: ${dto.checksum_sha256.trim().toLowerCase()}, Tính toán: ${computedSha256}.`,
+        false,
+        'Kiểm tra lại tệp tin gốc và mã SHA-256 trước khi tải lại.'
+      );
+    }
+
+    const attachmentId = randomUUID();
+    const sanitizedName = sanitizeFileName(dto.file_name);
+    // Opaque object name (checksum prefix + extension only): user-controlled
+    // filenames must never appear in storage keys, S3 metadata or audit values.
+    const opaqueName = `${computedSha256.slice(0, 16)}${getFileExtension(dto.file_name)}`;
+    const storageKey = `merchants/${actor.merchantId}/attachments/${attachmentId}/${opaqueName}`;
+    const storageBucket = this.config.S3_BUCKET;
+
+    const intent = await reserveUpload(
+      this.prisma,
+      {
+        merchant_id: actor.merchantId,
+        storage_key: storageKey,
+        storage_bucket: storageBucket,
+        reason: 'UPLOAD_ROLLBACK',
+        status: 'PENDING',
+        correlation_id: correlationId?.slice(0, 128) || null,
+      },
+      identity
+    ).catch((err) => {
+      if (err instanceof CanonicalApiException) throw err;
+      throw new CanonicalApiException(
+        500,
+        'UPLOAD_FAILED',
+        'Không thể khởi tạo phiên lưu trữ tệp đính kèm. Vui lòng thử lại.',
+        true
+      );
+    });
+    if ('cached' in intent) return authorizeReplay(intent.cached);
+    try {
+      await this.storage.putObject(storageKey, buffer, dto.mime_type.toLowerCase());
+    } catch {
+      await recordFailure(
+        this.prisma,
+        actor.merchantId,
+        intent.id,
+        'ORPHANED',
+        'STORAGE_UNAVAILABLE'
+      ).catch(() => {});
+      throw storageUnavailable();
+    }
+
+    const retentionDays = dto.retention_days ?? this.config.ATTACHMENT_DEFAULT_RETENTION_DAYS;
+    const expiresAt = new Date(Date.now() + retentionDays * 24 * 60 * 60 * 1000);
+
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const created = await tx.attachment.create({
+          data: {
+            id: attachmentId,
+            merchant_id: actor.merchantId,
+            file_name: sanitizedName,
+            file_size: BigInt(buffer.length),
+            mime_type: dto.mime_type.toLowerCase(),
+            checksum_sha256: computedSha256,
+            storage_key: storageKey,
+            storage_bucket: storageBucket,
+            entity_type: 'RETURN',
+            entity_id: dto.entity_id.trim(),
+            ...scope,
+            uploaded_by: actor.userId || 'system',
+            status: 'ACTIVE',
+            retention_days: retentionDays,
+            expires_at: expiresAt,
+            metadata: {
+              ...(dto.metadata ? maskAttachmentAuditObject(dto.metadata) : {}),
+
+              scan_status: 'HEURISTIC_PASSED',
+              scan_clearance: false,
+              scanned_at: new Date().toISOString(),
+              scanner: 'shipde-content-gate',
+              scan_note: 'Heuristic content gate passed; awaiting trusted antivirus clearance.',
+            } as Prisma.InputJsonObject,
+          },
+        });
+
+        await writeUploadAudit(tx, actor, created, ipAddress, correlationId);
+
+        const finalized = await tx.attachmentOrphanCleanup.updateMany({
+          where: { id: intent.id, merchant_id: actor.merchantId, status: 'PENDING' },
+          data: { status: 'DONE' },
+        });
+        if (finalized.count === 0) {
+          throw new CanonicalApiException(
+            HttpStatus.CONFLICT,
+            'UPLOAD_EXPIRED',
+            'Phiên tải lên đã hết hạn và đang được thu hồi dọn dẹp. Vui lòng tải lại tệp tin.',
+            true
+          );
+        }
+
+        const result = formatAttachment(created);
+        if (identity) await saveReceipt(tx, actor.merchantId, intent.id, result);
+        return result;
+      });
+    } catch (err) {
+      if (err instanceof CanonicalApiException && err.code === 'UPLOAD_EXPIRED') throw err;
+      // Never delete bytes the commit may already own; a keyed caller gets its stored result.
+      if (!(await claimRollback(this.prisma, actor.merchantId, intent.id))) {
+        const committed = await existingReceipt(this.prisma, actor.merchantId, identity);
+        if (committed) return authorizeReplay(committed);
+        throw uploadFailed();
+      }
+      const status = await this.storage.deleteObject(storageKey).then(
+        () => 'DONE',
+        () => 'ORPHANED'
+      );
+      await recordFailure(this.prisma, actor.merchantId, intent.id, status, 'UPLOAD_FAILED').catch(
+        () => {}
+      );
+      if (err instanceof CanonicalApiException) throw err;
+      throw uploadFailed();
+    }
+  }
+}
