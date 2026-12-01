@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { isAlive, quoteWindowsArg, runWithTimeout } from './proc.mjs';
+import { createSandboxBreaker, SANDBOX_LOOP } from './sandbox-breaker.mjs';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'factory-proc-'));
 const log = (name) => path.join(dir, `${name}.log`);
@@ -19,6 +20,66 @@ const spawnGrandchild = (pidFile, thenExit) =>
     'g.unref();',
     thenExit ? 'process.exit(0);' : 'setTimeout(()=>{},120000);',
   ].join('');
+
+function handshakeFailure(id, status = 'failed') {
+  return `${JSON.stringify({
+    type: 'item.completed',
+    item: {
+      type: 'command_execution',
+      id,
+      status,
+      aggregated_output: 'CreateProcess Rejected: runner handshake task failed',
+    },
+  })}\n`;
+}
+
+test('sandbox breaker requires two distinct failed Codex commands', () => {
+  const feed = createSandboxBreaker();
+  assert.equal(feed('runner handshake task failed\n'), false);
+  assert.equal(feed(handshakeFailure('successful', 'completed')), false);
+  assert.equal(feed(handshakeFailure('first')), false);
+  assert.equal(feed(handshakeFailure('first')), false);
+  assert.equal(feed(handshakeFailure('second')), true);
+});
+
+test('sandbox breaker handles split and oversized JSONL records', () => {
+  const feed = createSandboxBreaker();
+  const first = handshakeFailure('first');
+  assert.equal(feed(first.slice(0, 80)), false);
+  assert.equal(feed(first.slice(80)), false);
+  assert.equal(feed('x'.repeat(128 * 1024)), false);
+  assert.equal(feed(handshakeFailure('ignored trailing fragment')), false);
+  assert.equal(feed(handshakeFailure('second')), true);
+});
+
+test(
+  'Windows sandbox breaker keeps the job host alive until the whole job is empty',
+  {
+    skip: process.platform !== 'win32',
+  },
+  async () => {
+    const pidFile = path.join(dir, 'breaker-child.pid');
+    const events = handshakeFailure('first') + handshakeFailure('second');
+    const result = await runWithTimeout(
+      node,
+      ['-e', spawnGrandchild(pidFile, false) + `process.stdout.write(${JSON.stringify(events)});`],
+      {
+        cwd: dir,
+        env: process.env,
+        timeoutMs: 90_000,
+        logFile: log('breaker'),
+        circuitBreaker: createSandboxBreaker(),
+      }
+    );
+    assert.equal(result.error, SANDBOX_LOOP);
+    assert.equal(result.circuitBreakerTripped, true);
+    assert.equal(result.stoppedVerified, true);
+    assert.equal(result.receipt.activeAfter, 0);
+    assert.equal(result.exitCode, 124);
+    assert.equal(result.timedOut, false);
+    assert.equal(isAlive(Number(fs.readFileSync(pidFile, 'utf8'))), false);
+  }
+);
 
 test('exit code and output are captured', async () => {
   const r = await runWithTimeout(node, ['-e', 'console.log(\'a "quoted" arg\'); process.exit(3)'], {
