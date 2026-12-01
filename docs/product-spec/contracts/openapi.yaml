@@ -1601,6 +1601,60 @@ paths:
           $ref: '#/components/responses/Error'
         '404':
           $ref: '#/components/responses/Error'
+  /branches/{id}/activity:
+    get:
+      tags: [Organization]
+      operationId: listBranchActivity
+      summary: Read the recorded history of a current branch (FEAT-COM-07)
+      description: Requires live branch-read permission, current branch scope and audit:view on every page.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
+        - name: cursor
+          in: query
+          description: Exclusive continuation for the same merchant and branch, ordered by recorded time and ID descending.
+          schema: { type: string, maxLength: 256 }
+      responses:
+        '200':
+          description: Page of committed branch activity with the current request correlation in metadata.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BranchActivityResponse' }
+        '400':
+          description: Invalid limit or continuation. Restart at the first page.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example:
+                error: { code: VALIDATION_ERROR, message: Tham số phân trang không hợp lệ, retryable: false }
+                meta: { correlation_id: read-request-123 }
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          description: Current grants or branch scope deny this read.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example:
+                error: { code: FORBIDDEN, message: Bạn không có quyền xem lịch sử chi nhánh, retryable: false }
+                meta: { correlation_id: read-request-123 }
+        '404':
+          description: Branch unavailable in the session merchant.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example:
+                error: { code: BRANCH_NOT_FOUND, message: Không tìm thấy thông tin chi nhánh, retryable: false }
+                meta: { correlation_id: read-request-123 }
+        '503':
+          $ref: '#/components/responses/Error'
   /branches/{id}/activate:
     post:
       tags: [Organization]
@@ -3205,6 +3259,70 @@ components:
         status:
           type: string
           enum: [ACTIVE, INACTIVE]
+    BranchActivityState:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        status: { type: string, enum: [ACTIVE, INACTIVE] }
+        is_default: { type: boolean }
+    BranchActivityItem:
+      type: object
+      additionalProperties: false
+      required: [id, action, actor_id, occurred_at, correlation_id, before, after, change, protected_changes]
+      properties:
+        id: { type: string, format: uuid }
+        action:
+          type: string
+          enum: [BRANCH_CREATED, BRANCH_UPDATED, BRANCH_ACTIVATED, BRANCH_DEACTIVATED]
+        actor_id:
+          type: [string, 'null']
+          format: uuid
+          description: Opaque recorded actor ID. Null means unavailable.
+        occurred_at: { type: string, format: date-time, description: Recorded UTC event time. }
+        correlation_id:
+          type: [string, 'null']
+          description: Validated ID from the originating event. Null means unavailable.
+        before:
+          description: Null for creation or when no prior values can be disclosed.
+          oneOf:
+            - $ref: '#/components/schemas/BranchActivityState'
+            - type: 'null'
+        after:
+          description: Null when no resulting values can be disclosed.
+          oneOf:
+            - $ref: '#/components/schemas/BranchActivityState'
+            - type: 'null'
+        change:
+          type: string
+          enum: [created, recorded, partial, protected, unavailable, unchanged]
+          description: Partial indicates malformed evidence alongside a validated field. Protected indicates an action-only summary. Unchanged means equal recorded values.
+        protected_changes:
+          type: boolean
+          description: The recorded field set includes fields outside the public projection.
+    BranchActivityResponse:
+      type: object
+      additionalProperties: false
+      required: [success, data, meta]
+      properties:
+        success: { type: boolean, const: true }
+        data:
+          type: object
+          additionalProperties: false
+          required: [items, next_cursor]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/BranchActivityItem' }
+            next_cursor:
+              type: [string, 'null']
+              description: Null on the final or empty page.
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id]
+          properties:
+            correlation_id: { type: string, description: Correlation ID of this GET. }
     BranchResponse:
       type: object
       required:

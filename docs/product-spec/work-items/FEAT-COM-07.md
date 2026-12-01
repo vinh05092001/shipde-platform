@@ -6,18 +6,18 @@
 |---|---|
 | Work Item ID | `FEAT-COM-07` |
 | Feature ID | `FEAT-COM-07` |
-| Status | `BACKLOG` |
+| Status | `IN_PROGRESS` |
 | Delivery order | 26, S01, Shared platform |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Proposed first consumer uses merged `FEAT-AUTH-06`, `FEAT-RBAC-01`, `FEAT-RBAC-02` and `FEAT-ORG-02`. |
 | Assigned author | `CODEX` |
 | Difficulty | `L4` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. History can expose another tenant's operations, an employee's identity or sensitive values that have since been removed from the record. |
-| Allowed paths | Planning only: `docs/product-spec/work-items/FEAT-COM-07.md` and its row in `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`. Conditional implementation paths are listed below. |
+| Allowed paths | A1 API, tests and contracts listed under Author boundary and scope, this Work Item and its delivery register row. |
 | Reviewer | Claude, independent plan review and fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-com-07-activity-timeline` |
-| Planning checkout | `.worktrees/plan-com07`, branch `plan/feat-com-07`. HEAD and local `origin/main` both at `5d10b8ca67b0a2153b00489ed8e1a3741138ee75`. The implementation branch above is proposed. |
-| Pull Request | Pending product decisions and Claude review. Proposed title `[FEAT-COM-07] Show scoped change history on a business record`. |
+| Branch | `feat/feat-com-07-a1` |
+| Implementation checkout | `.worktrees/com07-a1` on plan `f118a61a7339390d938bca457a3d380db774ed51`, stacked on main `daf651a95565ec0a0b5dae24e87acc44b42473df`. |
+| Pull Request | Pending. Proposed title `[FEAT-COM-07] Show scoped change history on a business record`. |
 
 ## Business outcome
 
@@ -50,7 +50,7 @@ D1–D3 were adopted by the controller on 2026-12-02 under the Operator's standi
 2. **D2 — Audience and disclosure. DECIDED 2026-12-02 by the controller (Claude) under the Operator's standing authorization: the recommendation below is adopted; the Operator may override.** The matrix defines resource-view and immutable-log grants independently. Options are (a) a curated history for current resource readers or (b) that history only for readers also granted immutable audit access. Recommend (b) for branches. Require existing branch-read authorization, branch scope and `audit:view` together. Recommend an opaque recorded actor ID and a typed diff of `status` and `is_default`; give an action-only summary when other fields change. Alternative disclosure requires a product-approved audience and field list. No source gives permission to publish arbitrary snapshots or look up employee contact details.
 3. **D3 — Incomplete historical evidence. DECIDED 2026-12-02 by the controller (Claude) under the Operator's standing authorization: the recommendation below is adopted; the Operator may override.** The catalog requires a correlation ID and DBML requires it on an event. Existing AuditLog permits missing actor and reason and lacks a correlation column. Options are to show legacy entries with explicitly unavailable evidence, or limit the visible window to entries with complete evidence and disclose the coverage limit. Recommend the former. Distinguish create/no prior state, protected changes, and missing evidence. An absent actor alone does not establish a system action. Keep the original events immutable.
 4. **D4 — API and persistence. Controller technical decision, recommended.** Add a read-only nested branch collection with an explicit DTO and a bounded keyset query over `AuditLog`. Existing branch writers store `correlation_id:<id>` as the entire reason. Accept only that exact form with an ID passing the existing validator. D3 governs missing/invalid values. Keep the GET request's correlation in response metadata. This first producer can use existing storage without a second ledger, mass backfill, new dependency or migration. Reassess structured event correlation for each further producer.
-5. **D5 — Routing, sizing and traceability. Controller technical decision, recommended.** The operator assigns CODEX and Claude review for this checkout. This overrides the template's older author list. Use the strongest cross-family L4 pair. A1's requested 400–600 production lines exceed the template's advisory PR size once tests are counted. Treat A1 and B as ordered review units for the branch pilot. If the complete vertical diff requires a split, the controller scopes and registers independent successor items before authoring. Only the terminal delivery can close the agreed product scope. Product approval of D1–D3 and Claude's plan review are pending.
+5. **D5 — Routing, sizing and traceability. Controller technical decision, recommended.** The operator assigns CODEX and Claude review for this checkout. This overrides the template's older author list. Use the strongest cross-family L4 pair. A1's requested 400–600 production lines exceed the template's advisory PR size once tests are counted. Treat A1 and B as ordered review units for the branch pilot. If the complete vertical diff requires a split, the controller scopes and registers independent successor items before authoring. Only the terminal delivery can close the agreed product scope. D1–D3 were adopted on 2026-12-02. Claude owns independent review.
 
 ## Author boundary and scope
 
@@ -77,12 +77,14 @@ Recommend 25 items by default and a maximum of 100, ordered by `created_at DESC,
 
 ## WHERE (key files)
 
-- `prisma/schema.prisma:882` — AuditLog tenant, nullable actor, JSON snapshots, reason and indexes.
-- `apps/api/src/branches/branches.controller.ts:131` — branch detail entry point, live actor and resource-view permission.
-- `apps/api/src/branches/branches.service.ts:229` — tenant-qualified parent lookup and same-tenant branch-scope denial.
-- `apps/api/src/branches/branches.service.ts:654` — transaction writes the update diff and originating correlation.
-- `packages/config/src/index.ts:386` — stored correlation ID validator. Generating a replacement would invent evidence.
-- `apps/web/src/app/settings/branches/page.tsx:53` — existing authenticated branch API consumer for the later UI slice.
+- `apps/api/src/branches/branches.service.ts:835` — existing deactivation transaction records the actor, status pair and originating correlation.
+- `apps/api/src/branches/branches.controller.ts:88` — activity route under the branch session guards.
+- `apps/api/src/branches/activity/activity.service.ts:17` — tenant-qualified live grants, parent and scope checks. Denials commit to a separate security stream.
+- `apps/api/src/branches/activity/paging.ts:59` — scoped event query with exclusive microsecond timestamp/UUID continuation.
+- `apps/api/src/branches/activity/projection.ts:96` — closed event projection. `packages/config/src/index.ts:538` validates the recorded correlation ID.
+- `apps/api/src/branches/activity/activity-error.filter.ts:5` — canonical error and current request correlation.
+- `docs/product-spec/contracts/openapi.yaml:1604` — route and errors. `packages/contracts/src/openapi.ts:1920` — generated response used by the API and HTTP spec.
+- `prisma/schema.prisma:884` — existing AuditLog and indexes.
 
 ## Acceptance matrix
 
@@ -130,14 +132,21 @@ Attach the history to the selected branch under settings, accessible to authoriz
 
 ## Verify & RED
 
-Planning has no observed implementation RED. On the implementation checkout, use the existing API Supertest/Prisma harness with an isolated test database. Register the new suites with the package runner so normal CI exercises them. After writing the named tests, start with the successful read case:
+A1 writer receipt, 2026-12-02. From `apps/api`, both runs used `../../../../apps/api/node_modules/.bin/tsx.cmd --tsconfig tsconfig.json --test src/branches/activity/activity.unit.spec.ts`.
 
-```sh
-pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test --test-name-pattern AC-COM-07-01 src/branches/activity/activity.supertest.spec.ts
-pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/branches/activity/activity.unit.spec.ts src/branches/activity/activity.supertest.spec.ts
-```
+| AC | Test location | Observed evidence |
+|---|---|---|
+| AC-COM-07-05 | `apps/api/src/branches/activity/activity.unit.spec.ts:15` | RED — empty projection `{}` failed the expected DTO assertion. GREEN — typed fields, protected summary and marker checks passed. |
+| AC-COM-07-06 | `apps/api/src/branches/activity/activity.unit.spec.ts:53` | RED — create evidence was `undefined`, expected `created`. GREEN — create and legacy assertions passed. |
+| AC-COM-07-01–04, 07–09 | `apps/api/src/branches/activity/activity.supertest.spec.ts:125` | Seven individually named HTTP tests registered in `apps/api/package.json:12`. The operator excluded DB/Supertest runs from this checkout. Integration RED/GREEN and persisted outcomes await isolated PostgreSQL verification. |
 
-Expect the first case to reach the server, commit the deactivation, then fail because GET returns 404 instead of 200. Make negative tests discriminate missing-route 404 from canonical branch responses by checking envelope, request ID and denial evidence. Projection tests should fail on incorrect output. Record the failing assertion for each AC and rerun the identical command after implementation. A missing test, skipped DB suite or unavailable runner supplies no behavioral evidence.
+The unit runner reported 2 failed on RED and 2 passed, 0 skipped on GREEN. An intermediate run could not import the generated Prisma client. The pure projector now validates opaque UUIDs without loading the database module.
+
+The pnpm wrapper stopped before `exec prisma generate` and both contract commands with `ERR_SQLITE_ERROR` opening its dependency store. From the root, `../../node_modules/.bin/tsx.cmd scripts/verify-contracts.ts --generate` and the same command without `--generate` passed. OpenAPI 3.1.0, 78 paths, no generated drift. From `apps/api`, `tsc --noEmit -p ../../packages/contracts/tsconfig.json` passed. API `tsc --noEmit --incremental false` needs installed API package links and a generated Prisma client. The worktree ESLint config could not resolve its shared package. Focused lint passed with the installed checkout's byte-identical config.
+
+Focused Prettier checks passed on the changed TypeScript and package manifest. The full YAML Prettier check also flags the base OpenAPI file. The documentation validator passed (208 Markdown files, 349 register rows), strict Work Item validation matched the branch and IN_PROGRESS status with zero warnings, and `git diff --check` passed. The full API typecheck and repository secret scan remain outstanding for the verification environment.
+
+The isolated integration command is `tsx --tsconfig tsconfig.json --test src/branches/activity/activity.supertest.spec.ts` from `apps/api`. Local runs require an injected DATABASE_URL. CI uses the bulk suite's throwaway database fallback.
 
 For B, run `pnpm --filter @shipde/web exec tsx --test src/tests/branch-activity.test.tsx` and `pnpm --filter @shipde/web exec playwright test e2e/branch-activity.spec.ts`. Expect the history control and recovery behavior to be absent before wiring. Use live API and persisted data for AC-10.
 
@@ -187,4 +196,4 @@ Local planning verification at the base SHA above: the documentation validator a
 
 ## Residual limitations
 
-The product owner owns D1–D3. They determine the release boundary, who may see staff activity and how much trust a reader can place in an incomplete historical entry. The planning checkout contains no implementation or runtime evidence. Readiness requires recording those decisions and reconciling the conditional matrix with them.
+A1 covers current branch detail. HTTP/PostgreSQL execution, independent Claude review and the B screen remain pending. Further entity rollout belongs to the product owner.
