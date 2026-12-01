@@ -21,6 +21,7 @@ import { BranchesModule } from './branches/branches.module';
 import { WarehousesModule } from './warehouses/warehouses.module';
 import { OnboardingModule } from './onboarding/onboarding.module';
 import { SearchModule } from './search/search.module';
+import { SupportModule } from './support/support.module';
 import { CarrierCatalogModule } from './carrier-catalog/carrier-catalog.module';
 import { CarrierAccountsModule } from './carrier-accounts/carrier-accounts.module';
 import { NotificationsModule } from './notifications/notifications.module';
@@ -41,6 +42,7 @@ import { NotificationsModule } from './notifications/notifications.module';
     CarrierCatalogModule,
     CarrierAccountsModule,
     NotificationsModule,
+    SupportModule,
   ],
   controllers: [HealthController],
   providers: [
