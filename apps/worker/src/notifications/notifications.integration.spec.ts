@@ -15,7 +15,9 @@ import { OutboxDispatcher } from '../dispatcher/outbox.dispatcher';
 import { NotificationJobData, NotificationsWorker } from './notifications.worker';
 import {
   NOTIFICATION_EVENT,
+  NOTIFICATION_MATRIX_RULES,
   NOTIFICATION_QUEUE_NAME,
+  NotificationEventType,
   buildDeliveryRetryOutboxKey,
   buildNotificationOutboxKey,
   buildProviderSubmissionId,
@@ -796,6 +798,7 @@ test('FEAT-COM-09 Slice A Worker Integration: D3/D4/D5/D6 processor, email state
       data: { scheduled_at: new Date(Date.now() - 120_000) },
     });
     await offlineDispatcher.recoverStaleNotificationProcessing();
+    await new OutboxDispatcher(config, prisma).recoverStaleNotificationProcessing(); // no queue yet
     const afterFailedLookup = await readRow(neverAdded.retry.id);
     assert.deepEqual(
       [afterFailedLookup.status, afterFailedLookup.attempts, inFlightRecoveries],
@@ -879,6 +882,10 @@ test('FEAT-COM-09 Slice A Worker Integration: D3/D4/D5/D6 processor, email state
 
     // 6. TEST-COM-09-16: Tenant-scoped retention purge deletes m1 expired rows without touching m2 or AuditLog
     const futureClock = new Date(Date.now() + 60 * 86400 * 1000);
+    await prisma.notification.updateMany({
+      where: { merchant_id: m1.id },
+      data: { status: NotificationStatusEnum.RESOLVED, resolved_at: new Date() },
+    });
     const m1Before = await prisma.notification.count({ where: { merchant_id: m1.id } });
     const auditFailure = prisma.$extends({
       query: {
@@ -915,6 +922,150 @@ test('FEAT-COM-09 Slice A Worker Integration: D3/D4/D5/D6 processor, email state
       1,
       'Only the committed purge is audited'
     );
+
+    // 6b. TEST-COM-09-16: the approved rule for each event category, on a fixed clock
+    const m3 = await prisma.merchant.create({
+      data: { name: `WorkerM3 ${suffix}`, code: `WM3${suffix}`, status: 'ACTIVE' },
+    });
+    createdMerchants.push(m3.id);
+    for (const role of [
+      RoleEnum.OWNER,
+      RoleEnum.OPS_CSKH,
+      RoleEnum.WAREHOUSE,
+      RoleEnum.ACCOUNTANT,
+    ]) {
+      // No verified email, so every email ends SKIPPED_NO_VERIFIED_EMAIL and holds nothing back.
+      await prisma.user.create({
+        data: {
+          merchant_id: m3.id,
+          email: `ret.${role.toLowerCase()}.${suffix}@shipde.vn`,
+          full_name: `Retention ${role}`,
+          password_hash: 'hash',
+          role,
+          status: 'active',
+          store_scopes: ['*'],
+          warehouse_scopes: ['*'],
+          carrier_account_scopes: ['*'],
+        },
+      });
+    }
+    const createdAt = new Date('2026-01-01T00:00:00Z');
+    const expiresAt = new Date(createdAt.getTime() + 30 * 86_400_000);
+    const purgeM3 = async (asOf = expiresAt) =>
+      (await processor.purgeExpiredForTenant(m3.id, asOf, 'corr-w6b')).deletedCount;
+    const storeM3 = async (
+      event: NotificationEventType,
+      sourceId: string,
+      change: Record<string, unknown> = {}
+    ) => {
+      const envelope = buildFixtureNotificationEnvelope(event, { merchantId: m3.id, sourceId });
+      Object.assign(envelope.payload, change);
+      const result = await processor.processEnvelope(envelope, 'corr-w6b', createdAt, sourceId);
+      assert.equal(result.status, 'PROCESSED', `${event}: ${result.error}`);
+    };
+    for (const event of Object.keys(NOTIFICATION_MATRIX_RULES) as NotificationEventType[]) {
+      await storeM3(event, `ret-${event}`);
+    }
+    await storeM3('EVT-COM-09-08', 'ret-overdue', { condition: 'overdue', overdue_tier: 1 });
+    const keptM3 = async () =>
+      (
+        await prisma.notification.findMany({
+          where: { merchant_id: m3.id },
+          distinct: ['source_id'],
+          orderBy: { source_id: 'asc' },
+        })
+      ).map((row) => row.source_id);
+    assert.equal((await keptM3()).length, 15, 'Every event must have stored a notice');
+    // A neighbouring tenant's deletable row, and one written without the new column's value.
+    const [template] = await prisma.notification.findMany({
+      where: { merchant_id: m3.id, event_type: 'EVT-COM-09-03' },
+      take: 1,
+    });
+    const { id: _templateId, ...templateData } = template;
+    const neighbour = await prisma.notification.create({
+      data: { ...templateData, merchant_id: m2.id, recipient_user_id: ownerM2.id },
+    });
+    const { retain_until_resolved: _omitted, ...withoutRule } = templateData;
+    await prisma.notification.create({
+      data: { ...withoutRule, source_id: 'ret-no-rule', group_key: 'ret-no-rule' },
+    });
+
+    assert.equal(await purgeM3(new Date(expiresAt.getTime() - 1)), 0, 'Nothing has expired yet');
+    assert.ok((await purgeM3()) > 0);
+    assert.deepEqual(
+      await keptM3(),
+      [
+        ...['02', '04', '05', '06', '07', '12', '14'].map((n) => `ret-EVT-COM-09-${n}`),
+        'ret-no-rule',
+        'ret-overdue',
+      ].sort()
+    );
+    const unresolved = await prisma.notification.findMany({
+      where: { merchant_id: m3.id, source_id: { not: 'ret-no-rule' } },
+      distinct: ['event_type', 'group_key'],
+    });
+    for (const row of unresolved) {
+      await processor.processEnvelope(
+        {
+          ...buildFixtureNotificationEnvelope(row.event_type as NotificationEventType, {
+            merchantId: m3.id,
+            sourceId: row.source_id,
+          }),
+          is_resolution: true,
+          target_group_key: row.group_key,
+          resolution_id: `res-${row.id}`,
+          payload: {},
+        },
+        'corr-w6b-resolve'
+      );
+    }
+    assert.ok((await purgeM3()) > 0);
+    assert.deepEqual(await keptM3(), ['ret-no-rule'], 'Expired and resolved notices are deleted');
+    await prisma.notification.deleteMany({ where: { merchant_id: m3.id } });
+
+    // An email that still needs work keeps its notice, whatever the category.
+    for (const [state, kept] of [
+      [NotificationDeliveryStateEnum.PENDING, true],
+      [NotificationDeliveryStateEnum.IN_FLIGHT, true],
+      [NotificationDeliveryStateEnum.FAILED, true],
+      [NotificationDeliveryStateEnum.UNKNOWN, true],
+      [NotificationDeliveryStateEnum.DEAD_LETTER, true],
+      [NotificationDeliveryStateEnum.SENT, false],
+      [NotificationDeliveryStateEnum.NOT_CONFIGURED, false],
+      [NotificationDeliveryStateEnum.SKIPPED_NO_VERIFIED_EMAIL, false],
+    ] as const) {
+      const held = await prisma.notification.create({ data: templateData });
+      await prisma.notificationChannelDelivery.create({
+        data: {
+          notification_id: held.id,
+          channel: NotificationChannelEnum.EMAIL,
+          state,
+          correlation_id: 'corr-w6b-email',
+        },
+      });
+      assert.equal(await purgeM3(), kept ? 0 : 1, `Email in ${state}`);
+      await prisma.notification.deleteMany({ where: { id: held.id } });
+    }
+
+    // An email row being added while the purge runs must keep its notice too.
+    const raced = await prisma.notification.create({ data: templateData });
+    let purgeDuringInsert: Promise<number> = Promise.resolve(-1);
+    await prisma.$transaction(async (tx) => {
+      await tx.notificationChannelDelivery.create({
+        data: {
+          notification_id: raced.id,
+          channel: NotificationChannelEnum.EMAIL,
+          state: NotificationDeliveryStateEnum.PENDING,
+          correlation_id: 'corr-w6b-race',
+        },
+      });
+      purgeDuringInsert = purgeM3();
+      await new Promise((r) => setTimeout(r, 1000));
+    });
+    assert.equal(await purgeDuringInsert, 0, 'The purge must see the email that was being added');
+    assert.equal(await prisma.notification.count({ where: { id: raced.id } }), 1);
+    assert.equal(await prisma.notification.count({ where: { id: neighbour.id } }), 1);
+    await prisma.notification.deleteMany({ where: { id: { in: [raced.id, neighbour.id] } } });
 
     // 7. Real BullMQ Queue -> Redis -> NotificationsWorker end-to-end dispatch + replay idempotency
     const liveOutboxKey = buildNotificationOutboxKey({

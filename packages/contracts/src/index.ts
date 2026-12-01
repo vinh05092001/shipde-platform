@@ -1708,6 +1708,24 @@ export interface RedeliverNotificationDeliveryRequest {
 /**
  * FEAT-COM-09 D5: Durable outbox envelope emitted atomically on operator RELEASE_FOR_RETRY.
  */
+/** D6 retention (Operator decision, 2026-12-01): these notices can be purged on expiry alone. */
+const EXPIRY_ONLY_EVENTS: ReadonlySet<NotificationEventType> = new Set([
+  'EVT-COM-09-01',
+  'EVT-COM-09-03',
+  'EVT-COM-09-09',
+  'EVT-COM-09-10',
+  'EVT-COM-09-11',
+  'EVT-COM-09-13',
+]);
+
+/** Whether a notice must be resolved, as well as expired, before retention may delete it. */
+export function mustRetainUntilResolved(envelope: NotificationOutboxEnvelope): boolean {
+  if (envelope.event === 'EVT-COM-09-08') {
+    return (envelope.payload as { condition?: unknown }).condition !== 'expected';
+  }
+  return !EXPIRY_ONLY_EVENTS.has(envelope.event);
+}
+
 export interface NotificationDeliveryRetryEnvelope {
   schema_version: 1;
   kind: 'DELIVERY_RETRY';

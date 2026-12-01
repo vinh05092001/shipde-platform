@@ -40,6 +40,7 @@ CREATE TABLE "notifications" (
   "read_at" TIMESTAMPTZ,
   "resolved_at" TIMESTAMPTZ,
   "retention_until" TIMESTAMPTZ NOT NULL,
+  "retain_until_resolved" BOOLEAN NOT NULL DEFAULT true,
   "created_at" TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "updated_at" TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT "notifications_pkey" PRIMARY KEY ("id")

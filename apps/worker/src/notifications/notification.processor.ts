@@ -19,6 +19,7 @@ import {
   buildProviderSubmissionId,
   isDeliveryRetryEnvelope,
   maskNotificationEmail,
+  mustRetainUntilResolved,
   validateNotificationEnvelope,
 } from '@shipde/contracts';
 import {
@@ -102,6 +103,15 @@ function buildSafeNotificationSnapshot(envelope: NotificationOutboxEnvelope): {
       };
   }
 }
+
+/** Email states that still need the worker or an operator, so retention must keep the notice. */
+const UNFINISHED_EMAIL_STATES = [
+  NotificationDeliveryStateEnum.PENDING,
+  NotificationDeliveryStateEnum.IN_FLIGHT,
+  NotificationDeliveryStateEnum.FAILED,
+  NotificationDeliveryStateEnum.UNKNOWN,
+  NotificationDeliveryStateEnum.DEAD_LETTER,
+];
 
 /** The only row a retry event may act on, matched by exact state, attempt and submission. */
 function retryRowWhere(
@@ -329,6 +339,7 @@ export class NotificationProcessor {
                   link_path: snapshot.linkPath,
                   status: NotificationStatusEnum.ACTIVE,
                   retention_until: retentionUntil,
+                  retain_until_resolved: mustRetainUntilResolved(envelope),
                 },
               ],
             });
@@ -375,6 +386,7 @@ export class NotificationProcessor {
               link_path: snapshot.linkPath,
               status: NotificationStatusEnum.ACTIVE,
               retention_until: retentionUntil,
+              retain_until_resolved: mustRetainUntilResolved(envelope),
             },
             update: {},
           });
@@ -986,6 +998,8 @@ export class NotificationProcessor {
   /**
    * D6 Retention cleanup: batched per single tenant (strict tenant isolation),
    * deletes expired notifications + channel deliveries while preserving immutable AuditLog.
+   * Notices stored with retain_until_resolved must also be RESOLVED, and an unfinished email keeps
+   * any notice. Nothing calls this automatically.
    */
   async purgeExpiredForTenant(
     merchantId: string,
@@ -994,10 +1008,23 @@ export class NotificationProcessor {
   ): Promise<{ deletedCount: number }> {
     // One transaction: rows are never deleted without their audit entry.
     return this.prisma.$transaction(async (tx) => {
+      // Lock first, then check: adding a delivery locks its notice through the foreign key, so the
+      // delete below sees any email row that was being added.
+      await tx.$executeRaw`
+        SELECT "id" FROM "notifications"
+        WHERE "merchant_id" = ${merchantId}::uuid AND "retention_until" <= ${asOf}
+        ORDER BY "id" FOR UPDATE`;
       const res = await tx.notification.deleteMany({
         where: {
           merchant_id: merchantId,
           retention_until: { lte: asOf },
+          OR: [{ retain_until_resolved: false }, { status: NotificationStatusEnum.RESOLVED }],
+          deliveries: {
+            none: {
+              channel: NotificationChannelEnum.EMAIL,
+              state: { in: UNFINISHED_EMAIL_STATES },
+            },
+          },
         },
       });
       if (res.count > 0) {

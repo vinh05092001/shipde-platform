@@ -395,12 +395,12 @@ export class OutboxDispatcher implements OnModuleInit, OnModuleDestroy {
     let recovered = 0;
     let failed = 0;
     for (const event of staleEvents) {
+      // No queue or a failed lookup proves nothing about the job; check again on a later pass.
+      if (!this.notificationQueue) continue;
       let jobState: string;
       try {
-        jobState =
-          (await this.notificationQueue?.getJobState(notificationJobId(event))) ?? 'unknown';
+        jobState = await this.notificationQueue.getJobState(notificationJobId(event));
       } catch {
-        // A failed lookup proves nothing about the job; check again on a later pass.
         continue;
       }
       if (!['completed', 'failed', 'unknown'].includes(jobState)) continue;
