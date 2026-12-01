@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '@/context/AuthContext';
+import { EmailUnusableNotice, ErrorPanel } from '@/components/notifications/StatePanels';
 import {
   User as UserIcon,
   Phone,
@@ -85,11 +86,15 @@ export const ProfileSettingsTab: React.FC<{
 }> = ({ initialProfile, mockLoading = false }) => {
   const { user, getProfile, updateProfile } = useAuth();
 
-  const [loading, setLoading] = useState(mockLoading || (!initialProfile && !user));
+  const [loading, setLoading] = useState(mockLoading || !initialProfile);
   const [submitting, setSubmitting] = useState(false);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  /** The form is shown only with data from the server, so saving never sends stale preferences. */
+  const [profileReady, setProfileReady] = useState(Boolean(initialProfile));
+  const [emailUsable, setEmailUsable] = useState<boolean | undefined>(initialProfile?.email_usable);
+  const [serverEmail, setServerEmail] = useState<string>(initialProfile?.email || '');
 
   const [formData, setFormData] = useState<ProfileFormState>(() => {
     const u = initialProfile || user || {};
@@ -122,6 +127,9 @@ export const ProfileSettingsTab: React.FC<{
   });
 
   const populateFromUser = useCallback((u: any) => {
+    setProfileReady(true);
+    setEmailUsable(u.email_usable);
+    setServerEmail(u.email || '');
     const prefs = u.notification_preferences || {};
     setFormData({
       full_name: u.full_name || '',
@@ -159,25 +167,20 @@ export const ProfileSettingsTab: React.FC<{
 
     setLoading(true);
     setErrorMsg(null);
+    setProfileReady(false);
     try {
       const res = await getProfile();
       if (res.success && res.data) {
         populateFromUser(res.data);
-      } else if (user) {
-        populateFromUser(user);
       } else {
         setErrorMsg(res.error || 'Không thể tải thông tin hồ sơ.');
       }
     } catch {
-      if (user) {
-        populateFromUser(user);
-      } else {
-        setErrorMsg('Không thể kết nối đến máy chủ. Vui lòng thử lại.');
-      }
+      setErrorMsg('Không thể kết nối đến máy chủ. Vui lòng thử lại.');
     } finally {
       setLoading(false);
     }
-  }, [initialProfile, getProfile, user, populateFromUser]);
+  }, [initialProfile, getProfile, populateFromUser]);
 
   useEffect(() => {
     if (!mockLoading) {
@@ -207,7 +210,15 @@ export const ProfileSettingsTab: React.FC<{
         language: formData.language,
         timezone: formData.timezone,
         default_warehouse_id: formData.default_warehouse_id || null,
-        notification_preferences: formData.notification_preferences,
+        // Push and the digest interval have no control here. Leaving them out keeps the values
+        // stored on the server, even if they changed after this page loaded.
+        notification_preferences: {
+          channels: {
+            email: formData.notification_preferences.channels.email,
+            in_app: formData.notification_preferences.channels.in_app,
+          },
+          subscriptions: formData.notification_preferences.subscriptions,
+        },
       };
 
       const res = await updateProfile(payload);
@@ -239,6 +250,22 @@ export const ProfileSettingsTab: React.FC<{
           <div className="h-10 bg-slate-100 rounded" />
           <div className="h-10 bg-slate-100 rounded" />
         </div>
+      </div>
+    );
+  }
+
+  if (!profileReady) {
+    return (
+      <div className="space-y-6">
+        {successMsg && <p role="status">{successMsg}</p>}
+        <ErrorPanel
+          title="Không tải được hồ sơ"
+          error={{
+            message: errorMsg || 'Không thể tải thông tin hồ sơ.',
+            correlationId: null,
+          }}
+          onRetry={loadData}
+        />
       </div>
     );
   }
@@ -275,6 +302,8 @@ export const ProfileSettingsTab: React.FC<{
           </button>
         </div>
       )}
+
+      {emailUsable === false && <EmailUnusableNotice onProfile />}
 
       <form onSubmit={handleSubmit} className="space-y-8">
         {/* Section 1: Thông tin cơ bản */}
@@ -357,7 +386,8 @@ export const ProfileSettingsTab: React.FC<{
                   <input
                     type="email"
                     disabled
-                    value={user?.email || 'user@shipde.net'}
+                    value={serverEmail || 'Chưa có email'}
+                    aria-label="Email đăng nhập"
                     className="w-full pl-9 pr-3.5 py-2 rounded-lg border border-slate-200 bg-slate-50 text-slate-500 text-sm cursor-not-allowed"
                   />
                 </div>
@@ -470,7 +500,7 @@ export const ProfileSettingsTab: React.FC<{
           </div>
 
           <div className="p-6 space-y-6">
-            {/* Channels & Digest */}
+            {/* Channels. The stored digest interval has no control until delivery uses it. */}
             <div className="p-4 bg-slate-50 rounded-lg border border-slate-200 space-y-4">
               <h3 className="text-xs font-bold text-slate-600 uppercase tracking-wider">
                 Kênh nhận thông báo
@@ -517,50 +547,6 @@ export const ProfileSettingsTab: React.FC<{
                   />
                   <span>Email tóm tắt</span>
                 </label>
-
-                <label className="flex items-center gap-2.5 text-sm font-medium text-slate-700 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={formData.notification_preferences.channels.push}
-                    onChange={(e) =>
-                      setFormData({
-                        ...formData,
-                        notification_preferences: {
-                          ...formData.notification_preferences,
-                          channels: {
-                            ...formData.notification_preferences.channels,
-                            push: e.target.checked,
-                          },
-                        },
-                      })
-                    }
-                    className="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500 border-slate-300"
-                  />
-                  <span>Trình duyệt (Web Push)</span>
-                </label>
-              </div>
-
-              <div className="pt-2 border-t border-slate-200 flex items-center justify-between">
-                <span className="text-xs text-slate-500">
-                  Khoảng thời gian gộp báo cáo (Digest interval):
-                </span>
-                <select
-                  value={formData.notification_preferences.digest_window_minutes}
-                  onChange={(e) =>
-                    setFormData({
-                      ...formData,
-                      notification_preferences: {
-                        ...formData.notification_preferences,
-                        digest_window_minutes: Number(e.target.value),
-                      },
-                    })
-                  }
-                  className="px-2.5 py-1 text-xs rounded border border-slate-300 bg-white"
-                >
-                  <option value={15}>15 phút</option>
-                  <option value={30}>30 phút</option>
-                  <option value={60}>60 phút</option>
-                </select>
               </div>
             </div>
 

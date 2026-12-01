@@ -19,6 +19,7 @@ import { checkCodexProfile, CODEX_PROFILE_ARGS } from './codex-profiles.mjs';
 import { WORK_ITEM_ID, validateWorkItem } from './workitem.mjs';
 import { commitWriterChanges, runGate, treeState } from './gate.mjs';
 import { runWithTimeout } from './proc.mjs';
+import { createSandboxBreaker, SANDBOX_LOOP } from './sandbox-breaker.mjs';
 import { makePrivateDir, MAX_LOG_BYTES } from './logs.mjs';
 import { parseUsage } from './usage.mjs';
 import { fillArgs, materializeArgs } from './model-choice.mjs';
@@ -517,6 +518,12 @@ export async function runItem({
                 timeoutMs: writerTimeout,
                 logFile: writerLog,
                 stdoutMaxBytes: adapter.usageParser === 'codex-jsonl' ? MAX_LOG_BYTES : undefined,
+                circuitBreaker:
+                  process.platform === 'win32' &&
+                  item.writer.adapter === 'codex' &&
+                  adapter.usageParser === 'codex-jsonl'
+                    ? createSandboxBreaker()
+                    : undefined,
                 // Persist the job host's identity as soon as it exists, so a restart
                 // can see a host that is still alive and keep the claim.
                 ...launchHooks('WRITER'),
@@ -588,6 +595,15 @@ export async function runItem({
           status: Status.BLOCKED_ISOLATION,
           failures: ['AGY stopped but its mailbox claim could not be released'],
         };
+        appendJsonl(telemetryFile, {
+          ...record,
+          roundWallMs: Date.now() - roundStarted,
+          status: result.status,
+        });
+        break;
+      }
+      if (w.circuitBreakerTripped) {
+        result = { status: Status.BLOCKED_ISOLATION, failures: [w.error ?? SANDBOX_LOOP] };
         appendJsonl(telemetryFile, {
           ...record,
           roundWallMs: Date.now() - roundStarted,

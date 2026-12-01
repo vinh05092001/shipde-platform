@@ -562,6 +562,42 @@ test('a verify step whose stop is not proven halts everything and keeps both cla
   assert.equal(claim(slotRoot, WRITER_SLOT, { runId: 'x' }).ok, false, 'slot kept');
 });
 
+test('a sandbox breaker stops repairs and keeps claims only if stop is unproven', async (t) => {
+  for (const stoppedVerified of [true, false]) {
+    const repo = makeRepo();
+    const slotRoot = newSlotRoot();
+    t.after(() => fs.rmSync(repo.dir, { recursive: true, force: true }));
+    t.after(() => fs.rmSync(slotRoot, { recursive: true, force: true }));
+    let calls = 0;
+    const { result, telemetry } = await run(
+      'good',
+      {},
+      {
+        repo,
+        slotRoot,
+        runProcess: async () => {
+          calls += 1;
+          return {
+            circuitBreakerTripped: true,
+            error: 'CIRCUIT_BREAKER_SANDBOX_LOOP',
+            exitCode: 124,
+            stoppedVerified,
+            timedOut: false,
+          };
+        },
+      }
+    );
+    assert.equal(
+      result.status,
+      stoppedVerified ? Status.BLOCKED_ISOLATION : Status.BLOCKED_STOP_UNVERIFIED
+    );
+    assert.equal(calls, 1);
+    assert.equal(telemetry.length, 1);
+    assert.equal(claim(repo.dir, 'FEAT-TEST-01', { runId: 'later' }).ok, stoppedVerified);
+    assert.equal(claim(slotRoot, WRITER_SLOT, { runId: 'later' }).ok, stoppedVerified);
+  }
+});
+
 test('the wall-time budget covers the whole item, not each round', async () => {
   const { result, telemetry } = await run('hang', {
     budget: { wallMinutes: 0.05, repairRounds: 2 },
