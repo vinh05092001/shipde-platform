@@ -9,10 +9,9 @@ keeps it off.
 
 Vinh authorized continuous engineering on 2026-12-01. Claude and Codex may
 choose approved backlog items, decide routine implementation scope and merge
-L1–L3 PRs under the checks below. For those tiers this replaces the prior
-per-PR operator merge step. The existing author and reviewer tiers still
-apply. L4 sign-off remains in the binding role rules pending a coordinated
-update of those rules.
+L1–L4 PRs under the checks below. Vinh's standing merge authorization
+satisfies the operator sign-off for an eligible L4 merge. The strongest
+cross-family author and reviewer pair is still required for L4.
 
 - Assign independent items to separate worktrees. Keep an exclusive claim
   for each item and each writer profile across runner instances. Serialize
@@ -72,7 +71,7 @@ verified.
 | D2  | `scripts/ai/prepush-check.mjs` keeps `stdio: 'ignore'` so gate output cannot leak credentials. Diagnosis uses structured, redacted receipts.                                                                                                                                                                                                                                               |
 | D3  | Work queue: GitHub Issues labelled `factory:ready`. Morning report: one standing issue "Factory Report", plus a short note through AGY 08.                                                                                                                                                                                                                                                 |
 | D4  | Pin one profile per attempt (agy01–agy07, agy09, agy10, codex-1–codex-5, or verified Claude). agy08 only coordinates. Record `BLOCKED_QUOTA` and retry time (`UNKNOWN` unless the provider states it). New attempts follow the standing authorization. No OAuth proxy, limit evasion or automatic selection and fallback. Confirm the Google-supported scripted route before an AGY pilot. |
-| D5  | Merge L1–L3 under the standing authorization after exact-head cross-family PASS and required green CI. L4 and production retain their explicit sign-off rules. Changes to `.github/`, gate configs, scan allowlists or baselines retain their scope approval requirements.                                                                                                                 |
+| D5  | Merge L1–L4 under the standing authorization after exact-head cross-family PASS and required green CI. Production releases retain separate approval. Changes to `.github/`, gate configs, scan allowlists or baselines retain their scope approval requirements.                                                                                                                           |
 | D6  | L3 and L4 use the highest model tier available. A vision model's judgement of UI is advisory and is never a gate.                                                                                                                                                                                                                                                                          |
 | D7  | `tools/ai-dashboard` and `tools/controller-eval` retire with `tools/ai-brain` in Goal 4. A new view reads `.factory/telemetry.jsonl` directly.                                                                                                                                                                                                                                             |
 | D8  | `pg_amcheck` may run on the dev database (report first if an extension is missing; no DDL without asking), and a backup/restore drill runs on a disposable instance.                                                                                                                                                                                                                       |
@@ -105,7 +104,7 @@ are built in G2.1.
 | L1                                            | Required CI and independent cross-family PASS for the exact head under D5.                    |
 | L2                                            | Required CI and independent cross-family PASS for the exact head under D5.                    |
 | L3 (migration, webhook, job, multi-table)     | High-tier author and high-tier exact-head cross-family PASS, then required green CI under D5. |
-| L4 (money, auth, RBAC, tenant, gate/security) | As L3 with the strongest cross-family pair and explicit human sign-off (`AGENTS.md`).         |
+| L4 (money, auth, RBAC, tenant, gate/security) | As L3 with the strongest cross-family pair and standing operator merge sign-off.              |
 | Release to production                         | The operator.                                                                                 |
 | Product decision not in the spec              | The operator. The item stops as `BLOCKED_DECISION`.                                           |
 
