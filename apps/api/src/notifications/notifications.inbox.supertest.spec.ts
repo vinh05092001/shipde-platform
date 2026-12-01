@@ -2,6 +2,7 @@ import 'reflect-metadata';
 import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { randomInt, randomUUID } from 'node:crypto';
+import { format } from 'node:util';
 import request from 'supertest';
 import { RoleEnum } from '@prisma/client';
 import { NOTIFICATION_EVENT } from '@shipde/contracts';
@@ -79,39 +80,44 @@ test('TEST-COM-09-06: reading twice at once is idempotent and resolves nothing',
 test('TEST-COM-09-13: refused requests keep their correlation ID and leak nothing', async (t) => {
   const logs: string[] = [];
   for (const level of ['log', 'warn', 'error'] as const) {
-    t.mock.method(
-      console,
-      level,
-      (...args: unknown[]) => void logs.push(args.map(String).join(' '))
-    );
+    t.mock.method(console, level, (...args: unknown[]) => void logs.push(format(...args)));
   }
   await withApiFixture(async (fx) => {
     const { app, prisma, suffix, m1, owner1, owner1Token, ops1, ops1Token } = fx;
     const marker = `synthetic-private-${suffix}`;
 
-    // D3/D4: a protected preference rejection is audited with safe fields only
-    const prefCorrelation = `corr-pref-${suffix}`;
-    const rejected = await request(app.getHttpServer())
-      .patch('/api/v1/me/preferences')
-      .set('Authorization', `Bearer ${owner1Token}`)
-      .set('X-Correlation-ID', prefCorrelation)
-      .send({ notification_preferences: { subscriptions: { security_alerts: false } } });
-    assert.equal(rejected.status, 400);
-    assert.equal(rejected.headers['x-correlation-id'], prefCorrelation);
-    const audits = await prisma.auditLog.findMany({
-      where: {
-        merchant_id: m1.id,
-        user_id: owner1.id,
-        action: 'PROTECTED_PREFERENCE_WRITE_REJECTED',
-      },
-    });
-    assert.equal(audits.length, 1);
-    assert.equal(audits[0].entity_id, owner1.id);
-    assert.deepEqual(audits[0].new_value, {
-      attempted_keys: ['security_alerts'],
-      outcome: 'REJECTED',
-      correlation_id: prefCorrelation,
-    });
+    // D3/D4: both preference routes audit a protected rejection with safe fields only. The actor
+    // is the user ID, so a blank name cannot put the email in the audit.
+    await prisma.user.update({ where: { id: owner1.id }, data: { full_name: '' } });
+    const rejections: unknown[] = [];
+    for (const [index, path] of ['/api/v1/me', '/api/v1/me/preferences'].entries()) {
+      const correlationId = `corr-pref-${index}-${suffix}`;
+      const rejected = await request(app.getHttpServer())
+        .patch(path)
+        .set('Authorization', `Bearer ${owner1Token}`)
+        .set('X-Correlation-ID', correlationId)
+        .send({ notification_preferences: { subscriptions: { security_alerts: false } } });
+      assert.equal(rejected.status, 400);
+      assert.equal(rejected.headers['x-correlation-id'], correlationId);
+      assert.equal(rejected.body.error.code, 'CANNOT_DISABLE_CRITICAL_NOTIFICATIONS');
+      const audits = await prisma.auditLog.findMany({
+        where: {
+          merchant_id: m1.id,
+          user_id: owner1.id,
+          action: 'PROTECTED_PREFERENCE_WRITE_REJECTED',
+          new_value: { path: ['correlation_id'], equals: correlationId },
+        },
+      });
+      assert.equal(audits.length, 1, `${path} writes one audit with its correlation ID`);
+      assert.equal(audits[0].actor, owner1.id);
+      assert.equal(audits[0].entity_id, owner1.id);
+      assert.deepEqual(audits[0].new_value, {
+        attempted_keys: ['security_alerts'],
+        outcome: 'REJECTED',
+        correlation_id: correlationId,
+      });
+      rejections.push(rejected.body, audits);
+    }
 
     // A failed authorization keeps the submitted values out of the error and the logs
     const deniedCorrelation = `corr-denied-${suffix}`;
@@ -131,7 +137,7 @@ test('TEST-COM-09-13: refused requests keep their correlation ID and leak nothin
     assert.equal(denied.body.error.code, 'FORBIDDEN');
     assert.equal(denied.body.data, undefined);
 
-    const visible = JSON.stringify([rejected.body, denied.body, audits, logs]);
+    const visible = JSON.stringify([rejections, denied.body, logs]);
     for (const value of [marker, owner1.email, ops1.email, owner1Token, ops1Token]) {
       assert.ok(
         value && !visible.includes(value),

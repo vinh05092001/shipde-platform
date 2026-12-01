@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { format } from 'node:util';
 import { OutboxStatusEnum } from '@prisma/client';
 import { NOTIFICATION_EVENT, maskNotificationEmail } from '@shipde/contracts';
 import { buildFixtureNotificationEnvelope } from '@shipde/testkit';
@@ -13,11 +14,7 @@ import { withPipeline, withWorkerFixture } from './notifications.integration-sup
 test('TEST-COM-09-13: a security event leaves safe audits, notices, errors and logs', async (t) => {
   const logs: string[] = [];
   for (const level of ['log', 'warn', 'error'] as const) {
-    t.mock.method(
-      console,
-      level,
-      (...args: unknown[]) => void logs.push(args.map(String).join(' '))
-    );
+    t.mock.method(console, level, (...args: unknown[]) => void logs.push(format(...args)));
   }
   await withWorkerFixture(async (fx) => {
     const { prisma, suffix } = fx;

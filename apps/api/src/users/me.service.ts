@@ -254,7 +254,6 @@ export class MeService {
         {
           merchantId: user.merchant_id,
           userId: user.id,
-          actor: user.full_name || user.email || user.id,
           clientIp,
           correlationId,
         }
@@ -447,7 +446,6 @@ export class MeService {
         {
           merchantId: user.merchant_id,
           userId: user.id,
-          actor: user.full_name || user.email || user.id,
           clientIp,
           correlationId,
         }
@@ -516,7 +514,6 @@ export class MeService {
     auditCtx?: {
       merchantId: string | null;
       userId: string;
-      actor: string;
       clientIp: string;
       correlationId: string;
     }
@@ -551,7 +548,8 @@ export class MeService {
             data: {
               merchant_id: auditCtx.merchantId,
               user_id: auditCtx.userId,
-              actor: auditCtx.actor,
+              // Stable ID: a display name can be blank, and the email must stay out of audits
+              actor: auditCtx.userId,
               action: 'PROTECTED_PREFERENCE_WRITE_REJECTED',
               entity_type: 'User',
               entity_id: auditCtx.userId,

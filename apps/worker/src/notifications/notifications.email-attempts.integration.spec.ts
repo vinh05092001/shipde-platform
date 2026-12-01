@@ -6,7 +6,11 @@ import {
   NotificationDeliveryStateEnum,
   OutboxStatusEnum,
 } from '@prisma/client';
-import { buildDeliveryRetryOutboxKey, buildProviderSubmissionId } from '@shipde/contracts';
+import {
+  buildDeliveryRetryOutboxKey,
+  buildProviderSubmissionId,
+  maskNotificationEmail,
+} from '@shipde/contracts';
 import { buildFixtureNotificationEnvelope } from '@shipde/testkit';
 import { OutboxDispatcher } from '../dispatcher/outbox.dispatcher';
 import { PrismaService } from '../prisma/prisma.service';
@@ -57,7 +61,7 @@ test('TEST-COM-09-10: a failed email waits for its backoff, retries once, then i
   withWorkerFixture(
     async ({ prisma, config, controlledTransport, processor, createMerchant, createOwner }) => {
       const m2 = await createMerchant('M2');
-      await createOwner(m2.id);
+      const ownerM2 = await createOwner(m2.id);
       const ca1 = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
       // 4. TEST-COM-09-10: FAILED retries up to maxAttempts (2) then escalates to DEAD_LETTER + AuditLog
       controlledTransport.mode = 'FAILED';
@@ -69,7 +73,7 @@ test('TEST-COM-09-10: a failed email waits for its backoff, retries once, then i
         incidentId: 'inc-fail-2', // distinct incident_id -> new notice (TEST-COM-09-04)
       });
       const failStartedAt = Date.now();
-      await processor.processEnvelope(envFailEmail, 'corr-w4');
+      await processor.processEnvelope(envFailEmail, 'corr-w4-dead-letter');
       assert.equal(
         controlledTransport.calls.length,
         1,
@@ -160,6 +164,16 @@ test('TEST-COM-09-10: a failed email waits for its backoff, retries once, then i
         where: { merchant_id: m2.id, action: 'NOTIFICATION_EMAIL_DEAD_LETTERED' },
       });
       assert.ok(dlAudit, 'DEAD_LETTER escalation must record immutable AuditLog');
+      assert.equal(dlAudit.actor, 'system');
+      assert.deepEqual(dlAudit.new_value, {
+        delivery_id: dlRow.id,
+        channel: 'email',
+        attempts: 2,
+        last_error_code: dlRow.last_error_code,
+        recipient_email_masked: maskNotificationEmail(ownerM2.email),
+        correlation_id: 'corr-w4-dead-letter',
+      });
+      assert.ok(ownerM2.email && !JSON.stringify(dlAudit).includes(ownerM2.email));
     }
   ));
 
