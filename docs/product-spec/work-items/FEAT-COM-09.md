@@ -9,7 +9,7 @@
 | Status | `READY_FOR_AUTHOR` |
 | Delivery order | 28, S01, Shared platform |
 | Dependencies | Registered: `TASK-FOUND-04` plus BACKLOG-DEPENDENCIES.md. Available integration prerequisites: `FEAT-AUTH-01`, `FEAT-AUTH-06`, `FEAT-RBAC-01`, `FEAT-RBAC-02`, `FEAT-PRO-01`. Domain producer dependency scope is resolved by D1 (bounded S01 first delivery; the remaining producer categories ship as versioned fixture-only event contracts). |
-| Assigned author | `GEMINI` |
+| Assigned author | `CLAUDE` (changed from `GEMINI` by the Operator on 2026-12-01: "Claude làm, Codex review") |
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH — tenant/recipient isolation, security notices, financial information in email, durable asynchronous delivery |
@@ -89,7 +89,7 @@ The gap table below is retained as the planning context for the resolutions reco
 
 **D1 — Delivery scope and producer dependencies (resolves G1).** A bounded first delivery at the S01 scope is approved, not full producer integration. The notification platform ships with exactly one live producer category whose integration prerequisites are merged in the inspected baseline: invite/identity/security change (`EVT-COM-09-01`), emitted only by the existing FEAT-AUTH-01 and FEAT-USR-01 paths in `apps/api/src/invitations/invitations.service.ts` and `apps/api/src/auth/auth.service.ts`. The remaining 13 matrix event categories ship as versioned event contracts `EVT-COM-09-02` through `EVT-COM-09-14` (matrix order, payloads frozen in D6) in `packages/contracts`, with deterministic fixture producers usable in test/integration evidence only. Fixture-generated notifications are labelled fixture evidence in every test report and PR evidence section and are never presented as live events. Dependency/scope sources are versioned by this decision entry, register row 28 and the `NOTIFICATIONS-REPORTS.md` matrix.
 
-Future live producer ownership is frozen below. GEMINI does not implement those producers and does not invent a substitute owner. Each future Work Item is the only module allowed to emit its event, and it must reuse the payload and idempotency key frozen in D6.
+Future live producer ownership is frozen below. The author does not implement those producers and does not invent a substitute owner. Each future Work Item is the only module allowed to emit its event, and it must reuse the payload and idempotency key frozen in D6.
 
 | Event | Future live producer | Emits when |
 |---|---|---|
@@ -201,7 +201,7 @@ Future live producer ownership is frozen below. GEMINI does not implement those 
 
 Check the implementation diff against its recorded base with `git diff --name-status <base>...HEAD -- prisma/migrations apps/web/src/tests apps/web/e2e`. Migration changes must all be additions under exactly one new migration directory. Web test changes must all be new specs for this item. Changes to allowed package manifests are limited to `scripts`.
 
-GEMINI is required because this feature crosses frontend, API, database migrations, tenant/RBAC controls and asynchronous external delivery. 9ROUTER is not eligible. G1–G6 are settled as D1–D6 (Operator approval 2026-10-31); GEMINI may choose routine implementation details only within the approved contracts below.
+CLAUDE is the author for the remaining work. On 2026-12-01 the Operator changed this from GEMINI ("Claude làm, Codex review"). Codex stays the independent reviewer. The feature still needs a high-tier author because it crosses frontend, API, database migrations, tenant/RBAC controls and asynchronous external delivery. 9ROUTER is not eligible. G1–G6 are settled as D1–D6 (Operator approval 2026-10-31); the author may choose routine implementation details only within the approved contracts below.
 
 The implementation allowed paths are frozen in [Allowed paths (frozen)](#allowed-paths-frozen). The integration boundary is:
 
@@ -420,10 +420,10 @@ Register new focused suites in the matching package scripts so the root gates ex
 ## Residual limitations
 
 - G1–G6 are resolved as D1–D6 (Operator approval 2026-10-31, versioned in `docs/product-spec/docs/00-control/BASELINE-AND-DECISIONS.md`). Review findings on producer ownership, payload fields, audience eligibility and email recovery are closed in the same decisions. Residual bounded work: the 13 fixture-only producer categories of D1 each need the named future producer Work Item to become live; `FEAT-SEC-02` later owns any support read beyond the recipient endpoints; the proposed D5 delivery-configuration default values are submitted in the implementation PR for operator review as configuration data.
-- The register schema has no assigned-author column. Assigned author is GEMINI in this Work Item, the existing routing source; do not add a global CSV column or alter unrelated rows. Its branch/path/status fields identify this blocked handoff.
+- The register schema has no assigned-author column. Assigned author is CLAUDE in this Work Item, the existing routing source; do not add a global CSV column or alter unrelated rows. Its branch/path/status fields identify this blocked handoff.
 - The prototype notification controls and default verification adapter conflicts remain recorded. D3/D5 prohibit reusing the simulated adapter for notification email and require the settings-tab compatibility changes in the frozen paths; the underlying authentication adapter conflict stays with the authentication owner and is not fixed by this Work Item. No permission to silently fix unrelated authentication behavior is granted.
 - Planning and finalisation baseline verification are local only; remote freshness, production transport availability and runtime test success were not established. The author must re-check the current merged baseline and gates before implementation.
 
 ## Start handoff
 
-Status is READY_FOR_AUTHOR with G1–G6 recorded as D1–D6 (Operator approval 2026-10-31). Use `docs/product-spec/docs/10-ai-collaboration/GEMINI-START-PROMPT.md` for Work Item FEAT-COM-09, branch `feat/feat-com-09`, dedicated path `docs/product-spec/work-items/FEAT-COM-09.md`, assigned author GEMINI. Revalidate the exact branch/base and the frozen allowed-file list before editing, and implement Slice A before Slice B. Planning and later independent review must remain separate tasks.
+Status is READY_FOR_AUTHOR with G1–G6 recorded as D1–D6 (Operator approval 2026-10-31). Continue Work Item FEAT-COM-09 on branch `feat/feat-com-09`, dedicated path `docs/product-spec/work-items/FEAT-COM-09.md`, assigned author CLAUDE (Operator decision, 2026-12-01). Revalidate the exact branch/base and the frozen allowed-file list before editing, and implement Slice A before Slice B. Planning and later independent review must remain separate tasks.
