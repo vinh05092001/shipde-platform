@@ -23,7 +23,14 @@ export async function lockOwnerChange(
   tx: Prisma.TransactionClient,
   rbac: RbacService | undefined,
   actor: OwnerChangeActor,
-  targetUserId: string
+  targetUserId: string,
+  missingTarget: () => Error = () =>
+    new CanonicalApiException(
+      HttpStatus.FORBIDDEN,
+      'FORBIDDEN',
+      'Người dùng không tồn tại hoặc không thuộc cửa hàng này',
+      false
+    )
 ): Promise<LockedTarget> {
   await tx.$queryRaw`SELECT id FROM merchants WHERE id = ${actor.merchantId}::uuid FOR NO KEY UPDATE`;
   if (!rbac) {
@@ -41,14 +48,7 @@ export async function lockOwnerChange(
     WHERE id = ${targetUserId}::uuid AND merchant_id = ${actor.merchantId}::uuid
     FOR UPDATE`;
   const target = rows?.[0];
-  if (!target) {
-    throw new CanonicalApiException(
-      HttpStatus.FORBIDDEN,
-      'FORBIDDEN',
-      'Người dùng không tồn tại hoặc không thuộc cửa hàng này',
-      false
-    );
-  }
+  if (!target) throw missingTarget();
   if (String(target.role) === 'OWNER' && String(actorSnapshot.role) !== 'OWNER') {
     throw new CanonicalApiException(
       HttpStatus.FORBIDDEN,
@@ -76,9 +76,10 @@ export async function lockGrantChange(
   tx: Prisma.TransactionClient,
   rbac: RbacService | undefined,
   actor: OwnerChangeActor,
-  targetUserId: string
+  targetUserId: string,
+  missingTarget?: () => Error
 ): Promise<{ target: LockedTarget; grantor: LockedGrantor }> {
-  const target = await lockOwnerChange(tx, rbac, actor, targetUserId);
+  const target = await lockOwnerChange(tx, rbac, actor, targetUserId, missingTarget);
   const rows = await tx.$queryRaw<LockedGrantor[]>`
     SELECT role::text AS role, store_scopes, warehouse_scopes, carrier_account_scopes FROM users
     WHERE id = ${actor.userId}::uuid AND merchant_id = ${actor.merchantId}::uuid`;

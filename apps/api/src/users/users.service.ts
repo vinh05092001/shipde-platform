@@ -925,7 +925,19 @@ export class UsersService {
     try {
       return await this.prisma.$transaction(async (tx) => {
         // BR-SCOPE-03: re-check the ceiling against the actor's scopes as they are under the lock.
-        const { grantor } = await lockGrantChange(tx, this.rbacService, actor, targetUserId);
+        const { grantor } = await lockGrantChange(
+          tx,
+          this.rbacService,
+          actor,
+          targetUserId,
+          () =>
+            new CanonicalApiException(
+              HttpStatus.NOT_FOUND,
+              'USER_NOT_FOUND',
+              'Không tìm thấy người dùng được chỉ định',
+              false
+            )
+        );
         enforceScopePrivilegeCeiling(dto, ceilingOf(grantor));
         let targetUser: any;
         try {
