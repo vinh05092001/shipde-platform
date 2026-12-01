@@ -6,7 +6,7 @@
 |---|---|
 | Work Item ID | `FEAT-COM-09` |
 | Feature ID | `FEAT-COM-09` |
-| Status | `READY_FOR_AUTHOR` |
+| Status | `IN_PROGRESS` |
 | Delivery order | 28, S01, Shared platform |
 | Dependencies | Registered: `TASK-FOUND-04` plus BACKLOG-DEPENDENCIES.md. Available integration prerequisites: `FEAT-AUTH-01`, `FEAT-AUTH-06`, `FEAT-RBAC-01`, `FEAT-RBAC-02`, `FEAT-PRO-01`. Domain producer dependency scope is resolved by D1 (bounded S01 first delivery; the remaining producer categories ship as versioned fixture-only event contracts). |
 | Assigned author | `CLAUDE` (changed from `GEMINI` by the Operator on 2026-12-01: "Claude làm, Codex review") |
