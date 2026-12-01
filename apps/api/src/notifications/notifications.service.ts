@@ -1,6 +1,7 @@
 import { Injectable, Inject, HttpStatus } from '@nestjs/common';
 import { NotificationSeverityEnum, NotificationStatusEnum, Prisma } from '@prisma/client';
 import {
+  ALL_NOTIFICATION_EVENT_TYPES,
   NOTIFICATION_MATRIX_RULES,
   NotificationEventType,
   RedeliverNotificationDeliveryRequest,
@@ -46,6 +47,7 @@ export class NotificationsService {
       unread_only?: string | boolean;
       severity?: string;
       status?: string;
+      event_type?: string;
     },
     correlationId: string
   ) {
@@ -102,12 +104,28 @@ export class NotificationsService {
       statusFilter = mapped;
     }
 
+    let eventTypeFilter: NotificationEventType | undefined;
+    if (query.event_type !== undefined && query.event_type !== '') {
+      eventTypeFilter = ALL_NOTIFICATION_EVENT_TYPES.find((type) => type === query.event_type);
+      if (!eventTypeFilter) {
+        throw new CanonicalApiException(
+          HttpStatus.BAD_REQUEST,
+          'VALIDATION_ERROR',
+          'event_type không hợp lệ',
+          false,
+          undefined,
+          [{ field: 'event_type', code: 'INVALID_ENUM', message: 'event_type không hợp lệ' }]
+        );
+      }
+    }
+
     const where: Prisma.NotificationWhereInput = {
       merchant_id: merchantId,
       recipient_user_id: userId,
       ...(unreadOnly ? { read_at: null } : {}),
       ...(severityFilter ? { severity: severityFilter } : {}),
       ...(statusFilter ? { status: statusFilter } : {}),
+      ...(eventTypeFilter ? { event_type: eventTypeFilter } : {}),
     };
 
     if (query.cursor) {

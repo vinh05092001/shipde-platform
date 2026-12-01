@@ -2262,6 +2262,25 @@ paths:
           schema:
             type: string
             enum: [ACTIVE, RESOLVED]
+        - name: event_type
+          in: query
+          schema:
+            type: string
+            enum:
+                - EVT-COM-09-01
+                - EVT-COM-09-02
+                - EVT-COM-09-03
+                - EVT-COM-09-04
+                - EVT-COM-09-05
+                - EVT-COM-09-06
+                - EVT-COM-09-07
+                - EVT-COM-09-08
+                - EVT-COM-09-09
+                - EVT-COM-09-10
+                - EVT-COM-09-11
+                - EVT-COM-09-12
+                - EVT-COM-09-13
+                - EVT-COM-09-14
       responses:
         '200':
           description: Scoped notification center list
@@ -4827,6 +4846,10 @@ components:
           type: string
           format: email
           nullable: true
+        email_usable:
+          type: boolean
+          readOnly: true
+          description: Returned by GET /me only. True when the user has an email address and it is verified.
         phone:
           type: string
           nullable: true

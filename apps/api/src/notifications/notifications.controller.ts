@@ -35,13 +35,14 @@ export class NotificationsController {
     @Query('limit') limit?: string,
     @Query('unread_only') unreadOnly?: string,
     @Query('severity') severity?: string,
-    @Query('status') status?: string
+    @Query('status') status?: string,
+    @Query('event_type') eventType?: string
   ) {
     const correlationId = req.correlationId || normalizeCorrelationId();
     const actorRole = req.userRole || req.jwtClaims?.role;
     return this.notificationsService.listNotifications(
       { userId: req.userId, merchantId: req.merchantId ?? null, role: actorRole },
-      { cursor, limit, unread_only: unreadOnly, severity, status },
+      { cursor, limit, unread_only: unreadOnly, severity, status, event_type: eventType },
       correlationId
     );
   }

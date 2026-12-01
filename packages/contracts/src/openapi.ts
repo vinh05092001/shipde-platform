@@ -2587,6 +2587,8 @@ export interface components {
       merchant_id?: string | null;
       /** Format: email */
       email?: string | null;
+      /** @description Returned by GET /me only. True when the user has an email address and it is verified. */
+      readonly email_usable?: boolean;
       phone?: string | null;
       full_name: string;
       role: string;
@@ -5234,6 +5236,21 @@ export interface operations {
         unread_only?: boolean;
         severity?: 'critical' | 'high' | 'medium';
         status?: 'ACTIVE' | 'RESOLVED';
+        event_type?:
+          | 'EVT-COM-09-01'
+          | 'EVT-COM-09-02'
+          | 'EVT-COM-09-03'
+          | 'EVT-COM-09-04'
+          | 'EVT-COM-09-05'
+          | 'EVT-COM-09-06'
+          | 'EVT-COM-09-07'
+          | 'EVT-COM-09-08'
+          | 'EVT-COM-09-09'
+          | 'EVT-COM-09-10'
+          | 'EVT-COM-09-11'
+          | 'EVT-COM-09-12'
+          | 'EVT-COM-09-13'
+          | 'EVT-COM-09-14';
       };
       header?: never;
       path?: never;

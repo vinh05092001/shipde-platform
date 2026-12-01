@@ -70,6 +70,8 @@ export class MeService {
         id: user.id,
         merchant_id: user.merchant_id,
         email: user.email,
+        // FEAT-COM-09 D3: same rule as the notification email worker
+        email_usable: Boolean(user.email && user.email_verified_at),
         phone: user.phone,
         full_name: user.full_name,
         role: user.role,
