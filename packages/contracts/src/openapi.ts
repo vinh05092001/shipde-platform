@@ -1138,6 +1138,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/bulk-actions': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Run one action on many users (FEAT-COM-03 Slice A1)
+     * @description Activates or suspends up to BULK_ACTION_MAX_ITEMS users of the caller's shop (iam:manage_users). Each item is checked for tenant, store and warehouse scope and the single-user status rules, and gets its own outcome. Suspension requires confirm true and a nonblank params.reason (BR-USR-07), revokes the user's sessions and audits the reason only as [REDACTED]. Any entity_type other than users returns 400 UNSUPPORTED_BULK_ENTITY. Once bulk request handling starts (guards, validation and execution), error bodies carry meta.correlation_id equal to the X-Correlation-Id response header. Malformed JSON rejected by the body parser before routing is outside this guarantee. A repeated idempotency key with the same body returns the stored result, rechecked against the caller's current scope; with a different body it returns 409 IDEMPOTENCY_CONFLICT.
+     */
+    post: operations['runBulkAction'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/admin/shops': {
     parameters: {
       query?: never;
@@ -2276,6 +2296,50 @@ export interface components {
       reason: string;
       evidence_ids?: string[];
       amount_vnd?: number;
+    };
+    BulkActionRequest: {
+      /** @enum {string} */
+      entity_type: 'users';
+      /** @enum {string} */
+      action: 'activate' | 'deactivate';
+      /** @description User IDs; at most BULK_ACTION_MAX_ITEMS. Duplicates are merged. */
+      ids: string[];
+      /** @description Must be true for deactivate (CONFIRMATION_REQUIRED otherwise). */
+      confirm?: boolean;
+      params?: {
+        /** @description Required and nonblank for deactivate (VALIDATION_ERROR, field params.reason, code REQUIRED, otherwise). Stored in the audit only as [REDACTED]. */
+        reason?: string;
+      };
+      idempotency_key?: string;
+    };
+    BulkActionItemResult: {
+      /** Format: uuid */
+      id: string;
+      /** @enum {string} */
+      status: 'SUCCEEDED' | 'FAILED';
+      data?: {
+        [key: string]: unknown;
+      };
+      error?: {
+        code: string;
+        message: string;
+      };
+    };
+    BulkActionResponse: {
+      data: {
+        /** Format: uuid */
+        batch_id: string;
+        entity_type: string;
+        action: string;
+        total_count: number;
+        success_count: number;
+        failure_count: number;
+        is_partial_failure: boolean;
+        results: components['schemas']['BulkActionItemResult'][];
+        succeeded_ids: string[];
+        failed_ids: string[];
+      };
+      meta: components['schemas']['Meta'];
     };
     CommandResponse: {
       data: {
@@ -4927,6 +4991,37 @@ export interface operations {
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
       404: components['responses']['Error'];
+    };
+  };
+  runBulkAction: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Used when the body has no idempotency_key. */
+        'Idempotency-Key'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['BulkActionRequest'];
+      };
+    };
+    responses: {
+      /** @description Per-item outcomes, including partial failure */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BulkActionResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      409: components['responses']['Error'];
     };
   };
   listAdminShops: {
