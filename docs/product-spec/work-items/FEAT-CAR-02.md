@@ -6,19 +6,19 @@
 |---|---|
 | Work Item ID | `FEAT-CAR-02` |
 | Feature ID | `FEAT-CAR-02` |
-| Status | `BACKLOG` |
+| Status | `IN_PROGRESS` |
 | Delivery order | 31, S02, EPIC-CAR |
 | Dependencies | `TASK-FOUND-04` (MERGED), FND → CAR. Consumed foundation features and catalog evidence below. |
-| Assigned author | `CODEX` |
+| Assigned author | `CODEX` (Slice A1 started by Codex pool profile codex-1; finished by Claude on 2026-12-02 after a quota stop, under the Operator's standing authorization) |
 | Difficulty | `L4` |
 | Reuse Decision | `IN_REPO` |
 | Risk | `HIGH` — tenant isolation, delegated access and recoverable carrier credentials |
 | Allowed paths | Planning: `docs/product-spec/work-items/FEAT-CAR-02.md` and only the FEAT-CAR-02 row of `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`. Proposed implementation paths are listed under Author boundary. |
-| Reviewer | Claude, independent plan review and fresh cross-family implementation review on the exact head |
-| Branch | `plan/feat-car-02` |
-| Pull Request | No PR at planning handoff. Proposed Tier B implementation branch `feat/feat-car-02-account-connection`. |
+| Reviewer | Claude reviewed the plan. Slice A1 contains Claude-written code, so Codex performs the cross-family exact-head review |
+| Branch | `feat/feat-car-02-a1` |
+| Pull Request | Not yet opened for Slice A1. |
 
-Planning checkout `.worktrees/plan-car02`. HEAD and the local `origin/main` ref both resolve to `5d10b8ca67b0a2153b00489ed8e1a3741138ee75`. This is a plan for Claude's review. D1–D4 require product decisions before authoring.
+Planning used `.worktrees/plan-car02` at `5d10b8ca`. Slice A1 is authored in `.worktrees/car02-a1` on base `02a81254` (merge-base with `origin/main`). D1–D4 are decided below.
 
 ## Business outcome
 
@@ -55,7 +55,7 @@ The following are recommendations for **Claude as controller** under standing au
 6. **D6 — Queue, replay and failure.** The published POST lacks the idempotency header used by the separate test command. Recommend a client-stable key scoped to tenant + operation, keyed request fingerprint covering the credential without retaining its value, and an atomic account/version/audit/test request commit. Preserve the documented input for existing clients or explicitly version any required addition. Reuse the transaction pattern in OutboxService. Its current dispatcher handles only smoke events. Prefer a dedicated durable test-request queue/claim contract for CAR-04 over sending carrier data to that dispatcher. Check worker availability under D1. A timeout after commit must be recoverable by the original key.
 7. **D7 — Codes, profiles and states.** The dictionary mentions VTP/custom. The higher-priority CAR-01 decision fixes GHN, GHTK, VIETTEL_POST and JT and the boundary aliases VTP/JT_EXPRESS. Use these identities. The state machine includes TESTING → INVALID, omitted by the dictionary. Recommend representing INVALID for CAR-04 consumers and aligning the dictionary. Use DRAFT at capture and TESTING only on durable acceptance. A requested OBSERVE/ACTION profile is stored separately from verified capability. Only owner or explicitly delegated manager may authorize ACTION. CAR-03 owns later grant/change behavior.
 8. **D8 — Existing user paths.** The legacy Next API reads global memory and simulates connection/tier changes. Recommend removing that entry point after checking callers or forwarding supported requests through the same authenticated API. Retire the tier toggle. SCR-ONB-01 and PR-01 require testing, but onboarding currently counts any account or stored completion. Require verified evidence for this step in both automatic and manual completion paths, retaining reset semantics. Preserve historical data, surface missing evidence and keep the catalog tab usable.
-9. **D9 — Handoff and traceability.** CAR-01's register status trails the merged code. The traceability table has no dedicated CAR-02 row. Recommend Claude verify the merged catalog surface, record the discrepancy separately, and bind CAR-02 to PR-01, SCR-CAR-01 and the local AC IDs on implementation. This assignment explicitly routes authoring to CODEX and review to Claude, superseding the template's older author examples. Keep this row at BACKLOG while D1–D4 are open.
+9. **D9 — Handoff and traceability.** CAR-01's register status trails the merged code. The traceability table has no dedicated CAR-02 row. Recommend Claude verify the merged catalog surface, record the discrepancy separately, and bind CAR-02 to PR-01, SCR-CAR-01 and the local AC IDs on implementation. This assignment explicitly routes authoring to CODEX and review to Claude, superseding the template's older author examples. The row moved to IN_PROGRESS when D1–D4 were adopted and Slice A1 started.
 10. **D10 — Legacy credentials and access.** Seeds currently place synthetic JSON in encrypted_credentials. Legacy tier, lowercase status and placeholder tokens cannot prove an assigned profile, environment or successful test. Recommend an additive migration, an idempotent restricted import of independently validated legacy ciphertext into the vault, and re-entry for unrecognized material. Preserve relational IDs and dependent history. Clear a legacy copy only after verified migration under an approved cleanup procedure. Unmigrated rows cannot authorize operations. Keep real secrets out of data migrations and fixtures.
 
 ## Author boundary
@@ -93,6 +93,21 @@ On SCR-CAR-01 keep the Accounts and Catalog tabs and catalog deep links. Present
 
 ## WHERE (key files)
 
+Slice A1 implementation:
+
+- `apps/api/src/carrier-accounts/carrier-accounts.controller.ts:53` — guarded GET (connect permission, paging) and `:68` POST 202 with Idempotency-Key.
+- `apps/api/src/carrier-accounts/carrier-accounts.service.ts:74` — connect: tenant lock, `lockAndAuthorizeActor` at `:87`, D1 availability at `:93`, denial audit at `:109`; list projection at `:37`.
+- `apps/api/src/carrier-accounts/carrier-account-scope.ts:20` — live grants (D2, PLATFORM_ADMIN denied), row filter `:43`, target authorization `:57`.
+- `apps/api/src/carrier-accounts/carrier-account-store.ts:23` — replay receipt and IDEMPOTENCY_CONFLICT; `:47` atomic account, sealed version, test request and audit.
+- `apps/api/src/carrier-accounts/carrier-account-input.ts:48` — GHN OBSERVE input with D3 shop ID and D4 environment/scope.
+- `apps/api/src/carrier-accounts/carrier-vault.ts:29` — AES-GCM seal with a dedicated key bound to tenant, account and version; keyed request fingerprint `:25`.
+- `apps/api/src/carrier-accounts/verification-queue.ts:10` — durable, secret-free test request; `carrier-accounts.module.ts:19` keeps D1 closed until CAR-04 ships a consumer.
+- `apps/api/src/carrier-accounts/carrier-accounts-exception.filter.ts:11` — errors carry `meta.correlation_id`.
+- `prisma/schema.prisma:586`, `prisma/migrations/20261202130000_feat_car_02_accounts/migration.sql` — additive columns, credential versions and test requests.
+- `docs/product-spec/contracts/openapi.yaml:2049` — listCarrierAccounts and connectCarrierAccount.
+
+Planning anchors:
+
 - `docs/product-spec/contracts/openapi.yaml:2002` — existing GET, POST/202 and adjacent test command.
 - `prisma/schema.prisma:556` — CarrierAccount, legacy credential, default state and uniqueness.
 - `apps/api/src/carrier-catalog/carrier-catalog.controller.ts:29` — Nest session and permission guard pattern. Use account-specific grants.
@@ -102,7 +117,7 @@ On SCR-CAR-01 keep the Accounts and Catalog tabs and catalog deep links. Present
 
 ## Acceptance matrix
 
-Each row is one named executable test (parameterized examples share that test). IDs are local to this Work Item. All are pending implementation. D1–D4 rows describe the recommendations until the operator selects an option.
+Each row is one named executable test (parameterized examples share that test). IDs are local to this Work Item. AC-01–05 are implemented by Slice A1 in `apps/api/src/carrier-accounts/carrier-accounts.supertest.spec.ts:136`–`:251`; AC-06–14 are pending. D1–D4 rows follow the adopted recommendations.
 
 | AC/Test ID | Scenario | Expected result | Evidence required |
 |---|---|---|---|
@@ -124,8 +139,8 @@ Each row is one named executable test (parameterized examples share that test). 
 ## Slice plan and task breakdown
 
 1. **A1 — Owner connects and lists two GHN OBSERVE accounts through HTTP (AC-01–05).** One small end-to-end API path: guarded Nest POST/GET → application service → Prisma account, isolated vault version, safe audit and durable test request → projected list after restart. Use one authorized shop/environment and the existing canonical carrier. Budget **400–600 production lines**: roughly 90 for routes/DTOs, 120 for connect/list and replay, 150 for storage/vault/queue and schema, 90 for scope/audit/contract wiring. Keep new production files at about 300 lines maximum. Limit changes in existing large schema/contract files to focused hunks. Tests and generated contracts are outside the estimate.
-   - [ ] T01 Write five independently named Supertest cases, one per A1 AC. Run against the base with isolated Postgres and synthetic credentials. Record the first failing assertion for each.
-   - [ ] T02 Add the minimum additive schema, vault and test-queue boundary needed by those cases. Implement the guarded POST/GET and safe projection, then rerun the same five tests. The test consumer witnesses handoff only. Keep A1 internal until the legacy and UI paths are safe.
+   - [x] T01 Write five independently named Supertest cases, one per A1 AC. Run against the base with isolated Postgres and synthetic credentials. Record the first failing assertion for each.
+   - [x] T02 Add the minimum additive schema, vault and test-queue boundary needed by those cases. Implement the guarded POST/GET and safe projection, then rerun the same five tests. The test consumer witnesses handoff only. Keep A1 internal until the legacy and UI paths are safe.
 2. **A2 — Complete the account contract and migrate existing consumers (AC-06–12).**
    - [ ] T03 [P] Write failing authorization/provider/queue tests and migration, onboarding and legacy-route regressions. Use independent tenants and one same-tenant actor with narrower scopes.
    - [ ] T04 Implement the selected D1–D4 policies, approved input variants, compatibility migration, truthful onboarding and legacy-route closure. Regenerate contracts and run schema/consumer checks. Rehearse forward recovery with existing dependent rows.
@@ -153,6 +168,12 @@ pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/carrier-a
 
 Boot the real Nest module and isolated persisted stores. Under AC-CAR-02-01 expect the base POST to return 404 where the test expects 202. Record actual assertions, not a missing file, package or DB connection as RED. For a negative case already satisfied by a missing route, first establish its authorized positive control, then show the specific authorization, persistence, masking or rollback assertion failing. Capture failures before the relevant behavior is added, rerun the same cases for GREEN, and report per-AC results. No implementation RED/GREEN has been run during planning.
 
+Slice A1 receipts (2026-12-02, private PostgreSQL 16.8 and Redis 7.4.2 containers, synthetic credentials, `DATABASE_URL` injected):
+
+- RED, before the controller and service existed (module wired with vault and queue only): `tsx --test src/carrier-accounts/carrier-accounts.supertest.spec.ts` → pass 0, fail 5. AC-01 `expected 202 "Accepted", got 404`; AC-02 and AC-03 the same on the positive control POST; AC-04 `actual [404, 404]` vs `[202, 409]`; AC-05 `expected 503, got 404`.
+- RED, unit: `carrier-vault.unit.spec.ts` with the version key bound to the tenant only → `AssertionError: Missing expected exception` (ciphertext opened under another account/version).
+- GREEN: the same Supertest → pass 5, fail 0; the vault unit spec → pass 1, fail 0.
+
 ## Verification commands
 
 Planning checks, from this checkout:
@@ -164,7 +185,7 @@ node tools/ai-brain/validate-work-item.js --wi FEAT-CAR-02 --file docs/product-s
 git diff --check
 ```
 
-Planning evidence on this checkout: documentation validation and strict handoff metadata passed. The register and Control both say BACKLOG. The plain pnpm invocation stopped before its script when the package-store SQLite database could not open. Running `bash tools/openspec-check/run.sh` with the cached 1.14.3 validator returned zero gated changes because the new file is uncommitted. Direct strict validation of this Work Item using the same repository renderer and pinned validator passed for all 14 requirements. Product behavior and provider connectivity remain untested at planning.
+Planning evidence on this checkout: documentation validation and strict handoff metadata passed. At planning the register and Control both said BACKLOG. The plain pnpm invocation stopped before its script when the package-store SQLite database could not open. Running `bash tools/openspec-check/run.sh` with the cached 1.14.3 validator returned zero gated changes because the new file is uncommitted. Direct strict validation of this Work Item using the same repository renderer and pinned validator passed for all 14 requirements. Product behavior and provider connectivity remain untested at planning.
 
 Author gates from clean implementation checkouts with isolated test services. Run the production-only install separately from the development install. Register the focused tests in their owning scripts. Validate the forward migration against old and new data and run both older consumers and the regenerated account client.
 
@@ -201,4 +222,6 @@ git diff --check
 
 ## Residual limitations
 
-The operator owns the four open product choices. Claude owns technical review, including legacy migration and queue integration. Live carrier verification, partner confirmation and production vault provisioning have no delivery evidence in this plan. The register remains BACKLOG pending product resolution.
+Slice A1: connect accepts GHN OBSERVE only. No CAR-04 consumer exists, so the deployed module answers 503 CARRIER_VERIFICATION_UNAVAILABLE for every environment (D1). Tests inject a sandbox-only consumer that witnesses the durable handoff. `CARRIER_VAULT_KEY` (64 hex) must be provisioned before any environment is enabled; without it connect fails closed with 503. Legacy rows (no environment) stay out of the list until A2 migrates them.
+
+The operator owns the four open product choices. Claude owns technical review, including legacy migration and queue integration. Live carrier verification, partner confirmation and production vault provisioning have no delivery evidence in this plan. The register row is IN_PROGRESS for Slice A1.

@@ -1,0 +1,111 @@
+import { createHash, randomUUID } from 'node:crypto';
+import type { Prisma } from '@prisma/client';
+import { redactSensitiveData } from '@shipde/config';
+import { CanonicalApiException } from '../auth/auth.service';
+import type { CarrierVault } from './carrier-vault';
+import type { ConnectIntent } from './carrier-account-input';
+import type { VerificationQueue } from './verification-queue';
+
+export interface Caller {
+  merchantId: string;
+  userId: string;
+  correlationId: string;
+}
+export interface Accepted {
+  command_id: string;
+  resource_id: string;
+  status: 'PENDING';
+}
+
+export const keyHash = (key: string) => createHash('sha256').update(key).digest('hex');
+
+/** Returns the original command for an exact replay; a changed intent under the key conflicts. */
+export async function findReplay(
+  tx: Prisma.TransactionClient,
+  merchant_id: string,
+  key_hash: string,
+  fingerprint: string
+): Promise<Accepted | undefined> {
+  const prior = await tx.carrierTestRequest.findUnique({
+    where: { merchant_id_key_hash: { merchant_id, key_hash } },
+    select: { id: true, account_id: true, fingerprint: true },
+  });
+  if (!prior) return undefined;
+  if (prior.fingerprint !== fingerprint) {
+    throw new CanonicalApiException(
+      409,
+      'IDEMPOTENCY_CONFLICT',
+      'Idempotency-Key đã được dùng cho nội dung kết nối khác',
+      false,
+      'Tạo Idempotency-Key mới cho yêu cầu đã thay đổi'
+    );
+  }
+  return { command_id: prior.id, resource_id: prior.account_id, status: 'PENDING' };
+}
+
+/** Writes account, sealed version, verification request and audit on one transaction. */
+export async function createAccount(
+  tx: Prisma.TransactionClient,
+  deps: { vault: CarrierVault; queue: VerificationQueue },
+  caller: Caller,
+  intent: ConnectIntent,
+  receipt: { key_hash: string; fingerprint: string }
+): Promise<Accepted> {
+  const merchant_id = caller.merchantId;
+  const taken = await tx.carrierAccount.findFirst({
+    where: { merchant_id, label: intent.alias },
+    select: { id: true },
+  });
+  if (taken) {
+    throw new CanonicalApiException(
+      409,
+      'CARRIER_ACCOUNT_ALIAS_CONFLICT',
+      'Tên gợi nhớ đã được dùng cho tài khoản khác của cửa hàng',
+      false,
+      'Chọn tên gợi nhớ khác'
+    );
+  }
+  const account_id = randomUUID();
+  const version_id = randomUUID();
+  const ciphertext = deps.vault.seal({ merchant_id, account_id, version_id }, intent.token);
+  await tx.carrierAccount.create({
+    data: {
+      id: account_id,
+      merchant_id,
+      carrier_code: 'GHN',
+      label: intent.alias,
+      // Only the vault version id; the credential itself lives in carrier_credential_versions.
+      encrypted_credentials: version_id,
+      tier: 'L0_OBSERVE',
+      status: 'TESTING',
+      environment: intent.environment,
+      external_account_ref: intent.external_account_ref,
+      permission_profile: 'OBSERVE',
+      warehouse_id: intent.warehouse_id,
+    },
+  });
+  await tx.carrierCredentialVersion.create({
+    data: { id: version_id, merchant_id, account_id, version: 1, ciphertext },
+  });
+  const job = await deps.queue.enqueue(tx, { merchant_id, account_id, version: 1, ...receipt });
+  await tx.auditLog.create({
+    data: {
+      merchant_id,
+      user_id: caller.userId,
+      actor: caller.userId,
+      action: 'carrier.connect.accepted',
+      entity_type: 'carrier_account',
+      entity_id: account_id,
+      new_value: redactSensitiveData({
+        correlation_id: caller.correlationId,
+        command_id: job.id,
+        carrier_code: 'GHN',
+        environment: intent.environment,
+        scope: intent.warehouse_id ? 'WAREHOUSE' : 'SHOP',
+        permission_profile: 'OBSERVE',
+        status: 'TESTING',
+      }) as Prisma.InputJsonObject,
+    },
+  });
+  return { command_id: job.id, resource_id: account_id, status: 'PENDING' };
+}

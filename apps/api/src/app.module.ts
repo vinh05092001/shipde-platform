@@ -22,6 +22,7 @@ import { WarehousesModule } from './warehouses/warehouses.module';
 import { OnboardingModule } from './onboarding/onboarding.module';
 import { SearchModule } from './search/search.module';
 import { CarrierCatalogModule } from './carrier-catalog/carrier-catalog.module';
+import { CarrierAccountsModule } from './carrier-accounts/carrier-accounts.module';
 import { NotificationsModule } from './notifications/notifications.module';
 
 @Module({
@@ -38,6 +39,7 @@ import { NotificationsModule } from './notifications/notifications.module';
     OnboardingModule,
     SearchModule,
     CarrierCatalogModule,
+    CarrierAccountsModule,
     NotificationsModule,
   ],
   controllers: [HealthController],

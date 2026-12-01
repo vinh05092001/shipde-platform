@@ -529,6 +529,8 @@ model Warehouse {
   status                      String    @default("active") @db.VarChar(32)
   is_default                  Boolean   @default(false)
 
+  carrier_accounts CarrierAccount[]
+
   // Pickup address
   contact_name                String    @db.VarChar(255)
   contact_phone               String    @db.VarChar(32)
@@ -597,9 +599,52 @@ model CarrierAccount {
   shipments         Shipment[]
   statements        CarrierStatement[]
 
+  // FEAT-CAR-02: connected accounts keep only a vault version id in encrypted_credentials.
+  environment          String?    @db.VarChar(16)
+  external_account_ref String?    @db.VarChar(32)
+  permission_profile   String?    @db.VarChar(16)
+  warehouse_id         String?    @db.Uuid
+  warehouse            Warehouse? @relation(fields: [warehouse_id, merchant_id], references: [id, merchant_id], onDelete: NoAction)
+  credential_versions  CarrierCredentialVersion[]
+
+  @@unique([merchant_id, id])
   @@unique([merchant_id, label])
   @@index([merchant_id, carrier_code])
   @@map("carrier_accounts")
+}
+
+// Encrypted credential material bound to tenant, account and version (FEAT-CAR-02 D5).
+model CarrierCredentialVersion {
+  id          String   @id @db.Uuid
+  merchant_id String   @db.Uuid
+  account_id  String   @db.Uuid
+  version     Int
+  ciphertext  String   @db.Text
+  created_at  DateTime @default(now()) @db.Timestamptz
+
+  account  CarrierAccount       @relation(fields: [merchant_id, account_id], references: [merchant_id, id], onDelete: Cascade)
+  requests CarrierTestRequest[]
+
+  @@unique([merchant_id, account_id, version])
+  @@map("carrier_credential_versions")
+}
+
+// Durable, secret-free verification requests for CAR-04; also the connect replay receipt (D6).
+model CarrierTestRequest {
+  id          String   @id @default(uuid()) @db.Uuid
+  merchant_id String   @db.Uuid
+  account_id  String   @db.Uuid
+  version     Int
+  key_hash    String   @db.Char(64)
+  fingerprint String   @db.Char(64)
+  status      String   @default("PENDING") @db.VarChar(16)
+  created_at  DateTime @default(now()) @db.Timestamptz
+
+  credential CarrierCredentialVersion @relation(fields: [merchant_id, account_id, version], references: [merchant_id, account_id, version], onDelete: Cascade)
+
+  @@unique([merchant_id, key_hash])
+  @@index([status, created_at])
+  @@map("carrier_test_requests")
 }
 
 model RateCard {
