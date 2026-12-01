@@ -2,6 +2,7 @@ import * as path from 'path';
 import { NestFactory } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
+import { enableWebCors } from './cors';
 import {
   validateConfig,
   formatStructuredLog,
@@ -66,6 +67,8 @@ export async function bootstrap(): Promise<void> {
   });
 
   app.set('trust proxy', config.TRUST_PROXY_HOPS);
+
+  enableWebCors(app, config.FRONTEND_URL);
 
   app.enableShutdownHooks();
 

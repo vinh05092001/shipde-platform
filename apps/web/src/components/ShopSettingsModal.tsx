@@ -40,7 +40,7 @@ export const ShopSettingsModal: React.FC<ShopSettingsModalProps> = ({
   const SETTINGS_SECTIONS = [
     { id: 'pos_carrier', label: 'Kênh Bán Hàng & Hãng (CN-01, CN-04)', icon: Truck },
     { id: 'users_rbac', label: 'Nhân Viên & Phân Quyền (CN-24, BR-12)', icon: Users },
-    { id: 'notifications', label: 'Cấu Hình Cảnh Báo (CN-19, BR-23)', icon: Bell },
+    { id: 'notifications', label: 'Thông báo', icon: Bell },
     { id: 'public_portal', label: 'Cổng Tra Cứu Khách Hàng (CN-20)', icon: Search },
   ];
 
@@ -135,15 +135,6 @@ export const ShopSettingsModal: React.FC<ShopSettingsModalProps> = ({
 
             {activeSubTab === 'notifications' && (
               <div className="space-y-6">
-                <div>
-                  <h3 className="text-sm font-bold text-slate-900 mb-1">
-                    Ma Trận Cấu Hình Cảnh Báo (CN-19, BR-23)
-                  </h3>
-                  <p className="text-xs text-slate-500 mb-4">
-                    Cấu hình thông báo cho ngoại lệ bưu kiện, COD quá hạn và thời hiệu khiếu nại 48h
-                    kèm cơ chế chống dội tin
-                  </p>
-                </div>
                 <NotificationMatrixTab />
               </div>
             )}
