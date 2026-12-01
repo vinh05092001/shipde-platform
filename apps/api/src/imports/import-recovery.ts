@@ -96,3 +96,44 @@ export async function markImportFailed(
     );
   });
 }
+
+// A transient failure is retried by the stale sweep; past this age the import fails terminally.
+export const MAX_IMPORT_PROCESSING_MS = 60 * 60 * 1000;
+const TRANSIENT_PRISMA_CODES = new Set(['P1001', 'P1002', 'P1008', 'P1017', 'P2024', 'P2034']);
+
+/**
+ * Splits processing errors into terminal and retryable. A missing or empty stored object and a
+ * deterministic database rejection never succeed on retry, so they fail the import with a safe
+ * code. Anything else is treated as transient, and is bounded by the import's age.
+ */
+export function terminalFailure(err: unknown, createdAt?: Date): ImportProcessingError | null {
+  if (err instanceof ImportProcessingError) return err;
+  const e = err as { name?: string; code?: string; $metadata?: { httpStatusCode?: number } };
+  if (
+    e?.name === 'NoSuchKey' ||
+    e?.$metadata?.httpStatusCode === 404 ||
+    e?.name === 'EmptyObject'
+  ) {
+    return new ImportProcessingError(
+      'STORAGE_OBJECT_MISSING',
+      'Không tìm thấy tệp đã tải lên, vui lòng tải lại'
+    );
+  }
+  if (
+    typeof e?.code === 'string' &&
+    /^P2\d{3}$/.test(e.code) &&
+    !TRANSIENT_PRISMA_CODES.has(e.code)
+  ) {
+    return new ImportProcessingError(
+      'PERSISTENCE_REJECTED',
+      'Không thể lưu kết quả kiểm tra, vui lòng tải lại tệp'
+    );
+  }
+  if (createdAt && Date.now() - createdAt.getTime() > MAX_IMPORT_PROCESSING_MS) {
+    return new ImportProcessingError(
+      'PROCESSING_TIMEOUT',
+      'Quá thời gian xử lý tệp, vui lòng tải lại'
+    );
+  }
+  return null;
+}

@@ -9,8 +9,15 @@ export async function findReplay(
   hash: string,
   key?: string
 ) {
+  // A FAILED import is not a replay target for a fresh upload: re-sending the file must be able
+  // to restore bytes lost from storage. The same Idempotency-Key still replays it (below).
   const existing = await tx.import.findFirst({
-    where: { merchant_id: merchantId, template_type: template, file_hash: hash },
+    where: {
+      merchant_id: merchantId,
+      template_type: template,
+      file_hash: hash,
+      status: { not: 'FAILED' },
+    },
   });
   if (!key || existing?.idempotency_key === key) return existing;
   const primary = await tx.import.findFirst({
@@ -23,6 +30,8 @@ export async function findReplay(
  WHERE merchant_id = ${merchantId}::uuid AND idempotency_key = ${key}`;
   const boundId = primary?.id ?? alias?.import_id;
   if (boundId && boundId !== existing?.id) {
+    const bound = await tx.import.findFirst({ where: { id: boundId, merchant_id: merchantId } });
+    if (bound?.file_hash === hash && bound.template_type === template) return bound;
     throw new CanonicalApiException(
       409,
       'IDEMPOTENCY_CONFLICT',

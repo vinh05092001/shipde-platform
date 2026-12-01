@@ -17,6 +17,7 @@ import {
   claimImport,
   findStaleImports,
   markImportFailed,
+  terminalFailure,
 } from './import-recovery';
 
 export class ImportWorker {
@@ -71,9 +72,11 @@ export class ImportWorker {
       status: ImportStatus.VALIDATING,
       updated_at: claimedAt,
     };
+    let createdAt: Date | undefined;
     try {
       const imp = await this.prisma.import.findFirst({ where: claim });
       if (!imp) return;
+      createdAt = imp.created_at;
       const template = imp.template_type === 'branches' ? TEMPLATE_DEFINITIONS.branches : undefined;
       if (!template) {
         throw new ImportProcessingError(
@@ -216,13 +219,14 @@ export class ImportWorker {
         );
       });
     } catch (err) {
-      if (!(err instanceof ImportProcessingError)) throw err;
+      const terminal = terminalFailure(err, createdAt);
+      if (!terminal) throw err; // Transient: the stale sweep re-claims it later.
       await markImportFailed(
         this.prisma,
         merchantId,
         importId,
         claimedAt,
-        err,
+        terminal,
         actor,
         clientIp,
         correlationId

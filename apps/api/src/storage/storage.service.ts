@@ -107,7 +107,9 @@ export class StorageService implements OnModuleDestroy {
       new GetObjectCommand({ Bucket: parsed.bucket, Key: parsed.key })
     );
     if (!res.Body) {
-      throw new Error(`S3 GetObject returned empty body for key ${parsed.key}`);
+      throw Object.assign(new Error(`S3 GetObject returned empty body for key ${parsed.key}`), {
+        name: 'EmptyObject',
+      });
     }
     return Buffer.from(await res.Body.transformToByteArray());
   }

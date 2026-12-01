@@ -17,6 +17,7 @@ function matches(rec: Rec, where: Rec = {}, rel: Relations = {}): boolean {
     if (rel[key]) return rel[key](rec, value);
     if (value instanceof Date) return rec[key]?.getTime() === value.getTime();
     if (value && typeof value === 'object' && 'in' in value) return value.in.includes(rec[key]);
+    if (value && typeof value === 'object' && 'not' in value) return rec[key] !== value.not;
     if (value && typeof value === 'object' && 'lt' in value) return rec[key] < value.lt;
     if (value && typeof value === 'object' && 'gt' in value) return rec[key] > value.gt;
     return rec[key] === value;
