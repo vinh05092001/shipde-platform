@@ -6,17 +6,57 @@
 | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Work Item ID    | `FEAT-SUP-01`                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | Feature ID      | `FEAT-SUP-01`                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| Status          | `READY_FOR_AUTHOR`                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Status | `IN_PROGRESS` |
 | Delivery order  | `29`, slice `S01`, Shared platform                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | Dependencies    | `TASK-FOUND-04` (merged), `FEAT-AUTH-01` (merged), `FEAT-AUTH-06` (merged), `FEAT-RBAC-01` (merged), `FEAT-RBAC-02` (merged); attachment and support-access boundaries governed by approved decisions G05–G07 (COM-06 private attachment contract, SEC-02 consent enforcement alignment) under `HUMAN-DECISION-FEAT-SUP-01-2026-10-31`                                                                                                                          |
-| Assigned author | `GEMINI`                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| Assigned author | `CODEX` |
+| Difficulty | `L4` |
+| Reuse Decision | IN_REPO — COM-03-A1 merchant lock and replay-store pattern, RbacService, SessionGuard, AuditLog, redactSensitiveData and CanonicalApiException. |
 | Risk            | `HIGH` — tenant access, restricted files, support identity and consent                                                                                                                                                                                                                                                                                                                                                                                                  |
-| Allowed paths   | `apps/api/src/support/*`, `apps/api/src/app.module.ts`, `apps/api/src/rbac/rbac.constants.ts`, `apps/api/src/rbac/rbac.dto.ts`, `prisma/schema.prisma`, `prisma/migrations/*`, `infra/docker/seed.ts`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, `apps/web/src/app/support/*`, `apps/web/src/components/support/*`, `apps/web/src/components/navigation/*`, `apps/web/e2e/support.spec.ts`, `docs/product-spec/work-items/FEAT-SUP-01.md`, `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`, `docs/product-spec/docs/00-control/BASELINE-AND-DECISIONS.md` |
-| Reviewer        | Codex — fresh independent task                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| Branch          | `feat/feat-sup-01`                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Allowed paths   | `apps/api/src/support/*`, `apps/api/src/app.module.ts`, `apps/api/package.json` (adds the support specs to `pnpm test` so CI runs them), `apps/api/src/rbac/rbac.constants.ts`, `apps/api/src/rbac/rbac.dto.ts`, `prisma/schema.prisma`, `prisma/migrations/*`, `infra/docker/seed.ts`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, `apps/web/src/app/support/*`, `apps/web/src/components/support/*`, `apps/web/src/components/navigation/*`, `apps/web/e2e/support.spec.ts`, `docs/product-spec/work-items/FEAT-SUP-01.md`, `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`, `docs/product-spec/docs/00-control/BASELINE-AND-DECISIONS.md` |
+| Reviewer | Claude, independent cross-family review |
+| Branch | `feat/feat-sup-01-a1` |
 | Pull Request    | To be opened upon implementation                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 
 Planning assessment: 2026-10-31. On 2026-10-31, the product owner (operator) APPROVED ALL recommended decisions G01–G09 as written. All former planning gaps have been converted into recorded decisions under `HUMAN-DECISION-FEAT-SUP-01-2026-10-31`. Product decisions are resolved; author handoff remains blocked until the inherited-content checks below pass and the planning PR receives an independent review PASS.
+
+## Current A1 author handoff (2026-12-02)
+
+Operator assignment supersedes the historical planning handoff below. CODEX writes A1 in `.worktrees/sup01`, Claude reviews and commits. HEAD and local `origin/main` both resolve to `5d10b8ca67b0a2153b00489ed8e1a3741138ee75`.
+
+| A1 acceptance | Boundary and evidence |
+|---|---|
+| AC-SUP-01 | Create an OPEN version-1 ticket, validate its merchant-owned context and read it immediately through the shop list/detail API. `POST /api/v1/support/requests` creates it (decision below). |
+| AC-SUP-02 | API-side subject, description and context validation. UI input recovery follows in the UI slice. |
+| AC-SUP-03 | Merchant-scoped key and request hash with 24-hour replay of the original ID and 409 on a changed body. G08 defines this behavior. BR-IDEM-02 in the decision tables concerns remote reconciliation after timeout. This local command has no external effect. |
+| AC-SUP-05 / 06 | Authenticated shop access, live support permissions, merchant-filtered list/detail and audited 404s. “Own” means the shop's tickets under G04. Operator access, replies, transitions and files follow in A2+. |
+| AC-SUP-10 | The create transaction includes its audit and replay receipt. Only event metadata enters the audit. Free-text subject and description are excluded. |
+| AC-SUP-13 | One additive migration for tickets and replay receipts. OpenAPI and generated types cover the read routes. OpenAPI also covers the create route. Migration execution is verified by the isolated ai:check. |
+
+**Create decision (2026-12-02, controller under the Operator's standing authorization).** Submitting the ticket under G01 satisfies A1. No acknowledgement field is added at creation. The explicit consent boundary approved in `HUMAN-DECISION-FEAT-SUP-01-2026-10-31` is the G06 owner-issued, named, time-bound grant (AC-SUP-07/08). It ships with agent access in A2+. A1 gives operators no access to ticket content, so no grant is needed yet.
+
+A2+ covers agent access and grants, replies, state changes, attachments and UI in separate PRs. AC-SUP-04/07/08/09/11/12/14 and the later portions of shared ACs remain open.
+
+## WHERE (key files)
+
+- `apps/api/src/support/support.create.service.ts:38` owns the merchant lock, transactional replay, context check, create and masked audit. The reference is `origin/feat/feat-com-03-a1-user-bulk:apps/api/src/bulk/bulk-batch.store.ts` at `b2b3cfa1`.
+- `apps/api/src/support/support.controller.ts:44` exposes the shop reads. `apps/api/src/support/support.read.service.ts:24` scopes both queries by merchant.
+- `apps/api/src/rbac/rbac.constants.ts:164` registers the two shop capabilities. Existing shop system roles receive them and custom roles retain their configured permission ceilings.
+- `prisma/schema.prisma:273` and `prisma/migrations/20261202120000_feat_sup_01_a1/migration.sql:4` define request and replay storage.
+- `docs/product-spec/contracts/openapi.yaml:26` defines the HTTP list and detail contracts.
+
+## Verify & RED
+
+From `apps/api`, run `pnpm exec tsx --test src/support/support.create.unit.spec.ts src/support/support.read.unit.spec.ts`. On Windows this checkout used `pnpm.cmd`.
+
+| Check | Evidence on this checkout |
+|---|---|
+| AC-SUP-02/03/10 | From apps/api, `pnpm.cmd exec tsx --test src/support/support.create.unit.spec.ts` failed all three named tests before SupportCreateService existed, each with ERR_MODULE_NOT_FOUND. |
+| AC-SUP-05 | From apps/api, `pnpm.cmd exec tsx --test src/support/support.read.unit.spec.ts` failed the named test with ERR_MODULE_NOT_FOUND before SupportReadService existed. |
+| Unit GREEN | `pnpm.cmd exec tsx --test src/support/support.create.unit.spec.ts src/support/support.read.unit.spec.ts` passed 4/4. Replay and rollback use a transaction double. Concurrent database transactions require integration verification. |
+| HTTP / database | `apps/api/src/support/support.rbac.supertest.spec.ts:91` covers concurrent persistence commands followed by actual HTTP reads, tenant isolation, live RBAC and revoked sessions. Supertest and migration execution were excluded by the operator. |
+| Generated client | `pnpm.cmd contract:generate` and `pnpm.cmd contract:check` passed for the read endpoints. API tsc reports five TS2339 errors for the two new delegates because the installed Prisma client predates this migration. Prisma client generation is outside the permitted commands. |
+| Static checks | API ESLint and Prettier on the changed TypeScript files, `git diff --check`, `python docs/product-spec/scripts/validate_docs.py` and strict Work Item/register validation pass. No database, Docker or supertest commands ran. |
 
 ## Business outcome
 
