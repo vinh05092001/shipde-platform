@@ -884,7 +884,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const getProfile = async () => {
     try {
-      const res = await fetch('/api/v1/me', {
+      const res = await fetch(`${API_BASE}/api/v1/me`, {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
       const data = await res.json();
@@ -899,7 +899,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const updateProfile = async (payload: any) => {
     try {
-      const res = await fetch('/api/v1/me', {
+      const res = await fetch(`${API_BASE}/api/v1/me`, {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
@@ -928,7 +928,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const updatePreferences = async (payload: any) => {
     try {
-      const res = await fetch('/api/v1/me/preferences', {
+      const res = await fetch(`${API_BASE}/api/v1/me/preferences`, {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
