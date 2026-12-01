@@ -789,6 +789,7 @@ export type ActivateUserRequest = components['schemas']['ActivateUserRequest'];
 export type ActivateUserResponse = components['schemas']['ActivateUserResponse'];
 export type DeactivateUserRequest = components['schemas']['DeactivateUserRequest'];
 export type DeactivateUserResponse = components['schemas']['DeactivateUserResponse'];
+export type FormattedAttachment = components['schemas']['FormattedAttachment'];
 
 // --- Guided Onboarding Contracts (FEAT-ONB-01) ---
 export const OnboardingStepId = {

@@ -3,6 +3,8 @@
  * Shared workspace configuration, environment validation, correlation, and structured logging.
  */
 import { randomUUID } from 'node:crypto';
+import { attachmentDefaults, attachmentLimits } from './attachments.js';
+export { ATTACHMENT_DISALLOWED_EXTENSIONS } from './attachments.js';
 
 export const WORKSPACE_ENV = {
   DEFAULT_NODE_VERSION: '24',
@@ -12,6 +14,7 @@ export const WORKSPACE_ENV = {
   DEFAULT_RBAC_SEED_RETRY_INTERVAL_MS: 1000,
   DEFAULT_RBAC_SEED_MAX_ATTEMPTS: 10,
   DEFAULT_RBAC_SEED_BACKOFF_FACTOR: 1.5,
+  ...attachmentDefaults,
 } as const;
 
 export type WorkspaceEnvironment = typeof WORKSPACE_ENV;
@@ -58,6 +61,10 @@ export interface AppConfig {
   RBAC_SEED_MAX_ATTEMPTS?: number;
   /** Backoff multiplier for RBAC platform seed */
   RBAC_SEED_BACKOFF_FACTOR?: number;
+  /** Maximum allowed size in bytes for attachment uploads (FEAT-COM-06). Default 10MB (10485760). */
+  MAX_ATTACHMENT_SIZE_BYTES: number;
+  /** Default retention period in days for evidence attachments (FEAT-COM-06). Default 90 days. */
+  ATTACHMENT_DEFAULT_RETENTION_DAYS: number;
 }
 
 export class ConfigValidationError extends Error {
@@ -342,6 +349,8 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
     }
   }
 
+  const attachmentConfig = attachmentLimits(rawEnv, invalidFields);
+
   if (invalidFields.length > 0) {
     throw new ConfigValidationError(invalidFields);
   }
@@ -373,6 +382,7 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
     RBAC_SEED_RETRY_INTERVAL_MS,
     RBAC_SEED_MAX_ATTEMPTS,
     RBAC_SEED_BACKOFF_FACTOR,
+    ...attachmentConfig,
   };
 }
 

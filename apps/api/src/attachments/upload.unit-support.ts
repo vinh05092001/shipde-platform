@@ -1,0 +1,108 @@
+import { createHash, randomUUID } from 'node:crypto';
+import type { UploadAttachmentDto } from './attachments.dto';
+import { AttachmentsService } from './attachments.service';
+import type { ActorContext } from '../rbac/rbac.dto';
+import { isUuid } from '../branches/branches.service';
+
+export const png = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jExsAAAAASUVORK5CYII=',
+  'base64'
+);
+export const checksum = createHash('sha256').update(png).digest('hex');
+export const body = {
+  file_name: 'return_proof.png',
+  mime_type: 'image/png',
+  entity_type: 'RETURN',
+  entity_id: 'ret-12345',
+  content_base64: png.toString('base64'),
+};
+export function fixture() {
+  const actor = { merchantId: randomUUID(), userId: randomUUID() } as ActorContext;
+  const objects = new Map<string, Buffer>();
+  const audits: any[] = [];
+  const attachments: any[] = [];
+  const intents: any[] = [];
+  const storage = {
+    putObject: async (key: string, bytes: Buffer) => {
+      objects.set(key, bytes);
+    },
+    deleteObject: async (key: string) => {
+      objects.delete(key);
+    },
+  };
+  const prisma = {
+    user: {
+      findFirst: async () => ({ status: 'active', warehouse_scopes: ['*'], store_scopes: ['*'] }),
+    },
+    warehouse: {
+      // PostgreSQL rejects a non-UUID value in the uuid id predicate (P2023).
+      findFirst: async ({ where }: any) => {
+        if (where.OR.some((o: any) => 'id' in o && !isUuid(o.id))) throw Error('P2023');
+        return { id: 'warehouse', code: 'WH-HN' };
+      },
+    },
+    returnRecord: {
+      findFirst: async () => ({
+        return_warehouse_id: 'warehouse',
+        shipment: { branch_id: 'branch' },
+      }),
+    },
+    attachmentOrphanCleanup: {
+      create: async ({ data }: any) => {
+        const row = { id: randomUUID(), ...data };
+        intents.push(row);
+        return row;
+      },
+
+      updateMany: async ({ where, data }: any) => {
+        const row = intents.find(
+          (row) =>
+            row.id === where.id &&
+            row.merchant_id === where.merchant_id &&
+            (!where.status || row.status === where.status)
+        );
+        if (row) Object.assign(row, data);
+        return { count: row ? 1 : 0 };
+      },
+    },
+    attachment: {
+      create: async ({ data }: any) => {
+        const row = { ...data, created_at: new Date(), updated_at: new Date() };
+        attachments.push(row);
+        return row;
+      },
+    },
+    auditLog: {
+      create: async ({ data }: any) => {
+        audits.push(data);
+      },
+    },
+    $queryRaw: async (query: TemplateStringsArray, merchant: string, key?: string) =>
+      query.join('').includes('FROM merchants')
+        ? [{ id: merchant }]
+        : intents.filter((row) => row.merchant_id === merchant && row.idempotency_key === key),
+    $executeRaw: async (query: TemplateStringsArray, ...args: string[]) => {
+      const [first, second, , fourth] = args;
+      const id = args.at(-1);
+      const row = intents.find((i) => i.id === id && i.merchant_id === args.at(-2));
+      if (!row) return 0;
+      if (query.join('').includes('SET idempotency_key'))
+        Object.assign(row, { idempotency_key: first, request_hash: second });
+      else if (query.join('').includes('SET result')) row.result = JSON.parse(first);
+      else if (fourth && ['PENDING', 'ORPHANED'].includes(row.status))
+        Object.assign(row, { status: first, error_code: second });
+      return 1;
+    },
+    $transaction: async (fn: any) => fn(prisma),
+  };
+  const service = new AttachmentsService(
+    prisma as never,
+    storage as never,
+    { S3_BUCKET: 'test', ATTACHMENT_DEFAULT_RETENTION_DAYS: 90 } as never,
+    { getActorPermissions: async () => ['shipment:receive_return'] } as never
+  );
+  const upload = (dto: UploadAttachmentDto = body, key?: string) =>
+    service.uploadAttachment(actor, dto, png, '127.0.0.1', 'corr-upload', key);
+  const counts = () => [intents.length, objects.size, attachments.length, audits.length];
+  return { upload, counts, objects, storage, audits, intents, prisma, actor };
+}
