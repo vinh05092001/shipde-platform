@@ -1,4 +1,59 @@
 export interface paths {
+  '/exports': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Generate a CSV of users in the authenticated merchant */
+    post: operations['createUserCsvExport'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/exports/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    /** Inspect a tenant export and its row results */
+    get: operations['getUserCsvExport'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/exports/{id}/download': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    /** Download the completed CSV with current export and PII permissions */
+    get: operations['downloadUserCsvExport'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/search': {
     parameters: {
       query?: never;
@@ -1544,6 +1599,79 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
+    UserExportFilters: {
+      role?: string | null;
+      status?: string | null;
+      clamp?: boolean;
+    };
+    UserExportResponse: {
+      meta: {
+        correlation_id: string;
+        /** Format: date-time */
+        timestamp: string;
+      };
+      data: {
+        /** Format: uuid */
+        id: string;
+        /** Format: uuid */
+        merchant_id: string;
+        /** Format: uuid */
+        user_id: string;
+        /** @enum {string} */
+        resource: 'users';
+        /** @enum {string} */
+        format: 'csv';
+        /** @enum {string} */
+        status: 'pending' | 'processing' | 'completed' | 'failed';
+        filters?: components['schemas']['UserExportFilters'];
+        total_rows: number;
+        processed_rows: number;
+        succeeded_rows: number;
+        failed_rows: number;
+        row_results?: {
+          row_index: number;
+          entity_id?: string;
+          /** @enum {string} */
+          status: 'succeeded' | 'skipped' | 'failed';
+          error_code?: string;
+          error_message?: string;
+        }[];
+        download_url?: string;
+        file_name?: string;
+        file_size_bytes?: number;
+        checksum_sha256?: string;
+        rule_version?: string;
+        error_code?: string;
+        error_message?: string;
+        metadata?: {
+          /** Format: uuid */
+          export_id: string;
+          /** Format: date-time */
+          generated_at: string;
+          /** Format: uuid */
+          merchant_id: string;
+          /** Format: uuid */
+          requested_by: string;
+          user_role: string;
+          /** @enum {string} */
+          resource: 'users';
+          /** @enum {string} */
+          format: 'csv';
+          filters: components['schemas']['UserExportFilters'];
+          rule_version: string;
+          total_rows: number;
+          succeeded_rows: number;
+          failed_rows: number;
+          /** @description SHA-256 of serialized data rows */
+          checksum_sha256: string;
+          truncation_note?: string;
+        };
+        /** Format: date-time */
+        created_at: string;
+        /** Format: date-time */
+        completed_at?: string;
+      };
+    };
     AdminCreateShopInput: {
       merchant_name: string;
       full_name?: string;
@@ -2885,6 +3013,17 @@ export interface components {
     };
   };
   responses: {
+    /** @description Export request rejected or unavailable */
+    UserExportError: {
+      headers: {
+        [name: string]: unknown;
+      };
+      content: {
+        'application/json': {
+          error: components['schemas']['ErrorResponse']['error'];
+        };
+      };
+    };
     /** @description Canonical error */
     Error: {
       headers: {
@@ -2956,6 +3095,108 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+  createUserCsvExport: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Reuse the retained job for this merchant and validated request. */
+        'Idempotency-Key'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': {
+          /** @enum {string} */
+          resource: 'users';
+          /** @enum {string} */
+          format: 'csv';
+          /**
+           * @default true
+           * @enum {boolean}
+           */
+          sync?: true;
+          filters?: components['schemas']['UserExportFilters'];
+        };
+      };
+    };
+    responses: {
+      /** @description Created export or the stored job in its current state on replay */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['UserExportResponse'];
+        };
+      };
+      400: components['responses']['UserExportError'];
+      401: components['responses']['UserExportError'];
+      403: components['responses']['UserExportError'];
+      /** @description IDEMPOTENCY_CONFLICT when the key belongs to a different request */
+      409: components['responses']['UserExportError'];
+      410: components['responses']['UserExportError'];
+    };
+  };
+  getUserCsvExport: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Export job details */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['UserExportResponse'];
+        };
+      };
+      400: components['responses']['UserExportError'];
+      401: components['responses']['UserExportError'];
+      403: components['responses']['UserExportError'];
+      404: components['responses']['UserExportError'];
+    };
+  };
+  downloadUserCsvExport: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description UTF-8 CSV attachment with BOM */
+      200: {
+        headers: {
+          'Content-Disposition'?: string;
+          'Content-Length'?: number;
+          'X-Export-Checksum'?: string;
+          'x-correlation-id'?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          'text/csv': string;
+        };
+      };
+      400: components['responses']['UserExportError'];
+      401: components['responses']['UserExportError'];
+      403: components['responses']['UserExportError'];
+      404: components['responses']['UserExportError'];
+      409: components['responses']['UserExportError'];
+      410: components['responses']['UserExportError'];
+    };
+  };
   globalSearch: {
     parameters: {
       query: {

@@ -168,6 +168,7 @@ model Merchant {
   branches          Branch[]
   warehouses        Warehouse[]
   notifications     Notification[]
+  export_jobs       ExportJob[]
 
   @@index([tax_code])
   @@map("merchants")
@@ -248,6 +249,7 @@ model User {
   mfa_challenges        MfaChallenge[]
   invitations_sent      Invitation[]          @relation("InvitationsSent")
   notifications         Notification[]        @relation("NotificationRecipient")
+  export_jobs           ExportJob[]
 
   @@index([merchant_id, role])
   @@index([merchant_id, custom_role_id])
@@ -931,6 +933,46 @@ model OutboxEvent {
   @@index([status, scheduled_at])
   @@index([correlation_id])
   @@map("outbox_events")
+}
+
+// ----------------------------------------------------------------------------
+// User CSV export jobs (FEAT-COM-05)
+// ----------------------------------------------------------------------------
+
+model ExportJob {
+  id               String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  merchant_id      String       @db.Uuid
+  user_id          String       @db.Uuid
+  resource         String       @db.VarChar(64)
+  format           String       @db.VarChar(16)
+  status           String       @default("pending") @db.VarChar(32)
+  filters          Json?        @db.JsonB
+  idempotency_key  String?      @db.VarChar(255)
+  request_hash     String?      @db.VarChar(64)
+  total_rows       Int          @default(0)
+  processed_rows   Int          @default(0)
+  succeeded_rows   Int          @default(0)
+  failed_rows      Int          @default(0)
+  row_results      Json?        @db.JsonB
+  generation_metadata Json?     @db.JsonB
+  file_name        String?      @db.VarChar(255)
+  file_size_bytes  Int?
+  checksum_sha256  String?      @db.VarChar(64)
+  file_data        Bytes?
+  error_code       String?      @db.VarChar(64)
+  error_message    String?      @db.VarChar(1024)
+  rule_version     String?      @db.VarChar(64)
+  created_at       DateTime     @default(now()) @db.Timestamptz(6)
+  completed_at     DateTime?    @db.Timestamptz(6)
+  expires_at       DateTime?    @db.Timestamptz(6)
+
+  merchant         Merchant     @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  user             User         @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([merchant_id, status])
+  @@index([merchant_id, created_at])
+  @@unique([merchant_id, idempotency_key])
+  @@map("export_jobs")
 }
 
 // ============================================================================
