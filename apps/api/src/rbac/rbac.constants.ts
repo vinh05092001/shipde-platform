@@ -160,6 +160,18 @@ export const PLATFORM_PERMISSIONS: CanonicalPermissionDefinition[] = [
     description: 'Tra cứu danh mục hãng, dịch vụ, trạng thái chuẩn hóa và thành phần phí',
     category: 'IAM',
   },
+  {
+    code: 'support:request_create',
+    name: 'Tạo yêu cầu hỗ trợ',
+    description: 'Gửi yêu cầu hỗ trợ cho cửa hàng',
+    category: 'IAM',
+  },
+  {
+    code: 'support:request_read',
+    name: 'Xem yêu cầu hỗ trợ',
+    description: 'Xem danh sách và nội dung yêu cầu hỗ trợ của cửa hàng',
+    category: 'IAM',
+  },
 ];
 
 export interface SystemRoleDefinition {
@@ -182,6 +194,8 @@ export const SYSTEM_ROLES: SystemRoleDefinition[] = [
     name: 'Vận Hành & CSKH (Ops/CSKH)',
     description: 'Tiếp nhận đơn hàng, tra cứu giá, cứu đơn và mở che SĐT khách khi xử lý sự cố',
     permissions: [
+      'support:request_read',
+      'support:request_create',
       'iam:shop_view',
       'iam:carrier_catalog:read',
       'order:view_create',
@@ -197,6 +211,8 @@ export const SYSTEM_ROLES: SystemRoleDefinition[] = [
     name: 'Thủ Kho (Warehouse)',
     description: 'In phiếu giao hàng, bàn giao hàng cho bưu tá và quét nhận hàng hoàn về kho',
     permissions: [
+      'support:request_read',
+      'support:request_create',
       'order:view_create',
       'shipment:print_handover',
       'shipment:receive_return',
@@ -208,6 +224,8 @@ export const SYSTEM_ROLES: SystemRoleDefinition[] = [
     name: 'Kế Toán Đối Soát (Accountant)',
     description: 'Nhập bảng kê hãng, chạy kiểm toán đối soát, lập hồ sơ khiếu nại (Maker)',
     permissions: [
+      'support:request_read',
+      'support:request_create',
       'order:view_create',
       'shipment:quote_carrier',
       'reconciliation:view_contract_rates',
@@ -225,6 +243,8 @@ export const SYSTEM_ROLES: SystemRoleDefinition[] = [
     description:
       'Phê duyệt chính sách bảng giá, duyệt giải tỏa sai lệch tài chính và kiểm tra dòng tiền (Checker)',
     permissions: [
+      'support:request_read',
+      'support:request_create',
       'iam:shop_view',
       'iam:carrier_catalog:read',
       'reconciliation:view_contract_rates',
