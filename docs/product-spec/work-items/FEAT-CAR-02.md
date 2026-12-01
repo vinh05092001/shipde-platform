@@ -1,0 +1,204 @@
+# FEAT-CAR-02 — Connect a shop's own carrier accounts
+
+## Control
+
+| Field | Value |
+|---|---|
+| Work Item ID | `FEAT-CAR-02` |
+| Feature ID | `FEAT-CAR-02` |
+| Status | `BACKLOG` |
+| Delivery order | 31, S02, EPIC-CAR |
+| Dependencies | `TASK-FOUND-04` (MERGED), FND → CAR. Consumed foundation features and catalog evidence below. |
+| Assigned author | `CODEX` |
+| Difficulty | `L4` |
+| Reuse Decision | `IN_REPO` |
+| Risk | `HIGH` — tenant isolation, delegated access and recoverable carrier credentials |
+| Allowed paths | Planning: `docs/product-spec/work-items/FEAT-CAR-02.md` and only the FEAT-CAR-02 row of `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`. Proposed implementation paths are listed under Author boundary. |
+| Reviewer | Claude, independent plan review and fresh cross-family implementation review on the exact head |
+| Branch | `plan/feat-car-02` |
+| Pull Request | No PR at planning handoff. Proposed Tier B implementation branch `feat/feat-car-02-account-connection`. |
+
+Planning checkout `.worktrees/plan-car02`. HEAD and the local `origin/main` ref both resolve to `5d10b8ca67b0a2153b00489ed8e1a3741138ee75`. This is a plan for Claude's review. D1–D4 require product decisions before authoring.
+
+## Business outcome
+
+A shop owner can save credentials for two accounts with the same carrier, distinguish them by alias and scope, and find both after signing in again. The shop keeps its existing carrier contracts. A delegated user sees only accounts within their authority. Each account has its own protected credential and a visible verification state so later quoting and shipment actions can use the right account. A saved account alone confers no carrier permission or evidence of serviceability. [DEC-002 and catalog decision](../docs/00-control/BASELINE-AND-DECISIONS.md#product-decisions) · [Before shipment](../docs/01-product/PRODUCT-VISION-SCOPE.md#before-shipment) · [FEAT-CAR-02](../docs/01-product/MASTER-FEATURE-CATALOG.md#3-carrier-accounts-and-configuration)
+
+## Source references
+
+| Authority | Requirement used here |
+|---|---|
+| [Baseline](../docs/00-control/BASELINE-AND-DECISIONS.md#product-decisions), [vision](../docs/01-product/PRODUCT-VISION-SCOPE.md#boundaries), [catalog §3](../docs/01-product/MASTER-FEATURE-CATALOG.md#3-carrier-accounts-and-configuration) | DEC-002/003/005, HUMAN-DECISION-FEAT-CAR-01-2026-10-31. CAR-01 supplies identities, CAR-02 owns connection, CAR-03 through CAR-09 own subsequent operations. |
+| [Actors](../docs/01-product/ACTORS-PERSONAS.md), [PR-01 Onboard a shop](../docs/02-business/END-TO-END-PROCESSES.md#pr-01-onboard-a-shop), [RBAC](../docs/02-business/RBAC-APPROVAL-MATRIX.md), [rules](../docs/02-business/BUSINESS-RULES-DECISION-TABLES.md) | SHOP_OWNER, OPS_MANAGER, SHIPDE_OPERATOR. Connect observe token, grant action permission, support consent and expiry. BR-AUTH-18, BR-AVL-01/02. UC-SHIP-01 consumes active accounts. |
+| [Carrier account state](../docs/02-business/STATE-MACHINES.md#carrier-account), [dictionary](../docs/04-data/DATA-DICTIONARY.md#carrier-account), [DBML](../docs/04-data/schema.dbml), [ERD](../docs/04-data/DOMAIN-MODEL-ERD.md#carrier-and-shipping) | ST-CARRIER-ACCOUNT, carrier_accounts, CarrierAccount.external_account_ref, CredentialVersion.secret_ref, CarrierCapability. |
+| [OpenAPI](../contracts/openapi.yaml), [API conventions and command response](../docs/05-api-integrations/INTERNAL-API.md), [error and retry rules](../docs/05-api-integrations/ERROR-IDEMPOTENCY-RETRY.md) | listCarrierAccounts, connectCarrierAccount, CarrierAccountInput, separate testCarrierAccount, CommandAccepted and canonical errors. |
+| [GHN](../docs/05-api-integrations/GHN.md#required-implementation-rules), [GHTK](../docs/05-api-integrations/GHTK.md#required-implementation-rules), [capability matrix](../docs/05-api-integrations/CARRIER-CAPABILITY-MATRIX.md#interpretation), [open issues](../docs/09-delivery/RISKS-OPEN-ISSUES.md#current-open-issues) | GHN shop_id and token, GHTK shop token and configured partner source. OI-001/002 govern partner evidence for Viettel Post and J&T Vietnam. |
+| [Screen specifications](../docs/03-ux/SCREEN-SPECIFICATIONS.md#scr-car-01-carrier-accounts), [navigation](../docs/03-ux/INFORMATION-ARCHITECTURE.md#route-catalog), [UX rules](../docs/03-ux/DESIGN-SYSTEM-UX-RULES.md#accessibility) | SCR-CAR-01 Accounts tab at /settings/carriers and SCR-ONB-01 step 4. |
+| [Security controls](../docs/06-architecture/SECURITY-NFR-OBSERVABILITY.md#security-controls), [ADR-006](../docs/06-architecture/ADR.md#adr-006-carrier-adapter-boundary), [acceptance journeys](../docs/08-testing/ACCEPTANCE-AND-E2E.md), [backlog](../docs/09-delivery/BACKLOG-DEPENDENCIES.md#planning-rules) | Vault-only secret values, tenant-scoped access, immutable audit, E2E-01 (onboarding segment), E2E-10 (isolation), FND → CAR. |
+
+## Preconditions and dependencies
+
+Register row 31 names TASK-FOUND-04 (merge `9d101f4e`) and the epic dependency graph. AUTH-06 sessions, RBAC-01/02 roles and resource scopes, ORG-01/02 shop and warehouse, and ONB-01 onboarding are marked MERGED. The catalog API and UI are present in the local base at `c6e71fcb` (#490) and `ce434dca` (#543). The CAR-01 row still says IN_PROGRESS (D9). Use the catalog for identity only. CAR-04 will consume a test request and establish verification evidence. SEC-02 owns temporary support access. Neither dependency may be simulated as a live grant or a successful provider test.
+
+## Decisions and gaps
+
+Decisions D1–D4 were adopted by the controller on 2026-12-02 under the Operator's standing authorization, each taking the recommended option. If the Operator picks another option, Claude updates the dependent rows before assignment.
+
+1. **D1 — First connection while testing is unavailable. DECIDED 2026-12-02 by the controller (Claude) under the Operator's standing authorization: the recommendation below is adopted; the Operator may override.** OpenAPI promises 202 “Connection test queued”, the catalog assigns execution to CAR-04, and PR-01 requires a test. The sources do not settle what shops can do before that service is available. **Recommend** preserving the published contract, enabling connect only where a durable test queue can be serviced and showing temporary unavailability elsewhere. Alternative: allow a save-only DRAFT with a separately specified response and an explicit later test. A save-only response requires an approved contract change. A1 exercises the former contract with a test-only consumer.
+2. **D2 — Who can list account metadata? DECIDED 2026-12-02 by the controller (Claude) under the Operator's standing authorization: the recommendation below is adopted; the Operator may override.** GET promises accounts “in scope”. The RBAC matrix names connect/grant actions and gives Finance view of shop configuration, but has no account-list row. **Recommend** owners and principals authorized to connect in the current scope may list redacted metadata. Alternative: add separate read-only access for selected operational/finance roles within their assigned account scopes. Record the role/capability table including custom roles and scoped support. Catalog-read permission alone grants no access to private accounts.
+3. **D3 — External account reference at entry. DECIDED 2026-12-02 by the controller (Claude) under the Operator's standing authorization: the recommendation below is adopted; the Operator may override.** The dictionary requires external_account_ref, DBML permits null, and CarrierAccountInput omits it. GHN identifies a shop_id. GHTK documents a token without a corresponding mandatory account identifier. **Recommend** requiring the documented GHN identifier and allowing a pending reference for token-only providers until verified. Alternative: require the merchant to supply a documented carrier reference for every connection and block providers without one. Align dictionary, DBML and API after selection. Never derive a display identifier from a secret.
+4. **D4 — Account environment and initial warehouse scope. DECIDED 2026-12-02 by the controller (Claude) under the Operator's standing authorization: the recommendation below is adopted; the Operator may override.** SCR-CAR-01 displays both, while the connect schema has neither. **Recommend** an explicit sandbox/production choice and an explicit authorized whole-shop or warehouse scope at connection. Alternative: derive environment from governed deployment configuration and bind the account to the authorized shop, with warehouse assignment through a subsequent scoped workflow. Decide the handling of old callers that omit these fields. No silent production default or implicit widening of a delegated grant.
+
+The following are recommendations for **Claude as controller** under standing authorization. They do not require the planner to select a provider, grant a role or approve a release.
+
+5. **D5 — Data and vault boundary.** Current Prisma requires encrypted_credentials on the account row, defaults status to lowercase active, and makes (merchant_id, label) unique. DBML requires (tenant_id, carrier_code, alias). Recommend preserving account UUIDs and merchant/shop ownership, moving material to an isolated encrypted vault with separately managed keys and keeping only a scoped version reference in application data. Reuse the existing Merchant shop mapping. Prefer a transactionally written encrypted vault with authenticated encryption, tenant/account/version binding, restricted access and a dedicated externally supplied key. Never reuse the MFA key. If Claude selects an external manager, use staged version references and idempotent orphan reconciliation on abort/timeout.
+6. **D6 — Queue, replay and failure.** The published POST lacks the idempotency header used by the separate test command. Recommend a client-stable key scoped to tenant + operation, keyed request fingerprint covering the credential without retaining its value, and an atomic account/version/audit/test request commit. Preserve the documented input for existing clients or explicitly version any required addition. Reuse the transaction pattern in OutboxService. Its current dispatcher handles only smoke events. Prefer a dedicated durable test-request queue/claim contract for CAR-04 over sending carrier data to that dispatcher. Check worker availability under D1. A timeout after commit must be recoverable by the original key.
+7. **D7 — Codes, profiles and states.** The dictionary mentions VTP/custom. The higher-priority CAR-01 decision fixes GHN, GHTK, VIETTEL_POST and JT and the boundary aliases VTP/JT_EXPRESS. Use these identities. The state machine includes TESTING → INVALID, omitted by the dictionary. Recommend representing INVALID for CAR-04 consumers and aligning the dictionary. Use DRAFT at capture and TESTING only on durable acceptance. A requested OBSERVE/ACTION profile is stored separately from verified capability. Only owner or explicitly delegated manager may authorize ACTION. CAR-03 owns later grant/change behavior.
+8. **D8 — Existing user paths.** The legacy Next API reads global memory and simulates connection/tier changes. Recommend removing that entry point after checking callers or forwarding supported requests through the same authenticated API. Retire the tier toggle. SCR-ONB-01 and PR-01 require testing, but onboarding currently counts any account or stored completion. Require verified evidence for this step in both automatic and manual completion paths, retaining reset semantics. Preserve historical data, surface missing evidence and keep the catalog tab usable.
+9. **D9 — Handoff and traceability.** CAR-01's register status trails the merged code. The traceability table has no dedicated CAR-02 row. Recommend Claude verify the merged catalog surface, record the discrepancy separately, and bind CAR-02 to PR-01, SCR-CAR-01 and the local AC IDs on implementation. This assignment explicitly routes authoring to CODEX and review to Claude, superseding the template's older author examples. Keep this row at BACKLOG while D1–D4 are open.
+10. **D10 — Legacy credentials and access.** Seeds currently place synthetic JSON in encrypted_credentials. Legacy tier, lowercase status and placeholder tokens cannot prove an assigned profile, environment or successful test. Recommend an additive migration, an idempotent restricted import of independently validated legacy ciphertext into the vault, and re-entry for unrecognized material. Preserve relational IDs and dependent history. Clear a legacy copy only after verified migration under an approved cleanup procedure. Unmigrated rows cannot authorize operations. Keep real secrets out of data migrations and fixtures.
+
+## Author boundary
+
+CODEX is the assigned L4 author. Claude reviews this plan, resolves technical choices and independently reviews implementation. The operator owns D1–D4. Stop at unresolved clarification before assigning code. Protect gates, baselines and production configuration.
+
+Proposed implementation paths, after review:
+
+- API and tests: `apps/api/src/carrier-accounts/**`, `apps/api/src/app.module.ts`, `apps/api/src/rbac/rbac.constants.ts`, `apps/api/src/onboarding/onboarding.service.ts`, `apps/api/src/onboarding/onboarding*.spec.ts`, `apps/api/package.json`.
+- Storage and config: `prisma/schema.prisma`, `prisma/migrations/*_feat_car_02*/migration.sql`, `packages/config/src/index.ts`, `infra/docker/seed.ts`. Keep the account-specific vault adapter and queue writer in the carrier-accounts module.
+- Contracts: `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, the carrier-account sections of `docs/product-spec/docs/04-data/{DATA-DICTIONARY.md,schema.dbml}` and the CAR-02 entry in `docs/product-spec/docs/00-control/TRACEABILITY.md`.
+- Web and evidence: `apps/web/src/app/settings/carriers/page.tsx`, `apps/web/src/app/api/carrier-accounts/route.ts`, `apps/web/src/features/carriers/accounts/**`, `apps/web/src/tests/carrier-accounts*.test.ts`, `apps/web/e2e/carrier-accounts*.spec.ts`, `apps/web/package.json`, `docs/product-spec/evidence/FEAT-CAR-02/**`, this Work Item and its register row.
+
+## Business rules and edge cases
+
+- Derive tenant/shop from current authenticated membership. On GET filter by tenant and effective account/warehouse/branch grants before projection, pagination or counts. On POST authorize the target scope before validating tenant-owned IDs or reading/writing secrets. A foreign ID yields no existence oracle. An Ops manager needs an applicable delegation. Ship Dễ support needs shop consent, purpose, scope and an unexpired grant for OBSERVE. Support cannot grant ACTION. Reject revoked, expired and setup-only sessions under the existing guards.
+- Distinct aliases of the same carrier may coexist in one tenant. A second tenant may use the same alias. Enforce DBML's tenant + canonical carrier + alias uniqueness in the database, including concurrent creates. On an alias collision return a scoped conflict and leave the original credential intact. A true replay returns its original committed result, while a changed payload under the same key conflicts.
+- Accept documented, server-validated credential shapes only. Apply input bounds and allowlisted fields, protect values in transit and at rest, and scrub nested validation errors. Record only safe actor, scope/resource ID, time, action, outcome and correlation in immutable audit. Audit denied sensitive actions without persisting the submitted body. GET, errors, logs, audit, queue payloads and browser persistence must omit credentials, token suffixes, vault references and unneeded external identifiers.
+- Distinguish a local validation, vault or queue failure from carrier rejection. If no durable write succeeded, no success is shown. If acknowledgement was lost, recover the original command before another write. A saved, queued, failed or confirmation-required account cannot imply verified capability, a healthy connection, successful serviceability or a completed onboarding step.
+- GHN/GHTK public evidence describes interfaces only. Resolve sandbox and production separately. Viettel Post and J&T stay confirmation-required with documented manual/file guidance. Do not collect guessed partner credentials or enable production actions.
+
+## In scope and API, event and data impact
+
+`GET /api/v1/carrier-accounts` returns a typed, scoped account summary list in `data` with correlation metadata. Show account ID, canonical carrier, alias, permitted scope, environment and requested profile. Health, last successful call, credential expiry/rotation and capability evidence must reflect known data or an explicit unknown. Use a field whitelist without fetching secret material.
+
+`POST /api/v1/carrier-accounts` accepts CarrierAccountInput (carrier_code, alias, permission_profile, write-only credential) plus approved D3/D4 fields. Under D1's recommended option, 202 returns command_id, resource_id, PENDING and correlation_id only after the test request is durable. Keep command and account states distinct. Test jobs address the tenant, account and version by ID and resolve secrets only inside the privileged boundary. Exercise the real writer and a deterministic test consumer. Use canonical 400 VALIDATION_ERROR, session 401, scoped 403 FORBIDDEN and 409 conflict/replay envelopes. Return a sanitized retry/recovery instruction for local infrastructure failure.
+
+### Out of scope
+
+CAR-03 profile management, CAR-04 live authentication, test endpoint and discovery, CAR-05 rotation/revocation/expiry handling, CAR-06 capability registry, CAR-07 health polling, CAR-08 failure isolation and CAR-09 manual/file processing. No carrier-side signup, shipping command, rates, settlement, external credential use or production activation.
+
+## UI states
+
+On SCR-CAR-01 keep the Accounts and Catalog tabs and catalog deep links. Present loading, empty with permitted Connect action, field-level validation, distinct forbidden/session-expired guidance, and sanitized recoverable errors with correlation ID. Partial rows show unverified or partner-confirmation-required evidence. On a committed connect, announce the actual saved/queued state, refetch and show the alias after reload. Recover a lost acknowledgement without a second account. Retain safe form fields after errors, clear secrets on completion/dismissal and exclude them from storage, URL and telemetry. Use Vietnamese copy, labelled inputs, focus return, keyboard operation and readable narrow-screen scope/status.
+
+## WHERE (key files)
+
+- `docs/product-spec/contracts/openapi.yaml:2002` — existing GET, POST/202 and adjacent test command.
+- `prisma/schema.prisma:556` — CarrierAccount, legacy credential, default state and uniqueness.
+- `apps/api/src/carrier-catalog/carrier-catalog.controller.ts:29` — Nest session and permission guard pattern. Use account-specific grants.
+- `apps/api/src/onboarding/onboarding.service.ts:151` — account-existence query feeding step 4.
+- `apps/web/src/app/settings/carriers/page.tsx:63` — existing Accounts tab's versioned API client.
+- `apps/web/src/app/api/carrier-accounts/route.ts:5` — global prototype GET and adjacent simulated POST.
+
+## Acceptance matrix
+
+Each row is one named executable test (parameterized examples share that test). IDs are local to this Work Item. All are pending implementation. D1–D4 rows describe the recommendations until the operator selects an option.
+
+| AC/Test ID | Scenario | Expected result | Evidence required |
+|---|---|---|---|
+| AC-CAR-02-01 | Owner POSTs two GHN OBSERVE accounts with different aliases, then GETs after restart | Two stable IDs and separate vault versions in the shop. Each 202 matches a durable pending test request. Neither account is ACTIVE. | integration, HTTP + DB + queue |
+| AC-CAR-02-02 | Another tenant lists accounts, a user targets a foreign shop, and denied or expired sessions call GET/POST | Scoped GET omits foreign rows/counts. Denied operations return 403, invalid sessions 401. Denials create no credential or test request. | integration, two tenants |
+| AC-CAR-02-03 | Submit synthetic credentials on successful, invalid and denied requests and inspect storage and outputs | Valid secret round-trips only through the authorized vault. Account data holds refs. No value or suffix in responses, audit, logs or queue. Success and denial have safe audit context. | integration, vault and captured sinks |
+| AC-CAR-02-04 | Race distinct requests for one alias, replay the winner after a lost response, then reuse its key with changed input | One account/version/job. Duplicate alias conflicts, exact replay returns the original IDs, changed intent conflicts. The same alias in another tenant succeeds. | integration, concurrent transactions |
+| AC-CAR-02-05 | Inject vault, DB or queue failure on connect and restart recovery | No false 202 or usable partial account. Staged material is recovered or cleaned idempotently. Redacted failure and correlation ID identify the next action. | integration, fault injection |
+| AC-CAR-02-06 | Exercise D2 roles, delegated scopes, revoked grants, expired support and ACTION input | Only the approved metadata audience sees in-scope rows. Observe and action grants follow the matrix. Support cannot grant ACTION. Requested profile alone grants no capability. | integration, authorization table |
+| AC-CAR-02-07 | Submit GHN/GHTK forms, missing/extra fields, foreign warehouse or missing environment | D3/D4 contract enforced. Invalid input has safe field errors. Tenant scope cannot widen. Persist the approved reference and environment without a default production guess. | integration, schema and DB |
+| AC-CAR-02-08 | Use canonical codes, legacy aliases, an unknown code and an unconfirmed partner | Normalize VTP/JT_EXPRESS. Reject unknown code. Partner outcome is confirmation-required with manual guidance and no credential capture, test dispatch or live capability. | integration, carrier table |
+| AC-CAR-02-09 | Connect with test service unavailable or deliver a durable request to a test consumer | D1 policy holds. Under the recommendation, disabled service accepts no connect. Enabled service hands off tenant/account/version once per command identity. No provider success is inferred. | integration, worker contract |
+| AC-CAR-02-10 | Migrate legacy rows with dependent IDs, ambiguous status or fixture credentials, then rerun | IDs and relations survive. Only validated secret versions are usable. Legacy tier/status cannot create verified evidence. Duplicate alias constraint uses tenant and carrier. | integration, migration fixture |
+| AC-CAR-02-11 | Open/complete onboarding with only a new untested account, then supply verified fixture evidence | Automatic and explicit completion require the scoped verification evidence. Respect reset epoch. Queued account and stale client completion cannot unlock the test-order step. | integration, onboarding API |
+| AC-CAR-02-12 | Submit supported or legacy tier-toggle requests to the old Next route | Removed route or authenticated forwarding per D8. No global listing, memory mutation, tier escalation or simulated successful connection. | integration, legacy HTTP entry |
+| AC-CAR-02-13 | Owner connects two accounts from Settings and reloads, then opens Catalog | Accessible Vietnamese form submits to versioned API, announces queued state and reloads both aliases. Secret is absent from browser storage and URL. Catalog deep link works. | e2e, real web/API/DB |
+| AC-CAR-02-14 | Render loading, empty, invalid, forbidden, expired, partial and failed/unknown acknowledgement cases | User sees the scope, evidence and permitted recovery action. Safe retry preserves alias and avoids duplicate submission. Keyboard and mobile users can complete recovery. | e2e, state table and screenshots |
+
+## Slice plan and task breakdown
+
+1. **A1 — Owner connects and lists two GHN OBSERVE accounts through HTTP (AC-01–05).** One small end-to-end API path: guarded Nest POST/GET → application service → Prisma account, isolated vault version, safe audit and durable test request → projected list after restart. Use one authorized shop/environment and the existing canonical carrier. Budget **400–600 production lines**: roughly 90 for routes/DTOs, 120 for connect/list and replay, 150 for storage/vault/queue and schema, 90 for scope/audit/contract wiring. Keep new production files at about 300 lines maximum. Limit changes in existing large schema/contract files to focused hunks. Tests and generated contracts are outside the estimate.
+   - [ ] T01 Write five independently named Supertest cases, one per A1 AC. Run against the base with isolated Postgres and synthetic credentials. Record the first failing assertion for each.
+   - [ ] T02 Add the minimum additive schema, vault and test-queue boundary needed by those cases. Implement the guarded POST/GET and safe projection, then rerun the same five tests. The test consumer witnesses handoff only. Keep A1 internal until the legacy and UI paths are safe.
+2. **A2 — Complete the account contract and migrate existing consumers (AC-06–12).**
+   - [ ] T03 [P] Write failing authorization/provider/queue tests and migration, onboarding and legacy-route regressions. Use independent tenants and one same-tenant actor with narrower scopes.
+   - [ ] T04 Implement the selected D1–D4 policies, approved input variants, compatibility migration, truthful onboarding and legacy-route closure. Regenerate contracts and run schema/consumer checks. Rehearse forward recovery with existing dependent rows.
+3. **B — Shop workflow on SCR-CAR-01 (AC-13–14).**
+   - [ ] T05 Write the failing browser journey and recovery/state test before adding controls. Keep failure injection separate from the successful real API journey.
+   - [ ] T06 Implement the scoped connect form and account list. Verify reload, navigation, keyboard, focus, responsive layout and secret handling. Attach redacted screenshots.
+   - [ ] T07 Run the verification gates and record one result per AC. Claude reviews the exact implementation head. A1 alone cannot close the feature.
+
+These are implementation checkpoints within one vertical feature. The template's ~400 changed-line PR target is advisory. If a checkpoint needs independently shipped prerequisites to stay reviewable, Claude must scope and register them before authoring. This plan creates no successor rows or branches.
+
+## Constitution check
+
+- [ ] Server filters tenant, shop, warehouse and account scope on all reads/writes. Permission and delegation are rechecked at submission.
+- [ ] Immutable audit records safe metadata. Restricted values are confined to the vault. Production key absence fails closed.
+- [ ] This path handles no VND amounts. No external create/cancel/redelivery/claim is issued. Any later such command is subject to DEC-005.
+- [ ] Record causal RED then GREEN for each named AC. Controlled queue/transport evidence stays labelled as a fixture.
+
+## Verify & RED
+
+Planned first executable after T01 creates the suite, from the repository root:
+
+```text
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/carrier-accounts/carrier-accounts.supertest.spec.ts
+```
+
+Boot the real Nest module and isolated persisted stores. Under AC-CAR-02-01 expect the base POST to return 404 where the test expects 202. Record actual assertions, not a missing file, package or DB connection as RED. For a negative case already satisfied by a missing route, first establish its authorized positive control, then show the specific authorization, persistence, masking or rollback assertion failing. Capture failures before the relevant behavior is added, rerun the same cases for GREEN, and report per-AC results. No implementation RED/GREEN has been run during planning.
+
+## Verification commands
+
+Planning checks, from this checkout:
+
+```text
+python docs/product-spec/scripts/validate_docs.py
+pnpm.cmd test:specs
+node tools/ai-brain/validate-work-item.js --wi FEAT-CAR-02 --file docs/product-spec/work-items/FEAT-CAR-02.md --register docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv --strict
+git diff --check
+```
+
+Planning evidence on this checkout: documentation validation and strict handoff metadata passed. The register and Control both say BACKLOG. The plain pnpm invocation stopped before its script when the package-store SQLite database could not open. Running `bash tools/openspec-check/run.sh` with the cached 1.14.3 validator returned zero gated changes because the new file is uncommitted. Direct strict validation of this Work Item using the same repository renderer and pinned validator passed for all 14 requirements. Product behavior and provider connectivity remain untested at planning.
+
+Author gates from clean implementation checkouts with isolated test services. Run the production-only install separately from the development install. Register the focused tests in their owning scripts. Validate the forward migration against old and new data and run both older consumers and the regenerated account client.
+
+```text
+pnpm install --prod --frozen-lockfile
+pnpm install --frozen-lockfile
+pnpm db:generate
+pnpm db:migrate
+pnpm contract:generate
+pnpm contract:check
+pnpm --filter @shipde/api test
+pnpm --filter @shipde/web exec playwright test e2e/carrier-accounts.spec.ts
+pnpm lint
+pnpm format:check
+pnpm typecheck
+pnpm test
+pnpm test:integration
+pnpm test:e2e
+pnpm test:a11y
+pnpm test:baseline
+pnpm test:brain
+pnpm security:secrets
+node scripts/ai/check-no-hardcode.mjs
+pnpm build
+pnpm ai:check
+git diff --check
+```
+
+## Author checklist, review and receipt
+
+- [ ] Record product selections, controller decisions, final scope and base before handoff. Carry the `pnpm ai:check` summary, per-AC results, commands, screenshots, migration/queue evidence and actual limitations into the PR.
+- [ ] Record Claude's plan review separately from independent exact-head implementation review and required CI. Review status at drafting is pending.
+- [ ] At merge record real READY-to-merge elapsed time, repair rounds, gate time and cleanup disposition. Report tokens only with a receipt.
+
+## Residual limitations
+
+The operator owns the four open product choices. Claude owns technical review, including legacy migration and queue integration. Live carrier verification, partner confirmation and production vault provisioning have no delivery evidence in this plan. The register remains BACKLOG pending product resolution.
