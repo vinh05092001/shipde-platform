@@ -3,13 +3,13 @@ import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import type { INestApplication } from '@nestjs/common';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import type { RoleEnum } from '@prisma/client';
 import request from 'supertest';
 import type { PrismaService } from '../prisma/prisma.service';
 import { resolveAccessTokenSecret, signAccessToken } from '../auth/token.util';
 import type { CarrierQuoteClient, CarrierQuoteOutcome } from './carrier-quote-client';
-import { registerQuoteBodyParser } from './quote-body-parser';
 
 const tenants: string[] = [];
 const route = '/api/v1/shipping-options/live-quotes';
@@ -44,15 +44,17 @@ before(async () => {
   const { RbacService } = await import('../rbac/rbac.service.js');
   const { CARRIER_QUOTE_CLIENT } = await import('./carrier-quote-client.js');
   const { FANOUT_LIMITS } = await import('./live-quotes.service.js');
+  const { applyBodyParsers } = await import('../body-parsers.js');
   const module = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(CARRIER_QUOTE_CLIENT)
     .useValue(stub)
     .overrideProvider(FANOUT_LIMITS)
     .useValue({ accountTimeoutMs: 300, budgetMs: 1000 })
     .compile();
-  app = module.createNestApplication();
-  // Production order (main.ts): the route-scoped reader comes before the global JSON parser.
-  registerQuoteBodyParser(app);
+  const express = module.createNestApplication<NestExpressApplication>();
+  // Production order (main.ts): route-scoped readers, then the global JSON parser.
+  applyBodyParsers(express, 5 * 1024 * 1024);
+  app = express;
   app.useLogger(false);
   await app.init();
   await app.get(RbacService).ensurePlatformSeed();
