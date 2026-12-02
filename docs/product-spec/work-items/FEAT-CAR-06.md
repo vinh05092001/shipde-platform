@@ -164,7 +164,7 @@ git diff --check
 - `apps/api/src/carrier-capabilities/carrier-capabilities.controller.ts:34` — guarded GET; filter at `carrier-capabilities-exception.filter.ts:16`.
 - `prisma/migrations/20261202170000_feat_car_06_capability_evidence/migration.sql` — table, key and checks; model at `prisma/schema.prisma:1446`.
 - `docs/product-spec/contracts/openapi.yaml:2381` — listCarrierCapabilities.
-- A2: `apps/api/src/carrier-accounts/connection-evidence.ts:30` — D8 result-to-evidence mapping; written in the result transaction at `connection-test.service.ts:251`.
+- A2: `apps/api/src/carrier-accounts/connection-evidence.ts:30` — D8 result-to-evidence mapping; written in the result transaction at `connection-test.service.ts:253`, after the merchant-scoped account row lock at `:229`.
 - A2: `apps/api/src/carrier-capabilities/capability-check.ts:23` — D9 decision; tenant-bound read at `:66`; `CapabilityRegistry.check` at `capability-registry.ts:158`.
 
 ## Verify & RED
@@ -194,7 +194,8 @@ Supertest `capability-a2.supertest.spec.ts` with an injected `DATABASE_URL`: wri
 | 1 | 4f10dd04 | FAIL | 8: account-observed verification, secret-bearing source_ref, locked environment check, closed capability list, 500 vs 503, 3.1 null types, documented page bound, type-checked ids |
 | 2 | 8b065352 | FAIL | 3: whitespace-prefixed and mid-string userinfo in source_ref, root client bypassing the lock transaction, RBAC permission-read errors as 503 (recorded as a pre-existing shared-RBAC limitation) |
 | 3 | pending | pending | — |
-| A2-1 | pending | pending | — |
+| A2-1 | faa67b2e | FAIL | 1 (P1): an ACTIVE retest read the environment unlocked, so a concurrent switch made the registry reject evidence and roll back the result (stuck PENDING on replay); the result transaction now locks the merchant-scoped account row `FOR UPDATE` first, as `prepare` does, so the result always commits and evidence is written only for the still-current environment |
+| A2-2 | pending | pending | — |
 
 ## PR receipt metrics
 

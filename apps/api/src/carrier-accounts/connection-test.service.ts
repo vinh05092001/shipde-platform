@@ -225,6 +225,8 @@ export class ConnectionTestService {
   ) {
     const merchant_id = caller.merchantId;
     const { next, ...outcome } = result;
+    // Lock the account first (as prepare does) so the environment read below holds until commit.
+    await tx.$queryRaw`SELECT id FROM carrier_accounts WHERE merchant_id = ${merchant_id}::uuid AND id = ${p.account.id}::uuid FOR UPDATE`;
     // Only TESTING moves, and only while the tested credential version is still current.
     if (next && p.account.status === 'TESTING') {
       await tx.carrierAccount.updateMany({
