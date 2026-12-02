@@ -6,11 +6,12 @@ import { registerDraftBodyParser } from './drafts/drafts-body-parser';
 import { registerImportUploadParser } from './imports/import-body-parser';
 import { registerSavedViewBodyParser } from './lists/saved-view-body-parser';
 import { registerSavedViewPathGuard } from './lists/saved-view-path-guard';
+import { registerShipmentDraftBodyParser } from './shipment-drafts/shipment-draft-body-parser';
 
 /**
  * Production body-parser order, shared by main.ts and HTTP specs: every route-scoped reader first
  * (import upload FEAT-IMP, drafts, address preview FEAT-ADR-01, claim policy create FEAT-CLP-01, saved
- * list view create FEAT-COM-02),
+ * list view create FEAT-COM-02, shipment drafts FEAT-SHP-01),
  * each answering malformed or oversized JSON with its canonical envelope, then the global JSON
  * parser. Nest's 100 KB default would answer 413 before the attachment size check (FEAT-COM-06).
  * An unset import limit falls back to the import reader's default. The saved view path guard runs
@@ -29,5 +30,6 @@ export function applyBodyParsers(
   registerAddressBodyParser(app);
   registerClaimPolicyBodyParser(app);
   registerSavedViewBodyParser(app);
+  registerShipmentDraftBodyParser(app);
   app.useBodyParser('json', { limit: uploadBodyLimit(maxAttachmentBytes) });
 }
