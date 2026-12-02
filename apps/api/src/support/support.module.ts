@@ -5,10 +5,12 @@ import { SessionModule } from '../session/session.module';
 import { SupportController } from './support.controller';
 import { SupportCreateService } from './support.create.service';
 import { SupportReadService } from './support.read.service';
+import { SupportReplyController } from './support.reply.controller';
+import { SupportReplyService } from './support.reply.service';
 
 @Module({
   imports: [RbacModule, SessionModule],
-  controllers: [SupportController],
-  providers: [PrismaService, SupportReadService, SupportCreateService],
+  controllers: [SupportController, SupportReplyController],
+  providers: [PrismaService, SupportReadService, SupportCreateService, SupportReplyService],
 })
 export class SupportModule {}

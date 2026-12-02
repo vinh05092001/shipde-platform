@@ -15,7 +15,8 @@ export interface RevokeAllDto {
 }
 
 const ABSOLUTE_LIFETIME_DAYS = 90;
-const INACTIVITY_DAYS = 30;
+/** Also enforced by support transactions that re-read the session (FEAT-SUP-01). */
+export const INACTIVITY_DAYS = 30;
 
 @Injectable()
 export class SessionService implements OnApplicationBootstrap {
