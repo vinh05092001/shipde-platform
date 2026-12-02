@@ -1,3 +1,4 @@
+import { isIPv4 } from 'node:net';
 import {
   assertValidLivenessResponse,
   assertValidReadinessResponse,
@@ -547,7 +548,7 @@ async function runWorkerTests() {
   const dbUrl = new URL(config.DATABASE_URL);
   const dbHost = dbUrl.hostname.toLowerCase();
   const loopback =
-    ['localhost', '::1', '[::1]'].includes(dbHost) || /^127(?:\.\d{1,3}){3}$/.test(dbHost);
+    ['localhost', '::1', '[::1]'].includes(dbHost) || (isIPv4(dbHost) && dbHost.startsWith('127.'));
   if (!loopback || dbUrl.searchParams.has('host')) {
     if (process.env.CI) throw new Error('Live worker tests require a loopback test database in CI');
     console.warn('⚠️ DATABASE_URL is not a loopback test database. Skipping live worker tests.');

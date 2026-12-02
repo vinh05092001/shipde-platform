@@ -55,3 +55,4 @@ AC4 repair (review of a324bef6): any 127.0.0.0/8 address counts as loopback; a `
 prefers over the URL host) is never trusted; `@shipde/worker#test` hashes DATABASE_URL, REDIS_HOST and REDIS_PORT so a
 cached loopback pass cannot stand in for a non-loopback CI run (`turbo --dry-run=json` with CI=true: localhost
 `b6bf39f0f73d7cbd`, synthetic-host.invalid `bd55fe0820881c60`).
+Second repair (review of 37a5229b): the IPv4 loopback check requires a valid address (`node:net` isIPv4) inside 127.0.0.0/8, and the worker test cache key also includes `CI` (dry run, same non-loopback URL: local `58d40d63d518e51f`, CI=true `bd4cab40089fae99`).

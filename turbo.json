@@ -27,7 +27,7 @@
     "@shipde/worker#test": {
       "dependsOn": ["build", "^build"],
       "inputs": ["$TURBO_DEFAULT$"],
-      "env": ["DATABASE_URL", "REDIS_HOST", "REDIS_PORT"]
+      "env": ["CI", "DATABASE_URL", "REDIS_HOST", "REDIS_PORT"]
     },
     "test:audit": {
       "dependsOn": ["build", "^build"],
