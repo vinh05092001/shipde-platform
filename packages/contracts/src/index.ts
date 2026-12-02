@@ -983,6 +983,12 @@ export interface CreateExportJobResponse {
 export type ExportJobResponse = CreateExportJobResponse;
 export type FormattedAttachment = components['schemas']['FormattedAttachment'];
 
+// --- Draft recovery (FEAT-COM-08 Slice A1) ---
+export type FormDraft = components['schemas']['FormDraft'];
+export type FormDraftSave = components['schemas']['FormDraftSave'];
+export type FormDraftResponse = components['schemas']['FormDraftResponse'];
+export type FormDraftConflict = components['schemas']['FormDraftConflict'];
+
 // --- Shared Bulk Actions Framework (FEAT-COM-03) ---
 export const BulkEntityType = {
   USERS: 'users',
