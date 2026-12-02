@@ -70,9 +70,12 @@ function isDate(v: unknown): v is string {
   const day = new Date(`${v}T00:00:00Z`);
   return !Number.isNaN(day.getTime()) && day.toISOString().slice(0, 10) === v;
 }
-/** RFC 3339 `date-time`: `T`/`Z` in either case, any fraction length, `Z` or a ±hh:mm offset. */
+/**
+ * RFC 3339 `date-time`: `T`/`Z` in either case, any fraction length, `Z` or a ±hh:mm offset.
+ * Seconds run 00-60 because §5.7 allows a leap second (`23:59:60Z`).
+ */
 const TIMESTAMP =
-  /^(\d{4}-\d{2}-\d{2})T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/i;
+  /^(\d{4}-\d{2}-\d{2})T(?:[01]\d|2[0-3]):[0-5]\d:(?:[0-5]\d|60)(?:\.\d+)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/i;
 /** A full RFC 3339 date-time on a real calendar day. */
 function isTimestamp(v: unknown) {
   const match = typeof v === 'string' ? TIMESTAMP.exec(v) : null;
