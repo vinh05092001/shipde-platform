@@ -2619,6 +2619,10 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '413':
+          $ref: '#/components/responses/Error'
+        '415':
+          $ref: '#/components/responses/Error'
         '500':
           $ref: '#/components/responses/Error'
   /orders/{id}:

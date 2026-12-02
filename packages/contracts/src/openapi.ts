@@ -6273,6 +6273,8 @@ export interface operations {
           'application/json': components['schemas']['ErrorResponse'];
         };
       };
+      413: components['responses']['Error'];
+      415: components['responses']['Error'];
       500: components['responses']['Error'];
     };
   };
