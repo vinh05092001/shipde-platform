@@ -99,7 +99,7 @@ export function readRetentionBody(
         const { text, body } = parseRetentionBody(contentType, raw);
         req.body = body;
         req.retentionRaw = text;
-      } else if (raw.length && /json/i.test(contentType ?? '')) {
+      } else if (raw.length && isJsonMediaType(contentType)) {
         // A read ignores its body; one that claims JSON must still be JSON (canonical 400).
         JSON.parse(UTF8.decode(raw));
       }
