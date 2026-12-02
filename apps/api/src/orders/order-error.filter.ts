@@ -33,7 +33,7 @@ export class OrderErrorFilter extends SupportExceptionFilter {
     if (parser) return super.catch(parser, host);
     // Only the error class is logged: driver messages can echo recipient data.
     this.logger.error(
-      `Unhandled ${exception instanceof Error ? exception.name : typeof exception}`
+      `Unhandled ${exception instanceof Error ? exception.constructor.name : typeof exception}`
     );
     const internal = new CanonicalApiException(
       HttpStatus.INTERNAL_SERVER_ERROR,
