@@ -32,8 +32,22 @@ const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const oneOf = (list: readonly string[], value: unknown) => list.includes(value as string);
 const isId = (value: unknown): value is string => typeof value === 'string' && UUID.test(value);
 // D5: a reference is a plain id or a bare document URL. A query string, fragment or userinfo may
-// carry a signed credential, so a reference containing one is rejected rather than stored.
-const SECRET_BEARING = /[?#]|^[a-z][a-z0-9+.-]*:\/\/[^/]*@/i;
+// carry a signed credential, so a reference containing one is rejected rather than stored. Any value
+// with "://" or "@" anywhere must be one whole scheme://host[/path] URL whose host part has no "@".
+const BARE_URL = /^[a-z][a-z0-9+.-]*:\/\/[^/\\@\s]+(?:\/[^\\\s]*)?$/i;
+
+function safeRef(ref: string) {
+  // Leading or trailing whitespace could hide a URL from the checks below.
+  if (ref !== ref.trim() || /[\p{Cc}\p{Cf}?#]/u.test(ref)) return false;
+  if (!ref.includes('://') && !ref.includes('@')) return true;
+  if (!BARE_URL.test(ref)) return false;
+  try {
+    const url = new URL(ref);
+    return !url.username && !url.password && !url.search && !url.hash;
+  } catch {
+    return false;
+  }
+}
 
 /** Validates evidence; the message names the field only, never a submitted value. */
 export function evidenceInput(e: CapabilityEvidenceInput) {
@@ -48,14 +62,7 @@ export function evidenceInput(e: CapabilityEvidenceInput) {
   if (!oneOf(EVIDENCE_LEVELS, e.evidence_level)) bad('evidence_level');
   if (!oneOf(SOURCES, e.source)) bad('source');
   const ref = e.source_ref ?? null;
-  if (
-    ref !== null &&
-    (typeof ref !== 'string' ||
-      !ref.trim() ||
-      ref.length > 200 ||
-      /\p{Cc}/u.test(ref) ||
-      SECRET_BEARING.test(ref))
-  )
+  if (ref !== null && (typeof ref !== 'string' || !ref.trim() || ref.length > 200 || !safeRef(ref)))
     bad('source_ref');
   if (!(e.observed_at instanceof Date) || Number.isNaN(e.observed_at.getTime())) bad('observed_at');
   return {
@@ -78,15 +85,17 @@ export class CapabilityRegistry {
    * Upserts evidence when it is at least as new as the stored observation (D5). Throws when the
    * account is not this merchant's or not in this environment. The account row stays share-locked
    * until the write commits, so its environment cannot change in between. Pass the caller's
-   * transaction to commit with the caller's own write.
+   * interactive transaction to commit with the caller's own write; a root client is refused by the
+   * type and, if forced through, still wrapped in its own transaction so the lock holds.
    */
   async record(
     input: CapabilityEvidenceInput,
-    client?: Prisma.TransactionClient
+    client?: Prisma.TransactionClient & { $transaction?: never }
   ): Promise<'RECORDED' | 'STALE'> {
     const e = evidenceInput(input);
-    if (client) return this.write(client, e);
-    return this.db.$transaction((tx) => this.write(tx, e));
+    const root = (client ?? this.db) as Partial<Pick<PrismaService, '$transaction'>>;
+    if (client && typeof root.$transaction !== 'function') return this.write(client, e);
+    return (root as PrismaService).$transaction((tx) => this.write(tx, e));
   }
 
   private async write(
