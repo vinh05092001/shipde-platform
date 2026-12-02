@@ -85,7 +85,8 @@ export function registerRateContractBodyParser(
         : isJsonMediaType(req.headers['content-type'])
           ? null
           : 'NOT_JSON';
-    const source: Readable | null = refused ? null : decoder ? req.pipe(decoder()) : req;
+    const inflater: Transform | null = refused || !decoder ? null : decoder();
+    const source: Readable | null = refused ? null : inflater ? req.pipe(inflater) : req;
     const chunks: Buffer[] = [];
     let size = 0;
     let rawSize = 0;
@@ -137,9 +138,9 @@ export function registerRateContractBodyParser(
         return fail('INVALID_JSON');
       }
       chunks.length = 0;
-      if (source !== req) {
+      if (inflater) {
         // Keep reading (and counting) whatever follows the compressed stream.
-        req.unpipe(source);
+        req.unpipe(inflater);
         req.resume();
       }
       finish();
