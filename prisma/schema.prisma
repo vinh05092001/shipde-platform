@@ -151,6 +151,7 @@ model Merchant {
   carrier_accounts  CarrierAccount[]
   rate_cards        RateCard[]
   support_requests  SupportRequest[]
+  form_drafts       FormDraft[]
   orders            Order[]
   shipments         Shipment[]
   exception_cases   ExceptionCase[]
@@ -269,6 +270,7 @@ model User {
 
   merchant              Merchant?             @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
   support_requests      SupportRequest[]
+  form_drafts           FormDraft[]
   assigned_cases        ExceptionCase[]       @relation("CaseAssignee")
   contact_logs          ExceptionContactLog[]
   device_sessions       DeviceSession[]
@@ -334,6 +336,24 @@ model SupportCreateReplay {
 
   @@id([merchant_id, idempotency_key])
   @@map("support_create_replays")
+}
+
+// FEAT-COM-08: one unsent form per user, shop and form. Survives session expiry, not its expires_at.
+model FormDraft {
+  merchant_id String   @db.Uuid
+  user_id     String   @db.Uuid
+  form_key    String   @db.VarChar(64)
+  fields      Json     @db.JsonB
+  version     Int
+  expires_at  DateTime @db.Timestamptz
+  created_at  DateTime @default(now()) @db.Timestamptz
+  updated_at  DateTime @updatedAt @db.Timestamptz
+  merchant    Merchant @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  user        User     @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@id([merchant_id, user_id, form_key])
+  @@index([expires_at])
+  @@map("form_drafts")
 }
 
 model VerificationToken {

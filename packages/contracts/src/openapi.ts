@@ -37,6 +37,37 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/drafts/{form_key}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Recoverable form. Slice A1 supports support_request, which needs support:request_create. */
+        form_key: 'support_request';
+      };
+      cookie?: never;
+    };
+    /**
+     * Recover the caller's unexpired draft of a form
+     * @description Only the user who saved the draft, in the same shop, can read it. Another user, another shop and an expired draft all return 404.
+     */
+    get: operations['getFormDraft'];
+    /**
+     * Save the caller's draft of a form
+     * @description Send version null when no unexpired draft exists, otherwise the version last read. Each save extends expiry to 7 days.
+     */
+    put: operations['saveFormDraft'];
+    post?: never;
+    /**
+     * Discard the caller's draft of a form
+     * @description Returns 204 whether or not a draft existed.
+     */
+    delete: operations['discardFormDraft'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/search': {
     parameters: {
       query?: never;
@@ -1626,6 +1657,32 @@ export interface components {
     SupportStatus: 'OPEN' | 'IN_PROGRESS' | 'WAITING_FOR_SHOP' | 'RESOLVED';
     /** @enum {string} */
     SupportContext: 'NONE' | 'ORDER' | 'SHIPMENT' | 'STATEMENT' | 'CLAIM' | 'DISCREPANCY';
+    FormDraftSave: {
+      /** @description Version last read */
+      version?: number | null;
+      fields: components['schemas']['SupportRequestDraftFields'];
+    };
+    /** @description Partial support request input. Values are not validated against submit rules until submission. */
+    SupportRequestDraftFields: {
+      subject?: string;
+      description?: string;
+      context_type?: string;
+      context_id?: string;
+    };
+    FormDraft: {
+      /** @enum {string} */
+      form_key: 'support_request';
+      version: number;
+      fields: components['schemas']['SupportRequestDraftFields'];
+      /** Format: date-time */
+      saved_at: string;
+      /** Format: date-time */
+      expires_at: string;
+    };
+    FormDraftResponse: {
+      data: components['schemas']['FormDraft'];
+      meta: components['schemas']['Meta'];
+    };
     SupportRequestCreate: {
       /** @description Minimum length applies after trimming. */
       subject: string;
@@ -3267,6 +3324,96 @@ export interface operations {
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
       404: components['responses']['Error'];
+    };
+  };
+  getFormDraft: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Recoverable form. Slice A1 supports support_request, which needs support:request_create. */
+        form_key: 'support_request';
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Latest saved draft */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FormDraftResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+    };
+  };
+  saveFormDraft: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Recoverable form. Slice A1 supports support_request, which needs support:request_create. */
+        form_key: 'support_request';
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['FormDraftSave'];
+      };
+    };
+    responses: {
+      /** @description Saved draft with its new version */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FormDraftResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      /** @description CONFLICT when version does not match the stored draft. error.current_version gives the stored version, or null when none exists. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+    };
+  };
+  discardFormDraft: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Recoverable form. Slice A1 supports support_request, which needs support:request_create. */
+        form_key: 'support_request';
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description No draft remains */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
     };
   };
   globalSearch: {
