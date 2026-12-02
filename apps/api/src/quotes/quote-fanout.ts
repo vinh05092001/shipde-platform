@@ -1,0 +1,135 @@
+import {
+  AdapterUnavailableError,
+  type CarrierQuoteClient,
+  type CarrierQuoteOption,
+  type CarrierQuoteOutcome,
+  type QuoteAccount,
+} from './carrier-quote-client';
+import type { LiveQuoteRequest } from './quote-input';
+
+/** CarrierQuote.availability (DATA-DICTIONARY Quote); a timeout is never UNSUPPORTED (BR-AVL-02). */
+export type Availability =
+  'AVAILABLE' | 'UNSUPPORTED' | 'UNKNOWN_ERROR' | 'ACCOUNT_ACTION_REQUIRED';
+
+export interface AccountQuoteResult {
+  carrier_account_id: string;
+  carrier_code: QuoteAccount['carrier_code'];
+  availability: Availability;
+  reason_code: string | null;
+  latency_ms: number;
+  options: CarrierQuoteOption[];
+}
+
+export interface FanoutLimits {
+  /** Per-account ceiling (D3). */
+  accountTimeoutMs: number;
+  /** Whole-request budget, default 8 s (SECURITY-NFR-OBSERVABILITY NFR targets). */
+  budgetMs: number;
+}
+
+export const DEFAULT_LIMITS: FanoutLimits = { accountTimeoutMs: 6000, budgetMs: 8000 };
+
+const CODE = /^[A-Za-z0-9_-]{1,32}$/;
+const MAX_FEE_VND = 1_000_000_000;
+
+/** Untrusted adapter output: an option that is not a whole, bounded VND fee is a provider error. */
+function validOption(o: CarrierQuoteOption): boolean {
+  return (
+    typeof o?.service_code === 'string' &&
+    CODE.test(o.service_code) &&
+    Number.isSafeInteger(o.total_fee_vnd) &&
+    o.total_fee_vnd >= 0 &&
+    o.total_fee_vnd <= MAX_FEE_VND &&
+    (o.expires_at === null || !Number.isNaN(Date.parse(o.expires_at)))
+  );
+}
+
+function classify(
+  outcome: CarrierQuoteOutcome,
+  services: string[] | null
+): Pick<AccountQuoteResult, 'availability' | 'reason_code' | 'options'> {
+  if (outcome?.kind === 'UNSUPPORTED' || outcome?.kind === 'ACCOUNT_ACTION_REQUIRED') {
+    const reason = CODE.test(outcome.reason_code) ? outcome.reason_code : 'UNSPECIFIED';
+    return { availability: outcome.kind, reason_code: reason, options: [] };
+  }
+  if (outcome?.kind !== 'QUOTED' || !Array.isArray(outcome.options))
+    return { availability: 'UNKNOWN_ERROR', reason_code: 'INVALID_RESPONSE', options: [] };
+  if (!outcome.options.every(validOption))
+    return { availability: 'UNKNOWN_ERROR', reason_code: 'INVALID_RESPONSE', options: [] };
+  const options = outcome.options
+    .filter((o) => !services || services.includes(o.service_code))
+    .map((o) => ({
+      service_code: o.service_code,
+      total_fee_vnd: o.total_fee_vnd,
+      expires_at: o.expires_at,
+    }));
+  if (!options.length)
+    return { availability: 'UNSUPPORTED', reason_code: 'NO_MATCHING_SERVICE', options };
+  return { availability: 'AVAILABLE', reason_code: null, options };
+}
+
+type Settled = Pick<AccountQuoteResult, 'availability' | 'reason_code' | 'options'>;
+
+/**
+ * Asks one account and settles at its own deadline even when the adapter ignores the abort:
+ * the race, not the adapter, decides when this account stops counting.
+ */
+async function quoteOne(
+  client: CarrierQuoteClient,
+  account: QuoteAccount,
+  request: LiveQuoteRequest,
+  timeoutMs: number
+): Promise<AccountQuoteResult> {
+  const started = Date.now();
+  const controller = new AbortController();
+  let timer: NodeJS.Timeout | undefined;
+  const timedOut = new Promise<Settled>((resolve) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      resolve({ availability: 'UNKNOWN_ERROR', reason_code: 'TIMEOUT', options: [] });
+    }, timeoutMs);
+  });
+  // An exhausted budget never reaches the carrier.
+  const answered =
+    timeoutMs > 0
+      ? Promise.resolve()
+          .then(() => client.quote(account, request, controller.signal))
+          .then(
+            (outcome) => classify(outcome, request.service_codes),
+            (err: unknown): Settled => ({
+              availability: 'UNKNOWN_ERROR',
+              reason_code:
+                err instanceof AdapterUnavailableError ? 'ADAPTER_UNAVAILABLE' : 'PROVIDER_ERROR',
+              options: [],
+            })
+          )
+      : timedOut;
+  try {
+    const settled = await Promise.race([answered, timedOut]);
+    return {
+      carrier_account_id: account.id,
+      carrier_code: account.carrier_code,
+      ...settled,
+      latency_ms: Date.now() - started,
+    };
+  } finally {
+    clearTimeout(timer);
+    controller.abort();
+  }
+}
+
+/**
+ * Fans one request out to every account at once. Each account gets min(account timeout, time left
+ * in the budget measured from `startedAt`), so no account can hold the response past the budget.
+ */
+export function fanOutQuotes(
+  client: CarrierQuoteClient,
+  accounts: QuoteAccount[],
+  request: LiveQuoteRequest,
+  limits: FanoutLimits,
+  startedAt: number
+): Promise<AccountQuoteResult[]> {
+  const left = Math.max(0, startedAt + limits.budgetMs - Date.now());
+  const timeoutMs = Math.min(limits.accountTimeoutMs, left);
+  return Promise.all(accounts.map((a) => quoteOne(client, a, request, timeoutMs)));
+}

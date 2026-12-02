@@ -2633,6 +2633,38 @@ paths:
           description: Routing decision persisted
         '409':
           $ref: '#/components/responses/Error'
+  /shipping-options/live-quotes:
+    post:
+      tags: [Shipping]
+      operationId: getLiveQuotes
+      description: >-
+        FEAT-QTE-01. Asks every ACTIVE connected carrier account in the caller's live account scope
+        for a quote at once. Each account gets its own timeout and the whole call stays within the
+        quote budget (default 8 s), so one slow carrier never delays the others' answers. A timeout or
+        provider failure is UNKNOWN_ERROR, never UNSUPPORTED (BR-AVL-02). A read: no
+        Idempotency-Key and nothing is persisted (snapshots belong to FEAT-QTE-03). Accounts outside
+        the caller's tenant or scope, including any named in account_ids, are silently absent.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LiveQuoteRequest'
+      responses:
+        '200':
+          description: One result per eligible account, in account creation order
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LiveQuoteResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
   /shipments:
     post:
       tags: [Shipping]
@@ -4860,6 +4892,89 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/CarrierAccountSummary'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    AdministrativeCodes:
+      type: object
+      additionalProperties: false
+      required: [province_code, district_code, ward_code]
+      properties:
+        province_code: { type: string, pattern: '^[A-Za-z0-9_-]{1,32}$' }
+        district_code: { type: string, pattern: '^[A-Za-z0-9_-]{1,32}$' }
+        ward_code: { type: string, pattern: '^[A-Za-z0-9_-]{1,32}$' }
+    LiveQuoteRequest:
+      type: object
+      additionalProperties: false
+      required: [origin, destination, parcel, cod_amount_vnd]
+      properties:
+        origin: { $ref: '#/components/schemas/AdministrativeCodes' }
+        destination: { $ref: '#/components/schemas/AdministrativeCodes' }
+        parcel:
+          type: object
+          additionalProperties: false
+          required: [weight_gram, declared_value_vnd]
+          description: Dimensions are optional but must be given together.
+          properties:
+            weight_gram: { type: integer, minimum: 1, maximum: 1000000 }
+            length_cm: { type: integer, minimum: 1, maximum: 1000 }
+            width_cm: { type: integer, minimum: 1, maximum: 1000 }
+            height_cm: { type: integer, minimum: 1, maximum: 1000 }
+            declared_value_vnd: { type: integer, minimum: 0, maximum: 1000000000000 }
+        cod_amount_vnd: { type: integer, minimum: 0, maximum: 1000000000000 }
+        service_codes:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items: { type: string, pattern: '^[A-Za-z0-9_-]{1,32}$' }
+        account_ids:
+          type: array
+          minItems: 1
+          maxItems: 25
+          items: { type: string, format: uuid }
+    LiveQuoteOption:
+      type: object
+      additionalProperties: false
+      required: [service_code, total_fee_vnd, expires_at]
+      properties:
+        service_code: { type: string }
+        total_fee_vnd: { type: integer, minimum: 0 }
+        expires_at: { type: [string, 'null'], format: date-time }
+    LiveQuoteResult:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [carrier_account_id, carrier_code, availability, reason_code, latency_ms, options]
+      properties:
+        carrier_account_id: { type: string, format: uuid }
+        carrier_code: { type: string, enum: [GHN, GHTK, VIETTEL_POST, JT] }
+        availability:
+          type: string
+          enum: [AVAILABLE, UNSUPPORTED, UNKNOWN_ERROR, ACCOUNT_ACTION_REQUIRED]
+        reason_code:
+          type: [string, 'null']
+          description: >-
+            Null when AVAILABLE. TIMEOUT, PROVIDER_ERROR, INVALID_RESPONSE or ADAPTER_UNAVAILABLE
+            for UNKNOWN_ERROR; NO_MATCHING_SERVICE or the carrier reason otherwise.
+        latency_ms: { type: integer, minimum: 0 }
+        options:
+          type: array
+          items: { $ref: '#/components/schemas/LiveQuoteOption' }
+    LiveQuoteResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [results, truncated]
+          properties:
+            results:
+              type: array
+              maxItems: 25
+              items: { $ref: '#/components/schemas/LiveQuoteResult' }
+            truncated:
+              type: boolean
+              description: True when more than 25 accounts were eligible and only the first 25 were asked.
         meta:
           $ref: '#/components/schemas/Meta'
     SourceOrderInput:

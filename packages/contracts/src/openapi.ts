@@ -1527,6 +1527,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/shipping-options/live-quotes': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description FEAT-QTE-01. Asks every ACTIVE connected carrier account in the caller's live account scope for a quote at once. Each account gets its own timeout and the whole call stays within the quote budget (default 8 s), so one slow carrier never delays the others' answers. A timeout or provider failure is UNKNOWN_ERROR, never UNSUPPORTED (BR-AVL-02). A read: no Idempotency-Key and nothing is persisted (snapshots belong to FEAT-QTE-03). Accounts outside the caller's tenant or scope, including any named in account_ids, are silently absent. */
+    post: operations['getLiveQuotes'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/shipments': {
     parameters: {
       query?: never;
@@ -2677,6 +2694,52 @@ export interface components {
     };
     CarrierAccountListResponse: {
       data: components['schemas']['CarrierAccountSummary'][];
+      meta: components['schemas']['Meta'];
+    };
+    AdministrativeCodes: {
+      province_code: string;
+      district_code: string;
+      ward_code: string;
+    };
+    LiveQuoteRequest: {
+      origin: components['schemas']['AdministrativeCodes'];
+      destination: components['schemas']['AdministrativeCodes'];
+      /** @description Dimensions are optional but must be given together. */
+      parcel: {
+        weight_gram: number;
+        length_cm?: number;
+        width_cm?: number;
+        height_cm?: number;
+        declared_value_vnd: number;
+      };
+      cod_amount_vnd: number;
+      service_codes?: string[];
+      account_ids?: string[];
+    };
+    LiveQuoteOption: {
+      service_code: string;
+      total_fee_vnd: number;
+      /** Format: date-time */
+      expires_at: string | null;
+    };
+    LiveQuoteResult: {
+      /** Format: uuid */
+      carrier_account_id: string;
+      /** @enum {string} */
+      carrier_code: 'GHN' | 'GHTK' | 'VIETTEL_POST' | 'JT';
+      /** @enum {string} */
+      availability: 'AVAILABLE' | 'UNSUPPORTED' | 'UNKNOWN_ERROR' | 'ACCOUNT_ACTION_REQUIRED';
+      /** @description Null when AVAILABLE. TIMEOUT, PROVIDER_ERROR, INVALID_RESPONSE or ADAPTER_UNAVAILABLE for UNKNOWN_ERROR; NO_MATCHING_SERVICE or the carrier reason otherwise. */
+      reason_code: string | null;
+      latency_ms: number;
+      options: components['schemas']['LiveQuoteOption'][];
+    };
+    LiveQuoteResponse: {
+      data: {
+        results: components['schemas']['LiveQuoteResult'][];
+        /** @description True when more than 25 accounts were eligible and only the first 25 were asked. */
+        truncated: boolean;
+      };
       meta: components['schemas']['Meta'];
     };
     SourceOrderInput: {
@@ -6212,6 +6275,34 @@ export interface operations {
         content?: never;
       };
       409: components['responses']['Error'];
+    };
+  };
+  getLiveQuotes: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['LiveQuoteRequest'];
+      };
+    };
+    responses: {
+      /** @description One result per eligible account, in account creation order */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['LiveQuoteResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      500: components['responses']['Error'];
     };
   };
   createShipment: {
