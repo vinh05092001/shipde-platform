@@ -2796,17 +2796,18 @@ paths:
       operationId: getLiveQuotes
       description: >-
         FEAT-QTE-01. Asks every ACTIVE connected carrier account in the caller's live account scope
-        for a quote at once. Each account gets its own timeout and the whole call stays within the
-        quote budget (default 8 s), so one slow carrier never delays the others' answers. A timeout or
-        provider failure is UNKNOWN_ERROR, never UNSUPPORTED (BR-AVL-02). A read: no
-        Idempotency-Key and nothing is persisted (snapshots belong to FEAT-QTE-03). Accounts outside
-        the caller's tenant or scope, including any named in account_ids, are silently absent. The
-        body must be uncompressed application/json of at most 16 KiB: a malformed, empty, non-JSON
-        or compressed body is 400 VALIDATION_ERROR and an oversized one 413 PAYLOAD_TOO_LARGE, both
-        checked before authentication. The budget counts from receipt, including authentication:
-        if it runs out before or during the eligibility read, no carrier is asked and the answer is 503
-        QUOTE_BUDGET_EXHAUSTED (retryable); if it runs out after, each account is UNKNOWN_ERROR
-        TIMEOUT.
+        for a quote at once, each with its own timeout, so one slow carrier never delays the others'
+        answers. A timeout or provider failure is UNKNOWN_ERROR, never UNSUPPORTED (BR-AVL-02). A
+        read: no Idempotency-Key and nothing is persisted (snapshots belong to FEAT-QTE-03). Accounts
+        outside the caller's tenant or scope, including any named in account_ids, are silently
+        absent. The body must be uncompressed application/json of at most 16 KiB: a malformed,
+        empty, non-JSON or compressed body is 400 VALIDATION_ERROR and an oversized one 413
+        PAYLOAD_TOO_LARGE, both checked before authentication. The quote budget (default 8 s) is
+        measured from request receipt and bounds the eligibility transaction and the carrier
+        fan-out. The session and permission checks run first and cannot be interrupted: if they
+        alone exhaust the budget, the response is 503 QUOTE_BUDGET_EXHAUSTED as soon as they finish,
+        with no carrier call. A budget that runs out during the eligibility transaction is the same
+        503; one that runs out after it marks each unanswered account UNKNOWN_ERROR TIMEOUT.
       requestBody:
         required: true
         content:
@@ -2831,7 +2832,14 @@ paths:
         '500':
           $ref: '#/components/responses/Error'
         '503':
-          $ref: '#/components/responses/Error'
+          description: >-
+            SERVICE_UNAVAILABLE while the permission catalog initializes, or QUOTE_BUDGET_EXHAUSTED
+            (retryable) when the budget measured from request receipt is spent before any carrier is
+            called: by the uninterruptible session and permission checks (answered as soon as they
+            finish) or during the eligibility transaction.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
   /shipments:
     post:
       tags: [Shipping]
