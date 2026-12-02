@@ -2629,6 +2629,66 @@ paths:
           $ref: '#/components/responses/SessionInvalid'
         '403':
           $ref: '#/components/responses/Error'
+  /carrier-address-mappings/resolve:
+    get:
+      tags: [Carrier Catalog]
+      operationId: resolveCarrierAddressMapping
+      summary: Resolve canonical administrative codes to one carrier's identifiers (FEAT-ADR-02)
+      description: >-
+        Requires order:view_create in the session's shop. Reads platform reference data only; nothing is
+        persisted and no carrier is called. The mapping version effective at `at` (default: now) is the one
+        whose range contains it; a code missing from that version is NOT_MAPPED and is never substituted
+        from another version, level or carrier.
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: carrier_code, in: query, required: true, schema: { $ref: '#/components/schemas/CarrierCode' } }
+        - { name: province_code, in: query, required: true, schema: { type: string, pattern: '^[0-9]{1,10}$' } }
+        - { name: district_code, in: query, required: false, description: Omit for a ward directly under the province., schema: { type: string, pattern: '^[0-9]{1,10}$' } }
+        - { name: ward_code, in: query, required: false, schema: { type: string, pattern: '^[0-9]{1,10}$' } }
+        - name: at
+          in: query
+          required: false
+          description: >-
+            RFC 3339 instant with seconds, at most millisecond precision and an explicit zone (Z or ±hh:mm);
+            impossible calendar values such as 2026-02-30 are rejected. Defaults to the request time.
+          schema:
+            type: string
+            format: date-time
+            pattern: '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?(Z|[+-]\d{2}:\d{2})$'
+      responses:
+        '200':
+          description: >-
+            MAPPED or NOT_MAPPED; a valid request that finds no mapping is not an error. Never cached: no
+            ETag is sent and a conditional request never yields 304.
+          headers:
+            Cache-Control: { schema: { type: string, const: 'private, no-store' } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CarrierAddressResolutionResponse' }
+        '400':
+          description: >-
+            VALIDATION_ERROR; fields carry REQUIRED, INVALID_TYPE, INVALID_FORMAT or UNKNOWN_FIELD (one query
+            entry, no names). Submitted values are never echoed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403':
+          description: FORBIDDEN without a shop session or without order:view_create
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '500':
+          description: INTERNAL_ERROR on an unexpected failure, without detail
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '503':
+          description: Retryable SERVICE_UNAVAILABLE while the permission catalog is initializing
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
   /carrier-accounts:
     get:
       tags: [Carriers]
@@ -5308,6 +5368,36 @@ components:
               minimum: 1
               maximum: 100
               description: Rows per page, or null when the request did not ask for paging.
+    CarrierAddressLevelMapping:
+      type: object
+      additionalProperties: false
+      required: [canonical_code, carrier_identifier]
+      properties:
+        canonical_code: { type: string }
+        carrier_identifier: { type: [string, 'null'], description: Null when this level has no mapping in the version. }
+    CarrierAddressResolution:
+      type: object
+      additionalProperties: false
+      required: [status, reason, unmapped_level, carrier_code, mapping_version, effective_from, effective_to, source, resolved_at, province, district, ward]
+      properties:
+        status: { type: string, enum: [MAPPED, NOT_MAPPED], description: MAPPED only when every supplied level has an identifier. }
+        reason: { type: [string, 'null'], enum: [NO_EFFECTIVE_VERSION, CODE_NOT_MAPPED, null] }
+        unmapped_level: { type: [string, 'null'], enum: [PROVINCE, DISTRICT, WARD, null], description: First supplied level without an identifier. }
+        carrier_code: { $ref: '#/components/schemas/CarrierCode' }
+        mapping_version: { type: [string, 'null'], description: Null when no version is effective. }
+        effective_from: { type: [string, 'null'], format: date-time }
+        effective_to: { type: [string, 'null'], format: date-time, description: Exclusive end; null when open-ended. }
+        source: { type: [string, 'null'], description: Provenance of the version. }
+        resolved_at: { type: string, format: date-time, description: Instant the version was selected for. }
+        province: { $ref: '#/components/schemas/CarrierAddressLevelMapping' }
+        district: { oneOf: [{ $ref: '#/components/schemas/CarrierAddressLevelMapping' }, { type: 'null' }] }
+        ward: { oneOf: [{ $ref: '#/components/schemas/CarrierAddressLevelMapping' }, { type: 'null' }] }
+    CarrierAddressResolutionResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data: { $ref: '#/components/schemas/CarrierAddressResolution' }
+        meta: { $ref: '#/components/schemas/Meta' }
     CarrierCapability:
       type: object
       # prettier-ignore
