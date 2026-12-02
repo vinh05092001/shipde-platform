@@ -3,6 +3,8 @@ import { ArgumentsHost, Catch, HttpException } from '@nestjs/common';
 import type { ExceptionFilter } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { CORRELATION_ID_HEADER, formatStructuredLog, normalizeCorrelationId } from '@shipde/config';
+import { CanonicalApiException } from '../auth/auth.service';
+import { CodAmountRangeError } from './exceptions-scope';
 
 type ErrorBody = Record<string, unknown>;
 
@@ -24,6 +26,24 @@ export function logFailure(correlationId: string, exception: unknown) {
         error: exception instanceof Error ? exception.constructor.name : typeof exception,
       },
     })
+  );
+}
+
+/**
+ * The canonical error for a failed workbox read. A canonical error passes unchanged; anything else
+ * is logged once by class name. A COD that cannot be shown exactly is a data fault, so a retry
+ * cannot help (500 INTERNAL_ERROR, not retryable); every other failure is a retryable 503.
+ */
+export function workboxFailure(correlationId: string, err: unknown): CanonicalApiException {
+  if (err instanceof CanonicalApiException) return err;
+  logFailure(correlationId, err);
+  if (err instanceof CodAmountRangeError)
+    return new CanonicalApiException(500, 'INTERNAL_ERROR', 'Hệ thống đang gặp sự cố', false);
+  return new CanonicalApiException(
+    503,
+    'SERVICE_UNAVAILABLE',
+    'Chưa tải được hộp việc ngoại lệ',
+    true
   );
 }
 

@@ -61,6 +61,7 @@ Out of scope: carrier, warehouse, age, COD, attempts, owner and due-state filter
 - The tenant comes only from the session; an unknown query key such as `merchant_id` is rejected with 400 naming `query`.
 - Validation errors name the field and never echo submitted values. Repeated parameters are rejected.
 - The list is bounded (default 50, max 200, page at most 100000).
+- COD leaves as an exact integer VND number. A stored amount below 0 or above the safe-integer range fails the request closed with 500 INTERNAL_ERROR (not retryable, logged once by class name) instead of being rounded or sent negative.
 
 ## API, event and data impact
 
@@ -117,7 +118,8 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/e
 | AC | Test location | Observed evidence |
 |---|---|---|
 | AC-EXC-02-02 | `apps/api/src/exceptions/exceptions.unit.spec.ts` | RED with the shadowed-code filter removed: the ungranted row's id appeared among the granted references. GREEN: pass. |
-| AC-EXC-02-01, 04, 05 | `apps/api/src/exceptions/exceptions.unit.spec.ts` | GREEN: 6 of 6 pass. |
+| AC-EXC-02-01 (COD range, review round 1) | `apps/api/src/exceptions/exceptions.unit.spec.ts` | RED with `codVnd` as the unguarded `Number(amount)`: missing expected `CodAmountRangeError` for 9007199254740993n (6 of 7 pass). GREEN with the 0..MAX_SAFE_INTEGER guard: pass; the mapping gives 500 INTERNAL_ERROR, retryable false, one log line naming the class, while other failures stay 503 retryable. |
+| AC-EXC-02-01, 04, 05 | `apps/api/src/exceptions/exceptions.unit.spec.ts` | GREEN: 7 of 7 pass. |
 | AC-EXC-02-01…05 | `apps/api/src/exceptions/exceptions.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/650-exception-workbox.txt` for the isolated gate. |
 
 ## Verification commands

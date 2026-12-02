@@ -6,8 +6,14 @@ import { CanonicalApiException } from '../auth/auth.service';
 import type { OrderScopes } from '../orders/order-scope';
 import { hasBody } from './exceptions-body-guard';
 import { workboxQuery } from './exceptions-input';
-import { caseScopeWhere, dueState, grantedRefs } from './exceptions-scope';
-import { ExceptionsErrorFilter } from './exceptions.filter';
+import {
+  caseScopeWhere,
+  CodAmountRangeError,
+  codVnd,
+  dueState,
+  grantedRefs,
+} from './exceptions-scope';
+import { ExceptionsErrorFilter, workboxFailure } from './exceptions.filter';
 
 const G1 = '11111111-1111-4111-8111-111111111111';
 const G2 = '22222222-2222-4222-8222-222222222222';
@@ -93,6 +99,30 @@ test('AC-EXC-02-01 due state at the evaluation clock', () => {
   assert.equal(dueState(new Date('2026-12-02T10:00:00Z'), now), 'OVERDUE');
   assert.equal(dueState(new Date('2026-12-02T14:00:00Z'), now), 'DUE_SOON');
   assert.equal(dueState(new Date('2026-12-02T14:00:01Z'), now), 'ON_TRACK');
+});
+
+test('AC-EXC-02-01 a COD that cannot be shown exactly fails closed, not retryable', () => {
+  assert.equal(codVnd(0n), 0);
+  assert.equal(codVnd(BigInt(Number.MAX_SAFE_INTEGER)), Number.MAX_SAFE_INTEGER);
+  // 2^53 + 1 would round to 2^53 (1 VND off); a negative COD breaks the contract's minimum 0.
+  assert.throws(() => codVnd(9007199254740993n), CodAmountRangeError);
+  assert.throws(() => codVnd(-1n), CodAmountRangeError);
+  const original = console.error;
+  const logged: string[] = [];
+  console.error = (line: string) => logged.push(line);
+  try {
+    const fault = workboxFailure('c', new CodAmountRangeError('COD amount out of range'));
+    assert.equal(fault.getStatus(), 500);
+    assert.equal(fault.code, 'INTERNAL_ERROR');
+    assert.equal(fault.retryable, false);
+    const outage = workboxFailure('c', new Error('connection reset'));
+    assert.equal(outage.getStatus(), 503);
+    assert.equal(outage.retryable, true);
+    assert.equal(logged.length, 2);
+    assert.match(logged[0] ?? '', /CodAmountRangeError/);
+  } finally {
+    console.error = original;
+  }
 });
 
 test('AC-EXC-02-05 a GET carrying any body is detected before parsing', () => {

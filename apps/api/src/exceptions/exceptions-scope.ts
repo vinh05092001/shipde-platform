@@ -71,3 +71,16 @@ export function dueState(deadline: Date, now: Date) {
   if (left <= 0) return 'OVERDUE' as const;
   return left <= DUE_SOON_HOURS * 3600 * 1000 ? ('DUE_SOON' as const) : ('ON_TRACK' as const);
 }
+
+/** A stored COD that cannot leave as an exact, non-negative integer VND number. */
+export class CodAmountRangeError extends RangeError {}
+
+/**
+ * Integer VND for JSON (BigInt is never sent). An amount below 0 or above the safe-integer range
+ * cannot be shown exactly, so it fails the request instead of being rounded or sent negative.
+ */
+export function codVnd(amount: bigint): number {
+  if (amount < 0n || amount > BigInt(Number.MAX_SAFE_INTEGER))
+    throw new CodAmountRangeError('COD amount outside the exact integer VND range');
+  return Number(amount);
+}

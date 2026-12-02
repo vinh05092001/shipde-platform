@@ -1,15 +1,14 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import type { ExceptionWorkItem } from '@shipde/contracts';
-import { CanonicalApiException } from '../auth/auth.service';
 import { inScopeSnapshot, orderScopes } from '../orders/order-scope';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
 import { readWorkboxActor } from './exceptions-actor';
 import { CLOSED, type WorkboxQuery } from './exceptions-input';
-import { caseScopeWhere, dueState } from './exceptions-scope';
-import { logFailure } from './exceptions.filter';
+import { caseScopeWhere, codVnd, dueState } from './exceptions-scope';
+import { workboxFailure } from './exceptions.filter';
 
 /** RBAC matrix "Track/view exceptions"; no new permission (D5). */
 export const TRACK_PERMISSION = 'shipment:track_exceptions';
@@ -40,8 +39,7 @@ function toItem(row: CaseRow, now: Date): ExceptionWorkItem {
     shipment_status: row.shipment.current_status,
     exception_type: row.exception_type,
     status: row.status,
-    // Integer VND; BigInt is never sent as JSON, and a shipment COD fits a safe integer.
-    cod_amount: Number(row.shipment.cod_amount),
+    cod_amount: codVnd(row.shipment.cod_amount),
     assigned_to: row.assigned_to,
     warehouse_id: row.warehouse_id,
     branch_id: row.branch_id,
@@ -65,14 +63,7 @@ export class ExceptionsService {
       // One RepeatableRead snapshot: session, grants, scope rows, cases and the clock agree.
       return await inScopeSnapshot(this.db, (tx) => this.read(tx, actor, q));
     } catch (err) {
-      if (err instanceof CanonicalApiException) throw err;
-      logFailure(correlationId, err);
-      throw new CanonicalApiException(
-        503,
-        'SERVICE_UNAVAILABLE',
-        'Chưa tải được hộp việc ngoại lệ',
-        true
-      );
+      throw workboxFailure(correlationId, err);
     }
   }
 
