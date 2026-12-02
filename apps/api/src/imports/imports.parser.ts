@@ -58,7 +58,15 @@ export function parseCsv(csvText: string) {
           currentField += '"';
           i++; // Skip next quote
         } else {
-          // Closing quote
+          // Closing quote: only a delimiter, a record end or end of input may follow.
+          if (
+            nextChar !== undefined &&
+            nextChar !== ',' &&
+            nextChar !== '\r' &&
+            nextChar !== '\n'
+          ) {
+            throw new Error('CSV contains characters after a closing quote');
+          }
           insideQuotes = false;
         }
       } else {
