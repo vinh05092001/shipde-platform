@@ -15,8 +15,8 @@
 | Risk | HIGH. An order holds recipient PII and COD money, and is the input to every quote and shipment. |
 | Allowed paths | `apps/api/src/orders/**`, `apps/api/src/app.module.ts`, `apps/api/package.json`, `apps/api/src/rbac/rbac.constants.ts` (D5 permission), `apps/api/src/cors.ts` and `apps/api/src/cors.supertest.spec.ts` (Idempotency-Key header), `apps/web/src/components/shell/navigation.ts` (D5 nav visibility), `apps/web/src/components/forms/InviteUserModal.tsx` and `apps/web/src/components/UserManagementTab.tsx` (D10 role label), `prisma/schema.prisma`, `prisma/migrations/20261202170000_feat_src_01_manual_order/**`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and its TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-src-01-a1` |
-| Pull Request | Pending. Proposed title `[FEAT-SRC-01] Shop users create and read a manual source order (Slice A1)`. |
+| Branch | `feat/feat-src-01-a2` |
+| Pull Request | Pending. Proposed title `[FEAT-SRC-01] Slice A2: paged, scoped order list with code, recipient and date filters`. |
 
 ## Business outcome
 
@@ -54,9 +54,17 @@ Decided by Claude under the Operator's standing authorization (2026-12-01); the 
 9. **D9 — Test database.** The supertest requires an injected `DATABASE_URL` and has no fallback, so it never writes into a shared development database.
 10. **D10 — OPS_CSKH keeps create.** `OPS_CSKH` is the only seeded operations role and already held `order:view_create` before A1; it maps to the matrix's Ops manager row (A), not the CS row (V). Making it view-only would take order creation from every shop's operations staff. The invite label and the Edit User role selector now read "Vận Hành / CSKH (Tạo đơn, ...)" so the inviter sees it grants order creation; a view-only CS user is a shop custom role holding `order:view`.
 
+### Slice A2 decisions (2026-12-02)
+
+11. **D11 — Read-only authorization.** `GET /orders` reads the session, user, permissions, scopes and order rows with ordinary reads inside one repeatable-read transaction. It takes none of the `lockAndAuthorizeActor` row locks, which on a read path queue every shop's readers behind role edits and can deadlock with role deletion. A session that expired after the guard returns 401 `SESSION_INVALID` with `next_action: LOGIN`; a user who left the shop, was disabled or lost `order:view` gets 403. A database failure inside the read is a retryable 503 `SERVICE_UNAVAILABLE`.
+12. **D12 — Scope before paging.** The D5 read rule becomes a query predicate (`order-list-scope.ts`): for each scope dimension the accepted stored values are the granted rows' ids and codes, minus any code equal to another shop row's id (that value resolves to the other row, as in `orderOrigin`); a wildcard grant drops the dimension; an order with neither branch nor warehouse needs tenant-wide read. Paging runs on the filtered query, so a page is never short of visible rows. Empty scope answers an empty page without reading orders.
+13. **D13 — Filters.** `source_order_code` is exact and case-sensitive (the `(merchant_id, order_code)` unique index; codes may contain `_`, a LIKE wildcard, so prefix search is deferred). `recipient_phone` is exact after removing spaces, dots and dashes, and matches both the `0…` and `+84…` forms; an exact number reveals no digit the caller did not already type. `recipient_name` is a case-insensitive part of the name, 2–255 code points, trimmed and NFC-normalised; `%`, `_` and backslash are rejected so the match is literal whatever the driver escapes. `created_from` and `created_to` are calendar days (YYYY-MM-DD, round-trip checked so 2026-02-30 and year 0000 fail) in Vietnam time (UTC+07:00), both inclusive. Unknown, repeated (array) or malformed parameters return one 400 `VALIDATION_ERROR` listing every bad field, without echoing values.
+14. **D14 — Page shape.** `page` 1–100000 (default 1), `page_size` 1–200 (default 50, the shared `PageSize`). Order is `created_at` desc then `id` desc, so pages never repeat or skip a row. `meta` holds `correlation_id`, `page`, `page_size` and `has_more` (one extra row is read instead of a count). Rows are `SourceOrderSummary`: no items, parcel or address line; the phone is masked without `pii:unmask` (D6). The list is sent with `res.end` and `Cache-Control: private, no-store`, so no ETag or 304 is produced.
+15. **D15 — Error filter.** `OrderErrorFilter` now writes every `/orders` error with `res.end` and `private, no-store` (no ETag), passes a payload through only when `code` and `message` are strings, `retryable` is a boolean and `next_action` is a string if present, maps other HTTP errors to `HTTP_ERROR` (4xx) or 503 `SERVICE_UNAVAILABLE` (5xx), and logs unhandled failures with `console.error(formatStructuredLog(...))` naming only the error class, because production runs Nest with `logger: false`. Non-HTTP failures stay 500 `INTERNAL_ERROR` (D8).
+
 ## Author boundary and scope
 
-In scope (A1): `POST /api/v1/orders` and `GET /api/v1/orders/{id}`, the migration, OpenAPI and generated contracts, unit and HTTP + PostgreSQL tests. Out of scope: list/search page, edit, cancel, multi-parcel, insurance, restricted-goods acknowledgment, canonical address, quotes, web form, import (FEAT-SRC-02).
+In scope (A1): `POST /api/v1/orders` and `GET /api/v1/orders/{id}`, the migration, OpenAPI and generated contracts, unit and HTTP + PostgreSQL tests. In scope (A2): `GET /api/v1/orders` (paged, scoped, filtered), its contract and tests; no schema change. Out of scope: prefix or full-text search, caller-chosen sort, a total count, edit, cancel, multi-parcel, insurance, restricted-goods acknowledgment, canonical address, quotes, web form, import (FEAT-SRC-02).
 
 ## Business rules and edge cases
 
@@ -67,11 +75,13 @@ In scope (A1): `POST /api/v1/orders` and `GET /api/v1/orders/{id}`, the migratio
 
 ## API, event and data impact
 
-`createOrder` gains a `SourceOrderEnvelope` response, 401/403/409 and a closed `SourceOrderInput` (adds `items`, `branch_id`, `note`; one parcel). New `getOrder` at `/orders/{id}`. Migration `20261202170000_feat_src_01_manual_order` is additive; existing rows are untouched. No outbox event in A1.
+`createOrder` gains a `SourceOrderEnvelope` response, 401/403/409 and a closed `SourceOrderInput` (adds `items`, `branch_id`, `note`; one parcel). New `getOrder` at `/orders/{id}`. A2 fills the `listOrders` stub with filters, `SourceOrderListResponse` and `SourceOrderSummary`. Migration `20261202170000_feat_src_01_manual_order` is additive; existing rows are untouched. No outbox event in A1.
 
 ## WHERE (key files)
 
-- `apps/api/src/orders/orders.controller.ts:34` — routes, SessionGuard + PermissionsGuard, `order:view_create` on POST and `order:view` on GET; `apps/api/src/orders/order-error.filter.ts:10` catch-all envelope.
+- `apps/api/src/orders/orders.list.service.ts:20` — A2 non-locking actor read; the scoped, paged list in one snapshot follows.
+- `apps/api/src/orders/order-list-scope.ts:35` — A2 scope predicate; `apps/api/src/orders/order-list-input.ts:53` — A2 query parser.
+- `apps/api/src/orders/orders.controller.ts:38` — routes (A2 adds the list at `:67`), SessionGuard + PermissionsGuard, `order:view_create` on POST and `order:view` on GET; `apps/api/src/orders/order-error.filter.ts:40` catch-all envelope.
 - `apps/api/src/orders/order-input.ts:109` — closed input parser, field errors, VND and parcel rules.
 - `apps/api/src/orders/orders.create.service.ts:83` — keyed create, replay and duplicate handling; `:24` origin and scope check; `:137` locked authorization, insert and masked audit.
 - `apps/api/src/orders/orders.read.service.ts:23` — locked permission, scope and PII snapshot, scoped read and denial audit.
@@ -102,8 +112,8 @@ In scope (A1): `POST /api/v1/orders` and `GET /api/v1/orders/{id}`, the migratio
 
 | Slice | Deliverable |
 |---|---|
-| A1 (this branch) | Create and read one manual order. AC-01 to AC-07. |
-| A2 | Paged, scoped order list with code/recipient/date filters. AC-08. |
+| A1 (#715, merged) | Create and read one manual order. AC-01 to AC-07. |
+| A2 (this branch) | Paged, scoped order list with code/recipient/date filters. AC-08. |
 | A3 | Edit before shipment with version check; `parcels` table and multi-parcel. AC-09, AC-10. |
 | B | SCR-ORD-02 web form wired to A1–A3. AC-11, AC-12. |
 | Later | Canonical address from FEAT-ADR-01 (BR-ADR-01); restricted goods and duplicate checks with FEAT-SRC-03. |
@@ -112,6 +122,8 @@ In scope (A1): `POST /api/v1/orders` and `GET /api/v1/orders/{id}`, the migratio
 - [x] T02 A1 tests per AC; causal RED on the unit tests.
 - [x] T03 A1 implementation, migration and contracts.
 - [ ] T04 Isolated PostgreSQL run of the supertests (controller gate), cross-family review.
+- [x] T05 A2 decisions D11–D15, list endpoint, contract, unit tests with causal RED.
+- [ ] T06 A2 isolated PostgreSQL run of `orders.list.supertest.spec.ts`, cross-family review.
 
 ## Constitution check
 
@@ -123,14 +135,16 @@ In scope (A1): `POST /api/v1/orders` and `GET /api/v1/orders/{id}`, the migratio
 ## Verify & RED
 
 ```sh
-pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/orders/orders.unit.spec.ts
-pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test --test-concurrency=1 src/orders/orders.supertest.spec.ts
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/orders/orders.unit.spec.ts src/orders/orders.list.unit.spec.ts
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test --test-concurrency=1 src/orders/orders.supertest.spec.ts src/orders/orders.list.supertest.spec.ts
 ```
 
 | AC | Test | Observed |
 |---|---|---|
 | AC-SRC-01-03, 05, 06 | `apps/api/src/orders/orders.unit.spec.ts` | RED (Claude, 2026-12-02): with the partial-dimension check removed, masking bypassed and the no-dimension scope rule dropped, 0 pass / 3 fail. GREEN: 3 pass / 0 fail. |
 | AC-SRC-01-01, 02, 04, 05, 07 | `apps/api/src/orders/orders.supertest.spec.ts` | Written, not run by the author (no local database by rule). Run in the isolated gate with `tsx --tsconfig tsconfig.json --test --test-concurrency=1 src/orders/orders.supertest.spec.ts` and an injected `DATABASE_URL`. |
+| AC-SRC-01-08 | `apps/api/src/orders/orders.list.unit.spec.ts` | RED (Claude, 2026-12-02): with empty scope answered as unrestricted, the shadowed-code exclusion removed and the day end moved to its start, 2 pass / 2 fail; with the phone mask bypassed, 3 pass / 1 fail. GREEN: 4 pass / 0 fail. |
+| AC-SRC-01-08 | `apps/api/src/orders/orders.list.supertest.spec.ts` | Written, not run by the author (no local database by rule). Covers a W1 scope granted by code over id- and code-stored orders, newest-first paging with `has_more`, each filter, masking, owner and cross-shop reads, empty scope, 400 and 401 envelopes, no-store and no ETag. |
 
 ## Verification commands
 
@@ -150,4 +164,4 @@ git diff --check origin/main...HEAD
 
 ## Residual limitations
 
-Only one parcel per order and no list, edit or web form until A2, A3 and B. Address quality depends on what the user typed until canonical matching lands. `order_items` is merchant-scoped in every query but not yet under the orders RLS policy.
+Only one parcel per order and no edit or web form until A3 and B. The A2 list has no total count, no prefix code search and no caller-chosen sort; a name stored in another Unicode form than NFC may not match the name filter. Address quality depends on what the user typed until canonical matching lands. `order_items` is merchant-scoped in every query but not yet under the orders RLS policy.
