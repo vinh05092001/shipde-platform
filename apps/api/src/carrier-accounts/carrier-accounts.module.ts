@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { CarrierCapabilitiesModule } from '../carrier-capabilities/carrier-capabilities.module';
 import { PrismaService } from '../prisma/prisma.service';
 import { RbacModule } from '../rbac/rbac.module';
 import { SessionModule } from '../session/session.module';
@@ -12,7 +13,7 @@ import { ConnectionTestService } from './connection-test.service';
 import { CAN_SERVICE_TEST, VerificationQueue } from './verification-queue';
 
 @Module({
-  imports: [RbacModule, SessionModule],
+  imports: [RbacModule, SessionModule, CarrierCapabilitiesModule],
   controllers: [CarrierAccountsController, ConnectionTestController],
   providers: [
     PrismaService,

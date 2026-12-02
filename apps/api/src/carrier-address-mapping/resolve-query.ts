@@ -25,7 +25,7 @@ const KNOWN = new Set(['carrier_code', 'province_code', 'district_code', 'ward_c
 const CARRIERS = new Set<string>(Object.values(CarrierCode));
 
 /** Rejects impossible calendar values (2026-02-30, 24:00) instead of letting Date roll them over. */
-function validInstant(value: string): boolean {
+export function validInstant(value: string): boolean {
   const m = INSTANT.exec(value);
   if (!m) return false;
   const [y, mo, d, h, mi, s, oh, om] = m.slice(1).map(Number);
