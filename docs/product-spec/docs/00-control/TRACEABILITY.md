@@ -49,6 +49,7 @@
 | FEAT-SRC-02  | UC-SHIP-01 | BR-IDEM-01 | N/A | API-ORDERS-INGEST | ENT-SOURCE-ORDER, ENT-ORDER-INGESTION | N/A | AC-SRC-02-01 .. AC-SRC-02-08 | EPIC-ORDER |
 | FEAT-CAR-02  | —          | BR-AUTH-18, BR-AVL-01, BR-AVL-02 | SCR-CAR-01 | GET /carrier-accounts, POST /carrier-accounts | — | ST-CARRIER-ACCOUNT | AC-CAR-02-01…05 (Slice A1) | EPIC-CAR |
 | FEAT-CAR-04  | —          | BR-AVL-02 | SCR-CAR-01 | POST /carrier-accounts/{id}/test | — | ST-CARRIER-ACCOUNT | AC-CAR-04-01…07 (Slice A1) | EPIC-CAR |
+| FEAT-ADR-02  | UC-SHIP-01 | BR-ADR-01, D1–D7 (FEAT-ADR-02.md) | — | GET /carrier-address-mappings/resolve | ENT-CARRIER-ADDRESS-MAPPING | — | AC-ADR-02-01…07 (Slice A1) | EPIC-ORDER |
 | FEAT-CAR-07  | —          | D1–D6 (FEAT-CAR-07.md) | SCR-CAR-01 (Slice B) | GET /carrier-health | ENT-CARRIER-CALL-EVENT | — | AC-CAR-07-01…05 (Slice A1) | EPIC-CAR |
 | FEAT-CAR-08  | —          | BR-AVL-02 | — | GET /carrier-isolation/circuits | — | — | AC-CAR-08-01…07 (Slice A1) | EPIC-CAR |
 | FEAT-CAR-09  | —          | BR-AVL-02 | SCR-CAR-01, SCR-SHIP-01 (Slice B) | GET /carrier-accounts/{id}/fallback | — | ST-CARRIER-ACCOUNT | AC-CAR-09-01…06 (Slice A1) | EPIC-CAR |
