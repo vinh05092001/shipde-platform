@@ -13,7 +13,7 @@
 | Reuse Decision | IN_REPO: the existing coverage check and pnpm filter fallback in `scripts/ai/prepush-check.mjs`; pnpm's changed-files-ignore-pattern option |
 | Assigned author | Claude |
 | Reviewer | Codex, independent, exact head |
-| Branch | `chore/ai-check-docs-narrowing` |
+| Branch | `feat/task-ai-263-prepush-docs-narrowing` |
 | Allowed paths | `scripts/ai/prepush-check.mjs`, `tools/ai-brain/test/task-ai-263-prepush-docs-narrowing.test.js`, the ai:check paragraph of `docs/product-spec/docs/10-ai-collaboration/AI-TOOLCHAIN-DECISIONS.md`, this Work Item and its register row |
 
 ## Outcome
