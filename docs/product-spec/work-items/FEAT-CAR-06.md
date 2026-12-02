@@ -1,0 +1,192 @@
+# FEAT-CAR-06 — Know which carrier capabilities each account really has, and on what evidence
+
+## Control
+
+| Field | Value |
+|---|---|
+| Work Item ID | `FEAT-CAR-06` |
+| Feature ID | `FEAT-CAR-06` |
+| Status | `IN_PROGRESS` |
+| Delivery order | 35, S02, EPIC-CAR |
+| Dependencies | `TASK-FOUND-04` (MERGED). Consumes the merged FEAT-CAR-01 catalog vocabulary and the FEAT-CAR-02 Slice A1 account model and scope (#709). |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-02, under the Operator's standing authorization) |
+| Difficulty | `L3` |
+| Reuse Decision | `IN_REPO` |
+| Risk | `MEDIUM` — tenant-owned capability evidence that later gates carrier commands; no credential, payload, money or carrier side effect |
+| Allowed paths | Listed under Author boundary. |
+| Reviewer | Codex — fresh independent cross-family review of the exact implementation head |
+| Branch | `feat/feat-car-06-a1` |
+| Pull Request | Not yet opened. Proposed title `[FEAT-CAR-06] Show capability evidence per carrier account and environment`. |
+
+Authored in `.worktrees/car06-a1` on base `7beca86c` (origin/main).
+
+## Business outcome
+
+A shop owner or delegated carrier manager can see, for each connected carrier account in its own environment, which capabilities (quote, create, cancel, label, tracking and so on) are supported and how strong the evidence is: public documentation only, or confirmed for this account by a connection test, a real carrier call or a partner confirmation. Downstream features can check the same registry before issuing a command instead of assuming a capability from the carrier name. [Catalog §3 FEAT-CAR-06](../docs/01-product/MASTER-FEATURE-CATALOG.md#3-carrier-accounts-and-configuration) · [SCR-CAR-01](../docs/03-ux/SCREEN-SPECIFICATIONS.md#scr-car-01-carrier-accounts)
+
+## Source references
+
+| Authority | Requirement used here |
+|---|---|
+| [Feature catalog](../docs/01-product/MASTER-FEATURE-CATALOG.md#3-carrier-accounts-and-configuration) | FEAT-CAR-06: per account and environment, evidence level included. |
+| [Baseline, Evidence levels](../docs/00-control/BASELINE-AND-DECISIONS.md#evidence-levels) | VERIFIED_OFFICIAL, VERIFIED_PARTNER, COMMUNITY_INDICATION, UNVERIFIED. |
+| [Carrier capability matrix](../docs/05-api-integrations/CARRIER-CAPABILITY-MATRIX.md) | Per-carrier O/P/U defaults (evidence date 2026-08-24); public documentation proves feasibility, not permission; production needs account verification. |
+| [Carrier adapter, Capability result](../docs/05-api-integrations/CARRIER-ADAPTER.md#capability-result) | Support SUPPORTED, UNSUPPORTED, PARTNER_CONFIRMATION_REQUIRED, TEMPORARILY_UNAVAILABLE; environment; evidence level and source reference; last verified at. Capability checks precede commands. |
+| [Data dictionary](../docs/04-data/DATA-DICTIONARY.md) | `CarrierCapability.capability` (SERVICEABILITY/QUOTE/CREATE/...) and `CarrierCapability.evidence_level`. |
+| [SCR-CAR-01](../docs/03-ux/SCREEN-SPECIFICATIONS.md#scr-car-01-carrier-accounts) | Account list column "Verified capabilities/evidence". |
+| [FEAT-CAR-01 BR-CAR-06](FEAT-CAR-01.md) | Catalog carriers and services surface an evidence level. |
+| [FEAT-CAR-02 D2](FEAT-CAR-02.md) | Account metadata audience and `accountScope` row filter. |
+
+## Preconditions and dependencies
+
+TASK-FOUND-04 is MERGED. FEAT-CAR-02 Slice A1 (#709) is on main: `carrier_accounts` with environment, `loadGrants` and `accountScope`. FEAT-CAR-03, FEAT-CAR-04 and FEAT-CAR-07 are being authored concurrently; A1 touches none of their files and depends on none of their code. FEAT-CAR-04 D3 records `AUTHENTICATE` and `SHOP_ACCESS` on its own test requests; it can write the same result into this registry through the exported `CapabilityRegistry` once both are merged.
+
+## Ambiguity and clarification markers
+
+No `[NEEDS CLARIFICATION]` marker remains. The sources leave the following open; Claude decided them under the Operator's standing authorization (2026-12-02). The Operator may override; the dependent rows then change before A2.
+
+1. **D1 — Storage: current evidence, one row per key.** Table `carrier_capability_evidence` keyed by (merchant, account, environment, capability) holds support, evidence level, source, source reference and `observed_at`. Rationale: the catalog asks for the capability state per account and environment; a history ledger has no consumer yet and CAR-07 already keeps call outcomes. A composite FK binds the row to an account of the same merchant and cascades with it.
+2. **D2 — Vocabulary from the specification, not invented.** Evidence levels are the four baseline levels; support values are the four adapter capability states. A stored source is `CONNECTION_TEST`, `CARRIER_CALL`, `PARTNER_CONFIRMATION` or `OFFICIAL_DOCUMENTATION`; `CATALOG_DEFAULT` is only ever computed. Capability codes are the 17 matrix rows in upper snake case plus the CAR-04 probe codes `AUTHENTICATE` and `SHOP_ACCESS`. Database check constraints enforce the closed lists, the capability codes as an explicit `IN` list that a new code must extend by migration. The dispatch suggested DECLARED/DOCUMENTED/TESTED/OBSERVED; the baseline levels take precedence as the higher authority.
+3. **D3 — Catalog defaults from the capability matrix.** O → SUPPORTED at VERIFIED_OFFICIAL; P → PARTNER_CONFIRMATION_REQUIRED at UNVERIFIED; U → UNSUPPORTED at UNVERIFIED. A cell mixing O with a constraint ("O/partial", "O/status constrained") counts as O; a cell naming P anywhere ("P/response-dependent", "O ticket surface; business fit P", "Public web only; partner API P") counts as P, the conservative reading. The probe codes have no matrix row, so they appear only once recorded. Defaults are code constants with the matrix date as `source_ref`, reviewed with the code; the matrix document stays the source.
+4. **D4 — Effective capability.** Evidence recorded for the account in the account's current environment replaces the default; evidence for the other environment is ignored, so sandbox evidence never describes a production account. `verified_for_account` is true only for recorded SUPPORTED evidence at VERIFIED_OFFICIAL or VERIFIED_PARTNER whose source was observed on the account (`CONNECTION_TEST`, `CARRIER_CALL` or `PARTNER_CONFIRMATION`). Recorded `OFFICIAL_DOCUMENTATION` evidence and catalog defaults are never verified for an account, because the capability matrix says public documentation proves feasibility, not permission.
+5. **D5 — Producer contract.** `CapabilityRegistry.record` validates every field (errors name the field only), requires the account to belong to the merchant and to be in the stated environment, and upserts only when `observed_at` is not older than the stored one, returning `RECORDED` or `STALE`. The account check reads the row `FOR SHARE` in the same transaction as the upsert (its own, or the caller's when passed), so the environment cannot change between check and write. `source_ref` is a plain id or a bare document URL: a value containing `?`, `#` or URL userinfo is rejected, not stripped, because a signed URL carries its credential there and a stripped one might no longer identify the document. Leading or trailing whitespace and control or format characters are rejected, no `@` is accepted anywhere, even percent-encoded (malformed escapes in the original value are rejected; then ASCII `%XX` escapes are decoded while any remain and every stage is checked, so `%40` and `%2540` are refused; a `%` left without two hex digits is a literal percent sign and ends decoding, so `100%25.pdf` is accepted, and `100%2525.pdf` is accepted too because its stages `100%25.pdf` and `100%.pdf` hold no `@` and over-encoding a percent hides no credential) or inside a URL nested in the path, and any value containing `://` must be one whole `scheme://host[/path]` URL with a non-empty host, so a prefix or nested URL cannot hide userinfo and `file://C:/...` is refused. Callers may pass only an interactive transaction client: the type refuses a root client, and a root client forced through at runtime (detected by its `$transaction`) is still wrapped in its own transaction, so the `FOR SHARE` lock always spans the upsert. A1 has no HTTP write and no producer; the write is system-side, so no audit row is written in A1.
+6. **D6 — Audience and placement.** Same audience as the CAR-02 list and CAR-07: `iam:connect_observe_token` through `PermissionsGuard`, live grants re-read in one RepeatableRead snapshot, `accountScope` applied before paging; PLATFORM_ADMIN is denied; an empty account scope returns an empty list. A separate `carrier-capabilities` module with route `GET /api/v1/carrier-capabilities`, its own exception filter and contract, so A1 edits no CAR-02/03/04/07 file. Every error carries `meta.correlation_id`; non-HTTP errors become a canonical 500 without their message. Only database connectivity failures (Prisma initialization, engine panic, and P1001/P1002/P1008/P1017/P2024/P2028/P2034) become the retryable 503; a programming error in the read stays 500 INTERNAL_ERROR (AC-05). Exception: errors inside the shared `RbacService.getActorPermissions` (main, `apps/api/src/rbac/rbac.service.ts`) are already mapped there to a retryable 503 before this module sees them; A1 does not change shared RBAC and passes that HttpException through unchanged (see Residual limitations).
+7. **D7 — Page bound.** `page` reuses the CAR-02 parser (1 to 100000) and the operation documents that maximum inline, as `listWarehouses` and FEAT-CAR-07 D7 do, instead of the shared unbounded `Page` parameter. Rationale: an unbounded offset is a cost without a use; changing the shared parameter would alter other operations.
+
+## Author boundary
+
+Claude authors A1 because it is a bounded registry and read model on merged code with no carrier side effect; Codex reviews. A1 paths:
+
+- `apps/api/src/carrier-capabilities/**`, one module registration in `apps/api/src/app.module.ts`, test registration in `apps/api/package.json`.
+- `prisma/schema.prisma` (new model and one back-relation), `prisma/migrations/20261202170000_feat_car_06_capability_evidence/`.
+- `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts` (generated), `packages/contracts/src/index.ts`.
+- This Work Item, its register row and the FEAT-CAR-06 row of `docs/product-spec/docs/00-control/TRACEABILITY.md`.
+
+A2 wires producers (CAR-04 connection test result, carrier call outcomes) and a capability check helper for command paths. B adds the evidence column to `apps/web/src/features/carriers/accounts/**` and its tests.
+
+## Slice sizing rule
+
+A1 is about 420 hand-written production lines in the new module plus migration, schema and wiring; generated contracts and OpenAPI are outside the estimate. Each file stays under 300 lines.
+
+## In scope
+
+A1: capability vocabulary and matrix defaults, the validated tenant- and environment-bound registry write with monotonic `observed_at`, the guarded read of effective capabilities per in-scope account with page and page_size, canonical errors with `meta.correlation_id`, OpenAPI and generated types.
+
+## Out of scope
+
+Calling a carrier or adapter `getCapabilities` (CAR-04 and adapters), wiring CAR-04 or call outcomes as producers (A2), blocking commands on missing capability (A2 helper, enforced by each command feature), per-service capability constraints, operator or shop editing of evidence, evidence history, health (FEAT-CAR-07), UI (B).
+
+## Business rules and edge cases
+
+- Tenant and account scope are resolved server-side on every request; an account in another tenant never appears, and evidence cannot be written for another tenant's account (account check plus composite FK).
+- An account without recorded evidence shows the catalog defaults with `observed_at` null and `verified_for_account` false; that is truthful "documented, not verified".
+- Evidence for another environment is ignored; writing evidence for an environment the account is not in is rejected.
+- An older observation never overwrites a newer one; an equal timestamp replaces it (last writer).
+- Accounts without an environment (legacy) are excluded, as in the CAR-02 list.
+- Validation errors name the field only, never a submitted value. No payload, token or PII is stored or returned.
+- Repeated GETs are safe and change nothing.
+
+## Constitution check
+
+- [x] **Tenant scope**: account query and evidence query both filter by session merchant; the write checks merchant, account and environment and the FK binds the row to the owning tenant.
+- [x] **RBAC & permissions**: `SessionGuard`, `PermissionsGuard` and live grants; empty scope denies.
+- [x] **Audit & sensitive data**: no payload, token or PII; the read is not a sensitive action and A1 has no user-initiated write, so no audit row is written.
+- [x] **VND integer arithmetic**: no money.
+- [x] **Carrier reconciliation**: no carrier operation is issued.
+- [x] **Tests at the lowest useful level**: defaults, merge and validation by unit tests; HTTP + PostgreSQL for scope and write integrity.
+
+## UI states
+
+Slice B on SCR-CAR-01: loading, empty (no accounts), per-capability chip with text label for support and evidence level, "Đã xác minh cho tài khoản" only when `verified_for_account`, catalog defaults labelled as documentation only, forbidden and session-expired guidance, 500/503 retry with correlation ID.
+
+## API, event and data impact
+
+- `GET /api/v1/carrier-capabilities?page&page_size` → `data[]` of `CarrierAccountCapabilities` (account id, carrier, alias, environment, `capabilities[]`), `meta { correlation_id, page, page_size }`. 400 VALIDATION_ERROR, 401, 403, 500, 503. Additive; no existing operation changes.
+- New table `carrier_capability_evidence` with unique key `(merchant_id, account_id, environment, capability)` and check constraints. Additive migration.
+- `CapabilityRegistry` is exported by `CarrierCapabilitiesModule` for producers.
+- No event, outbox message or job in A1.
+
+## Acceptance matrix
+
+| AC/Test ID | Scenario | Expected result | Evidence required |
+|---|---|---|---|
+| AC-CAR-06-01 | A1. Owner has a tested sandbox account, an untouched one, a production one and a legacy one | 200 per in-scope account: recorded QUOTE and AUTHENTICATE evidence with source, reference, time and verified flag; 17 catalog defaults elsewhere with null time; legacy excluded; no credential field | integration, HTTP + PostgreSQL |
+| AC-CAR-06-02 | A1. Another tenant, a delegate scoped to one account, an empty scope, a role without permission, PLATFORM_ADMIN, an expired session and a bad page size | Foreign rows and evidence never appear; delegate sees only its account; empty scope gets []; 403/403/401/400 canonical errors with matching correlation and no data | integration, HTTP + PostgreSQL |
+| AC-CAR-06-03 | A1. Compute effective capabilities from defaults and evidence for several carriers and environments | Matrix mapping per D3; evidence wins only in its own environment; verified only for recorded SUPPORTED at a verified level | unit |
+| AC-CAR-06-04 | A1. Record evidence with a bad id, environment, capability, support, level, source, reference or time | Each is rejected naming only the field; no submitted value appears | unit |
+| AC-CAR-06-05 | A1. Record for a foreign tenant's account, for the wrong environment, an older observation, and a non-HTTP read failure | Foreign and wrong-environment writes rejected; older observation STALE and row unchanged; 500 INTERNAL_ERROR with correlation and no internal message | integration, HTTP + PostgreSQL |
+| AC-CAR-06-06 | A2. A CAR-04 connection test succeeds, then a later one fails | AUTHENTICATE and SHOP_ACCESS evidence follow the latest test result for that account and environment | integration, PostgreSQL |
+| AC-CAR-06-07 | A2. A command path checks a capability that is unsupported or unverified in production | The check returns the canonical UNSUPPORTED or PARTNER_CONFIRMATION_REQUIRED outcome before any carrier call | unit + integration |
+| AC-CAR-06-08 | B. Owner opens SCR-CAR-01 with documented and verified capabilities | Accessible Vietnamese evidence column from the live API distinguishes documented from verified | e2e, browser + live API |
+| AC-CAR-06-09 | B. Loading, empty, forbidden, expired and 500/503 states | Each state explicit with recovery and correlation ID | integration, component states |
+
+## Task breakdown
+
+- [x] `T01` [P] Write the A1 unit tests (AC-03, AC-04) and Supertests (AC-01, AC-02, AC-05).
+- [x] `T02` Implement migration, vocabulary, registry, service, controller, filter and contract to pass `T01`.
+- [ ] `T03` A2: failing tests for AC-06–07, then producer wiring and the command capability check.
+- [ ] `T04` [P] B: failing component and journey tests for AC-08–09.
+- [ ] `T05` B: evidence column on SCR-CAR-01; run the full verification suite and attach evidence.
+
+## Author checklist
+
+- [ ] Run pnpm ai:check and paste its summary in the PR (controller runs it in the isolated gate).
+
+## Verification commands
+
+```text
+python docs/product-spec/scripts/validate_docs.py
+node tools/ai-brain/validate-work-item.js --wi FEAT-CAR-06 --file docs/product-spec/work-items/FEAT-CAR-06.md --register docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv --strict
+pnpm contract:generate
+pnpm contract:check
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/carrier-capabilities/carrier-capabilities.unit.spec.ts
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/carrier-capabilities/carrier-capabilities.supertest.spec.ts
+pnpm lint
+pnpm format:check
+pnpm typecheck
+pnpm test:specs
+pnpm ai:check
+git diff --check
+```
+
+## WHERE (key files and lines)
+
+- `apps/api/src/carrier-capabilities/capability-catalog.ts:41` — D3 matrix defaults; effective merge (D4) at `:93`.
+- `apps/api/src/carrier-capabilities/capability-registry.ts:119` — producer API (D5); validation at `:81` (`safeRef` at `:65`); locked account check and monotonic upsert at `:133`.
+- `apps/api/src/carrier-capabilities/carrier-capabilities.service.ts:52` — live grants and CAR-02 account scope; 503 only for connectivity at `:17`.
+- `apps/api/src/carrier-capabilities/carrier-capabilities.controller.ts:34` — guarded GET; filter at `carrier-capabilities-exception.filter.ts:16`.
+- `prisma/migrations/20261202170000_feat_car_06_capability_evidence/migration.sql` — table, key and checks; model at `prisma/schema.prisma:1446`.
+- `docs/product-spec/contracts/openapi.yaml:2381` — listCarrierCapabilities.
+
+## Verify & RED
+
+Unit, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/carrier-capabilities/carrier-capabilities.unit.spec.ts`.
+
+- RED (2026-12-02, merge without the environment filter): pass 1, fail 1. AC-03 `actual 'CARRIER_CALL', expected 'CATALOG_DEFAULT'` for production evidence on a sandbox account.
+- RED (validation without the source check): pass 1, fail 1. AC-04 `Missing expected exception`.
+- GREEN: pass 2, fail 0.
+
+Supertest: `tsx --tsconfig tsconfig.json --test src/carrier-capabilities/carrier-capabilities.supertest.spec.ts` with an injected `DATABASE_URL`. Not run by the author (no Docker in the writer environment); the controller runs it in the isolated gate. Expected RED on the base: 404 for every GET where 200 is expected, and `CapabilityRegistry` missing for AC-05.
+
+## Codex review record
+
+| Review round | Commit | Verdict | Findings resolved |
+|---|---|---|---|
+| 1 | 4f10dd04 | FAIL | 8: account-observed verification, secret-bearing source_ref, locked environment check, closed capability list, 500 vs 503, 3.1 null types, documented page bound, type-checked ids |
+| 2 | 8b065352 | FAIL | 3: whitespace-prefixed and mid-string userinfo in source_ref, root client bypassing the lock transaction, RBAC permission-read errors as 503 (recorded as a pre-existing shared-RBAC limitation) |
+| 3 | pending | pending | — |
+
+## PR receipt metrics
+
+- `elapsed READY->merge`: pending
+- `repair rounds`: pending
+- `gate time`: pending
+- `cleanup disposition`: PENDING
+
+## Residual limitations
+
+- No producer records evidence yet, so every account shows catalog defaults until CAR-04 and call outcomes are wired (A2). Owner: A2 with CAR-04/CAR-07. Risk: low; defaults are never marked verified.
+- Catalog defaults are code constants mirroring the 2026-08-24 matrix; a matrix change needs a code change in the same PR. Owner: whoever updates the matrix.
+- The CAR-02 account list does not yet embed capabilities; SCR-CAR-01 joins the two in Slice B.
+- Supertests were written but not executed by the author; the isolated gate result is pending.
+- Pre-existing cross-module limitation: `RbacService.getActorPermissions` on main maps every error while reading the user or custom role, including an unexpected `TypeError`, to a retryable `503 SERVICE_UNAVAILABLE`. The list calls it inside its transaction, so such a programming error answers 503 rather than 500. This module's own mapping is connectivity-only and preserves HttpExceptions as thrown. Owner: RBAC (FEAT-RBAC-01 follow-up) to narrow that catch to connectivity errors for every caller. Risk: low; a client retries a request that fails again, with a correlation ID.
