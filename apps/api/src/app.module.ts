@@ -28,6 +28,7 @@ import { SupportModule } from './support/support.module';
 import { DraftsModule } from './drafts/drafts.module';
 import { CarrierCatalogModule } from './carrier-catalog/carrier-catalog.module';
 import { CarrierAccountsModule } from './carrier-accounts/carrier-accounts.module';
+import { CarrierWebhooksModule } from './carrier-webhooks/carrier-webhooks.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { AddressesModule } from './addresses/addresses.module';
 
@@ -49,6 +50,7 @@ import { AddressesModule } from './addresses/addresses.module';
     SearchModule,
     CarrierCatalogModule,
     CarrierAccountsModule,
+    CarrierWebhooksModule,
     NotificationsModule,
     SupportModule,
     DraftsModule,
