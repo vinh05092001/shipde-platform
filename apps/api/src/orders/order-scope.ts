@@ -10,21 +10,44 @@ export const ORDER_CREATE = 'order:view_create';
 const TENANT_WIDE = 'search:tenant_wide';
 
 export type OrderScopes = { tenantWide: boolean; branches: string[]; warehouses: string[] };
-type ScopeReader = Pick<Prisma.TransactionClient, 'user' | 'warehouse'>;
+type ScopeReader = Pick<Prisma.TransactionClient, 'user' | 'warehouse' | 'branch'>;
+type Row = { id: string; code: string };
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Every key that names a granted row: the raw grants plus each matched row's id and code. */
+function grantKeys(grants: string[], rows: Row[]) {
+  return [...new Set([...grants, ...rows.flatMap((row) => [row.id, row.code])])];
+}
 
 /**
- * FEAT-WH-01 grants name a warehouse by UUID or by code. Both resolve to this shop's warehouse ids,
- * with the same matching as the warehouse list, so a W1 grant by code reaches W1's orders.
+ * FEAT-WH-01 and FEAT-RBAC-02 grants name a warehouse or branch by UUID or by code, and an order may
+ * store either form. A grant therefore reaches the granted row by its id and by its code alike.
  */
 async function grantedWarehouses(db: ScopeReader, merchant_id: string, grants: string[]) {
   if (grants.includes('*')) return ['*'];
   if (grants.length === 0) return [];
   const rows = await db.warehouse.findMany({
     where: { merchant_id, OR: warehouseScopeMatch(grants) },
-    select: { id: true },
+    select: { id: true, code: true },
     take: grants.length * 2,
   });
-  return rows.map((row) => row.id);
+  return grantKeys(grants, rows);
+}
+
+async function grantedBranches(db: ScopeReader, merchant_id: string, grants: string[]) {
+  if (grants.includes('*')) return ['*'];
+  if (grants.length === 0) return [];
+  const ids = grants.filter((g) => UUID.test(g));
+  const rows = await db.branch.findMany({
+    where: {
+      merchant_id,
+      OR: [...(ids.length ? [{ id: { in: ids } }] : []), { code: { in: grants } }],
+    },
+    select: { id: true, code: true },
+    take: grants.length * 2,
+  });
+  return grantKeys(grants, rows);
 }
 
 /**
@@ -48,7 +71,7 @@ export async function orderScopes(
     return { tenantWide: true, branches: ['*'], warehouses: ['*'] };
   return {
     tenantWide: permissions.has(TENANT_WIDE),
-    branches: user.store_scopes,
+    branches: await grantedBranches(db, merchant_id, user.store_scopes),
     warehouses: await grantedWarehouses(db, merchant_id, user.warehouse_scopes),
   };
 }

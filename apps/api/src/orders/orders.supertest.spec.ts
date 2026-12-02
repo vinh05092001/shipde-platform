@@ -44,6 +44,7 @@ describe('FEAT-SRC-01 manual source orders', () => {
         await db.order.deleteMany({ where: { merchant_id } });
         await db.warehouse.deleteMany({ where: { merchant_id } });
         await db.user.deleteMany({ where: { merchant_id } });
+        await db.role.deleteMany({ where: { merchant_id } });
         await db.merchant.deleteMany({ where: { id: merchant_id } });
       }
     } finally {
@@ -243,15 +244,23 @@ describe('FEAT-SRC-01 manual source orders', () => {
     const accountant = await member(merchantId, 'ACCOUNTANT', [warehouseId]);
     await accountant.get(inside.body.data.id).expect(200);
     await accountant.post(order(warehouseId), randomUUID()).expect(403);
-    const finance = await member(merchantId, 'ACCOUNTANT', [warehouseId]);
-    const financeRole = await db.role.findFirstOrThrow({
-      where: { code: 'FINANCE', is_system: true },
+    // A finance user holds a shop custom role (as FEAT-ORG-01 provisions it) carrying order:view only.
+    const view = await db.permission.findUniqueOrThrow({ where: { code: 'order:view' } });
+    const financeRole = await db.role.create({
+      data: {
+        merchant_id: merchantId,
+        name: 'Finance',
+        name_lower: 'finance',
+        permissions: { create: [{ permission_id: view.id }] },
+      },
     });
+    const finance = await member(merchantId, 'ACCOUNTANT', [warehouseId]);
     await db.user.update({
       where: { id: finance.userId },
       data: { custom_role_id: financeRole.id },
     });
     await finance.get(inside.body.data.id).expect(200);
+    await finance.post(order(warehouseId), randomUUID()).expect(403);
     const emptyRole = await db.role.create({
       data: { merchant_id: merchantId, name: 'No orders', name_lower: 'no orders' },
     });

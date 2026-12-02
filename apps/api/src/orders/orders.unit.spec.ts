@@ -8,6 +8,7 @@ import { orderInScope, orderScopes, orderWritable } from './order-scope';
 import { orderView } from './order-view';
 
 const W1 = '6f1c2a5e-0b1d-4c55-9a4f-2d7e8b9c0a11';
+const B1 = '9b2d3c4e-1a2b-4c3d-8e9f-0a1b2c3d4e5f';
 
 const valid = () => ({
   source_order_code: 'MAN-0001',
@@ -118,17 +119,23 @@ describe('FEAT-SRC-01 manual order', () => {
     assert.equal(orderWritable(wide, { branch_id: null, warehouse_id: 'w2' }), false);
   });
 
-  it('AC-SRC-01-05: a warehouse granted by code resolves to its id', async () => {
+  it('AC-SRC-01-05: a grant by code reaches orders storing the id or the code', async () => {
     let where: unknown;
     const db = {
-      user: { findFirst: async () => ({ store_scopes: [], warehouse_scopes: ['WH-HCM'] }) },
+      user: { findFirst: async () => ({ store_scopes: ['HCM-Q3'], warehouse_scopes: ['WH-HCM'] }) },
       warehouse: {
-        findMany: async (args: { where: unknown }) => ((where = args.where), [{ id: W1 }]),
+        findMany: async (args: { where: unknown }) => (
+          (where = args.where),
+          [{ id: W1, code: 'WH-HCM' }]
+        ),
       },
+      branch: { findMany: async () => [{ id: B1, code: 'HCM-Q3' }] },
     } as unknown as Parameters<typeof orderScopes>[0];
     const actor = { userId: 'u1', merchantId: 'm1' } as ActorContext;
     const scopes = await orderScopes(db, actor, new Set());
     assert.deepEqual(where, { merchant_id: 'm1', OR: [{ code: { in: ['WH-HCM'] } }] });
-    assert.equal(orderWritable(scopes, { branch_id: null, warehouse_id: W1 }), true);
+    assert.equal(orderWritable(scopes, { branch_id: B1, warehouse_id: W1 }), true);
+    assert.equal(orderInScope(scopes, { branch_id: 'HCM-Q3', warehouse_id: 'WH-HCM' }), true);
+    assert.equal(orderInScope(scopes, { branch_id: null, warehouse_id: 'WH-OTHER' }), false);
   });
 });

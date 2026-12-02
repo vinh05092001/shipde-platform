@@ -50,12 +50,6 @@ export const PLATFORM_PERMISSIONS: CanonicalPermissionDefinition[] = [
     description: 'Xem danh sách, chi tiết và tạo mới đơn hàng từ các kênh bán',
     category: 'ORDERS',
   },
-  {
-    code: 'order:view',
-    name: 'Xem đơn hàng gốc',
-    description: 'Xem chi tiết đơn hàng gốc trong phạm vi được giao, không được tạo hay sửa đơn',
-    category: 'ORDERS',
-  },
 
   // 3. Shipments Domain
   {
@@ -177,6 +171,13 @@ export const PLATFORM_PERMISSIONS: CanonicalPermissionDefinition[] = [
     name: 'Xem yêu cầu hỗ trợ',
     description: 'Xem danh sách và nội dung yêu cầu hỗ trợ của cửa hàng',
     category: 'IAM',
+  },
+  // Appended last: seeded permission ids derive from array position, so existing ids never move.
+  {
+    code: 'order:view',
+    name: 'Xem đơn hàng gốc',
+    description: 'Xem chi tiết đơn hàng gốc trong phạm vi được giao, không được tạo hay sửa đơn',
+    category: 'ORDERS',
   },
 ];
 
