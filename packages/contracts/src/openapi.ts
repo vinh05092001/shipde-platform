@@ -1510,6 +1510,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/addresses/normalize/preview': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Match Vietnamese province, district and ward text to canonical administrative units (FEAT-ADR-01)
+     * @description Requires order:view_create in the session's shop. Read-only and deterministic: nothing is persisted and no external service is called. More than one candidate sets requires_confirmation (BR-ADR-01); the caller must not pick one automatically.
+     */
+    post: operations['previewAddressNormalization'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/orders': {
     parameters: {
       query?: never;
@@ -1838,6 +1858,42 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
+    AddressNormalizeInput: {
+      /** @description Free text such as "Tp HCM"; must not be blank. */
+      province: string;
+      /** @description Optional; omit to search wards across the province. null is rejected. */
+      district?: string;
+      /** @description Optional; null is rejected. */
+      ward?: string;
+    };
+    AddressUnitRef: {
+      code: string;
+      /** @description Official name including the unit type, e.g. "Phường Bến Nghé". */
+      name: string;
+    };
+    AddressCandidate: {
+      province: components['schemas']['AddressUnitRef'];
+      district: components['schemas']['AddressUnitRef'] | null;
+      ward: components['schemas']['AddressUnitRef'] | null;
+    };
+    AddressNormalizeResult: {
+      /** @enum {string} */
+      status: 'MATCHED' | 'AMBIGUOUS' | 'NOT_FOUND';
+      /** @description True when more than one candidate matched. */
+      requires_confirmation: boolean;
+      /**
+       * @description First level without a match when status is NOT_FOUND.
+       * @enum {string|null}
+       */
+      unmatched_level: 'PROVINCE' | 'DISTRICT' | 'WARD' | null;
+      candidates: components['schemas']['AddressCandidate'][];
+      /** @description Reference dataset version used for the match. */
+      reference_version: string;
+    };
+    AddressNormalizeResponse: {
+      data: components['schemas']['AddressNormalizeResult'];
+      meta: components['schemas']['Meta'];
+    };
     UserExportFilters: {
       role?: string | null;
       status?: string | null;
@@ -6278,6 +6334,69 @@ export interface operations {
     requestBody?: never;
     responses: {
       202: components['responses']['CommandAccepted'];
+    };
+  };
+  previewAddressNormalization: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AddressNormalizeInput'];
+      };
+    };
+    responses: {
+      /** @description Candidates in canonical code order, at most 10 */
+      200: {
+        headers: {
+          'Cache-Control'?: 'private, no-store';
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AddressNormalizeResponse'];
+        };
+      };
+      /** @description VALIDATION_ERROR. Malformed or non-JSON bodies give field body/INVALID_JSON before authentication; otherwise fields carry REQUIRED, INVALID_TYPE, UNKNOWN_FIELD (one body entry, no names) or TOO_LONG. Submitted text is never echoed. */
+      400: {
+        headers: {
+          'Cache-Control'?: 'private, no-store';
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      401: components['responses']['SessionInvalid'];
+      /** @description FORBIDDEN_PERMISSION_REQUIRED when the user lacks order:view_create */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      /** @description PAYLOAD_TOO_LARGE when the body exceeds 16 KiB */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      /** @description Retryable SERVICE_UNAVAILABLE while the permission catalog is initializing */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
     };
   };
   listOrders: {
