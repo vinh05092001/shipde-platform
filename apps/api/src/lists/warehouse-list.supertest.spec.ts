@@ -43,10 +43,16 @@ async function token(role: RoleEnum, warehouse_scopes: string[]) {
   return token;
 }
 
+// Rows created within one millisecond share created_at and fall back to the random-id tie-break,
+// so each fixture gets its own created_at, one second apart, in creation order.
+const createdFrom = Date.now();
+let created = 0;
+
 function warehouse(merchant_id: string, key: string, name: string, extra = {}) {
   return db.warehouse.create({
     data: {
       merchant_id,
+      created_at: new Date(createdFrom + 1000 * created++),
       name,
       code: `L${key}`,
       contact_name: 'Kho',
