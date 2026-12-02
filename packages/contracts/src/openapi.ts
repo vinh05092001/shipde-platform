@@ -1779,6 +1779,41 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/policies/claims': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-CLP-01. Claim policy versions of the session shop, newest version first within each carrier and claim category. Requires reconciliation:view_contract_rates. */
+    get: operations['listClaimPolicies'];
+    put?: never;
+    /** @description FEAT-CLP-01. Records the next DRAFT version for the carrier and claim category with its source, trigger event, deadline and evidence checklist. A draft is never used to compute a claim deadline. Requires reconciliation:author_rate_policy. */
+    post: operations['createClaimPolicy'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/policies/claims/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-CLP-01. One version of the session shop; a foreign or unknown id is 404. */
+    get: operations['getClaimPolicy'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/attachments/upload': {
     parameters: {
       query?: never;
@@ -3072,6 +3107,67 @@ export interface components {
         next_action?: string;
       };
       meta: components['schemas']['Meta'];
+    };
+    /** @enum {string} */
+    ClaimPolicyCarrier: 'GHN' | 'GHTK' | 'VIETTEL_POST' | 'JT';
+    /** @enum {string} */
+    ClaimPolicyCategory: 'LOST' | 'DAMAGED' | 'FEE' | 'COD';
+    /** @enum {string} */
+    ClaimPolicyTrigger: 'PICKED_UP' | 'DELIVERED' | 'RETURN_RECEIVED' | 'STATEMENT_RECEIVED';
+    /** @enum {string} */
+    ClaimPolicyEvidence:
+      | 'PACKING_PHOTO'
+      | 'PACKING_VIDEO'
+      | 'INVOICE'
+      | 'DELIVERY_PROOF'
+      | 'RETURN_RECEIPT_PHOTO'
+      | 'CARRIER_STATEMENT'
+      | 'CORRESPONDENCE';
+    ClaimPolicyInput: {
+      carrier_code: components['schemas']['ClaimPolicyCarrier'];
+      claim_category: components['schemas']['ClaimPolicyCategory'];
+      trigger_event: components['schemas']['ClaimPolicyTrigger'];
+      deadline_days: number;
+      evidence_requirements: components['schemas']['ClaimPolicyEvidence'][];
+      /** @description Contract or carrier document and clause the deadline comes from (BR-CLM-01). */
+      source_reference: string;
+      /** Format: date */
+      effective_from: string;
+      /** Format: date */
+      effective_to?: string | null;
+    };
+    ClaimPolicy: {
+      /** Format: uuid */
+      id: string;
+      carrier_code: components['schemas']['ClaimPolicyCarrier'];
+      claim_category: components['schemas']['ClaimPolicyCategory'];
+      version: number;
+      /** @enum {string} */
+      status: 'DRAFT';
+      trigger_event: components['schemas']['ClaimPolicyTrigger'];
+      deadline_days: number;
+      evidence_requirements: components['schemas']['ClaimPolicyEvidence'][];
+      source_reference: string;
+      /** Format: date */
+      effective_from: string;
+      /** Format: date */
+      effective_to: string | null;
+      /** Format: uuid */
+      created_by: string;
+      /** Format: date-time */
+      created_at: string;
+    };
+    ClaimPolicyResponse: {
+      data: components['schemas']['ClaimPolicy'];
+      meta: components['schemas']['Meta'];
+    };
+    ClaimPolicyListResponse: {
+      data: components['schemas']['ClaimPolicy'][];
+      meta: {
+        correlation_id: string;
+        page: number;
+        page_size: number;
+      };
     };
     ErrorResponse: {
       error: {
@@ -6984,6 +7080,95 @@ export interface operations {
         content?: never;
       };
       409: components['responses']['Error'];
+    };
+  };
+  listClaimPolicies: {
+    parameters: {
+      query?: {
+        carrier_code?: components['schemas']['ClaimPolicyCarrier'];
+        claim_category?: components['schemas']['ClaimPolicyCategory'];
+        /** @description Page number, 1-based. */
+        page?: number;
+        page_size?: components['parameters']['PageSize'];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Claim policy versions in the session shop */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ClaimPolicyListResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  createClaimPolicy: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ClaimPolicyInput'];
+      };
+    };
+    responses: {
+      /** @description Draft version created */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ClaimPolicyResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getClaimPolicy: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Claim policy version */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ClaimPolicyResponse'];
+        };
+      };
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   uploadAttachment: {
