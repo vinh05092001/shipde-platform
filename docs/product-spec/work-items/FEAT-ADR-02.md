@@ -13,10 +13,10 @@
 | Difficulty | `L3` |
 | Reuse Decision | IN_REPO — SessionGuard, RbacSeedGuard, PermissionsGuard, CanonicalApiException, CorrelationMiddleware, the `CarrierCodeEnum` and the module filter pattern. No new dependency. |
 | Risk | MEDIUM. A wrong or guessed carrier identifier routes and prices a parcel to the wrong place. |
-| Allowed paths | `apps/api/src/carrier-address-mapping/**`, `apps/api/src/app.module.ts`, `apps/api/package.json`, `prisma/schema.prisma`, `prisma/migrations/20261202150000_feat_adr_02_carrier_address_mappings/**`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and `docs/product-spec/docs/00-control/TRACEABILITY.md`. |
+| Allowed paths | `apps/api/src/carrier-address-mapping/**`, `apps/api/test-manifest/670-carrier-address-mapping-import.txt` (Slice A2), `apps/api/src/app.module.ts`, `apps/api/package.json`, `prisma/schema.prisma`, `prisma/migrations/20261202150000_feat_adr_02_carrier_address_mappings/**`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and `docs/product-spec/docs/00-control/TRACEABILITY.md`. |
 | Reviewer | Codex, independent cross-family review of the exact head |
-| Branch | `feat/feat-adr-02-a1` |
-| Pull Request | Pending. Proposed title `[FEAT-ADR-02] Plan + Slice A1: versioned carrier address mapping and resolution`. |
+| Branch | `feat/feat-adr-02-a2` |
+| Pull Request | A1 #741 merged. A2 pending, proposed title `[FEAT-ADR-02] Slice A2: import a pinned, checksummed carrier address snapshot as a new mapping version`. |
 
 ## Business outcome
 
@@ -47,9 +47,15 @@ Recorded by the author (Claude) on 2026-12-02 (D8 and the D3–D7 refinements af
 7. **D7 — Module boundary.** Own folder `apps/api/src/carrier-address-mapping/` with its own catch-all filter (canonical envelope with `meta.correlation_id`; only an error object with string `code`, string `message` and boolean `retryable` passes through, other HTTP errors are mapped by status; a non-HTTP failure is 500 `INTERNAL_ERROR` without detail and is logged by class name only). One additive import in `app.module.ts`. Nothing in `apps/api/src/addresses/` is imported or changed.
 8. **D8 — HTTP test database and fixtures.** The HTTP + PostgreSQL spec uses the injected `DATABASE_URL`; only when `GITHUB_ACTIONS` is `true` (CI copies `.env.example`, does not export `DATABASE_URL` and starts its own PostgreSQL on localhost:5433) does it fall back to that runner URL. Anywhere else, `CI=1` included, it fails fast with `[FAIL_CLOSED]` when the URL is missing or unparseable (as FEAT-CLP-01 D11). Its synthetic JT versions live in one of 5000 disjoint 64-day slots between the years 1001 and 1900; the `(carrier_code, effective_from)` unique key makes a concurrent run that picked the same slot fail and retry elsewhere, so two runs never see each other's versions.
 
+9. **D9 — Snapshot import (Slice A2).** Recorded by Claude on 2026-12-02 under the Operator's standing authorization.
+   - **Input.** An operator runs `pnpm --filter @shipde/api exec tsx src/carrier-address-mapping/mapping-import-cli.ts import --file PATH --sha256 HEX --source SRC` on a local file; nothing is downloaded. The file is a prepared crosswalk in format `shipde.carrier-address-mapping.v1`: `carrier_code`, `version` (1–40 of `A-Z a-z 0-9 . _ -`), `effective_from`, `effective_to` (or null) and `entries` of `{level, canonical_code, carrier_identifier}`. A raw GHN master-data export has no canonical codes, so converting it is the operator's reviewed step before the import; no identifier is derived here.
+   - **Provenance.** The SHA-256 of the reviewed file (hex, either case, so PowerShell `Get-FileHash` output works) is checked before parsing (`CHECKSUM_MISMATCH`); the version stores `source` and `evidence_ref = sha256:<hex>`. Files are capped at 16 MiB (checked before reading) and 20,000 entries.
+   - **Validation, all or nothing.** A key repeated in one object (compared after unescaping) is `DUPLICATE_KEY`, because `JSON.parse` would keep only the last value and the first would never be validated. Exact keys at both levels; the carrier through the shared alias table (`CARRIER_BOUNDARY_ALIASES`, own keys only) and then membership in `CarrierCode`; instants by the D5 rules; `effective_to > effective_from`; codes 1–10 digits; identifiers non-blank strings of at most 64 code points without control characters or lone surrogates. JSON numbers are rejected as identifiers, so nothing is rounded. A duplicate `(level, code)` is `DUPLICATE_CODE`. Errors name a code and a position (`entries[12]`), never content.
+   - **Writes.** One transaction at READ COMMITTED (set explicitly, whatever the database default) under a per-carrier advisory lock, so every statement after the lock sees an import committed while this one waited; under REPEATABLE READ the lock statement itself would fix an older snapshot. The same carrier, label and checksum again is `UNCHANGED`, whatever `--source` is given; the stored source stays as first imported. The label with other content is `VERSION_EXISTS`. `effective_from` must be at least 10 minutes after the database clock read after the lock (`NOT_FUTURE`). The margin is longer than the transaction can live (10 s wait + 120 s timeout), so a version always commits before its start and no instant that could already have been resolved changes its answer; it also absorbs clock skew between the database and API hosts. The CLI prints only the outcome code, the new version id, the entry count and whether a version was superseded; no label or other file content. Each run prints exactly one JSON record, after the client disconnects: a failed disconnect adds `disconnect: "FAILED"` and `disconnectError` (the class name only) to the import record (`IMPORTED`, `UNCHANGED` or `REJECTED`) and exits 1. Overlap with an existing range is `OVERLAPPING_RANGE`, with one exception: when the only overlap is the carrier's open-ended version that started earlier, the import ends it at the new `effective_from`. This is the only change to an existing row; D4's append-only rule otherwise holds. No HTTP route or audit row is added: the import is an operator step with database access, as FEAT-ADR-01 A3.
+
 ## Out of scope
 
-Importing carrier master data (A2), wiring adapters, quotes or shipment creation to the resolution (A3), reverse mapping from carrier identifiers to canonical codes, admin editing and UI. Each is a later slice below or another feature.
+Fetching or converting raw carrier master data, wiring adapters, quotes or shipment creation to the resolution (A3), reverse mapping from carrier identifiers to canonical codes, admin editing and UI. Each is a later slice below or another feature.
 
 ## Business rules and edge cases
 
@@ -79,6 +85,7 @@ Importing carrier master data (A2), wiring adapters, quotes or shipment creation
 - `apps/api/src/carrier-address-mapping/carrier-address-mapping.service.ts:26` — effective version selection (D4); `read-actor.ts` — non-locking in-snapshot authorization (D6).
 - `apps/api/src/carrier-address-mapping/carrier-address-mapping.controller.ts:22` — route, guards, no-ETag response.
 - `apps/api/src/carrier-address-mapping/carrier-address-mapping.filter.ts:26` — canonical envelope (D7).
+- `apps/api/src/carrier-address-mapping/mapping-snapshot.ts` — snapshot validation and provenance (D9); `mapping-import.ts` — locked, all-or-nothing write and overlap rule; `mapping-import-cli.ts` — operator CLI.
 - `prisma/migrations/20261202150000_feat_adr_02_carrier_address_mappings/migration.sql` — tables, keys, range, millisecond-precision and non-blank identifier CHECKs (D3, D4).
 
 ## Slice plan and task breakdown
@@ -86,13 +93,15 @@ Importing carrier master data (A2), wiring adapters, quotes or shipment creation
 | Slice | Deliverable and completion evidence |
 |---|---|
 | A1 — Versioned store and resolution read (this PR) | Two additive tables, one guarded read-only endpoint, OpenAPI and generated types. About 280 hand-written TypeScript lines, 85 schema and SQL lines and 80 OpenAPI lines. AC-01 to AC-07. |
-| A2 — Carrier snapshot import | Provenance-checked, all-or-nothing import of a pinned GHN master-data snapshot as a new version, rejecting overlaps. AC-08. |
+| A2 — Carrier snapshot import (this branch) | Provenance-checked, all-or-nothing import of a pinned snapshot as a new version, rejecting overlaps (D9). Operator CLI, no route. About 425 hand-written production lines. AC-08. |
 | A3 — Adapter consumption | Quote and create paths resolve the confirmed address before any carrier call and stop on NOT_MAPPED. AC-09. |
 
 - [x] T01 — Record decisions D1–D8 and the slice plan.
 - [x] T02 — Write the A1 unit tests and observe RED.
 - [x] T03 — Implement A1, migration and contract; unit tests GREEN; write the HTTP spec.
 - [ ] T04 — Isolated gate runs the HTTP spec and `pnpm ai:check`; cross-family review of the exact head.
+- [x] T05 — A2: record D9, write the snapshot unit spec (RED observed) and the PostgreSQL import spec, implement the parser, import and CLI.
+- [ ] T06 — A2: run the import spec against PostgreSQL in CI; cross-family review of the exact head.
 
 ## Verify & RED
 
@@ -101,6 +110,9 @@ From the repository root: `pnpm --filter @shipde/api exec tsx --tsconfig tsconfi
 | AC | Test location | Observed evidence |
 |---|---|---|
 | AC-ADR-02-01–04, 07 | `apps/api/src/carrier-address-mapping/carrier-address-mapping.unit.spec.ts` | RED (2026-12-02, Claude): with the entry lookup loosened to "same code or same level" (a guessing lookup), AC-ADR-02-03 failed, 4 passed 1 failed. GREEN: 5 passed, 0 failed. |
+| AC-ADR-02-08 | `apps/api/src/carrier-address-mapping/mapping-snapshot.unit.spec.ts` | RED (2026-12-02, Claude): with the alias lookup unguarded (no own-key check, no membership check), the duplicate check and the control-character check removed, the rows test failed (`__proto__` accepted as a carrier): 3 passed, 1 failed. GREEN: 4 passed, 0 failed. Review round 1 (2026-12-02, Claude): two tests added and run against head `eefa7f93` first, RED 4 passed, 2 failed (a repeated `carrier_identifier` with a numeric first value accepted; an uppercase checksum `INVALID_PROVENANCE`). GREEN: 6 passed, 0 failed. |
+| AC-ADR-02-08 | `apps/api/src/carrier-address-mapping/mapping-import.unit.spec.ts` (in-memory transaction client, no database) | Review round 1 (2026-12-02, Claude): RED against head `eefa7f93` (CLI only refactored into `runCli`), 0 passed, 4 failed: the same file with another `--source` was `VERSION_EXISTS`; a start 1 ms ahead was `IMPORTED`; no isolation level was set; the CLI printed the label `OPERATOR-PRIVATE-42`. GREEN: 4 passed, 0 failed. Review round 2 (2026-12-03, Claude): the CLI printed a second `DISCONNECT_FAILED` line after the import record. The test was changed first (committed import and rejected import, each with a rejecting `$disconnect`, must print exactly one line without the driver message) and run against head `3327bb69`: RED 3 passed, 1 failed (2 lines, expected 1). GREEN: 4 passed, 0 failed. |
+| AC-ADR-02-08 | `apps/api/src/carrier-address-mapping/mapping-import.integration.spec.ts` (own schema per run, built from the A1 migration) | Written and type-checked, not run locally (needs an injected PostgreSQL). Covers import with provenance, `UNCHANGED` (also with another source), `VERSION_EXISTS`, checksum, malformed row, duplicate, `NOT_FUTURE` (past, and inside the lead time on the injected instant and on the database clock), overlaps, rollback after an injected write failure, ending the open version and the boundary. Run by CI from `apps/api/test-manifest/670-carrier-address-mapping-import.txt`. |
 | AC-ADR-02-05–07 | `apps/api/src/carrier-address-mapping/carrier-address-mapping.supertest.spec.ts` (AC-07 includes an unexpected failure through the controller) | Written, not run locally (needs an injected PostgreSQL). Run by the isolated gate. |
 
 ## Verification
@@ -114,6 +126,7 @@ pnpm typecheck
 pnpm contract:generate
 pnpm contract:check
 pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/carrier-address-mapping/carrier-address-mapping.unit.spec.ts
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/carrier-address-mapping/mapping-snapshot.unit.spec.ts src/carrier-address-mapping/mapping-import.unit.spec.ts
 pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/carrier-address-mapping/carrier-address-mapping.supertest.spec.ts
 pnpm ai:check
 git diff --check origin/main...HEAD
@@ -121,4 +134,4 @@ git diff --check origin/main...HEAD
 
 ## Residual limitations
 
-No carrier data ships in A1 (D1), so the endpoint answers NO_EFFECTIVE_VERSION until A2. Version overlap is prevented by the A2 import, not by a database constraint (D4). The migration and HTTP spec have not run outside the isolated gate.
+No carrier data ships in A1 (D1) or A2, so the endpoint answers NO_EFFECTIVE_VERSION until an operator imports a reviewed snapshot with the D9 CLI. Converting a GHN master-data export into the D9 crosswalk format is not built; that is an operator step or a later slice. The import writes no audit row; the version's `source` and checksum are its provenance. Version overlap is prevented by the A2 import, not by a database constraint (D4). The migration and HTTP spec have not run outside the isolated gate.
