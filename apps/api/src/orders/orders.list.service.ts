@@ -5,7 +5,7 @@ import { CanonicalApiException } from '../auth/auth.service';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService, isUserActiveStatus } from '../rbac/rbac.service';
-import { isSessionTimedOut } from '../session/session.service';
+import { isSessionExpired } from '../session/session.service';
 import type { OrderListQuery } from './order-list-input';
 import { listScopeWhere } from './order-list-scope';
 import { ORDER_VIEW, inScopeSnapshot, orderScopes } from './order-scope';
@@ -25,7 +25,7 @@ async function readActor(tx: Tx, rbac: RbacService, actor: ActorContext) {
       select: { status: true, expires_at: true, last_active_at: true },
     });
     // Every rule the session guard applies: ACTIVE, before expires_at and not idle too long.
-    if (!session || session.status !== 'ACTIVE' || isSessionTimedOut(session))
+    if (!session || session.status !== 'ACTIVE' || isSessionExpired(session, new Date()))
       throw new CanonicalApiException(
         HttpStatus.UNAUTHORIZED,
         'SESSION_INVALID',
