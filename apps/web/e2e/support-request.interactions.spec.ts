@@ -1,18 +1,20 @@
 import AxeBuilder from '@axe-core/playwright';
-import { test, expect, type Page, type Route } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import {
   buildSupportBundle,
   CREATE,
   created,
   DESCRIPTION,
   failure,
-  ORIGIN,
   OTHER,
   reply,
   SERVER_TEXT,
+  stubSupportPage,
   SUBJECT,
   TICKET,
   ticket,
+  type Handler,
+  type SupportHarness,
 } from './support-request-fixtures';
 
 // FEAT-SUP-01 Slice B1. Stubbed transport only: these tests prove how SCR-SUP-02/03 use the A1
@@ -22,81 +24,28 @@ test.beforeAll(async () => {
   script = await buildSupportBundle();
 });
 
-type Sent = { key: string; body: unknown };
-type Handler = (route: Route) => Promise<void>;
-const problems = new WeakMap<Page, string[]>();
-const allowed = new WeakMap<Page, number[]>();
-let createHandler: Handler;
-let detailHandler: Handler;
-let sent: Sent[];
-let reads: string[];
-
+let h: SupportHarness;
 test.beforeEach(async ({ page }) => {
-  const seen: string[] = [];
-  problems.set(page, seen);
-  allowed.set(page, []);
-  sent = [];
-  reads = [];
-  createHandler = (route) => created(route);
-  detailHandler = (route) => reply(route, 200, ticket());
-  page.on('pageerror', (error) => seen.push(`pageerror: ${error.message}`));
-  page.on('console', (message) => {
-    if (message.type() === 'error' && !message.text().startsWith('Failed to load resource')) {
-      seen.push(`console.error: ${message.text()}`);
-    }
-  });
-  page.on('request', (request) => {
-    if (new URL(request.url()).origin !== ORIGIN) seen.push(`unexpected: ${request.url()}`);
-  });
-  page.on('response', (response) => {
-    const status = response.status();
-    if (status >= 400 && !allowed.get(page)!.includes(status)) {
-      seen.push(`HTTP ${status}: ${new URL(response.url()).pathname}`);
-    }
-  });
-  await page.route(`${ORIGIN}/`, (route) =>
-    route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' })
-  );
-  await page.route(`${ORIGIN}/api/v1/**`, async (route) => {
-    const request = route.request();
-    const path = new URL(request.url()).pathname;
-    if (path === CREATE && request.method() === 'POST') {
-      sent.push({ key: request.headers()['idempotency-key'], body: request.postDataJSON() });
-      return createHandler(route);
-    }
-    if (path.startsWith(`${CREATE}/`) && request.method() === 'GET') {
-      reads.push(path.slice(CREATE.length + 1));
-      return detailHandler(route);
-    }
-    seen.push(`no fixture: ${request.method()} ${path}`);
-    return reply(route, 404, failure('NONE'));
-  });
-  await page.goto(`${ORIGIN}/`);
-  await page.evaluate(() => {
-    const exp = Math.floor(Date.now() / 1000) + 3600;
-    localStorage.setItem('shipde_token', `e30.${btoa(JSON.stringify({ exp }))}.x`);
-    localStorage.setItem('shipde_user', JSON.stringify({ id: 'u', role: 'OWNER', full_name: 'A' }));
-    localStorage.setItem('shipde_merchant', JSON.stringify({ id: 'm', name: 'Shop mẫu' }));
-  });
-  await page.addScriptTag({ content: script });
+  h = await stubSupportPage(page, script);
 });
 
 test.afterEach(async ({ page }) => {
-  expect(problems.get(page)).toEqual([]);
+  expect(h.problems).toEqual([]);
   await expect(page.getByText(SERVER_TEXT)).toHaveCount(0);
 });
 
-const allow = (page: Page, ...statuses: number[]) => allowed.get(page)!.push(...statuses);
+const allow = (...statuses: number[]) => h.allowed.push(...statuses);
 const hold = () => {
   let release!: (respond: Handler) => void;
   const answer = new Promise<Handler>((done) => (release = done));
-  createHandler = async (route) => (await answer)(route);
+  h.create = async (route) => (await answer)(route);
   return (respond: Handler) => release(respond);
 };
 const openNew = async (page: Page) => {
   await page.evaluate(() => (window as unknown as { renderNew: () => void }).renderNew());
   await expect(page.getByRole('heading', { name: 'Gửi yêu cầu hỗ trợ' })).toBeVisible();
 };
+const shellNav = (page: Page) => page.getByRole('navigation', { name: 'Điều hướng chính' });
 async function fillAndSubmit(page: Page) {
   await page.getByLabel('Tiêu đề *').fill(`  ${SUBJECT}  `);
   await page.getByLabel('Mô tả *').fill(DESCRIPTION);
@@ -116,16 +65,16 @@ test('creates once, ignores Enter while pending and opens the ticket from the AP
   await page.getByTestId('support-submit').click();
   await expect(page.getByText('Tiêu đề phải từ 5 đến 200 ký tự.').first()).toBeVisible();
   await expect(page.getByTestId('support-validation-summary')).toContainText('Có 1 trường');
-  expect(sent).toHaveLength(0);
+  expect(h.sent).toHaveLength(0);
   const release = hold();
   await fillAndSubmit(page);
   await expect(page.getByTestId('support-submit')).toHaveText('Đang gửi yêu cầu…');
   await expect(page.getByLabel('Tiêu đề *')).toHaveAttribute('readonly', '');
   await page.getByLabel('Tiêu đề *').press('Enter');
   await page.getByTestId('support-submit').click({ force: true });
-  expect(sent).toHaveLength(1);
-  expect(sent[0].key).toMatch(/^[0-9a-f]{32}$/);
-  expect(sent[0].body).toEqual({ subject: SUBJECT, description: DESCRIPTION });
+  expect(h.sent).toHaveLength(1);
+  expect(h.sent[0].key).toMatch(/^[0-9a-f]{32}$/);
+  expect(h.sent[0].body).toEqual({ subject: SUBJECT, description: DESCRIPTION });
   await expect(page.getByTestId('support-created')).toHaveCount(0);
   release((route) => created(route));
   await expect(page.getByTestId('support-created')).toContainText('corr-created');
@@ -138,12 +87,12 @@ test('creates once, ignores Enter while pending and opens the ticket from the AP
   await expect(detail).toContainText('02/12/2026');
   await expect(detail).toContainText('10:04');
   expect(new URL(page.url()).pathname).toBe(`/support/${TICKET}`);
-  expect(reads).toEqual([TICKET]);
-  expect(sent).toHaveLength(1);
+  expect(h.reads).toEqual([TICKET]);
+  expect(h.sent).toHaveLength(1);
 });
 
 test('a lost or malformed answer locks the text and retries the same command', async ({ page }) => {
-  allow(page, 503);
+  allow(503);
   const answers: Handler[] = [
     (route) => route.abort('connectionreset'),
     (route) => reply(route, 503, '<html>', { 'x-correlation-id': 'corr-hdr-503' }),
@@ -151,7 +100,7 @@ test('a lost or malformed answer locks the text and retries the same command', a
     (route) => reply(route, 200, { data: { id: TICKET } }),
     (route) => created(route),
   ];
-  createHandler = (route) => answers.shift()!(route);
+  h.create = (route) => answers.shift()!(route);
   await openNew(page);
   await fillAndSubmit(page);
   const problem = page.getByTestId('support-create-unavailable');
@@ -165,15 +114,15 @@ test('a lost or malformed answer locks the text and retries the same command', a
   }
   await page.getByRole('button', { name: 'Thử lại' }).click();
   await expect(page.getByTestId('support-created')).toBeVisible();
-  expect(sent).toHaveLength(5);
-  expect(new Set(sent.map((entry) => entry.key)).size).toBe(1);
-  expect(sent.every((entry) => JSON.stringify(entry.body) === JSON.stringify(sent[0].body))).toBe(
-    true
-  );
+  expect(h.sent).toHaveLength(5);
+  expect(new Set(h.sent.map((entry) => entry.key)).size).toBe(1);
+  expect(
+    h.sent.every((entry) => JSON.stringify(entry.body) === JSON.stringify(h.sent[0].body))
+  ).toBe(true);
 });
 
 test('400 and 409 settle with a new key each time; a 403 then locks the form', async ({ page }) => {
-  allow(page, 400, 403, 409);
+  allow(400, 403, 409);
   const cases: [number, string, string][] = [
     [400, 'VALIDATION_ERROR', 'support-create-rejected'],
     [409, 'IDEMPOTENCY_CONFLICT', 'support-create-conflict'],
@@ -182,13 +131,13 @@ test('400 and 409 settle with a new key each time; a 403 then locks the form', a
   await page.getByLabel('Tiêu đề *').fill(SUBJECT);
   await page.getByLabel('Mô tả *').fill(DESCRIPTION);
   for (const [status, code, testId] of cases) {
-    createHandler = (route) => reply(route, status, failure(code));
+    h.create = (route) => reply(route, status, failure(code));
     await page.getByTestId('support-submit').click();
     await expect(page.getByTestId(testId)).toContainText(`corr-${code}`);
     await expect(page.getByRole('button', { name: 'Thử lại' })).toHaveCount(0);
     await expect(page.getByLabel('Tiêu đề *')).not.toHaveAttribute('readonly', '');
   }
-  createHandler = (route) => reply(route, 403, failure('FORBIDDEN_PERMISSION_REQUIRED'));
+  h.create = (route) => reply(route, 403, failure('FORBIDDEN_PERMISSION_REQUIRED'));
   await page.getByLabel('Tiêu đề *').press('Enter');
   const denied = page.getByTestId('support-create-forbidden');
   await expect(denied).toContainText('support:request_create');
@@ -196,16 +145,20 @@ test('400 and 409 settle with a new key each time; a 403 then locks the form', a
   await expect(page.getByTestId('support-submit')).toBeDisabled();
   await expect(page.getByLabel('Tiêu đề *')).toHaveValue(SUBJECT);
   await page.getByLabel('Tiêu đề *').press('Enter');
-  expect(sent).toHaveLength(3);
-  expect(new Set(sent.map((entry) => entry.key)).size).toBe(3);
+  expect(h.sent).toHaveLength(3);
+  expect(new Set(h.sent.map((entry) => entry.key)).size).toBe(3);
 });
 
 test('a 401 signs the user out and keeps the text on a locked form', async ({ page }) => {
-  allow(page, 401);
-  createHandler = (route) => reply(route, 401, '');
+  allow(401);
+  h.create = (route) => reply(route, 401, '');
   await openNew(page);
+  await expect(shellNav(page)).toBeVisible();
   await fillAndSubmit(page);
   await expect(page.getByTestId('support-signed-out')).toBeVisible();
+  // The shell drops its chrome on sign-out, which remounts the page; the text must survive that.
+  await expect(shellNav(page)).toHaveCount(0);
+  await expect(page.getByLabel('Tiêu đề *')).toHaveValue(`  ${SUBJECT}  `);
   await expect(page.getByRole('link', { name: 'Đăng nhập' })).toHaveAttribute('href', '/');
   expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBeNull();
   await expect(page.getByLabel('Mô tả *')).toHaveValue(DESCRIPTION);
@@ -223,16 +176,76 @@ test('ending the session aborts the pending create and drops its late answer', a
   release((route) => created(route).catch(() => undefined));
   await expect(page.getByTestId('support-signed-out')).toBeVisible();
   await expect(page.getByTestId('support-created')).toHaveCount(0);
-  expect(reads).toEqual([]);
+  await expect(page.getByLabel('Mô tả *')).toHaveValue(DESCRIPTION);
+  await expect(page.getByLabel('Mô tả *')).toHaveAttribute('readonly', '');
+  expect(h.reads).toEqual([]);
+});
+
+test('leaving the page forgets the typed text', async ({ page }) => {
+  await openNew(page);
+  await page.getByLabel('Tiêu đề *').fill(SUBJECT);
+  await page.evaluate(() =>
+    (window as unknown as { renderDetail: (id: string) => void }).renderDetail('x')
+  );
+  await expect(page.getByLabel('Tiêu đề *')).toHaveCount(0);
+  await openNew(page);
+  await expect(page.getByLabel('Tiêu đề *')).toHaveValue('');
+});
+
+test('a 404 is no answer: the same command stays locked and retries with its key', async ({
+  page,
+}) => {
+  allow(404, 503);
+  const answers: Handler[] = [
+    (route) => reply(route, 503, failure('SERVICE_UNAVAILABLE')),
+    (route) => reply(route, 404, failure('ROUTE_NOT_FOUND')),
+    (route) => reply(route, 404, failure('ROUTE_NOT_FOUND')),
+    (route) => created(route),
+  ];
+  h.create = (route) => answers.shift()!(route);
+  await openNew(page);
+  await fillAndSubmit(page);
+  for (const lookup of ['corr-SERVICE_UNAVAILABLE', 'corr-ROUTE_NOT_FOUND']) {
+    await expect(page.getByTestId('support-create-unavailable')).toContainText(lookup);
+    await expect(page.getByLabel('Tiêu đề *')).toHaveAttribute('readonly', '');
+    await expect(page.getByTestId('support-submit')).toBeDisabled();
+    await page.getByRole('button', { name: 'Thử lại' }).click();
+  }
+  await expect(page.getByTestId('support-create-unavailable')).toContainText('ROUTE_NOT_FOUND');
+  await page.getByRole('button', { name: 'Thử lại' }).click();
+  await expect(page.getByTestId('support-created')).toBeVisible();
+  expect(h.sent).toHaveLength(4);
+  expect(new Set(h.sent.map((entry) => entry.key)).size).toBe(1);
+});
+
+test('a 403 after an uncertain send locks and still says it may be recorded', async ({ page }) => {
+  allow(403, 503);
+  const answers: Handler[] = [
+    (route) => reply(route, 503, failure('SERVICE_UNAVAILABLE')),
+    (route) => reply(route, 403, failure('FORBIDDEN_PERMISSION_REQUIRED')),
+  ];
+  h.create = (route) => answers.shift()!(route);
+  await openNew(page);
+  await fillAndSubmit(page);
+  await page.getByRole('button', { name: 'Thử lại' }).click();
+  await expect(page.getByTestId('support-create-forbidden')).toContainText(
+    'support:request_create'
+  );
+  await expect(page.getByTestId('support-create-uncertain')).toContainText(
+    'có thể đã được ghi nhận'
+  );
+  await expect(page.getByTestId('support-submit')).toBeDisabled();
+  await expect(page.getByLabel('Mô tả *')).toHaveValue(DESCRIPTION);
+  expect(h.sent).toHaveLength(2);
 });
 
 test('the ticket page shows missing, forbidden, wrong and recovered reads', async ({ page }) => {
-  allow(page, 403, 404, 503);
+  allow(403, 404, 503);
   const render = (id: string) =>
     page.evaluate((value) => {
       (window as unknown as { renderDetail: (id: string) => void }).renderDetail(value);
     }, id);
-  detailHandler = (route) => reply(route, 404, failure('RESOURCE_NOT_FOUND'));
+  h.detail = (route) => reply(route, 404, failure('RESOURCE_NOT_FOUND'));
   await render('not-a-ticket');
   await expect(page.getByTestId('support-read-not_found')).toContainText('không tồn tại');
   await render(OTHER);
@@ -241,7 +254,7 @@ test('the ticket page shows missing, forbidden, wrong and recovered reads', asyn
     'href',
     '/support/new'
   );
-  detailHandler = (route) => reply(route, 403, failure('FORBIDDEN_PERMISSION_REQUIRED'));
+  h.detail = (route) => reply(route, 403, failure('FORBIDDEN_PERMISSION_REQUIRED'));
   await render(TICKET);
   await expect(page.getByTestId('support-read-forbidden')).toContainText('không có quyền');
   const answers: Handler[] = [
@@ -249,7 +262,7 @@ test('the ticket page shows missing, forbidden, wrong and recovered reads', asyn
     (route) => reply(route, 200, ticket({ id: OTHER })),
     (route) => reply(route, 200, ticket({ status: 'RESOLVED' })),
   ];
-  detailHandler = (route) => answers.shift()!(route);
+  h.detail = (route) => answers.shift()!(route);
   await render(`${TICKET}`.toUpperCase());
   await expect(page.getByTestId('support-read-unavailable')).toContainText('corr-SERVICE');
   await page.getByRole('button', { name: 'Thử lại' }).click();
@@ -257,5 +270,5 @@ test('the ticket page shows missing, forbidden, wrong and recovered reads', asyn
   await page.getByRole('button', { name: 'Thử lại' }).click();
   await expect(page.getByTestId('support-detail')).toContainText('Đã giải quyết');
   expect((await new AxeBuilder({ page }).include('article').analyze()).violations).toEqual([]);
-  expect(reads).toHaveLength(6);
+  expect(h.reads).toHaveLength(6);
 });

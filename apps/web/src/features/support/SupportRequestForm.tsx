@@ -11,6 +11,7 @@ import {
   type SupportField,
 } from './support-command';
 import { SupportProblem } from './SupportProblem';
+import { useSupportDraft } from './useSupportDraft';
 import type { useSupportCreate } from './useSupportCreate';
 
 const LABEL: Record<SupportField, string> = { subject: 'Tiêu đề', description: 'Mô tả' };
@@ -27,10 +28,7 @@ export function SupportRequestForm({
   create: ReturnType<typeof useSupportCreate>;
   disabled?: boolean;
 }) {
-  const [values, setValues] = useState<Record<SupportField, string>>({
-    subject: '',
-    description: '',
-  });
+  const [values, setValues] = useSupportDraft();
   const [problems, setProblems] = useState<FieldProblems>({});
   const inputs = useRef<Partial<Record<SupportField, HTMLInputElement | HTMLTextAreaElement>>>({});
   const frozen = disabled || create.sending || create.uncertain || create.locked !== null;
@@ -50,6 +48,7 @@ export function SupportRequestForm({
   };
 
   const edit = (field: SupportField, value: string) => {
+    if (frozen) return;
     setValues((prev) => ({ ...prev, [field]: value }));
     if (problems[field]) setProblems((prev) => ({ ...prev, [field]: undefined }));
   };
@@ -116,6 +115,7 @@ export function SupportRequestForm({
       {create.error && !create.sending && (
         <SupportProblem
           error={create.locked ?? create.error}
+          uncertain={create.uncertain}
           action="create"
           onRetry={create.retry}
         />

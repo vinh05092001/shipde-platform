@@ -31,9 +31,12 @@ const READ: Record<SupportRequestError['kind'], string> = {
 export function SupportProblem({
   error,
   action,
+  uncertain = false,
   onRetry,
 }: {
   error: SupportRequestError;
+  /** A create that may already exist; a later 403 keeps saying so beside the lock. */
+  uncertain?: boolean;
   action: 'create' | 'read';
   onRetry?: () => void;
 }) {
@@ -46,6 +49,12 @@ export function SupportProblem({
       className="max-w-3xl space-y-2 rounded-lg border border-[var(--status-risk-border)] bg-[var(--status-risk-bg)] p-3 text-sm text-[var(--status-risk-text)]"
     >
       <p>{(action === 'create' ? CREATE : READ)[kind]}</p>
+      {uncertain && kind !== 'unavailable' && (
+        <p data-testid="support-create-uncertain">
+          Lần gửi trước chưa nhận được phản hồi nên yêu cầu có thể đã được ghi nhận. Nội dung được
+          giữ nguyên để không tạo yêu cầu trùng.
+        </p>
+      )}
       <p className="text-xs text-[var(--text-secondary)]">
         Mã tra cứu: <span className="font-mono">{error.correlationId}</span>
       </p>

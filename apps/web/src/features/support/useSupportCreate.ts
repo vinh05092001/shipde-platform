@@ -67,7 +67,7 @@ export function useSupportCreate(token: string | null, onSignedOut: () => void) 
       update(owner, (s) => ({ ...s, command: null, sending: false, uncertain: false, created }));
     } catch (caught) {
       if (controller.signal.aborted) return;
-      const error =
+      let error =
         caught instanceof SupportRequestError
           ? caught
           : new SupportRequestError('unavailable', command.requestId);
@@ -77,9 +77,13 @@ export function useSupportCreate(token: string | null, onSignedOut: () => void) 
         onSignedOut();
         return;
       }
-      // A lost answer proves nothing, and a later 403 does not settle an earlier uncertain send.
+      // Only a 400 or 409 proves nothing was created. Any other answer (a 5xx, a 404 from a proxy)
+      // proves nothing, and a later 403 does not settle an earlier uncertain send.
       const forbidden = error.kind === 'forbidden';
-      const uncertain = error.kind === 'unavailable' || (wasUncertain && forbidden);
+      const settled = error.kind === 'rejected' || error.kind === 'conflict';
+      const uncertain = forbidden ? wasUncertain : !settled;
+      if (uncertain && !forbidden)
+        error = new SupportRequestError('unavailable', error.correlationId);
       update(owner, (s) => ({
         ...s,
         command: uncertain ? command : null,

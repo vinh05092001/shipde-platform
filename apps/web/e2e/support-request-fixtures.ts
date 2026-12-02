@@ -1,6 +1,6 @@
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
-import type { Route } from '@playwright/test';
+import type { Page, Route } from '@playwright/test';
 
 // FEAT-SUP-01 Slice B1 fixtures for support-request.interactions.spec.ts.
 export const ORIGIN = 'http://support.test';
@@ -48,7 +48,31 @@ export const failure = (code: string) => ({
 export const created = (route: Route, id = TICKET) =>
   reply(route, 201, { data: { id } }, { 'x-correlation-id': 'corr-created' });
 
-/** The real support screens inside AuthProvider; `endSession` signs out like the account menu. */
+/** The signed-in shell's /api/v1/me and /api/v1/roles answers, for an owner who may create. */
+export const shellProfile = { data: { role: 'SHOP_OWNER' } };
+export const shellRoles = {
+  data: {
+    roles: [
+      {
+        id: 'r',
+        code: 'SHOP_OWNER',
+        is_system: true,
+        permissions: [{ code: 'support:request_create' }],
+      },
+    ],
+  },
+};
+
+// Next's router hooks read the browser address, so the real AppShell runs outside Next.
+const navigationStub = `export const usePathname = () => window.location.pathname;
+  export const useSearchParams = () => new URLSearchParams(window.location.search);
+  export const useRouter = () => ({ push() {}, replace() {}, prefetch() {} });`;
+
+/**
+ * The real support screens inside AuthProvider and the real AppShell, as the root layout mounts
+ * them, so a sign-out swaps the shell for bare content exactly as in the app. `endSession` signs
+ * out like the account menu.
+ */
 export async function buildSupportBundle(): Promise<string> {
   const require = createRequire(resolve('package.json'));
   const { build } = require(createRequire(require.resolve('tsx')).resolve('esbuild'));
@@ -58,13 +82,33 @@ export async function buildSupportBundle(): Promise<string> {
         import { createRoot } from 'react-dom/client';
         import { NewSupportRequest, SupportRequestPage } from './src/features/support';
         import { AuthProvider, useAuth } from './src/context/AuthContext';
+        import { AppShell } from './src/components/shell/AppShell';
         function SessionProbe() { window.endSession = useAuth().logout; return null; }
         const root = createRoot(document.getElementById('root'));
-        window.renderNew = () => root.render(<AuthProvider><SessionProbe /><NewSupportRequest /></AuthProvider>);
-        window.renderDetail = (id) => root.render(<AuthProvider><SupportRequestPage id={id} /></AuthProvider>);`,
+        const show = (path, page) => {
+          window.history.replaceState(null, '', path);
+          root.render(<AuthProvider><SessionProbe /><AppShell defaultOpen>{page}</AppShell></AuthProvider>);
+        };
+        window.renderNew = () => show('/support/new', <NewSupportRequest />);
+        window.renderDetail = (id) => show('/support/' + id, <SupportRequestPage id={id} />);`,
       resolveDir: resolve(process.cwd()),
       loader: 'tsx',
     },
+    plugins: [
+      {
+        name: 'next-navigation-stub',
+        setup(stub: {
+          onResolve: (o: object, f: () => object) => void;
+          onLoad: (o: object, f: () => object) => void;
+        }) {
+          stub.onResolve({ filter: /^next\/navigation$/ }, () => ({
+            path: 'nav',
+            namespace: 'stub',
+          }));
+          stub.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: navigationStub }));
+        },
+      },
+    ],
     bundle: true,
     write: false,
     platform: 'browser',
@@ -76,4 +120,71 @@ export async function buildSupportBundle(): Promise<string> {
     tsconfig: resolve('tsconfig.json'),
   });
   return bundle.outputFiles[0].text;
+}
+
+export type Handler = (route: Route) => Promise<void>;
+/** Per-test transport: swap `create`/`detail` to answer; `problems` must stay empty. */
+export interface SupportHarness {
+  create: Handler;
+  detail: Handler;
+  sent: { key: string; body: unknown }[];
+  reads: string[];
+  allowed: number[];
+  problems: string[];
+}
+
+/** Serves the page and the A1 and shell APIs, signs in an owner and loads the bundle. */
+export async function stubSupportPage(page: Page, script: string): Promise<SupportHarness> {
+  const h: SupportHarness = {
+    create: (route) => created(route),
+    detail: (route) => reply(route, 200, ticket()),
+    sent: [],
+    reads: [],
+    allowed: [],
+    problems: [],
+  };
+  const seen = h.problems;
+  page.on('pageerror', (error) => seen.push(`pageerror: ${error.message}`));
+  page.on('console', (message) => {
+    if (message.type() === 'error' && !message.text().startsWith('Failed to load resource')) {
+      seen.push(`console.error: ${message.text()}`);
+    }
+  });
+  page.on('request', (request) => {
+    if (new URL(request.url()).origin !== ORIGIN) seen.push(`unexpected: ${request.url()}`);
+  });
+  page.on('response', (response) => {
+    const status = response.status();
+    if (status >= 400 && !h.allowed.includes(status)) {
+      seen.push(`HTTP ${status}: ${new URL(response.url()).pathname}`);
+    }
+  });
+  await page.route(`${ORIGIN}/`, (route) =>
+    route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' })
+  );
+  await page.route(`${ORIGIN}/api/v1/**`, async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path === CREATE && request.method() === 'POST') {
+      h.sent.push({ key: request.headers()['idempotency-key'], body: request.postDataJSON() });
+      return h.create(route);
+    }
+    if (path.startsWith(`${CREATE}/`) && request.method() === 'GET') {
+      h.reads.push(path.slice(CREATE.length + 1));
+      return h.detail(route);
+    }
+    if (path === '/api/v1/me') return reply(route, 200, shellProfile);
+    if (path === '/api/v1/roles') return reply(route, 200, shellRoles);
+    seen.push(`no fixture: ${request.method()} ${path}`);
+    return reply(route, 404, failure('NONE'));
+  });
+  await page.goto(`${ORIGIN}/`);
+  await page.evaluate(() => {
+    const exp = Math.floor(Date.now() / 1000) + 3600;
+    localStorage.setItem('shipde_token', `e30.${btoa(JSON.stringify({ exp }))}.x`);
+    localStorage.setItem('shipde_user', JSON.stringify({ id: 'u', role: 'OWNER', full_name: 'A' }));
+    localStorage.setItem('shipde_merchant', JSON.stringify({ id: 'm', name: 'Shop mẫu' }));
+  });
+  await page.addScriptTag({ content: script });
+  return h;
 }
