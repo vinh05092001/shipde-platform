@@ -20,6 +20,7 @@ import { ThreeLedgersTab } from '@/components/ThreeLedgersTab';
 import { ExceptionWorkboxTab } from '@/components/ExceptionWorkboxTab';
 import { ReconciliationTab } from '@/components/ReconciliationTab';
 import { ReturnScanTab } from '@/components/ReturnScanTab';
+import { ReturnEvidencePanel } from '@/features/return-evidence/ReturnEvidencePanel';
 import { ClaimCasesTab } from '@/components/ClaimCasesTab';
 import { AdminSystemTab } from '@/components/AdminSystemTab';
 import { SettingsWorkspace } from '@/components/SettingsWorkspace';
@@ -536,7 +537,12 @@ export default function ShipDeConsoleApp() {
 
           {activeTab === 'three_ledgers' && <ThreeLedgersTab />}
 
-          {activeTab === 'returns' && <ReturnScanTab />}
+          {activeTab === 'returns' && (
+            <div className="space-y-4">
+              <ReturnEvidencePanel />
+              <ReturnScanTab />
+            </div>
+          )}
 
           {activeTab === 'claims' && (
             <ClaimCasesTab
