@@ -1,0 +1,205 @@
+'use client';
+
+import Link from 'next/link';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { listAccounts, type CarrierAccountSummary, type Failure } from './api';
+import { ConnectAccountDialog } from './ConnectAccountDialog';
+import { ENVIRONMENT_LABEL, statusLabel } from './form';
+
+interface Props {
+  /** True while the session is restored; loading waits so the list is fetched once, signed in. */
+  hydrating: boolean;
+  token: string | null;
+  shopId: string | null;
+  shopName: string;
+  onOpenCatalog: (carrierCode: string) => void;
+}
+
+type ListState =
+  | { phase: 'loading' }
+  | { phase: 'ready'; accounts: CarrierAccountSummary[] }
+  | { phase: 'failed'; failure: Failure };
+
+/** FEAT-CAR-02 Slice B: the SCR-CAR-01 Accounts tab on the A1 list and connect API. */
+export function CarrierAccountsPanel({ hydrating, token, shopId, shopName, onOpenCatalog }: Props) {
+  const [state, setState] = useState<ListState>({ phase: 'loading' });
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [notice, setNotice] = useState('');
+  const request = useRef(0);
+
+  const load = useCallback(async () => {
+    const id = ++request.current;
+    // A refresh keeps the current rows (and the Connect button that owns focus) on screen.
+    setState((s) => (s.phase === 'ready' ? s : { phase: 'loading' }));
+    const result = await listAccounts(token);
+    if (id !== request.current) return;
+    setState(
+      result.ok ? { phase: 'ready', accounts: result.data } : { phase: 'failed', failure: result }
+    );
+  }, [token]);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- initial accounts fetch
+    if (!hydrating) load();
+  }, [load, hydrating]);
+
+  const accepted = (alias: string) => {
+    setDialogOpen(false);
+    setNotice(
+      `Đã ghi nhận yêu cầu kết nối "${alias}". Tài khoản đang chờ kiểm tra kết nối và chưa được xác minh.`
+    );
+    load();
+  };
+  const dismissed = (unsure: boolean) => {
+    setDialogOpen(false);
+    // A request may have been committed without acknowledgement: show what the server holds.
+    if (unsure) load();
+  };
+
+  // The list is only readable with the connect permission (D2), so a readable list permits Connect.
+  const canConnect = state.phase === 'ready' && Boolean(shopId);
+  const connectButton = canConnect && (
+    <button
+      type="button"
+      className="btn-primary"
+      onClick={() => {
+        setNotice('');
+        setDialogOpen(true);
+      }}
+    >
+      Kết nối tài khoản GHN
+    </button>
+  );
+
+  return (
+    <section
+      className="space-y-4"
+      data-testid="carrier-accounts-tab"
+      aria-labelledby="accounts-title"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
+        <div>
+          <h1 id="accounts-title" className="text-base font-bold text-slate-900">
+            Tài khoản hãng vận chuyển
+          </h1>
+          <p className="text-sm text-slate-600">
+            Tài khoản của chính cửa hàng, theo phạm vi và môi trường được phép.
+          </p>
+        </div>
+        {connectButton}
+      </div>
+      <p role="status" className="text-sm text-green-700" data-testid="accounts-notice">
+        {notice}
+      </p>
+      {state.phase === 'loading' && (
+        <p
+          role="status"
+          aria-busy="true"
+          className="text-sm text-slate-600"
+          data-testid="accounts-loading"
+        >
+          Đang tải tài khoản hãng vận chuyển…
+        </p>
+      )}
+      {state.phase === 'failed' && <ListFailure failure={state.failure} onRetry={load} />}
+      {state.phase === 'ready' && state.accounts.length === 0 && (
+        <div className="py-8 text-center space-y-3" data-testid="accounts-empty">
+          <p className="text-sm font-semibold text-slate-800">Chưa có tài khoản hãng nào.</p>
+          <p className="text-sm text-slate-600">
+            Dùng nút “Kết nối tài khoản GHN” để thêm tài khoản của cửa hàng. Tài khoản chỉ dùng được
+            cho báo giá và vận đơn sau khi được kiểm tra.
+          </p>
+        </div>
+      )}
+      {state.phase === 'ready' && state.accounts.length > 0 && (
+        <ul
+          className="divide-y divide-slate-200 border-y border-slate-200"
+          data-testid="accounts-list"
+        >
+          {state.accounts.map((acc) => (
+            <li key={acc.id} className="py-3" data-testid={`carrier-account-${acc.id}`}>
+              <p className="text-sm font-semibold text-slate-900 break-words">
+                {acc.carrier_code} · {acc.alias}
+              </p>
+              <dl className="mt-1 grid grid-cols-1 sm:grid-cols-5 gap-x-4 gap-y-1 text-sm text-slate-700">
+                <Item label="Phạm vi">
+                  {acc.scope?.warehouse_id ? `Kho ${acc.scope.warehouse_id}` : 'Toàn cửa hàng'}
+                </Item>
+                <Item label="Quyền">
+                  {acc.permission_profile === 'OBSERVE' ? 'Chỉ theo dõi' : 'Thao tác'}
+                </Item>
+                <Item label="Môi trường">
+                  {Object.hasOwn(ENVIRONMENT_LABEL, acc.environment)
+                    ? ENVIRONMENT_LABEL[acc.environment]
+                    : 'Không xác định'}
+                </Item>
+                <Item label="Trạng thái">{statusLabel(acc.status)}</Item>
+                <Item label="Bằng chứng">
+                  {acc.health === 'UNKNOWN' || !acc.health ? 'Chưa xác minh' : acc.health}
+                </Item>
+              </dl>
+            </li>
+          ))}
+        </ul>
+      )}
+      {dialogOpen && shopId && (
+        <ConnectAccountDialog
+          shopId={shopId}
+          shopName={shopName}
+          token={token}
+          onAccepted={accepted}
+          onDismiss={dismissed}
+          onOpenCatalog={() => {
+            setDialogOpen(false);
+            onOpenCatalog('GHN');
+          }}
+        />
+      )}
+    </section>
+  );
+}
+
+function Item({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div>
+      <dt className="text-slate-500">{label}</dt>
+      <dd>{children}</dd>
+    </div>
+  );
+}
+
+function ListFailure({ failure, onRetry }: { failure: Failure; onRetry: () => void }) {
+  const text =
+    failure.kind === 'forbidden'
+      ? 'Bạn không có quyền xem tài khoản hãng vận chuyển. Liên hệ chủ cửa hàng để được cấp quyền kết nối.'
+      : failure.kind === 'expired'
+        ? 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại để xem tài khoản hãng.'
+        : 'Chưa tải được danh sách tài khoản hãng. Dữ liệu không thay đổi; hãy thử lại.';
+  return (
+    <div
+      role="alert"
+      className="p-4 border border-red-200 bg-red-50 rounded-lg text-sm space-y-2"
+      data-testid={`accounts-${failure.kind === 'forbidden' || failure.kind === 'expired' ? failure.kind : 'error'}`}
+    >
+      <p className="text-red-800">{text}</p>
+      {failure.correlationId && (
+        <p className="text-slate-700">
+          Mã tra cứu: <span className="font-mono">{failure.correlationId}</span>
+        </p>
+      )}
+      {failure.kind === 'expired' ? (
+        <Link href="/" className="btn-secondary">
+          Đăng nhập lại
+        </Link>
+      ) : failure.kind === 'forbidden' ? (
+        <Link href="/settings/notifications" className="btn-secondary">
+          Về trang Thông báo
+        </Link>
+      ) : (
+        <button type="button" className="btn-secondary" onClick={onRetry}>
+          Thử lại
+        </button>
+      )}
+    </div>
+  );
+}
