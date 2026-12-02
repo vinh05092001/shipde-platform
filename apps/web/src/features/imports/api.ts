@@ -16,9 +16,10 @@ const isRecord = (value: unknown): value is Json =>
 const isCount = (value: unknown): value is number =>
   Number.isSafeInteger(value) && Number(value) >= 0;
 const isText = (value: unknown): value is string => typeof value === 'string' && value.length > 0;
+// Hours 00-23, minutes and seconds 00-59 (no leap second 60), offset Z or +/-hh:mm in range.
 const DATE_TIME =
-  /^(\d{4})-(\d{2})-(\d{2})T([01]\d|2[0-3]):[0-5]\d:([0-5]\d|60)(\.\d+)?(Z|[+-]([01]\d|2[0-3]):[0-5]\d)$/i;
-/** RFC 3339 date-time with a real calendar date (OpenAPI `format: date-time`). */
+  /^(\d{4})-(\d{2})-(\d{2})T([01]\d|2[0-3]):[0-5]\d:[0-5]\d(\.\d+)?(Z|[+-]([01]\d|2[0-3]):[0-5]\d)$/i;
+/** RFC 3339 date-time with a real calendar date and no leap second (`format: date-time`). */
 const isDateTime = (value: unknown): boolean => {
   const m = typeof value === 'string' ? DATE_TIME.exec(value) : null;
   if (!m) return false;

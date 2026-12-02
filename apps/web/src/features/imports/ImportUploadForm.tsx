@@ -42,6 +42,9 @@ export function ImportUploadForm() {
     const file = event.target.files?.[0];
     if (!file) return; // A cancelled chooser keeps the current (possibly unsettled) command.
     const seq = ++readSeqRef.current;
+    // Capture the session BEFORE any await: the bytes belong to whoever chose the file. The store
+    // re-checks it against the current session after the read and discards them on a mismatch.
+    const owner = currentOwner();
     setClientError(null);
     chooseCommand(null);
     const invalid = validateSelectedCsvFile(file);
@@ -53,9 +56,7 @@ export function ImportUploadForm() {
     try {
       const base64 = arrayBufferToBase64(await file.arrayBuffer());
       if (seq !== readSeqRef.current) return;
-      chooseCommand(
-        createFrozenUploadCommand(file.name, base64, newIdempotencyKey(), currentOwner())
-      );
+      chooseCommand(createFrozenUploadCommand(file.name, base64, newIdempotencyKey(), owner));
     } catch {
       if (seq === readSeqRef.current)
         setClientError('Không thể đọc tệp CSV đã chọn. Hãy chọn lại.');

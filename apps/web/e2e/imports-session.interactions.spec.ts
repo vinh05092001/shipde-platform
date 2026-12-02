@@ -143,3 +143,30 @@ test('AC-COM-04-10c: 401 sign-in link clears the rejected session first', async 
   );
   expect(stored).toEqual([null, null, null]);
 });
+
+test('AC-COM-04-10c: a session switch while the file is read discards the bytes', async ({
+  page,
+}) => {
+  const uploads = await stubUpload(page, { current: (route) => route.abort() });
+  await mountScreen(page, 'token-a');
+  // Hold file.arrayBuffer() open so another tab can sign in to merchant B mid-read.
+  await page.evaluate(() => {
+    const read = File.prototype.arrayBuffer;
+    const w = window as unknown as { releaseRead?: () => void };
+    File.prototype.arrayBuffer = function (this: File) {
+      return new Promise<void>((done) => (w.releaseRead = done)).then(() => read.call(this));
+    };
+  });
+  await page.getByLabel('Chọn tệp CSV chi nhánh').setInputFiles({
+    name: 'branches-merchant-a.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from('branch_code,branch_name\nA1,Chi nhanh\n', 'utf8'),
+  });
+  await expect(page.getByTestId('upload-submit-button')).toHaveText('Đang đọc tệp…');
+  await signIn(page, 'token-b', 'merchant-b');
+  await page.evaluate(() => (window as unknown as { releaseRead: () => void }).releaseRead());
+  await expect(page.getByTestId('upload-owner-changed')).toBeVisible();
+  await expect(page.getByTestId('upload-selected')).toHaveCount(0);
+  await expect(page.getByTestId('upload-submit-button')).toBeDisabled();
+  expect(uploads).toHaveLength(0);
+});

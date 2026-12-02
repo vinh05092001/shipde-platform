@@ -72,29 +72,43 @@ function syncOwner(): boolean {
   return true;
 }
 
+// The one place an owner change is detected, the store reset and EVERY subscriber told.
+function resyncAndNotify(): void {
+  if (syncOwner()) emit();
+}
+
 export function getUploadSnapshot(): UploadSnapshot {
-  syncOwner();
+  // Read during render: never notify synchronously (that would update other components mid
+  // render), but still tell every subscriber after the render so none keeps the old owner's view.
+  if (syncOwner()) queueMicrotask(emit);
   return state;
 }
 
 export const getServerUploadSnapshot = (): UploadSnapshot => EMPTY;
 
+// A single module-level storage listener (attached while anyone subscribes) so a sign-in in
+// another tab resets the store once and notifies all subscribers, not only the first one.
 export function subscribeUpload(listener: () => void): () => void {
   listeners.add(listener);
-  const onStorage = () => {
-    if (syncOwner()) listener();
-  };
-  window.addEventListener('storage', onStorage);
+  if (listeners.size === 1) window.addEventListener('storage', resyncAndNotify);
   return () => {
     listeners.delete(listener);
-    window.removeEventListener('storage', onStorage);
+    if (listeners.size === 0) window.removeEventListener('storage', resyncAndNotify);
   };
 }
 
-/** A new file (or none yet): clears the previous result, error and owner notice. */
+/**
+ * A new file (or none yet): clears the previous result, error and owner notice. The command
+ * carries the owner captured BEFORE the file was read; if the session changed meanwhile, the
+ * bytes are discarded instead of being bound to the new owner.
+ */
 export function chooseCommand(command: FrozenUploadCommand | null): void {
-  if (syncOwner()) emit();
+  resyncAndNotify();
   if (state.inFlight || state.lock) return;
+  if (command && !sameOwner(command.owner, state.owner)) {
+    set({ command: null, outcome: null, error: null, ownerChanged: true });
+    return;
+  }
   set({ command, outcome: null, error: null, ownerChanged: false });
 }
 
@@ -108,7 +122,7 @@ function settleLock(next: ScreenLock): void {
 
 /** Sends the frozen command once; the answer lands in the store even if the form unmounted. */
 export async function submitUpload(): Promise<void> {
-  if (syncOwner()) emit();
+  resyncAndNotify();
   const { command, inFlight, lock, owner } = state;
   if (!command || inFlight || lock) return;
   if (!owner) return settleLock({ kind: 'session' }); // Signed out: never send without a session.
