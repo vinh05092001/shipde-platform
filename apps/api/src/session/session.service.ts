@@ -17,6 +17,15 @@ export interface RevokeAllDto {
 const ABSOLUTE_LIFETIME_DAYS = 90;
 const INACTIVITY_DAYS = 30;
 
+/** BR-SESS-03/04: a session is expired past its absolute lifetime or after the inactivity limit. */
+export function isSessionExpired(
+  session: { expires_at: Date; last_active_at: Date },
+  now: Date
+): boolean {
+  const inactivityThreshold = new Date(now.getTime() - INACTIVITY_DAYS * 24 * 60 * 60 * 1000);
+  return session.expires_at <= now || session.last_active_at <= inactivityThreshold;
+}
+
 /**
  * Every rule the guard applies to a stored session: ACTIVE, not revoked, before its absolute expiry
  * and within the inactivity limit. Shared with in-transaction re-reads that must not lock the row.
@@ -185,7 +194,6 @@ export class SessionService implements OnApplicationBootstrap {
     }
 
     const now = new Date();
-    const inactivityThreshold = new Date(now.getTime() - INACTIVITY_DAYS * 24 * 60 * 60 * 1000);
 
     const where: {
       session_token_hash: string;
@@ -208,8 +216,7 @@ export class SessionService implements OnApplicationBootstrap {
       return null;
     }
 
-    const isExpired = session.expires_at <= now || session.last_active_at <= inactivityThreshold;
-    if (isExpired) {
+    if (isSessionExpired(session, now)) {
       // BR-SESS-03 / BR-SESS-04: Persist EXPIRED status to DB at guard time (Finding 6)
       await this.prisma.deviceSession.updateMany({
         where: { id: session.id, status: SessionStatusEnum.ACTIVE },
