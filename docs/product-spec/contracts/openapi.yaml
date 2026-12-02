@@ -2859,6 +2859,42 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
+  /carrier-isolation/circuits:
+    get:
+      tags: [Carriers]
+      operationId: listCarrierCircuits
+      description: >-
+        FEAT-CAR-08. Read-only circuit state of the carrier accounts in the caller's scope, with the
+        same audience and rows as listCarrierAccounts. Each account lists only its open, half-open or
+        busy capability circuits; an empty list means every circuit is closed and idle. State is
+        per API process (D1). Responses are live state and never cacheable: Cache-Control is
+        private, no-store, no ETag is sent and conditional requests are not honoured (D8).
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100000
+            default: 1
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Circuit state per carrier account in scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CarrierCircuitListResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /addresses/normalize/preview:
     post:
       tags: [Orders]
@@ -5816,6 +5852,65 @@ components:
             $ref: '#/components/schemas/CarrierAccountSummary'
         meta:
           $ref: '#/components/schemas/Meta'
+    CarrierCircuitState:
+      type: string
+      enum: [CLOSED, OPEN, HALF_OPEN]
+    CarrierCircuit:
+      type: object
+      additionalProperties: false
+      required: [capability, state, consecutive_failures, in_flight, retry_after_seconds]
+      properties:
+        capability:
+          type: string
+        state:
+          $ref: '#/components/schemas/CarrierCircuitState'
+        consecutive_failures:
+          type: integer
+          minimum: 0
+        in_flight:
+          type: integer
+          minimum: 0
+        retry_after_seconds:
+          type: [integer, 'null']
+          minimum: 0
+    CarrierAccountCircuits:
+      type: object
+      additionalProperties: false
+      required: [carrier_account_id, carrier_code, state, circuits]
+      properties:
+        carrier_account_id:
+          type: string
+          format: uuid
+        carrier_code:
+          type: string
+        state:
+          $ref: '#/components/schemas/CarrierCircuitState'
+        circuits:
+          type: array
+          items:
+            $ref: '#/components/schemas/CarrierCircuit'
+    CarrierCircuitListResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/CarrierAccountCircuits'
+        meta:
+          type: object
+          required: [correlation_id, page, page_size]
+          properties:
+            correlation_id:
+              type: string
+            page:
+              type: integer
+              minimum: 1
+              maximum: 100000
+            page_size:
+              type: integer
+              minimum: 1
+              maximum: 200
     CarrierConnectionTestResponse:
       type: object
       required: [data, meta]
