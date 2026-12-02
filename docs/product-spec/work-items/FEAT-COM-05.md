@@ -7,17 +7,17 @@
 | Work Item ID | `FEAT-COM-05` |
 | Feature ID | `FEAT-COM-05` |
 | Status | `IN_PROGRESS` |
-| Assigned author | `CLAUDE` (A2). A1 was authored by Codex and repaired by Claude. |
+| Assigned author | `CLAUDE` (A2, B1). A1 was authored by Codex and repaired by Claude. |
 | Reviewer | Codex, independent exact-head review of A2. L4 requires human sign-off. |
 | Difficulty | `L4` |
 | Reuse Decision | `IN_REPO` |
 | Delivery order | 24 |
 | Dependencies | `TASK-FOUND-04`, `FEAT-AUTH-01`, `FEAT-AUTH-06`, `FEAT-RBAC-01`, `FEAT-RBAC-02`, `FEAT-ORG-01`, `FEAT-WH-01` |
-| Branch | `feat/feat-com-05-a2` |
-| Checkout | `.worktrees/com05b`, starting head and `origin/main` `80c3feec5d29d7a5ee3c6b49d0ffd29adbbff7ae` |
+| Branch | `feat/feat-com-05-b1-warehouse-export` |
+| Checkout | `.worktrees/com05-b1`, starting head and `origin/main` `ab248e6ec3ff53dfc3df1b7ef004d2d0a63c8556` |
 | Risk | HIGH. Tenant isolation, RBAC, audit and PII handling. |
-| Allowed paths | A2: `apps/api/src/exports/`, `apps/api/package.json`, `packages/contracts/src/`, `docs/product-spec/contracts/openapi.yaml`, this Work Item and its delivery register row. No schema, migration, lockfile or dependency change. |
-| Pull Request | A1 merged in #707 and replaced the API scope of #482. A2 is pending. Web UI work is tracked separately in #470. |
+| Allowed paths | A2: `apps/api/src/exports/`, `apps/api/package.json`, `packages/contracts/src/`, `docs/product-spec/contracts/openapi.yaml`, this Work Item and its delivery register row. B1: `apps/web/src/features/exports/`, `apps/web/src/app/settings/warehouses/page.tsx`, `apps/web/e2e/warehouse-export*`, `apps/web/playwright.interactions.config.ts`, this Work Item, its register row and `TRACEABILITY.md`. No schema, migration, lockfile or dependency change. |
+| Pull Request | A1 merged in #707 and replaced the API scope of #482. A2 merged in #732. B1 is pending; the earlier web draft #470 is closed. |
 
 ## Slice A (API)
 
@@ -33,7 +33,7 @@ Users with `iam:manage_users` can create an export with `POST /api/v1/exports`, 
 
 A1 validates role names against the user role enum before reserving a job or writing its audit.
 
-### A2 — scoped warehouse CSV exports (`IN_PROGRESS`)
+### A2 — scoped warehouse CSV exports (`MERGED`, #732)
 
 Users with `iam:shop_config` can create, inspect and download `{ "resource": "warehouses", "format": "csv" }` through the A1 routes, job, keyed replay, audit and download machinery. The request accepts `status` and `clamp` filters. This slice covers **AC-COM-05-05** for CSV and the shared AC-COM-05-01, 06, 07, 10 and 12 for the warehouse resource.
 
@@ -58,15 +58,30 @@ Users with `iam:shop_config` can create, inspect and download `{ "resource": "wa
 - **The public request type is the generated one (second review fix).** `CreateExportJobRequest` in `@shipde/contracts` is the generated POST body, so it rejects a warehouse `role` filter like the API does. The API keeps its own normalized `CreateExportJobDto`. The DTO rejects unknown top-level fields with `UNSUPPORTED_FIELD`, because a misplaced `status` would otherwise broaden the export. The filter passes a payload through only when `code`, `message` and `retryable` have the canonical types. All three operations declare 503. The row-limit check runs right after the tenant count, inside the snapshot, before any warehouse row is loaded.
 - **Third review fix: failures keep their declared status.** A non-HTTP failure during generation, such as a database read, is rethrown after the job is marked failed, so the filter answers 503 `SERVICE_UNAVAILABLE` with `retryable: true` instead of an undeclared 500. A lost lease answers the now-declared 408 `PROCESSING_TIMEOUT`, and a completed job with no stored file answers 410 `EXPORT_EXPIRED`. Explicit `filters: null` and `sync: null` return 400 `INVALID_TYPE`, because the request schema declares neither as nullable. `applyBodyParsers` registers the import-upload, draft and address readers before global JSON, so HTTP specs that use the helper get the production order.
 
+### B1 — warehouse export dialog (`IN_PROGRESS`)
+
+Users with `iam:shop_config` open "Xuất danh sách kho" on `/settings/warehouses` (SCR-WH-01). The dialog sends `POST /api/v1/exports` with `{ resource: "warehouses", format: "csv", sync: true }`, an optional `status` filter and the `clamp` choice. It shows the job's own row counts and metadata and downloads the CSV through `GET /api/v1/exports/{id}/download` with the session token. This slice covers **AC-COM-05-14** for warehouses: idle, loading, empty, validation, forbidden, partial, success and error.
+
+#### B1 decisions (Claude, 2026-12-02)
+
+- **D-B1-1 A frozen command per submission.** The body and a fresh v4 `Idempotency-Key` are frozen at submit. "Thử lại" after a network error, 408 or 5xx resends exactly that command, so a job the API already created is replayed, not duplicated. A changed form gets a new key. Rationale: BR-IDEM-02 replay is only safe with an unchanged body.
+- **D-B1-2 Only the newest answer counts, except 403.** Each request has a sequence number, and closing the dialog aborts it. A stale answer is dropped, but a stale 403 still locks the dialog. Loading disables the fieldset and the submit button, and Enter is ignored while pending.
+- **D-B1-3 Counts come from the job.** `succeeded_rows` is the exported count. Skipped `SCOPE_FORBIDDEN` row results are shown as outside the viewer's scope; other failed rows are counted separately. A `truncation_note` in the metadata shows the clamp note. Zero rows is the empty state and offers no download.
+- **D-B1-4 Server messages are never shown.** Only `error.code`, field names and `meta.correlation_id` are read from an error envelope. A download 403 `SCOPE_FORBIDDEN` explains that scopes changed and keeps the dialog usable. Any other 403 is the forbidden state.
+- **D-B1-5 The download never follows a server URL.** The client builds `/api/v1/exports/{id}/download` from the job id and saves the file under `file_name` only when it is a plain `.csv` name.
+- **D-B1-6 The button follows the API gate.** The page shows the export button only when the session holds `iam:shop_config`. The dialog still handles a live 403.
+- **D-B1-7 Evidence is a stubbed interaction suite.** The suite bundles the real dialog and answers `/api/v1/exports` with `page.route`, like the address picker. No unit test file is added, so `apps/web/package.json` is unchanged.
+
 ### Later PRs
 
 | Slice | Scope | Acceptance IDs |
 | --- | --- | --- |
-| A2 (`IN_PROGRESS`) | Warehouse CSV with warehouse row scopes and authorized download | AC-COM-05-05 and shared 01, 06, 07, 10, 12 |
+| A2 (`MERGED`, #732) | Warehouse CSV with warehouse row scopes and authorized download | AC-COM-05-05 and shared 01, 06, 07, 10, 12 |
 | X1 (blocked on dependency approval) | XLSX for users and warehouses with Data and Metadata sheets | AC-COM-05-03 and shared 01, 08, 13 |
 | A3 | Ledger PDF with financial scopes and reconciliation data | AC-COM-05-04 and shared 01, 06–12 |
 | A4 | Audit-log exports, remaining resource/format combinations, collection history and queued generation under ADR-004 | Shared AC-COM-05-01, 06–12 |
-| B | Export modal and export history page | AC-COM-05-14, 15 |
+| B1 (`IN_PROGRESS`) | Warehouse export dialog on the warehouse settings page | AC-COM-05-14 for warehouses |
+| B2 | User export dialog, and the export history page once A4 adds collection history | AC-COM-05-14 for users, AC-COM-05-15 |
 
 ## WHERE (key files)
 
@@ -106,6 +121,17 @@ Before the A2 source edits, `warehouse-export.unit.spec.ts` and the updated `exp
 ```sh
 pnpm exec tsx --tsconfig tsconfig.json --test src/exports/warehouse-export.unit.spec.ts
 pnpm exec tsx --tsconfig tsconfig.json --test src/exports/warehouse-export.supertest.spec.ts
+```
+
+### B1 RED and GREEN
+
+`pnpm --filter @shipde/web test:interactions --workers=1` runs 12 warehouse-export tests. Four causal REDs each failed exactly one test and were reverted: removing the stale-403 lock (forbidden test), rebuilding the retry command from the edited form (503 retry test), dropping the pending guard (loading test) and ignoring `SCOPE_FORBIDDEN` skips (partial test).
+
+```sh
+pnpm --filter @shipde/web test:interactions --workers=1
+pnpm --filter @shipde/web typecheck
+pnpm --filter @shipde/web lint
+pnpm lint:style-money
 ```
 
 ## Verification commands
@@ -166,7 +192,7 @@ Authorized operators can download a file of their tenant's users, or of the ware
 | `AC-COM-05-11` | DTO rejects non-string types on string fields | 400 `VALIDATION_ERROR` with `INVALID_TYPE` (never 500) | DTO type safety test (Slice A) |
 | `AC-COM-05-12` | Audit log recorded for export creation and download | `audit_logs` contains `EXPORT_REQUESTED` and `EXPORT_DOWNLOADED` with masked PII | Audit log test (Slice A) |
 | `AC-COM-05-13` | Actor with `pii:unmask` receives unmasked identifiers | Phone and email in export appear in plaintext | PII privilege test (Slice A) |
-| `AC-COM-05-14` | Web UI ExportModal state coverage | All 8 required AGENTS.md states (idle, loading, empty, validation, forbidden, partial, success, error) rendered and verified | `exports-page-states.test.ts` (Slice B — PR #470) |
-| `AC-COM-05-15` | Web UI ExportsSettingsPage history and triggers | History table renders with status badges, resource filter toolbar, and launch button | `exports-page-states.test.ts` (Slice B — PR #470) |
+| `AC-COM-05-14` | Web UI ExportModal state coverage | All 8 required AGENTS.md states (idle, loading, empty, validation, forbidden, partial, success, error) rendered and verified | `apps/web/e2e/warehouse-export.interactions.spec.ts` (B1, warehouses); users in B2 |
+| `AC-COM-05-15` | Web UI ExportsSettingsPage history and triggers | History table renders with status badges, resource filter toolbar, and launch button | Slice B2, after A4 collection history |
 | `AC-COM-05-16` | Repeat the validated request with the same merchant and key | Return the stored job with no additional job, file or audit. Another merchant can use the same key independently. | Keyed replay unit test (A1) |
 | `AC-COM-05-17` | Reuse a merchant's key for a different validated request | 409 `IDEMPOTENCY_CONFLICT`; stored job, file and audit are untouched | Key conflict unit test (A1) |
