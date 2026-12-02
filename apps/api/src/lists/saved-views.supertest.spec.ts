@@ -200,6 +200,9 @@ test('AC-COM-02-08 only the owner applies and deletes; others get 404 and change
     const missing = await get(intruder, `/${randomUUID()}`);
     assert.deepEqual(missing.body.error, read.body.error);
     denied(await get(intruder, '/not-a-uuid'), 404, 'RESOURCE_NOT_FOUND');
+    const undecodable = await get(intruder, '/%FF');
+    denied(undecodable, 404, 'RESOURCE_NOT_FOUND');
+    assert.doesNotMatch(undecodable.text, /%FF|decode/i);
     denied(await del(intruder, `/${id}`), 404, 'RESOURCE_NOT_FOUND');
     const theirs = await get(intruder);
     assert.equal(theirs.status, 200);

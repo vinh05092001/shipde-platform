@@ -13,6 +13,7 @@ import {
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { normalizeCorrelationId } from '@shipde/config';
+import { CanonicalApiException } from '../auth/auth.service';
 import { RbacSeedGuard } from '../rbac/rbac.guard';
 import { RbacService } from '../rbac/rbac.service';
 import { SessionGuard } from '../session/session.guard';
@@ -52,10 +53,27 @@ export class SavedViewsController {
     return { list, correlation_id: normalizeCorrelationId(req.correlationId) };
   }
 
+  /**
+   * D12: the session itself must be bound to the actor's shop. `resolveActorFromSession` returns the
+   * user's CURRENT shop and skips the comparison when the session has none, so a shopless session
+   * (e.g. a platform session issued before the user joined a shop) is refused here, before any read.
+   */
+  private async actor(req: ShopSession) {
+    const actor = await this.rbac.resolveActorFromSession(req);
+    if (!req.merchantId || req.merchantId !== actor.merchantId) {
+      throw new CanonicalApiException(
+        403,
+        'FORBIDDEN',
+        'Cần phiên làm việc của người dùng cửa hàng'
+      );
+    }
+    return actor;
+  }
+
   @Get()
   async list(@Req() req: ShopSession, @Res() res: Response, @Param('listKey') listKey: string) {
     const { list, correlation_id } = this.context(req, listKey);
-    const actor = await this.rbac.resolveActorFromSession(req);
+    const actor = await this.actor(req);
     send(res, 200, { data: await this.views.list(actor, list), meta: { correlation_id } });
   }
 
@@ -67,7 +85,7 @@ export class SavedViewsController {
     @Body() body: unknown
   ) {
     const { list, correlation_id } = this.context(req, listKey);
-    const actor = await this.rbac.resolveActorFromSession(req);
+    const actor = await this.actor(req);
     const data = await this.views.create(actor, list, body, correlation_id);
     send(res, 201, { data, meta: { correlation_id } });
   }
@@ -80,7 +98,7 @@ export class SavedViewsController {
     @Param('viewId') viewId: string
   ) {
     const { list, correlation_id } = this.context(req, listKey);
-    const actor = await this.rbac.resolveActorFromSession(req);
+    const actor = await this.actor(req);
     send(res, 200, { data: await this.views.apply(actor, list, viewId), meta: { correlation_id } });
   }
 
@@ -92,7 +110,7 @@ export class SavedViewsController {
     @Param('viewId') viewId: string
   ) {
     const { list, correlation_id } = this.context(req, listKey);
-    const actor = await this.rbac.resolveActorFromSession(req);
+    const actor = await this.actor(req);
     await this.views.remove(actor, list, viewId, correlation_id);
     send(res, 204);
   }

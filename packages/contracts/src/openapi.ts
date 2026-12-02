@@ -2240,7 +2240,7 @@ export interface components {
       meta: components['schemas']['Meta'];
     };
     SavedListViewCreate: {
-      /** @description NFC-normalised; no leading or trailing whitespace and no control characters. */
+      /** @description Normalised to NFC before it is checked and stored. The NFC form holds 1-80 Unicode code points, with no leading or trailing whitespace, control characters or lone surrogates. The wire bound is 320 code points because one NFC code point decomposes into at most 4 (for example U+1F82), so a decomposed name of 80 NFC characters is still accepted. A longer NFC form returns 400 VALIDATION_ERROR on field name. */
       name: string;
       /** @description List parameters as the list route takes them (warehouses - page, limit, sort, status). */
       query: {
@@ -2262,7 +2262,19 @@ export interface components {
       /** Format: date-time */
       created_at: string;
     };
-    SavedListViewApplied: components['schemas']['SavedListView'] & {
+    /** @description A saved view re-validated for apply; the SavedListView fields plus query_string, in one closed object. */
+    SavedListViewApplied: {
+      /** Format: uuid */
+      id: string;
+      /** @enum {string} */
+      list_key: 'warehouses';
+      name: string;
+      query: {
+        [key: string]: string;
+      };
+      columns: string[];
+      /** Format: date-time */
+      created_at: string;
       /** @description URL-encoded parameters in canonical order, ready for the list route. */
       query_string: string;
     };

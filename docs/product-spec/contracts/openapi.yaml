@@ -3856,7 +3856,16 @@ components:
       additionalProperties: false
       required: [name, query, columns]
       properties:
-        name: { type: string, minLength: 1, maxLength: 80, description: 'NFC-normalised; no leading or trailing whitespace and no control characters.' }
+        name:
+          type: string
+          minLength: 1
+          maxLength: 320
+          description: >-
+            Normalised to NFC before it is checked and stored. The NFC form holds 1-80 Unicode code
+            points, with no leading or trailing whitespace, control characters or lone surrogates.
+            The wire bound is 320 code points because one NFC code point decomposes into at most 4
+            (for example U+1F82), so a decomposed name of 80 NFC characters is still accepted.
+            A longer NFC form returns 400 VALIDATION_ERROR on field name.
         query:
           type: object
           description: List parameters as the list route takes them (warehouses - page, limit, sort, status).
@@ -3884,12 +3893,22 @@ components:
           items: { type: string }
         created_at: { type: string, format: date-time }
     SavedListViewApplied:
-      allOf:
-        - { $ref: '#/components/schemas/SavedListView' }
-        - type: object
-          required: [query_string]
-          properties:
-            query_string: { type: string, description: 'URL-encoded parameters in canonical order, ready for the list route.' }
+      description: A saved view re-validated for apply; the SavedListView fields plus query_string, in one closed object.
+      type: object
+      additionalProperties: false
+      required: [id, list_key, name, query, columns, created_at, query_string]
+      properties:
+        id: { type: string, format: uuid }
+        list_key: { type: string, enum: [warehouses] }
+        name: { type: string }
+        query:
+          type: object
+          additionalProperties: { type: string }
+        columns:
+          type: array
+          items: { type: string }
+        created_at: { type: string, format: date-time }
+        query_string: { type: string, description: 'URL-encoded parameters in canonical order, ready for the list route.' }
     SavedListViewResponse:
       type: object
       required: [data, meta]

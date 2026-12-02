@@ -5,6 +5,7 @@ import { registerClaimPolicyBodyParser } from './claim-policies/claim-policy-bod
 import { registerDraftBodyParser } from './drafts/drafts-body-parser';
 import { registerImportUploadParser } from './imports/import-body-parser';
 import { registerSavedViewBodyParser } from './lists/saved-view-body-parser';
+import { registerSavedViewPathGuard } from './lists/saved-view-path-guard';
 
 /**
  * Production body-parser order, shared by main.ts and HTTP specs: every route-scoped reader first
@@ -12,13 +13,15 @@ import { registerSavedViewBodyParser } from './lists/saved-view-body-parser';
  * list view create FEAT-COM-02),
  * each answering malformed or oversized JSON with its canonical envelope, then the global JSON
  * parser. Nest's 100 KB default would answer 413 before the attachment size check (FEAT-COM-06).
- * An unset import limit falls back to the import reader's default.
+ * An unset import limit falls back to the import reader's default. The saved view path guard runs
+ * first, so an undecodable list key or view id reaches the saved view routes as an unknown value.
  */
 export function applyBodyParsers(
   app: NestExpressApplication,
   maxAttachmentBytes: number,
   maxImportFileBytes?: number
 ): void {
+  registerSavedViewPathGuard(app);
   registerImportUploadParser(app, {
     MAX_IMPORT_FILE_SIZE_BYTES: maxImportFileBytes ?? 10 * 1024 * 1024,
   });
