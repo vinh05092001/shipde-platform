@@ -1,294 +1,171 @@
 'use client';
 
 import React, { useId, useRef, useState } from 'react';
-import { Download, Upload } from 'lucide-react';
-import {
-  downloadBranchTemplate,
-  isImportRequestError,
-  toImportRequestError,
-  triggerCsvDownload,
-  uploadBranchImport,
-} from './api';
+import { Upload } from 'lucide-react';
+import { asImportRequestError, uploadBranchImport, type StatusListener } from './api';
 import {
   arrayBufferToBase64,
-  canRetryUploadError,
   createFrozenUploadCommand,
-  mapRequestErrorMessage,
-  mapUploadErrorMessage,
   newIdempotencyKey,
+  settlesUpload,
+  uploadErrorMessage,
+  uploadMemory,
   validateSelectedCsvFile,
   type FrozenUploadCommand,
   type ImportRequestError,
-  type SafeImportDetail,
+  type ImportResult,
 } from './import-state';
-import { ErrorNotice, FOCUS_RING } from './ImportFeedback';
-
-export interface ImportUploadFormProps {
-  forbidden: boolean;
-  unauthorized: boolean;
-  onUploaded: (detail: SafeImportDetail, mode: 'created' | 'duplicate') => void;
-  onForbidden: (error: ImportRequestError) => void;
-  onUnauthorized: (error: ImportRequestError) => void;
-  fileInputRef?: React.RefObject<HTMLInputElement | null>;
-}
+import { FOCUS_RING, Notice } from './ImportFeedback';
+import { ImportResultSummary } from './ImportResultSummary';
 
 export function ImportUploadForm({
-  forbidden,
-  unauthorized,
-  onUploaded,
-  onForbidden,
-  onUnauthorized,
-  fileInputRef,
-}: ImportUploadFormProps) {
+  locked,
+  onStatus,
+  onAuthError,
+}: {
+  locked: boolean;
+  onStatus: StatusListener;
+  /** Returns true when the error is a 401/403 the screen now shows instead. */
+  onAuthError: (error: ImportRequestError) => boolean;
+}) {
   const inputId = useId();
-  const internalInputRef = useRef<HTMLInputElement | null>(null);
-  const inFlightRef = useRef(false);
-  const fileReadSeqRef = useRef(0);
-
-  const [frozenCommand, setFrozenCommand] = useState<FrozenUploadCommand | null>(null);
-  const [readingFile, setReadingFile] = useState(false);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const readSeqRef = useRef(0);
+  const [command, setCommand] = useState<FrozenUploadCommand | null>(() => uploadMemory.command);
+  const [reading, setReading] = useState(false);
   const [clientError, setClientError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
-  const [uploadStatus, setUploadStatus] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<ImportRequestError | null>(null);
+  const [outcome, setOutcome] = useState<{ result: ImportResult; duplicate: boolean } | null>(null);
+  const busy = uploading || reading;
 
-  const [downloadingTemplate, setDownloadingTemplate] = useState(false);
-  const [templateStatus, setTemplateStatus] = useState<string | null>(null);
-  const [templateError, setTemplateError] = useState<ImportRequestError | null>(null);
-
-  const locked = forbidden || unauthorized;
-
-  const setMergedInputRef = (element: HTMLInputElement | null) => {
-    internalInputRef.current = element;
-    if (fileInputRef) fileInputRef.current = element;
-  };
-
-  const resetSelection = () => {
-    setFrozenCommand(null);
-    if (internalInputRef.current) internalInputRef.current.value = '';
-  };
-
-  const handleAuthError = (problem: ImportRequestError): boolean => {
-    if (problem.status === 403) {
-      onForbidden(problem);
-      return true;
-    }
-    if (problem.status === 401) {
-      onUnauthorized(problem);
-      return true;
-    }
-    return false;
-  };
-
-  const handleDownloadTemplate = async () => {
-    if (downloadingTemplate || locked) return;
-    setDownloadingTemplate(true);
-    setTemplateStatus(null);
-    setTemplateError(null);
-    try {
-      const { blob, fileName } = await downloadBranchTemplate();
-      triggerCsvDownload(blob, fileName);
-      setTemplateStatus(`Đã tải tệp mẫu ${fileName}.`);
-    } catch (error) {
-      const problem = isImportRequestError(error) ? error : toImportRequestError(undefined, null);
-      if (!handleAuthError(problem)) setTemplateError(problem);
-    } finally {
-      setDownloadingTemplate(false);
-    }
+  const keepCommand = (next: FrozenUploadCommand | null, clearInput = next === null) => {
+    uploadMemory.command = next;
+    setCommand(next);
+    if (clearInput && inputRef.current) inputRef.current.value = '';
   };
 
   const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
-    if (uploading || locked) return;
-    const file = event.target.files?.[0] ?? null;
-    const readSeq = ++fileReadSeqRef.current;
+    if (uploadMemory.inFlight || locked) return;
+    const file = event.target.files?.[0];
+    if (!file) return; // A cancelled chooser keeps the current (possibly unsettled) command.
+    const seq = ++readSeqRef.current;
     setClientError(null);
     setUploadError(null);
-    setUploadStatus(null);
-
-    if (!file) {
-      setFrozenCommand(null);
-      setReadingFile(false);
+    setOutcome(null);
+    keepCommand(null, false);
+    const invalid = validateSelectedCsvFile(file);
+    if (invalid) {
+      setClientError(invalid);
       return;
     }
-    const validationMessage = validateSelectedCsvFile(file);
-    if (validationMessage) {
-      setFrozenCommand(null);
-      setReadingFile(false);
-      setClientError(validationMessage);
-      return;
-    }
-
-    setReadingFile(true);
-    setFrozenCommand(null);
+    setReading(true);
     try {
-      const buffer = await file.arrayBuffer();
-      if (readSeq !== fileReadSeqRef.current) return;
-      const base64 = arrayBufferToBase64(buffer);
-      setFrozenCommand(createFrozenUploadCommand(file.name, base64, newIdempotencyKey()));
+      const base64 = arrayBufferToBase64(await file.arrayBuffer());
+      if (seq !== readSeqRef.current) return;
+      keepCommand(createFrozenUploadCommand(file.name, base64, newIdempotencyKey()));
     } catch {
-      if (readSeq === fileReadSeqRef.current) {
-        setClientError('Không thể đọc tệp CSV đã chọn. Hãy chọn lại tệp từ máy tính.');
-      }
+      if (seq === readSeqRef.current)
+        setClientError('Không thể đọc tệp CSV đã chọn. Hãy chọn lại.');
     } finally {
-      if (readSeq === fileReadSeqRef.current) setReadingFile(false);
+      if (seq === readSeqRef.current) setReading(false);
     }
   };
 
-  const executeUpload = async (command: FrozenUploadCommand) => {
-    if (inFlightRef.current || uploading || locked) return;
-    inFlightRef.current = true;
+  const submit = async (frozen: FrozenUploadCommand) => {
+    if (uploadMemory.inFlight || locked) return;
+    uploadMemory.inFlight = true;
     setUploading(true);
     setUploadError(null);
-    setUploadStatus(null);
-    setClientError(null);
     try {
-      const result = await uploadBranchImport(command);
-      const mode = result.status === 200 ? 'duplicate' : 'created';
-      setUploadStatus(
-        mode === 'duplicate'
-          ? 'File này đã được tải lên trước đó. Đã mở chi tiết phiên bản hiện có.'
-          : 'Đã tiếp nhận tệp CSV chi nhánh và bắt đầu kiểm tra.'
-      );
-      resetSelection();
-      onUploaded(result.detail, mode);
+      const { duplicate, result } = await uploadBranchImport(frozen, onStatus);
+      keepCommand(null);
+      setOutcome({ result, duplicate });
     } catch (error) {
-      const problem = isImportRequestError(error) ? error : toImportRequestError(undefined, null);
-      if (handleAuthError(problem)) return;
-      if (!canRetryUploadError(problem)) resetSelection();
-      setUploadError(problem);
+      const problem = asImportRequestError(error);
+      if (settlesUpload(problem)) keepCommand(null);
+      if (!onAuthError(problem)) setUploadError(problem);
     } finally {
-      inFlightRef.current = false;
+      uploadMemory.inFlight = false;
       setUploading(false);
     }
   };
 
   const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (uploading || readingFile || locked || !frozenCommand) return;
-    void executeUpload(frozenCommand);
+    if (!busy && !locked && command) void submit(command);
   };
 
   return (
-    <section
-      aria-labelledby="import-upload-heading"
-      className="space-y-4 border-b border-[var(--border-subtle)] pb-6"
-    >
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h2
-            id="import-upload-heading"
-            className="text-base font-semibold text-[var(--text-primary)]"
-          >
-            Tải tệp mẫu và nhập danh sách chi nhánh (CSV)
-          </h2>
-          <p className="text-sm text-[var(--text-secondary)]">
-            Chỉ hỗ trợ mẫu chi nhánh (<span className="font-mono">branches</span>) với tệp định dạng{' '}
-            <span className="font-mono">.csv</span>.
-          </p>
-        </div>
-        <button
-          type="button"
-          data-testid="download-template-button"
-          className={`btn-secondary ${FOCUS_RING}`}
-          disabled={downloadingTemplate || locked}
-          onClick={() => void handleDownloadTemplate()}
-        >
-          <Download aria-hidden="true" className="h-4 w-4" />
-          <span>{downloadingTemplate ? 'Đang tải mẫu…' : 'Tải tệp mẫu chi nhánh (.csv)'}</span>
-        </button>
+    <section aria-labelledby="import-upload-heading" className="space-y-4">
+      <div>
+        <h2 id="import-upload-heading" className="text-base font-semibold">
+          Tải lên danh sách chi nhánh (CSV)
+        </h2>
+        <p className="text-sm text-[var(--text-secondary)]">
+          Chỉ hỗ trợ mẫu chi nhánh (<span className="font-mono">branches</span>) với tệp{' '}
+          <span className="font-mono">.csv</span>. Tải lên chỉ kiểm tra dữ liệu, chưa thay đổi chi
+          nhánh nào.
+        </p>
       </div>
-
-      <div aria-live="polite" className="space-y-2">
-        {templateStatus && (
-          <p
-            role="status"
-            data-testid="template-download-status"
-            className="text-sm text-[var(--status-ok-text)]"
-          >
-            {templateStatus}
-          </p>
-        )}
-        {templateError && !locked && (
-          <ErrorNotice
-            testId="template-download-error"
-            message={mapRequestErrorMessage(templateError, 'template')}
-            correlationId={templateError.correlationId}
-            onRetry={() => void handleDownloadTemplate()}
-          />
-        )}
-      </div>
-
       <form
         onSubmit={handleSubmit}
         onKeyDown={(event) => {
-          if (event.key === 'Enter' && (uploading || readingFile || locked)) event.preventDefault();
+          if (event.key === 'Enter' && (busy || locked)) event.preventDefault();
         }}
-        className="space-y-4"
+        className="flex flex-col gap-3 sm:flex-row sm:items-end"
       >
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-          <div className="min-w-0 flex-1 space-y-1">
-            <label
-              htmlFor={inputId}
-              className="block text-sm font-medium text-[var(--text-primary)]"
-            >
-              Chọn tệp CSV chi nhánh
-            </label>
-            <input
-              id={inputId}
-              ref={setMergedInputRef}
-              type="file"
-              accept=".csv,text/csv"
-              disabled={uploading || locked}
-              onChange={(event) => void handleFileChange(event)}
-              className="modern-input min-h-10 cursor-pointer file:mr-3 file:rounded-md file:border file:border-[var(--border-subtle)] file:bg-[var(--bg-subtle)] file:px-3 file:py-1 file:text-sm file:font-medium file:text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-60"
-            />
-          </div>
-          <button
-            type="submit"
-            data-testid="upload-submit-button"
-            className={`btn-primary shrink-0 ${FOCUS_RING}`}
-            disabled={uploading || readingFile || !frozenCommand || locked}
-          >
-            <Upload aria-hidden="true" className="h-4 w-4" />
-            <span>
-              {uploading ? 'Đang tải lên…' : readingFile ? 'Đang đọc tệp…' : 'Tải lên kiểm tra'}
-            </span>
-          </button>
+        <div className="min-w-0 flex-1 space-y-1">
+          <label htmlFor={inputId} className="block text-sm font-medium">
+            Chọn tệp CSV chi nhánh
+          </label>
+          <input
+            id={inputId}
+            ref={inputRef}
+            type="file"
+            accept=".csv,text/csv"
+            disabled={uploading || locked}
+            onChange={(event) => void handleFileChange(event)}
+            className="modern-input min-h-10 cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
+          />
         </div>
-
-        <div aria-live="polite" className="space-y-2">
-          {clientError && (
-            <p
-              role="alert"
-              data-testid="upload-client-error"
-              className="text-sm text-[var(--status-risk-text)]"
-            >
-              {clientError}
-            </p>
-          )}
-          {uploadStatus && (
-            <p
-              role="status"
-              data-testid="upload-status"
-              className="text-sm text-[var(--status-ok-text)]"
-            >
-              {uploadStatus}
-            </p>
-          )}
-          {uploadError && !locked && (
-            <ErrorNotice
-              testId="upload-error"
-              message={mapUploadErrorMessage(uploadError)}
-              correlationId={uploadError.correlationId}
-              onRetry={
-                canRetryUploadError(uploadError) && frozenCommand
-                  ? () => void executeUpload(frozenCommand)
-                  : undefined
-              }
-            />
-          )}
-        </div>
+        <button
+          type="submit"
+          data-testid="upload-submit-button"
+          className={`btn-primary shrink-0 ${FOCUS_RING}`}
+          disabled={busy || locked || !command}
+        >
+          <Upload aria-hidden="true" className="h-4 w-4" />
+          <span>
+            {uploading ? 'Đang tải lên…' : reading ? 'Đang đọc tệp…' : 'Tải lên kiểm tra'}
+          </span>
+        </button>
       </form>
+      <div aria-live="polite" className="space-y-2">
+        {command && (
+          <p data-testid="upload-selected" className="text-sm text-[var(--text-secondary)]">
+            Tệp sẵn sàng gửi: <span className="font-mono">{command.body.file_name}</span>
+          </p>
+        )}
+        {clientError && (
+          <p role="alert" data-testid="upload-client-error" className="text-sm">
+            {clientError}
+          </p>
+        )}
+        {uploadError && !locked && (
+          <Notice
+            testId="upload-error"
+            title={uploadErrorMessage(uploadError)}
+            correlationId={uploadError.correlationId}
+            onRetry={
+              !settlesUpload(uploadError) && command && !busy
+                ? () => void submit(command)
+                : undefined
+            }
+          />
+        )}
+      </div>
+      {outcome && !locked && <ImportResultSummary {...outcome} />}
     </section>
   );
 }

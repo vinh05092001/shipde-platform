@@ -2,16 +2,14 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
-import type { ImportRow, ImportSummary } from '@shipde/contracts';
+import type { ImportSummary } from '@shipde/contracts';
 
-// Shared harness for FEAT-COM-04 Slice B1 (AC-COM-04-10a..10e): real esbuild-bundled
-// ImportsScreen against stubbed /api/v1/imports* responses. Fails on page errors,
+// Harness for FEAT-COM-04 Slice B1a (AC-COM-04-10c): real esbuild-bundled
+// ImportsScreen against stubbed /api/v1/imports/upload responses. Fails on page errors,
 // console errors, foreign/failed requests, and undeclared HTTP 4xx/5xx responses.
 export const ORIGIN = 'http://imports.test';
 export const API_PREFIX = `${ORIGIN}/api/v1/imports`;
-export const FULL_HASH = 'a1b2c3d4e5f60718293a4b5c6d7e8f90123456789abcdef0123456789abcdef0';
-export const SECRET_RAW_PHONE = '0909888777';
-export const SECRET_RAW_ADDRESS = '123 Duong Bi Mat Quan 1';
+const FULL_HASH = 'a1b2c3d4e5f60718293a4b5c6d7e8f90123456789abcdef0123456789abcdef0';
 
 export function makeSummary(overrides: Partial<ImportSummary> = {}): ImportSummary {
   return {
@@ -34,28 +32,6 @@ export function makeSummary(overrides: Partial<ImportSummary> = {}): ImportSumma
   };
 }
 
-export function makeRow(overrides: Partial<ImportRow> = {}): ImportRow {
-  return {
-    id: '33333333-3333-4333-8333-333333333333',
-    import_id: '11111111-1111-4111-8111-111111111111',
-    row_number: 1,
-    raw_data: { contact_phone: SECRET_RAW_PHONE, address_line: SECRET_RAW_ADDRESS },
-    normalized_data: { contact_phone: SECRET_RAW_PHONE, address_line: SECRET_RAW_ADDRESS },
-    status: 'ERROR',
-    scope_identifier: 'BR-HN-01',
-    issues: [
-      {
-        field: 'branch_code',
-        code: 'INVALID_BRANCH_CODE',
-        severity: 'BLOCKING',
-        message: 'Mã chi nhánh không đúng định dạng cho phép',
-      },
-    ],
-    created_at: '2026-12-02T09:31:00.000Z',
-    ...overrides,
-  };
-}
-
 export const errorEnvelope = (
   status: number,
   code: string,
@@ -70,19 +46,6 @@ export const errorEnvelope = (
       ...extra,
     },
     meta: { correlation_id: correlationId },
-  },
-});
-
-export const listEnvelope = (
-  items: ImportSummary[],
-  total = items.length,
-  correlationId = 'corr-list'
-) => ({
-  status: 200,
-  json: {
-    success: true,
-    data: items,
-    meta: { correlation_id: correlationId, total },
   },
 });
 
@@ -105,21 +68,6 @@ export const detailEnvelope = (
   },
 });
 
-export const rowsEnvelope = (
-  rows: ImportRow[],
-  total = rows.length,
-  page = 1,
-  limit = 50,
-  correlationId = 'corr-rows'
-) => ({
-  status: 200,
-  json: {
-    success: true,
-    data: rows,
-    meta: { correlation_id: correlationId, total, page, limit },
-  },
-});
-
 let bundleScript: string | null = null;
 let tokenCss: string | null = null;
 
@@ -136,8 +84,14 @@ async function ensureBundle(): Promise<{ bundleScript: string; tokenCss: string 
       contents: `import React from 'react';
         import { createRoot } from 'react-dom/client';
         import { ImportsScreen } from './src/features/imports';
-        const root = createRoot(document.getElementById('root'));
-        root.render(<ImportsScreen />);`,
+        let root = createRoot(document.getElementById('root'));
+        root.render(<ImportsScreen />);
+        // Simulates AppShell remounting the page (same module instance, fresh React tree).
+        window.__remountImports = () => {
+          root.unmount();
+          root = createRoot(document.getElementById('root'));
+          root.render(<ImportsScreen />);
+        };`,
       resolveDir: resolve(process.cwd()),
       loader: 'tsx',
     },
@@ -171,15 +125,7 @@ export function allowStatuses(page: Page, ...statuses: number[]): void {
 export async function mountScreen(page: Page, token = 'test-token'): Promise<void> {
   const { bundleScript: script } = await ensureBundle();
   await page.goto(`${ORIGIN}/`);
-  await page.evaluate((t) => {
-    localStorage.setItem('shipde_token', t);
-    const origRevoke = URL.revokeObjectURL.bind(URL);
-    (window as unknown as { __revokedUrls: string[] }).__revokedUrls = [];
-    URL.revokeObjectURL = (url: string) => {
-      (window as unknown as { __revokedUrls: string[] }).__revokedUrls.push(url);
-      origRevoke(url);
-    };
-  }, token);
+  await page.evaluate((t) => localStorage.setItem('shipde_token', t), token);
   await page.addScriptTag({ content: script });
 }
 
@@ -201,7 +147,7 @@ export function registerImportsHarness(): void {
     });
     page.on('request', (req) => {
       const url = req.url();
-      if (!url.startsWith('blob:') && new URL(url).origin !== ORIGIN) {
+      if (new URL(url).origin !== ORIGIN) {
         tracker.problems.push(`foreign: ${url}`);
       }
     });
@@ -223,4 +169,10 @@ export function registerImportsHarness(): void {
   test.afterEach(async ({ page }) => {
     expect(trackers.get(page)?.problems).toEqual([]);
   });
+}
+
+export async function remountScreen(page: Page): Promise<void> {
+  await page.evaluate(() =>
+    (window as unknown as { __remountImports: () => void }).__remountImports()
+  );
 }

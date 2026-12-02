@@ -1,0 +1,69 @@
+'use client';
+
+import React from 'react';
+import { IMPORT_STATUS_META, type ImportResult } from './import-state';
+
+function outcomeNote(result: ImportResult): string {
+  switch (result.status) {
+    case 'UPLOADED':
+    case 'VALIDATING':
+      return 'Hệ thống đang kiểm tra từng dòng; lịch sử và chi tiết lượt nhập sẽ có ở bản phát hành sau.';
+    case 'BLOCKED':
+      return `Có ${result.error_rows} dòng lỗi chặn áp dụng. Sửa tệp rồi tải lên lại; chưa có chi nhánh nào thay đổi.`;
+    case 'STAGED':
+      return 'Tệp hợp lệ. Chức năng áp dụng sẽ có ở bản phát hành sau; chưa có chi nhánh nào thay đổi.';
+    case 'FAILED':
+      return 'Xử lý tệp thất bại; chưa có chi nhánh nào thay đổi. Hãy tải lên lại tệp.';
+    default:
+      return 'Lượt nhập này không còn ở trạng thái chờ áp dụng.';
+  }
+}
+
+export function ImportResultSummary({
+  result,
+  duplicate,
+}: {
+  result: ImportResult;
+  duplicate: boolean;
+}) {
+  const meta = IMPORT_STATUS_META[result.status];
+  const counts: Array<[string, number]> = [
+    ['Tổng số dòng', result.total_rows],
+    ['Hợp lệ', result.valid_rows],
+    ['Lỗi chặn', result.error_rows],
+    ['Cảnh báo', result.warning_rows],
+  ];
+  return (
+    <section
+      aria-labelledby="import-result-heading"
+      data-testid="import-result"
+      className="space-y-3 border-t border-[var(--border-subtle)] pt-4"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h3 id="import-result-heading" className="text-sm font-semibold">
+          Kết quả kiểm tra: <span className="font-mono">{result.file_name}</span> (phiên bản{' '}
+          <span className="tabular-nums">{result.revision}</span>)
+        </h3>
+        <span data-testid="import-result-status" className={meta.badge}>
+          {meta.label}
+        </span>
+      </div>
+      <p role="status" data-testid="upload-status" className="text-sm text-[var(--text-secondary)]">
+        {duplicate
+          ? 'Tệp này đã được tải lên trước đó; đang hiển thị kết quả của lượt nhập hiện có.'
+          : 'Đã tiếp nhận tệp CSV chi nhánh.'}
+      </p>
+      <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {counts.map(([label, value]) => (
+          <div key={label} className="border-l border-[var(--border-subtle)] pl-3">
+            <dt className="text-xs text-[var(--text-muted)]">{label}</dt>
+            <dd className="text-base font-semibold tabular-nums">{value}</dd>
+          </div>
+        ))}
+      </dl>
+      <p data-testid="import-result-note" className="text-sm">
+        {outcomeNote(result)}
+      </p>
+    </section>
+  );
+}

@@ -1,280 +1,136 @@
-import type {
-  ImportDetailResponse,
-  ImportRow,
-  ImportRowIssue,
-  ImportSummary,
-  ListImportRowsResponse,
-  ListImportsResponse,
-} from '@shipde/contracts';
-import {
-  IMPORT_LIST_LIMIT,
-  IMPORT_ROWS_LIMIT,
-  type FrozenUploadCommand,
-  type ImportErrorField,
-  type ImportRequestError,
-  type RowStatusFilter,
-  type SafeImportDetail,
-  type SafeImportRow,
-} from './import-state';
+import { ImportStatus } from '@shipde/contracts';
+import type { FrozenUploadCommand, ImportRequestError, ImportResult } from './import-state';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
+const ERROR_CODE = /^[A-Z][A-Z0-9_]{0,63}$/;
+const CORRELATION_ID = /^[A-Za-z0-9._:-]{1,128}$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const IMPORT_STATUSES: readonly string[] = Object.values(ImportStatus);
 
-function buildAuthHeaders(extra: Record<string, string> = {}): Record<string, string> {
-  const headers: Record<string, string> = { ...extra };
-  const token = typeof window !== 'undefined' ? localStorage.getItem('shipde_token') : null;
-  if (token) headers.Authorization = `Bearer ${token}`;
-  return headers;
-}
+/** Called with the HTTP status as soon as the status line arrives, before any body read. */
+export type StatusListener = (status: number) => void;
 
-/** Keeps only safe error envelope fields (code, next_action, correlation_id, field/code pairs). */
+type Json = Record<string, unknown>;
+const isRecord = (value: unknown): value is Json =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+const isCount = (value: unknown): value is number =>
+  Number.isSafeInteger(value) && Number(value) >= 0;
+const isText = (value: unknown): value is string => typeof value === 'string' && value.length > 0;
+
+/** Keeps only a well-formed code, field codes and correlation id; drops all server text. */
 export function toImportRequestError(
   status: number | undefined,
   body: unknown,
   malformed = false
 ): ImportRequestError {
-  const env = (body && typeof body === 'object' ? body : {}) as {
-    error?: { code?: unknown; next_action?: unknown; fields?: unknown };
-    meta?: { correlation_id?: unknown };
-  };
-  const fields: ImportErrorField[] = [];
-  if (Array.isArray(env.error?.fields)) {
-    for (const item of env.error.fields as { field?: unknown; code?: unknown }[]) {
-      if (typeof item?.field === 'string' && typeof item?.code === 'string') {
-        fields.push({ field: item.field, code: item.code });
-      }
-    }
-  }
-  const corr = env.meta?.correlation_id;
-  return {
-    isImportRequestError: true,
+  const error = isRecord(body) && isRecord(body.error) ? body.error : {};
+  const meta = isRecord(body) && isRecord(body.meta) ? body.meta : {};
+  const fields = Array.isArray(error.fields) ? error.fields : [];
+  const code = (value: unknown) =>
+    typeof value === 'string' && ERROR_CODE.test(value) ? value : undefined;
+  const corr = meta.correlation_id;
+  return Object.freeze({
+    isImportRequestError: true as const,
     status,
-    code: typeof env.error?.code === 'string' ? env.error.code : undefined,
-    nextAction: typeof env.error?.next_action === 'string' ? env.error.next_action : undefined,
-    correlationId: typeof corr === 'string' && corr.trim().length > 0 ? corr.trim() : undefined,
-    fields,
+    code: code(error.code),
+    fieldCodes: fields.flatMap((f) => (isRecord(f) && code(f.code) ? [f.code as string] : [])),
+    correlationId: typeof corr === 'string' && CORRELATION_ID.test(corr) ? corr : undefined,
     malformed: malformed || undefined,
-  };
+  });
 }
 
-export function isImportRequestError(error: unknown): error is ImportRequestError {
-  return (
-    Boolean(error) &&
-    typeof error === 'object' &&
-    (error as { isImportRequestError?: unknown }).isImportRequestError === true
-  );
+/** Any thrown value as a safe ImportRequestError (unknown throws count as network failures). */
+export function asImportRequestError(value: unknown): ImportRequestError {
+  return isRecord(value) && value.isImportRequestError === true
+    ? (value as unknown as ImportRequestError)
+    : toImportRequestError(undefined, null);
 }
 
-async function readErrorResponse(res: Response): Promise<ImportRequestError> {
-  let body: unknown = null;
+async function request(path: string, init: RequestInit, onStatus: StatusListener) {
+  const headers = new Headers(init.headers);
+  const token = typeof window !== 'undefined' ? localStorage.getItem('shipde_token') : null;
+  if (token) headers.set('Authorization', `Bearer ${token}`);
+  let res: Response;
   try {
-    body = await res.json();
+    res = await fetch(`${API_BASE}${path}`, { ...init, headers, cache: 'no-store' });
   } catch {
-    body = null;
+    throw toImportRequestError(undefined, null);
   }
-  return toImportRequestError(res.status, body);
+  onStatus(res.status);
+  return res;
 }
 
-async function parseJsonOrThrowMalformed(res: Response): Promise<unknown> {
+async function readJson(res: Response): Promise<unknown> {
   try {
     return await res.json();
   } catch {
-    throw toImportRequestError(res.status, null, true);
+    return undefined;
   }
 }
 
-function isSummary(value: unknown): value is ImportSummary {
-  if (!value || typeof value !== 'object') return false;
-  const item = value as Record<string, unknown>;
-  return (
-    typeof item.id === 'string' &&
-    typeof item.file_name === 'string' &&
-    typeof item.status === 'string' &&
-    typeof item.revision === 'number'
-  );
-}
-
-function normalizeIssues(rawIssues: unknown): ImportRowIssue[] {
-  if (!Array.isArray(rawIssues)) return [];
-  const safe: ImportRowIssue[] = [];
-  for (const item of rawIssues as Record<string, unknown>[]) {
-    if (
-      item &&
-      typeof item === 'object' &&
-      typeof item.code === 'string' &&
-      typeof item.message === 'string' &&
-      (item.severity === 'BLOCKING' || item.severity === 'WARNING')
-    ) {
-      safe.push({
-        field: typeof item.field === 'string' ? item.field : null,
-        code: item.code,
-        message: item.message,
-        severity: item.severity,
-      });
-    }
-  }
-  return safe;
-}
-
-/** Strips raw_data and normalized_data at the API boundary so row PII never enters UI state. */
-function toSafeRow(row: ImportRow): SafeImportRow | null {
-  if (
-    !row ||
-    typeof row !== 'object' ||
-    typeof row.id !== 'string' ||
-    typeof row.import_id !== 'string' ||
-    typeof row.row_number !== 'number' ||
-    (row.status !== 'VALID' && row.status !== 'ERROR' && row.status !== 'WARNING')
-  ) {
-    return null;
-  }
-  return {
-    id: row.id,
-    import_id: row.import_id,
-    row_number: row.row_number,
-    status: row.status,
-    scope_identifier: typeof row.scope_identifier === 'string' ? row.scope_identifier : null,
-    issues: normalizeIssues(row.issues ?? row.issues_json),
-    created_at: typeof row.created_at === 'string' ? row.created_at : '',
-  };
-}
-
-function parseDetailPayload(res: Response, body: unknown): SafeImportDetail {
-  const data = (body as ImportDetailResponse | null)?.data;
-  if (
-    !data ||
-    !isSummary(data.import) ||
-    !Array.isArray(data.revisions) ||
-    !data.revisions.every(isSummary)
-  ) {
-    throw toImportRequestError(res.status, body, true);
-  }
-  return { import: data.import, revisions: data.revisions };
-}
-
-async function safeFetch(url: string, init: RequestInit): Promise<Response> {
-  try {
-    return await fetch(url, { ...init, cache: 'no-store' });
-  } catch (error) {
-    if (init.signal?.aborted) throw error;
-    throw toImportRequestError(undefined, null);
-  }
-}
-
-export async function listBranchImports(
-  params: { limit?: number; offset?: number } = {},
-  signal?: AbortSignal
-): Promise<{ items: ImportSummary[]; total: number }> {
-  const qs = new URLSearchParams({
-    template_type: 'branches',
-    limit: String(params.limit ?? IMPORT_LIST_LIMIT),
-    offset: String(params.offset ?? 0),
+/** Strict ImportSummary decoding: any off-contract field makes the whole answer an error. */
+export function decodeImportResult(value: unknown): ImportResult | null {
+  if (!isRecord(value)) return null;
+  const v = value;
+  const valid =
+    typeof v.id === 'string' &&
+    UUID.test(v.id) &&
+    typeof v.merchant_id === 'string' &&
+    UUID.test(v.merchant_id) &&
+    v.template_type === 'branches' &&
+    isText(v.file_name) &&
+    isCount(v.file_size) &&
+    isText(v.file_hash) &&
+    isText(v.mime_type) &&
+    typeof v.status === 'string' &&
+    IMPORT_STATUSES.includes(v.status) &&
+    isCount(v.revision) &&
+    v.revision >= 1 &&
+    [v.total_rows, v.valid_rows, v.error_rows, v.warning_rows].every(isCount) &&
+    isText(v.created_at) &&
+    isText(v.updated_at);
+  if (!valid) return null;
+  return Object.freeze({
+    file_name: v.file_name as string,
+    status: v.status as ImportStatus,
+    revision: v.revision as number,
+    total_rows: v.total_rows as number,
+    valid_rows: v.valid_rows as number,
+    error_rows: v.error_rows as number,
+    warning_rows: v.warning_rows as number,
   });
-  const res = await safeFetch(`${API_BASE}/api/v1/imports?${qs.toString()}`, {
-    method: 'GET',
-    headers: buildAuthHeaders(),
-    signal,
-  });
-  if (!res.ok) throw await readErrorResponse(res);
-  const body = await parseJsonOrThrowMalformed(res);
-  const env = body as ListImportsResponse | null;
-  if (
-    !env ||
-    !Array.isArray(env.data) ||
-    !env.data.every(isSummary) ||
-    typeof env.meta?.total !== 'number'
-  ) {
-    throw toImportRequestError(res.status, body, true);
-  }
-  return { items: env.data, total: env.meta.total };
 }
 
-export async function downloadBranchTemplate(
-  signal?: AbortSignal
-): Promise<{ blob: Blob; fileName: string }> {
-  const res = await safeFetch(`${API_BASE}/api/v1/imports/templates/branches?format=csv`, {
-    method: 'GET',
-    headers: buildAuthHeaders(),
-    signal,
-  });
-  if (res.status !== 200) throw await readErrorResponse(res);
-  try {
-    return { blob: await res.blob(), fileName: 'branches-template.csv' };
-  } catch {
-    throw toImportRequestError(res.status, null, true);
-  }
-}
-
-export function triggerCsvDownload(blob: Blob, fileName: string): void {
-  const objectUrl = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-  anchor.href = objectUrl;
-  anchor.download = fileName;
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  setTimeout(() => URL.revokeObjectURL(objectUrl), 0);
+/** ImportDetailResponse: { success: true, data: { import, mapping, preview_rows, revisions }, meta }. */
+function decodeDetail(status: number, body: unknown): ImportResult {
+  const data = isRecord(body) && body.success === true && isRecord(body.meta) ? body.data : null;
+  const result =
+    isRecord(data) &&
+    Array.isArray(data.mapping) &&
+    Array.isArray(data.preview_rows) &&
+    Array.isArray(data.revisions)
+      ? decodeImportResult(data.import)
+      : null;
+  if (!result) throw toImportRequestError(status, body, true);
+  return result;
 }
 
 export async function uploadBranchImport(
   command: FrozenUploadCommand,
-  signal?: AbortSignal
-): Promise<{ status: 200 | 202; detail: SafeImportDetail }> {
-  const res = await safeFetch(`${API_BASE}/api/v1/imports/upload`, {
-    method: 'POST',
-    headers: buildAuthHeaders({
-      'Content-Type': 'application/json',
-      'Idempotency-Key': command.idempotencyKey,
-    }),
-    body: JSON.stringify(command.body),
-    signal,
-  });
-  if (res.status !== 200 && res.status !== 202) throw await readErrorResponse(res);
-  const body = await parseJsonOrThrowMalformed(res);
-  return { status: res.status as 200 | 202, detail: parseDetailPayload(res, body) };
-}
-
-export async function getBranchImportDetail(
-  id: string,
-  signal?: AbortSignal
-): Promise<SafeImportDetail> {
-  const res = await safeFetch(`${API_BASE}/api/v1/imports/${encodeURIComponent(id)}`, {
-    method: 'GET',
-    headers: buildAuthHeaders(),
-    signal,
-  });
-  if (!res.ok) throw await readErrorResponse(res);
-  return parseDetailPayload(res, await parseJsonOrThrowMalformed(res));
-}
-
-export async function listBranchImportRows(
-  id: string,
-  params: { status?: RowStatusFilter; page?: number; limit?: number } = {},
-  signal?: AbortSignal
-): Promise<{ rows: SafeImportRow[]; total: number; page: number; limit: number }> {
-  const page = params.page ?? 1;
-  const limit = params.limit ?? IMPORT_ROWS_LIMIT;
-  const qs = new URLSearchParams({ page: String(page), limit: String(limit) });
-  if (params.status) qs.set('status', params.status);
-  const res = await safeFetch(
-    `${API_BASE}/api/v1/imports/${encodeURIComponent(id)}/rows?${qs.toString()}`,
-    { method: 'GET', headers: buildAuthHeaders(), signal }
+  onStatus: StatusListener
+): Promise<{ duplicate: boolean; result: ImportResult }> {
+  const res = await request(
+    '/api/v1/imports/upload',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Idempotency-Key': command.idempotencyKey },
+      body: JSON.stringify(command.body),
+    },
+    onStatus
   );
-  if (!res.ok) throw await readErrorResponse(res);
-  const body = await parseJsonOrThrowMalformed(res);
-  const env = body as ListImportRowsResponse | null;
-  if (!env || !Array.isArray(env.data) || typeof env.meta?.total !== 'number') {
-    throw toImportRequestError(res.status, body, true);
+  const body = await readJson(res);
+  if (res.status === 200 || res.status === 202) {
+    return { duplicate: res.status === 200, result: decodeDetail(res.status, body) };
   }
-  const rows: SafeImportRow[] = [];
-  for (const rawRow of env.data as ImportRow[]) {
-    const safeRow = toSafeRow(rawRow);
-    if (!safeRow) throw toImportRequestError(res.status, body, true);
-    rows.push(safeRow);
-  }
-  return {
-    rows,
-    total: env.meta.total,
-    page: typeof env.meta.page === 'number' ? env.meta.page : page,
-    limit: typeof env.meta.limit === 'number' ? env.meta.limit : limit,
-  };
+  throw toImportRequestError(res.status, body, res.ok);
 }
