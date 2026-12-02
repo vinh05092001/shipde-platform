@@ -1537,6 +1537,10 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /**
+     * List the shop's source orders inside the reader's scope (FEAT-SRC-01 A2)
+     * @description Requires order:view. Only orders of the session's shop inside the reader's warehouse and branch scope are listed, newest first (created_at, then id); scope applies before paging and an empty scope gives an empty page. Phones are masked unless the reader holds pii:unmask; the address line is never listed. Unknown, repeated or malformed parameters return 400 VALIDATION_ERROR without echoing values. Sent with Cache-Control private, no-store and no ETag.
+     */
     get: operations['listOrders'];
     put?: never;
     /**
@@ -2916,6 +2920,38 @@ export interface components {
       fee_payer: 'SHOP' | 'RECIPIENT' | 'OTHER' | null;
       note: string | null;
       created_by: string | null;
+      /** Format: date-time */
+      created_at: string;
+      pii_masked: boolean;
+    };
+    SourceOrderListResponse: {
+      data: components['schemas']['SourceOrderSummary'][];
+      meta: {
+        correlation_id: string;
+        page: number;
+        page_size: number;
+        /** @description True when a later page holds at least one more order. */
+        has_more: boolean;
+      };
+    };
+    SourceOrderSummary: {
+      /** Format: uuid */
+      id: string;
+      source_system: string;
+      source_order_code: string;
+      warehouse_id: string | null;
+      branch_id: string | null;
+      recipient: {
+        name: string;
+        /** @description Masked unless the reader holds pii:unmask. */
+        phone: string;
+      };
+      province: string;
+      district: string | null;
+      ward: string | null;
+      expected_cod_vnd: number;
+      /** @enum {string|null} */
+      fee_payer: 'SHOP' | 'RECIPIENT' | 'OTHER' | null;
       /** Format: date-time */
       created_at: string;
       pii_masked: boolean;
@@ -6548,8 +6584,19 @@ export interface operations {
   listOrders: {
     parameters: {
       query?: {
-        page?: components['parameters']['Page'];
+        /** @description Page number, at most 100000. */
+        page?: number;
         page_size?: components['parameters']['PageSize'];
+        /** @description Exact, case-sensitive order code. */
+        source_order_code?: string;
+        /** @description Exact phone; spaces, dots and dashes are ignored and the 0 and +84 forms of one number both match. */
+        recipient_phone?: string;
+        /** @description Case-insensitive part of the recipient name, 2 to 255 characters, without %, _ or backslash. */
+        recipient_name?: string;
+        /** @description First creation day (YYYY-MM-DD, Vietnam time UTC+07:00), inclusive. */
+        created_from?: string;
+        /** @description Last creation day (YYYY-MM-DD, Vietnam time UTC+07:00), inclusive; not before created_from. */
+        created_to?: string;
       };
       header?: never;
       path?: never;
@@ -6557,13 +6604,21 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description Paged source orders */
+      /** @description One page of source orders */
       200: {
         headers: {
+          'Cache-Control'?: 'private, no-store';
           [name: string]: unknown;
         };
-        content?: never;
+        content: {
+          'application/json': components['schemas']['SourceOrderListResponse'];
+        };
       };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   createOrder: {
