@@ -87,7 +87,7 @@ Persisting addresses, carrier identifiers (FEAT-ADR-02), serviceability, the ful
 
 | Slice | Deliverable and completion evidence |
 |---|---|
-| A1 — Normalization core and preview API (this PR) | Pure folding and matching over the seed, one guarded read-only endpoint, OpenAPI and generated types. About 380 production lines, every file under 300. AC-01 to AC-08. |
+| A1 — Normalization core and preview API (this PR) | Pure folding and matching over the seed, one guarded read-only endpoint, OpenAPI and generated types. About 430 hand-written TypeScript lines plus 72 OpenAPI lines and 99 generated, every file under 130. AC-01 to AC-08. |
 | A2 — Confirmed canonical address on save | Canonical code and reference-version columns for order recipient and warehouse addresses; refuse an unconfirmed ambiguous address. AC-09, AC-10. |
 | A3 — Reference dataset import | Versioned reference table, provenance-checked import of the pinned two-tier dataset (AI-TOOL-09), matcher reads the active version instead of the seed. AC-11. |
 | B — Address picker UI | SCR-ORD-02 and warehouse form consume the preview with confirmation and recovery. AC-12. |
