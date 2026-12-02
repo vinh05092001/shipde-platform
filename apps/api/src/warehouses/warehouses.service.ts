@@ -108,13 +108,26 @@ export class WarehousesService {
   }
 
   /**
-   * Fetches the actor's live warehouse scopes from the database. The system Owner (no custom role)
-   * is unscoped in their own shop, as for orders and carrier accounts (FEAT-SRC-01 D17).
+   * Fetches the actor's live warehouse scopes from the database
    */
   public async getActorWarehouseScopes(actor: ActorContext): Promise<string[]> {
     if (!actor.userId) {
       return [];
     }
+    const user = await this.prisma.user.findFirst({
+      where: { id: actor.userId, merchant_id: actor.merchantId },
+      select: { role: true, warehouse_scopes: true },
+    });
+    return user?.warehouse_scopes || [];
+  }
+
+  /**
+   * Scopes for the warehouse list only: the system Owner (no custom role) lists every warehouse of
+   * their own shop, as order scope treats them (FEAT-SRC-01 D17). Writes and single reads keep
+   * getActorWarehouseScopes, so shop config permission alone never bypasses scope there.
+   */
+  private async getActorListScopes(actor: ActorContext): Promise<string[]> {
+    if (!actor.userId) return [];
     const user = await this.prisma.user.findFirst({
       where: { id: actor.userId, merchant_id: actor.merchantId },
       select: { role: true, custom_role_id: true, warehouse_scopes: true },
@@ -144,7 +157,7 @@ export class WarehousesService {
     correlationId: string,
     query: WarehouseListQuery = parseListQuery({}, WAREHOUSE_LIST_POLICY)
   ) {
-    const scopes = await this.getActorWarehouseScopes(actor);
+    const scopes = await this.getActorListScopes(actor);
     if (!scopes.includes('*') && scopes.length === 0) {
       return { success: true, data: [], meta: listMeta(query, 0, correlationId) };
     }
