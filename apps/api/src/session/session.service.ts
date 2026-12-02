@@ -17,6 +17,18 @@ export interface RevokeAllDto {
 const ABSOLUTE_LIFETIME_DAYS = 90;
 const INACTIVITY_DAYS = 30;
 
+/**
+ * BR-SESS-03 / BR-SESS-04: a session is expired at its absolute lifetime or after INACTIVITY_DAYS
+ * without activity. Shared with readers that re-check a session inside their own transaction.
+ */
+export function isSessionExpired(
+  session: { expires_at: Date; last_active_at: Date },
+  now: Date = new Date()
+): boolean {
+  const inactivityThreshold = new Date(now.getTime() - INACTIVITY_DAYS * 24 * 60 * 60 * 1000);
+  return session.expires_at <= now || session.last_active_at <= inactivityThreshold;
+}
+
 @Injectable()
 export class SessionService implements OnApplicationBootstrap {
   constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {
@@ -168,7 +180,6 @@ export class SessionService implements OnApplicationBootstrap {
     }
 
     const now = new Date();
-    const inactivityThreshold = new Date(now.getTime() - INACTIVITY_DAYS * 24 * 60 * 60 * 1000);
 
     const where: {
       session_token_hash: string;
@@ -191,7 +202,7 @@ export class SessionService implements OnApplicationBootstrap {
       return null;
     }
 
-    const isExpired = session.expires_at <= now || session.last_active_at <= inactivityThreshold;
+    const isExpired = isSessionExpired(session, now);
     if (isExpired) {
       // BR-SESS-03 / BR-SESS-04: Persist EXPIRED status to DB at guard time (Finding 6)
       await this.prisma.deviceSession.updateMany({

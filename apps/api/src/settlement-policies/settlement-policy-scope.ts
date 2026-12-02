@@ -3,6 +3,7 @@ import { CanonicalApiException } from '../auth/auth.service';
 import { accountScope, type Grants } from '../carrier-accounts/carrier-account-scope';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { isUserActiveStatus, type RbacService } from '../rbac/rbac.service';
+import { isSessionExpired } from '../session/session.service';
 
 /** The caller as one snapshot: tenant, author and the carrier accounts it may touch. */
 export interface PolicyScope {
@@ -85,16 +86,13 @@ export async function authorizePolicyReader(
   const { merchantId, userId, sessionId } = actor;
   if (!merchantId || !userId) forbidden();
   if (sessionId) {
-    const live = await tx.deviceSession.count({
-      where: {
-        id: sessionId,
-        user_id: userId,
-        status: 'ACTIVE',
-        is_revoked: false,
-        expires_at: { gt: new Date() },
-      },
+    // The same validity rules as SessionService: ACTIVE, within the absolute lifetime and the
+    // inactivity limit.
+    const session = await tx.deviceSession.findFirst({
+      where: { id: sessionId, user_id: userId, merchant_id: merchantId },
+      select: { status: true, expires_at: true, last_active_at: true },
     });
-    if (live === 0) sessionInvalid();
+    if (!session || session.status !== 'ACTIVE' || isSessionExpired(session)) sessionInvalid();
   }
   const scope = await scopeOf(tx, merchantId, userId);
   const permissions = await rbac.getActorPermissions({ ...actor, merchantId, userId }, tx);

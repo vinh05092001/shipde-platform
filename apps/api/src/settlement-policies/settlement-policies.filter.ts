@@ -93,6 +93,10 @@ export class SettlementPoliciesExceptionFilter implements ExceptionFilter {
     if (exception instanceof HttpException) {
       const status = exception.getStatus();
       const passed = canonical(exception.getResponse());
+      // The contract's 401 SESSION_INVALID always tells the client to log in again, also when
+      // the in-transaction check (lockAndAuthorizeActor) raised it without an action.
+      if (passed && status === 401 && passed.code === 'SESSION_INVALID' && !passed.next_action)
+        passed.next_action = 'LOGIN';
       if (passed) return send(status, passed);
       if (status >= 500) {
         return send(503, {
