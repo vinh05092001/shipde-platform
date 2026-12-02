@@ -176,6 +176,9 @@ export class SessionService implements OnApplicationBootstrap {
       return null;
     }
 
+    // Clock read before the lookup, as before: a slow lookup must not expire a session at the boundary.
+    const now = new Date();
+
     const where: {
       session_token_hash: string;
       user_id: string;
@@ -197,7 +200,7 @@ export class SessionService implements OnApplicationBootstrap {
       return null;
     }
 
-    if (isSessionTimedOut(session)) {
+    if (isSessionTimedOut(session, now)) {
       // BR-SESS-03 / BR-SESS-04: Persist EXPIRED status to DB at guard time (Finding 6)
       await this.prisma.deviceSession.updateMany({
         where: { id: session.id, status: SessionStatusEnum.ACTIVE },

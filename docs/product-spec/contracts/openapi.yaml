@@ -2734,9 +2734,10 @@ paths:
       description: >-
         Requires order:view. Only orders of the session's shop inside the reader's warehouse and branch
         scope are listed, newest first (created_at, then id); scope applies before paging and an empty
-        scope gives an empty page. Page numbers are offsets into the current result: an order created
-        or deleted between two requests shifts later pages, so a row can repeat or be skipped; bound
-        the walk with created_to for a stable set. Phones are masked unless the reader holds
+        scope gives an empty page. Page numbers are offsets into the current result, so pages are
+        consistent only while the set of matching orders is unchanged: an order created or deleted
+        between two requests shifts later pages, so a row can repeat or be skipped, whatever the
+        filters (created_to does not freeze today's orders). Phones are masked unless the reader holds
         pii:unmask; the address line is never listed. Unknown, repeated or malformed parameters return
         400 VALIDATION_ERROR without echoing values. Sent with Cache-Control private, no-store and no
         ETag. A request body is not read: an oversized one returns 413 PAYLOAD_TOO_LARGE and an
