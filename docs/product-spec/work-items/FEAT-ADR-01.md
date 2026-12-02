@@ -13,10 +13,10 @@
 | Difficulty | `L3` |
 | Reuse Decision | IN_REPO — SessionGuard, RbacSeedGuard, RbacService, CanonicalApiException, CorrelationMiddleware and the support filter pattern. No new dependency. |
 | Risk | MEDIUM. A wrong match routes and prices a parcel to the wrong place; address text is restricted PII. |
-| Allowed paths | `apps/api/src/addresses/**`, `apps/api/src/app.module.ts`, `apps/api/src/main.ts` and `apps/api/src/body-parsers.ts` (D7.2 parser order), `apps/api/package.json`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and `docs/product-spec/docs/00-control/TRACEABILITY.md`. |
+| Allowed paths | Slice B: `apps/web/src/features/addresses/**`, `apps/web/src/tests/address-normalize.test.tsx`, `apps/web/e2e/address-confirmation.interactions.spec.ts`, `apps/web/playwright.interactions.config.ts` (test match only), `apps/web/package.json` (test script), this Work Item, its register row and `TRACEABILITY.md`. A1 (merged): `apps/api/src/addresses/**`, `apps/api/src/app.module.ts`, `apps/api/src/main.ts` and `apps/api/src/body-parsers.ts` (D7.2 parser order), `apps/api/package.json`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and `docs/product-spec/docs/00-control/TRACEABILITY.md`. |
 | Reviewer | Codex, independent cross-family review of the exact head |
-| Branch | `feat/feat-adr-01-a1` |
-| Pull Request | Pending. Proposed title `[FEAT-ADR-01] Slice A1: deterministic address normalization preview`. |
+| Branch | `feat/feat-adr-01-b` |
+| Pull Request | A1: #713 from `feat/feat-adr-01-a1`, merged as `29de8d05`. Slice B: pending, proposed title `[FEAT-ADR-01] Slice B: shop users confirm the canonical address before saving`. |
 
 ## Business outcome
 
@@ -54,9 +54,17 @@ Recorded by the author (Claude) on 2026-12-02 under the Operator's standing auth
    6. *Unknown fields.* Reported as one `{field: "body", code: "UNKNOWN_FIELD"}` entry, never with a client-supplied name or value.
    7. *OpenAPI.* The operation declares the retryable 503 `SERVICE_UNAVAILABLE` (permission catalog initializing) and 413.
 
+8. **D8 — Slice B address picker. Recorded by the author (Claude) on 2026-12-02 under the Operator's standing authorization.**
+   1. *Reusable field, no host edit.* `AddressNormalizeField` (`apps/web/src/features/addresses`) renders a `fieldset`, never a `form`, so SCR-ORD-02 (owned by FEAT-SRC-01 Slice B on its own branch) and the warehouse form can embed it. Enter in a field runs the check. Wiring into those screens belongs to their slices; this slice edits no order or warehouse file.
+   2. *Host contract.* `onResolutionChange(resolution, draft)` reports `UNCHECKED`, `NEEDS_CHOICE`, `NOT_FOUND` with the level, or `CONFIRMED` with the candidate and `reference_version`. Only `CONFIRMED` carries codes; a host saves nothing else (prepares A2, AC-09).
+   3. *Confirmation.* MATCHED (one candidate) counts as confirmed without a click, because BR-ADR-01 asks for confirmation only when there are several. AMBIGUOUS lists every candidate as an unselected radio; "Xác nhận địa chỉ" without a choice shows an inline alert; "Chọn lại" reopens the list.
+   4. *Misses and edits.* NOT_FOUND marks and focuses the unmatched field with a message naming the level. Any edit clears the outcome (back to `UNCHECKED`) and keeps every typed value; a response for older text is discarded by a request sequence, not an abort, so no request is cancelled mid-flight.
+   5. *Errors.* Client checks mirror the API (province required, 128 code points). A 400 maps field codes onto the inputs; 401 asks to log in again; 403 is a dedicated forbidden state naming `order:view_create` without retry; other failures show the correlation ID and "Thử lại". Server messages are never shown, and blank optional levels are omitted from the body (the API rejects empty strings).
+   6. *Browser evidence.* The existing stubbed interaction harness (esbuild bundle of the real component, `page.route` transport, fail on console/page errors, foreign or failed requests and undeclared HTTP errors) gains `address-confirmation.interactions.spec.ts`; the config test match lists it next to the carrier suite. A live-API journey runs once a host screen embeds the field.
+
 ## Out of scope
 
-Persisting addresses, carrier identifiers (FEAT-ADR-02), serviceability, the full dataset, free-text parsing, typo tolerance and UI. Each has a later slice below or another feature.
+Persisting addresses, carrier identifiers (FEAT-ADR-02), serviceability, the full dataset, free-text parsing and typo tolerance. Slice B ships the picker but does not wire it into SCR-ORD-02 or the warehouse form (D8.1). Each has a later slice below or another feature.
 
 ## Business rules and edge cases
 
@@ -80,7 +88,7 @@ Persisting addresses, carrier identifiers (FEAT-ADR-02), serviceability, the ful
 | AC-ADR-01-09 | A2. An order recipient or warehouse address is saved after an AMBIGUOUS preview without a user choice. | The save is refused until one candidate is confirmed. | integration, HTTP + PostgreSQL |
 | AC-ADR-01-10 | A2. A confirmed address is saved, then the reference dataset version changes. | Stored canonical codes and their reference version stay as confirmed. Free text is kept alongside. | integration, HTTP + PostgreSQL |
 | AC-ADR-01-11 | A3. A dataset release is imported, including one with a malformed row, a duplicate code or a checksum mismatch. | A valid release becomes a new reference version with provenance. An invalid one is rejected whole and the active version is unchanged. | integration, import + PostgreSQL |
-| AC-ADR-01-12 | B. A user types an address on the order form and gets several candidates. | The form lists the candidates accessibly, requires a choice and shows the unmatched level for a miss. | e2e, browser + live API |
+| AC-ADR-01-12 | B. A user types an address on the order form and gets several candidates. | The form lists the candidates accessibly, requires a choice and shows the unmatched level for a miss. | e2e, browser (stubbed transport in B; live API once a host screen embeds it) |
 
 ## WHERE (key files)
 
@@ -92,6 +100,8 @@ Persisting addresses, carrier identifiers (FEAT-ADR-02), serviceability, the ful
 - `apps/api/src/addresses/addresses.controller.ts:39` — route, session and capability check.
 - `apps/api/src/addresses/address-exception.filter.ts:11` — canonical envelope with correlation.
 - `docs/product-spec/contracts/openapi.yaml:2272` — operation; `:2856` schemas.
+- `apps/web/src/features/addresses/AddressNormalizeField.tsx:40` — Slice B field, outcome and request sequence (D8).
+- `apps/web/src/features/addresses/address-state.ts:65` — resolution rule (D8.2, D8.3); `AddressCandidateList.tsx:10` choice and confirm.
 
 ## Slice plan and task breakdown
 
@@ -100,14 +110,16 @@ Persisting addresses, carrier identifiers (FEAT-ADR-02), serviceability, the ful
 | A1 — Normalization core and preview API (this PR) | Pure folding and matching over the seed, one guarded read-only endpoint, OpenAPI and generated types. After review round 1, about 530 hand-written TypeScript lines plus about 90 OpenAPI lines and about 100 generated; every file under 200. AC-01 to AC-08. |
 | A2 — Confirmed canonical address on save | Canonical code and reference-version columns for order recipient and warehouse addresses; refuse an unconfirmed ambiguous address. AC-09, AC-10. |
 | A3 — Reference dataset import | Versioned reference table, provenance-checked import of the pinned two-tier dataset (AI-TOOL-09), matcher reads the active version instead of the seed. AC-11. |
-| B — Address picker UI | SCR-ORD-02 and warehouse form consume the preview with confirmation and recovery. AC-12. |
+| B — Address picker UI (this PR) | Reusable picker over the preview with confirmation, miss, error and recovery states; host screens embed it in their own slices (D8). About 520 production lines, every file under 240. AC-12. |
 | A4 — Optional | Single-line parsing and ranked typo tolerance, only after A3 data and a product decision. |
 
 - [x] T01 — Record decisions D1–D6 and the slice plan.
 - [x] T02 — Write the A1 unit tests and observe RED.
 - [x] T03 — Implement A1 and the contract; unit tests GREEN; write the HTTP spec.
 - [x] T04 — Cross-family review round 1 (Codex FAIL, 7 findings) addressed under D7.
-- [ ] T05 — Isolated gate runs the HTTP spec and `pnpm ai:check`; re-review of the exact head.
+- [x] T05 — Isolated gate runs the HTTP spec and `pnpm ai:check`; re-review of the exact head (merged as #713).
+- [x] T06 — Slice B: record D8, write the picker, unit and interaction tests; observe RED, then GREEN.
+- [ ] T07 — Slice B: isolated `pnpm ai:check` and cross-family review of the exact head.
 
 ## Verify & RED
 
@@ -119,6 +131,7 @@ From the repository root: `pnpm --filter @shipde/api exec tsx --tsconfig tsconfi
 | AC-ADR-01-08 | same file | GREEN, validator is pure. |
 | D7.1, D7.3–D7.6 | same file (AC-01, 02, 04, 05, 08) | RED: the reviewer's repros against the previous head — `Thị trấn Củ Chi` MATCHED 783, `Đà Nẵng２` MATCHED 48, `Quận1` NOT_FOUND, `ward: null` accepted, unknown field echoed its name. GREEN: NOT_FOUND:DISTRICT, NOT_FOUND:PROVINCE, MATCHED 760, `ward`/`INVALID_TYPE`, one `body`/`UNKNOWN_FIELD`; 6/6 tests pass. |
 | D7.2 | `apps/api/src/addresses/addresses.supertest.spec.ts` (AC-08) | Database-free check with `applyBodyParsers` and the real controller and filter (guards stubbed): malformed JSON, `null`, a JSON string, `ward: null` and an unknown field each gave 400 with `private, no-store` and `meta.correlation_id` equal to the header; a 20 KB body gave 413; another route kept the global parser's default 400. The Supertest asserts the same through the real guards. |
+| AC-ADR-01-12 | `apps/web/src/tests/address-normalize.test.tsx`, `apps/web/e2e/address-confirmation.interactions.spec.ts` | RED (2026-12-02, Claude): resolution rule mutated to confirm the first candidate of an AMBIGUOUS result; unit 2 passed 1 failed, interactions 6 passed 1 failed (ambiguous choice). GREEN: unit 3/3; interactions 7 passed, 0 failed, 0 skipped; carrier suite still 17 passed. |
 | AC-ADR-01-06–08 | `apps/api/src/addresses/addresses.supertest.spec.ts` | Written, not run locally (needs an injected PostgreSQL). Run by the isolated gate: `tsx --tsconfig tsconfig.json --test src/addresses/addresses.supertest.spec.ts`. |
 
 ## Verification
@@ -134,9 +147,12 @@ pnpm contract:check
 pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/addresses/normalize.unit.spec.ts
 pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/addresses/addresses.supertest.spec.ts
 pnpm ai:check
+pnpm lint:style-money
+pnpm --filter @shipde/web exec tsx src/tests/address-normalize.test.tsx
+pnpm --filter @shipde/web test:interactions
 git diff --check origin/main...HEAD
 ```
 
 ## Residual limitations
 
-The A1 seed covers 17 units in three cities and its district and ward codes are not authoritative; nothing stores them. Exact matching misses typos by design (D4). The HTTP spec has not run outside the isolated gate.
+The A1 seed covers 17 units in three cities and its district and ward codes are not authoritative; nothing stores them. Exact matching misses typos by design (D4). The Slice B picker is proven against a stubbed transport and is not yet embedded in a screen, so no live-API browser journey exists until SCR-ORD-02 or the warehouse form adopts it. The factory verify catalog still names only the carrier interaction suite.
