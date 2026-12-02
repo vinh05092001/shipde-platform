@@ -24,11 +24,13 @@ import { ExportsModule } from './exports/exports.module';
 import { AttachmentsModule } from './attachments/attachments.module';
 import { OnboardingModule } from './onboarding/onboarding.module';
 import { SearchModule } from './search/search.module';
+import { CarrierCapabilitiesModule } from './carrier-capabilities/carrier-capabilities.module';
 import { SupportModule } from './support/support.module';
 import { OrdersModule } from './orders/orders.module';
 import { DraftsModule } from './drafts/drafts.module';
 import { CarrierCatalogModule } from './carrier-catalog/carrier-catalog.module';
 import { CarrierAccountsModule } from './carrier-accounts/carrier-accounts.module';
+import { CarrierFallbackModule } from './carrier-fallback/carrier-fallback.module';
 import { CarrierHealthModule } from './carrier-health/carrier-health.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { ClaimPoliciesModule } from './claim-policies/claim-policies.module';
@@ -53,9 +55,11 @@ import { TrackingStatusMappingModule } from './tracking-status-mapping/tracking-
     SearchModule,
     CarrierCatalogModule,
     CarrierAccountsModule,
+    CarrierFallbackModule,
     CarrierHealthModule,
     NotificationsModule,
     SupportModule,
+    CarrierCapabilitiesModule,
     ClaimPoliciesModule,
     OrdersModule,
     DraftsModule,

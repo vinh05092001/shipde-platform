@@ -243,6 +243,11 @@ export const CarrierCapabilityTier = {
 export type CarrierCapabilityTier =
   (typeof CarrierCapabilityTier)[keyof typeof CarrierCapabilityTier];
 
+// --- Carrier Capability Registry (FEAT-CAR-06) ---
+export type CarrierCapability = components['schemas']['CarrierCapability'];
+export type CarrierAccountCapabilities = components['schemas']['CarrierAccountCapabilities'];
+export type CarrierCapabilityListResponse = components['schemas']['CarrierCapabilityListResponse'];
+
 // --- Shipment Status ---
 export const ShipmentStatus = {
   DRAFT: 'draft',
@@ -1157,6 +1162,9 @@ export type ListBranchesResponse = components['schemas']['ListBranchesResponse']
 export type BranchActivityItem = components['schemas']['BranchActivityItem'];
 export type BranchActivityState = components['schemas']['BranchActivityState'];
 export type BranchActivityResponse = components['schemas']['BranchActivityResponse'];
+export type CarrierFallbackItem = components['schemas']['CarrierFallbackItem'];
+export type CarrierFallbackPlan = components['schemas']['CarrierFallbackPlan'];
+export type CarrierFallbackResponse = components['schemas']['CarrierFallbackResponse'];
 export type DeleteBranchResponse = components['schemas']['DeleteBranchResponse'];
 export type AddressNormalizeInput = components['schemas']['AddressNormalizeInput'];
 export type AddressNormalizeResult = components['schemas']['AddressNormalizeResult'];

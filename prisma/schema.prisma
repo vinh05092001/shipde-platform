@@ -757,6 +757,7 @@ model CarrierAccount {
   warehouse_id         String?    @db.Uuid
   warehouse            Warehouse? @relation(fields: [warehouse_id, merchant_id], references: [id, merchant_id], onDelete: NoAction)
   credential_versions  CarrierCredentialVersion[]
+  capability_evidence  CarrierCapabilityEvidence[]
 
   @@unique([merchant_id, id])
   @@unique([merchant_id, label])
@@ -791,10 +792,19 @@ model CarrierTestRequest {
   status      String   @default("PENDING") @db.VarChar(16)
   created_at  DateTime @default(now()) @db.Timestamptz
 
+  // FEAT-CAR-04: recorded probe outcome only; never the credential or the provider body.
+  operation      String    @default("CONNECT") @db.VarChar(16)
+  checked_at     DateTime? @db.Timestamptz
+  latency_ms     Int?
+  error_code     String?   @db.VarChar(48)
+  capabilities   String[]  @default([]) @db.VarChar(32)
+  account_status String?   @db.VarChar(16)
+
   credential CarrierCredentialVersion @relation(fields: [merchant_id, account_id, version], references: [merchant_id, account_id, version], onDelete: Cascade)
 
   @@unique([merchant_id, key_hash])
   @@index([status, created_at])
+  @@index([merchant_id, account_id, operation, created_at], map: "carrier_test_requests_account_operation_idx")
   @@map("carrier_test_requests")
 }
 
@@ -1554,4 +1564,28 @@ model TrackingStatusMapping {
 
   @@unique([versionId, rawStatus])
   @@map("tracking_status_mappings")
+}
+
+// ============================================================================
+// 10. Carrier Capability Registry (FEAT-CAR-06)
+// ============================================================================
+
+// Current capability evidence per account, environment and capability (D1). No payloads.
+model CarrierCapabilityEvidence {
+  id             String   @id @db.Uuid
+  merchant_id    String   @db.Uuid
+  account_id     String   @db.Uuid
+  environment    String   @db.VarChar(16)
+  capability     String   @db.VarChar(32)
+  support        String   @db.VarChar(32)
+  evidence_level String   @db.VarChar(24)
+  source         String   @db.VarChar(32)
+  source_ref     String?  @db.VarChar(200)
+  observed_at    DateTime @db.Timestamptz
+  recorded_at    DateTime @default(now()) @db.Timestamptz
+
+  account CarrierAccount @relation(fields: [merchant_id, account_id], references: [merchant_id, id], onDelete: Cascade)
+
+  @@unique([merchant_id, account_id, environment, capability])
+  @@map("carrier_capability_evidence")
 }
