@@ -24,6 +24,81 @@ tags:
   - name: Search
   - name: Attachments
 paths:
+  /exports:
+    post:
+      operationId: createUserCsvExport
+      summary: Generate a CSV of users in the authenticated merchant
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema: { type: string, minLength: 1, maxLength: 255 }
+          description: Reuse the retained job for this merchant and validated request.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [resource, format]
+              properties:
+                resource: { type: string, enum: [users] }
+                format: { type: string, enum: [csv] }
+                sync: { type: boolean, enum: [true], default: true }
+                filters: { $ref: '#/components/schemas/UserExportFilters' }
+      responses:
+        '201':
+          description: Created export or the stored job in its current state on replay
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserExportResponse' }
+        '400': { $ref: '#/components/responses/UserExportError' }
+        '401': { $ref: '#/components/responses/UserExportError' }
+        '403': { $ref: '#/components/responses/UserExportError' }
+        '409':
+          $ref: '#/components/responses/UserExportError'
+          description: IDEMPOTENCY_CONFLICT when the key belongs to a different request
+        '410': { $ref: '#/components/responses/UserExportError' }
+  /exports/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      operationId: getUserCsvExport
+      summary: Inspect a tenant export and its row results
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Export job details
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserExportResponse' }
+        '400': { $ref: '#/components/responses/UserExportError' }
+        '401': { $ref: '#/components/responses/UserExportError' }
+        '403': { $ref: '#/components/responses/UserExportError' }
+        '404': { $ref: '#/components/responses/UserExportError' }
+  /exports/{id}/download:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      operationId: downloadUserCsvExport
+      summary: Download the completed CSV with current export and PII permissions
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: UTF-8 CSV attachment with BOM
+          headers:
+            Content-Disposition: { schema: { type: string } }
+            Content-Length: { schema: { type: integer } }
+            X-Export-Checksum: { schema: { type: string, pattern: '^[0-9a-f]{64}$' } }
+            x-correlation-id: { schema: { type: string } }
+          content:
+            text/csv:
+              schema: { type: string, format: binary }
+        '400': { $ref: '#/components/responses/UserExportError' }
+        '401': { $ref: '#/components/responses/UserExportError' }
+        '403': { $ref: '#/components/responses/UserExportError' }
+        '404': { $ref: '#/components/responses/UserExportError' }
+        '409': { $ref: '#/components/responses/UserExportError' }
+        '410': { $ref: '#/components/responses/UserExportError' }
   /support/requests:
     post:
       tags: [Support]
@@ -2663,6 +2738,15 @@ components:
         maximum: 200
         default: 50
   responses:
+    UserExportError:
+      description: Export request rejected or unavailable
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [error]
+            properties:
+              error: { $ref: '#/components/schemas/ErrorResponse/properties/error' }
     Error:
       description: Canonical error
       content:
@@ -2760,6 +2844,76 @@ components:
       properties:
         data: { $ref: '#/components/schemas/AddressNormalizeResult' }
         meta: { $ref: '#/components/schemas/Meta' }
+    UserExportFilters:
+      type: object
+      additionalProperties: false
+      properties:
+        role: { type: [string, 'null'] }
+        status: { type: [string, 'null'] }
+        clamp: { type: boolean }
+    UserExportResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        meta:
+          type: object
+          required: [correlation_id, timestamp]
+          properties:
+            correlation_id: { type: string }
+            timestamp: { type: string, format: date-time }
+        data:
+          type: object
+          required: [id, merchant_id, user_id, resource, format, status, total_rows, processed_rows, succeeded_rows, failed_rows, created_at]
+          properties:
+            id: { type: string, format: uuid }
+            merchant_id: { type: string, format: uuid }
+            user_id: { type: string, format: uuid }
+            resource: { type: string, enum: [users] }
+            format: { type: string, enum: [csv] }
+            status: { type: string, enum: [pending, processing, completed, failed] }
+            filters: { $ref: '#/components/schemas/UserExportFilters' }
+            total_rows: { type: integer }
+            processed_rows: { type: integer }
+            succeeded_rows: { type: integer }
+            failed_rows: { type: integer }
+            row_results:
+              type: array
+              items:
+                type: object
+                required: [row_index, status]
+                properties:
+                  row_index: { type: integer, minimum: 1 }
+                  entity_id: { type: string }
+                  status: { type: string, enum: [succeeded, skipped, failed] }
+                  error_code: { type: string }
+                  error_message: { type: string }
+            download_url: { type: string }
+            file_name: { type: string }
+            file_size_bytes: { type: integer }
+            checksum_sha256: { type: string }
+            rule_version: { type: string }
+            error_code: { type: string }
+            error_message: { type: string }
+            metadata:
+              type: object
+              required: [export_id, generated_at, merchant_id, requested_by, user_role, resource, format, filters, rule_version, total_rows, succeeded_rows, failed_rows, checksum_sha256]
+              properties:
+                export_id: { type: string, format: uuid }
+                generated_at: { type: string, format: date-time }
+                merchant_id: { type: string, format: uuid }
+                requested_by: { type: string, format: uuid }
+                user_role: { type: string }
+                resource: { type: string, enum: [users] }
+                format: { type: string, enum: [csv] }
+                filters: { $ref: '#/components/schemas/UserExportFilters' }
+                rule_version: { type: string }
+                total_rows: { type: integer }
+                succeeded_rows: { type: integer }
+                failed_rows: { type: integer }
+                checksum_sha256: { type: string, description: SHA-256 of serialized data rows }
+                truncation_note: { type: string }
+            created_at: { type: string, format: date-time }
+            completed_at: { type: string, format: date-time }
     SupportStatus: { type: string, enum: [OPEN, IN_PROGRESS, WAITING_FOR_SHOP, RESOLVED] }
     SupportContext: { type: string, enum: [NONE, ORDER, SHIPMENT, STATEMENT, CLAIM, DISCREPANCY] }
     SupportRequestCreate:
