@@ -646,7 +646,9 @@ export class RbacService implements OnModuleInit, OnModuleDestroy {
       );
     }
 
-    if (req.merchantId && user.merchant_id !== req.merchantId) {
+    // FEAT-RBAC-01-F2: the actor's shop is the session's shop. A session with no shop (a platform admin or
+    // setup session, or one issued before the user joined a shop) never borrows the user's current shop.
+    if (typeof req.merchantId !== 'string' || user.merchant_id !== req.merchantId) {
       throw new CanonicalApiException(
         HttpStatus.FORBIDDEN,
         'FORBIDDEN',
