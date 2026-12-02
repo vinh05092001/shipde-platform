@@ -1510,6 +1510,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/carrier-accounts/{id}/fallback': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Show, per capability, whether the carrier API can be used or which manual/file fallback applies (FEAT-CAR-09)
+     * @description Requires a shop session and iam:carrier_catalog:read. The account must belong to the session shop and lie inside the caller's carrier-account and warehouse scope; a foreign, missing or out-of-scope account returns the same 404. Unsupported evidence (partner confirmation required or unverified) is reported separately from an account that is unavailable (BR-AVL-02).
+     */
+    get: operations['getCarrierAccountFallback'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/carrier-isolation/circuits': {
     parameters: {
       query?: never;
@@ -2500,6 +2520,72 @@ export interface components {
       };
       meta: {
         /** @description Correlation ID of this GET. */
+        correlation_id: string;
+      };
+    };
+    CarrierFallbackItem: {
+      /** @enum {string} */
+      capability:
+        | 'ADDRESS_MAPPING'
+        | 'SERVICEABILITY'
+        | 'LIVE_QUOTE'
+        | 'EDD_SLA'
+        | 'CREATE_SHIPMENT'
+        | 'LOOKUP_BY_REFERENCE'
+        | 'UPDATE_SHIPMENT'
+        | 'CANCEL_BEFORE_PICKUP'
+        | 'LABEL'
+        | 'PICKUP'
+        | 'TRACKING_POLLING'
+        | 'STATUS_WEBHOOK'
+        | 'UPDATE_COD'
+        | 'REDELIVERY'
+        | 'RETURN_COMMAND'
+        | 'SETTLEMENT'
+        | 'CLAIM_TICKET';
+      /**
+       * @description Carrier capability matrix evidence for this carrier.
+       * @enum {string}
+       */
+      evidence: 'VERIFIED_OFFICIAL' | 'PARTNER_CONFIRMATION_REQUIRED' | 'UNVERIFIED';
+      /**
+       * @description UNSUPPORTED comes from evidence; UNAVAILABLE from the account; never interchanged.
+       * @enum {string}
+       */
+      state: 'API_READY' | 'UNSUPPORTED' | 'UNAVAILABLE';
+      /**
+       * @description API only when API_READY. MANUAL is the carrier portal; FILE is a file exchange.
+       * @enum {string}
+       */
+      channel: 'API' | 'MANUAL' | 'FILE';
+      /** @enum {string|null} */
+      reason:
+        | 'PARTNER_CONFIRMATION_REQUIRED'
+        | 'UNVERIFIED'
+        | 'ACCOUNT_NOT_VERIFIED'
+        | 'TEMPORARILY_UNAVAILABLE'
+        | 'ACCOUNT_INACTIVE'
+        | 'OBSERVE_ONLY'
+        | null;
+    };
+    CarrierFallbackPlan: {
+      /** Format: uuid */
+      account_id: string;
+      /** @enum {string} */
+      carrier_code: 'GHN' | 'GHTK' | 'VIETTEL_POST' | 'JT';
+      account_status: string;
+      /**
+       * Format: date
+       * @description Evidence date of the capability matrix.
+       */
+      evidence_date: string;
+      capabilities: components['schemas']['CarrierFallbackItem'][];
+    };
+    CarrierFallbackResponse: {
+      /** @constant */
+      success: true;
+      data: components['schemas']['CarrierFallbackPlan'];
+      meta: {
         correlation_id: string;
       };
     };
@@ -6617,6 +6703,62 @@ export interface operations {
     requestBody?: never;
     responses: {
       202: components['responses']['CommandAccepted'];
+    };
+  };
+  getCarrierAccountFallback: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Fallback plan of the account with the request correlation in metadata. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CarrierFallbackResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      /** @description Unexpected failure. INTERNAL_ERROR without detail. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "error": {
+           *         "code": "INTERNAL_ERROR",
+           *         "message": "Đã có lỗi hệ thống, vui lòng thử lại sau",
+           *         "retryable": true
+           *       },
+           *       "meta": {
+           *         "correlation_id": "read-request-123"
+           *       }
+           *     }
+           */
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      /** @description Permissions are still initializing. SERVICE_UNAVAILABLE, retryable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
     };
   };
   listCarrierCircuits: {
