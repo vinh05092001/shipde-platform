@@ -25,6 +25,12 @@ function view(row: DraftRow): FormDraft {
   };
 }
 
+/**
+ * Discard ends a draft at the epoch rather than at this instance's clock, so an instance whose
+ * clock runs behind still treats it as ended and cannot serve or accept a stale version.
+ */
+const DISCARDED_AT = new Date(0);
+
 function forbidden(): never {
   throw new CanonicalApiException(
     403,
@@ -110,7 +116,8 @@ export class DraftsService {
   }
 
   /**
-   * Discards the draft: clears its fields and ends it now, keeping the version (D4 tombstone).
+   * Discards the draft: clears its fields and ends it at the epoch, keeping the version (D4
+   * tombstone).
    * Repeating it, or discarding nothing, has the same outcome.
    */
   async discard(actor: ActorContext, form: DraftForm, correlationId: string) {
@@ -119,7 +126,7 @@ export class DraftsService {
       const where = { merchant_id_user_id_form_key: this.key(actor, form) };
       const current = await tx.formDraft.findUnique({ where });
       if (!current) return;
-      await tx.formDraft.update({ where, data: { fields: {}, expires_at: new Date() } });
+      await tx.formDraft.update({ where, data: { fields: {}, expires_at: DISCARDED_AT } });
       if (current.expires_at.getTime() > Date.now())
         await this.audit(tx, actor, form, 'FORM_DRAFT_DISCARDED', current.version, correlationId);
     });

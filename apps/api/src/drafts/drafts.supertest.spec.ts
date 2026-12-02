@@ -2,6 +2,7 @@ import 'reflect-metadata';
 import { strict as assert } from 'node:assert';
 import { createHash, randomUUID } from 'node:crypto';
 import { after, before, describe, it } from 'node:test';
+import { gzipSync } from 'node:zlib';
 import type { INestApplication } from '@nestjs/common';
 import type { RoleEnum } from '@prisma/client';
 import request from 'supertest';
@@ -103,6 +104,7 @@ describe('FEAT-COM-08 draft recovery', () => {
       put: (body: object | string) =>
         auth(request(server).put(route)).set('Content-Type', 'application/json').send(body),
       del: () => auth(request(server).delete(route)),
+      raw: (type: string) => auth(request(server).put(route)).set('Content-Type', type),
     };
   }
 
@@ -196,7 +198,7 @@ describe('FEAT-COM-08 draft recovery', () => {
     assert.equal(await db.formDraft.count({ where: { merchant_id: merchantId } }), 0);
   });
 
-  it('AC-COM-08-05 a null, malformed or versionless body is a canonical VALIDATION_ERROR', async () => {
+  it('AC-COM-08-05 a null, malformed, versionless or oversized body is a canonical VALIDATION_ERROR', async () => {
     const merchantId = await shop();
     const user = await member(merchantId);
     for (const [body, field] of [
@@ -212,7 +214,19 @@ describe('FEAT-COM-08 draft recovery', () => {
       );
       assert.ok(bad.body.meta.correlation_id);
     }
+    const form = `subject=${'x'.repeat(70 * 1024)}`;
+    const large = await user.raw('application/x-www-form-urlencoded').send(form).expect(413);
+    assert.equal(large.body.error.code, 'VALIDATION_ERROR');
+    assert.ok(large.body.meta.correlation_id);
     assert.equal(await stored(merchantId, user.id), null);
+    const zipped = gzipSync(JSON.stringify({ version: null, fields }));
+    const saved = await user
+      .raw('application/json')
+      .set('Content-Encoding', 'gzip')
+      .serialize((raw: Buffer) => raw as never) // send the bytes, not a JSON-encoded Buffer
+      .send(zipped)
+      .expect(200);
+    assert.deepEqual(saved.body.data.fields, fields);
   });
 
   it('AC-COM-08-06 a save based on an older version is refused with the current version', async () => {
@@ -262,7 +276,9 @@ describe('FEAT-COM-08 draft recovery', () => {
     await user.del().expect(204);
     await user.get().expect(404);
     await user.del().expect(204);
-    assert.deepEqual((await stored(merchantId, user.id))?.fields, {});
+    const tombstone = await stored(merchantId, user.id);
+    // Ended at the epoch, so an instance whose clock runs behind still treats it as discarded.
+    assert.deepEqual([tombstone?.fields, tombstone?.expires_at.getTime()], [{}, 0]);
     const audits = await db.auditLog.findMany({
       where: { merchant_id: merchantId, entity_type: 'FormDraft' },
       orderBy: { created_at: 'asc' },
