@@ -54,7 +54,7 @@ All decisions were taken by the author (Claude) on 2026-12-02 under the Operator
 8. **D8 — No Idempotency-Key.** Creating a draft has no external effect; a retried POST creates another draft version, which is visible and harmless. The API convention requires the key only for external-effect commands.
 9. **D9 — Malformed id.** A malformed, unknown or foreign id returns the same 404, so ids of other shops cannot be probed.
 10. **D10 — Paging contract.** `page` is declared inline with maximum 100000 (as FEAT-CAR-07 `listWarehouses` does), matching the validator, and the list response `meta` declares the `page` and `page_size` it returns.
-11. **D11 — Test database.** The HTTP + PostgreSQL spec has no default database, also under CI: it fails fast unless `DATABASE_URL` is injected, so it can never write fixtures to a developer database.
+11. **D11 — Test database.** The HTTP + PostgreSQL spec uses the injected `DATABASE_URL`; only when `GITHUB_ACTIONS` is `true` (CI copies `.env.example`, does not export `DATABASE_URL` and starts its own PostgreSQL on localhost:5433) does it fall back to that runner URL. Anywhere else, `CI=1` included, it fails fast with `[FAIL_CLOSED]` when the URL is missing or unparseable, so it never writes fixtures to a developer database.
 
 ## Author boundary and scope
 

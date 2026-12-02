@@ -75,13 +75,18 @@ function denied(res: request.Response, status: number, code: string) {
 }
 
 before(async () => {
-  // No default database, also under CI: the isolated gate injects one; otherwise fail fast.
-  const url = previousUrl
-    ?.trim()
-    .replace(/^["']|["']$/g, '')
-    .trim();
+  // DATABASE_URL first; the CI runner's own database only when GITHUB_ACTIONS is 'true'
+  // (CI copies .env.example and does not export DATABASE_URL). Never on CI=1 alone; else fail fast.
+  const url =
+    previousUrl
+      ?.trim()
+      .replace(/^["']|["']$/g, '')
+      .trim() ||
+    (process.env.GITHUB_ACTIONS === 'true'
+      ? 'postgresql://postgres:postgres@localhost:5433/shipde_dev?schema=public'
+      : undefined);
   if (!url || !URL.canParse(url))
-    throw new Error('[FAIL_CLOSED] Claim policy Supertests require an injected DATABASE_URL.');
+    throw new Error('[FAIL_CLOSED] Claim policy Supertests require a valid DATABASE_URL.');
   process.env.DATABASE_URL = url;
   const { AppModule } = await import('../app.module.js');
   const { PrismaService } = await import('../prisma/prisma.service.js');
