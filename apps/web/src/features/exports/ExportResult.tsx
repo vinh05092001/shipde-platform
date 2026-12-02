@@ -1,0 +1,170 @@
+'use client';
+
+import React, { useEffect, useRef, useState } from 'react';
+import { CheckCircle2, Download, TriangleAlert } from 'lucide-react';
+import type { ExportJobItem } from '@shipde/contracts';
+import { downloadExport, isExportRequestError } from './api';
+import { downloadProblem, exportFileName, jobOutcome } from './export-state';
+
+interface ExportResultProps {
+  job: ExportJobItem;
+  /** Set once any export call answered 403; download stays locked from then on. */
+  forbidden: boolean;
+  onForbidden: () => void;
+  onRefresh: () => void;
+  refreshing: boolean;
+}
+
+function formatTime(iso: string): string {
+  const time = new Date(iso);
+  return Number.isNaN(time.getTime()) ? iso : time.toLocaleString('vi-VN');
+}
+
+/** Outcome of one export job: counts from the job, metadata, and the authorized download. */
+export function ExportResult({
+  job,
+  forbidden,
+  onForbidden,
+  onRefresh,
+  refreshing,
+}: ExportResultProps) {
+  const outcome = jobOutcome(job);
+  const [downloading, setDownloading] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const controller = useRef<AbortController | null>(null);
+
+  useEffect(() => () => controller.current?.abort(), []);
+
+  const download = async () => {
+    if (downloading || forbidden) return;
+    controller.current?.abort();
+    const current = new AbortController();
+    controller.current = current;
+    setDownloading(true);
+    setProblem(null);
+    try {
+      const blob = await downloadExport(job.id, current.signal);
+      if (current.signal.aborted) return;
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = exportFileName(job);
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 0);
+    } catch (error) {
+      if (current.signal.aborted || !isExportRequestError(error)) return;
+      const found = downloadProblem(error);
+      if (found.forbidden) onForbidden();
+      setProblem(found.message);
+    } finally {
+      if (controller.current === current) setDownloading(false);
+    }
+  };
+
+  if (outcome.kind === 'pending')
+    return (
+      <div data-testid="export-pending" className="space-y-2 text-sm">
+        <p role="status" className="text-[var(--text-secondary)]">
+          Tệp đang được tạo. Kiểm tra lại sau vài giây để tải về.
+        </p>
+        <button type="button" className="btn-secondary" disabled={refreshing} onClick={onRefresh}>
+          {refreshing ? 'Đang kiểm tra…' : 'Kiểm tra lại'}
+        </button>
+      </div>
+    );
+
+  if (outcome.kind === 'failed')
+    return (
+      <div
+        role="alert"
+        data-testid="export-failed"
+        className="space-y-1 rounded-lg border border-[var(--status-risk-border)] bg-[var(--status-risk-bg)] p-3 text-sm text-[var(--status-risk-text)]"
+      >
+        <p>Không tạo được tệp xuất, danh sách kho không bị thay đổi. Bấm Xuất CSV để tạo lại.</p>
+        {outcome.code && <p className="font-mono text-xs">{outcome.code}</p>}
+      </div>
+    );
+
+  if (outcome.kind === 'empty')
+    return (
+      <p data-testid="export-empty" role="status" className="text-sm text-[var(--text-secondary)]">
+        Không có kho nào khớp bộ lọc nên không có tệp để tải. Đổi bộ lọc trạng thái rồi xuất lại.
+      </p>
+    );
+
+  const partial = outcome.kind === 'partial';
+  return (
+    <div data-testid={partial ? 'export-partial' : 'export-success'} className="space-y-3 text-sm">
+      <div className="flex items-start gap-2">
+        {partial ? (
+          <TriangleAlert
+            aria-hidden="true"
+            className="mt-0.5 h-4 w-4 shrink-0 text-[var(--status-warn-text)]"
+          />
+        ) : (
+          <CheckCircle2
+            aria-hidden="true"
+            className="mt-0.5 h-4 w-4 shrink-0 text-[var(--status-ok-text)]"
+          />
+        )}
+        <div className="space-y-1">
+          <p className="font-medium text-[var(--text-primary)]">
+            Đã xuất <span className="tabular-nums">{outcome.exported}</span> kho vào tệp CSV.
+          </p>
+          {outcome.outOfScope > 0 && (
+            <p className="text-[var(--status-warn-text)]">
+              <span className="tabular-nums">{outcome.outOfScope}</span> kho ngoài phạm vi kho của
+              bạn không có trong tệp.
+            </p>
+          )}
+          {outcome.otherFailed > 0 && (
+            <p className="text-[var(--status-warn-text)]">
+              <span className="tabular-nums">{outcome.otherFailed}</span> kho không xuất được.
+            </p>
+          )}
+          {outcome.truncated && (
+            <p className="text-[var(--status-warn-text)]">
+              Danh sách vượt giới hạn xuất nên tệp chỉ gồm phần đầu danh sách.
+            </p>
+          )}
+        </div>
+      </div>
+      <dl className="grid grid-cols-3 gap-x-3 gap-y-1 text-xs text-[var(--text-secondary)]">
+        <dt>Mã tệp xuất</dt>
+        <dd className="col-span-2 font-mono break-all">{job.id}</dd>
+        <dt>Tạo lúc</dt>
+        <dd className="col-span-2 tabular-nums">
+          {formatTime(job.metadata?.generated_at ?? job.completed_at ?? job.created_at)}
+        </dd>
+        {job.rule_version && (
+          <>
+            <dt>Phiên bản quy tắc</dt>
+            <dd className="col-span-2 font-mono">{job.rule_version}</dd>
+          </>
+        )}
+      </dl>
+      {outcome.exported > 0 && (
+        <button
+          type="button"
+          className="btn-primary inline-flex items-center gap-2"
+          disabled={downloading || forbidden}
+          onClick={() => void download()}
+        >
+          <Download aria-hidden="true" className="h-4 w-4" />
+          {downloading ? 'Đang tải tệp…' : 'Tải tệp CSV'}
+        </button>
+      )}
+      {problem && (
+        <p
+          role="alert"
+          data-testid="export-download-problem"
+          className="text-[var(--status-risk-text)]"
+        >
+          {problem}
+        </p>
+      )}
+    </div>
+  );
+}

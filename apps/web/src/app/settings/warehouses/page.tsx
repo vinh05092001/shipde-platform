@@ -9,9 +9,11 @@ import {
   Users,
   Shield,
   Warehouse as WarehouseIcon,
+  FileDown,
 } from 'lucide-react';
 import { WarehouseManagementView } from '@/components/WarehouseManagementView';
 import { useAuth } from '@/context/AuthContext';
+import { WarehouseExportDialog } from '@/features/exports';
 import type { Warehouse, CreateWarehouseInput, UpdateWarehouseInput } from '@shipde/contracts';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
@@ -52,6 +54,8 @@ export default function WarehousesSettingsPage({
     initialWarehouses ? false : (initialLoading ?? true)
   );
   const [error, setError] = useState<string | null>(initialError);
+  const [exportOpen, setExportOpen] = useState(false);
+  const closeExport = useCallback(() => setExportOpen(false), []);
 
   const fetchWarehouses = useCallback(async () => {
     setLoading(true);
@@ -255,6 +259,21 @@ export default function WarehousesSettingsPage({
             </Link>
           </div>
         </div>
+
+        {/* FEAT-COM-05 B1: scoped warehouse CSV export, gated like the API on iam:shop_config */}
+        {derivedCanEdit && (
+          <div className="flex justify-end">
+            <button
+              type="button"
+              className="btn-secondary inline-flex items-center gap-2"
+              onClick={() => setExportOpen(true)}
+            >
+              <FileDown aria-hidden="true" className="h-4 w-4" />
+              Xuất danh sách kho
+            </button>
+          </div>
+        )}
+        {exportOpen && <WarehouseExportDialog onClose={closeExport} />}
 
         {/* Main Warehouse Management View */}
         <WarehouseManagementView

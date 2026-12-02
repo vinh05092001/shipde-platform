@@ -1,0 +1,155 @@
+import { createRequire } from 'node:module';
+import { resolve } from 'node:path';
+import { expect, type Page, type Route } from '@playwright/test';
+import type { ExportJobItem, ExportRowResult } from '@shipde/contracts';
+
+// FEAT-COM-05 Slice B1 harness: the real WarehouseExportDialog bundle on a stub origin. Every
+// /api/v1/exports call is answered from a queue the test fills; nothing else may be requested.
+export const ORIGIN = 'http://exports.test';
+export const JOB_ID = '7f0c2a1e-5b7d-4c11-9a3e-0d4f6b2c8e91';
+export const KEY = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+export type Reply = Parameters<Route['fulfill']>[0] & { delayMs?: number };
+export interface Seen {
+  method: string;
+  path: string;
+  key?: string;
+  auth?: string;
+  body?: unknown;
+}
+
+const succeeded = (n: number): ExportRowResult[] =>
+  Array.from({ length: n }, (_, i) => ({
+    row_index: i,
+    entity_id: `wh-${i}`,
+    status: 'succeeded' as const,
+  }));
+const outOfScope = (n: number, from: number): ExportRowResult[] =>
+  Array.from({ length: n }, (_, i) => ({
+    row_index: from + i,
+    status: 'skipped' as const,
+    error_code: 'SCOPE_FORBIDDEN',
+    error_message: 'Kho nằm ngoài phạm vi',
+  }));
+
+export function job(
+  overrides: Partial<ExportJobItem> & { exported?: number; skipped?: number } = {}
+): ExportJobItem {
+  const { exported = 3, skipped = 0, ...rest } = overrides;
+  return {
+    id: JOB_ID,
+    merchant_id: 'm-1',
+    user_id: 'u-1',
+    resource: 'warehouses',
+    format: 'csv',
+    status: 'completed',
+    total_rows: exported + skipped,
+    processed_rows: exported + skipped,
+    succeeded_rows: exported,
+    failed_rows: skipped,
+    file_name: 'shipde_warehouses_7f0c2a1e.csv',
+    rule_version: 'export-rules-v1',
+    row_results: [...succeeded(exported), ...outOfScope(skipped, exported)],
+    created_at: '2026-12-02T08:00:00.000Z',
+    completed_at: '2026-12-02T08:00:01.000Z',
+    ...rest,
+  };
+}
+
+export const created = (data: ExportJobItem, status = 201): Reply => ({
+  status,
+  json: { data, meta: { correlation_id: 'corr-ok', timestamp: '2026-12-02T08:00:01.000Z' } },
+});
+export const failure = (status: number, code: string, extra: object = {}): Reply => ({
+  status,
+  json: {
+    error: { code, message: 'backend diagnostic 0901234567', retryable: status >= 500, ...extra },
+    meta: { correlation_id: `corr-${status}` },
+  },
+});
+export const csv = (): Reply => ({
+  status: 200,
+  contentType: 'text/csv; charset=utf-8',
+  body: '﻿Mã kho,Tên kho\nHCM-01,Kho Quận 1\n',
+});
+
+let script: string | undefined;
+async function bundle(): Promise<string> {
+  if (script) return script;
+  const require = createRequire(resolve('package.json'));
+  const { build } = require(createRequire(require.resolve('tsx')).resolve('esbuild'));
+  const result = await build({
+    stdin: {
+      contents: `import React from 'react';
+        import { createRoot } from 'react-dom/client';
+        import { WarehouseExportDialog } from './src/features/exports';
+        window.closeCount = 0;
+        createRoot(document.getElementById('root')).render(
+          <WarehouseExportDialog onClose={() => { window.closeCount += 1; }} />);`,
+      resolveDir: resolve(process.cwd()),
+      loader: 'tsx',
+    },
+    bundle: true,
+    write: false,
+    platform: 'browser',
+    define: {
+      'process.env': '{}',
+      'process.env.NODE_ENV': '"test"',
+      'process.env.NEXT_PUBLIC_API_URL': `"${ORIGIN}"`,
+    },
+    tsconfig: resolve('tsconfig.json'),
+  });
+  script = result.outputFiles[0].text as string;
+  return script;
+}
+
+export interface Harness {
+  replies: Reply[];
+  seen: Seen[];
+  problems: string[];
+  allowed: number[];
+}
+
+/** Opens the dialog with a session token and records every request and unexpected problem. */
+export async function openHarness(page: Page): Promise<Harness> {
+  const h: Harness = { replies: [], seen: [], problems: [], allowed: [] };
+  page.on('pageerror', (e) => h.problems.push(`pageerror: ${e.message}`));
+  page.on('console', (m) => {
+    if (m.type() === 'error' && !m.text().startsWith('Failed to load resource'))
+      h.problems.push(`console: ${m.text()}`);
+  });
+  page.on('request', (r) => {
+    const url = new URL(r.url());
+    if (url.protocol !== 'blob:' && url.origin !== ORIGIN) h.problems.push(`foreign: ${r.url()}`);
+  });
+  page.on('response', (r) => {
+    if (r.status() >= 400 && !h.allowed.includes(r.status()))
+      h.problems.push(`HTTP ${r.status()}: ${r.url()}`);
+  });
+  await page.route(`${ORIGIN}/`, (route) =>
+    route.fulfill({
+      contentType: 'text/html',
+      body: '<!doctype html><html lang="vi"><head><title>Kho hàng</title></head><body><main id="root"></main></body></html>',
+    })
+  );
+  await page.route(`${ORIGIN}/api/v1/exports**`, async (route) => {
+    const request = route.request();
+    const headers = request.headers();
+    h.seen.push({
+      method: request.method(),
+      path: new URL(request.url()).pathname,
+      key: headers['idempotency-key'],
+      auth: headers.authorization,
+      body: request.method() === 'POST' ? request.postDataJSON() : undefined,
+    });
+    const reply = h.replies.shift() ?? failure(500, 'UNEXPECTED_CALL');
+    const { delayMs, ...fulfill } = reply;
+    if (delayMs) await new Promise((done) => setTimeout(done, delayMs));
+    await route.fulfill(fulfill).catch(() => undefined);
+  });
+  await page.goto(`${ORIGIN}/`);
+  await page.evaluate(() => localStorage.setItem('shipde_token', 'session-token-1'));
+  await page.addScriptTag({ content: await bundle() });
+  await expect(page.getByRole('dialog', { name: 'Xuất danh sách kho (CSV)' })).toBeVisible();
+  return h;
+}

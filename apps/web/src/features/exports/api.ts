@@ -1,0 +1,116 @@
+import type { CreateExportJobRequest, ExportJobItem } from '@shipde/contracts';
+
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
+const EXPORTS = `${API_BASE}/api/v1/exports`;
+
+/** Only the typed, known parts of a canonical error envelope; the server message is never kept. */
+export interface ExportRequestError {
+  status?: number;
+  code?: string;
+  correlationId?: string;
+  fields: { field: string; code: string }[];
+}
+
+/** One submitted export: the body and its Idempotency-Key travel together on every retry. */
+export interface ExportCommand {
+  body: CreateExportJobRequest;
+  key: string;
+}
+
+export function isExportRequestError(error: unknown): error is ExportRequestError {
+  return !!error && typeof error === 'object' && 'fields' in error;
+}
+
+function toRequestError(status: number | undefined, body: unknown): ExportRequestError {
+  const envelope = (body && typeof body === 'object' ? body : {}) as {
+    error?: { code?: unknown; fields?: unknown };
+    meta?: { correlation_id?: unknown };
+  };
+  const fields: ExportRequestError['fields'] = [];
+  const reported = Array.isArray(envelope.error?.fields) ? envelope.error.fields : [];
+  for (const entry of reported as { field?: unknown; code?: unknown }[]) {
+    if (typeof entry?.field === 'string' && typeof entry.code === 'string')
+      fields.push({ field: entry.field, code: entry.code });
+  }
+  const code = envelope.error?.code;
+  const correlationId = envelope.meta?.correlation_id;
+  return {
+    status,
+    code: typeof code === 'string' ? code : undefined,
+    correlationId: typeof correlationId === 'string' ? correlationId : undefined,
+    fields,
+  };
+}
+
+function authHeaders(extra: Record<string, string> = {}): Record<string, string> {
+  const headers = { ...extra };
+  const token = typeof window !== 'undefined' ? localStorage.getItem('shipde_token') : null;
+  if (token) headers.Authorization = `Bearer ${token}`;
+  return headers;
+}
+
+async function send(url: string, init: RequestInit, signal?: AbortSignal): Promise<Response> {
+  try {
+    return await fetch(url, { ...init, cache: 'no-store', signal });
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    throw toRequestError(undefined, null);
+  }
+}
+
+async function readJob(res: Response): Promise<ExportJobItem> {
+  const body: unknown = await res.json().catch(() => null);
+  if (!res.ok) throw toRequestError(res.status, body);
+  const data = (body as { data?: ExportJobItem } | null)?.data;
+  if (!data || typeof data.id !== 'string' || typeof data.status !== 'string')
+    throw toRequestError(res.status, body);
+  return data;
+}
+
+/** A v4 UUID that also works outside secure contexts, where crypto.randomUUID is missing. */
+export function newIdempotencyKey(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+export async function createExport(
+  command: ExportCommand,
+  signal?: AbortSignal
+): Promise<ExportJobItem> {
+  const res = await send(
+    EXPORTS,
+    {
+      method: 'POST',
+      headers: authHeaders({
+        'Content-Type': 'application/json',
+        'Idempotency-Key': command.key,
+      }),
+      body: JSON.stringify(command.body),
+    },
+    signal
+  );
+  return readJob(res);
+}
+
+export async function getExport(id: string, signal?: AbortSignal): Promise<ExportJobItem> {
+  const res = await send(
+    `${EXPORTS}/${encodeURIComponent(id)}`,
+    { headers: authHeaders() },
+    signal
+  );
+  return readJob(res);
+}
+
+/** Fetches the CSV with the session token; the browser never follows a server-supplied URL. */
+export async function downloadExport(id: string, signal?: AbortSignal): Promise<Blob> {
+  const res = await send(
+    `${EXPORTS}/${encodeURIComponent(id)}/download`,
+    { headers: authHeaders() },
+    signal
+  );
+  if (!res.ok) throw toRequestError(res.status, await res.json().catch(() => null));
+  return res.blob();
+}
