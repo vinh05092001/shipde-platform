@@ -1,4 +1,5 @@
 import * as assert from 'node:assert';
+import { Prisma } from '@prisma/client';
 import { test, describe, beforeEach } from 'node:test';
 import type { ActorContext } from './rbac.dto';
 import { RbacService, SYSTEM_ROLE_IDS, hasForbiddenRoleTextCharacters } from './rbac.service';
@@ -27,6 +28,7 @@ class MockPrismaService {
   deviceSessions: any[] = [];
   shouldFailAudit = false;
   shouldFailRoleFindFirst = false;
+  roleFindFirstError: unknown = null;
   shouldFailPermissionFindMany = false;
   shouldFailUserCount = false;
   shouldFailRolePermissionUnique = false;
@@ -131,6 +133,7 @@ class MockPrismaService {
     ];
     this.shouldFailAudit = false;
     this.shouldFailRoleFindFirst = false;
+    this.roleFindFirstError = null;
     this.shouldFailPermissionFindMany = false;
     this.shouldFailRolePermissionUnique = false;
   }
@@ -195,7 +198,11 @@ class MockPrismaService {
     },
     findFirst: async (args: any) => {
       if (this.shouldFailRoleFindFirst) {
-        throw new Error('Database connection failed during role lookup');
+        if (this.roleFindFirstError) throw this.roleFindFirstError;
+        throw new Prisma.PrismaClientKnownRequestError('Database connection failed', {
+          code: 'P1001',
+          clientVersion: 'test',
+        });
       }
       const r = this.roles.find((r) => {
         if (args?.where?.id && r.id !== args.where.id) return false;
@@ -1913,10 +1920,25 @@ describe('FEAT-RBAC-01 — Roles and Permissions Unit Test Suite', () => {
       },
       (err: any) => {
         assert.ok(err instanceof CanonicalApiException);
-        assert.ok(err.getStatus() === 500 || err.getStatus() === 503);
-        assert.ok(err.code === 'INTERNAL_SERVER_ERROR' || err.code === 'SERVICE_UNAVAILABLE');
+        assert.strictEqual(err.getStatus(), 503);
+        assert.strictEqual(err.code, 'SERVICE_UNAVAILABLE');
+        assert.strictEqual(err.retryable, true);
         return true;
       }
+    );
+
+    // A non-connectivity failure is a defect: rethrown as is (500 via filters), never 503.
+    const defect = new TypeError('unexpected row shape');
+    mockPrisma.roleFindFirstError = defect;
+    await assert.rejects(service.getActorPermissions(actorWithCustomRole), (err) => err === defect);
+    const constraint = new Prisma.PrismaClientKnownRequestError('constraint', {
+      code: 'P2002',
+      clientVersion: 'test',
+    });
+    mockPrisma.roleFindFirstError = constraint;
+    await assert.rejects(
+      service.getActorPermissions(actorWithCustomRole),
+      (err) => err === constraint
     );
   });
 
@@ -3482,6 +3504,7 @@ describe('FEAT-RBAC-01 — Roles and Permissions Unit Test Suite', () => {
         assert.ok(err instanceof CanonicalApiException);
         assert.strictEqual(err.getStatus(), 401);
         assert.strictEqual(err.code, 'SESSION_INVALID');
+        assert.strictEqual(err.next_action, 'LOGIN');
         return true;
       }
     );
@@ -3510,6 +3533,7 @@ describe('FEAT-RBAC-01 — Roles and Permissions Unit Test Suite', () => {
         assert.ok(err instanceof CanonicalApiException);
         assert.strictEqual(err.getStatus(), 401);
         assert.strictEqual(err.code, 'SESSION_INVALID');
+        assert.strictEqual(err.next_action, 'LOGIN');
         return true;
       }
     );

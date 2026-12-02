@@ -16,6 +16,7 @@ import {
   WORKSPACE_ENV,
 } from '@shipde/config';
 import { APP_CONFIG } from '../config.token';
+import { isDatabaseConnectivityError } from './db-connectivity';
 
 export class CanonicalApiException extends BaseCanonicalApiException {
   constructor(
@@ -698,7 +699,7 @@ export class RbacService implements OnModuleInit, OnModuleDestroy {
         customRoleId = user.custom_role_id ?? undefined;
         merchantId = user.merchant_id || merchantId;
       } catch (err) {
-        if (err instanceof CanonicalApiException) throw err;
+        if (!isDatabaseConnectivityError(err)) throw err;
         throw new CanonicalApiException(
           HttpStatus.SERVICE_UNAVAILABLE,
           'SERVICE_UNAVAILABLE',
@@ -721,7 +722,7 @@ export class RbacService implements OnModuleInit, OnModuleDestroy {
           },
         });
       } catch (err) {
-        if (err instanceof CanonicalApiException) throw err;
+        if (!isDatabaseConnectivityError(err)) throw err;
         throw new CanonicalApiException(
           HttpStatus.SERVICE_UNAVAILABLE,
           'SERVICE_UNAVAILABLE',
@@ -748,7 +749,7 @@ export class RbacService implements OnModuleInit, OnModuleDestroy {
           },
         });
       } catch (err) {
-        if (err instanceof CanonicalApiException) throw err;
+        if (!isDatabaseConnectivityError(err)) throw err;
         throw new CanonicalApiException(
           HttpStatus.SERVICE_UNAVAILABLE,
           'SERVICE_UNAVAILABLE',
@@ -852,7 +853,9 @@ export class RbacService implements OnModuleInit, OnModuleDestroy {
           throw new CanonicalApiException(
             HttpStatus.UNAUTHORIZED,
             'SESSION_INVALID',
-            'Phiên làm việc đã hết hạn hoặc bị thu hồi'
+            'Phiên làm việc đã hết hạn hoặc bị thu hồi',
+            false,
+            'LOGIN'
           );
         }
         authAssurance = s.auth_assurance;
@@ -861,7 +864,9 @@ export class RbacService implements OnModuleInit, OnModuleDestroy {
         throw new CanonicalApiException(
           HttpStatus.UNAUTHORIZED,
           'SESSION_INVALID',
-          'Phiên làm việc không tồn tại hoặc đã bị thu hồi'
+          'Phiên làm việc không tồn tại hoặc đã bị thu hồi',
+          false,
+          'LOGIN'
         );
       }
     }
