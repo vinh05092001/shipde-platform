@@ -41,6 +41,7 @@ Users with `iam:shop_config` can create, inspect and download `{ "resource": "wa
 - Each permitted warehouse is a succeeded row result. Each other warehouse of the merchant is a skipped `SCOPE_FORBIDDEN` row result without an `entity_id`.
 - Contact phone and email are masked without `pii:unmask`. Return contacts, printer settings and schedules are not exported.
 - Download also requires the viewer's live scopes to cover every exported warehouse. Otherwise it returns 403 `SCOPE_FORBIDDEN` and records no download audit.
+- `GET /exports/{id}` and keyed replay apply the same live-scope check to `row_results`. A succeeded row whose warehouse the viewer no longer covers keeps its status but loses its `entity_id`.
 
 #### A2 decisions (Claude, 2026-12-02)
 
@@ -49,7 +50,10 @@ Users with `iam:shop_config` can create, inspect and download `{ "resource": "wa
 - **Out-of-scope rows are counted, never loaded.** The reader counts the merchant's matching warehouses and the scoped subset. The difference becomes `SCOPE_FORBIDDEN` row results with no id, so the file and the job response reveal no out-of-scope id, code or contact to a scoped actor. Only the count is visible.
 - **Scope matching stays exact.** Only canonical lowercase UUID entries are compared with the UUID column, so a malformed entry never reaches PostgreSQL and an uppercase UUID matches neither check. Code entries compare case-sensitively in both places.
 - **Download rechecks scopes.** Export permission alone does not let a narrowed or different viewer download warehouses outside their current scopes. A file with no exported warehouse needs no scope.
-- **Every export error carries `meta.correlation_id`.** The isolated gate showed that `CanonicalExceptionFilter` returned export errors without `meta`. `ExportsExceptionFilter` adds the correlation id from the response header to every `HttpException`, like the support and carrier-account filters.
+- **Every export error carries `meta.correlation_id`.** The isolated gate showed that `CanonicalExceptionFilter` returned export errors without `meta`. `ExportsExceptionFilter` catches every exception and adds the correlation id from the response header. A non-HTTP failure, such as a database error, returns 503 `SERVICE_UNAVAILABLE` with `retryable: true`, like the carrier-account and branch-activity filters. Only the error class is logged. The OpenAPI `UserExportError` response reuses `ErrorResponse`, so typed clients see `meta`.
+- **Inspection redacts what download would refuse (review fix).** Rationale: an export permission alone must not reveal warehouse ids the viewer can no longer see. Redacting only the id keeps the counts truthful and the response shape stable.
+- **One snapshot per scope read.** Generation reads the scopes, the tenant count, the scoped count and the rows in one `RepeatableRead` transaction. Rationale: a concurrent status change between separate reads could fabricate a `SCOPE_FORBIDDEN` row. The inspection and download scope check also reads scopes and warehouses together.
+- **The request contract is resource-discriminated.** `UserCsvExportRequest` accepts `role`, `status` and `clamp`. `WarehouseCsvExportRequest` accepts only `status` and `clamp`, so generated types reject a warehouse `role` filter, which the DTO answers with `UNSUPPORTED_FILTER`.
 - **The row ceiling counts every matching warehouse of the merchant**, including out-of-scope ones, so the A1 limit and clamp rule (BR-COM05-09) applies unchanged. TTL cleanup and stale-job recovery now cover warehouse jobs too.
 
 ### Later PRs
@@ -68,7 +72,7 @@ Users with `iam:shop_config` can create, inspect and download `{ "resource": "wa
 - `apps/api/src/exports/exports.service.ts:32` checks current permissions. The job creation transaction and the download path use the same audit helper.
 - `apps/api/src/exports/export-request.store.ts:7` reserves the key before file generation.
 - `apps/api/src/exports/export-job.executor.ts:20` claims a job and publishes bytes only while its worker holds the lease.
-- `apps/api/src/exports/user-export.rows.ts:27` scopes the query and builds the masked or unmasked rows. `apps/api/src/exports/warehouse-export.rows.ts:51` builds the scoped warehouse query, `:63` reads and rechecks the rows and `:119` guards download. `apps/api/src/exports/generators/csv.generator.ts:51` serializes them.
+- `apps/api/src/exports/user-export.rows.ts:27` scopes the query and builds the masked or unmasked rows. `apps/api/src/exports/warehouse-export.rows.ts:51` builds the scoped warehouse query, `:63` reads and rechecks the rows on one snapshot, `:167` redacts inspection and `:188` guards download. `apps/api/src/exports/generators/csv.generator.ts:51` serializes them.
 - `apps/api/src/exports/export-audit.ts:7` builds the two tenant audit records.
 - `prisma/migrations/20261201010000_feat_com_05_user_exports/migration.sql:3` creates the export table. `docs/product-spec/contracts/openapi.yaml:26` defines the public contract.
 

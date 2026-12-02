@@ -67,25 +67,35 @@ export async function readWarehouseRows(
   dto: CreateExportJobDto,
   hasPiiUnmask: boolean
 ) {
-  const access = new WarehousesService(prisma);
-  // Live scopes from the database, read inside the session merchant.
-  const scopes = await access.getActorWarehouseScopes({ ...actor, merchantId });
   const status = typeof dto.filters?.status === 'string' ? dto.filters.status : undefined;
   const maxRows = resolveExportMaxRows();
-  const tenantWhere = warehouseScopeWhere(merchantId, ['*'], status);
-  const total = await prisma.warehouse.count({ where: tenantWhere });
-  const truncationNote = rowLimitNote(total, maxRows, dto);
-
-  const scopedWhere = warehouseScopeWhere(merchantId, scopes, status);
-  const inScope = scopes.length ? await prisma.warehouse.count({ where: scopedWhere }) : 0;
-  const found = scopes.length
-    ? await prisma.warehouse.findMany({
+  // Scopes, both counts and the rows share one snapshot, so a concurrent status or scope change
+  // cannot turn an in-scope warehouse into a SCOPE_FORBIDDEN row.
+  const { scopes, total, inScope, found } = await prisma.$transaction(
+    async (tx) => {
+      // Live scopes from the database, read inside the session merchant.
+      const scopes = await new WarehousesService(tx as PrismaService).getActorWarehouseScopes({
+        ...actor,
+        merchantId,
+      });
+      const total = await tx.warehouse.count({
+        where: warehouseScopeWhere(merchantId, ['*'], status),
+      });
+      if (!scopes.length) return { scopes, total, inScope: 0, found: [] };
+      const scopedWhere = warehouseScopeWhere(merchantId, scopes, status);
+      const inScope = await tx.warehouse.count({ where: scopedWhere });
+      const found = await tx.warehouse.findMany({
         where: scopedWhere,
         select: SELECT,
         take: maxRows,
         orderBy: [{ created_at: 'asc' }, { id: 'asc' }],
-      })
-    : [];
+      });
+      return { scopes, total, inScope, found };
+    },
+    { isolationLevel: 'RepeatableRead' }
+  );
+  const truncationNote = rowLimitNote(total, maxRows, dto);
+  const access = new WarehousesService(prisma);
   const permitted = found.filter((w) => access.hasWarehouseAccess(scopes, w));
 
   const exportedRows = permitted.map((w) => ({
@@ -113,8 +123,67 @@ export async function readWarehouseRows(
 }
 
 /**
+ * Exported warehouse ids the viewer's live scopes no longer cover, read on one snapshot.
+ * A warehouse that no longer exists counts as uncovered unless the viewer holds '*'.
+ */
+async function uncoveredWarehouseIds(
+  prisma: PrismaService,
+  merchantId: string,
+  actor: ActorContext,
+  rowResults: ExportRowResult[]
+): Promise<Set<string>> {
+  const ids = rowResults
+    .filter((r) => r.status === 'succeeded' && typeof r.entity_id === 'string')
+    .map((r) => r.entity_id as string);
+  if (ids.length === 0) return new Set();
+  const access = new WarehousesService(prisma);
+  const { scopes, rows } = await prisma.$transaction(
+    async (tx) => {
+      const scopes = await new WarehousesService(tx as PrismaService).getActorWarehouseScopes({
+        ...actor,
+        merchantId,
+      });
+      const rows = scopes.includes('*')
+        ? []
+        : await tx.warehouse.findMany({
+            where: { merchant_id: merchantId, id: { in: ids } },
+            select: { id: true, code: true },
+          });
+      return { scopes, rows };
+    },
+    { isolationLevel: 'RepeatableRead' }
+  );
+  if (scopes.includes('*')) return new Set();
+  const covered = new Set(
+    rows.filter((w) => access.hasWarehouseAccess(scopes, w)).map((w) => w.id)
+  );
+  return new Set(ids.filter((id) => !covered.has(id)));
+}
+
+/**
+ * GET /exports/{id} and keyed replay show a warehouse row's entity_id only while the viewer's live
+ * scopes cover it, the same check download applies. An uncovered row keeps its status, without id.
+ */
+export async function redactWarehouseRowResults(
+  prisma: PrismaService,
+  merchantId: string,
+  actor: ActorContext,
+  rowResults: unknown
+): Promise<ExportRowResult[] | null> {
+  const rows = (rowResults as ExportRowResult[] | null) ?? null;
+  if (!rows) return rows;
+  const uncovered = await uncoveredWarehouseIds(prisma, merchantId, actor, rows);
+  if (uncovered.size === 0) return rows;
+  return rows.map((r) => {
+    if (!r.entity_id || !uncovered.has(r.entity_id)) return r;
+    const { entity_id: _hidden, ...rest } = r;
+    return rest;
+  });
+}
+
+/**
  * A warehouse file may be downloaded only while the viewer's live scopes still cover every
- * exported warehouse. Missing rows count as uncovered unless the viewer holds '*'.
+ * exported warehouse.
  */
 export async function assertWarehouseDownloadScope(
   prisma: PrismaService,
@@ -122,17 +191,8 @@ export async function assertWarehouseDownloadScope(
   actor: ActorContext,
   rowResults: unknown
 ): Promise<void> {
-  const ids = ((rowResults as ExportRowResult[] | null) ?? [])
-    .filter((r) => r.status === 'succeeded' && typeof r.entity_id === 'string')
-    .map((r) => r.entity_id as string);
-  const access = new WarehousesService(prisma);
-  const scopes = await access.getActorWarehouseScopes({ ...actor, merchantId });
-  if (scopes.includes('*') || ids.length === 0) return;
-  const rows = await prisma.warehouse.findMany({
-    where: { merchant_id: merchantId, id: { in: ids } },
-    select: { id: true, code: true },
-  });
-  if (rows.length === ids.length && rows.every((w) => access.hasWarehouseAccess(scopes, w))) return;
+  const rows = (rowResults as ExportRowResult[] | null) ?? [];
+  if ((await uncoveredWarehouseIds(prisma, merchantId, actor, rows)).size === 0) return;
   throw new CanonicalApiException(
     HttpStatus.FORBIDDEN,
     ExportErrorCode.SCOPE_FORBIDDEN,

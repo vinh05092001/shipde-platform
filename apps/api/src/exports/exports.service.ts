@@ -22,7 +22,7 @@ import { RbacService } from '../rbac/rbac.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { CanonicalApiException } from '../auth/auth.service';
 import { isUuid } from '../branches/branches.service';
-import { assertWarehouseDownloadScope } from './warehouse-export.rows';
+import { assertWarehouseDownloadScope, redactWarehouseRowResults } from './warehouse-export.rows';
 
 /** The capability each exportable resource requires, checked on create, inspect and download. */
 const EXPORT_PERMISSIONS: Record<string, string> = {
@@ -156,6 +156,15 @@ export class ExportsService {
   ): Promise<ExportJobResponse> {
     const job = await this.findJob(merchantId, jobId);
     await this.authorize(actor, job.resource, job.format);
+    if (job.resource === ExportResource.WAREHOUSES) {
+      const rowResults = await redactWarehouseRowResults(
+        this.prisma,
+        merchantId,
+        actor,
+        job.row_results
+      );
+      job.row_results = rowResults as unknown as Prisma.JsonValue;
+    }
     const hasPiiUnmask = await this.rbacService.actorHasPermissions(actor, ['pii:unmask']);
 
     return {

@@ -1,15 +1,25 @@
-import { ArgumentsHost, Catch, ExceptionFilter, HttpException } from '@nestjs/common';
+import {
+  ArgumentsHost,
+  Catch,
+  ExceptionFilter,
+  HttpException,
+  HttpStatus,
+  Logger,
+} from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { CORRELATION_ID_HEADER, normalizeCorrelationId } from '@shipde/config';
 import { CanonicalApiException } from '../auth/auth.service';
 
+const logger = new Logger('ExportsExceptionFilter');
+
 /**
- * Canonical error envelope for /exports (FEAT-COM-05). Unlike CanonicalExceptionFilter it also
- * catches guard exceptions and adds meta.correlation_id matching the response header.
+ * Canonical error envelope for /exports (FEAT-COM-05). Unlike CanonicalExceptionFilter it catches
+ * every exception, guard rejections included, and adds meta.correlation_id matching the response
+ * header. A non-HTTP failure, such as a database error, becomes 503 SERVICE_UNAVAILABLE.
  */
-@Catch(HttpException)
+@Catch()
 export class ExportsExceptionFilter implements ExceptionFilter {
-  catch(exception: HttpException, host: ArgumentsHost) {
+  catch(exception: unknown, host: ArgumentsHost) {
     const ctx = host.switchToHttp();
     const req = ctx.getRequest<Request & { correlationId?: string }>();
     const res = ctx.getResponse<Response>();
@@ -21,11 +31,28 @@ export class ExportsExceptionFilter implements ExceptionFilter {
       correlationId = normalizeCorrelationId();
       res.setHeader(CORRELATION_ID_HEADER, correlationId);
     }
-    const payload = exception.getResponse();
-    const body =
-      payload && typeof payload === 'object'
-        ? (payload as Record<string, unknown>)
-        : { error: { code: 'HTTP_ERROR', message: String(payload), retryable: false } };
-    res.status(exception.getStatus()).json({ ...body, meta: { correlation_id: correlationId } });
+    const meta = { correlation_id: correlationId };
+    if (!(exception instanceof HttpException)) {
+      // Only the error class is logged: driver messages can carry query values.
+      logger.error(`Export request failed (${correlationId}): ${(exception as Error)?.name}`);
+      return res.status(HttpStatus.SERVICE_UNAVAILABLE).json({
+        error: {
+          code: 'SERVICE_UNAVAILABLE',
+          message: 'Không thể xử lý yêu cầu xuất dữ liệu lúc này, vui lòng thử lại sau',
+          retryable: true,
+        },
+        meta,
+      });
+    }
+    const payload = exception.getResponse() as { error?: unknown } | string;
+    const canonical =
+      typeof payload === 'object' &&
+      payload?.error !== null &&
+      typeof payload?.error === 'object' &&
+      'code' in payload.error;
+    const body = canonical
+      ? payload
+      : { error: { code: 'HTTP_ERROR', message: exception.message, retryable: false } };
+    return res.status(exception.getStatus()).json({ ...body, meta });
   }
 }

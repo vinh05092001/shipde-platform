@@ -46,13 +46,14 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              required: [resource, format]
-              properties:
-                resource: { type: string, enum: [users, warehouses] }
-                format: { type: string, enum: [csv] }
-                sync: { type: boolean, enum: [true], default: true }
-                filters: { $ref: '#/components/schemas/UserExportFilters' }
+              oneOf:
+                - $ref: '#/components/schemas/UserCsvExportRequest'
+                - $ref: '#/components/schemas/WarehouseCsvExportRequest'
+              discriminator:
+                propertyName: resource
+                mapping:
+                  users: '#/components/schemas/UserCsvExportRequest'
+                  warehouses: '#/components/schemas/WarehouseCsvExportRequest'
       responses:
         '201':
           description: Created export or the stored job in its current state on replay
@@ -3013,10 +3014,7 @@ components:
       content:
         application/json:
           schema:
-            type: object
-            required: [error]
-            properties:
-              error: { $ref: '#/components/schemas/ErrorResponse/properties/error' }
+            $ref: '#/components/schemas/ErrorResponse'
     Error:
       description: Canonical error
       content:
@@ -3078,10 +3076,41 @@ components:
     UserExportFilters:
       type: object
       additionalProperties: false
+      description: Filters stored on a job. A warehouse job never has role.
       properties:
         role: { type: [string, 'null'], description: users only }
         status: { type: [string, 'null'] }
         clamp: { type: boolean }
+    UserCsvExportRequest:
+      type: object
+      additionalProperties: false
+      required: [resource, format]
+      properties:
+        resource: { type: string, enum: [users] }
+        format: { type: string, enum: [csv] }
+        sync: { type: boolean, enum: [true], description: Defaults to true. }
+        filters:
+          type: object
+          additionalProperties: false
+          properties:
+            role: { type: [string, 'null'] }
+            status: { type: [string, 'null'] }
+            clamp: { type: boolean }
+    WarehouseCsvExportRequest:
+      type: object
+      additionalProperties: false
+      required: [resource, format]
+      properties:
+        resource: { type: string, enum: [warehouses] }
+        format: { type: string, enum: [csv] }
+        sync: { type: boolean, enum: [true], description: Defaults to true. }
+        filters:
+          type: object
+          additionalProperties: false
+          description: Warehouse exports accept no role filter.
+          properties:
+            status: { type: [string, 'null'] }
+            clamp: { type: boolean }
     UserExportResponse:
       type: object
       required: [data, meta]

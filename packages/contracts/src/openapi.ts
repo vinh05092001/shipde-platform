@@ -1813,11 +1813,50 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
+    /** @description Filters stored on a job. A warehouse job never has role. */
     UserExportFilters: {
       /** @description users only */
       role?: string | null;
       status?: string | null;
       clamp?: boolean;
+    };
+    UserCsvExportRequest: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      resource: 'users';
+      /** @enum {string} */
+      format: 'csv';
+      /**
+       * @description Defaults to true.
+       * @enum {boolean}
+       */
+      sync?: true;
+      filters?: {
+        role?: string | null;
+        status?: string | null;
+        clamp?: boolean;
+      };
+    };
+    WarehouseCsvExportRequest: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      resource: 'warehouses';
+      /** @enum {string} */
+      format: 'csv';
+      /**
+       * @description Defaults to true.
+       * @enum {boolean}
+       */
+      sync?: true;
+      /** @description Warehouse exports accept no role filter. */
+      filters?: {
+        status?: string | null;
+        clamp?: boolean;
+      };
     };
     UserExportResponse: {
       meta: {
@@ -3558,9 +3597,7 @@ export interface components {
         [name: string]: unknown;
       };
       content: {
-        'application/json': {
-          error: components['schemas']['ErrorResponse']['error'];
-        };
+        'application/json': components['schemas']['ErrorResponse'];
       };
     };
     /** @description Canonical error */
@@ -3646,18 +3683,9 @@ export interface operations {
     };
     requestBody: {
       content: {
-        'application/json': {
-          /** @enum {string} */
-          resource: 'users' | 'warehouses';
-          /** @enum {string} */
-          format: 'csv';
-          /**
-           * @default true
-           * @enum {boolean}
-           */
-          sync?: true;
-          filters?: components['schemas']['UserExportFilters'];
-        };
+        'application/json':
+          | components['schemas']['UserCsvExportRequest']
+          | components['schemas']['WarehouseCsvExportRequest'];
       };
     };
     responses: {
