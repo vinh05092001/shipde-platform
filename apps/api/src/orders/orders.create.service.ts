@@ -7,7 +7,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
 import { createKey, manualOrderInput, type ManualOrderInput } from './order-input';
-import { ORDER_PERMISSION, orderInScope, orderScopes, type OrderScopes } from './order-scope';
+import { ORDER_CREATE, orderScopes, orderWritable, type OrderScopes } from './order-scope';
 import { OrdersReadService } from './orders.read.service';
 
 type Keyed = { merchant_id: string; create_idempotency_key: string; create_request_hash: string };
@@ -22,7 +22,7 @@ function invalidField(field: string, message: string): never {
   ]);
 }
 
-/** Sender warehouse and optional branch must be active rows of this shop and inside the actor's scope. */
+/** Sender warehouse and optional branch must be active rows of this shop and inside the actor's write scope. */
 async function checkOrigin(
   tx: Prisma.TransactionClient,
   merchant_id: string,
@@ -41,7 +41,7 @@ async function checkOrigin(
     });
     if (!branch) invalidField('branch_id', 'Chi nhánh không tồn tại hoặc đã ngừng hoạt động');
   }
-  if (!orderInScope(scopes, input))
+  if (!orderWritable(scopes, input))
     forbidden('SCOPE_FORBIDDEN', 'Bạn không được tạo đơn cho kho hoặc chi nhánh này');
 }
 
@@ -85,7 +85,7 @@ export class OrdersCreateService {
   async create(actor: ActorContext, body: unknown, key: unknown, correlationId: string) {
     const create_idempotency_key = createKey(key);
     const input = manualOrderInput(body);
-    // Hash the parsed input, so whitespace or key order alone never turns a retry into a conflict.
+    // Hash the parsed input, so key order or padding outside the address never makes a conflict.
     const create_request_hash = createHash('sha256').update(JSON.stringify(input)).digest('hex');
     const merchant_id = actor.merchantId;
     if (!merchant_id || !actor.sessionId) forbidden('FORBIDDEN', 'Cần phiên làm việc của cửa hàng');
@@ -110,7 +110,7 @@ export class OrdersCreateService {
         'Dùng mã đơn khác hoặc mở đơn đã có'
       );
     }
-    return this.reads.detail(actor, id, correlationId);
+    return this.reads.detail(actor, id, correlationId, ORDER_CREATE);
   }
 
   private async replay(keyed: Keyed, actor: ActorContext, correlationId: string) {
@@ -129,7 +129,7 @@ export class OrdersCreateService {
         'Tạo khóa mới cho đơn hàng mới'
       );
     }
-    return this.reads.detail(actor, prior.id, correlationId);
+    return this.reads.detail(actor, prior.id, correlationId, ORDER_CREATE);
   }
 
   private insert(actor: ActorContext, input: ManualOrderInput, keyed: Keyed, cid: string) {
@@ -137,7 +137,7 @@ export class OrdersCreateService {
     return this.db.extended.$transaction(
       async (tx: Prisma.TransactionClient) => {
         const { actorSnapshot, permSet } = await this.rbac.lockAndAuthorizeActor(tx, actor, []);
-        if (actorSnapshot.role === 'PLATFORM_ADMIN' || !permSet.has(ORDER_PERMISSION))
+        if (actorSnapshot.role === 'PLATFORM_ADMIN' || !permSet.has(ORDER_CREATE))
           forbidden('FORBIDDEN_PERMISSION_REQUIRED', 'Bạn không có quyền tạo đơn hàng');
         await checkOrigin(tx, merchant_id, input, await orderScopes(tx, actorSnapshot, permSet));
         const order = await tx.order.create({

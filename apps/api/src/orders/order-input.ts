@@ -42,17 +42,19 @@ class Reader {
       this.fail(field, 'Phải là một đối tượng');
       return {};
     }
-    const extra = Object.keys(value).find((key) => !keys.includes(key));
-    if (extra) this.fail(`${field}.${extra}`, 'Trường không được hỗ trợ');
+    for (const extra of Object.keys(value).filter((key) => !keys.includes(key)))
+      this.fail(`${field}.${extra}`, 'Trường không được hỗ trợ');
     return value as Body;
   }
 
-  text(value: unknown, field: string, max: number, pattern?: RegExp): string {
-    const trimmed = typeof value === 'string' ? value.trim() : '';
-    if (!trimmed) this.fail(field, 'Bắt buộc nhập');
-    else if ([...trimmed].length > max) this.fail(field, `Tối đa ${max} ký tự`);
-    else if (pattern && !pattern.test(trimmed)) this.fail(field, 'Sai định dạng');
-    return trimmed;
+  /** Blank text is missing. `asTyped` keeps the value exactly as entered instead of trimmed. */
+  text(value: unknown, field: string, max: number, pattern?: RegExp, asTyped = false): string {
+    const raw = typeof value === 'string' ? value : '';
+    const out = asTyped ? raw : raw.trim();
+    if (!raw.trim()) this.fail(field, 'Bắt buộc nhập');
+    else if ([...out].length > max) this.fail(field, `Tối đa ${max} ký tự`);
+    else if (pattern && !pattern.test(out)) this.fail(field, 'Sai định dạng');
+    return out;
   }
 
   optionalText(value: unknown, field: string, max: number): string | null {
@@ -126,10 +128,10 @@ export function manualOrderInput(raw: unknown) {
       phone: r.text(phone, 'recipient.phone', 13, PHONE),
     },
     address: {
-      line1: r.text(address.line1, 'address.line1', 500),
-      province: r.text(address.province, 'address.province', 128),
-      district: r.text(address.district, 'address.district', 128),
-      ward: r.text(address.ward, 'address.ward', 128),
+      line1: r.text(address.line1, 'address.line1', 500, undefined, true),
+      province: r.text(address.province, 'address.province', 128, undefined, true),
+      district: r.text(address.district, 'address.district', 128, undefined, true),
+      ward: r.text(address.ward, 'address.ward', 128, undefined, true),
     },
     items: itemsInput(r, body.items),
     parcel: parcelInput(r, body.parcels),

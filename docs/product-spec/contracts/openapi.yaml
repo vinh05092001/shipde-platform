@@ -2588,8 +2588,9 @@ paths:
       operationId: createOrder
       summary: Create a manual source order for the authenticated shop (FEAT-SRC-01)
       description: >-
-        Requires order:view_create and scope over the sender warehouse and optional branch. The
-        address is stored as entered. One Idempotency-Key names one order of this shop; repeating it
+        Requires order:view_create and a warehouse (and optional branch) grant over the sender
+        warehouse; tenant-wide search does not grant a write. The address is stored as entered.
+        Any unexpected failure returns 500 INTERNAL_ERROR with meta.correlation_id. One Idempotency-Key names one order of this shop; repeating it
         with the same body returns that order, with another body IDEMPOTENCY_CONFLICT.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -2616,12 +2617,14 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '500':
+          $ref: '#/components/responses/Error'
   /orders/{id}:
     get:
       tags: [Orders]
       operationId: getOrder
       summary: Read one source order of the authenticated shop within the reader's scope
-      description: Phone and address line are masked unless the reader holds pii:unmask. Foreign, missing and out-of-scope orders return the same 404.
+      description: Requires order:view. Phone and address line are masked unless the reader holds pii:unmask. Foreign, missing and out-of-scope orders return the same 404.
       parameters:
         - $ref: '#/components/parameters/Id'
       responses:
@@ -2635,6 +2638,8 @@ paths:
         '403':
           $ref: '#/components/responses/Error'
         '404':
+          $ref: '#/components/responses/Error'
+        '500':
           $ref: '#/components/responses/Error'
   /orders/{id}/shipping-options:
     post:

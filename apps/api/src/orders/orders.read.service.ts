@@ -1,10 +1,11 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
 import { CanonicalApiException } from '../auth/auth.service';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
 import { isUuid } from './order-input';
-import { orderInScope, orderScopes } from './order-scope';
+import { ORDER_VIEW, orderInScope, orderScopes } from './order-scope';
 import { PII_UNMASK, orderView } from './order-view';
 
 @Injectable()
@@ -14,21 +15,31 @@ export class OrdersReadService {
     @Inject(RbacService) private readonly rbac: RbacService
   ) {}
 
-  async detail(actor: ActorContext, id: string, correlationId: string) {
+  /**
+   * Reads one order. Permission, scopes and the PII decision all come from one locked authorization
+   * snapshot, so a revocation after the guard ran is honoured. `permission` is ORDER_VIEW for GET and
+   * ORDER_CREATE when a create (or its replay) returns the order it just wrote.
+   */
+  async detail(actor: ActorContext, id: string, correlationId: string, permission = ORDER_VIEW) {
     const merchant_id = actor.merchantId;
-    const order =
-      isUuid(id) &&
-      (await this.db.extended.order.findFirst({
-        where: { id: id.toLowerCase(), merchant_id },
-        include: { items: { where: { merchant_id }, orderBy: { line_no: 'asc' } } },
-      }));
-    const permissions = new Set(await this.rbac.getActorPermissions(actor));
-    if (order && orderInScope(await orderScopes(this.db, actor, permissions), order)) {
-      return {
-        data: orderView(order, permissions.has(PII_UNMASK)),
-        meta: { correlation_id: correlationId },
-      };
-    }
+    const view = await this.db.extended.$transaction(
+      async (tx: Prisma.TransactionClient) => {
+        const { actorSnapshot, permSet } = await this.rbac.lockAndAuthorizeActor(tx, actor, []);
+        if (actorSnapshot.role === 'PLATFORM_ADMIN' || !permSet.has(permission))
+          throw new CanonicalApiException(403, 'FORBIDDEN', 'Bạn không có quyền xem đơn hàng');
+        const order =
+          isUuid(id) &&
+          (await tx.order.findFirst({
+            where: { id: id.toLowerCase(), merchant_id },
+            include: { items: { where: { merchant_id }, orderBy: { line_no: 'asc' } } },
+          }));
+        if (!order || !orderInScope(await orderScopes(tx, actorSnapshot, permSet), order))
+          return null;
+        return orderView(order, permSet.has(PII_UNMASK));
+      },
+      { isolationLevel: 'ReadCommitted' }
+    );
+    if (view) return { data: view, meta: { correlation_id: correlationId } };
     // Foreign, missing and out-of-scope orders are refused alike; the denial names no foreign row.
     await this.db.auditLog.create({
       data: {

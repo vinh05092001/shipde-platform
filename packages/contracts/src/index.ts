@@ -442,6 +442,7 @@ export const CanonicalPermissionCode = {
   IAM_MANAGE_USERS: 'iam:manage_users',
   IAM_CONNECT_OBSERVE_TOKEN: 'iam:connect_observe_token',
   IAM_GRANT_ACTION_PERMISSION: 'iam:grant_action_permission',
+  ORDER_VIEW: 'order:view',
   ORDER_VIEW_CREATE: 'order:view_create',
   SHIPMENT_QUOTE_CARRIER: 'shipment:quote_carrier',
   SHIPMENT_CREATE_UPDATE: 'shipment:create_update',

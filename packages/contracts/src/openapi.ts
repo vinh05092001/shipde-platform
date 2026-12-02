@@ -1490,7 +1490,7 @@ export interface paths {
     put?: never;
     /**
      * Create a manual source order for the authenticated shop (FEAT-SRC-01)
-     * @description Requires order:view_create and scope over the sender warehouse and optional branch. The address is stored as entered. One Idempotency-Key names one order of this shop; repeating it with the same body returns that order, with another body IDEMPOTENCY_CONFLICT.
+     * @description Requires order:view_create and a warehouse (and optional branch) grant over the sender warehouse; tenant-wide search does not grant a write. The address is stored as entered. Any unexpected failure returns 500 INTERNAL_ERROR with meta.correlation_id. One Idempotency-Key names one order of this shop; repeating it with the same body returns that order, with another body IDEMPOTENCY_CONFLICT.
      */
     post: operations['createOrder'];
     delete?: never;
@@ -1508,7 +1508,7 @@ export interface paths {
     };
     /**
      * Read one source order of the authenticated shop within the reader's scope
-     * @description Phone and address line are masked unless the reader holds pii:unmask. Foreign, missing and out-of-scope orders return the same 404.
+     * @description Requires order:view. Phone and address line are masked unless the reader holds pii:unmask. Foreign, missing and out-of-scope orders return the same 404.
      */
     get: operations['getOrder'];
     put?: never;
@@ -6273,6 +6273,7 @@ export interface operations {
           'application/json': components['schemas']['ErrorResponse'];
         };
       };
+      500: components['responses']['Error'];
     };
   };
   getOrder: {
@@ -6298,6 +6299,7 @@ export interface operations {
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
       404: components['responses']['Error'];
+      500: components['responses']['Error'];
     };
   };
   getShippingOptions: {

@@ -3,8 +3,11 @@ import { describe, it } from 'node:test';
 import type { Order, OrderItem } from '@prisma/client';
 import { CanonicalApiException } from '../auth/auth.service';
 import { manualOrderInput } from './order-input';
-import { orderInScope } from './order-scope';
+import type { ActorContext } from '../rbac/rbac.dto';
+import { orderInScope, orderScopes, orderWritable } from './order-scope';
 import { orderView } from './order-view';
+
+const W1 = '6f1c2a5e-0b1d-4c55-9a4f-2d7e8b9c0a11';
 
 const valid = () => ({
   source_order_code: 'MAN-0001',
@@ -32,7 +35,7 @@ describe('FEAT-SRC-01 manual order', () => {
   it('AC-SRC-01-03: every invalid field is reported together and the address stays as typed', () => {
     const parsed = manualOrderInput(valid());
     assert.equal(parsed.recipient.phone, '0901234567');
-    assert.equal(parsed.address.line1, '12 Lê Lợi');
+    assert.equal(parsed.address.line1, ' 12 Lê Lợi ');
     assert.deepEqual(parsed.parcel, {
       weight_gram: 500,
       length_cm: null,
@@ -48,9 +51,11 @@ describe('FEAT-SRC-01 manual order', () => {
       parcels: [{ weight_gram: 500, length_cm: 10, declared_value_vnd: -1 }],
       fee_payer: 'BANK',
       channel: 'web',
+      source: 'zalo',
     };
     assert.deepEqual(rejectedFields(body), [
       'body.channel',
+      'body.source',
       'expected_cod_vnd',
       'fee_payer',
       'items[0].quantity',
@@ -108,5 +113,22 @@ describe('FEAT-SRC-01 manual order', () => {
     assert.equal(orderInScope(w1, { branch_id: null, warehouse_id: 'w1' }), true);
     assert.equal(orderInScope(w1, { branch_id: 'b1', warehouse_id: 'w1' }), false);
     assert.equal(orderInScope(w1, { branch_id: null, warehouse_id: null }), false);
+    const wide = { tenantWide: true, branches: [], warehouses: [] };
+    assert.equal(orderInScope(wide, { branch_id: null, warehouse_id: 'w2' }), true);
+    assert.equal(orderWritable(wide, { branch_id: null, warehouse_id: 'w2' }), false);
+  });
+
+  it('AC-SRC-01-05: a warehouse granted by code resolves to its id', async () => {
+    let where: unknown;
+    const db = {
+      user: { findFirst: async () => ({ store_scopes: [], warehouse_scopes: ['WH-HCM'] }) },
+      warehouse: {
+        findMany: async (args: { where: unknown }) => ((where = args.where), [{ id: W1 }]),
+      },
+    } as unknown as Parameters<typeof orderScopes>[0];
+    const actor = { userId: 'u1', merchantId: 'm1' } as ActorContext;
+    const scopes = await orderScopes(db, actor, new Set());
+    assert.deepEqual(where, { merchant_id: 'm1', OR: [{ code: { in: ['WH-HCM'] } }] });
+    assert.equal(orderWritable(scopes, { branch_id: null, warehouse_id: W1 }), true);
   });
 });

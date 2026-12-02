@@ -16,8 +16,8 @@ import { PermissionsGuard, RbacSeedGuard, RequirePermissions } from '../rbac/rba
 import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
 import { SessionGuard } from '../session/session.guard';
-import { SupportExceptionFilter } from '../support/support-exception.filter';
-import { ORDER_PERMISSION } from './order-scope';
+import { OrderErrorFilter } from './order-error.filter';
+import { ORDER_CREATE, ORDER_VIEW } from './order-scope';
 import { OrdersCreateService } from './orders.create.service';
 import { OrdersReadService } from './orders.read.service';
 
@@ -29,11 +29,10 @@ type ShopRequest = {
   actorContext?: ActorContext;
 };
 
-/** FEAT-SRC-01 manual source orders. Every route needs a shop session and order:view_create. */
+/** FEAT-SRC-01 manual source orders. Every route needs a shop session; create and read differ in permission. */
 @Controller('api/v1/orders')
 @UseGuards(RbacSeedGuard, SessionGuard, PermissionsGuard)
-@UseFilters(SupportExceptionFilter)
-@RequirePermissions(ORDER_PERMISSION)
+@UseFilters(OrderErrorFilter)
 export class OrdersController {
   constructor(
     @Inject(RbacService) private readonly rbac: RbacService,
@@ -49,6 +48,7 @@ export class OrdersController {
   }
 
   @Post()
+  @RequirePermissions(ORDER_CREATE)
   async create(
     @Req() req: ShopRequest,
     @Body() body: unknown,
@@ -59,6 +59,7 @@ export class OrdersController {
   }
 
   @Get(':id')
+  @RequirePermissions(ORDER_VIEW)
   async detail(@Req() req: ShopRequest, @Param('id') id: string) {
     const actor = await this.shopActor(req);
     return this.reads.detail(actor, id, normalizeCorrelationId(req.correlationId));

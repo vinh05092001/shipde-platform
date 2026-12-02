@@ -20,12 +20,9 @@ describe('FEAT-SRC-01 manual source orders', () => {
   const signingKey = randomUUID();
 
   before(async () => {
-    // CI and the isolated ai:check inject a throwaway database. Never fall back to .env.
-    const ciUrl =
-      process.env.CI === 'true' || process.env.CI === '1'
-        ? 'postgresql://postgres:postgres@localhost:5433/shipde_dev?schema=public'
-        : undefined;
-    const url = process.env.DATABASE_URL?.trim() || ciUrl;
+    // The isolated gate injects a throwaway database. No fallback, so a misconfigured run never
+    // writes fixtures into a shared development database.
+    const url = process.env.DATABASE_URL?.trim();
     assert.ok(url && URL.canParse(url), 'Inject DATABASE_URL for a dedicated test database');
     process.env.AUTH_TOKEN_SECRET = signingKey;
     db = new PrismaService({ datasourceUrl: url });
@@ -129,7 +126,12 @@ describe('FEAT-SRC-01 manual source orders', () => {
     source_order_code: code,
     warehouse_id,
     recipient: { name: 'Nguyễn Văn A', phone: '0901234567' },
-    address: { line1: '12 Lê Lợi', province: 'Hồ Chí Minh', district: 'Quận 1', ward: 'Bến Nghé' },
+    address: {
+      line1: ' 12 Lê Lợi ',
+      province: 'Hồ Chí Minh',
+      district: 'Quận 1',
+      ward: 'Bến Nghé',
+    },
     items: [
       { name: 'Áo thun', sku: 'AT-01', quantity: 2 },
       { name: 'Quần jean', quantity: 1 },
@@ -167,7 +169,7 @@ describe('FEAT-SRC-01 manual source orders', () => {
         [2, null],
       ]
     );
-    assert.equal(data.address.line1, '12 Lê Lợi');
+    assert.equal(data.address.line1, ' 12 Lê Lợi ');
     assert.equal(data.created_by, owner.userId);
     const read = await owner.get(data.id).expect(200);
     assert.deepEqual(read.body.data, data);
@@ -228,12 +230,28 @@ describe('FEAT-SRC-01 manual source orders', () => {
     const owner = await member(merchantId);
     const { body } = await owner.post(order(otherWarehouse), randomUUID()).expect(201);
     await request(app.getHttpServer()).get(`${route}/${body.data.id}`).expect(401);
-    const scoped = await member(merchantId, 'WAREHOUSE', [warehouseId]);
+    // FEAT-WH-01: a grant may name the warehouse by code.
+    const { code } = await db.warehouse.findFirstOrThrow({ where: { id: warehouseId } });
+    const scoped = await member(merchantId, 'WAREHOUSE', [code]);
     const outside = await scoped.post(order(otherWarehouse), randomUUID()).expect(403);
     assert.equal(outside.body.error.code, 'SCOPE_FORBIDDEN');
     await scoped.get(body.data.id).expect(404);
     const inside = await scoped.post(order(warehouseId), randomUUID()).expect(201);
     assert.equal(inside.body.data.pii_masked, true);
+    await scoped.get(inside.body.data.id).expect(200);
+    // Finance roles are view-only: they read in-scope orders but cannot create one.
+    const accountant = await member(merchantId, 'ACCOUNTANT', [warehouseId]);
+    await accountant.get(inside.body.data.id).expect(200);
+    await accountant.post(order(warehouseId), randomUUID()).expect(403);
+    const finance = await member(merchantId, 'ACCOUNTANT', [warehouseId]);
+    const financeRole = await db.role.findFirstOrThrow({
+      where: { code: 'FINANCE', is_system: true },
+    });
+    await db.user.update({
+      where: { id: finance.userId },
+      data: { custom_role_id: financeRole.id },
+    });
+    await finance.get(inside.body.data.id).expect(200);
     const emptyRole = await db.role.create({
       data: { merchant_id: merchantId, name: 'No orders', name_lower: 'no orders' },
     });
