@@ -9,6 +9,7 @@ import {
   EDIT_PERMISSION,
   VIEW_PERMISSION,
   assertLiveActor,
+  auditCorrelationId,
   forbidden,
   type WeightsActor,
 } from './weights-access';
@@ -97,8 +98,9 @@ export class RecommendationWeightsService {
         const row = await tx.recommendationWeightVersion.create({
           data: { ...weights, merchant_id: merchantId, version: current + 1, created_by: userId },
         });
+        const auditCorrelation = auditCorrelationId(correlationId);
         const metadata = {
-          correlation_id: correlationId,
+          correlation_id: auditCorrelation,
           previous_version: current,
           version: row.version,
           cost_weight: row.cost_weight,
@@ -114,7 +116,7 @@ export class RecommendationWeightsService {
             entity_type: 'recommendation_weights',
             entity_id: row.id,
             new_value: redactSensitiveData(metadata) as Prisma.InputJsonObject,
-            reason: `correlation_id:${correlationId}`,
+            reason: auditCorrelation && `correlation_id:${auditCorrelation}`,
           },
         });
         return toWeights(row);

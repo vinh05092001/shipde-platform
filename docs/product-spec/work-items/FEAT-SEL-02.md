@@ -49,7 +49,7 @@ All decisions were taken by the author (Claude) on 2026-12-02 under the Operator
 5. **D5 — Permissions.** Reading uses `shipment:quote_carrier` (everyone who may quote and select a carrier needs to see why options rank as they do); saving uses `iam:shop_config` (the matrix "Shop configuration" row). No new permission and no role change. Weights are tenant-wide, not branch or warehouse scoped. Platform sessions without a shop are denied.
 6. **D6 — In-transaction recheck.** The read runs in one RepeatableRead transaction with plain reads (no row locks on a read path): the session row (ACTIVE, not revoked, before `expires_at`, active within the shared `INACTIVITY_DAYS` exported from `session.service.ts`), the user (active member of the session shop), its permissions and the weights. The save takes the shop lock, then `RbacService.lockAndAuthorizeActor`, then the same session rule (the locked recheck omits the inactivity limit). A lapsed session gets 401 SESSION_INVALID with `next_action: LOGIN`.
 7. **D7 — Errors and caching.** The module's catch-all filter rebuilds a canonical error only from a string `code` and `message`, boolean `retryable`, string `next_action` and string-only `fields` entries; a 401 SESSION_INVALID always carries LOGIN; other HTTP errors get a generic code (any 5xx becomes 503); anything else is 500 INTERNAL_ERROR, logged with `formatStructuredLog` by class name only, with a non-UUID correlation id withheld. Every response, success or error, is written with `res.end` and `Cache-Control: private, no-store`, so no ETag or 304 exists. A route-scoped reader registered in `applyBodyParsers` before the global JSON parser answers a malformed, non-JSON or over 4 KB save body, and any body on the read, with the canonical 400 or 413.
-8. **D8 — Masked audit.** Each save writes an `AuditLog` row in the same transaction with the previous and new version, the three weights and the correlation id, passed through `redactSensitiveData`.
+8. **D8 — Masked audit.** Each save writes an `AuditLog` row in the same transaction with the previous and new version, the three weights and the correlation id when it is a UUID (a client-chosen non-UUID id is stored as `null`), passed through `redactSensitiveData`.
 
 ## Author boundary
 
@@ -134,10 +134,10 @@ git diff --check
 
 - `apps/api/src/recommendation-weights/recommendation-weights.controller.ts:34` — routes, guards, permission per route, session tenant, no-store `res.end`.
 - `apps/api/src/recommendation-weights/recommendation-weights.service.ts:53` — RepeatableRead read with plain reads; `:74` versioned save under the shop lock with `expected_version` and masked audit.
-- `apps/api/src/recommendation-weights/weights-access.ts:38` — session rule and in-transaction actor recheck.
+- `apps/api/src/recommendation-weights/weights-access.ts:38` — session rule and in-transaction actor recheck; `:70` UUID-only correlation id for audit rows and log lines.
 - `apps/api/src/recommendation-weights/weights-input.ts:40` — strict body validation.
 - `apps/api/src/recommendation-weights/recommendation-weights.filter.ts:78` — catch-all canonical error envelope.
-- `apps/api/src/recommendation-weights/weights-body-parser.ts:66` — route-scoped body reader.
+- `apps/api/src/recommendation-weights/weights-body-parser.ts:39` — strict parse: a number not written as a plain integer literal becomes NaN (`:26`); route-scoped body reader below.
 - `prisma/migrations/20261202210000_feat_sel_02_recommendation_weights/migration.sql:1` — table, unique index, CHECK.
 
 ## Verify & RED
@@ -146,14 +146,21 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/r
 
 | AC | Test location | Observed evidence |
 |---|---|---|
-| AC-SEL-02-02 | `apps/api/src/recommendation-weights/recommendation-weights.unit.spec.ts:25` | RED with the sum check disabled: the `weights` row fails. GREEN: pass. |
-| AC-SEL-02-04 | `apps/api/src/recommendation-weights/recommendation-weights.unit.spec.ts:64`, `:74` | RED with the inactivity condition removed: both rows fail. GREEN: pass. |
-| AC-SEL-02-06 | `apps/api/src/recommendation-weights/recommendation-weights.unit.spec.ts:142` | RED with raw `fields` forwarded: the submitted marker reaches the body. GREEN: pass. |
+| AC-SEL-02-01 (audit) | `apps/api/src/recommendation-weights/recommendation-weights.unit.spec.ts:190` | Review round 1. RED before the fix: a save with `x-correlation-id: 0912345678` wrote `"correlation_id":"0912345678"` in `new_value` and `reason: correlation_id:0912345678`. GREEN: the audit row keeps `null` for a non-UUID id and the UUID for a UUID id. |
+| AC-SEL-02-02 | `apps/api/src/recommendation-weights/recommendation-weights.unit.spec.ts:27` | RED with the sum check disabled: the `weights` row fails. GREEN: pass. |
+| AC-SEL-02-02 (raw literals) | `apps/api/src/recommendation-weights/recommendation-weights.unit.spec.ts:43` | Review round 1. RED before the fix: `"cost_weight":99.999999999999999` parsed to 100 and was accepted (`actual: undefined, expected: 'cost_weight'`). GREEN: `99.999999999999999`, an escaped-key `25.0e0` and `1E0` each fail by field name. |
+| AC-SEL-02-04 | `apps/api/src/recommendation-weights/recommendation-weights.unit.spec.ts:79`, `:89` | RED with the inactivity condition removed: both rows fail. GREEN: pass. |
+| AC-SEL-02-06 | `apps/api/src/recommendation-weights/recommendation-weights.unit.spec.ts:157` | RED with raw `fields` forwarded: the submitted marker reaches the body. GREEN: pass. |
 | AC-SEL-02-01…05 | `apps/api/src/recommendation-weights/recommendation-weights.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Runs from `apps/api/test-manifest/640-recommendation-weights.txt` in the isolated gate. |
 
 ## Codex review record
 
-Pending: first review queued.
+Round 1 (head `6338fb24`): FAIL, two P1.
+
+1. A client-chosen correlation id such as a 10-digit phone number reached the audit row (`new_value.correlation_id` and `reason`). Fixed: the audit row keeps the correlation id only when it is a UUID, else `null`, through the helper the error filter's log line already used (`weights-access.ts:70`).
+2. A fractional weight that JSON.parse rounds to an integer (`99.999999999999999`) passed the integer and sum checks and wrote version 1. Fixed: the body reader's JSON.parse reviver reads each number's raw source text and turns any number not written as `-?\d+` into NaN, so `weightsInput` rejects it by field name; keys are already decoded, so escaped keys and whitespace do not bypass it.
+
+Round 2: pending.
 
 ## PR receipt metrics
 

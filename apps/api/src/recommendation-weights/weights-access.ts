@@ -59,3 +59,14 @@ export async function assertLiveActor(db: AccessReader, actor: WeightsActor): Pr
   });
   if (!isUserActiveStatus(user?.status)) forbidden();
 }
+
+const UUID = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
+
+/**
+ * The correlation id as an audit row or log line may keep it: a UUID (the form the server generates)
+ * or null. A client may send any 8..128 character token, such as a phone number, and audit and log
+ * records keep no client-supplied free text (no unnecessary personal data in logs).
+ */
+export function auditCorrelationId(correlationId: string): string | null {
+  return UUID.test(correlationId) ? correlationId : null;
+}

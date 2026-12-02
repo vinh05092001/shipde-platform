@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { ArgumentsHost, Catch, ExceptionFilter, HttpException } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { CORRELATION_ID_HEADER, formatStructuredLog, normalizeCorrelationId } from '@shipde/config';
+import { auditCorrelationId } from './weights-access';
 
 const CODES: Record<number, string> = {
   400: 'VALIDATION_ERROR',
@@ -13,11 +14,10 @@ const CODES: Record<number, string> = {
   415: 'UNSUPPORTED_MEDIA_TYPE',
 };
 const GENERIC = 'Yêu cầu không được xử lý';
-const UUID = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 
 /** A client-chosen correlation id may hold personal data: log it only when it is a UUID. */
 function logCorrelation(id: string) {
-  return UUID.test(id) ? id : `withheld:${randomUUID()}`;
+  return auditCorrelationId(id) ?? `withheld:${randomUUID()}`;
 }
 
 type FieldError = { field: string; code: string; message: string };

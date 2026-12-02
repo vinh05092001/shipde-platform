@@ -4,7 +4,9 @@ import { test } from 'node:test';
 import { HttpException, type ArgumentsHost } from '@nestjs/common';
 import { CanonicalApiException } from '../auth/auth.service';
 import { RecommendationWeightsExceptionFilter } from './recommendation-weights.filter';
-import { assertLiveActor, sessionLive, type WeightsActor } from './weights-access';
+import { RecommendationWeightsService } from './recommendation-weights.service';
+import { parseWeightsBody } from './weights-body-parser';
+import { EDIT_PERMISSION, assertLiveActor, sessionLive, type WeightsActor } from './weights-access';
 import { weightsInput } from './weights-input';
 
 const valid = { expected_version: 0, cost_weight: 60, speed_weight: 25, reliability_weight: 15 };
@@ -37,6 +39,19 @@ test('AC-SEL-02-02 rejects each invalid save body by field name without echoing 
     [null, 'body'],
   ];
   for (const [body, field] of cases) assert.equal(fieldOf(body), field, field);
+  // A fractional literal that JSON.parse rounds to an integer is still rejected (no write).
+  const raw = (text: string) => parseWeightsBody('application/json', Buffer.from(text));
+  const rounded = '{"expected_version":0,"cost_weight":99.999999999999999,';
+  assert.equal(fieldOf(raw(`${rounded}"speed_weight":0,"reliability_weight":0}`)), 'cost_weight');
+  const escaped = '{"expected_version":0,"cost_weight":60,"speed\u005fweight" : 25.0e0,';
+  assert.equal(fieldOf(raw(`${escaped}"reliability_weight":15}`)), 'speed_weight');
+  assert.equal(fieldOf(raw(JSON.stringify({ ...valid, expected_version: 1 }))), undefined);
+  assert.equal(
+    fieldOf(
+      raw('{"expected_version":1E0,"cost_weight":100,"speed_weight":0,"reliability_weight":0}')
+    ),
+    'expected_version'
+  );
   assert.deepEqual(weightsInput({ ...valid, expected_version: 3 }), {
     ...valid,
     expected_version: 3,
@@ -170,4 +185,35 @@ test('AC-SEL-02-06 every error carries the canonical envelope and no internal de
       JSON.stringify(sent.body),
       /SECRET-MARKER|recommendation_weight_versions|stack/
     );
+});
+
+test('AC-SEL-02-01 the audit row keeps a UUID correlation id and no client free text', async () => {
+  const audits: { new_value: Record<string, unknown>; reason: string | null }[] = [];
+  const tx = {
+    $queryRaw: async () => [],
+    deviceSession: { findFirst: async () => ({ ...live, last_active_at: new Date() }) },
+    user: { findFirst: async () => ({ status: 'active' }) },
+    recommendationWeightVersion: {
+      findFirst: async () => null,
+      create: async ({ data }: { data: Record<string, unknown> }) => ({
+        ...data,
+        id: 'row-1',
+        created_at: now,
+      }),
+    },
+    auditLog: { create: async ({ data }: { data: (typeof audits)[number] }) => audits.push(data) },
+  };
+  const db = { $transaction: async (fn: (t: typeof tx) => unknown) => fn(tx) };
+  const rbac = { lockAndAuthorizeActor: async () => ({ permSet: new Set([EDIT_PERMISSION]) }) };
+  const service = new RecommendationWeightsService(db as never, rbac as never);
+  const actor: WeightsActor = { userId: 'u1', merchantId: 'm1', sessionId: 's1' };
+  const uuid = '3f2b8c1e-9a4d-4e6f-8b7a-1c2d3e4f5a6b';
+  for (const correlation of ['0912345678', uuid]) {
+    await service.save(actor, { ...valid }, correlation);
+  }
+  const [phone, server] = audits;
+  assert.doesNotMatch(JSON.stringify(phone), /0912345678/);
+  assert.equal(phone.new_value.correlation_id, null);
+  assert.equal(server.new_value.correlation_id, uuid);
+  assert.equal(server.reason, `correlation_id:${uuid}`);
 });

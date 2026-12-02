@@ -22,10 +22,24 @@ function isJsonMediaType(contentType: string | undefined): boolean {
   return params.every((param) => UTF8_CHARSET.test(param));
 }
 
+/** A plain integer literal: no fraction or exponent that JSON.parse could round to an integer. */
+const INTEGER_LITERAL = /^-?\d+$/;
+
+/**
+ * Every field of the save body is a whole number, so a number written any other way (`99.9…9`,
+ * `25.0`, `1e0`) becomes NaN and fails validation by field name, even where JSON.parse would round
+ * it to an integer (AC-SEL-02-02). The reviver sees the decoded key and the raw source text.
+ */
+function integerLiteralsOnly(_key: string, value: unknown, context?: { source?: string }) {
+  if (typeof value !== 'number') return value;
+  return INTEGER_LITERAL.test(context?.source ?? '') ? value : Number.NaN;
+}
+
 /** Strict reading: an empty body, another media type or invalid UTF-8 is not JSON. */
 export function parseWeightsBody(contentType: string | undefined, raw: Buffer): unknown {
   if (!raw.length || !isJsonMediaType(contentType)) throw new Error('not JSON');
-  return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(raw));
+  const text = new TextDecoder('utf-8', { fatal: true }).decode(raw);
+  return JSON.parse(text, integerLiteralsOnly as (key: string, value: unknown) => unknown);
 }
 
 function reject(req: BodyRequest, res: ServerResponse, status: 400 | 413) {
