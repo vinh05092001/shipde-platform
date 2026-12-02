@@ -52,6 +52,14 @@ export interface WarehouseManagementViewProps {
   onSetDefault?: (id: string) => Promise<void>;
   onActivate?: (id: string) => Promise<void>;
   onDeactivate?: (id: string) => Promise<void>;
+  /**
+   * FEAT-COM-02 B1: the server pages and filters the rows. The status filter is driven by the
+   * caller, rows are shown as received, and the client-only search and per-page counts are hidden.
+   */
+  serverList?: {
+    status: 'ALL' | 'active' | 'inactive';
+    onStatusChange: (status: 'ALL' | 'active' | 'inactive') => void;
+  };
 }
 
 export function WarehouseManagementView({
@@ -72,9 +80,11 @@ export function WarehouseManagementView({
   onSetDefault,
   onActivate,
   onDeactivate,
+  serverList,
 }: WarehouseManagementViewProps) {
   // Filter & Search states
-  const [statusFilter, setStatusFilter] = useState<'ALL' | 'active' | 'inactive'>('ALL');
+  const [localStatusFilter, setStatusFilter] = useState<'ALL' | 'active' | 'inactive'>('ALL');
+  const statusFilter = serverList ? serverList.status : localStatusFilter;
   const [searchQuery, setSearchQuery] = useState('');
 
   // Modal / Form state
@@ -147,6 +157,7 @@ export function WarehouseManagementView({
 
   // Filtered warehouses
   const filteredWarehouses = useMemo(() => {
+    if (serverList) return warehouses;
     return warehouses.filter((wh) => {
       if (statusFilter !== 'ALL' && wh.status !== statusFilter) {
         return false;
@@ -172,7 +183,7 @@ export function WarehouseManagementView({
       }
       return true;
     });
-  }, [warehouses, statusFilter, searchQuery]);
+  }, [warehouses, statusFilter, searchQuery, serverList]);
 
   const activeCount = useMemo(
     () => warehouses.filter((w) => w.status === 'active').length,
@@ -606,19 +617,22 @@ export function WarehouseManagementView({
 
       {/* Search & Filter Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-3.5 rounded-2xl border border-slate-200/80 shadow-xs">
-        <div className="relative flex-1 max-w-md">
-          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-          <input
-            type="text"
-            id="input-search-warehouse"
-            aria-label="Tìm kiếm kho hàng"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Tìm theo tên kho, mã kho, người liên hệ, địa chỉ..."
-            data-testid="input-search-warehouse"
-            className="w-full pl-9 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 transition"
-          />
-        </div>
+        {/* Free-text search is FEAT-COM-01; a server-paged list must not filter only this page. */}
+        {!serverList && (
+          <div className="relative flex-1 max-w-md">
+            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              id="input-search-warehouse"
+              aria-label="Tìm kiếm kho hàng"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Tìm theo tên kho, mã kho, người liên hệ, địa chỉ..."
+              data-testid="input-search-warehouse"
+              className="w-full pl-9 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 transition"
+            />
+          </div>
+        )}
 
         <div className="flex items-center gap-2">
           <label htmlFor="filter-status" className="text-xs text-slate-500 font-medium">
@@ -628,13 +642,17 @@ export function WarehouseManagementView({
             id="filter-status"
             aria-label="Lọc theo trạng thái kho hàng"
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value as any)}
+            onChange={(e) => {
+              const next = e.target.value as 'ALL' | 'active' | 'inactive';
+              if (serverList) serverList.onStatusChange(next);
+              else setStatusFilter(next);
+            }}
             data-testid="filter-status"
             className="px-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl text-slate-700 font-medium focus:bg-white focus:outline-hidden focus:border-orange-500 transition"
           >
-            <option value="ALL">Tất cả ({warehouses.length})</option>
-            <option value="active">Đang hoạt động ({activeCount})</option>
-            <option value="inactive">Tạm ngưng ({inactiveCount})</option>
+            <option value="ALL">Tất cả{serverList ? '' : ` (${warehouses.length})`}</option>
+            <option value="active">Đang hoạt động{serverList ? '' : ` (${activeCount})`}</option>
+            <option value="inactive">Tạm ngưng{serverList ? '' : ` (${inactiveCount})`}</option>
           </select>
         </div>
       </div>

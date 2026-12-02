@@ -13,11 +13,11 @@
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A list query can leak another tenant's or another scope's rows or counts, or accept an arbitrary predicate. |
-| Allowed paths | `apps/api/src/lists/*`, `apps/api/src/warehouses/warehouse-list.policy.ts`, `apps/api/src/warehouses/warehouses.controller.ts`, `apps/api/src/warehouses/warehouses.service.ts`, `apps/api/src/warehouses/warehouses.unit.spec.ts` (mock only), `apps/api/package.json`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, `docs/product-spec/docs/00-control/TRACEABILITY.md`, `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`, this file |
+| Allowed paths | `apps/api/src/lists/*`, `apps/api/src/warehouses/warehouse-list.policy.ts`, `apps/api/src/warehouses/warehouses.controller.ts`, `apps/api/src/warehouses/warehouses.service.ts`, `apps/api/src/warehouses/warehouses.unit.spec.ts` (mock only), `apps/api/package.json`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, B1: `apps/web/src/features/warehouse-list/*`, `apps/web/src/app/settings/warehouses/page.tsx`, `apps/web/src/components/WarehouseManagementView.tsx` (server-list mode only), `apps/web/e2e/warehouse-list.interactions.spec.ts`, `apps/web/playwright.interactions.config.ts` (test match), `docs/product-spec/docs/00-control/TRACEABILITY.md`, `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`, this file |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-com-02-a1` |
+| Branch | `feat/feat-com-02-b1` |
 | Base | `origin/main` `06373be443a5e3dbf8d2a3114089c8485368d408` |
-| Pull Request | Pending. Proposed title `[FEAT-COM-02] Page, filter and sort the warehouse list on the server`. Supersedes the unmerged oversized #479. |
+| Pull Request | A1 #712 merged. B1 pending, proposed title `[FEAT-COM-02] Slice B1: page, filter and sort the warehouses screen through the API`. |
 
 ## Business outcome
 
@@ -56,7 +56,18 @@ Claude adopted these on 2026-12-02 under the Operator's standing delivery author
 | A1, this branch | Shared list-query parser, ordering and metadata. `GET /api/v1/warehouses` gains `page`, `limit`, `sort` and `status`, with canonical errors. | AC-COM-02-01 through 06 |
 | A2 | Saved views API with migration: create, list, apply and delete views (filters, sort, limit, columns), owned per tenant, user and list. | 07 through 09 |
 | A3 | Adopt the shared parser on the Users and Branches lists, keeping their response shapes. | 10 |
-| B | Warehouses settings screen drives page, filter and sort through the API. Saved view and column controls, with loading, empty, error and forbidden states. | 11, 12 |
+| B1, this branch | Warehouses settings screen drives page, filter and sort through the A1 API, with loading, empty, error and forbidden states (D9). | 11 |
+| B2 | Saved view and column controls on the same screen, after A2. | 12 |
+
+## Slice B1 decisions
+
+Claude adopted these on 2026-12-02 under the Operator's standing delivery authorization.
+
+1. **D9.1 — Explicit paging.** The screen always sends `page` and `limit` (default 20; choices 10, 20, 50), so it never relies on the unpaged fallback of D3. A status filter, sort or page-size change returns to page 1. "Mặc định" sends no `sort` and keeps the server order (default warehouse first).
+2. **D9.2 — Rows as answered.** Rows and the total are shown as the server returns them. An answer is accepted only when `meta.page` and `meta.limit` echo the request, `meta.total` is a non-negative integer and the rows fit the limit; anything else is an error, never data. The client-side search and per-status counts are hidden on this screen because they could only see one page; free-text search stays with FEAT-COM-01.
+3. **D9.3 — Stale and failed answers.** A new request aborts the previous one and an answer to an older request is dropped. 403 replaces the list with a dedicated forbidden state and stops further requests until the page is reopened. 401 asks the user to sign in again. Any other failure or malformed answer shows "Không tải được danh sách kho hàng" with the correlation ID and "Thử lại"; server text is never shown.
+4. **D9.4 — After a committed change.** Create, edit, set-default, activate and deactivate reload the current page with the same query. When that page comes back empty but the total is not zero, the screen moves to the new last page.
+5. **D9.5 — Fixture rendering.** The page's existing `initial*` props (used only by the static unit test) still render the fixed list, so the FEAT-WH-01 state tests keep their meaning.
 
 ## Out of scope for A1
 
@@ -76,7 +87,7 @@ Saved views, column settings, other lists, free-text search (FEAT-COM-01), curso
 | AC-COM-02-08 | A2. A user lists, applies and deletes own views; another user or tenant targets them. | The owner manages the views. Others get 404 and change nothing. | integration |
 | AC-COM-02-09 | A2. A stored view names a field no longer in the list policy. | Applying it returns a canonical validation error. No query uses the stale field. | unit |
 | AC-COM-02-10 | A3. Users and Branches lists receive the shared parameters. | Same paging, filter, sort and error behavior. Existing response fields remain. | integration |
-| AC-COM-02-11 | B. A user pages, filters and sorts the warehouses screen. | Each control issues an API request. The table shows server rows and totals with loading, empty, error and forbidden states. | e2e, browser + API |
+| AC-COM-02-11 | B. A user pages, filters and sorts the warehouses screen. | Each control issues an API request. The table shows server rows and totals with loading, empty, error and forbidden states. | e2e, browser + stubbed API (`apps/web/e2e/warehouse-list.interactions.spec.ts`, B1); live-API journey pending |
 | AC-COM-02-12 | B. A user saves a view with hidden columns, reloads and reapplies it. | The same rows and columns return. A save failure is visible and nothing is lost. | e2e, browser + API |
 
 ## Constitution check
@@ -89,6 +100,8 @@ Saved views, column settings, other lists, free-text search (FEAT-COM-01), curso
 
 ## WHERE (key files)
 
+- `apps/web/src/features/warehouse-list/useWarehouseList.ts` — B1 request, stale drop, 403 lock, last-page step. `list-query.ts` — query path and answer check. `WarehouseListPanel.tsx`, `WarehouseListPager.tsx` — states and controls.
+
 - `apps/api/src/lists/list-query.ts:51` — shared parser, ordering and metadata.
 - `apps/api/src/lists/list-error.filter.ts:29` — envelope with `meta.correlation_id`.
 - `apps/api/src/warehouses/warehouse-list.policy.ts:8` — first list policy; `:33` scope match.
@@ -96,6 +109,12 @@ Saved views, column settings, other lists, free-text search (FEAT-COM-01), curso
 - `apps/api/src/warehouses/warehouses.controller.ts:53` — validation before actor and warehouse reads.
 
 ## Verify & RED
+
+### Slice B1
+
+From `apps/web`: `pnpm.cmd test:interactions --workers=1` (8 warehouse-list tests over an esbuild bundle of the real page with stubbed routes; each fails on console or page errors, foreign requests and undeclared HTTP errors). RED, each with one change reverted on this head: without `page` and `limit` in the request, 5 of 8 failed; without the move to the last page, the reload test failed with `Trang 3/2 · 40 kho`; without abort and the request sequence, the stale-answer test failed (`Expected: 0, Received: 1`). All 8 pass on this head.
+
+### Slice A1
 
 From `apps/api` (`pnpm.cmd` on Windows):
 
@@ -129,4 +148,4 @@ git diff --check origin/main...HEAD
 
 ## Residual limitations
 
-An unpaged request still returns every authorized warehouse, as before; Slice B moves the screen to explicit paging. Saved views, column settings, other lists and the UI remain in A2, A3 and B.
+An unpaged request still returns every authorized warehouse, as before; Slice B moves the screen to explicit paging. Saved views, column settings and other lists remain in A2, A3 and B2. B1 is proven against a stubbed transport; a live-API browser journey is pending. The screen hides free-text search until FEAT-COM-01.
