@@ -1536,7 +1536,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description FEAT-QTE-01. Asks every ACTIVE connected carrier account in the caller's live account scope for a quote at once. Each account gets its own timeout and the whole call stays within the quote budget (default 8 s), so one slow carrier never delays the others' answers. A timeout or provider failure is UNKNOWN_ERROR, never UNSUPPORTED (BR-AVL-02). A read: no Idempotency-Key and nothing is persisted (snapshots belong to FEAT-QTE-03). Accounts outside the caller's tenant or scope, including any named in account_ids, are silently absent. */
+    /** @description FEAT-QTE-01. Asks every ACTIVE connected carrier account in the caller's live account scope for a quote at once. Each account gets its own timeout and the whole call stays within the quote budget (default 8 s), so one slow carrier never delays the others' answers. A timeout or provider failure is UNKNOWN_ERROR, never UNSUPPORTED (BR-AVL-02). A read: no Idempotency-Key and nothing is persisted (snapshots belong to FEAT-QTE-03). Accounts outside the caller's tenant or scope, including any named in account_ids, are silently absent. The body must be uncompressed application/json of at most 16 KiB: a malformed, empty, non-JSON or compressed body is 400 VALIDATION_ERROR and an oversized one 413 PAYLOAD_TOO_LARGE, both checked before authentication. */
     post: operations['getLiveQuotes'];
     delete?: never;
     options?: never;
@@ -6302,7 +6302,9 @@ export interface operations {
       400: components['responses']['Error'];
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
+      413: components['responses']['Error'];
       500: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   createShipment: {

@@ -13,7 +13,7 @@
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A quote can leak another tenant's account, one slow carrier can stall the screen, or a timeout can be shown as "route unsupported". |
-| Allowed paths | `apps/api/src/quotes/**`, one import line in `apps/api/src/app.module.ts`, test registration in `apps/api/package.json`, `docs/product-spec/contracts/openapi.yaml`, generated `packages/contracts/src/openapi.ts`, this Work Item, its register row and its traceability row. |
+| Allowed paths | `apps/api/src/quotes/**`, one import line in `apps/api/src/app.module.ts`, the body-reader registration in `apps/api/src/main.ts` (D8), test registration in `apps/api/package.json`, `docs/product-spec/contracts/openapi.yaml`, generated `packages/contracts/src/openapi.ts`, this Work Item, its register row and its traceability row. |
 | Reviewer | Codex, fresh independent cross-family review of the exact implementation head |
 | Branch | `feat/feat-qte-01-a1` |
 | Implementation checkout | `.worktrees/qte01-a1` from main `123bd691`. |
@@ -47,11 +47,13 @@ No `[NEEDS CLARIFICATION]` marker remains. The author recorded these decisions u
 
 1. **D1 — Route.** `POST /api/v1/shipping-options/live-quotes`, synchronous 200. INTERNAL-API puts quotes under `/shipping-options`; the existing `POST /orders/{id}/shipping-options` is the order-bound 202 command that needs FEAT-SRC-01 orders and QTE-03 snapshots, so it stays untouched. The request is a read with no external effect: no Idempotency-Key and nothing persisted.
 2. **D2 — Eligibility.** An account is eligible when it belongs to the session tenant, its status is ACTIVE (case-insensitive, so legacy `active` rows count), it has an environment (CAR-02 connected, same rule as the CAR-02 list), and it lies inside the caller's live account scope through CAR-02 `accountScope()`. An empty scope yields no accounts. Optional `account_ids` only narrows this set; foreign or out-of-scope IDs are silently absent, never an error that confirms existence. At most 25 accounts are asked; `truncated` says when more were eligible.
-3. **D3 — Timeouts.** Every account call starts at once. Each gets `min(6 s per account, budget left)` where the 8 s budget counts from request receipt, including the eligibility read. The fan-out races the adapter against its own timer and aborts the adapter's `AbortSignal`, so an adapter that ignores the abort still cannot hold the response. A budget already spent asks no carrier. Circuit breaking and bulkheads stay with FEAT-CAR-08.
+3. **D3 — Timeouts.** Every account call starts at once. Each gets `min(6 s per account, budget left)` where the 8 s budget counts from request receipt, including the session and permission guards and the eligibility read. Receipt is stamped as `quoteReceivedAt` by the route-scoped body reader (D8), the first code that sees the request; a module-local middleware stamps it before the guards when the reader is absent. The fan-out races the adapter against its own timer and aborts the adapter's `AbortSignal`, so an adapter that ignores the abort still cannot hold the response. A budget already spent asks no carrier. Circuit breaking and bulkheads stay with FEAT-CAR-08.
 4. **D4 — Adapter seam.** `CarrierQuoteClient.quote(account, request, signal)` behind the `CARRIER_QUOTE_CLIENT` token. The production binding is `UnconfiguredCarrierQuoteClient`, which rejects with `ADAPTER_UNAVAILABLE` (UNKNOWN_ERROR). No price is ever invented. Tests bind a stub; no network call exists in A1.
 5. **D5 — Availability vocabulary.** Results use the data-dictionary enum (AVAILABLE, UNSUPPORTED, UNKNOWN_ERROR, ACCOUNT_ACTION_REQUIRED) plus a `reason_code` (TIMEOUT, PROVIDER_ERROR, INVALID_RESPONSE, ADAPTER_UNAVAILABLE, NO_MATCHING_SERVICE or the carrier's code). The controller's suggested OK/TIMEOUT/UNAVAILABLE/REJECTED was mapped onto the specified enum rather than adding a second vocabulary. Adapter output is untrusted: a non-integer, negative or oversized fee makes the whole account INVALID_RESPONSE.
 6. **D6 — Consistency and connections.** Permissions, grants and account rows are read in one RepeatableRead transaction that closes before any carrier is asked, so slow carriers never hold a database connection.
-7. **D7 — Errors.** The module has its own catch-all filter: canonical HTTP errors pass through, other HTTP errors keep their status, anything else is 500 INTERNAL_ERROR without detail; `meta.correlation_id` always matches the response header and only the error class name is logged.
+7. **D7 — Errors.** The module has its own catch-all filter. An HTTP error passes through only when its `code` and `message` are strings and `retryable` is a boolean (well-formed `fields` and `next_action` follow); any other HTTP error keeps its status under a generic HTTP_ERROR. Anything else is 500 INTERNAL_ERROR without detail. `meta.correlation_id` always matches the response header. The log carries only the exception's `constructor.name` when it is a plain identifier, never the writable instance `name`.
+8. **D8 — Body reader.** The route reads its own body before the global JSON parser, following `address-body-parser.ts` on main, so parser failures keep the canonical envelope. Only uncompressed `application/json` (optional `charset=utf-8`) up to 16 KiB is read. A malformed, empty, non-JSON or compressed body is 400 VALIDATION_ERROR, which makes the global parser's 415 unreachable; an oversized one is 413 PAYLOAD_TOO_LARGE. Both answer before authentication with `meta.correlation_id`. This branch predates main's `applyBodyParsers` (`apps/api/src/body-parsers.ts`), so A1 registers the reader in `main.ts` after the import parser and before `useBodyParser('json')`. Merge order: when rebased onto main, move `registerQuoteBodyParser(app)` into `applyBodyParsers` next to `registerAddressBodyParser(app)`, ahead of the global JSON parser, and drop the `main.ts` line.
+9. **D9 — Carrier output and contract.** `expires_at` must be null or a full RFC 3339 date-time; a date-only value is malformed. A carrier `reason_code` must be a string matching the declared code pattern. Any malformed field makes that account UNKNOWN_ERROR INVALID_RESPONSE and is never passed through. OpenAPI expresses all-or-none parcel dimensions with `dependentRequired`, declares 413 and the 503 `RbacSeedGuard` answers while the permission catalog initializes, and the supertest requires an injected `DATABASE_URL` with no CI fallback (FEAT-CLP-01 D11).
 
 ## Author boundary and scope
 
@@ -69,14 +71,15 @@ Out of scope: real carrier adapters and credential unsealing (CAR-04/06), circui
 
 ## API, event and data impact
 
-`POST /api/v1/shipping-options/live-quotes` with `LiveQuoteRequest` returns `LiveQuoteResponse` `{ data: { results[], truncated }, meta: { correlation_id } }`. Errors: 400 VALIDATION_ERROR, 401 session, 403 FORBIDDEN, 500 INTERNAL_ERROR. No migration, event, job or persisted row. Existing operations are unchanged.
+`POST /api/v1/shipping-options/live-quotes` with `LiveQuoteRequest` returns `LiveQuoteResponse` `{ data: { results[], truncated }, meta: { correlation_id } }`. Errors: 400 VALIDATION_ERROR (including unreadable bodies, D8), 401 session, 403 FORBIDDEN, 413 PAYLOAD_TOO_LARGE, 500 INTERNAL_ERROR, 503 while the permission catalog initializes. No migration, event, job or persisted row. Existing operations are unchanged.
 
 ## WHERE (key files)
 
-- `apps/api/src/quotes/quote-fanout.ts:125` — parallel fan-out and budget; `quote-fanout.ts:77` per-account race, abort and classification.
+- `apps/api/src/quotes/quote-fanout.ts:138` — parallel fan-out and budget; `quote-fanout.ts:90` per-account race, abort and classification.
 - `apps/api/src/quotes/live-quotes.service.ts:45` — permission, grants and eligible accounts in one snapshot.
 - `apps/api/src/quotes/carrier-quote-client.ts:46` — adapter seam and the unconfigured production binding.
-- `apps/api/src/quotes/quote-input.ts:70` — input validation; `live-quotes.controller.ts:45` route; `quotes-error.filter.ts:11` envelope.
+- `apps/api/src/quotes/quote-body-parser.ts` — route-scoped body reader and receipt stamp (D3, D8), registered in `apps/api/src/main.ts`.
+- `apps/api/src/quotes/quote-input.ts:70` — input validation; `live-quotes.controller.ts:47` route; `quotes-error.filter.ts:57` envelope.
 - `docs/product-spec/contracts/openapi.yaml:2636` — `getLiveQuotes` and `LiveQuote*` schemas.
 
 ## Acceptance matrix
@@ -107,7 +110,7 @@ Slice B (SCR-QUOTE-01) shows one row per account with its availability and reaso
 | B — Shipping options screen | Consume A1 on SCR-QUOTE-01 with per-account states and retry. Needs its own matrix. |
 | Later | Real adapters bind `CARRIER_QUOTE_CLIENT` (CAR-04/06); circuit breaker wraps it (CAR-08); QTE-02 normalizes components; QTE-03 persists the chosen snapshot. |
 
-- [x] T01 — Record D1–D7 and the matrix.
+- [x] T01 — Record D1–D9 and the matrix.
 - [x] T02 — Write the A1 unit tests and observe RED.
 - [x] T03 — Implement the module and contract; reach GREEN.
 - [ ] T04 — Isolated HTTP + PostgreSQL run of `live-quotes.supertest.spec.ts` (controller gate).

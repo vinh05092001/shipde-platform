@@ -17,16 +17,18 @@ import { RbacService } from '../rbac/rbac.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { SessionGuard } from '../session/session.guard';
 import { LiveQuotesService, QUOTE_PERMISSION } from './live-quotes.service';
+import type { QuoteRequest } from './quote-body-parser';
 import { liveQuoteInput } from './quote-input';
 import { QuotesErrorFilter } from './quotes-error.filter';
 
-type ShopRequest = Request & {
-  correlationId?: string;
-  actorContext?: ActorContext;
-  userId?: string;
-  merchantId?: string;
-  sessionId?: string;
-};
+type ShopRequest = Request &
+  Pick<QuoteRequest, 'quoteReceivedAt'> & {
+    correlationId?: string;
+    actorContext?: ActorContext;
+    userId?: string;
+    merchantId?: string;
+    sessionId?: string;
+  };
 
 /** FEAT-QTE-01 A1: getLiveQuotes. A read: no Idempotency-Key, no persisted snapshot (QTE-03). */
 @Controller('api/v1/shipping-options')
@@ -52,7 +54,8 @@ export class LiveQuotesController {
     if (!actor?.merchantId) {
       throw new CanonicalApiException(403, 'FORBIDDEN', 'Cần phiên làm việc của cửa hàng');
     }
-    const data = await this.quotes.quote(actor, input);
+    // D3: the budget counts from receipt, stamped before the guards' database reads.
+    const data = await this.quotes.quote(actor, input, req.quoteReceivedAt ?? Date.now());
     return { data, meta: { correlation_id } };
   }
 }

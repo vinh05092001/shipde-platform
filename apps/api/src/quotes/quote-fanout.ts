@@ -29,8 +29,21 @@ export interface FanoutLimits {
 
 export const DEFAULT_LIMITS: FanoutLimits = { accountTimeoutMs: 6000, budgetMs: 8000 };
 
+type Settled = Pick<AccountQuoteResult, 'availability' | 'reason_code' | 'options'>;
+
 const CODE = /^[A-Za-z0-9_-]{1,32}$/;
 const MAX_FEE_VND = 1_000_000_000;
+/** RFC 3339 date-time: full date, time and offset; a date-only value is not an expiry. */
+const DATE_TIME = /^\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:[Zz]|[+-]\d{2}:\d{2})$/;
+
+function dateTime(value: unknown): boolean {
+  return typeof value === 'string' && DATE_TIME.test(value) && !Number.isNaN(Date.parse(value));
+}
+
+/** A carrier reason is a string in the declared code set; anything else is malformed. */
+function reasonCode(value: unknown): value is string {
+  return typeof value === 'string' && CODE.test(value);
+}
 
 /** Untrusted adapter output: an option that is not a whole, bounded VND fee is a provider error. */
 function validOption(o: CarrierQuoteOption): boolean {
@@ -40,22 +53,24 @@ function validOption(o: CarrierQuoteOption): boolean {
     Number.isSafeInteger(o.total_fee_vnd) &&
     o.total_fee_vnd >= 0 &&
     o.total_fee_vnd <= MAX_FEE_VND &&
-    (o.expires_at === null || !Number.isNaN(Date.parse(o.expires_at)))
+    (o.expires_at === null || dateTime(o.expires_at))
   );
 }
 
-function classify(
-  outcome: CarrierQuoteOutcome,
-  services: string[] | null
-): Pick<AccountQuoteResult, 'availability' | 'reason_code' | 'options'> {
+/** Any malformed field makes the whole account INVALID_RESPONSE; nothing is passed through. */
+const invalid = (): Settled => ({
+  availability: 'UNKNOWN_ERROR',
+  reason_code: 'INVALID_RESPONSE',
+  options: [],
+});
+
+function classify(outcome: CarrierQuoteOutcome, services: string[] | null): Settled {
   if (outcome?.kind === 'UNSUPPORTED' || outcome?.kind === 'ACCOUNT_ACTION_REQUIRED') {
-    const reason = CODE.test(outcome.reason_code) ? outcome.reason_code : 'UNSPECIFIED';
-    return { availability: outcome.kind, reason_code: reason, options: [] };
+    if (!reasonCode(outcome.reason_code)) return invalid();
+    return { availability: outcome.kind, reason_code: outcome.reason_code, options: [] };
   }
-  if (outcome?.kind !== 'QUOTED' || !Array.isArray(outcome.options))
-    return { availability: 'UNKNOWN_ERROR', reason_code: 'INVALID_RESPONSE', options: [] };
-  if (!outcome.options.every(validOption))
-    return { availability: 'UNKNOWN_ERROR', reason_code: 'INVALID_RESPONSE', options: [] };
+  if (outcome?.kind !== 'QUOTED' || !Array.isArray(outcome.options)) return invalid();
+  if (!outcome.options.every(validOption)) return invalid();
   const options = outcome.options
     .filter((o) => !services || services.includes(o.service_code))
     .map((o) => ({
@@ -67,8 +82,6 @@ function classify(
     return { availability: 'UNSUPPORTED', reason_code: 'NO_MATCHING_SERVICE', options };
   return { availability: 'AVAILABLE', reason_code: null, options };
 }
-
-type Settled = Pick<AccountQuoteResult, 'availability' | 'reason_code' | 'options'>;
 
 /**
  * Asks one account and settles at its own deadline even when the adapter ignores the abort:

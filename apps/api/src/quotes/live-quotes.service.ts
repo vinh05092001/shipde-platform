@@ -30,15 +30,15 @@ export class LiveQuotesService {
     @Inject(FANOUT_LIMITS) private readonly limits: FanoutLimits
   ) {}
 
-  async quote(actor: ActorContext, request: LiveQuoteRequest) {
-    const startedAt = Date.now();
+  /** `receivedAt` is the request's receipt time, stamped before any guard ran (D3). */
+  async quote(actor: ActorContext, request: LiveQuoteRequest, receivedAt: number) {
     // D5: permissions, grants and rows come from one snapshot; the transaction closes before any
     // carrier is asked, so slow carriers never hold a database connection.
     const rows = await this.db.$transaction((tx) => this.eligible(tx, actor, request), {
       isolationLevel: 'RepeatableRead',
     });
     const accounts = rows.slice(0, MAX_ACCOUNTS);
-    const results = await fanOutQuotes(this.client, accounts, request, this.limits, startedAt);
+    const results = await fanOutQuotes(this.client, accounts, request, this.limits, receivedAt);
     return { results, truncated: rows.length > MAX_ACCOUNTS };
   }
 

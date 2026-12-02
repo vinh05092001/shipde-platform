@@ -1,9 +1,10 @@
-import { Module } from '@nestjs/common';
+import { type MiddlewareConsumer, Module, type NestModule } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { RbacModule } from '../rbac/rbac.module';
 import { SessionModule } from '../session/session.module';
 import { CARRIER_QUOTE_CLIENT, UnconfiguredCarrierQuoteClient } from './carrier-quote-client';
 import { LiveQuotesController } from './live-quotes.controller';
+import type { QuoteRequest } from './quote-body-parser';
 import { FANOUT_LIMITS, LiveQuotesService } from './live-quotes.service';
 import { DEFAULT_LIMITS } from './quote-fanout';
 
@@ -18,4 +19,14 @@ import { DEFAULT_LIMITS } from './quote-fanout';
     { provide: FANOUT_LIMITS, useValue: DEFAULT_LIMITS },
   ],
 })
-export class QuotesModule {}
+export class QuotesModule implements NestModule {
+  /** D3 backstop: stamps receipt before guards when the route-scoped body reader did not. */
+  configure(consumer: MiddlewareConsumer) {
+    consumer
+      .apply((req: QuoteRequest, _res: unknown, next: () => void) => {
+        req.quoteReceivedAt ??= Date.now();
+        next();
+      })
+      .forRoutes(LiveQuotesController);
+  }
+}

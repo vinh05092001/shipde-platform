@@ -9,6 +9,7 @@ import request from 'supertest';
 import type { PrismaService } from '../prisma/prisma.service';
 import { resolveAccessTokenSecret, signAccessToken } from '../auth/token.util';
 import type { CarrierQuoteClient, CarrierQuoteOutcome } from './carrier-quote-client';
+import { registerQuoteBodyParser } from './quote-body-parser';
 
 const tenants: string[] = [];
 const route = '/api/v1/shipping-options/live-quotes';
@@ -26,14 +27,10 @@ let app: INestApplication;
 let db: PrismaService;
 
 before(async () => {
-  const ciDatabaseUrl =
-    process.env.CI === 'true' || process.env.CI === '1'
-      ? 'postgresql://postgres:postgres@localhost:5433/shipde_dev?schema=public'
-      : undefined;
-  const url =
-    process.env.DATABASE_URL?.trim()
-      .replace(/^["']|["']$/g, '')
-      .trim() || ciDatabaseUrl;
+  // FEAT-CLP-01 D11: no fallback database, not even under CI; the gate injects an isolated one.
+  const url = process.env.DATABASE_URL?.trim()
+    .replace(/^["']|["']$/g, '')
+    .trim();
   if (!url)
     throw new Error('[FAIL_CLOSED] DATABASE_URL must be explicitly injected for quote Supertests.');
   process.env.DATABASE_URL = url;
@@ -49,6 +46,8 @@ before(async () => {
     .useValue({ accountTimeoutMs: 300, budgetMs: 1000 })
     .compile();
   app = module.createNestApplication();
+  // Production order (main.ts): the route-scoped reader comes before the global JSON parser.
+  registerQuoteBodyParser(app);
   app.useLogger(false);
   await app.init();
   await app.get(RbacService).ensurePlatformSeed();
