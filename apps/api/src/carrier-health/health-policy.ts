@@ -60,13 +60,16 @@ export const NO_CALLS: CallStats = {
   last_call_at: null,
 };
 
-function status(s: CallStats, rate: number | null, freshness: number | null): HealthStatus {
+/** Classifies on the exact ratio and the exact age in ms; only the reported values are rounded. */
+function status(s: CallStats, ageMs: number | null): HealthStatus {
   const p = HEALTH_POLICY;
   if (!s.last_call_at) return 'UNKNOWN';
-  const judged = s.calls >= p.minSamples && rate !== null;
-  if (judged && rate >= p.downErrorRate) return 'DOWN';
-  if (freshness === null || freshness > p.staleAfterMinutes * 60) return 'STALE';
-  if (judged && (rate >= p.degradedErrorRate || (s.p95 ?? 0) >= p.degradedP95Ms)) {
+  const judged = s.calls >= p.minSamples;
+  // The unrounded ratio: rounding to 4 decimals could lift 5000/10001 to 0.5 (DOWN).
+  const rateAtLeast = (threshold: number) => judged && s.failures / s.calls >= threshold;
+  if (rateAtLeast(p.downErrorRate)) return 'DOWN';
+  if (ageMs === null || ageMs > p.staleAfterMinutes * 60_000) return 'STALE';
+  if (rateAtLeast(p.degradedErrorRate) || (judged && (s.p95 ?? 0) >= p.degradedP95Ms)) {
     return 'DEGRADED';
   }
   return 'HEALTHY';
@@ -75,11 +78,9 @@ function status(s: CallStats, rate: number | null, freshness: number | null): He
 /** Pure projection of one account's call statistics at the evaluation time `now`. */
 export function evaluate(s: CallStats, now: Date) {
   const rate = s.calls > 0 ? Math.round((s.failures / s.calls) * 10000) / 10000 : null;
-  const freshness = s.last_success_at
-    ? Math.max(0, Math.floor((now.getTime() - s.last_success_at.getTime()) / 1000))
-    : null;
+  const ageMs = s.last_success_at ? Math.max(0, now.getTime() - s.last_success_at.getTime()) : null;
   return {
-    status: status(s, rate, freshness),
+    status: status(s, ageMs),
     calls: s.calls,
     failures: s.failures,
     error_rate: rate,
@@ -87,6 +88,6 @@ export function evaluate(s: CallStats, now: Date) {
     latency_p95_ms: s.p95,
     last_success_at: s.last_success_at?.toISOString() ?? null,
     last_failure_at: s.last_failure_at?.toISOString() ?? null,
-    data_freshness_seconds: freshness,
+    data_freshness_seconds: ageMs === null ? null : Math.floor(ageMs / 1000),
   };
 }

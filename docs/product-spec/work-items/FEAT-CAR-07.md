@@ -50,6 +50,7 @@ No `[NEEDS CLARIFICATION]` marker remains. The sources leave the following open;
 4. **D4 — Audience.** Same as the CAR-02 list (D2 there): `iam:connect_observe_token` through `PermissionsGuard`, live grants re-read in one RepeatableRead snapshot, `accountScope` applied before paging. PLATFORM_ADMIN and support are denied as in CAR-02. An empty account scope returns an empty list.
 5. **D5 — Data freshness** is the age of the last SUCCEEDED call. Provider data timestamps (for example tracking event time) belong to their producers and can refine this later.
 6. **D6 — Placement.** A separate `carrier-health` module with its own route `GET /api/v1/carrier-health`, filter and contract, so A1 does not edit CAR-02/03/04 files. The CAR-02 list keeps `health: 'UNKNOWN'` until A2 joins the two.
+7. **D7 — Page bound.** `page` reuses the CAR-02 parser (1 to 100000) and the operation documents that maximum inline, as `listWarehouses` documents its own, instead of the shared unbounded `Page` parameter. Rationale: an unbounded offset is a cost without a use; changing the shared parameter would alter other operations.
 
 ## Author boundary
 
@@ -170,7 +171,7 @@ Supertest: `tsx --tsconfig tsconfig.json --test src/carrier-health/carrier-healt
 
 | Review round | Commit | Verdict | Findings resolved |
 |---|---|---|---|
-| 1 | pending | pending | — |
+| 1 | e0ea4cad | FAIL | 6: catch-all 503 filter, exact-ratio and millisecond classification, OpenAPI 3.1 null types, documented page bound, type-checked recorder fields |
 
 ## PR receipt metrics
 

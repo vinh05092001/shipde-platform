@@ -6517,7 +6517,8 @@ export interface operations {
   listCarrierHealth: {
     parameters: {
       query?: {
-        page?: components['parameters']['Page'];
+        /** @description Page number, at most 100000. */
+        page?: number;
         page_size?: components['parameters']['PageSize'];
       };
       header?: never;

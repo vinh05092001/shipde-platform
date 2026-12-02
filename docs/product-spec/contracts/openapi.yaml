@@ -2826,7 +2826,14 @@ paths:
         at least 5 % or p95 latency of at least 5000 ms over 5 or more calls, and HEALTHY otherwise.
         No carrier is called to answer this request.
       parameters:
-        - $ref: '#/components/parameters/Page'
+        - name: page
+          in: query
+          description: Page number, at most 100000.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100000
+            default: 1
         - $ref: '#/components/parameters/PageSize'
       responses:
         '200':
@@ -5172,28 +5179,22 @@ components:
           minimum: 0
           description: Calls in the window with OUTCOME_UNKNOWN or TEMPORARILY_UNAVAILABLE.
         error_rate:
-          type: number
-          nullable: true
+          type: [number, 'null']
           minimum: 0
           maximum: 1
           description: failures / calls, rounded to 4 decimals; null without calls in the window.
         latency_p50_ms:
-          type: integer
-          nullable: true
+          type: [integer, 'null']
         latency_p95_ms:
-          type: integer
-          nullable: true
+          type: [integer, 'null']
         last_success_at:
-          type: string
+          type: [string, 'null']
           format: date-time
-          nullable: true
         last_failure_at:
-          type: string
+          type: [string, 'null']
           format: date-time
-          nullable: true
         data_freshness_seconds:
-          type: integer
-          nullable: true
+          type: [integer, 'null']
           description: Seconds since the last successful call; null when none is recorded.
     CarrierHealthListResponse:
       type: object
