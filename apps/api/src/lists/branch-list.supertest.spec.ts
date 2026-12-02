@@ -44,8 +44,14 @@ async function token(role: RoleEnum, store_scopes: string[]) {
   return token;
 }
 
+// Rows created within one millisecond share created_at and fall back to the random-id tie-break,
+// so each fixture gets its own created_at, one second apart, in creation order.
+const createdFrom = Date.now();
+let created = 0;
+
 function branch(merchant_id: string, code: string, name: string, extra = {}) {
-  return db.branch.create({ data: { merchant_id, name, code, ...extra } });
+  const created_at = new Date(createdFrom + 1000 * created++);
+  return db.branch.create({ data: { merchant_id, name, code, created_at, ...extra } });
 }
 
 function list(query: Record<string, unknown> = {}, bearer = owner, correlation = randomUUID()) {

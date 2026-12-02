@@ -114,6 +114,8 @@ With the warehouse service and controller reverted to the base and the new files
 
 A3a: with `branches.service.ts` and `branches.controller.ts` reverted to the base and the new files present, `src/lists/branch-list.unit.spec.ts` failed 4 of 4 (no shared predicate, count or page metadata, no empty-scope short cut, no validation before the actor read). All 4 pass on this head. `branches.unit.spec.ts` passes 48 of 48: its controller calls drop the removed `status` argument, its list calls pass a parsed query, its mock accepts the batch `$transaction` and counts with the list predicate, and Finding 8 now asserts that the shared parser rejects the invalid status. `branch-list.supertest.spec.ts` is written for the isolated database gate and was not run locally.
 
+A3a CI fix (job 143571899187): RED in CI, where "omitted parameters keep the previous branch response" got branch 3 and the UUID-coded branch in swapped order. The API order is deterministic and is the D5 order: default first, then `created_at` ascending, then `id`. The fixtures were created one after another without an explicit `created_at`, so two rows could share a millisecond and fall back to their random UUIDs. The fixtures in both list Supertests now get distinct `created_at` values, one second apart in creation order. The warehouse fallback test had the same latent race. GREEN cannot be shown locally because the Supertests need the isolated database. The expected order is now fixed by the fixture data, not by timing.
+
 ## Verification commands
 
 From `apps/api`:
