@@ -1642,11 +1642,17 @@ async function runWorkerTests() {
       assertSafeDatabaseReset('postgresql://postgres:postgres@127.0.0.1:5433/shipde_test', 'test');
       console.log('✅ assertSafeDatabaseReset fail-closed guards verified');
     } finally {
-      // A failed run must not leave its due row behind for the next run's dispatchPending (TASK-AI-265).
-      await prismaService.outboxEvent.deleteMany({ where: { id: event.id } });
-      await redisService.onModuleDestroy();
-      await dispatcher.onModuleDestroy();
-      await prismaService.onModuleDestroy();
+      try {
+        // A failed run must not leave its due row behind for the next run's dispatchPending (TASK-AI-265).
+        // A failing delete is logged, never thrown, so it cannot mask the error that brought us here.
+        await prismaService.outboxEvent.deleteMany({ where: { id: event.id } });
+      } catch (cleanupErr: unknown) {
+        console.error(`⚠️ Could not delete dispatcher test row ${event.id}:`, cleanupErr);
+      } finally {
+        await redisService.onModuleDestroy();
+        await dispatcher.onModuleDestroy();
+        await prismaService.onModuleDestroy();
+      }
     }
   }
   console.log('✅ OutboxDispatcher tests passed');
