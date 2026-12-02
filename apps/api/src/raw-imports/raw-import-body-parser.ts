@@ -40,25 +40,41 @@ function reject(
 }
 
 /**
+ * Destroys the socket LINGER_MS after the size violation was detected, however long the response
+ * waits behind an earlier pipelined one. A timer firing early is re-armed for the remainder.
+ */
+function armLingerDeadline(socket: Socket) {
+  const deadline = Date.now() + LINGER_MS;
+  let timer: NodeJS.Timeout;
+  const check = () => {
+    const remaining = deadline - Date.now();
+    if (remaining > 0) timer = setTimeout(check, remaining).unref();
+    else socket.destroy();
+  };
+  timer = setTimeout(check, LINGER_MS).unref();
+  socket.once('close', () => clearTimeout(timer));
+}
+
+/**
  * Over the cap: stop buffering, answer the canonical 413 with `Connection: close`, then close
  * lingeringly. Node would destroy the socket right after the response; with the client still
  * sending, that reset can discard the 413 before the client reads it. Instead the socket is
  * half-closed (FIN after the response), late input is discarded unbuffered, and the socket is
- * destroyed when the client closes or after LINGER_MS at the latest, so no keep-alive client can
- * keep streaming bytes after the rejection.
+ * destroyed when the client closes or LINGER_MS after the violation at the latest, so no client
+ * can keep streaming bytes after the rejection, even while the 413 is queued.
  */
 function rejectTooLarge(req: UploadRequest, res: Response) {
   req.removeAllListeners('data');
   req.unpipe();
   req.resume();
   const socket = req.socket as Socket | undefined;
+  if (socket && !socket.destroyed) armLingerDeadline(socket);
   res.on('finish', () => {
     if (!socket || socket.destroyed) return;
     // Node's own `destroySoon` waits for the FIN to flush; keep the read side open instead.
     socket.removeListener('finish', socket.destroy);
     socket.end();
     socket.once('end', () => socket.destroy());
-    setTimeout(() => socket.destroy(), LINGER_MS).unref();
   });
   if (!res.headersSent) res.setHeader('Connection', 'close');
   reject(req, res, TOO_LARGE);
