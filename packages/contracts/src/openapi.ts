@@ -1561,7 +1561,7 @@ export interface paths {
     put?: never;
     /**
      * Check a source order body without saving it (FEAT-SRC-03)
-     * @description Requires order:view_create, as createOrder does, and nothing is written. Reports required and invalid values, the prohibited-goods acknowledgement and a source_order_code already used in the shop as blocking issues, and missing parcel dimensions as a warning. An issue names the field and a code, never the submitted value. Permission, scope, sender origin and the duplicate lookup are read from one consistent snapshot. A sender warehouse or branch outside the caller's write scope returns 403 SCOPE_FORBIDDEN as createOrder does; the duplicate lookup runs only for an origin the caller may write to. Malformed JSON returns 400, an oversized body 413 and an unsupported charset 415, all in the canonical envelope.
+     * @description Requires order:view_create, as createOrder does, and no order or audit data is written. Reports required and invalid values, the prohibited-goods acknowledgement and a source_order_code already used in the shop as blocking issues, and missing parcel dimensions as a warning. An issue names the field and a code, never the submitted value. Permission, scope, sender origin and the duplicate lookup are read from one consistent snapshot. A sender warehouse or branch outside the caller's write scope returns 403 SCOPE_FORBIDDEN as createOrder does; the duplicate lookup runs only for an origin the caller may write to. Malformed JSON returns 400, an oversized body 413 and an unsupported charset 415, all in the canonical envelope.
      */
     post: operations['validateOrder'];
     delete?: never;
@@ -2888,8 +2888,8 @@ export interface components {
     };
     /** @description The SourceOrderInput fields plus the acknowledgement. The shape is not refused with a 400: a missing, invalid or unsupported field comes back as a blocking issue instead. */
     OrderValidationInput: {
-      /** @description Must be true. The user confirms the items are not prohibited goods. */
-      prohibited_goods_acknowledged?: boolean;
+      /** @description Any JSON value is accepted. Only the JSON value true acknowledges that the items are not prohibited goods; absent, false, "true", 1 or any other value returns HTTP 200 with a blocking PROHIBITED_GOODS_ACK_REQUIRED issue. */
+      prohibited_goods_acknowledged?: unknown;
     } & {
       [key: string]: unknown;
     };

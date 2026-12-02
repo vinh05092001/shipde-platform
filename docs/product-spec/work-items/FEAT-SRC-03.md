@@ -20,7 +20,7 @@
 
 ## Business outcome
 
-Before an order operator saves an order, the shop learns everything that would stop it in one answer: missing or wrong values, an unconfirmed prohibited-goods declaration and an order code the shop already used. Problems that do not stop the order, such as missing dimensions, are shown as warnings. Nothing is saved while checking, and the answer names only fields, never the values typed. [Catalog](../docs/01-product/MASTER-FEATURE-CATALOG.md) · [SCR-ORD-02](../docs/03-ux/SCREEN-SPECIFICATIONS.md#scr-ord-02-source-order-form)
+Before an order operator saves an order, the shop learns everything that would stop it in one answer: missing or wrong values, an unconfirmed prohibited-goods declaration and an order code the shop already used. Problems that do not stop the order, such as missing dimensions, are shown as warnings. No order data is saved while checking, and the answer names only fields, never the values typed. [Catalog](../docs/01-product/MASTER-FEATURE-CATALOG.md) · [SCR-ORD-02](../docs/03-ux/SCREEN-SPECIFICATIONS.md#scr-ord-02-source-order-form)
 
 ## Source references
 
@@ -43,14 +43,14 @@ FEAT-SRC-01 provides `POST /api/v1/orders`, its input parser (`order-input.ts`),
 
 Decided by Claude under the Operator's standing authorization (2026-12-01); the Operator may override.
 
-1. **D1 — A validate operation, create unchanged in A1.** A1 adds `POST /api/v1/orders/validate`, which runs every check and writes nothing (no order, no audit row). `createOrder` keeps its FEAT-SRC-01 contract in A1, because requiring the acknowledgement there breaks every existing client body. A2 makes create run the same validator, require the acknowledgement and store who acknowledged and when. Rationale: the form can check before saving now, and the contract change on create ships with its migration.
-2. **D2 — Prohibited-goods acknowledgement.** The spec has no prohibited-goods list, so the shop declares it: `prohibited_goods_acknowledged` must be the JSON value `true`. Absent, `false`, `"true"` or `1` are a blocking `PROHIBITED_GOODS_ACK_REQUIRED`. Carrier-specific restricted goods stay with FEAT-AVL-01.
-3. **D3 — Required versus invalid.** The shared parser now marks an absent value (`undefined`, `null`, empty or blank text) `REQUIRED` and a present but wrong value `INVALID`. Field paths and messages are unchanged, so FEAT-SRC-01's 400 keeps its fields and only gains the finer code.
+1. **D1 — A validate operation, create unchanged in A1.** A1 adds `POST /api/v1/orders/validate`, which runs every check and writes no order, audit or other business data; its own work (actor resolution, the snapshot and the lookups) only reads. The shared `SessionGuard` runs on every authenticated route and, as on any of them, may mark an inactive device session `EXPIRED` before it returns 401; that platform session bookkeeping is outside this guarantee and is not changed here. `createOrder` keeps its FEAT-SRC-01 contract in A1, because requiring the acknowledgement there breaks every existing client body. A2 makes create run the same validator, require the acknowledgement and store who acknowledged and when. Rationale: the form can check before saving now, and the contract change on create ships with its migration.
+2. **D2 — Prohibited-goods acknowledgement.** The spec has no prohibited-goods list, so the shop declares it: `prohibited_goods_acknowledged` must be the JSON value `true`. Absent, `false`, `"true"` or `1` are a blocking `PROHIBITED_GOODS_ACK_REQUIRED`, so the validate request schema declares the field without a type restriction (createOrder's request is unchanged). Carrier-specific restricted goods stay with FEAT-AVL-01.
+3. **D3 — Required versus invalid.** The shared parser marks a value `REQUIRED` when its key is absent, it is `null`, or it is a string that is empty or only whitespace (trimmed only to classify); omitted `items` or `parcels` are `REQUIRED`. Any other submitted value that fails is `INVALID`, classified as submitted before normalization, so a phone of `"---"` is `INVALID`. Create and validate share this rule. Field paths and messages of createOrder's 400 are unchanged from FEAT-SRC-01; only the code may become `REQUIRED`.
 4. **D4 — Duplicate key.** The spec key is tenant + source + code, but FEAT-SRC-01's index is `(merchant_id, order_code)` across sources, so a code any source already used in the shop would fail the save. The validator follows the index: `DUPLICATE_ORDER_CODE` on `source_order_code`, exact match, this shop only. The lookup runs only when the sender origin resolves and the actor may write to it, so it never answers more than a create would. Similar-order warnings (same recipient and COD) are A2.
-5. **D5 — No echo.** An issue is `{field, code, message}`. Messages are fixed text per code; no submitted value or stored row value is returned. Unknown body keys keep FEAT-SRC-01's `body.<key>` path.
+5. **D5 — No echo.** An issue is `{field, code, message}`. Messages are fixed text per code (the validator maps each code to its text instead of forwarding the parser's message); no submitted value or stored row value is returned. Unknown body keys keep FEAT-SRC-01's `body.<key>` path.
 6. **D6 — One snapshot.** Permission, scopes, the warehouse and branch lookup and the duplicate lookup run in one repeatable-read transaction after `lockAndAuthorizeActor`, retried as a whole on a serialization abort (`inScopeSnapshot`).
 7. **D7 — Status codes.** A checked body always returns 200 with `valid`, `blocking` and `warnings`, sorted by field then code with duplicates collapsed. Authorization failures are not issues: no session 401, no `order:view_create` or PLATFORM_ADMIN 403, an origin outside the write scope 403 `SCOPE_FORBIDDEN` as create returns. An inactive or foreign warehouse or branch is a blocking `NOT_FOUND`. Malformed JSON, oversized and wrongly encoded bodies keep the FEAT-SRC-01 envelopes (400, 413, 415).
-8. **D8 — Warnings.** A1 has one warning: `DIMENSIONS_MISSING` on `parcels[0]` when no dimensions are given, since volumetric pricing needs them (data dictionary "Conditional"). Warnings never change `valid`.
+8. **D8 — Warnings.** A1 has one warning: `DIMENSIONS_MISSING` on `parcels[0]` when no dimensions are given, since volumetric pricing needs them (data dictionary "Conditional"). It is emitted whatever other parcel errors block. Warnings never change `valid`.
 9. **D9 — Test database.** The supertest takes `DATABASE_URL`, falls back to the `.env.example` URL only when `GITHUB_ACTIONS` is `'true'`, otherwise fails fast; fixtures use per-run unique keys.
 
 ## Author boundary and scope
@@ -60,7 +60,7 @@ In scope (A1): `POST /api/v1/orders/validate`, the shared parser codes (D3), Ope
 ## Business rules and edge cases
 
 - Tenant comes from the session only; another shop's warehouse is `NOT_FOUND` and its order codes never match.
-- Every problem is returned at once; validation never stores or audits anything.
+- Every problem is returned at once; validation never stores or audits order data (session expiry bookkeeping of the shared guard aside, D1).
 - An unparsable `warehouse_id` or `branch_id` skips the origin and duplicate lookups; the result reports only the field error.
 
 ## API, event and data impact
@@ -106,7 +106,7 @@ New `validateOrder` (`POST /orders/validate`) with `OrderValidationInput`, `Orde
 
 - [x] Tenant from session on every query; another shop's rows never match; cross-tenant negative test.
 - [x] SessionGuard and PermissionsGuard on the route, rechecked in the locked snapshot.
-- [x] No PII or submitted value in responses; nothing written or logged.
+- [x] No PII or submitted value in responses; no order or audit data written or logged by the route (D1).
 - [x] No migration in A1; `createOrder` request and response unchanged.
 
 ## Verify & RED

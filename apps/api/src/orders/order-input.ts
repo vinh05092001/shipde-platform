@@ -26,8 +26,15 @@ export function isUuid(value: unknown): value is string {
   return typeof value === 'string' && UUID.test(value);
 }
 
-function missing(value: unknown): 'INVALID' | 'REQUIRED' {
-  return value === undefined || value === null || value === '' ? 'REQUIRED' : 'INVALID';
+/**
+ * FEAT-SRC-03 D3: a value is `REQUIRED` when absent, null or blank text (trimmed here only to
+ * classify), and `INVALID` when something non-blank was submitted. Classify the value as submitted,
+ * before any normalization.
+ */
+export function missing(value: unknown): 'INVALID' | 'REQUIRED' {
+  return value === undefined || value === null || (typeof value === 'string' && !value.trim())
+    ? 'REQUIRED'
+    : 'INVALID';
 }
 
 /**
@@ -43,12 +50,8 @@ class Reader {
   }
 
   object(value: unknown, field: string, keys: string[]): Body {
-    if (value === undefined || value === null) {
-      this.fail(field, 'Bắt buộc nhập', 'REQUIRED');
-      return {};
-    }
-    if (typeof value !== 'object' || Array.isArray(value)) {
-      this.fail(field, 'Phải là một đối tượng');
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+      this.fail(field, 'Phải là một đối tượng', missing(value));
       return {};
     }
     for (const extra of Object.keys(value).filter((key) => !keys.includes(key)))
@@ -56,12 +59,21 @@ class Reader {
     return value as Body;
   }
 
-  /** Blank text is missing. `asTyped` keeps the value exactly as entered instead of trimmed. */
-  text(value: unknown, field: string, max: number, pattern?: RegExp, asTyped = false): string {
+  /**
+   * Blank text is missing. `asTyped` keeps the value exactly as entered instead of trimmed.
+   * `submitted` is the value before any normalization; it decides REQUIRED versus INVALID.
+   */
+  text(
+    value: unknown,
+    field: string,
+    max: number,
+    pattern?: RegExp,
+    asTyped = false,
+    submitted: unknown = value
+  ): string {
     const raw = typeof value === 'string' ? value : '';
     const out = asTyped ? raw : raw.trim();
-    if (!raw.trim())
-      this.fail(field, 'Bắt buộc nhập', typeof value === 'string' ? 'REQUIRED' : missing(value));
+    if (!raw.trim()) this.fail(field, 'Bắt buộc nhập', missing(submitted));
     else if ([...out].length > max) this.fail(field, `Tối đa ${max} ký tự`);
     else if (pattern && !pattern.test(out)) this.fail(field, 'Sai định dạng');
     return out;
@@ -86,7 +98,8 @@ class Reader {
 }
 
 function parcelInput(r: Reader, raw: unknown) {
-  if (!Array.isArray(raw) || raw.length !== 1) r.fail('parcels', 'Cần đúng một kiện hàng');
+  if (!Array.isArray(raw) || raw.length !== 1)
+    r.fail('parcels', 'Cần đúng một kiện hàng', missing(raw));
   const p = r.object(Array.isArray(raw) ? raw[0] : undefined, 'parcels[0]', PARCEL);
   const [length_cm, width_cm, height_cm] = DIMENSIONS.map((key) =>
     p[key] === undefined || p[key] === null ? null : r.int(p[key], `parcels[0].${key}`, 1, 1000)
@@ -105,7 +118,8 @@ function parcelInput(r: Reader, raw: unknown) {
 
 function itemsInput(r: Reader, raw: unknown) {
   const list = Array.isArray(raw) ? raw : [];
-  if (list.length < 1 || list.length > 50) r.fail('items', 'Cần từ 1 đến 50 mặt hàng');
+  if (list.length < 1 || list.length > 50)
+    r.fail('items', 'Cần từ 1 đến 50 mặt hàng', missing(raw));
   return list.slice(0, 50).map((value, i) => {
     const item = r.object(value, `items[${i}]`, ['name', 'sku', 'quantity']);
     return {
@@ -126,8 +140,7 @@ export function parseManualOrder(raw: unknown) {
   const body = r.object(raw, 'body', TOP);
   const recipient = r.object(body.recipient, 'recipient', ['name', 'phone']);
   const address = r.object(body.address, 'address', ['line1', 'province', 'district', 'ward']);
-  const phone =
-    typeof recipient.phone === 'string' ? recipient.phone.replace(/[\s.-]/g, '') : recipient.phone;
+  const phone = typeof recipient.phone === 'string' ? recipient.phone.replace(/[\s.-]/g, '') : '';
   const fee_payer = FEE_PAYERS.find((payer) => payer === body.fee_payer);
   if (!fee_payer) r.fail('fee_payer', 'Chọn SHOP, RECIPIENT hoặc OTHER', missing(body.fee_payer));
   const input = {
@@ -139,7 +152,7 @@ export function parseManualOrder(raw: unknown) {
         : r.uuid(body.branch_id, 'branch_id'),
     recipient: {
       name: r.text(recipient.name, 'recipient.name', 255),
-      phone: r.text(phone, 'recipient.phone', 13, PHONE),
+      phone: r.text(phone, 'recipient.phone', 13, PHONE, false, recipient.phone),
     },
     address: {
       line1: r.text(address.line1, 'address.line1', 500, undefined, true),

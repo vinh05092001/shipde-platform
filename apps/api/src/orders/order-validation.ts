@@ -8,6 +8,8 @@ export type OrderIssue = OrderValidationIssue;
 
 /** Fixed copy per issue code. No message ever carries a submitted value (FEAT-SRC-03 D5). */
 export const ISSUE_MESSAGES = {
+  REQUIRED: 'Bắt buộc nhập',
+  INVALID: 'Giá trị không hợp lệ',
   PROHIBITED_GOODS_ACK_REQUIRED: 'Xác nhận hàng gửi không thuộc danh mục hàng cấm',
   NOT_FOUND: 'Không tồn tại hoặc đã ngừng hoạt động',
   DUPLICATE_ORDER_CODE: 'Mã đơn đã tồn tại trong cửa hàng',
@@ -40,16 +42,16 @@ export function localChecks(raw: unknown): LocalChecks {
   const acknowledged = body?.get(PROHIBITED_GOODS_ACK) === true;
   body?.delete(PROHIBITED_GOODS_ACK);
   const { input, errors } = parseManualOrder(body ? Object.fromEntries(body) : raw);
-  const blocking: OrderIssue[] = errors.map(({ field, code, message }) => ({
-    field,
-    code,
-    message,
-  }));
+  // Parser messages vary per field; the response carries the fixed text of each code instead.
+  const blocking = errors.map(({ field, code }) =>
+    issue(field, code === 'REQUIRED' ? 'REQUIRED' : 'INVALID')
+  );
   if (!acknowledged) blocking.push(issue(PROHIBITED_GOODS_ACK, 'PROHIBITED_GOODS_ACK_REQUIRED'));
   const failed = new Set(errors.map((error) => error.field));
-  const parcelFailed = [...failed].some((field) => field.startsWith('parcels'));
+  // Independent of any other parcel error: a parcel with no dimension at all always warns (D8).
+  const { length_cm, width_cm, height_cm } = input.parcel;
   const warnings =
-    !parcelFailed && input.parcel.length_cm === null
+    length_cm === null && width_cm === null && height_cm === null
       ? [issue('parcels[0]', 'DIMENSIONS_MISSING')]
       : [];
   return { input, failed, blocking, warnings };
