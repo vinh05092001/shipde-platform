@@ -6,6 +6,7 @@ import { accountStatuses } from '../carrier-health/call-stats';
 import { PrismaService } from '../prisma/prisma.service';
 import { RbacService } from '../rbac/rbac.service';
 import type { ActorContext } from '../rbac/rbac.dto';
+import { isDatabaseConnectivityError } from '../rbac/db-connectivity';
 import { connectRequest } from './carrier-account-input';
 import { accountScope, authorizeTarget, loadGrants } from './carrier-account-scope';
 import { createAccount, findPrior, keyHash, replay } from './carrier-account-store';
@@ -16,6 +17,8 @@ const RETRY = 'Thử lại sau với cùng Idempotency-Key';
 /** A lost acknowledgement is also an error path, so the outcome is unknown, not "nothing saved". */
 export const OUTCOME_UNKNOWN =
   'Chưa xác nhận được kết quả kết nối; hãy thử lại với cùng Idempotency-Key';
+const UNAVAILABLE = 'Chưa thể kết nối tài khoản vận chuyển lúc này; chưa có gì được lưu';
+const NOT_SAVED = 'Không thể xử lý yêu cầu kết nối; chưa có gì được lưu';
 const PAGE = { page: 1, page_size: 50 };
 
 /** Connect (FEAT-CAR-02 A1) and list GHN accounts within the caller's live grants. */
@@ -95,6 +98,8 @@ export class CarrierAccountsService {
     const request = connectRequest(body, key);
     const intent = request.intent;
     const key_hash = keyHash(request.key);
+    // Set once the write may start: only then can a failure hide a committed command.
+    let commandStarted = false;
     try {
       return await this.db.$transaction(
         async (tx) => {
@@ -116,6 +121,7 @@ export class CarrierAccountsService {
           }
           const deps = { vault: this.vault, queue: this.queue };
           const fingerprint = this.fingerprint(merchantId, intent);
+          commandStarted = true;
           return createAccount(tx, deps, caller, intent, { key_hash, fingerprint });
         },
         { isolationLevel: 'ReadCommitted' }
@@ -127,7 +133,14 @@ export class CarrierAccountsService {
       }
       // Never log the error itself: driver messages can echo query arguments.
       this.logger.warn(`carrier connect failed correlation_id=${correlationId}`);
-      throw new CanonicalApiException(503, 'SERVICE_UNAVAILABLE', OUTCOME_UNKNOWN, true, RETRY);
+      if (commandStarted) {
+        throw new CanonicalApiException(503, 'SERVICE_UNAVAILABLE', OUTCOME_UNKNOWN, true, RETRY);
+      }
+      // Failed before the write (e.g. the authorization read), so nothing was saved (FEAT-RBAC-01-F1).
+      if (isDatabaseConnectivityError(err)) {
+        throw new CanonicalApiException(503, 'SERVICE_UNAVAILABLE', UNAVAILABLE, true);
+      }
+      throw new CanonicalApiException(500, 'INTERNAL_ERROR', NOT_SAVED);
     }
   }
 
