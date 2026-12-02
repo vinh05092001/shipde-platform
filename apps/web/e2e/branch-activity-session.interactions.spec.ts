@@ -69,6 +69,28 @@ test('AC-COM-07-11: another tab signing in drops the previous tenant history', a
   await expect(panel).not.toContainText('origin-1');
 });
 
+test('AC-COM-07-11: another tab signing out asks to sign in again', async ({ page }) => {
+  allow(page, 401);
+  const panel = await open(page, (route) =>
+    route.fulfill(
+      route.request().headers()['authorization'] === 'Bearer ui-test-session'
+        ? page1([event(1)], null)
+        : failure(401, 'SESSION_INVALID', 'signed-out')
+    )
+  );
+  await expect(panel).toContainText('origin-1');
+  await page.evaluate(() => {
+    const oldValue = localStorage.getItem('shipde_token');
+    localStorage.removeItem('shipde_token');
+    window.dispatchEvent(
+      new StorageEvent('storage', { key: 'shipde_token', oldValue, newValue: null })
+    );
+  });
+  await expect(panel.getByTestId('activity-session')).toBeVisible();
+  await expect(panel.getByTestId('activity-loading')).toHaveCount(0);
+  await expect(panel).not.toContainText('origin-1');
+});
+
 test('AC-COM-07-10: reopening or refreshing reads the history again', async ({ page }) => {
   let calls = 0;
   const panel = await open(page, (route) => {

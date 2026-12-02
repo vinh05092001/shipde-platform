@@ -160,10 +160,12 @@ Slice B writer receipt (Claude, 2026-12-02, D6). Run `pnpm --filter @shipde/web 
 | AC | Test location | Observed evidence |
 |---|---|---|
 | AC-COM-07-10 | `apps/web/e2e/branch-activity.interactions.spec.ts` (read-only reader test) | Stubbed API: actor, Asia/Ho_Chi_Minh time, ACTIVE → INACTIVE, event and request correlation, unavailable/protected labels, axe clean, focus returns to the opener. Live API run pending. |
-| AC-COM-07-11 | same file, loading/empty/failure, malformed envelope and late-answer tests; `apps/web/e2e/branch-activity-session.interactions.spec.ts` (another-tab sign-in); `apps/web/src/tests/branch-activity.test.ts` | 12/12 branch-activity interaction tests pass, 0 skipped. Unit closed-schema, stalled-denial and status mapping checks pass. |
+| AC-COM-07-11 | same file, loading/empty/failure, malformed envelope and late-answer tests; `apps/web/e2e/branch-activity-session.interactions.spec.ts` (another-tab sign-in and sign-out); `apps/web/src/tests/branch-activity.test.ts` | 13/13 branch-activity interaction tests pass, 0 skipped. Unit closed-schema, stalled-denial and status mapping checks pass. |
 | AC-COM-07-12 | same file, load-more failure (with a duplicated event in the retried page), invalid continuation, 403/404 and SESSION_INVALID tests; session spec reopen/refresh and failed-restart tests | Same cursor retried, entries deduplicated by ID, history cleared on access loss, session cleared before sign-in, history re-read on reopen and list refresh. |
 
 Round 1 RED was not captured as a separate run: every interaction test starts by clicking the history button, which does not exist on `main`. Round 2 RED at `1b1b25f7`: the another-tab, reopen/refresh, failed-restart and duplicate-in-page interaction tests failed (4 failed, 8 passed); the unit test failed with `expected a failure` on an e-mail `actor_id`. GREEN after the fixes: 12/12 and the unit checks pass.
+
+Round 3 RED at `884ae5ae`: the new another-tab sign-out test (`removeItem('shipde_token')`) failed: the panel stayed on `activity-loading` because the panel received `''` while the stored token was `null`, so the 401 was dropped (1 failed). GREEN: the panel and hook now take the stored token as `string | null`; with no stored session the panel shows `activity-session` without sending a request. 13/13 branch-activity interaction tests pass.
 
 ## Verification commands
 

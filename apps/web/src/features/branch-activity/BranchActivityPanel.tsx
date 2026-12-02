@@ -9,7 +9,8 @@ import type { BranchActivityError } from './api';
 import { useBranchActivity } from './useBranchActivity';
 
 export interface BranchActivityPanelProps {
-  token: string;
+  /** Stored session token; null when signed out (the panel then asks to sign in). */
+  token: string | null;
   branch: { id: string; name: string };
   /** Move focus to the heading on mount: true when the reader opened it, false on a refresh. */
   autoFocus: boolean;

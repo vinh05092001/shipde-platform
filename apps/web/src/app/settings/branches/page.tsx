@@ -260,7 +260,7 @@ export default function BranchesSettingsPage({
         {activity && (
           <BranchActivityPanel
             key={`${storedToken ?? ''}:${activity.branch.id}:${activity.seq}:${listRevision}`}
-            token={storedToken ?? ''}
+            token={storedToken}
             branch={activity.branch}
             autoFocus={activity.revision === listRevision}
             onClose={closeActivity}

@@ -29,6 +29,9 @@ const EMPTY: ActivityView = {
   restarted: false,
 };
 
+/** No session is stored (signed out here or in another tab): ask to sign in, send nothing. */
+const SIGNED_OUT: ActivityView = { ...EMPTY, error: new BranchActivityError('session') };
+
 const toError = (error: unknown) =>
   error instanceof BranchActivityError ? error : new BranchActivityError('unavailable');
 
@@ -60,8 +63,9 @@ export function mergeUnique(shown: BranchActivityItem[], incoming: BranchActivit
 /**
  * Server state for one branch's history. Mount with `key` = session token + branch ID, so another
  * session, tenant or branch starts empty and answers for the previous context are dropped.
+ * `token` is the stored session exactly as `useStoredSessionToken` returns it (null when signed out).
  */
-export function useBranchActivity(token: string, branchId: string) {
+export function useBranchActivity(token: string | null, branchId: string) {
   const [view, setView] = useState<ActivityView>(EMPTY);
   const [reload, setReload] = useState(0);
   /** Bumped by every first-page load; a load-more answer from an older load is ignored. */
@@ -85,6 +89,7 @@ export function useBranchActivity(token: string, branchId: string) {
     const abort = new AbortController();
     generation.current += 1;
     more.current?.abort();
+    if (token === null) return;
     const version = generation.current;
     void fetchBranchActivity(token, branchId, null, abort.signal).then(
       (page) => {
@@ -117,7 +122,7 @@ export function useBranchActivity(token: string, branchId: string) {
 
   const loadMore = useCallback(() => {
     const cursor = view.nextCursor;
-    if (!cursor || view.loadingMore || !view.items) return;
+    if (token === null || !cursor || view.loadingMore || !view.items) return;
     const version = generation.current;
     const abort = new AbortController();
     more.current = abort;
@@ -151,5 +156,5 @@ export function useBranchActivity(token: string, branchId: string) {
     );
   }, [token, branchId, view.nextCursor, view.loadingMore, view.items, current, deny]);
 
-  return { view, retry, loadMore };
+  return { view: token === null ? SIGNED_OUT : view, retry, loadMore };
 }
