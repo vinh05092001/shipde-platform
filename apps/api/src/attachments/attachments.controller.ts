@@ -16,11 +16,7 @@ import { Request, Response } from 'express';
 import { AttachmentsService } from './attachments.service';
 import { AttachmentReadService } from './attachment-read.service';
 import { attachmentListQuery } from './read-query';
-import {
-  UploadAttachmentDto,
-  sanitizeFileName,
-  validateUploadAttachmentDto,
-} from './attachments.dto';
+import { UploadAttachmentDto, validateUploadAttachmentDto } from './attachments.dto';
 import { SessionGuard } from '../session/session.guard';
 import { RbacSeedGuard, PermissionsGuard } from '../rbac/rbac.guard';
 import { AttachmentsExceptionFilter } from './attachments-exception.filter';
@@ -130,7 +126,7 @@ export class AttachmentsController {
     @Param('id') id: string
   ): Promise<void> {
     const { actor, correlationId } = await this.context(req);
-    const { attachment, bytes } = await this.reads.download(
+    const { attachment, bytes, disposition } = await this.reads.download(
       actor,
       id,
       extractClientIp(req),
@@ -139,7 +135,7 @@ export class AttachmentsController {
     res.set({
       'Content-Type': attachment.mime_type,
       'Content-Length': String(bytes.length),
-      'Content-Disposition': `attachment; filename="${sanitizeFileName(attachment.file_name)}"`,
+      'Content-Disposition': disposition,
       'Cache-Control': 'private, no-store',
       'X-Content-Type-Options': 'nosniff',
       'Content-Security-Policy': "default-src 'none'; sandbox",

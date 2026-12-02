@@ -40,6 +40,12 @@ export function attachmentListQuery(query: Record<string, unknown>) {
 
 export type AttachmentListQuery = ReturnType<typeof attachmentListQuery>;
 
+/** Stored entity reference: UUIDs in canonical lowercase, other references as submitted. */
+export function canonicalEntityId(ref: string) {
+  const trimmed = ref.trim();
+  return isUuid(trimmed) ? trimmed.toLowerCase() : trimmed;
+}
+
 export function attachmentId(id: string) {
   if (!isUuid(id)) invalid('id', 'Mã tệp đính kèm phải là UUID.');
   return id;

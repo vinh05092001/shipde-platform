@@ -8,6 +8,9 @@ import { RbacService } from '../rbac/rbac.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { CanonicalApiException } from '../auth/auth.service';
 import { isUuid } from '../branches/branches.service';
+import type { AppConfig } from '@shipde/config';
+import { APP_CONFIG } from '../config.token';
+import { contentDisposition } from './attachments.dto';
 import { returnScopes, rowInScope, scopeFilter } from './return-scope';
 import { attachmentId, type AttachmentListQuery } from './read-query';
 import { writeAttachmentAudit } from './upload-audit';
@@ -17,15 +20,25 @@ import { formatAttachment } from './upload-result';
 // (quarantined, infected, unknown) stays unreadable until A4 adds clearance handling.
 const readableScans = new Set(['HEURISTIC_PASSED', 'CLEAN']);
 
+/** A1 writes `merchants/<merchant>/attachments/<id>/<opaque name>` into the configured bucket. */
+function ownsObject(row: Attachment, merchantId: string, bucket: string) {
+  const prefix = `merchants/${merchantId}/attachments/${row.id}/`;
+  const name = row.storage_key.startsWith(prefix) ? row.storage_key.slice(prefix.length) : '';
+  return row.storage_bucket === bucket && name.length > 0 && !name.includes('/');
+}
+
 const fail = (status: number, code: string, message: string, retryable = false) =>
   new CanonicalApiException(status, code, message, retryable);
+const notFound = () =>
+  fail(HttpStatus.NOT_FOUND, 'ATTACHMENT_NOT_FOUND', 'Không tìm thấy tệp đính kèm.');
 
 @Injectable()
 export class AttachmentReadService {
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(StorageService) private readonly storage: StorageService,
-    @Inject(RbacService) private readonly rbacService: RbacService
+    @Inject(RbacService) private readonly rbacService: RbacService,
+    @Inject(APP_CONFIG) private readonly config: Pick<AppConfig, 'S3_BUCKET'>
   ) {}
 
   private scopes(actor: ActorContext) {
@@ -46,8 +59,10 @@ export class AttachmentReadService {
       merchant_id: actor.merchantId,
       entity_type: 'RETURN',
       status: 'ACTIVE',
-      ...(query.entity_id && { entity_id: { in: await this.returnRefs(actor, query.entity_id) } }),
-      AND: scopeFilter(scopes),
+      AND: [
+        ...scopeFilter(scopes),
+        ...(query.entity_id ? [await this.entityFilter(actor, query.entity_id)] : []),
+      ],
     };
     const [total, rows] = await Promise.all([
       this.prisma.attachment.count({ where }),
@@ -68,6 +83,8 @@ export class AttachmentReadService {
   /** Reads private bytes, verifies the stored SHA-256 and audits the access before release. */
   async download(actor: ActorContext, id: string, ipAddress: string, correlationId: string) {
     const row = await this.authorized(actor, id);
+    // A row whose object lies outside this tenant's A1 prefix or bucket is never read.
+    if (!ownsObject(row, actor.merchantId, this.config.S3_BUCKET)) throw notFound();
     const scan = (row.metadata as Record<string, unknown> | null)?.scan_status;
     if (typeof scan !== 'string' || !readableScans.has(scan))
       throw fail(
@@ -76,7 +93,7 @@ export class AttachmentReadService {
         'Tệp đính kèm chưa được xác nhận an toàn nên chưa thể tải xuống.'
       );
     const bytes = await this.storage
-      .getObject(row.storage_key, Number(row.file_size), row.storage_bucket)
+      .readPrivateObject(row.storage_key, Number(row.file_size))
       .catch(() => {
         throw fail(
           HttpStatus.SERVICE_UNAVAILABLE,
@@ -91,6 +108,8 @@ export class AttachmentReadService {
         'ATTACHMENT_INTEGRITY_FAILED',
         'Nội dung tệp đính kèm bị thiếu hoặc không khớp mã SHA-256 đã lưu.'
       );
+    // Built (and validated) before the audit, so a header failure releases and records nothing.
+    const disposition = contentDisposition(row.file_name);
     await writeAttachmentAudit(
       this.prisma,
       actor,
@@ -99,7 +118,7 @@ export class AttachmentReadService {
       correlationId,
       'ATTACHMENT_ACCESSED'
     );
-    return { attachment: formatAttachment(row), bytes };
+    return { attachment: formatAttachment(row), bytes, disposition };
   }
 
   private async authorized(actor: ActorContext, id: string): Promise<Attachment> {
@@ -108,8 +127,7 @@ export class AttachmentReadService {
     const row = await this.prisma.attachment.findFirst({
       where: { id, merchant_id: actor.merchantId, entity_type: 'RETURN', status: 'ACTIVE' },
     });
-    if (!row)
-      throw fail(HttpStatus.NOT_FOUND, 'ATTACHMENT_NOT_FOUND', 'Không tìm thấy tệp đính kèm.');
+    if (!row) throw notFound();
     if (!rowInScope(row, scopes))
       throw fail(
         HttpStatus.FORBIDDEN,
@@ -119,7 +137,25 @@ export class AttachmentReadService {
     return row;
   }
 
-  /** A1 stores the return reference as submitted: its UUID or its tracking code. */
+  /**
+   * A1 stores the return reference as its UUID or its tracking code. Earlier rows may keep a
+   * UUID in the submitted letter case, so UUID references compare case-insensitively.
+   */
+  private async entityFilter(
+    actor: ActorContext,
+    ref: string
+  ): Promise<Prisma.AttachmentWhereInput> {
+    const refs = await this.returnRefs(actor, ref);
+    const uuids = refs.filter(isUuid).map((r) => r.toLowerCase());
+    const codes = refs.filter((r) => !isUuid(r));
+    return {
+      OR: [
+        ...(codes.length ? [{ entity_id: { in: codes } }] : []),
+        ...(uuids.length ? [{ entity_id: { in: uuids, mode: 'insensitive' as const } }] : []),
+      ],
+    };
+  }
+
   private async returnRefs(actor: ActorContext, ref: string) {
     const record = await this.prisma.returnRecord.findFirst({
       where: {

@@ -6603,6 +6603,7 @@ export interface operations {
       /** @description Attachment content */
       200: {
         headers: {
+          /** @description attachment with an ASCII filename fallback and an RFC 5987 filename* */
           'Content-Disposition'?: string;
           'Content-Length'?: number;
           'X-Checksum-Sha256'?: string;
@@ -6616,10 +6617,11 @@ export interface operations {
       400: components['responses']['Error'];
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
+      /** @description ATTACHMENT_NOT_FOUND, including a row whose object is outside the merchant's storage prefix or the configured bucket */
       404: components['responses']['Error'];
       /** @description ATTACHMENT_NOT_CLEARED when the content scan does not allow release */
       409: components['responses']['Error'];
-      /** @description ATTACHMENT_INTEGRITY_FAILED when stored bytes are missing or do not match the SHA-256 */
+      /** @description ATTACHMENT_INTEGRITY_FAILED when stored bytes are missing or do not match the SHA-256, INTERNAL_ERROR for an unexpected failure */
       500: components['responses']['Error'];
       503: components['responses']['Error'];
     };

@@ -113,7 +113,7 @@ test('AC-COM-06-24 storage, integrity and clearance failures release nothing and
   await assert.rejects(download(uncleared.id), rejectsWith(409, 'ATTACHMENT_NOT_CLEARED'));
   f.objects.set(row.storage_key, Buffer.from(png).fill(0, 20, 24));
   await assert.rejects(download(row.id), rejectsWith(500, 'ATTACHMENT_INTEGRITY_FAILED'));
-  f.storage.getObject = async () => {
+  f.storage.readPrivateObject = async () => {
     throw Error('s3 secret timeout');
   };
   await assert.rejects(download(row.id), (e) => {

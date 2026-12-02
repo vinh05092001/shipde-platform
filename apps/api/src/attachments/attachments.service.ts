@@ -13,6 +13,7 @@ import { type UploadAttachmentDto, sanitizeFileName, getFileExtension } from './
 import { maskAttachmentAuditObject, writeAttachmentAudit } from './upload-audit';
 import { returnScopes, resolveReturnScope } from './return-scope';
 import { formatAttachment } from './upload-result';
+import { canonicalEntityId } from './read-query';
 import {
   requestIdentity,
   existingReceipt,
@@ -121,7 +122,7 @@ export class AttachmentsService {
             storage_key: storageKey,
             storage_bucket: storageBucket,
             entity_type: 'RETURN',
-            entity_id: dto.entity_id.trim(),
+            entity_id: canonicalEntityId(dto.entity_id),
             ...scope,
             uploaded_by: actor.userId || 'system',
             status: 'ACTIVE',

@@ -2870,7 +2870,9 @@ paths:
         '200':
           description: Attachment content
           headers:
-            Content-Disposition: { schema: { type: string } }
+            Content-Disposition:
+              description: attachment with an ASCII filename fallback and an RFC 5987 filename*
+              schema: { type: string }
             Content-Length: { schema: { type: integer } }
             X-Checksum-Sha256: { schema: { type: string, pattern: '^[0-9a-f]{64}$' } }
             x-correlation-id: { schema: { type: string } }
@@ -2880,13 +2882,15 @@ paths:
         '400': { $ref: '#/components/responses/Error' }
         '401': { $ref: '#/components/responses/SessionInvalid' }
         '403': { $ref: '#/components/responses/Error' }
-        '404': { $ref: '#/components/responses/Error' }
+        '404':
+          $ref: '#/components/responses/Error'
+          description: ATTACHMENT_NOT_FOUND, including a row whose object is outside the merchant's storage prefix or the configured bucket
         '409':
           $ref: '#/components/responses/Error'
           description: ATTACHMENT_NOT_CLEARED when the content scan does not allow release
         '500':
           $ref: '#/components/responses/Error'
-          description: ATTACHMENT_INTEGRITY_FAILED when stored bytes are missing or do not match the SHA-256
+          description: ATTACHMENT_INTEGRITY_FAILED when stored bytes are missing or do not match the SHA-256, INTERNAL_ERROR for an unexpected failure
         '503': { $ref: '#/components/responses/Error' }
   /notifications:
     get:

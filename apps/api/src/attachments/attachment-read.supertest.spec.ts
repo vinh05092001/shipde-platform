@@ -9,7 +9,7 @@ const get = (server: Server, path: string, token: string) =>
   request(server)
     .get('/api/v1/attachments' + path)
     .set('Authorization', 'Bearer ' + token);
-const binary = (res: NodeJS.ReadableStream, done: (err: Error | null, body: Buffer) => void) => {
+const binary = (res: request.Response, done: (err: Error | null, body: Buffer) => void) => {
   const chunks: Buffer[] = [];
   res.on('data', (chunk: Buffer) => chunks.push(chunk));
   res.on('end', () => done(null, Buffer.concat(chunks)));
@@ -59,7 +59,10 @@ test('AC-COM-06-07/08/09/10/13/22 lists, reads and downloads return evidence in 
         .parse(binary)
         .expect(200);
       assert.equal(file.headers['content-type'], 'image/png');
-      assert.match(file.headers['content-disposition'], /^attachment; filename="return\.png"$/);
+      assert.equal(
+        file.headers['content-disposition'],
+        `attachment; filename="return.png"; filename*=UTF-8''return.png`
+      );
       assert.equal(file.headers['x-content-type-options'], 'nosniff');
       assert.equal(createHash('sha256').update(file.body).digest('hex'), checksum);
       const audits = await db.auditLog.findMany({
@@ -110,7 +113,7 @@ test('AC-COM-06-11/12/14/23 denies other tenants, other warehouses and malformed
 test('AC-COM-06-24 a storage read failure returns 503 without bytes or an access audit', async (t) => {
   await withUpload(process.env.DATABASE_URL, async ({ upload, server, token, storage, db }) => {
     const row = (await upload().expect(201)).body.data;
-    t.mock.method(storage, 'getObject', async () => {
+    t.mock.method(storage, 'readPrivateObject', async () => {
       throw Error('fixture read failure');
     });
     const res = await get(server, `/${row.id}/download`, token).expect(503);

@@ -46,6 +46,11 @@ Authored by Claude on 2026-12-02 under the Operator's standing delivery authoriz
 - Clearance: only `scan_status` `HEURISTIC_PASSED` (the A1 gate) or `CLEAN` can be downloaded. Any other or missing value returns 409 `ATTACHMENT_NOT_CLEARED`. Trusted antivirus clearance and quarantine remain A4.
 - Metadata reuses the upload response shape, so a read and an upload return the same fields. The bucket and S3 credentials are never returned.
 - Errors on every attachment route use `AttachmentsExceptionFilter`, which adds `meta.correlation_id` (matching the response header) to the canonical envelope. The shared `CanonicalExceptionFilter` that A1 used returns only `error`. The isolated gate caught this on the AC-23 400 responses. A DB-free probe of the real controller and filter, with guards stubbed, showed all three 400s without `meta` before the change and with it after.
+- Review repair (Codex FAIL on `9fefb4bf`):
+  - Download no longer trusts the row's bucket or key. The key must sit under the A1 prefix `merchants/<session merchant>/attachments/<row id>/` and the bucket must be the configured `S3_BUCKET`. Any other row returns 404 `ATTACHMENT_NOT_FOUND` without a storage read or an access audit. `StorageService.readPrivateObject` reads only the configured bucket.
+  - `AttachmentsExceptionFilter` catches every exception. A non-HTTP failure becomes 500 `INTERNAL_ERROR` with `meta.correlation_id` and no internal message. The upload route reuses the FEAT-COM-04 bounded JSON reader (`registerJsonUploadParser`), so a malformed body returns the canonical 400 with `meta.correlation_id` before Nest's parser runs.
+  - `sanitizeFileName` turns every Unicode whitespace run into one plain space and every other non-ASCII or control character into `_`. Download sends `filename` (ASCII) plus RFC 5987 `filename*`, and builds and validates that header before writing `ATTACHMENT_ACCESSED`.
+  - Uploads store a UUID return reference in lowercase. The list filter compares UUID references case-insensitively, so rows A1 stored with an uppercase UUID still match (AC-07). Tracking codes still compare exactly.
 - Pagination uses `page` (default 1) and `page_size` (default 20, at most 100), newest first. `meta` carries `total`, `page`, `page_size` and `correlation_id`. The web management interface is tracked in Slice B on the existing UI branch.
 
 ## Business outcome
@@ -174,21 +179,25 @@ Slice A3 diff against `80c3feec`. Line counts are whole files at writer handoff,
 | File | Lines | Scope |
 | --- | ---: | --- |
 | `apps/api/package.json` | 42 | Runs the two A3 specs |
-| `attachments/attachment-read.service.ts` † | 133 | List, metadata and audited download |
-| `attachments/attachment-read.supertest.spec.ts` † | 122 | 07 through 14, read cases of 22 through 24 |
-| `attachments/attachments.controller.ts` | 151 | Three guarded GET routes |
-| `attachments/attachments-exception.filter.ts` † | 32 | Canonical error envelope with `meta.correlation_id` (23) |
+| `attachments/attachment-read.service.ts` † | 169 | List, metadata and audited download |
+| `attachments/attachment-read.supertest.spec.ts` † | 125 | 07 through 14, read cases of 22 through 24 |
+| `attachments/attachments.controller.ts` | 147 | Three guarded GET routes |
+| `attachments/attachments-exception.filter.ts` † | 48 | Canonical error envelope with `meta.correlation_id` (23) |
+| `attachments/attachments.dto.ts` | 259 | Header-safe file name, RFC 5987 `Content-Disposition`, upload route paths |
+| `attachments/upload-errors.supertest.spec.ts` | 51 | Malformed JSON carries `meta.correlation_id` (05, 23) |
+| `apps/api/src/imports/import-body-parser.ts` | 92 | Bounded JSON reader shared with the attachment upload route |
+| `apps/api/src/main.ts` | 112 | Registers the attachment upload reader |
 | `attachments/attachments.module.ts` | 27 | Registers the read service |
-| `attachments/attachments.service.ts` | 180 | Renamed audit helper |
-| `attachments/read-query.ts` † | 46 | List query and id validation (23) |
-| `attachments/read.unit-support.ts` † | 92 | In-memory read fixture |
+| `attachments/attachments.service.ts` | 181 | Renamed audit helper, lowercase UUID return reference |
+| `attachments/read-query.ts` † | 52 | List query and id validation (23) |
+| `attachments/read.unit-support.ts` † | 96 | In-memory read fixture |
 | `attachments/read.unit.spec.ts` † | 125 | 07 through 14, read cases of 22 through 24 |
 | `attachments/return-scope.ts` | 173 | Shared row scope rule |
 | `attachments/upload-audit.ts` | 93 | Audit action parameter for `ATTACHMENT_ACCESSED` |
-| `attachments/upload.supertest-support.ts` | 214 | Exposes the owner token |
-| `apps/api/src/storage/storage.service.ts` | 150 | Bounded private read |
-| `docs/product-spec/contracts/openapi.yaml` | 6123 | Read HTTP contract |
+| `attachments/upload.supertest-support.ts` | 217 | Exposes the owner token |
+| `apps/api/src/storage/storage.service.ts` | 202 | Bounded private read of the configured bucket |
+| `docs/product-spec/contracts/openapi.yaml` | 6804 | Read HTTP contract |
 | `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv` | 351 | Branch |
-| `docs/product-spec/work-items/FEAT-COM-06.md` | 194 | Scope, decisions and verification |
-| `packages/contracts/src/index.ts` | 2017 | Exports the list response type |
-| `packages/contracts/src/openapi.ts` | 6184 | Generated API types |
+| `docs/product-spec/work-items/FEAT-COM-06.md` | 199 | Scope, decisions and verification |
+| `packages/contracts/src/index.ts` | 2087 | Exports the list response type |
+| `packages/contracts/src/openapi.ts` | 6802 | Generated API types |

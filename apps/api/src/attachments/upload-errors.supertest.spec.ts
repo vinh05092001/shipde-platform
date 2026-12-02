@@ -45,5 +45,7 @@ test('AC-COM-06-05 a body-parser rejection still carries CORS headers for the we
       .send('{"truncated":');
     assert.equal(res.status, 400);
     assert.equal(res.headers['access-control-allow-origin'], origin);
+    assert.equal(res.body.error.code, 'VALIDATION_ERROR');
+    assert.equal(res.body.meta.correlation_id, res.headers['x-correlation-id']);
   });
 });

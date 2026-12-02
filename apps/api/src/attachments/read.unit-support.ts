@@ -11,7 +11,10 @@ export function matches(row: Row, where: Row): boolean {
     if (key === 'AND') return value.every((w: Row) => matches(row, w));
     if (key === 'OR') return value.some((w: Row) => matches(row, w));
     if (value === null) return row[key] === null;
-    if (typeof value === 'object' && 'in' in value) return value.in.includes(row[key]);
+    if (typeof value === 'object' && 'in' in value)
+      return value.mode === 'insensitive'
+        ? value.in.some((v: string) => v.toLowerCase() === String(row[key]).toLowerCase())
+        : value.in.includes(row[key]);
     if (typeof value === 'object' && 'not' in value) return row[key] !== value.not;
     return row[key] === value;
   });
@@ -53,7 +56,7 @@ export function readFixture() {
     return row;
   };
   const storage = {
-    getObject: async (key: string, maxBytes: number) => {
+    readPrivateObject: async (key: string, maxBytes: number) => {
       const bytes = objects.get(key);
       return bytes && bytes.length <= maxBytes ? bytes : null;
     },
@@ -86,7 +89,8 @@ export function readFixture() {
   const service = new AttachmentReadService(
     prisma as never,
     storage as never,
-    { getActorPermissions: async () => ['shipment:receive_return'] } as never
+    { getActorPermissions: async () => ['shipment:receive_return'] } as never,
+    { S3_BUCKET: 'test' }
   );
   return { actor, scopes, rows, audits, objects, storage, add, service, returnRecord };
 }
