@@ -2803,11 +2803,14 @@ paths:
         absent. The body must be uncompressed application/json of at most 16 KiB: a malformed,
         empty, non-JSON or compressed body is 400 VALIDATION_ERROR and an oversized one 413
         PAYLOAD_TOO_LARGE, both checked before authentication. The quote budget (default 8 s) is
-        measured from request receipt and bounds the eligibility transaction and the carrier
-        fan-out. The session and permission checks run first and cannot be interrupted: if they
-        alone exhaust the budget, the response is 503 QUOTE_BUDGET_EXHAUSTED as soon as they finish,
-        with no carrier call. A budget that runs out during the eligibility transaction is the same
-        503; one that runs out after it marks each unanswered account UNKNOWN_ERROR TIMEOUT.
+        measured from request receipt, before the body is read, and bounds the eligibility
+        transaction and the carrier fan-out; body reading and the session and permission checks
+        count against it but cannot be interrupted. Authorization outcomes take precedence: a
+        rejected session or permission answers 401 or 403 however long the check took. Only when
+        the checks allow the request and the budget is already spent (by a slow body upload or slow
+        checks) is the response 503 QUOTE_BUDGET_EXHAUSTED, with no carrier call. A budget that runs
+        out during the eligibility transaction is the same 503; one that runs out after it marks
+        each unanswered account UNKNOWN_ERROR TIMEOUT.
       requestBody:
         required: true
         content:
@@ -2833,10 +2836,13 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           description: >-
-            SERVICE_UNAVAILABLE while the permission catalog initializes, or QUOTE_BUDGET_EXHAUSTED
-            (retryable) when the budget measured from request receipt is spent before any carrier is
-            called: by the uninterruptible session and permission checks (answered as soon as they
-            finish) or during the eligibility transaction.
+            SERVICE_UNAVAILABLE while the permission catalog initializes or the permission read
+            fails with budget left. QUOTE_BUDGET_EXHAUSTED (retryable) when the session and
+            permission checks allow the request but the budget, measured from request receipt before
+            the body is read, is spent before any carrier is called: by body reading or the checks
+            (answered as soon as they finish), or during the eligibility transaction, including a
+            permission read that fails after the deadline. A rejected session or permission is
+            always 401 or 403, never this 503.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }

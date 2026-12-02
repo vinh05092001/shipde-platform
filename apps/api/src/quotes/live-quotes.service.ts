@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { HttpException, Inject, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { CanonicalApiException } from '../auth/auth.service';
 import { accountScope } from '../carrier-accounts/carrier-account-scope';
@@ -62,6 +62,17 @@ export class LiveQuotesService {
   }
 
   /**
+   * A transaction failure is budget exhaustion when Prisma reports the expired transaction (P2028)
+   * or the budget is gone by the time the error arrives, even when a lower layer (RbacService)
+   * wrapped it as SERVICE_UNAVAILABLE. A 4xx authorization outcome always keeps its own status.
+   */
+  private expired(err: unknown, receivedAt: number): boolean {
+    if (err instanceof HttpException && err.getStatus() < 500) return false;
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === TX_EXPIRED) return true;
+    return receivedAt + this.limits.budgetMs - Date.now() <= 0;
+  }
+
+  /**
    * The eligibility read gets only the budget left; if it runs out before or during the read the
    * answer is 503 QUOTE_BUDGET_EXHAUSTED and no carrier is asked. Budget spent after the read gives
    * TIMEOUT per account.
@@ -75,9 +86,7 @@ export class LiveQuotesService {
         ...txBudget(this.remaining(receivedAt)),
       })
       .catch((err: unknown) => {
-        if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === TX_EXPIRED)
-          throw budgetSpent();
-        throw err;
+        throw this.expired(err, receivedAt) ? budgetSpent() : err;
       });
     const accounts = rows.slice(0, MAX_ACCOUNTS);
     const results = await fanOutQuotes(this.client, accounts, request, this.limits, receivedAt);
