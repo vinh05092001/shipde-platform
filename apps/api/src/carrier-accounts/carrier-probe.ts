@@ -137,17 +137,24 @@ export class GhnProbe implements CarrierProbe {
   }
 }
 
-/** Every entry must carry a shop ID; one malformed entry makes the whole response invalid. */
+/**
+ * Every entry must carry a canonical shop ID; one malformed entry makes the whole response invalid.
+ * JSON.parse has already rounded integers beyond 2^53, so unsafe numbers are rejected, never matched.
+ */
 function shopsOf(body: unknown): ProbeOutcome {
   const shops = (body as { data?: { shops?: unknown } } | null)?.data?.shops;
   if (!Array.isArray(shops)) return { kind: 'INVALID_RESPONSE' };
   const ids: string[] = [];
   for (const shop of shops) {
-    const id = (shop as { _id?: unknown } | null)?._id;
-    if (!((typeof id === 'number' && Number.isFinite(id)) || (typeof id === 'string' && id))) {
-      return { kind: 'INVALID_RESPONSE' };
-    }
-    ids.push(String(id));
+    const id = canonicalShopId((shop as { _id?: unknown } | null)?._id);
+    if (id === undefined) return { kind: 'INVALID_RESPONSE' };
+    ids.push(id);
   }
   return { kind: 'AUTHENTICATED', shops: ids };
+}
+
+function canonicalShopId(id: unknown): string | undefined {
+  if (typeof id === 'string') return /^[1-9][0-9]*$/.test(id) ? id : undefined;
+  if (typeof id === 'number' && Number.isSafeInteger(id) && id > 0) return String(id);
+  return undefined;
 }

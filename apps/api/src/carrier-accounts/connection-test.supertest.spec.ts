@@ -144,7 +144,9 @@ test('AC-CAR-04-01 owner test authenticates, records grants, activates and repla
   const before = calls.length;
   const key = randomUUID();
   const res = await testAccount(s.owner, account.id, key).expect(202);
-  assert.deepEqual(calls.slice(before), [{ environment: 'sandbox', token: account.token }]);
+  assert.deepEqual(calls.slice(before), [
+    { environment: 'sandbox', token: account.token, shopId: '12345' },
+  ]);
   const { data } = res.body;
   assert.equal(res.body.meta.correlation_id, res.headers['x-correlation-id']);
   assert.equal(data.status, 'SUCCEEDED');
