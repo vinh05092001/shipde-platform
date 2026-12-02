@@ -35,6 +35,10 @@ import {
 import { RoleItem, UserListItem } from '@shipde/contracts';
 import { useAuth } from '@/context/AuthContext';
 import { InviteUserModal } from './forms/InviteUserModal';
+import { AdminMfaResetDialog } from './users/mfa-reset/AdminMfaResetDialog';
+import { AdminMfaResetNotices } from './users/mfa-reset/AdminMfaResetNotices';
+import { isUuid } from './users/mfa-reset/mfa-reset-command';
+import { useAdminMfaReset } from './users/mfa-reset/useAdminMfaReset';
 
 // Available Stores in the system
 export const INVITE_SUCCESS_TOAST = 'Đã gửi lời mời thành công';
@@ -251,7 +255,9 @@ export interface UserManagementTabProps {
 }
 
 export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) => {
-  const { token, user } = useAuth();
+  const { token, user, logout } = useAuth();
+  // FEAT-AUTH-05 B2: admin reset of another user's lost MFA factor (BR-AUTH-19).
+  const mfaReset = useAdminMfaReset(token, logout);
   const [activeSubTab, setActiveSubTab] = useState<
     'matrix' | 'stores' | 'members' | 'devices' | 'invitations'
   >(props.initialActiveSubTab ?? props.initialSubTab ?? 'members');
@@ -968,6 +974,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
       {/* SUBTAB 1: MEMBERS & STORE SCOPING */}
       {activeSubTab === 'members' && (
         <div className="space-y-4">
+          <AdminMfaResetNotices reset={mfaReset} />
           {/* Search, Filter and Actions Toolbar */}
           <div className="modern-card p-4 bg-slate-50/60 space-y-3">
             <div className="flex flex-wrap gap-3 items-center justify-between">
@@ -1371,6 +1378,29 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
                                   <span>Vô Hiệu Hóa</span>
+                                </button>
+                              )}
+
+                              {!isCurrentActor && isUuid(u.id) && (
+                                <button
+                                  type="button"
+                                  disabled={!!mfaReset.locked}
+                                  title={
+                                    mfaReset.locked
+                                      ? 'Đặt lại MFA đã bị khóa trong phiên này'
+                                      : 'Đặt lại xác thực hai yếu tố của người dùng'
+                                  }
+                                  onClick={() =>
+                                    mfaReset.open({
+                                      id: u.id,
+                                      name: String(u.full_name || u.email || u.id),
+                                    })
+                                  }
+                                  className="btn-secondary text-xs py-1 px-2.5"
+                                  data-testid={`mfa-reset-btn-${u.id}`}
+                                >
+                                  <Key className="w-3.5 h-3.5" />
+                                  <span>Đặt lại MFA</span>
                                 </button>
                               )}
                             </div>
@@ -2373,6 +2403,8 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
       )}
 
       {/* MODAL: DEACTIVATE USER */}
+      {mfaReset.target && <AdminMfaResetDialog key={mfaReset.target.id} reset={mfaReset} />}
+
       {deactivatingUser && (
         <div
           className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-in fade-in"
