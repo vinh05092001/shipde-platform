@@ -22,6 +22,7 @@ import {
   isPendingImportStatus,
   mapRequestErrorMessage,
   mapUploadErrorMessage,
+  newIdempotencyKey,
   shortenHash,
   validateSelectedCsvFile,
 } from '@/features/imports/import-state';
@@ -126,6 +127,23 @@ test('frozen upload command preserves identical key and body and validates CSV s
   assert.equal(cmd.body.file_name, 'branches.csv');
   assert.equal(cmd.body.mime_type, 'text/csv');
   assert.equal(cmd.body.file_base64, b64);
+
+  const uuidV4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+  assert.match(newIdempotencyKey(), uuidV4);
+
+  const insecureCrypto = {
+    randomUUID: undefined,
+    getRandomValues: (arr: Uint8Array) => globalThis.crypto.getRandomValues(arr),
+  };
+  const fallbackA = newIdempotencyKey(insecureCrypto);
+  const fallbackB = newIdempotencyKey(insecureCrypto);
+  assert.match(fallbackA, uuidV4);
+  assert.match(fallbackB, uuidV4);
+  assert.notEqual(fallbackA, fallbackB);
+  const zeroBits = newIdempotencyKey({ getRandomValues: (arr) => arr.fill(0) });
+  assert.equal(zeroBits, '00000000-0000-4000-8000-000000000000');
+  const fullBits = newIdempotencyKey({ getRandomValues: (arr) => arr.fill(0xff) });
+  assert.equal(fullBits, 'ffffffff-ffff-4fff-bfff-ffffffffffff');
 });
 
 test('stale guard drops out-of-order responses and hash shortener preserves ends', () => {

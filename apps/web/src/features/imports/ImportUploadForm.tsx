@@ -15,6 +15,7 @@ import {
   createFrozenUploadCommand,
   mapRequestErrorMessage,
   mapUploadErrorMessage,
+  newIdempotencyKey,
   validateSelectedCsvFile,
   type FrozenUploadCommand,
   type ImportRequestError,
@@ -123,7 +124,7 @@ export function ImportUploadForm({
       const buffer = await file.arrayBuffer();
       if (readSeq !== fileReadSeqRef.current) return;
       const base64 = arrayBufferToBase64(buffer);
-      setFrozenCommand(createFrozenUploadCommand(file.name, base64, crypto.randomUUID()));
+      setFrozenCommand(createFrozenUploadCommand(file.name, base64, newIdempotencyKey()));
     } catch {
       if (readSeq === fileReadSeqRef.current) {
         setClientError('Không thể đọc tệp CSV đã chọn. Hãy chọn lại tệp từ máy tính.');
