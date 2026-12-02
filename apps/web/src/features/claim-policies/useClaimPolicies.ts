@@ -22,7 +22,7 @@ type Result = { query: Query; page: ClaimPolicyPage | null; error: ClaimPolicyAp
  * previous request is aborted and its answer dropped, so only the newest query can render (D3).
  * Mount with `key={token}` so a new session starts empty.
  */
-export function useClaimPolicies(token: string, onSessionInvalid: () => void) {
+export function useClaimPolicies(token: string, onSessionInvalid: (correlationId: string) => void) {
   const [query, setQuery] = useState<Query>({ filters: NO_FILTERS, page: 1 });
   const [result, setResult] = useState<Result | null>(null);
   const sessionInvalid = useRef(onSessionInvalid);
@@ -44,7 +44,7 @@ export function useClaimPolicies(token: string, onSessionInvalid: () => void) {
             : new ClaimPolicyApiError('unavailable', clientRequestId());
         setResult({ query, page: null, error });
         // SESSION_INVALID or any other 401: drop the stored session before offering login.
-        if (error.kind === 'session') sessionInvalid.current();
+        if (error.kind === 'session') sessionInvalid.current(error.correlationId);
       }
     );
     return () => abort.abort();

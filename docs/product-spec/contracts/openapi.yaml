@@ -5773,8 +5773,13 @@ components:
           $ref: '#/components/schemas/ClaimPolicyTrigger'
         deadline_days:
           type: integer
+          minimum: 1
+          maximum: 365
         evidence_requirements:
           type: array
+          minItems: 1
+          maxItems: 7
+          uniqueItems: true
           items:
             $ref: '#/components/schemas/ClaimPolicyEvidence'
         source_reference:

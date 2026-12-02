@@ -59,38 +59,78 @@ export function clientRequestId(): string {
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 const oneOf = (list: readonly string[], v: unknown) => typeof v === 'string' && list.includes(v);
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const isInt = (v: unknown, min: number, max: number) =>
   Number.isInteger(v) && (v as number) >= min && (v as number) <= max;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const isUuid = (v: unknown) => typeof v === 'string' && UUID.test(v);
+/** A real calendar day in `YYYY-MM-DD` form: 2026-02-30 fails the round trip (D14). */
+function isDate(v: unknown): v is string {
+  if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+  const day = new Date(`${v}T00:00:00Z`);
+  return !Number.isNaN(day.getTime()) && day.toISOString().slice(0, 10) === v;
+}
+const TIMESTAMP =
+  /^(\d{4}-\d{2}-\d{2})T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,9})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/;
+/** A full RFC 3339 date-time on a real calendar day. */
+function isTimestamp(v: unknown) {
+  const match = typeof v === 'string' ? TIMESTAMP.exec(v) : null;
+  return match !== null && isDate(match[1]);
+}
+/** The published `ClaimPolicy` is closed (`additionalProperties: false`). */
+const POLICY_KEYS = [
+  'id',
+  'carrier_code',
+  'claim_category',
+  'version',
+  'status',
+  'trigger_event',
+  'deadline_days',
+  'evidence_requirements',
+  'source_reference',
+  'effective_from',
+  'effective_to',
+  'created_by',
+  'created_at',
+] as const;
+
+function isEvidenceList(v: unknown) {
+  return (
+    Array.isArray(v) &&
+    v.length >= 1 &&
+    v.length <= EVIDENCE.length &&
+    new Set(v).size === v.length &&
+    v.every((code) => oneOf(EVIDENCE, code))
+  );
+}
 
 export function isClaimPolicy(v: unknown): v is ClaimPolicy {
   if (!isObject(v)) return false;
-  const evidence = v.evidence_requirements;
+  const keys = Object.keys(v);
+  if (keys.length !== POLICY_KEYS.length || !POLICY_KEYS.every((k) => Object.hasOwn(v, k)))
+    return false;
   return (
-    typeof v.id === 'string' &&
+    isUuid(v.id) &&
     oneOf(CARRIERS, v.carrier_code) &&
     oneOf(CATEGORIES, v.claim_category) &&
     isInt(v.version, 1, Number.MAX_SAFE_INTEGER) &&
     v.status === 'DRAFT' &&
     oneOf(TRIGGERS, v.trigger_event) &&
     isInt(v.deadline_days, 1, 365) &&
-    Array.isArray(evidence) &&
-    evidence.length > 0 &&
-    evidence.every((code) => oneOf(EVIDENCE, code)) &&
+    isEvidenceList(v.evidence_requirements) &&
     typeof v.source_reference === 'string' &&
-    typeof v.effective_from === 'string' &&
-    DATE.test(v.effective_from) &&
-    (v.effective_to === null ||
-      (typeof v.effective_to === 'string' && DATE.test(v.effective_to))) &&
-    typeof v.created_by === 'string' &&
-    typeof v.created_at === 'string'
+    isDate(v.effective_from) &&
+    (v.effective_to === null || isDate(v.effective_to)) &&
+    isUuid(v.created_by) &&
+    isTimestamp(v.created_at)
   );
 }
 
 /** Strict decode of ClaimPolicyListResponse; any other shape is a failure, never partial data. */
 export function decodeListBody(body: unknown, page: number): ClaimPolicy[] | null {
   if (!isObject(body) || !isObject(body.meta) || !Array.isArray(body.data)) return null;
-  if (body.meta.page !== page || body.meta.page_size !== PAGE_SIZE) return null;
+  const { correlation_id: correlation, page: answered, page_size: size } = body.meta;
+  if (typeof correlation !== 'string' || correlation === '') return null;
+  if (answered !== page || size !== PAGE_SIZE) return null;
   return body.data.every(isClaimPolicy) ? (body.data as ClaimPolicy[]) : null;
 }
 

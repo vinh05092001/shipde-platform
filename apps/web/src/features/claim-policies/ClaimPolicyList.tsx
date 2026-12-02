@@ -19,7 +19,8 @@ export function ClaimPolicyList({
   onSessionInvalid,
 }: {
   token: string;
-  onSessionInvalid: () => void;
+  /** Receives the 401 correlation id, which the page keeps beside its sign-in panel. */
+  onSessionInvalid: (correlationId: string) => void;
 }) {
   const { filters, setFilters, page, setPage, retry, loading, data, error } = useClaimPolicies(
     token,

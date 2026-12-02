@@ -31,10 +31,13 @@ test('403 is a dedicated forbidden state with the correlation id and no server t
   );
 });
 
-test('401 SESSION_INVALID drops the stored session before offering login', async ({ page }) => {
+test('401 SESSION_INVALID drops the stored session and keeps its correlation id', async ({
+  page,
+}) => {
   allow(page, 401);
   await serve(page, () => failure(401, 'SESSION_INVALID'));
   await expect(page.getByTestId('state-unauthenticated')).toBeVisible();
+  await expect(page.getByTestId('signed-out')).toContainText('corr-401');
   expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBeNull();
   await expect(page.getByText(SECRET)).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Đăng nhập' })).toHaveAttribute('href', '/');

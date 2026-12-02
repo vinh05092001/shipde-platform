@@ -1,12 +1,21 @@
 'use client';
 
-import React from 'react';
-import { SignInPanel } from '@/components/notifications/StatePanels';
+import React, { useCallback, useState } from 'react';
+import { CorrelationId, SignInPanel } from '@/components/notifications/StatePanels';
 import { useAuth } from '@/context/AuthContext';
 import { ClaimPolicyList } from '@/features/claim-policies/ClaimPolicyList';
 
 export default function ClaimPoliciesPage() {
   const { token, isHydrating, logout } = useAuth();
+  // The list unmounts once logout drops the token, so the 401 correlation id lives here (D13).
+  const [sessionCorrelation, setSessionCorrelation] = useState<string | null>(null);
+  const onSessionInvalid = useCallback(
+    (correlationId: string) => {
+      setSessionCorrelation(correlationId);
+      logout();
+    },
+    [logout]
+  );
   if (isHydrating) return null;
   return (
     <main className="mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-6">
@@ -18,9 +27,12 @@ export default function ClaimPoliciesPage() {
         </p>
       </header>
       {token ? (
-        <ClaimPolicyList key={token} token={token} onSessionInvalid={logout} />
+        <ClaimPolicyList key={token} token={token} onSessionInvalid={onSessionInvalid} />
       ) : (
-        <SignInPanel />
+        <div className="space-y-2" data-testid="signed-out">
+          <SignInPanel />
+          <CorrelationId value={sessionCorrelation} />
+        </div>
       )}
     </main>
   );
