@@ -39,6 +39,8 @@ import { AdminMfaResetDialog } from './users/mfa-reset/AdminMfaResetDialog';
 import { AdminMfaResetNotices } from './users/mfa-reset/AdminMfaResetNotices';
 import { isUuid } from './users/mfa-reset/mfa-reset-command';
 import { useAdminMfaReset } from './users/mfa-reset/useAdminMfaReset';
+import { UserBulkStatusBar, UserBulkStatusDialog } from './users/bulk-status/UserBulkStatus';
+import { useUserBulkStatus } from './users/bulk-status/useUserBulkStatus';
 
 // Available Stores in the system
 export const INVITE_SUCCESS_TOAST = 'Đã gửi lời mời thành công';
@@ -477,6 +479,14 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
       setUsersLoading(false);
     }
   }, [token, isForbidden, userRoleFilter, userStatusFilter, userSearch]);
+
+  // FEAT-COM-03 B1: bulk activate and suspend, offered only with iam:manage_users from /me + /roles.
+  const bulk = useUserBulkStatus(token, logout, () => void fetchUsers());
+  const bulkTargets = users
+    .filter((u) => isUuid(u.id))
+    .map((u) => ({ id: u.id, name: String(u.full_name || u.email || u.id) }));
+  const allBulkSelected =
+    bulkTargets.length > 0 && bulkTargets.every((t) => bulk.selected.includes(t.id));
 
   useEffect(() => {
     if (activeSubTab === 'members' && !props.initialUsers) {
@@ -975,6 +985,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
       {activeSubTab === 'members' && (
         <div className="space-y-4">
           <AdminMfaResetNotices reset={mfaReset} />
+          <UserBulkStatusBar bulk={bulk} users={bulkTargets} />
           {/* Search, Filter and Actions Toolbar */}
           <div className="modern-card p-4 bg-slate-50/60 space-y-3">
             <div className="flex flex-wrap gap-3 items-center justify-between">
@@ -1100,6 +1111,24 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                 >
                   <thead>
                     <tr className="bg-slate-50/80 border-b border-slate-200 text-slate-600 font-bold uppercase text-[11px] tracking-wider">
+                      {bulk.enabled && (
+                        <th className="py-3 px-4">
+                          <input
+                            type="checkbox"
+                            className="h-4 w-4"
+                            aria-label="Chọn tất cả người dùng"
+                            data-testid="bulk-select-all"
+                            checked={allBulkSelected}
+                            disabled={bulk.frozen || !bulkTargets.length}
+                            onChange={() =>
+                              bulk.toggle(
+                                bulkTargets.map((t) => t.id),
+                                !allBulkSelected
+                              )
+                            }
+                          />
+                        </th>
+                      )}
                       <th className="py-3 px-4">Nhân Viên / Email</th>
                       <th className="py-3 px-4">Vai Trò Chính</th>
                       <th className="py-3 px-4">Phạm Vi Chi Nhánh</th>
@@ -1139,6 +1168,21 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                           className="hover:bg-slate-50/80 transition"
                           data-testid={`user-row-${u.id}`}
                         >
+                          {bulk.enabled && (
+                            <td className="py-3.5 px-4">
+                              {isUuid(u.id) && (
+                                <input
+                                  type="checkbox"
+                                  className="h-4 w-4"
+                                  aria-label={`Chọn ${u.full_name || u.email || u.id}`}
+                                  data-testid={`bulk-select-${u.id}`}
+                                  checked={bulk.selected.includes(u.id)}
+                                  disabled={bulk.frozen}
+                                  onChange={(e) => bulk.toggle([u.id], e.target.checked)}
+                                />
+                              )}
+                            </td>
+                          )}
                           <td className="py-3.5 px-4">
                             <div className="flex items-center gap-3">
                               <div className="w-8 h-8 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center font-bold text-xs shrink-0">
@@ -2404,6 +2448,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
 
       {/* MODAL: DEACTIVATE USER */}
       {mfaReset.target && <AdminMfaResetDialog key={mfaReset.target.id} reset={mfaReset} />}
+      {bulk.draft && <UserBulkStatusDialog bulk={bulk} />}
 
       {deactivatingUser && (
         <div

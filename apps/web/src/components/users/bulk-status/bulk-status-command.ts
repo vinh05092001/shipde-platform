@@ -1,0 +1,62 @@
+export type BulkStatusAction = 'activate' | 'deactivate';
+
+/** A user the admin selected, as shown in the dialog and the result list. */
+export interface BulkTarget {
+  readonly id: string;
+  readonly name: string;
+}
+
+/**
+ * One bulk status request. Body, Idempotency-Key and request id are fixed at submit, so a retry
+ * after a lost answer replays the stored batch instead of running it again (BR-COM03 replay).
+ */
+export interface BulkStatusCommand {
+  readonly action: BulkStatusAction;
+  readonly targets: readonly BulkTarget[];
+  /** Lower-case, de-duplicated, in list order: exactly what the API echoes back. */
+  readonly ids: readonly string[];
+  /** The normalised suspension reason; null for activation. */
+  readonly reason: string | null;
+  readonly body: string;
+  readonly idempotencyKey: string;
+  readonly requestId: string;
+}
+
+/** The API's default BULK_ACTION_MAX_ITEMS; a larger selection is refused before sending. */
+export const BULK_MAX_ITEMS = 100;
+export const REASON_MAX_CODE_POINTS = 500;
+
+export type ReasonProblem = 'empty' | 'too_long';
+export function reasonProblem(raw: string): ReasonProblem | null {
+  const reason = raw.normalize('NFC').trim();
+  if (!reason) return 'empty';
+  return Array.from(reason).length > REASON_MAX_CODE_POINTS ? 'too_long' : null;
+}
+
+/** `randomUUID` only exists on HTTPS and localhost; `getRandomValues` works on every origin. */
+function randomHex(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+/** Returns null when nothing is sendable: no target, too many, or a missing suspension reason. */
+export function createBulkStatusCommand(
+  action: BulkStatusAction,
+  targets: readonly BulkTarget[],
+  rawReason: string
+): BulkStatusCommand | null {
+  const ids = [...new Set(targets.map((target) => target.id.toLowerCase()))];
+  if (ids.length === 0 || ids.length > BULK_MAX_ITEMS) return null;
+  if (action === 'deactivate' && reasonProblem(rawReason)) return null;
+  const reason = action === 'deactivate' ? rawReason.normalize('NFC').trim() : null;
+  const payload = reason === null ? {} : { confirm: true, params: { reason } };
+  return Object.freeze({
+    action,
+    targets: Object.freeze(targets.map((target) => Object.freeze({ ...target }))),
+    ids: Object.freeze(ids),
+    reason,
+    body: JSON.stringify({ entity_type: 'users', action, ids, ...payload }),
+    idempotencyKey: randomHex(),
+    requestId: `web-${randomHex()}`,
+  });
+}
