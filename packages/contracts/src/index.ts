@@ -1263,6 +1263,9 @@ export type ClaimPolicy = components['schemas']['ClaimPolicy'];
 export type ClaimPolicyInput = components['schemas']['ClaimPolicyInput'];
 export type ClaimPolicyResponse = components['schemas']['ClaimPolicyResponse'];
 export type ClaimPolicyListResponse = components['schemas']['ClaimPolicyListResponse'];
+export type RecommendationWeights = components['schemas']['RecommendationWeights'];
+export type RecommendationWeightsInput = components['schemas']['RecommendationWeightsInput'];
+export type RecommendationWeightsResponse = components['schemas']['RecommendationWeightsResponse'];
 
 // --- Notification Center Contracts (FEAT-COM-09) ---
 /**
