@@ -16,8 +16,6 @@ interface CanonicalError {
   fields?: CanonicalFieldItem[];
 }
 
-const NEXT_ACTION = /^[A-Z][A-Z0-9_]{0,63}$/;
-
 /** A field error is kept only with string field, code and message, rebuilt from those three. */
 function fieldItem(value: unknown): CanonicalFieldItem | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
@@ -30,7 +28,7 @@ function fieldItem(value: unknown): CanonicalFieldItem | null {
 
 /**
  * Passes an error through only when it is already canonical: string code and message, boolean
- * retryable, a well-formed or absent next_action and well-formed or absent fields. The result is
+ * retryable, a string or absent next_action and well-formed or absent fields. The result is
  * rebuilt from those members, so nothing else on the exception reaches the client.
  */
 export function canonicalError(payload: unknown): CanonicalError | null {
@@ -41,9 +39,8 @@ export function canonicalError(payload: unknown): CanonicalError | null {
   if (typeof e.code !== 'string' || typeof e.message !== 'string') return null;
   if (typeof e.retryable !== 'boolean') return null;
   const action = e.next_action;
-  if (action !== undefined && (typeof action !== 'string' || !NEXT_ACTION.test(action))) {
-    return null;
-  }
+  // Shared guards put a token (LOGIN) or a Vietnamese sentence here; both are canonical.
+  if (action !== undefined && typeof action !== 'string') return null;
   let fields: CanonicalFieldItem[] | undefined;
   if (e.fields !== undefined) {
     if (!Array.isArray(e.fields)) return null;

@@ -196,9 +196,14 @@ function runFilter(exception: unknown) {
 }
 
 test('AC-TRK-03-08: errors keep the canonical envelope and never leak detail', () => {
-  const ok = runFilter(new CanonicalApiException(403, 'FORBIDDEN', 'Không có quyền'));
+  // PermissionsGuard's denial carries a sentence, not a token, in next_action.
+  const action = 'Vui lòng liên hệ Chủ Shop để được cấp quyền';
+  const ok = runFilter(
+    new CanonicalApiException(403, 'FORBIDDEN', 'Không có quyền', false, action)
+  );
   assert.equal(ok.status, 403);
   assert.equal(ok.body.error.code, 'FORBIDDEN');
+  assert.equal(ok.body.error.next_action, action);
   assert.deepEqual(ok.body.meta, { correlation_id: 'cid-1' });
   assert.equal(ok.headers['cache-control'], 'private, no-store');
   const malformed = runFilter(
