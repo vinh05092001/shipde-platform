@@ -34,7 +34,7 @@ const body = {
   effective_from: '2026-12-01',
 };
 
-async function session(merchant: string, role: RoleEnum) {
+async function session(merchant: string, role: RoleEnum, carrierAccounts: string[] = []) {
   const user = await db.user.create({
     data: {
       merchant_id: merchant,
@@ -43,6 +43,8 @@ async function session(merchant: string, role: RoleEnum) {
       role,
       status: 'active',
       store_scopes: ['*'],
+      warehouse_scopes: ['*'],
+      carrier_account_scopes: carrierAccounts,
     },
   });
   const sid = randomUUID();
@@ -80,20 +82,24 @@ function denied(res: request.Response, status: number, code: string) {
 }
 
 before(async () => {
-  const ci = process.env.CI === 'true' || process.env.CI === '1';
+  // GitHub Actions copies .env.example without exporting DATABASE_URL; that database is the
+  // runner's own. Anywhere else an injected URL is required, never the shared local database.
   const url =
-    process.env.DATABASE_URL?.trim()
-      .replace(/^["']|["']$/g, '')
-      .trim() ||
-    (ci ? 'postgresql://postgres:postgres@localhost:5433/shipde_dev?schema=public' : undefined);
+    process.env.DATABASE_URL?.trim() ||
+    (process.env.GITHUB_ACTIONS === 'true'
+      ? 'postgresql://postgres:postgres@localhost:5433/shipde_dev?schema=public'
+      : undefined);
   if (!url)
     throw new Error('[FAIL_CLOSED] Settlement policy Supertests require an injected DATABASE_URL.');
   process.env.DATABASE_URL = url;
   const { AppModule } = await import('../app.module.js');
   const { PrismaService } = await import('../prisma/prisma.service.js');
   const { RbacService } = await import('../rbac/rbac.service.js');
+  const { applyBodyParsers } = await import('../body-parsers.js');
   const fixture = await Test.createTestingModule({ imports: [AppModule] }).compile();
   app = fixture.createNestApplication<NestExpressApplication>();
+  // Production order (main.ts): route-scoped readers before the global JSON parser.
+  applyBodyParsers(app, 5 * 1024 * 1024);
   await app.init();
   db = app.get(PrismaService);
   await app.get(RbacService).ensurePlatformSeed();
@@ -114,7 +120,8 @@ before(async () => {
     })),
   });
   owner = await session(shop, 'OWNER');
-  finance = await session(shop, 'FINANCE');
+  // D5: finance is granted the first carrier account only.
+  finance = await session(shop, 'FINANCE', [account]);
   warehouse = await session(shop, 'WAREHOUSE');
   otherOwner = await session(other, 'OWNER');
 });
@@ -207,8 +214,15 @@ test('AC-SET-01-04 another shop cannot read, list or create into this shop', asy
   assert.equal(await count(shop), 2);
 });
 
-test('AC-SET-01-05 list filters by account, orders newest version first and validates paging', async () => {
-  await post(owner, { ...body, carrier_account_id: secondAccount });
+test('AC-SET-01-05 list filters by account and grant, orders newest first and validates paging', async () => {
+  const outside = await post(owner, { ...body, carrier_account_id: secondAccount });
+  const scoped = (await get(finance)).body as SettlementPolicyListResponse;
+  assert.ok(scoped.data.length > 0);
+  assert.ok(
+    scoped.data.every((p) => p.carrier_account_id === account),
+    'grant-scoped list'
+  );
+  denied(await get(finance, `/${outside.body.data.id}`), 404, 'NOT_FOUND');
   const first = await get(owner, `?carrier_account_id=${account}`);
   assert.equal(first.status, 200);
   const rows = (first.body as SettlementPolicyListResponse).data;

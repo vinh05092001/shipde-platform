@@ -13,10 +13,10 @@
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A wrong batch schedule or transfer lag later flags paid COD as missing or hides a missing transfer; a leaked policy exposes negotiated contract terms of another shop. |
-| Allowed paths | `apps/api/src/settlement-policies/**`, one import and one module line in `apps/api/src/app.module.ts`, test registration in `apps/api/package.json`, `prisma/schema.prisma` (one model and one CarrierAccount relation line), `prisma/migrations/20261202160000_feat_set_01_settlement_policies/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/settlement-policies/**`, one import and one module line in `apps/api/src/app.module.ts`, test registration in `apps/api/package.json`, one reader registration in `apps/api/src/body-parsers.ts`, `prisma/schema.prisma` (one model and one CarrierAccount relation line), `prisma/migrations/20261202160000_feat_set_01_settlement_policies/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
 | Branch | `feat/feat-set-01-a1` |
-| Implementation checkout | `.worktrees/set01-a1` from main `7beca86c`. |
+| Implementation checkout | `.worktrees/set01-a1`, rebased on main `6ccd8ad0` for review round 2. |
 | Pull Request | Pending. Proposed title `[FEAT-SET-01] Record versioned settlement policies per carrier account`. |
 
 ## Business outcome
@@ -44,13 +44,13 @@ No settlement policy storage exists on main. The legacy inventory notes a hardco
 All decisions were taken by the author (Claude) on 2026-12-02 under the Operator's standing authorization; the reviewer may challenge any of them.
 
 1. **D1 — A1 is draft authoring only.** A1 creates, lists and reads DRAFT versions. Review/approval by a different user, effective-version selection and milestone prediction are later slices. A draft never feeds milestone A–C, so no missing-COD classification can rest on an unapproved policy.
-2. **D2 — Per carrier account, version under an account lock.** The ERD hangs the policy on a carrier account, and settlement terms differ between accounts of the same carrier. Versions are numbered per shop and carrier account from 1. The create transaction locks the carrier account row (`FOR NO KEY UPDATE`) filtered by the session `merchant_id`, which both proves ownership and serialises numbering; this is narrower than a shop-row lock. A unique index backs it; a residual collision returns 409 CONFLICT (retryable). A composite foreign key `(merchant_id, carrier_account_id)` keeps the row inside the account's tenant at database level.
+2. **D2 — Per carrier account, version under an account lock.** The ERD hangs the policy on a carrier account, and settlement terms differ between accounts of the same carrier. Versions are numbered per shop and carrier account from 1. The create transaction locks the carrier account row (`FOR NO KEY UPDATE`) filtered by the session `merchant_id`, which both proves ownership and serialises numbering; this is narrower than a shop-row lock. The create runs in the D5 RepeatableRead snapshot, so a create that waited on the lock can still see an old version number; the unique index catches it, the create is retried once in a fresh snapshot, and only a second collision returns 409 CONFLICT (retryable). A composite foreign key `(merchant_id, carrier_account_id)` keeps the row inside the account's tenant at database level.
 3. **D3 — Policy shape.** Eligibility is whole calendar days after delivery (0–90). The batch schedule is a set of ISO weekdays (1 = Monday, 1–7 entries) plus one cutoff time `HH:MM` in Asia/Ho_Chi_Minh. Transfer lag is whole business days after batch close (0–30). Holidays are up to 60 distinct dates stored on the version. Weekday and holiday lists are stored sorted; duplicates are rejected, not merged. A business day is Monday–Friday and not a listed holiday; a listed holiday also closes no batch. That rule is recorded now and applied by the milestone slice.
 4. **D4 — Threshold and carry-forward stay out.** Minimum remittance threshold and opening carry (`opening_carry_vnd`) belong to FEAT-SET-02 (register row 87), so A1 stores no money values.
-5. **D5 — Permissions.** Reading uses `reconciliation:view_contract_rates`; creating a draft uses `reconciliation:author_rate_policy`. No new permission and no role change. Policies are tenant-wide, not branch or warehouse scoped. Platform sessions without a shop are denied.
-6. **D6 — Foreign account.** A carrier account id that is unknown or belongs to another shop gives the same 400 `VALIDATION_ERROR` on `carrier_account_id` with code `NOT_FOUND`, so account ids of other shops cannot be probed. A malformed, unknown or foreign policy id on `GET /{id}` returns the same 404.
+5. **D5 — Permissions and carrier-account scope.** Reading uses `reconciliation:view_contract_rates`; creating a draft uses `reconciliation:author_rate_policy`. No new permission and no role change. Platform sessions without a shop are denied. Changed in review round 2: the RBAC matrix evaluates permissions within tenant, branch, warehouse and carrier-account scope, so a policy is visible and writable only for carrier accounts inside the caller's grants. The grant filter is the merged FEAT-CAR-02 `accountScope`: an owner without a custom role sees every account; everyone else sees accounts in `carrier_account_scopes` (or `*`) and within `warehouse_scopes`/`store_scopes`. Permission, tenant and grants are read in one RepeatableRead transaction through `RbacService.lockAndAuthorizeActor` (actor, role and role permissions locked), then the scopes from the same user row; the guard check is only a first filter. A serialization failure is a retryable 503.
+6. **D6 — Foreign account.** A carrier account id that is unknown, belongs to another shop or lies outside the caller's grants gives the same 400 `VALIDATION_ERROR` on `carrier_account_id` with code `NOT_FOUND`, so account ids of other shops cannot be probed. A malformed, unknown, foreign or out-of-grant policy id on `GET /{id}` returns the same 404.
 7. **D7 — Masked audit.** Each create writes an `AuditLog` row in the same transaction with the structured fields, holiday count and correlation ID, passed through `redactSensitiveData`. The free-text `source_reference` is excluded because it can contain contract or contact details.
-8. **D8 — Errors.** The module has its own catch-all filter: canonical exceptions pass through, other HTTP errors get a generic code, and any non-HTTP error becomes 500 INTERNAL_ERROR without detail. Every error carries `meta.correlation_id` and `Cache-Control: private, no-store`.
+8. **D8 — Errors.** The module has its own catch-all filter. A payload passes through only when its `error` is an object with string `code`, string `message`, boolean `retryable` and an absent or string `next_action`; any other HTTP error is rebuilt by status (4xx keeps a generic code, 5xx becomes 503 SERVICE_UNAVAILABLE, retryable), and any non-HTTP error becomes 500 INTERNAL_ERROR without detail, logging only the constructor name. A route-scoped body reader, registered in `applyBodyParsers` before the global JSON parser, answers malformed JSON or invalid UTF-8 with 400, a body over 32 KiB with 413, another media type, charset or content encoding with 415, and a body sent to a read route with 400, all before authentication. Every error carries `meta.correlation_id` and `Cache-Control: private, no-store`; success bodies are written with `res.end` and the same header, so no ETag or 304 is produced. 503 (RBAC seed not ready or serialization failure) is declared on all three operations.
 9. **D9 — No Idempotency-Key.** Creating a draft has no external effect; a retried POST creates another visible draft version. The API convention requires the key only for external-effect commands.
 
 ## Author boundary and scope
@@ -64,19 +64,22 @@ Out of scope: editing or deleting a draft, approval and activation, overlap chec
 - The tenant comes only from the session. A body carrying `merchant_id` or any unknown key is rejected with 400 and nothing is written.
 - Validation errors name the field and never echo submitted values.
 - Impossible dates (2026-02-30), `effective_to` before `effective_from`, times such as `24:00`, weekdays outside 1–7, empty or duplicate weekday lists and duplicate holidays are rejected.
-- `source_reference` is required, trimmed, at most 512 characters and free of control characters.
-- Listing is bounded (default 50, max 200) and ordered by carrier account, newest version first.
+- `source_reference` is required, trimmed, at most 512 Unicode code points (as the contract and the VARCHAR column count) and free of control characters.
+- Every body key, including an empty one, is checked against the allowlist, and only own properties are read.
+- Listing is bounded (page 1–100000, page_size default 50, max 200, both declared inline in the contract and echoed in `meta`) and ordered by carrier account, newest version first.
 
 ## API, event and data impact
 
-New table `settlement_policy_versions` (additive migration; unique `(merchant_id, carrier_account_id, version)` which also serves the list order; composite FK to `carrier_accounts(merchant_id, id)` with cascade; CHECK constraints mirror D3). New operations `createSettlementPolicy`, `listSettlementPolicies`, `getSettlementPolicy` and schemas `SettlementPolicy*` in OpenAPI; generated types exported from `@shipde/contracts`. No outbox event, job or change to an existing operation.
+New table `settlement_policy_versions` (additive migration; unique `(merchant_id, carrier_account_id, version)` which also serves the list order; composite FK to `carrier_accounts(merchant_id, id)` with cascade; CHECK constraints mirror D3: both lists NOT NULL, one-dimensional, free of NULL elements and duplicates through the IMMUTABLE `settlement_policy_list_is_set` function, weekdays within the explicit list 1–7, a non-blank source). New operations `createSettlementPolicy`, `listSettlementPolicies`, `getSettlementPolicy` and schemas `SettlementPolicy*` in OpenAPI; generated types exported from `@shipde/contracts`. No outbox event, job or change to an existing operation.
 
 ## WHERE (key files)
 
 - `apps/api/src/settlement-policies/settlement-policies.controller.ts:34` — routes, guards, permission per route and session tenant.
-- `apps/api/src/settlement-policies/settlement-policies.service.ts:48` — versioned create under the account lock with masked audit; scoped list and get.
-- `apps/api/src/settlement-policies/settlement-policy-input.ts:69` — strict body and query validation.
-- `apps/api/src/settlement-policies/settlement-policies.filter.ts:19` — catch-all canonical error envelope.
+- `apps/api/src/settlement-policies/settlement-policies.service.ts:46` — RepeatableRead snapshot per request; versioned create under the account lock with masked audit; grant-scoped list and get.
+- `apps/api/src/settlement-policies/settlement-policy-input.ts:73` — strict body and query validation.
+- `apps/api/src/settlement-policies/settlement-policy-scope.ts:26` — permission, tenant and carrier-account grants from one locked snapshot (D5).
+- `apps/api/src/settlement-policies/settlement-policy-body-parser.ts:80` — route-scoped body reader (D8), registered in `apps/api/src/body-parsers.ts`.
+- `apps/api/src/settlement-policies/settlement-policies.filter.ts:31` — catch-all canonical error envelope.
 - `prisma/migrations/20261202160000_feat_set_01_settlement_policies/migration.sql:1` — table, unique index, composite FK, CHECK constraints.
 - `docs/product-spec/contracts/openapi.yaml` — `/policies/settlement` paths and `SettlementPolicy*` schemas.
 
@@ -88,7 +91,7 @@ New table `settlement_policy_versions` (additive migration; unique `(merchant_id
 | AC-SET-01-02 | A1. A body has an unknown key, bad range, bad time, empty or duplicate list, blank source, bad dates, or another shop's account. | 400 VALIDATION_ERROR naming the field without echoing values; foreign and unknown accounts look the same; no row is written. | unit table + integration |
 | AC-SET-01-03 | A1. Requests without a session, a create without the author grant, and reads without the view grant. | 401 or 403 canonical error with meta.correlation_id and no data. A reader with the view grant gets 200. | integration, HTTP |
 | AC-SET-01-04 | A1. Another shop's owner reads a policy id of this shop, lists, and creates on its own account. | Foreign, unknown and malformed ids give the same 404; its list holds no rows of this shop; its versions start at 1 and stay invisible to this shop. | integration, HTTP + PostgreSQL |
-| AC-SET-01-05 | A1. Filtered and paged list, invalid page size or filter, then detail read. | Rows filtered by carrier account, newest version first; paging honoured; invalid values give 400; detail returns the stored version. | integration, HTTP + PostgreSQL |
+| AC-SET-01-05 | A1. Filtered and paged list, a reader granted one carrier account, invalid page size or filter, then detail read. | Rows filtered by carrier account and by the reader's grants, newest version first; an out-of-grant id is 404; paging honoured; invalid values give 400; detail returns the stored version. | integration, HTTP + PostgreSQL |
 | AC-SET-01-06 | A1. A handler fails with a non-HTTP error such as a database error. | 500 INTERNAL_ERROR with meta.correlation_id and no message, stack or driver detail. | unit, exception filter |
 
 ## UI states
@@ -111,7 +114,7 @@ No UI in A1. The SCR-RATE-01 settlement policy tab (list per account, create dra
 
 ## Constitution check
 
-- [x] Every query filters by the session `merchant_id`; the client cannot supply a tenant; the carrier account is checked inside the tenant.
+- [x] Every query filters by the session `merchant_id` and the caller's carrier-account grants; the client cannot supply a tenant; the carrier account is checked inside the tenant and grants.
 - [x] Session, RBAC and permission guards on every route; cross-tenant negative test per endpoint.
 - [x] Audit metadata is structured and masked; free text is excluded.
 - [x] No money values, external calls or hardcoded carrier terms.
@@ -147,6 +150,12 @@ git diff --check
 - [ ] Attach AC-to-test mapping, the isolated gate result for the HTTP suite and the `pnpm ai:check` summary.
 - [ ] Codex records an independent exact-head verdict. This document carries no approval.
 - [ ] Record READY-to-merge time, repair rounds, gate time and cleanup in the PR receipt.
+
+## Review round log
+
+| Round | Head | Verdict | Repair |
+|---|---|---|---|
+| 1 | `39c8f025` | Codex FAIL, 10 findings | Carrier-account grants (D5 changed); permission, tenant and grants in one RepeatableRead snapshot via `lockAndAuthorizeActor`; supertest DB fallback only on `GITHUB_ACTIONS=true`; filter passes only well-formed payloads and logs the constructor name; route-scoped body reader with 400/413/415; 503 declared; empty-key allowlist with `Object.hasOwn`; NOT NULL, set and explicit-list CHECKs; inline page maximum and list `meta` page/page_size; code-point length. Rebased on main `6ccd8ad0`. |
 
 ## Residual limitations
 

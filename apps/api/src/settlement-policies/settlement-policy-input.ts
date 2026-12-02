@@ -1,6 +1,6 @@
 import { CanonicalApiException } from '../auth/auth.service';
 
-const FIELDS = [
+const FIELDS = new Set([
   'carrier_account_id',
   'eligibility_days_after_delivery',
   'batch_weekdays',
@@ -10,11 +10,12 @@ const FIELDS = [
   'source_reference',
   'effective_from',
   'effective_to',
-];
+]);
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 export const MAX_HOLIDAYS = 60;
+export const MAX_SOURCE_CODE_POINTS = 512;
 
 // Field names only: submitted values never enter an error body.
 export function invalid(field: string, code = 'INVALID_VALUE'): never {
@@ -65,43 +66,55 @@ function holidays(value: unknown): Date[] {
   );
 }
 
-/** Strict create body: closed key set, bounded ranges and a required source (D3-D5). */
+/**
+ * Strict create body: closed key set, bounded ranges and a required source (D3-D5). Every key is
+ * checked against the allowlist, including an empty one, and only own properties are read.
+ */
 export function policyInput(body: unknown) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) invalid('body');
-  const b = body as Record<string, unknown>;
-  const unknownKey = Object.keys(b).find((key) => !FIELDS.includes(key));
-  if (unknownKey) invalid(unknownKey, 'UNKNOWN_FIELD');
-  const account = b.carrier_account_id;
+  const raw = body as Record<string, unknown>;
+  for (const key of Object.keys(raw)) {
+    if (!FIELDS.has(key)) invalid(key === '' ? 'body' : key, 'UNKNOWN_FIELD');
+  }
+  const b = (key: string) => (Object.hasOwn(raw, key) ? raw[key] : undefined);
+  const account = b('carrier_account_id');
   if (typeof account !== 'string' || !UUID.test(account)) invalid('carrier_account_id');
-  const cutoff = b.batch_cutoff_time;
+  const cutoff = b('batch_cutoff_time');
   if (typeof cutoff !== 'string' || !TIME.test(cutoff)) invalid('batch_cutoff_time');
-  const source = typeof b.source_reference === 'string' ? b.source_reference.trim() : '';
-  if (!source || source.length > 512 || /\p{Cc}/u.test(source)) invalid('source_reference');
-  const from = date(b.effective_from, 'effective_from');
-  const to = b.effective_to == null ? null : date(b.effective_to, 'effective_to');
+  const rawSource = b('source_reference');
+  const source = typeof rawSource === 'string' ? rawSource.trim() : '';
+  // Length in code points, as the contract and the VARCHAR column count it.
+  if (!source || [...source].length > MAX_SOURCE_CODE_POINTS || /\p{Cc}/u.test(source))
+    invalid('source_reference');
+  const from = date(b('effective_from'), 'effective_from');
+  const rawTo = b('effective_to');
+  const to = rawTo == null ? null : date(rawTo, 'effective_to');
   if (to && to < from) invalid('effective_to', 'BEFORE_EFFECTIVE_FROM');
   return {
     carrier_account_id: account.toLowerCase(),
     eligibility_days_after_delivery: int(
-      b.eligibility_days_after_delivery,
+      b('eligibility_days_after_delivery'),
       0,
       90,
       'eligibility_days_after_delivery'
     ),
-    batch_weekdays: weekdays(b.batch_weekdays),
+    batch_weekdays: weekdays(b('batch_weekdays')),
     batch_cutoff_time: cutoff,
     transfer_lag_business_days: int(
-      b.transfer_lag_business_days,
+      b('transfer_lag_business_days'),
       0,
       30,
       'transfer_lag_business_days'
     ),
-    holidays: holidays(b.holidays),
+    holidays: holidays(b('holidays')),
     source_reference: source,
     effective_from: from,
     effective_to: to,
   };
 }
+
+/** Also declared inline on listSettlementPolicies so the contract and runtime agree. */
+export const MAX_PAGE = 100000;
 
 function positive(raw: unknown, fallback: number, max: number, field: string) {
   if (raw === undefined) return fallback;
@@ -112,13 +125,14 @@ function positive(raw: unknown, fallback: number, max: number, field: string) {
 
 /** Optional account filter plus the shared page/page_size convention (default 50, max 200). */
 export function listInput(query: Record<string, unknown>) {
-  const account = query.carrier_account_id;
+  const read = (key: string) => (Object.hasOwn(query, key) ? query[key] : undefined);
+  const account = read('carrier_account_id');
   if (account !== undefined && (typeof account !== 'string' || !UUID.test(account)))
     invalid('carrier_account_id');
   return {
     carrier_account_id: account === undefined ? undefined : account.toLowerCase(),
-    page: positive(query.page, 1, 100000, 'page'),
-    page_size: positive(query.page_size, 50, 200, 'page_size'),
+    page: positive(read('page'), 1, MAX_PAGE, 'page'),
+    page_size: positive(read('page_size'), 50, 200, 'page_size'),
   };
 }
 

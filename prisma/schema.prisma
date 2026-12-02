@@ -1062,7 +1062,7 @@ model SettlementPolicyVersion {
   batch_weekdays                  Int[]
   batch_cutoff_time               String     @db.VarChar(5)
   transfer_lag_business_days      Int
-  holidays                        DateTime[] @db.Date
+  holidays                        DateTime[] @default([]) @db.Date
   source_reference                String     @db.VarChar(512)
   effective_from                  DateTime   @db.Date
   effective_to                    DateTime?  @db.Date

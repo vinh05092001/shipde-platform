@@ -1705,10 +1705,10 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description FEAT-SET-01. Settlement policy versions of the session shop, newest version first within each carrier account. Requires reconciliation:view_contract_rates. */
+    /** @description FEAT-SET-01. Settlement policy versions of the session shop's carrier accounts inside the caller's carrier-account grants, newest version first within each carrier account. Requires reconciliation:view_contract_rates. */
     get: operations['listSettlementPolicies'];
     put?: never;
-    /** @description FEAT-SET-01. Records the next DRAFT version for a carrier account of the session shop with its source, eligibility lag, batch schedule, holidays and transfer lag. A draft is never used to predict settlement milestones. Requires reconciliation:author_rate_policy. */
+    /** @description FEAT-SET-01. Records the next DRAFT version for a carrier account of the session shop with its source, eligibility lag, batch schedule, holidays and transfer lag. A draft is never used to predict settlement milestones. The account must be inside the caller's carrier-account grants. Requires reconciliation:author_rate_policy. The body is read by a route-scoped reader: malformed JSON is 400, a body over 32 KiB is 413 and another media type, charset or content encoding is 415, each in the canonical envelope. */
     post: operations['createSettlementPolicy'];
     delete?: never;
     options?: never;
@@ -1723,7 +1723,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description FEAT-SET-01. One version of the session shop; a foreign or unknown id is 404. */
+    /** @description FEAT-SET-01. One version of the session shop; a foreign, unknown or out-of-grant id is 404. Requires reconciliation:view_contract_rates. */
     get: operations['getSettlementPolicy'];
     put?: never;
     post?: never;
@@ -3628,7 +3628,7 @@ export interface components {
       transfer_lag_business_days: number;
       /** @description Dates on which no batch closes and no transfer day is counted. */
       holidays?: string[];
-      /** @description Contract or carrier document and clause the policy comes from. */
+      /** @description Contract or carrier document and clause the policy comes from. Leading and trailing whitespace is removed; at most 512 Unicode code points, at least one non-space character and no control characters. */
       source_reference: string;
       /** Format: date */
       effective_from: string;
@@ -3664,7 +3664,11 @@ export interface components {
     };
     SettlementPolicyListResponse: {
       data: components['schemas']['SettlementPolicy'][];
-      meta: components['schemas']['Meta'];
+      meta: {
+        correlation_id: string;
+        page: number;
+        page_size: number;
+      };
     };
     SearchResultItem: {
       /** Format: uuid */
@@ -6841,7 +6845,7 @@ export interface operations {
     parameters: {
       query?: {
         carrier_account_id?: string;
-        page?: components['parameters']['Page'];
+        page?: number;
         page_size?: components['parameters']['PageSize'];
       };
       header?: never;
@@ -6863,6 +6867,7 @@ export interface operations {
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
       500: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   createSettlementPolicy: {
@@ -6891,7 +6896,10 @@ export interface operations {
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
       409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      415: components['responses']['Error'];
       500: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   getSettlementPolicy: {
@@ -6914,10 +6922,12 @@ export interface operations {
           'application/json': components['schemas']['SettlementPolicyResponse'];
         };
       };
+      400: components['responses']['Error'];
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
       404: components['responses']['Error'];
       500: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   createAuditPeriod: {

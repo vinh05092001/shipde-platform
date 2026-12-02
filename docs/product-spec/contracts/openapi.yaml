@@ -2879,15 +2879,22 @@ paths:
       tags: [Reconciliation]
       operationId: listSettlementPolicies
       description: >-
-        FEAT-SET-01. Settlement policy versions of the session shop, newest version first within
-        each carrier account. Requires reconciliation:view_contract_rates.
+        FEAT-SET-01. Settlement policy versions of the session shop's carrier accounts inside the
+        caller's carrier-account grants, newest version first within each carrier account.
+        Requires reconciliation:view_contract_rates.
       parameters:
         - name: carrier_account_id
           in: query
           schema:
             type: string
             format: uuid
-        - $ref: '#/components/parameters/Page'
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100000
+            default: 1
         - $ref: '#/components/parameters/PageSize'
       responses:
         '200':
@@ -2904,13 +2911,18 @@ paths:
           $ref: '#/components/responses/Error'
         '500':
           $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
     post:
       tags: [Reconciliation]
       operationId: createSettlementPolicy
       description: >-
         FEAT-SET-01. Records the next DRAFT version for a carrier account of the session shop with
         its source, eligibility lag, batch schedule, holidays and transfer lag. A draft is never
-        used to predict settlement milestones. Requires reconciliation:author_rate_policy.
+        used to predict settlement milestones. The account must be inside the caller's
+        carrier-account grants. Requires reconciliation:author_rate_policy. The body is read by a
+        route-scoped reader: malformed JSON is 400, a body over 32 KiB is 413 and another media
+        type, charset or content encoding is 415, each in the canonical envelope.
       requestBody:
         required: true
         content:
@@ -2932,13 +2944,21 @@ paths:
           $ref: '#/components/responses/Error'
         '409':
           $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '415':
+          $ref: '#/components/responses/Error'
         '500':
+          $ref: '#/components/responses/Error'
+        '503':
           $ref: '#/components/responses/Error'
   /policies/settlement/{id}:
     get:
       tags: [Reconciliation]
       operationId: getSettlementPolicy
-      description: FEAT-SET-01. One version of the session shop; a foreign or unknown id is 404.
+      description: >-
+        FEAT-SET-01. One version of the session shop; a foreign, unknown or out-of-grant id is
+        404. Requires reconciliation:view_contract_rates.
       parameters:
         - $ref: '#/components/parameters/Id'
       responses:
@@ -2948,6 +2968,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/SettlementPolicyResponse'
+        '400':
+          $ref: '#/components/responses/Error'
         '401':
           $ref: '#/components/responses/SessionInvalid'
         '403':
@@ -2955,6 +2977,8 @@ paths:
         '404':
           $ref: '#/components/responses/Error'
         '500':
+          $ref: '#/components/responses/Error'
+        '503':
           $ref: '#/components/responses/Error'
   /audit-periods:
     post:
@@ -6815,7 +6839,11 @@ components:
           type: string
           minLength: 1
           maxLength: 512
-          description: Contract or carrier document and clause the policy comes from.
+          pattern: '^[^\x00-\x1F\x7F-\x9F]*\S[^\x00-\x1F\x7F-\x9F]*$'
+          description: >-
+            Contract or carrier document and clause the policy comes from. Leading and trailing
+            whitespace is removed; at most 512 Unicode code points, at least one non-space
+            character and no control characters.
         effective_from:
           type: string
           format: date
@@ -6886,7 +6914,19 @@ components:
           items:
             $ref: '#/components/schemas/SettlementPolicy'
         meta:
-          $ref: '#/components/schemas/Meta'
+          type: object
+          required: [correlation_id, page, page_size]
+          properties:
+            correlation_id:
+              type: string
+            page:
+              type: integer
+              minimum: 1
+              maximum: 100000
+            page_size:
+              type: integer
+              minimum: 1
+              maximum: 200
     SearchResultItem:
       type: object
       required:

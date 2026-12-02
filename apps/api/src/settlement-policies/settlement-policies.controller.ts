@@ -2,16 +2,16 @@ import {
   Body,
   Controller,
   Get,
-  HttpCode,
   Inject,
   Param,
   Post,
   Query,
   Req,
+  Res,
   UseFilters,
   UseGuards,
 } from '@nestjs/common';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
 import { normalizeCorrelationId } from '@shipde/config';
 import { CanonicalApiException } from '../auth/auth.service';
 import { PermissionsGuard, RbacSeedGuard, RequirePermissions } from '../rbac/rbac.guard';
@@ -19,13 +19,13 @@ import type { ActorContext } from '../rbac/rbac.dto';
 import { SessionGuard } from '../session/session.guard';
 import { listInput, policyInput } from './settlement-policy-input';
 import { SettlementPoliciesExceptionFilter } from './settlement-policies.filter';
-import { SettlementPoliciesService, type PolicyActor } from './settlement-policies.service';
+import {
+  AUTHOR_PERMISSION,
+  SettlementPoliciesService,
+  VIEW_PERMISSION,
+} from './settlement-policies.service';
 
 type PolicyRequest = Request & { correlationId?: string; actorContext?: ActorContext };
-
-/** D5: viewing uses the contract-rate grant; authoring a draft uses the rate/policy author grant. */
-export const VIEW_PERMISSION = 'reconciliation:view_contract_rates';
-export const AUTHOR_PERMISSION = 'reconciliation:author_rate_policy';
 
 /** FEAT-SET-01 A1: createSettlementPolicy, listSettlementPolicies and getSettlementPolicy. */
 @Controller('api/v1/policies/settlement')
@@ -36,45 +36,58 @@ export class SettlementPoliciesController {
     @Inject(SettlementPoliciesService) private readonly policies: SettlementPoliciesService
   ) {}
 
-  /** The tenant comes only from the session actor; platform sessions without a shop are denied. */
-  private actor(req: PolicyRequest): PolicyActor {
+  /**
+   * The tenant comes only from the session actor; platform sessions without a shop are denied. The
+   * guard's permission read is only a first filter: the service re-reads permission, tenant and
+   * grants in one locked snapshot (D5).
+   */
+  private actor(req: PolicyRequest): ActorContext {
     const actor = req.actorContext;
     if (!actor?.merchantId || !actor.userId) {
       throw new CanonicalApiException(403, 'FORBIDDEN', 'Cần phiên làm việc của cửa hàng');
     }
-    return { merchantId: actor.merchantId, userId: actor.userId };
+    return actor;
   }
 
   private correlation(req: PolicyRequest) {
     return req.correlationId || normalizeCorrelationId();
   }
 
+  /** Written with `res.end`, so Express adds no ETag and a 304 is never sent. */
+  private send(res: Response, status: number, body: object) {
+    res.status(status);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.end(JSON.stringify(body));
+  }
+
   @Post()
-  @HttpCode(201)
   @RequirePermissions(AUTHOR_PERMISSION)
-  async create(@Req() req: PolicyRequest, @Body() body: unknown) {
+  async create(@Req() req: PolicyRequest, @Res() res: Response, @Body() body: unknown) {
     const actor = this.actor(req);
     const correlation_id = this.correlation(req);
     const data = await this.policies.create(actor, policyInput(body), correlation_id);
-    return { data, meta: { correlation_id } };
+    this.send(res, 201, { data, meta: { correlation_id } });
   }
 
   @Get()
   @RequirePermissions(VIEW_PERMISSION)
-  async list(@Req() req: PolicyRequest, @Query() query: Record<string, unknown>) {
-    const { merchantId } = this.actor(req);
+  async list(
+    @Req() req: PolicyRequest,
+    @Res() res: Response,
+    @Query() query: Record<string, unknown>
+  ) {
+    const actor = this.actor(req);
     const q = listInput(query);
-    const data = await this.policies.list(merchantId, q);
-    return {
-      data,
-      meta: { correlation_id: this.correlation(req), page: q.page, page_size: q.page_size },
-    };
+    const data = await this.policies.list(actor, q);
+    const meta = { correlation_id: this.correlation(req), page: q.page, page_size: q.page_size };
+    this.send(res, 200, { data, meta });
   }
 
   @Get(':id')
   @RequirePermissions(VIEW_PERMISSION)
-  async get(@Req() req: PolicyRequest, @Param('id') id: string) {
-    const data = await this.policies.get(this.actor(req).merchantId, id);
-    return { data, meta: { correlation_id: this.correlation(req) } };
+  async get(@Req() req: PolicyRequest, @Res() res: Response, @Param('id') id: string) {
+    const data = await this.policies.get(this.actor(req), id);
+    this.send(res, 200, { data, meta: { correlation_id: this.correlation(req) } });
   }
 }
