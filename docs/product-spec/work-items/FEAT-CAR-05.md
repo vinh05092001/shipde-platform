@@ -53,13 +53,14 @@ All decisions were taken by Claude on 2026-12-02 under the Operator's standing a
 5. **D5 — Idempotency.** Rotation requires `Idempotency-Key`. The receipt lives on the new version row: SHA-256 of the key and an HMAC (vault key) over operation, account and token, unique per tenant. Same key and body replay the original result; a changed body or account under the key returns 409 IDEMPOTENCY_CONFLICT. The rotation key namespace is separate from connect's.
 6. **D6 — Revocation is naturally idempotent.** It needs no key: repeating it on a REVOKED account writes nothing and returns the same body. The response reports `credential_version: null` because no usable version remains. Pending CAR-04 test requests are left; CAR-04 refuses REVOKED accounts.
 7. **D7 — Routes and placement.** `POST /api/v1/carrier-accounts/{id}/credential/rotate` and `.../credential/revoke`, 200 with `{ id, status, credential_version }`. They live in a new `apps/api/src/carrier-credentials/` module that imports CAR-02 helpers read-only, with its own catch-all filter (canonical envelope with `meta.correlation_id`; non-HTTP errors become 500 INTERNAL_ERROR without detail), so the open CAR-03 and CAR-04 branches merge cleanly.
-8. **D8 — Expiry is A2.** GHN publishes no token lifetime, so A2 lets the owner declare `expires_at` on rotation, sweeps ACTIVE/DEGRADED accounts past it to EXPIRED and emits `EVT-COM-09-02` with a new `incident_id` per cycle, resolving it after rotation and a successful test.
+8. **D8 — Credential bodies are read by a route-scoped reader.** A malformed, oversized (over 8 KiB) or non-UTF-8 JSON body fails before the controller, where the controller-scoped filter cannot reach it. `credential-body-parser.ts` reads the two routes itself, following the address preview reader, and answers 400 VALIDATION_ERROR or 413 PAYLOAD_TOO_LARGE in the canonical envelope without echoing the body. It is registered in `main.ts` before the global JSON parser. Merge order: this branch predates `apps/api/src/body-parsers.ts` on `origin/main`; on rebase the registration moves into `applyBodyParsers`, after the address reader and before `app.useBodyParser('json')`, and `main.ts` keeps calling `applyBodyParsers` only.
+9. **D9 — Expiry is A2.** GHN publishes no token lifetime, so A2 lets the owner declare `expires_at` on rotation, sweeps ACTIVE/DEGRADED accounts past it to EXPIRED and emits `EVT-COM-09-02` with a new `incident_id` per cycle, resolving it after rotation and a successful test.
 
 ## Author boundary
 
 Claude authors Plan + A1; Codex reviews the exact head. Allowed paths for A1:
 
-- API: `apps/api/src/carrier-credentials/**`, one import line and one module entry in `apps/api/src/app.module.ts`, test registration in `apps/api/package.json`.
+- API: `apps/api/src/carrier-credentials/**`, one import line and one module entry in `apps/api/src/app.module.ts`, the body reader registration in `apps/api/src/main.ts` (D8; `apps/api/src/body-parsers.ts` once rebased), test registration in `apps/api/package.json`.
 - Storage: `prisma/schema.prisma` (CarrierCredentialVersion only) and `prisma/migrations/20261202180000_feat_car_05_credential_lifecycle/`.
 - Contracts: `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts` (generated).
 - Docs: this Work Item, register row 34, TRACEABILITY row.
@@ -75,18 +76,20 @@ Declared expiry, the expiry sweep and the `EVT-COM-09-02` producer (A2). The SCR
 - Tenant comes from the session; the account query carries `merchant_id`, `id` and non-null environment together. Grants and MFA are re-read on every command.
 - The token is validated by shape only and never echoed: validation errors name fields, not values. It is sealed under a tenant/account/version key and reaches no response, audit, error or log.
 - Rotation on a REVOKED account returns 409. Revocation on a REVOKED account is a no-op 200. A replayed rotation returns its original result even if the account changed afterwards.
-- Audit actions `carrier.credential.rotated` and `carrier.credential.revoked` carry only status and version numbers (old and new) with `reason = correlation_id:<id>`; `carrier.credential.denied` records the probe without the requested ID.
+- Revocation also clears the account's version pointer (`encrypted_credentials`) in the same transaction, so no erased version stays referenced.
+- Audit actions `carrier.credential.rotated` and `carrier.credential.revoked` carry only status and version numbers (old and new, under the key `version`, which the audit redactor does not mask) with `reason = correlation_id:<id>`; `carrier.credential.denied` records the probe without the requested ID.
 
 ## API, event and data impact
 
-Two operations, `rotateCarrierCredential` and `revokeCarrierCredential`, return `CarrierCredentialLifecycleResponse` with `meta.correlation_id`. Errors 400, 401, 403, 404, 409, 500, 503 use the canonical envelope. Additive migration on `carrier_credential_versions`: `status` (CURRENT, SUPERSEDED, REVOKED; existing rows CURRENT), `retired_at`, `key_hash`, `fingerprint`, a unique (merchant, key_hash) index and two check constraints. No event is published in A1.
+Two operations, `rotateCarrierCredential` and `revokeCarrierCredential`, return `CarrierCredentialLifecycleResponse` with `meta.correlation_id`. Errors 400, 401, 403, 404, 409, 413, 500, 503 use the canonical envelope; `credential_version` is `type: [integer, 'null']`. Additive migration on `carrier_credential_versions`: `status` (CURRENT, SUPERSEDED, REVOKED; existing rows CURRENT), `retired_at`, `key_hash`, `fingerprint`, a unique (merchant, key_hash) index and two check constraints. No event is published in A1.
 
 ## WHERE (key files)
 
 - `apps/api/src/carrier-credentials/credential-lifecycle.controller.ts:37` — routes; RbacSeedGuard, SessionGuard, PermissionsGuard, catch-all filter.
 - `apps/api/src/carrier-credentials/credential-lifecycle.service.ts:46` — rotate; revoke below it; `run` wraps authorization, lock, denial audit and the 503 mapping.
 - `apps/api/src/carrier-credentials/credential-input.ts:26` — rotation input; field names only in errors.
-- `apps/api/src/carrier-credentials/credential-error.filter.ts:18` — canonical envelope for every exception.
+- `apps/api/src/carrier-credentials/credential-error.filter.ts:30` — canonical envelope for every exception; non-HTTP errors logged by class name only.
+- `apps/api/src/carrier-credentials/credential-body-parser.ts` — route-scoped JSON reader (D8).
 - `prisma/migrations/20261202180000_feat_car_05_credential_lifecycle/migration.sql` — additive columns, index and checks.
 
 ## Acceptance matrix

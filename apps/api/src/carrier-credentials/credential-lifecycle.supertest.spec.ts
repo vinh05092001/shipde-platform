@@ -10,13 +10,11 @@ import { CarrierVault } from '../carrier-accounts/carrier-vault';
 
 test('carrier credential lifecycle', async (t) => {
   const previous = process.env.DATABASE_URL;
-  const ci = ['true', '1'].includes(process.env.CI ?? '');
-  const url =
-    previous
-      ?.trim()
-      .replace(/^["']|["']$/g, '')
-      .trim() ||
-    (ci && 'postgresql://postgres:postgres@localhost:5433/shipde_dev?schema=public');
+  // No fallback: only an injected, isolated database may receive these fixtures (FEAT-CLP-01 D11).
+  const url = previous
+    ?.trim()
+    .replace(/^["']|["']$/g, '')
+    .trim();
   if (!url) throw Error('Carrier credential Supertests require an injected DATABASE_URL.');
   process.env.DATABASE_URL = url;
   t.after(() => {
@@ -100,7 +98,13 @@ test('carrier credential lifecycle', async (t) => {
     });
     const address = { merchant_id, account_id: id, version_id };
     await db.carrierCredentialVersion.create({
-      data: { ...address, id: version_id, version: 1, ciphertext: vault.seal(address, original) },
+      data: {
+        id: version_id,
+        merchant_id,
+        account_id: id,
+        version: 1,
+        ciphertext: vault.seal(address, original),
+      },
     });
     return id;
   }
@@ -150,7 +154,7 @@ test('carrier credential lifecycle', async (t) => {
     assert.deepEqual([stored.status, stored.encrypted_credentials], ['TESTING', v2.id]);
     const [audit] = await audits(id, 'carrier.credential.rotated');
     assert.equal(audit.reason, `correlation_id:${correlation}`);
-    assert.deepEqual(audit.old_value, { status: 'ACTIVE', credential_version: 1 });
+    assert.deepEqual(audit.old_value, { status: 'ACTIVE', version: 1 });
     const replay = await call('rotate', id, owner.token, { key, secret, correlation }).expect(200);
     assert.deepEqual(replay.body, res.body);
     const changed = await call('rotate', id, owner.token, { key }).expect(409);
@@ -165,6 +169,8 @@ test('carrier credential lifecycle', async (t) => {
     const first = await call('revoke', id, owner.token).expect(200);
     assert.deepEqual(first.body.data, { id, status: 'REVOKED', credential_version: null });
     for (const v of await versions(id)) assert.deepEqual([v.status, v.ciphertext], ['REVOKED', '']);
+    const retired = await db.carrierAccount.findFirstOrThrow({ where: { id, merchant_id: shop } });
+    assert.deepEqual([retired.status, retired.encrypted_credentials], ['REVOKED', '']);
     const again = await call('revoke', id, owner.token).expect(200);
     assert.deepEqual(again.body.data, first.body.data);
     assert.equal((await audits(id, 'carrier.credential.revoked')).length, 1);

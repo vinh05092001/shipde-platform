@@ -1,4 +1,4 @@
-import { ArgumentsHost, Catch, ExceptionFilter, HttpException } from '@nestjs/common';
+import { ArgumentsHost, Catch, ExceptionFilter, HttpException, Logger } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { CORRELATION_ID_HEADER, normalizeCorrelationId } from '@shipde/config';
 
@@ -7,15 +7,29 @@ const CODES: Record<number, string> = {
   401: 'UNAUTHENTICATED',
   403: 'FORBIDDEN',
   404: 'NOT_FOUND',
-  413: 'VALIDATION_ERROR',
+  413: 'PAYLOAD_TOO_LARGE',
 };
+
+/** Only an envelope with a string code, a string message and a boolean retryable passes through. */
+function canonicalError(payload: unknown): Record<string, unknown> | null {
+  if (!payload || typeof payload !== 'object' || !('error' in payload)) return null;
+  const error = (payload as { error: unknown }).error;
+  if (!error || typeof error !== 'object') return null;
+  const { code, message, retryable } = error as Record<string, unknown>;
+  return typeof code === 'string' && typeof message === 'string' && typeof retryable === 'boolean'
+    ? (error as Record<string, unknown>)
+    : null;
+}
 
 /**
  * Canonical envelope for every failure on the credential routes (FEAT-CAR-05). Framework errors
- * keep only their status; anything that is not an HttpException becomes a detail-free 500.
+ * keep only their status; anything that is not an HttpException becomes a detail-free 500 and is
+ * logged by class name only, because its message can carry query arguments or the submitted token.
  */
 @Catch()
 export class CredentialErrorFilter implements ExceptionFilter {
+  private readonly logger = new Logger(CredentialErrorFilter.name);
+
   catch(exception: unknown, host: ArgumentsHost) {
     const ctx = host.switchToHttp();
     const req = ctx.getRequest<Request & { correlationId?: string }>();
@@ -26,16 +40,17 @@ export class CredentialErrorFilter implements ExceptionFilter {
       res.setHeader(CORRELATION_ID_HEADER, correlation_id);
     }
     res.setHeader('Cache-Control', 'no-store');
-    const status = exception instanceof HttpException ? exception.getStatus() : 500;
-    const payload = exception instanceof HttpException ? exception.getResponse() : null;
-    const error =
-      payload && typeof payload === 'object' && 'error' in payload
-        ? payload.error
-        : {
-            code: CODES[status] ?? (status < 500 ? 'HTTP_ERROR' : 'INTERNAL_ERROR'),
-            message: status < 500 ? 'Yêu cầu không hợp lệ' : 'Đã có lỗi xảy ra',
-            retryable: status >= 500,
-          };
+    const http = exception instanceof HttpException;
+    if (!http) {
+      const name = exception instanceof Error ? exception.constructor.name : typeof exception;
+      this.logger.error(`unexpected ${name} correlation_id=${correlation_id}`);
+    }
+    const status = http ? exception.getStatus() : 500;
+    const error = (http && canonicalError(exception.getResponse())) || {
+      code: CODES[status] ?? (status < 500 ? 'HTTP_ERROR' : 'INTERNAL_ERROR'),
+      message: status < 500 ? 'Yêu cầu không hợp lệ' : 'Đã có lỗi xảy ra',
+      retryable: status >= 500,
+    };
     res.status(status).json({ error, meta: { correlation_id } });
   }
 }

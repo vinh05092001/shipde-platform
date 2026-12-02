@@ -78,16 +78,26 @@ export class CredentialLifecycleService {
       const ciphertext = this.vault.seal(address, input.token);
       const retired = await this.retire(tx, caller.merchant_id, account.id, 'SUPERSEDED');
       await tx.carrierCredentialVersion.create({
-        data: { id: version_id, ...address, version, ciphertext, key_hash, fingerprint },
+        // Explicit columns: the vault address names the row id `version_id`, which is no column.
+        data: {
+          id: version_id,
+          merchant_id: caller.merchant_id,
+          account_id: account.id,
+          version,
+          ciphertext,
+          key_hash,
+          fingerprint,
+        },
         select: { id: true },
       });
       await this.setAccount(tx, caller.merchant_id, account.id, {
         encrypted_credentials: version_id,
         status: 'TESTING',
       });
+      // `version`, not `credential_version`: the audit redactor masks keys containing "credential".
       await this.audit(tx, caller, account.id, 'carrier.credential.rotated', {
-        old_value: { status: account.status, credential_version: account.version },
-        new_value: { status: 'TESTING', credential_version: version, superseded_versions: retired },
+        old_value: { status: account.status, version: account.version },
+        new_value: { status: 'TESTING', version, superseded_versions: retired },
       });
       return { id: account.id, status: 'TESTING', credential_version: version };
     });
@@ -98,9 +108,13 @@ export class CredentialLifecycleService {
       // Revoking an already revoked account is a no-op that reports the same state (D6).
       if (account.status !== 'REVOKED') {
         const retired = await this.retire(tx, caller.merchant_id, account.id, 'REVOKED');
-        await this.setAccount(tx, caller.merchant_id, account.id, { status: 'REVOKED' });
+        // The pointer is retired with the versions: no erased version stays referenced (D3).
+        await this.setAccount(tx, caller.merchant_id, account.id, {
+          status: 'REVOKED',
+          encrypted_credentials: '',
+        });
         await this.audit(tx, caller, account.id, 'carrier.credential.revoked', {
-          old_value: { status: account.status, credential_version: account.version },
+          old_value: { status: account.status, version: account.version },
           new_value: { status: 'REVOKED', revoked_versions: retired },
         });
       }
