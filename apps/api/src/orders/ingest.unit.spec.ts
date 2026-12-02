@@ -56,7 +56,8 @@ describe('FEAT-SRC-02 order ingestion', () => {
       orders: [
         { external_order_id: 'P-1', order: order() },
         { external_order_id: ' P-2', order: { ...order(), expected_cod_vnd: 1.5 } },
-        { external_order_id: 42, order: null, extra: true },
+        { external_order_id: 42, order: null, 'a@b.vn': true },
+        { external_order_id: 'P-4', order: { ...order('PCK-4', 'Bến\u0000Nghé'), 'a@b.vn': 1 } },
       ],
     });
     assert.deepEqual(
@@ -64,9 +65,11 @@ describe('FEAT-SRC-02 order ingestion', () => {
       [
         'ok',
         ['orders[1].external_order_id', 'orders[1].order.expected_cod_vnd'],
-        ['orders[2].external_order_id', 'orders[2].extra', 'orders[2].order'],
+        ['orders[2]', 'orders[2].external_order_id', 'orders[2].order'],
+        ['orders[3].order', 'orders[3].order.address.ward'],
       ]
     );
+    assert.equal(JSON.stringify(rows).includes('a@b.vn'), false);
   });
 
   it('AC-SRC-02-02: the payload hash ignores key order and Unicode form, not content', () => {

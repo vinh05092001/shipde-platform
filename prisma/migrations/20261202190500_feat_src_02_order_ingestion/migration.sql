@@ -25,7 +25,7 @@ CREATE TABLE "order_ingestions" (
     CONSTRAINT "order_ingestions_row_no_check" CHECK ("row_no" BETWEEN 1 AND 100)
 );
 
-CREATE UNIQUE INDEX "order_ingestions_merchant_id_source_system_external_order_id_key" ON "order_ingestions"("merchant_id", "source_system", "external_order_id");
+CREATE UNIQUE INDEX "order_ingestions_merchant_source_external_order_key" ON "order_ingestions"("merchant_id", "source_system", "external_order_id");
 CREATE UNIQUE INDEX "order_ingestions_order_id_merchant_id_key" ON "order_ingestions"("order_id", "merchant_id");
 CREATE INDEX "order_ingestions_merchant_id_batch_id_idx" ON "order_ingestions"("merchant_id", "batch_id");
 

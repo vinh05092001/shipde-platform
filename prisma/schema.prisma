@@ -906,7 +906,7 @@ model OrderIngestion {
 
   order Order @relation(fields: [order_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
 
-  @@unique([merchant_id, source_system, external_order_id])
+  @@unique([merchant_id, source_system, external_order_id], map: "order_ingestions_merchant_source_external_order_key")
   @@unique([order_id, merchant_id])
   @@index([merchant_id, batch_id])
   @@map("order_ingestions")

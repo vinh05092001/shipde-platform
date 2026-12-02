@@ -40,13 +40,13 @@ export class OrdersIngestService {
     const run: Run = { actor, merchant_id, batch, batch_id: randomUUID() };
     let rows: OrderIngestionRow[];
     try {
-      rows = await this.run(run, correlationId);
+      rows = await this.run(run);
     } catch (error) {
       if (!isUniqueViolation(error)) throw error;
       // A concurrent batch committed one of these external ids or codes first. The whole batch rolled
       // back; a new snapshot sees that commit and turns the row into a replay or a conflict.
       try {
-        rows = await this.run(run, correlationId);
+        rows = await this.run(run);
       } catch (again) {
         if (!isUniqueViolation(again)) throw again;
         throw new CanonicalApiException(
@@ -75,7 +75,7 @@ export class OrdersIngestService {
    * One repeatable-read snapshot holds the permission, the scopes, every row decision and every write,
    * so a revocation or a deactivated warehouse cannot slip between the check and the insert.
    */
-  private run({ actor, merchant_id, batch, batch_id }: Run, correlationId: string) {
+  private run({ actor, merchant_id, batch, batch_id }: Run) {
     return inScopeSnapshot(this.db, async (tx: Prisma.TransactionClient) => {
       const { actorSnapshot, permSet } = await this.rbac.lockAndAuthorizeActor(tx, actor, []);
       if (actorSnapshot.role === 'PLATFORM_ADMIN' || !permSet.has(ORDER_CREATE))
@@ -124,18 +124,13 @@ export class OrdersIngestService {
         rememberCreated(ctx, row, order.id);
         rows.push({ ...base, outcome: 'CREATED', order_id: order.id, error: null });
       }
-      await this.audit(tx, { actor, merchant_id, batch, batch_id }, rows, correlationId);
+      await this.audit(tx, { actor, merchant_id, batch, batch_id }, rows);
       return rows;
     });
   }
 
   /** One row per batch with order facts only: counts and ids, never recipient data or payloads. */
-  private async audit(
-    tx: Prisma.TransactionClient,
-    run: Run,
-    rows: OrderIngestionRow[],
-    cid: string
-  ) {
+  private async audit(tx: Prisma.TransactionClient, run: Run, rows: OrderIngestionRow[]) {
     const created = rows.flatMap((row) => (row.outcome === 'CREATED' && row.order_id) || []);
     await tx.auditLog.create({
       data: {
@@ -145,8 +140,9 @@ export class OrdersIngestService {
         action: 'ORDER_INGEST',
         entity_type: 'OrderIngestionBatch',
         entity_id: run.batch_id,
+        // No client correlation id: an OMS may correlate by a recipient phone (D6). The batch id
+        // (server-generated) links the audit row to the response instead.
         new_value: {
-          correlation_id: cid,
           source_system: run.batch.source_system,
           channel: run.batch.channel,
           row_count: rows.length,

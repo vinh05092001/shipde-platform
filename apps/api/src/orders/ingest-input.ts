@@ -12,6 +12,8 @@ export const INGEST_MAX_ROWS = 100;
 export const MAPPING_VERSION = 'src-02.a1';
 /** OMS ids are opaque but printable: visible ASCII only, so no blank, padded or control value. */
 const EXTERNAL_ID = /^[\x21-\x7e]+$/;
+/** An unknown key is named by its containing object, never echoed: it may hold personal data. */
+const UNKNOWN_FIELD = 'Có trường không được hỗ trợ';
 
 export type RowError = {
   code: string;
@@ -69,8 +71,8 @@ function parseRow(raw: unknown, i: number): ParsedRow {
   const fields: CanonicalFieldError[] = [];
   const row = isObject(raw) ? raw : {};
   if (!isObject(raw)) fields.push({ field: at, code: 'INVALID', message: 'Phải là một đối tượng' });
-  for (const extra of Object.keys(row).filter((k) => k !== 'external_order_id' && k !== 'order'))
-    fields.push({ field: `${at}.${extra}`, code: 'INVALID', message: 'Trường không được hỗ trợ' });
+  if (Object.keys(row).some((k) => k !== 'external_order_id' && k !== 'order'))
+    fields.push({ field: at, code: 'UNKNOWN_FIELD', message: UNKNOWN_FIELD });
   const external_order_id = externalId(row.external_order_id);
   if (external_order_id === null)
     fields.push({
@@ -86,7 +88,8 @@ function parseRow(raw: unknown, i: number): ParsedRow {
       input = manualOrderInput(row.order);
     } catch (error) {
       if (!(error instanceof CanonicalApiException)) throw error;
-      for (const f of error.fields ?? []) fields.push({ ...f, field: `${at}.order.${f.field}` });
+      for (const f of error.fields ?? [])
+        fields.push({ ...f, field: f.field === 'body' ? `${at}.order` : `${at}.order.${f.field}` });
     }
   if (fields.length || !input || external_order_id === null) {
     const message = 'Dòng đơn hàng chưa hợp lệ';
@@ -107,8 +110,8 @@ export function parseIngestBatch(raw: unknown): IngestBatch {
   if (!isObject(raw))
     invalidRequest([{ field: 'body', code: 'INVALID', message: 'Phải là một đối tượng' }]);
   const fields: CanonicalFieldError[] = [];
-  for (const extra of Object.keys(raw).filter((k) => k !== 'source_system' && k !== 'orders'))
-    fields.push({ field: extra, code: 'INVALID', message: 'Trường không được hỗ trợ' });
+  if (Object.keys(raw).some((k) => k !== 'source_system' && k !== 'orders'))
+    fields.push({ field: 'body', code: 'UNKNOWN_FIELD', message: UNKNOWN_FIELD });
   const source_system = INGEST_SOURCES.find((source) => source === raw.source_system);
   if (!source_system)
     fields.push({ field: 'source_system', code: 'INVALID', message: INGEST_SOURCES.join(', ') });
