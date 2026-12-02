@@ -1,0 +1,79 @@
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Inject,
+  Param,
+  Post,
+  Query,
+  Req,
+  UseFilters,
+  UseGuards,
+} from '@nestjs/common';
+import type { Request } from 'express';
+import { normalizeCorrelationId } from '@shipde/config';
+import { CanonicalApiException } from '../auth/auth.service';
+import { PermissionsGuard, RbacSeedGuard, RequirePermissions } from '../rbac/rbac.guard';
+import type { ActorContext } from '../rbac/rbac.dto';
+import { SessionGuard } from '../session/session.guard';
+import { listInput, policyInput } from './claim-policy-input';
+import { ClaimPoliciesExceptionFilter } from './claim-policies.filter';
+import {
+  AUTHOR_PERMISSION,
+  ClaimPoliciesService,
+  VIEW_PERMISSION,
+  type PolicyActor,
+} from './claim-policies.service';
+
+type PolicyRequest = Request & { correlationId?: string; actorContext?: ActorContext };
+
+/** FEAT-CLP-01 A1: createClaimPolicy, listClaimPolicies and getClaimPolicy. */
+@Controller('api/v1/policies/claims')
+@UseGuards(RbacSeedGuard, SessionGuard, PermissionsGuard)
+@UseFilters(ClaimPoliciesExceptionFilter)
+export class ClaimPoliciesController {
+  constructor(@Inject(ClaimPoliciesService) private readonly policies: ClaimPoliciesService) {}
+
+  /** The tenant comes only from the session actor; platform sessions without a shop are denied. */
+  private actor(req: PolicyRequest): PolicyActor {
+    const actor = req.actorContext;
+    if (!actor?.merchantId || !actor.userId) {
+      throw new CanonicalApiException(403, 'FORBIDDEN', 'Cần phiên làm việc của cửa hàng');
+    }
+    return { ...actor, merchantId: actor.merchantId, userId: actor.userId };
+  }
+
+  private correlation(req: PolicyRequest) {
+    return req.correlationId || normalizeCorrelationId();
+  }
+
+  @Post()
+  @HttpCode(201)
+  @RequirePermissions(AUTHOR_PERMISSION)
+  async create(@Req() req: PolicyRequest, @Body() body: unknown) {
+    const actor = this.actor(req);
+    const correlation_id = this.correlation(req);
+    const data = await this.policies.create(actor, policyInput(body), correlation_id);
+    return { data, meta: { correlation_id } };
+  }
+
+  @Get()
+  @RequirePermissions(VIEW_PERMISSION)
+  async list(@Req() req: PolicyRequest, @Query() query: Record<string, unknown>) {
+    const { merchantId } = this.actor(req);
+    const q = listInput(query);
+    const data = await this.policies.list(merchantId, q);
+    return {
+      data,
+      meta: { correlation_id: this.correlation(req), page: q.page, page_size: q.page_size },
+    };
+  }
+
+  @Get(':id')
+  @RequirePermissions(VIEW_PERMISSION)
+  async get(@Req() req: PolicyRequest, @Param('id') id: string) {
+    const data = await this.policies.get(this.actor(req).merchantId, id);
+    return { data, meta: { correlation_id: this.correlation(req) } };
+  }
+}

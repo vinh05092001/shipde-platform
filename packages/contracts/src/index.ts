@@ -1157,6 +1157,9 @@ export type ListBranchesResponse = components['schemas']['ListBranchesResponse']
 export type BranchActivityItem = components['schemas']['BranchActivityItem'];
 export type BranchActivityState = components['schemas']['BranchActivityState'];
 export type BranchActivityResponse = components['schemas']['BranchActivityResponse'];
+export type CarrierFallbackItem = components['schemas']['CarrierFallbackItem'];
+export type CarrierFallbackPlan = components['schemas']['CarrierFallbackPlan'];
+export type CarrierFallbackResponse = components['schemas']['CarrierFallbackResponse'];
 export type DeleteBranchResponse = components['schemas']['DeleteBranchResponse'];
 export type AddressNormalizeInput = components['schemas']['AddressNormalizeInput'];
 export type AddressNormalizeResult = components['schemas']['AddressNormalizeResult'];
@@ -1247,6 +1250,12 @@ export type SearchErrorCode = (typeof SearchErrorCode)[keyof typeof SearchErrorC
 export type SearchResultItem = components['schemas']['SearchResultItem'];
 export type SearchResponseData = components['schemas']['SearchResponseData'];
 export type SearchResponse = components['schemas']['SearchResponse'];
+export type CarrierHealth = components['schemas']['CarrierHealth'];
+export type CarrierHealthListResponse = components['schemas']['CarrierHealthListResponse'];
+export type ClaimPolicy = components['schemas']['ClaimPolicy'];
+export type ClaimPolicyInput = components['schemas']['ClaimPolicyInput'];
+export type ClaimPolicyResponse = components['schemas']['ClaimPolicyResponse'];
+export type ClaimPolicyListResponse = components['schemas']['ClaimPolicyListResponse'];
 
 // --- Notification Center Contracts (FEAT-COM-09) ---
 /**
