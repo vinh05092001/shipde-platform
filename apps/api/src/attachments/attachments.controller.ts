@@ -23,7 +23,7 @@ import {
 } from './attachments.dto';
 import { SessionGuard } from '../session/session.guard';
 import { RbacSeedGuard, PermissionsGuard } from '../rbac/rbac.guard';
-import { CanonicalExceptionFilter } from '../auth/canonical-exception.filter';
+import { AttachmentsExceptionFilter } from './attachments-exception.filter';
 import { RbacService } from '../rbac/rbac.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { normalizeCorrelationId, AppConfig } from '@shipde/config';
@@ -39,7 +39,7 @@ type UploadRequest = Request &
 
 @Controller(['api/v1/attachments', 'attachments'])
 @UseGuards(RbacSeedGuard, SessionGuard, PermissionsGuard)
-@UseFilters(CanonicalExceptionFilter)
+@UseFilters(AttachmentsExceptionFilter)
 export class AttachmentsController {
   constructor(
     @Inject(AttachmentsService) private readonly attachmentsService: AttachmentsService,

@@ -45,6 +45,7 @@ Authored by Claude on 2026-12-02 under the Operator's standing delivery authoriz
 - Download is a private read through the API. A presigned URL would need `@aws-sdk/s3-request-presigner`, which is not an approved dependency, and it would release bytes before the server can verify them. The API reads at most the stored `file_size` bytes, checks the stored SHA-256 and writes `ATTACHMENT_ACCESSED` before sending. A missing, oversized or altered object returns 500 `ATTACHMENT_INTEGRITY_FAILED`. A storage error returns retryable 503 `STORAGE_UNAVAILABLE`. Neither case writes an access audit. The response carries `Content-Disposition: attachment`, `nosniff`, `no-store` and a sandbox CSP.
 - Clearance: only `scan_status` `HEURISTIC_PASSED` (the A1 gate) or `CLEAN` can be downloaded. Any other or missing value returns 409 `ATTACHMENT_NOT_CLEARED`. Trusted antivirus clearance and quarantine remain A4.
 - Metadata reuses the upload response shape, so a read and an upload return the same fields. The bucket and S3 credentials are never returned.
+- Errors on every attachment route use `AttachmentsExceptionFilter`, which adds `meta.correlation_id` (matching the response header) to the canonical envelope. The shared `CanonicalExceptionFilter` that A1 used returns only `error`. The isolated gate caught this on the AC-23 400 responses. A DB-free probe of the real controller and filter, with guards stubbed, showed all three 400s without `meta` before the change and with it after.
 - Pagination uses `page` (default 1) and `page_size` (default 20, at most 100), newest first. `meta` carries `total`, `page`, `page_size` and `correlation_id`. The web management interface is tracked in Slice B on the existing UI branch.
 
 ## Business outcome
@@ -176,6 +177,7 @@ Slice A3 diff against `80c3feec`. Line counts are whole files at writer handoff,
 | `attachments/attachment-read.service.ts` † | 133 | List, metadata and audited download |
 | `attachments/attachment-read.supertest.spec.ts` † | 122 | 07 through 14, read cases of 22 through 24 |
 | `attachments/attachments.controller.ts` | 151 | Three guarded GET routes |
+| `attachments/attachments-exception.filter.ts` † | 32 | Canonical error envelope with `meta.correlation_id` (23) |
 | `attachments/attachments.module.ts` | 27 | Registers the read service |
 | `attachments/attachments.service.ts` | 180 | Renamed audit helper |
 | `attachments/read-query.ts` † | 46 | List query and id validation (23) |
@@ -187,6 +189,6 @@ Slice A3 diff against `80c3feec`. Line counts are whole files at writer handoff,
 | `apps/api/src/storage/storage.service.ts` | 150 | Bounded private read |
 | `docs/product-spec/contracts/openapi.yaml` | 6123 | Read HTTP contract |
 | `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv` | 351 | Branch |
-| `docs/product-spec/work-items/FEAT-COM-06.md` | 192 | Scope, decisions and verification |
+| `docs/product-spec/work-items/FEAT-COM-06.md` | 194 | Scope, decisions and verification |
 | `packages/contracts/src/index.ts` | 2017 | Exports the list response type |
 | `packages/contracts/src/openapi.ts` | 6184 | Generated API types |
