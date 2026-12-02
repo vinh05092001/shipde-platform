@@ -243,6 +243,11 @@ export const CarrierCapabilityTier = {
 export type CarrierCapabilityTier =
   (typeof CarrierCapabilityTier)[keyof typeof CarrierCapabilityTier];
 
+// --- Carrier Capability Registry (FEAT-CAR-06) ---
+export type CarrierCapability = components['schemas']['CarrierCapability'];
+export type CarrierAccountCapabilities = components['schemas']['CarrierAccountCapabilities'];
+export type CarrierCapabilityListResponse = components['schemas']['CarrierCapabilityListResponse'];
+
 // --- Shipment Status ---
 export const ShipmentStatus = {
   DRAFT: 'draft',
