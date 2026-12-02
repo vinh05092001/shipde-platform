@@ -1095,6 +1095,26 @@ export interface paths {
     patch: operations['updateBranch'];
     trace?: never;
   };
+  '/branches/{id}/activity': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Read the recorded history of a current branch (FEAT-COM-07)
+     * @description Requires live branch-read permission, current branch scope and audit:view on every page.
+     */
+    get: operations['listBranchActivity'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/branches/{id}/activate': {
     parameters: {
       query?: never;
@@ -1143,8 +1163,8 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * List warehouses (FEAT-WH-01)
-     * @description List authorized warehouses for caller's merchant. Users with * or iam:shop_config view all; scoped users see only permitted warehouses.
+     * List warehouses (FEAT-WH-01, FEAT-COM-02)
+     * @description List the caller's authorized warehouses within the session merchant. Results are limited to the caller's warehouse_scopes (an entry is a warehouse ID or code); `*` grants every warehouse and an empty scope returns none, whatever other permission the caller holds. FEAT-COM-02 A1 adds optional paging, a status filter and sort. Paging applies only when page or limit is sent; otherwise every authorized row is returned and meta.limit is null. Rows and meta.total share the tenant, scope and filter predicate and one snapshot. Without sort the default warehouse comes first, then the oldest; every order ends with id ascending. Unknown, repeated or malformed parameters return 400 VALIDATION_ERROR.
      */
     get: operations['listWarehouses'];
     put?: never;
@@ -1201,6 +1221,114 @@ export interface paths {
      * @description Sets warehouse as default pickup warehouse. Requires iam:shop_config.
      */
     post: operations['setDefaultWarehouse'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/imports/templates/{templateType}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Download an import template (FEAT-COM-04 Slice A1)
+     * @description Slice A1 serves only the branches template in CSV. Other templates and formats return 400.
+     */
+    get: operations['downloadImportTemplate'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/imports/upload': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Upload a branch CSV for validation (FEAT-COM-04 Slice A1)
+     * @description Stores the file privately, records its SHA-256 checksum and validates it in the background. Requires iam:shop_config. An identical checksum returns the existing import with 200 and binds a new Idempotency-Key to it without creating a revision. Reusing a key with different content returns 409 IDEMPOTENCY_CONFLICT.
+     */
+    post: operations['uploadImport'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/imports': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List branch imports (FEAT-COM-04 Slice A1) */
+    get: operations['listImports'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/imports/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get an import with mapping, preview rows and revisions (FEAT-COM-04 Slice A1) */
+    get: operations['getImport'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/imports/{id}/rows': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List durable row results (FEAT-COM-04 Slice A1) */
+    get: operations['listImportRows'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/imports/{id}/issues/export': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Export row issues as CSV (FEAT-COM-04 Slice A1) */
+    get: operations['exportImportIssues'];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -2173,6 +2301,53 @@ export interface components {
       /** @enum {string} */
       status?: 'ACTIVE' | 'INACTIVE';
     };
+    BranchActivityState: {
+      /** @enum {string} */
+      status?: 'ACTIVE' | 'INACTIVE';
+      is_default?: boolean;
+    };
+    BranchActivityItem: {
+      /** Format: uuid */
+      id: string;
+      /** @enum {string} */
+      action: 'BRANCH_CREATED' | 'BRANCH_UPDATED' | 'BRANCH_ACTIVATED' | 'BRANCH_DEACTIVATED';
+      /**
+       * Format: uuid
+       * @description Opaque recorded actor ID. Null means unavailable.
+       */
+      actor_id: string | null;
+      /**
+       * Format: date-time
+       * @description Recorded UTC event time.
+       */
+      occurred_at: string;
+      /** @description Validated ID from the originating event. Null means unavailable. */
+      correlation_id: string | null;
+      /** @description Null for creation or when no prior values can be disclosed. */
+      before: components['schemas']['BranchActivityState'] | null;
+      /** @description Null when no resulting values can be disclosed. */
+      after: components['schemas']['BranchActivityState'] | null;
+      /**
+       * @description Partial indicates malformed evidence alongside a validated field. Protected indicates an action-only summary. Unchanged means equal recorded values.
+       * @enum {string}
+       */
+      change: 'created' | 'recorded' | 'partial' | 'protected' | 'unavailable' | 'unchanged';
+      /** @description The recorded field set includes fields outside the public projection. */
+      protected_changes: boolean;
+    };
+    BranchActivityResponse: {
+      /** @constant */
+      success: true;
+      data: {
+        items: components['schemas']['BranchActivityItem'][];
+        /** @description Null on the final or empty page. */
+        next_cursor: string | null;
+      };
+      meta: {
+        /** @description Correlation ID of this GET. */
+        correlation_id: string;
+      };
+    };
     BranchResponse: {
       success: boolean;
       data: components['schemas']['Branch'];
@@ -2186,6 +2361,105 @@ export interface components {
         can_edit: boolean;
       };
       meta: components['schemas']['Meta'];
+    };
+    /** @description Supply content (UTF-8 CSV text) or file_base64. Slice A1 accepts only branches as a .csv file. */
+    UploadImportInput: {
+      /** @enum {string} */
+      template_type: 'branches';
+      file_name?: string;
+      content?: string;
+      file_base64?: string;
+      mime_type?: string;
+    };
+    ImportRowIssue: {
+      field?: string | null;
+      code: string;
+      message: string;
+      /** @enum {string} */
+      severity: 'BLOCKING' | 'WARNING';
+    };
+    ImportSummary: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      merchant_id: string;
+      template_type: string;
+      file_name: string;
+      file_size: number;
+      file_hash: string;
+      mime_type: string;
+      storage_path?: string | null;
+      /** @enum {string} */
+      status:
+        'UPLOADED' | 'VALIDATING' | 'STAGED' | 'BLOCKED' | 'PROMOTED' | 'SUPERSEDED' | 'FAILED';
+      revision: number;
+      idempotency_key?: string | null;
+      total_rows: number;
+      valid_rows: number;
+      error_rows: number;
+      warning_rows: number;
+      control_totals?: {
+        [key: string]: unknown;
+      } | null;
+      header_mapping?:
+        | {
+            [key: string]: unknown;
+          }[]
+        | null;
+      created_by_user_id?: string | null;
+      /** Format: date-time */
+      created_at: string;
+      /** Format: date-time */
+      updated_at: string;
+    };
+    ImportRowResult: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      import_id: string;
+      row_number: number;
+      raw_data: {
+        [key: string]: unknown;
+      };
+      normalized_data?: {
+        [key: string]: unknown;
+      } | null;
+      /** @enum {string} */
+      status: 'VALID' | 'ERROR' | 'WARNING';
+      scope_identifier?: string | null;
+      issues?: components['schemas']['ImportRowIssue'][];
+      /** Format: date-time */
+      created_at: string;
+    };
+    ImportDetailResponse: {
+      success: boolean;
+      data: {
+        import: components['schemas']['ImportSummary'];
+        mapping: {
+          [key: string]: unknown;
+        }[];
+        preview_rows: components['schemas']['ImportRowResult'][];
+        revisions: components['schemas']['ImportSummary'][];
+      };
+      meta: components['schemas']['Meta'];
+    };
+    ListImportsResponse: {
+      success: boolean;
+      data: components['schemas']['ImportSummary'][];
+      meta: {
+        correlation_id: string;
+        total: number;
+      };
+    };
+    ListImportRowsResponse: {
+      success: boolean;
+      data: components['schemas']['ImportRowResult'][];
+      meta: {
+        correlation_id: string;
+        total: number;
+        page: number;
+        limit: number;
+      };
     };
     DeleteBranchResponse: {
       success: boolean;
@@ -2316,7 +2590,11 @@ export interface components {
       data: components['schemas']['Warehouse'][];
       meta: {
         correlation_id: string;
+        /** @description Authorized warehouses matching the filter, across all pages. */
         total: number;
+        page: number;
+        /** @description Rows per page, or null when the request did not ask for paging. */
+        limit: number | null;
       };
     };
     /**
@@ -5229,6 +5507,97 @@ export interface operations {
       409: components['responses']['Error'];
     };
   };
+  listBranchActivity: {
+    parameters: {
+      query?: {
+        limit?: number;
+        /** @description Exclusive continuation for the same merchant and branch, ordered by recorded time and ID descending. */
+        cursor?: string;
+      };
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Page of committed branch activity with the current request correlation in metadata. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BranchActivityResponse'];
+        };
+      };
+      /** @description Invalid limit or continuation. Restart at the first page. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "error": {
+           *         "code": "VALIDATION_ERROR",
+           *         "message": "Tham số phân trang không hợp lệ",
+           *         "retryable": false
+           *       },
+           *       "meta": {
+           *         "correlation_id": "read-request-123"
+           *       }
+           *     }
+           */
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      401: components['responses']['SessionInvalid'];
+      /** @description Current grants or branch scope deny this read. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "error": {
+           *         "code": "FORBIDDEN",
+           *         "message": "Bạn không có quyền xem lịch sử chi nhánh",
+           *         "retryable": false
+           *       },
+           *       "meta": {
+           *         "correlation_id": "read-request-123"
+           *       }
+           *     }
+           */
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      /** @description Branch unavailable in the session merchant. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "error": {
+           *         "code": "BRANCH_NOT_FOUND",
+           *         "message": "Không tìm thấy thông tin chi nhánh",
+           *         "retryable": false
+           *       },
+           *       "meta": {
+           *         "correlation_id": "read-request-123"
+           *       }
+           *     }
+           */
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      503: components['responses']['Error'];
+    };
+  };
   activateBranch: {
     parameters: {
       query?: never;
@@ -5283,14 +5652,22 @@ export interface operations {
   };
   listWarehouses: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Page number. Sending page or limit turns paging on. */
+        page?: number;
+        /** @description Rows per page when paging. */
+        limit?: number;
+        /** @description Sort field, prefixed with - for descending order. */
+        sort?: 'name' | '-name' | 'code' | '-code' | 'created_at' | '-created_at';
+        status?: 'active' | 'inactive';
+      };
       header?: never;
       path?: never;
       cookie?: never;
     };
     requestBody?: never;
     responses: {
-      /** @description List of authorized warehouses */
+      /** @description Authorized warehouses, all or one page */
       200: {
         headers: {
           [name: string]: unknown;
@@ -5299,8 +5676,10 @@ export interface operations {
           'application/json': components['schemas']['ListWarehousesResponse'];
         };
       };
+      400: components['responses']['Error'];
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   createWarehouse: {
@@ -5429,6 +5808,188 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['WarehouseResponse'];
+        };
+      };
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+    };
+  };
+  downloadImportTemplate: {
+    parameters: {
+      query?: {
+        format?: 'csv';
+      };
+      header?: never;
+      path: {
+        templateType: 'branches';
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description CSV template with the canonical header row and sample rows */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'text/csv': string;
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+    };
+  };
+  uploadImport: {
+    parameters: {
+      query?: never;
+      header?: {
+        'Idempotency-Key'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['UploadImportInput'];
+      };
+    };
+    responses: {
+      /** @description Existing import for the same checksum or idempotency key */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ImportDetailResponse'];
+        };
+      };
+      /** @description New import revision accepted for validation */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ImportDetailResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      409: components['responses']['Error'];
+      /** @description MALWARE_SCANNER_UNAVAILABLE; no import is staged without a scanner verdict */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+    };
+  };
+  listImports: {
+    parameters: {
+      query?: {
+        template_type?: 'branches';
+        status?: string;
+        limit?: number;
+        offset?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Imports for the authenticated tenant, newest first */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ListImportsResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+    };
+  };
+  getImport: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Import detail */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ImportDetailResponse'];
+        };
+      };
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+    };
+  };
+  listImportRows: {
+    parameters: {
+      query?: {
+        status?: 'VALID' | 'ERROR' | 'WARNING';
+        page?: number;
+        limit?: number;
+      };
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Paginated row results */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ListImportRowsResponse'];
+        };
+      };
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+    };
+  };
+  exportImportIssues: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One CSV line per ERROR or WARNING issue */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'text/csv': string;
         };
       };
       401: components['responses']['SessionInvalid'];

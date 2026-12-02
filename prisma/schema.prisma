@@ -169,6 +169,7 @@ model Merchant {
   onboarding_state  OnboardingState?
   branches          Branch[]
   warehouses        Warehouse[]
+  imports           Import[]
   attachments       Attachment[]
   attachment_orphan_cleanups AttachmentOrphanCleanup[]
   bulk_action_batches BulkActionBatch[]
@@ -655,6 +656,76 @@ model Warehouse {
   @@index([merchant_id, status])
   @@index([merchant_id, is_default])
   @@map("warehouses")
+}
+
+// ----------------------------------------------------------------------------
+// FEAT-COM-04: Imports Data Models
+// ----------------------------------------------------------------------------
+
+model Import {
+  id                          String    @id @default(uuid()) @db.Uuid
+  merchant_id                 String    @db.Uuid
+  template_type               String    @db.VarChar(64)
+  file_name                   String    @db.VarChar(255)
+  file_size                   Int
+  file_hash                   String    @db.VarChar(64)
+  mime_type                   String    @db.VarChar(128)
+  storage_path                String?   @db.VarChar(512)
+  status                      String    @default("UPLOADED") @db.VarChar(32)
+  revision                    Int       @default(1)
+  idempotency_key             String?   @db.VarChar(255)
+  total_rows                  Int       @default(0)
+  valid_rows                  Int       @default(0)
+  error_rows                  Int       @default(0)
+  warning_rows                Int       @default(0)
+  control_totals              Json?     @db.JsonB
+  header_mapping              Json?     @db.JsonB
+  created_by_user_id          String?   @db.Uuid
+  created_at                  DateTime  @default(now()) @db.Timestamptz
+  updated_at                  DateTime  @updatedAt @db.Timestamptz
+
+  merchant                    Merchant  @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  rows                        ImportRow[]
+  replay_keys                 ImportReplayKey[]
+
+  @@unique([merchant_id, template_type, revision])
+  @@unique([merchant_id, idempotency_key])
+  @@index([merchant_id, template_type])
+  @@index([merchant_id, file_hash])
+  @@index([merchant_id, status])
+  @@map("imports")
+}
+
+// A later idempotency key bound to an import by an identical-checksum replay.
+model ImportReplayKey {
+  merchant_id                 String    @db.Uuid
+  idempotency_key             String    @db.VarChar(255)
+  import_id                   String    @db.Uuid
+  created_at                  DateTime  @default(now()) @db.Timestamptz
+
+  import                      Import    @relation(fields: [import_id], references: [id], onDelete: Cascade)
+
+  @@id([merchant_id, idempotency_key])
+  @@index([import_id])
+  @@map("import_replay_keys")
+}
+
+model ImportRow {
+  id                          String    @id @default(uuid()) @db.Uuid
+  import_id                   String    @db.Uuid
+  row_number                  Int
+  raw_data                    Json      @db.JsonB
+  normalized_data             Json?     @db.JsonB
+  status                      String    @db.VarChar(32)
+  scope_identifier            String?   @db.VarChar(64)
+  issues_json                 Json?     @db.JsonB
+  created_at                  DateTime  @default(now()) @db.Timestamptz
+
+  import                      Import    @relation(fields: [import_id], references: [id], onDelete: Cascade)
+
+  @@index([import_id, status])
+  @@index([import_id, row_number])
+  @@map("import_rows")
 }
 
 // ----------------------------------------------------------------------------
