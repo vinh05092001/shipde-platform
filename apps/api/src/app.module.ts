@@ -24,6 +24,7 @@ import { ExportsModule } from './exports/exports.module';
 import { AttachmentsModule } from './attachments/attachments.module';
 import { OnboardingModule } from './onboarding/onboarding.module';
 import { SearchModule } from './search/search.module';
+import { CarrierCapabilitiesModule } from './carrier-capabilities/carrier-capabilities.module';
 import { SupportModule } from './support/support.module';
 import { OrdersModule } from './orders/orders.module';
 import { DraftsModule } from './drafts/drafts.module';
@@ -59,6 +60,7 @@ import { AddressesModule } from './addresses/addresses.module';
     NotificationsModule,
     SupportModule,
     CarrierIsolationModule,
+    CarrierCapabilitiesModule,
     ClaimPoliciesModule,
     OrdersModule,
     DraftsModule,

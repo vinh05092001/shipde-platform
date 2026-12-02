@@ -1376,6 +1376,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/carrier-capabilities': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-CAR-06. Effective capabilities per connected carrier account, for the same audience and account scope as listCarrierAccounts. Evidence recorded for the account in its own environment wins; otherwise the catalog default from the carrier capability matrix applies with source CATALOG_DEFAULT and observed_at null. AUTHENTICATE and SHOP_ACCESS appear only once recorded. verified_for_account is true only for recorded SUPPORTED evidence at VERIFIED_OFFICIAL or VERIFIED_PARTNER from an account-observed source (CONNECTION_TEST, CARRIER_CALL or PARTNER_CONFIRMATION); public documentation never verifies an account. No carrier is called to answer this request. */
+    get: operations['listCarrierCapabilities'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/carrier-catalog/carriers': {
     parameters: {
       query?: never;
@@ -2837,6 +2854,49 @@ export interface components {
         page: number;
         /** @description Rows per page, or null when the request did not ask for paging. */
         limit: number | null;
+      };
+    };
+    CarrierCapability: {
+      /** @description Upper snake case capability code, for example QUOTE, CREATE or AUTHENTICATE. */
+      capability: string;
+      /** @enum {string} */
+      support:
+        'SUPPORTED' | 'UNSUPPORTED' | 'PARTNER_CONFIRMATION_REQUIRED' | 'TEMPORARILY_UNAVAILABLE';
+      /** @enum {string} */
+      evidence_level:
+        'VERIFIED_OFFICIAL' | 'VERIFIED_PARTNER' | 'COMMUNITY_INDICATION' | 'UNVERIFIED';
+      /** @enum {string} */
+      source:
+        | 'CATALOG_DEFAULT'
+        | 'CONNECTION_TEST'
+        | 'CARRIER_CALL'
+        | 'PARTNER_CONFIRMATION'
+        | 'OFFICIAL_DOCUMENTATION';
+      /** @description Non-secret command id or document URL without query, fragment or userinfo. */
+      source_ref: string | null;
+      /**
+       * Format: date-time
+       * @description When the account evidence was observed; null for a catalog default.
+       */
+      observed_at: string | null;
+      verified_for_account: boolean;
+    };
+    CarrierAccountCapabilities: {
+      /** Format: uuid */
+      carrier_account_id: string;
+      /** @enum {string} */
+      carrier_code: 'GHN' | 'GHTK' | 'VIETTEL_POST' | 'JT';
+      alias: string;
+      /** @enum {string} */
+      environment: 'sandbox' | 'production';
+      capabilities: components['schemas']['CarrierCapability'][];
+    };
+    CarrierCapabilityListResponse: {
+      data: components['schemas']['CarrierAccountCapabilities'][];
+      meta: {
+        correlation_id: string;
+        page: number;
+        page_size: number;
       };
     };
     /**
@@ -6548,6 +6608,35 @@ export interface operations {
       400: components['responses']['Error'];
       401: components['responses']['Error'];
       403: components['responses']['Error'];
+    };
+  };
+  listCarrierCapabilities: {
+    parameters: {
+      query?: {
+        /** @description Page number, at most 100000. */
+        page?: number;
+        page_size?: components['parameters']['PageSize'];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Effective capabilities for carrier accounts in scope */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CarrierCapabilityListResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   listCarriers: {
