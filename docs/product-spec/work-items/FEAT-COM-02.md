@@ -1,0 +1,132 @@
+# FEAT-COM-02 — Page, filter and sort a shop list on the server
+
+## Control
+
+| Field | Value |
+| --- | --- |
+| Work Item ID | `FEAT-COM-02` |
+| Feature ID | `FEAT-COM-02` |
+| Status | `IN_PROGRESS` |
+| Delivery order | 21, S01, Shared platform |
+| Dependencies | `TASK-FOUND-04` (registered). The first consumer uses merged `FEAT-AUTH-06`, `FEAT-RBAC-01`, `FEAT-RBAC-02` and `FEAT-WH-01`. |
+| Assigned author | `CLAUDE` |
+| Difficulty | `L3` |
+| Reuse Decision | `IN_REPO` |
+| Risk | MEDIUM. A list query can leak another tenant's or another scope's rows or counts, or accept an arbitrary predicate. |
+| Allowed paths | `apps/api/src/lists/*`, `apps/api/src/warehouses/warehouse-list.policy.ts`, `apps/api/src/warehouses/warehouses.controller.ts`, `apps/api/src/warehouses/warehouses.service.ts`, `apps/api/src/warehouses/warehouses.unit.spec.ts` (mock only), `apps/api/package.json`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, `docs/product-spec/docs/00-control/TRACEABILITY.md`, `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`, this file |
+| Reviewer | Codex, fresh cross-family review of the exact implementation head |
+| Branch | `feat/feat-com-02-a1` |
+| Base | `origin/main` `06373be443a5e3dbf8d2a3114089c8485368d408` |
+| Pull Request | Pending. Proposed title `[FEAT-COM-02] Page, filter and sort the warehouse list on the server`. Supersedes the unmerged oversized #479. |
+
+## Business outcome
+
+A shop user working through a long list reads one page at a time. They can narrow it with a supported filter and order it by a supported column. The page, its total and its order come from the server, within the user's tenant and scope. Later slices let the user save a named view, including column settings, and reopen it. [Catalog FEAT-COM-02](../docs/01-product/MASTER-FEATURE-CATALOG.md#2-shared-platform) · [Global interaction capabilities](../docs/03-ux/INFORMATION-ARCHITECTURE.md#global-interaction-capabilities)
+
+## Source references
+
+| Authority | Applies here |
+| --- | --- |
+| [Feature catalog](../docs/01-product/MASTER-FEATURE-CATALOG.md) | FEAT-COM-02: filter, sort, pagination, saved views and column settings. |
+| [Information architecture](../docs/03-ux/INFORMATION-ARCHITECTURE.md) and [design rules](../docs/03-ux/DESIGN-SYSTEM-UX-RULES.md) | Search, filter, sort, pagination, saved views and column configuration on lists. Data table, saved view, filter bar. |
+| [Internal API conventions](../docs/05-api-integrations/INTERNAL-API.md#api-conventions) | Session-derived tenant. Cursor or page pagination consistently per endpoint family. Canonical error envelope. |
+| [Error, idempotency and retry](../docs/05-api-integrations/ERROR-IDEMPOTENCY-RETRY.md) | `VALIDATION_ERROR`; a GET is safely retryable. |
+| [FEAT-WH-01](FEAT-WH-01.md) | Warehouse list, `warehouse_scopes` and the merchant boundary of the first consumer. |
+| [Current implementation inventory](../evidence/CURRENT-IMPLEMENTATION-INVENTORY.md) | Lists were filtered and paged only on the client. No server query existed. |
+
+No BR, SCR or UC ID is assigned to FEAT-COM-02. Decisions D1–D8 below fill the gap for the API.
+
+## Decisions
+
+Claude adopted these on 2026-12-02 under the Operator's standing delivery authorization. The Operator may override any of them before merge.
+
+1. **D1 — First consumer: `GET /api/v1/warehouses`.** It returned every authorized row with no page, filter or sort. The table is small, already scoped by `warehouse_scopes` and indexed on `(merchant_id, status)`. One consumer proves the shared mechanism without touching the larger Users and Branches services.
+2. **D2 — Page pagination with `page` and `limit`.** These match the Users and Support lists. Cursor paging stays with append-only streams such as notifications and activity. `page` is capped at 10000 to bound the offset.
+3. **D3 — Paging only on request** (revised 2026-12-02 by the controller after review). Paging applies only when the client sends `page` or `limit`. Otherwise the response holds every authorized row in the previous order, with `meta.total`, `meta.page` 1 and `meta.limit` null, so the current screen keeps reaching every warehouse. When paging, `limit` defaults to 20 and is capped at 100. Slice B sends explicit paging.
+4. **D4 — Fail closed on input.** Unknown, repeated or non-canonical parameters return 400 `VALIDATION_ERROR` with per-field errors. Values are never coerced. Validation runs after the session guard but before any actor or warehouse read. A client-supplied `merchant_id` is rejected as unknown.
+5. **D5 — Sort.** `sort=<field>` ascending or `sort=-<field>` descending over a per-list allowlist (`name`, `code`, `created_at`). Every order ends with `id` ascending, so adjacent pages never repeat or skip a row. Without `sort` the previous order remains: default warehouse first, then oldest.
+6. **D6 — Filter.** Exact match on an allowlisted enum (`status`: `active`, `inactive`). Rows and `meta.total` use one shared predicate of tenant, scope and filter, read in one repeatable-read transaction so they cannot disagree. A scope entry is a warehouse ID or code; only UUID-shaped entries are compared with the uuid `id` column, and every entry is compared with `code`.
+7. **D7 — Errors.** A method-scoped filter adds `meta.correlation_id` matching the response header. Every 5xx and every non-HTTP failure becomes retryable 503 `SERVICE_UNAVAILABLE` without internals. A canonical 4xx passes through; any other 4xx body is normalized to the envelope. Other warehouse routes are unchanged.
+8. **D8 — Saved views and column settings are server data.** They belong to the authenticated tenant, user and list key. Column visibility and order are part of the saved view. They need a new table and migration, so they start in Slice A2. A1 adds no migration.
+
+## Slice plan
+
+| Slice | Scope | Acceptance IDs |
+| --- | --- | --- |
+| A1, this branch | Shared list-query parser, ordering and metadata. `GET /api/v1/warehouses` gains `page`, `limit`, `sort` and `status`, with canonical errors. | AC-COM-02-01 through 06 |
+| A2 | Saved views API with migration: create, list, apply and delete views (filters, sort, limit, columns), owned per tenant, user and list. | 07 through 09 |
+| A3 | Adopt the shared parser on the Users and Branches lists, keeping their response shapes. | 10 |
+| B | Warehouses settings screen drives page, filter and sort through the API. Saved view and column controls, with loading, empty, error and forbidden states. | 11, 12 |
+
+## Out of scope for A1
+
+Saved views, column settings, other lists, free-text search (FEAT-COM-01), cursor paging and any UI change.
+
+## Acceptance matrix
+
+| AC/Test ID | Scenario | Expected result | Evidence required |
+| --- | --- | --- | --- |
+| AC-COM-02-01 | A1. An owner requests `page` and `limit` across a list of five warehouses. | Each page holds at most `limit` rows. Pages are disjoint and together hold every row. `meta` returns page, limit and the total across all pages. | unit + integration, HTTP + PostgreSQL |
+| AC-COM-02-02 | A1. A caller sends neither page nor limit. | Every authorized row is returned in the previous order. `meta` has the total, page 1 and limit null. Paging with only page uses limit 20. | unit + integration |
+| AC-COM-02-03 | A1. Page or limit is zero, fractional, too large or repeated; sort or filter is unsupported; an unknown key such as merchant_id is sent. | 400 `VALIDATION_ERROR` with per-field errors and `meta.correlation_id` matching the header. No data. No actor or warehouse read happens. | unit + integration, table-driven |
+| AC-COM-02-04 | A1. A caller filters by status. | Only matching rows are returned. `meta.total` counts matching rows only. | unit + integration |
+| AC-COM-02-05 | A1. A caller sorts by name in both directions; two rows share a name. | Rows follow the requested direction. Tied rows follow id ascending, so a one-row page walk visits each row once. | unit + integration |
+| AC-COM-02-06 | A1. Another tenant holds similar rows; users scoped by ID, by code only, or with no scope list. | Foreign rows never appear in rows or totals. A scoped user sees and counts only assigned rows, also when scoped by a non-UUID code. No scope gives an empty page with total 0. | unit + integration |
+| AC-COM-02-07 | A2. A user saves a named view of filters, sort, limit and visible columns for a list. | The view is stored for that tenant, user and list. An invalid view is rejected by that list's policy. | integration |
+| AC-COM-02-08 | A2. A user lists, applies and deletes own views; another user or tenant targets them. | The owner manages the views. Others get 404 and change nothing. | integration |
+| AC-COM-02-09 | A2. A stored view names a field no longer in the list policy. | Applying it returns a canonical validation error. No query uses the stale field. | unit |
+| AC-COM-02-10 | A3. Users and Branches lists receive the shared parameters. | Same paging, filter, sort and error behavior. Existing response fields remain. | integration |
+| AC-COM-02-11 | B. A user pages, filters and sorts the warehouses screen. | Each control issues an API request. The table shows server rows and totals with loading, empty, error and forbidden states. | e2e, browser + API |
+| AC-COM-02-12 | B. A user saves a view with hidden columns, reloads and reapplies it. | The same rows and columns return. A save failure is visible and nothing is lost. | e2e, browser + API |
+
+## Constitution check
+
+- [x] Tenant scope: the predicate starts from the session merchant. A client `merchant_id` is an unknown parameter.
+- [x] RBAC and scope: the existing guards and `warehouse_scopes` rule apply to rows and totals.
+- [x] Sensitive data: error details name only the parameter. Response rows are the existing warehouse DTO.
+- [x] No money or carrier operation.
+- [x] RED before GREEN on the unit rows. The HTTP rows run in the isolated database gate.
+
+## WHERE (key files)
+
+- `apps/api/src/lists/list-query.ts:51` — shared parser, ordering and metadata.
+- `apps/api/src/lists/list-error.filter.ts:29` — envelope with `meta.correlation_id`.
+- `apps/api/src/warehouses/warehouse-list.policy.ts:8` — first list policy; `:33` scope match.
+- `apps/api/src/warehouses/warehouses.service.ts:138` — `listWarehouses` shared predicate and snapshot.
+- `apps/api/src/warehouses/warehouses.controller.ts:53` — validation before actor and warehouse reads.
+
+## Verify & RED
+
+From `apps/api` (`pnpm.cmd` on Windows):
+
+```powershell
+pnpm exec tsx --tsconfig tsconfig.json --test src/lists/list-query.unit.spec.ts
+```
+
+With the warehouse service and controller reverted to the base and the new files present, `list-query.unit.spec.ts` failed 3 of 4 tests: 01/04/05 (no count, page or sort arguments), 06 (no page metadata) and 03 (no validation, so no rejection). AC-02 passed because it exercises only the new parser. All 4 pass on this head. The existing `warehouses.unit.spec.ts` still passes 34 of 34; its mock now accepts the batch `$transaction` and uses a UUID-shaped warehouse ID, as the database does.
+
+## Verification commands
+
+From `apps/api`:
+
+```powershell
+pnpm.cmd exec tsx --tsconfig tsconfig.json --test src/lists/list-query.unit.spec.ts
+pnpm.cmd exec tsx --tsconfig tsconfig.json --test src/warehouses/warehouses.unit.spec.ts
+pnpm.cmd exec tsx --tsconfig tsconfig.json --test src/lists/warehouse-list.supertest.spec.ts
+```
+
+The last command needs an injected `DATABASE_URL` with migrations applied. From the repository root:
+
+```powershell
+pnpm.cmd format:check
+pnpm.cmd lint
+pnpm.cmd typecheck
+pnpm.cmd contract:check
+python docs/product-spec/scripts/validate_docs.py
+pnpm.cmd test:specs
+git diff --check origin/main...HEAD
+```
+
+## Residual limitations
+
+An unpaged request still returns every authorized warehouse, as before; Slice B moves the screen to explicit paging. Saved views, column settings, other lists and the UI remain in A2, A3 and B.

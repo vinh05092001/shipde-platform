@@ -17,7 +17,7 @@ import type { ActorContext } from '../rbac/rbac.dto';
 function createMockPrismaService() {
   const warehouses: any[] = [
     {
-      id: 'wh-hcm-01',
+      id: 'a1b2c3d4-0000-4000-8000-000000000001',
       merchant_id: 'm-tenant-1',
       name: 'Kho Tân Bình',
       code: 'WH-HCM-01',
@@ -111,7 +111,7 @@ function createMockPrismaService() {
     {
       id: 'u-scoped-hcm',
       role: 'WAREHOUSE',
-      warehouse_scopes: ['wh-hcm-01'],
+      warehouse_scopes: ['a1b2c3d4-0000-4000-8000-000000000001'],
     },
     {
       id: 'u-scoped-wildcard',
@@ -259,7 +259,7 @@ function createMockPrismaService() {
       },
     },
     auditLog: mockTx.auditLog,
-    $transaction: async (cb: any) => cb(mockTx),
+    $transaction: async (cb: any) => (Array.isArray(cb) ? Promise.all(cb) : cb(mockTx)),
   };
 }
 
@@ -595,7 +595,7 @@ describe('FEAT-WH-01: Warehouses Unit Test Suite', () => {
       const res = await service.listWarehouses('m-tenant-1', actor, false, 'corr-2');
       assert.strictEqual(res.success, true);
       assert.strictEqual(res.data.length, 1);
-      assert.strictEqual(res.data[0].id, 'wh-hcm-01');
+      assert.strictEqual(res.data[0].id, 'a1b2c3d4-0000-4000-8000-000000000001');
     });
 
     it('AC-WH-01-02b: User with empty warehouse_scopes receives empty list', async () => {
@@ -621,9 +621,15 @@ describe('FEAT-WH-01: Warehouses Unit Test Suite', () => {
         role: 'WAREHOUSE',
       };
 
-      const res = await service.getWarehouseById('wh-hcm-01', 'm-tenant-1', actor, false, 'corr-3');
+      const res = await service.getWarehouseById(
+        'a1b2c3d4-0000-4000-8000-000000000001',
+        'm-tenant-1',
+        actor,
+        false,
+        'corr-3'
+      );
       assert.strictEqual(res.success, true);
-      assert.strictEqual(res.data.id, 'wh-hcm-01');
+      assert.strictEqual(res.data.id, 'a1b2c3d4-0000-4000-8000-000000000001');
       assert.strictEqual(res.data.name, 'Kho Tân Bình');
     });
 
@@ -770,7 +776,7 @@ describe('FEAT-WH-01: Warehouses Unit Test Suite', () => {
       };
 
       const res = await service.updateWarehouse(
-        'wh-hcm-01',
+        'a1b2c3d4-0000-4000-8000-000000000001',
         updateDto,
         'm-tenant-1',
         actor,
@@ -793,7 +799,7 @@ describe('FEAT-WH-01: Warehouses Unit Test Suite', () => {
       const mockPrisma = createMockPrismaService();
       const service = new WarehousesService(mockPrisma as any);
       const actor: ActorContext = {
-        userId: 'u-scoped-hcm', // scope is only ['wh-hcm-01']
+        userId: 'u-scoped-hcm', // scope is only ['a1b2c3d4-0000-4000-8000-000000000001']
         merchantId: 'm-tenant-1',
         role: 'WAREHOUSE',
       };
@@ -875,7 +881,7 @@ describe('FEAT-WH-01: Warehouses Unit Test Suite', () => {
       const mockPrisma = createMockPrismaService();
       const service = new WarehousesService(mockPrisma as any);
       const actor: ActorContext = {
-        userId: 'u-scoped-hcm', // scope is only ['wh-hcm-01']
+        userId: 'u-scoped-hcm', // scope is only ['a1b2c3d4-0000-4000-8000-000000000001']
         merchantId: 'm-tenant-1',
         role: 'WAREHOUSE',
       };

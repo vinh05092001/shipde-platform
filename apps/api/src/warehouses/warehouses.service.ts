@@ -13,6 +13,13 @@ import {
 } from './warehouses.dto';
 import { maskIdentifier } from '../invitations/invitations.service';
 import { WarehouseAuditEvent } from '@shipde/contracts';
+import { listMeta, listOrderBy, parseListQuery } from '../lists/list-query';
+import {
+  WAREHOUSE_FALLBACK_ORDER,
+  WAREHOUSE_LIST_POLICY,
+  warehouseScopeMatch,
+  type WarehouseListQuery,
+} from './warehouse-list.policy';
 
 export const SENSITIVE_WAREHOUSE_AUDIT_FIELDS = new Set([
   'contact_phone',
@@ -125,48 +132,42 @@ export class WarehousesService {
   }
 
   /**
-   * List authorized warehouses for merchant (AC-WH-01-01, AC-WH-01-02)
+   * List authorized warehouses for merchant (AC-WH-01-01, AC-WH-01-02). FEAT-COM-02 A1: optional
+   * page, status filter and sort. Rows and total share one predicate and one repeatable-read snapshot.
    */
   async listWarehouses(
     merchantId: string,
     actor: ActorContext,
     hasConfigPermission: boolean,
-    correlationId: string
+    correlationId: string,
+    query: WarehouseListQuery = parseListQuery({}, WAREHOUSE_LIST_POLICY)
   ) {
     const scopes = await this.getActorWarehouseScopes(actor);
-    const hasUniversalAccess = scopes.includes('*');
-
-    let whereClause: any = {
-      merchant_id: merchantId,
-    };
-
-    if (!hasUniversalAccess) {
-      if (scopes.length === 0) {
-        return {
-          success: true,
-          data: [],
-          meta: { correlation_id: correlationId, total: 0 },
-        };
-      }
-      whereClause = {
-        merchant_id: merchantId,
-        OR: [{ id: { in: scopes } }, { code: { in: scopes } }],
-      };
+    if (!scopes.includes('*') && scopes.length === 0) {
+      return { success: true, data: [], meta: listMeta(query, 0, correlationId) };
     }
 
-    const warehouses = await this.prisma.warehouse.findMany({
-      where: whereClause,
-      orderBy: [{ is_default: 'desc' }, { created_at: 'asc' }],
-    });
+    const where: Prisma.WarehouseWhereInput = {
+      merchant_id: merchantId,
+      ...(scopes.includes('*') ? {} : { OR: warehouseScopeMatch(scopes) }),
+      ...(query.filters.status ? { status: query.filters.status } : {}),
+    };
+    const [total, warehouses] = await this.prisma.$transaction(
+      [
+        this.prisma.warehouse.count({ where }),
+        this.prisma.warehouse.findMany({
+          where,
+          orderBy: listOrderBy(query.sort, WAREHOUSE_FALLBACK_ORDER),
+          ...(query.paged ? { skip: query.skip, take: query.limit } : {}),
+        }),
+      ],
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead }
+    );
 
-    const formatted = warehouses.map((w) => this.formatWarehouse(w));
     return {
       success: true,
-      data: formatted,
-      meta: {
-        correlation_id: correlationId,
-        total: formatted.length,
-      },
+      data: warehouses.map((w) => this.formatWarehouse(w)),
+      meta: listMeta(query, total, correlationId),
     };
   }
 

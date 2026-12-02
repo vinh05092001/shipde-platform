@@ -23,6 +23,9 @@ import { RbacService } from '../rbac/rbac.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { normalizeCorrelationId } from '@shipde/config';
 import { extractClientIp } from '../utils/ip.util';
+import { ListErrorFilter } from '../lists/list-error.filter';
+import { parseListQuery } from '../lists/list-query';
+import { WAREHOUSE_LIST_POLICY } from './warehouse-list.policy';
 
 @Controller(['api/v1/warehouses', 'warehouses'])
 @UseGuards(RbacSeedGuard, SessionGuard, PermissionsGuard)
@@ -43,10 +46,13 @@ export class WarehousesController {
   }
 
   /**
-   * GET /api/v1/warehouses (AC-WH-01-01, AC-WH-01-02)
+   * GET /api/v1/warehouses (AC-WH-01-01, AC-WH-01-02; FEAT-COM-02 A1 paging, filter and sort)
    */
   @Get()
+  @UseFilters(ListErrorFilter)
   async listWarehouses(@Req() req: Request, @Res() res: Response): Promise<Response> {
+    // Validate before any read: a rejected query never resolves the actor or touches warehouses.
+    const query = parseListQuery(req.query as Record<string, unknown>, WAREHOUSE_LIST_POLICY);
     const correlationId = (req as any).correlationId || normalizeCorrelationId();
     const actor = await this.resolveActor(req);
     const hasConfigPermission = await this.rbacService.actorHasPermissions(actor, [
@@ -56,7 +62,8 @@ export class WarehousesController {
       actor.merchantId,
       actor,
       hasConfigPermission,
-      correlationId
+      correlationId,
+      query
     );
     return res.status(HttpStatus.OK).json(result);
   }
