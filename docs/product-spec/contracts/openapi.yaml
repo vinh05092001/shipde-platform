@@ -2573,6 +2573,54 @@ paths:
       responses:
         '202':
           $ref: '#/components/responses/CommandAccepted'
+  /addresses/normalize/preview:
+    post:
+      tags: [Orders]
+      operationId: previewAddressNormalization
+      summary: Match Vietnamese province, district and ward text to canonical administrative units (FEAT-ADR-01)
+      description: >-
+        Requires order:view_create in the session's shop. Read-only and deterministic: nothing is
+        persisted and no external service is called. More than one candidate sets
+        requires_confirmation (BR-ADR-01); the caller must not pick one automatically.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AddressNormalizeInput' }
+      responses:
+        '200':
+          description: Candidates in canonical code order, at most 10
+          headers:
+            Cache-Control: { schema: { type: string, const: 'private, no-store' } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AddressNormalizeResponse' }
+        '400':
+          description: >-
+            VALIDATION_ERROR. Malformed or non-JSON bodies give field body/INVALID_JSON before authentication;
+            otherwise fields carry REQUIRED, INVALID_TYPE, UNKNOWN_FIELD (one body entry, no names) or TOO_LONG.
+            Submitted text is never echoed.
+          headers:
+            Cache-Control: { schema: { type: string, const: 'private, no-store' } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403':
+          description: FORBIDDEN_PERMISSION_REQUIRED when the user lacks order:view_create
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '413':
+          description: PAYLOAD_TOO_LARGE when the body exceeds 16 KiB
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '503':
+          description: Retryable SERVICE_UNAVAILABLE while the permission catalog is initializing
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
   /orders:
     get:
       tags: [Orders]
@@ -3109,6 +3157,45 @@ components:
           schema:
             $ref: '#/components/schemas/CommandResponse'
   schemas:
+    AddressNormalizeInput:
+      type: object
+      additionalProperties: false
+      required: [province]
+      properties:
+        province: { type: string, minLength: 1, maxLength: 128, description: 'Free text such as "Tp HCM"; must not be blank.' }
+        district: { type: string, minLength: 1, maxLength: 128, description: Optional; omit to search wards across the province. null is rejected. }
+        ward: { type: string, minLength: 1, maxLength: 128, description: Optional; null is rejected. }
+    AddressUnitRef:
+      type: object
+      additionalProperties: false
+      required: [code, name]
+      properties:
+        code: { type: string }
+        name: { type: string, description: 'Official name including the unit type, e.g. "Phường Bến Nghé".' }
+    AddressCandidate:
+      type: object
+      additionalProperties: false
+      required: [province, district, ward]
+      properties:
+        province: { $ref: '#/components/schemas/AddressUnitRef' }
+        district: { oneOf: [{ $ref: '#/components/schemas/AddressUnitRef' }, { type: 'null' }] }
+        ward: { oneOf: [{ $ref: '#/components/schemas/AddressUnitRef' }, { type: 'null' }] }
+    AddressNormalizeResult:
+      type: object
+      additionalProperties: false
+      required: [status, requires_confirmation, unmatched_level, candidates, reference_version]
+      properties:
+        status: { type: string, enum: [MATCHED, AMBIGUOUS, NOT_FOUND] }
+        requires_confirmation: { type: boolean, description: True when more than one candidate matched. }
+        unmatched_level: { type: [string, 'null'], enum: [PROVINCE, DISTRICT, WARD, null], description: First level without a match when status is NOT_FOUND. }
+        candidates: { type: array, maxItems: 10, items: { $ref: '#/components/schemas/AddressCandidate' } }
+        reference_version: { type: string, description: Reference dataset version used for the match. }
+    AddressNormalizeResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data: { $ref: '#/components/schemas/AddressNormalizeResult' }
+        meta: { $ref: '#/components/schemas/Meta' }
     UserExportFilters:
       type: object
       additionalProperties: false
