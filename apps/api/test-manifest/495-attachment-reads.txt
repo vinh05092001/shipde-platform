@@ -1,0 +1,3 @@
+# FEAT-COM-06 Slice A3 attachment list, metadata and audited download
+tsx --tsconfig tsconfig.json --test src/attachments/read.unit.spec.ts
+tsx --tsconfig tsconfig.json --test src/attachments/attachment-read.supertest.spec.ts

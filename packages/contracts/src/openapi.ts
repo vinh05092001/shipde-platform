@@ -1503,7 +1503,28 @@ export interface paths {
     };
     get?: never;
     put?: never;
+    /** @description FEAT-CAR-04 A1. Authenticates a connected GHN account with its stored credential and records the outcome and the capabilities the probe exercised. Success moves TESTING to ACTIVE; a rejected credential or unreachable declared shop moves TESTING to INVALID; timeouts, provider outages and rate limits keep the state. The same Idempotency-Key replays the recorded result; reuse for another account or command returns 409 IDEMPOTENCY_CONFLICT. A new test of the same account within 30 seconds returns 429 CARRIER_TEST_RATE_LIMITED with Retry-After. Foreign, missing and out-of-scope accounts return the same 404. An environment without a configured provider endpoint returns 503 CARRIER_VERIFICATION_UNAVAILABLE and records nothing. */
     post: operations['testCarrierAccount'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/carrier-accounts/{id}/fallback': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Show, per capability, whether the carrier API can be used or which manual/file fallback applies (FEAT-CAR-09)
+     * @description Requires a shop session and iam:carrier_catalog:read. The account must belong to the session shop and lie inside the caller's carrier-account and warehouse scope; a foreign, missing or out-of-scope account returns the same 404. Unsupported evidence (partner confirmation required or unverified) is reported separately from an account that is unavailable (BR-AVL-02).
+     */
+    get: operations['getCarrierAccountFallback'];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -1756,6 +1777,41 @@ export interface paths {
     get?: never;
     put?: never;
     post: operations['transitionCase'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/policies/claims': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-CLP-01. Claim policy versions of the session shop, newest version first within each carrier and claim category. Requires reconciliation:view_contract_rates. */
+    get: operations['listClaimPolicies'];
+    put?: never;
+    /** @description FEAT-CLP-01. Records the next DRAFT version for the carrier and claim category with its source, trigger event, deadline and evidence checklist. A draft is never used to compute a claim deadline. Requires reconciliation:author_rate_policy. */
+    post: operations['createClaimPolicy'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/policies/claims/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-CLP-01. One version of the session shop; a foreign or unknown id is 404. */
+    get: operations['getClaimPolicy'];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -2512,6 +2568,72 @@ export interface components {
         correlation_id: string;
       };
     };
+    CarrierFallbackItem: {
+      /** @enum {string} */
+      capability:
+        | 'ADDRESS_MAPPING'
+        | 'SERVICEABILITY'
+        | 'LIVE_QUOTE'
+        | 'EDD_SLA'
+        | 'CREATE_SHIPMENT'
+        | 'LOOKUP_BY_REFERENCE'
+        | 'UPDATE_SHIPMENT'
+        | 'CANCEL_BEFORE_PICKUP'
+        | 'LABEL'
+        | 'PICKUP'
+        | 'TRACKING_POLLING'
+        | 'STATUS_WEBHOOK'
+        | 'UPDATE_COD'
+        | 'REDELIVERY'
+        | 'RETURN_COMMAND'
+        | 'SETTLEMENT'
+        | 'CLAIM_TICKET';
+      /**
+       * @description Carrier capability matrix evidence for this carrier.
+       * @enum {string}
+       */
+      evidence: 'VERIFIED_OFFICIAL' | 'PARTNER_CONFIRMATION_REQUIRED' | 'UNVERIFIED';
+      /**
+       * @description UNSUPPORTED comes from evidence; UNAVAILABLE from the account; never interchanged.
+       * @enum {string}
+       */
+      state: 'API_READY' | 'UNSUPPORTED' | 'UNAVAILABLE';
+      /**
+       * @description API only when API_READY. MANUAL is the carrier portal; FILE is a file exchange.
+       * @enum {string}
+       */
+      channel: 'API' | 'MANUAL' | 'FILE';
+      /** @enum {string|null} */
+      reason:
+        | 'PARTNER_CONFIRMATION_REQUIRED'
+        | 'UNVERIFIED'
+        | 'ACCOUNT_NOT_VERIFIED'
+        | 'TEMPORARILY_UNAVAILABLE'
+        | 'ACCOUNT_INACTIVE'
+        | 'OBSERVE_ONLY'
+        | null;
+    };
+    CarrierFallbackPlan: {
+      /** Format: uuid */
+      account_id: string;
+      /** @enum {string} */
+      carrier_code: 'GHN' | 'GHTK' | 'VIETTEL_POST' | 'JT';
+      account_status: string;
+      /**
+       * Format: date
+       * @description Evidence date of the capability matrix.
+       */
+      evidence_date: string;
+      capabilities: components['schemas']['CarrierFallbackItem'][];
+    };
+    CarrierFallbackResponse: {
+      /** @constant */
+      success: true;
+      data: components['schemas']['CarrierFallbackPlan'];
+      meta: {
+        correlation_id: string;
+      };
+    };
     BranchResponse: {
       success: boolean;
       data: components['schemas']['Branch'];
@@ -2900,6 +3022,39 @@ export interface components {
       data: components['schemas']['CarrierAccountSummary'][];
       meta: components['schemas']['Meta'];
     };
+    CarrierConnectionTestResponse: {
+      data: {
+        /** Format: uuid */
+        command_id: string;
+        /** Format: uuid */
+        resource_id: string;
+        /**
+         * @description PENDING only when replaying a test whose outcome was not recorded.
+         * @enum {string}
+         */
+        status: 'PENDING' | 'SUCCEEDED' | 'FAILED';
+        result: {
+          /** @description Account state after the test (TESTING, ACTIVE or INVALID in A1). */
+          account_status: string;
+          /** Format: date-time */
+          checked_at: string | null;
+          latency_ms: number | null;
+          /** @enum {string|null} */
+          error_code:
+            | 'CARRIER_AUTH_REQUIRED'
+            | 'CARRIER_SHOP_NOT_GRANTED'
+            | 'CARRIER_SHOP_UNVERIFIED'
+            | 'CARRIER_RATE_LIMITED'
+            | 'CARRIER_TIMEOUT'
+            | 'CARRIER_UNAVAILABLE'
+            | 'CARRIER_RESPONSE_INVALID'
+            | null;
+          /** @description Only what the probe exercised; no shipping capability is inferred. */
+          capabilities: ('AUTHENTICATE' | 'SHOP_ACCESS')[];
+        } | null;
+      };
+      meta: components['schemas']['Meta'];
+    };
     SourceOrderInput: {
       /** @description Unique within the shop across all sources. */
       source_order_code: string;
@@ -3070,6 +3225,67 @@ export interface components {
         next_action?: string;
       };
       meta: components['schemas']['Meta'];
+    };
+    /** @enum {string} */
+    ClaimPolicyCarrier: 'GHN' | 'GHTK' | 'VIETTEL_POST' | 'JT';
+    /** @enum {string} */
+    ClaimPolicyCategory: 'LOST' | 'DAMAGED' | 'FEE' | 'COD';
+    /** @enum {string} */
+    ClaimPolicyTrigger: 'PICKED_UP' | 'DELIVERED' | 'RETURN_RECEIVED' | 'STATEMENT_RECEIVED';
+    /** @enum {string} */
+    ClaimPolicyEvidence:
+      | 'PACKING_PHOTO'
+      | 'PACKING_VIDEO'
+      | 'INVOICE'
+      | 'DELIVERY_PROOF'
+      | 'RETURN_RECEIPT_PHOTO'
+      | 'CARRIER_STATEMENT'
+      | 'CORRESPONDENCE';
+    ClaimPolicyInput: {
+      carrier_code: components['schemas']['ClaimPolicyCarrier'];
+      claim_category: components['schemas']['ClaimPolicyCategory'];
+      trigger_event: components['schemas']['ClaimPolicyTrigger'];
+      deadline_days: number;
+      evidence_requirements: components['schemas']['ClaimPolicyEvidence'][];
+      /** @description Contract or carrier document and clause the deadline comes from (BR-CLM-01). */
+      source_reference: string;
+      /** Format: date */
+      effective_from: string;
+      /** Format: date */
+      effective_to?: string | null;
+    };
+    ClaimPolicy: {
+      /** Format: uuid */
+      id: string;
+      carrier_code: components['schemas']['ClaimPolicyCarrier'];
+      claim_category: components['schemas']['ClaimPolicyCategory'];
+      version: number;
+      /** @enum {string} */
+      status: 'DRAFT';
+      trigger_event: components['schemas']['ClaimPolicyTrigger'];
+      deadline_days: number;
+      evidence_requirements: components['schemas']['ClaimPolicyEvidence'][];
+      source_reference: string;
+      /** Format: date */
+      effective_from: string;
+      /** Format: date */
+      effective_to: string | null;
+      /** Format: uuid */
+      created_by: string;
+      /** Format: date-time */
+      created_at: string;
+    };
+    ClaimPolicyResponse: {
+      data: components['schemas']['ClaimPolicy'];
+      meta: components['schemas']['Meta'];
+    };
+    ClaimPolicyListResponse: {
+      data: components['schemas']['ClaimPolicy'][];
+      meta: {
+        correlation_id: string;
+        page: number;
+        page_size: number;
+      };
     };
     ErrorResponse: {
       error: {
@@ -6550,7 +6766,78 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      202: components['responses']['CommandAccepted'];
+      /** @description Connection test recorded (or replayed) */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CarrierConnectionTestResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      429: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getCarrierAccountFallback: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Fallback plan of the account with the request correlation in metadata. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CarrierFallbackResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      /** @description Unexpected failure. INTERNAL_ERROR without detail. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "error": {
+           *         "code": "INTERNAL_ERROR",
+           *         "message": "Đã có lỗi hệ thống, vui lòng thử lại sau",
+           *         "retryable": true
+           *       },
+           *       "meta": {
+           *         "correlation_id": "read-request-123"
+           *       }
+           *     }
+           */
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      /** @description Permissions are still initializing. SERVICE_UNAVAILABLE, retryable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
     };
   };
   previewAddressNormalization: {
@@ -6962,6 +7249,95 @@ export interface operations {
         content?: never;
       };
       409: components['responses']['Error'];
+    };
+  };
+  listClaimPolicies: {
+    parameters: {
+      query?: {
+        carrier_code?: components['schemas']['ClaimPolicyCarrier'];
+        claim_category?: components['schemas']['ClaimPolicyCategory'];
+        /** @description Page number, 1-based. */
+        page?: number;
+        page_size?: components['parameters']['PageSize'];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Claim policy versions in the session shop */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ClaimPolicyListResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  createClaimPolicy: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ClaimPolicyInput'];
+      };
+    };
+    responses: {
+      /** @description Draft version created */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ClaimPolicyResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getClaimPolicy: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Claim policy version */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ClaimPolicyResponse'];
+        };
+      };
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   uploadAttachment: {
