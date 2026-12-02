@@ -982,6 +982,12 @@ export interface CreateExportJobResponse {
 export type ExportJobResponse = CreateExportJobResponse;
 export type FormattedAttachment = components['schemas']['FormattedAttachment'];
 
+// --- Draft recovery (FEAT-COM-08 Slice A1) ---
+export type FormDraft = components['schemas']['FormDraft'];
+export type FormDraftSave = components['schemas']['FormDraftSave'];
+export type FormDraftResponse = components['schemas']['FormDraftResponse'];
+export type FormDraftConflict = components['schemas']['FormDraftConflict'];
+
 // --- Shared Bulk Actions Framework (FEAT-COM-03) ---
 export const BulkEntityType = {
   USERS: 'users',
@@ -1152,6 +1158,9 @@ export type CarrierFallbackItem = components['schemas']['CarrierFallbackItem'];
 export type CarrierFallbackPlan = components['schemas']['CarrierFallbackPlan'];
 export type CarrierFallbackResponse = components['schemas']['CarrierFallbackResponse'];
 export type DeleteBranchResponse = components['schemas']['DeleteBranchResponse'];
+export type AddressNormalizeInput = components['schemas']['AddressNormalizeInput'];
+export type AddressNormalizeResult = components['schemas']['AddressNormalizeResult'];
+export type AddressNormalizeResponse = components['schemas']['AddressNormalizeResponse'];
 
 export const BRANCH_CODE_REGEX = /^[A-Za-z0-9_-]{2,64}$/;
 export const VIETNAMESE_PHONE_REGEX = /^(0|\+84)[35789][0-9]{8}$/;
