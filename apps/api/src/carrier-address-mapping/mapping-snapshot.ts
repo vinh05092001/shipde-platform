@@ -12,6 +12,7 @@ export type SnapshotErrorCode =
   | 'CHECKSUM_MISMATCH'
   | 'TOO_LARGE'
   | 'INVALID_JSON'
+  | 'DUPLICATE_KEY'
   | 'MALFORMED_SNAPSHOT'
   | 'UNKNOWN_CARRIER'
   | 'INVALID_RANGE'
@@ -34,7 +35,7 @@ export class MappingSnapshotError extends Error {
 export interface SnapshotProvenance {
   /** Where the snapshot was taken from, e.g. `ghn-master-data@2026-12-01`. */
   source: string;
-  /** SHA-256 of the reviewed file, recorded by the operator before the import. */
+  /** SHA-256 of the reviewed file in hex (either case), recorded before the import. */
   expectedSha256: string;
 }
 
@@ -134,12 +135,43 @@ function entryOf(row: unknown, at: string): SnapshotEntry {
   return { level: level as AddressLevel, canonicalCode: code, carrierIdentifier: identifier };
 }
 
+const JSON_SPACE = new Set([' ', '\t', '\n', '\r']);
+
+/**
+ * JSON.parse keeps only the last of a repeated key, so a hidden first value would never be
+ * validated. Scans text JSON.parse has already accepted: a string followed by `:` is a key, and
+ * keys are compared decoded, so `"a"` and `"\u0061"` are the same key.
+ */
+export function hasDuplicateKey(text: string): boolean {
+  const objects: (Set<string> | null)[] = [];
+  for (let i = 0; i < text.length; i += 1) {
+    const char = text[i];
+    if (char === '{') objects.push(new Set());
+    else if (char === '[') objects.push(null);
+    else if (char === '}' || char === ']') objects.pop();
+    else if (char === '"') {
+      let end = i + 1;
+      while (text[end] !== '"') end += text[end] === '\\' ? 2 : 1;
+      let next = end + 1;
+      while (JSON_SPACE.has(text[next])) next += 1;
+      const keys = objects[objects.length - 1];
+      if (keys && text[next] === ':') {
+        const key = JSON.parse(text.slice(i, end + 1)) as string;
+        if (keys.has(key)) return true;
+        keys.add(key);
+      }
+      i = end;
+    }
+  }
+  return false;
+}
+
 export function assertProvenance(provenance: SnapshotProvenance): void {
   if (
     typeof provenance.source !== 'string' ||
     !SOURCE.test(provenance.source) ||
     typeof provenance.expectedSha256 !== 'string' ||
-    !/^[0-9a-f]{64}$/.test(provenance.expectedSha256)
+    !/^[0-9a-f]{64}$/i.test(provenance.expectedSha256)
   ) {
     throw new MappingSnapshotError('INVALID_PROVENANCE');
   }
@@ -156,13 +188,17 @@ export function parseMappingSnapshot(
   assertProvenance(provenance);
   if (bytes.length > MAX_SNAPSHOT_BYTES) throw new MappingSnapshotError('TOO_LARGE');
   const sha256 = sha256Hex(bytes);
-  if (sha256 !== provenance.expectedSha256) throw new MappingSnapshotError('CHECKSUM_MISMATCH');
+  if (sha256 !== provenance.expectedSha256.toLowerCase())
+    throw new MappingSnapshotError('CHECKSUM_MISMATCH');
+  let text: string;
   let doc: unknown;
   try {
-    doc = JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes));
+    text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+    doc = JSON.parse(text);
   } catch {
     throw new MappingSnapshotError('INVALID_JSON');
   }
+  if (hasDuplicateKey(text)) throw new MappingSnapshotError('DUPLICATE_KEY');
   if (!isRecord(doc) || !hasExactKeys(doc, TOP_KEYS) || doc.format !== SNAPSHOT_FORMAT) {
     throw new MappingSnapshotError('MALFORMED_SNAPSHOT');
   }

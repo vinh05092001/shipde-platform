@@ -192,3 +192,37 @@ test('AC-ADR-02-08: the CLI takes exactly one import command and reports codes o
     error: 'DriverError',
   });
 });
+
+test('AC-ADR-02-08: a repeated JSON key is rejected, however it is spelled', () => {
+  const doc = JSON.stringify(base());
+  const row = '{"level":"WARD","canonical_code":"26740","carrier_identifier":"W-26740"}';
+  // JSON.parse keeps the last occurrence, so the forbidden numeric identifier would be lost.
+  const twice = row.replace(
+    '"carrier_identifier"',
+    '"carrier\\u005fidentifier":1490,"carrier_identifier"'
+  );
+  assert.equal(rejection(doc.replace(row, twice)), 'DUPLICATE_KEY');
+  const escaped = row.replace(
+    '"carrier_identifier"',
+    '"carrier\u005fidentifier":1490,"carrier_identifier"'
+  );
+  assert.equal(rejection(doc.replace(row, escaped)), 'DUPLICATE_KEY');
+  assert.equal(rejection(doc.replace('"version":', '"version":"X","version":')), 'DUPLICATE_KEY');
+  // Key-like text inside a string value and the same key in sibling objects are not repeats.
+  const quoted = { ...base(), version: 'GHN-Q' };
+  quoted.entries[1] = {
+    level: 'WARD',
+    canonical_code: '26740',
+    carrier_identifier: 'a","level":"b',
+  };
+  assert.equal(rejection(quoted), 'ACCEPTED');
+});
+
+test('AC-ADR-02-08: the checksum is accepted in either case and stored in lowercase', () => {
+  const { bytes, provenance } = file(base());
+  const upper = { ...provenance, expectedSha256: provenance.expectedSha256.toUpperCase() };
+  assert.equal(
+    parseMappingSnapshot(bytes, upper).evidenceRef,
+    `sha256:${provenance.expectedSha256}`
+  );
+});

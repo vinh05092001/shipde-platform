@@ -6,7 +6,8 @@ import { MAX_SNAPSHOT_BYTES, MappingSnapshotError } from './mapping-snapshot';
 /**
  * Operator CLI for FEAT-ADR-02 Slice A2. Reads a local file only; never downloads.
  *   import --file PATH --sha256 HEX --source SRC
- * Prints one JSON line. Exit code 0 on success, 1 on a rejected snapshot or any failure.
+ * Prints one JSON line with codes, counts and the new version id only, never file content.
+ * Exit code 0 on success, 1 on a rejected snapshot or any failure, including disconnecting.
  */
 const USAGE = 'usage: mapping-import-cli import --file PATH --sha256 HEX --source SRC';
 const KEYS = ['file', 'sha256', 'source'] as const;
@@ -63,6 +64,16 @@ export async function runMappingImportCli(
   });
 }
 
+/** The outcome without the version label or superseded label, which are snapshot content. */
+export function describeOutcome(outcome: ImportOutcome): Record<string, string | number | boolean> {
+  return {
+    status: outcome.status,
+    versionId: outcome.versionId,
+    entryCount: outcome.entryCount,
+    superseded: outcome.superseded !== null,
+  };
+}
+
 /** Rejections name the code and position only; driver messages may carry connection details. */
 export function describeFailure(error: unknown): Record<string, string | null> {
   if (error instanceof MappingSnapshotError) return { code: error.code, at: error.at };
@@ -70,16 +81,41 @@ export function describeFailure(error: unknown): Record<string, string | null> {
   return { code: 'FAILED', error: error instanceof Error ? error.constructor.name : 'unknown' };
 }
 
-async function main(): Promise<void> {
-  const prisma = new PrismaClient();
+export interface CliOutput {
+  log: (line: string) => void;
+  error: (line: string) => void;
+}
+
+type CliClient = Pick<PrismaClient, '$disconnect'>;
+
+/** Runs one import and returns the exit code; every line printed is one JSON object. */
+export async function runCli(
+  argv: readonly string[],
+  prisma: CliClient,
+  out: CliOutput = { log: console.log, error: console.error }
+): Promise<number> {
+  let exitCode = 0;
   try {
-    console.log(JSON.stringify(await runMappingImportCli(process.argv.slice(2), prisma)));
+    out.log(
+      JSON.stringify(describeOutcome(await runMappingImportCli(argv, prisma as PrismaClient)))
+    );
   } catch (error) {
-    console.error(JSON.stringify({ status: 'REJECTED', ...describeFailure(error) }));
-    process.exitCode = 1;
-  } finally {
-    await prisma.$disconnect();
+    out.error(JSON.stringify({ status: 'REJECTED', ...describeFailure(error) }));
+    exitCode = 1;
   }
+  try {
+    await prisma.$disconnect();
+  } catch (error) {
+    // A failed engine start rejects again here; its message may carry connection details.
+    const name = error instanceof Error ? error.constructor.name : 'unknown';
+    out.error(JSON.stringify({ status: 'FAILED', code: 'DISCONNECT_FAILED', error: name }));
+    exitCode = 1;
+  }
+  return exitCode;
+}
+
+async function main(): Promise<void> {
+  process.exitCode = await runCli(process.argv.slice(2), new PrismaClient());
 }
 
 if (/mapping-import-cli\.[jt]s$/.test(process.argv[1] ?? '')) {

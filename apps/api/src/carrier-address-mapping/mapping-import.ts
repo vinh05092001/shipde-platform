@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { Prisma, PrismaClient } from '@prisma/client';
+import { Prisma, type PrismaClient } from '@prisma/client';
 import {
   MappingSnapshotError,
   parseMappingSnapshot,
@@ -24,13 +24,34 @@ export interface ImportOutcome {
 
 type Tx = Prisma.TransactionClient;
 
-const TX_OPTIONS = { maxWait: 10_000, timeout: 120_000 } as const;
+/**
+ * READ COMMITTED, whatever the database default: each statement after the lock sees every import
+ * committed before it. Under REPEATABLE READ the snapshot would be taken by the lock statement
+ * itself, before a queued import commits, and two overlapping versions could both be written.
+ */
+export const TX_OPTIONS = {
+  maxWait: 10_000,
+  timeout: 120_000,
+  isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
+} as const;
+/**
+ * A new version starts at least this long after the database clock read under the lock. It is
+ * longer than the transaction can live (`maxWait` + `timeout`), so a version always commits
+ * before its start, and it absorbs clock skew between the database and API hosts (D9).
+ */
+export const MIN_LEAD_MS = 10 * 60_000;
 const INSERT_CHUNK = 5_000;
 
 /** One import per carrier at a time, so the overlap check and the insert see the same versions. */
 async function lockCarrier(tx: Tx, carrierCode: string): Promise<void> {
   const key = `carrier_address_mapping_import:${carrierCode}`;
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key}))`;
+}
+
+/** The database clock now, not the transaction start, so a lock wait is counted. */
+async function databaseNow(tx: Tx): Promise<Date> {
+  const [row] = await tx.$queryRaw<{ now: Date }[]>`SELECT clock_timestamp() AS now`;
+  return row.now;
 }
 
 /**
@@ -88,8 +109,8 @@ async function writeVersion(tx: Tx, parsed: ParsedSnapshot, versionId: string): 
  * Validates the whole file first, then checks and writes in one transaction under a per-carrier
  * lock, so a rejected or failed import leaves every version and every resolution as it was.
  * The same file again (same carrier, label and checksum) is UNCHANGED; a reused label with other
- * content is VERSION_EXISTS. A new version must start after `now`, so no instant that could
- * already have been resolved changes its answer.
+ * content is VERSION_EXISTS. A new version must start at least MIN_LEAD_MS after the database
+ * clock (or `now`), so it commits before any instant it changes can be resolved.
  */
 export async function importMappingSnapshot(
   prisma: PrismaClient,
@@ -114,17 +135,19 @@ export async function importMappingSnapshot(
     await lockCarrier(tx, parsed.carrierCode);
     const same = await tx.carrierAddressMappingVersion.findUnique({
       where: { carrierCode_version: { carrierCode: parsed.carrierCode, version: parsed.version } },
-      select: { id: true, source: true, evidenceRef: true },
+      select: { id: true, evidenceRef: true },
     });
     if (same) {
-      if (same.evidenceRef === parsed.evidenceRef && same.source === parsed.source) {
+      // Carrier, label and checksum identify the content; the stored source stays as first given.
+      if (same.evidenceRef === parsed.evidenceRef) {
         return outcome('UNCHANGED', same.id);
       }
       throw new MappingSnapshotError('VERSION_EXISTS', 'version');
     }
     // Read the clock after the lock wait, so a queued import cannot start at an instant that
     // passed while it waited.
-    if (parsed.effectiveFrom.getTime() <= (now ?? new Date()).getTime()) {
+    const clock = now ?? (await databaseNow(tx));
+    if (parsed.effectiveFrom.getTime() < clock.getTime() + MIN_LEAD_MS) {
       throw new MappingSnapshotError('NOT_FUTURE', 'effective_from');
     }
     const predecessor = await checkOverlap(tx, parsed);

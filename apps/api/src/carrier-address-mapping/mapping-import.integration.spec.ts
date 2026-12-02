@@ -119,6 +119,8 @@ test('AC-ADR-02-08: snapshot import against PostgreSQL', async (t) => {
 
   // The same file is UNCHANGED; the label with other content is VERSION_EXISTS.
   assert.equal((await run(v1)).status, 'UNCHANGED');
+  const elsewhere = { ...v1.provenance, source: 'ghn-mirror@it' };
+  assert.equal((await importMappingSnapshot(prisma, v1.bytes, elsewhere, now)).status, 'UNCHANGED');
   await rejects(run(snapshot('GHN-V1', 30, null, 'P-other')), 'VERSION_EXISTS');
 
   // Rejected whole, nothing written: checksum, malformed row, duplicate, past start, overlap.
@@ -151,6 +153,10 @@ test('AC-ADR-02-08: snapshot import against PostgreSQL', async (t) => {
   );
   await rejects(run(edited('GHN-BAD-3', (d) => d.entries.push(d.entries[1]))), 'DUPLICATE_CODE');
   await rejects(run(snapshot('GHN-PAST', -1, null)), 'NOT_FUTURE');
+  // Inside the lead time, on the injected instant and on the database clock (D9).
+  const soon = snapshot('GHN-SOON', 0.0005, null);
+  await rejects(run(soon), 'NOT_FUTURE');
+  await rejects(importMappingSnapshot(prisma, soon.bytes, soon.provenance), 'NOT_FUTURE');
   await rejects(run(snapshot('GHN-INSIDE', 5, 12)), 'OVERLAPPING_RANGE');
   await rejects(run(snapshot('GHN-SAME-START', 10, 20)), 'OVERLAPPING_RANGE');
   assert.deepEqual(await versions(), before);

@@ -1,2 +1,2 @@
 # FEAT-ADR-02 Carrier address mapping snapshot import
-tsx --tsconfig tsconfig.json --test src/carrier-address-mapping/mapping-snapshot.unit.spec.ts src/carrier-address-mapping/mapping-import.integration.spec.ts
+tsx --tsconfig tsconfig.json --test src/carrier-address-mapping/mapping-snapshot.unit.spec.ts src/carrier-address-mapping/mapping-import.unit.spec.ts src/carrier-address-mapping/mapping-import.integration.spec.ts
