@@ -123,7 +123,9 @@ export async function planBranches(tx: Prisma.TransactionClient, imp: Import, gr
   if (defaults.length > 1) blocked('Nhiều chi nhánh mặc định hiện hữu.');
   const current = defaults[0];
   if (!chosen && !current && !(await tx.branch.count({ where: tenant })))
-    chosen = changes.values().next().value;
+    chosen =
+      [...changes.values()].find((c) => c.data.status !== 'INACTIVE') ??
+      changes.values().next().value;
   const displaced = current && chosen && current.id !== chosen.existing?.id ? current : undefined;
   if (displaced && chosen && !allowed(displaced.code, displaced)) denied.add(chosen.row);
   if (denied.size) {

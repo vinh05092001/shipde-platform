@@ -5,9 +5,10 @@ import { csv, importsFixture } from './imports-fixture.test';
 const row = (code: string, name = 'Branch', def = false) =>
   `${code},${name},active,${def},Contact,0900000000,Sample road,Ward,District,City`;
 
-test('COM-04-07: empty and partial grants reject the affected rows before branch writes', async () => {
+test('COM-04-07: empty and partial grants reject a non-owner; an owner is unrestricted', async () => {
   const f = importsFixture();
   const { record } = await f.upload(csv(row('BR-A'), row('BR-B')));
+  f.user.role = 'OPS_CSKH';
   for (const scopes of [[], ['BR-A']]) {
     f.user.store_scopes = scopes;
     await assert.rejects(f.service.promoteImport(record.id, f.actor, 'corr-scope'), {
@@ -17,6 +18,10 @@ test('COM-04-07: empty and partial grants reject the affected rows before branch
     assert.equal(f.branches.rows.length, 0);
     assert.equal(record.status, 'STAGED');
   }
+  Object.assign(f.user, { role: 'OWNER', store_scopes: [] });
+  const owned = await f.service.promoteImport(record.id, f.actor, 'corr-owner');
+  assert.equal(owned.data.promoted_rows_count, 2);
+  assert.equal(record.status, 'PROMOTED');
 });
 
 test('COM-04-08/09: apply normalized rows and audit once, then supersede on the next promotion', async () => {
@@ -41,7 +46,7 @@ test('COM-04-08/09: apply normalized rows and audit once, then supersede on the 
   const next = (await f.upload(csv(row('BR-B', 'New default', true)))).record;
   a.id = 'aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa';
   b.id = 'bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb';
-  f.user.store_scopes = [b.id];
+  Object.assign(f.user, { role: 'OPS_CSKH', store_scopes: [b.id] });
   await assert.rejects(f.service.promoteImport(next.id, f.actor, 'corr-next'), { status: 403 });
   f.user.store_scopes.push(a.id);
   const promoted = await f.service.promoteImport(next.id, f.actor, 'corr-next');

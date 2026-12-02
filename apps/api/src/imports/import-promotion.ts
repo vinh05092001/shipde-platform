@@ -41,16 +41,14 @@ export async function promoteImport(
       throw new CanonicalApiException(400, 'REVISION_NOT_LATEST', 'Đã có phiên bản mới hơn.');
 
     // A scope revocation must serialize with writes authorized by the previous grant.
-    const [user] = await tx.$queryRaw<{ store_scopes: string[] }[]>`
-      SELECT store_scopes FROM users
+    const [user] = await tx.$queryRaw<{ role: string; store_scopes: string[] }[]>`
+      SELECT role, store_scopes FROM users
       WHERE merchant_id = ${merchantId}::uuid AND id = ${actor.userId}::uuid AND lower(status) = 'active'
       FOR SHARE
     `;
-    const { changes, displaced, replacementRow } = await planBranches(
-      tx,
-      imp,
-      user?.store_scopes ?? []
-    );
+    // Owners are unrestricted, matching BranchesService.checkActorBranchScope.
+    const grants = user?.role === 'OWNER' ? ['*'] : (user?.store_scopes ?? []);
+    const { changes, displaced, replacementRow } = await planBranches(tx, imp, grants);
     const auditBranch = (
       action: string,
       branch: { id: string; status: string; is_default: boolean },

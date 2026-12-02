@@ -96,14 +96,14 @@ export function importsFixture(overrides: Partial<AppConfig> = {}) {
   });
   calls.length = 0;
   const branches = table('branch');
-  const user = { id: 'user-1', merchant_id: merchantId, store_scopes: ['*'] };
+  const user = { id: 'user-1', merchant_id: merchantId, role: 'OWNER', store_scopes: ['*'] };
   const audits: Rec[] = [];
   const replayKeys = new Map<string, string>();
   const objects = new Map<string, Buffer>();
   const db: Rec = {
     $transaction: (run: (tx: unknown) => unknown) => run(db),
     $queryRaw: (sql: TemplateStringsArray, tenant: string, key?: string) => {
-      if (sql[0].includes('SELECT store_scopes FROM users'))
+      if (sql[0].includes('SELECT role, store_scopes FROM users'))
         return tenant === user.merchant_id && key === user.id ? [user] : [];
       return key && replayKeys.has(JSON.stringify([tenant, key]))
         ? [{ import_id: replayKeys.get(JSON.stringify([tenant, key])) }]

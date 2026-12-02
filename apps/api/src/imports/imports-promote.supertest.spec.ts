@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ImportsSuite } from './imports.supertest-support.spec';
 
-test('COM-04-07/08/09: promotion checks grants, rolls back audit failure and commits a revision once', async (t) => {
+test('COM-04-07/08/09: an owner promotes without grants, audit failure rolls back and a revision commits once', async (t) => {
   const previous = process.env.DATABASE_URL;
   let suite: ImportsSuite | undefined;
   t.after(async () => {
@@ -41,35 +41,19 @@ test('COM-04-07/08/09: promotion checks grants, rolls back audit failure and com
   assert.equal(foreign.body.error.code, 'IMPORT_NOT_FOUND');
   assert.equal(foreign.body.meta.correlation_id, corr);
   assert.equal((await promote(id, s.staff.token)).status, 403);
-  const grants = (store_scopes: string[]) =>
-    s.prisma.user.update({
-      where: { ...tenant, id: s.owner.userId },
-      data: { store_scopes },
-    });
-  for (const scopes of [[], [a]]) {
-    await grants(scopes);
-    const denied = await promote(id, s.owner.token);
-    assert.equal(denied.status, 403);
-    assert.equal(denied.body.error.code, 'SCOPE_UNAUTHORIZED');
-    assert.equal(denied.body.meta.correlation_id, corr);
-    assert.ok(
-      denied.body.error.fields.some(
-        (f: { field: string }) => f.field === 'rows[2].scope_identifier'
-      )
-    );
-  }
-  assert.equal(await s.prisma.branch.count({ where: tenant }), 0);
-  await grants([a, b]);
+  // Owners are unrestricted like BranchesService; scope denials are covered by the unit spec.
+  await s.prisma.user.update({
+    where: { ...tenant, id: s.owner.userId },
+    data: { store_scopes: [] },
+  });
   const first = await promote(id, s.owner.token);
   assert.equal(first.status, 200);
   assert.equal(first.body.meta.correlation_id, corr);
   assert.equal(first.body.data.promoted_rows_count, 2);
+  assert.equal(first.body.data.superseded_revisions_count, 0);
   const nextId = await stage([row(b, true)]);
-  await grants([b]);
-  assert.equal((await promote(nextId, s.owner.token)).status, 403);
   const before = await s.prisma.branch.findFirstOrThrow({ where: { ...tenant, is_default: true } });
   assert.equal(before.code, a);
-  await grants([before.id, b]);
 
   const { promoteImport } = await import('./import-promotion.js');
   const failingAudit = s.prisma.$extends({
