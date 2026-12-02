@@ -16,7 +16,7 @@ const previousUrl = process.env.DATABASE_URL;
 let app: NestExpressApplication;
 let db: PrismaService;
 let owner: string;
-let finance: string;
+let accountant: string;
 let warehouse: string;
 let otherOwner: string;
 
@@ -103,7 +103,8 @@ before(async () => {
     data: [shop, other].map((id) => ({ id, code: id, name: 'Claim policy shop' })),
   });
   owner = await session(shop, 'OWNER');
-  finance = await session(shop, 'FINANCE');
+  // ACCOUNTANT is a system role (RoleEnum) that can view contract rates but not author policies.
+  accountant = await session(shop, 'ACCOUNTANT');
   warehouse = await session(shop, 'WAREHOUSE');
   otherOwner = await session(other, 'OWNER');
 });
@@ -156,11 +157,11 @@ test('AC-CLP-01-03 sessions and grants are enforced on every route', async () =>
     401,
     'UNAUTHENTICATED'
   );
-  denied(await post(finance), 403, 'FORBIDDEN');
+  denied(await post(accountant), 403, 'FORBIDDEN');
   denied(await get(warehouse), 403, 'FORBIDDEN');
   const anyId = (await db.claimPolicyVersion.findFirstOrThrow({ where: { merchant_id: shop } })).id;
   denied(await get(warehouse, `/${anyId}`), 403, 'FORBIDDEN');
-  const read = await get(finance);
+  const read = await get(accountant);
   assert.equal(read.status, 200);
 });
 
