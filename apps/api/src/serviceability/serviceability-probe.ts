@@ -122,11 +122,14 @@ export function probeWithDeadline(
         resolve(outcome);
       };
       const timer = setTimeout(() => finish(Object.freeze({ kind: 'TIMEOUT' })), timeoutMs);
-      // Time and outcome are both taken inside the call; a later change to the object is ignored.
+      // The first call claims the probe before its argument is touched, so a getter that re-enters
+      // answer() is ignored; time and outcome are taken inside the call, later changes are ignored.
+      let answered = false;
       const answer: ProbeAnswer = (outcome) => {
+        if (answered) return;
+        answered = true;
         const late = Date.now() > deadline;
-        const value = snapshot(outcome);
-        finish(late ? Object.freeze({ kind: 'TIMEOUT' }) : value);
+        finish(late ? Object.freeze({ kind: 'TIMEOUT' }) : snapshot(outcome));
       };
       const failed = () => answer({ kind: 'PROVIDER_ERROR' });
       try {
