@@ -155,6 +155,8 @@ export async function installApi(page: Page) {
         });
   });
   await mount(page);
+  // Settle the first list load, so replies a test queues next go to its own mount, not this one.
+  await expect(page.getByTestId('accounts-empty')).toBeVisible();
   return api;
 }
 
