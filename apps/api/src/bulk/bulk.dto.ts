@@ -1,6 +1,7 @@
 import { HttpStatus } from '@nestjs/common';
 import { BulkEntityType, BulkActionType } from '@shipde/contracts';
 import { CanonicalApiException } from '../auth/auth.service';
+import { validateScopeParams, type ScopeParams } from './bulk-scope.executor';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -8,7 +9,7 @@ export interface ValidatedBulkActionDto {
   entity_type: BulkEntityType;
   action: BulkActionType;
   ids: string[];
-  params?: {
+  params?: ScopeParams & {
     reason?: string;
   };
   confirm?: boolean;
@@ -92,7 +93,7 @@ export function validateBulkActionDto(input: unknown, maxItems: number): Validat
     });
   } else {
     const act = raw.action.trim().toLowerCase();
-    const validActions = [BulkActionType.ACTIVATE, BulkActionType.DEACTIVATE];
+    const validActions = Object.values(BulkActionType);
     if (!validActions.some((action) => action === act)) {
       errors.push({
         field: 'action',
@@ -170,6 +171,10 @@ export function validateBulkActionDto(input: unknown, maxItems: number): Validat
         validatedParams.reason = paramsObj.reason.trim();
       }
     }
+  }
+
+  if (normalizedAction === BulkActionType.ASSIGN_SCOPES) {
+    validatedParams = { ...validatedParams, ...validateScopeParams(raw.params, errors) };
   }
 
   if (normalizedAction === BulkActionType.DEACTIVATE && !validatedParams?.reason) {
