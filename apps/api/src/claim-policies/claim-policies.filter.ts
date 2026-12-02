@@ -45,7 +45,7 @@ function canonicalError(payload: unknown): Record<string, unknown> | null {
 }
 
 /**
- * Canonical envelope for every /policies/claims error (FEAT-CLP-01 D7/D15). Canonical exceptions
+ * Canonical envelope for every /policies/claims error (FEAT-CLP-01 D7/D20). Canonical exceptions
  * pass through; other HTTP errors get a generic code (5xx: 503); anything else is 500
  * INTERNAL_ERROR. Unexpected failures emit one structured log line with class name only.
  */

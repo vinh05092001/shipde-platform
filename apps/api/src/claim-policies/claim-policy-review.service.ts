@@ -9,7 +9,7 @@ import { auditCorrelationId, isUuid } from './claim-policy-input';
 import { effectiveRangesOverlap } from './claim-policy-review-input';
 import { AUTHOR_PERMISSION, toPolicy, type PolicyActor } from './claim-policies.service';
 
-/** D13: approving or rejecting a pending policy version requires the approve grant. */
+/** D18: approving or rejecting a pending policy version requires the approve grant. */
 export const APPROVE_PERMISSION = 'reconciliation:approve_rate_policy';
 
 const TX_ATTEMPTS = 3;
@@ -61,7 +61,7 @@ export class ClaimPolicyReviewService {
   ) {}
 
   /**
-   * D14: READ COMMITTED, not RepeatableRead. Every transition takes the shop-row lock as its first
+   * D19: READ COMMITTED, not RepeatableRead. Every transition takes the shop-row lock as its first
    * statement, so transitions of one shop run one at a time, and each later statement reads a fresh
    * snapshot taken after that lock was granted. A RepeatableRead snapshot is fixed by the lock
    * statement itself, before the wait ends, so it would hide a version created, submitted and
@@ -108,7 +108,7 @@ export class ClaimPolicyReviewService {
     merchantId: string,
     row: LockedPolicyRow
   ): Promise<void> {
-    // D14: runs after the shop-row lock under READ COMMITTED, so it sees every approval committed
+    // D19: runs after the shop-row lock under READ COMMITTED, so it sees every approval committed
     // before this transition got the lock (no btree_gist extension installed). FOR UPDATE also waits
     // for any in-flight writer of these rows and then reads their latest committed version.
     const siblings = await tx.$queryRaw<SiblingRangeRow[]>`
@@ -146,7 +146,7 @@ export class ClaimPolicyReviewService {
     const { merchantId, userId } = params.actor;
     const correlation = auditCorrelationId(params.correlationId);
     return this.runInReviewTx(async (tx) => {
-      // First statement: serializes all review transitions of this shop (D14).
+      // First statement: serializes all review transitions of this shop (D19).
       await tx.$queryRaw`SELECT id FROM merchants WHERE id = ${merchantId}::uuid FOR NO KEY UPDATE`;
       await this.rbac.lockAndAuthorizeActor(tx, params.actor, [params.permission]);
       const row = await this.lockTarget(tx, merchantId, params.id);
@@ -160,7 +160,7 @@ export class ClaimPolicyReviewService {
       const next: ClaimPolicyVersion = await tx.claimPolicyVersion.findFirstOrThrow({
         where: { id: row.id, merchant_id: merchantId },
       });
-      // D15: structured metadata only; raw reason and source_reference never enter audit logs.
+      // D20: structured metadata only; raw reason and source_reference never enter audit logs.
       const metadata: Record<string, unknown> = {
         policy_id: next.id,
         carrier_code: next.carrier_code,

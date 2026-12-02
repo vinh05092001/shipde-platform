@@ -125,7 +125,7 @@ export function registerClaimPolicyBodyParser(app: { use: (...args: any[]) => un
 
 /**
  * Route-scoped 4 KB JSON reader for `POST /api/v1/policies/claims/{id}/{submit,approve,reject}`
- * (FEAT-CLP-01 D15). Register before the global JSON parser in `applyBodyParsers`.
+ * (FEAT-CLP-01 D20). Register before the global JSON parser in `applyBodyParsers`.
  */
 export function registerClaimPolicyReviewBodyParser(app: {
   use: (...args: any[]) => unknown;

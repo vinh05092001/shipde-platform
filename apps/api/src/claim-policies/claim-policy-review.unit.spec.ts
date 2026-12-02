@@ -26,7 +26,7 @@ function fieldOf(fn: () => void): { field?: string; code?: string } {
   return {};
 }
 
-test('AC-CLP-01-08 validates reject reason (NFC, untrimmed, 1-500 code points, no controls) and closed schemas', () => {
+test('AC-CLP-01-11 validates reject reason (NFC, untrimmed, 1-500 code points, no controls) and closed schemas', () => {
   const nfd = '  Ly\u0301 do tu\u031b\u0300 cho\u0302\u0301i  ';
   const parsed = rejectInput({ reason: nfd });
   assert.equal(parsed.reason, nfd.normalize('NFC'));
@@ -76,7 +76,7 @@ test('AC-CLP-01-08 validates reject reason (NFC, untrimmed, 1-500 code points, n
   assert.equal(fieldOf(() => emptyReviewInput(null)).field, 'body');
 });
 
-test('AC-CLP-01-11 effectiveRangesOverlap handles closed, boundary-touching, adjacent and open-ended ranges', () => {
+test('AC-CLP-01-14 effectiveRangesOverlap handles closed, boundary-touching, adjacent and open-ended ranges', () => {
   const r = (from: string, to: string | null) => ({ effective_from: from, effective_to: to });
   assert.equal(
     effectiveRangesOverlap(r('2026-01-01', '2026-06-30'), r('2026-07-01', '2026-12-31')),
@@ -103,7 +103,7 @@ test('AC-CLP-01-11 effectiveRangesOverlap handles closed, boundary-touching, adj
   );
 });
 
-test('AC-CLP-01-08 review body parser accepts empty or <= 4 KB JSON and rejects malformed or > 4 KB canonically', () => {
+test('AC-CLP-01-11 review body parser accepts empty or <= 4 KB JSON and rejects malformed or > 4 KB canonically', () => {
   assert.deepEqual(parseClaimPolicyReviewBody(undefined, Buffer.alloc(0)), {});
   assert.deepEqual(parseClaimPolicyReviewBody('application/json', Buffer.alloc(0)), {});
   assert.deepEqual(
@@ -156,7 +156,7 @@ test('AC-CLP-01-08 review body parser accepts empty or <= 4 KB JSON and rejects 
   assert.equal(oversized.headers['Cache-Control'], 'private, no-store');
 });
 
-test('AC-CLP-01-09..12 filter preserves review codes, adds LOGIN on SESSION_INVALID, logs class only and withholds non-UUID correlation', () => {
+test('AC-CLP-01-12..15 filter preserves review codes, adds LOGIN on SESSION_INVALID, logs class only and withholds non-UUID correlation', () => {
   const run = (exception: unknown, correlationId: string) => {
     const sent: { status?: number; headers: Record<string, string>; body?: Record<string, any> } = {
       headers: {},

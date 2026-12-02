@@ -80,7 +80,7 @@ function harness(status: string): { service: ClaimPolicyReviewService; rec: Reco
 
 const actor = { userId: reviewer, merchantId } as PolicyActor;
 
-test('AC-CLP-01-11 approval reads overlaps per statement after the shop-row lock (READ COMMITTED, lock first)', async () => {
+test('AC-CLP-01-14 approval reads overlaps per statement after the shop-row lock (READ COMMITTED, lock first)', async () => {
   const { service, rec } = harness('PENDING_REVIEW');
   await service.approve(actor, randomUUID(), randomUUID());
   // A RepeatableRead snapshot taken before the shop lock would hide a version created, submitted
@@ -94,7 +94,7 @@ test('AC-CLP-01-11 approval reads overlaps per statement after the shop-row lock
   ]);
 });
 
-test('AC-CLP-01-09..12 transition audit rows keep a UUID correlation id and drop client free text', async () => {
+test('AC-CLP-01-12..15 transition audit rows keep a UUID correlation id and drop client free text', async () => {
   const cases: Array<[string, (s: ClaimPolicyReviewService, c: string) => Promise<unknown>]> = [
     ['DRAFT', (s, c) => s.submit({ ...actor, userId: author }, randomUUID(), c)],
     ['PENDING_REVIEW', (s, c) => s.approve(actor, randomUUID(), c)],
@@ -114,7 +114,7 @@ test('AC-CLP-01-09..12 transition audit rows keep a UUID correlation id and drop
   }
 });
 
-test('AC-CLP-01-08 wire maxLength admits decomposed reasons that are <= 500 code points after NFC', () => {
+test('AC-CLP-01-11 wire maxLength admits decomposed reasons that are <= 500 code points after NFC', () => {
   const yaml = readFileSync(
     resolve(__dirname, '../../../../docs/product-spec/contracts/openapi.yaml'),
     'utf8'

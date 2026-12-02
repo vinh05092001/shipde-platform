@@ -1057,8 +1057,8 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * List branches (FEAT-ORG-02)
-     * @description Returns branches for the authenticated tenant. Filtered by user store_scopes when scoped.
+     * List branches (FEAT-ORG-02, FEAT-COM-02)
+     * @description Returns branches for the authenticated tenant, filtered by the caller's store_scopes when scoped (an entry is a branch ID or code; an empty scope returns none). FEAT-COM-02 A3a adds optional paging and sort to the existing status filter. Paging applies only when page or limit is sent; otherwise every authorized branch is returned and meta.limit is null. Rows and meta.total share the tenant, scope and filter predicate and one snapshot. Without sort the default branch comes first, then the oldest; every order ends with id ascending. Unknown, repeated or malformed parameters return 400 VALIDATION_ERROR.
      */
     get: operations['listBranches'];
     put?: never;
@@ -1351,8 +1351,8 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Run one action on many users (FEAT-COM-03 Slice A1)
-     * @description Activates or suspends up to BULK_ACTION_MAX_ITEMS users of the caller's shop (iam:manage_users). Each item is checked for tenant, store and warehouse scope and the single-user status rules, and gets its own outcome. Suspension requires confirm true and a nonblank params.reason (BR-USR-07), revokes the user's sessions and audits the reason only as [REDACTED]. Any entity_type other than users returns 400 UNSUPPORTED_BULK_ENTITY. Once bulk request handling starts (guards, validation and execution), error bodies carry meta.correlation_id equal to the X-Correlation-Id response header. Malformed JSON rejected by the body parser before routing is outside this guarantee. A repeated idempotency key with the same body returns the stored result, rechecked against the caller's current scope; with a different body it returns 409 IDEMPOTENCY_CONFLICT.
+     * Run one action on many users (FEAT-COM-03 Slices A1 and A2)
+     * @description Activates or suspends up to BULK_ACTION_MAX_ITEMS users of the caller's shop (iam:manage_users). Each item is checked for tenant, store and warehouse scope and the single-user status rules, and gets its own outcome. Suspension requires confirm true and a nonblank params.reason (BR-USR-07), revokes the user's sessions and audits the reason only as [REDACTED]. assign_scopes replaces each supplied scope list; a non-owner caller may grant only scopes it holds (per-item PRIVILEGE_ESCALATION_DENIED otherwise), and only an OWNER changes an OWNER. Any entity_type other than users returns 400 UNSUPPORTED_BULK_ENTITY. Once bulk request handling starts (guards, validation and execution), error bodies carry meta.correlation_id equal to the X-Correlation-Id response header. Malformed JSON rejected by the body parser before routing is outside this guarantee. A repeated idempotency key with the same body returns the stored result, rechecked against the caller's current scope; with a different body it returns 409 IDEMPOTENCY_CONFLICT.
      */
     post: operations['runBulkAction'];
     delete?: never;
@@ -1499,6 +1499,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/carrier-address-mappings/resolve': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Resolve canonical administrative codes to one carrier's identifiers (FEAT-ADR-02)
+     * @description Requires order:view_create in the session's shop. Reads platform reference data only; nothing is persisted and no carrier is called. The mapping version effective at `at` (default: now) is the one whose range contains it; a code missing from that version is NOT_MAPPED and is never substituted from another version, level or carrier.
+     */
+    get: operations['resolveCarrierAddressMapping'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/carrier-accounts': {
     parameters: {
       query?: never;
@@ -1546,6 +1566,23 @@ export interface paths {
      * @description Requires a shop session and iam:carrier_catalog:read. The account must belong to the session shop and lie inside the caller's carrier-account and warehouse scope; a foreign, missing or out-of-scope account returns the same 404. Unsupported evidence (partner confirmation required or unverified) is reported separately from an account that is unavailable (BR-AVL-02).
      */
     get: operations['getCarrierAccountFallback'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/carrier-isolation/circuits': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-CAR-08. Read-only circuit state of the carrier accounts in the caller's scope, with the same audience and rows as listCarrierAccounts. Each account lists only its open, half-open or busy capability circuits; an empty list means every circuit is closed and idle. State is per API process (D1). Responses are live state and never cacheable: Cache-Control is private, no-store, no ETag is sent and conditional requests are not honoured (D8). */
+    get: operations['listCarrierCircuits'];
     put?: never;
     post?: never;
     delete?: never;
@@ -1664,6 +1701,50 @@ export interface paths {
     options?: never;
     head?: never;
     patch?: never;
+    trace?: never;
+  };
+  '/shipment-drafts': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Create the shipment draft of a source order (FEAT-SHP-01)
+     * @description Requires shipment:create_update and a warehouse (and branch) grant over the order's sender warehouse; tenant-wide search does not grant a write. Content is copied from the order and any field in the body overrides it. One Idempotency-Key names one draft of this shop; repeating it with the same body returns that draft, with another body IDEMPOTENCY_CONFLICT. An order has at most one open draft. Unexpected failures return 503 SERVICE_UNAVAILABLE. Responses are not cacheable.
+     */
+    post: operations['createShipmentDraft'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/shipment-drafts/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Read one shipment draft at its current version
+     * @description Requires shipment:create_update and read scope over the source order. Foreign, missing and out-of-scope drafts return the same 404. A request body is drained unread; one over 16 KiB is 413, and a body stream that fails while being drained is 400.
+     */
+    get: operations['getShipmentDraft'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /**
+     * Save a new version of a shipment draft
+     * @description Requires shipment:create_update and write scope over the source order. `version` is the version the edit started from; when another save came first the request returns 409 VERSION_CONFLICT and nothing changes. Each save keeps earlier versions unchanged.
+     */
+    patch: operations['updateShipmentDraft'];
     trace?: never;
   };
   '/shipments': {
@@ -2719,7 +2800,14 @@ export interface components {
         /** @description Server-derived capability flag. True only when the caller holds iam:shop_config. The web UI must derive edit rights from this field, never from hardcoded role names. */
         can_edit: boolean;
       };
-      meta: components['schemas']['Meta'];
+      meta: {
+        correlation_id: string;
+        /** @description Authorized branches matching the filter, across all pages. */
+        total: number;
+        page: number;
+        /** @description Rows per page, or null when the request did not ask for paging. */
+        limit: number | null;
+      };
     };
     /** @description Supply content (UTF-8 CSV text) or file_base64. Slice A1 accepts only branches as a .csv file. */
     UploadImportInput: {
@@ -2956,6 +3044,49 @@ export interface components {
         limit: number | null;
       };
     };
+    CarrierAddressLevelMapping: {
+      canonical_code: string;
+      /** @description Null when this level has no mapping in the version. */
+      carrier_identifier: string | null;
+    };
+    CarrierAddressResolution: {
+      /**
+       * @description MAPPED only when every supplied level has an identifier.
+       * @enum {string}
+       */
+      status: 'MAPPED' | 'NOT_MAPPED';
+      /** @enum {string|null} */
+      reason: 'NO_EFFECTIVE_VERSION' | 'CODE_NOT_MAPPED' | null;
+      /**
+       * @description First supplied level without an identifier.
+       * @enum {string|null}
+       */
+      unmapped_level: 'PROVINCE' | 'DISTRICT' | 'WARD' | null;
+      carrier_code: components['schemas']['CarrierCode'];
+      /** @description Null when no version is effective. */
+      mapping_version: string | null;
+      /** Format: date-time */
+      effective_from: string | null;
+      /**
+       * Format: date-time
+       * @description Exclusive end; null when open-ended.
+       */
+      effective_to: string | null;
+      /** @description Provenance of the version. */
+      source: string | null;
+      /**
+       * Format: date-time
+       * @description Instant the version was selected for.
+       */
+      resolved_at: string;
+      province: components['schemas']['CarrierAddressLevelMapping'];
+      district: components['schemas']['CarrierAddressLevelMapping'] | null;
+      ward: components['schemas']['CarrierAddressLevelMapping'] | null;
+    };
+    CarrierAddressResolutionResponse: {
+      data: components['schemas']['CarrierAddressResolution'];
+      meta: components['schemas']['Meta'];
+    };
     CarrierCapability: {
       /** @description Upper snake case capability code, for example QUOTE, CREATE or AUTHENTICATE. */
       capability: string;
@@ -3138,6 +3269,30 @@ export interface components {
       data: components['schemas']['CarrierAccountSummary'][];
       meta: components['schemas']['Meta'];
     };
+    /** @enum {string} */
+    CarrierCircuitState: 'CLOSED' | 'OPEN' | 'HALF_OPEN';
+    CarrierCircuit: {
+      capability: string;
+      state: components['schemas']['CarrierCircuitState'];
+      consecutive_failures: number;
+      in_flight: number;
+      retry_after_seconds: number | null;
+    };
+    CarrierAccountCircuits: {
+      /** Format: uuid */
+      carrier_account_id: string;
+      carrier_code: string;
+      state: components['schemas']['CarrierCircuitState'];
+      circuits: components['schemas']['CarrierCircuit'][];
+    };
+    CarrierCircuitListResponse: {
+      data: components['schemas']['CarrierAccountCircuits'][];
+      meta: {
+        correlation_id: string;
+        page: number;
+        page_size: number;
+      };
+    };
     CarrierConnectionTestResponse: {
       data: {
         /** Format: uuid */
@@ -3266,6 +3421,91 @@ export interface components {
       height_cm: number | null;
       declared_value_vnd: number;
     };
+    /** @description Editable draft content. Dimensions are sent all three together or all null. */
+    ShipmentDraftContent: {
+      weight_gram?: number;
+      length_cm?: number | null;
+      width_cm?: number | null;
+      height_cm?: number | null;
+      declared_value_vnd?: number;
+      cod_vnd?: number;
+      /** @enum {string} */
+      fee_payer?: 'SHOP' | 'RECIPIENT' | 'OTHER';
+      note?: string | null;
+    };
+    ShipmentDraftCreateInput: components['schemas']['ShipmentDraftContent'] & {
+      /** Format: uuid */
+      source_order_id: string;
+    };
+    /** @description The version the edit started from and at least one content field (dimensions all three together). */
+    ShipmentDraftUpdateInput: components['schemas']['ShipmentDraftContent'] & {
+      /** @description The version the edit started from. */
+      version: number;
+    } & (
+        | {
+            weight_gram: number;
+          }
+        | {
+            length_cm: number | null;
+            width_cm: number | null;
+            height_cm: number | null;
+          }
+        | {
+            declared_value_vnd: number;
+          }
+        | {
+            cod_vnd: number;
+          }
+        | {
+            fee_payer: string;
+          }
+        | {
+            note: string | null;
+          }
+      );
+    /** @description 409 on create. SHIPMENT_DRAFT_EXISTS carries draft_id when the open draft is known. */
+    ShipmentDraftExistsError: components['schemas']['ErrorResponse'] & {
+      error: {
+        /** Format: uuid */
+        draft_id?: string;
+      };
+    };
+    /** @description 409 VERSION_CONFLICT on update, with the draft's current version when it was read. */
+    ShipmentDraftVersionConflictError: components['schemas']['ErrorResponse'] & {
+      error: {
+        current_version?: number;
+      };
+    };
+    ShipmentDraftEnvelope: {
+      data: components['schemas']['ShipmentDraft'];
+      meta: components['schemas']['Meta'];
+    };
+    ShipmentDraft: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      source_order_id: string;
+      /** @enum {string} */
+      status: 'DRAFT';
+      version: number;
+      weight_gram: number;
+      length_cm: number | null;
+      width_cm: number | null;
+      height_cm: number | null;
+      declared_value_vnd: number;
+      cod_vnd: number;
+      /** @enum {string} */
+      fee_payer: 'SHOP' | 'RECIPIENT' | 'OTHER';
+      note: string | null;
+      /** Format: uuid */
+      created_by: string;
+      /** Format: date-time */
+      created_at: string;
+      /** Format: uuid */
+      updated_by: string;
+      /** Format: date-time */
+      updated_at: string;
+    };
     OrderIngestionInput: {
       source_system: components['schemas']['IngestSourceSystem'];
       orders: components['schemas']['OrderIngestionRowInput'][];
@@ -3341,7 +3581,7 @@ export interface components {
       /** @enum {string} */
       entity_type: 'users';
       /** @enum {string} */
-      action: 'activate' | 'deactivate';
+      action: 'activate' | 'deactivate' | 'assign_scopes';
       /** @description User IDs; at most BULK_ACTION_MAX_ITEMS. Duplicates are merged. */
       ids: string[];
       /** @description Must be true for deactivate (CONFIRMATION_REQUIRED otherwise). */
@@ -3349,6 +3589,10 @@ export interface components {
       params?: {
         /** @description Required and nonblank for deactivate (VALIDATION_ERROR, field params.reason, code REQUIRED, otherwise). Stored in the audit only as [REDACTED]. */
         reason?: string;
+        /** @description assign_scopes only. Replaces the user's store scopes. Elements are '*' or letters, digits, '_' and '-', at most 64 characters; duplicates are merged. assign_scopes needs store_scopes, warehouse_scopes or both. */
+        store_scopes?: string[];
+        /** @description assign_scopes only. Replaces the user's warehouse scopes; same rules as store_scopes. */
+        warehouse_scopes?: string[];
       };
       idempotency_key?: string;
     };
@@ -6044,6 +6288,12 @@ export interface operations {
   listBranches: {
     parameters: {
       query?: {
+        /** @description Page number. Sending page or limit turns paging on. */
+        page?: number;
+        /** @description Rows per page when paging. */
+        limit?: number;
+        /** @description Sort field, prefixed with - for descending order. */
+        sort?: 'name' | '-name' | 'code' | '-code' | 'created_at' | '-created_at';
         status?: 'ACTIVE' | 'INACTIVE';
       };
       header?: never;
@@ -6052,7 +6302,7 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description List of branches */
+      /** @description Authorized branches, all or one page */
       200: {
         headers: {
           [name: string]: unknown;
@@ -6061,8 +6311,10 @@ export interface operations {
           'application/json': components['schemas']['ListBranchesResponse'];
         };
       };
+      400: components['responses']['Error'];
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   createBranch: {
@@ -6902,6 +7154,72 @@ export interface operations {
       403: components['responses']['Error'];
     };
   };
+  resolveCarrierAddressMapping: {
+    parameters: {
+      query: {
+        carrier_code: components['schemas']['CarrierCode'];
+        province_code: string;
+        /** @description Omit for a ward directly under the province. */
+        district_code?: string;
+        ward_code?: string;
+        /** @description RFC 3339 instant with seconds, at most millisecond precision and an explicit zone (Z or ±hh:mm); impossible calendar values such as 2026-02-30 are rejected. Defaults to the request time. */
+        at?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description MAPPED or NOT_MAPPED; a valid request that finds no mapping is not an error. Never cached: no ETag is sent and a conditional request never yields 304. */
+      200: {
+        headers: {
+          'Cache-Control'?: 'private, no-store';
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CarrierAddressResolutionResponse'];
+        };
+      };
+      /** @description VALIDATION_ERROR; fields carry REQUIRED, INVALID_TYPE, INVALID_FORMAT or UNKNOWN_FIELD (one query entry, no names). Submitted values are never echoed. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      401: components['responses']['SessionInvalid'];
+      /** @description FORBIDDEN without a shop session or without order:view_create */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      /** @description INTERNAL_ERROR on an unexpected failure, without detail */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      /** @description Retryable SERVICE_UNAVAILABLE while the permission catalog is initializing */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+    };
+  };
   listCarrierAccounts: {
     parameters: {
       query?: {
@@ -7036,6 +7354,34 @@ export interface operations {
           'application/json': components['schemas']['ErrorResponse'];
         };
       };
+    };
+  };
+  listCarrierCircuits: {
+    parameters: {
+      query?: {
+        page?: number;
+        page_size?: components['parameters']['PageSize'];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Circuit state per carrier account in scope */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CarrierCircuitListResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   previewAddressNormalization: {
@@ -7266,6 +7612,116 @@ export interface operations {
         content?: never;
       };
       409: components['responses']['Error'];
+    };
+  };
+  createShipmentDraft: {
+    parameters: {
+      query?: never;
+      header: {
+        'Idempotency-Key': components['parameters']['IdempotencyKey'];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ShipmentDraftCreateInput'];
+      };
+    };
+    responses: {
+      /** @description Draft created or replayed at its current version */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShipmentDraftEnvelope'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      /** @description IDEMPOTENCY_CONFLICT for a reused key with another body; SHIPMENT_DRAFT_EXISTS (with draft_id when known) when the order already has an open draft */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShipmentDraftExistsError'];
+        };
+      };
+      413: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getShipmentDraft: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Shipment draft */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShipmentDraftEnvelope'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      413: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  updateShipmentDraft: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ShipmentDraftUpdateInput'];
+      };
+    };
+    responses: {
+      /** @description Draft saved at the next version */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShipmentDraftEnvelope'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      /** @description VERSION_CONFLICT with current_version when the draft was saved since `version` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShipmentDraftVersionConflictError'];
+        };
+      };
+      413: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   createShipment: {

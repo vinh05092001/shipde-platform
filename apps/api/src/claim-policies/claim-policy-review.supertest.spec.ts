@@ -161,7 +161,7 @@ after(async () => {
   }
 });
 
-test('AC-CLP-01-07 author submits DRAFT and a different approver approves it with masked audit', async () => {
+test('AC-CLP-01-10 author submits DRAFT and a different approver approves it with masked audit', async () => {
   const draft = await createDraft(author.token, { carrier_code: 'GHTK', claim_category: 'FEE' });
   const sub = await act(author.token, draft.id, 'submit');
   assert.equal(sub.status, 200);
@@ -192,7 +192,7 @@ test('AC-CLP-01-07 author submits DRAFT and a different approver approves it wit
     assert.doesNotMatch(JSON.stringify(row.new_value), /0901234567|Hop dong/);
 });
 
-test('AC-CLP-01-08 reviewer rejects with reason, excludes text from audit, and rejects bad bodies', async () => {
+test('AC-CLP-01-11 reviewer rejects with reason, excludes text from audit, and rejects bad bodies', async () => {
   const p = await createPending({ carrier_code: 'JT', claim_category: 'COD' });
   for (const b of [{ reason: '   ' }, { reason: 'a'.repeat(501) }, { reason: 'a\nb' }]) {
     fail(await act(approver.token, p.id, 'reject', b), 400, 'VALIDATION_ERROR');
@@ -215,7 +215,7 @@ test('AC-CLP-01-08 reviewer rejects with reason, excludes text from audit, and r
   assert.doesNotMatch(JSON.stringify(audit.new_value), /Thieu dieu khoan|0909888777|Hop dong/);
 });
 
-test('AC-CLP-01-09 author or submitter cannot approve or reject their own policy version', async () => {
+test('AC-CLP-01-12 author or submitter cannot approve or reject their own policy version', async () => {
   const own = await createDraft(ownerA.token, { carrier_code: 'VIETTEL_POST' });
   assert.equal((await act(ownerA.token, own.id, 'submit')).status, 200);
   const handed = await createPending(
@@ -239,7 +239,7 @@ test('AC-CLP-01-09 author or submitter cannot approve or reject their own policy
   }
 });
 
-test('AC-CLP-01-10 transitions from wrong or terminal states return 409 INVALID_STATE_TRANSITION', async () => {
+test('AC-CLP-01-13 transitions from wrong or terminal states return 409 INVALID_STATE_TRANSITION', async () => {
   const d = await createDraft(author.token, { carrier_code: 'GHTK', claim_category: 'COD' });
   const r = { reason: 'Invalid' };
   fail(await act(approver.token, d.id, 'approve'), 409, 'INVALID_STATE_TRANSITION');
@@ -251,7 +251,7 @@ test('AC-CLP-01-10 transitions from wrong or terminal states return 409 INVALID_
   fail(await act(approver.token, d.id, 'reject', r), 409, 'INVALID_STATE_TRANSITION');
 });
 
-test('AC-CLP-01-11 approving overlapping effective ranges fails with 409 EFFECTIVE_RANGE_OVERLAP', async () => {
+test('AC-CLP-01-14 approving overlapping effective ranges fails with 409 EFFECTIVE_RANGE_OVERLAP', async () => {
   const ok = async (o: Record<string, unknown>) =>
     assert.equal((await act(approver.token, (await createPending(o)).id, 'approve')).status, 200);
   await ok({ effective_from: '2026-01-01', effective_to: '2026-06-30' });
@@ -264,7 +264,7 @@ test('AC-CLP-01-11 approving overlapping effective ranges fails with 409 EFFECTI
   await ok({ claim_category: 'DAMAGED', effective_from: '2026-01-01', effective_to: null });
 });
 
-test('AC-CLP-01-12 auth, grants, cross-tenant isolation and malformed ids on every review route', async () => {
+test('AC-CLP-01-15 auth, grants, cross-tenant isolation and malformed ids on every review route', async () => {
   const d = await createDraft(author.token, { carrier_code: 'JT', claim_category: 'FEE' });
   const p = await createPending({ carrier_code: 'JT', claim_category: 'LOST' });
   const r = { reason: 'No access' };
