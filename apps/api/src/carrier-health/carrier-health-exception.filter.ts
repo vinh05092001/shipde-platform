@@ -8,6 +8,15 @@ const UNAVAILABLE = {
   retryable: true,
 };
 
+/** True only for the repo's canonical body: `error` is an object with string `code` and `message`. */
+function isCanonicalPayload(payload: unknown): payload is { error: Record<string, unknown> } {
+  if (!payload || typeof payload !== 'object' || !('error' in payload)) return false;
+  const error = (payload as { error: unknown }).error;
+  if (!error || typeof error !== 'object') return false;
+  const { code, message } = error as { code?: unknown; message?: unknown };
+  return typeof code === 'string' && typeof message === 'string';
+}
+
 /**
  * Canonical error envelope for /carrier-health (FEAT-CAR-07). Catches everything: guard
  * exceptions (401/403) keep their status, and a failure outside the service (for example the
@@ -31,10 +40,11 @@ export class CarrierHealthExceptionFilter implements ExceptionFilter {
     }
     const status = exception.getStatus();
     const payload = exception.getResponse();
-    if (payload && typeof payload === 'object' && 'error' in payload) {
-      return res.status(status).json({ ...(payload as Record<string, unknown>), meta });
+    if (isCanonicalPayload(payload)) {
+      return res.status(status).json({ ...payload, meta });
     }
-    // A plain Nest HttpException (no canonical body): keep its status, never its free-text message.
+    // A plain Nest HttpException (built-ins put a string in `error`): keep a 4xx status, never its
+    // free-text message; every 5xx becomes the retryable 503.
     const error =
       status >= 500
         ? UNAVAILABLE
