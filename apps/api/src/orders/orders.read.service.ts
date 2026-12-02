@@ -5,7 +5,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
 import { isUuid } from './order-input';
-import { ORDER_VIEW, orderInScope, orderOrigin, orderScopes } from './order-scope';
+import { ORDER_VIEW, inScopeSnapshot, orderInScope, orderOrigin, orderScopes } from './order-scope';
 import { PII_UNMASK, orderView } from './order-view';
 
 @Injectable()
@@ -22,24 +22,21 @@ export class OrdersReadService {
    */
   async detail(actor: ActorContext, id: string, correlationId: string, permission = ORDER_VIEW) {
     const merchant_id = actor.merchantId;
-    const view = await this.db.extended.$transaction(
-      async (tx: Prisma.TransactionClient) => {
-        const { actorSnapshot, permSet } = await this.rbac.lockAndAuthorizeActor(tx, actor, []);
-        if (actorSnapshot.role === 'PLATFORM_ADMIN' || !permSet.has(permission))
-          throw new CanonicalApiException(403, 'FORBIDDEN', 'Bạn không có quyền xem đơn hàng');
-        const order =
-          isUuid(id) &&
-          (await tx.order.findFirst({
-            where: { id: id.toLowerCase(), merchant_id },
-            include: { items: { where: { merchant_id }, orderBy: { line_no: 'asc' } } },
-          }));
-        if (!order) return null;
-        const scopes = await orderScopes(tx, actorSnapshot, permSet);
-        if (!orderInScope(scopes, await orderOrigin(tx, merchant_id, order))) return null;
-        return orderView(order, permSet.has(PII_UNMASK));
-      },
-      { isolationLevel: 'ReadCommitted' }
-    );
+    const view = await inScopeSnapshot(this.db, async (tx: Prisma.TransactionClient) => {
+      const { actorSnapshot, permSet } = await this.rbac.lockAndAuthorizeActor(tx, actor, []);
+      if (actorSnapshot.role === 'PLATFORM_ADMIN' || !permSet.has(permission))
+        throw new CanonicalApiException(403, 'FORBIDDEN', 'Bạn không có quyền xem đơn hàng');
+      const order =
+        isUuid(id) &&
+        (await tx.order.findFirst({
+          where: { id: id.toLowerCase(), merchant_id },
+          include: { items: { where: { merchant_id }, orderBy: { line_no: 'asc' } } },
+        }));
+      if (!order) return null;
+      const scopes = await orderScopes(tx, actorSnapshot, permSet);
+      if (!orderInScope(scopes, await orderOrigin(tx, merchant_id, order))) return null;
+      return orderView(order, permSet.has(PII_UNMASK));
+    });
     if (view) return { data: view, meta: { correlation_id: correlationId } };
     // Foreign, missing and out-of-scope orders are refused alike; the denial names no foreign row.
     await this.db.auditLog.create({

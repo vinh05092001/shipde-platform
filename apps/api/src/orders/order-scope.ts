@@ -1,5 +1,8 @@
 import type { Prisma } from '@prisma/client';
+import { CanonicalApiException } from '../auth/auth.service';
 import type { ActorContext } from '../rbac/rbac.dto';
+import { isDeadlockOrSerializationError } from '../rbac/rbac.service';
+import type { PrismaService } from '../prisma/prisma.service';
 
 /** Read an order (matrix "V"). Finance roles hold only this one. */
 export const ORDER_VIEW = 'order:view';
@@ -21,6 +24,29 @@ const UUID = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/;
 const NONE: ScopeGrant = { all: false, ids: [] };
 const ALL: ScopeGrant = { all: true, ids: [] };
 const UNRESOLVED = '';
+const SNAPSHOT_ATTEMPTS = 3;
+
+/**
+ * Runs one scope decision in a single repeatable-read snapshot. Grants and the order's stored origin
+ * name shop rows by code, so both must resolve together: under read committed a rename between the two
+ * reads could map an out-of-scope order onto a granted row. The actor row lock still runs first; a
+ * concurrent change to a locked row aborts the snapshot instead of being read stale, and the whole
+ * decision is retried. After the last attempt the error reaches the filter as a retryable 500.
+ */
+export async function inScopeSnapshot<T>(
+  db: PrismaService,
+  run: (tx: Prisma.TransactionClient) => Promise<T>
+): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return (await db.extended.$transaction(run, { isolationLevel: 'RepeatableRead' })) as T;
+    } catch (err) {
+      const aborted =
+        !(err instanceof CanonicalApiException) && isDeadlockOrSerializationError(err);
+      if (!aborted || attempt >= SNAPSHOT_ATTEMPTS) throw err;
+    }
+  }
+}
 
 /**
  * FEAT-WH-01 and FEAT-RBAC-02 grants name a warehouse or branch by id or by code, and an order may
