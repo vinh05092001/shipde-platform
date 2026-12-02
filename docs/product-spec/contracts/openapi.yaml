@@ -2986,6 +2986,43 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /carrier-health:
+    get:
+      tags: [Carriers]
+      operationId: listCarrierHealth
+      description: >-
+        FEAT-CAR-07. Read-only connector health per connected carrier account, for the same audience
+        and account scope as listCarrierAccounts. Error rate and latency cover the last
+        window_minutes; last success/failure and freshness look back at most seven days. Status is
+        UNKNOWN before any call is recorded, DOWN at an error rate of at least 50 % over 5 or more
+        calls, STALE without a successful call in the last 60 minutes, DEGRADED at an error rate of
+        at least 5 % or p95 latency of at least 5000 ms over 5 or more calls, and HEALTHY otherwise.
+        No carrier is called to answer this request.
+      parameters:
+        - name: page
+          in: query
+          description: Page number, at most 100000.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100000
+            default: 1
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Connector health for carrier accounts in scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CarrierHealthListResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /notifications:
     get:
       tags: [Notifications]
@@ -5550,6 +5587,74 @@ components:
       properties:
         correlation_id:
           type: string
+    CarrierHealth:
+      type: object
+      # prettier-ignore
+      required: [carrier_account_id, carrier_code, alias, environment, status, calls, failures, error_rate, latency_p50_ms, latency_p95_ms, last_success_at, last_failure_at, data_freshness_seconds]
+      properties:
+        carrier_account_id:
+          type: string
+          format: uuid
+        carrier_code:
+          type: string
+          enum: [GHN, GHTK, VIETTEL_POST, JT]
+        alias:
+          type: string
+        environment:
+          type: string
+          enum: [sandbox, production]
+        status:
+          type: string
+          enum: [HEALTHY, DEGRADED, DOWN, STALE, UNKNOWN]
+        calls:
+          type: integer
+          minimum: 0
+          description: Recorded carrier calls in the window.
+        failures:
+          type: integer
+          minimum: 0
+          description: Calls in the window with OUTCOME_UNKNOWN or TEMPORARILY_UNAVAILABLE.
+        error_rate:
+          type: [number, 'null']
+          minimum: 0
+          maximum: 1
+          description: failures / calls, rounded to 4 decimals; null without calls in the window.
+        latency_p50_ms:
+          type: [integer, 'null']
+        latency_p95_ms:
+          type: [integer, 'null']
+        last_success_at:
+          type: [string, 'null']
+          format: date-time
+        last_failure_at:
+          type: [string, 'null']
+          format: date-time
+        data_freshness_seconds:
+          type: [integer, 'null']
+          description: Seconds since the last successful call; null when none is recorded.
+    CarrierHealthListResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/CarrierHealth'
+        meta:
+          type: object
+          required: [correlation_id, page, page_size, window_minutes, evaluated_at]
+          properties:
+            correlation_id:
+              type: string
+            page:
+              type: integer
+            page_size:
+              type: integer
+            window_minutes:
+              type: integer
+            evaluated_at:
+              type: string
+              format: date-time
     LivenessResponse:
       type: object
       required: [status, service, timestamp, correlationId]
