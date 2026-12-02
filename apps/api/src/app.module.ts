@@ -25,6 +25,7 @@ import { SearchModule } from './search/search.module';
 import { SupportModule } from './support/support.module';
 import { CarrierCatalogModule } from './carrier-catalog/carrier-catalog.module';
 import { NotificationsModule } from './notifications/notifications.module';
+import { AddressesModule } from './addresses/addresses.module';
 
 @Module({
   imports: [
@@ -43,6 +44,7 @@ import { NotificationsModule } from './notifications/notifications.module';
     CarrierCatalogModule,
     NotificationsModule,
     SupportModule,
+    AddressesModule,
   ],
   controllers: [HealthController],
   providers: [
