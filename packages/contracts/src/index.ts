@@ -914,6 +914,7 @@ export interface CreateExportJobResponse {
 
 export type ExportJobResponse = CreateExportJobResponse;
 export type FormattedAttachment = components['schemas']['FormattedAttachment'];
+export type AttachmentListResponse = components['schemas']['AttachmentListResponse'];
 
 // --- Shared Bulk Actions Framework (FEAT-COM-03) ---
 export const BulkEntityType = {

@@ -10,7 +10,7 @@ import type { ActorContext } from '../rbac/rbac.dto';
 import { CanonicalApiException } from '../auth/auth.service';
 import { APP_CONFIG } from '../config.token';
 import { type UploadAttachmentDto, sanitizeFileName, getFileExtension } from './attachments.dto';
-import { maskAttachmentAuditObject, writeUploadAudit } from './upload-audit';
+import { maskAttachmentAuditObject, writeAttachmentAudit } from './upload-audit';
 import { returnScopes, resolveReturnScope } from './return-scope';
 import { formatAttachment } from './upload-result';
 import {
@@ -139,7 +139,7 @@ export class AttachmentsService {
           },
         });
 
-        await writeUploadAudit(tx, actor, created, ipAddress, correlationId);
+        await writeAttachmentAudit(tx, actor, created, ipAddress, correlationId);
 
         const finalized = await tx.attachmentOrphanCleanup.updateMany({
           where: { id: intent.id, merchant_id: actor.merchantId, status: 'PENDING' },

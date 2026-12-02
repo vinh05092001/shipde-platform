@@ -5,6 +5,7 @@ import {
   PutObjectCommand,
   DeleteObjectCommand,
   HeadObjectCommand,
+  GetObjectCommand,
 } from '@aws-sdk/client-s3';
 import { AppConfig } from '@shipde/config';
 import { APP_CONFIG } from '../config.token';
@@ -95,6 +96,29 @@ export class StorageService implements OnModuleDestroy {
         Key: key,
       })
     );
+  }
+
+  /**
+   * Read a private object into memory, at most maxBytes. Returns null when the
+   * object is missing or larger than the caller allows; other failures throw.
+   */
+  async getObject(
+    key: string,
+    maxBytes: number,
+    bucket = this.config.S3_BUCKET
+  ): Promise<Buffer | null> {
+    let res;
+    try {
+      res = await this.getClient().send(new GetObjectCommand({ Bucket: bucket, Key: key }));
+    } catch (err: any) {
+      if (err?.name === 'NoSuchKey' || err?.$metadata?.httpStatusCode === 404) return null;
+      throw err;
+    }
+    if (!res.Body || res.ContentLength === undefined || res.ContentLength > maxBytes) {
+      (res.Body as { destroy?: () => void } | undefined)?.destroy?.();
+      return null;
+    }
+    return Buffer.from(await res.Body.transformToByteArray());
   }
 
   /**
