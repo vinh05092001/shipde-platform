@@ -442,6 +442,7 @@ export const CanonicalPermissionCode = {
   IAM_MANAGE_USERS: 'iam:manage_users',
   IAM_CONNECT_OBSERVE_TOKEN: 'iam:connect_observe_token',
   IAM_GRANT_ACTION_PERMISSION: 'iam:grant_action_permission',
+  ORDER_VIEW: 'order:view',
   ORDER_VIEW_CREATE: 'order:view_create',
   SHIPMENT_QUOTE_CARRIER: 'shipment:quote_carrier',
   SHIPMENT_CREATE_UPDATE: 'shipment:create_update',
@@ -983,6 +984,12 @@ export type ExportJobResponse = CreateExportJobResponse;
 export type FormattedAttachment = components['schemas']['FormattedAttachment'];
 export type AttachmentListResponse = components['schemas']['AttachmentListResponse'];
 
+// --- Draft recovery (FEAT-COM-08 Slice A1) ---
+export type FormDraft = components['schemas']['FormDraft'];
+export type FormDraftSave = components['schemas']['FormDraftSave'];
+export type FormDraftResponse = components['schemas']['FormDraftResponse'];
+export type FormDraftConflict = components['schemas']['FormDraftConflict'];
+
 // --- Shared Bulk Actions Framework (FEAT-COM-03) ---
 export const BulkEntityType = {
   USERS: 'users',
@@ -1141,6 +1148,8 @@ export const BranchErrorCode = {
 } as const;
 export type BranchErrorCode = (typeof BranchErrorCode)[keyof typeof BranchErrorCode];
 
+export type SourceOrderInput = components['schemas']['SourceOrderInput'];
+export type SourceOrder = components['schemas']['SourceOrder'];
 export type Branch = components['schemas']['Branch'];
 export type CreateBranchInput = components['schemas']['CreateBranchInput'];
 export type UpdateBranchInput = components['schemas']['UpdateBranchInput'];
@@ -1150,6 +1159,9 @@ export type BranchActivityItem = components['schemas']['BranchActivityItem'];
 export type BranchActivityState = components['schemas']['BranchActivityState'];
 export type BranchActivityResponse = components['schemas']['BranchActivityResponse'];
 export type DeleteBranchResponse = components['schemas']['DeleteBranchResponse'];
+export type AddressNormalizeInput = components['schemas']['AddressNormalizeInput'];
+export type AddressNormalizeResult = components['schemas']['AddressNormalizeResult'];
+export type AddressNormalizeResponse = components['schemas']['AddressNormalizeResponse'];
 
 export const BRANCH_CODE_REGEX = /^[A-Za-z0-9_-]{2,64}$/;
 export const VIETNAMESE_PHONE_REGEX = /^(0|\+84)[35789][0-9]{8}$/;
@@ -1236,6 +1248,8 @@ export type SearchErrorCode = (typeof SearchErrorCode)[keyof typeof SearchErrorC
 export type SearchResultItem = components['schemas']['SearchResultItem'];
 export type SearchResponseData = components['schemas']['SearchResponseData'];
 export type SearchResponse = components['schemas']['SearchResponse'];
+export type CarrierHealth = components['schemas']['CarrierHealth'];
+export type CarrierHealthListResponse = components['schemas']['CarrierHealthListResponse'];
 
 // --- Notification Center Contracts (FEAT-COM-09) ---
 /**

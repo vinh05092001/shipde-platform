@@ -7,8 +7,7 @@ import type { PrismaService } from '../prisma/prisma.service';
 import type { StorageService } from '../storage/storage.service';
 import { resolveAccessTokenSecret, signAccessToken } from '../auth/token.util';
 import type { AppConfig } from '@shipde/config';
-import { ATTACHMENT_UPLOAD_PATHS, uploadBodyLimit } from './attachments.dto';
-import { registerJsonUploadParser } from '../imports/import-body-parser';
+import { applyBodyParsers } from '../body-parsers';
 import { enableWebCors } from '../cors';
 
 const png = Buffer.from(
@@ -104,12 +103,10 @@ async function runFixture(databaseUrl: string, run: (fixture: Fixture) => Promis
     .useValue(config)
     .compile();
   const app = module.createNestApplication<NestExpressApplication>();
-  // Same order as main.ts: CORS first, then the parser at the default size, so a real photo
+  // Same order as main.ts: CORS first, then the production body parsers at the default size, so a real photo
   // reaches the size check and a parser rejection still carries the CORS headers.
   enableWebCors(app, defaults.FRONTEND_URL);
-  const limit = uploadBodyLimit(defaults.MAX_ATTACHMENT_SIZE_BYTES);
-  registerJsonUploadParser(app, ATTACHMENT_UPLOAD_PATHS, limit);
-  app.useBodyParser('json', { limit });
+  applyBodyParsers(app, defaults.MAX_ATTACHMENT_SIZE_BYTES);
   const db = app.select(AttachmentsModule).get(PrismaService, { strict: true });
   const storage = app.select(AttachmentsModule).get(StorageService, { strict: true });
   const merchant = randomUUID(),

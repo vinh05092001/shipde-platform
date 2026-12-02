@@ -161,7 +161,7 @@ and CSV has no Prettier parser. PR contract was intentionally not run before com
 
 ### OpenSpec wiring 2026-10-21
 
-- Trigger: `pnpm test:specs` (`bash tools/openspec-check/run.sh`), run in CI workflow `.github/workflows/current-application.yml`, job `current-application`, step `Work Item acceptance matrices (OpenSpec strict validate)`.
+- Trigger: `pnpm test:specs` (`node tools/openspec-check/run-sh.mjs`, which runs `tools/openspec-check/run.sh` with Git for Windows bash on Windows and plain `bash` elsewhere), run in CI workflow `.github/workflows/current-application.yml`, job `current-application`, step `Work Item acceptance matrices (OpenSpec strict validate)`.
 - Caller: `tools/openspec-check/run.js` renders each Work Item acceptance matrix into an
   ephemeral `openspec/specs/<id>/spec.md` in a temp directory and runs
   `openspec validate --specs --strict --json`. Nothing is committed under `openspec/`;

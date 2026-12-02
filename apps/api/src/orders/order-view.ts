@@ -1,0 +1,54 @@
+import type { Order, OrderItem } from '@prisma/client';
+import type { SourceOrder } from '@shipde/contracts';
+import { maskIdentifier } from '../invitations/invitations.service';
+import { FEE_PAYERS } from './order-input';
+
+export const PII_UNMASK = 'pii:unmask';
+
+function dimension(value: unknown): number | null {
+  return typeof value === 'number' && Number.isSafeInteger(value) ? value : null;
+}
+
+/** Response shape for GET /orders/{id} and POST /orders. Money leaves as integer VND numbers. */
+export function orderView(order: Order & { items: OrderItem[] }, unmask: boolean): SourceOrder {
+  const dims = (order.dimensions ?? {}) as Record<string, unknown>;
+  return {
+    id: order.id,
+    source_system: order.source_type.toUpperCase(),
+    source_order_code: order.order_code,
+    warehouse_id: order.warehouse_id,
+    branch_id: order.branch_id,
+    recipient: {
+      name: order.recipient_name,
+      phone: unmask ? order.recipient_phone : maskIdentifier(order.recipient_phone),
+    },
+    address: {
+      line1: unmask ? order.recipient_address : '***',
+      province: order.recipient_province,
+      district: order.recipient_district,
+      ward: order.recipient_ward,
+    },
+    items: order.items.map(({ line_no, name, sku, quantity }) => ({
+      line_no,
+      name,
+      sku,
+      quantity,
+    })),
+    parcels: [
+      {
+        sequence_no: 1,
+        weight_gram: order.declared_weight_g,
+        length_cm: dimension(dims.length),
+        width_cm: dimension(dims.width),
+        height_cm: dimension(dims.height),
+        declared_value_vnd: Number(order.item_value ?? 0),
+      },
+    ],
+    expected_cod_vnd: Number(order.cod_amount),
+    fee_payer: FEE_PAYERS.find((payer) => payer === order.fee_payer) ?? null,
+    note: order.note,
+    created_by: order.created_by,
+    created_at: order.created_at.toISOString(),
+    pii_masked: !unmask,
+  };
+}

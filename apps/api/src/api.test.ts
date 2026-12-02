@@ -11,6 +11,7 @@ import {
   assertNoSensitiveData,
   assertNoSecretValues,
   createValidTestConfig,
+  describeDatabaseTarget,
 } from '@shipde/testkit';
 import { HealthService } from './health/health.service';
 import { HealthController } from './health/health.controller';
@@ -379,7 +380,7 @@ async function runApiTests() {
         throw new Error('Database must be reachable in CI environment');
       }
       console.warn(
-        `⚠️ PostgreSQL is not reachable at ${config.DATABASE_URL}. Skipping live DB tests (run 'pnpm infra:up' to enable).`
+        `⚠️ PostgreSQL is not reachable at ${describeDatabaseTarget(config.DATABASE_URL)}. Skipping live DB tests (run 'pnpm infra:up' to enable).`
       );
       await prismaService.onModuleDestroy();
       console.log('🎉 All @shipde/api offline tests passed successfully!');
