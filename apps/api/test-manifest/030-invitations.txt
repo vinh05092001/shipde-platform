@@ -1,0 +1,4 @@
+# Invitations and the invitation migration guard
+tsx --test src/invitations/invitations.unit.spec.ts
+tsx --tsconfig tsconfig.json --test src/invitations/invitations.supertest.spec.ts
+tsx src/invitations/migration-guard.ts
