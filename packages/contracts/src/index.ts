@@ -1148,6 +1148,9 @@ export type ListBranchesResponse = components['schemas']['ListBranchesResponse']
 export type BranchActivityItem = components['schemas']['BranchActivityItem'];
 export type BranchActivityState = components['schemas']['BranchActivityState'];
 export type BranchActivityResponse = components['schemas']['BranchActivityResponse'];
+export type CarrierFallbackItem = components['schemas']['CarrierFallbackItem'];
+export type CarrierFallbackPlan = components['schemas']['CarrierFallbackPlan'];
+export type CarrierFallbackResponse = components['schemas']['CarrierFallbackResponse'];
 export type DeleteBranchResponse = components['schemas']['DeleteBranchResponse'];
 
 export const BRANCH_CODE_REGEX = /^[A-Za-z0-9_-]{2,64}$/;
