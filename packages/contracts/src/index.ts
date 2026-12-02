@@ -1163,6 +1163,8 @@ export type CreateBranchInput = components['schemas']['CreateBranchInput'];
 export type UpdateBranchInput = components['schemas']['UpdateBranchInput'];
 export type BranchResponse = components['schemas']['BranchResponse'];
 export type ListBranchesResponse = components['schemas']['ListBranchesResponse'];
+/** FEAT-COM-02 A3a shared-list parameters of GET /branches. */
+export type ListBranchesQuery = NonNullable<operations['listBranches']['parameters']['query']>;
 export type BranchActivityItem = components['schemas']['BranchActivityItem'];
 export type BranchActivityState = components['schemas']['BranchActivityState'];
 export type BranchActivityResponse = components['schemas']['BranchActivityResponse'];
