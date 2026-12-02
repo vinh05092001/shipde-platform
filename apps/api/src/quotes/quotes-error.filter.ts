@@ -1,4 +1,5 @@
 import { ArgumentsHost, Catch, ExceptionFilter, HttpException } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import type { Request, Response } from 'express';
 import { CORRELATION_ID_HEADER, formatStructuredLog, normalizeCorrelationId } from '@shipde/config';
 
@@ -50,6 +51,16 @@ function canonical(exception: HttpException) {
 
 const IDENTIFIER = /^[A-Za-z_$][\w$]{0,63}$/;
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * The correlation ID as written to logs: a client may send any text (a phone number, say), so only
+ * a UUID is logged verbatim; anything else is `withheld:<fresh UUID>`, never the value or a hash.
+ */
+export function logCorrelationId(id: unknown): string {
+  return typeof id === 'string' && UUID.test(id) ? id : `withheld:${randomUUID()}`;
+}
+
 /**
  * The class name of a thrown Error, read from its prototype so an own `constructor` property on the
  * thrown value cannot supply it; never the writable instance `name`. Non-errors log their typeof.
@@ -93,7 +104,7 @@ export class QuotesErrorFilter implements ExceptionFilter {
         level: 'error',
         service: 'api',
         message: 'live quote failed',
-        correlationId: correlation_id,
+        correlationId: logCorrelationId(correlation_id),
         metadata: { error: className(exception) },
       })
     );

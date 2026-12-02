@@ -13,7 +13,7 @@ import {
 } from './carrier-quote-client';
 import { fanOutQuotes, type FanoutLimits } from './quote-fanout';
 import { MAX_ACCOUNTS, type LiveQuoteRequest } from './quote-input';
-import { className } from './quotes-error.filter';
+import { className, logCorrelationId } from './quotes-error.filter';
 
 export const QUOTE_PERMISSION = 'shipment:quote_carrier';
 export const FANOUT_LIMITS = Symbol('FANOUT_LIMITS');
@@ -130,7 +130,7 @@ export class LiveQuotesService {
             level: 'error',
             service: 'api',
             message: 'live quote eligibility read failed',
-            correlationId,
+            correlationId: logCorrelationId(correlationId),
             metadata: { error: className(err) },
           })
         );
