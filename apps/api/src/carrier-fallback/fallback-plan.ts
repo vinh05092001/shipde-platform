@@ -54,13 +54,20 @@ export interface FallbackAccount {
   permission_profile: string | null;
 }
 
+/** Permission profiles CAR-02 grants; a missing or unknown profile proves nothing (D4). */
+const PROFILES = new Set(['ACTION', 'OBSERVE']);
+
 /**
  * State machine ST-CARRIER-ACCOUNT. Only ACTIVE can call the carrier; DEGRADED is a temporary
- * outage (BR-AVL-02); TESTING and DRAFT are unverified. Legacy lowercase or unknown statuses and
- * rows without an environment cannot prove verification (CAR-02 D10), so they fail closed.
+ * outage (BR-AVL-02); TESTING and DRAFT are unverified. Legacy lowercase or unknown statuses,
+ * rows without an environment (CAR-02 D10) and rows without a known permission profile cannot
+ * prove verification, so they fail closed for every capability, observe ones included.
  */
 function accountReason(account: FallbackAccount): Reason {
   if (account.environment === null) return 'ACCOUNT_NOT_VERIFIED';
+  if (account.permission_profile === null || !PROFILES.has(account.permission_profile)) {
+    return 'ACCOUNT_NOT_VERIFIED';
+  }
   switch (account.status) {
     case 'ACTIVE':
       return null;

@@ -2612,6 +2612,11 @@ paths:
               example:
                 error: { code: INTERNAL_ERROR, message: 'Đã có lỗi hệ thống, vui lòng thử lại sau', retryable: true }
                 meta: { correlation_id: read-request-123 }
+        '503':
+          description: Permissions are still initializing. SERVICE_UNAVAILABLE, retryable.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
   /orders:
     get:
       tags: [Orders]

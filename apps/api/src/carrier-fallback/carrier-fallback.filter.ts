@@ -7,6 +7,7 @@ const CODES: Record<number, string> = {
   401: 'UNAUTHENTICATED',
   403: 'FORBIDDEN',
   404: 'RESOURCE_NOT_FOUND',
+  503: 'SERVICE_UNAVAILABLE',
 };
 
 interface CanonicalError {
@@ -19,8 +20,10 @@ function canonicalError(payload: unknown): CanonicalError | null {
   if (!payload || typeof payload !== 'object' || !('error' in payload)) return null;
   const error = (payload as { error: unknown }).error;
   if (!error || typeof error !== 'object') return null;
-  const { code, message } = error as Record<string, unknown>;
-  return typeof code === 'string' && typeof message === 'string' ? (error as CanonicalError) : null;
+  const { code, message, retryable } = error as Record<string, unknown>;
+  const valid =
+    typeof code === 'string' && typeof message === 'string' && typeof retryable === 'boolean';
+  return valid ? (error as CanonicalError) : null;
 }
 
 /**
@@ -44,7 +47,9 @@ export class CarrierFallbackExceptionFilter implements ExceptionFilter {
     res.setHeader('Cache-Control', 'private, no-store');
     const meta = { correlation_id };
     if (!(exception instanceof HttpException)) {
-      const name = exception instanceof Error ? exception.name : typeof exception;
+      // The class name, not the writable `name` property, which a dependency may fill (D6).
+      const name =
+        exception instanceof Error ? exception.constructor.name || 'Error' : typeof exception;
       this.logger.error(`Unhandled ${name} correlation_id=${correlation_id}`);
       const message = 'Đã có lỗi hệ thống, vui lòng thử lại sau';
       return res

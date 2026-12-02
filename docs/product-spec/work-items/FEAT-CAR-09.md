@@ -48,10 +48,10 @@ Each decision was taken by the author (Claude) under the Operator's standing aut
 
 1. **D1 — Audience.** Use `iam:carrier_catalog:read`, held by Owner, Ops/CSKH and Finance, the people who act on carriers or settle with them. CAR-02's connect permission is too narrow: Ops would never see the fallback. Rows are further limited by the same carrier-account and warehouse scope filter CAR-02 uses (`accountScope`, imported, not modified). Platform admins are denied.
 2. **D2 — Evidence source and qualified cells.** Pin the matrix of `CARRIER-CAPABILITY-MATRIX.md` (2026-08-24) as data in one file, returned with `evidence_date`. A qualified cell takes its weakest part: GHN claim "O ticket surface; business fit P" is P, GHTK "P/response-dependent" and "Account/flow dependent P" are P, GHTK "O/partial" and "O/solution/fee response" are O, J&T "Public web only; partner API P" is P. An unknown carrier code is U throughout. CAR-06 replaces this source per account and environment when it merges.
-3. **D3 — Route, isolation and errors.** `GET /api/v1/carrier-accounts/{id}/fallback`, served by a separate `carrier-fallback` module so CAR-02's folder stays untouched. Scopes and the account row are read in one RepeatableRead snapshot, with `merchant_id` from the session in the same `where` as the ID. A foreign, missing or out-of-scope account returns the same 404 RESOURCE_NOT_FOUND. A malformed ID is 400 VALIDATION_ERROR. The read writes nothing, so no audit row.
-4. **D4 — Decision order.** For each capability: evidence P or U → `UNSUPPORTED` with that evidence as reason. Otherwise the account decides: no environment, DRAFT, TESTING, legacy or unknown status → `ACCOUNT_NOT_VERIFIED`; DEGRADED → `TEMPORARILY_UNAVAILABLE`; EXPIRED, REVOKED, INVALID → `ACCOUNT_INACTIVE`; an action capability on a non-ACTION profile → `OBSERVE_ONLY`; all yield `UNAVAILABLE`. Only an ACTIVE, verified account gets `API_READY`. Unknown values fail closed. Label is treated as an action capability until CAR-03 says otherwise.
+3. **D3 — Route, isolation and errors.** `GET /api/v1/carrier-accounts/{id}/fallback`, served by a separate `carrier-fallback` module so CAR-02's folder stays untouched. The permission, scopes and account row are read in one RepeatableRead snapshot: `lockAndAuthorizeActor` re-checks `iam:carrier_catalog:read` under the locked actor row before the scope read, so a concurrent role or scope change cannot pair an old permission with a new scope, with `merchant_id` from the session in the same `where` as the ID. A foreign, missing or out-of-scope account returns the same 404 RESOURCE_NOT_FOUND. A malformed ID is 400 VALIDATION_ERROR. The read writes nothing, so no audit row.
+4. **D4 — Decision order.** For each capability: evidence P or U → `UNSUPPORTED` with that evidence as reason. Otherwise the account decides: no environment, a missing or unknown permission profile, DRAFT, TESTING, legacy or unknown status → `ACCOUNT_NOT_VERIFIED`; DEGRADED → `TEMPORARILY_UNAVAILABLE`; EXPIRED, REVOKED, INVALID → `ACCOUNT_INACTIVE`; an action capability on a non-ACTION profile → `OBSERVE_ONLY`; all yield `UNAVAILABLE`. Only an ACTIVE, verified account gets `API_READY`. Unknown values fail closed. Label is treated as an action capability until CAR-03 says otherwise.
 5. **D5 — Channel.** `API` only when `API_READY`. Settlement falls back to `FILE` (matrix "file fallback"), every other capability to `MANUAL` (carrier portal). Checklist content belongs to B.
-6. **D6 — Error envelope.** The module's `@Catch()` filter returns `{ error, meta.correlation_id }` for every error, guard failures included, and sets the header when it has to generate the correlation. A non-HTTP exception becomes 500 INTERNAL_ERROR with a fixed message; only the exception class name and correlation are logged. Responses are `Cache-Control: private, no-store`.
+6. **D6 — Error envelope.** The module's `@Catch()` filter returns `{ error, meta.correlation_id }` for every error, guard failures included, and sets the header when it has to generate the correlation. A non-HTTP exception becomes 500 INTERNAL_ERROR with a fixed message; only the exception class name (`constructor.name`, never the writable `name` property) and correlation are logged. An `HttpException` body passes through only with string `code`, string `message` and boolean `retryable`; anything else is mapped by status (503 → SERVICE_UNAVAILABLE, other 5xx → INTERNAL_ERROR, unmapped 4xx → HTTP_ERROR). The OpenAPI operation declares the reachable 503 of the RBAC seed guard. Responses are `Cache-Control: private, no-store`.
 7. **D7 — Size and slices.** A1 is about 280 production lines plus contract types. B is a separate review unit.
 
 ## Author boundary and scope
@@ -73,11 +73,11 @@ New read `GET /api/v1/carrier-accounts/{id}/fallback` returning `CarrierFallback
 
 ## WHERE (key files)
 
-- `apps/api/src/carrier-fallback/fallback-plan.ts:36` — pinned matrix; `fallback-plan.ts:86` the per-capability decision.
-- `apps/api/src/carrier-fallback/carrier-fallback.service.ts:37` — tenant and scope-qualified account read.
-- `apps/api/src/carrier-fallback/carrier-fallback.controller.ts:24` — guarded route.
-- `apps/api/src/carrier-fallback/carrier-fallback.filter.ts:31` — catch-all canonical error filter.
-- `docs/product-spec/contracts/openapi.yaml:2576` — `getCarrierAccountFallback`; `openapi.yaml:4003` the `CarrierFallback*` schemas.
+- `apps/api/src/carrier-fallback/fallback-plan.ts:36` — pinned matrix; `fallback-plan.ts:93` the per-capability decision.
+- `apps/api/src/carrier-fallback/carrier-fallback.service.ts:50` — tenant and scope-qualified account read.
+- `apps/api/src/carrier-fallback/carrier-fallback.controller.ts:21` — guarded route.
+- `apps/api/src/carrier-fallback/carrier-fallback.filter.ts:35` — catch-all canonical error filter.
+- `docs/product-spec/contracts/openapi.yaml:2576` — `getCarrierAccountFallback`; `openapi.yaml:4008` the `CarrierFallback*` schemas.
 
 ## Acceptance matrix
 

@@ -62,7 +62,8 @@ test('AC-CAR-09-02 only an active, verified account with the needed profile uses
     [{ status: 'REVOKED' }, 'ACCOUNT_INACTIVE'],
     [{ status: 'INVALID' }, 'ACCOUNT_INACTIVE'],
     [{ permission_profile: 'OBSERVE' }, 'OBSERVE_ONLY'],
-    [{ permission_profile: null }, 'OBSERVE_ONLY'],
+    [{ permission_profile: null }, 'ACCOUNT_NOT_VERIFIED'],
+    [{ permission_profile: 'ADMIN' }, 'ACCOUNT_NOT_VERIFIED'],
   ];
   for (const [change, reason] of cases) {
     assert.deepEqual(
@@ -76,6 +77,8 @@ test('AC-CAR-09-02 only an active, verified account with the needed profile uses
     pick({ ...active, permission_profile: 'OBSERVE' }, 'TRACKING_POLLING').channel,
     'API'
   );
+  // A missing profile fails closed even for observe capabilities (D4).
+  assert.equal(pick({ ...active, permission_profile: null }, 'TRACKING_POLLING').channel, 'MANUAL');
 });
 
 function run(exception: unknown, correlationId?: string) {

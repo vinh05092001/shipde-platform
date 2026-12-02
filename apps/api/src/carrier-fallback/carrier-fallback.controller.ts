@@ -7,10 +7,7 @@ import { PermissionsGuard, RbacSeedGuard, RequirePermissions } from '../rbac/rba
 import type { ActorContext } from '../rbac/rbac.dto';
 import { SessionGuard } from '../session/session.guard';
 import { CarrierFallbackExceptionFilter } from './carrier-fallback.filter';
-import { CarrierFallbackService } from './carrier-fallback.service';
-
-/** D1: the audience that may read carrier evidence, held by Owner, Ops/CSKH and Finance. */
-export const FALLBACK_PERMISSION = 'iam:carrier_catalog:read';
+import { CarrierFallbackService, FALLBACK_PERMISSION } from './carrier-fallback.service';
 
 type ShopRequest = Request & { correlationId?: string; actorContext?: ActorContext };
 

@@ -6,7 +6,11 @@ import { uuid } from '../carrier-accounts/carrier-account-input';
 import { accountScope } from '../carrier-accounts/carrier-account-scope';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
+import { RbacService } from '../rbac/rbac.service';
 import { fallbackPlan, MATRIX_EVIDENCE_DATE } from './fallback-plan';
+
+/** D1: the audience that may read carrier evidence, held by Owner, Ops/CSKH and Finance. */
+export const FALLBACK_PERMISSION = 'iam:carrier_catalog:read';
 
 function notFound(): never {
   throw new CanonicalApiException(404, 'RESOURCE_NOT_FOUND', 'Không tìm thấy tài khoản hãng');
@@ -15,16 +19,25 @@ function notFound(): never {
 /** FEAT-CAR-09 A1: the explicit API-or-fallback plan of one carrier account in the caller's scope. */
 @Injectable()
 export class CarrierFallbackService {
-  constructor(@Inject(PrismaService) private readonly db: PrismaService) {}
+  constructor(
+    @Inject(PrismaService) private readonly db: PrismaService,
+    @Inject(RbacService) private readonly rbac: RbacService
+  ) {}
 
   async plan(actor: ActorContext, accountId: string): Promise<CarrierFallbackPlan> {
     if (!uuid.test(accountId)) {
       throw new CanonicalApiException(400, 'VALIDATION_ERROR', 'Mã tài khoản hãng không hợp lệ');
     }
-    // One snapshot for the caller's scopes and the account row (D3).
-    const account = await this.db.$transaction((tx) => this.findInScope(tx, actor, accountId), {
-      isolationLevel: 'RepeatableRead',
-    });
+    // One snapshot for the permission, the caller's scopes and the account row (D3): the guard's
+    // check is repeated under the locked actor row so a concurrent role or scope change cannot
+    // pair a permission from before it with a scope from after it.
+    const account = await this.db.$transaction(
+      async (tx) => {
+        await this.rbac.lockAndAuthorizeActor(tx, actor, [FALLBACK_PERMISSION]);
+        return this.findInScope(tx, actor, accountId);
+      },
+      { isolationLevel: 'RepeatableRead' }
+    );
     return {
       account_id: account.id,
       carrier_code: account.carrier_code,
