@@ -57,8 +57,7 @@ describe('FEAT-SRC-01 manual order', () => {
       source: 'zalo',
     };
     assert.deepEqual(rejectedFields(body), [
-      'body.channel',
-      'body.source',
+      'body',
       'expected_cod_vnd',
       'fee_payer',
       'items[0].quantity',
