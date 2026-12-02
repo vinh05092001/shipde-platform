@@ -2695,6 +2695,14 @@ paths:
     post:
       tags: [Orders]
       operationId: createOrder
+      summary: Create a manual source order for the authenticated shop (FEAT-SRC-01)
+      description: >-
+        Requires order:view_create and a warehouse (and optional branch) grant over the sender
+        warehouse; tenant-wide search does not grant a write. The address is stored as entered.
+        Any unexpected failure returns 500 INTERNAL_ERROR with meta.correlation_id. An oversized body
+        returns 413 PAYLOAD_TOO_LARGE and an unsupported charset 415 UNSUPPORTED_MEDIA_TYPE, both in the
+        same envelope. One Idempotency-Key names one order of this shop; repeating it
+        with the same body returns that order, with another body IDEMPOTENCY_CONFLICT.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -2705,8 +2713,48 @@ paths:
               $ref: '#/components/schemas/SourceOrderInput'
       responses:
         '201':
-          description: Source order created
+          description: Source order created or replayed
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SourceOrderEnvelope' }
         '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '409':
+          description: IDEMPOTENCY_CONFLICT for a reused key with another body; DUPLICATE_ORDER_CODE for a taken source_order_code
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '413':
+          $ref: '#/components/responses/Error'
+        '415':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+  /orders/{id}:
+    get:
+      tags: [Orders]
+      operationId: getOrder
+      summary: Read one source order of the authenticated shop within the reader's scope
+      description: Requires order:view. Phone and address line are masked unless the reader holds pii:unmask. Foreign, missing and out-of-scope orders return the same 404.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Source order
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SourceOrderEnvelope' }
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
           $ref: '#/components/responses/Error'
   /orders/{id}/shipping-options:
     post:
@@ -5092,14 +5140,144 @@ components:
           $ref: '#/components/schemas/Meta'
     SourceOrderInput:
       type: object
+      additionalProperties: false
       # prettier-ignore
-      required: [source_order_code, warehouse_id, recipient, address, parcels, expected_cod_vnd, fee_payer]
+      required: [source_order_code, warehouse_id, recipient, address, items, parcels, expected_cod_vnd, fee_payer]
       properties:
         source_order_code:
           type: string
+          maxLength: 64
+          pattern: '^[A-Za-z0-9][A-Za-z0-9._/-]*$'
+          description: Unique within the shop across all sources.
         warehouse_id:
           type: string
           format: uuid
+          description: Active sender warehouse of the shop.
+        branch_id:
+          type: [string, 'null']
+          format: uuid
+        recipient:
+          type: object
+          additionalProperties: false
+          required: [name, phone]
+          properties:
+            name:
+              type: string
+              maxLength: 255
+            phone:
+              type: string
+              description: Vietnamese number with a 0 or +84 prefix. Spaces, dots and dashes are removed.
+        address:
+          type: object
+          additionalProperties: false
+          required: [line1, province, district, ward]
+          description: Stored as entered. Canonical matching is a later slice.
+          properties:
+            line1:
+              type: string
+              maxLength: 500
+            province:
+              type: string
+              maxLength: 128
+            district:
+              type: string
+              maxLength: 128
+            ward:
+              type: string
+              maxLength: 128
+        items:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/SourceOrderItemInput'
+        expected_cod_vnd:
+          type: integer
+          minimum: 0
+        fee_payer:
+          $ref: '#/components/schemas/FeePayer'
+        parcels:
+          type: array
+          minItems: 1
+          maxItems: 1
+          description: FEAT-SRC-01 Slice A1 accepts exactly one parcel.
+          items:
+            $ref: '#/components/schemas/ParcelInput'
+        note:
+          type: [string, 'null']
+          maxLength: 500
+    FeePayer:
+      type: string
+      enum: [SHOP, RECIPIENT, OTHER]
+    SourceOrderItemInput:
+      type: object
+      additionalProperties: false
+      required: [name, quantity]
+      properties:
+        name:
+          type: string
+          maxLength: 255
+        sku:
+          type: [string, 'null']
+          maxLength: 64
+        quantity:
+          type: integer
+          minimum: 1
+          maximum: 9999
+    ParcelInput:
+      type: object
+      additionalProperties: false
+      required: [weight_gram, declared_value_vnd]
+      description: Give all three dimensions or none.
+      properties:
+        weight_gram:
+          type: integer
+          minimum: 1
+          maximum: 1000000
+        length_cm:
+          type: integer
+          minimum: 1
+          maximum: 1000
+        width_cm:
+          type: integer
+          minimum: 1
+          maximum: 1000
+        height_cm:
+          type: integer
+          minimum: 1
+          maximum: 1000
+        declared_value_vnd:
+          type: integer
+          minimum: 0
+    SourceOrderEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/SourceOrder'
+        meta:
+          type: object
+          required: [correlation_id]
+          properties:
+            correlation_id:
+              type: string
+    SourceOrder:
+      type: object
+      # prettier-ignore
+      required: [id, source_system, source_order_code, warehouse_id, branch_id, recipient, address, items, parcels, expected_cod_vnd, fee_payer, note, created_by, created_at, pii_masked]
+      properties:
+        id:
+          type: string
+          format: uuid
+        source_system:
+          type: string
+          description: MANUAL for orders created here. Imported orders keep their source.
+        source_order_code:
+          type: string
+        warehouse_id:
+          type: [string, 'null']
+        branch_id:
+          type: [string, 'null']
         recipient:
           type: object
           required: [name, phone]
@@ -5108,48 +5286,71 @@ components:
               type: string
             phone:
               type: string
+              description: Masked unless the reader holds pii:unmask.
         address:
           type: object
           required: [line1, province, district, ward]
           properties:
             line1:
               type: string
+              description: Three asterisks unless the reader holds pii:unmask.
             province:
               type: string
             district:
-              type: string
+              type: [string, 'null']
             ward:
-              type: string
-        expected_cod_vnd:
-          type: integer
-          minimum: 0
-        fee_payer:
-          type: string
-          enum: [SHOP, RECIPIENT, OTHER]
+              type: [string, 'null']
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/SourceOrderItem'
         parcels:
           type: array
-          minItems: 1
           items:
-            $ref: '#/components/schemas/ParcelInput'
-    ParcelInput:
+            $ref: '#/components/schemas/SourceOrderParcel'
+        expected_cod_vnd:
+          type: integer
+        fee_payer:
+          type: [string, 'null']
+          enum: [SHOP, RECIPIENT, OTHER, null]
+        note:
+          type: [string, 'null']
+        created_by:
+          type: [string, 'null']
+        created_at:
+          type: string
+          format: date-time
+        pii_masked:
+          type: boolean
+    SourceOrderItem:
       type: object
-      required: [weight_gram, declared_value_vnd]
+      required: [line_no, name, sku, quantity]
       properties:
+        line_no:
+          type: integer
+        name:
+          type: string
+        sku:
+          type: [string, 'null']
+        quantity:
+          type: integer
+    SourceOrderParcel:
+      type: object
+      # prettier-ignore
+      required: [sequence_no, weight_gram, length_cm, width_cm, height_cm, declared_value_vnd]
+      properties:
+        sequence_no:
+          type: integer
         weight_gram:
           type: integer
-          minimum: 1
         length_cm:
-          type: integer
-          minimum: 1
+          type: [integer, 'null']
         width_cm:
-          type: integer
-          minimum: 1
+          type: [integer, 'null']
         height_cm:
-          type: integer
-          minimum: 1
+          type: [integer, 'null']
         declared_value_vnd:
           type: integer
-          minimum: 0
     AuditPeriodInput:
       type: object
       required: [carrier_account_id, period_start, period_end]
