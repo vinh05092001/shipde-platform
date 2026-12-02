@@ -2439,6 +2439,46 @@ paths:
           $ref: '#/components/responses/Error'
         '403':
           $ref: '#/components/responses/Error'
+  /carrier-capabilities:
+    get:
+      tags: [Carriers]
+      operationId: listCarrierCapabilities
+      description: >-
+        FEAT-CAR-06. Effective capabilities per connected carrier account, for the same audience and
+        account scope as listCarrierAccounts. Evidence recorded for the account in its own environment
+        wins; otherwise the catalog default from the carrier capability matrix applies with source
+        CATALOG_DEFAULT and observed_at null. AUTHENTICATE and SHOP_ACCESS appear only once recorded.
+        verified_for_account is true only for recorded SUPPORTED evidence at VERIFIED_OFFICIAL or
+        VERIFIED_PARTNER from an account-observed source (CONNECTION_TEST, CARRIER_CALL or
+        PARTNER_CONFIRMATION); public documentation never verifies an account. No carrier is called
+        to answer this request.
+      parameters:
+        - name: page
+          in: query
+          description: Page number, at most 100000.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100000
+            default: 1
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Effective capabilities for carrier accounts in scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CarrierCapabilityListResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /carrier-catalog/carriers:
     get:
       tags: [Carrier Catalog]
@@ -5122,6 +5162,70 @@ components:
               minimum: 1
               maximum: 100
               description: Rows per page, or null when the request did not ask for paging.
+    CarrierCapability:
+      type: object
+      # prettier-ignore
+      required: [capability, support, evidence_level, source, source_ref, observed_at, verified_for_account]
+      properties:
+        capability:
+          type: string
+          description: Upper snake case capability code, for example QUOTE, CREATE or AUTHENTICATE.
+        support:
+          type: string
+          enum: [SUPPORTED, UNSUPPORTED, PARTNER_CONFIRMATION_REQUIRED, TEMPORARILY_UNAVAILABLE]
+        evidence_level:
+          type: string
+          enum: [VERIFIED_OFFICIAL, VERIFIED_PARTNER, COMMUNITY_INDICATION, UNVERIFIED]
+        source:
+          type: string
+          # prettier-ignore
+          enum: [CATALOG_DEFAULT, CONNECTION_TEST, CARRIER_CALL, PARTNER_CONFIRMATION, OFFICIAL_DOCUMENTATION]
+        source_ref:
+          type: [string, 'null']
+          description: Non-secret command id or document URL without query, fragment or userinfo.
+        observed_at:
+          type: [string, 'null']
+          format: date-time
+          description: When the account evidence was observed; null for a catalog default.
+        verified_for_account:
+          type: boolean
+    CarrierAccountCapabilities:
+      type: object
+      required: [carrier_account_id, carrier_code, alias, environment, capabilities]
+      properties:
+        carrier_account_id:
+          type: string
+          format: uuid
+        carrier_code:
+          type: string
+          enum: [GHN, GHTK, VIETTEL_POST, JT]
+        alias:
+          type: string
+        environment:
+          type: string
+          enum: [sandbox, production]
+        capabilities:
+          type: array
+          items:
+            $ref: '#/components/schemas/CarrierCapability'
+    CarrierCapabilityListResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/CarrierAccountCapabilities'
+        meta:
+          type: object
+          required: [correlation_id, page, page_size]
+          properties:
+            correlation_id:
+              type: string
+            page:
+              type: integer
+            page_size:
+              type: integer
     CarrierCode:
       type: string
       enum: [GHN, GHTK, VIETTEL_POST, JT]
