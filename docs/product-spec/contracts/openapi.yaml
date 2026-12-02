@@ -230,7 +230,7 @@ paths:
       tags: [Drafts]
       operationId: saveFormDraft
       summary: Save the caller's draft of a form
-      description: Send version null when no unexpired draft exists, otherwise the version last read. Each save extends expiry to 7 days.
+      description: Send version null when no unexpired draft exists, otherwise the version last read. Each save sets expiry to FORM_DRAFT_TTL_DAYS days after that save (server configuration, 1-90, default 7); read expires_at for the actual expiry.
       requestBody:
         required: true
         content:
