@@ -7,7 +7,7 @@ export interface ReferenceSet {
   units: readonly ReferenceUnit[];
 }
 
-/** Used only until the first dataset import activates a version (decision D8). */
+/** Used only until the first dataset import activates a version (decision D11). */
 export const SEED_REFERENCE: ReferenceSet = { version: REFERENCE_VERSION, units: REFERENCE_UNITS };
 
 /**

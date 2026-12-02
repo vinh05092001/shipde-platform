@@ -757,6 +757,7 @@ model CarrierAccount {
   warehouse_id         String?    @db.Uuid
   warehouse            Warehouse? @relation(fields: [warehouse_id, merchant_id], references: [id, merchant_id], onDelete: NoAction)
   credential_versions  CarrierCredentialVersion[]
+  capability_evidence  CarrierCapabilityEvidence[]
 
   @@unique([merchant_id, id])
   @@unique([merchant_id, label])
@@ -1571,4 +1572,28 @@ model AddressReferenceUnit {
 
   @@id([version_id, code])
   @@map("address_reference_units")
+}
+
+// ============================================================================
+// 10. Carrier Capability Registry (FEAT-CAR-06)
+// ============================================================================
+
+// Current capability evidence per account, environment and capability (D1). No payloads.
+model CarrierCapabilityEvidence {
+  id             String   @id @db.Uuid
+  merchant_id    String   @db.Uuid
+  account_id     String   @db.Uuid
+  environment    String   @db.VarChar(16)
+  capability     String   @db.VarChar(32)
+  support        String   @db.VarChar(32)
+  evidence_level String   @db.VarChar(24)
+  source         String   @db.VarChar(32)
+  source_ref     String?  @db.VarChar(200)
+  observed_at    DateTime @db.Timestamptz
+  recorded_at    DateTime @default(now()) @db.Timestamptz
+
+  account CarrierAccount @relation(fields: [merchant_id, account_id], references: [merchant_id, id], onDelete: Cascade)
+
+  @@unique([merchant_id, account_id, environment, capability])
+  @@map("carrier_capability_evidence")
 }
