@@ -73,29 +73,34 @@ export class CarrierWebhooksService {
     const where = {
       carrier_account_id_dedupe_key: { carrier_account_id: account.id, dedupe_key },
     };
-    const prior = await this.prisma.carrierWebhookEvent.findUnique({ where, select: SELECT });
+    const find = () => this.prisma.carrierWebhookEvent.findUnique({ where, select: SELECT });
+    const prior = await find();
     if (prior) return this.duplicate(prior, body_sha256);
-    try {
-      const row = await this.prisma.carrierWebhookEvent.create({
-        data: {
-          merchant_id: account.merchant_id,
-          carrier_account_id: account.id,
-          dedupe_key,
-          provider_event_id: delivery.eventId,
-          body_sha256,
-          raw_body: new Uint8Array(raw),
-          signed_at: delivery.signedAt,
-        },
-        select: SELECT,
-      });
-      return receipt(row, 'ACCEPTED');
-    } catch (err) {
-      if (!isUniqueViolation(err)) throw err;
-      // A concurrent delivery stored the same key first: read it once, then answer.
-      const winner = await this.prisma.carrierWebhookEvent.findUnique({ where, select: SELECT });
-      if (winner) return this.duplicate(winner, body_sha256);
-      throw conflict();
+    // A delivery that loses the unique key to a concurrent one re-reads the winner. If the winner
+    // vanished (account deleted in between) it inserts once more; it never reports a conflict
+    // without a stored event to compare with (D5).
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        const row = await this.prisma.carrierWebhookEvent.create({
+          data: {
+            merchant_id: account.merchant_id,
+            carrier_account_id: account.id,
+            dedupe_key,
+            provider_event_id: delivery.eventId,
+            body_sha256,
+            raw_body: new Uint8Array(raw),
+            signed_at: delivery.signedAt,
+          },
+          select: SELECT,
+        });
+        return receipt(row, 'ACCEPTED');
+      } catch (err) {
+        if (!isUniqueViolation(err)) throw err;
+        const winner = await find();
+        if (winner) return this.duplicate(winner, body_sha256);
+      }
     }
+    throw unavailable();
   }
 
   /** Same key and same bytes is a redelivery; same event id with other bytes conflicts (D5). */
@@ -115,5 +120,15 @@ function conflict(): CanonicalApiException {
     'IDEMPOTENCY_CONFLICT',
     'Mã sự kiện webhook đã được dùng cho nội dung khác',
     false
+  );
+}
+
+/** Retryable: the carrier redelivers and the next attempt finds a settled ledger. */
+function unavailable(): CanonicalApiException {
+  return new CanonicalApiException(
+    503,
+    'SERVICE_UNAVAILABLE',
+    'Chưa thể nhận webhook lúc này',
+    true
   );
 }

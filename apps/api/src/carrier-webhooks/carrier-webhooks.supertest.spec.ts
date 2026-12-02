@@ -2,32 +2,34 @@ import 'reflect-metadata';
 import { strict as assert } from 'node:assert';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
-import { gzipSync } from 'node:zlib';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
-import { CarrierVault } from '../carrier-accounts/carrier-vault';
-import { EVENT_ID_HEADER, SIGNATURE_HEADER, TIMESTAMP_HEADER, sign } from './webhook-signature';
 
+// Captured before any import that can load the Prisma client (whose loader may read a repo
+// .env): only an injected DATABASE_URL counts. Every project module is imported dynamically below.
+const INJECTED_DATABASE_URL = process.env.DATABASE_URL;
 const route = '/api/v1/carrier-webhooks';
-const vault = new CarrierVault(randomBytes(32));
 const INVALID = 'WEBHOOK_SIGNATURE_INVALID';
 
 test('FEAT-TRK-01 carrier webhook ingestion over HTTP + PostgreSQL', async (t) => {
-  // DATABASE_URL first; the CI runner's own database only when GITHUB_ACTIONS is 'true'
-  // (CI copies .env.example and does not export DATABASE_URL). Never on CI=1 alone; else fail fast.
+  // The injected DATABASE_URL first; the CI runner's own database only when GITHUB_ACTIONS is
+  // 'true' (CI copies .env.example and does not export DATABASE_URL). Never on CI=1; else fail.
   const url =
-    process.env.DATABASE_URL?.trim() ||
+    INJECTED_DATABASE_URL?.trim() ||
     (process.env.GITHUB_ACTIONS === 'true'
       ? 'postgresql://postgres:postgres@localhost:5433/shipde_dev?schema=public'
       : undefined);
   assert.ok(url && URL.canParse(url), '[FAIL_CLOSED] Inject DATABASE_URL for a test database');
-  const inherited = process.env.DATABASE_URL;
   process.env.DATABASE_URL = url;
   t.after(() => {
-    if (inherited === undefined) delete process.env.DATABASE_URL;
-    else process.env.DATABASE_URL = inherited;
+    if (INJECTED_DATABASE_URL === undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = INJECTED_DATABASE_URL;
   });
 
+  const { CarrierVault } = await import('../carrier-accounts/carrier-vault');
+  const { EVENT_ID_HEADER, SIGNATURE_HEADER, TIMESTAMP_HEADER, sign } =
+    await import('./webhook-signature');
+  const vault = new CarrierVault(randomBytes(32));
   const { Test } = await import('@nestjs/testing');
   const { CorrelationMiddleware } = await import('../correlation/correlation.middleware');
   const { PrismaService } = await import('../prisma/prisma.service');
@@ -74,18 +76,22 @@ test('FEAT-TRK-01 carrier webhook ingestion over HTTP + PostgreSQL', async (t) =
 
   type Opts = { eventId?: string; signer?: string; ts?: number; headers?: Record<string, string> };
   /** Builds and sends one request; callers await it straight away. */
-  const post = (account: string, raw: Buffer, opts: Opts = {}) => {
+  /** Signs and sends the same string: Superagent sends a string as is but JSON-encodes a Buffer. */
+  const post = (account: string, body: string, opts: Opts = {}) => {
     const ts = String(opts.ts ?? Math.floor(Date.now() / 1000));
     const secret = vault.webhookSecret(opts.signer ?? account);
     const req = request(app.getHttpServer())
       .post(`${route}/${account}`)
       .set('Content-Type', 'application/json')
       .set(TIMESTAMP_HEADER, ts)
-      .set(SIGNATURE_HEADER, `v1=${sign(secret, ts, opts.eventId ?? null, raw)}`)
+      .set(
+        SIGNATURE_HEADER,
+        `v1=${sign(secret, ts, opts.eventId ?? null, Buffer.from(body, 'utf8'))}`
+      )
       .set('x-correlation-id', randomUUID());
     if (opts.eventId) req.set(EVENT_ID_HEADER, opts.eventId);
     for (const [name, value] of Object.entries(opts.headers ?? {})) req.set(name, value);
-    return req.send(raw);
+    return req.send(body);
   };
   const stored = (account: string) =>
     db.carrierWebhookEvent.findMany({ where: { carrier_account_id: account } });
@@ -96,7 +102,7 @@ test('FEAT-TRK-01 carrier webhook ingestion over HTTP + PostgreSQL', async (t) =
     assert.equal(res.body.data, undefined);
   };
   // Raw bytes with spacing and number formatting a re-serializer would change.
-  const raw = Buffer.from('{ "order_code":"GHN-1",  "status" : "delivering", "x":1.50 }');
+  const raw = '{ "order_code":"GHN-1",  "status" : "delivering", "x":1.50 }';
   const eventId = `evt-${randomUUID()}`;
 
   await t.test(
@@ -109,7 +115,7 @@ test('FEAT-TRK-01 carrier webhook ingestion over HTTP + PostgreSQL', async (t) =
       const [row] = await stored(accountA);
       assert.equal(row.id, res.body.data.event_id);
       assert.equal(row.merchant_id, shopA);
-      assert.ok(Buffer.from(row.raw_body).equals(raw));
+      assert.ok(Buffer.from(row.raw_body).equals(Buffer.from(raw, 'utf8')));
       assert.equal(row.body_sha256, createHash('sha256').update(raw).digest('hex'));
       assert.equal(row.dedupe_key, `event:${eventId}`);
     }
@@ -119,9 +125,9 @@ test('FEAT-TRK-01 carrier webhook ingestion over HTTP + PostgreSQL', async (t) =
     const again = await post(accountA, raw, { eventId });
     assert.equal(again.status, 200);
     assert.equal(again.body.data.status, 'DUPLICATE');
-    const changed = Buffer.from('{"order_code":"GHN-1","status":"returned"}');
+    const changed = '{"order_code":"GHN-1","status":"returned"}';
     failed(await post(accountA, changed, { eventId }), 409, 'IDEMPOTENCY_CONFLICT');
-    const noId = Buffer.from(`{"order_code":"${randomUUID()}"}`);
+    const noId = `{"order_code":"${randomUUID()}"}`;
     const both = await Promise.all([post(accountA, noId), post(accountA, noId)]);
     assert.deepEqual(both.map((r) => r.status).sort(), [200, 202]);
     assert.equal(both[0].body.data.event_id, both[1].body.data.event_id);
@@ -147,12 +153,14 @@ test('FEAT-TRK-01 carrier webhook ingestion over HTTP + PostgreSQL', async (t) =
   });
 
   await t.test('AC-TRK-01-05 unreadable bodies get the canonical envelope, no write', async () => {
-    failed(await post(accountB, Buffer.alloc(64 * 1024 + 1, 0x20)), 413, 'PAYLOAD_TOO_LARGE');
-    const gzip = { headers: { 'Content-Encoding': 'gzip' } };
-    failed(await post(accountB, gzipSync(raw), gzip), 400, 'VALIDATION_ERROR');
+    failed(await post(accountB, ' '.repeat(64 * 1024 + 1)), 413, 'PAYLOAD_TOO_LARGE');
+    for (const encoding of ['gzip', 'identity']) {
+      const encoded = { headers: { 'Content-Encoding': encoding } };
+      failed(await post(accountB, raw, encoded), 400, 'VALIDATION_ERROR');
+    }
     const text = { headers: { 'Content-Type': 'text/plain' } };
     failed(await post(accountB, raw, text), 400, 'VALIDATION_ERROR');
-    failed(await post(accountB, Buffer.from('[1,2]')), 400, 'VALIDATION_ERROR');
+    failed(await post(accountB, '[1,2]'), 400, 'VALIDATION_ERROR');
     failed(await post(accountB, raw, { eventId: 'bad:id' }), 400, 'VALIDATION_ERROR');
     assert.equal((await stored(accountB)).length, 0);
   });

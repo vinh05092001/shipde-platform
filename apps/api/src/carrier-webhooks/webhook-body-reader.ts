@@ -2,13 +2,13 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { CORRELATION_ID_HEADER, normalizeCorrelationId } from '@shipde/config';
 
 /** The receiver route as Express matches it: case-insensitive, optional trailing slash. */
-const WEBHOOK_PATH = /^\/api\/v1\/carrier-webhooks\/[^/]+\/?$/i;
+const WEBHOOK_PATH = /^\/api\/v1\/carrier-webhooks\/([^/]+)\/?$/i;
 /** Carrier status callbacks are a few KiB; anything larger is not one (D4). */
 export const WEBHOOK_BODY_LIMIT = 64 * 1024;
 /** The one parameter allowed: `charset=utf-8`, as a token or a fully quoted string. */
 const UTF8_CHARSET = /^charset=(?:utf-8|"utf-8")$/i;
 
-type Problem = 'too_large' | 'empty' | 'not_json' | 'encoding';
+type Problem = 'too_large' | 'empty' | 'not_json' | 'encoding' | 'path';
 type WebhookRequest = IncomingMessage & { body?: unknown; _body?: boolean; path?: string };
 
 const PROBLEMS: Record<Problem, { status: 400 | 413; code: string; field: string }> = {
@@ -16,6 +16,7 @@ const PROBLEMS: Record<Problem, { status: 400 | 413; code: string; field: string
   empty: { status: 400, code: 'REQUIRED', field: 'body' },
   not_json: { status: 400, code: 'INVALID_MEDIA_TYPE', field: 'content-type' },
   encoding: { status: 400, code: 'UNSUPPORTED_ENCODING', field: 'content-encoding' },
+  path: { status: 400, code: 'INVALID_FORMAT', field: 'accountId' },
 };
 
 /** Exactly `application/json`, with at most one `charset=utf-8` parameter. */
@@ -26,6 +27,16 @@ export function isJsonMediaType(contentType: string | undefined): boolean {
     .map((part) => part.replace(/^[ \t]+|[ \t]+$/g, ''));
   if (type.toLowerCase() !== 'application/json' || params.length > 1) return false;
   return params.every((param) => UTF8_CHARSET.test(param));
+}
+
+/** Express decodes the path parameter before any filter runs and answers a URIError itself. */
+function decodable(segment: string): boolean {
+  try {
+    decodeURIComponent(segment);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function reject(req: WebhookRequest, res: ServerResponse, problem: Problem) {
@@ -63,16 +74,16 @@ export function registerWebhookBodyReader(app: { use: (...args: any[]) => unknow
     next: () => void
   ) {
     const pathname = req.path ?? (req.url ?? '').split('?')[0];
-    if (req.method !== 'POST' || !WEBHOOK_PATH.test(pathname)) return next();
+    const match = req.method === 'POST' ? WEBHOOK_PATH.exec(pathname) : null;
+    if (!match) return next();
     req._body = true;
     const early = (problem: Problem) => {
       req.resume();
       reject(req, res, problem);
     };
-    const encoding = req.headers['content-encoding'];
-    if (encoding !== undefined && String(encoding).toLowerCase() !== 'identity') {
-      return early('encoding');
-    }
+    if (!decodable(match[1])) return early('path');
+    // D4: any Content-Encoding, `identity` included, is refused rather than interpreted.
+    if (req.headers['content-encoding'] !== undefined) return early('encoding');
     if (!isJsonMediaType(req.headers['content-type'])) return early('not_json');
     if (Number(req.headers['content-length']) > WEBHOOK_BODY_LIMIT) return early('too_large');
     const chunks: Buffer[] = [];

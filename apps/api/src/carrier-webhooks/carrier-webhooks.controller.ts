@@ -30,6 +30,13 @@ export class CarrierWebhooksController {
     res
       .status(data.status === 'ACCEPTED' ? 202 : 200)
       .setHeader('Cache-Control', 'private, no-store')
-      .json({ data, meta: { correlation_id: normalizeCorrelationId(req.correlationId) } });
+      .setHeader('Content-Type', 'application/json; charset=utf-8')
+      // res.end, not res.json: Express would add a weak ETag and could answer 304.
+      .end(
+        JSON.stringify({
+          data,
+          meta: { correlation_id: normalizeCorrelationId(req.correlationId) },
+        })
+      );
   }
 }

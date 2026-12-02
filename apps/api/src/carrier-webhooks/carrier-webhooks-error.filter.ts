@@ -2,19 +2,58 @@ import { ArgumentsHost, Catch, ExceptionFilter, HttpException } from '@nestjs/co
 import type { Request, Response } from 'express';
 import { CORRELATION_ID_HEADER, formatStructuredLog, normalizeCorrelationId } from '@shipde/config';
 
-type Payload = { code: string; message: string; retryable: boolean; next_action?: string };
+type Field = { field: string; code: string; message?: string };
+type Payload = {
+  code: string;
+  message: string;
+  retryable: boolean;
+  next_action?: string;
+  fields?: Field[];
+};
 
-/** A canonical payload has string code and message, boolean retryable and a string next_action if any. */
+function isField(value: unknown): value is Field {
+  const f = value as Record<string, unknown> | null;
+  return (
+    typeof f === 'object' &&
+    f !== null &&
+    typeof f.field === 'string' &&
+    typeof f.code === 'string' &&
+    (f.message === undefined || typeof f.message === 'string')
+  );
+}
+
+/**
+ * A canonical payload has string code and message, boolean retryable, and optionally a string
+ * next_action and well-formed fields. It is rebuilt from those keys only, never passed as is.
+ */
 function canonical(payload: unknown): Payload | null {
   const error = (payload as { error?: unknown } | null)?.error as
     Record<string, unknown> | undefined;
   if (!error || typeof error !== 'object') return null;
-  const { code, message, retryable, next_action } = error;
+  const { code, message, retryable, next_action, fields } = error;
   if (typeof code !== 'string' || typeof message !== 'string' || typeof retryable !== 'boolean') {
     return null;
   }
   if (next_action !== undefined && typeof next_action !== 'string') return null;
-  return error as Payload;
+  if (fields !== undefined && !(Array.isArray(fields) && fields.every(isField))) return null;
+  const rebuilt: Payload = { code, message, retryable };
+  if (next_action !== undefined) rebuilt.next_action = next_action;
+  if (fields !== undefined) {
+    rebuilt.fields = fields.map((f) => ({
+      field: f.field,
+      code: f.code,
+      ...(f.message === undefined ? {} : { message: f.message }),
+    }));
+  }
+  return rebuilt;
+}
+
+/** Written with res.end so Express adds no ETag (the route promises none). */
+function send(res: Response, status: number, error: Payload, correlationId: string) {
+  res
+    .status(status)
+    .setHeader('Content-Type', 'application/json; charset=utf-8')
+    .end(JSON.stringify({ error, meta: { correlation_id: correlationId } }));
 }
 
 /**
@@ -34,30 +73,21 @@ export class CarrierWebhooksErrorFilter implements ExceptionFilter {
     res.setHeader('Cache-Control', 'private, no-store');
     const status = exception instanceof HttpException ? exception.getStatus() : 500;
     const payload = exception instanceof HttpException ? canonical(exception.getResponse()) : null;
-    if (payload) {
-      return res.status(status).json({ error: payload, meta: { correlation_id: correlationId } });
-    }
+    if (payload) return send(res, status, payload, correlationId);
     if (status >= 400 && status < 500) {
-      return res.status(status).json({
-        error: { code: 'HTTP_ERROR', message: 'Yêu cầu webhook không hợp lệ', retryable: false },
-        meta: { correlation_id: correlationId },
-      });
+      const message = 'Yêu cầu webhook không hợp lệ';
+      return send(res, status, { code: 'HTTP_ERROR', message, retryable: false }, correlationId);
     }
     console.error(
       formatStructuredLog({
         level: 'error',
         service: 'api',
         message: 'Carrier webhook ingestion failed',
+        correlationId,
         metadata: { error: (exception as object | null)?.constructor?.name ?? typeof exception },
       })
     );
-    return res.status(503).json({
-      error: {
-        code: 'SERVICE_UNAVAILABLE',
-        message: 'Chưa thể nhận webhook lúc này',
-        retryable: true,
-      },
-      meta: { correlation_id: correlationId },
-    });
+    const message = 'Chưa thể nhận webhook lúc này';
+    send(res, 503, { code: 'SERVICE_UNAVAILABLE', message, retryable: true }, correlationId);
   }
 }
