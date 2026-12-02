@@ -1,8 +1,5 @@
 import { CanonicalApiException } from '../auth/auth.service';
 
-/** Draft lifetime from the latest save (FEAT-COM-08 D3). */
-export const DRAFT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
-
 /**
  * Recoverable forms (FEAT-COM-08 D2). A draft accepts only the listed text fields, each up to its
  * length, and requires the capability that submits the form. Later slices add forms here.
