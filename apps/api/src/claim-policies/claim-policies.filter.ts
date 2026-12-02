@@ -47,7 +47,14 @@ export class ClaimPoliciesExceptionFilter implements ExceptionFilter {
       const status = exception.getStatus();
       const payload = exception.getResponse();
       const canonical = canonicalError(exception.getResponse());
-      if (canonical) return res.status(status).json({ error: canonical, meta });
+      if (canonical) {
+        // The shared in-transaction session recheck (RbacService.lockAndAuthorizeActor) omits the
+        // SessionInvalid contract's next_action; add it so a revoked session still says LOGIN.
+        if (status === 401 && canonical.code === 'SESSION_INVALID' && !canonical.next_action) {
+          return res.status(status).json({ error: { ...canonical, next_action: 'LOGIN' }, meta });
+        }
+        return res.status(status).json({ error: canonical, meta });
+      }
       // A plain Nest error (e.g. BadRequestException) carries `error: "Bad Request"`: never forward it.
       if (status >= 500) return res.status(503).json({ error: UNAVAILABLE, meta });
       const error = { code: CODES[status] ?? 'HTTP_ERROR', message: GENERIC, retryable: false };
