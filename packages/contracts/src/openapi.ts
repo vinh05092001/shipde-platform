@@ -1838,6 +1838,10 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /**
+     * Read one shipment's event timeline, derived current state and freshness
+     * @description FEAT-TRK-04 A1, read-only. Requires shipment:track_exceptions; the session, permission and branch/warehouse grants are re-read in one snapshot. A shipment is visible tenant-wide (Owner or search:tenant_wide) or when every branch or warehouse it names is granted; one naming neither is visible tenant-wide only. Foreign, missing, out-of-scope and malformed ids return the same 404. Events are newest first by occurred_at (then received_at, then id), at most 200; raw payloads are never returned. current_status is the canonical status of the event that occurred last, or the stored shipment status when there is no event. Freshness is NO_EVENTS without events, FINAL for DELIVERED, RETURNED, CANCELLED, LOST and DAMAGED, STALE when the last event was received more than 24 hours before meta.evaluated_at, else FRESH. Responses are Cache-Control private, no-store and carry no ETag. A request with a body gets 400 VALIDATION_ERROR.
+     */
     get: operations['getTracking'];
     put?: never;
     post?: never;
@@ -3736,6 +3740,66 @@ export interface components {
         page: number;
         page_size: number;
         window_minutes: number;
+        /** Format: date-time */
+        evaluated_at: string;
+      };
+    };
+    /** @enum {string} */
+    ShipmentStatus:
+      | 'DRAFT'
+      | 'PICKING'
+      | 'IN_TRANSIT'
+      | 'OUT_FOR_DELIVERY'
+      | 'DELIVERED'
+      | 'RETURNING'
+      | 'RETURNED'
+      | 'CANCELLED'
+      | 'LOST'
+      | 'DAMAGED';
+    ShipmentTrackingEvent: {
+      /** Format: uuid */
+      id: string;
+      /** @description The carrier's own status text, kept as received. */
+      raw_status: string;
+      normalized_status: components['schemas']['ShipmentStatus'];
+      /** Format: date-time */
+      occurred_at: string;
+      /** Format: date-time */
+      received_at: string;
+      /** @description How the event arrived, for example WEBHOOK or POLLING. */
+      source: string;
+    };
+    ShipmentTracking: {
+      /** Format: uuid */
+      shipment_id: string;
+      /** Format: uuid */
+      order_id: string;
+      carrier_code: components['schemas']['CarrierCode'];
+      tracking_code: string;
+      current_status: components['schemas']['ShipmentStatus'];
+      /** @enum {string} */
+      current_status_source: 'EVENT' | 'SHIPMENT_RECORD';
+      /**
+       * Format: date-time
+       * @description occurred_at of the event that set current_status; null without events.
+       */
+      current_status_at: string | null;
+      recorded_status: components['schemas']['ShipmentStatus'];
+      freshness: {
+        /** @enum {string} */
+        state: 'NO_EVENTS' | 'FRESH' | 'STALE' | 'FINAL';
+        /** Format: date-time */
+        last_received_at: string | null;
+        stale_after_hours: number;
+      };
+      events: components['schemas']['ShipmentTrackingEvent'][];
+      events_total: number;
+      events_truncated: boolean;
+    };
+    ShipmentTrackingResponse: {
+      data: components['schemas']['ShipmentTracking'];
+      meta: {
+        correlation_id: string;
         /** Format: date-time */
         evaluated_at: string;
       };
@@ -7834,8 +7898,16 @@ export interface operations {
         headers: {
           [name: string]: unknown;
         };
-        content?: never;
+        content: {
+          'application/json': components['schemas']['ShipmentTrackingResponse'];
+        };
       };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   createAuditPeriod: {
