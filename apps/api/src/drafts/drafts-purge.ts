@@ -12,6 +12,8 @@ export type DraftPurgeOutcome = { runId: string; cleared: number; batches: numbe
 
 /** Up to 5,000 drafts per run; a larger backlog drains over the following runs. */
 export const DRAFT_PURGE_LIMITS: DraftPurgeLimits = { batchSize: 500, maxBatches: 10 };
+/** The retention reason every purge audit row records (DATA-LIFECYCLE-IMPORTS retention rule). */
+export const DRAFT_PURGE_REASON = 'Draft lifetime elapsed';
 
 /**
  * Scheduled purge of expired form drafts (FEAT-COM-08 Slice A2, D7). Each API instance runs it;
@@ -79,6 +81,7 @@ export class DraftsPurge implements OnModuleInit, OnModuleDestroy {
             action: 'FORM_DRAFTS_PURGED',
             entity_type: 'FormDraft',
             entity_id: runId,
+            reason: DRAFT_PURGE_REASON,
             // Counts only: draft fields, owners and shops never enter the audit row.
             new_value: { run_id: runId, cleared, batches, batch_size: limits.batchSize },
           },

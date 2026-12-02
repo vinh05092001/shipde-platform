@@ -37,7 +37,7 @@ function fakeDb(counts: number[]) {
 test('AC-COM-08-11 the draft lifetime is validated configuration with a 7-day default', () => {
   assert.equal(validateConfig(env).FORM_DRAFT_TTL_DAYS, 7);
   assert.equal(validateConfig({ ...env, FORM_DRAFT_TTL_DAYS: '14' }).FORM_DRAFT_TTL_DAYS, 14);
-  for (const value of ['0', '91', '7d', ' 7', '-1', '1.5']) invalidLifetime(value);
+  for (const value of ['', '0', '91', '7d', ' 7', '-1', '1.5']) invalidLifetime(value);
   assert.equal(resolveFormDraftTtlMs({ FORM_DRAFT_TTL_DAYS: 3 }), 3 * DAY_MS);
   assert.equal(resolveFormDraftTtlMs({}), 7 * DAY_MS);
   assert.equal(resolveFormDraftTtlMs({ FORM_DRAFT_TTL_DAYS: 0 }), 7 * DAY_MS);
@@ -59,6 +59,7 @@ test('AC-COM-08-11 the purge drains in bounded batches and audits counts only', 
   });
   assert.equal(audits[0].data.merchant_id, null);
   assert.equal(audits[0].data.action, 'FORM_DRAFTS_PURGED');
+  assert.equal(audits[0].data.reason, 'Draft lifetime elapsed');
 
   const capped = fakeDb([2, 2, 2, 2]);
   assert.equal((await capped.purge.run(now, { batchSize: 2, maxBatches: 2 })).cleared, 4);

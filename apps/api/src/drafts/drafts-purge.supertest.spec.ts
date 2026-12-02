@@ -10,6 +10,8 @@ import type { DraftsPurge } from './drafts-purge';
 const route = '/api/v1/drafts/support_request';
 const DAY_MS = 24 * 60 * 60 * 1000;
 const EPOCH = new Date(0);
+// Purge cutoff inside 1970: real saves expire after their save, so only this suite's fixtures are due.
+const CUTOFF = new Date(EPOCH.getTime() + DAY_MS);
 const form_key = 'support_request';
 
 describe('FEAT-COM-08 A2 draft purge', () => {
@@ -144,8 +146,13 @@ describe('FEAT-COM-08 A2 draft purge', () => {
     const savedAt = Date.parse(saved.body.data.saved_at);
     const lifetime = Date.parse(saved.body.data.expires_at) - savedAt;
     assert.ok(Math.abs(lifetime - 2 * DAY_MS) < 60_000, 'the configured 2-day lifetime applies');
+    // Move the saved draft's elapsed lifetime into the suite-only window before the cutoff.
+    await db.formDraft.update({
+      where: { merchant_id_user_id_form_key: { merchant_id: shopA, user_id: owner, form_key } },
+      data: { expires_at: new Date(CUTOFF.getTime() - 30_000) },
+    });
 
-    const now = new Date(savedAt + 2 * DAY_MS + 60_000);
+    const now = CUTOFF;
     const expired: { merchant_id: string; user_id: string; version: number }[] = [
       { merchant_id: shopA, user_id: owner, version: 1 },
     ];
@@ -186,8 +193,11 @@ describe('FEAT-COM-08 A2 draft purge', () => {
       },
     });
 
-    const due = await db.formDraft.count({ where: { expires_at: { lte: now, gt: EPOCH } } });
-    assert.ok(due >= expired.length);
+    const dueWindow = { expires_at: { lte: now, gt: EPOCH } };
+    const own = { ...dueWindow, merchant_id: { in: merchants } };
+    assert.equal(await db.formDraft.count({ where: own }), expired.length);
+    // Real saves never expire in 1970: the window holds this suite's fixtures (and at most a crashed run's).
+    const due = await db.formDraft.count({ where: dueWindow });
     const limits = { batchSize: 3, maxBatches: 100 };
     const runs = await Promise.all([purge.run(now, limits), purge.run(now, limits)]);
     runIds.push(...runs.map((run) => run.runId));
@@ -217,6 +227,7 @@ describe('FEAT-COM-08 A2 draft purge', () => {
         'run_id',
       ]);
       assert.equal((audit.new_value as { cleared: number }).cleared, run?.cleared);
+      assert.equal(audit.reason, 'Draft lifetime elapsed');
       assert.doesNotMatch(JSON.stringify(audit), /old \d|Hàng chưa tới|Gọi lại sau/);
     }
 
