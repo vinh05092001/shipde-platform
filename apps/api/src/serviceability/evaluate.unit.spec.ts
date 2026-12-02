@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { SEED_ELIGIBILITY_RULES, type EligibilityRules } from './eligibility-rules';
 import { fromProbe, inputHash, precheck, type Candidate } from './evaluate';
 import { parseServiceabilityInput, type ServiceabilityInput } from './serviceability-input';
-import { probeWithDeadline, type ProbeOutcome } from './serviceability-probe';
+import { probeRequest, probeWithDeadline, type ProbeOutcome } from './serviceability-probe';
 
 const now = new Date('2026-12-02T00:00:00Z');
 const body = {
@@ -170,7 +170,7 @@ test('AC-AVL-01-05: only a carrier answer is AVAILABLE; a timeout is never UNSUP
     'UNKNOWN_ERROR',
     'CARRIER_CHECK_UNAVAILABLE',
   ]);
-  const req = { ...candidate(), input: input() };
+  const req = probeRequest(candidate(), input());
   const hanging = { check: () => new Promise<void>(() => undefined) };
   assert.deepEqual(await probeWithDeadline(hanging, req, 20), { kind: 'TIMEOUT' });
   const throwing = {

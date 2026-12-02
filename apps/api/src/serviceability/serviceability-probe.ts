@@ -1,8 +1,15 @@
 import type { Candidate } from './evaluate';
 import type { ServiceabilityInput } from './serviceability-input';
 
-/** One account and service to ask the carrier about, with the exact inputs (BR-AVL-01). */
-export type ProbeRequest = Candidate & { input: ServiceabilityInput };
+/**
+ * One account and service to ask the carrier about, with the exact inputs (BR-AVL-01). Plain data
+ * only: the credential expiry is an ISO string, so no Date (or other mutable built-in) is shared.
+ */
+export type ProbeRequest = {
+  account: Omit<Candidate['account'], 'expires_at'> & { expires_at: string | null };
+  service: Candidate['service'];
+  input: ServiceabilityInput;
+};
 
 /**
  * What a carrier adapter observed. REJECTED is an explicit route, parcel or service refusal;
@@ -15,6 +22,15 @@ export type ProbeOutcome =
   | { kind: 'PROVIDER_ERROR' }
   | { kind: 'AUTH_ERROR' }
   | { kind: 'NOT_CONNECTED' };
+
+const OUTCOME_KINDS = new Set<string>([
+  'SUPPORTED',
+  'REJECTED',
+  'TIMEOUT',
+  'PROVIDER_ERROR',
+  'AUTH_ERROR',
+  'NOT_CONNECTED',
+]);
 
 /** Delivers the carrier's answer; the time is taken inside this call (D5). */
 export type ProbeAnswer = (outcome: ProbeOutcome) => void;
@@ -46,16 +62,42 @@ export class UnconnectedProbe implements ServiceabilityProbe {
   }
 }
 
-/** A deep-frozen copy: an adapter can neither change the caller's data nor another probe's. */
+/**
+ * A deep-frozen plain-data copy: an adapter can neither change the caller's data nor another
+ * probe's. The JSON round trip leaves only plain objects, arrays and primitives (a Date becomes
+ * its ISO string; Map, Set and typed arrays cannot survive), so freezing really is deep.
+ */
 export function frozenCopy<T>(value: T): T {
   const freeze = (v: unknown): unknown => {
-    if (typeof v === 'object' && v !== null && !Object.isFrozen(v)) {
+    if (typeof v === 'object' && v !== null) {
       for (const member of Object.values(v)) freeze(member);
       Object.freeze(v);
     }
     return v;
   };
-  return freeze(structuredClone(value)) as T;
+  return freeze(JSON.parse(JSON.stringify(value))) as T;
+}
+
+/** The request one probe receives, as plain data. */
+export function probeRequest(candidate: Candidate, input: ServiceabilityInput): ProbeRequest {
+  const { account, service } = candidate;
+  return frozenCopy({
+    account: { ...account, expires_at: account.expires_at?.toISOString() ?? null },
+    service,
+    input,
+  });
+}
+
+/** The outcome as it was when answered: a new frozen object, never the adapter's own. */
+function snapshot(outcome: unknown): ProbeOutcome {
+  try {
+    const kind: unknown = (outcome as { kind?: unknown } | null)?.kind;
+    if (typeof kind === 'string' && OUTCOME_KINDS.has(kind))
+      return Object.freeze({ kind }) as ProbeOutcome;
+  } catch {
+    // A throwing getter is a broken answer.
+  }
+  return Object.freeze({ kind: 'PROVIDER_ERROR' });
 }
 
 /**
@@ -79,9 +121,13 @@ export function probeWithDeadline(
         clearTimeout(timer);
         resolve(outcome);
       };
-      const timer = setTimeout(() => finish({ kind: 'TIMEOUT' }), timeoutMs);
-      const answer: ProbeAnswer = (outcome) =>
-        finish(Date.now() > deadline ? { kind: 'TIMEOUT' } : outcome);
+      const timer = setTimeout(() => finish(Object.freeze({ kind: 'TIMEOUT' })), timeoutMs);
+      // Time and outcome are both taken inside the call; a later change to the object is ignored.
+      const answer: ProbeAnswer = (outcome) => {
+        const late = Date.now() > deadline;
+        const value = snapshot(outcome);
+        finish(late ? Object.freeze({ kind: 'TIMEOUT' }) : value);
+      };
       const failed = () => answer({ kind: 'PROVIDER_ERROR' });
       try {
         const pending = probe.check(frozenCopy(request), answer);

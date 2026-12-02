@@ -15,6 +15,7 @@ import type { ServiceabilityInput } from './serviceability-input';
 import {
   SERVICEABILITY_PROBE,
   frozenCopy,
+  probeRequest,
   probeWithDeadline,
   type ServiceabilityProbe,
 } from './serviceability-probe';
@@ -61,7 +62,7 @@ export class ServiceabilityService {
         const { account, service } = candidate;
         const result =
           precheck(candidate, input, this.rules, now) ??
-          fromProbe(await probeWithDeadline(this.probe, { ...candidate, input }));
+          fromProbe(await probeWithDeadline(this.probe, probeRequest(candidate, input)));
         return {
           carrier_account_id: account.id,
           carrier_code: account.carrier_code,
