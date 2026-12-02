@@ -115,7 +115,7 @@ export interface paths {
     get: operations['getFormDraft'];
     /**
      * Save the caller's draft of a form
-     * @description Send version null when no unexpired draft exists, otherwise the version last read. Each save extends expiry to 7 days.
+     * @description Send version null when no unexpired draft exists, otherwise the version last read. Each save sets expiry to FORM_DRAFT_TTL_DAYS days after that save (server configuration, 1-90, default 7); read expires_at for the actual expiry.
      */
     put: operations['saveFormDraft'];
     post?: never;
@@ -1623,6 +1623,26 @@ export interface paths {
      * @description Requires order:view_create and a warehouse (and optional branch) grant over the sender warehouse; tenant-wide search does not grant a write. The address is stored as entered. Any unexpected failure returns 500 INTERNAL_ERROR with meta.correlation_id. An oversized body returns 413 PAYLOAD_TOO_LARGE and an unsupported charset 415 UNSUPPORTED_MEDIA_TYPE, both in the same envelope. One Idempotency-Key names one order of this shop; repeating it with the same body returns that order, with another body IDEMPOTENCY_CONFLICT.
      */
     post: operations['createOrder'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/orders/ingestions': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Ingest a batch of OMS/POS orders with lineage (FEAT-SRC-02)
+     * @description Requires order:view_create; each row needs a warehouse (and optional branch) grant over its sender warehouse, as for createOrder. Each row is idempotent per shop, source system and external_order_id: the same payload returns the order it created (REPLAYED), another payload is rejected with IDEMPOTENCY_CONFLICT (409). Rows succeed or fail on their own and the response lists every row's outcome; a malformed envelope rejects the request with 400. Permission, scope and every row are decided in one snapshot. 409 INGESTION_CONFLICT (retryable) means a concurrent batch kept colliding; resend the batch. An oversized body returns 413 and an unsupported charset 415, both in the canonical envelope; any unexpected failure returns 500 INTERNAL_ERROR.
+     */
+    post: operations['ingestOrders'];
     delete?: never;
     options?: never;
     head?: never;
@@ -3286,6 +3306,57 @@ export interface components {
       width_cm: number | null;
       height_cm: number | null;
       declared_value_vnd: number;
+    };
+    OrderIngestionInput: {
+      source_system: components['schemas']['IngestSourceSystem'];
+      orders: components['schemas']['OrderIngestionRowInput'][];
+    };
+    /** @enum {string} */
+    IngestSourceSystem: 'PANCAKE' | 'HARAVAN' | 'SAPO' | 'KIOTVIET';
+    OrderIngestionRowInput: {
+      /** @description The order's immutable id in the source system; visible ASCII only. */
+      external_order_id: string;
+      order: components['schemas']['SourceOrderInput'];
+    };
+    OrderIngestionEnvelope: {
+      data: components['schemas']['OrderIngestionResult'];
+      meta: {
+        correlation_id: string;
+      };
+    };
+    OrderIngestionResult: {
+      /**
+       * Format: uuid
+       * @description Recorded in the lineage of the orders this request created.
+       */
+      batch_id: string;
+      source_system: components['schemas']['IngestSourceSystem'];
+      created: number;
+      replayed: number;
+      rejected: number;
+      rows: components['schemas']['OrderIngestionRow'][];
+    };
+    OrderIngestionRow: {
+      row_no: number;
+      /** @description Null only when the submitted value was not a valid id. */
+      external_order_id: string | null;
+      /** @enum {string} */
+      outcome: 'CREATED' | 'REPLAYED' | 'REJECTED';
+      /** Format: uuid */
+      order_id: string | null;
+      error: components['schemas']['OrderIngestionRowError'] | null;
+    };
+    OrderIngestionRowError: {
+      /** @description VALIDATION_ERROR, SCOPE_FORBIDDEN, IDEMPOTENCY_CONFLICT or DUPLICATE_ORDER_CODE. */
+      code: string;
+      /** @description The HTTP status this row would have had on its own (400, 403 or 409). */
+      status: number;
+      message: string;
+      fields: {
+        field: string;
+        code: string;
+        message: string;
+      }[];
     };
     AuditPeriodInput: {
       /** Format: uuid */
@@ -7211,6 +7282,39 @@ export interface operations {
       413: components['responses']['Error'];
       415: components['responses']['Error'];
       500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  ingestOrders: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['OrderIngestionInput'];
+      };
+    };
+    responses: {
+      /** @description Batch processed; every row has an outcome */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['OrderIngestionEnvelope'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      415: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   getOrder: {
@@ -7237,6 +7341,7 @@ export interface operations {
       403: components['responses']['Error'];
       404: components['responses']['Error'];
       500: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   getShippingOptions: {
