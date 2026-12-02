@@ -1253,6 +1253,10 @@ export type SettlementPolicyResponse = components['schemas']['SettlementPolicyRe
 export type SettlementPolicyListResponse = components['schemas']['SettlementPolicyListResponse'];
 export type CarrierHealth = components['schemas']['CarrierHealth'];
 export type CarrierHealthListResponse = components['schemas']['CarrierHealthListResponse'];
+export type ClaimPolicy = components['schemas']['ClaimPolicy'];
+export type ClaimPolicyInput = components['schemas']['ClaimPolicyInput'];
+export type ClaimPolicyResponse = components['schemas']['ClaimPolicyResponse'];
+export type ClaimPolicyListResponse = components['schemas']['ClaimPolicyListResponse'];
 
 // --- Notification Center Contracts (FEAT-COM-09) ---
 /**
