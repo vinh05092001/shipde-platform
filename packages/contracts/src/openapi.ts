@@ -1479,6 +1479,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/carrier-isolation/circuits': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-CAR-08. Read-only circuit state of the carrier accounts in the caller's scope, with the same audience and rows as listCarrierAccounts. Each account lists only its open, half-open or busy capability circuits; an empty list means every circuit is closed and idle. State is per API process (D1). */
+    get: operations['listCarrierCircuits'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/orders': {
     parameters: {
       query?: never;
@@ -2677,6 +2694,26 @@ export interface components {
     };
     CarrierAccountListResponse: {
       data: components['schemas']['CarrierAccountSummary'][];
+      meta: components['schemas']['Meta'];
+    };
+    /** @enum {string} */
+    CarrierCircuitState: 'CLOSED' | 'OPEN' | 'HALF_OPEN';
+    CarrierCircuit: {
+      capability: string;
+      state: components['schemas']['CarrierCircuitState'];
+      consecutive_failures: number;
+      in_flight: number;
+      retry_after_seconds: number | null;
+    };
+    CarrierAccountCircuits: {
+      /** Format: uuid */
+      carrier_account_id: string;
+      carrier_code: string;
+      state: components['schemas']['CarrierCircuitState'];
+      circuits: components['schemas']['CarrierCircuit'][];
+    };
+    CarrierCircuitListResponse: {
+      data: components['schemas']['CarrierAccountCircuits'][];
       meta: components['schemas']['Meta'];
     };
     SourceOrderInput: {
@@ -6121,6 +6158,34 @@ export interface operations {
     requestBody?: never;
     responses: {
       202: components['responses']['CommandAccepted'];
+    };
+  };
+  listCarrierCircuits: {
+    parameters: {
+      query?: {
+        page?: components['parameters']['Page'];
+        page_size?: components['parameters']['PageSize'];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Circuit state per carrier account in scope */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CarrierCircuitListResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   listOrders: {
