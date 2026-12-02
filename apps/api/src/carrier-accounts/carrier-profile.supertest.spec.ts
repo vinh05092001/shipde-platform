@@ -2,6 +2,7 @@ import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import type { RoleEnum } from '@prisma/client';
 import request from 'supertest';
@@ -9,13 +10,14 @@ import { resolveAccessTokenSecret, signAccessToken } from '../auth/token.util';
 
 test('carrier account permission profiles', async (t) => {
   const previous = process.env.DATABASE_URL;
-  const ci = ['true', '1'].includes(process.env.CI ?? '');
+  // CI copies .env.example without exporting DATABASE_URL; that database is the runner's own.
+  const actions = process.env.GITHUB_ACTIONS === 'true';
   const url =
     previous
       ?.trim()
       .replace(/^["']|["']$/g, '')
       .trim() ||
-    (ci && 'postgresql://postgres:postgres@localhost:5433/shipde_dev?schema=public');
+    (actions && 'postgresql://postgres:postgres@localhost:5433/shipde_dev?schema=public');
   if (!url) throw Error('Carrier profile Supertests require an injected DATABASE_URL.');
   process.env.DATABASE_URL = url;
   t.after(() => {
@@ -26,8 +28,11 @@ test('carrier account permission profiles', async (t) => {
   const { PrismaService } = await import('../prisma/prisma.service.js');
   const { SessionService } = await import('../session/session.service.js');
   const { RbacService } = await import('../rbac/rbac.service.js');
+  const { applyBodyParsers } = await import('../body-parsers.js');
   const module = await Test.createTestingModule({ imports: [AppModule] }).compile();
-  const app = module.createNestApplication();
+  const app = module.createNestApplication<NestExpressApplication>();
+  // Production order (main.ts): route-scoped body readers before the global JSON parser.
+  applyBodyParsers(app, 5 * 1024 * 1024);
   await app.init();
   const db = app.get(PrismaService);
   const shop = randomUUID();
@@ -182,6 +187,15 @@ test('carrier account permission profiles', async (t) => {
           },
         },
       });
+      const malformed = await request(app.getHttpServer())
+        .put(`${base}/${account.id}/permission-profile`)
+        .set('Authorization', `Bearer ${owner.token}`)
+        .set('x-correlation-id', correlation)
+        .set('Content-Type', 'application/json')
+        .send('{"permission_profile":')
+        .expect(400);
+      assert.equal(malformed.body.error.code, 'VALIDATION_ERROR');
+      assert.equal(malformed.body.meta.correlation_id, correlation);
       for (const [token, status, code] of [
         [null, 401, 'UNAUTHENTICATED'],
         [(await session(shop, 'OPS_CSKH')).token, 403, 'FORBIDDEN'],

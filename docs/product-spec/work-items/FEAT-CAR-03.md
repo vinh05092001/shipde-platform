@@ -13,7 +13,7 @@
 | Difficulty | L4 |
 | Risk | HIGH — granting authority on a private account |
 | Reuse Decision | IN_REPO |
-| Allowed paths | `apps/api/src/carrier-accounts/`, `apps/api/package.json`, `docs/product-spec/contracts/openapi.yaml`, generated `packages/contracts/src/openapi.ts`, this file, the FEAT-CAR-03 register and traceability rows |
+| Allowed paths | `apps/api/src/carrier-accounts/`, `apps/api/src/body-parsers.ts`, `apps/api/package.json`, `docs/product-spec/contracts/openapi.yaml`, generated `packages/contracts/src/openapi.ts`, this file, the FEAT-CAR-03 register and traceability rows |
 | Reviewer | Independent high-tier Claude review of exact implementation head |
 | Branch | feat/feat-car-03-a1 |
 | Checkout and base | .worktrees/car03-a1 at 8f5c2c93c7f2d87a1552ffe559f4cbd6e4b8a92d |
@@ -36,6 +36,7 @@ A shop owner can grant or withdraw action permission on one connected account an
 4. **A2, delegated manager (AC-04).** Require explicit delegation to an operations manager with the grant and applicable shop, warehouse and carrier-account scopes. A system role name alone is insufficient.
 5. **B, settings (AC-05).** Confirm ACTION on SCR-CAR-01, refetch after commit or ambiguous response, and show verification separately. Cover loading, empty, validation, forbidden/session expiry, partial verification, success and retry. Label controls in Vietnamese and restore keyboard focus.
 6. **Command integration (AC-06).** Enforce the profile ceiling at each real action entry point as its verified capability and adapter ship. Command owners retain authorization, idempotency and timeout reconciliation. A1 only records the shop's decision.
+7. **Error envelope.** A route-scoped reader in `applyBodyParsers` reads the profile body (1 KiB, identity encoding, `application/json` only), so malformed or oversized bodies keep the canonical 400/413 envelope. The shared carrier-accounts filter catches everything, rebuilds only documented error members, maps other 4xx to HTTP_ERROR and 5xx to 503, logs only the class name and adds `next_action: LOGIN` to 401 SESSION_INVALID.
 
 ## Acceptance matrix
 
