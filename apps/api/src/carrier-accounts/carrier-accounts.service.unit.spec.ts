@@ -25,7 +25,8 @@ const owner = {
 function harness(
   vault: CarrierVault,
   canService: (env: string) => boolean,
-  permissions = new Set(['iam:connect_observe_token'])
+  permissions = new Set(['iam:connect_observe_token']),
+  lockAndAuthorizeActor = async () => ({ permSet: permissions })
 ) {
   const calls: string[] = [];
   const writes: Array<[string, Record<string, unknown>]> = [];
@@ -64,7 +65,7 @@ function harness(
       calls.push(client === tx ? 'permissions' : 'permissions outside the transaction');
       return [...permissions];
     },
-    lockAndAuthorizeActor: async () => ({ permSet: permissions }),
+    lockAndAuthorizeActor,
   };
   const service = new CarrierAccountsService(
     db as unknown as PrismaService,
@@ -220,4 +221,24 @@ test('AC-CAR-02-04 a lost unique race is retried once on a fresh RepeatableRead 
   assert.equal(accepted.status, 'PENDING');
   assert.equal(attempts, 2);
   assert.deepEqual(h.calls, ['tx:RepeatableRead', 'session', 'grants']);
+});
+
+test('AC-RBAC-01-F1-04 a failed authorization read is not reported as an unknown outcome', async () => {
+  const h = harness(
+    new CarrierVault(),
+    () => true,
+    undefined,
+    async () => {
+      throw new TypeError('unexpected row shape');
+    }
+  );
+  await assert.rejects(connect(h, body()), (err) => {
+    assert.ok(rejectsWith(500, 'INTERNAL_ERROR')(err));
+    const e = err as CanonicalApiException;
+    assert.equal(e.retryable, false);
+    assert.equal(e.next_action, undefined);
+    assert.ok(!e.message.includes('Idempotency-Key'));
+    return true;
+  });
+  assert.deepEqual(h.writes, []);
 });

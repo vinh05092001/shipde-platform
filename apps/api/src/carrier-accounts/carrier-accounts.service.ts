@@ -5,6 +5,7 @@ import { CanonicalApiException } from '../auth/auth.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { RbacService } from '../rbac/rbac.service';
 import type { ActorContext } from '../rbac/rbac.dto';
+import { isDatabaseConnectivityError } from '../rbac/db-connectivity';
 import { connectRequest, credentialToken, type ConnectRequest } from './carrier-account-input';
 import {
   accountScope,
@@ -22,6 +23,8 @@ const RETRY = 'Thử lại sau với cùng Idempotency-Key';
 /** A lost acknowledgement is also an error path, so the outcome is unknown, not "nothing saved". */
 export const OUTCOME_UNKNOWN =
   'Chưa xác nhận được kết quả kết nối; hãy thử lại với cùng Idempotency-Key';
+const UNAVAILABLE = 'Chưa thể kết nối tài khoản vận chuyển lúc này; chưa có gì được lưu';
+const NOT_SAVED = 'Không thể xử lý yêu cầu kết nối; chưa có gì được lưu';
 type Page = { page: number; page_size: number };
 /** A unique-key race or a serialization failure: the retry's fresh snapshot sees the winner. */
 const RACE = new Set(['P2002', 'P2034']);
@@ -99,13 +102,15 @@ export class CarrierAccountsService {
     }
     const caller = { merchantId, userId, correlationId };
     const request = connectRequest(body, key);
+    // Set once the write may start: only then can a failure hide a committed command.
+    const progress = { commandStarted: false };
     try {
       try {
-        return await this.connectOnce(actor, caller, request);
+        return await this.connectOnce(actor, caller, request, progress);
       } catch (err) {
         // Retried once: a second race or serialization failure is not a lost race but a fault.
         if (!isRace(err)) throw err;
-        return await this.connectOnce(actor, caller, request);
+        return await this.connectOnce(actor, caller, request, progress);
       }
     } catch (err) {
       if (err instanceof CanonicalApiException) {
@@ -114,12 +119,24 @@ export class CarrierAccountsService {
       }
       // Never log the error itself: driver messages can echo query arguments.
       log('carrier connect failed', correlationId, err);
-      throw new CanonicalApiException(503, 'SERVICE_UNAVAILABLE', OUTCOME_UNKNOWN, true, RETRY);
+      if (progress.commandStarted) {
+        throw new CanonicalApiException(503, 'SERVICE_UNAVAILABLE', OUTCOME_UNKNOWN, true, RETRY);
+      }
+      // Failed before the write (e.g. the authorization read), so nothing was saved (FEAT-RBAC-01-F1).
+      if (isDatabaseConnectivityError(err)) {
+        throw new CanonicalApiException(503, 'SERVICE_UNAVAILABLE', UNAVAILABLE, true);
+      }
+      throw new CanonicalApiException(500, 'INTERNAL_ERROR', NOT_SAVED);
     }
   }
 
   /** One RepeatableRead attempt: tenant lock, live permissions and grants, then the write. */
-  private connectOnce(actor: ActorContext, caller: Caller, request: ConnectRequest) {
+  private connectOnce(
+    actor: ActorContext,
+    caller: Caller,
+    request: ConnectRequest,
+    progress: { commandStarted: boolean }
+  ) {
     const { merchantId } = caller;
     return this.db.$transaction(
       async (tx) => {
@@ -149,6 +166,7 @@ export class CarrierAccountsService {
         }
         const deps = { vault: this.vault, queue: this.queue };
         const fingerprint = this.fingerprint(merchantId, sealed);
+        progress.commandStarted = true;
         return createAccount(tx, deps, caller, sealed, { key_hash, fingerprint });
       },
       { isolationLevel: 'RepeatableRead' }
