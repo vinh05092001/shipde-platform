@@ -13,6 +13,11 @@ interface ExportResultProps {
   onForbidden: () => void;
   onRefresh: () => void;
   refreshing: boolean;
+  /** The last status check failed; the job is kept and the check can be repeated. */
+  checkFailed: boolean;
+  /** Owned by the dialog so a new export cannot start (and unmount this) mid-download. */
+  downloading: boolean;
+  onDownloading: (busy: boolean) => void;
 }
 
 function formatTime(iso: string): string {
@@ -27,9 +32,11 @@ export function ExportResult({
   onForbidden,
   onRefresh,
   refreshing,
+  checkFailed,
+  downloading,
+  onDownloading,
 }: ExportResultProps) {
   const outcome = jobOutcome(job);
-  const [downloading, setDownloading] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const controller = useRef<AbortController | null>(null);
 
@@ -40,7 +47,7 @@ export function ExportResult({
     controller.current?.abort();
     const current = new AbortController();
     controller.current = current;
-    setDownloading(true);
+    onDownloading(true);
     setProblem(null);
     try {
       const blob = await downloadExport(job.id, current.signal);
@@ -59,7 +66,7 @@ export function ExportResult({
       if (found.forbidden) onForbidden();
       setProblem(found.message);
     } finally {
-      if (controller.current === current) setDownloading(false);
+      if (controller.current === current) onDownloading(false);
     }
   };
 
@@ -69,6 +76,15 @@ export function ExportResult({
         <p role="status" className="text-[var(--text-secondary)]">
           Tệp đang được tạo. Kiểm tra lại sau vài giây để tải về.
         </p>
+        {checkFailed && (
+          <p
+            role="alert"
+            data-testid="export-check-problem"
+            className="text-[var(--status-risk-text)]"
+          >
+            Chưa kiểm tra được trạng thái tệp. Tệp xuất vẫn được giữ; bấm Kiểm tra lại để thử lại.
+          </p>
+        )}
         <button type="button" className="btn-secondary" disabled={refreshing} onClick={onRefresh}>
           {refreshing ? 'Đang kiểm tra…' : 'Kiểm tra lại'}
         </button>

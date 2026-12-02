@@ -1,8 +1,9 @@
 'use client';
 
 import React, { useEffect, useId, useRef, useState } from 'react';
-import { FileDown, ShieldAlert, X } from 'lucide-react';
+import { FileDown, ShieldAlert } from 'lucide-react';
 import type { ExportJobItem } from '@shipde/contracts';
+import { Sheet } from '@/components/ui/sheet';
 import {
   createExport,
   getExport,
@@ -11,6 +12,7 @@ import {
   type ExportCommand,
 } from './api';
 import {
+  jobOutcome,
   requestProblem,
   warehouseExportBody,
   type RequestProblem,
@@ -28,7 +30,8 @@ type Phase =
 /**
  * FEAT-COM-05 Slice B1: export the caller's scoped warehouses as CSV. A submitted command is
  * frozen with its Idempotency-Key, so "Thử lại" replays exactly what was sent; only the newest
- * answer is shown, and a 403 locks the dialog even when it answers an older request.
+ * answer is shown, and a 403 locks the dialog even when it answers an older request. The shared
+ * Sheet (native modal dialog) traps focus and returns it to the launcher on close.
  */
 export function WarehouseExportDialog({ onClose }: { onClose: () => void }) {
   const domId = useId();
@@ -36,20 +39,28 @@ export function WarehouseExportDialog({ onClose }: { onClose: () => void }) {
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' });
   const [forbidden, setForbidden] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [checkFailed, setCheckFailed] = useState(false);
+  const [downloading, setDownloading] = useState(false);
   const command = useRef<ExportCommand | null>(null);
   const sequence = useRef(0);
   const controller = useRef<AbortController | null>(null);
   const loading = phase.kind === 'loading';
+  const locked = loading || forbidden || downloading;
 
   // Closing (unmount) drops every in-flight answer; a parent re-render must not.
   useEffect(() => () => controller.current?.abort(), []);
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [onClose]);
+
+  const begin = () => {
+    controller.current?.abort();
+    controller.current = new AbortController();
+    return controller.current;
+  };
+
+  // A pending job keeps its command, so "Xuất CSV" with the same filters replays the same key.
+  const show = (job: ExportJobItem) => {
+    if (jobOutcome(job).kind !== 'pending') command.current = null;
+    setPhase({ kind: 'job', job });
+  };
 
   const fail = (error: unknown, stale: boolean, sent?: ExportCommand) => {
     if (!isExportRequestError(error)) return;
@@ -63,15 +74,12 @@ export function WarehouseExportDialog({ onClose }: { onClose: () => void }) {
 
   const run = async (sent: ExportCommand) => {
     const id = ++sequence.current;
-    controller.current?.abort();
-    const current = new AbortController();
-    controller.current = current;
+    const current = begin();
     setPhase({ kind: 'loading' });
+    setCheckFailed(false);
     try {
       const job = await createExport(sent, current.signal);
-      if (id !== sequence.current) return;
-      command.current = null;
-      setPhase({ kind: 'job', job });
+      if (id === sequence.current) show(job);
     } catch (error) {
       if (current.signal.aborted) return;
       fail(error, id !== sequence.current, sent);
@@ -79,51 +87,43 @@ export function WarehouseExportDialog({ onClose }: { onClose: () => void }) {
   };
 
   const submit = () => {
-    if (loading || forbidden) return;
+    if (locked) return;
     const body = warehouseExportBody(filters);
     if (!command.current || JSON.stringify(command.current.body) !== JSON.stringify(body))
       command.current = { body, key: newIdempotencyKey() };
     void run(command.current);
   };
 
+  // A failed status check keeps the job and its command; only the check is offered again.
   const refresh = async (jobId: string) => {
     if (refreshing || forbidden) return;
     const id = ++sequence.current;
+    const current = begin();
     setRefreshing(true);
+    setCheckFailed(false);
     try {
-      const job = await getExport(jobId);
-      if (id === sequence.current) setPhase({ kind: 'job', job });
+      const job = await getExport(jobId, current.signal);
+      if (id === sequence.current) show(job);
     } catch (error) {
-      fail(error, id !== sequence.current);
+      if (current.signal.aborted || !isExportRequestError(error)) return;
+      if (error.status === 403) setForbidden(true);
+      else if (id === sequence.current) setCheckFailed(true);
     } finally {
       setRefreshing(false);
     }
   };
 
   const problem = phase.kind === 'problem' ? phase.problem : null;
-  const titleId = `${domId}-title`;
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby={titleId}
-      data-testid="warehouse-export-dialog"
-      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-900/50 p-4"
+    <Sheet
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+      title="Xuất danh sách kho (CSV)"
+      variant="command"
     >
-      <div className="my-8 w-full max-w-lg rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)]">
-        <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-5 py-3">
-          <h2 id={titleId} className="text-base font-semibold text-[var(--text-primary)]">
-            Xuất danh sách kho (CSV)
-          </h2>
-          <button
-            type="button"
-            className="btn-secondary"
-            aria-label="Đóng hộp thoại xuất"
-            onClick={onClose}
-          >
-            <X aria-hidden="true" className="h-4 w-4" />
-          </button>
-        </div>
+      <div data-testid="warehouse-export-dialog">
         <form
           className="space-y-4 px-5 py-4"
           onSubmit={(event) => {
@@ -131,7 +131,7 @@ export function WarehouseExportDialog({ onClose }: { onClose: () => void }) {
             submit();
           }}
         >
-          <fieldset disabled={loading || forbidden} className="space-y-3">
+          <fieldset disabled={locked} className="space-y-3">
             <div className="space-y-1">
               <label
                 htmlFor={`${domId}-status`}
@@ -141,7 +141,6 @@ export function WarehouseExportDialog({ onClose }: { onClose: () => void }) {
               </label>
               <select
                 id={`${domId}-status`}
-                autoFocus
                 className="modern-input w-full"
                 value={filters.status}
                 aria-invalid={problem?.statusInvalid || undefined}
@@ -218,6 +217,9 @@ export function WarehouseExportDialog({ onClose }: { onClose: () => void }) {
                 forbidden={forbidden}
                 onForbidden={() => setForbidden(true)}
                 refreshing={refreshing}
+                checkFailed={checkFailed}
+                downloading={downloading}
+                onDownloading={setDownloading}
                 onRefresh={() => void refresh(phase.job.id)}
               />
             )}
@@ -229,7 +231,7 @@ export function WarehouseExportDialog({ onClose }: { onClose: () => void }) {
             <button
               type="submit"
               className="btn-primary inline-flex items-center gap-2"
-              disabled={loading || forbidden}
+              disabled={locked}
             >
               <FileDown aria-hidden="true" className="h-4 w-4" />
               {loading ? 'Đang xuất…' : 'Xuất CSV'}
@@ -237,6 +239,6 @@ export function WarehouseExportDialog({ onClose }: { onClose: () => void }) {
           </div>
         </form>
       </div>
-    </div>
+    </Sheet>
   );
 }

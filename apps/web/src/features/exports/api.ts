@@ -1,4 +1,9 @@
 import type { CreateExportJobRequest, ExportJobItem } from '@shipde/contracts';
+import {
+  resolveRolePermissions,
+  type RoleConfiguration,
+  type ShellProfile,
+} from '@/components/shell/navigation';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 const EXPORTS = `${API_BASE}/api/v1/exports`;
@@ -113,4 +118,20 @@ export async function downloadExport(id: string, signal?: AbortSignal): Promise<
   );
   if (!res.ok) throw toRequestError(res.status, await res.json().catch(() => null));
   return res.blob();
+}
+
+/**
+ * The caller's permission codes, resolved like the app shell does (GET /me + GET /roles): the
+ * login response carries no permissions, so the stored user cannot gate the export.
+ */
+export async function loadPermissionCodes(signal: AbortSignal): Promise<string[]> {
+  const [me, roles] = await Promise.all(
+    ['me', 'roles'].map((path) =>
+      fetch(`${API_BASE}/api/v1/${path}`, { headers: authHeaders(), cache: 'no-store', signal })
+    )
+  );
+  if (!me.ok || !roles.ok) return [];
+  const profile = (await me.json())?.data as ShellProfile | undefined;
+  const list = (await roles.json())?.data?.roles as RoleConfiguration[] | undefined;
+  return profile?.role && Array.isArray(list) ? resolveRolePermissions(profile, list) : [];
 }

@@ -3,8 +3,9 @@ import { resolve } from 'node:path';
 import { expect, type Page, type Route } from '@playwright/test';
 import type { ExportJobItem, ExportRowResult } from '@shipde/contracts';
 
-// FEAT-COM-05 Slice B1 harness: the real WarehouseExportDialog bundle on a stub origin. Every
-// /api/v1/exports call is answered from a queue the test fills; nothing else may be requested.
+// FEAT-COM-05 Slice B1 harness: the real WarehouseExportLauncher bundle on a stub origin. /me and
+// /roles answer an owner whose stored login user has no permissions (as the login response does);
+// every /api/v1/exports call is answered from a queue the test fills.
 export const ORIGIN = 'http://exports.test';
 export const JOB_ID = '7f0c2a1e-5b7d-4c11-9a3e-0d4f6b2c8e91';
 export const KEY = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -82,10 +83,8 @@ async function bundle(): Promise<string> {
     stdin: {
       contents: `import React from 'react';
         import { createRoot } from 'react-dom/client';
-        import { WarehouseExportDialog } from './src/features/exports';
-        window.closeCount = 0;
-        createRoot(document.getElementById('root')).render(
-          <WarehouseExportDialog onClose={() => { window.closeCount += 1; }} />);`,
+        import { WarehouseExportLauncher } from './src/features/exports';
+        createRoot(document.getElementById('root')).render(<WarehouseExportLauncher />);`,
       resolveDir: resolve(process.cwd()),
       loader: 'tsx',
     },
@@ -108,11 +107,16 @@ export interface Harness {
   seen: Seen[];
   problems: string[];
   allowed: number[];
+  aborted: string[];
 }
 
+export const launcher = (page: Page) =>
+  page.getByRole('button', { name: 'Xuất danh sách kho', exact: true });
+
 /** Opens the dialog with a session token and records every request and unexpected problem. */
-export async function openHarness(page: Page): Promise<Harness> {
-  const h: Harness = { replies: [], seen: [], problems: [], allowed: [] };
+export async function openHarness(page: Page, role = 'OWNER', open = true): Promise<Harness> {
+  const h: Harness = { replies: [], seen: [], problems: [], allowed: [], aborted: [] };
+  page.on('requestfailed', (r) => h.aborted.push(new URL(r.url()).pathname));
   page.on('pageerror', (e) => h.problems.push(`pageerror: ${e.message}`));
   page.on('console', (m) => {
     if (m.type() === 'error' && !m.text().startsWith('Failed to load resource'))
@@ -147,9 +151,39 @@ export async function openHarness(page: Page): Promise<Harness> {
     if (delayMs) await new Promise((done) => setTimeout(done, delayMs));
     await route.fulfill(fulfill).catch(() => undefined);
   });
+  await page.route(`${ORIGIN}/api/v1/me`, (route) =>
+    route.fulfill({ json: { data: { id: 'u-1', role } } })
+  );
+  await page.route(`${ORIGIN}/api/v1/roles`, (route) =>
+    route.fulfill({
+      json: {
+        data: {
+          roles: [
+            {
+              id: 'r-o',
+              code: 'OWNER',
+              is_system: true,
+              permissions: [{ code: 'iam:shop_config' }],
+            },
+            {
+              id: 'r-f',
+              code: 'FINANCE',
+              is_system: true,
+              permissions: [{ code: 'iam:shop_view' }],
+            },
+          ],
+        },
+      },
+    })
+  );
   await page.goto(`${ORIGIN}/`);
-  await page.evaluate(() => localStorage.setItem('shipde_token', 'session-token-1'));
+  await page.evaluate(() => {
+    localStorage.setItem('shipde_token', 'session-token-1');
+    localStorage.setItem('shipde_user', JSON.stringify({ id: 'u-1', role: 'OWNER' }));
+  });
   await page.addScriptTag({ content: await bundle() });
+  if (!open) return h;
+  await launcher(page).click();
   await expect(page.getByRole('dialog', { name: 'Xuất danh sách kho (CSV)' })).toBeVisible();
   return h;
 }

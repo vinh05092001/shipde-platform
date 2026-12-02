@@ -69,8 +69,11 @@ Users with `iam:shop_config` open "Xuất danh sách kho" on `/settings/warehous
 - **D-B1-3 Counts come from the job.** `succeeded_rows` is the exported count. Skipped `SCOPE_FORBIDDEN` row results are shown as outside the viewer's scope; other failed rows are counted separately. A `truncation_note` in the metadata shows the clamp note. Zero rows is the empty state and offers no download.
 - **D-B1-4 Server messages are never shown.** Only `error.code`, field names and `meta.correlation_id` are read from an error envelope. A download 403 `SCOPE_FORBIDDEN` explains that scopes changed and keeps the dialog usable. Any other 403 is the forbidden state.
 - **D-B1-5 The download never follows a server URL.** The client builds `/api/v1/exports/{id}/download` from the job id and saves the file under `file_name` only when it is a plain `.csv` name.
-- **D-B1-6 The button follows the API gate.** The page shows the export button only when the session holds `iam:shop_config`. The dialog still handles a live 403.
-- **D-B1-7 Evidence is a stubbed interaction suite.** The suite bundles the real dialog and answers `/api/v1/exports` with `page.route`, like the address picker. No unit test file is added, so `apps/web/package.json` is unchanged.
+- **D-B1-6 The button follows the API gate.** `WarehouseExportLauncher` shows the export button only when the caller's role grants `iam:shop_config`. It resolves the role the way the app shell does, from `GET /api/v1/me` and `GET /api/v1/roles` through `resolveRolePermissions`, because the login response stores no permissions on the user. The launcher fails closed while loading and on any error, and the dialog still handles a live 403.
+- **D-B1-7 Evidence is a stubbed interaction suite.** The suite bundles the real launcher and dialog. It answers `/api/v1/me`, `/api/v1/roles` and `/api/v1/exports` with `page.route`, like the address picker. No unit test file is added, so `apps/web/package.json` is unchanged.
+- **D-B1-8 A pending job is kept (review round 1).** "Kiểm tra lại" reads `GET /api/v1/exports/{id}` with the dialog's abort signal, so closing the dialog cancels it. A failed status check keeps the job and offers the check again. A pending job keeps its frozen command, so "Xuất CSV" with unchanged filters replays the same key instead of creating a second export. The recheck stays in B1 because a replayed key can answer `processing`, and without it the dialog would have no way forward.
+- **D-B1-9 A download blocks a new export (review round 1).** While the CSV downloads, the form and "Xuất CSV" are disabled and a submit is ignored. A new submission therefore cannot unmount the result and drop a late download 403.
+- **D-B1-10 The dialog uses the shared `Sheet` (review round 1).** The native modal dialog from `components/ui/sheet.tsx` traps Tab, closes on Escape and returns focus to the launcher (DESIGN-SYSTEM-UX-RULES "Dialog focus trap and return").
 
 ### Later PRs
 
@@ -125,7 +128,9 @@ pnpm exec tsx --tsconfig tsconfig.json --test src/exports/warehouse-export.super
 
 ### B1 RED and GREEN
 
-`pnpm --filter @shipde/web test:interactions --workers=1` runs 12 warehouse-export tests. Four causal REDs each failed exactly one test and were reverted: removing the stale-403 lock (forbidden test), rebuilding the retry command from the edited form (503 retry test), dropping the pending guard (loading test) and ignoring `SCOPE_FORBIDDEN` skips (partial test).
+`pnpm --filter @shipde/web test:interactions --workers=1` runs 16 warehouse-export tests (42 in the suite). Four causal REDs each failed exactly one test and were reverted: removing the stale-403 lock (forbidden test), rebuilding the retry command from the edited form (503 retry test), dropping the pending guard (loading test) and ignoring `SCOPE_FORBIDDEN` skips (partial test).
+
+Review round 1 replaced the close-button test with five tests, each shown RED first. With the round-0 `WarehouseExportDialog.tsx` and `ExportResult.tsx` restored under the new launcher, four tests failed. The status-check test found no `export-check-problem`, because the job was replaced by an error. The close test saw no aborted status request. The download test found "Xuất CSV" enabled mid-download. The focus test lost focus outside the dialog on Tab. A launcher that gated on the stored login user's `permissions` never showed the button to an OWNER, so the D-B1-6 test failed. All 42 interaction tests pass with the fixes.
 
 ```sh
 pnpm --filter @shipde/web test:interactions --workers=1

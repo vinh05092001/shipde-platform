@@ -8,6 +8,7 @@ import {
   csv,
   failure,
   job,
+  launcher,
   openHarness,
   type Harness,
 } from './warehouse-export-fixtures';
@@ -189,14 +190,94 @@ test('expired file asks for a new export', async ({ page }) => {
   await expect(page.getByTestId('export-download-problem')).toContainText('hết hạn lưu trữ');
 });
 
-test('close button and Escape both close the dialog', async ({ page }) => {
-  const closed = () =>
-    page.evaluate(() => (window as unknown as { closeCount: number }).closeCount);
-  await page.getByRole('button', { name: 'Đóng hộp thoại xuất' }).click();
-  expect(await closed()).toBe(1);
+test('D-B1-6: the launcher follows the role from /me + /roles, not the stored login user', async ({
+  browser,
+  page,
+}) => {
+  // beforeEach opened the dialog for an OWNER whose stored login user has no permissions.
+  await expect(launcher(page)).toBeVisible();
+  const other = await browser.newPage();
+  const g = await openHarness(other, 'FINANCE', false);
+  await other.waitForLoadState('networkidle');
+  await expect(launcher(other)).toHaveCount(0);
+  expect(g.problems).toEqual([]);
+  await other.close();
+});
+
+test('a failed status check keeps the job; the check and Xuất CSV reuse it', async ({ page }) => {
+  h.allowed.push(503);
+  h.replies.push(
+    created(job({ status: 'processing', exported: 0 })),
+    failure(503, 'SERVICE_UNAVAILABLE'),
+    created(job({ status: 'processing', exported: 0 }), 200),
+    created(job(), 200)
+  );
+  await exportButton(page).click();
+  const check = page.getByRole('button', { name: 'Kiểm tra lại' });
+  await check.click();
+  await expect(page.getByTestId('export-check-problem')).toContainText('vẫn được giữ');
+  await expect(page.getByTestId('export-pending')).toBeVisible();
+  await exportButton(page).click();
+  await expect(page.getByTestId('export-pending')).toBeVisible();
+  await check.click();
+  await expect(page.getByTestId('export-success')).toBeVisible();
+  const [first, again] = posts();
+  expect(again.key).toBe(first.key);
+  expect(h.seen.map((s) => s.method)).toEqual(['POST', 'GET', 'POST', 'GET']);
+  expect(h.seen.filter((s) => s.method === 'GET').map((s) => s.path)).toEqual([
+    `/api/v1/exports/${JOB_ID}`,
+    `/api/v1/exports/${JOB_ID}`,
+  ]);
+});
+
+test('D-B1-2: closing the dialog aborts a running status check', async ({ page }) => {
+  h.replies.push(created(job({ status: 'processing', exported: 0 })), {
+    ...created(job(), 200),
+    delayMs: 800,
+  });
+  await exportButton(page).click();
+  await page.getByRole('button', { name: 'Kiểm tra lại' }).click();
+  await expect(page.getByRole('button', { name: 'Đang kiểm tra…' })).toBeVisible();
   await page.getByRole('button', { name: 'Đóng', exact: true }).click();
-  expect(await closed()).toBe(2);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect.poll(() => h.aborted).toEqual([`/api/v1/exports/${JOB_ID}`]);
+});
+
+test('D-B1-4: a late download 403 still locks; export waits for the download', async ({ page }) => {
+  h.allowed.push(403);
+  h.replies.push(created(job()), { ...failure(403, 'FORBIDDEN'), delayMs: 800 });
+  await exportButton(page).click();
+  await page.getByRole('button', { name: 'Tải tệp CSV' }).click();
+  await expect(page.getByRole('button', { name: 'Đang tải tệp…' })).toBeVisible();
+  // Checked at once, before the delayed 403 arrives and locks the dialog anyway.
+  expect(await exportButton(page).isDisabled()).toBe(true);
+  expect(await status(page).isDisabled()).toBe(true);
+  // A submit while downloading (e.g. Enter) must not replace the result and drop the 403.
+  h.replies.push(created(job()));
+  await page.locator('form').evaluate((form: HTMLFormElement) => form.requestSubmit());
+  await expect(page.getByTestId('export-forbidden')).toBeVisible();
+  await expect(exportButton(page)).toBeDisabled();
+  expect(posts()).toHaveLength(1);
+});
+
+test('focus stays in the dialog and returns to the launcher on Đóng and Escape', async ({
+  page,
+}) => {
+  const dialog = page.getByRole('dialog', { name: 'Xuất danh sách kho (CSV)' });
+  const inside = () => dialog.evaluate((d) => d.contains(document.activeElement));
+  for (let i = 0; i < 6; i += 1) {
+    await page.keyboard.press('Tab');
+    expect(await inside()).toBe(true);
+  }
+  await page.keyboard.press('Shift+Tab');
+  expect(await inside()).toBe(true);
+  await page.getByRole('button', { name: 'Đóng', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(launcher(page)).toBeFocused();
+  await launcher(page).click();
+  await expect(dialog).toBeVisible();
   await page.keyboard.press('Escape');
-  expect(await closed()).toBe(3);
+  await expect(dialog).toHaveCount(0);
+  await expect(launcher(page)).toBeFocused();
   expect(h.seen).toEqual([]);
 });
