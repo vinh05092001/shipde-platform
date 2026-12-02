@@ -998,6 +998,7 @@ export type BulkEntityType = (typeof BulkEntityType)[keyof typeof BulkEntityType
 export const BulkActionType = {
   ACTIVATE: 'activate',
   DEACTIVATE: 'deactivate',
+  ASSIGN_SCOPES: 'assign_scopes',
 } as const;
 export type BulkActionType = (typeof BulkActionType)[keyof typeof BulkActionType];
 

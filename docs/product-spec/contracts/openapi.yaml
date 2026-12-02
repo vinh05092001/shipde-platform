@@ -2333,12 +2333,14 @@ paths:
   /bulk-actions:
     post:
       tags: [Organization]
-      summary: Run one action on many users (FEAT-COM-03 Slice A1)
+      summary: Run one action on many users (FEAT-COM-03 Slices A1 and A2)
       description: >-
         Activates or suspends up to BULK_ACTION_MAX_ITEMS users of the caller's shop (iam:manage_users).
         Each item is checked for tenant, store and warehouse scope and the single-user status rules,
         and gets its own outcome. Suspension requires confirm true and a nonblank params.reason
-        (BR-USR-07), revokes the user's sessions and audits the reason only as [REDACTED]. Any
+        (BR-USR-07), revokes the user's sessions and audits the reason only as [REDACTED].
+        assign_scopes replaces each supplied scope list; a non-owner caller may grant only scopes it
+        holds (per-item PRIVILEGE_ESCALATION_DENIED otherwise), and only an OWNER changes an OWNER. Any
         entity_type other than users returns 400 UNSUPPORTED_BULK_ENTITY. Once bulk request
         handling starts (guards, validation and execution), error bodies carry meta.correlation_id
         equal to the X-Correlation-Id response header. Malformed JSON rejected by the body parser
@@ -5501,7 +5503,7 @@ components:
           enum: [users]
         action:
           type: string
-          enum: [activate, deactivate]
+          enum: [activate, deactivate, assign_scopes]
         ids:
           type: array
           minItems: 1
@@ -5521,6 +5523,25 @@ components:
               description: >-
                 Required and nonblank for deactivate (VALIDATION_ERROR, field params.reason,
                 code REQUIRED, otherwise). Stored in the audit only as [REDACTED].
+            store_scopes:
+              type: array
+              minItems: 1
+              maxItems: 50
+              description: >-
+                assign_scopes only. Replaces the user's store scopes. Elements are '*' or
+                letters, digits, '_' and '-', at most 64 characters; duplicates are merged.
+                assign_scopes needs store_scopes, warehouse_scopes or both.
+              items:
+                type: string
+                maxLength: 64
+            warehouse_scopes:
+              type: array
+              minItems: 1
+              maxItems: 50
+              description: assign_scopes only. Replaces the user's warehouse scopes; same rules as store_scopes.
+              items:
+                type: string
+                maxLength: 64
         idempotency_key:
           type: string
           maxLength: 255
