@@ -1,6 +1,6 @@
-import { ArgumentsHost, Catch, ExceptionFilter, HttpException, Logger } from '@nestjs/common';
+import { ArgumentsHost, Catch, ExceptionFilter, HttpException } from '@nestjs/common';
 import type { Request, Response } from 'express';
-import { CORRELATION_ID_HEADER, normalizeCorrelationId } from '@shipde/config';
+import { CORRELATION_ID_HEADER, formatStructuredLog, normalizeCorrelationId } from '@shipde/config';
 
 const CODES: Record<number, string> = {
   400: 'VALIDATION_ERROR',
@@ -33,8 +33,6 @@ function canonicalError(payload: unknown): CanonicalError | null {
  */
 @Catch()
 export class CarrierFallbackExceptionFilter implements ExceptionFilter {
-  private readonly logger = new Logger(CarrierFallbackExceptionFilter.name);
-
   catch(exception: unknown, host: ArgumentsHost) {
     const http = host.switchToHttp();
     const req = http.getRequest<Request & { correlationId?: string }>();
@@ -50,7 +48,16 @@ export class CarrierFallbackExceptionFilter implements ExceptionFilter {
       // The class name, not the writable `name` property, which a dependency may fill (D6).
       const name =
         exception instanceof Error ? exception.constructor.name || 'Error' : typeof exception;
-      this.logger.error(`Unhandled ${name} correlation_id=${correlation_id}`);
+      // Structured stderr line: production runs Nest with `logger: false` (main.ts), so Logger would drop it (D6).
+      console.error(
+        formatStructuredLog({
+          level: 'error',
+          service: 'api',
+          message: 'Carrier fallback request failed',
+          correlationId: correlation_id,
+          metadata: { error: name },
+        })
+      );
       const message = 'Đã có lỗi hệ thống, vui lòng thử lại sau';
       return res
         .status(500)
