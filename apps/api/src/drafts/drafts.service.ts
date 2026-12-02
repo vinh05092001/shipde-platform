@@ -1,11 +1,13 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
+import { resolveFormDraftTtlMs, type AppConfig } from '@shipde/config';
 import type { FormDraft } from '@shipde/contracts';
 import { CanonicalApiException } from '../auth/auth.service';
+import { APP_CONFIG } from '../config.token';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
-import { DRAFT_TTL_MS, type DraftForm, type DraftSave } from './drafts.forms';
+import type { DraftForm, DraftSave } from './drafts.forms';
 
 type DraftRow = {
   form_key: string;
@@ -26,10 +28,10 @@ function view(row: DraftRow): FormDraft {
 }
 
 /**
- * Discard ends a draft at the epoch rather than at this instance's clock, so an instance whose
- * clock runs behind still treats it as ended and cannot serve or accept a stale version.
+ * Discard and purge end a draft at the epoch rather than at this instance's clock, so an instance
+ * whose clock runs behind still treats it as ended and cannot serve or accept a stale version.
  */
-const DISCARDED_AT = new Date(0);
+export const DISCARDED_AT = new Date(0);
 
 function forbidden(): never {
   throw new CanonicalApiException(
@@ -46,10 +48,16 @@ function notFound(): never {
 /** Unsent form input kept per shop, user and form (FEAT-COM-08 Slice A1). */
 @Injectable()
 export class DraftsService {
+  /** Configured lifetime from the latest save (D3, FORM_DRAFT_TTL_DAYS). */
+  private readonly ttlMs: number;
+
   constructor(
     @Inject(PrismaService) private readonly db: PrismaService,
-    @Inject(RbacService) private readonly rbac: RbacService
-  ) {}
+    @Inject(RbacService) private readonly rbac: RbacService,
+    @Inject(APP_CONFIG) config: Partial<AppConfig>
+  ) {
+    this.ttlMs = resolveFormDraftTtlMs(config);
+  }
 
   private key(actor: ActorContext, form: DraftForm) {
     return { merchant_id: actor.merchantId, user_id: actor.userId, form_key: form.key };
@@ -102,7 +110,7 @@ export class DraftsService {
       const data = {
         fields: input.fields,
         version: (current?.version ?? 0) + 1,
-        expires_at: new Date(Date.now() + DRAFT_TTL_MS),
+        expires_at: new Date(Date.now() + this.ttlMs),
       };
       const row = await tx.formDraft.upsert({
         where,
