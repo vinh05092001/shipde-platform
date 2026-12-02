@@ -1,16 +1,6 @@
-import {
-  ArgumentsHost,
-  Catch,
-  ExceptionFilter,
-  HttpException,
-  HttpStatus,
-} from '@nestjs/common';
+import { ArgumentsHost, Catch, ExceptionFilter, HttpException, HttpStatus } from '@nestjs/common';
 import type { Request, Response } from 'express';
-import {
-  CORRELATION_ID_HEADER,
-  formatStructuredLog,
-  normalizeCorrelationId,
-} from '@shipde/config';
+import { CORRELATION_ID_HEADER, formatStructuredLog, normalizeCorrelationId } from '@shipde/config';
 import { CanonicalApiException } from '../auth/auth.service';
 
 const CODES: Record<number, string> = {
@@ -74,7 +64,7 @@ export class CarrierIsolationErrorFilter implements ExceptionFilter {
           message: 'Unexpected carrier-isolation error',
           correlationId,
           metadata: { error: kind },
-        }),
+        })
       );
       const error = { code: 'INTERNAL_ERROR', message: 'Đã có lỗi xảy ra', retryable: true };
       return send(res, HttpStatus.INTERNAL_SERVER_ERROR, { error, meta });
