@@ -78,50 +78,58 @@ function endpoint(raw: unknown, field: string, errors: FieldError[]): Endpoint {
     return out;
   }
   errors.push(...unknownKeys(raw, Object.keys(CODE_FORMAT), field));
-  const before = errors.length;
+  const malformed = new Set<keyof Endpoint>();
   for (const [key, format] of Object.entries(CODE_FORMAT) as [keyof Endpoint, RegExp][]) {
     const value = own(raw, key);
     const name = `${field}.${key}`;
     if (value === undefined) {
       if (key === 'province_code')
         errors.push({ field: name, code: 'REQUIRED', message: 'Required' });
-    } else if (typeof value !== 'string')
+    } else if (typeof value !== 'string') {
+      malformed.add(key);
       errors.push({ field: name, code: 'INVALID_TYPE', message: 'Must be a string' });
-    else if (!format.test(value))
+    } else if (!format.test(value)) {
+      malformed.add(key);
       errors.push({ field: name, code: 'INVALID_FORMAT', message: 'Not a canonical code' });
-    else out[key] = value;
+    } else out[key] = value;
   }
-  // Only well-formed codes are looked up, so one bad code gives one error.
-  if (errors.length === before) consistent(out, field, errors);
+  consistent(out, malformed, field, errors);
   return out;
 }
 
 /**
- * Each code must name a reference unit of its level, and the district must sit in the province
- * and the ward in the district (or, without a district, anywhere in the province).
+ * Every well-formed code must name a reference unit of its level, each looked up on its own. The
+ * district must sit in the province and the ward in the district (or, without a district, anywhere
+ * in the province); a hierarchy is judged only when both sides are well-formed known units.
  */
-function consistent(out: Endpoint, field: string, errors: FieldError[]) {
-  const unit = (code: string, level: UnitLevel) => {
+function consistent(
+  out: Endpoint,
+  malformed: Set<keyof Endpoint>,
+  field: string,
+  errors: FieldError[]
+) {
+  const find = (key: keyof Endpoint, level: UnitLevel) => {
+    const code = out[key];
+    if (!code) return undefined;
     const found = UNITS.get(code);
-    return found?.level === level ? found : undefined;
+    if (found?.level === level) return found;
+    errors.push({ field: `${field}.${key}`, code: 'NOT_FOUND', message: 'Unknown' });
+    return null;
   };
-  const fail = (key: keyof Endpoint, code: 'NOT_FOUND' | 'INVALID', message: string) =>
-    errors.push({ field: `${field}.${key}`, code, message });
-  if (!unit(out.province_code, 'PROVINCE')) return fail('province_code', 'NOT_FOUND', 'Unknown');
-  if (out.district_code) {
-    const district = unit(out.district_code, 'DISTRICT');
-    if (!district) fail('district_code', 'NOT_FOUND', 'Unknown');
-    else if (district.parent !== out.province_code)
-      fail('district_code', 'INVALID', 'Not in the province');
-  }
-  if (out.ward_code) {
-    const ward = unit(out.ward_code, 'WARD');
-    const parent = ward?.parent ?? '';
-    const inside = out.district_code
-      ? parent === out.district_code
-      : parent === out.province_code || UNITS.get(parent)?.parent === out.province_code;
-    if (!ward) fail('ward_code', 'NOT_FOUND', 'Unknown');
-    else if (!inside) fail('ward_code', 'INVALID', 'Not in the district or province');
+  const invalid = (key: keyof Endpoint, message: string) =>
+    errors.push({ field: `${field}.${key}`, code: 'INVALID', message });
+  const province = find('province_code', 'PROVINCE');
+  const district = find('district_code', 'DISTRICT');
+  const ward = find('ward_code', 'WARD');
+  if (province && district && district.parent !== province.code)
+    invalid('district_code', 'Not in the province');
+  if (!ward) return;
+  if (district) {
+    if (ward.parent !== district.code) invalid('ward_code', 'Not in the district');
+  } else if (province && district === undefined && !malformed.has('district_code')) {
+    const grandparent = UNITS.get(ward.parent ?? '')?.parent;
+    if (ward.parent !== province.code && grandparent !== province.code)
+      invalid('ward_code', 'Not in the province');
   }
 }
 

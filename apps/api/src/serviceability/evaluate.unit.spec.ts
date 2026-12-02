@@ -184,6 +184,12 @@ test('AC-AVL-01-05: only a carrier answer is AVAILABLE; a timeout is never UNSUP
     'UNKNOWN_ERROR',
     'PARTNER_CONFIRMATION_REQUIRED',
   ]);
+  // D4: placeholder limits never override the matrix's partner-confirmation requirement.
+  const heavy = input({ parcel: { weight_g: 1_000_000 } });
+  assert.deepEqual(codes(decide(unverified, heavy)), [
+    'UNKNOWN_ERROR',
+    'PARTNER_CONFIRMATION_REQUIRED',
+  ]);
 });
 
 test('AC-AVL-01-06: a result is bound to the exact account, service and inputs', () => {

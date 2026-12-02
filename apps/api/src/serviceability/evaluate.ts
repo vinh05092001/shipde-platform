@@ -64,8 +64,11 @@ function ruleViolations(rule: CarrierRule, serviceType: string, input: Serviceab
 }
 
 /**
- * Deterministic local decision, before any carrier is asked. Precedence: account state, missing
- * address levels, rule violations, then known outage or unconfirmed capability. `null` means only
+ * Deterministic local decision, before any carrier is asked. Precedence: account state, then an
+ * unconfirmed capability (no rule set, or catalog evidence not VERIFIED_OFFICIAL: the carrier
+ * capability matrix requires PARTNER_CONFIRMATION_REQUIRED until partner confirmation, and the
+ * placeholder limits are not evidence), then missing address levels, rule violations and a
+ * known outage. `null` means only
  * the carrier can decide, and only its answer can make the option AVAILABLE (BR-AVL-01).
  */
 export function precheck(
@@ -79,7 +82,7 @@ export function precheck(
     return verdict('ACCOUNT_ACTION_REQUIRED', 'ACCOUNT_NOT_ACTIVE');
   if (account.expires_at && account.expires_at.getTime() <= now.getTime())
     return verdict('ACCOUNT_ACTION_REQUIRED', 'ACCOUNT_EXPIRED');
-  if (!Object.hasOwn(rules, account.carrier_code))
+  if (!Object.hasOwn(rules, account.carrier_code) || service.evidence_level !== 'VERIFIED_OFFICIAL')
     return verdict('UNKNOWN_ERROR', 'PARTNER_CONFIRMATION_REQUIRED');
   const rule = rules[account.carrier_code];
   const missing = missingLevels(rule, input);
@@ -87,8 +90,6 @@ export function precheck(
   const violations = ruleViolations(rule, service.service_type, input);
   if (violations.length) return verdict('UNSUPPORTED', ...violations);
   if (account.status === 'DEGRADED') return verdict('UNKNOWN_ERROR', 'CARRIER_DEGRADED');
-  if (service.evidence_level !== 'VERIFIED_OFFICIAL')
-    return verdict('UNKNOWN_ERROR', 'PARTNER_CONFIRMATION_REQUIRED');
   return null;
 }
 

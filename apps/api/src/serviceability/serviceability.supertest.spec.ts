@@ -16,15 +16,20 @@ const valid = {
   goods_categories: ['GENERAL'],
 };
 
-/** A PostgreSQL URL with a host and a database name; anything else fails closed (D9). */
+/** A PostgreSQL URL with a host and one non-empty database name; else fails closed (D9). */
 function isDatabaseUrl(raw: string | undefined): raw is string {
   if (!raw || !URL.canParse(raw)) return false;
   const url = new URL(raw);
-  return (
-    (url.protocol === 'postgres:' || url.protocol === 'postgresql:') &&
-    url.hostname !== '' &&
-    decodeURIComponent(url.pathname.replace(/^\//, '')) !== ''
-  );
+  if (url.protocol !== 'postgres:' && url.protocol !== 'postgresql:') return false;
+  if (url.hostname === '') return false;
+  const segment = url.pathname.slice(1);
+  let database: string;
+  try {
+    database = decodeURIComponent(segment);
+  } catch {
+    return false;
+  }
+  return database !== '' && !segment.includes('/') && !database.includes('/');
 }
 
 test('FEAT-AVL-01 serviceability check over HTTP', async (t) => {

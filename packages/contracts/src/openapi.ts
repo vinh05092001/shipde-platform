@@ -1541,7 +1541,7 @@ export interface paths {
     put?: never;
     /**
      * Route, service, parcel, COD and restricted-goods eligibility per connected account and service (FEAT-AVL-01)
-     * @description Requires shipment:quote_carrier in the session's shop. Evaluates every connected account the caller may use (at most 20) against each active catalog service of its carrier. Local rules decide account state, missing address levels and rule violations; only a carrier answer can make an option AVAILABLE (BR-AVL-01), and a timeout or outage is UNKNOWN_ERROR, never UNSUPPORTED (BR-AVL-02). Read-only: nothing is persisted. Options are ordered by account creation, then service code; an empty list when no account is in scope.
+     * @description Requires shipment:quote_carrier in the session's shop. Evaluates every connected account the caller may use (at most 20) against each active catalog service of its carrier. Local rules decide account state, unconfirmed capability (PARTNER_CONFIRMATION_REQUIRED), missing address levels and rule violations; only a carrier answer can make an option AVAILABLE (BR-AVL-01), and a timeout or outage is UNKNOWN_ERROR, never UNSUPPORTED (BR-AVL-02). The check itself persists nothing; as on every session-authenticated route, the session guard may record an expired session as EXPIRED before answering 401. Options are ordered by account creation, then service code; an empty list when no account is in scope.
      */
     post: operations['checkServiceability'];
     delete?: never;

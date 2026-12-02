@@ -29,7 +29,7 @@ type ShopRequest = Request & {
   sessionId?: string;
 };
 
-/** FEAT-AVL-01 Slice A1: read-only eligibility check; nothing is persisted. */
+/** FEAT-AVL-01 Slice A1: read-only eligibility check; the check itself persists nothing. */
 @Controller('api/v1/shipping-options')
 @UseGuards(RbacSeedGuard, SessionGuard, PermissionsGuard)
 @UseFilters(ServiceabilityExceptionFilter)

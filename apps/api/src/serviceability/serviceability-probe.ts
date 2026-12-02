@@ -49,27 +49,32 @@ export function frozenCopy<T>(value: T): T {
 }
 
 /**
- * Runs one probe within the deadline. A throw or a late answer is never a rejection. The answer is
- * classified by when it settled, not by which race branch ran first: a busy event loop can let an
- * overdue answer settle before the overdue timer fires (D5).
+ * Runs one probe within the deadline. A throw or a late answer is never a rejection. Each probe
+ * starts in its own macrotask, with its own deadline and timer, and its settle time is taken in a
+ * callback on the adapter's own promise; so another probe's blocking work cannot turn a timely
+ * answer into a timeout, and an overdue answer is a timeout even if it settles before the overdue
+ * timer runs (D5).
  */
-export async function probeWithDeadline(
+export function probeWithDeadline(
   probe: ServiceabilityProbe,
   request: ProbeRequest,
   timeoutMs = PROBE_TIMEOUT_MS
 ): Promise<ProbeOutcome> {
-  const deadline = Date.now() + timeoutMs;
-  let timer: NodeJS.Timeout | undefined;
-  const late = new Promise<ProbeOutcome>((resolve) => {
-    timer = setTimeout(() => resolve({ kind: 'TIMEOUT' }), timeoutMs);
+  return new Promise<ProbeOutcome>((resolve) => {
+    setImmediate(() => {
+      const deadline = Date.now() + timeoutMs;
+      const timer = setTimeout(() => resolve({ kind: 'TIMEOUT' }), timeoutMs);
+      const settle = (outcome: ProbeOutcome) => {
+        clearTimeout(timer);
+        resolve(Date.now() > deadline ? { kind: 'TIMEOUT' } : outcome);
+      };
+      let pending: Promise<ProbeOutcome>;
+      try {
+        pending = Promise.resolve(probe.check(frozenCopy(request)));
+      } catch {
+        return settle({ kind: 'PROVIDER_ERROR' });
+      }
+      pending.then(settle, () => settle({ kind: 'PROVIDER_ERROR' }));
+    });
   });
-  const answer = Promise.resolve()
-    .then(() => probe.check(frozenCopy(request)))
-    .catch((): ProbeOutcome => ({ kind: 'PROVIDER_ERROR' }))
-    .then((outcome): ProbeOutcome => (Date.now() > deadline ? { kind: 'TIMEOUT' } : outcome));
-  try {
-    return await Promise.race([answer, late]);
-  } finally {
-    clearTimeout(timer);
-  }
 }
