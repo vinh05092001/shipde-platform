@@ -117,9 +117,9 @@ No UI in A1. Slice B: loading, empty list, validation error per field, 403, 413/
 ## Task breakdown
 
 - [x] `T01` Plan, decisions D1–D10, register row and traceability.
-- [ ] `T02` [P] Write failing unit tests (AC-08) and HTTP/PostgreSQL tests (AC-01..07).
-- [ ] `T03` Implement migration, module, parser, filter, service and controller to pass `T02`.
-- [ ] `T04` Update OpenAPI, regenerate contracts, run verification.
+- [x] `T02` [P] Write failing unit tests (AC-08) and HTTP/PostgreSQL tests (AC-01..07).
+- [x] `T03` Implement migration, module, parser, filter, service and controller to pass `T02`.
+- [x] `T04` Update OpenAPI, regenerate contracts, run verification.
 - [ ] `T05` Slice B UI and Slice A2 (successors).
 
 ## Author checklist
@@ -154,6 +154,15 @@ git diff --check origin/main...HEAD
 ## Verify & RED
 
 Smallest RED command, run before T03: `pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/raw-imports/raw-imports.unit.spec.ts`. Expected failure signature: `ERR_MODULE_NOT_FOUND` for the raw-imports helpers.
+
+A1 writer receipt, 2026-12-02 (Claude), from `apps/api`:
+
+| AC | Test location | Observed evidence |
+|---|---|---|
+| AC-IMP-01-08 | `apps/api/src/raw-imports/raw-imports.unit.spec.ts` | RED — `Cannot find module './raw-import-input'`, 1 failed. GREEN — 1 passed, 0 failed. |
+| AC-IMP-01-01..07 | `apps/api/src/raw-imports/raw-imports.supertest.spec.ts` | Written before the implementation; not run by the writer (HTTP + PostgreSQL + object storage run in the controller's isolated gate). Registered in `apps/api/package.json` `test`. |
+
+Local checks passed: `pnpm.cmd format:check`, `pnpm.cmd lint`, `pnpm.cmd typecheck`, `pnpm.cmd contract:generate` then `contract:check` (OpenAPI 3.1.0, 93 paths, no drift), the documentation validator, strict Work Item validation and `git diff --check`. The migration SQL came from `prisma migrate diff` between the base and the new schema plus the hand-written CHECKs and trigger; it has not been applied to a database by the writer.
 
 ## Codex review record
 
