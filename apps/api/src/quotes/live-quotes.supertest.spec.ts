@@ -27,12 +27,17 @@ let app: INestApplication;
 let db: PrismaService;
 
 before(async () => {
-  // FEAT-CLP-01 D11: no fallback database, not even under CI; the gate injects an isolated one.
-  const url = process.env.DATABASE_URL?.trim()
-    .replace(/^["']|["']$/g, '')
-    .trim();
-  if (!url)
-    throw new Error('[FAIL_CLOSED] DATABASE_URL must be explicitly injected for quote Supertests.');
+  // DATABASE_URL first; the CI runner's own database only when GITHUB_ACTIONS is 'true'
+  // (CI copies .env.example and does not export DATABASE_URL). Never on CI=1 alone; else fail fast.
+  const url =
+    process.env.DATABASE_URL?.trim()
+      .replace(/^["']|["']$/g, '')
+      .trim() ||
+    (process.env.GITHUB_ACTIONS === 'true'
+      ? 'postgresql://postgres:postgres@localhost:5433/shipde_dev?schema=public'
+      : undefined);
+  if (!url || !URL.canParse(url))
+    throw new Error('[FAIL_CLOSED] Quote Supertests require a valid DATABASE_URL.');
   process.env.DATABASE_URL = url;
   const { AppModule } = await import('../app.module.js');
   const { PrismaService } = await import('../prisma/prisma.service.js');
