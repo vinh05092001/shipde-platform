@@ -27,7 +27,37 @@ function succeeded(result) {
   return result?.status === 0 && !result.error && !result.signal;
 }
 
-function affectedTestArgs(run, options, cwd) {
+// Documentation nothing in `pnpm test` reads (TASK-AI-263). Readers found by
+// grep stay excluded and force the full run: contracts/** (contract:check, RBAC
+// spec), docs/product-spec/scripts/** (validators and PR policy) and the files
+// scripts/verify-inventory.ts reads. Non-Markdown docs always count as code.
+const REGISTER = 'docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv';
+const DOC_READ_BY_CODE = new Set([
+  'docs/product-spec/docs/01-product/MASTER-FEATURE-CATALOG.md',
+  'docs/product-spec/evidence/CURRENT-IMPLEMENTATION-INVENTORY.md',
+  'docs/product-spec/evidence/PROTOTYPE-GAPS-AND-RISKS.md',
+]);
+// pnpm may ignore more than isIgnorableDoc; any such file has already forced full.
+const DOC_IGNORE_ARGS = ['*.md', 'docs/**/*.md', REGISTER].flatMap((pattern) => [
+  '--changed-files-ignore-pattern',
+  pattern,
+]);
+
+export function isIgnorableDoc(file) {
+  if (file === REGISTER) return true;
+  if (!file.endsWith('.md')) return false;
+  if (!file.includes('/')) return true;
+  return (
+    file.startsWith('docs/') &&
+    !file.startsWith('docs/product-spec/contracts/') &&
+    !file.startsWith('docs/product-spec/scripts/') &&
+    !DOC_READ_BY_CODE.has(file)
+  );
+}
+
+// Returns pnpm arguments for the test gate, or [] when only ignorable docs changed.
+export function affectedTestArgs(run, options, cwd) {
+  if (options.env?.SHIPDE_AI_CHECK_FULL === '1') return ['test'];
   const capture = (command, args) =>
     run(command, args, { ...options, stdio: ['ignore', 'pipe', 'ignore'] });
   const probe = (command, args) => {
@@ -43,17 +73,6 @@ function affectedTestArgs(run, options, cwd) {
     const oid = probe('git', ['merge-base', 'origin/main', 'HEAD']).trim();
     if (!/^[a-f0-9]{40}$/.test(oid)) return ['test'];
     const filter = `...[${oid}]`;
-    const packages = JSON.parse(
-      probe('pnpm', ['--filter', filter, 'list', '--depth', '-1', '--json'])
-    );
-    if (!Array.isArray(packages) || packages.length === 0) return ['test'];
-    const directories = [];
-    for (const pkg of packages) {
-      if (typeof pkg?.path !== 'string' || !isAbsolute(pkg.path)) return ['test'];
-      const dir = relative(cwd, pkg.path).replaceAll('\\', '/');
-      if (!dir || dir === '..' || dir.startsWith('../') || isAbsolute(dir)) return ['test'];
-      directories.push(`${dir}/`);
-    }
 
     // Turbo can ignore root files, deleted workspaces or staged reversions.
     // Require coverage of all three diffs before either runner narrows tests.
@@ -63,12 +82,26 @@ function affectedTestArgs(run, options, cwd) {
       if (files && !files.endsWith('\0')) return ['test'];
       changed.push(...files.split('\0').filter(Boolean));
     }
-    if (
-      !changed.length ||
-      changed.some((file) => !directories.some((dir) => file.startsWith(dir)))
-    ) {
+    if (!changed.length) return ['test'];
+    const code = changed.filter((file) => !isIgnorableDoc(file));
+    if (!code.length) return [];
+    const ignore = code.length < changed.length ? DOC_IGNORE_ARGS : [];
+
+    const packages = JSON.parse(
+      probe('pnpm', ['--filter', filter, ...ignore, 'list', '--depth', '-1', '--json'])
+    );
+    if (!Array.isArray(packages) || packages.length === 0) return ['test'];
+    const directories = [];
+    for (const pkg of packages) {
+      if (typeof pkg?.path !== 'string' || !isAbsolute(pkg.path)) return ['test'];
+      const dir = relative(cwd, pkg.path).replaceAll('\\', '/');
+      if (!dir || dir === '..' || dir.startsWith('../') || isAbsolute(dir)) return ['test'];
+      directories.push(`${dir}/`);
+    }
+    if (code.some((file) => !directories.some((dir) => file.startsWith(dir)))) {
       return ['test'];
     }
+    const pnpmScope = ['--filter', filter, ...ignore, 'test'];
 
     // Preserve Turbo's build graph when every selected workspace has a test.
     // Unsupported Turbo probing may fall back to the already verified pnpm scope.
@@ -84,9 +117,9 @@ function affectedTestArgs(run, options, cwd) {
       ]);
     } catch {
       // Probe errors never escape into the safe summary.
-      return ['--filter', filter, 'test'];
+      return pnpmScope;
     }
-    if (!succeeded(turboResult)) return ['--filter', filter, 'test'];
+    if (!succeeded(turboResult)) return pnpmScope;
     const turbo = extractJson(turboResult.stdout);
     if (Array.isArray(turbo?.tasks)) {
       const covered = packages.every(
@@ -101,7 +134,12 @@ function affectedTestArgs(run, options, cwd) {
               task.command !== '<NONEXISTENT>'
           )
       );
-      return covered ? ['exec', 'turbo', 'run', 'test', '--affected'] : ['test'];
+      if (!covered) return ['test'];
+      // Turbo may treat the ignored docs as global; keep the verified pnpm scope then.
+      const extra = turbo.tasks.some(
+        (task) => task?.task === 'test' && !packages.some((pkg) => pkg.name === task.package)
+      );
+      return ignore.length && extra ? pnpmScope : ['exec', 'turbo', 'run', 'test', '--affected'];
     }
     return ['test'];
   } catch {
@@ -133,6 +171,10 @@ export function runChecks({ run = execute, write = console.log, cwd = root } = {
   ];
   for (const [command, fixedArgs] of gates) {
     const args = fixedArgs ?? affectedTestArgs(run, options, cwd);
+    if (!args.length) {
+      write('PASS pnpm test (docs only)');
+      continue;
+    }
     const label = fixedArgs
       ? [command, ...args].join(' ')
       : `pnpm test${args.length > 1 ? ' (affected workspaces)' : ''}`;
