@@ -1,6 +1,7 @@
 {
   "$schema": "https://turbo.build/schema.json",
   "cacheDir": ".turbo/cache",
+  "globalPassThroughEnv": ["DATABASE_URL", "REDIS_HOST", "REDIS_PORT", "S3_ENDPOINT"],
   "tasks": {
     "build": {
       "dependsOn": ["^build", "//#db:generate"],

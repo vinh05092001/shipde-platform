@@ -165,11 +165,13 @@ export function createValidTestConfig(overrides: Partial<AppConfig> = {}): AppCo
     NODE_ENV: 'test',
     PORT: 3001,
     WORKER_HEALTH_PORT: 3002,
-    DATABASE_URL: 'postgresql://postgres:postgres@localhost:5433/shipde_dev?schema=public',
-    REDIS_HOST: 'localhost',
-    REDIS_PORT: 6379,
+    DATABASE_URL:
+      process.env.DATABASE_URL ||
+      'postgresql://postgres:postgres@localhost:5433/shipde_dev?schema=public',
+    REDIS_HOST: process.env.REDIS_HOST || 'localhost',
+    REDIS_PORT: Number(process.env.REDIS_PORT || 6379),
     REDIS_PASSWORD: undefined,
-    S3_ENDPOINT: 'http://localhost:9000',
+    S3_ENDPOINT: process.env.S3_ENDPOINT || 'http://localhost:9000',
     S3_REGION: 'us-east-1',
     S3_ACCESS_KEY: 'minioadmin',
     S3_SECRET_KEY: 'minioadmin',
