@@ -16,6 +16,18 @@ const isRecord = (value: unknown): value is Json =>
 const isCount = (value: unknown): value is number =>
   Number.isSafeInteger(value) && Number(value) >= 0;
 const isText = (value: unknown): value is string => typeof value === 'string' && value.length > 0;
+const DATE_TIME =
+  /^(\d{4})-(\d{2})-(\d{2})T([01]\d|2[0-3]):[0-5]\d:([0-5]\d|60)(\.\d+)?(Z|[+-]([01]\d|2[0-3]):[0-5]\d)$/i;
+/** RFC 3339 date-time with a real calendar date (OpenAPI `format: date-time`). */
+const isDateTime = (value: unknown): boolean => {
+  const m = typeof value === 'string' ? DATE_TIME.exec(value) : null;
+  if (!m) return false;
+  const [year, month, day] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return (
+    date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
+  );
+};
 
 /** Keeps only a well-formed code, field codes and correlation id; drops all server text. */
 export function toImportRequestError(
@@ -46,9 +58,13 @@ export function asImportRequestError(value: unknown): ImportRequestError {
     : toImportRequestError(undefined, null);
 }
 
-async function request(path: string, init: RequestInit, onStatus: StatusListener) {
+async function request(
+  path: string,
+  init: RequestInit,
+  token: string | undefined,
+  onStatus: StatusListener
+) {
   const headers = new Headers(init.headers);
-  const token = typeof window !== 'undefined' ? localStorage.getItem('shipde_token') : null;
   if (token) headers.set('Authorization', `Bearer ${token}`);
   let res: Response;
   try {
@@ -87,8 +103,8 @@ export function decodeImportResult(value: unknown): ImportResult | null {
     isCount(v.revision) &&
     v.revision >= 1 &&
     [v.total_rows, v.valid_rows, v.error_rows, v.warning_rows].every(isCount) &&
-    isText(v.created_at) &&
-    isText(v.updated_at);
+    isDateTime(v.created_at) &&
+    isDateTime(v.updated_at);
   if (!valid) return null;
   return Object.freeze({
     file_name: v.file_name as string,
@@ -103,7 +119,11 @@ export function decodeImportResult(value: unknown): ImportResult | null {
 
 /** ImportDetailResponse: { success: true, data: { import, mapping, preview_rows, revisions }, meta }. */
 function decodeDetail(status: number, body: unknown): ImportResult {
-  const data = isRecord(body) && body.success === true && isRecord(body.meta) ? body.data : null;
+  const meta = isRecord(body) && isRecord(body.meta) ? body.meta : {};
+  const data =
+    isRecord(body) && body.success === true && typeof meta.correlation_id === 'string'
+      ? body.data
+      : null;
   const result =
     isRecord(data) &&
     Array.isArray(data.mapping) &&
@@ -126,6 +146,7 @@ export async function uploadBranchImport(
       headers: { 'Content-Type': 'application/json', 'Idempotency-Key': command.idempotencyKey },
       body: JSON.stringify(command.body),
     },
+    command.owner?.token,
     onStatus
   );
   const body = await readJson(res);

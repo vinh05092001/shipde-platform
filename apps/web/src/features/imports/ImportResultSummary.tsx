@@ -13,7 +13,8 @@ function outcomeNote(result: ImportResult): string {
     case 'STAGED':
       return 'Tệp hợp lệ. Chức năng áp dụng sẽ có ở bản phát hành sau; chưa có chi nhánh nào thay đổi.';
     case 'FAILED':
-      return 'Xử lý tệp thất bại; chưa có chi nhánh nào thay đổi. Hãy tải lên lại tệp.';
+      // The server replays the same import for identical bytes, so resending cannot help.
+      return 'Xử lý tệp thất bại; chưa có chi nhánh nào thay đổi. Sửa nội dung tệp (ví dụ thêm dòng dữ liệu chi nhánh) rồi tải lên tệp đã sửa: tải lại cùng một tệp sẽ chỉ hiện lại kết quả này.';
     default:
       return 'Lượt nhập này không còn ở trạng thái chờ áp dụng.';
   }

@@ -2,58 +2,48 @@
 
 import React, { useId, useRef, useState } from 'react';
 import { Upload } from 'lucide-react';
-import { asImportRequestError, uploadBranchImport, type StatusListener } from './api';
 import {
   arrayBufferToBase64,
   createFrozenUploadCommand,
   newIdempotencyKey,
   settlesUpload,
   uploadErrorMessage,
-  uploadMemory,
   validateSelectedCsvFile,
-  type FrozenUploadCommand,
-  type ImportRequestError,
-  type ImportResult,
 } from './import-state';
 import { FOCUS_RING, Notice } from './ImportFeedback';
 import { ImportResultSummary } from './ImportResultSummary';
+import {
+  chooseCommand,
+  currentOwner,
+  getUploadSnapshot,
+  submitUpload,
+  useUploadSnapshot,
+} from './upload-store';
 
-export function ImportUploadForm({
-  locked,
-  onStatus,
-  onAuthError,
-}: {
-  locked: boolean;
-  onStatus: StatusListener;
-  /** Returns true when the error is a 401/403 the screen now shows instead. */
-  onAuthError: (error: ImportRequestError) => boolean;
-}) {
+export function ImportUploadForm() {
   const inputId = useId();
   const inputRef = useRef<HTMLInputElement | null>(null);
   const readSeqRef = useRef(0);
-  const [command, setCommand] = useState<FrozenUploadCommand | null>(() => uploadMemory.command);
+  const {
+    command,
+    inFlight: uploading,
+    outcome,
+    error: uploadError,
+    lock,
+    ownerChanged,
+  } = useUploadSnapshot();
   const [reading, setReading] = useState(false);
   const [clientError, setClientError] = useState<string | null>(null);
-  const [uploading, setUploading] = useState(false);
-  const [uploadError, setUploadError] = useState<ImportRequestError | null>(null);
-  const [outcome, setOutcome] = useState<{ result: ImportResult; duplicate: boolean } | null>(null);
+  const locked = lock !== null;
   const busy = uploading || reading;
 
-  const keepCommand = (next: FrozenUploadCommand | null, clearInput = next === null) => {
-    uploadMemory.command = next;
-    setCommand(next);
-    if (clearInput && inputRef.current) inputRef.current.value = '';
-  };
-
   const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
-    if (uploadMemory.inFlight || locked) return;
+    if (uploading || locked) return;
     const file = event.target.files?.[0];
     if (!file) return; // A cancelled chooser keeps the current (possibly unsettled) command.
     const seq = ++readSeqRef.current;
     setClientError(null);
-    setUploadError(null);
-    setOutcome(null);
-    keepCommand(null, false);
+    chooseCommand(null);
     const invalid = validateSelectedCsvFile(file);
     if (invalid) {
       setClientError(invalid);
@@ -63,7 +53,9 @@ export function ImportUploadForm({
     try {
       const base64 = arrayBufferToBase64(await file.arrayBuffer());
       if (seq !== readSeqRef.current) return;
-      keepCommand(createFrozenUploadCommand(file.name, base64, newIdempotencyKey()));
+      chooseCommand(
+        createFrozenUploadCommand(file.name, base64, newIdempotencyKey(), currentOwner())
+      );
     } catch {
       if (seq === readSeqRef.current)
         setClientError('Không thể đọc tệp CSV đã chọn. Hãy chọn lại.');
@@ -72,28 +64,14 @@ export function ImportUploadForm({
     }
   };
 
-  const submit = async (frozen: FrozenUploadCommand) => {
-    if (uploadMemory.inFlight || locked) return;
-    uploadMemory.inFlight = true;
-    setUploading(true);
-    setUploadError(null);
-    try {
-      const { duplicate, result } = await uploadBranchImport(frozen, onStatus);
-      keepCommand(null);
-      setOutcome({ result, duplicate });
-    } catch (error) {
-      const problem = asImportRequestError(error);
-      if (settlesUpload(problem)) keepCommand(null);
-      if (!onAuthError(problem)) setUploadError(problem);
-    } finally {
-      uploadMemory.inFlight = false;
-      setUploading(false);
-    }
+  const submit = async () => {
+    await submitUpload();
+    if (!getUploadSnapshot().command && inputRef.current) inputRef.current.value = '';
   };
 
   const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!busy && !locked && command) void submit(command);
+    if (!busy && !locked && command) void submit();
   };
 
   return (
@@ -147,6 +125,12 @@ export function ImportUploadForm({
             Tệp sẵn sàng gửi: <span className="font-mono">{command.body.file_name}</span>
           </p>
         )}
+        {ownerChanged && (
+          <p role="alert" data-testid="upload-owner-changed" className="text-sm">
+            Phiên đăng nhập đã đổi sang tài khoản khác nên tệp đã chọn bị huỷ, không gửi đi. Chọn
+            lại tệp để tải lên.
+          </p>
+        )}
         {clientError && (
           <p role="alert" data-testid="upload-client-error" className="text-sm">
             {clientError}
@@ -158,9 +142,7 @@ export function ImportUploadForm({
             title={uploadErrorMessage(uploadError)}
             correlationId={uploadError.correlationId}
             onRetry={
-              !settlesUpload(uploadError) && command && !busy
-                ? () => void submit(command)
-                : undefined
+              !settlesUpload(uploadError) && command && !busy ? () => void submit() : undefined
             }
           />
         )}

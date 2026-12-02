@@ -1,0 +1,165 @@
+import * as assert from 'node:assert/strict';
+import { beforeEach, test } from 'node:test';
+import { createFrozenUploadCommand } from '@/features/imports/import-state';
+import {
+  chooseCommand,
+  currentOwner,
+  getUploadSnapshot,
+  resetUploadStore,
+  submitUpload,
+} from '@/features/imports/upload-store';
+
+// FEAT-COM-04 Slice B1a (AC-COM-04-10c): the module upload store outlives the React tree and is
+// keyed to the signed-in owner (token + merchant id) read from AuthContext's storage keys.
+const storage = new Map<string, string>();
+Object.assign(globalThis, {
+  window: { addEventListener() {}, removeEventListener() {} },
+  localStorage: {
+    getItem: (k: string) => storage.get(k) ?? null,
+    setItem: (k: string, v: string) => void storage.set(k, v),
+    removeItem: (k: string) => void storage.delete(k),
+  },
+});
+
+function signIn(token: string, merchantId: string) {
+  storage.set('shipde_token', token);
+  storage.set('shipde_merchant', JSON.stringify({ id: merchantId }));
+}
+
+const SUMMARY = {
+  id: '11111111-1111-4111-8111-111111111111',
+  merchant_id: '22222222-2222-4222-8222-222222222222',
+  template_type: 'branches',
+  file_name: 'a.csv',
+  file_size: 1,
+  file_hash: 'h',
+  mime_type: 'text/csv',
+  status: 'UPLOADED',
+  revision: 1,
+  total_rows: 0,
+  valid_rows: 0,
+  error_rows: 0,
+  warning_rows: 0,
+  created_at: '2026-12-02T09:30:00Z',
+  updated_at: '2026-12-02T09:30:00Z',
+};
+const accepted = () =>
+  new Response(
+    JSON.stringify({
+      success: true,
+      data: { import: SUMMARY, mapping: [], preview_rows: [], revisions: [] },
+      meta: { correlation_id: 'corr-202' },
+    }),
+    { status: 202 }
+  );
+const failure = (status: number) =>
+  new Response(JSON.stringify({ error: { code: 'X' }, meta: { correlation_id: 'c' } }), { status });
+
+/** Each fetch waits for the next queued answer; records the Authorization header. */
+function queueFetch() {
+  const sent: string[] = [];
+  const answers: Array<(res: Response) => void> = [];
+  globalThis.fetch = ((_url: unknown, init: RequestInit) => {
+    sent.push(new Headers(init.headers).get('Authorization') ?? '');
+    return new Promise<Response>((resolve) => answers.push(resolve));
+  }) as typeof fetch;
+  return { sent, answer: (res: Response) => answers.shift()!(res) };
+}
+
+const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+function chooseFile() {
+  chooseCommand(createFrozenUploadCommand('a.csv', 'YQ==', 'key-a', currentOwner()));
+}
+
+beforeEach(() => {
+  storage.clear();
+  resetUploadStore();
+  signIn('token-a', 'merchant-a');
+});
+
+test('a retry after another session signed in is discarded, never sent', async () => {
+  const { sent, answer } = queueFetch();
+  chooseFile();
+  const first = submitUpload();
+  await tick();
+  answer(failure(503));
+  await first;
+  assert.equal(getUploadSnapshot().command?.idempotencyKey, 'key-a');
+
+  for (const [token, merchant] of [
+    ['token-b', 'merchant-b'],
+    ['token-a', 'merchant-b'],
+  ]) {
+    resetUploadStore();
+    signIn('token-a', 'merchant-a');
+    chooseFile();
+    signIn(token, merchant);
+    await submitUpload();
+    const after = getUploadSnapshot();
+    assert.equal(after.command, null, `${token}/${merchant}`);
+    assert.equal(after.ownerChanged, true);
+  }
+  assert.deepEqual(sent, ['Bearer token-a']);
+});
+
+test('signed out: a command is never sent without its session', async () => {
+  const { sent } = queueFetch();
+  chooseFile();
+  storage.delete('shipde_token');
+  await submitUpload();
+  assert.equal(getUploadSnapshot().ownerChanged, true);
+  storage.clear();
+  chooseFile();
+  await submitUpload();
+  assert.equal(getUploadSnapshot().lock?.kind, 'session');
+  assert.deepEqual(sent, []);
+});
+
+test('the pending request and its answer live in the store, not the form', async () => {
+  const { sent, answer } = queueFetch();
+  chooseFile();
+  const pending = submitUpload();
+  await tick();
+  assert.equal(getUploadSnapshot().inFlight, true);
+  await submitUpload(); // A remounted form submitting again is a no-op.
+  chooseCommand(null); // ...and so is choosing another file while pending.
+  assert.equal(sent.length, 1);
+  assert.equal(getUploadSnapshot().command?.idempotencyKey, 'key-a');
+  answer(accepted());
+  await pending;
+  const done = getUploadSnapshot();
+  assert.equal(done.inFlight, false);
+  assert.equal(done.command, null);
+  assert.equal(done.outcome?.result.file_name, 'a.csv');
+});
+
+test('a late answer for a previous owner is dropped', async () => {
+  const { answer } = queueFetch();
+  chooseFile();
+  const pending = submitUpload();
+  await tick();
+  signIn('token-b', 'merchant-b');
+  assert.equal(getUploadSnapshot().inFlight, false);
+  answer(accepted());
+  await pending;
+  assert.equal(getUploadSnapshot().outcome, null);
+});
+
+test('the 403 lock stays for its owner and is gone for the next owner', async () => {
+  const { answer } = queueFetch();
+  chooseFile();
+  const pending = submitUpload();
+  await tick();
+  answer(failure(403));
+  await pending;
+  assert.equal(getUploadSnapshot().lock?.kind, 'forbidden');
+  chooseCommand(null);
+  await submitUpload();
+  assert.equal(getUploadSnapshot().lock?.kind, 'forbidden');
+  assert.equal(getUploadSnapshot().command?.idempotencyKey, 'key-a');
+
+  signIn('token-b', 'merchant-b');
+  assert.equal(getUploadSnapshot().lock, null);
+  assert.equal(getUploadSnapshot().command, null);
+});

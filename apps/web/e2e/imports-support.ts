@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Route } from '@playwright/test';
 import type { ImportSummary } from '@shipde/contracts';
 
 // Harness for FEAT-COM-04 Slice B1a (AC-COM-04-10c): real esbuild-bundled
@@ -83,14 +83,16 @@ async function ensureBundle(): Promise<{ bundleScript: string; tokenCss: string 
     stdin: {
       contents: `import React from 'react';
         import { createRoot } from 'react-dom/client';
+        import { AuthProvider } from './src/context/AuthContext';
         import { ImportsScreen } from './src/features/imports';
+        const screen = <AuthProvider><ImportsScreen /></AuthProvider>;
         let root = createRoot(document.getElementById('root'));
-        root.render(<ImportsScreen />);
+        root.render(screen);
         // Simulates AppShell remounting the page (same module instance, fresh React tree).
         window.__remountImports = () => {
           root.unmount();
           root = createRoot(document.getElementById('root'));
-          root.render(<ImportsScreen />);
+          root.render(screen);
         };`,
       resolveDir: resolve(process.cwd()),
       loader: 'tsx',
@@ -122,11 +124,54 @@ export function allowStatuses(page: Page, ...statuses: number[]): void {
   trackers.get(page)!.allowedStatuses.push(...statuses);
 }
 
+/** Stores a signed-in session the way AuthContext does (another tab may call this too). */
+export async function signIn(page: Page, token: string, merchantId: string): Promise<void> {
+  await page.evaluate(
+    ([t, m]) => {
+      localStorage.setItem('shipde_token', t);
+      localStorage.setItem('shipde_merchant', JSON.stringify({ id: m, name: 'Shop' }));
+      localStorage.setItem('shipde_user', JSON.stringify({ id: 'u-1', full_name: 'Operator' }));
+    },
+    [token, merchantId]
+  );
+}
+
 export async function mountScreen(page: Page, token = 'test-token'): Promise<void> {
   const { bundleScript: script } = await ensureBundle();
   await page.goto(`${ORIGIN}/`);
-  await page.evaluate((t) => localStorage.setItem('shipde_token', t), token);
+  await signIn(page, token, 'merchant-a');
   await page.addScriptTag({ content: script });
+}
+
+export type Upload = {
+  key: string | undefined;
+  auth: string | undefined;
+  body: Record<string, unknown>;
+};
+export type Reply = (route: Route) => Promise<void> | void;
+
+/** Routes POST /upload to `reply.current`, recording every Idempotency-Key, token and body. */
+export async function stubUpload(page: Page, reply: { current: Reply }): Promise<Upload[]> {
+  const uploads: Upload[] = [];
+  await page.route(`${API_PREFIX}/upload`, async (route) => {
+    const headers = route.request().headers();
+    uploads.push({
+      key: headers['idempotency-key'],
+      auth: headers.authorization,
+      body: route.request().postDataJSON() as Record<string, unknown>,
+    });
+    await reply.current(route);
+  });
+  return uploads;
+}
+
+export async function choose(page: Page, name: string): Promise<void> {
+  await page.getByLabel('Chọn tệp CSV chi nhánh').setInputFiles({
+    name,
+    mimeType: 'text/csv',
+    buffer: Buffer.from(`branch_code,branch_name\n${name},Chi nhanh\n`, 'utf8'),
+  });
+  await expect(page.getByTestId('upload-selected')).toContainText(name);
 }
 
 export function registerImportsHarness(): void {

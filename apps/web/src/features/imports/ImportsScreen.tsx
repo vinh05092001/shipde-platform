@@ -1,41 +1,14 @@
 'use client';
 
-import React, { useCallback, useState } from 'react';
-import type { ImportRequestError } from './import-state';
+import React from 'react';
+import { useAuth } from '@/context/AuthContext';
 import { FOCUS_RING, Notice } from './ImportFeedback';
 import { ImportUploadForm } from './ImportUploadForm';
-
-type Lock = { kind: 'forbidden' | 'session'; correlationId?: string };
+import { useUploadSnapshot } from './upload-store';
 
 export function ImportsScreen() {
-  const [lock, setLock] = useState<Lock | null>(null);
-
-  // A 403 is about the user, not the request: once forbidden, nothing unlocks the screen.
-  const settle = useCallback(
-    (next: Lock) =>
-      setLock((prev) =>
-        prev?.kind !== 'forbidden' || (next.kind === 'forbidden' && !prev.correlationId)
-          ? next
-          : prev
-      ),
-    []
-  );
-  // Locks on the status line, before the body, even if the request is later abandoned.
-  const onStatus = useCallback(
-    (status: number) => {
-      if (status === 403) settle({ kind: 'forbidden' });
-    },
-    [settle]
-  );
-  const onAuthError = useCallback(
-    (error: ImportRequestError) => {
-      if (error.status !== 401 && error.status !== 403) return false;
-      const kind = error.status === 403 ? 'forbidden' : 'session';
-      settle({ kind, correlationId: error.correlationId });
-      return true;
-    },
-    [settle]
-  );
+  const { lock } = useUploadSnapshot();
+  const { logout } = useAuth();
 
   return (
     <div data-testid="imports-screen" className="min-h-screen bg-[var(--bg-app)] px-4 py-6 sm:px-6">
@@ -65,14 +38,14 @@ export function ImportsScreen() {
             correlationId={lock.correlationId}
           >
             <p>Đăng nhập lại để tiếp tục. Không có dữ liệu nào bị thay đổi.</p>
-            {/* A full page load on purpose: signing in again starts from a clean session. */}
+            {/* Clears the rejected session, then a full page load starts sign-in from scratch. */}
             {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
-            <a href="/" className={`btn-primary ${FOCUS_RING}`}>
+            <a href="/" onClick={logout} className={`btn-primary ${FOCUS_RING}`}>
               Đăng nhập lại
             </a>
           </Notice>
         )}
-        <ImportUploadForm locked={lock !== null} onStatus={onStatus} onAuthError={onAuthError} />
+        <ImportUploadForm />
       </div>
     </div>
   );

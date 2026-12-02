@@ -21,18 +21,18 @@ export type UploadBranchBody = Required<
   Pick<UploadImportInput, 'template_type' | 'file_name' | 'mime_type' | 'file_base64'>
 >;
 
+/** The signed-in session a command belongs to: the bearer token and the merchant id. */
+export interface UploadOwner {
+  readonly token: string;
+  readonly merchantId: string;
+}
+
 export interface FrozenUploadCommand {
   readonly idempotencyKey: string;
   readonly body: Readonly<UploadBranchBody>;
+  /** Sent only with this token, and only while this owner is still the signed-in session. */
+  readonly owner: UploadOwner | null;
 }
-
-// The unsettled command and the in-flight flag live outside React so they survive AppShell
-// remounting the page (for example after a 401 sign-out) and a remount cannot double-submit.
-// Memory only: never written to browser storage.
-export const uploadMemory: { command: FrozenUploadCommand | null; inFlight: boolean } = {
-  command: null,
-  inFlight: false,
-};
 
 export const IMPORT_STATUS_META: Record<ImportStatus, { label: string; badge: string }> = {
   UPLOADED: { label: 'Đã tải lên', badge: 'badge-info' },
@@ -78,7 +78,8 @@ export function newIdempotencyKey(cryptoImpl: IdempotencyCrypto = globalThis.cry
 export function createFrozenUploadCommand(
   fileName: string,
   fileBase64: string,
-  idempotencyKey: string
+  idempotencyKey: string,
+  owner: UploadOwner | null
 ): FrozenUploadCommand {
   const body: UploadBranchBody = Object.freeze({
     template_type: 'branches',
@@ -86,7 +87,7 @@ export function createFrozenUploadCommand(
     mime_type: 'text/csv',
     file_base64: fileBase64,
   });
-  return Object.freeze({ idempotencyKey, body });
+  return Object.freeze({ idempotencyKey, body, owner: owner && Object.freeze({ ...owner }) });
 }
 
 /** Only a 400 or 409 settles a create; any other outcome may have been applied, so retry. */

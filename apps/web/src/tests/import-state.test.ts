@@ -43,7 +43,10 @@ const detail = (imp: unknown) => ({
   data: { import: imp, mapping: [], preview_rows: [], revisions: [imp] },
   meta: { correlation_id: 'corr-ok' },
 });
-const COMMAND = createFrozenUploadCommand('branches.csv', 'YQ==', 'key-1');
+const COMMAND = createFrozenUploadCommand('branches.csv', 'YQ==', 'key-1', {
+  token: 'token-a',
+  merchantId: 'merchant-a',
+});
 
 function stubFetch(status: number, body: unknown, seen: RequestInit[] = []) {
   globalThis.fetch = (async (_url: unknown, init: RequestInit) => {
@@ -116,8 +119,9 @@ test('frozen command keeps one key and body; the key falls back to RFC 4122 v4',
   const text = 'code,name\nHN01,Chi nhánh Hà Nội\n';
   const b64 = arrayBufferToBase64(new TextEncoder().encode(text).buffer as ArrayBuffer);
   assert.equal(Buffer.from(b64, 'base64').toString('utf8'), text);
-  const cmd = createFrozenUploadCommand(' branches.csv ', b64, 'idem-1');
+  const cmd = createFrozenUploadCommand(' branches.csv ', b64, 'idem-1', null);
   assert.equal(Object.isFrozen(cmd) && Object.isFrozen(cmd.body), true);
+  assert.equal(Object.isFrozen(COMMAND.owner), true);
   assert.deepEqual(cmd.body, {
     template_type: 'branches',
     file_name: 'branches.csv',
@@ -155,6 +159,9 @@ test('strict decoding rejects any off-contract import summary', () => {
     { valid_rows: '7' },
     { file_name: '' },
     { updated_at: undefined },
+    { created_at: 'yesterday' },
+    { updated_at: '2026-12-02' },
+    { created_at: '2026-02-30T09:30:00Z' },
   ];
   for (const patch of broken) {
     assert.equal(decodeImportResult({ ...SUMMARY, ...patch }), null, JSON.stringify(patch));
@@ -169,6 +176,7 @@ test('upload sends the frozen key and body and decodes 202/200 strictly', async 
   assert.equal(created.result.error_rows, 3);
   assert.deepEqual(statuses, [202]);
   assert.equal(new Headers(seen[0].headers).get('Idempotency-Key'), 'key-1');
+  assert.equal(new Headers(seen[0].headers).get('Authorization'), 'Bearer token-a');
   assert.deepEqual(JSON.parse(String(seen[0].body)), COMMAND.body);
 
   stubFetch(200, detail({ ...SUMMARY, status: 'STAGED' }));
@@ -177,6 +185,8 @@ test('upload sends the frozen key and body and decodes 202/200 strictly', async 
   const offContract: Array<[number, unknown]> = [
     [202, { ...detail(SUMMARY), success: false }],
     [202, { success: true, data: { import: SUMMARY }, meta: {} }],
+    [202, { ...detail(SUMMARY), meta: {} }],
+    [202, { ...detail(SUMMARY), meta: { correlation_id: 42 } }],
     [200, 'not json'],
     [201, detail(SUMMARY)],
   ];
@@ -226,4 +236,15 @@ test('result summary shows counts and a truthful note without a promote action',
   assert.match(html, /Có 3 dòng lỗi chặn áp dụng/);
   assert.match(html, /đã được tải lên trước đó/);
   assert.doesNotMatch(html, /<button/);
+});
+
+test('a FAILED summary tells the operator to correct the file before uploading again', () => {
+  const html = renderToStaticMarkup(
+    React.createElement(ImportResultSummary, {
+      result: decodeImportResult({ ...SUMMARY, status: 'FAILED' })!,
+      duplicate: true,
+    })
+  );
+  assert.match(html, /Sửa nội dung tệp/);
+  assert.match(html, /cùng một tệp/);
 });

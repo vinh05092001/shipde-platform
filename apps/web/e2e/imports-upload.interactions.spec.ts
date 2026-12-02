@@ -1,20 +1,17 @@
-import { expect, test, type Page, type Route } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import {
-  API_PREFIX,
   allowStatuses,
+  choose,
   detailEnvelope,
   errorEnvelope,
   makeSummary,
   mountScreen,
-  ORIGIN,
   registerImportsHarness,
-  remountScreen,
+  stubUpload,
+  type Reply,
 } from './imports-support';
 
 registerImportsHarness();
-
-type Upload = { key: string | undefined; body: Record<string, unknown> };
-type Reply = (route: Route) => Promise<void> | void;
 
 const created = makeSummary({
   id: '11111111-1111-4111-8111-111111111202',
@@ -34,28 +31,6 @@ const blocked = makeSummary({
   error_rows: 3,
   warning_rows: 0,
 });
-
-/** Routes POST /upload to `reply.current`, recording every Idempotency-Key and body. */
-async function stubUpload(page: Page, reply: { current: Reply }): Promise<Upload[]> {
-  const uploads: Upload[] = [];
-  await page.route(`${API_PREFIX}/upload`, async (route) => {
-    uploads.push({
-      key: route.request().headers()['idempotency-key'],
-      body: route.request().postDataJSON() as Record<string, unknown>,
-    });
-    await reply.current(route);
-  });
-  return uploads;
-}
-
-async function choose(page: Page, name: string) {
-  await page.getByLabel('Chọn tệp CSV chi nhánh').setInputFiles({
-    name,
-    mimeType: 'text/csv',
-    buffer: Buffer.from(`branch_code,branch_name\n${name},Chi nhanh\n`, 'utf8'),
-  });
-  await expect(page.getByTestId('upload-selected')).toContainText(name);
-}
 
 test('AC-COM-04-10c: 202 and 200 show the validation summary; pending blocks resubmit', async ({
   page,
@@ -141,6 +116,14 @@ test('AC-COM-04-10c: only 400/409 settle; other failures retry with the same key
     (route) => route.fulfill(errorEnvelope(503, 'MALWARE_SCANNER_UNAVAILABLE', 'corr-503')),
     (route) => route.fulfill(errorEnvelope(404, 'NOT_FOUND', 'corr-404')),
     (route) => route.fulfill({ status: 202, json: { success: true, data: {}, meta: {} } }),
+    (route) => {
+      const offDate = makeSummary({ ...created, created_at: 'yesterday' });
+      return route.fulfill(detailEnvelope(offDate, [offDate], 202));
+    },
+    (route) => {
+      const { json } = detailEnvelope(created, [created], 202);
+      return route.fulfill({ status: 202, json: { ...json, meta: {} } });
+    },
     (route) => route.fulfill(detailEnvelope(created, [created], 202)),
   ];
   reply.current = (route) => failures.shift()!(route);
@@ -155,69 +138,18 @@ test('AC-COM-04-10c: only 400/409 settle; other failures retry with the same key
   await expect.poll(() => uploads.length).toBe(first + 3);
   await expect(retry).toBeVisible();
   await expect(error).not.toContainText('corr-404');
+  // Off-contract 202s (created_at not a date-time, meta without correlation_id) keep the command.
+  for (const expected of [first + 4, first + 5]) {
+    await retry.click();
+    await expect.poll(() => uploads.length).toBe(expected);
+    await expect(retry).toBeVisible();
+    await expect(page.getByTestId('import-result')).toHaveCount(0);
+  }
   await retry.click();
   await expect(page.getByTestId('import-result')).toContainText('branches-new.csv');
-  expect(uploads).toHaveLength(first + 4);
+  expect(uploads).toHaveLength(first + 6);
   for (const upload of uploads.slice(first + 1)) {
     expect(upload.key).toBe(uploads[first].key);
     expect(upload.body).toEqual(uploads[first].body);
   }
-});
-
-test('AC-COM-04-10c: a frozen command survives a remount and is resent unchanged', async ({
-  page,
-}) => {
-  allowStatuses(page, 503);
-  const reply: { current: Reply } = {
-    current: (route) => route.fulfill(errorEnvelope(503, 'SERVICE_UNAVAILABLE', 'corr-503')),
-  };
-  const uploads = await stubUpload(page, reply);
-  await mountScreen(page);
-  await choose(page, 'branches-remount.csv');
-  await page.getByTestId('upload-submit-button').click();
-  await expect(page.getByTestId('upload-error')).toContainText('corr-503');
-
-  await remountScreen(page);
-  await expect(page.getByTestId('upload-error')).toHaveCount(0);
-  await expect(page.getByTestId('upload-selected')).toContainText('branches-remount.csv');
-  reply.current = (route) => route.fulfill(detailEnvelope(created, [created], 202));
-  await page.getByTestId('upload-submit-button').click();
-  await expect(page.getByTestId('import-result')).toBeVisible();
-  expect(uploads).toHaveLength(2);
-  expect(uploads[1]).toEqual(uploads[0]);
-});
-
-test('AC-COM-04-10c: 403 locks on the status line even with an unreadable body', async ({
-  page,
-}) => {
-  allowStatuses(page, 403);
-  const reply: { current: Reply } = {
-    current: (route) => route.fulfill({ status: 403, body: '<html>not json</html>' }),
-  };
-  await stubUpload(page, reply);
-  await mountScreen(page);
-  await choose(page, 'branches-403.csv');
-  await page.getByTestId('upload-submit-button').click();
-  await expect(page.getByTestId('imports-forbidden')).toContainText('iam:shop_config');
-  await expect(page.getByTestId('upload-submit-button')).toBeDisabled();
-  await expect(page.getByLabel('Chọn tệp CSV chi nhánh')).toBeDisabled();
-  await expect(page.getByTestId('upload-error')).toHaveCount(0);
-});
-
-test('AC-COM-04-10c: 401 shows session-expired guidance with a sign-in link', async ({ page }) => {
-  allowStatuses(page, 401);
-  const reply: { current: Reply } = {
-    current: (route) => route.fulfill(errorEnvelope(401, 'UNAUTHENTICATED', 'corr-401')),
-  };
-  await stubUpload(page, reply);
-  await mountScreen(page);
-  await choose(page, 'branches-401.csv');
-  await page.getByTestId('upload-submit-button').click();
-  const notice = page.getByTestId('imports-unauthorized');
-  await expect(notice).toContainText('Phiên đăng nhập đã hết hạn');
-  await expect(notice).toContainText('corr-401');
-  await expect(notice).not.toContainText('BACKEND_DIAGNOSTIC_SECRET_TEXT');
-  await expect(page.getByTestId('upload-submit-button')).toBeDisabled();
-  await notice.getByRole('link', { name: 'Đăng nhập lại' }).click();
-  await expect(page).toHaveURL(`${ORIGIN}/`);
 });
