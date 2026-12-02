@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { Test } from '@nestjs/testing';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { RoleEnum } from '@prisma/client';
 import request from 'supertest';
 import { resolveAccessTokenSecret, signAccessToken } from '../auth/token.util';
@@ -32,14 +33,22 @@ test('carrier credential lifecycle', async (t) => {
   const { PrismaService } = await import('../prisma/prisma.service.js');
   const { SessionService } = await import('../session/session.service.js');
   const { RbacService } = await import('../rbac/rbac.service.js');
+  const { applyBodyParsers } = await import('../body-parsers.js');
   const module = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(CarrierVault)
     .useValue(vault)
     .compile();
-  const app = module.createNestApplication();
+  const app = module.createNestApplication<NestExpressApplication>();
   const logs: unknown[][] = [];
   const capture = (...args: unknown[]) => void logs.push(args);
   app.useLogger({ log: capture, error: capture, warn: capture, debug: capture, verbose: capture });
+  // The services log structured lines on console (production disables the Nest logger).
+  const { error: consoleError, warn: consoleWarn } = console;
+  console.error = capture;
+  console.warn = capture;
+  t.after(() => Object.assign(console, { error: consoleError, warn: consoleWarn }));
+  // The production parser order: the credential reader runs before the global JSON parser.
+  applyBodyParsers(app, 5 * 1024 * 1024);
   await app.init();
   const db = app.get(PrismaService);
   const shop = randomUUID();
@@ -245,6 +254,20 @@ test('carrier credential lifecycle', async (t) => {
         .send({ credential: { token: secret, extra: secret } })
         .expect(400),
     ].map((res) => JSON.stringify(res.body));
+    // Malformed JSON is rejected by the credential reader in the canonical envelope.
+    const correlation = randomUUID();
+    const malformed = await request(app.getHttpServer())
+      .post(`${base}/${id}/credential/rotate`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .set('Idempotency-Key', `rotate-${randomUUID()}`)
+      .set('x-correlation-id', correlation)
+      .set('Content-Type', 'application/json')
+      .send(`{"credential":{"token":"${secret}"`)
+      .expect(400);
+    assert.equal(malformed.body.error.code, 'VALIDATION_ERROR');
+    assert.deepEqual(malformed.body.error.fields, [{ field: 'body', code: 'INVALID_JSON' }]);
+    assert.equal(malformed.body.meta.correlation_id, correlation);
+    bodies.push(JSON.stringify(malformed.body));
     const rows = await db.auditLog.findMany({ where: { merchant_id: shop } });
     const sinks = [...bodies, JSON.stringify(rows), JSON.stringify(logs)];
     for (const sink of sinks) {
