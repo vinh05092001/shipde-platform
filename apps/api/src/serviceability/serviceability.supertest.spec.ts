@@ -16,6 +16,17 @@ const valid = {
   goods_categories: ['GENERAL'],
 };
 
+/** A PostgreSQL URL with a host and a database name; anything else fails closed (D9). */
+function isDatabaseUrl(raw: string | undefined): raw is string {
+  if (!raw || !URL.canParse(raw)) return false;
+  const url = new URL(raw);
+  return (
+    (url.protocol === 'postgres:' || url.protocol === 'postgresql:') &&
+    url.hostname !== '' &&
+    decodeURIComponent(url.pathname.replace(/^\//, '')) !== ''
+  );
+}
+
 test('FEAT-AVL-01 serviceability check over HTTP', async (t) => {
   // DATABASE_URL first; the CI runner's own database only when GITHUB_ACTIONS is 'true'
   // (CI copies .env.example and does not export DATABASE_URL). Never on CI=1 alone; else fail fast.
@@ -24,7 +35,7 @@ test('FEAT-AVL-01 serviceability check over HTTP', async (t) => {
     (process.env.GITHUB_ACTIONS === 'true'
       ? 'postgresql://postgres:postgres@localhost:5433/shipde_dev?schema=public'
       : undefined);
-  assert.ok(url && URL.canParse(url), '[FAIL_CLOSED] Inject DATABASE_URL for a test database');
+  assert.ok(isDatabaseUrl(url), '[FAIL_CLOSED] Inject DATABASE_URL for a test database');
   const inherited = { url: process.env.DATABASE_URL, key: process.env.AUTH_TOKEN_SECRET };
   const signingKey = randomUUID();
   process.env.DATABASE_URL = url;

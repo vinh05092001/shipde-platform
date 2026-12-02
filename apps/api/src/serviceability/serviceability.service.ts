@@ -1,16 +1,19 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
+import { formatStructuredLog } from '@shipde/config';
 import { CATALOG_REVISION, type CarrierCode } from '@shipde/contracts';
 import { CanonicalApiException } from '../auth/auth.service';
 import { accountScope } from '../carrier-accounts/carrier-account-scope';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
-import { RbacService } from '../rbac/rbac.service';
+import { RbacService, isUserActiveStatus } from '../rbac/rbac.service';
+import { isSessionUsable } from '../session/session.service';
 import { ELIGIBILITY_RULES, RULES_VERSION, type EligibilityRules } from './eligibility-rules';
 import { fromProbe, inputHash, precheck, type Candidate } from './evaluate';
 import type { ServiceabilityInput } from './serviceability-input';
 import {
   SERVICEABILITY_PROBE,
+  frozenCopy,
   probeWithDeadline,
   type ServiceabilityProbe,
 } from './serviceability-probe';
@@ -20,6 +23,16 @@ export const SERVICEABILITY_PERMISSION = 'shipment:quote_carrier';
 /** Bounds the carrier calls one request can start. */
 export const MAX_ACCOUNTS = 20;
 
+function sessionInvalid(): never {
+  throw new CanonicalApiException(
+    401,
+    'SESSION_INVALID',
+    'Phiên làm việc đã hết hạn hoặc bị thu hồi',
+    false,
+    'LOGIN'
+  );
+}
+
 function forbidden(): never {
   throw new CanonicalApiException(403, 'FORBIDDEN', 'Bạn không có quyền kiểm tra khả năng giao');
 }
@@ -27,8 +40,6 @@ function forbidden(): never {
 /** FEAT-AVL-01 Slice A1: eligibility of every connected account and service in the caller's scope. */
 @Injectable()
 export class ServiceabilityService {
-  private readonly logger = new Logger(ServiceabilityService.name);
-
   constructor(
     @Inject(PrismaService) private readonly db: PrismaService,
     @Inject(RbacService) private readonly rbac: RbacService,
@@ -36,12 +47,16 @@ export class ServiceabilityService {
     @Inject(SERVICEABILITY_PROBE) private readonly probe: ServiceabilityProbe
   ) {}
 
-  async check(actor: ActorContext, input: ServiceabilityInput, correlationId: string) {
+  async check(actor: ActorContext, submitted: ServiceabilityInput, correlationId: string) {
+    // Hashes bind the submitted input and are taken before any adapter runs (D7); every probe
+    // gets its own frozen copy (probeWithDeadline), so none can change another's input.
+    const input = frozenCopy(submitted);
     const candidates = await this.candidates(actor, correlationId);
+    const hashes = candidates.map((candidate) => inputHash(candidate, input));
     const now = new Date();
     // Carriers are asked after the snapshot commits, in parallel, each within its own deadline.
     const options = await Promise.all(
-      candidates.map(async (candidate) => {
+      candidates.map(async (candidate, i) => {
         const { account, service } = candidate;
         const result =
           precheck(candidate, input, this.rules, now) ??
@@ -54,7 +69,7 @@ export class ServiceabilityService {
           service_type: service.service_type,
           availability: result.availability,
           reasons: result.reasons,
-          input_hash: inputHash(candidate, input),
+          input_hash: hashes[i],
         };
       })
     );
@@ -70,8 +85,17 @@ export class ServiceabilityService {
     } catch (err) {
       if (err instanceof CanonicalApiException) throw err;
       // Only the class name: driver messages can echo query arguments.
-      const kind = err instanceof Error ? err.constructor.name : typeof err;
-      this.logger.warn(`serviceability load failed ${kind} correlation_id=${correlationId}`);
+      // Production runs Nest with logger: false, so this goes to the console as structured JSON.
+      const kind = err instanceof Object ? err.constructor.name : typeof err;
+      console.error(
+        formatStructuredLog({
+          level: 'error',
+          service: 'api',
+          message: 'serviceability load failed',
+          correlationId,
+          metadata: { error: kind },
+        })
+      );
       throw new CanonicalApiException(
         503,
         'SERVICE_UNAVAILABLE',
@@ -82,15 +106,25 @@ export class ServiceabilityService {
     }
   }
 
+  /**
+   * Read-only, so ordinary reads (no FOR UPDATE): locking the actor's role rows would serialize
+   * every shop on the system roles and can deadlock with role deletion. The snapshot still
+   * re-checks the session with the guard's own rules.
+   */
   private async load(tx: Prisma.TransactionClient, actor: ActorContext): Promise<Candidate[]> {
     const merchantId = actor.merchantId;
     if (!merchantId || !actor.userId) forbidden();
-    const { actorSnapshot, permSet } = await this.rbac.lockAndAuthorizeActor(tx, actor, []);
-    if (actorSnapshot.role === 'PLATFORM_ADMIN' || !permSet.has(SERVICEABILITY_PERMISSION))
-      forbidden();
+    const session = actor.sessionId
+      ? await tx.deviceSession.findFirst({
+          where: { id: actor.sessionId, user_id: actor.userId, merchant_id: merchantId },
+          select: { status: true, is_revoked: true, expires_at: true, last_active_at: true },
+        })
+      : null;
+    if (!session || !isSessionUsable(session)) sessionInvalid();
     const user = await tx.user.findFirst({
       where: { id: actor.userId, merchant_id: merchantId },
       select: {
+        status: true,
         role: true,
         custom_role_id: true,
         store_scopes: true,
@@ -98,8 +132,13 @@ export class ServiceabilityService {
         carrier_account_scopes: true,
       },
     });
-    if (!user) forbidden();
-    const { role, custom_role_id, ...scopes } = user;
+    if (!user || !isUserActiveStatus(user.status) || user.role === 'PLATFORM_ADMIN') forbidden();
+    const permissions = await this.rbac.getActorPermissions(
+      { ...actor, role: user.role, customRoleId: user.custom_role_id },
+      tx
+    );
+    if (!permissions.includes(SERVICEABILITY_PERMISSION)) forbidden();
+    const { status: _status, role, custom_role_id, ...scopes } = user;
     const grants = { owner: role === 'OWNER' && !custom_role_id, ...scopes };
     const accounts = await tx.carrierAccount.findMany({
       // Legacy rows without an environment cannot authorize operations (FEAT-CAR-02 D10).

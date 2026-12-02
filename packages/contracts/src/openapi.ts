@@ -1998,16 +1998,26 @@ export interface components {
       /** @description Optional; null is rejected. */
       ward_code?: string;
     };
+    /** @description Weight alone; a dimension member is never accepted here (boolean false schema). */
+    ServiceabilityParcelWeightOnly: {
+      weight_g: number;
+      length_cm?: never;
+      width_cm?: never;
+      height_cm?: never;
+    };
+    ServiceabilityParcelWithDimensions: {
+      weight_g: number;
+      length_cm: number;
+      width_cm: number;
+      height_cm: number;
+    };
     ServiceabilityInput: {
       origin: components['schemas']['ServiceabilityEndpoint'];
       destination: components['schemas']['ServiceabilityEndpoint'];
-      /** @description Send all three dimensions or none. */
-      parcel: {
-        weight_g: number;
-        length_cm?: number;
-        width_cm?: number;
-        height_cm?: number;
-      };
+      /** @description Weight alone, or weight with all three dimensions; partial dimensions are rejected. */
+      parcel:
+        | components['schemas']['ServiceabilityParcelWeightOnly']
+        | components['schemas']['ServiceabilityParcelWithDimensions'];
       /** @description Integer VND; 0 when no COD. */
       cod_amount_vnd: number;
       goods_categories: (
@@ -6767,7 +6777,7 @@ export interface operations {
           'application/json': components['schemas']['ServiceabilityResponse'];
         };
       };
-      /** @description VALIDATION_ERROR. Malformed or non-JSON bodies give field body/INVALID_JSON before authentication; otherwise fields carry REQUIRED, INVALID_TYPE, INVALID_FORMAT, OUT_OF_RANGE or UNKNOWN_FIELD (one entry per object, no names). Submitted values are never echoed. */
+      /** @description VALIDATION_ERROR. Malformed or non-JSON bodies give field body/INVALID_JSON before authentication; otherwise fields carry REQUIRED, INVALID_TYPE, INVALID_FORMAT, OUT_OF_RANGE or UNKNOWN_FIELD (one entry per object, no names); NOT_FOUND for a code outside the address reference and INVALID for a district outside its province or a ward outside its district or province. Submitted values are never echoed. */
       400: {
         headers: {
           'Cache-Control'?: 'private, no-store';

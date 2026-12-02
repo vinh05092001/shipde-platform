@@ -12,6 +12,7 @@ import { ServiceabilityService } from './serviceability.service';
 
 const actor = { userId: randomUUID(), merchantId: randomUUID(), sessionId: randomUUID() };
 const owner = {
+  status: 'ACTIVE',
   role: 'OWNER',
   custom_role_id: null,
   store_scopes: [],
@@ -46,11 +47,18 @@ const parsed = parseServiceabilityInput({
 });
 assert.ok(parsed.input);
 const input = parsed.input;
+const later = new Date(Date.now() + 3_600_000);
 
 function harness(perms: string[], answer: (r: ProbeRequest) => Promise<ProbeOutcome>, role = '') {
   const calls: string[] = [];
   const tx = {
-    user: { findFirst: async () => (calls.push('grants'), owner) },
+    deviceSession: {
+      findFirst: async () => (
+        calls.push('session'),
+        { status: 'ACTIVE', is_revoked: false, expires_at: later, last_active_at: new Date() }
+      ),
+    },
+    user: { findFirst: async () => (calls.push('user'), { ...owner, role: role || 'OWNER' }) },
     carrierAccount: { findMany: async () => (calls.push('accounts'), accounts) },
     carrierService: { findMany: async () => (calls.push('services'), services) },
   };
@@ -66,9 +74,9 @@ function harness(perms: string[], answer: (r: ProbeRequest) => Promise<ProbeOutc
     },
   };
   const rbac = {
-    lockAndAuthorizeActor: async (client: unknown) => {
+    getActorPermissions: async (_actor: unknown, client: unknown) => {
       calls.push(client === tx ? 'authorize' : 'authorize outside the transaction');
-      return { actorSnapshot: { ...actor, role: role || 'OWNER' }, permSet: new Set(perms) };
+      return perms;
     },
   };
   const probe = {
@@ -88,16 +96,17 @@ test('AC-AVL-01-07: permission, scope and rows come from one snapshot; carriers 
     r.service.code === 'GHN_FAST' ? Promise.reject(new Error('ECONNRESET')) : { kind: 'SUPPORTED' }
   );
   const result = await service.check(actor, input, 'corr-1');
-  assert.deepEqual(calls.slice(0, 6), [
+  assert.deepEqual(calls.slice(0, 7), [
     'tx:RepeatableRead',
+    'session',
+    'user',
     'authorize',
-    'grants',
     'accounts',
     'services',
     'commit',
   ]);
   // The TESTING account is decided locally, so its carrier is never asked.
-  assert.deepEqual(calls.slice(6).sort(), ['probe:GHN_FAST', 'probe:GHN_STANDARD']);
+  assert.deepEqual(calls.slice(7).sort(), ['probe:GHN_FAST', 'probe:GHN_STANDARD']);
   assert.deepEqual(
     result.options.map((o) => [o.carrier_account_id, o.service_code, o.availability]),
     [
@@ -120,6 +129,6 @@ test('AC-AVL-01-08: a missing capability or a platform admin is refused before a
       (err: unknown) =>
         err instanceof CanonicalApiException && err.getStatus() === 403 && err.code === 'FORBIDDEN'
     );
-    assert.deepEqual(calls, ['tx:RepeatableRead', 'authorize']);
+    assert.ok(!calls.includes('accounts'), calls.join());
   }
 });

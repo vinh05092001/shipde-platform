@@ -36,23 +36,39 @@ export class UnconnectedProbe implements ServiceabilityProbe {
   }
 }
 
-/** Runs one probe within the deadline. A throw or a late answer is never a rejection. */
+/** A deep-frozen copy: an adapter can neither change the caller's data nor another probe's. */
+export function frozenCopy<T>(value: T): T {
+  const freeze = (v: unknown): unknown => {
+    if (typeof v === 'object' && v !== null && !Object.isFrozen(v)) {
+      for (const member of Object.values(v)) freeze(member);
+      Object.freeze(v);
+    }
+    return v;
+  };
+  return freeze(structuredClone(value)) as T;
+}
+
+/**
+ * Runs one probe within the deadline. A throw or a late answer is never a rejection. The answer is
+ * classified by when it settled, not by which race branch ran first: a busy event loop can let an
+ * overdue answer settle before the overdue timer fires (D5).
+ */
 export async function probeWithDeadline(
   probe: ServiceabilityProbe,
   request: ProbeRequest,
   timeoutMs = PROBE_TIMEOUT_MS
 ): Promise<ProbeOutcome> {
+  const deadline = Date.now() + timeoutMs;
   let timer: NodeJS.Timeout | undefined;
   const late = new Promise<ProbeOutcome>((resolve) => {
     timer = setTimeout(() => resolve({ kind: 'TIMEOUT' }), timeoutMs);
   });
+  const answer = Promise.resolve()
+    .then(() => probe.check(frozenCopy(request)))
+    .catch((): ProbeOutcome => ({ kind: 'PROVIDER_ERROR' }))
+    .then((outcome): ProbeOutcome => (Date.now() > deadline ? { kind: 'TIMEOUT' } : outcome));
   try {
-    return await Promise.race([
-      Promise.resolve()
-        .then(() => probe.check(request))
-        .catch((): ProbeOutcome => ({ kind: 'PROVIDER_ERROR' })),
-      late,
-    ]);
+    return await Promise.race([answer, late]);
   } finally {
     clearTimeout(timer);
   }

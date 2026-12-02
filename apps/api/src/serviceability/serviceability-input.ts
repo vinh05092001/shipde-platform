@@ -1,3 +1,4 @@
+import { REFERENCE_UNITS, type UnitLevel } from '../addresses/reference-units';
 import { GOODS_CATEGORIES, type GoodsCategory } from './eligibility-rules';
 
 export interface Endpoint {
@@ -17,7 +18,14 @@ export interface ServiceabilityInput {
 
 export interface FieldError {
   field: string;
-  code: 'INVALID_TYPE' | 'UNKNOWN_FIELD' | 'REQUIRED' | 'INVALID_FORMAT' | 'OUT_OF_RANGE';
+  code:
+    | 'INVALID_TYPE'
+    | 'UNKNOWN_FIELD'
+    | 'REQUIRED'
+    | 'INVALID_FORMAT'
+    | 'OUT_OF_RANGE'
+    | 'NOT_FOUND'
+    | 'INVALID';
   message: string;
 }
 
@@ -33,6 +41,8 @@ const MAX_WEIGHT_G = 1_000_000;
 const MAX_SIDE_CM = 1_000;
 const MAX_COD_VND = 1_000_000_000;
 const GOODS = new Set<string>(GOODS_CATEGORIES);
+/** The FEAT-ADR-01 reference the preview returns codes from; its data is not copied here. */
+const UNITS = new Map(REFERENCE_UNITS.map((unit) => [unit.code, unit]));
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -68,6 +78,7 @@ function endpoint(raw: unknown, field: string, errors: FieldError[]): Endpoint {
     return out;
   }
   errors.push(...unknownKeys(raw, Object.keys(CODE_FORMAT), field));
+  const before = errors.length;
   for (const [key, format] of Object.entries(CODE_FORMAT) as [keyof Endpoint, RegExp][]) {
     const value = own(raw, key);
     const name = `${field}.${key}`;
@@ -80,7 +91,38 @@ function endpoint(raw: unknown, field: string, errors: FieldError[]): Endpoint {
       errors.push({ field: name, code: 'INVALID_FORMAT', message: 'Not a canonical code' });
     else out[key] = value;
   }
+  // Only well-formed codes are looked up, so one bad code gives one error.
+  if (errors.length === before) consistent(out, field, errors);
   return out;
+}
+
+/**
+ * Each code must name a reference unit of its level, and the district must sit in the province
+ * and the ward in the district (or, without a district, anywhere in the province).
+ */
+function consistent(out: Endpoint, field: string, errors: FieldError[]) {
+  const unit = (code: string, level: UnitLevel) => {
+    const found = UNITS.get(code);
+    return found?.level === level ? found : undefined;
+  };
+  const fail = (key: keyof Endpoint, code: 'NOT_FOUND' | 'INVALID', message: string) =>
+    errors.push({ field: `${field}.${key}`, code, message });
+  if (!unit(out.province_code, 'PROVINCE')) return fail('province_code', 'NOT_FOUND', 'Unknown');
+  if (out.district_code) {
+    const district = unit(out.district_code, 'DISTRICT');
+    if (!district) fail('district_code', 'NOT_FOUND', 'Unknown');
+    else if (district.parent !== out.province_code)
+      fail('district_code', 'INVALID', 'Not in the province');
+  }
+  if (out.ward_code) {
+    const ward = unit(out.ward_code, 'WARD');
+    const parent = ward?.parent ?? '';
+    const inside = out.district_code
+      ? parent === out.district_code
+      : parent === out.province_code || UNITS.get(parent)?.parent === out.province_code;
+    if (!ward) fail('ward_code', 'NOT_FOUND', 'Unknown');
+    else if (!inside) fail('ward_code', 'INVALID', 'Not in the district or province');
+  }
 }
 
 function parcel(raw: unknown, errors: FieldError[]): ServiceabilityInput['parcel'] {

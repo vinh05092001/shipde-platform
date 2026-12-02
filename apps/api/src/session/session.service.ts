@@ -17,6 +17,23 @@ export interface RevokeAllDto {
 const ABSOLUTE_LIFETIME_DAYS = 90;
 const INACTIVITY_DAYS = 30;
 
+/**
+ * Every rule the guard applies to a stored session: ACTIVE, not revoked, before its absolute expiry
+ * and within the inactivity limit. Shared with in-transaction re-reads that must not lock the row.
+ */
+export function isSessionUsable(
+  session: { status: string; is_revoked: boolean; expires_at: Date; last_active_at: Date },
+  now: Date = new Date()
+): boolean {
+  const inactivityThreshold = now.getTime() - INACTIVITY_DAYS * 24 * 60 * 60 * 1000;
+  return (
+    session.status === SessionStatusEnum.ACTIVE &&
+    !session.is_revoked &&
+    session.expires_at > now &&
+    session.last_active_at.getTime() > inactivityThreshold
+  );
+}
+
 @Injectable()
 export class SessionService implements OnApplicationBootstrap {
   constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {
