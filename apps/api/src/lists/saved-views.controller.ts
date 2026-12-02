@@ -38,6 +38,7 @@ function send(res: Response, status: number, body?: object) {
 /**
  * FEAT-COM-02 A2 (D9): save, list, apply and delete the caller's own views of a list. The tenant and
  * user come only from the session; the list key resolves through the saved view registry (D10).
+ * Every route checks in this order (D12): session/shop binding (403), list key, view id, body (404/400).
  */
 @Controller('api/v1/lists/:listKey/views')
 @UseGuards(SessionGuard, RbacSeedGuard)
@@ -72,8 +73,8 @@ export class SavedViewsController {
 
   @Get()
   async list(@Req() req: ShopSession, @Res() res: Response, @Param('listKey') listKey: string) {
-    const { list, correlation_id } = this.context(req, listKey);
     const actor = await this.actor(req);
+    const { list, correlation_id } = this.context(req, listKey);
     send(res, 200, { data: await this.views.list(actor, list), meta: { correlation_id } });
   }
 
@@ -84,8 +85,8 @@ export class SavedViewsController {
     @Param('listKey') listKey: string,
     @Body() body: unknown
   ) {
-    const { list, correlation_id } = this.context(req, listKey);
     const actor = await this.actor(req);
+    const { list, correlation_id } = this.context(req, listKey);
     const data = await this.views.create(actor, list, body, correlation_id);
     send(res, 201, { data, meta: { correlation_id } });
   }
@@ -97,8 +98,8 @@ export class SavedViewsController {
     @Param('listKey') listKey: string,
     @Param('viewId') viewId: string
   ) {
-    const { list, correlation_id } = this.context(req, listKey);
     const actor = await this.actor(req);
+    const { list, correlation_id } = this.context(req, listKey);
     send(res, 200, { data: await this.views.apply(actor, list, viewId), meta: { correlation_id } });
   }
 
@@ -109,8 +110,8 @@ export class SavedViewsController {
     @Param('listKey') listKey: string,
     @Param('viewId') viewId: string
   ) {
-    const { list, correlation_id } = this.context(req, listKey);
     const actor = await this.actor(req);
+    const { list, correlation_id } = this.context(req, listKey);
     await this.views.remove(actor, list, viewId, correlation_id);
     send(res, 204);
   }

@@ -166,6 +166,14 @@ Codex found four P1s on `59d16797`; all fixed.
 
 Verify on the round-1 head: API typecheck, lint, `format:check`, `contract:generate` and `contract:check` (102 endpoints), unit specs 13/13 (saved views, scope, list query), new specs type-checked, `prisma validate`, `validate_docs.py` and `git diff --check` pass. The supertest is not run locally.
 
+## A2 review round 2
+
+Codex found one P1 on `bfc4e038`; fixed.
+
+1. Each handler resolved the list key before the shop-session check, so a session with no shop sending `GET /api/v1/lists/%FF/views` got 404 `RESOURCE_NOT_FOUND` instead of the 403 D12 requires. All four handlers now check the session and shop first, then the list key, then the view id, then the body. RED: a new case in `saved-views-scope.unit.spec.ts` (null or other-shop session, unknown list key, view id and body, all four routes) got 404 instead of 403. GREEN: 403 on all four routes with no service call.
+
+Verify on the round-2 head: API typecheck, lint, `format:check`, `contract:check` (102 endpoints), unit specs 14/14 (saved views, scope, list query), `validate_docs.py` and `git diff --check` pass. The supertest is not run locally.
+
 ## Residual limitations
 
 An unpaged request still returns every authorized warehouse, as before; Slice B moves the screen to explicit paging. Other lists and the UI remain in A3 and B. A saved view keeps its query and columns as JSON validated by the API; the database checks only their shape and list key.

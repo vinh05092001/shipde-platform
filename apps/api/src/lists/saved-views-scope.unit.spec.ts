@@ -65,6 +65,29 @@ test('D12 a session without a shop, or bound to another shop, gets 403 before an
   assert.deepEqual(owner.reads, ['list', 'apply', 'create', 'remove']);
 });
 
+test('D12 a shopless session gets 403 before the list key or view id is resolved', async () => {
+  // GET /api/v1/lists/%FF/views reaches the route as listKey "invalid": still 403, never 404.
+  for (const merchantId of [null, 'shop-2']) {
+    const c = controller();
+    const req = { userId: 'user-1', merchantId } as unknown as Request;
+    for (const call of [
+      () => c.ctl.list(req, c.res, 'invalid'),
+      () => c.ctl.apply(req, c.res, 'invalid', 'invalid'),
+      () => c.ctl.create(req, c.res, 'invalid', { bogus: true }),
+      () => c.ctl.remove(req, c.res, 'invalid', 'invalid'),
+    ]) {
+      const err = await call().then(
+        () => assert.fail('expected 403'),
+        (e: unknown) => e
+      );
+      assert.ok(err instanceof CanonicalApiException);
+      assert.equal(err.getStatus(), 403);
+      assert.equal(err.code, 'FORBIDDEN');
+    }
+    assert.deepEqual(c.reads, []);
+  }
+});
+
 test('D11 a decomposed name of 80 NFC characters is accepted (wire bound 320 in the contract)', () => {
   const decomposed = 'ệ'.repeat(80); // 240 code points, NFC "ệ" x 80
   const name = savedViewInput({ ...valid, name: decomposed }, savedViewList('warehouses')).name;
