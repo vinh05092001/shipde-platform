@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 88, S07, Rate, policy and import governance |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses merged sessions, RBAC (`FEAT-RBAC-01`) and the carrier catalog codes (`FEAT-CAR-01`). |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-02, under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, then Slice B1, 2026-12-02, under the Operator's standing authorization) |
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A wrong or unsourced deadline later costs a shop its recovery window; a leaked policy exposes negotiated contract terms of another shop. |
-| Allowed paths | `apps/api/src/claim-policies/**`, one import line in `apps/api/src/app.module.ts`, the claim policy body reader registration in `apps/api/src/body-parsers.ts`, test registration in `apps/api/package.json`, `prisma/schema.prisma` (one model and one Merchant relation line), `prisma/migrations/20261202150000_feat_clp_01_claim_policies/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/claim-policies/**`, one import line in `apps/api/src/app.module.ts`, the claim policy body reader registration in `apps/api/src/body-parsers.ts`, test registration in `apps/api/package.json`, `prisma/schema.prisma` (one model and one Merchant relation line), `prisma/migrations/20261202150000_feat_clp_01_claim_policies/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. Slice B1 adds `apps/web/src/features/claim-policies/**`, `apps/web/src/app/reconciliation/rates/claims/page.tsx`, `apps/web/e2e/claim-policies*.ts` and their `testMatch` entry in `apps/web/playwright.interactions.config.ts`. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-clp-01-a1` |
-| Implementation checkout | `.worktrees/clp01-a1` from main `7beca86c`. |
-| Pull Request | Pending. Proposed title `[FEAT-CLP-01] Record versioned claim policies per carrier`. |
+| Branch | `feat/feat-clp-01-b1` |
+| Implementation checkout | B1: `.worktrees/clp01-b1` from main `d5d495ed`. A1 was `.worktrees/clp01-a1` from main `7beca86c`. |
+| Pull Request | A1: #723 (merged from `feat/feat-clp-01-a1`). B1: pending, proposed title `[FEAT-CLP-01] Slice B1: read claim policy versions with source and deadline`. |
 
 ## Business outcome
 
@@ -55,6 +55,11 @@ All decisions were taken by the author (Claude) on 2026-12-02 under the Operator
 9. **D9 — Malformed id.** A malformed, unknown or foreign id returns the same 404, so ids of other shops cannot be probed.
 10. **D10 — Paging contract.** `page` is declared inline with maximum 100000 (as FEAT-CAR-07 `listWarehouses` does), matching the validator, and the list response `meta` declares the `page` and `page_size` it returns.
 11. **D11 — Test database.** The HTTP + PostgreSQL spec uses the injected `DATABASE_URL`; only when `GITHUB_ACTIONS` is `true` (CI copies `.env.example`, does not export `DATABASE_URL` and starts its own PostgreSQL on localhost:5433) does it fall back to that runner URL. Anywhere else, `CI=1` included, it fails fast with `[FAIL_CLOSED]` when the URL is missing or unparseable, so it never writes fixtures to a developer database.
+12. **D12 — B1 is the read part of the screen.** Slice B is split: B1 lists versions with filters, paging and a per-row detail (source, evidence, author, reviewer, status, effective range); B2 adds the create-draft form. B1 never offers a create button, so there is no fake primary action. The route is `/reconciliation/rates/claims`, a sub-route of the SCR-RATE-01 path `/reconciliation/rates`, so concurrent rate and settlement screens can own their own tabs without sharing a file.
+13. **D13 — Errors show fixed text.** The client maps 400, 401, 403 and every other failure to fixed Vietnamese text and never shows the server message. The correlation ID shown comes from `meta.correlation_id`, then the `x-correlation-id` header, else a client-generated request ID (the API's CORS list does not allow sending one, so it is only shown for support). A 401 of any code, including `SESSION_INVALID`, calls `useAuth().logout()` first and then shows the sign-in panel. A 403 is a dedicated forbidden panel.
+14. **D14 — Strict envelope.** A 200 answer is used only when `data` is an array whose every item matches the published `ClaimPolicy` shape (closed vocabularies, `status` DRAFT, 1–365 days, ISO dates) and `meta.page`/`meta.page_size` equal the request. Anything else is an error state, never partial data.
+15. **D15 — Newest query wins.** Every filter, page or retry is a new query; the previous request is aborted and its answer dropped. Paging is disabled while a query loads. The list has no total, so "next" is enabled only when a full page (50) came back; an empty later page offers "back".
+16. **D16 — Author shown as user id.** The API returns `created_by` as a user id only. B1 shows it in monospace with the creation time; a name lookup needs a user read the accountant role may not have and is deferred. Reviewer shows "not yet" because every version is a DRAFT until A2.
 
 ## Author boundary and scope
 
@@ -95,10 +100,13 @@ New table `claim_policy_versions` (additive migration, unique `(merchant_id, car
 | AC-CLP-01-04 | A1. Another shop's owner reads a policy id of this shop, lists and creates its own. | Foreign, unknown and malformed ids give the same 404; the list holds only its own rows; its versions start at 1 and are invisible to the first shop. | integration, HTTP + PostgreSQL |
 | AC-CLP-01-05 | A1. Filtered and paged list, invalid page size or filter, then detail read. | Rows filtered by carrier and category, newest version first; paging honoured; invalid values give 400; detail returns the stored version. | integration, HTTP + PostgreSQL |
 | AC-CLP-01-06 | A1. A handler fails with a non-HTTP error such as a database error. | 500 INTERNAL_ERROR with meta.correlation_id and no message, stack or driver detail. | unit, exception filter |
+| AC-CLP-01-07 | B1. A reader opens the claim policy screen, filters by carrier and category, pages and opens a row. | Rows show carrier, category, version, DRAFT status, deadline after trigger and effective range; the detail shows source, evidence, author and no reviewer; filters and page go to the API; an empty filtered or later page offers clear or back. Keyboard and axe clean. | e2e, browser with stubbed API |
+| AC-CLP-01-08 | B1. The API answers 400, 401 SESSION_INVALID, 403, 503 or 500, with or without meta. | Validation, sign-in (stored session dropped first), dedicated forbidden and retryable error states with fixed text and the meta, header or client correlation ID; server text never shown. | e2e, browser with stubbed API |
+| AC-CLP-01-09 | B1. A 200 has a malformed item or mismatched page, or an older filter's answer arrives late. | Error state with no partial rows; the late answer never replaces the newest query. | e2e, browser with stubbed API |
 
 ## UI states
 
-No UI in A1. The SCR-RATE-01 claim policy tab (list, create draft, version history with source, author and status) is a later slice and consumes these operations.
+No UI in A1. B1 (`/reconciliation/rates/claims`, SCR-RATE-01 claim policy tab) covers loading (skeleton), empty (none yet, filtered, page past the end), data with an expandable detail per version, validation, forbidden, session expired and retryable error with correlation ID. The create-draft form is B2.
 
 ## Slice plan and task breakdown
 
@@ -107,12 +115,14 @@ No UI in A1. The SCR-RATE-01 claim policy tab (list, create draft, version histo
 | A1 — Draft versions (this branch) | Table, create/list/get API, contract, AC-01…06. About 400 production lines. |
 | A2 — Review and activation | Submit, approve by a different user with `reconciliation:approve_rate_policy`, reject; non-overlapping effective ranges per carrier and category; masked audit per transition. |
 | A3 — Effective selection | Resolve the effective approved version for a carrier, category and trigger date, and expose the deadline and evidence checklist to FEAT-CLM-01. |
-| B — Screen | SCR-RATE-01 claim policy tab with version history. |
+| B1 — Read screen (this branch) | SCR-RATE-01 claim policy tab: list, filters, paging, per-version detail and every error state. AC-07…09. |
+| B2 — Create draft | Draft form with field errors, locked while saving, no duplicate submit, 409 retry. |
 
 - [x] T01 — Record D1–D9 and the A1 matrix.
 - [x] T02 — Write the A1 tests and observe RED on the unit rows.
 - [x] T03 — Implement the module, migration and contract; unit rows GREEN.
 - [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
+- [x] T05 — B1: interaction specs, screen, causal RED per key behaviour.
 
 ## Constitution check
 
@@ -129,6 +139,9 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/c
 |---|---|---|
 | AC-CLP-01-02 | `apps/api/src/claim-policies/claim-policies.unit.spec.ts:32` | RED with the unknown-key check removed: `actual: undefined, expected: 'merchant_id'`. GREEN: pass. |
 | AC-CLP-01-06 | `apps/api/src/claim-policies/claim-policies.unit.spec.ts:77` | RED with the error text placed in the 500 message: marker found in the body. GREEN: pass. |
+| AC-CLP-01-07 | `apps/web/e2e/claim-policies.interactions.spec.ts` | GREEN: 4 passed (axe clean on the opened detail). |
+| AC-CLP-01-08 | `apps/web/e2e/claim-policies-errors.interactions.spec.ts` | RED with `logout` not called on 401: sign-in panel missing. RED with the server message used as error text: the 403, 503, 500 and 400 tests fail. RED with the header correlation ignored: the 503 test fails. GREEN: pass. |
+| AC-CLP-01-09 | both interaction specs | RED with no abort on cleanup: the late GHN answer replaced GHTK. RED with the item and page checks removed: unknown-status and page-mismatch tests fail. GREEN: pass. |
 | AC-CLP-01-01…05 | `apps/api/src/claim-policies/claim-policies.supertest.spec.ts` | Written, not run locally (no database by rule). Run: `pnpm exec tsx --tsconfig tsconfig.json --test src/claim-policies/claim-policies.supertest.spec.ts` with an injected DATABASE_URL in the isolated gate. |
 
 ## Verification commands
@@ -145,6 +158,12 @@ pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/claim-pol
 pnpm db:migrate:status
 pnpm ai:check
 git diff --check
+# Slice B1
+pnpm --filter @shipde/web typecheck
+pnpm --filter @shipde/web lint
+pnpm lint:style-money
+pnpm --filter @shipde/web test
+pnpm --filter @shipde/web test:interactions --workers=1
 ```
 
 ## Author checklist, review record and receipt
@@ -155,6 +174,6 @@ git diff --check
 
 ## Residual limitations
 
-Drafts cannot be edited, approved or used yet (A2/A3). The HTTP + PostgreSQL suite and the migration were not executed locally. Carrier deadline values themselves are shop-entered and sourced; Ship Dễ verifies nothing about their legal correctness (OI-004).
+Drafts cannot be edited, approved or used yet (A2/A3). B1 has no create form (B2) and shows the author as a user id (D16); the screen is reached by URL, as the app shell has no reconciliation navigation yet. B1 was verified in Chromium against a stubbed API, not the live API. The HTTP + PostgreSQL suite and the migration were not executed locally. Carrier deadline values themselves are shop-entered and sourced; Ship Dễ verifies nothing about their legal correctness (OI-004).
 
 Cross-module follow-up: `RbacService.lockAndAuthorizeActor` throws 401 SESSION_INVALID without `next_action: "LOGIN"`; this module's filter adds it (D7), but the shared RBAC exception should carry it for every caller.
