@@ -7,6 +7,7 @@ import { OrderBodyErrorFilter } from './order-error.filter';
 import { OrdersController } from './orders.controller';
 import { OrdersCreateService } from './orders.create.service';
 import { OrdersListService } from './orders.list.service';
+import { OrdersIngestService } from './orders.ingest.service';
 import { OrdersReadService } from './orders.read.service';
 
 @Module({
@@ -17,6 +18,7 @@ import { OrdersReadService } from './orders.read.service';
     OrdersReadService,
     OrdersCreateService,
     OrdersListService,
+    OrdersIngestService,
     {
       provide: APP_FILTER,
       useFactory: (host: HttpAdapterHost) => new OrderBodyErrorFilter(host),

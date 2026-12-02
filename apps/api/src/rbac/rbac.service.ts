@@ -16,6 +16,7 @@ import {
   WORKSPACE_ENV,
 } from '@shipde/config';
 import { APP_CONFIG } from '../config.token';
+import { isDatabaseConnectivityError } from './db-connectivity';
 
 export class CanonicalApiException extends BaseCanonicalApiException {
   constructor(
@@ -93,6 +94,32 @@ export function createConcurrencyConflictException(): CanonicalApiException {
     'Xung đột giao dịch đồng thời khi xử lý vai trò phân quyền',
     true,
     'Vui lòng thử lại thao tác'
+  );
+}
+
+/**
+ * Maps a failed permission read to a canonical error at the RBAC boundary, so every guard,
+ * controller and filter renders the envelope: a database connectivity failure becomes a
+ * retryable 503, anything else (a defect) a non-retryable 500 INTERNAL_ERROR.
+ */
+function permissionReadFailure(
+  err: unknown,
+  unavailableMessage: string
+): BaseCanonicalApiException {
+  if (err instanceof BaseCanonicalApiException) return err;
+  if (isDatabaseConnectivityError(err)) {
+    return new CanonicalApiException(
+      HttpStatus.SERVICE_UNAVAILABLE,
+      'SERVICE_UNAVAILABLE',
+      unavailableMessage,
+      true
+    );
+  }
+  return new CanonicalApiException(
+    HttpStatus.INTERNAL_SERVER_ERROR,
+    'INTERNAL_ERROR',
+    'Không thể kiểm tra quyền truy cập lúc này',
+    false
   );
 }
 
@@ -698,13 +725,7 @@ export class RbacService implements OnModuleInit, OnModuleDestroy {
         customRoleId = user.custom_role_id ?? undefined;
         merchantId = user.merchant_id || merchantId;
       } catch (err) {
-        if (err instanceof CanonicalApiException) throw err;
-        throw new CanonicalApiException(
-          HttpStatus.SERVICE_UNAVAILABLE,
-          'SERVICE_UNAVAILABLE',
-          'Không thể tải thông tin người dùng lúc này',
-          true
-        );
+        throw permissionReadFailure(err, 'Không thể tải thông tin người dùng lúc này');
       }
     }
 
@@ -721,13 +742,7 @@ export class RbacService implements OnModuleInit, OnModuleDestroy {
           },
         });
       } catch (err) {
-        if (err instanceof CanonicalApiException) throw err;
-        throw new CanonicalApiException(
-          HttpStatus.SERVICE_UNAVAILABLE,
-          'SERVICE_UNAVAILABLE',
-          'Không thể tải thông tin vai trò tùy chỉnh lúc này',
-          true
-        );
+        throw permissionReadFailure(err, 'Không thể tải thông tin vai trò tùy chỉnh lúc này');
       }
       if (!customRole) {
         return [];
@@ -748,13 +763,7 @@ export class RbacService implements OnModuleInit, OnModuleDestroy {
           },
         });
       } catch (err) {
-        if (err instanceof CanonicalApiException) throw err;
-        throw new CanonicalApiException(
-          HttpStatus.SERVICE_UNAVAILABLE,
-          'SERVICE_UNAVAILABLE',
-          'Không thể tải thông tin vai trò hệ thống lúc này',
-          true
-        );
+        throw permissionReadFailure(err, 'Không thể tải thông tin vai trò hệ thống lúc này');
       }
       if (sysRole) {
         return sysRole.permissions.map((rp: any) => rp.permission.code);
@@ -852,7 +861,9 @@ export class RbacService implements OnModuleInit, OnModuleDestroy {
           throw new CanonicalApiException(
             HttpStatus.UNAUTHORIZED,
             'SESSION_INVALID',
-            'Phiên làm việc đã hết hạn hoặc bị thu hồi'
+            'Phiên làm việc đã hết hạn hoặc bị thu hồi',
+            false,
+            'LOGIN'
           );
         }
         authAssurance = s.auth_assurance;
@@ -861,7 +872,9 @@ export class RbacService implements OnModuleInit, OnModuleDestroy {
         throw new CanonicalApiException(
           HttpStatus.UNAUTHORIZED,
           'SESSION_INVALID',
-          'Phiên làm việc không tồn tại hoặc đã bị thu hồi'
+          'Phiên làm việc không tồn tại hoặc đã bị thu hồi',
+          false,
+          'LOGIN'
         );
       }
     }
