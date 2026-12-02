@@ -1,0 +1,79 @@
+import {
+  Body,
+  Controller,
+  Get,
+  Headers,
+  HttpCode,
+  Inject,
+  Post,
+  Query,
+  Req,
+  UseFilters,
+  UseGuards,
+} from '@nestjs/common';
+import type { Request } from 'express';
+import { normalizeCorrelationId } from '@shipde/config';
+import { CanonicalApiException } from '../auth/auth.service';
+import { PermissionsGuard, RbacSeedGuard, RequirePermissions } from '../rbac/rbac.guard';
+import { RbacService } from '../rbac/rbac.service';
+import type { ActorContext } from '../rbac/rbac.dto';
+import { SessionGuard } from '../session/session.guard';
+import { pageInput } from './carrier-account-input';
+import { CONNECT_PERMISSION } from './carrier-account-scope';
+import { CarrierAccountsExceptionFilter } from './carrier-accounts-exception.filter';
+import { CarrierAccountsService } from './carrier-accounts.service';
+
+type ShopRequest = Request & {
+  correlationId?: string;
+  actorContext?: ActorContext;
+  userId?: string;
+  merchantId?: string;
+  sessionId?: string;
+};
+
+/** FEAT-CAR-02 A1: listCarrierAccounts and connectCarrierAccount. */
+@Controller('api/v1/carrier-accounts')
+@UseGuards(RbacSeedGuard, SessionGuard)
+@UseFilters(CarrierAccountsExceptionFilter)
+export class CarrierAccountsController {
+  constructor(
+    @Inject(CarrierAccountsService) private readonly accounts: CarrierAccountsService,
+    @Inject(RbacService) private readonly rbac: RbacService
+  ) {}
+
+  private async actor(req: ShopRequest): Promise<ActorContext> {
+    const actor = req.actorContext ?? (await this.rbac.resolveActorFromSession(req));
+    if (!actor?.merchantId) {
+      throw new CanonicalApiException(403, 'FORBIDDEN', 'Cần phiên làm việc của cửa hàng');
+    }
+    return actor;
+  }
+
+  // D2: the guard checks the connect permission; the service re-reads grants and filters rows.
+  @Get()
+  @UseGuards(PermissionsGuard)
+  @RequirePermissions(CONNECT_PERMISSION)
+  async list(
+    @Req() req: ShopRequest,
+    @Query('page') page: unknown,
+    @Query('page_size') pageSize: unknown
+  ) {
+    const correlation_id = req.correlationId || normalizeCorrelationId();
+    const paging = pageInput(page, pageSize);
+    const data = await this.accounts.list(await this.actor(req), paging);
+    return { data, meta: { correlation_id, ...paging } };
+  }
+
+  // The connect permission is checked live under the tenant lock so denials are audited.
+  @Post()
+  @HttpCode(202)
+  async connect(
+    @Body() body: unknown,
+    @Headers('idempotency-key') key: string | undefined,
+    @Req() req: ShopRequest
+  ) {
+    const correlation_id = req.correlationId || normalizeCorrelationId();
+    const data = await this.accounts.connect(await this.actor(req), body, key, correlation_id);
+    return { data, meta: { correlation_id } };
+  }
+}

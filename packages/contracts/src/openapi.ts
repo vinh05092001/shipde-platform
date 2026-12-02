@@ -1064,6 +1064,26 @@ export interface paths {
     patch: operations['updateBranch'];
     trace?: never;
   };
+  '/branches/{id}/activity': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Read the recorded history of a current branch (FEAT-COM-07)
+     * @description Requires live branch-read permission, current branch scope and audit:view on every page.
+     */
+    get: operations['listBranchActivity'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/branches/{id}/activate': {
     parameters: {
       query?: never;
@@ -1324,8 +1344,10 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** @description FEAT-CAR-02. Redacted metadata of connected accounts, visible only to owners and principals allowed to connect in the same scope (D2). Credentials and vault references are never returned. */
     get: operations['listCarrierAccounts'];
     put?: never;
+    /** @description FEAT-CAR-02. Saves the credential in the vault and queues a connection test in one commit. The same Idempotency-Key and body replay the original command; a changed body returns 409 IDEMPOTENCY_CONFLICT. When no test consumer can service the environment the call returns 503 CARRIER_VERIFICATION_UNAVAILABLE and saves nothing (D1); an already accepted key still replays. A request missing the header or required fields gets 400 VALIDATION_ERROR listing each missing name (D11). */
     post: operations['connectCarrierAccount'];
     delete?: never;
     options?: never;
@@ -2114,6 +2136,53 @@ export interface components {
       /** @enum {string} */
       status?: 'ACTIVE' | 'INACTIVE';
     };
+    BranchActivityState: {
+      /** @enum {string} */
+      status?: 'ACTIVE' | 'INACTIVE';
+      is_default?: boolean;
+    };
+    BranchActivityItem: {
+      /** Format: uuid */
+      id: string;
+      /** @enum {string} */
+      action: 'BRANCH_CREATED' | 'BRANCH_UPDATED' | 'BRANCH_ACTIVATED' | 'BRANCH_DEACTIVATED';
+      /**
+       * Format: uuid
+       * @description Opaque recorded actor ID. Null means unavailable.
+       */
+      actor_id: string | null;
+      /**
+       * Format: date-time
+       * @description Recorded UTC event time.
+       */
+      occurred_at: string;
+      /** @description Validated ID from the originating event. Null means unavailable. */
+      correlation_id: string | null;
+      /** @description Null for creation or when no prior values can be disclosed. */
+      before: components['schemas']['BranchActivityState'] | null;
+      /** @description Null when no resulting values can be disclosed. */
+      after: components['schemas']['BranchActivityState'] | null;
+      /**
+       * @description Partial indicates malformed evidence alongside a validated field. Protected indicates an action-only summary. Unchanged means equal recorded values.
+       * @enum {string}
+       */
+      change: 'created' | 'recorded' | 'partial' | 'protected' | 'unavailable' | 'unchanged';
+      /** @description The recorded field set includes fields outside the public projection. */
+      protected_changes: boolean;
+    };
+    BranchActivityResponse: {
+      /** @constant */
+      success: true;
+      data: {
+        items: components['schemas']['BranchActivityItem'][];
+        /** @description Null on the final or empty page. */
+        next_cursor: string | null;
+      };
+      meta: {
+        /** @description Correlation ID of this GET. */
+        correlation_id: string;
+      };
+    };
     BranchResponse: {
       success: boolean;
       data: components['schemas']['Branch'];
@@ -2347,16 +2416,61 @@ export interface components {
     };
     CarrierAccountInput: {
       /**
-       * @description Canonical carrier code. Legacy aliases VTP and JT_EXPRESS are normalized at API boundaries.
+       * @description Canonical carrier code. Legacy aliases VTP and JT_EXPRESS are normalized at API boundaries. Slice A1 accepts GHN only.
        * @enum {string}
        */
       carrier_code: 'GHN' | 'GHTK' | 'VIETTEL_POST' | 'JT';
       alias: string;
+      /**
+       * @description Requested profile only; it grants no verified capability. Slice A1 accepts OBSERVE only.
+       * @enum {string}
+       */
+      permission_profile: 'OBSERVE' | 'ACTION';
+      /**
+       * @description Explicit carrier environment; there is no default (D4).
+       * @enum {string}
+       */
+      environment: 'sandbox' | 'production';
+      scope: components['schemas']['CarrierAccountScope'];
+      /** @description Documented carrier account identifier, the GHN shop ID (D3). */
+      external_account_ref: string;
+      credential: {
+        token: string;
+      };
+    };
+    CarrierAccountScope: {
+      /** Format: uuid */
+      shop_id: string;
+      /**
+       * Format: uuid
+       * @description Null for an explicit whole-shop account (D4).
+       */
+      warehouse_id: string | null;
+    };
+    CarrierAccountSummary: {
+      /** Format: uuid */
+      id: string;
+      /** @enum {string} */
+      carrier_code: 'GHN' | 'GHTK' | 'VIETTEL_POST' | 'JT';
+      alias: string;
+      /** @enum {string} */
+      environment: 'sandbox' | 'production';
       /** @enum {string} */
       permission_profile: 'OBSERVE' | 'ACTION';
-      credential: {
-        [key: string]: unknown;
-      };
+      scope: components['schemas']['CarrierAccountScope'];
+      /** @description Account state; TESTING until CAR-04 records a verification outcome. */
+      status: string;
+      /**
+       * @description No health evidence exists before CAR-07.
+       * @enum {string}
+       */
+      health: 'UNKNOWN';
+      /** Format: date-time */
+      created_at: string;
+    };
+    CarrierAccountListResponse: {
+      data: components['schemas']['CarrierAccountSummary'][];
+      meta: components['schemas']['Meta'];
     };
     SourceOrderInput: {
       source_order_code: string;
@@ -5039,6 +5153,97 @@ export interface operations {
       409: components['responses']['Error'];
     };
   };
+  listBranchActivity: {
+    parameters: {
+      query?: {
+        limit?: number;
+        /** @description Exclusive continuation for the same merchant and branch, ordered by recorded time and ID descending. */
+        cursor?: string;
+      };
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Page of committed branch activity with the current request correlation in metadata. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BranchActivityResponse'];
+        };
+      };
+      /** @description Invalid limit or continuation. Restart at the first page. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "error": {
+           *         "code": "VALIDATION_ERROR",
+           *         "message": "Tham số phân trang không hợp lệ",
+           *         "retryable": false
+           *       },
+           *       "meta": {
+           *         "correlation_id": "read-request-123"
+           *       }
+           *     }
+           */
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      401: components['responses']['SessionInvalid'];
+      /** @description Current grants or branch scope deny this read. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "error": {
+           *         "code": "FORBIDDEN",
+           *         "message": "Bạn không có quyền xem lịch sử chi nhánh",
+           *         "retryable": false
+           *       },
+           *       "meta": {
+           *         "correlation_id": "read-request-123"
+           *       }
+           *     }
+           */
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      /** @description Branch unavailable in the session merchant. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "error": {
+           *         "code": "BRANCH_NOT_FOUND",
+           *         "message": "Không tìm thấy thông tin chi nhánh",
+           *         "retryable": false
+           *       },
+           *       "meta": {
+           *         "correlation_id": "read-request-123"
+           *       }
+           *     }
+           */
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      503: components['responses']['Error'];
+    };
+  };
   activateBranch: {
     parameters: {
       query?: never;
@@ -5466,7 +5671,10 @@ export interface operations {
   };
   listCarrierAccounts: {
     parameters: {
-      query?: never;
+      query?: {
+        page?: components['parameters']['Page'];
+        page_size?: components['parameters']['PageSize'];
+      };
       header?: never;
       path?: never;
       cookie?: never;
@@ -5478,14 +5686,21 @@ export interface operations {
         headers: {
           [name: string]: unknown;
         };
-        content?: never;
+        content: {
+          'application/json': components['schemas']['CarrierAccountListResponse'];
+        };
       };
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   connectCarrierAccount: {
     parameters: {
       query?: never;
-      header?: never;
+      header: {
+        'Idempotency-Key': components['parameters']['IdempotencyKey'];
+      };
       path?: never;
       cookie?: never;
     };
@@ -5495,14 +5710,12 @@ export interface operations {
       };
     };
     responses: {
-      /** @description Connection test queued */
-      202: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
+      202: components['responses']['CommandAccepted'];
       400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      409: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   testCarrierAccount: {

@@ -1,0 +1,36 @@
+import { createHmac } from 'node:crypto';
+import { decryptMfaSecret, encryptMfaSecret } from '../auth/totp.util';
+
+type Address = { merchant_id: string; account_id: string; version_id: string };
+
+export class CarrierVault {
+  constructor(private readonly key?: Buffer) {}
+
+  static fromEnvironment() {
+    const hex = process.env.CARRIER_VAULT_KEY;
+    return new CarrierVault(
+      hex && /^[a-f0-9]{64}$/i.test(hex) ? Buffer.from(hex, 'hex') : undefined
+    );
+  }
+
+  private derive(...parts: string[]) {
+    if (!this.key) throw new Error('Carrier vault unavailable');
+    return createHmac('sha256', this.key).update(JSON.stringify(parts)).digest();
+  }
+
+  private versionKey(address: Address) {
+    return this.derive('credential', address.merchant_id, address.account_id, address.version_id);
+  }
+
+  fingerprint(tenant: string, canonicalBody: string) {
+    return this.derive('connect', tenant, canonicalBody).toString('hex');
+  }
+
+  seal(address: Address, token: string) {
+    return encryptMfaSecret(token, this.versionKey(address));
+  }
+
+  open(address: Address, ciphertext: string) {
+    return decryptMfaSecret(ciphertext, this.versionKey(address));
+  }
+}
