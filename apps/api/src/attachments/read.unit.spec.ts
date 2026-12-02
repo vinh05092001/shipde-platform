@@ -81,7 +81,8 @@ test('AC-COM-06-10/11/12/23 reads metadata only inside the tenant and actor scop
     f.service.get(f.actor, foreign.id),
     rejectsWith(404, 'ATTACHMENT_NOT_FOUND')
   );
-  await assert.rejects(f.service.get(f.actor, 'not-a-uuid'), rejectsWith(400, 'VALIDATION_ERROR'));
+  for (const id of ['not-a-uuid', ` ${row.id}`, `${row.id}\t`])
+    await assert.rejects(f.service.get(f.actor, id), rejectsWith(400, 'VALIDATION_ERROR'));
   f.scopes.warehouse_scopes = ['wh-b'];
   await assert.rejects(f.service.get(f.actor, row.id), rejectsWith(403, 'SCOPE_FORBIDDEN'));
 });

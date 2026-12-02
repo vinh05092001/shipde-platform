@@ -6993,6 +6993,8 @@ export interface operations {
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
       409: components['responses']['Error'];
+      /** @description INTERNAL_ERROR for an unexpected failure */
+      500: components['responses']['Error'];
       503: components['responses']['Error'];
     };
   };
@@ -7023,6 +7025,10 @@ export interface operations {
       400: components['responses']['Error'];
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
+      /** @description INTERNAL_ERROR for an unexpected failure */
+      500: components['responses']['Error'];
+      /** @description SERVICE_UNAVAILABLE when permissions or roles cannot be loaded */
+      503: components['responses']['Error'];
     };
   };
   getAttachment: {
@@ -7051,6 +7057,10 @@ export interface operations {
       403: components['responses']['Error'];
       /** @description ATTACHMENT_NOT_FOUND, including rows of another merchant */
       404: components['responses']['Error'];
+      /** @description INTERNAL_ERROR for an unexpected failure */
+      500: components['responses']['Error'];
+      /** @description SERVICE_UNAVAILABLE when permissions or roles cannot be loaded */
+      503: components['responses']['Error'];
     };
   };
   downloadAttachment: {

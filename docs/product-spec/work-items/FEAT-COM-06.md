@@ -51,6 +51,11 @@ Authored by Claude on 2026-12-02 under the Operator's standing delivery authoriz
   - `AttachmentsExceptionFilter` catches every exception. A non-HTTP failure becomes 500 `INTERNAL_ERROR` with `meta.correlation_id` and no internal message. The upload route reuses the FEAT-COM-04 bounded JSON reader (`registerJsonUploadParser`), so a malformed body returns the canonical 400 with `meta.correlation_id` before Nest's parser runs.
   - `sanitizeFileName` turns every Unicode whitespace run into one plain space and every other non-ASCII or control character into `_`. Download sends `filename` (ASCII) plus RFC 5987 `filename*`, and builds and validates that header before writing `ATTACHMENT_ACCESSED`.
   - Uploads store a UUID return reference in lowercase. The list filter compares UUID references case-insensitively, so rows A1 stored with an uppercase UUID still match (AC-07). Tracking codes still compare exactly.
+- Review repair round 1 (Codex FAIL on `dceb75c9`):
+  - List, metadata and download authorize and read in one RepeatableRead transaction without `FOR UPDATE` locks: the user's scopes, the permissions (`getActorPermissions` with the transaction client), the return lookup, the count and the page. A concurrent role or scope change can no longer pair a permission from one state with scopes from another. The storage read and the access audit stay outside the snapshot.
+  - `AttachmentsExceptionFilter` passes an error through only when `code` and `message` are strings, `retryable` is a boolean and `next_action` is absent or a string. It rebuilds the envelope from those fields and string-typed `fields` entries only. Any other HTTP error gets a generic message by status, never `exception.message`; a non-canonical 5xx becomes retryable 503 `SERVICE_UNAVAILABLE`. Every 5xx writes one `formatStructuredLog` line with the error class name only. The correlation id is logged only when it is a UUID, otherwise as `withheld:<random UUID>`; the response `meta.correlation_id` is unchanged.
+  - An attachment id with surrounding whitespace returns 400 `VALIDATION_ERROR` (AC-23) instead of reaching the `uuid` column; the id is matched in lowercase.
+  - OpenAPI declares 500 and 503 on list and metadata, and 500 on upload.
 - Pagination uses `page` (default 1) and `page_size` (default 20, at most 100), newest first. `meta` carries `total`, `page`, `page_size` and `correlation_id`. The web management interface is tracked in Slice B on the existing UI branch.
 
 ## Business outcome
@@ -153,6 +158,13 @@ A3 adds routes that do not exist on the starting head: `GET /api/v1/attachments`
 
 A1 evidence: from `apps/api`, the two BR-IDEM-02 cases failed against `09b679eb`. An identical retry produced a different attachment ID and object key. Changing only the filename produced a second success. Review repairs on `5f7bd72f` added three cases that failed before the source change. A scratch Nest probe answered 413 for a 109 KB JSON body without `useBodyParser` and 201 with it.
 
+Round 1 repair, RED on `dceb75c9` sources and GREEN after the change (each check run against both):
+
+- Snapshot: the read fixture exposes rows only on the RepeatableRead transaction client and checks that permissions are read through it. Five read cases failed against the old service; all six pass.
+- Filter: a scratch probe of `AttachmentsExceptionFilter` (not committed) failed five checks against the old filter: echoed `Unexpected token 'secret'`, passed `{ error: null, debug: 'leak' }` through, answered a plain 5xx with 500 and no log, wrote no log line for a driver error, and kept an undefined `next_action` key. All five pass after the change, including the class-name-only log with a withheld non-UUID correlation id.
+- Padded id: with only `read-query.ts` reverted, the AC-23 case `get(' <uuid>')` returned 404 instead of 400; it passes after the change.
+- OpenAPI: a scratch check reported 500 and 503 missing on list and metadata and 500 missing on upload; it passes after the change.
+
 ```powershell
 pnpm.cmd exec tsx --tsconfig tsconfig.json --test src/attachments/read.unit.spec.ts
 pnpm.cmd exec tsx --tsconfig tsconfig.json --test src/attachments/upload-idempotency.unit.spec.ts
@@ -179,20 +191,20 @@ Slice A3 diff against `80c3feec`. Line counts are whole files at writer handoff,
 | File | Lines | Scope |
 | --- | ---: | --- |
 | `apps/api/package.json` | 42 | Runs the two A3 specs |
-| `attachments/attachment-read.service.ts` † | 169 | List, metadata and audited download |
+| `attachments/attachment-read.service.ts` † | 181 | List, metadata and audited download |
 | `attachments/attachment-read.supertest.spec.ts` † | 125 | 07 through 14, read cases of 22 through 24 |
 | `attachments/attachments.controller.ts` | 147 | Three guarded GET routes |
-| `attachments/attachments-exception.filter.ts` † | 48 | Canonical error envelope with `meta.correlation_id` (23) |
+| `attachments/attachments-exception.filter.ts` † | 112 | Strict canonical envelope with `meta.correlation_id`, class-name-only 5xx log (23) |
 | `attachments/attachments.dto.ts` | 259 | Header-safe file name, RFC 5987 `Content-Disposition`, upload route paths |
 | `attachments/upload-errors.supertest.spec.ts` | 51 | Malformed JSON carries `meta.correlation_id` (05, 23) |
 | `apps/api/src/imports/import-body-parser.ts` | 92 | Bounded JSON reader shared with the attachment upload route |
 | `apps/api/src/main.ts` | 112 | Registers the attachment upload reader |
 | `attachments/attachments.module.ts` | 27 | Registers the read service |
 | `attachments/attachments.service.ts` | 181 | Renamed audit helper, lowercase UUID return reference |
-| `attachments/read-query.ts` † | 52 | List query and id validation (23) |
-| `attachments/read.unit-support.ts` † | 96 | In-memory read fixture |
-| `attachments/read.unit.spec.ts` † | 125 | 07 through 14, read cases of 22 through 24 |
-| `attachments/return-scope.ts` | 173 | Shared row scope rule |
+| `attachments/read-query.ts` † | 54 | List query and id validation (23) |
+| `attachments/read.unit-support.ts` † | 109 | In-memory read fixture |
+| `attachments/read.unit.spec.ts` † | 127 | 07 through 14, read cases of 22 through 24 |
+| `attachments/return-scope.ts` | 174 | Shared row scope rule |
 | `attachments/upload-audit.ts` | 93 | Audit action parameter for `ATTACHMENT_ACCESSED` |
 | `attachments/upload.supertest-support.ts` | 217 | Exposes the owner token |
 | `apps/api/src/storage/storage.service.ts` | 202 | Bounded private read of the configured bucket |

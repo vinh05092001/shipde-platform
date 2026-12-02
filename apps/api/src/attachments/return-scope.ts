@@ -8,8 +8,9 @@ import type { ActorContext } from '../rbac/rbac.dto';
 import type { UploadAttachmentDto } from './attachments.dto';
 import { isUuid } from '../branches/branches.service';
 
+/** `db` may be a RepeatableRead client, so user scopes and permissions share one snapshot. */
 export async function returnScopes(
-  prisma: PrismaService,
+  prisma: PrismaService | Prisma.TransactionClient,
   rbac: RbacService,
   actor: ActorContext,
   denial = 'Bạn không có quyền tải lên bằng chứng hàng hoàn.'
@@ -20,7 +21,7 @@ export async function returnScopes(
   });
   const permissions = new Set(
     actor.userId && user && isUserActiveStatus(user.status)
-      ? await rbac.getActorPermissions(actor)
+      ? await rbac.getActorPermissions(actor, prisma)
       : []
   );
   if (

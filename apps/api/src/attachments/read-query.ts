@@ -46,7 +46,9 @@ export function canonicalEntityId(ref: string) {
   return isUuid(trimmed) ? trimmed.toLowerCase() : trimmed;
 }
 
-export function attachmentId(id: string) {
-  if (!isUuid(id)) invalid('id', 'Mã tệp đính kèm phải là UUID.');
-  return id;
+/** The exact path segment must be a UUID: isUuid trims, but the uuid column does not. */
+export function attachmentId(id: unknown): string {
+  if (typeof id !== 'string' || id !== id.trim() || !isUuid(id))
+    invalid('id', 'Mã tệp đính kèm phải là UUID.');
+  return id.toLowerCase();
 }

@@ -11,7 +11,7 @@ import { isUuid } from '../branches/branches.service';
 import type { AppConfig } from '@shipde/config';
 import { APP_CONFIG } from '../config.token';
 import { contentDisposition } from './attachments.dto';
-import { returnScopes, rowInScope, scopeFilter } from './return-scope';
+import { returnScopes, rowInScope, scopeFilter, type ReturnScopes } from './return-scope';
 import { attachmentId, type AttachmentListQuery } from './read-query';
 import { writeAttachmentAudit } from './upload-audit';
 import { formatAttachment } from './upload-result';
@@ -41,12 +41,21 @@ export class AttachmentReadService {
     @Inject(APP_CONFIG) private readonly config: Pick<AppConfig, 'S3_BUCKET'>
   ) {}
 
-  private scopes(actor: ActorContext) {
-    return returnScopes(
-      this.prisma,
-      this.rbacService,
-      actor,
-      'Bạn không có quyền xem bằng chứng hàng hoàn.'
+  /**
+   * One RepeatableRead snapshot for the actor's permissions, scopes and the rows they filter,
+   * so a concurrent role or scope change cannot pair one side from before it with one after.
+   * Read-only: no FOR UPDATE locks.
+   */
+  private snapshot<T>(
+    actor: ActorContext,
+    read: (tx: Prisma.TransactionClient, scopes: ReturnScopes) => Promise<T>
+  ): Promise<T> {
+    return this.prisma.$transaction(
+      async (tx) => {
+        const denial = 'Bạn không có quyền xem bằng chứng hàng hoàn.';
+        return read(tx, await returnScopes(tx, this.rbacService, actor, denial));
+      },
+      { isolationLevel: 'RepeatableRead' }
     );
   }
 
@@ -54,26 +63,26 @@ export class AttachmentReadService {
     actor: ActorContext,
     query: AttachmentListQuery
   ): Promise<{ data: FormattedAttachment[]; total: number }> {
-    const scopes = await this.scopes(actor);
-    const where: Prisma.AttachmentWhereInput = {
-      merchant_id: actor.merchantId,
-      entity_type: 'RETURN',
-      status: 'ACTIVE',
-      AND: [
-        ...scopeFilter(scopes),
-        ...(query.entity_id ? [await this.entityFilter(actor, query.entity_id)] : []),
-      ],
-    };
-    const [total, rows] = await Promise.all([
-      this.prisma.attachment.count({ where }),
-      this.prisma.attachment.findMany({
+    return this.snapshot(actor, async (tx, scopes) => {
+      const where: Prisma.AttachmentWhereInput = {
+        merchant_id: actor.merchantId,
+        entity_type: 'RETURN',
+        status: 'ACTIVE',
+        AND: [
+          ...scopeFilter(scopes),
+          ...(query.entity_id ? [await this.entityFilter(tx, actor, query.entity_id)] : []),
+        ],
+      };
+      // Sequential: one interactive transaction runs one query at a time.
+      const total = await tx.attachment.count({ where });
+      const rows = await tx.attachment.findMany({
         where,
         orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
         skip: (query.page - 1) * query.page_size,
         take: query.page_size,
-      }),
-    ]);
-    return { data: rows.map(formatAttachment), total };
+      });
+      return { data: rows.map(formatAttachment), total };
+    });
   }
 
   async get(actor: ActorContext, id: string): Promise<FormattedAttachment> {
@@ -121,20 +130,22 @@ export class AttachmentReadService {
     return { attachment: formatAttachment(row), bytes, disposition };
   }
 
-  private async authorized(actor: ActorContext, id: string): Promise<Attachment> {
-    attachmentId(id);
-    const scopes = await this.scopes(actor);
-    const row = await this.prisma.attachment.findFirst({
-      where: { id, merchant_id: actor.merchantId, entity_type: 'RETURN', status: 'ACTIVE' },
+  /** Storage I/O and the access audit stay outside the read snapshot. */
+  private async authorized(actor: ActorContext, rawId: string): Promise<Attachment> {
+    const id = attachmentId(rawId);
+    return this.snapshot(actor, async (tx, scopes) => {
+      const row = await tx.attachment.findFirst({
+        where: { id, merchant_id: actor.merchantId, entity_type: 'RETURN', status: 'ACTIVE' },
+      });
+      if (!row) throw notFound();
+      if (!rowInScope(row, scopes))
+        throw fail(
+          HttpStatus.FORBIDDEN,
+          'SCOPE_FORBIDDEN',
+          'Tệp đính kèm thuộc kho hoặc chi nhánh ngoài phạm vi của bạn.'
+        );
+      return row;
     });
-    if (!row) throw notFound();
-    if (!rowInScope(row, scopes))
-      throw fail(
-        HttpStatus.FORBIDDEN,
-        'SCOPE_FORBIDDEN',
-        'Tệp đính kèm thuộc kho hoặc chi nhánh ngoài phạm vi của bạn.'
-      );
-    return row;
   }
 
   /**
@@ -142,10 +153,11 @@ export class AttachmentReadService {
    * UUID in the submitted letter case, so UUID references compare case-insensitively.
    */
   private async entityFilter(
+    tx: Prisma.TransactionClient,
     actor: ActorContext,
     ref: string
   ): Promise<Prisma.AttachmentWhereInput> {
-    const refs = await this.returnRefs(actor, ref);
+    const refs = await this.returnRefs(tx, actor, ref);
     const uuids = refs.filter(isUuid).map((r) => r.toLowerCase());
     const codes = refs.filter((r) => !isUuid(r));
     return {
@@ -156,8 +168,8 @@ export class AttachmentReadService {
     };
   }
 
-  private async returnRefs(actor: ActorContext, ref: string) {
-    const record = await this.prisma.returnRecord.findFirst({
+  private async returnRefs(tx: Prisma.TransactionClient, actor: ActorContext, ref: string) {
+    const record = await tx.returnRecord.findFirst({
       where: {
         merchant_id: actor.merchantId,
         OR: [...(isUuid(ref) ? [{ id: ref }] : []), { tracking_code: ref }],

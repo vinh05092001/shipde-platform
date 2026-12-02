@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { AttachmentReadService } from './attachment-read.service';
 import type { ActorContext } from '../rbac/rbac.dto';
@@ -61,7 +62,8 @@ export function readFixture() {
       return bytes && bytes.length <= maxBytes ? bytes : null;
     },
   };
-  const prisma = {
+  // Reads exist only on the RepeatableRead client: a read outside the snapshot fails the test.
+  const tx = {
     user: { findFirst: async () => ({ status: 'active', ...scopes }) },
     returnRecord: {
       findFirst: async ({ where }: Row) =>
@@ -79,6 +81,12 @@ export function readFixture() {
           .sort((a, b) => (orderBy[0].created_at === 'desc' ? b.created_at - a.created_at : 0))
           .slice(skip, skip + take),
     },
+  };
+  const prisma = {
+    $transaction: async (fn: (client: typeof tx) => unknown, options?: Row) => {
+      assert.equal(options?.isolationLevel, 'RepeatableRead');
+      return fn(tx);
+    },
     auditLog: {
       create: async ({ data }: Row) => {
         audits.push(data);
@@ -89,7 +97,12 @@ export function readFixture() {
   const service = new AttachmentReadService(
     prisma as never,
     storage as never,
-    { getActorPermissions: async () => ['shipment:receive_return'] } as never,
+    {
+      getActorPermissions: async (_actor: ActorContext, client: unknown) => {
+        assert.equal(client, tx, 'permissions are read in the same snapshot as the scopes');
+        return ['shipment:receive_return'];
+      },
+    } as never,
     { S3_BUCKET: 'test' }
   );
   return { actor, scopes, rows, audits, objects, storage, add, service, returnRecord };
