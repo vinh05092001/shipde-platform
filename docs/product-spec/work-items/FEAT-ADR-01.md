@@ -13,7 +13,7 @@
 | Difficulty | `L3` |
 | Reuse Decision | IN_REPO — SessionGuard, RbacSeedGuard, RbacService, CanonicalApiException, CorrelationMiddleware and the support filter pattern. No new dependency. |
 | Risk | MEDIUM. A wrong match routes and prices a parcel to the wrong place; address text is restricted PII. |
-| Allowed paths | `apps/api/src/addresses/**`, `apps/api/src/app.module.ts`, `apps/api/package.json`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and `docs/product-spec/docs/00-control/TRACEABILITY.md`. |
+| Allowed paths | `apps/api/src/addresses/**`, `apps/api/src/app.module.ts`, `apps/api/src/main.ts` and `apps/api/src/body-parsers.ts` (D7.2 parser order), `apps/api/package.json`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and `docs/product-spec/docs/00-control/TRACEABILITY.md`. |
 | Reviewer | Codex, independent cross-family review of the exact head |
 | Branch | `feat/feat-adr-01-a1` |
 | Pull Request | Pending. Proposed title `[FEAT-ADR-01] Slice A1: deterministic address normalization preview`. |
@@ -45,6 +45,15 @@ Recorded by the author (Claude) on 2026-12-02 under the Operator's standing auth
 5. **D5 — Outcome.** `MATCHED` (one candidate), `AMBIGUOUS` (several, `requires_confirmation: true`, at most 10 in code order) or `NOT_FOUND` with the first `unmatched_level`. A valid request that finds nothing is 200, not 404, because the screen needs the level to fix.
 6. **D6 — API and access.** `POST /api/v1/addresses/normalize/preview`, shop session required, capability `order:view_create` (address entry is part of order creation, so no new permission or seed change), platform admins denied. POST keeps address text out of URLs and access logs; responses are `private, no-store`. Errors use the canonical envelope with `meta.correlation_id`. No external service is called.
 
+7. **D7 — Review round 1 (Codex FAIL on #713). DECIDED 2026-12-02 by the controller under the Operator's standing authorization.**
+   1. *Explicit unit type.* A type word or abbreviation (Thành phố/TP, Tỉnh, Quận/Q, Huyện/H, Thị xã/TX, Thị trấn/TT, Phường/P, Xã/X) limits matching to units of that official type; an incompatible type is NOT_FOUND at that level. Text without a type may still match several types (AMBIGUOUS). The whole text also stays an untyped reading, so a name that begins like a prefix ("Xa La") still matches.
+   2. *Body-parser errors.* A route-scoped JSON reader for the preview, registered before the global parser (`applyBodyParsers`, shared by `main.ts` and the HTTP spec). Malformed or non-JSON bodies give the canonical 400 `VALIDATION_ERROR` (`body`/`INVALID_JSON`), over 16 KiB gives 413; both carry `meta.correlation_id`, `private, no-store` and no submitted text. JSON `null` or a non-object reaches validation and gives `body`/`INVALID_TYPE`. Other routes keep the global parser.
+   3. *Folding.* NFKC first (full-width to ASCII); after diacritic folding only punctuation and whitespace are separators, every other character is kept and cannot match ("Đà Nẵng２" is NOT_FOUND).
+   4. *Compact names.* Full type words glued to a number ("Quận1", "Phường12") read like "Quận 1".
+   5. *Nulls.* A supplied `null` district or ward is a field-level 400 `INVALID_TYPE`; OpenAPI declares both as optional strings, not nullable.
+   6. *Unknown fields.* Reported as one `{field: "body", code: "UNKNOWN_FIELD"}` entry, never with a client-supplied name or value.
+   7. *OpenAPI.* The operation declares the retryable 503 `SERVICE_UNAVAILABLE` (permission catalog initializing) and 413.
+
 ## Out of scope
 
 Persisting addresses, carrier identifiers (FEAT-ADR-02), serviceability, the full dataset, free-text parsing, typo tolerance and UI. Each has a later slice below or another feature.
@@ -60,14 +69,14 @@ Persisting addresses, carrier identifiers (FEAT-ADR-02), serviceability, the ful
 
 | AC/Test ID | Scenario | Expected result | Evidence required |
 |---|---|---|---|
-| AC-ADR-01-01 | A1. Names differ only in diacritics, Unicode form, case, punctuation, whitespace or zero padding. | They fold to the same key and resolve to the same canonical unit. | unit |
-| AC-ADR-01-02 | A1. Units are written with abbreviations ("TP.", "Tp HCM", "TPHCM", "Q.1", "Q1", "P.", "H.", "TT.") or aliases. | Each resolves to the same codes as the full official name. A name that starts like a prefix keeps its own key. | unit |
+| AC-ADR-01-01 | A1. Names differ only in diacritics, Unicode or full-width form, case, punctuation, whitespace or zero padding, or carry an extra character such as a digit. | Equivalent forms fold to the same key and resolve to the same unit. An extra character is kept, so that text does not match. | unit |
+| AC-ADR-01-02 | A1. Units are written with abbreviations ("TP.", "Tp HCM", "TPHCM", "Q.1", "Q1", "P.", "H.", "TT."), glued type words ("Quận1", "Phường02") or aliases. | Each resolves to the same codes as the full official name. A name that starts like a prefix keeps its own reading. | unit |
 | AC-ADR-01-03 | A1. A complete input fits exactly one unit chain, or only province or province and district are given. | MATCHED with one candidate carrying official names and codes at the levels given, no confirmation flag, identical on repeat. | unit |
 | AC-ADR-01-04 | A1. A ward without a district fits wards in two districts, or a vague input fits more than ten units. | AMBIGUOUS with requires_confirmation true, candidates in code order capped at ten, none selected. | unit |
-| AC-ADR-01-05 | A1. The province is unknown, or a district or ward belongs to another parent. | NOT_FOUND with no candidates and the first unmatched level. | unit |
+| AC-ADR-01-05 | A1. The province is unknown, a district or ward belongs to another parent, or an explicit unit type differs from the named unit's type. | NOT_FOUND with no candidates and the first unmatched level. | unit |
 | AC-ADR-01-06 | A1. A shop user holding order:view_create posts an abbreviated address and an ambiguous one. | 200 with the expected MATCHED and AMBIGUOUS results, meta.correlation_id equal to the header, private no-store caching and no rows written. | integration, HTTP + PostgreSQL |
 | AC-ADR-01-07 | A1. The request has no session, or the user's role lacks order:view_create. | 401 or 403 FORBIDDEN_PERMISSION_REQUIRED in the canonical envelope with meta.correlation_id and no address data. | integration, HTTP + PostgreSQL |
-| AC-ADR-01-08 | A1. The body is not an object, misses or blanks province, has an unknown field, a non-string or over 128 characters. | 400 VALIDATION_ERROR listing each field and reason with meta.correlation_id. A corrected request succeeds. | unit + integration, HTTP |
+| AC-ADR-01-08 | A1. The body is malformed JSON, not JSON, null or not an object, misses or blanks province, has unknown fields, a null or non-string, or over 128 characters. | 400 VALIDATION_ERROR with field reasons, meta.correlation_id and private no-store caching, never echoing submitted names or values. A corrected request succeeds. | unit + integration, HTTP |
 | AC-ADR-01-09 | A2. An order recipient or warehouse address is saved after an AMBIGUOUS preview without a user choice. | The save is refused until one candidate is confirmed. | integration, HTTP + PostgreSQL |
 | AC-ADR-01-10 | A2. A confirmed address is saved, then the reference dataset version changes. | Stored canonical codes and their reference version stay as confirmed. Free text is kept alongside. | integration, HTTP + PostgreSQL |
 | AC-ADR-01-11 | A3. A dataset release is imported, including one with a malformed row, a duplicate code or a checksum mismatch. | A valid release becomes a new reference version with provenance. An invalid one is rejected whole and the active version is unchanged. | integration, import + PostgreSQL |
@@ -75,19 +84,20 @@ Persisting addresses, carrier identifiers (FEAT-ADR-02), serviceability, the ful
 
 ## WHERE (key files)
 
-- `apps/api/src/addresses/address-text.ts:29` — folding; `:43` prefix and abbreviation stripping.
+- `apps/api/src/addresses/address-text.ts:30` — folding; `:58` typed and untyped readings (D7.1, D7.4).
 - `apps/api/src/addresses/normalize.ts:56` — hierarchical matching, ambiguity and ordering.
 - `apps/api/src/addresses/reference-units.ts:32` — A1 seed (D2).
-- `apps/api/src/addresses/address-input.ts:17` — body validation.
+- `apps/api/src/addresses/address-input.ts:18` — body validation.
+- `apps/api/src/addresses/address-body-parser.ts:37` — route-scoped JSON reader; `apps/api/src/body-parsers.ts:10` production order (D7.2).
 - `apps/api/src/addresses/addresses.controller.ts:39` — route, session and capability check.
 - `apps/api/src/addresses/address-exception.filter.ts:11` — canonical envelope with correlation.
-- `docs/product-spec/contracts/openapi.yaml:2164` — operation; `:2724` schemas.
+- `docs/product-spec/contracts/openapi.yaml:2272` — operation; `:2856` schemas.
 
 ## Slice plan and task breakdown
 
 | Slice | Deliverable and completion evidence |
 |---|---|
-| A1 — Normalization core and preview API (this PR) | Pure folding and matching over the seed, one guarded read-only endpoint, OpenAPI and generated types. About 430 hand-written TypeScript lines plus 72 OpenAPI lines and 99 generated, every file under 130. AC-01 to AC-08. |
+| A1 — Normalization core and preview API (this PR) | Pure folding and matching over the seed, one guarded read-only endpoint, OpenAPI and generated types. After review round 1, about 530 hand-written TypeScript lines plus about 90 OpenAPI lines and about 100 generated; every file under 200. AC-01 to AC-08. |
 | A2 — Confirmed canonical address on save | Canonical code and reference-version columns for order recipient and warehouse addresses; refuse an unconfirmed ambiguous address. AC-09, AC-10. |
 | A3 — Reference dataset import | Versioned reference table, provenance-checked import of the pinned two-tier dataset (AI-TOOL-09), matcher reads the active version instead of the seed. AC-11. |
 | B — Address picker UI | SCR-ORD-02 and warehouse form consume the preview with confirmation and recovery. AC-12. |
@@ -96,7 +106,8 @@ Persisting addresses, carrier identifiers (FEAT-ADR-02), serviceability, the ful
 - [x] T01 — Record decisions D1–D6 and the slice plan.
 - [x] T02 — Write the A1 unit tests and observe RED.
 - [x] T03 — Implement A1 and the contract; unit tests GREEN; write the HTTP spec.
-- [ ] T04 — Isolated gate runs the HTTP spec and `pnpm ai:check`; cross-family review.
+- [x] T04 — Cross-family review round 1 (Codex FAIL, 7 findings) addressed under D7.
+- [ ] T05 — Isolated gate runs the HTTP spec and `pnpm ai:check`; re-review of the exact head.
 
 ## Verify & RED
 
@@ -106,6 +117,8 @@ From the repository root: `pnpm --filter @shipde/api exec tsx --tsconfig tsconfi
 |---|---|---|
 | AC-ADR-01-01–05 | `apps/api/src/addresses/normalize.unit.spec.ts` | RED (2026-12-02, Claude): folding and matching stubbed to identity and NOT_FOUND, 5 failed. GREEN: 6 passed, 0 failed. |
 | AC-ADR-01-08 | same file | GREEN, validator is pure. |
+| D7.1, D7.3–D7.6 | same file (AC-01, 02, 04, 05, 08) | RED: the reviewer's repros against the previous head — `Thị trấn Củ Chi` MATCHED 783, `Đà Nẵng２` MATCHED 48, `Quận1` NOT_FOUND, `ward: null` accepted, unknown field echoed its name. GREEN: NOT_FOUND:DISTRICT, NOT_FOUND:PROVINCE, MATCHED 760, `ward`/`INVALID_TYPE`, one `body`/`UNKNOWN_FIELD`; 6/6 tests pass. |
+| D7.2 | `apps/api/src/addresses/addresses.supertest.spec.ts` (AC-08) | Database-free check with `applyBodyParsers` and the real controller and filter (guards stubbed): malformed JSON, `null`, a JSON string, `ward: null` and an unknown field each gave 400 with `private, no-store` and `meta.correlation_id` equal to the header; a 20 KB body gave 413; another route kept the global parser's default 400. The Supertest asserts the same through the real guards. |
 | AC-ADR-01-06–08 | `apps/api/src/addresses/addresses.supertest.spec.ts` | Written, not run locally (needs an injected PostgreSQL). Run by the isolated gate: `tsx --tsconfig tsconfig.json --test src/addresses/addresses.supertest.spec.ts`. |
 
 ## Verification
