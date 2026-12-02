@@ -7,7 +7,8 @@ import { MAX_SNAPSHOT_BYTES, MappingSnapshotError } from './mapping-snapshot';
  * Operator CLI for FEAT-ADR-02 Slice A2. Reads a local file only; never downloads.
  *   import --file PATH --sha256 HEX --source SRC
  * Prints one JSON line with codes, counts and the new version id only, never file content.
- * Exit code 0 on success, 1 on a rejected snapshot or any failure, including disconnecting.
+ * Exit code 0 on success, 1 on a rejected snapshot or any failure, including disconnecting;
+ * a failed disconnect is a field on that one record, never a second line.
  */
 const USAGE = 'usage: mapping-import-cli import --file PATH --sha256 HEX --source SRC';
 const KEYS = ['file', 'sha256', 'source'] as const;
@@ -88,29 +89,33 @@ export interface CliOutput {
 
 type CliClient = Pick<PrismaClient, '$disconnect'>;
 
-/** Runs one import and returns the exit code; every line printed is one JSON object. */
+/**
+ * Runs one import, disconnects, then prints exactly one JSON object and returns the exit code.
+ * A failed disconnect adds `disconnect: "FAILED"` and its class name to the import record
+ * (IMPORTED, UNCHANGED or REJECTED) and exits 1; the import itself is never re-reported.
+ */
 export async function runCli(
   argv: readonly string[],
   prisma: CliClient,
   out: CliOutput = { log: console.log, error: console.error }
 ): Promise<number> {
+  let record: Record<string, string | number | boolean | null>;
   let exitCode = 0;
   try {
-    out.log(
-      JSON.stringify(describeOutcome(await runMappingImportCli(argv, prisma as PrismaClient)))
-    );
+    record = describeOutcome(await runMappingImportCli(argv, prisma as PrismaClient));
   } catch (error) {
-    out.error(JSON.stringify({ status: 'REJECTED', ...describeFailure(error) }));
+    record = { status: 'REJECTED', ...describeFailure(error) };
     exitCode = 1;
   }
   try {
     await prisma.$disconnect();
   } catch (error) {
     // A failed engine start rejects again here; its message may carry connection details.
-    const name = error instanceof Error ? error.constructor.name : 'unknown';
-    out.error(JSON.stringify({ status: 'FAILED', code: 'DISCONNECT_FAILED', error: name }));
+    record.disconnect = 'FAILED';
+    record.disconnectError = error instanceof Error ? error.constructor.name : 'unknown';
     exitCode = 1;
   }
+  (exitCode === 0 ? out.log : out.error)(JSON.stringify(record));
   return exitCode;
 }
 

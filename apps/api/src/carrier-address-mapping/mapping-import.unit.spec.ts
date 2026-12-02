@@ -171,20 +171,36 @@ test('AC-ADR-02-08: CLI output carries no snapshot content and survives a failed
     assert.equal(printed.entryCount, 2);
     assert.equal(printed.superseded, false);
 
-    // A driver failure on disconnect is reported by class name only, never its message.
+    // A committed import whose disconnect then fails still prints exactly one JSON record:
+    // the import outcome plus the disconnect failure by class name only, never its message.
     class DriverError extends Error {}
     lines.length = 0;
     const failing = fakePrisma([], new Date()).prisma as unknown as Record<string, unknown>;
     failing.$disconnect = () => Promise.reject(new DriverError('postgres://user:secret@host/db'));
     assert.equal(await runCli(argv, failing as unknown as PrismaClient, out), 1);
-    assert.ok(
-      lines.every((l) => !l.includes('secret')),
-      lines.join('\n')
-    );
-    assert.deepEqual(JSON.parse(lines[lines.length - 1]), {
-      status: 'FAILED',
-      code: 'DISCONNECT_FAILED',
-      error: 'DriverError',
+    assert.equal(lines.length, 1, lines.join('\n'));
+    assert.ok(!lines[0].includes('secret'), lines[0]);
+    assert.ok(!lines[0].includes('OPERATOR-PRIVATE-42'), lines[0]);
+    const combined = JSON.parse(lines[0]) as Record<string, unknown>;
+    assert.equal(combined.status, 'IMPORTED');
+    assert.equal(combined.entryCount, 2);
+    assert.equal(combined.disconnect, 'FAILED');
+    assert.equal(combined.disconnectError, 'DriverError');
+
+    // A rejected import whose disconnect fails is still one record.
+    lines.length = 0;
+    const badArgv = ['import', '--file', path, '--sha256', '0'.repeat(64), '--source', 'src@unit'];
+    const failing2 = fakePrisma([], new Date()).prisma as unknown as Record<string, unknown>;
+    failing2.$disconnect = () => Promise.reject(new DriverError('postgres://user:secret@host/db'));
+    assert.equal(await runCli(badArgv, failing2 as unknown as PrismaClient, out), 1);
+    assert.equal(lines.length, 1, lines.join('\n'));
+    assert.ok(!lines[0].includes('secret'), lines[0]);
+    assert.deepEqual(JSON.parse(lines[0]), {
+      status: 'REJECTED',
+      code: 'CHECKSUM_MISMATCH',
+      at: null,
+      disconnect: 'FAILED',
+      disconnectError: 'DriverError',
     });
   } finally {
     rmSync(dir, { recursive: true, force: true });
