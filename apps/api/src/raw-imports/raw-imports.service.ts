@@ -45,10 +45,13 @@ export class RawImportsService {
     const held = await this.findDuplicate(key);
     if (held) return { raw_import: view(held), duplicate: true };
 
+    // D7: the extension is part of the key, so a racing upload of the same bytes as .csv and
+    // .xlsx never rewrites the winner's object with another content type.
+    const extension = input.fileName.split('.').pop()!.toLowerCase();
     let storagePath: string;
     try {
       storagePath = await this.storage.putObject(
-        `raw-imports/${merchantId}/${input.sourceType}/${sha256}`,
+        `raw-imports/${merchantId}/${input.sourceType}/${sha256}.${extension}`,
         input.bytes,
         input.contentType,
         { sha256 }
@@ -95,7 +98,7 @@ export class RawImportsService {
       });
       return { raw_import: view(row), duplicate: false };
     } catch (err) {
-      // A concurrent identical upload won the unique key; its object is byte-identical (D7).
+      // A concurrent identical upload won the unique key; its object has its own key (D7).
       const winner =
         err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002'
           ? await this.findDuplicate(key)

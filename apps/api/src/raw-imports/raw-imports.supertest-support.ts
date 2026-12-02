@@ -81,7 +81,8 @@ export function useRawImportsSuite() {
     registerRawImportUploadParser(app, config);
     await app.init();
     db = app.get(PrismaService);
-    storage = app.select(RawImportsModule).get(StorageService);
+    // The instance RawImportsService injects, not the first StorageService in the app (AC-07).
+    storage = app.select(RawImportsModule).get(StorageService, { strict: true });
     await app.get(RbacService).ensurePlatformSeed();
     await db.merchant.createMany({
       data: [shop, other].map((id) => ({ id, code: id, name: 'Raw import shop' })),

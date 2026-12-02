@@ -49,7 +49,7 @@ test('AC-IMP-01-01 stores the exact bytes immutably with checksum, safe name and
   const row = await db.rawSourceFile.findFirstOrThrow({
     where: { id: item.id, merchant_id: shop },
   });
-  assert.ok(row.storage_path.endsWith(`/raw-imports/${shop}/CARRIER_STATEMENT/${sha(bytes)}`));
+  assert.ok(row.storage_path.endsWith(`/raw-imports/${shop}/CARRIER_STATEMENT/${sha(bytes)}.csv`));
   assert.deepEqual(await storage.getObject(row.storage_path), bytes);
   const audit = await db.auditLog.findFirstOrThrow({
     where: { merchant_id: shop, entity_id: item.id },

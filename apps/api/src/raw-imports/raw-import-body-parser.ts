@@ -2,13 +2,23 @@ import type { IncomingMessage } from 'node:http';
 import type { Response } from 'express';
 import { CORRELATION_ID_HEADER, normalizeCorrelationId, type AppConfig } from '@shipde/config';
 
-export const RAW_IMPORT_UPLOAD_PATH = '/api/v1/raw-imports';
+/** The upload route as Express matches it: case-insensitive, optional trailing slash. */
+const UPLOAD_PATH = /^\/api\/v1\/raw-imports\/?$/i;
 
 type Next = () => void;
-type UploadRequest = IncomingMessage & { body?: unknown };
+/** Express's request: `path` is the pathname it routes on, also for an absolute-form target. */
+type UploadRequest = IncomingMessage & { body?: unknown; path?: string };
 
 const TOO_LARGE = [413, 'FILE_TOO_LARGE', 'Dung lượng tệp vượt quá giới hạn'] as const;
 const UNREADABLE = [400, 'VALIDATION_ERROR', 'Không đọc được nội dung tệp'] as const;
+
+/** Exactly `application/octet-stream` without parameters; `+json` or other suffixes are not it. */
+export function isOctetStream(contentType: string | undefined): boolean {
+  return (
+    contentType !== undefined &&
+    contentType.replace(/^[ \t]+|[ \t]+$/g, '').toLowerCase() === 'application/octet-stream'
+  );
+}
 
 /** Parser rejections use the canonical envelope with the request correlation ID. */
 function reject(
@@ -27,9 +37,11 @@ function reject(
 }
 
 /**
- * FEAT-IMP-01 D2: reads an application/octet-stream body into a Buffer for exactly
- * `POST /api/v1/raw-imports`, capped at MAX_IMPORT_FILE_SIZE_BYTES. Call before `app.init()`.
- * Any other route, method or content type passes through untouched.
+ * FEAT-IMP-01 D2: route-scoped reader for `POST /api/v1/raw-imports`, capped at
+ * MAX_IMPORT_FILE_SIZE_BYTES. Register before the global JSON parser and `app.init()`: it consumes
+ * every body on that route, so the global parser skips it. An exact `application/octet-stream`
+ * body becomes a Buffer; any other body is drained and left unset, so the controller answers the
+ * canonical 415 after authentication. Every other route and method passes through untouched.
  */
 export function registerRawImportUploadParser(
   app: { use: (...args: any[]) => unknown },
@@ -37,14 +49,9 @@ export function registerRawImportUploadParser(
 ): void {
   const limit = config.MAX_IMPORT_FILE_SIZE_BYTES || 10 * 1024 * 1024;
   app.use(function rawImportUploadParser(req: UploadRequest, res: Response, next: Next) {
-    const path = (req.url ?? '').split('?')[0];
-    if (
-      req.method !== 'POST' ||
-      path !== RAW_IMPORT_UPLOAD_PATH ||
-      !/^application\/octet-stream\b/i.test(String(req.headers['content-type'] ?? ''))
-    ) {
-      return next();
-    }
+    const pathname = req.path ?? (req.url ?? '').split('?')[0];
+    if (req.method !== 'POST' || !UPLOAD_PATH.test(pathname)) return next();
+    const keep = isOctetStream(req.headers['content-type']);
     if (Number(req.headers['content-length']) > limit) {
       req.resume();
       return reject(req, res, TOO_LARGE);
@@ -60,12 +67,12 @@ export function registerRawImportUploadParser(
         chunks.length = 0;
         return reject(req, res, TOO_LARGE);
       }
-      chunks.push(chunk);
+      if (keep) chunks.push(chunk);
     });
     req.on('end', () => {
       if (done) return;
       done = true;
-      req.body = Buffer.concat(chunks);
+      req.body = keep ? Buffer.concat(chunks) : undefined;
       next();
     });
     req.on('error', () => {

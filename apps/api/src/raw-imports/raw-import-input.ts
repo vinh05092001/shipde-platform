@@ -5,10 +5,13 @@ export const RAW_SOURCE_TYPES = ['CARRIER_STATEMENT', 'BANK_STATEMENT'] as const
 export type RawSourceType = (typeof RAW_SOURCE_TYPES)[number];
 
 /** D4: the stored content type comes from the extension, never from the client. */
-const CONTENT_TYPES: Record<string, string> = {
-  csv: 'text/csv',
-  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-};
+const CONTENT_TYPES = new Map<string, string>([
+  ['csv', 'text/csv'],
+  ['xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'],
+]);
+/** OpenAPI cap on the raw `file_name` query value, checked before any path segment is dropped. */
+export const MAX_RAW_FILE_NAME = 1024;
+const MAX_FILE_NAME = 255;
 const ZIP_SIGNATURE = Buffer.from([0x50, 0x4b, 0x03, 0x04]);
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -18,7 +21,10 @@ function invalid(field: string, code: string, message: string, top = 'VALIDATION
   ]);
 }
 
-/** D5: final path segment only, no control or reserved characters, collapsed spaces, ≤255. */
+/**
+ * D5: final path segment only, no control or reserved characters, collapsed spaces. Not yet
+ * length-capped: the extension is checked on this full name first (see `fitFileName`).
+ */
 export function sanitizeFileName(raw: string): string {
   const base = raw.split(/[\\/]/).pop() ?? '';
   return base
@@ -26,13 +32,23 @@ export function sanitizeFileName(raw: string): string {
     .replace(/[\p{Cc}<>:"|?*]/gu, '')
     .replace(/\s+/g, ' ')
     .trim()
-    .replace(/^\.+/, '')
-    .slice(0, 255);
+    .replace(/^\.+/, '');
 }
 
-/** D9: audit rows keep the name's shape but not account, phone or e-mail values. */
+/** Caps a validated name at 255 characters (code points), keeping its `.extension`. */
+export function fitFileName(name: string, extension: string): string {
+  const chars = Array.from(name);
+  if (chars.length <= MAX_FILE_NAME) return name;
+  const stem = chars.slice(0, chars.length - extension.length - 1);
+  return `${stem
+    .slice(0, MAX_FILE_NAME - extension.length - 1)
+    .join('')
+    .trimEnd()}.${extension}`;
+}
+
+/** D9: audit rows keep the name's shape but not account, phone or e-mail values (any script). */
 export function maskFileName(name: string): string {
-  return name.replace(/[^\s@]+@[^\s@]+/g, '***').replace(/\d{4,}/g, '****');
+  return name.replace(/[^\s@]+@[^\s@]+/g, '***').replace(/\p{Nd}{4,}/gu, '****');
 }
 
 export type UploadInput = { sourceType: RawSourceType; fileName: string; contentType: string };
@@ -57,10 +73,14 @@ export function uploadInput(
   ) {
     throw invalid('source_type', 'INVALID_ENUM', `Cho phép: ${RAW_SOURCE_TYPES.join(', ')}`);
   }
-  const fileName = typeof query.file_name === 'string' ? sanitizeFileName(query.file_name) : '';
-  if (!fileName) throw invalid('file_name', 'REQUIRED', 'Tên tệp hợp lệ là bắt buộc');
-  const extension = fileName.includes('.') ? fileName.split('.').pop()!.toLowerCase() : '';
-  const contentType = CONTENT_TYPES[extension];
+  const rawName = query.file_name;
+  if (typeof rawName === 'string' && Array.from(rawName).length > MAX_RAW_FILE_NAME) {
+    throw invalid('file_name', 'TOO_LONG', `Tối đa ${MAX_RAW_FILE_NAME} ký tự`);
+  }
+  const fullName = typeof rawName === 'string' ? sanitizeFileName(rawName) : '';
+  if (!fullName) throw invalid('file_name', 'REQUIRED', 'Tên tệp hợp lệ là bắt buộc');
+  const extension = fullName.includes('.') ? fullName.split('.').pop()!.toLowerCase() : '';
+  const contentType = CONTENT_TYPES.get(extension);
   if (!contentType) {
     throw invalid(
       'file_name',
@@ -69,6 +89,7 @@ export function uploadInput(
       'INVALID_FILE_TYPE'
     );
   }
+  const fileName = fitFileName(fullName, extension);
   if (body.length === 0) throw invalid('file', 'EMPTY_FILE', 'Tệp không có nội dung', 'EMPTY_FILE');
   if (extension === 'xlsx' && !body.subarray(0, 4).equals(ZIP_SIGNATURE)) {
     throw invalid(
