@@ -153,6 +153,7 @@ model Merchant {
   support_requests  SupportRequest[]
   form_drafts       FormDraft[]
   orders            Order[]
+  shipment_drafts   ShipmentDraft[]
   shipments         Shipment[]
   exception_cases   ExceptionCase[]
   return_records    ReturnRecord[]
@@ -893,6 +894,7 @@ model Order {
   merchant             Merchant       @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
   shipments            Shipment[]
   items                OrderItem[]
+  shipment_drafts      ShipmentDraft[]
   ingestion            OrderIngestion?
 
   @@unique([merchant_id, order_code])
@@ -916,6 +918,55 @@ model OrderItem {
   @@unique([order_id, line_no])
   @@index([merchant_id, order_id])
   @@map("order_items")
+}
+
+// FEAT-SHP-01: a shipment draft linked to its source order. The row points at its current version;
+// content lives in immutable version rows. One open DRAFT per order is a partial unique index in SQL.
+model ShipmentDraft {
+  id                     String   @id @default(uuid()) @db.Uuid
+  merchant_id            String   @db.Uuid
+  order_id               String   @db.Uuid
+  status                 String   @default("DRAFT") @db.VarChar(16)
+  version                Int      @default(1)
+  create_idempotency_key String   @db.VarChar(128)
+  create_request_hash    String   @db.Char(64)
+  created_by             String   @db.Uuid
+  created_at             DateTime @default(now()) @db.Timestamptz
+  updated_by             String   @db.Uuid
+  updated_at             DateTime @default(now()) @db.Timestamptz
+
+  merchant Merchant               @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  order    Order                  @relation(fields: [order_id, merchant_id], references: [id, merchant_id], onDelete: NoAction)
+  versions ShipmentDraftVersion[]
+
+  @@unique([id, merchant_id])
+  @@unique([merchant_id, create_idempotency_key])
+  @@index([merchant_id, order_id])
+  @@map("shipment_drafts")
+}
+
+// One saved version of a draft. Rows are never updated (trigger); a save inserts the next version.
+model ShipmentDraftVersion {
+  id                 String   @id @default(uuid()) @db.Uuid
+  merchant_id        String   @db.Uuid
+  draft_id           String   @db.Uuid
+  version            Int
+  weight_gram        Int
+  length_cm          Int?
+  width_cm           Int?
+  height_cm          Int?
+  declared_value_vnd BigInt
+  cod_vnd            BigInt
+  fee_payer          String   @db.VarChar(16)
+  note               String?  @db.VarChar(500)
+  created_by         String   @db.Uuid
+  created_at         DateTime @default(now()) @db.Timestamptz
+
+  draft ShipmentDraft @relation(fields: [draft_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
+
+  @@unique([draft_id, version])
+  @@index([merchant_id, draft_id])
+  @@map("shipment_draft_versions")
 }
 
 /// FEAT-SRC-02 lineage of an order ingested from an OMS/POS: one row per (shop, source, external id).
