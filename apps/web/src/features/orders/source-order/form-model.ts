@@ -59,11 +59,16 @@ export const PARCEL: TextSpec[] = [
 ];
 export const COD = numeric('expected_cod_vnd', 'Tiền thu hộ COD (VND)');
 
-/** Whole numbers only; dots, commas and spaces are accepted as thousand separators. */
-function whole(value: string): number | null {
-  const digits = value.replace(/[\s.,]/g, '');
-  if (!/^\d+$/.test(digits)) return null;
-  const parsed = Number(digits);
+/**
+ * Whole numbers only. A dot, comma or space is a thousand separator only between full groups of
+ * three digits, used the same way throughout (`450.000`, `1,000,000`), so `12,5` or `1.5` is
+ * rejected instead of read as 125 or 15.
+ */
+const GROUPED = /^\d{1,3}(?:([.,\s])\d{3})(?:\1\d{3})*$/;
+export function whole(value: string): number | null {
+  const typed = value.trim();
+  if (!/^\d+$/.test(typed) && !GROUPED.test(typed)) return null;
+  const parsed = Number(typed.replace(/\D/g, ''));
   return Number.isSafeInteger(parsed) ? parsed : null;
 }
 

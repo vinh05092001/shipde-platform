@@ -55,7 +55,10 @@ export function NewSourceOrder() {
           <p role="status" className="text-sm text-[var(--status-ok-text)]">
             Đã lưu đơn {saved.source_order_code}.
           </p>
-          <SourceOrderDetail order={saved} />
+          <SourceOrderDetail
+            order={saved}
+            warehouse={warehouses?.find((w) => w.id === saved.warehouse_id)}
+          />
           <button type="button" className="btn-secondary self-start" onClick={another}>
             Tạo đơn khác
           </button>

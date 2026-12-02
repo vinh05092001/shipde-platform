@@ -1,4 +1,5 @@
 import type { SourceOrder, SourceOrderInput } from '@shipde/contracts';
+import { fieldMessage } from './field-messages';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 
@@ -9,16 +10,28 @@ export interface WarehouseOption {
   is_default: boolean;
 }
 
-/** A failed call. `status` 0 means no response arrived, so the outcome of a create is unknown. */
+/**
+ * A failed call. `status` 0 means no response arrived, so the outcome of a create is unknown.
+ * `correlationId` is the server's lookup id (body, else the `x-correlation-id` header); without a
+ * response, `requestId` is the browser's id for the call (a create's Idempotency-Key).
+ */
 export class OrderRequestError extends Error {
   constructor(
     readonly status: number,
     readonly code?: string,
     readonly correlationId?: string,
-    readonly fields: Record<string, string> = {}
+    readonly fields: Record<string, string> = {},
+    readonly requestId?: string
   ) {
     super(code ?? `HTTP ${status}`);
   }
+}
+
+/** 32 hex characters from the CSPRNG; `randomUUID` would need a secure context. */
+export function newRequestId(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
+    b.toString(16).padStart(2, '0')
+  ).join('');
 }
 
 function headers(extra: Record<string, string> = {}): Record<string, string> {
@@ -32,8 +45,8 @@ function text(value: unknown): string | undefined {
   return typeof value === 'string' ? value : undefined;
 }
 
-/** Reads the canonical envelope; only string codes, messages and field paths are trusted. */
-async function failure(res: Response): Promise<OrderRequestError> {
+/** Reads the canonical envelope; only string codes and field paths are used, never server text. */
+async function failure(res: Response, requestId: string): Promise<OrderRequestError> {
   const body = (await res.json().catch(() => null)) as {
     error?: { code?: unknown; fields?: unknown };
     meta?: { correlation_id?: unknown };
@@ -42,29 +55,37 @@ async function failure(res: Response): Promise<OrderRequestError> {
   const list = Array.isArray(body?.error?.fields) ? body.error.fields : [];
   for (const entry of list as { field?: unknown; message?: unknown }[]) {
     const field = text(entry?.field);
-    if (field && !Object.hasOwn(fields, field))
-      fields[field] = text(entry.message) ?? 'Không hợp lệ';
+    if (field && !Object.hasOwn(fields, field)) fields[field] = fieldMessage(field);
   }
+  const correlationId =
+    text(body?.meta?.correlation_id) || res.headers.get('x-correlation-id') || undefined;
   return new OrderRequestError(
     res.status,
     text(body?.error?.code),
-    text(body?.meta?.correlation_id),
-    fields
+    correlationId,
+    fields,
+    requestId
   );
 }
 
-async function send<T>(path: string, init?: RequestInit): Promise<T> {
+async function send<T>(path: string, init?: RequestInit, requestId = newRequestId()): Promise<T> {
   let res: Response;
   try {
     res = await fetch(`${API_BASE}/api/v1${path}`, init);
   } catch {
-    throw new OrderRequestError(0);
+    throw new OrderRequestError(0, undefined, undefined, {}, requestId);
   }
-  if (!res.ok) throw await failure(res);
-  return (await res.json()) as T;
+  if (!res.ok) throw await failure(res, requestId);
+  try {
+    return (await res.json()) as T;
+  } catch {
+    // A broken success body leaves the outcome unknown; keep the server's id for the lookup.
+    const correlationId = res.headers.get('x-correlation-id') || undefined;
+    throw new OrderRequestError(0, undefined, correlationId, {}, requestId);
+  }
 }
 
-/** Any other thrown value (a broken response body, say) reads as an unknown outcome. */
+/** Any other thrown value reads as an unknown outcome. */
 export function requestError(error: unknown): OrderRequestError {
   return error instanceof OrderRequestError ? error : new OrderRequestError(0);
 }
@@ -81,12 +102,24 @@ export async function createSourceOrder(
   input: SourceOrderInput,
   key: string
 ): Promise<SourceOrder> {
-  const body = await send<{ data: SourceOrder }>('/orders', {
-    method: 'POST',
-    headers: headers({ 'Idempotency-Key': key }),
-    body: JSON.stringify(input),
-  });
+  const body = await send<{ data: SourceOrder }>(
+    '/orders',
+    { method: 'POST', headers: headers({ 'Idempotency-Key': key }), body: JSON.stringify(input) },
+    key
+  );
   return body.data;
+}
+
+/** One warehouse by id, to name an order's sender warehouse; null when it cannot be read. */
+export async function fetchWarehouse(id: string): Promise<WarehouseOption | null> {
+  try {
+    const body = await send<{ data?: WarehouseOption }>(`/warehouses/${encodeURIComponent(id)}`, {
+      headers: headers(),
+    });
+    return body.data && body.data.id === id ? body.data : null;
+  } catch {
+    return null;
+  }
 }
 
 export async function fetchSourceOrder(id: string): Promise<SourceOrder> {

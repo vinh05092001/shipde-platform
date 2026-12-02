@@ -1,5 +1,6 @@
 import React from 'react';
 import type { OrderRequestError } from './api';
+import { LookupId } from './SubmitFeedback';
 
 interface Props {
   failure: OrderRequestError;
@@ -26,11 +27,9 @@ export function LoadFailure({ failure, permission, notFound, onRetry }: Props) {
       className="max-w-4xl border border-[var(--border-strong)] rounded-md p-4 text-sm flex flex-col gap-2"
     >
       <p className="text-[var(--text-primary)]">{message}</p>
-      {failure.correlationId && (
-        <p className="text-xs text-[var(--text-muted)]">
-          Mã tra cứu: <span className="font-mono">{failure.correlationId}</span>
-        </p>
-      )}
+      <div className="text-[var(--text-muted)]">
+        <LookupId failure={failure} />
+      </div>
       {!forbidden && failure.status !== 401 && (
         <button type="button" className="btn-secondary self-start" onClick={onRetry}>
           Thử lại

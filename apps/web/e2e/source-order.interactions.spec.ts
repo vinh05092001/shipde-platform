@@ -48,8 +48,8 @@ test('AC-SRC-01-11: an operator saves the form once and the order opens', async 
   });
   expect(new URL(page.url()).pathname).toBe(`/orders/${ORDER.id}`);
   const detail = page.getByTestId('source-order-detail');
-  for (const text of ['Nhập tay', 'Quần jean', '450.000', 'Người nhận trả phí', '30 × 20 × 10 cm'])
-    await expect(detail).toContainText(text);
+  const shown = ['WH-HCM · Kho Quận 7', 'Nhập tay', 'Quần jean', '450.000', '30 × 20 × 10 cm'];
+  for (const text of [...shown, 'Người nhận trả phí']) await expect(detail).toContainText(text);
   await page.getByRole('button', { name: 'Tạo đơn khác' }).click();
   expect(new URL(page.url()).pathname).toBe('/orders/new');
   await expect(page.getByLabel('Mã đơn nguồn')).toHaveValue('');
@@ -60,7 +60,8 @@ test('blank and non-numeric inputs are marked before anything is sent', async ({
   await mount(page);
   const posts = await stubCreate(page, created);
   await page.getByLabel('Kho gửi').selectOption('');
-  await page.getByLabel('Tiền thu hộ COD (VND)').fill('12,5đ');
+  await page.getByLabel('Tiền thu hộ COD (VND)').fill('12,5');
+  await page.getByLabel('Số lượng').fill('1.5');
   await page.getByRole('button', { name: 'Lưu đơn' }).click();
   for (const label of [
     'Mã đơn nguồn',
@@ -69,11 +70,12 @@ test('blank and non-numeric inputs are marked before anything is sent', async ({
     'Tên hàng 1',
     'Khối lượng (gram)',
     'Tiền thu hộ COD (VND)',
+    'Số lượng',
     'Bên trả phí vận chuyển',
   ])
     await expect(page.getByLabel(label)).toHaveAttribute('aria-invalid', 'true');
   await expect(page.getByTestId('order-submit-feedback')).toContainText('Đơn chưa được gửi');
-  await expect(page.getByLabel('Tiền thu hộ COD (VND)')).toHaveValue('12,5đ');
+  await expect(page.getByLabel('Tiền thu hộ COD (VND)')).toHaveValue('12,5');
   expect(posts).toHaveLength(0);
 });
 
@@ -81,8 +83,8 @@ test('AC-SRC-01-12: API field errors mark their inputs and every value stays', a
   allowHttp(page, 400);
   await mount(page);
   const fields = [
-    { field: 'recipient.phone', code: 'INVALID', message: 'Sai định dạng' },
-    { field: 'parcels[0]', code: 'INVALID', message: 'Nhập đủ dài, rộng, cao hoặc bỏ trống cả ba' },
+    { field: 'recipient.phone', code: 'INVALID', message: 'SERVER-TEXT-1' },
+    { field: 'parcels[0]', code: 'INVALID', message: 'SERVER-TEXT-2' },
     { field: 'items[1].quantity', code: 'INVALID', message: 'Phải là số nguyên từ 1 đến 9999' },
     { field: 'recipient.extra', code: 'INVALID', message: 'Trường không được hỗ trợ' },
   ];
@@ -103,6 +105,12 @@ test('AC-SRC-01-12: API field errors mark their inputs and every value stays', a
   await expect(form.getByLabel('Số điện thoại')).toHaveAttribute('aria-invalid', 'true');
   await expect(form.getByLabel('Số lượng').nth(1)).toHaveAttribute('aria-invalid', 'true');
   await expect(form).toContainText('Nhập đủ dài, rộng, cao hoặc bỏ trống cả ba');
+  await expect(form).toContainText('bắt đầu bằng 0 hoặc +84');
+  await expect(page.locator('body')).not.toContainText('SERVER-TEXT');
+  for (const label of ['Dài (cm)', 'Rộng (cm)', 'Cao (cm)']) {
+    await expect(form.getByLabel(label)).toHaveAttribute('aria-invalid', 'true');
+    await expect(form.getByLabel(label)).toHaveAccessibleDescription(/Nhập đủ dài, rộng, cao/);
+  }
   await expect(form.getByLabel('Số điện thoại')).toHaveValue('0901 234 567');
   await expect(form.getByLabel('Số nhà, đường')).toHaveValue(' 12 Nguyễn Huệ ');
   await expect(form.getByLabel('Tên hàng 2')).toHaveValue('Quần jean');
@@ -171,6 +179,10 @@ test('scope, permission, session and key conflicts each say what to do', async (
   await expect(feedback).toContainText('order:view_create');
   await save.click();
   await expect(feedback).toContainText('Phiên đăng nhập đã hết hạn');
+  const popup = page.waitForEvent('popup');
+  await feedback.getByRole('link', { name: 'Mở trang đăng nhập ở tab mới' }).click();
+  expect(new URL((await popup).url()).pathname).toBe('/');
+  await expect(form.getByLabel('Tên hàng 2')).toHaveValue('Quần jean');
   await save.click();
   await expect(feedback).toContainText('khóa mới');
   await save.click();
@@ -216,10 +228,70 @@ test('order page: failure with retry, masked PII, not found and forbidden', asyn
   const detail = page.getByTestId('source-order-detail');
   await expect(detail).toContainText('pii:unmask');
   await expect(detail).toContainText('090****567');
+  await expect(detail).toContainText('WH-HCM · Kho Quận 7');
   await expect(detail).not.toContainText('Nguyễn Huệ');
   await mount(page, ORDER.id);
   await expect(page.getByTestId('order-load-error')).toContainText('Không tìm thấy đơn này');
   await mount(page, ORDER.id);
   await expect(page.getByTestId('order-forbidden')).toContainText('order:view');
   expect(replies).toHaveLength(0);
+});
+
+test('editing is locked while a save is pending, so errors mark the rows sent', async ({
+  page,
+}) => {
+  allowHttp(page, 400);
+  await mount(page);
+  let release!: () => void;
+  const held = new Promise<void>((done) => (release = done));
+  await page.route('**/api/v1/orders', async (route) => {
+    await held;
+    const fields = [{ field: 'items[1].quantity', code: 'INVALID', message: 'x' }];
+    await route.fulfill({ status: 400, json: { error: { code: 'VALIDATION_ERROR', fields } } });
+  });
+  const form = await fillOrder(page);
+  await form.getByRole('button', { name: 'Lưu đơn' }).click();
+  await expect(form.getByRole('button', { name: 'Xóa dòng hàng 1' })).toBeDisabled();
+  await expect(form.getByLabel('Tên hàng 2')).toBeDisabled();
+  release();
+  await expect(form.getByLabel('Số lượng').nth(1)).toHaveAttribute('aria-invalid', 'true');
+  await expect(form.getByLabel('Tên hàng 2')).toBeEnabled();
+});
+
+test('leaving a dirty form asks first; cancelling keeps the draft', async ({ page }) => {
+  await mount(page);
+  await page.getByLabel('Mã đơn nguồn').fill('DH-1001');
+  await page.evaluate(() => {
+    const link = Object.assign(document.createElement('a'), { href: '/settings/warehouses' });
+    document.body.append(Object.assign(link, { textContent: 'Kho hàng' }));
+  });
+  const answers = ['dismiss', 'accept'];
+  page.on('dialog', (dialog) => {
+    expect(dialog.message()).toContain('Đơn chưa được lưu');
+    return answers.shift() === 'accept' ? dialog.accept() : dialog.dismiss();
+  });
+  await page.getByRole('link', { name: 'Kho hàng' }).click();
+  await expect(page.getByLabel('Mã đơn nguồn')).toHaveValue('DH-1001');
+  await page.getByRole('link', { name: 'Kho hàng' }).click();
+  await expect(page).toHaveURL(`${ORIGIN}/settings/warehouses`);
+  expect(answers).toHaveLength(0);
+});
+
+test('failures keep a lookup id: header on a non-JSON reply, request id without one', async ({
+  page,
+}) => {
+  allowHttp(page, 502, 0);
+  await mount(page);
+  const posts = await stubCreate(
+    page,
+    { status: 502, headers: { 'x-correlation-id': 'hdr-502' }, body: 'Bad gateway' },
+    'abort'
+  );
+  const form = await fillOrder(page);
+  const feedback = page.getByTestId('order-submit-feedback');
+  await form.getByRole('button', { name: 'Lưu đơn' }).click();
+  await expect(feedback).toContainText('Mã tra cứu: hdr-502');
+  await form.getByRole('button', { name: 'Lưu đơn' }).click();
+  await expect(feedback).toContainText(`Mã yêu cầu: ${posts[1].key}`);
+  await expect(feedback).toContainText('Chưa nhận được phản hồi');
 });

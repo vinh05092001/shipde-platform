@@ -10,7 +10,8 @@ function headline(failure: OrderRequestError | null, count: number): string {
   if (!failure) return `Kiểm tra ${count} trường được đánh dấu. Đơn chưa được gửi.`;
   if (failure.status === 0)
     return 'Chưa nhận được phản hồi nên chưa rõ đơn đã lưu hay chưa. Bấm Lưu đơn lần nữa: cùng nội dung dùng lại cùng khóa nên không tạo đơn trùng.';
-  if (failure.status === 401) return 'Phiên đăng nhập đã hết hạn. Đăng nhập lại rồi lưu đơn.';
+  if (failure.status === 401)
+    return 'Phiên đăng nhập đã hết hạn. Đăng nhập lại ở tab mới, rồi quay lại tab này bấm Lưu đơn. Nội dung đơn vẫn được giữ ở đây.';
   if (failure.code === 'SCOPE_FORBIDDEN')
     return 'Kho gửi nằm ngoài phạm vi của bạn. Chọn kho khác. Đơn chưa được lưu.';
   if (failure.status === 403)
@@ -24,6 +25,17 @@ function headline(failure: OrderRequestError | null, count: number): string {
   if (count > 0)
     return `API từ chối ${count} trường. Sửa các trường được đánh dấu; thông tin đã nhập được giữ nguyên.`;
   return 'Đơn chưa được lưu. Kiểm tra lại thông tin rồi thử lại.';
+}
+
+/** Server lookup id when a response carried one; otherwise the browser's id for the request. */
+export function LookupId({ failure }: { failure: OrderRequestError }) {
+  const id = failure.correlationId ?? failure.requestId;
+  if (!id) return null;
+  return (
+    <p className="text-xs">
+      {failure.correlationId ? 'Mã tra cứu' : 'Mã yêu cầu'}: <span className="font-mono">{id}</span>
+    </p>
+  );
 }
 
 export function SubmitFeedback({
@@ -52,11 +64,13 @@ export function SubmitFeedback({
           ))}
         </ul>
       )}
-      {failure?.correlationId && (
-        <p className="text-xs">
-          Mã tra cứu: <span className="font-mono">{failure.correlationId}</span>
-        </p>
+      {failure?.status === 401 && (
+        // A new tab keeps this tab's draft; the next save reads the new session token.
+        <a href="/" target="_blank" rel="noopener noreferrer" className="underline self-start">
+          Mở trang đăng nhập ở tab mới
+        </a>
       )}
+      {failure && <LookupId failure={failure} />}
     </div>
   );
 }

@@ -2,7 +2,13 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { SourceOrder } from '@shipde/contracts';
-import { fetchSourceOrder, requestError, type OrderRequestError } from './api';
+import {
+  fetchSourceOrder,
+  fetchWarehouse,
+  requestError,
+  type OrderRequestError,
+  type WarehouseOption,
+} from './api';
 import { FEE_PAYER_LABELS, formatVnd } from './form-model';
 import { LoadFailure } from './LoadFailure';
 
@@ -15,8 +21,17 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
   );
 }
 
-/** Read-only order as the API returned it. Masked values stay masked; the UI never guesses them. */
-export function SourceOrderDetail({ order }: { order: SourceOrder }) {
+/**
+ * Read-only order as the API returned it. Masked values stay masked; the UI never guesses them.
+ * The sender warehouse is named when it could be read, otherwise shown by its id.
+ */
+export function SourceOrderDetail({
+  order,
+  warehouse,
+}: {
+  order: SourceOrder;
+  warehouse?: WarehouseOption | null;
+}) {
   const parcel = order.parcels[0];
   const dims =
     parcel && parcel.length_cm !== null
@@ -47,6 +62,17 @@ export function SourceOrderDetail({ order }: { order: SourceOrder }) {
       <dl className="mt-4 text-sm">
         <Row label="Nguồn">
           {order.source_system === 'MANUAL' ? 'Nhập tay' : order.source_system}
+        </Row>
+        <Row label="Kho gửi">
+          {warehouse ? (
+            <>
+              <span className="font-mono">{warehouse.code}</span> · {warehouse.name}
+            </>
+          ) : order.warehouse_id ? (
+            <span className="font-mono">{order.warehouse_id}</span>
+          ) : (
+            'Không có'
+          )}
         </Row>
         <Row label="Người nhận">
           {order.recipient.name} · <span className="font-mono">{order.recipient.phone}</span>
@@ -94,6 +120,7 @@ export function SourceOrderDetail({ order }: { order: SourceOrder }) {
 /** `/orders/{id}`: loads one order with loading, not-found, forbidden and retryable error states. */
 export function SourceOrderDetailLoader({ orderId }: { orderId: string }) {
   const [order, setOrder] = useState<SourceOrder | null>(null);
+  const [warehouse, setWarehouse] = useState<WarehouseOption | null>(null);
   const [failure, setFailure] = useState<OrderRequestError | null>(null);
   const latest = useRef(0);
 
@@ -101,10 +128,14 @@ export function SourceOrderDetailLoader({ orderId }: { orderId: string }) {
     // Only the newest request may settle the view; a late reply for an older one is dropped.
     const request = ++latest.current;
     setOrder(null);
+    setWarehouse(null);
     setFailure(null);
     try {
       const loaded = await fetchSourceOrder(orderId);
-      if (request === latest.current) setOrder(loaded);
+      const origin = loaded.warehouse_id ? await fetchWarehouse(loaded.warehouse_id) : null;
+      if (request !== latest.current) return;
+      setWarehouse(origin);
+      setOrder(loaded);
     } catch (caught) {
       if (request === latest.current) setFailure(requestError(caught));
     }
@@ -130,5 +161,5 @@ export function SourceOrderDetailLoader({ orderId }: { orderId: string }) {
         Đang tải đơn…
       </p>
     );
-  return <SourceOrderDetail order={order} />;
+  return <SourceOrderDetail order={order} warehouse={warehouse} />;
 }

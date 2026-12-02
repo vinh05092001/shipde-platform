@@ -4,6 +4,7 @@ import React, { useRef, useState } from 'react';
 import type { SourceOrder } from '@shipde/contracts';
 import {
   createSourceOrder,
+  newRequestId,
   requestError,
   type OrderRequestError,
   type WarehouseOption,
@@ -23,6 +24,7 @@ import {
   type TextSpec,
 } from './form-model';
 import { ItemsFieldset } from './ItemsFieldset';
+import { useLeaveGuard } from './leave-guard';
 import { SubmitFeedback } from './SubmitFeedback';
 
 interface Props {
@@ -30,12 +32,9 @@ interface Props {
   onCreated: (order: SourceOrder) => void;
 }
 
-/** 32 hex characters from the CSPRNG; `randomUUID` would need a secure context. */
-function newKey(): string {
-  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
-    b.toString(16).padStart(2, '0')
-  ).join('');
-}
+/** The partial-dimensions rule (`parcels[0]`) is shown once and linked from all three inputs. */
+const DIMS_MESSAGE_ID = 'so-parcels-0-dimensions';
+const DIMENSION_PATHS = new Set(PARCEL.slice(2).map((spec) => spec.path));
 
 /** Server rejections that belong to one input rather than to the whole form. */
 function fieldErrorsFor(error: OrderRequestError): FieldErrors {
@@ -54,6 +53,8 @@ export function SourceOrderForm({ warehouses, onCreated }: Props) {
   const [errors, setErrors] = useState<FieldErrors>({});
   const [failure, setFailure] = useState<OrderRequestError | null>(null);
   const [saving, setSaving] = useState(false);
+  const [pristine] = useState(() => JSON.stringify([values, items]));
+  useLeaveGuard(JSON.stringify([values, items]) !== pristine);
   // One key per distinct body: an unchanged resubmit after an unknown outcome cannot double-create.
   const attempt = useRef<{ body: string; key: string } | null>(null);
 
@@ -67,6 +68,11 @@ export function SourceOrderForm({ warehouses, onCreated }: Props) {
       className={wide ? 'sm:col-span-2' : ''}
       value={value(spec.path)}
       error={errors[spec.path]}
+      groupError={
+        DIMENSION_PATHS.has(spec.path)
+          ? { id: DIMS_MESSAGE_ID, active: !!errors['parcels[0]'] }
+          : undefined
+      }
       onChange={set(spec.path)}
     />
   );
@@ -98,7 +104,7 @@ export function SourceOrderForm({ warehouses, onCreated }: Props) {
     setFailure(null);
     if (!built.input) return;
     const body = JSON.stringify(built.input);
-    if (attempt.current?.body !== body) attempt.current = { body, key: newKey() };
+    if (attempt.current?.body !== body) attempt.current = { body, key: newRequestId() };
     setSaving(true);
     try {
       onCreated(await createSourceOrder(built.input, attempt.current.key));
@@ -115,60 +121,69 @@ export function SourceOrderForm({ warehouses, onCreated }: Props) {
 
   return (
     <form noValidate onSubmit={submit} aria-label="Tạo đơn nguồn thủ công" className="max-w-4xl">
-      <Section title="Nguồn đơn">
-        {text({
-          path: 'source_order_code',
-          label: 'Mã đơn nguồn',
-          hint: 'Nguồn: nhập tay. Mã là duy nhất trong cửa hàng.',
-        })}
-        {select(
-          'warehouse_id',
-          'Kho gửi',
-          warehouses.map((w) => [w.id, `${w.code} · ${w.name}`]),
-          'Chọn kho gửi'
-        )}
-      </Section>
-      <Section title="Người nhận và địa chỉ">{RECIPIENT.map(text)}</Section>
-      <ItemsFieldset
-        items={items}
-        errors={errors}
-        onChange={(next) => {
-          // Line numbers shift on add or remove, so item errors no longer point at the right row.
-          if (next.length !== items.length)
-            setErrors((current) =>
-              Object.fromEntries(Object.entries(current).filter(([k]) => !k.startsWith('items')))
-            );
-          setItems(next);
-        }}
-      />
-      <Section title="Kiện hàng">
-        {PARCEL.map(text)}
-        <p
-          className={`text-xs sm:col-span-2 ${errors['parcels[0]'] ? 'text-[var(--status-risk-text)]' : 'text-[var(--text-muted)]'}`}
-        >
-          {errors['parcels[0]'] ?? 'Nhập đủ dài, rộng, cao hoặc bỏ trống cả ba.'}
-        </p>
-      </Section>
-      <Section title="Thu hộ, phí và ghi chú">
-        {text(COD)}
-        {select(
-          'fee_payer',
-          'Bên trả phí vận chuyển',
-          Object.entries(FEE_PAYER_LABELS),
-          'Chọn bên trả phí'
-        )}
-        <Field className="sm:col-span-2" path="note" label="Ghi chú giao hàng" error={errors.note}>
-          {(control) => (
-            <textarea
-              {...control}
-              rows={3}
-              className="modern-input"
-              value={value('note')}
-              onChange={(event) => set('note')(event.target.value)}
-            />
+      {/* Locked while saving, so returned field errors always describe the inputs that were sent. */}
+      <fieldset disabled={saving} className="m-0 min-w-0 border-0 p-0">
+        <Section title="Nguồn đơn">
+          {text({
+            path: 'source_order_code',
+            label: 'Mã đơn nguồn',
+            hint: 'Nguồn: nhập tay. Mã là duy nhất trong cửa hàng.',
+          })}
+          {select(
+            'warehouse_id',
+            'Kho gửi',
+            warehouses.map((w) => [w.id, `${w.code} · ${w.name}`]),
+            'Chọn kho gửi'
           )}
-        </Field>
-      </Section>
+        </Section>
+        <Section title="Người nhận và địa chỉ">{RECIPIENT.map(text)}</Section>
+        <ItemsFieldset
+          items={items}
+          errors={errors}
+          onChange={(next) => {
+            // Line numbers shift on add or remove, so item errors no longer point at the right row.
+            if (next.length !== items.length)
+              setErrors((current) =>
+                Object.fromEntries(Object.entries(current).filter(([k]) => !k.startsWith('items')))
+              );
+            setItems(next);
+          }}
+        />
+        <Section title="Kiện hàng">
+          {PARCEL.map(text)}
+          <p
+            id={DIMS_MESSAGE_ID}
+            className={`text-xs sm:col-span-2 ${errors['parcels[0]'] ? 'text-[var(--status-risk-text)]' : 'text-[var(--text-muted)]'}`}
+          >
+            {errors['parcels[0]'] ?? 'Nhập đủ dài, rộng, cao hoặc bỏ trống cả ba.'}
+          </p>
+        </Section>
+        <Section title="Thu hộ, phí và ghi chú">
+          {text(COD)}
+          {select(
+            'fee_payer',
+            'Bên trả phí vận chuyển',
+            Object.entries(FEE_PAYER_LABELS),
+            'Chọn bên trả phí'
+          )}
+          <Field
+            className="sm:col-span-2"
+            path="note"
+            label="Ghi chú giao hàng"
+            error={errors.note}
+          >
+            {(control) => (
+              <textarea
+                {...control}
+                rows={3}
+                className="modern-input"
+                value={value('note')}
+                onChange={(event) => set('note')(event.target.value)}
+              />
+            )}
+          </Field>
+        </Section>
+      </fieldset>
       <div className="border-t border-[var(--border-subtle)] pt-5 flex flex-col gap-3">
         <SubmitFeedback failure={failure} errors={errors} />
         <button

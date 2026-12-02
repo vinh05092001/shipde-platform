@@ -108,7 +108,8 @@ export class WarehousesService {
   }
 
   /**
-   * Fetches the actor's live warehouse scopes from the database
+   * Fetches the actor's live warehouse scopes from the database. The system Owner (no custom role)
+   * is unscoped in their own shop, as for orders and carrier accounts (FEAT-SRC-01 D17).
    */
   public async getActorWarehouseScopes(actor: ActorContext): Promise<string[]> {
     if (!actor.userId) {
@@ -116,8 +117,9 @@ export class WarehousesService {
     }
     const user = await this.prisma.user.findFirst({
       where: { id: actor.userId, merchant_id: actor.merchantId },
-      select: { role: true, warehouse_scopes: true },
+      select: { role: true, custom_role_id: true, warehouse_scopes: true },
     });
+    if (user?.role === 'OWNER' && !user.custom_role_id) return ['*'];
     return user?.warehouse_scopes || [];
   }
 

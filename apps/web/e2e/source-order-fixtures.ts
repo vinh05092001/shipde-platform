@@ -63,6 +63,7 @@ export const MASKED: SourceOrder = {
 
 let script: string;
 const problems = new WeakMap<Page, { list: string[]; allowed: number[] }>();
+/** Declares the HTTP error statuses a test expects; 0 declares an aborted (failed) request. */
 export const allowHttp = (page: Page, ...statuses: number[]) =>
   problems.get(page)!.allowed.push(...statuses);
 
@@ -110,7 +111,9 @@ export function registerOrderHarness() {
     page.on('request', (r) => {
       if (new URL(r.url()).origin !== ORIGIN) state.list.push(`unexpected request: ${r.url()}`);
     });
-    page.on('requestfailed', (r) => state.list.push(`request failed: ${r.url()}`));
+    page.on('requestfailed', (r) => {
+      if (!state.allowed.includes(0)) state.list.push(`request failed: ${r.url()}`);
+    });
     page.on('response', (r) => {
       if (r.status() >= 400 && !state.allowed.includes(r.status()))
         state.list.push(`HTTP ${r.status()}: ${r.url()}`);
@@ -120,6 +123,9 @@ export function registerOrderHarness() {
     );
     await page.route('**/api/v1/warehouses**', (route) =>
       route.fulfill({ json: { success: true, data: WAREHOUSES } })
+    );
+    await page.route(/\/api\/v1\/warehouses\/[^/?]+$/, (route) =>
+      route.fulfill({ json: { success: true, data: WAREHOUSES[0] } })
     );
     await page.goto(`${ORIGIN}/orders/new`);
     await page.addScriptTag({ content: script });
@@ -137,13 +143,15 @@ export const mount = (page: Page, id?: string) =>
   );
 
 type Post = { key: string | null; body: Record<string, unknown> };
-/** Answers POST /orders with the given responses in turn and records each request. */
-export async function stubCreate(page: Page, ...replies: Parameters<Route['fulfill']>[0][]) {
+type Reply = Parameters<Route['fulfill']>[0] | 'abort';
+/** Answers POST /orders with the given responses in turn ('abort' drops one) and records each. */
+export async function stubCreate(page: Page, ...replies: Reply[]) {
   const posts: Post[] = [];
   await page.route('**/api/v1/orders', (route) => {
     const request = route.request();
     posts.push({ key: request.headers()['idempotency-key'] ?? null, body: request.postDataJSON() });
-    return route.fulfill(replies[Math.min(posts.length - 1, replies.length - 1)]);
+    const reply = replies[Math.min(posts.length - 1, replies.length - 1)];
+    return reply === 'abort' ? route.abort() : route.fulfill(reply);
   });
   return posts;
 }

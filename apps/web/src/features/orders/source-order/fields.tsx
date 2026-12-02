@@ -10,6 +10,8 @@ interface FieldProps {
   error?: string;
   hint?: string;
   className?: string;
+  /** A group rule broken outside this field (partial dimensions): marks it and names that message. */
+  groupError?: { id: string; active: boolean };
   children: (props: {
     id: string;
     'aria-invalid': boolean;
@@ -18,17 +20,26 @@ interface FieldProps {
 }
 
 /** Label, control and its inline error. The control keeps its value whatever the error says. */
-export function Field({ path, label, error, hint, className = '', children }: FieldProps) {
+export function Field({
+  path,
+  label,
+  error,
+  hint,
+  className = '',
+  groupError,
+  children,
+}: FieldProps) {
   const id = fieldId(path);
-  const describedBy = [error ? `${id}-error` : '', hint ? `${id}-hint` : '']
+  const describedBy = [error ? `${id}-error` : '', hint ? `${id}-hint` : '', groupError?.id ?? '']
     .filter(Boolean)
     .join(' ');
+  const invalid = !!error || !!groupError?.active;
   return (
     <div className={`flex flex-col gap-1 ${className}`}>
       <label htmlFor={id} className="text-sm font-medium text-[var(--text-secondary)]">
         {label}
       </label>
-      {children({ id, 'aria-invalid': !!error, 'aria-describedby': describedBy || undefined })}
+      {children({ id, 'aria-invalid': invalid, 'aria-describedby': describedBy || undefined })}
       {hint && (
         <p id={`${id}-hint`} className="text-xs text-[var(--text-muted)]">
           {hint}
@@ -52,6 +63,7 @@ interface TextFieldProps {
   hint?: string;
   inputMode?: 'numeric' | 'tel' | 'text';
   className?: string;
+  groupError?: FieldProps['groupError'];
 }
 
 export function TextField({ value, onChange, inputMode = 'text', ...field }: TextFieldProps) {
