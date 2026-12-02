@@ -43,28 +43,92 @@ export interface WarehousePage {
   limit: number;
 }
 
+/** The API refuses any page above this (apps/api/src/lists/list-query.ts MAX_LIST_PAGE). */
+export const MAX_PAGE = 10000;
+
 const count = (value: unknown, min: number): value is number =>
   typeof value === 'number' && Number.isInteger(value) && value >= min;
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null;
+const isText = (value: unknown): value is string => typeof value === 'string';
+const isOptionalText = (value: unknown) => value === undefined || value === null || isText(value);
+const isOptionalObject = (value: unknown) =>
+  value === undefined || value === null || isObject(value);
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const isUuid = (value: unknown) => isText(value) && UUID.test(value);
 
-/**
- * Accepts only a page that answers the query that was sent: rows are objects with an id, the
- * page and limit echo the request, and no more rows than the limit arrive. Anything else is a
- * broken answer and is shown as an error, never as data.
- */
-export function readWarehousePage(body: unknown, sent: WarehouseListQuery): WarehousePage | null {
-  if (typeof body !== 'object' || body === null) return null;
-  const { data, meta } = body as { data?: unknown; meta?: Record<string, unknown> | null };
-  if (!Array.isArray(data) || typeof meta !== 'object' || meta === null) return null;
-  const { total, page, limit } = meta;
-  if (!count(total, 0) || page !== sent.page || limit !== sent.limit) return null;
-  if (data.length > sent.limit || data.length > total) return null;
-  const rows = data.filter(
-    (row): row is Warehouse =>
-      typeof row === 'object' && row !== null && typeof (row as Warehouse).id === 'string'
+const TEXT = [
+  'name',
+  'code',
+  'contact_name',
+  'contact_phone',
+  'address_line',
+  'district',
+  'city',
+  'created_at',
+  'updated_at',
+] as const;
+const OPTIONAL_TEXT = [
+  'contact_email',
+  'ward',
+  'postal_code',
+  'return_contact_name',
+  'return_contact_phone',
+  'return_address_line',
+  'return_ward',
+  'return_district',
+  'return_city',
+  'cutoff_time',
+  'schedule_notes',
+  'printer_name',
+] as const;
+const FLAGS = ['is_default', 'use_different_return_address', 'printer_auto_print'] as const;
+const OPTIONAL_OBJECTS = [
+  'return_address_json',
+  'operating_hours',
+  'contacts_json',
+  'printer_config',
+] as const;
+
+/** A row is a warehouse only when every field the screen reads has its contract type. */
+function isWarehouse(row: unknown): row is Warehouse {
+  if (!isObject(row) || Array.isArray(row)) return false;
+  if (!isUuid(row.id) || !isUuid(row.merchant_id)) return false;
+  if (row.status !== 'active' && row.status !== 'inactive') return false;
+  if (!['A6', 'A5', 'A4', 'K80'].includes(row.printer_paper_size as string)) return false;
+  if (row.printer_dpi !== 203 && row.printer_dpi !== 300) return false;
+  if (!isObject(row.address_json)) return false;
+  return (
+    TEXT.every((key) => isText(row[key])) &&
+    OPTIONAL_TEXT.every((key) => isOptionalText(row[key])) &&
+    FLAGS.every((key) => typeof row[key] === 'boolean') &&
+    OPTIONAL_OBJECTS.every((key) => isOptionalObject(row[key]))
   );
-  if (rows.length !== data.length) return null;
-  return { rows, total, page, limit };
 }
 
+/** How many rows page `page` of `total` holds at `limit`: 0 past the last page. */
+const rowsOnPage = (total: number, page: number, limit: number): number =>
+  Math.max(0, Math.min(limit, total - (page - 1) * limit));
+
+/**
+ * Accepts only a page that answers the query that was sent: `success` is true, the correlation id
+ * is present, every row is a warehouse with UUID ids, page and
+ * limit echo the request, and the row count is exactly what the total puts on that page (so an
+ * empty page is either an empty list or a page past the end). Anything else is a broken answer
+ * and is shown as an error, never as data.
+ */
+export function readWarehousePage(body: unknown, sent: WarehouseListQuery): WarehousePage | null {
+  if (!isObject(body) || body.success !== true) return null;
+  const { data, meta } = body;
+  if (!Array.isArray(data) || !isObject(meta)) return null;
+  if (!isText(meta.correlation_id) || meta.correlation_id === '') return null;
+  const { total, page, limit } = meta;
+  if (!count(total, 0) || page !== sent.page || limit !== sent.limit) return null;
+  if (data.length !== rowsOnPage(total, sent.page, sent.limit)) return null;
+  if (!data.every(isWarehouse)) return null;
+  return { rows: data, total, page: sent.page, limit: sent.limit };
+}
+
+/** Pages the API will serve: at least 1, never above MAX_PAGE. */
 export const pageCount = (total: number, limit: number): number =>
-  Math.max(1, Math.ceil(total / limit));
+  Math.min(MAX_PAGE, Math.max(1, Math.ceil(total / limit)));

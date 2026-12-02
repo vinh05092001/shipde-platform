@@ -13,7 +13,7 @@
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A list query can leak another tenant's or another scope's rows or counts, or accept an arbitrary predicate. |
-| Allowed paths | `apps/api/src/lists/*`, `apps/api/src/warehouses/warehouse-list.policy.ts`, `apps/api/src/warehouses/warehouses.controller.ts`, `apps/api/src/warehouses/warehouses.service.ts`, `apps/api/src/warehouses/warehouses.unit.spec.ts` (mock only), `apps/api/package.json`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, B1: `apps/web/src/features/warehouse-list/*`, `apps/web/src/app/settings/warehouses/page.tsx`, `apps/web/src/components/WarehouseManagementView.tsx` (server-list mode only), `apps/web/e2e/warehouse-list.interactions.spec.ts`, `apps/web/playwright.interactions.config.ts` (test match), `docs/product-spec/docs/00-control/TRACEABILITY.md`, `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`, this file |
+| Allowed paths | `apps/api/src/lists/*`, `apps/api/src/warehouses/warehouse-list.policy.ts`, `apps/api/src/warehouses/warehouses.controller.ts`, `apps/api/src/warehouses/warehouses.service.ts`, `apps/api/src/warehouses/warehouses.unit.spec.ts` (mock only), `apps/api/package.json`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, B1: `apps/web/src/features/warehouse-list/*`, `apps/web/src/app/settings/warehouses/page.tsx`, `apps/web/src/components/WarehouseManagementView.tsx` (server-list mode only), `apps/web/e2e/warehouse-list*.ts` (interaction specs, fixtures, harness), `apps/web/playwright.interactions.config.ts` (test match), `docs/product-spec/docs/00-control/TRACEABILITY.md`, `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`, this file |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
 | Branch | `feat/feat-com-02-b1` |
 | Base | `origin/main` `06373be443a5e3dbf8d2a3114089c8485368d408` |
@@ -64,9 +64,9 @@ Claude adopted these on 2026-12-02 under the Operator's standing delivery author
 Claude adopted these on 2026-12-02 under the Operator's standing delivery authorization.
 
 1. **D9.1 — Explicit paging.** The screen always sends `page` and `limit` (default 20; choices 10, 20, 50), so it never relies on the unpaged fallback of D3. A status filter, sort or page-size change returns to page 1. "Mặc định" sends no `sort` and keeps the server order (default warehouse first).
-2. **D9.2 — Rows as answered.** Rows and the total are shown as the server returns them. An answer is accepted only when `meta.page` and `meta.limit` echo the request, `meta.total` is a non-negative integer and the rows fit the limit; anything else is an error, never data. The client-side search and per-status counts are hidden on this screen because they could only see one page; free-text search stays with FEAT-COM-01.
-3. **D9.3 — Stale and failed answers.** A new request aborts the previous one and an answer to an older request is dropped. 403 replaces the list with a dedicated forbidden state and stops further requests until the page is reopened. 401 asks the user to sign in again. Any other failure or malformed answer shows "Không tải được danh sách kho hàng" with the correlation ID and "Thử lại"; server text is never shown.
-4. **D9.4 — After a committed change.** Create, edit, set-default, activate and deactivate reload the current page with the same query. When that page comes back empty but the total is not zero, the screen moves to the new last page.
+2. **D9.2 — Rows as answered.** Rows and the total are shown as the server returns them. An answer is accepted only when `success` is true, `meta.correlation_id` is present, `meta.page` and `meta.limit` echo the request, `meta.total` is a non-negative integer, the row count is exactly what the total puts on the requested page, and every row matches the `Warehouse` contract field by field (UUID ids, typed text, flags, enums and JSON objects); anything else is an error, never data, so an off-contract row cannot crash rendering. The pager never offers a page above the API maximum of 10,000 (`MAX_LIST_PAGE`) and says so when the total exceeds it. A new warehouse starts as the default only when the unfiltered list is empty; an empty filtered page says nothing about the shop. The client-side search and per-status counts are hidden on this screen because they could only see one page; free-text search stays with FEAT-COM-01.
+3. **D9.3 — Stale and failed answers.** A new request aborts the previous one and an answer to an older or aborted request is dropped, a 403 included. A 403 to the current request replaces the list with a dedicated forbidden state as soon as its status line arrives, before the body, and stops further requests until the page is reopened. 401 signs the user out and links to the login entry (`/`); without a session no request is sent. Any other failure or malformed answer shows "Không tải được danh sách kho hàng" with the correlation ID and "Thử lại"; server text is never shown.
+4. **D9.4 — After a committed change.** Create, edit, set-default, activate and deactivate reload the current page with the same query. When a page past the end comes back empty (consistent with its total), the screen moves to the new last page, page 1 when the total is zero; the target is always an earlier page, so this ends. If that refresh fails, the error keeps "Thay đổi kho hàng đã được lưu." and offers "Tải lại danh sách" instead of saying nothing changed.
 5. **D9.5 — Fixture rendering.** The page's existing `initial*` props (used only by the static unit test) still render the fixed list, so the FEAT-WH-01 state tests keep their meaning.
 
 ## Out of scope for A1
@@ -100,7 +100,7 @@ Saved views, column settings, other lists, free-text search (FEAT-COM-01), curso
 
 ## WHERE (key files)
 
-- `apps/web/src/features/warehouse-list/useWarehouseList.ts` — B1 request, stale drop, 403 lock, last-page step. `list-query.ts` — query path and answer check. `WarehouseListPanel.tsx`, `WarehouseListPager.tsx` — states and controls.
+- `apps/web/src/features/warehouse-list/useWarehouseList.ts` — B1 request, stale drop, 403 lock, last-page step, saved-change mark. `list-query.ts` — query path, closed-schema answer check, page cap. `WarehouseListPanel.tsx`, `WarehouseListPager.tsx` — states and controls.
 
 - `apps/api/src/lists/list-query.ts:51` — shared parser, ordering and metadata.
 - `apps/api/src/lists/list-error.filter.ts:29` — envelope with `meta.correlation_id`.
@@ -113,6 +113,8 @@ Saved views, column settings, other lists, free-text search (FEAT-COM-01), curso
 ### Slice B1
 
 From `apps/web`: `pnpm.cmd test:interactions --workers=1` (8 warehouse-list tests over an esbuild bundle of the real page with stubbed routes; each fails on console or page errors, foreign requests and undeclared HTTP errors). RED, each with one change reverted on this head: without `page` and `limit` in the request, 5 of 8 failed; without the move to the last page, the reload test failed with `Trang 3/2 · 40 kho`; without abort and the request sequence, the stale-answer test failed (`Expected: 0, Received: 1`). All 8 pass on this head.
+
+Round-1 repair (Codex 1 P0 + 7 P1): `warehouse-list-recovery.interactions.spec.ts` adds 9 tests (off-contract row and envelope, row count against total, zero total on page 2, superseded 403, 403 status-line lock, 401 sign-out, failed refresh after a write, page cap, default preselect on a filtered empty list); fixtures and harness moved to `warehouse-list-fixtures.ts` and `warehouse-list-harness.ts`. RED: with the production files of `921afa11` restored and the new tests kept, all 9 failed; with only the `success`/`correlation_id` checks removed, the off-contract test failed. GREEN: `test:interactions --workers=1` 49 passed, 0 failed, 0 skipped.
 
 ### Slice A1
 

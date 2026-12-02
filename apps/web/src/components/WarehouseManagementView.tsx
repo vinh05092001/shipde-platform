@@ -59,6 +59,8 @@ export interface WarehouseManagementViewProps {
   serverList?: {
     status: 'ALL' | 'active' | 'inactive';
     onStatusChange: (status: 'ALL' | 'active' | 'inactive') => void;
+    /** True only when the unfiltered list is empty; a filtered empty page says nothing. */
+    shopEmpty: boolean;
   };
 }
 
@@ -86,6 +88,8 @@ export function WarehouseManagementView({
   const [localStatusFilter, setStatusFilter] = useState<'ALL' | 'active' | 'inactive'>('ALL');
   const statusFilter = serverList ? serverList.status : localStatusFilter;
   const [searchQuery, setSearchQuery] = useState('');
+  // A new warehouse starts as the default only in a shop that has none.
+  const shopEmpty = serverList ? serverList.shopEmpty : warehouses.length === 0;
 
   // Modal / Form state
   const [isFormOpen, setIsFormOpen] = useState(initialFormOpen);
@@ -106,8 +110,7 @@ export function WarehouseManagementView({
       (initialEditingWarehouse?.status as 'active' | 'inactive') ||
       initialFormState.status ||
       'active',
-    is_default:
-      initialEditingWarehouse?.is_default ?? initialFormState.is_default ?? warehouses.length === 0,
+    is_default: initialEditingWarehouse?.is_default ?? initialFormState.is_default ?? shopEmpty,
     contact_name: initialEditingWarehouse?.contact_name || initialFormState.contact_name || '',
     contact_phone: initialEditingWarehouse?.contact_phone || initialFormState.contact_phone || '',
     contact_email: initialEditingWarehouse?.contact_email || initialFormState.contact_email || '',
@@ -211,7 +214,7 @@ export function WarehouseManagementView({
       name: '',
       code: '',
       status: 'active',
-      is_default: warehouses.length === 0,
+      is_default: shopEmpty,
       contact_name: '',
       contact_phone: '',
       contact_email: '',

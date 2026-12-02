@@ -3,6 +3,7 @@
 import React from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import {
+  MAX_PAGE,
   PAGE_SIZES,
   SORT_OPTIONS,
   pageCount,
@@ -77,6 +78,11 @@ export function WarehouseListPager({
         >
           {pages === null ? 'Đang tải…' : `Trang ${query.page}/${pages} · ${total} kho`}
         </p>
+        {total !== null && total > MAX_PAGE * query.limit && (
+          <p data-testid="warehouse-page-cap" className="text-xs text-[var(--text-muted)]">
+            Chỉ xem được {MAX_PAGE} trang đầu. Lọc hoặc sắp xếp lại để thu hẹp danh sách.
+          </p>
+        )}
         <button
           type="button"
           data-testid="warehouse-page-prev"
