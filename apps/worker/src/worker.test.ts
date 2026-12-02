@@ -541,6 +541,15 @@ async function runWorkerTests() {
 
   // 3. SmokeWorker Redis Deduplication Guard Tests (AC-FOUND-03-10, Finding 2)
   console.log('Testing SmokeWorker Redis deduplication (smoke:dedup:${jobId})...');
+  // The live suites below dispatch due outbox events across the whole database (TASK-AI-262).
+  // Run them only against a loopback test database, never one an exported variable points elsewhere.
+  const dbHost = new URL(config.DATABASE_URL).hostname.toLowerCase();
+  if (!['localhost', '127.0.0.1', '::1', '[::1]'].includes(dbHost)) {
+    if (process.env.CI) throw new Error('Live worker tests require a loopback test database in CI');
+    console.warn('⚠️ DATABASE_URL is not a loopback test database. Skipping live worker tests.');
+    console.log('🎉 All @shipde/worker offline tests passed successfully!');
+    return;
+  }
   {
     const prismaService = new PrismaService({
       datasources: { db: { url: config.DATABASE_URL } },
