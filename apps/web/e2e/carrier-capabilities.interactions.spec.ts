@@ -192,9 +192,11 @@ test('500 and 503 explain nothing changed, show the correlation id and retry', a
   const error = page.getByTestId('capabilities-error');
   await expect(error).toContainText('Không có dữ liệu nào thay đổi');
   await expect(error).toContainText('corr-500');
+  await expect(button(page, 'Làm mới')).toBeEnabled();
   replies.push(failure(503));
   await button(page, 'Thử lại').click();
   await expect(page.getByTestId('capabilities-unavailable')).toContainText('corr-503');
+  await expect(button(page, 'Làm mới')).toBeEnabled();
   replies.push(ok([account(1, [tested])]));
   await button(page, 'Thử lại').click();
   await expect(page.getByTestId('capabilities-list')).toBeVisible();
@@ -206,6 +208,13 @@ test('a malformed success is an error, never data', async ({ page }) => {
   await open(page, ok([account(1, [forged])]));
   await expect(page.getByTestId('capabilities-error')).toBeVisible();
   await expect(page.getByText('Đã xác minh cho tài khoản', { exact: true })).toHaveCount(0);
+  // D8.4: the header refresh belongs to data and 500/503 only; the error state keeps its own retry.
+  await expect(button(page, 'Làm mới')).toHaveCount(0);
+  replies.push({ json: { data: [], meta: { correlation_id: '', page: 1, page_size: 50 } } });
+  await button(page, 'Thử lại').click();
+  await expect(page.getByTestId('capabilities-error')).toBeVisible();
+  await expect(button(page, 'Làm mới')).toHaveCount(0);
+  expect(pages(page)).toEqual(['1/50', '1/50']);
 });
 
 test('403 is its own state and stops further requests', async ({ page }) => {

@@ -201,7 +201,8 @@ Supertest: `tsx --tsconfig tsconfig.json --test src/carrier-capabilities/carrier
 | Review round | Commit | Verdict | Findings resolved |
 |---|---|---|---|
 | 1 (Gemini, cross-family) | 45ef1acb | FAIL | P1: decoder trusted `verified_for_account` on any non-catalog row (documentation, UNSUPPORTED, UNVERIFIED); now the full contract rule (D8.3), two unit inputs added, causal RED shown. P2s also fixed: header refresh hidden for 400/401/403, `aria-busy` during first load, empty `correlation_id` rejected |
-| 2 | pending | pending | — |
+| 2 | 9788ce1c | FAIL | P1: header "Làm mới" followed the generic `error` kind, so a malformed 200 (e.g. empty `meta.correlation_id`) and a network failure showed it, wider than D8.4. Failures now carry the HTTP status and the header refresh shows only with data or after a 500/503; the malformed interaction asserts it is hidden (causal RED shown), the 500/503 interaction asserts it is shown |
+| 3 | pending | pending | — |
 
 ## PR receipt metrics
 

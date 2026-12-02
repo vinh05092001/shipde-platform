@@ -80,6 +80,7 @@ test('a well-formed 200 is data; any doubtful answer is an error, never data', (
     const result = decodeCapabilities(res(200), payload, page);
     assert.deepEqual(result.ok, false, name);
     assert.equal(!result.ok && result.kind, 'error', name);
+    assert.equal(!result.ok && result.status, null, name);
   }
 });
 
@@ -90,17 +91,19 @@ test('failures map by status and keep only a safe correlation id', () => {
       { error: { message: 'secret' }, meta: { correlation_id: id } },
       1
     );
-  assert.deepEqual(failure(401, 'c-401'), { ok: false, kind: 'expired', correlationId: 'c-401' });
-  assert.deepEqual(failure(403, 'c-403'), { ok: false, kind: 'forbidden', correlationId: 'c-403' });
-  assert.deepEqual(failure(400, 'c-400'), { ok: false, kind: 'rejected', correlationId: 'c-400' });
-  assert.deepEqual(failure(503, 'c-503'), {
+  const expect = (kind: string, status: number, correlationId: string | null) => ({
     ok: false,
-    kind: 'unavailable',
-    correlationId: 'c-503',
+    kind,
+    status,
+    correlationId,
   });
-  assert.deepEqual(failure(500, '<script>'), { ok: false, kind: 'error', correlationId: null });
+  assert.deepEqual(failure(401, 'c-401'), expect('expired', 401, 'c-401'));
+  assert.deepEqual(failure(403, 'c-403'), expect('forbidden', 403, 'c-403'));
+  assert.deepEqual(failure(400, 'c-400'), expect('rejected', 400, 'c-400'));
+  assert.deepEqual(failure(503, 'c-503'), expect('unavailable', 503, 'c-503'));
+  assert.deepEqual(failure(500, '<script>'), expect('error', 500, null));
   const header = decodeCapabilities(res(502, { 'x-correlation-id': 'h-1' }), null, 1);
-  assert.deepEqual(header, { ok: false, kind: 'error', correlationId: 'h-1' });
+  assert.deepEqual(header, expect('error', 502, 'h-1'));
 });
 
 test('only verified_for_account reads as verified; documentation never does', () => {

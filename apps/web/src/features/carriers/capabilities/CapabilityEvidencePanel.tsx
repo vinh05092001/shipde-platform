@@ -51,10 +51,10 @@ export function CapabilityEvidencePanel({ hydrating, token, onSignIn }: Props) {
   }, [load, hydrating]);
 
   const page = state.phase === 'loading' ? 1 : state.page;
-  // Rejected, expired and forbidden answers have their own way out; a header refresh would repeat them.
+  // D8.4: the header refresh shows only with data or after a 500/503. Every other failure,
+  // including a malformed 200 and a network error, keeps only the recovery its Failure state offers.
   const retryable =
-    state.phase === 'failed' &&
-    (state.failure.kind === 'unavailable' || state.failure.kind === 'error');
+    state.phase === 'failed' && (state.failure.status === 500 || state.failure.status === 503);
 
   return (
     <section

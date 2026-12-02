@@ -7,6 +7,8 @@ export const PAGE_SIZE = 50;
 /** Every failure is reduced to a kind and a correlation ID; server text is never rendered. */
 export type CapabilityFailure = {
   kind: 'forbidden' | 'expired' | 'rejected' | 'unavailable' | 'error';
+  /** The HTTP status of an error answer; null for a malformed 200 or a network failure. */
+  status: number | null;
   correlationId: string | null;
 };
 
@@ -103,7 +105,8 @@ function failureKind(status: number): CapabilityFailure['kind'] {
 /** Decodes a listCarrierCapabilities answer; only an exact, well-formed 200 is data. */
 export function decodeCapabilities(res: Response, body: unknown, page: number): CapabilityResult {
   const correlationId = correlationOf(res, body);
-  if (!res.ok) return { ok: false, kind: failureKind(res.status), correlationId };
+  if (!res.ok)
+    return { ok: false, kind: failureKind(res.status), status: res.status, correlationId };
   const meta = isObject(body) && isObject(body.meta) ? body.meta : null;
   if (
     res.status !== 200 ||
@@ -114,10 +117,10 @@ export function decodeCapabilities(res: Response, body: unknown, page: number): 
     !isPositiveInt(meta.page_size) ||
     !Array.isArray((body as { data?: unknown }).data)
   )
-    return { ok: false, kind: 'error', correlationId };
+    return { ok: false, kind: 'error', status: null, correlationId };
   const data = (body as { data: unknown[] }).data;
   if (data.length > (meta.page_size as number) || !data.every(isAccountCapabilities))
-    return { ok: false, kind: 'error', correlationId };
+    return { ok: false, kind: 'error', status: null, correlationId };
   return {
     ok: true,
     accounts: data as CarrierAccountCapabilities[],
@@ -140,7 +143,7 @@ export async function listCapabilities(
       { headers, cache: 'no-store' }
     );
   } catch {
-    return { ok: false, kind: 'error', correlationId: null };
+    return { ok: false, kind: 'error', status: null, correlationId: null };
   }
   const body: unknown = await res.json().catch(() => null);
   return decodeCapabilities(res, body, page);
