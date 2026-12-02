@@ -11,8 +11,9 @@ const DRAFT_BODY_LIMIT = 64 * 1024;
 const COMPRESSED_BODY_LIMIT = 2 * DRAFT_BODY_LIMIT;
 /** The one parameter allowed: `charset=utf-8`, as a token or a fully quoted string. */
 const UTF8_CHARSET = /^charset=(?:utf-8|"utf-8")$/i;
-/** Methods whose draft route reads a body; an empty one there is a client error. */
+/** Methods whose draft route reads a body; read and discard take neither body nor encoding. */
 const BODY_METHODS = new Set(['PUT', 'POST', 'PATCH']);
+const UTF8 = new TextDecoder('utf-8', { fatal: true });
 const DECODERS: Record<string, (() => Transform) | undefined> = {
   identity: undefined,
   gzip: createGunzip,
@@ -23,7 +24,7 @@ const DECODERS: Record<string, (() => Transform) | undefined> = {
 
 type Next = (err?: unknown) => void;
 type DraftRequest = IncomingMessage & { body?: unknown; _body?: boolean };
-type Problem = 'too_large' | 'invalid_json' | 'not_json' | 'encoding' | 'empty';
+type Problem = 'too_large' | 'invalid_json' | 'not_json' | 'encoding' | 'empty' | 'unexpected';
 
 const MESSAGES: Record<Problem, string> = {
   too_large: 'Bản nháp quá lớn',
@@ -31,6 +32,7 @@ const MESSAGES: Record<Problem, string> = {
   not_json: 'Bản nháp phải gửi dưới dạng JSON',
   encoding: 'Kiểu nén nội dung không được hỗ trợ',
   empty: 'Bản nháp không được để trống',
+  unexpected: 'Yêu cầu này không nhận nội dung',
 };
 
 function reject(req: DraftRequest, res: Response, problem: Problem) {
@@ -73,8 +75,8 @@ function hasBody(req: DraftRequest) {
  * a `null`, malformed, oversized or form-encoded body with a bare error; this one decodes gzip,
  * deflate or br like them, parses any JSON value so the controller can reject it as
  * VALIDATION_ERROR on `body`, and answers everything else in the canonical envelope (AC-05, D6).
- * The 64 KiB limit applies to the decoded body; an empty body on a save is 400 here too, never a
- * bare Nest error. Register it before the global parsers.
+ * The 64 KiB limit applies to the decoded body; an empty body on a save, or any body or encoding on
+ * a read or discard, is 400 here too, never a bare Nest error. Register it before the global parsers.
  */
 export function registerDraftBodyParser(app: { use: (...args: any[]) => unknown }): void {
   app.use(DRAFT_PATH, function draftBodyParser(req: DraftRequest, res: Response, next: Next) {
@@ -86,6 +88,11 @@ export function registerDraftBodyParser(app: { use: (...args: any[]) => unknown 
       return reject(req, res, 'encoding');
     }
     const readsBody = BODY_METHODS.has(String(req.method).toUpperCase());
+    // Read and discard take no body: anything that would reach a later parser is rejected here.
+    if (!readsBody && (hasBody(req) || encoding !== 'identity')) {
+      req.resume();
+      return reject(req, res, 'unexpected');
+    }
     if (!hasBody(req)) return readsBody ? reject(req, res, 'empty') : next();
     const decoder = DECODERS[encoding];
     // Content-Length counts wire bytes; the decoded limit is enforced while reading.
@@ -124,14 +131,11 @@ export function registerDraftBodyParser(app: { use: (...args: any[]) => unknown 
     });
     source.on('end', () => {
       if (done) return;
-      if (!size) {
-        if (readsBody) return fail('empty');
-        done = true;
-        return next();
-      }
+      if (!size) return fail('empty');
       if (!isJsonMediaType(req.headers['content-type'])) return fail('not_json');
       try {
-        req.body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        // Fatal decoding: an invalid UTF-8 byte is a 400, never a silent U+FFFD in saved text.
+        req.body = JSON.parse(UTF8.decode(Buffer.concat(chunks)));
       } catch {
         return fail('invalid_json');
       }
