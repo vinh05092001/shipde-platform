@@ -35,6 +35,7 @@ import { CarrierHealthModule } from './carrier-health/carrier-health.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { ClaimPoliciesModule } from './claim-policies/claim-policies.module';
 import { AddressesModule } from './addresses/addresses.module';
+import { TrackingModule } from './tracking/tracking.module';
 
 @Module({
   imports: [
@@ -63,6 +64,7 @@ import { AddressesModule } from './addresses/addresses.module';
     OrdersModule,
     DraftsModule,
     AddressesModule,
+    TrackingModule,
   ],
   controllers: [HealthController],
   providers: [
