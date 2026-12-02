@@ -1,48 +1,103 @@
-import { ArgumentsHost, Catch, ExceptionFilter, HttpException, Logger } from '@nestjs/common';
+import { ArgumentsHost, Catch, ExceptionFilter, HttpException } from '@nestjs/common';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { formatStructuredLog } from '@shipde/config';
 import { CanonicalApiException } from '../auth/auth.service';
-import { sendError } from './shipment-draft-http';
+import { correlationOf, sendJson } from './shipment-draft-http';
 
-type Payload = { code: string; message: string; retryable: boolean } & Record<string, unknown>;
+type FieldError = { field: string; code: string; message?: string };
+type Payload = {
+  code: string;
+  message: string;
+  retryable: boolean;
+  next_action?: string;
+  fields?: FieldError[];
+  draft_id?: string;
+  current_version?: number;
+};
 
-/** A canonical error object: string code and message, boolean retryable, optional string next_action. */
+const str = (value: unknown): value is string => typeof value === 'string';
+
+function fieldErrors(value: unknown): FieldError[] | null {
+  if (!Array.isArray(value)) return null;
+  const out: FieldError[] = [];
+  for (const item of value as unknown[]) {
+    const f = item as Record<string, unknown> | null;
+    if (!f || typeof f !== 'object' || !str(f.field) || !str(f.code)) return null;
+    if (f.message !== undefined && !str(f.message)) return null;
+    out.push({ field: f.field, code: f.code, ...(str(f.message) && { message: f.message }) });
+  }
+  return out;
+}
+
+/**
+ * Rebuilds a canonical error from known keys only: string code and message, boolean retryable,
+ * optional string next_action, well-formed fields, and the draft conflict facts. Anything malformed
+ * is not canonical, so nothing unexpected (a raw message or a query) is ever forwarded.
+ */
 function canonical(value: unknown): Payload | null {
   if (!value || typeof value !== 'object') return null;
-  const error = (value as { error?: unknown }).error as Record<string, unknown> | undefined;
-  if (!error || typeof error !== 'object') return null;
-  if (typeof error.code !== 'string' || typeof error.message !== 'string') return null;
-  if (typeof error.retryable !== 'boolean') return null;
-  if (error.next_action !== undefined && typeof error.next_action !== 'string') return null;
-  return error as Payload;
+  const e = (value as { error?: unknown }).error as Record<string, unknown> | undefined;
+  if (!e || typeof e !== 'object' || Array.isArray(e)) return null;
+  if (!str(e.code) || !str(e.message) || typeof e.retryable !== 'boolean') return null;
+  if (e.next_action !== undefined && !str(e.next_action)) return null;
+  const fields = e.fields === undefined ? undefined : fieldErrors(e.fields);
+  if (fields === null) return null;
+  return {
+    code: e.code,
+    message: e.message,
+    retryable: e.retryable,
+    ...(str(e.next_action) && { next_action: e.next_action }),
+    ...(fields && { fields }),
+    ...(str(e.draft_id) && { draft_id: e.draft_id }),
+    ...(Number.isSafeInteger(e.current_version) && {
+      current_version: e.current_version as number,
+    }),
+  };
 }
 
 /**
  * Canonical envelope with meta.correlation_id for every /shipment-drafts failure (D8): guard errors,
- * validation, conflicts and anything unexpected. A well-formed 4xx payload passes through; any other
- * 4xx becomes HTTP_ERROR and anything else 503 SERVICE_UNAVAILABLE. Only the exception class is logged.
+ * validation, conflicts and anything unexpected. A well-formed 4xx payload is rebuilt and passed
+ * through (a 401 SESSION_INVALID always says LOGIN); any other 4xx becomes HTTP_ERROR and anything
+ * else 503 SERVICE_UNAVAILABLE. Responses are written with `res.end` and `private, no-store`, so no
+ * ETag is added. Production runs Nest with `logger: false`, so failures are logged with
+ * console.error, and only the exception class is logged.
  */
 @Catch()
 export class ShipmentDraftErrorFilter implements ExceptionFilter {
-  private readonly logger = new Logger('ShipmentDrafts');
-
   catch(exception: unknown, host: ArgumentsHost) {
     const http = host.switchToHttp();
     const req = http.getRequest<IncomingMessage>();
     const res = http.getResponse<ServerResponse>();
+    const correlation_id = correlationOf(req, res);
+    const send = (status: number, error: Payload) =>
+      sendJson(res, status, { error, meta: { correlation_id } });
     const status = exception instanceof HttpException ? exception.getStatus() : 500;
-    const payload = exception instanceof HttpException ? canonical(exception.getResponse()) : null;
-    if (exception instanceof CanonicalApiException && exception.retryAfterSeconds !== undefined)
-      res.setHeader('Retry-After', String(exception.retryAfterSeconds));
-    if (payload && status >= 400 && status < 500) return sendError(req, res, status, payload);
-    if (status >= 400 && status < 500)
-      return sendError(req, res, status, {
-        code: 'HTTP_ERROR',
-        message: 'Yêu cầu không hợp lệ',
-        retryable: false,
-      });
+    if (status >= 400 && status < 500) {
+      const payload = canonical((exception as HttpException).getResponse());
+      if (!payload)
+        return send(status, {
+          code: 'HTTP_ERROR',
+          message: 'Yêu cầu không hợp lệ',
+          retryable: false,
+        });
+      if (exception instanceof CanonicalApiException && exception.retryAfterSeconds !== undefined)
+        res.setHeader('Retry-After', String(exception.retryAfterSeconds));
+      // lockAndAuthorizeActor's in-transaction recheck omits next_action; the contract requires LOGIN.
+      if (status === 401 && payload.code === 'SESSION_INVALID') payload.next_action = 'LOGIN';
+      return send(status, payload);
+    }
     const name = (exception as { constructor?: { name?: unknown } } | null)?.constructor?.name;
-    this.logger.error(`Unhandled ${typeof name === 'string' ? name : typeof exception}`);
-    return sendError(req, res, 503, {
+    console.error(
+      formatStructuredLog({
+        level: 'error',
+        service: 'api',
+        message: 'Shipment draft request failed',
+        correlationId: correlation_id,
+        metadata: { error: str(name) ? name : typeof exception },
+      })
+    );
+    return send(503, {
       code: 'SERVICE_UNAVAILABLE',
       message: 'Không thể xử lý bản nháp vận đơn lúc này, vui lòng thử lại',
       retryable: true,
