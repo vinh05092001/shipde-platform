@@ -15,6 +15,7 @@ import { IMPORT_RULE_VERSIONS } from './import-mapping';
 import { findReplay } from './import-replay';
 import { auditImport } from './import-audit';
 import { findImport, formatImportDetail } from './import-detail';
+import { promoteImport } from './import-promotion';
 import { ImportWorker } from './import-worker';
 import { listImports, listImportRows, exportIssuesCsv } from './import-queries';
 const RECOVERY_SWEEP_INTERVAL_MS = 30 * 1000;
@@ -202,6 +203,9 @@ export class ImportsService implements OnModuleInit, OnModuleDestroy {
     await this.storageService.discardObject(storagePath);
   }
 
+  promoteImport(id: string, actor: ActorContext, correlationId: string, clientIp?: string) {
+    return promoteImport(this.prisma, id, actor, correlationId, clientIp);
+  }
   async getImportDetail(id: string, merchantId: string, correlationId?: string) {
     const imp = await findImport(this.prisma, merchantId, id);
     return formatImportDetail(this.prisma, imp, correlationId);
