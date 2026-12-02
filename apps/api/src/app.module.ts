@@ -32,6 +32,7 @@ import { CarrierCatalogModule } from './carrier-catalog/carrier-catalog.module';
 import { CarrierAccountsModule } from './carrier-accounts/carrier-accounts.module';
 import { CarrierHealthModule } from './carrier-health/carrier-health.module';
 import { NotificationsModule } from './notifications/notifications.module';
+import { ClaimPoliciesModule } from './claim-policies/claim-policies.module';
 import { AddressesModule } from './addresses/addresses.module';
 
 @Module({
@@ -56,6 +57,7 @@ import { AddressesModule } from './addresses/addresses.module';
     NotificationsModule,
     SupportModule,
     CarrierCapabilitiesModule,
+    ClaimPoliciesModule,
     OrdersModule,
     DraftsModule,
     AddressesModule,

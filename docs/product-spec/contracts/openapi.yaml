@@ -2973,6 +2973,106 @@ paths:
           description: Case transition recorded
         '409':
           $ref: '#/components/responses/Error'
+  /policies/claims:
+    get:
+      tags: [Claims]
+      operationId: listClaimPolicies
+      description: >-
+        FEAT-CLP-01. Claim policy versions of the session shop, newest version first within each
+        carrier and claim category. Requires reconciliation:view_contract_rates.
+      parameters:
+        - name: carrier_code
+          in: query
+          schema:
+            $ref: '#/components/schemas/ClaimPolicyCarrier'
+        - name: claim_category
+          in: query
+          schema:
+            $ref: '#/components/schemas/ClaimPolicyCategory'
+        - name: page
+          in: query
+          description: Page number, 1-based.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100000
+            default: 1
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Claim policy versions in the session shop
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClaimPolicyListResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+    post:
+      tags: [Claims]
+      operationId: createClaimPolicy
+      description: >-
+        FEAT-CLP-01. Records the next DRAFT version for the carrier and claim category with its
+        source, trigger event, deadline and evidence checklist. A draft is never used to compute a
+        claim deadline. Requires reconciliation:author_rate_policy.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClaimPolicyInput'
+      responses:
+        '201':
+          description: Draft version created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClaimPolicyResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /policies/claims/{id}:
+    get:
+      tags: [Claims]
+      operationId: getClaimPolicy
+      description: FEAT-CLP-01. One version of the session shop; a foreign or unknown id is 404.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Claim policy version
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClaimPolicyResponse'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /attachments/upload:
     post:
       tags: [Attachments]
@@ -5610,6 +5710,124 @@ components:
               type: string
         meta:
           $ref: '#/components/schemas/Meta'
+    ClaimPolicyCarrier:
+      type: string
+      enum: [GHN, GHTK, VIETTEL_POST, JT]
+    ClaimPolicyCategory:
+      type: string
+      enum: [LOST, DAMAGED, FEE, COD]
+    ClaimPolicyTrigger:
+      type: string
+      enum: [PICKED_UP, DELIVERED, RETURN_RECEIVED, STATEMENT_RECEIVED]
+    ClaimPolicyEvidence:
+      type: string
+      # prettier-ignore
+      enum: [PACKING_PHOTO, PACKING_VIDEO, INVOICE, DELIVERY_PROOF, RETURN_RECEIPT_PHOTO, CARRIER_STATEMENT, CORRESPONDENCE]
+    ClaimPolicyInput:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [carrier_code, claim_category, trigger_event, deadline_days, evidence_requirements, source_reference, effective_from]
+      properties:
+        carrier_code:
+          $ref: '#/components/schemas/ClaimPolicyCarrier'
+        claim_category:
+          $ref: '#/components/schemas/ClaimPolicyCategory'
+        trigger_event:
+          $ref: '#/components/schemas/ClaimPolicyTrigger'
+        deadline_days:
+          type: integer
+          minimum: 1
+          maximum: 365
+        evidence_requirements:
+          type: array
+          minItems: 1
+          maxItems: 7
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/ClaimPolicyEvidence'
+        source_reference:
+          type: string
+          minLength: 1
+          maxLength: 512
+          description: Contract or carrier document and clause the deadline comes from (BR-CLM-01).
+        effective_from:
+          type: string
+          format: date
+        effective_to:
+          type: [string, 'null']
+          format: date
+    ClaimPolicy:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [id, carrier_code, claim_category, version, status, trigger_event, deadline_days, evidence_requirements, source_reference, effective_from, effective_to, created_by, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        carrier_code:
+          $ref: '#/components/schemas/ClaimPolicyCarrier'
+        claim_category:
+          $ref: '#/components/schemas/ClaimPolicyCategory'
+        version:
+          type: integer
+          minimum: 1
+        status:
+          type: string
+          enum: [DRAFT]
+        trigger_event:
+          $ref: '#/components/schemas/ClaimPolicyTrigger'
+        deadline_days:
+          type: integer
+        evidence_requirements:
+          type: array
+          items:
+            $ref: '#/components/schemas/ClaimPolicyEvidence'
+        source_reference:
+          type: string
+        effective_from:
+          type: string
+          format: date
+        effective_to:
+          type: [string, 'null']
+          format: date
+        created_by:
+          type: string
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
+    ClaimPolicyResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/ClaimPolicy'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    ClaimPolicyListResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/ClaimPolicy'
+        meta:
+          type: object
+          required: [correlation_id, page, page_size]
+          properties:
+            correlation_id:
+              type: string
+            page:
+              type: integer
+              minimum: 1
+              maximum: 100000
+            page_size:
+              type: integer
+              minimum: 1
+              maximum: 200
     ErrorResponse:
       type: object
       required: [error, meta]
