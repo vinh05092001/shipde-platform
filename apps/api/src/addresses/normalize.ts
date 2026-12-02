@@ -1,4 +1,4 @@
-import { foldText, matchKeys } from './address-text';
+import { foldText, readUnit } from './address-text';
 import {
   REFERENCE_UNITS,
   REFERENCE_VERSION,
@@ -59,12 +59,16 @@ export function normalizeAddress(
 ): NormalizeResult {
   const byCode = new Map(units.map((unit) => [unit.code, unit]));
   const find = (level: UnitLevel, raw: string, parents: Set<string>) => {
-    const keys = matchKeys(raw);
+    const readings = readUnit(raw);
     return units.filter(
       (unit) =>
         unit.level === level &&
         (level === 'PROVINCE' || parents.has(unit.parent ?? '')) &&
-        [...unitKeys(unit)].some((key) => keys.has(key))
+        readings.some(
+          ({ type, keys }) =>
+            (type === null || type === unit.type) &&
+            [...unitKeys(unit)].some((key) => keys.has(key))
+        )
     );
   };
   const result = (

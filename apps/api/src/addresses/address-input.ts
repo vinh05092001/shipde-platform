@@ -11,7 +11,8 @@ export interface FieldError {
 }
 
 /**
- * Validates the preview body: province is required, district and ward are optional text.
+ * Validates the preview body: province is required, district and ward are optional strings
+ * (absent, not null). Error entries never echo submitted names or values.
  * Pure, so the controller decides how a rejection is reported.
  */
 export function parseAddressInput(
@@ -24,13 +25,12 @@ export function parseAddressInput(
   }
   const body = raw as Record<string, unknown>;
   const fields: FieldError[] = [];
-  for (const key of Object.keys(body)) {
-    if (!(FIELDS as readonly string[]).includes(key))
-      fields.push({ field: key, code: 'UNKNOWN_FIELD', message: 'Field is not accepted' });
-  }
+  // One entry without names: a client-supplied property name may itself be address text.
+  if (Object.keys(body).some((key) => !(FIELDS as readonly string[]).includes(key)))
+    fields.push({ field: 'body', code: 'UNKNOWN_FIELD', message: 'Body has unaccepted fields' });
   for (const key of FIELDS) {
     const value = body[key];
-    if (key !== 'province' && (value === undefined || value === null)) continue;
+    if (key !== 'province' && value === undefined) continue;
     if (value !== undefined && typeof value !== 'string')
       fields.push({ field: key, code: 'INVALID_TYPE', message: 'Must be a string' });
     else if (!value?.trim())
