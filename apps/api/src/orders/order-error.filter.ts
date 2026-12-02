@@ -1,47 +1,94 @@
-import { ArgumentsHost, Catch, HttpException, HttpStatus, Logger } from '@nestjs/common';
+import { ArgumentsHost, Catch, HttpException, HttpStatus } from '@nestjs/common';
 import type { ExceptionFilter } from '@nestjs/common';
 import { BaseExceptionFilter, HttpAdapterHost } from '@nestjs/core';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
+import { CORRELATION_ID_HEADER, formatStructuredLog, normalizeCorrelationId } from '@shipde/config';
 import { CanonicalApiException } from '../auth/auth.service';
-import { SupportExceptionFilter } from '../support/support-exception.filter';
+
+type ErrorBody = { error: Record<string, unknown> };
+
+/** Passed through only when code and message are strings, retryable is a boolean and next_action, if any, a string. */
+function isCanonical(payload: unknown): payload is ErrorBody {
+  const error = (payload as { error?: unknown } | null)?.error as
+    Record<string, unknown> | undefined;
+  if (!error || typeof error !== 'object') return false;
+  const next = error.next_action;
+  return (
+    typeof error.code === 'string' &&
+    typeof error.message === 'string' &&
+    typeof error.retryable === 'boolean' &&
+    (next === undefined || typeof next === 'string')
+  );
+}
+
+/** Any other HTTP error keeps a 4xx status as HTTP_ERROR without its free text; a 5xx becomes 503. */
+function byStatus(status: number): [number, ErrorBody] {
+  if (status < 500)
+    return [
+      status,
+      { error: { code: 'HTTP_ERROR', message: 'Yêu cầu không hợp lệ', retryable: false } },
+    ];
+  const message = 'Hệ thống đang bận, vui lòng thử lại';
+  return [503, { error: { code: 'SERVICE_UNAVAILABLE', message, retryable: true } }];
+}
 
 /**
- * Canonical envelope with meta.correlation_id for every /orders failure. HTTP errors pass through the
- * shared filter; anything else (a database timeout, say) becomes 500 INTERNAL_ERROR with no detail.
+ * Canonical envelope with meta.correlation_id for every /orders failure, written with res.end and
+ * `Cache-Control: private, no-store` so an error never carries an ETag. Anything that is not an HTTP
+ * error (a database timeout, say) becomes 500 INTERNAL_ERROR with no detail.
  */
 @Catch()
-export class OrderErrorFilter extends SupportExceptionFilter {
-  private readonly logger = new Logger('Orders');
-
-  override catch(exception: unknown, host: ArgumentsHost) {
-    if (exception instanceof CanonicalApiException) return super.catch(exception, host);
-    if (exception instanceof HttpException && exception.getStatus() === HttpStatus.BAD_REQUEST) {
-      // Malformed JSON: Nest maps the body parser's error to a plain 400. Its message is not echoed.
-      const fields = [{ field: 'body', code: 'INVALID_JSON', message: 'Body phải là JSON hợp lệ' }];
-      const invalid = new CanonicalApiException(
-        HttpStatus.BAD_REQUEST,
-        'VALIDATION_ERROR',
-        'Thông tin đơn hàng chưa hợp lệ',
-        false,
-        undefined,
-        fields
-      );
-      return super.catch(invalid, host);
+export class OrderErrorFilter implements ExceptionFilter {
+  catch(exception: unknown, host: ArgumentsHost) {
+    const ctx = host.switchToHttp();
+    const req = ctx.getRequest<Request & { correlationId?: string }>();
+    const res = ctx.getResponse<Response>();
+    let correlationId = req.correlationId;
+    if (!correlationId) {
+      correlationId = normalizeCorrelationId();
+      res.setHeader(CORRELATION_ID_HEADER, correlationId);
     }
-    if (exception instanceof HttpException) return super.catch(exception, host);
+    if (exception instanceof CanonicalApiException && exception.retryAfterSeconds !== undefined)
+      res.setHeader('Retry-After', exception.retryAfterSeconds.toString());
+    const [status, body] = this.describe(exception, correlationId);
+    res
+      .status(status)
+      .setHeader('Cache-Control', 'private, no-store')
+      .setHeader('Content-Type', 'application/json; charset=utf-8')
+      .end(JSON.stringify({ ...body, meta: { correlation_id: correlationId } }));
+  }
+
+  private describe(exception: unknown, correlationId: string): [number, ErrorBody] {
+    if (exception instanceof HttpException) {
+      const status = exception.getStatus();
+      const payload = exception.getResponse();
+      if (isCanonical(payload)) return [status, payload];
+      // Malformed JSON: Nest maps the body parser's error to a plain 400. Its message is not echoed.
+      if (status === HttpStatus.BAD_REQUEST) {
+        const fields = [
+          { field: 'body', code: 'INVALID_JSON', message: 'Body phải là JSON hợp lệ' },
+        ];
+        const message = 'Thông tin đơn hàng chưa hợp lệ';
+        return [status, { error: { code: 'VALIDATION_ERROR', message, retryable: false, fields } }];
+      }
+      return byStatus(status);
+    }
     const parser = bodyParserRejection(exception);
-    if (parser) return super.catch(parser, host);
-    // Only the error class is logged: driver messages can echo recipient data.
-    this.logger.error(
-      `Unhandled ${exception instanceof Error ? exception.name : typeof exception}`
+    if (parser) return [parser.getStatus(), parser.getResponse() as ErrorBody];
+    // Production runs Nest with logger: false. Only the class is logged: driver messages can echo
+    // recipient data.
+    const name = (exception as { constructor?: { name?: unknown } } | null)?.constructor?.name;
+    console.error(
+      formatStructuredLog({
+        level: 'error',
+        service: 'api',
+        message: 'Unhandled /orders failure',
+        correlationId,
+        metadata: { error: typeof name === 'string' ? name : typeof exception },
+      })
     );
-    const internal = new CanonicalApiException(
-      HttpStatus.INTERNAL_SERVER_ERROR,
-      'INTERNAL_ERROR',
-      'Hệ thống đang gặp sự cố, vui lòng thử lại',
-      true
-    );
-    return super.catch(internal, host);
+    const message = 'Hệ thống đang gặp sự cố, vui lòng thử lại';
+    return [500, { error: { code: 'INTERNAL_ERROR', message, retryable: true } }];
   }
 }
 

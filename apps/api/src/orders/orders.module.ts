@@ -6,6 +6,7 @@ import { SessionModule } from '../session/session.module';
 import { OrderBodyErrorFilter } from './order-error.filter';
 import { OrdersController } from './orders.controller';
 import { OrdersCreateService } from './orders.create.service';
+import { OrdersListService } from './orders.list.service';
 import { OrdersReadService } from './orders.read.service';
 
 @Module({
@@ -15,6 +16,7 @@ import { OrdersReadService } from './orders.read.service';
     PrismaService,
     OrdersReadService,
     OrdersCreateService,
+    OrdersListService,
     {
       provide: APP_FILTER,
       useFactory: (host: HttpAdapterHost) => new OrderBodyErrorFilter(host),
