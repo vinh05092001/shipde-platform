@@ -9,7 +9,7 @@ CREATE TABLE "claim_policy_versions" (
     "status" VARCHAR(16) NOT NULL DEFAULT 'DRAFT',
     "trigger_event" VARCHAR(32) NOT NULL,
     "deadline_days" INTEGER NOT NULL,
-    "evidence_requirements" VARCHAR(32)[],
+    "evidence_requirements" VARCHAR(32)[] NOT NULL,
     "source_reference" VARCHAR(512) NOT NULL,
     "effective_from" DATE NOT NULL,
     "effective_to" DATE,
@@ -33,4 +33,20 @@ ALTER TABLE "claim_policy_versions" ADD CONSTRAINT "claim_policy_versions_values
   AND "version" >= 1
   AND "deadline_days" BETWEEN 1 AND 365
   AND ("effective_to" IS NULL OR "effective_to" >= "effective_from")
+);
+
+-- Evidence checklist (D3): non-empty, one-dimensional, no NULL entry, only the seven known codes,
+-- each at most once. A CHECK cannot hold a subquery, so uniqueness is spelled per known code.
+ALTER TABLE "claim_policy_versions" ADD CONSTRAINT "claim_policy_versions_evidence_check" CHECK (
+  cardinality("evidence_requirements") BETWEEN 1 AND 7
+  AND array_ndims("evidence_requirements") = 1
+  AND array_position("evidence_requirements", NULL) IS NULL
+  AND "evidence_requirements" <@ ARRAY['PACKING_PHOTO', 'PACKING_VIDEO', 'INVOICE', 'DELIVERY_PROOF', 'RETURN_RECEIPT_PHOTO', 'CARRIER_STATEMENT', 'CORRESPONDENCE']::VARCHAR(32)[]
+  AND cardinality(array_positions("evidence_requirements", 'PACKING_PHOTO')) <= 1
+  AND cardinality(array_positions("evidence_requirements", 'PACKING_VIDEO')) <= 1
+  AND cardinality(array_positions("evidence_requirements", 'INVOICE')) <= 1
+  AND cardinality(array_positions("evidence_requirements", 'DELIVERY_PROOF')) <= 1
+  AND cardinality(array_positions("evidence_requirements", 'RETURN_RECEIPT_PHOTO')) <= 1
+  AND cardinality(array_positions("evidence_requirements", 'CARRIER_STATEMENT')) <= 1
+  AND cardinality(array_positions("evidence_requirements", 'CORRESPONDENCE')) <= 1
 );

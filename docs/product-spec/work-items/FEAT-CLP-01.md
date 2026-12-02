@@ -13,7 +13,7 @@
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A wrong or unsourced deadline later costs a shop its recovery window; a leaked policy exposes negotiated contract terms of another shop. |
-| Allowed paths | `apps/api/src/claim-policies/**`, one import line in `apps/api/src/app.module.ts`, test registration in `apps/api/package.json`, `prisma/schema.prisma` (one model and one Merchant relation line), `prisma/migrations/20261202150000_feat_clp_01_claim_policies/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/claim-policies/**`, one import line in `apps/api/src/app.module.ts`, the claim policy body reader registration in `apps/api/src/main.ts`, test registration in `apps/api/package.json`, `prisma/schema.prisma` (one model and one Merchant relation line), `prisma/migrations/20261202150000_feat_clp_01_claim_policies/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
 | Branch | `feat/feat-clp-01-a1` |
 | Implementation checkout | `.worktrees/clp01-a1` from main `7beca86c`. |
@@ -45,14 +45,16 @@ No claim policy storage exists on main. `Claim.deadline_at` exists without a pol
 All decisions were taken by the author (Claude) on 2026-12-02 under the Operator's standing authorization; the reviewer may challenge any of them.
 
 1. **D1 — A1 is draft authoring only.** A1 creates, lists and reads DRAFT versions. Review/approval with a reviewer different from the author (RBAC approval rule), effective-version selection and deadline computation are later slices. A draft is never used to compute a deadline, which keeps BR-CLM-01 ("effective, sourced policy") safe before approval exists.
-2. **D2 — Version key.** Versions are numbered per shop, carrier and claim category, starting at 1. The next number is taken under a lock on the shop row, so two concurrent drafts get distinct numbers; a unique index backs it and a residual collision returns 409 CONFLICT (retryable).
-3. **D3 — Closed vocabularies.** Carrier codes reuse `CarrierCodeEnum`. Claim categories reuse the existing `Claim.claim_type` set (LOST, DAMAGED, FEE, COD). Trigger events are PICKED_UP, DELIVERED, RETURN_RECEIVED, STATEMENT_RECEIVED. Evidence codes are a closed list of seven checklist items. Database CHECK constraints mirror these sets. New values need a contract change.
+2. **D2 — Version key.** Versions are numbered per shop, carrier and claim category, starting at 1. The next number is taken under a lock on the shop row, so two concurrent drafts get distinct numbers; a unique index backs it and a residual collision returns 409 CONFLICT (retryable). After the shop lock the author grant is re-read with `RbacService.lockAndAuthorizeActor` (user, session, role and role-permission rows locked), so a grant revoked while the request waited cannot still create a draft.
+3. **D3 — Closed vocabularies.** Carrier codes reuse `CarrierCodeEnum`. Claim categories reuse the existing `Claim.claim_type` set (LOST, DAMAGED, FEE, COD). Trigger events are PICKED_UP, DELIVERED, RETURN_RECEIVED, STATEMENT_RECEIVED. Evidence codes are a closed list of seven checklist items. Database CHECK constraints mirror these sets, including the evidence checklist: NOT NULL, one to seven entries, no NULL entry, only the seven codes and each code at most once (spelled per code, since a CHECK cannot hold a subquery). New values need a contract change.
 4. **D4 — Deadline shape.** A deadline is a whole number of calendar days (1–365) after the trigger event, plus an effective date range (`effective_to` ≥ `effective_from`, open-ended allowed). Business-day calendars and hour-level windows are deferred until a carrier source requires them.
-5. **D5 — Permissions.** Reading uses `reconciliation:view_contract_rates`; creating a draft uses `reconciliation:author_rate_policy`. No new permission and no role change. Policies are tenant-wide, not branch or warehouse scoped. Platform sessions without a shop are denied.
+5. **D5 — Permissions.** Reading uses `reconciliation:view_contract_rates`; creating a draft uses `reconciliation:author_rate_policy`. No new permission and no role change. Policies are tenant-wide, not branch or warehouse scoped. Platform sessions without a shop are denied. Field names are checked as present (`!== undefined`), so an empty key `""` is still an unknown field; `source_reference` length counts Unicode code points, as OpenAPI `maxLength` and PostgreSQL `VARCHAR(512)` do.
 6. **D6 — Masked audit.** Each create writes an `AuditLog` row in the same transaction with the structured fields and correlation ID, passed through `redactSensitiveData`. The free-text `source_reference` is excluded from audit metadata because it can contain contract or contact details.
-7. **D7 — Errors.** The module has its own catch-all filter: canonical exceptions pass through, other HTTP errors get a generic code, and any non-HTTP error becomes 500 INTERNAL_ERROR without detail. Every error carries `meta.correlation_id`. Responses are `Cache-Control: private, no-store` on error.
+7. **D7 — Errors.** The module has its own catch-all filter: only an error object with a string `code` and `message` passes through; other HTTP errors get a generic code (`HTTP_ERROR` unless the status maps to a canonical one, and any 5xx becomes 503 SERVICE_UNAVAILABLE), and any non-HTTP error becomes 500 INTERNAL_ERROR without detail. Every error carries `meta.correlation_id`. Responses are `Cache-Control: private, no-store` on error. The create body is read by a route-scoped JSON reader registered in `main.ts` before the global JSON parser (the FEAT-ADR-01 pattern): a malformed, non-JSON or over 16 KB body gets the same canonical 400 or 413 envelope before authentication.
 8. **D8 — No Idempotency-Key.** Creating a draft has no external effect; a retried POST creates another draft version, which is visible and harmless. The API convention requires the key only for external-effect commands.
 9. **D9 — Malformed id.** A malformed, unknown or foreign id returns the same 404, so ids of other shops cannot be probed.
+10. **D10 — Paging contract.** `page` is declared inline with maximum 100000 (as FEAT-CAR-07 `listWarehouses` does), matching the validator, and the list response `meta` declares the `page` and `page_size` it returns.
+11. **D11 — Test database.** The HTTP + PostgreSQL spec has no default database, also under CI: it fails fast unless `DATABASE_URL` is injected, so it can never write fixtures to a developer database.
 
 ## Author boundary and scope
 
@@ -75,10 +77,11 @@ New table `claim_policy_versions` (additive migration, unique `(merchant_id, car
 
 ## WHERE (key files)
 
-- `apps/api/src/claim-policies/claim-policies.controller.ts:31` — routes, guards, permission per route and session tenant.
-- `apps/api/src/claim-policies/claim-policies.service.ts:44` — versioned create under the shop lock with masked audit; scoped list and get.
+- `apps/api/src/claim-policies/claim-policies.controller.ts:32` — routes, guards, permission per route and session tenant.
+- `apps/api/src/claim-policies/claim-policies.service.ts:55` — versioned create under the shop lock and in-transaction author recheck with masked audit; scoped list and get.
 - `apps/api/src/claim-policies/claim-policy-input.ts:68` — strict body and query validation.
-- `apps/api/src/claim-policies/claim-policies.filter.ts:17` — catch-all canonical error envelope.
+- `apps/api/src/claim-policies/claim-policies.filter.ts:32` — catch-all canonical error envelope.
+- `apps/api/src/claim-policies/claim-policy-body-parser.ts:59` — route-scoped create body reader, registered in `apps/api/src/main.ts`.
 - `prisma/migrations/20261202150000_feat_clp_01_claim_policies/migration.sql:1` — table, unique index, CHECK constraints.
 - `docs/product-spec/contracts/openapi.yaml` — `/policies/claims` paths and `ClaimPolicy*` schemas.
 

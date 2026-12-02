@@ -19,13 +19,14 @@ import type { ActorContext } from '../rbac/rbac.dto';
 import { SessionGuard } from '../session/session.guard';
 import { listInput, policyInput } from './claim-policy-input';
 import { ClaimPoliciesExceptionFilter } from './claim-policies.filter';
-import { ClaimPoliciesService, type PolicyActor } from './claim-policies.service';
+import {
+  AUTHOR_PERMISSION,
+  ClaimPoliciesService,
+  VIEW_PERMISSION,
+  type PolicyActor,
+} from './claim-policies.service';
 
 type PolicyRequest = Request & { correlationId?: string; actorContext?: ActorContext };
-
-/** D5: viewing uses the contract-rate grant; authoring a draft uses the rate/policy author grant. */
-export const VIEW_PERMISSION = 'reconciliation:view_contract_rates';
-export const AUTHOR_PERMISSION = 'reconciliation:author_rate_policy';
 
 /** FEAT-CLP-01 A1: createClaimPolicy, listClaimPolicies and getClaimPolicy. */
 @Controller('api/v1/policies/claims')
@@ -40,7 +41,7 @@ export class ClaimPoliciesController {
     if (!actor?.merchantId || !actor.userId) {
       throw new CanonicalApiException(403, 'FORBIDDEN', 'Cần phiên làm việc của cửa hàng');
     }
-    return { merchantId: actor.merchantId, userId: actor.userId };
+    return { ...actor, merchantId: actor.merchantId, userId: actor.userId };
   }
 
   private correlation(req: PolicyRequest) {

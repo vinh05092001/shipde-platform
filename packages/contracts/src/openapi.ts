@@ -2871,7 +2871,11 @@ export interface components {
     };
     ClaimPolicyListResponse: {
       data: components['schemas']['ClaimPolicy'][];
-      meta: components['schemas']['Meta'];
+      meta: {
+        correlation_id: string;
+        page: number;
+        page_size: number;
+      };
     };
     ErrorResponse: {
       error: {
@@ -6526,7 +6530,8 @@ export interface operations {
       query?: {
         carrier_code?: components['schemas']['ClaimPolicyCarrier'];
         claim_category?: components['schemas']['ClaimPolicyCategory'];
-        page?: components['parameters']['Page'];
+        /** @description Page number, 1-based. */
+        page?: number;
         page_size?: components['parameters']['PageSize'];
       };
       header?: never;
@@ -6548,6 +6553,7 @@ export interface operations {
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
       500: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   createClaimPolicy: {
@@ -6576,7 +6582,9 @@ export interface operations {
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
       409: components['responses']['Error'];
+      413: components['responses']['Error'];
       500: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   getClaimPolicy: {
@@ -6603,6 +6611,7 @@ export interface operations {
       403: components['responses']['Error'];
       404: components['responses']['Error'];
       500: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   uploadAttachment: {

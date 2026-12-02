@@ -4,12 +4,16 @@ import { redactSensitiveData } from '@shipde/config';
 import type { ClaimPolicy } from '@shipde/contracts';
 import { CanonicalApiException } from '../auth/auth.service';
 import { PrismaService } from '../prisma/prisma.service';
+import type { ActorContext } from '../rbac/rbac.dto';
+import { RbacService } from '../rbac/rbac.service';
 import { isUuid, type ListInput, type PolicyInput } from './claim-policy-input';
 
-export interface PolicyActor {
-  merchantId: string;
-  userId: string;
-}
+/** D5: viewing uses the contract-rate grant; authoring a draft uses the rate/policy author grant. */
+export const VIEW_PERMISSION = 'reconciliation:view_contract_rates';
+export const AUTHOR_PERMISSION = 'reconciliation:author_rate_policy';
+
+/** The session actor with its tenant resolved; platform sessions without a shop never get here. */
+export type PolicyActor = ActorContext & { merchantId: string; userId: string };
 
 function notFound(): never {
   throw new CanonicalApiException(404, 'NOT_FOUND', 'Không tìm thấy chính sách khiếu nại');
@@ -38,14 +42,25 @@ export function toPolicy(row: ClaimPolicyVersion): ClaimPolicy {
 /** FEAT-CLP-01 A1: tenant-owned DRAFT claim policy versions. */
 @Injectable()
 export class ClaimPoliciesService {
-  constructor(@Inject(PrismaService) private readonly db: PrismaService) {}
+  constructor(
+    @Inject(PrismaService) private readonly db: PrismaService,
+    @Inject(RbacService) private readonly rbac: RbacService
+  ) {}
 
-  /** Appends the next version for (carrier, category) under a tenant lock, with its audit row. */
+  /**
+   * Appends the next version for (carrier, category) under a tenant lock, with its audit row. The
+   * author grant is re-read under row locks after the tenant lock, so a grant revoked while the
+   * request waited cannot still create a draft.
+   */
   async create(actor: PolicyActor, input: PolicyInput, correlationId: string) {
     const { merchantId, userId } = actor;
     try {
       return await this.db.$transaction(async (tx) => {
         await tx.$queryRaw`SELECT id FROM merchants WHERE id = ${merchantId}::uuid FOR NO KEY UPDATE`;
+        const { permSet } = await this.rbac.lockAndAuthorizeActor(tx, actor, []);
+        if (!permSet.has(AUTHOR_PERMISSION)) {
+          throw new CanonicalApiException(403, 'FORBIDDEN', 'Bạn không có quyền tạo chính sách');
+        }
         const last = await tx.claimPolicyVersion.findFirst({
           where: {
             merchant_id: merchantId,

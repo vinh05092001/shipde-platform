@@ -2792,7 +2792,14 @@ paths:
           in: query
           schema:
             $ref: '#/components/schemas/ClaimPolicyCategory'
-        - $ref: '#/components/parameters/Page'
+        - name: page
+          in: query
+          description: Page number, 1-based.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100000
+            default: 1
         - $ref: '#/components/parameters/PageSize'
       responses:
         '200':
@@ -2808,6 +2815,8 @@ paths:
         '403':
           $ref: '#/components/responses/Error'
         '500':
+          $ref: '#/components/responses/Error'
+        '503':
           $ref: '#/components/responses/Error'
     post:
       tags: [Claims]
@@ -2837,7 +2846,11 @@ paths:
           $ref: '#/components/responses/Error'
         '409':
           $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
         '500':
+          $ref: '#/components/responses/Error'
+        '503':
           $ref: '#/components/responses/Error'
   /policies/claims/{id}:
     get:
@@ -2860,6 +2873,8 @@ paths:
         '404':
           $ref: '#/components/responses/Error'
         '500':
+          $ref: '#/components/responses/Error'
+        '503':
           $ref: '#/components/responses/Error'
   /attachments/upload:
     post:
@@ -5267,7 +5282,19 @@ components:
           items:
             $ref: '#/components/schemas/ClaimPolicy'
         meta:
-          $ref: '#/components/schemas/Meta'
+          type: object
+          required: [correlation_id, page, page_size]
+          properties:
+            correlation_id:
+              type: string
+            page:
+              type: integer
+              minimum: 1
+              maximum: 100000
+            page_size:
+              type: integer
+              minimum: 1
+              maximum: 200
     ErrorResponse:
       type: object
       required: [error, meta]

@@ -75,13 +75,12 @@ function denied(res: request.Response, status: number, code: string) {
 }
 
 before(async () => {
-  const ci = process.env.CI === 'true' || process.env.CI === '1';
-  const url =
-    process.env.DATABASE_URL?.trim()
-      .replace(/^["']|["']$/g, '')
-      .trim() ||
-    (ci ? 'postgresql://postgres:postgres@localhost:5433/shipde_dev?schema=public' : undefined);
-  if (!url)
+  // No default database, also under CI: the isolated gate injects one; otherwise fail fast.
+  const url = previousUrl
+    ?.trim()
+    .replace(/^["']|["']$/g, '')
+    .trim();
+  if (!url || !URL.canParse(url))
     throw new Error('[FAIL_CLOSED] Claim policy Supertests require an injected DATABASE_URL.');
   process.env.DATABASE_URL = url;
   const { AppModule } = await import('../app.module.js');
@@ -89,6 +88,9 @@ before(async () => {
   const { RbacService } = await import('../rbac/rbac.service.js');
   const fixture = await Test.createTestingModule({ imports: [AppModule] }).compile();
   app = fixture.createNestApplication<NestExpressApplication>();
+  // Production order (main.ts): the route-scoped reader runs before Nest's global JSON parser.
+  const { registerClaimPolicyBodyParser } = await import('./claim-policy-body-parser.js');
+  registerClaimPolicyBodyParser(app);
   await app.init();
   db = app.get(PrismaService);
   await app.get(RbacService).ensurePlatformSeed();

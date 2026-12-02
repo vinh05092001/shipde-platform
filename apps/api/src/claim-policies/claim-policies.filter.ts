@@ -10,9 +10,23 @@ const CODES: Record<number, string> = {
   409: 'CONFLICT',
 };
 
+const GENERIC = 'Yêu cầu không được xử lý';
+const UNAVAILABLE = { code: 'SERVICE_UNAVAILABLE', message: GENERIC, retryable: true };
+
+/** The `error` object of a CanonicalApiException: an object with a string code and message. */
+function canonicalError(payload: unknown): Record<string, unknown> | null {
+  if (!payload || typeof payload !== 'object' || !('error' in payload)) return null;
+  const error = (payload as { error: unknown }).error;
+  if (!error || typeof error !== 'object' || Array.isArray(error)) return null;
+  const { code, message } = error as Record<string, unknown>;
+  return typeof code === 'string' && typeof message === 'string'
+    ? (error as Record<string, unknown>)
+    : null;
+}
+
 /**
  * Canonical envelope for every /policies/claims error (FEAT-CLP-01 D7). Canonical exceptions pass
- * through; other HTTP errors get a generic code; anything else is 500 INTERNAL_ERROR with no detail.
+ * through; other HTTP errors get a generic code (5xx: 503); anything else is 500 INTERNAL_ERROR.
  */
 @Catch()
 export class ClaimPoliciesExceptionFilter implements ExceptionFilter {
@@ -32,11 +46,11 @@ export class ClaimPoliciesExceptionFilter implements ExceptionFilter {
     if (exception instanceof HttpException) {
       const status = exception.getStatus();
       const payload = exception.getResponse();
-      if (payload && typeof payload === 'object' && 'error' in payload) {
-        return res.status(status).json({ error: payload.error, meta });
-      }
-      const code = CODES[status] ?? (status >= 500 ? 'INTERNAL_ERROR' : 'HTTP_ERROR');
-      const error = { code, message: 'Yêu cầu không được xử lý', retryable: status >= 500 };
+      const canonical = canonicalError(exception.getResponse());
+      if (canonical) return res.status(status).json({ error: canonical, meta });
+      // A plain Nest error (e.g. BadRequestException) carries `error: "Bad Request"`: never forward it.
+      if (status >= 500) return res.status(503).json({ error: UNAVAILABLE, meta });
+      const error = { code: CODES[status] ?? 'HTTP_ERROR', message: GENERIC, retryable: false };
       return res.status(status).json({ error, meta });
     }
     // Only the error class is logged: driver messages can echo query arguments.

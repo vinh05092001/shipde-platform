@@ -69,12 +69,14 @@ export function policyInput(body: unknown) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) invalid('body');
   const b = body as Record<string, unknown>;
   const unknownKey = Object.keys(b).find((key) => !FIELDS.includes(key));
-  if (unknownKey) invalid(unknownKey, 'UNKNOWN_FIELD');
+  // `!== undefined`: an empty property name ("") is falsy but still an unknown key.
+  if (unknownKey !== undefined) invalid(unknownKey, 'UNKNOWN_FIELD');
   const days = b.deadline_days;
   if (typeof days !== 'number' || !Number.isInteger(days) || days < 1 || days > 365)
     invalid('deadline_days');
   const source = typeof b.source_reference === 'string' ? b.source_reference.trim() : '';
-  if (!source || source.length > 512 || /\p{Cc}/u.test(source)) invalid('source_reference');
+  // Code points, as OpenAPI maxLength and PostgreSQL VARCHAR(512) count them (not UTF-16 units).
+  if (!source || [...source].length > 512 || /\p{Cc}/u.test(source)) invalid('source_reference');
   const from = date(b.effective_from, 'effective_from');
   const to = b.effective_to == null ? null : date(b.effective_to, 'effective_to');
   if (to && to < from) invalid('effective_to', 'BEFORE_EFFECTIVE_FROM');
