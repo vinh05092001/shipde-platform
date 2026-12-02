@@ -3109,6 +3109,69 @@ paths:
           description: Case transition recorded
         '409':
           $ref: '#/components/responses/Error'
+  /cod-ledger:
+    get:
+      tags: [Reconciliation]
+      operationId: listCodLedger
+      description: >-
+        FEAT-COD-01 A1. COD ledger of the session shop: one line per DELIVERED shipment carrying COD,
+        comparing the expected COD with the COD the carrier reported on exact-matched statement rows.
+        Newest delivery first. Requires reconciliation:run_review_audit; branch and warehouse scopes
+        apply as for orders. Read-only; never cached (no ETag, never 304). A request body is ignored.
+      parameters:
+        - name: carrier_code
+          in: query
+          schema:
+            $ref: '#/components/schemas/CarrierCode'
+        - name: page
+          in: query
+          description: Page number, 1-based.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100000
+            default: 1
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: COD ledger lines in the session shop
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: 'private, no-store'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CodLedgerListResponse'
+        '400':
+          description: >-
+            VALIDATION_ERROR naming the field (carrier_code, page, page_size, or query for an
+            unknown parameter); submitted values are never echoed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          description: FORBIDDEN without a shop session or without reconciliation:run_review_audit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: INTERNAL_ERROR on an unexpected failure, without detail
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Retryable SERVICE_UNAVAILABLE while the permission catalog is initializing or a permission read fails
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /policies/claims:
     get:
       tags: [Claims]
@@ -6172,6 +6235,67 @@ components:
           $ref: '#/components/schemas/ClaimPolicy'
         meta:
           $ref: '#/components/schemas/Meta'
+    CodLedgerState:
+      type: string
+      enum: [AWAITING_CARRIER_REPORT, MATCHED, SHORT, OVER, MULTIPLE_STATEMENTS]
+      description: >-
+        AWAITING_CARRIER_REPORT when no exact-matched statement row holds the shipment;
+        MULTIPLE_STATEMENTS when rows come from more than one statement (needs review);
+        otherwise the reported amount compared with the expected amount.
+    CodLedgerEntry:
+      type: object
+      additionalProperties: false
+      required: [shipment_id, tracking_code, order_code, carrier_code, delivered_at, expected_cod_vnd, carrier_reported_cod_vnd, difference_vnd, statement_count, state]
+      properties:
+        shipment_id:
+          type: string
+          format: uuid
+        tracking_code:
+          type: string
+        order_code:
+          type: string
+        carrier_code:
+          $ref: '#/components/schemas/CarrierCode'
+        delivered_at:
+          type: [string, 'null']
+          format: date-time
+        expected_cod_vnd:
+          type: integer
+          minimum: 1
+          description: COD amount the shipment carries from its source order, integer VND.
+        carrier_reported_cod_vnd:
+          type: [integer, 'null']
+          description: Sum of COD on exact-matched statement rows, integer VND; null when none.
+        difference_vnd:
+          type: [integer, 'null']
+          description: Reported minus expected, integer VND; null when nothing is reported.
+        statement_count:
+          type: integer
+          minimum: 0
+        state:
+          $ref: '#/components/schemas/CodLedgerState'
+    CodLedgerListResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/CodLedgerEntry'
+        meta:
+          type: object
+          required: [correlation_id, page, page_size]
+          properties:
+            correlation_id:
+              type: string
+            page:
+              type: integer
+              minimum: 1
+              maximum: 100000
+            page_size:
+              type: integer
+              minimum: 1
+              maximum: 200
     ClaimPolicyListResponse:
       type: object
       required: [data, meta]

@@ -33,6 +33,7 @@ import { CarrierAccountsModule } from './carrier-accounts/carrier-accounts.modul
 import { CarrierFallbackModule } from './carrier-fallback/carrier-fallback.module';
 import { CarrierHealthModule } from './carrier-health/carrier-health.module';
 import { NotificationsModule } from './notifications/notifications.module';
+import { CodLedgerModule } from './cod-ledger/cod-ledger.module';
 import { ClaimPoliciesModule } from './claim-policies/claim-policies.module';
 import { AddressesModule } from './addresses/addresses.module';
 
@@ -57,6 +58,7 @@ import { AddressesModule } from './addresses/addresses.module';
     CarrierFallbackModule,
     CarrierHealthModule,
     NotificationsModule,
+    CodLedgerModule,
     SupportModule,
     CarrierCapabilitiesModule,
     ClaimPoliciesModule,

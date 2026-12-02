@@ -2,6 +2,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { registerAddressBodyParser } from './addresses/address-body-parser';
 import { uploadBodyLimit } from './attachments/attachments.dto';
 import { registerClaimPolicyBodyParser } from './claim-policies/claim-policy-body-parser';
+import { registerCodLedgerBodyDrain } from './cod-ledger/cod-ledger-body-drain';
 import { registerDraftBodyParser } from './drafts/drafts-body-parser';
 import { registerImportUploadParser } from './imports/import-body-parser';
 
@@ -23,5 +24,6 @@ export function applyBodyParsers(
   registerDraftBodyParser(app);
   registerAddressBodyParser(app);
   registerClaimPolicyBodyParser(app);
+  registerCodLedgerBodyDrain(app);
   app.useBodyParser('json', { limit: uploadBodyLimit(maxAttachmentBytes) });
 }
