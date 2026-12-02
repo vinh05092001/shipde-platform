@@ -51,7 +51,7 @@
 | FEAT-CAR-04  | —          | BR-AVL-02 | SCR-CAR-01 | POST /carrier-accounts/{id}/test | — | ST-CARRIER-ACCOUNT | AC-CAR-04-01…07 (Slice A1) | EPIC-CAR |
 | FEAT-CAR-07  | —          | D1–D6 (FEAT-CAR-07.md) | SCR-CAR-01 (Slice B) | GET /carrier-health | ENT-CARRIER-CALL-EVENT | — | AC-CAR-07-01…05 (Slice A1) | EPIC-CAR |
 | FEAT-CAR-09  | —          | BR-AVL-02 | SCR-CAR-01, SCR-SHIP-01 (Slice B) | GET /carrier-accounts/{id}/fallback | — | ST-CARRIER-ACCOUNT | AC-CAR-09-01…06 (Slice A1) | EPIC-CAR |
-| FEAT-CLP-01  | —          | BR-CLM-01 | SCR-RATE-01 (Slice B) | GET /policies/claims, POST /policies/claims, GET /policies/claims/{id} | ENT-CLAIM-POLICY-VERSION | — | AC-CLP-01-01…06 (Slice A1) | EPIC-RULE |
+| FEAT-CLP-01  | —          | BR-CLM-01 | SCR-RATE-01 (Slice B) | GET /policies/claims, POST /policies/claims, GET /policies/claims/{id}, POST /policies/claims/{id}/submit, POST /policies/claims/{id}/approve, POST /policies/claims/{id}/reject | ENT-CLAIM-POLICY-VERSION | — | AC-CLP-01-01…06 (Slice A1), AC-CLP-01-07…12 (Slice A2) | EPIC-RULE |
 | FEAT-RBAC-01-F1 | —        | BR-RBAC-01, BR-RBAC-02 | — | Every permission check (getActorPermissions, lockAndAuthorizeActor), POST /carrier-accounts errors | ENT-ROLE, ENT-DEVICE-SESSION | — | AC-RBAC-01-F1-01…04 | EPIC-FND |
 
 The complete matrix is expanded as use cases, APIs and tests are implemented. New CORE feature IDs cannot be merged without a traceability row.
