@@ -1490,7 +1490,7 @@ export interface paths {
     put?: never;
     /**
      * Create a manual source order for the authenticated shop (FEAT-SRC-01)
-     * @description Requires order:view_create and a warehouse (and optional branch) grant over the sender warehouse; tenant-wide search does not grant a write. The address is stored as entered. Any unexpected failure returns 500 INTERNAL_ERROR with meta.correlation_id. One Idempotency-Key names one order of this shop; repeating it with the same body returns that order, with another body IDEMPOTENCY_CONFLICT.
+     * @description Requires order:view_create and a warehouse (and optional branch) grant over the sender warehouse; tenant-wide search does not grant a write. The address is stored as entered. Any unexpected failure returns 500 INTERNAL_ERROR with meta.correlation_id. An oversized body returns 413 PAYLOAD_TOO_LARGE and an unsupported charset 415 UNSUPPORTED_MEDIA_TYPE, both in the same envelope. One Idempotency-Key names one order of this shop; repeating it with the same body returns that order, with another body IDEMPOTENCY_CONFLICT.
      */
     post: operations['createOrder'];
     delete?: never;

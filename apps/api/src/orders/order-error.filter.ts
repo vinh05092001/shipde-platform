@@ -29,6 +29,8 @@ export class OrderErrorFilter extends SupportExceptionFilter {
       return super.catch(invalid, host);
     }
     if (exception instanceof HttpException) return super.catch(exception, host);
+    const parser = bodyParserRejection(exception);
+    if (parser) return super.catch(parser, host);
     // Only the error class is logged: driver messages can echo recipient data.
     this.logger.error(
       `Unhandled ${exception instanceof Error ? exception.name : typeof exception}`
@@ -43,7 +45,23 @@ export class OrderErrorFilter extends SupportExceptionFilter {
   }
 }
 
-const ORDERS_PATH = /^\/api\/v1\/orders(\/|\?|$)/;
+/**
+ * Body-parser rejections other than malformed JSON (Nest maps that one to a 400) reach the filter as
+ * plain errors carrying their own status: 413 for an oversized body, 415 for an unsupported charset or
+ * encoding. They keep that status in the canonical envelope instead of becoming a retryable 500.
+ */
+function bodyParserRejection(exception: unknown) {
+  const err = exception as { type?: unknown; status?: unknown } | null;
+  if (typeof err?.type !== 'string' || typeof err.status !== 'number') return null;
+  if (err.status === HttpStatus.PAYLOAD_TOO_LARGE)
+    return new CanonicalApiException(413, 'PAYLOAD_TOO_LARGE', 'Body vượt quá dung lượng cho phép');
+  if (err.status === HttpStatus.UNSUPPORTED_MEDIA_TYPE)
+    return new CanonicalApiException(415, 'UNSUPPORTED_MEDIA_TYPE', 'Body phải là JSON UTF-8');
+  return null;
+}
+
+/** Express routes case-insensitively, so /api/v1/Orders and /api/v1/orders/?x=1 both match. */
+const ORDERS_PATH = /^\/api\/v1\/orders(?:[/?#]|$)/i;
 
 /**
  * The JSON body parser runs before routing, so its error never reaches the controller filter. This

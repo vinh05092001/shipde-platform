@@ -9,35 +9,44 @@ export const ORDER_CREATE = 'order:view_create';
 /** The tenant-wide grant FEAT-COM-01 search already uses. It widens reads only, never writes. */
 const TENANT_WIDE = 'search:tenant_wide';
 
-export type OrderScopes = { tenantWide: boolean; branches: string[]; warehouses: string[] };
+/**
+ * One scope dimension. `ids` holds canonical lowercase UUIDs, compared only with canonical UUID values;
+ * `codes` holds every grant entry and matched row code, compared exactly, as `hasWarehouseAccess` does.
+ */
+export type ScopeGrant = { all: boolean; ids: string[]; codes: string[] };
+export type OrderScopes = { tenantWide: boolean; branches: ScopeGrant; warehouses: ScopeGrant };
 type ScopeReader = Pick<Prisma.TransactionClient, 'user' | 'warehouse' | 'branch'>;
 type Row = { id: string; code: string };
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const UUID = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/;
+const NONE: ScopeGrant = { all: false, ids: [], codes: [] };
+const ALL: ScopeGrant = { all: true, ids: [], codes: [] };
 
-/** Every key that names a granted row: the raw grants plus each matched row's id and code. */
-function grantKeys(grants: string[], rows: Row[]) {
-  return [...new Set([...grants, ...rows.flatMap((row) => [row.id, row.code])])];
+/** A grant reaches each matched row by its id and by its code; nothing is compared case-insensitively. */
+function grantOf(grants: string[], rows: Row[]): ScopeGrant {
+  const ids = [...grants.filter((g) => UUID.test(g)), ...rows.map((row) => row.id)];
+  const codes = [...grants, ...rows.map((row) => row.code)];
+  return { all: false, ids: [...new Set(ids)], codes: [...new Set(codes)] };
 }
 
 /**
  * FEAT-WH-01 and FEAT-RBAC-02 grants name a warehouse or branch by UUID or by code, and an order may
- * store either form. A grant therefore reaches the granted row by its id and by its code alike.
+ * store either form. Rows are matched with the warehouse access policy (`warehouseScopeMatch`).
  */
 async function grantedWarehouses(db: ScopeReader, merchant_id: string, grants: string[]) {
-  if (grants.includes('*')) return ['*'];
-  if (grants.length === 0) return [];
+  if (grants.includes('*')) return ALL;
+  if (grants.length === 0) return NONE;
   const rows = await db.warehouse.findMany({
     where: { merchant_id, OR: warehouseScopeMatch(grants) },
     select: { id: true, code: true },
     take: grants.length * 2,
   });
-  return grantKeys(grants, rows);
+  return grantOf(grants, rows);
 }
 
 async function grantedBranches(db: ScopeReader, merchant_id: string, grants: string[]) {
-  if (grants.includes('*')) return ['*'];
-  if (grants.length === 0) return [];
+  if (grants.includes('*')) return ALL;
+  if (grants.length === 0) return NONE;
   const ids = grants.filter((g) => UUID.test(g));
   const rows = await db.branch.findMany({
     where: {
@@ -47,7 +56,7 @@ async function grantedBranches(db: ScopeReader, merchant_id: string, grants: str
     select: { id: true, code: true },
     take: grants.length * 2,
   });
-  return grantKeys(grants, rows);
+  return grantOf(grants, rows);
 }
 
 /**
@@ -66,9 +75,9 @@ export async function orderScopes(
       where: { id: actor.userId, merchant_id },
       select: { store_scopes: true, warehouse_scopes: true },
     }));
-  if (!merchant_id || !user) return { tenantWide: false, branches: [], warehouses: [] };
+  if (!merchant_id || !user) return { tenantWide: false, branches: NONE, warehouses: NONE };
   if (actor.role === 'OWNER' && !actor.customRoleId)
-    return { tenantWide: true, branches: ['*'], warehouses: ['*'] };
+    return { tenantWide: true, branches: ALL, warehouses: ALL };
   return {
     tenantWide: permissions.has(TENANT_WIDE),
     branches: await grantedBranches(db, merchant_id, user.store_scopes),
@@ -76,9 +85,9 @@ export async function orderScopes(
   };
 }
 
-function allows(granted: string[], id: string | null) {
-  const key = id?.toLowerCase();
-  return key === undefined || granted.some((g) => g === '*' || g.toLowerCase() === key);
+function allows(grant: ScopeGrant, value: string | null) {
+  if (value === null || grant.all) return true;
+  return (UUID.test(value) && grant.ids.includes(value)) || grant.codes.includes(value);
 }
 
 /**

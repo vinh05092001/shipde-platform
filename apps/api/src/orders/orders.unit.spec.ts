@@ -108,13 +108,14 @@ describe('FEAT-SRC-01 manual order', () => {
   });
 
   it('AC-SRC-01-05: an empty or partial scope never reaches an order', () => {
-    const none = { tenantWide: false, branches: [], warehouses: [] };
-    const w1 = { tenantWide: false, branches: [], warehouses: ['W1'] };
+    const empty = { all: false, ids: [], codes: [] };
+    const none = { tenantWide: false, branches: empty, warehouses: empty };
+    const w1 = { tenantWide: false, branches: empty, warehouses: { ...empty, codes: ['w1'] } };
     assert.equal(orderInScope(none, { branch_id: null, warehouse_id: 'w1' }), false);
     assert.equal(orderInScope(w1, { branch_id: null, warehouse_id: 'w1' }), true);
     assert.equal(orderInScope(w1, { branch_id: 'b1', warehouse_id: 'w1' }), false);
     assert.equal(orderInScope(w1, { branch_id: null, warehouse_id: null }), false);
-    const wide = { tenantWide: true, branches: [], warehouses: [] };
+    const wide = { tenantWide: true, branches: empty, warehouses: empty };
     assert.equal(orderInScope(wide, { branch_id: null, warehouse_id: 'w2' }), true);
     assert.equal(orderWritable(wide, { branch_id: null, warehouse_id: 'w2' }), false);
   });
