@@ -1,0 +1,185 @@
+'use client';
+
+import React from 'react';
+import { AlertTriangle } from 'lucide-react';
+import {
+  CorrelationId,
+  ErrorPanel,
+  ForbiddenPanel,
+  LoadingPanel,
+} from '@/components/notifications/StatePanels';
+import { CARRIERS, CATEGORIES, PAGE_SIZE, type ClaimPolicyFilters } from './claim-policies-api';
+import { CARRIER_LABEL, CATEGORY_LABEL } from './labels';
+import { ClaimPolicyRow } from './ClaimPolicyRow';
+import { NO_FILTERS, useClaimPolicies } from './useClaimPolicies';
+
+/** SCR-RATE-01 claim policy tab, read part (FEAT-CLP-01 Slice B1). */
+export function ClaimPolicyList({
+  token,
+  onSessionInvalid,
+}: {
+  token: string;
+  /** Receives the 401 correlation id, which the page keeps beside its sign-in panel. */
+  onSessionInvalid: (correlationId: string) => void;
+}) {
+  const { filters, setFilters, page, setPage, retry, loading, data, error } = useClaimPolicies(
+    token,
+    onSessionInvalid
+  );
+  const filtered = filters.carrier !== '' || filters.category !== '';
+  const items = data?.items ?? [];
+
+  if (error?.kind === 'forbidden') {
+    return (
+      <ForbiddenPanel
+        message={error.message}
+        correlationId={error.correlationId}
+        links={[{ href: '/', label: 'Về bảng điều khiển' }]}
+      />
+    );
+  }
+  // The page swaps to the sign-in panel once the session is dropped.
+  if (error?.kind === 'session') return null;
+
+  const clearFilters = () => setFilters(NO_FILTERS);
+  let emptyTitle = 'Chưa có phiên bản chính sách khiếu nại nào';
+  if (page > 1) emptyTitle = 'Trang này không còn phiên bản nào';
+  else if (filtered) emptyTitle = 'Không có phiên bản nào khớp bộ lọc';
+
+  return (
+    <div className="space-y-4">
+      <form
+        className="flex flex-wrap items-end gap-3"
+        aria-label="Lọc chính sách khiếu nại"
+        onSubmit={(event) => event.preventDefault()}
+      >
+        <label className="flex flex-col gap-1 text-sm font-semibold">
+          Hãng vận chuyển
+          <select
+            className="modern-input"
+            value={filters.carrier}
+            onChange={(event) =>
+              setFilters({
+                ...filters,
+                carrier: event.target.value as ClaimPolicyFilters['carrier'],
+              })
+            }
+          >
+            <option value="">Tất cả hãng</option>
+            {CARRIERS.map((code) => (
+              <option key={code} value={code}>
+                {CARRIER_LABEL[code]}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex flex-col gap-1 text-sm font-semibold">
+          Loại khiếu nại
+          <select
+            className="modern-input"
+            value={filters.category}
+            onChange={(event) =>
+              setFilters({
+                ...filters,
+                category: event.target.value as ClaimPolicyFilters['category'],
+              })
+            }
+          >
+            <option value="">Tất cả loại</option>
+            {CATEGORIES.map((code) => (
+              <option key={code} value={code}>
+                {CATEGORY_LABEL[code]}
+              </option>
+            ))}
+          </select>
+        </label>
+        {filtered && (
+          <button type="button" className="btn-secondary" onClick={clearFilters}>
+            Xoá bộ lọc
+          </button>
+        )}
+      </form>
+
+      {loading ? (
+        <LoadingPanel label="Đang tải chính sách khiếu nại" />
+      ) : error?.kind === 'validation' ? (
+        <section role="alert" data-testid="state-validation" className="modern-card space-y-3 p-6">
+          <h2 className="flex items-center gap-2 font-semibold">
+            <AlertTriangle aria-hidden="true" className="h-5 w-5 text-(--status-warn-text)" />
+            Không áp dụng được bộ lọc
+          </h2>
+          <p className="text-sm text-(--text-secondary)">{error.message}</p>
+          <CorrelationId value={error.correlationId} />
+          <button type="button" className="btn-secondary" onClick={clearFilters}>
+            Xoá bộ lọc và tải lại
+          </button>
+        </section>
+      ) : error ? (
+        <ErrorPanel title="Không tải được chính sách khiếu nại" error={error} onRetry={retry} />
+      ) : items.length === 0 ? (
+        <section data-testid="state-empty" className="modern-card space-y-3 p-6 text-center">
+          <h2 className="font-semibold">{emptyTitle}</h2>
+          <p className="text-sm text-(--text-secondary)">
+            Mỗi phiên bản ghi hạn khiếu nại, bằng chứng bắt buộc và nguồn hợp đồng của một hãng.
+          </p>
+          {page > 1 && (
+            <button type="button" className="btn-secondary" onClick={() => setPage(page - 1)}>
+              Về trang trước
+            </button>
+          )}
+          {page === 1 && filtered && (
+            <button type="button" className="btn-secondary" onClick={clearFilters}>
+              Xoá bộ lọc
+            </button>
+          )}
+        </section>
+      ) : (
+        <div className="overflow-x-auto rounded-xl border border-(--border-subtle) bg-(--bg-card)">
+          <table className="modern-table" data-testid="policy-table">
+            <caption className="sr-only">Các phiên bản chính sách khiếu nại, trang {page}</caption>
+            <thead>
+              <tr>
+                <th scope="col">Hãng</th>
+                <th scope="col">Loại khiếu nại</th>
+                <th scope="col">Phiên bản</th>
+                <th scope="col">Trạng thái</th>
+                <th scope="col">Hạn khiếu nại</th>
+                <th scope="col">Hiệu lực</th>
+                <th scope="col">
+                  <span className="sr-only">Chi tiết</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((policy) => (
+                <ClaimPolicyRow key={policy.id} policy={policy} />
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      <nav aria-label="Phân trang" className="flex items-center justify-end gap-3 text-sm">
+        <button
+          type="button"
+          className="btn-secondary"
+          disabled={loading || page <= 1}
+          onClick={() => setPage(page - 1)}
+        >
+          Trang trước
+        </button>
+        <span className="tabular-nums" aria-live="polite">
+          Trang {page}
+        </span>
+        <button
+          type="button"
+          className="btn-secondary"
+          disabled={loading || items.length < PAGE_SIZE}
+          onClick={() => setPage(page + 1)}
+        >
+          Trang sau
+        </button>
+      </nav>
+    </div>
+  );
+}
