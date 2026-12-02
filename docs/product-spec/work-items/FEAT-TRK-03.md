@@ -13,7 +13,7 @@
 | Difficulty | `L3` |
 | Reuse Decision | IN_REPO — SessionGuard, RbacSeedGuard, PermissionsGuard, `RbacService.lockAndAuthorizeActor`, CanonicalApiException, CorrelationMiddleware, `applyBodyParsers`, `CarrierCodeEnum` and `CARRIER_BOUNDARY_ALIASES`. No new dependency. |
 | Risk | MEDIUM. A guessed or stale canonical status drives wrong exceptions, COD and claim decisions downstream. |
-| Allowed paths | `apps/api/src/tracking-status-mapping/**`, `apps/api/src/app.module.ts`, `apps/api/src/body-parsers.ts` (D7 parser order), `apps/api/src/session/session.service.ts` (D6: export `isSessionExpired` only), `apps/api/package.json`, `prisma/schema.prisma`, `prisma/migrations/20261202170000_feat_trk_03_tracking_status_mappings/**`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and `docs/product-spec/docs/00-control/TRACEABILITY.md`. |
+| Allowed paths | `apps/api/src/tracking-status-mapping/**`, `apps/api/src/app.module.ts`, `apps/api/src/body-parsers.ts` (D7 parser order), `apps/api/src/session/session.service.ts` (D6: export `isSessionExpired` only), `apps/api/package.json`, `prisma/schema.prisma`, `prisma/migrations/20261202190000_feat_trk_03_tracking_status_mappings/**`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and `docs/product-spec/docs/00-control/TRACEABILITY.md`. |
 | Reviewer | Codex, independent cross-family review of the exact head |
 | Branch | `feat/feat-trk-03-a1` |
 | Pull Request | Pending. Proposed title `[FEAT-TRK-03] Plan + Slice A1: versioned carrier status mapping that never guesses`. |
@@ -84,7 +84,7 @@ Publishing or importing mapping versions and seeding the CAR-01 crosswalk (A2), 
 - `apps/api/src/tracking-status-mapping/tracking-status-mapping.controller.ts:32` — route, shop check, `res.end` without ETag.
 - `apps/api/src/tracking-status-mapping/tracking-status-mapping.filter.ts:80` — catch-all canonical envelope (D7).
 - `apps/api/src/tracking-status-mapping/resolve-body-guard.ts:49` — body refused before the global parser (D7); `apps/api/src/body-parsers.ts:14` order.
-- `prisma/migrations/20261202170000_feat_trk_03_tracking_status_mappings/migration.sql:53` — taxonomy CHECK; `:46`, `:49` blank CHECKs; unique start (D3).
+- `prisma/migrations/20261202190000_feat_trk_03_tracking_status_mappings/migration.sql:53` — taxonomy CHECK; `:46`, `:49` blank CHECKs; unique start (D3).
 - `docs/product-spec/contracts/openapi.yaml:2829` — operation; `:4823` schemas.
 
 ## Slice plan and task breakdown
