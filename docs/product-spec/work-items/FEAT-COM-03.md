@@ -16,7 +16,7 @@
 | Allowed paths | `apps/api/src/` relevant bulk and action modules and tests; `apps/web/src/` relevant components, pages and tests; `apps/web/package.json`; `packages/contracts/src/`; `packages/config/src/`; `prisma/schema.prisma` and migrations; `docs/product-spec/contracts/openapi.yaml`; this Work Item and its register row |
 | Reviewer | Claude reviews Codex-written code and Codex reviews Claude-written fixes (cross-family, exact head); L4 also needs the Operator's explicit sign-off |
 | Branch | `feat/feat-com-03-b1-users-bulk-status` |
-| Pull Request | Slice A1: #705 (merged, superseding #480). Slice B1: new PR `[FEAT-COM-03] Slice B1: admins activate or suspend many users at once from the users list`; it supersedes the users part of #468. |
+| Pull Request | Slice A1: #705 (merged, superseding #480). Slice A2: #746 (merged from `feat/feat-com-03-a2`). Slice B1: new PR `[FEAT-COM-03] Slice B1: admins activate or suspend many users at once from the users list`; it supersedes the users part of #468. |
 
 ## Slice A (API)
 
@@ -30,11 +30,27 @@
 - Only suspended users can transition to active, and only active users can transition to suspended. Activating an already active user retains the existing no-op response. Only an OWNER can change an OWNER. Self-suspension and suspension of the last active owner are guarded. Suspension revokes sessions through `SessionService.revokeTargetUserSessions` (AC-COM-03-10).
 - Each status mutation writes one tenant-scoped user audit with masked identifiers. Session revocation retains its own audit (AC-COM-03-13).
 
+### A2 — bulk scope assignment for users
+
+- **Allowed paths**: `apps/api/src/bulk/` (new `bulk-scope.executor.ts`, its unit and Supertest specs, and wiring in `bulk.dto.ts` and `bulk.service.ts`), `apps/api/package.json` (test script), `packages/contracts/src/index.ts` (`BulkActionType.ASSIGN_SCOPES`), `packages/contracts/src/openapi.ts` (generated), `docs/product-spec/contracts/openapi.yaml`, this Work Item, its register row and its `TRACEABILITY.md` row.
+- `POST /api/v1/bulk-actions` accepts `users` with `assign_scopes` and `params.store_scopes`, `params.warehouse_scopes` or both. It reuses the A1 request, idempotency, tenant lock, caller re-check, per-item savepoint and replay path unchanged (AC-COM-03-05, 06, 07).
+- Per item, under the target row lock: tenant and current scope check (`ITEM_NOT_FOUND`, `SCOPE_FORBIDDEN`), then only an OWNER changes an OWNER (`FORBIDDEN`), then the caller's privilege ceiling from `enforceScopePrivilegeCeiling`, which is the single-user rule (`PRIVILEGE_ESCALATION_DENIED`). Valid items in the same request still succeed (AC-COM-03-11).
+- A changed user gets one `USER_SCOPE_UPDATED` audit with the actor ID; an unchanged one succeeds with `note: UNCHANGED` and no audit (AC-COM-03-13).
+
+Decisions (Claude, 2026-12-02, under the Operator's standing authorization; recorded for review):
+
+1. **Replace, not merge.** Each supplied list replaces the user's list, matching `PATCH /users/{id}` and `PATCH /users/{id}/scopes`. An omitted list is kept. Rationale: one meaning for "assign" across entry points.
+2. **Nonempty lists only.** An empty list returns 400 `EMPTY_SCOPE_LIST`. A user with an empty scope list is outside every bulk caller's scope (A1 `scopesOverlap`, empty scope denies), so an empty bulk assignment would strand the user and make its own keyed replay report `SCOPE_FORBIDDEN`. Removing all access stays a single-user change.
+3. **No confirmation.** `confirm` is not required. BR-COM03-06 names deactivation; scope assignment does not revoke sessions or change status, and the request is already explicit about the new values.
+4. **Store and warehouse only.** Carrier account scopes stay out of bulk, as the operator decision lists "assign branch/warehouse scopes". The A2 ceiling therefore checks only those two lists.
+5. **Ceiling failure is per item.** The ceiling does not depend on the target, but it is reported per item after the tenant and owner checks, so foreign and missing IDs keep their identical `ITEM_NOT_FOUND` and the response shape stays the A1 per-item contract.
+6. **Audit masking.** Audit arrays keep UUID and `*` grants and replace other scope names with `[REDACTED]`, as in the PR #480 repair rule for opaque scope names. Element validation is the single-user `validateScopeArray` (at most 50 elements of at most 64 characters, `*` or `[A-Za-z0-9_-]`), with fields reported under `params.`.
+
 ### Subsequent API PRs
 
 | Slice | Scope | Acceptance |
 | --- | --- | --- |
-| A2 | User `assign_scopes` with the actor's privilege ceiling | AC-COM-03-11 and shared scope and audit criteria 05, 13 |
+| A2 | User `assign_scopes` with the actor's privilege ceiling (this PR) | AC-COM-03-11 and shared scope and audit criteria 05, 13 |
 | A3 | `export_csv` for users, with masked identifiers, RFC 4180 escaping, formula protection and scope filtering on replay | AC-COM-03-12 and replay criteria 05, 06 |
 | A4 | Branch and warehouse actions, including default-entity safeguards and export | Shared AC-COM-03-01 through 09, 12 through 14 and BR-COM03-09 |
 
@@ -59,6 +75,7 @@
 - `apps/api/src/bulk/bulk-batch.store.ts:25` — tenant lock; `:29` idempotency reservation, replay with current scope, conflict.
 - `apps/api/src/bulk/bulk-user.executor.ts:63` — target row lock, per-user scope, owner, self and status rules; session revocation through `SessionService.revokeTargetUserSessions`.
 - `apps/api/src/bulk/bulk-audit.ts:10` — one masked audit row per mutated user.
+- `apps/api/src/bulk/bulk-scope.executor.ts:17` — A2 scope params validation; `:72` per-item scope assignment (target lock, scope, owner, ceiling, audit).
 - `apps/api/src/users/users.service.ts:1044` and `:1208` — single-user suspend (owner count under the shared merchant lock) and activate rules (BR-USR-04, BR-USR-05); the bulk rules must match them.
 
 ## Verify & RED
@@ -66,9 +83,11 @@
 Slice A1 adds `POST /api/v1/bulk-actions`, which does not exist on `main`. RED is the Supertest suite run with only the test present: the authenticated request must reach the router and fail its `200` assertion with `404`. A failed login or setup is not RED. Record the command and output in the PR.
 
 ```sh
-pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test --test-concurrency=1 src/bulk/bulk-owner-races.supertest.spec.ts src/bulk/bulk-requests.supertest.spec.ts src/bulk/bulk-users.supertest.spec.ts src/bulk/bulk-batches.supertest.spec.ts
-pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/bulk/bulk-dto.unit.spec.ts src/bulk/bulk-batch.unit.spec.ts src/bulk/bulk-users.unit.spec.ts src/bulk/bulk-errors.unit.spec.ts src/users/users.suspend-lock.unit.spec.ts
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test --test-concurrency=1 src/bulk/bulk-owner-races.supertest.spec.ts src/bulk/bulk-requests.supertest.spec.ts src/bulk/bulk-users.supertest.spec.ts src/bulk/bulk-batches.supertest.spec.ts src/bulk/bulk-scopes.supertest.spec.ts
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/bulk/bulk-dto.unit.spec.ts src/bulk/bulk-batch.unit.spec.ts src/bulk/bulk-users.unit.spec.ts src/bulk/bulk-errors.unit.spec.ts src/bulk/bulk-scopes.unit.spec.ts src/users/users.suspend-lock.unit.spec.ts
 ```
+
+Slice A2 RED: on `main` the A1 DTO test asserted that `assign_scopes` returns 400 `INVALID_ACTION`; that assertion is removed here because the action now exists. With the new `bulk-scopes.unit.spec.ts` against `main`'s `bulk.dto.ts` and `bulk.service.ts` (2026-12-02), all 4 tests fail: the service rejects `assign_scopes` with 400 `VALIDATION_ERROR` and the DTO with `INVALID_ACTION`. With this branch they pass.
 
 The Supertest suite needs its own PostgreSQL and Redis, never the shared development stores.
 
@@ -195,10 +214,10 @@ pnpm typecheck
 pnpm lint
 
 # Backend Unit tests
-pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/bulk/bulk-dto.unit.spec.ts src/bulk/bulk-batch.unit.spec.ts src/bulk/bulk-users.unit.spec.ts src/bulk/bulk-errors.unit.spec.ts src/users/users.suspend-lock.unit.spec.ts
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/bulk/bulk-dto.unit.spec.ts src/bulk/bulk-batch.unit.spec.ts src/bulk/bulk-users.unit.spec.ts src/bulk/bulk-errors.unit.spec.ts src/bulk/bulk-scopes.unit.spec.ts src/users/users.suspend-lock.unit.spec.ts
 
 # Supertest HTTP integration tests
-pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test --test-concurrency=1 src/bulk/bulk-owner-races.supertest.spec.ts src/bulk/bulk-requests.supertest.spec.ts src/bulk/bulk-users.supertest.spec.ts src/bulk/bulk-batches.supertest.spec.ts
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test --test-concurrency=1 src/bulk/bulk-owner-races.supertest.spec.ts src/bulk/bulk-requests.supertest.spec.ts src/bulk/bulk-users.supertest.spec.ts src/bulk/bulk-batches.supertest.spec.ts src/bulk/bulk-scopes.supertest.spec.ts
 
 # Frontend Web tests
 pnpm --filter @shipde/web test
