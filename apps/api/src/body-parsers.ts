@@ -8,14 +8,15 @@ import {
   SERVICEABILITY_BODY_LIMIT,
   SERVICEABILITY_PATH,
 } from './serviceability/serviceability-input';
+import { registerShipmentDraftBodyParser } from './shipment-drafts/shipment-draft-body-parser';
 
 /**
  * Production body-parser order, shared by main.ts and HTTP specs: every route-scoped reader first
  * (import upload FEAT-IMP, drafts, address preview FEAT-ADR-01, claim policy create FEAT-CLP-01,
- * serviceability check FEAT-AVL-01), each answering malformed or oversized JSON with its canonical
- * envelope, then the global JSON parser. Nest's 100 KB default would answer 413 before the
- * attachment size check (FEAT-COM-06). An unset import limit falls back to the import reader's
- * default.
+ * serviceability check FEAT-AVL-01, shipment drafts FEAT-SHP-01), each answering malformed or
+ * oversized JSON with its canonical envelope, then the global JSON parser. Nest's 100 KB default
+ * would answer 413 before the attachment size check (FEAT-COM-06). An unset import limit falls back
+ * to the import reader's default.
  */
 export function applyBodyParsers(
   app: NestExpressApplication,
@@ -29,5 +30,6 @@ export function applyBodyParsers(
   registerAddressBodyParser(app);
   registerClaimPolicyBodyParser(app);
   registerJsonBodyReader(app, SERVICEABILITY_PATH, SERVICEABILITY_BODY_LIMIT);
+  registerShipmentDraftBodyParser(app);
   app.useBodyParser('json', { limit: uploadBodyLimit(maxAttachmentBytes) });
 }

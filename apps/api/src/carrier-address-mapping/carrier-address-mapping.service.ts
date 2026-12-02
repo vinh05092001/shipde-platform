@@ -36,39 +36,43 @@ export class CarrierAddressMappingService {
             'Bạn không có quyền tra cứu mã địa chỉ'
           );
         }
-        return this.read(tx, query);
+        return readResolution(tx, query);
       },
       { isolationLevel: 'RepeatableRead' }
     );
   }
+}
 
-  private async read(
-    tx: Prisma.TransactionClient,
-    query: ResolveQuery
-  ): Promise<CarrierAddressResolution> {
-    // Effective version: the carrier's latest start at or before `at` whose range still covers it.
-    // (carrier_code, effective_from) is unique, so the choice is deterministic (D4).
-    const version = await tx.carrierAddressMappingVersion.findFirst({
-      where: {
-        carrierCode: query.carrierCode,
-        effectiveFrom: { lte: query.at },
-        OR: [{ effectiveTo: null }, { effectiveTo: { gt: query.at } }],
-      },
-      orderBy: { effectiveFrom: 'desc' },
-      select: { id: true, version: true, effectiveFrom: true, effectiveTo: true, source: true },
-    });
-    if (!version) return buildResolution(query, null, []);
-    const wanted: { level: CarrierAddressLevelEnum; canonicalCode: string }[] = [
-      { level: 'PROVINCE', canonicalCode: query.province },
-    ];
-    if (query.district !== null) wanted.push({ level: 'DISTRICT', canonicalCode: query.district });
-    if (query.ward !== null) wanted.push({ level: 'WARD', canonicalCode: query.ward });
-    // At most three rows: one per requested level, by the (version, level, code) unique key.
-    const entries = await tx.carrierAddressMapping.findMany({
-      where: { versionId: version.id, OR: wanted },
-      select: { level: true, canonicalCode: true, carrierIdentifier: true },
-      take: wanted.length,
-    });
-    return buildResolution(query, version, entries);
-  }
+/**
+ * Reads the resolution in the caller's transaction. Shared by the guarded route and the A2 import
+ * integration spec, which checks that an imported version resolves as stored.
+ */
+export async function readResolution(
+  tx: Prisma.TransactionClient,
+  query: ResolveQuery
+): Promise<CarrierAddressResolution> {
+  // Effective version: the carrier's latest start at or before `at` whose range still covers it.
+  // (carrier_code, effective_from) is unique, so the choice is deterministic (D4).
+  const version = await tx.carrierAddressMappingVersion.findFirst({
+    where: {
+      carrierCode: query.carrierCode,
+      effectiveFrom: { lte: query.at },
+      OR: [{ effectiveTo: null }, { effectiveTo: { gt: query.at } }],
+    },
+    orderBy: { effectiveFrom: 'desc' },
+    select: { id: true, version: true, effectiveFrom: true, effectiveTo: true, source: true },
+  });
+  if (!version) return buildResolution(query, null, []);
+  const wanted: { level: CarrierAddressLevelEnum; canonicalCode: string }[] = [
+    { level: 'PROVINCE', canonicalCode: query.province },
+  ];
+  if (query.district !== null) wanted.push({ level: 'DISTRICT', canonicalCode: query.district });
+  if (query.ward !== null) wanted.push({ level: 'WARD', canonicalCode: query.ward });
+  // At most three rows: one per requested level, by the (version, level, code) unique key.
+  const entries = await tx.carrierAddressMapping.findMany({
+    where: { versionId: version.id, OR: wanted },
+    select: { level: true, canonicalCode: true, carrierIdentifier: true },
+    take: wanted.length,
+  });
+  return buildResolution(query, version, entries);
 }
