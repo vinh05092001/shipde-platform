@@ -40,6 +40,7 @@
 | FEAT-BNK     | UC-BNK-01  | BR-BNK-01  | SCR-BATCH-01 | API-BANK-ALLOC       | ENT-BANK-ALLOCATION    | ST-BATCH     | AC-BNK-01  | EPIC-AUDIT  |
 | FEAT-CLM     | UC-CLM-01  | BR-CLM-01  | SCR-CASE-01  | API-CLAIM            | ENT-CLAIM              | ST-CASE      | AC-CLM-01  | EPIC-CLAIM  |
 | FEAT-COM-02  | —          | D1–D8 (FEAT-COM-02.md) | SCR-WH-01 (Slice B) | GET /warehouses?page,limit,sort,status | ENT-WAREHOUSE | — | AC-COM-02-01…06 (Slice A1) | EPIC-FND |
+| FEAT-COM-04  | —          | D-B1-1–D-B1-6 (FEAT-COM-04.md) | SCR-IMPORT-01 (Slice B1) | GET /imports, GET /imports/templates/{templateType}, POST /imports/upload, GET /imports/{id}, GET /imports/{id}/rows, GET /imports/{id}/issues/export | ENT-IMPORT, ENT-IMPORT-ROW | ST-IMPORT | COM-04-01…06 (Slice A1a), AC-COM-04-10a…10e (Slice B1) | EPIC-FND |
 | FEAT-COM-07  | —          | BR-AUTH-09, BR-AUTH-19, DEC-016 | SCR-AUDIT-01 | GET /branches/{id}/activity | ENT-AUDIT-EVENT | — | AC-COM-07-01…09 (Slice A1) | EPIC-FND |
 | FEAT-COM-08  | —          | —          | Shared screen contract | GET/PUT/DELETE /drafts/{form_key} | ENT-FORM-DRAFT | — | AC-COM-08-01…08 (Slice A1), AC-COM-08-11 (Slice A2) | EPIC-FND |
 | FEAT-COM-09  | UC-USR-01  | BR-IDEM-02, DEC-005, DEC-007 | SCR-COM-09, SCR-COM-09-JOBS | API-NOTIFICATIONS, API-NOTIFICATION-DELIVERIES, API-NOTIFICATION-REDELIVER, JOB-NOTIFICATION-DISPATCH | ENT-NOTIFICATION, ENT-NOTIFICATION-CHANNEL-DELIVERY | ST-NOTIFICATION | AC-COM-09-01…16 | EPIC-REPORT |
