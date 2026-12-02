@@ -453,7 +453,7 @@ for (const status of [500, 403]) {
     await expect(page.getByRole('dialog')).toContainText('BASE_FREIGHT');
   });
 }
-test('accounts expose no unfinished operations', async ({ page }) => {
+test('accounts expose only the connect operation', async ({ page }) => {
   await page.evaluate(() => {
     localStorage.setItem(
       'shipde_user',
@@ -464,7 +464,8 @@ test('accounts expose no unfinished operations', async ({ page }) => {
     (window as unknown as { mountCatalog: (settings: boolean) => void }).mountCatalog(true);
   });
   await expect(page.getByTestId('carrier-account-account-fixture')).toBeVisible();
-  await expect(page.getByRole('button', { name: /Kết nối/ })).toHaveCount(0);
+  // FEAT-CAR-02 Slice B adds Connect; test, edit and rotate stay with later CAR features.
+  await expect(page.getByRole('button', { name: /Kết nối/ })).toHaveCount(1);
   await expect(page.locator('button[title="Chỉnh sửa"], button[title="Kiểm tra"]')).toHaveCount(0);
   await page.getByTestId('tab-catalog').click();
   await page.getByTestId('input-search-carrier').fill('GHN');

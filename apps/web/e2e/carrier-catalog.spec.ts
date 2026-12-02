@@ -31,7 +31,8 @@ test('catalog browsing, service and taxonomy dialogs, filters and keyboard recov
   await search.fill(code!);
   await expect(first).toBeVisible();
   await page.getByTestId('tab-accounts').click();
-  await expect(page.getByRole('button', { name: /Kết nối/ })).toHaveCount(0);
+  // FEAT-CAR-02 Slice B adds only Connect (when the list is readable); no test or edit actions.
+  await expect(page.getByRole('button', { name: /Kiểm tra|Chỉnh sửa/ })).toHaveCount(0);
   await page.getByTestId('tab-catalog').click();
   await expect(search).toHaveValue(code!);
   await catalog.getByRole('button', { name: 'Làm mới danh mục' }).click();
