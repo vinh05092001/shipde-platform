@@ -3059,6 +3059,117 @@ paths:
           description: Routing decision persisted
         '409':
           $ref: '#/components/responses/Error'
+  /shipment-drafts:
+    post:
+      tags: [Shipping]
+      operationId: createShipmentDraft
+      summary: Create the shipment draft of a source order (FEAT-SHP-01)
+      description: >-
+        Requires shipment:create_update and a warehouse (and branch) grant over the order's sender
+        warehouse; tenant-wide search does not grant a write. Content is copied from the order and any
+        field in the body overrides it. One Idempotency-Key names one draft of this shop; repeating it
+        with the same body returns that draft, with another body IDEMPOTENCY_CONFLICT. An order has at
+        most one open draft. Unexpected failures return 503 SERVICE_UNAVAILABLE. Responses are not
+        cacheable.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ShipmentDraftCreateInput'
+      responses:
+        '201':
+          description: Draft created or replayed at its current version
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShipmentDraftEnvelope' }
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          description: IDEMPOTENCY_CONFLICT for a reused key with another body; SHIPMENT_DRAFT_EXISTS (with draft_id when known) when the order already has an open draft
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShipmentDraftExistsError' }
+        '413':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /shipment-drafts/{id}:
+    get:
+      tags: [Shipping]
+      operationId: getShipmentDraft
+      summary: Read one shipment draft at its current version
+      description: >-
+        Requires shipment:create_update and read scope over the source order. Foreign, missing and
+        out-of-scope drafts return the same 404. A request body is drained unread; one over 16 KiB is
+        413, and a body stream that fails while being drained is 400.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Shipment draft
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShipmentDraftEnvelope' }
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+    patch:
+      tags: [Shipping]
+      operationId: updateShipmentDraft
+      summary: Save a new version of a shipment draft
+      description: >-
+        Requires shipment:create_update and write scope over the source order. `version` is the
+        version the edit started from; when another save came first the request returns 409
+        VERSION_CONFLICT and nothing changes. Each save keeps earlier versions unchanged.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ShipmentDraftUpdateInput'
+      responses:
+        '200':
+          description: Draft saved at the next version
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShipmentDraftEnvelope' }
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          description: VERSION_CONFLICT with current_version when the draft was saved since `version`
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShipmentDraftVersionConflictError' }
+        '413':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /shipments:
     post:
       tags: [Shipping]
@@ -5960,6 +6071,179 @@ components:
           type: [integer, 'null']
         declared_value_vnd:
           type: integer
+    ShipmentDraftContent:
+      type: object
+      description: Editable draft content. Dimensions are sent all three together or all null.
+      properties:
+        weight_gram:
+          type: integer
+          minimum: 1
+          maximum: 1000000
+        length_cm:
+          type: [integer, 'null']
+          minimum: 1
+          maximum: 1000
+        width_cm:
+          type: [integer, 'null']
+          minimum: 1
+          maximum: 1000
+        height_cm:
+          type: [integer, 'null']
+          minimum: 1
+          maximum: 1000
+        declared_value_vnd:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        cod_vnd:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        fee_payer:
+          type: string
+          enum: [SHOP, RECIPIENT, OTHER]
+        note:
+          type: [string, 'null']
+          minLength: 1
+          maxLength: 500
+          # Not blank: at least one non-whitespace character.
+          pattern: '\S'
+      # Dimensions travel together, as the API enforces: any one needs the other two, and the three
+      # are all integers or all null.
+      dependentRequired:
+        length_cm: [width_cm, height_cm]
+        width_cm: [length_cm, height_cm]
+        height_cm: [length_cm, width_cm]
+      dependentSchemas:
+        length_cm:
+          oneOf:
+            - properties:
+                length_cm: { type: 'null' }
+                width_cm: { type: 'null' }
+                height_cm: { type: 'null' }
+            - properties:
+                length_cm: { type: integer }
+                width_cm: { type: integer }
+                height_cm: { type: integer }
+    ShipmentDraftCreateInput:
+      # Unknown fields are rejected, as the API does.
+      propertyNames:
+        enum: [source_order_id, weight_gram, length_cm, width_cm, height_cm, declared_value_vnd, cod_vnd, fee_payer, note]
+      allOf:
+        - $ref: '#/components/schemas/ShipmentDraftContent'
+        - type: object
+          required: [source_order_id]
+          properties:
+            source_order_id:
+              type: string
+              format: uuid
+    ShipmentDraftUpdateInput:
+      description: The version the edit started from and at least one content field (dimensions all three together).
+      propertyNames:
+        enum: [version, weight_gram, length_cm, width_cm, height_cm, declared_value_vnd, cod_vnd, fee_payer, note]
+      allOf:
+        - $ref: '#/components/schemas/ShipmentDraftContent'
+        - type: object
+          required: [version]
+          properties:
+            version:
+              type: integer
+              minimum: 1
+              maximum: 2147483647
+              description: The version the edit started from.
+        # At least one content field; each branch only names it as required (Content holds the rules).
+        - anyOf:
+            - { type: object, required: [weight_gram], properties: { weight_gram: { type: integer } } }
+            - type: object
+              required: [length_cm, width_cm, height_cm]
+              properties:
+                length_cm: { type: [integer, 'null'] }
+                width_cm: { type: [integer, 'null'] }
+                height_cm: { type: [integer, 'null'] }
+            - { type: object, required: [declared_value_vnd], properties: { declared_value_vnd: { type: integer } } }
+            - { type: object, required: [cod_vnd], properties: { cod_vnd: { type: integer } } }
+            - { type: object, required: [fee_payer], properties: { fee_payer: { type: string } } }
+            - { type: object, required: [note], properties: { note: { type: [string, 'null'] } } }
+    ShipmentDraftExistsError:
+      description: 409 on create. SHIPMENT_DRAFT_EXISTS carries draft_id when the open draft is known.
+      allOf:
+        - $ref: '#/components/schemas/ErrorResponse'
+        - type: object
+          required: [error]
+          properties:
+            error:
+              type: object
+              properties:
+                draft_id:
+                  type: string
+                  format: uuid
+    ShipmentDraftVersionConflictError:
+      description: 409 VERSION_CONFLICT on update, with the draft's current version when it was read.
+      allOf:
+        - $ref: '#/components/schemas/ErrorResponse'
+        - type: object
+          required: [error]
+          properties:
+            error:
+              type: object
+              properties:
+                current_version:
+                  type: integer
+                  minimum: 1
+    ShipmentDraftEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/ShipmentDraft'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    ShipmentDraft:
+      type: object
+      # prettier-ignore
+      required: [id, source_order_id, status, version, weight_gram, length_cm, width_cm, height_cm, declared_value_vnd, cod_vnd, fee_payer, note, created_by, created_at, updated_by, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        source_order_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [DRAFT]
+        version:
+          type: integer
+          minimum: 1
+        weight_gram:
+          type: integer
+        length_cm:
+          type: [integer, 'null']
+        width_cm:
+          type: [integer, 'null']
+        height_cm:
+          type: [integer, 'null']
+        declared_value_vnd:
+          type: integer
+        cod_vnd:
+          type: integer
+        fee_payer:
+          type: string
+          enum: [SHOP, RECIPIENT, OTHER]
+        note:
+          type: [string, 'null']
+        created_by:
+          type: string
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
+        updated_by:
+          type: string
+          format: uuid
+        updated_at:
+          type: string
+          format: date-time
     OrderIngestionInput:
       type: object
       additionalProperties: false
