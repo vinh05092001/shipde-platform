@@ -37,27 +37,36 @@ const isId = (value: unknown): value is string => typeof value === 'string' && U
 // must be one whole scheme://host[/path] URL with a non-empty host.
 const BARE_URL = /^[a-z][a-z0-9+.-]*:\/\/[^/\\@\s]+(?:\/[^\\\s]*)?$/i;
 
-/** Decodes percent-escapes until stable, so "%2540" cannot hide an "@"; null when malformed. */
-function decoded(ref: string): string | null {
-  let value = ref;
-  for (let i = 0; i < 5; i += 1) {
-    let next: string;
-    try {
-      next = decodeURIComponent(value);
-    } catch {
-      return null;
-    }
-    if (next === value) return value;
+/**
+ * Decodes the reference once (null when its escapes are malformed), then keeps decoding ASCII
+ * escapes while any remain, so "%2540" cannot hide an "@". A "%" left without two hex digits is a
+ * literal percent sign (e.g. "100%25.pdf" names "100%.pdf"), so decoding stops there. Returns every
+ * stage; each pass shortens the value, so the loop ends.
+ */
+function decodedStages(ref: string): string[] | null {
+  let value: string;
+  try {
+    value = decodeURIComponent(ref);
+  } catch {
+    return null;
+  }
+  const stages = [ref, value];
+  for (;;) {
+    // Only an ASCII escape can reveal "@" or another "%"; multi-byte UTF-8 escapes are left as is.
+    const next = value.replace(/%([0-7][0-9a-f])/gi, (_, hex: string) =>
+      String.fromCharCode(parseInt(hex, 16))
+    );
+    if (next === value) return stages;
+    stages.push(next);
     value = next;
   }
-  return null;
 }
 
 function safeRef(ref: string) {
   // Leading or trailing whitespace could hide a URL from the checks below.
   if (ref !== ref.trim() || /[\p{Cc}\p{Cf}?#]/u.test(ref)) return false;
-  const plain = decoded(ref);
-  if (plain === null || plain.includes('@')) return false;
+  const stages = decodedStages(ref);
+  if (stages === null || stages.some((stage) => stage.includes('@'))) return false;
   if (!ref.includes('://')) return true;
   if (!BARE_URL.test(ref)) return false;
   try {
