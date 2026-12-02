@@ -1,0 +1,4 @@
+# API foundation, health and CORS
+tsx src/api.test.ts
+tsx --tsconfig tsconfig.json src/api.supertest.spec.ts
+tsx --tsconfig tsconfig.json --test src/cors.supertest.spec.ts
