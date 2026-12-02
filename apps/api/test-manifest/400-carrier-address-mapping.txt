@@ -1,0 +1,2 @@
+# FEAT-ADR-02 Carrier address mapping resolve
+tsx --tsconfig tsconfig.json --test src/carrier-address-mapping/carrier-address-mapping.unit.spec.ts src/carrier-address-mapping/carrier-address-mapping.supertest.spec.ts
