@@ -67,6 +67,9 @@ paths:
           $ref: '#/components/responses/UserExportError'
           description: IDEMPOTENCY_CONFLICT when the key belongs to a different request
         '410': { $ref: '#/components/responses/UserExportError' }
+        '503':
+          $ref: '#/components/responses/UserExportError'
+          description: SERVICE_UNAVAILABLE (retryable) when a database read fails
   /exports/{id}:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     get:
@@ -83,6 +86,9 @@ paths:
         '401': { $ref: '#/components/responses/UserExportError' }
         '403': { $ref: '#/components/responses/UserExportError' }
         '404': { $ref: '#/components/responses/UserExportError' }
+        '503':
+          $ref: '#/components/responses/UserExportError'
+          description: SERVICE_UNAVAILABLE (retryable) when a database read fails
   /exports/{id}/download:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     get:
@@ -107,6 +113,9 @@ paths:
         '404': { $ref: '#/components/responses/UserExportError' }
         '409': { $ref: '#/components/responses/UserExportError' }
         '410': { $ref: '#/components/responses/UserExportError' }
+        '503':
+          $ref: '#/components/responses/UserExportError'
+          description: SERVICE_UNAVAILABLE (retryable) when a database read fails
   /support/requests:
     post:
       tags: [Support]

@@ -12,6 +12,15 @@ import { CanonicalApiException } from '../auth/auth.service';
 
 const logger = new Logger('ExportsExceptionFilter');
 
+/** A payload passes through only with string code, string message and boolean retryable. */
+function isCanonicalPayload(payload: unknown): payload is { error: Record<string, unknown> } {
+  if (!payload || typeof payload !== 'object') return false;
+  const error = (payload as { error?: unknown }).error;
+  if (!error || typeof error !== 'object') return false;
+  const { code, message, retryable } = error as Record<string, unknown>;
+  return typeof code === 'string' && typeof message === 'string' && typeof retryable === 'boolean';
+}
+
 /**
  * Canonical error envelope for /exports (FEAT-COM-05). Unlike CanonicalExceptionFilter it catches
  * every exception, guard rejections included, and adds meta.correlation_id matching the response
@@ -44,12 +53,8 @@ export class ExportsExceptionFilter implements ExceptionFilter {
         meta,
       });
     }
-    const payload = exception.getResponse() as { error?: unknown } | string;
-    const canonical =
-      typeof payload === 'object' &&
-      payload?.error !== null &&
-      typeof payload?.error === 'object' &&
-      'code' in payload.error;
+    const payload = exception.getResponse();
+    const canonical = isCanonicalPayload(payload);
     const body = canonical
       ? payload
       : { error: { code: 'HTTP_ERROR', message: exception.message, retryable: false } };

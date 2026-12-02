@@ -2,9 +2,15 @@ import { ExportFormat, ExportResource } from '@shipde/contracts';
 import { RoleEnum } from '@prisma/client';
 import { CanonicalFieldError } from '../auth/auth.service';
 
-import type { CreateExportJobRequest } from '@shipde/contracts';
+/** The validated POST /exports body; filters keys are already checked against the resource. */
+export interface CreateExportJobDto {
+  resource: ExportResource;
+  format: ExportFormat;
+  filters?: Record<string, unknown>;
+  sync?: true;
+}
 
-export type CreateExportJobDto = CreateExportJobRequest;
+const BODY_FIELDS = new Set(['resource', 'format', 'filters', 'sync']);
 
 const FILTERS: Record<string, Set<string>> = {
   [ExportResource.USERS]: new Set(['status', 'role', 'clamp']),
@@ -36,6 +42,17 @@ export function validateCreateExportJobDto(body: unknown): {
   }
 
   const raw = body as Record<string, unknown>;
+
+  // 0. unknown top-level fields: a misplaced filter must not silently broaden the export.
+  for (const key of Object.keys(raw)) {
+    if (!BODY_FIELDS.has(key)) {
+      errors.push({
+        field: key,
+        code: 'UNSUPPORTED_FIELD',
+        message: `Trường '${key}' không được hỗ trợ trong yêu cầu xuất dữ liệu`,
+      });
+    }
+  }
 
   // 1. resource
   if (raw.resource === undefined || raw.resource === null || raw.resource === '') {

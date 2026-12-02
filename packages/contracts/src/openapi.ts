@@ -3704,6 +3704,8 @@ export interface operations {
       /** @description IDEMPOTENCY_CONFLICT when the key belongs to a different request */
       409: components['responses']['UserExportError'];
       410: components['responses']['UserExportError'];
+      /** @description SERVICE_UNAVAILABLE (retryable) when a database read fails */
+      503: components['responses']['UserExportError'];
     };
   };
   getUserCsvExport: {
@@ -3730,6 +3732,8 @@ export interface operations {
       401: components['responses']['UserExportError'];
       403: components['responses']['UserExportError'];
       404: components['responses']['UserExportError'];
+      /** @description SERVICE_UNAVAILABLE (retryable) when a database read fails */
+      503: components['responses']['UserExportError'];
     };
   };
   downloadUserCsvExport: {
@@ -3762,6 +3766,8 @@ export interface operations {
       404: components['responses']['UserExportError'];
       409: components['responses']['UserExportError'];
       410: components['responses']['UserExportError'];
+      /** @description SERVICE_UNAVAILABLE (retryable) when a database read fails */
+      503: components['responses']['UserExportError'];
     };
   };
   listSupportRequests: {

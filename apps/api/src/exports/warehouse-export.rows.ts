@@ -71,7 +71,7 @@ export async function readWarehouseRows(
   const maxRows = resolveExportMaxRows();
   // Scopes, both counts and the rows share one snapshot, so a concurrent status or scope change
   // cannot turn an in-scope warehouse into a SCOPE_FORBIDDEN row.
-  const { scopes, total, inScope, found } = await prisma.$transaction(
+  const { scopes, total, inScope, found, truncationNote } = await prisma.$transaction(
     async (tx) => {
       // Live scopes from the database, read inside the session merchant.
       const scopes = await new WarehousesService(tx as PrismaService).getActorWarehouseScopes({
@@ -81,7 +81,9 @@ export async function readWarehouseRows(
       const total = await tx.warehouse.count({
         where: warehouseScopeWhere(merchantId, ['*'], status),
       });
-      if (!scopes.length) return { scopes, total, inScope: 0, found: [] };
+      // Reject an over-limit request before any warehouse row is loaded.
+      const truncationNote = rowLimitNote(total, maxRows, dto);
+      if (!scopes.length) return { scopes, total, inScope: 0, found: [], truncationNote };
       const scopedWhere = warehouseScopeWhere(merchantId, scopes, status);
       const inScope = await tx.warehouse.count({ where: scopedWhere });
       const found = await tx.warehouse.findMany({
@@ -90,11 +92,10 @@ export async function readWarehouseRows(
         take: maxRows,
         orderBy: [{ created_at: 'asc' }, { id: 'asc' }],
       });
-      return { scopes, total, inScope, found };
+      return { scopes, total, inScope, found, truncationNote };
     },
     { isolationLevel: 'RepeatableRead' }
   );
-  const truncationNote = rowLimitNote(total, maxRows, dto);
   const access = new WarehousesService(prisma);
   const permitted = found.filter((w) => access.hasWarehouseAccess(scopes, w));
 

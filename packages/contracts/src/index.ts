@@ -380,7 +380,7 @@ export interface QueueSmokePayload {
 }
 
 // --- Session Management Contracts (FEAT-AUTH-06) ---
-import { components } from './openapi';
+import { components, operations } from './openapi';
 
 export const SessionStatus = {
   ACTIVE: 'ACTIVE',
@@ -962,12 +962,10 @@ export interface ExportJobItem {
   completed_at?: string;
 }
 
-export interface CreateExportJobRequest {
-  resource: ExportResource;
-  format: ExportFormat;
-  filters?: Record<string, unknown>;
-  sync?: true;
-}
+/** The POST /exports body, generated from OpenAPI: a warehouse request accepts no role filter. */
+export type CreateExportJobRequest = NonNullable<
+  operations['createUserCsvExport']['requestBody']
+>['content']['application/json'];
 
 export interface CreateExportJobResponse {
   data: ExportJobItem;
