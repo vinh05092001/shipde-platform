@@ -1,0 +1,3 @@
+# FEAT-SUP-01 Support ticket replies
+tsx --tsconfig tsconfig.json --test src/support/support.reply.unit.spec.ts
+tsx --tsconfig tsconfig.json --test --test-concurrency=1 src/support/support.reply.supertest.spec.ts

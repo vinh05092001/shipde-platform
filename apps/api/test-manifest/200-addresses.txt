@@ -1,0 +1,3 @@
+# Addresses
+tsx --tsconfig tsconfig.json --test src/addresses/normalize.unit.spec.ts
+tsx --tsconfig tsconfig.json --test src/addresses/addresses.supertest.spec.ts

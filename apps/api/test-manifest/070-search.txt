@@ -1,0 +1,3 @@
+# Search
+tsx --tsconfig tsconfig.json --test src/search/search.unit.spec.ts
+tsx --tsconfig tsconfig.json src/search/search.supertest.spec.ts

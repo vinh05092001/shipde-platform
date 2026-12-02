@@ -159,6 +159,7 @@ model Merchant {
   statements        CarrierStatement[]
   discrepancies     Discrepancy[]
   claims            Claim[]
+  claim_policy_versions ClaimPolicyVersion[]
   audit_logs        AuditLog[]
   device_sessions   DeviceSession[]
   mfa_factors       MfaFactor[]
@@ -811,10 +812,19 @@ model CarrierTestRequest {
   status      String   @default("PENDING") @db.VarChar(16)
   created_at  DateTime @default(now()) @db.Timestamptz
 
+  // FEAT-CAR-04: recorded probe outcome only; never the credential or the provider body.
+  operation      String    @default("CONNECT") @db.VarChar(16)
+  checked_at     DateTime? @db.Timestamptz
+  latency_ms     Int?
+  error_code     String?   @db.VarChar(48)
+  capabilities   String[]  @default([]) @db.VarChar(32)
+  account_status String?   @db.VarChar(16)
+
   credential CarrierCredentialVersion @relation(fields: [merchant_id, account_id, version], references: [merchant_id, account_id, version], onDelete: Cascade)
 
   @@unique([merchant_id, key_hash])
   @@index([status, created_at])
+  @@index([merchant_id, account_id, operation, created_at], map: "carrier_test_requests_account_operation_idx")
   @@map("carrier_test_requests")
 }
 
@@ -1164,6 +1174,30 @@ model Claim {
 
   @@index([merchant_id, status, deadline_at])
   @@map("claims")
+}
+
+// FEAT-CLP-01: versioned, sourced claim policy per carrier and claim category (BR-CLM-01).
+// A1 stores DRAFT versions only; review, approval and effective selection follow in later slices.
+model ClaimPolicyVersion {
+  id                    String          @id @default(uuid()) @db.Uuid
+  merchant_id           String          @db.Uuid
+  carrier_code          CarrierCodeEnum
+  claim_category        String          @db.VarChar(16)
+  version               Int
+  status                String          @default("DRAFT") @db.VarChar(16)
+  trigger_event         String          @db.VarChar(32)
+  deadline_days         Int
+  evidence_requirements String[]        @db.VarChar(32)
+  source_reference      String          @db.VarChar(512)
+  effective_from        DateTime        @db.Date
+  effective_to          DateTime?       @db.Date
+  created_by            String          @db.Uuid
+  created_at            DateTime        @default(now()) @db.Timestamptz
+
+  merchant              Merchant        @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+
+  @@unique([merchant_id, carrier_code, claim_category, version])
+  @@map("claim_policy_versions")
 }
 
 // ----------------------------------------------------------------------------
