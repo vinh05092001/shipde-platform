@@ -104,8 +104,12 @@ export class LiveQuotesService {
     const left = this.remaining(receivedAt);
     if (left < 2) {
       // Too little for a 1 ms connection wait plus a 1 ms transaction: no database work starts, and
-      // the 503 is sent once the budget is actually spent.
-      await new Promise((resolve) => setTimeout(resolve, left));
+      // the 503 is sent once the budget is actually spent. Timers run on a monotonic clock and can
+      // fire before Date.now() advances, so wait again until the deadline is really reached.
+      const deadline = receivedAt + this.limits.budgetMs;
+      for (let wait = left; wait > 0; wait = deadline - Date.now()) {
+        await new Promise((resolve) => setTimeout(resolve, wait));
+      }
       throw budgetSpent();
     }
     const { maxWait, timeout } = txBudget(left);
