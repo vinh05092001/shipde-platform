@@ -1266,6 +1266,12 @@ export type ClaimPolicyListResponse = components['schemas']['ClaimPolicyListResp
 export type ExceptionWorkItem = components['schemas']['ExceptionWorkItem'];
 export type ExceptionWorkboxResponse = components['schemas']['ExceptionWorkboxResponse'];
 
+// FEAT-ADR-02: carrier address mapping resolution.
+export type CarrierAddressLevelMapping = components['schemas']['CarrierAddressLevelMapping'];
+export type CarrierAddressResolution = components['schemas']['CarrierAddressResolution'];
+export type CarrierAddressResolutionResponse =
+  components['schemas']['CarrierAddressResolutionResponse'];
+
 // --- Notification Center Contracts (FEAT-COM-09) ---
 /**
  * FEAT-COM-09 — Notification Center, 14 Event Contracts & Recovery DTOs (D1–D6)
