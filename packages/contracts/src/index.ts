@@ -1153,6 +1153,13 @@ export type BranchErrorCode = (typeof BranchErrorCode)[keyof typeof BranchErrorC
 
 export type SourceOrderInput = components['schemas']['SourceOrderInput'];
 export type SourceOrder = components['schemas']['SourceOrder'];
+export type ShipmentDraft = components['schemas']['ShipmentDraft'];
+export type ShipmentDraftEnvelope = components['schemas']['ShipmentDraftEnvelope'];
+export type ShipmentDraftCreateInput = components['schemas']['ShipmentDraftCreateInput'];
+export type ShipmentDraftUpdateInput = components['schemas']['ShipmentDraftUpdateInput'];
+export type ShipmentDraftExistsError = components['schemas']['ShipmentDraftExistsError'];
+export type ShipmentDraftVersionConflictError =
+  components['schemas']['ShipmentDraftVersionConflictError'];
 export type OrderIngestionInput = components['schemas']['OrderIngestionInput'];
 export type OrderIngestionResult = components['schemas']['OrderIngestionResult'];
 export type OrderIngestionRow = components['schemas']['OrderIngestionRow'];
