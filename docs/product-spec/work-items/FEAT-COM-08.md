@@ -1,0 +1,152 @@
+# FEAT-COM-08 — Recover unsent form input after a session expires
+
+## Control
+
+| Field | Value |
+|---|---|
+| Work Item ID | `FEAT-COM-08` |
+| Feature ID | `FEAT-COM-08` |
+| Status | `IN_PROGRESS` |
+| Delivery order | 27, S01, Shared platform |
+| Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). A1 also uses merged `FEAT-AUTH-06` sessions, `FEAT-RBAC-01` grants and the `FEAT-SUP-01` support request capability. |
+| Assigned author | `CLAUDE` |
+| Difficulty | `L3` |
+| Reuse Decision | `IN_REPO` |
+| Risk | MEDIUM. Drafts hold free text that can include recipient addresses or phone numbers. A leak across users or shops, or an overwrite from another tab, loses or exposes input. |
+| Allowed paths | `apps/api/src/drafts/**`, `apps/api/src/app.module.ts`, `apps/api/src/main.ts` (draft body parser registration), `apps/api/package.json`, `prisma/schema.prisma`, `prisma/migrations/20261202160000_feat_com_08_form_drafts/**`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and its traceability row. |
+| Reviewer | Codex, fresh cross-family review of the exact implementation head |
+| Branch | `feat/feat-com-08-a1` |
+| Pull Request | Pending. Proposed title `[FEAT-COM-08] Recover a support request draft after the session expires`. |
+
+## Business outcome
+
+A shop user who is typing into a form when the session times out or expires does not lose that input. After signing in again, the same user in the same shop gets the last saved input back and can continue or discard it. Nobody else can read it, and it disappears after a bounded time. [Shared platform catalog](../docs/01-product/MASTER-FEATURE-CATALOG.md#2-shared-platform) · [Shared screen contract](../docs/03-ux/SCREEN-SPECIFICATIONS.md#shared-screen-contract)
+
+## Source references
+
+| Authority | Applies here |
+|---|---|
+| [Feature catalog](../docs/01-product/MASTER-FEATURE-CATALOG.md#2-shared-platform) | FEAT-COM-08: preserve user input after timeout/session expiry. |
+| [Shared screen contract](../docs/03-ux/SCREEN-SPECIFICATIONS.md#shared-screen-contract) and [global interaction capabilities](../docs/03-ux/INFORMATION-ARCHITECTURE.md#global-interaction-capabilities) | Every form has a dirty-form warning and draft recovery. Drafts are kept across recoverable failures. |
+| [Frontend state rules](../docs/06-architecture/FRONTEND-ARCHITECTURE.md#state-rules) | Draft form state is local or persisted explicitly. |
+| [API conventions](../docs/05-api-integrations/INTERNAL-API.md#api-conventions), [error envelope](../docs/05-api-integrations/INTERNAL-API.md#error-envelope) and [error classes](../docs/05-api-integrations/ERROR-IDEMPOTENCY-RETRY.md#canonical-error-classes) | Session-derived tenant, canonical errors with `meta.correlation_id`, `CONFLICT` for a version mismatch. |
+| [Data classification](../docs/04-data/DATA-DICTIONARY.md#data-classification), [privacy](../docs/06-architecture/SECURITY-NFR-OBSERVABILITY.md#privacy) and [retention](../docs/04-data/DATA-LIFECYCLE-IMPORTS.md#retention) | Recipient contact and address are Restricted. Collect only what is needed. Retention is configured and deletion is audited. |
+| [RBAC enforcement](../docs/02-business/RBAC-APPROVAL-MATRIX.md#enforcement) | Server-side capability checks on every request. |
+
+## Preconditions and dependencies
+
+Sessions expire server-side (`device_sessions.expires_at`, enforced by `SessionGuard`). `RbacService` resolves live grants. `support:request_create` exists and is granted to OWNER and OPS_CSKH. No source names a draft entity, a draft TTL or the first form, so D1 to D4 below settle them.
+
+## Decisions and clarification markers
+
+Decided by Claude on 2026-12-02 under the Operator's standing authorization. The Operator may override; a change revises the matrix before the next slice.
+
+1. **D1 — Server-side drafts.** Browser-only storage cannot survive a different device, cleared storage or a shared terminal where the next user must not see the input. A1 stores the draft server-side, keyed by shop, user and form. The B slice may also keep a local copy for offline typing, but recovery after sign-in reads the server.
+2. **D2 — Closed form registry.** A draft is accepted only for a listed form, with that form's field names and lengths, and only from a user holding the capability that submits the form. Unknown forms and fields are rejected, not dropped. This keeps arbitrary JSON and secrets out of storage. A1 lists one form, `support_request` (`support:request_create`), because its free-text description is the costliest input to retype. Other forms are added per slice.
+3. **D3 — Lifetime.** A draft lives 7 days from its latest save, then reads as absent. A1 uses a code constant. Moving the period to configuration and purging expired rows is Slice A2, which closes the retention rule. The owner's user or shop deletion cascades.
+4. **D4 — Version check.** Each save must send the version it last read, or `null` for a new draft; omitting it is a 400. A mismatch is `409 CONFLICT` with `current_version`, so a second tab cannot silently overwrite the first. The save locks the actor row through `RbacService.lockAndAuthorizeActor`, which serializes one user's saves. Versions never repeat for a user and form: discard clears the fields and ends the draft at the epoch (not at the instance's clock, so an instance whose clock runs behind still treats it as ended) but keeps its row as a tombstone, and a new draft after discard or expiry continues from the last version. A save based on any earlier read therefore conflicts. Rejected alternative: deleting the row and restarting at 1, which let a stale tab overwrite a replacement draft. The A2 purge must keep this property (clear expired fields, keep the version).
+5. **D5 — Audit.** Autosave can fire every few seconds, so each save is not audited. Starting a draft and discarding it are audited with form key, version (the started or discarded one) and correlation ID only. Field values never enter the audit log, errors or logs.
+6. **D6 — Error envelope.** Draft routes read every request body with their own parser, registered before the global JSON and urlencoded parsers, so a `null` body reaches validation as 400 `VALIDATION_ERROR` on `body`. Like the global parser it decodes `gzip`, `deflate` and `br` and applies the 64 KiB limit to the decoded body. Only `application/json` with at most a `charset=utf-8` parameter counts as JSON. An empty save body, another media type, an unknown or corrupt encoding (even with an empty body), unparsable input or invalid UTF-8 (never replaced with U+FFFD), or a read or discard that carries a body or a non-identity `Content-Encoding` gets 400 and an over-64 KiB decoded body 413, all in the canonical envelope (no 415 code exists in the catalogue). `Content-Length` is checked early against 64 KiB only for identity encoding; compressed input is capped at 128 KiB on the wire. The controller filter turns any non-HTTP failure into 500 `INTERNAL_ERROR` without detail. Every error carries `meta.correlation_id`.
+
+## Author boundary and scope
+
+In scope for A1: `GET`, `PUT` and `DELETE /api/v1/drafts/{form_key}`, the `form_drafts` table, OpenAPI and generated contract types, and tests for AC-01 to AC-08. Out of scope: web autosave and recovery prompt (B), further forms, configurable lifetime and purge (A2), drafts for shipment or order commands that have their own `DRAFT` domain state (FEAT-SHP-01), and any submit behaviour.
+
+## Business rules and edge cases
+
+- Identity and shop come from the live session only. A different user, or the same ID under another shop, gets the same 404 as a missing draft.
+- Read and discard need the form capability as well as save, so revoked access cannot recover stale input.
+- An expired or discarded row (ended at the epoch) is treated as absent for read and version checks. A new save with `null` continues at the next version (D4).
+- Discard is idempotent: 204 whether or not a draft existed. It clears the stored fields at once.
+- An empty field set is a valid draft. Submit rules (minimum lengths, linked records) are not applied to drafts.
+
+## API, event and data impact
+
+`form_drafts (merchant_id, user_id, form_key)` primary key, `fields` JSONB, `version`, `expires_at`, timestamps, foreign keys cascading from merchant and user, index on `expires_at` for the A2 purge. The response is `{ data: { form_key, version, fields, saved_at, expires_at }, meta: { correlation_id } }`. No event, worker or outbox.
+
+## Acceptance matrix
+
+| AC/Test ID | Scenario | Expected result | Evidence required |
+|---|---|---|---|
+| AC-COM-08-01 | A1. A user saves a support request draft twice, the session expires, the user signs in again and reads it. | The expired session gets 401. The new session gets the same fields at version 2 with about 7 days left. | integration, HTTP + PostgreSQL |
+| AC-COM-08-02 | A1. A save without a token, and a save or discard with a revoked session. | Each gets 401 with `meta.correlation_id`. The stored draft is unchanged. | integration, HTTP + PostgreSQL |
+| AC-COM-08-03 | A1. A colleague in the same shop and a user of another shop read the owner's draft, then save or discard their own. | Both reads get 404 without draft text. Their own writes leave the owner's draft unchanged. | integration, HTTP + PostgreSQL |
+| AC-COM-08-04 | A1. A user whose role lacks `support:request_create` saves, reads and discards. | Each gets 403 FORBIDDEN_PERMISSION_REQUIRED. No draft row exists. | integration, HTTP + PostgreSQL |
+| AC-COM-08-05 | A1. Unknown form, unknown, empty-named or nested field, over-long text, missing or bad version, or a `null`, malformed or non-object body; an over-64 KiB form-encoded body; a gzip-compressed valid save. | 400 VALIDATION_ERROR naming the field, with `meta.correlation_id` over HTTP; the oversized body gets 413 in the same envelope. Valid partial input is accepted, compressed or not. | unit, validation; integration, HTTP |
+| AC-COM-08-06 | A1. Two tabs save the same draft from different versions, including after one tab discards and starts a new draft. | Each stale save gets 409 CONFLICT with `current_version`. The new draft takes the next version. Stored fields are the last accepted save. | integration, HTTP + PostgreSQL |
+| AC-COM-08-07 | A1. A draft passes its expiry, then is read and saved. | Read gets 404. The old version gets 409. A save with null version starts a new draft at the next version. | integration, HTTP + PostgreSQL |
+| AC-COM-08-08 | A1. The user discards a draft twice. | Both get 204, a read gets 404 and the stored fields are empty, ended at the epoch. Audit has one start (version 1) and one discard (version 2) row without field values. | integration, HTTP + PostgreSQL |
+| AC-COM-08-09 | B. The session expires while the support form has unsaved text, and the user signs in again. | The form offers to restore the last saved text in Vietnamese, and restore or discard works by keyboard. | e2e, browser + live API |
+| AC-COM-08-10 | B. The support request is submitted successfully, or the save gets 409. | Submit discards the draft. A conflict shows the newer draft and lets the user choose. | integration, component states |
+| AC-COM-08-11 | A2. Configured lifetime elapses for many drafts. | A purge clears only expired drafts, keeps their version and records the outcome. | integration, job + PostgreSQL |
+
+## UI states
+
+B only. Autosave after typing pauses and before navigation. On 401 keep the local copy and send it after sign-in. Show "Khôi phục bản nháp" with saved time, restore and discard. Show a conflict prompt on 409. Never claim the draft is saved before a 200.
+
+## Slice plan and task breakdown
+
+| Slice | Deliverable and evidence |
+|---|---|
+| A1 — this branch | Draft API for `support_request`, table, contract and AC-01 to AC-08. About 410 hand-written production lines including OpenAPI and schema. |
+| B — Connected support form | Autosave and recovery on the support request form. AC-09 and AC-10 with browser evidence. |
+| A2 — Lifetime and purge | Configured lifetime, scheduled purge with an audited outcome, AC-11. |
+| Later forms | Each further form adds a registry entry with its capability and field limits, plus its own AC rows. |
+
+- [x] T01 — Record D1 to D5 and the matrix.
+- [x] T02 — Write the A1 unit and Supertest specs.
+- [x] T03 — Implement A1 and run the unit spec, typecheck and lint.
+- [ ] T04 — Run the Supertests against an isolated database in the controller gate.
+
+## Constitution check
+
+- [x] Every read and write is keyed by the session's shop and user server-side.
+- [x] Draft text stays out of audit rows, errors and logs.
+- [x] No money, carrier or external side effect.
+- [ ] Supertest GREEN recorded by the isolated gate.
+
+## WHERE (key files)
+
+- `apps/api/src/drafts/drafts.forms.ts:10` — form registry. `:39` closed save validation.
+- `apps/api/src/drafts/drafts.service.ts:58` — capability check under the actor lock. `:83` versioned save with continuing versions. `:123` epoch tombstone discard. `:136` value-free audit.
+- `apps/api/src/drafts/drafts.controller.ts:30` — guarded routes. `drafts-exception.filter.ts` — catch-all canonical filter. `drafts-body-parser.ts` — draft body reader (any content type, decoded) registered in `apps/api/src/main.ts`.
+- `prisma/schema.prisma:342` and `prisma/migrations/20261202160000_feat_com_08_form_drafts/migration.sql` — table.
+- `docs/product-spec/contracts/openapi.yaml:111` — paths and schemas.
+
+## Verify & RED
+
+AC-COM-08-05. RED: with unknown fields skipped instead of rejected, the spec failed with `Missing expected exception`. GREEN: 1 pass, 0 fail. Review round 1 added the empty-named key and missing `version` cases, which failed the same way before `draftSave` rejected them.
+
+```sh
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/drafts/drafts.forms.unit.spec.ts
+```
+
+The Supertests (AC-01 to 04 and 06 to 08) need an injected test `DATABASE_URL` with this migration applied. The writer type-checked them but did not run them.
+
+```sh
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/drafts/drafts.supertest.spec.ts
+```
+
+## Verification commands
+
+```sh
+python docs/product-spec/scripts/validate_docs.py
+pnpm test:specs
+pnpm contract:check
+pnpm format:check
+pnpm lint
+pnpm typecheck
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/drafts/drafts.forms.unit.spec.ts
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/drafts/drafts.supertest.spec.ts
+git diff --check
+```
+
+## Author checklist, review record and receipt
+
+- [ ] Attach Supertest results from the isolated gate and the `pnpm ai:check` summary.
+- [ ] Codex records an exact-head verdict. This document carries no approval.
+- [ ] Record READY-to-merge time, repair rounds and cleanup in the PR receipt.
+
+## Residual limitations
+
+A1 supports one form and has no UI, so a user does not yet see recovery. The lifetime is a code constant and expired rows remain until A2 purges them, although they are never returned. Discarded rows remain as empty tombstones, one per user and form, to keep versions unique.
