@@ -5,7 +5,9 @@ import {
   Headers,
   HttpCode,
   Inject,
+  Param,
   Post,
+  Put,
   Query,
   Req,
   UseFilters,
@@ -23,6 +25,8 @@ import { CONNECT_PERMISSION } from './carrier-account-scope';
 import { CarrierAccountsExceptionFilter } from './carrier-accounts-exception.filter';
 import { CarrierAccountsService } from './carrier-accounts.service';
 
+import { CarrierProfileService, GRANT_PROFILE } from './carrier-profile.service';
+
 type ShopRequest = Request & {
   correlationId?: string;
   actorContext?: ActorContext;
@@ -38,6 +42,7 @@ type ShopRequest = Request & {
 export class CarrierAccountsController {
   constructor(
     @Inject(CarrierAccountsService) private readonly accounts: CarrierAccountsService,
+    @Inject(CarrierProfileService) private readonly profiles: CarrierProfileService,
     @Inject(RbacService) private readonly rbac: RbacService
   ) {}
 
@@ -62,6 +67,15 @@ export class CarrierAccountsController {
     const paging = pageInput(page, pageSize);
     const data = await this.accounts.list(await this.actor(req), paging);
     return { data, meta: { correlation_id, ...paging } };
+  }
+
+  @Put(':id/permission-profile')
+  @UseGuards(PermissionsGuard)
+  @RequirePermissions(GRANT_PROFILE)
+  async setProfile(@Param('id') id: string, @Body() body: unknown, @Req() req: ShopRequest) {
+    const correlation_id = req.correlationId || normalizeCorrelationId();
+    const data = await this.profiles.set(await this.actor(req), id, body, correlation_id);
+    return { data, meta: { correlation_id } };
   }
 
   // The connect permission is checked live under the tenant lock so denials are audited.
