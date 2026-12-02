@@ -56,7 +56,9 @@ export async function orderAccess(
 ): Promise<Access> {
   const origin = await orderOrigin(tx, merchant_id, order);
   if (!orderInScope(scopes, origin)) return 'none';
-  if (origin.warehouse_id === null) return 'read';
+  // No sender warehouse: none stored (null) or a stored one no shop row resolves to (''). Either way
+  // an Owner's wildcard grant must not turn it into a write (D7).
+  if (!origin.warehouse_id) return 'read';
   return orderInScope({ ...scopes, tenantWide: false }, origin) ? 'write' : 'read';
 }
 

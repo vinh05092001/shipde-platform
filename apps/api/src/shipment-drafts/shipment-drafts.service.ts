@@ -69,40 +69,24 @@ export class ShipmentDraftsService {
       create_request_hash,
     };
     for (let attempt = 1; ; attempt++) {
-      const earlier = await this.replay(keyed, actor, cid);
-      if (earlier) return earlier;
-      let id: string;
       try {
-        id = await this.insert(actor, input, keyed, cid);
+        return { data: await this.insert(actor, input, keyed, cid), meta: { correlation_id: cid } };
       } catch (error) {
-        // A concurrent create with this key or for this order committed first: look again once.
+        // A concurrent create with this key or for this order committed after this snapshot began:
+        // run once more, so the new snapshot sees it and replays or reports it.
         if (!isUniqueViolation(error)) throw error;
         if (attempt >= 2)
           conflict('SHIPMENT_DRAFT_EXISTS', 'Đơn hàng đã có bản nháp vận đơn', 'RELOAD_DRAFT');
-        continue;
       }
-      return this.detail(actor, id, cid);
     }
   }
 
-  private async replay(keyed: Keyed, actor: ActorContext, cid: string) {
-    const prior = await this.db.shipmentDraft.findFirst({
-      where: {
-        merchant_id: keyed.merchant_id,
-        create_idempotency_key: keyed.create_idempotency_key,
-      },
-      select: { id: true, create_request_hash: true },
-    });
-    if (!prior) return null;
-    if (prior.create_request_hash !== keyed.create_request_hash)
-      conflict(
-        'IDEMPOTENCY_CONFLICT',
-        'Khóa đã được dùng cho một bản nháp khác',
-        'USE_NEW_IDEMPOTENCY_KEY'
-      );
-    return this.detail(actor, prior.id, cid);
-  }
-
+  /**
+   * One snapshot decides the whole create: permission, write scope on the order, then the key, then
+   * the open draft. A replay is authorised exactly like a first create, and the key is looked up in
+   * the same snapshot as the open draft, so a concurrent identical create is either seen by key
+   * (replayed) or not seen at all (its commit surfaces as a unique violation and the caller retries).
+   */
   private insert(actor: ActorContext, input: CreateInput, keyed: Keyed, cid: string) {
     const { merchant_id } = keyed;
     return inScopeSnapshot(this.db, async (tx: Tx) => {
@@ -115,6 +99,18 @@ export class ShipmentDraftsService {
       const access = order ? await orderAccess(tx, merchant_id, scopes, order) : 'none';
       if (!order || access === 'none') notFound();
       if (access !== 'write') scopeForbidden();
+      const prior = await tx.shipmentDraft.findFirst({
+        where: { merchant_id, create_idempotency_key: keyed.create_idempotency_key },
+        select: { id: true, create_request_hash: true },
+      });
+      if (prior && prior.create_request_hash !== keyed.create_request_hash)
+        conflict(
+          'IDEMPOTENCY_CONFLICT',
+          'Khóa đã được dùng cho một bản nháp khác',
+          'USE_NEW_IDEMPOTENCY_KEY'
+        );
+      // The hash covers source_order_id, so a replayed draft belongs to the order just authorised.
+      if (prior) return this.view(tx, merchant_id, prior.id);
       const open = await tx.shipmentDraft.findFirst({
         where: { merchant_id, order_id: order.id, status: 'DRAFT' },
         select: { id: true },
@@ -143,8 +139,14 @@ export class ShipmentDraftsService {
         version: 1,
         overridden_fields: Object.keys(input.overrides),
       });
-      return draft.id;
+      return this.view(tx, merchant_id, draft.id);
     });
+  }
+
+  private async view(tx: Tx, merchant_id: string, id: string) {
+    const draft = await this.findDraft(tx, merchant_id, id);
+    if (!draft) throw new Error('shipment draft missing');
+    return draftView(draft, await this.currentVersion(tx, draft));
   }
 
   /** Reads one draft with its current version. Foreign, missing and out-of-scope ids are one 404. */
@@ -200,8 +202,7 @@ export class ShipmentDraftsService {
         version,
         changed_fields: changedFields(before, after),
       });
-      const saved = await this.findDraft(tx, merchant_id, draft.id);
-      return draftView(saved!, await this.currentVersion(tx, saved!));
+      return this.view(tx, merchant_id, draft.id);
     });
     return { data: view, meta: { correlation_id: cid } };
   }
