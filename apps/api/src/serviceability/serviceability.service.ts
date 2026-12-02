@@ -10,6 +10,7 @@ import { RbacService, isUserActiveStatus } from '../rbac/rbac.service';
 import { isSessionUsable } from '../session/session.service';
 import { ELIGIBILITY_RULES, RULES_VERSION, type EligibilityRules } from './eligibility-rules';
 import { fromProbe, inputHash, precheck, type Candidate } from './evaluate';
+import { loggableCorrelationId } from './serviceability-exception.filter';
 import type { ServiceabilityInput } from './serviceability-input';
 import {
   SERVICEABILITY_PROBE,
@@ -92,7 +93,7 @@ export class ServiceabilityService {
           level: 'error',
           service: 'api',
           message: 'serviceability load failed',
-          correlationId,
+          correlationId: loggableCorrelationId(correlationId),
           metadata: { error: kind },
         })
       );

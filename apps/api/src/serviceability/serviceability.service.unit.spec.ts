@@ -7,7 +7,7 @@ import type { PrismaService } from '../prisma/prisma.service';
 import type { RbacService } from '../rbac/rbac.service';
 import { SEED_ELIGIBILITY_RULES } from './eligibility-rules';
 import { parseServiceabilityInput } from './serviceability-input';
-import type { ProbeOutcome, ProbeRequest } from './serviceability-probe';
+import type { ProbeAnswer, ProbeOutcome, ProbeRequest } from './serviceability-probe';
 import { ServiceabilityService } from './serviceability.service';
 
 const actor = { userId: randomUUID(), merchantId: randomUUID(), sessionId: randomUUID() };
@@ -80,7 +80,10 @@ function harness(perms: string[], answer: (r: ProbeRequest) => Promise<ProbeOutc
     },
   };
   const probe = {
-    check: async (r: ProbeRequest) => (calls.push(`probe:${r.service.code}`), answer(r)),
+    check: async (r: ProbeRequest, reply: ProbeAnswer) => {
+      calls.push(`probe:${r.service.code}`);
+      reply(await answer(r));
+    },
   };
   const service = new ServiceabilityService(
     db as unknown as PrismaService,

@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { RoleEnum } from '@prisma/client';
 import request from 'supertest';
-import type { ProbeOutcome, ProbeRequest } from './serviceability-probe';
+import type { ProbeAnswer, ProbeOutcome, ProbeRequest } from './serviceability-probe';
 
 const route = '/api/v1/shipping-options/serviceability';
 const valid = {
@@ -70,9 +70,9 @@ test('FEAT-AVL-01 serviceability check over HTTP', async (t) => {
   const answers: Record<string, ProbeOutcome> = {};
   const asked: string[] = [];
   const probe = {
-    check: async (r: ProbeRequest): Promise<ProbeOutcome> => {
+    check: (r: ProbeRequest, reply: ProbeAnswer) => {
       asked.push(r.account.id);
-      return answers[r.service.code] ?? { kind: 'NOT_CONNECTED' };
+      reply(answers[r.service.code] ?? { kind: 'NOT_CONNECTED' });
     },
   };
   const db = new PrismaService({ datasourceUrl: url });

@@ -171,7 +171,7 @@ test('AC-AVL-01-05: only a carrier answer is AVAILABLE; a timeout is never UNSUP
     'CARRIER_CHECK_UNAVAILABLE',
   ]);
   const req = { ...candidate(), input: input() };
-  const hanging = { check: () => new Promise<ProbeOutcome>(() => undefined) };
+  const hanging = { check: () => new Promise<void>(() => undefined) };
   assert.deepEqual(await probeWithDeadline(hanging, req, 20), { kind: 'TIMEOUT' });
   const throwing = {
     check: () => {

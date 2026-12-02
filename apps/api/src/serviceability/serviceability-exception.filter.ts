@@ -1,6 +1,14 @@
 import { ArgumentsHost, Catch, ExceptionFilter, HttpException } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import type { Request, Response } from 'express';
 import { CORRELATION_ID_HEADER, formatStructuredLog, normalizeCorrelationId } from '@shipde/config';
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** A client-chosen correlation id is logged only when it is a UUID; else a fresh, unlinked one. */
+export function loggableCorrelationId(id: string): string {
+  return UUID.test(id) ? id : `withheld:${randomUUID()}`;
+}
 
 type FieldEntry = { field: string; code: string; message?: string };
 type Envelope = {
@@ -86,7 +94,7 @@ export class ServiceabilityExceptionFilter implements ExceptionFilter {
         level: 'error',
         service: 'api',
         message: 'serviceability request failed',
-        correlationId,
+        correlationId: loggableCorrelationId(correlationId),
         metadata: { error: kind },
       })
     );

@@ -16,9 +16,19 @@ export type ProbeOutcome =
   | { kind: 'AUTH_ERROR' }
   | { kind: 'NOT_CONNECTED' };
 
-/** The adapter seam (CARRIER-ADAPTER.md `checkServiceability`). */
+/** Delivers the carrier's answer; the time is taken inside this call (D5). */
+export type ProbeAnswer = (outcome: ProbeOutcome) => void;
+
+/**
+ * The adapter seam (CARRIER-ADAPTER.md `checkServiceability`). The adapter calls `answer`
+ * synchronously from the callback that receives the carrier's response, so the answer time is
+ * taken at that moment even if another adapter then blocks the event loop; a promise-based
+ * observer could only timestamp it in a later callback. Adapters must not block the event loop.
+ * A throw, a rejected promise, or a returned promise that settles without an answer is a provider
+ * error.
+ */
 export interface ServiceabilityProbe {
-  check(request: ProbeRequest): Promise<ProbeOutcome>;
+  check(request: ProbeRequest, answer: ProbeAnswer): void | Promise<void>;
 }
 
 export const SERVICEABILITY_PROBE = Symbol('SERVICEABILITY_PROBE');
@@ -31,8 +41,8 @@ export const PROBE_TIMEOUT_MS = 5_000;
  * AVAILABLE. FEAT-QTE-01 and the adapter slices bind a real probe to this token (D5).
  */
 export class UnconnectedProbe implements ServiceabilityProbe {
-  async check(): Promise<ProbeOutcome> {
-    return { kind: 'NOT_CONNECTED' };
+  check(_request: ProbeRequest, answer: ProbeAnswer): void {
+    answer({ kind: 'NOT_CONNECTED' });
   }
 }
 
@@ -50,10 +60,9 @@ export function frozenCopy<T>(value: T): T {
 
 /**
  * Runs one probe within the deadline. A throw or a late answer is never a rejection. Each probe
- * starts in its own macrotask, with its own deadline and timer, and its settle time is taken in a
- * callback on the adapter's own promise; so another probe's blocking work cannot turn a timely
- * answer into a timeout, and an overdue answer is a timeout even if it settles before the overdue
- * timer runs (D5).
+ * starts in its own macrotask with its own deadline and timer; the deadline is judged when the
+ * adapter calls `answer`, so an overdue answer is a timeout even if it comes before the timer
+ * runs, and another adapter blocking the event loop afterwards cannot make it late (D5).
  */
 export function probeWithDeadline(
   probe: ServiceabilityProbe,
@@ -63,18 +72,23 @@ export function probeWithDeadline(
   return new Promise<ProbeOutcome>((resolve) => {
     setImmediate(() => {
       const deadline = Date.now() + timeoutMs;
-      const timer = setTimeout(() => resolve({ kind: 'TIMEOUT' }), timeoutMs);
-      const settle = (outcome: ProbeOutcome) => {
+      let done = false;
+      const finish = (outcome: ProbeOutcome) => {
+        if (done) return;
+        done = true;
         clearTimeout(timer);
-        resolve(Date.now() > deadline ? { kind: 'TIMEOUT' } : outcome);
+        resolve(outcome);
       };
-      let pending: Promise<ProbeOutcome>;
+      const timer = setTimeout(() => finish({ kind: 'TIMEOUT' }), timeoutMs);
+      const answer: ProbeAnswer = (outcome) =>
+        finish(Date.now() > deadline ? { kind: 'TIMEOUT' } : outcome);
+      const failed = () => answer({ kind: 'PROVIDER_ERROR' });
       try {
-        pending = Promise.resolve(probe.check(frozenCopy(request)));
+        const pending = probe.check(frozenCopy(request), answer);
+        if (pending) Promise.resolve(pending).then(failed, failed);
       } catch {
-        return settle({ kind: 'PROVIDER_ERROR' });
+        failed();
       }
-      pending.then(settle, () => settle({ kind: 'PROVIDER_ERROR' }));
     });
   });
 }
