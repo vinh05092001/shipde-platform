@@ -28,6 +28,7 @@ import { SupportModule } from './support/support.module';
 import { CarrierCatalogModule } from './carrier-catalog/carrier-catalog.module';
 import { CarrierAccountsModule } from './carrier-accounts/carrier-accounts.module';
 import { NotificationsModule } from './notifications/notifications.module';
+import { RateContractsModule } from './rate-contracts/rate-contracts.module';
 
 @Module({
   imports: [
@@ -49,6 +50,7 @@ import { NotificationsModule } from './notifications/notifications.module';
     CarrierAccountsModule,
     NotificationsModule,
     SupportModule,
+    RateContractsModule,
   ],
   controllers: [HealthController],
   providers: [
