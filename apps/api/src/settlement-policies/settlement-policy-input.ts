@@ -82,10 +82,16 @@ export function policyInput(body: unknown) {
   const cutoff = b('batch_cutoff_time');
   if (typeof cutoff !== 'string' || !TIME.test(cutoff)) invalid('batch_cutoff_time');
   const rawSource = b('source_reference');
-  const source = typeof rawSource === 'string' ? rawSource.trim() : '';
-  // Length in code points, as the contract and the VARCHAR column count it.
-  if (!source || [...source].length > MAX_SOURCE_CODE_POINTS || /\p{Cc}/u.test(source))
+  // Length and characters are checked on the submitted value, in code points as the contract and
+  // the VARCHAR column count them; trimming only follows a value the contract already accepts.
+  if (
+    typeof rawSource !== 'string' ||
+    [...rawSource].length > MAX_SOURCE_CODE_POINTS ||
+    /\p{Cc}/u.test(rawSource)
+  )
     invalid('source_reference');
+  const source = rawSource.trim();
+  if (!source) invalid('source_reference');
   const from = date(b('effective_from'), 'effective_from');
   const rawTo = b('effective_to');
   const to = rawTo == null ? null : date(rawTo, 'effective_to');

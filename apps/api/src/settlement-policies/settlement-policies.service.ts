@@ -7,7 +7,13 @@ import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
 import { invalid, isUuid, type ListInput, type PolicyInput } from './settlement-policy-input';
-import { authorizePolicyActor, type PolicyScope } from './settlement-policy-scope';
+import {
+  authorizePolicyReader,
+  authorizePolicyWriter,
+  type PolicyScope,
+} from './settlement-policy-scope';
+
+type Authorize = typeof authorizePolicyReader;
 
 /** D5: viewing uses the contract-rate grant; authoring a draft uses the rate/policy author grant. */
 export const VIEW_PERMISSION = 'reconciliation:view_contract_rates';
@@ -50,17 +56,19 @@ export class SettlementPoliciesService {
   ) {}
 
   /**
-   * Runs `work` in one RepeatableRead snapshot after the permission and grant check (D5). A
-   * serialization failure is a retryable 503, never a half-authorized answer.
+   * Runs `work` in one RepeatableRead snapshot after the permission and grant check (D5): locking
+   * for the create, ordinary reads for list and get. A serialization failure is a retryable 503,
+   * never a half-authorized answer.
    */
   private async inScope<T>(
+    authorize: Authorize,
     actor: ActorContext,
     permission: string,
     work: (tx: Prisma.TransactionClient, scope: PolicyScope) => Promise<T>
   ): Promise<T> {
     try {
       return await this.db.$transaction(
-        async (tx) => work(tx, await authorizePolicyActor(tx, this.rbac, actor, permission)),
+        async (tx) => work(tx, await authorize(tx, this.rbac, actor, permission)),
         { isolationLevel: 'RepeatableRead' }
       );
     } catch (err) {
@@ -72,14 +80,14 @@ export class SettlementPoliciesService {
   }
 
   /**
-   * Appends the next version for the carrier account with its audit row. The account row is locked
-   * inside the caller's tenant and account grants (D2, D5). A version collision with a concurrent
+   * Appends the next version for the carrier account with its audit row. The account is checked
+   * against the caller's tenant and grants before its row is locked (D2, D5). A version collision with a concurrent
    * create is retried once in a fresh snapshot, then answered 409.
    */
   async create(actor: ActorContext, input: PolicyInput, correlationId: string) {
     for (let attempt = 1; ; attempt += 1) {
       try {
-        return await this.inScope(actor, AUTHOR_PERMISSION, (tx, scope) =>
+        return await this.inScope(authorizePolicyWriter, actor, AUTHOR_PERMISSION, (tx, scope) =>
           this.append(tx, scope, input, correlationId)
         );
       } catch (err) {
@@ -102,17 +110,20 @@ export class SettlementPoliciesService {
     correlationId: string
   ) {
     const { merchantId, userId } = scope;
-    const account = await tx.$queryRaw<{ id: string }[]>`
-      SELECT id FROM carrier_accounts
-      WHERE id = ${input.carrier_account_id}::uuid AND merchant_id = ${merchantId}::uuid
-      FOR NO KEY UPDATE`;
-    const granted =
-      account.length > 0 &&
-      (await tx.carrierAccount.count({
-        where: { AND: [{ id: input.carrier_account_id }, scope.accounts] },
-      })) > 0;
-    // D6: a foreign, missing or out-of-grant account gives the same answer.
+    // D6: a foreign, missing or out-of-grant account gives the same answer, decided by a plain
+    // read before any lock, so an id outside the grants never takes or waits on a row lock.
+    const granted = await tx.carrierAccount.findFirst({
+      where: { AND: [{ id: input.carrier_account_id }, scope.accounts] },
+      select: { id: true },
+    });
     if (!granted) invalid('carrier_account_id', 'NOT_FOUND');
+    // Serialises numbering. Under RepeatableRead a row changed since the grant read fails with a
+    // serialization error (503), so the grant decision still holds for the locked row.
+    const locked = await tx.$queryRaw<{ id: string }[]>`
+      SELECT id FROM carrier_accounts
+      WHERE id = ${granted.id}::uuid AND merchant_id = ${merchantId}::uuid
+      FOR NO KEY UPDATE`;
+    if (locked.length === 0) invalid('carrier_account_id', 'NOT_FOUND');
     const last = await tx.settlementPolicyVersion.findFirst({
       where: { merchant_id: merchantId, carrier_account_id: input.carrier_account_id },
       orderBy: { version: 'desc' },
@@ -158,7 +169,7 @@ export class SettlementPoliciesService {
 
   /** Only versions of carrier accounts inside the caller's grants are listed (D5). */
   async list(actor: ActorContext, q: ListInput) {
-    return this.inScope(actor, VIEW_PERMISSION, async (tx, scope) => {
+    return this.inScope(authorizePolicyReader, actor, VIEW_PERMISSION, async (tx, scope) => {
       const rows = await tx.settlementPolicyVersion.findMany({
         where: {
           merchant_id: scope.merchantId,
@@ -175,7 +186,7 @@ export class SettlementPoliciesService {
 
   /** A foreign, out-of-grant, missing or malformed id is the same 404. */
   async get(actor: ActorContext, id: string) {
-    const row = await this.inScope(actor, VIEW_PERMISSION, (tx, scope) =>
+    const row = await this.inScope(authorizePolicyReader, actor, VIEW_PERMISSION, (tx, scope) =>
       isUuid(id)
         ? tx.settlementPolicyVersion.findFirst({
             where: {

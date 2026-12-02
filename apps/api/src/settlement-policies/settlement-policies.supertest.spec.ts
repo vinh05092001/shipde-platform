@@ -61,7 +61,7 @@ async function session(merchant: string, role: RoleEnum, carrierAccounts: string
 }
 
 const server = () => app.getHttpServer();
-const post = (token: string, payload: unknown = body) =>
+const post = (token: string, payload: object = body) =>
   request(server())
     .post('/api/v1/policies/settlement')
     .set('Authorization', `Bearer ${token}`)
@@ -120,8 +120,8 @@ before(async () => {
     })),
   });
   owner = await session(shop, 'OWNER');
-  // D5: finance is granted the first carrier account only.
-  finance = await session(shop, 'FINANCE', [account]);
+  // D5: the accountant (view grant, no author grant) is granted the first carrier account only.
+  finance = await session(shop, 'ACCOUNTANT', [account]);
   warehouse = await session(shop, 'WAREHOUSE');
   otherOwner = await session(other, 'OWNER');
 });

@@ -69,8 +69,8 @@ function run(exception: unknown) {
       sent.status = code;
       return res;
     },
-    json(body: Record<string, unknown>) {
-      sent.body = body;
+    end(text: string) {
+      sent.body = JSON.parse(text) as Record<string, unknown>;
       return res;
     },
   };
