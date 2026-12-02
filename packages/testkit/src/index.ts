@@ -43,6 +43,7 @@ export function assertValidMonorepoPackage(pkgName: string, fromUrl?: string): b
 
 import type { LivenessResponse, ReadinessResponse } from '@shipde/contracts';
 import { WORKSPACE_ENV, type AppConfig } from '@shipde/config';
+import { describeDatabaseTarget } from './database.js';
 
 /**
  * Asserts that the given response conforms strictly to the LivenessResponse contract.
@@ -157,6 +158,32 @@ export function assertNoSecretValues(text: string, secretValues: string[]): void
   }
 }
 
+const LOOPBACK = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
+
+/**
+ * Reads a test service endpoint from the environment (TASK-AI-262), falling back to the shared
+ * local default. Only loopback hosts are accepted, so live test suites can never be pointed at a
+ * remote or shared database, Redis or object store by an exported variable.
+ */
+function loopbackEnv(
+  name: 'DATABASE_URL' | 'REDIS_HOST' | 'S3_ENDPOINT',
+  fallback: string
+): string {
+  const value = process.env[name];
+  if (!value) return fallback;
+  let host = value;
+  try {
+    host = name === 'REDIS_HOST' ? value : new URL(value).hostname;
+  } catch {
+    host = '';
+  }
+  if (!LOOPBACK.has(host.toLowerCase())) {
+    const target = name === 'DATABASE_URL' ? describeDatabaseTarget(value) : 'a non-loopback host';
+    throw new Error(`${name} for tests must point at a loopback service, got ${target}`);
+  }
+  return value;
+}
+
 /**
  * Generates a valid test configuration object with safe local defaults.
  */
@@ -165,13 +192,14 @@ export function createValidTestConfig(overrides: Partial<AppConfig> = {}): AppCo
     NODE_ENV: 'test',
     PORT: 3001,
     WORKER_HEALTH_PORT: 3002,
-    DATABASE_URL:
-      process.env.DATABASE_URL ||
-      'postgresql://postgres:postgres@localhost:5433/shipde_dev?schema=public',
-    REDIS_HOST: process.env.REDIS_HOST || 'localhost',
+    DATABASE_URL: loopbackEnv(
+      'DATABASE_URL',
+      'postgresql://postgres:postgres@localhost:5433/shipde_dev?schema=public'
+    ),
+    REDIS_HOST: loopbackEnv('REDIS_HOST', 'localhost'),
     REDIS_PORT: Number(process.env.REDIS_PORT || 6379),
     REDIS_PASSWORD: undefined,
-    S3_ENDPOINT: process.env.S3_ENDPOINT || 'http://localhost:9000',
+    S3_ENDPOINT: loopbackEnv('S3_ENDPOINT', 'http://localhost:9000'),
     S3_REGION: 'us-east-1',
     S3_ACCESS_KEY: 'minioadmin',
     S3_SECRET_KEY: 'minioadmin',

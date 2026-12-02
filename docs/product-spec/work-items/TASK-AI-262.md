@@ -14,7 +14,7 @@
 | Assigned author | Claude |
 | Reviewer | Codex, independent, exact head |
 | Branch | `feat/task-ai-262-env-test-endpoints` |
-| Allowed paths | `packages/testkit/src/index.ts`, `turbo.json`, this Work Item and its register row |
+| Allowed paths | `packages/testkit/src/index.ts`, `turbo.json`, the database warning in `apps/api/src/api.test.ts`, this Work Item and its register row |
 
 ## Outcome
 
@@ -30,6 +30,7 @@ tests at its own private services on unique ports instead of the shared dev stac
 | AC1 | With the four variables unset, `createValidTestConfig()` returns exactly the previous values. | Review of the diff; CI on this head |
 | AC2 | With the four variables set, the worker and API tests that make live connections use them and never touch 5433, 6379 or 9000. | Native gate runs on 92acd0f9: unpatched run fails the worker test after attempts to `::1:5433`; patched run passes `ai:check` with no connection to the shared ports (PR body) |
 | AC3 | `turbo.json` passes only these four variables through; no other env, cache or task change. | Review of the diff |
+| AC4 | An override must point at a loopback host (`localhost`, `127.0.0.1`, `::1`); any other host makes `createValidTestConfig()` throw with a masked target, so live suites (for example the worker's `dispatchPending`) can never be pointed at a remote or shared database by an exported variable. The API test's unreachable-database warning names only the masked `host:port/db`. | Review; native gate (loopback overrides) and CI (defaults) |
 
 ## WHERE (key files and lines)
 
