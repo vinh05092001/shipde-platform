@@ -7,21 +7,21 @@
 | Work Item ID | `FEAT-COM-05` |
 | Feature ID | `FEAT-COM-05` |
 | Status | `IN_PROGRESS` |
-| Assigned author | `CODEX` |
-| Reviewer | Claude, independent exact-head review. L4 requires human sign-off. |
+| Assigned author | `CLAUDE` (A2). A1 was authored by Codex and repaired by Claude. |
+| Reviewer | Codex, independent exact-head review of A2. L4 requires human sign-off. |
 | Difficulty | `L4` |
 | Reuse Decision | `IN_REPO` |
 | Delivery order | 24 |
 | Dependencies | `TASK-FOUND-04`, `FEAT-AUTH-01`, `FEAT-AUTH-06`, `FEAT-RBAC-01`, `FEAT-RBAC-02`, `FEAT-ORG-01`, `FEAT-WH-01` |
-| Branch | `feat/feat-com05-a1` |
-| Checkout | `.worktrees/com05-a1`, starting head `629d001a9bb2aa2453604d99b8e03682e2ae221f`, local `origin/main` `cfe58917bff7e5a5b0f6819499be2a83ca16c8c0` |
+| Branch | `feat/feat-com-05-a2` |
+| Checkout | `.worktrees/com05b`, starting head and `origin/main` `80c3feec5d29d7a5ee3c6b49d0ffd29adbbff7ae` |
 | Risk | HIGH. Tenant isolation, RBAC, audit and PII handling. |
-| Allowed paths | `apps/api/src/exports/`, `apps/api/src/app.module.ts`, `apps/api/package.json`, `pnpm-lock.yaml` (restore the `origin/main` lockfile when removing the unused jszip dependency), `packages/config/src/`, `packages/contracts/src/`, `prisma/schema.prisma`, `prisma/migrations/20261201010000_feat_com_05_user_exports/`, deletion of `prisma/migrations/20261029170000_feat_com_05_exports/`, `docs/product-spec/contracts/openapi.yaml`, this Work Item and its delivery register row |
-| Pull Request | A1 replaces the API scope of #482. Web UI work is tracked separately in #470. |
+| Allowed paths | A2: `apps/api/src/exports/`, `apps/api/package.json`, `packages/contracts/src/`, `docs/product-spec/contracts/openapi.yaml`, this Work Item and its delivery register row. No schema, migration, lockfile or dependency change. |
+| Pull Request | A1 merged in #707 and replaced the API scope of #482. A2 is pending. Web UI work is tracked separately in #470. |
 
 ## Slice A (API)
 
-### A1 — synchronous user CSV exports
+### A1 — synchronous user CSV exports (`MERGED`, #707)
 
 Users with `iam:manage_users` can create an export with `POST /api/v1/exports`, inspect its row results with `GET /api/v1/exports/{id}` and download the CSV with `GET /api/v1/exports/{id}/download`. The same routes are available under `/exports`. This slice covers **AC-COM-05-01, 02, 06, 07, 08, 09, 10, 11, 12, 13, 16 and 17** for user CSV.
 
@@ -33,11 +33,37 @@ Users with `iam:manage_users` can create an export with `POST /api/v1/exports`, 
 
 A1 validates role names against the user role enum before reserving a job or writing its audit.
 
+### A2 — scoped warehouse CSV exports (`IN_PROGRESS`)
+
+Users with `iam:shop_config` can create, inspect and download `{ "resource": "warehouses", "format": "csv" }` through the A1 routes, job, keyed replay, audit and download machinery. The request accepts `status` and `clamp` filters. This slice covers **AC-COM-05-05** for CSV and the shared AC-COM-05-01, 06, 07, 10 and 12 for the warehouse resource.
+
+- The caller's live `warehouse_scopes` are read inside the session merchant. PostgreSQL returns only the merchant's warehouses whose id or code is in the scope list. `*` matches all and an empty list matches none, like `WarehousesService.hasWarehouseAccess`. The reader then rechecks each row with that method.
+- Each permitted warehouse is a succeeded row result. Each other warehouse of the merchant is a skipped `SCOPE_FORBIDDEN` row result without an `entity_id`.
+- Contact phone and email are masked without `pii:unmask`. Return contacts, printer settings and schedules are not exported.
+- Download also requires the viewer's live scopes to cover every exported warehouse. Otherwise it returns 403 `SCOPE_FORBIDDEN` and records no download audit.
+- `GET /exports/{id}` and keyed replay apply the same live-scope check to `row_results`. A succeeded row whose warehouse the viewer no longer covers keeps its status but loses its `entity_id`.
+
+#### A2 decisions (Claude, 2026-12-02)
+
+- **XLSX waits for a dependency approval.** No workspace package depends on `exceljs`, `xlsx`, `xlsx-populate`, `node-xlsx`, `excel4node` or `write-excel-file` (`pnpm why -r` and the lockfile are empty for each), and this slice may not add a dependency or change the lockfile. A hand-written OOXML zip writer would be an unreviewed binary format. A2 therefore delivers warehouses in CSV through the A1 generator. AC-COM-05-03 moves to slice X1, which starts once a writer dependency is approved.
+- **`iam:shop_config` gates warehouse exports.** It is the capability that configures warehouses in FEAT-WH-01, and the Owner holds it by default. `iam:manage_users` alone does not grant warehouse exports.
+- **Out-of-scope rows are counted, never loaded.** The reader counts the merchant's matching warehouses and the scoped subset. The difference becomes `SCOPE_FORBIDDEN` row results with no id, so the file and the job response reveal no out-of-scope id, code or contact to a scoped actor. Only the count is visible.
+- **Scope matching stays exact.** Only canonical lowercase UUID entries are compared with the UUID column, so a malformed entry never reaches PostgreSQL and an uppercase UUID matches neither check. Code entries compare case-sensitively in both places.
+- **Download rechecks scopes.** Export permission alone does not let a narrowed or different viewer download warehouses outside their current scopes. A file with no exported warehouse needs no scope.
+- **Every export error carries `meta.correlation_id`.** The isolated gate showed that `CanonicalExceptionFilter` returned export errors without `meta`. `ExportsExceptionFilter` catches every exception and adds the correlation id from the response header. A non-HTTP failure, such as a database error, returns 503 `SERVICE_UNAVAILABLE` with `retryable: true`, like the carrier-account and branch-activity filters. Only the error class is logged. The OpenAPI `UserExportError` response reuses `ErrorResponse`, so typed clients see `meta`.
+- **Inspection redacts what download would refuse (review fix).** Rationale: an export permission alone must not reveal warehouse ids the viewer can no longer see. Redacting only the id keeps the counts truthful and the response shape stable.
+- **One snapshot per scope read.** Generation reads the scopes, the tenant count, the scoped count and the rows in one `RepeatableRead` transaction. Rationale: a concurrent status change between separate reads could fabricate a `SCOPE_FORBIDDEN` row. The inspection and download scope check also reads scopes and warehouses together.
+- **The request contract is resource-discriminated.** `UserCsvExportRequest` accepts `role`, `status` and `clamp`. `WarehouseCsvExportRequest` accepts only `status` and `clamp`, so generated types reject a warehouse `role` filter, which the DTO answers with `UNSUPPORTED_FILTER`.
+- **The row ceiling counts every matching warehouse of the merchant**, including out-of-scope ones, so the A1 limit and clamp rule (BR-COM05-09) applies unchanged. TTL cleanup and stale-job recovery now cover warehouse jobs too.
+- **The public request type is the generated one (second review fix).** `CreateExportJobRequest` in `@shipde/contracts` is the generated POST body, so it rejects a warehouse `role` filter like the API does. The API keeps its own normalized `CreateExportJobDto`. The DTO rejects unknown top-level fields with `UNSUPPORTED_FIELD`, because a misplaced `status` would otherwise broaden the export. The filter passes a payload through only when `code`, `message` and `retryable` have the canonical types. All three operations declare 503. The row-limit check runs right after the tenant count, inside the snapshot, before any warehouse row is loaded.
+- **Third review fix: failures keep their declared status.** A non-HTTP failure during generation, such as a database read, is rethrown after the job is marked failed, so the filter answers 503 `SERVICE_UNAVAILABLE` with `retryable: true` instead of an undeclared 500. A lost lease answers the now-declared 408 `PROCESSING_TIMEOUT`, and a completed job with no stored file answers 410 `EXPORT_EXPIRED`. Explicit `filters: null` and `sync: null` return 400 `INVALID_TYPE`, because the request schema declares neither as nullable. `applyBodyParsers` registers the import-upload, draft and address readers before global JSON, so HTTP specs that use the helper get the production order.
+
 ### Later PRs
 
 | Slice | Scope | Acceptance IDs |
 | --- | --- | --- |
-| A2 | Warehouse XLSX with warehouse row scopes and authorized download | AC-COM-05-03, 05 and shared 01, 06–13 |
+| A2 (`IN_PROGRESS`) | Warehouse CSV with warehouse row scopes and authorized download | AC-COM-05-05 and shared 01, 06, 07, 10, 12 |
+| X1 (blocked on dependency approval) | XLSX for users and warehouses with Data and Metadata sheets | AC-COM-05-03 and shared 01, 08, 13 |
 | A3 | Ledger PDF with financial scopes and reconciliation data | AC-COM-05-04 and shared 01, 06–12 |
 | A4 | Audit-log exports, remaining resource/format combinations, collection history and queued generation under ADR-004 | Shared AC-COM-05-01, 06–12 |
 | B | Export modal and export history page | AC-COM-05-14, 15 |
@@ -48,7 +74,7 @@ A1 validates role names against the user role enum before reserving a job or wri
 - `apps/api/src/exports/exports.service.ts:32` checks current permissions. The job creation transaction and the download path use the same audit helper.
 - `apps/api/src/exports/export-request.store.ts:7` reserves the key before file generation.
 - `apps/api/src/exports/export-job.executor.ts:20` claims a job and publishes bytes only while its worker holds the lease.
-- `apps/api/src/exports/user-export.rows.ts:10` scopes the query and builds the masked or unmasked rows. `apps/api/src/exports/generators/csv.generator.ts:51` serializes them.
+- `apps/api/src/exports/user-export.rows.ts:27` scopes the query and builds the masked or unmasked rows. `apps/api/src/exports/warehouse-export.rows.ts:51` builds the scoped warehouse query, `:63` reads and rechecks the rows on one snapshot, `:167` redacts inspection and `:188` guards download. `apps/api/src/exports/generators/csv.generator.ts:51` serializes them.
 - `apps/api/src/exports/export-audit.ts:7` builds the two tenant audit records.
 - `prisma/migrations/20261201010000_feat_com_05_user_exports/migration.sql:3` creates the export table. `docs/product-spec/contracts/openapi.yaml:26` defines the public contract.
 
@@ -73,6 +99,15 @@ pnpm exec tsx --tsconfig tsconfig.json --test src/exports/export-download.supert
 pnpm exec tsx --tsconfig tsconfig.json --test src/exports/export-access.supertest.spec.ts
 ```
 
+### A2 RED and GREEN
+
+Before the A2 source edits, `warehouse-export.unit.spec.ts` and the updated `exports-dto.unit.spec.ts` failed 6 of 7 tests on the A1 code because the warehouse resource was rejected. A separate check removed only the download scope guard, and the narrowed-scope download test failed. With A2, the four export unit specs pass 18 of 18. `warehouse-export.supertest.spec.ts` covers the PostgreSQL query, the empty scope, cross-tenant 404 probes and the narrowed-scope 403. It runs in the isolated DB gate. That gate failed twice at `9ce19789`. One assertion expected a masked phone, but the HTTP Owner holds `pii:unmask`. Each warehouse now has a distinct phone, and the test asserts that no out-of-scope id, code or phone appears. The 403 response had no `meta`, which the filter above fixes.
+
+```sh
+pnpm exec tsx --tsconfig tsconfig.json --test src/exports/warehouse-export.unit.spec.ts
+pnpm exec tsx --tsconfig tsconfig.json --test src/exports/warehouse-export.supertest.spec.ts
+```
+
 ## Verification commands
 
 From the repository root, run the contract generator before the drift check.
@@ -87,7 +122,7 @@ git diff --check
 
 ## Business outcome
 
-Authorized operators can download a file of their tenant's users with generation metadata, truthful row results and role-based masking.
+Authorized operators can download a file of their tenant's users, or of the warehouses in their scope, with generation metadata, truthful row results and role-based masking.
 
 ## Source references
 
@@ -111,7 +146,7 @@ Authorized operators can download a file of their tenant's users with generation
 - `BR-COM05-06`: Supported resources are strictly `users`, `warehouses`, `audit_logs`, and `ledgers`. Unsupported resources fail with 400 `UNSUPPORTED_RESOURCE`.
 - `BR-COM05-07`: Generation metadata is mandatory in all export formats and must include: Export ID, generated at timestamp, tenant ID, requester user ID & role, filter parameters, rule version, total row count, and SHA-256 checksum.
 - `BR-COM05-08`: Export downloads must verify job completion. Downloading a job that is still `PENDING` or `PROCESSING` returns 409 `EXPORT_NOT_READY`. Downloading a `FAILED` job returns 400 `EXPORT_FAILED`.
-- `BR-COM05-09`: Synchronous user CSV exports enforce the lower of `EXPORT_MAX_ROWS` and 10,000. Requests yielding more rows than allowed fail closed or clamp to the limit with explicit status note.
+- `BR-COM05-09`: Synchronous user and warehouse CSV exports enforce the lower of `EXPORT_MAX_ROWS` and 10,000. Requests yielding more rows than allowed fail closed or clamp to the limit with explicit status note.
 - `BR-COM05-10`: Every export request and download is recorded in immutable tenant audit logs with masked PII.
 
 ## Acceptance matrix
@@ -120,9 +155,9 @@ Authorized operators can download a file of their tenant's users with generation
 | --- | --- | --- | --- |
 | `AC-COM-05-01` | Create export job with valid parameters | 201 Created; job created with `status: completed` (or pending); metadata populated; total_rows accurate | Unit & Supertest tests (Slice A) |
 | `AC-COM-05-02` | Export users to CSV (RFC 4180) | 200 OK; valid CSV formatted with UTF-8 BOM; metadata banner; properly escaped fields; PII masked if no `pii:unmask` | Unit CSV generator test (Slice A) |
-| `AC-COM-05-03` | Export warehouses to XLSX | 200 OK; valid SpreadsheetML XML workbook with Data sheet and Metadata sheet | Unit XLSX generator test (Slice A) |
+| `AC-COM-05-03` | Export warehouses to XLSX | 200 OK; valid SpreadsheetML XML workbook with Data sheet and Metadata sheet | Unit XLSX generator test (Slice X1, after dependency approval) |
 | `AC-COM-05-04` | Export ledgers to PDF | 200 OK; valid PDF 1.4 syntax (`%PDF-1.4`); metadata header; table layout; `%%EOF` trailer | Unit PDF generator test (Slice A) |
-| `AC-COM-05-05` | FEAT-RBAC-02 scoped actor exports warehouses | Only permitted warehouses appear in file; unpermitted warehouses recorded as `SCOPE_FORBIDDEN` in `row_results` | Unit scope test (Slice A) |
+| `AC-COM-05-05` | FEAT-RBAC-02 scoped actor exports warehouses | Only permitted warehouses appear in file; unpermitted warehouses recorded as `SCOPE_FORBIDDEN` in `row_results` | Unit scope test and PostgreSQL supertest (A2, CSV) |
 | `AC-COM-05-06` | Actor lacking resource permission requests export | 403 `FORBIDDEN` with canonical error; zero export rows generated | Unit RBAC test (Slice A) |
 | `AC-COM-05-07` | Actor queries or downloads export from another tenant | 404 `EXPORT_NOT_FOUND`; zero data leaked | Multi-tenant isolation test (Slice A) |
 | `AC-COM-05-08` | Download completed export file | 200 OK; streaming response with correct Content-Type, Content-Disposition, and X-Export-Checksum header | Supertest download test (Slice A) |
