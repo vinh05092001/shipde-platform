@@ -2582,7 +2582,13 @@ paths:
         account; other readers only accounts in their carrier-account grants, and an empty grant list
         returns an empty page (D2). Storage bucket and key are never returned.
       parameters:
-        - $ref: '#/components/parameters/Page'
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100000
+            default: 1
         - $ref: '#/components/parameters/PageSize'
         - name: carrier_account_id
           in: query
@@ -5057,7 +5063,18 @@ components:
           items:
             $ref: '#/components/schemas/RateContractDocument'
         meta:
-          $ref: '#/components/schemas/Meta'
+          type: object
+          required: [correlation_id, page, page_size]
+          properties:
+            correlation_id:
+              type: string
+            page:
+              type: integer
+              minimum: 1
+            page_size:
+              type: integer
+              minimum: 1
+              maximum: 200
     SourceOrderInput:
       type: object
       # prettier-ignore

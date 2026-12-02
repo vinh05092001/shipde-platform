@@ -13,7 +13,7 @@
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. Contracts are Confidential data. A leak across shops or carrier-account grants exposes negotiated prices; an untrusted stored key could read or delete another shop's object. |
-| Allowed paths | `apps/api/src/rate-contracts/**`, one import in `apps/api/src/app.module.ts`, test registration in `apps/api/package.json`, `prisma/schema.prisma` (one model and one back-relation), `prisma/migrations/20261202160000_feat_rate_01_contract_documents/`, `docs/product-spec/contracts/openapi.yaml`, generated `packages/contracts/src/openapi.ts`, this Work Item, its register row and its traceability row. |
+| Allowed paths | `apps/api/src/rate-contracts/**`, one import in `apps/api/src/app.module.ts`, the route parser registration in `apps/api/src/main.ts`, the `Idempotency-Key` CORS header in `apps/api/src/cors.ts` and its spec, test registration in `apps/api/package.json`, `prisma/schema.prisma` (one model and one back-relation), `prisma/migrations/20261202160000_feat_rate_01_contract_documents/`, `docs/product-spec/contracts/openapi.yaml`, generated `packages/contracts/src/openapi.ts`, this Work Item, its register row and its traceability row. |
 | Reviewer | Codex — fresh independent task, cross-family review of the exact head |
 | Branch | `feat/feat-rate-01-a1` |
 | Pull Request | Pending. Proposed title `[FEAT-RATE-01] Register a carrier contract PDF as a private draft source document`. |
@@ -48,9 +48,9 @@ Decided by the author (Claude) under the Operator's standing authorization; the 
 3. **D3 — Object key.** `merchants/{merchant_id}/rate-contracts/{document_id}/{sha256[0:16]}.pdf`. No user-controlled name enters the key. Stored bucket/key are trusted only when the bucket is the configured one and the key is inside the tenant prefix without `..` (`ownsObject`); bucket and key never leave the API.
 4. **D4 — File type and size.** PDF only, sent as base64 JSON like attachments. MIME is derived from the `%PDF-` signature, not the client. Size limit reuses `MAX_ATTACHMENT_SIZE_BYTES` (default 10 MB), which already sizes the JSON body parser. Optional `checksum_sha256` must match.
 5. **D5 — Malware gate.** Active PDF content (`/JavaScript`, `/Launch`, `/EmbeddedFile`, `/RichMedia`) is refused before storage. Accepted files record `scan_status = HEURISTIC_PASSED`; A2's download must stay blocked until a trusted AV clearance exists, as for attachments.
-6. **D6 — Storage consistency.** Reuse the attachment orphan ledger: a PENDING row (reason `RATE_CONTRACT_UPLOAD`) commits before the S3 write and is set DONE in the document transaction. Any failure deletes the object (prefix-checked) and marks DONE or ORPHANED. No new storage code or sweeper.
-7. **D7 — Idempotency and conflicts.** Idempotency-Key (16–128 printable) is required. Key + body fingerprint unique per shop; replay returns 200 with the stored document, a changed body 409 `IDEMPOTENCY_CONFLICT`. Version label unique per carrier account (409 `CONTRACT_VERSION_EXISTS`). Errors list field names only, never values or bytes.
-8. **D8 — Errors and audit.** Module filter catches everything: HTTP errors keep their canonical body; anything else becomes 500 `INTERNAL_ERROR` without detail. Every error carries `meta.correlation_id` equal to the response header. One masked AuditLog row `RATE_CONTRACT_DOCUMENT_REGISTERED` (account, version, dates, status, size, checksum; no title or file name) commits with the document, reason `correlation_id:<id>`.
+6. **D6 — Storage consistency.** Reuse the attachment orphan ledger: a PENDING row (reason `RATE_CONTRACT_UPLOAD`) commits before the S3 write and is set DONE in the document transaction. On a failed or unacknowledged commit the ledger is read first: DONE proves the document committed, so the object is kept and the document returned. Otherwise the object is deleted (prefix-checked) and marked DONE or ORPHANED; if the ledger cannot be read, the object stays under its PENDING row. No new storage code or sweeper.
+7. **D7 — Idempotency and conflicts.** Idempotency-Key (16–128 printable) is required. Key + body fingerprint unique per shop; the fingerprint hashes the raw NFC file name, not the sanitized one. The replay checks the actor's account scope before the fingerprint, so an out-of-scope key returns the same 404 as a fresh one. Replay returns 200 with the stored document, a changed body 409 `IDEMPOTENCY_CONFLICT`. Version label unique per carrier account (409 `CONTRACT_VERSION_EXISTS`); a taken version first re-checks the key, so a concurrent identical request replays instead of conflicting. Errors list field names only, never values or bytes.
+8. **D8 — Errors and audit.** Module filter catches everything: HTTP errors keep their canonical body; anything else becomes 500 `INTERNAL_ERROR` without detail. Every error carries `meta.correlation_id` equal to the response header; a route-scoped JSON reader answers malformed (400) and oversized (413) bodies with the same envelope before the global parser. CORS allows the `Idempotency-Key` request header so the web origin can register. One masked AuditLog row `RATE_CONTRACT_DOCUMENT_REGISTERED` (account, version, dates, status, size, checksum; no title or file name; only the free-text version is masked, so dates stay exact) commits with the document, reason `correlation_id:<id>`.
 
 ## Author boundary and scope
 
@@ -70,8 +70,9 @@ In scope: the three routes, the `rate_contract_documents` table, OpenAPI and gen
 ## WHERE (key files)
 
 - `apps/api/src/rate-contracts/rate-contracts.controller.ts:37` — routes, guards, filter.
-- `apps/api/src/rate-contracts/rate-contracts.service.ts:55` — account scope; `:106` register; `:93` replay.
-- `apps/api/src/rate-contracts/rate-contract-input.ts:54` — PDF validation; `:77` body validation and fingerprint.
+- `apps/api/src/rate-contracts/rate-contracts.service.ts:55` — account scope; `:124` register; `:93` replay; `:115` commit check.
+- `apps/api/src/rate-contracts/rate-contract-input.ts:54` — PDF validation; `:78` body validation and fingerprint.
+- `apps/api/src/rate-contracts/rate-contract-body-parser.ts:37` — route-scoped JSON reader with canonical 400/413.
 - `apps/api/src/rate-contracts/rate-contract-file.ts:14` — tenant-prefix trust check; `:22` orphan-ledger reservation.
 - `apps/api/src/rate-contracts/rate-contracts-exception.filter.ts:10` — catch-all canonical envelope.
 - `prisma/schema.prisma:801` — model. `docs/product-spec/contracts/openapi.yaml:2576` — routes.
@@ -135,4 +136,4 @@ git diff --check origin/main...HEAD
 
 ## Residual limitations
 
-If the database commit outcome is ambiguous (connection lost during COMMIT), the compensating delete could remove an object a committed row references; attachments solve this with a claim step, deferred here to A2 with the download path that would expose it. No sweeper processes ORPHANED ledger rows yet (shared with attachments). Active-content detection is a heuristic over uncompressed bytes; trusted AV is required before any download.
+No sweeper processes ORPHANED ledger rows yet (shared with attachments). Active-content detection is a heuristic over uncompressed bytes; trusted AV is required before any download.

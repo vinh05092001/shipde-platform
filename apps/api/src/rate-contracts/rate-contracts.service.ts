@@ -97,10 +97,28 @@ export class RateContractsService {
       },
     });
     if (!row) return null;
+    // Scope first: an out-of-scope key answers like a fresh key, never revealing its use (D2).
+    if (scope && !scope.in.includes(row.carrier_account_id)) notFound('CARRIER_ACCOUNT_NOT_FOUND');
     if (row.request_hash !== hash)
       throw new CanonicalApiException(409, 'IDEMPOTENCY_CONFLICT', 'Idempotency-Key đã được dùng');
-    if (scope && !scope.in.includes(row.carrier_account_id)) notFound('CARRIER_ACCOUNT_NOT_FOUND');
     return view(row);
+  }
+
+  /** A concurrent request won: the same key replays, otherwise the version label is taken. */
+  private async replayOrConflict(actor: ActorContext, key: string, hash: string, s: AccountFilter) {
+    const raced = await this.replay(actor, key, hash, s);
+    if (raced) return { data: raced, replayed: true };
+    throw versionExists();
+  }
+
+  /** The ledger turns DONE only inside the document transaction, so DONE proves the commit. */
+  private async committed(merchant: string, ledgerId: string, id: string) {
+    const ledger = await this.prisma.attachmentOrphanCleanup.findFirst({
+      where: { id: ledgerId, merchant_id: merchant },
+      select: { status: true },
+    });
+    if (ledger?.status !== 'DONE') return null;
+    return this.prisma.rateContractDocument.findFirst({ where: { id, merchant_id: merchant } });
   }
 
   async register(actor: ActorContext, input: RegisterInput, key: string, correlationId: string) {
@@ -114,7 +132,8 @@ export class RateContractsService {
       select: { id: true },
     });
     if (!account) notFound('CARRIER_ACCOUNT_NOT_FOUND');
-    await this.assertVersionFree(merchant, intent.carrier_account_id, intent.version);
+    if (await this.versionTaken(merchant, intent.carrier_account_id, intent.version))
+      return this.replayOrConflict(actor, key, input.request_hash, scope);
 
     const id = randomUUID();
     const bucket = this.config.S3_BUCKET;
@@ -154,15 +173,16 @@ export class RateContractsService {
             action: 'RATE_CONTRACT_DOCUMENT_REGISTERED',
             entity_type: 'RATE_CONTRACT_DOCUMENT',
             entity_id: id,
-            new_value: maskAttachmentAuditObject({
+            // Only the free-text label is masked; validated ids, dates and hashes stay exact (D8).
+            new_value: {
               carrier_account_id: created.carrier_account_id,
-              version: created.version,
+              ...(maskAttachmentAuditObject({ version: created.version }) as { version: string }),
               effective_from: day(created.effective_from),
               effective_to: day(created.effective_to),
               status: created.status,
               size_bytes: created.file_size,
               checksum_sha256: created.checksum_sha256,
-            }) as Prisma.InputJsonObject,
+            },
             reason: `correlation_id:${correlationId}`,
           },
         });
@@ -174,17 +194,20 @@ export class RateContractsService {
       });
       return { data: view(row), replayed: false };
     } catch (err) {
+      // A lost commit acknowledgement must not delete an accepted PDF: check the ledger first.
+      // If the check itself fails, the object stays under its PENDING ledger row (D6).
+      const done = await this.committed(merchant, reserved.id, id).catch(() => {
+        throw err;
+      });
+      if (done) return { data: view(done), replayed: false };
       await discardObject(this.prisma, this.storage, merchant, reserved.id, storageKey, bucket);
       if (!(err instanceof Prisma.PrismaClientKnownRequestError) || err.code !== 'P2002') throw err;
-      // A concurrent request won: the same key replays, otherwise the version label is taken.
-      const raced = await this.replay(actor, key, input.request_hash, scope);
-      if (raced) return { data: raced, replayed: true };
-      throw versionExists();
+      return this.replayOrConflict(actor, key, input.request_hash, scope);
     }
   }
 
-  private async assertVersionFree(merchant: string, account: string, version: string) {
+  private async versionTaken(merchant: string, account: string, version: string) {
     const where = { merchant_id: merchant, carrier_account_id: account, version };
-    if ((await this.prisma.rateContractDocument.count({ where })) > 0) throw versionExists();
+    return (await this.prisma.rateContractDocument.count({ where })) > 0;
   }
 }

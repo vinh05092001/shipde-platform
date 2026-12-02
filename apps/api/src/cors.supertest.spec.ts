@@ -52,6 +52,7 @@ describe('CORS for the web app (FEAT-COM-09)', () => {
     assert.deepStrictEqual(list(res.headers['access-control-allow-headers']), [
       'Authorization',
       'Content-Type',
+      'Idempotency-Key',
     ]);
     assert.strictEqual(res.headers['access-control-allow-credentials'], undefined);
     assert.match(res.headers['vary'] ?? '', /Origin/);

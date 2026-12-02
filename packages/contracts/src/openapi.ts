@@ -2765,7 +2765,11 @@ export interface components {
     };
     RateContractDocumentListResponse: {
       data: components['schemas']['RateContractDocument'][];
-      meta: components['schemas']['Meta'];
+      meta: {
+        correlation_id: string;
+        page: number;
+        page_size: number;
+      };
     };
     SourceOrderInput: {
       source_order_code: string;
@@ -6214,7 +6218,7 @@ export interface operations {
   listRateContractDocuments: {
     parameters: {
       query?: {
-        page?: components['parameters']['Page'];
+        page?: number;
         page_size?: components['parameters']['PageSize'];
         carrier_account_id?: string;
       };

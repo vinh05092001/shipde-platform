@@ -3,6 +3,7 @@ import { NestFactory } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
 import { registerImportUploadParser } from './imports/import-body-parser';
+import { registerRateContractBodyParser } from './rate-contracts/rate-contract-body-parser';
 import { uploadBodyLimit } from './attachments/attachments.dto';
 import { enableWebCors } from './cors';
 import {
@@ -72,6 +73,7 @@ export async function bootstrap(): Promise<void> {
   // CORS first, so a body-parser rejection still carries the allowed-origin headers (#670).
   enableWebCors(app, config.FRONTEND_URL);
   registerImportUploadParser(app, config);
+  registerRateContractBodyParser(app, config.MAX_ATTACHMENT_SIZE_BYTES);
   // Nest's 100 KB JSON default would answer 413 before the attachment size check (FEAT-COM-06).
   app.useBodyParser('json', { limit: uploadBodyLimit(config.MAX_ATTACHMENT_SIZE_BYTES) });
 

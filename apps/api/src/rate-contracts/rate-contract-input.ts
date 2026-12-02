@@ -65,7 +65,8 @@ function pdf(b: Record<string, unknown>, maxBytes: number) {
   const claimed = b.checksum_sha256;
   if (claimed !== undefined && (typeof claimed !== 'string' || claimed.toLowerCase() !== sha))
     invalid('checksum_sha256', 'CHECKSUM_MISMATCH');
-  return { bytes, sha, file_name: sanitizeFileName(text(b.file_name, 'file_name', 255)) };
+  const name = text(b.file_name, 'file_name', 255).normalize('NFC');
+  return { bytes, sha, name, file_name: sanitizeFileName(name) };
 }
 
 export function idempotencyKey(key: unknown): string {
@@ -92,8 +93,9 @@ export function registerInput(body: unknown, maxBytes: number) {
     effective_from: from,
     effective_to: to,
   };
-  // Fixed key order keeps the replay fingerprint independent of JSON property order.
-  const fingerprint = JSON.stringify([...Object.values(intent), file.file_name, file.sha]);
+  // Fixed key order keeps the replay fingerprint independent of JSON property order. The raw
+  // (NFC) name is hashed: sanitizing maps distinct names such as giá.pdf and già.pdf together.
+  const fingerprint = JSON.stringify([...Object.values(intent), file.name, file.sha]);
   return {
     intent,
     file,
