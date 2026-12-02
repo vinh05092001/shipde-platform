@@ -48,14 +48,18 @@ export const MAX_PAGE = 10000;
 
 const count = (value: unknown, min: number): value is number =>
   typeof value === 'number' && Number.isInteger(value) && value >= min;
+/** A JSON object: never null and never an array (the contract types these fields `object`). */
 const isObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null;
+  typeof value === 'object' && value !== null && !Array.isArray(value);
 const isText = (value: unknown): value is string => typeof value === 'string';
 const isOptionalText = (value: unknown) => value === undefined || value === null || isText(value);
 const isOptionalObject = (value: unknown) =>
   value === undefined || value === null || isObject(value);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const isUuid = (value: unknown) => isText(value) && UUID.test(value);
+const DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$/;
+const isDateTime = (value: unknown) =>
+  isText(value) && DATE_TIME.test(value) && !Number.isNaN(Date.parse(value));
 
 const TEXT = [
   'name',
@@ -65,8 +69,6 @@ const TEXT = [
   'address_line',
   'district',
   'city',
-  'created_at',
-  'updated_at',
 ] as const;
 const OPTIONAL_TEXT = [
   'contact_email',
@@ -92,12 +94,13 @@ const OPTIONAL_OBJECTS = [
 
 /** A row is a warehouse only when every field the screen reads has its contract type. */
 function isWarehouse(row: unknown): row is Warehouse {
-  if (!isObject(row) || Array.isArray(row)) return false;
+  if (!isObject(row)) return false;
   if (!isUuid(row.id) || !isUuid(row.merchant_id)) return false;
   if (row.status !== 'active' && row.status !== 'inactive') return false;
   if (!['A6', 'A5', 'A4', 'K80'].includes(row.printer_paper_size as string)) return false;
   if (row.printer_dpi !== 203 && row.printer_dpi !== 300) return false;
   if (!isObject(row.address_json)) return false;
+  if (!isDateTime(row.created_at) || !isDateTime(row.updated_at)) return false;
   return (
     TEXT.every((key) => isText(row[key])) &&
     OPTIONAL_TEXT.every((key) => isOptionalText(row[key])) &&

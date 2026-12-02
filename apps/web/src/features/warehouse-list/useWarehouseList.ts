@@ -26,6 +26,13 @@ export type WarehouseListView =
     }
   | { kind: 'forbidden'; correlationId: string | null; saved: boolean };
 
+/**
+ * A 401 signs out at once, and signing out remounts this screen outside the shell; what the lost
+ * session showed (its reference and whether a change had been saved) survives that here, in memory
+ * only, until a session exists again.
+ */
+let signedOut: { correlationId: string | null; saved: boolean } | null = null;
+
 const safeId = (value: unknown): string | null =>
   typeof value === 'string' && SAFE_ID.test(value) ? value : null;
 
@@ -42,13 +49,18 @@ function correlationOf(body: unknown, response: Response): string | null {
  * left; the reader only accepts an empty page whose total puts nothing on it, so this ends.
  */
 export function useWarehouseList() {
-  const { token, isHydrating } = useAuth();
+  const { token, isHydrating, logout } = useAuth();
   const [query, setQueryState] = useState<WarehouseListQuery>(DEFAULT_QUERY);
   const [view, setView] = useState<WarehouseListView>({ kind: 'loading' });
   const [tick, setTick] = useState(0);
   const forbidden = useRef(false);
   const seq = useRef(0);
   const saved = useRef(false);
+  // AuthContext builds `logout` anew each render, so the request effect reads it through a ref.
+  const signOut = useRef(logout);
+  useEffect(() => {
+    signOut.current = logout;
+  });
 
   const setQuery = useCallback((next: Partial<WarehouseListQuery>) => {
     if (forbidden.current) return;
@@ -77,9 +89,16 @@ export function useWarehouseList() {
     void (async () => {
       // Without a session the answer can only be 401, so it is not asked for.
       if (!token) {
-        if (current()) fail('session', null);
+        if (current())
+          setView({
+            kind: 'error',
+            reason: 'session',
+            correlationId: signedOut?.correlationId ?? null,
+            saved: signedOut?.saved ?? saved.current,
+          });
         return;
       }
+      signedOut = null;
       let response: Response;
       try {
         response = await fetch(`${API_BASE}${warehouseListPath(sent)}`, {
@@ -109,7 +128,10 @@ export function useWarehouseList() {
       if (!current()) return;
       const correlationId = correlationOf(body, response);
       if (response.status === 401) {
+        // D9.3: an expired session is signed out now, not only when the link is followed.
+        signedOut = { correlationId, saved: saved.current };
         fail('session', correlationId);
+        signOut.current();
         return;
       }
       const page = response.ok ? readWarehousePage(body, sent) : null;

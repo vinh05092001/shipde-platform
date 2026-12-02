@@ -96,7 +96,7 @@ export function WarehouseListPanel({
         <p className="text-sm text-[var(--text-secondary)]">{detail}</p>
         <Reference id={view.correlationId} />
         {session ? (
-          // Signing out first, so the login entry at `/` shows the form instead of the dashboard.
+          // The 401 already signed out; signing out again keeps `/` on the login form whatever happened since.
           <Link href="/" data-testid="warehouse-list-sign-in" onClick={logout} className={ACTION}>
             Đăng nhập
           </Link>
