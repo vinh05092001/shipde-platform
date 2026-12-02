@@ -1,0 +1,2 @@
+# Recommendation weights
+tsx --tsconfig tsconfig.json --test src/recommendation-weights/recommendation-weights.unit.spec.ts src/recommendation-weights/recommendation-weights.supertest.spec.ts
