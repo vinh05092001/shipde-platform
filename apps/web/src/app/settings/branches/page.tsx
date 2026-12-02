@@ -1,9 +1,10 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React from 'react';
 import Link from 'next/link';
 import { ArrowLeft, Store, GitBranch, Users, Shield } from 'lucide-react';
 import { BranchManagementView } from '@/components/BranchManagementView';
+import { BranchListPanel } from '@/features/branch-list/BranchListPanel';
 import { useAuth } from '@/context/AuthContext';
 import type { Branch, CreateBranchInput, UpdateBranchInput } from '@shipde/contracts';
 
@@ -34,53 +35,6 @@ export default function BranchesSettingsPage({
   const derivedScopedStores =
     initialScopedStores !== null ? initialScopedStores : user?.store_scopes || null;
 
-  const [branches, setBranches] = useState<Branch[]>(initialBranches || []);
-  const [canEdit, setCanEdit] = useState<boolean>(initialCanEdit ?? false);
-  const [loading, setLoading] = useState<boolean>(initialLoading ?? initialBranches === null);
-  const [error, setError] = useState<string | null>(initialError);
-
-  const fetchBranches = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const headers: Record<string, string> = {
-        'Content-Type': 'application/json',
-      };
-      if (token) {
-        headers['Authorization'] = `Bearer ${token}`;
-      }
-
-      const res = await fetch(`${API_BASE}/api/v1/branches`, { headers });
-      if (!res.ok) {
-        if (res.status === 403) {
-          throw new Error('Bạn không có quyền truy cập danh sách chi nhánh.');
-        }
-        if (res.status === 401) {
-          throw new Error('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
-        }
-        const errJson = await res.json().catch(() => null);
-        throw new Error(errJson?.error?.message || 'Không thể tải danh sách chi nhánh');
-      }
-
-      const json = await res.json();
-      if (json.success && json.data?.branches) {
-        setBranches(json.data.branches);
-        setCanEdit(Boolean(json.data.can_edit));
-      }
-    } catch (err: any) {
-      setError(err?.message || 'Lỗi khi kết nối với máy chủ quản lý chi nhánh');
-    } finally {
-      setLoading(false);
-    }
-  }, [token]);
-
-  useEffect(() => {
-    if (!initialBranches) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- initial branches fetch
-      void fetchBranches();
-    }
-  }, [initialBranches, fetchBranches]);
-
   // Create Branch Handler
   const handleCreate = async (input: CreateBranchInput) => {
     const headers: Record<string, string> = {
@@ -100,9 +54,6 @@ export default function BranchesSettingsPage({
       const errJson = await res.json().catch(() => null);
       throw new Error(errJson?.error?.message || 'Không thể tạo mới chi nhánh');
     }
-
-    // Refresh list to preserve single default ordering and tenant consistency
-    await fetchBranches();
   };
 
   // Update Branch Handler
@@ -124,8 +75,6 @@ export default function BranchesSettingsPage({
       const errJson = await res.json().catch(() => null);
       throw new Error(errJson?.error?.message || 'Không thể cập nhật chi nhánh');
     }
-
-    await fetchBranches();
   };
 
   // Activate Branch Handler
@@ -146,8 +95,6 @@ export default function BranchesSettingsPage({
       const errJson = await res.json().catch(() => null);
       throw new Error(errJson?.error?.message || 'Không thể kích hoạt chi nhánh');
     }
-
-    await fetchBranches();
   };
 
   // Deactivate Branch Handler
@@ -168,8 +115,6 @@ export default function BranchesSettingsPage({
       const errJson = await res.json().catch(() => null);
       throw new Error(errJson?.error?.message || 'Không thể tạm ngưng chi nhánh');
     }
-
-    await fetchBranches();
   };
 
   return (
@@ -221,19 +166,26 @@ export default function BranchesSettingsPage({
           </div>
         </div>
 
-        {/* Main Branches Management View */}
-        <BranchManagementView
-          branches={branches}
-          loading={loading}
-          canEdit={canEdit}
-          scopedStores={derivedScopedStores}
-          error={error}
-          onRefresh={fetchBranches}
-          onCreate={handleCreate}
-          onUpdate={handleUpdate}
-          onActivate={handleActivate}
-          onDeactivate={handleDeactivate}
-        />
+        {/* Fixture props render a fixed list; otherwise the server pages it (FEAT-COM-02 B3). */}
+        {initialBranches || initialError || initialLoading ? (
+          <BranchManagementView
+            branches={initialBranches ?? []}
+            loading={!initialBranches && Boolean(initialLoading)}
+            canEdit={initialCanEdit ?? false}
+            scopedStores={derivedScopedStores}
+            error={initialError}
+          />
+        ) : (
+          <BranchListPanel
+            scopedStores={derivedScopedStores}
+            mutations={{
+              onCreate: handleCreate,
+              onUpdate: handleUpdate,
+              onActivate: handleActivate,
+              onDeactivate: handleDeactivate,
+            }}
+          />
+        )}
       </div>
     </div>
   );

@@ -1,0 +1,124 @@
+'use client';
+
+import React from 'react';
+import { Lock, RefreshCw } from 'lucide-react';
+import type { CreateBranchInput, UpdateBranchInput } from '@shipde/contracts';
+import { BranchManagementView } from '@/components/BranchManagementView';
+import { useAuth } from '@/context/AuthContext';
+import { BranchListPager } from './BranchListPager';
+import { useBranchList } from './useBranchList';
+
+export interface BranchMutations {
+  onCreate: (input: CreateBranchInput) => Promise<void>;
+  onUpdate: (id: string, input: UpdateBranchInput) => Promise<void>;
+  onActivate: (id: string) => Promise<void>;
+  onDeactivate: (id: string) => Promise<void>;
+}
+
+const PANEL = 'rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5 space-y-3';
+const ACTION =
+  'inline-flex min-h-10 items-center gap-2 rounded-lg bg-[var(--primary)] px-4 text-sm font-semibold text-white hover:bg-[var(--primary-hover)] focus:outline-none focus:ring-2 focus:ring-[var(--primary)] focus:ring-offset-2';
+
+function Reference({ id }: { id: string | null }) {
+  if (!id) return null;
+  return (
+    <p className="text-xs text-[var(--text-muted)]">
+      Mã tra cứu: <span className="font-mono">{id}</span>
+    </p>
+  );
+}
+
+/**
+ * SCR-WH-01 branch list driven by the server (FEAT-COM-02 B3, AC-COM-02-11): status tabs, sort,
+ * page size and page steps each send a request; rows, the total and edit rights come from the
+ * answer.
+ */
+export function BranchListPanel({
+  scopedStores,
+  mutations,
+}: {
+  scopedStores: string[] | null;
+  mutations: BranchMutations;
+}) {
+  const { logout } = useAuth();
+  const { query, view, setQuery, reload } = useBranchList();
+
+  if (view.kind === 'forbidden') {
+    return (
+      <section data-testid="branch-list-forbidden" role="alert" className={PANEL}>
+        <h2 className="flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]">
+          <Lock aria-hidden className="h-4 w-4" />
+          Bạn không có quyền xem danh sách chi nhánh
+        </h2>
+        <p className="text-sm text-[var(--text-secondary)]">
+          Liên hệ chủ shop để được cấp quyền hoặc phạm vi chi nhánh. Không có dữ liệu nào bị thay
+          đổi.
+        </p>
+        <Reference id={view.correlationId} />
+      </section>
+    );
+  }
+
+  if (view.kind === 'error') {
+    const session = view.reason === 'session';
+    return (
+      <section data-testid="branch-list-error" role="alert" className={PANEL}>
+        <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+          {session ? 'Phiên đăng nhập đã hết hạn' : 'Không tải được danh sách chi nhánh'}
+        </h2>
+        <p className="text-sm text-[var(--text-secondary)]">
+          {session
+            ? 'Đăng nhập lại rồi mở lại trang này. Không có dữ liệu nào bị thay đổi.'
+            : 'Danh sách chi nhánh không bị thay đổi. Kiểm tra kết nối rồi thử lại.'}
+        </p>
+        <Reference id={view.correlationId} />
+        {session ? (
+          <button
+            type="button"
+            data-testid="branch-list-sign-in"
+            onClick={logout}
+            className={ACTION}
+          >
+            Đăng nhập lại
+          </button>
+        ) : (
+          <button type="button" data-testid="branch-list-retry" onClick={reload} className={ACTION}>
+            <RefreshCw aria-hidden className="h-4 w-4" />
+            Thử lại
+          </button>
+        )}
+      </section>
+    );
+  }
+
+  // Each committed change reloads the current page, so rows and the total stay the server's.
+  const thenReload =
+    <A extends unknown[]>(run: (...args: A) => Promise<void>) =>
+    async (...args: A) => {
+      await run(...args);
+      reload();
+    };
+
+  const page = view.kind === 'ready' ? view.page : null;
+  return (
+    <div className="space-y-4">
+      <BranchManagementView
+        branches={page?.rows ?? []}
+        loading={!page}
+        canEdit={page?.canEdit ?? false}
+        scopedStores={scopedStores}
+        onRefresh={reload}
+        onCreate={thenReload(mutations.onCreate)}
+        onUpdate={thenReload(mutations.onUpdate)}
+        onActivate={thenReload(mutations.onActivate)}
+        onDeactivate={thenReload(mutations.onDeactivate)}
+        serverList={{
+          status: query.status,
+          total: page?.total ?? null,
+          onStatusChange: (status) => setQuery({ status }),
+        }}
+      />
+      <BranchListPager query={query} total={page?.total ?? null} busy={!page} onChange={setQuery} />
+    </div>
+  );
+}

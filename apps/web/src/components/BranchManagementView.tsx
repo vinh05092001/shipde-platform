@@ -38,6 +38,16 @@ export interface BranchManagementViewProps {
   onUpdate?: (id: string, input: UpdateBranchInput) => Promise<void>;
   onActivate?: (id: string) => Promise<void>;
   onDeactivate?: (id: string) => Promise<void>;
+  /**
+   * FEAT-COM-02 B3: the server pages and filters the rows. The status tabs are driven by the
+   * caller, rows are shown as received, and the client-only search and per-page counts are hidden.
+   */
+  serverList?: {
+    status: 'ALL' | 'ACTIVE' | 'INACTIVE';
+    /** Matching branches across all pages; null until the server has answered. */
+    total: number | null;
+    onStatusChange: (status: 'ALL' | 'ACTIVE' | 'INACTIVE') => void;
+  };
 }
 
 export function BranchManagementView({
@@ -56,9 +66,17 @@ export function BranchManagementView({
   onUpdate,
   onActivate,
   onDeactivate,
+  serverList,
 }: BranchManagementViewProps) {
   // Filter & Search states
-  const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'INACTIVE'>('ALL');
+  const [localStatusFilter, setLocalStatusFilter] = useState<'ALL' | 'ACTIVE' | 'INACTIVE'>('ALL');
+  const statusFilter = serverList ? serverList.status : localStatusFilter;
+  const setStatusFilter = (next: 'ALL' | 'ACTIVE' | 'INACTIVE') =>
+    serverList ? serverList.onStatusChange(next) : setLocalStatusFilter(next);
+  // A server-paged list holds one page, so only the server total says whether any branch exists.
+  const noBranchesYet = serverList
+    ? serverList.status === 'ALL' && serverList.total === 0
+    : branches.length === 0;
   const [searchQuery, setSearchQuery] = useState('');
 
   // Modal / Form state
@@ -90,6 +108,7 @@ export function BranchManagementView({
 
   // Derived filtered branches
   const filteredBranches = useMemo(() => {
+    if (serverList) return branches;
     return branches.filter((branch) => {
       // Status filter
       if (statusFilter !== 'ALL' && branch.status !== statusFilter) {
@@ -106,7 +125,7 @@ export function BranchManagementView({
       }
       return true;
     });
-  }, [branches, statusFilter, searchQuery]);
+  }, [branches, statusFilter, searchQuery, serverList]);
 
   const activeCount = useMemo(
     () => branches.filter((b) => b.status === 'ACTIVE').length,
@@ -130,7 +149,7 @@ export function BranchManagementView({
       code: '',
       address: '',
       phone: '',
-      is_default: branches.length === 0, // Auto-default if first branch
+      is_default: noBranchesYet, // Auto-default if first branch
       status: 'ACTIVE',
     });
     setValidationErrors({});
@@ -460,7 +479,7 @@ export function BranchManagementView({
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            Tất cả ({branches.length})
+            Tất cả{serverList ? '' : ` (${branches.length})`}
           </button>
           <button
             type="button"
@@ -472,7 +491,7 @@ export function BranchManagementView({
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            Đang hoạt động ({activeCount})
+            Đang hoạt động{serverList ? '' : ` (${activeCount})`}
           </button>
           <button
             type="button"
@@ -484,35 +503,37 @@ export function BranchManagementView({
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            Tạm ngưng ({inactiveCount})
+            Tạm ngưng{serverList ? '' : ` (${inactiveCount})`}
           </button>
         </div>
 
-        {/* Search Input */}
-        <div className="relative w-full sm:w-72">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            id="branch-search-input"
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Tìm theo tên, mã, SĐT..."
-            aria-label="Tìm kiếm chi nhánh theo tên, mã hoặc số điện thoại"
-            data-testid="branch-search-input"
-            className="w-full pl-9 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 transition"
-          />
-          {searchQuery && (
-            <button
-              type="button"
-              onClick={() => setSearchQuery('')}
-              aria-label="Xóa từ khóa tìm kiếm"
-              title="Xóa từ khóa tìm kiếm"
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          )}
-        </div>
+        {/* Free-text search is FEAT-COM-01; a server-paged list must not filter only this page. */}
+        {!serverList && (
+          <div className="relative w-full sm:w-72">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              id="branch-search-input"
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Tìm theo tên, mã, SĐT..."
+              aria-label="Tìm kiếm chi nhánh theo tên, mã hoặc số điện thoại"
+              data-testid="branch-search-input"
+              className="w-full pl-9 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 transition"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                aria-label="Xóa từ khóa tìm kiếm"
+                title="Xóa từ khóa tìm kiếm"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Branch List or Empty State */}
