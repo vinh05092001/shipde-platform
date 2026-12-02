@@ -25,9 +25,13 @@ import { AttachmentsModule } from './attachments/attachments.module';
 import { OnboardingModule } from './onboarding/onboarding.module';
 import { SearchModule } from './search/search.module';
 import { SupportModule } from './support/support.module';
+import { OrdersModule } from './orders/orders.module';
+import { DraftsModule } from './drafts/drafts.module';
 import { CarrierCatalogModule } from './carrier-catalog/carrier-catalog.module';
 import { CarrierAccountsModule } from './carrier-accounts/carrier-accounts.module';
+import { CarrierHealthModule } from './carrier-health/carrier-health.module';
 import { NotificationsModule } from './notifications/notifications.module';
+import { AddressesModule } from './addresses/addresses.module';
 
 @Module({
   imports: [
@@ -47,8 +51,12 @@ import { NotificationsModule } from './notifications/notifications.module';
     SearchModule,
     CarrierCatalogModule,
     CarrierAccountsModule,
+    CarrierHealthModule,
     NotificationsModule,
     SupportModule,
+    OrdersModule,
+    DraftsModule,
+    AddressesModule,
   ],
   controllers: [HealthController],
   providers: [
