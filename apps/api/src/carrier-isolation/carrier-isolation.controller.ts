@@ -1,5 +1,15 @@
-import { Controller, Get, Inject, Query, Req, UseFilters, UseGuards } from '@nestjs/common';
-import type { Request } from 'express';
+import {
+  Controller,
+  Get,
+  HttpStatus,
+  Inject,
+  Query,
+  Req,
+  Res,
+  UseFilters,
+  UseGuards,
+} from '@nestjs/common';
+import type { Request, Response } from 'express';
 import { normalizeCorrelationId } from '@shipde/config';
 import { CanonicalApiException } from '../auth/auth.service';
 import { pageInput } from '../carrier-accounts/carrier-account-input';
@@ -34,9 +44,10 @@ export class CarrierIsolationController {
   @RequirePermissions(CONNECT_PERMISSION)
   async list(
     @Req() req: IsolationRequest,
+    @Res() res: Response,
     @Query('page') page: unknown,
     @Query('page_size') pageSize: unknown
-  ) {
+  ): Promise<void> {
     const correlation_id = req.correlationId || normalizeCorrelationId();
     const paging = pageInput(page, pageSize);
     const actor = req.actorContext ?? (await this.rbac.resolveActorFromSession(req));
@@ -44,6 +55,12 @@ export class CarrierIsolationController {
       throw new CanonicalApiException(403, 'FORBIDDEN', 'Cần phiên làm việc của cửa hàng');
     }
     const data = await this.circuits.list(actor, paging);
-    return { data, meta: { correlation_id, ...paging } };
+    // D8: live state is never cacheable. end() bypasses Express send(), so no ETag is generated
+    // and a conditional request (If-None-Match: *) cannot turn this into a 304.
+    res
+      .status(HttpStatus.OK)
+      .set('Cache-Control', 'private, no-store')
+      .type('application/json')
+      .end(JSON.stringify({ data, meta: { correlation_id, ...paging } }));
   }
 }

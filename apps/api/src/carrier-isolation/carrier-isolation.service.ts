@@ -18,6 +18,8 @@ interface Entry {
   openUntil: number | null;
   probing: boolean;
   inFlight: number;
+  /** Bumped on every open, reopen and close; an outcome counts only in the epoch it started. */
+  epoch: number;
 }
 
 export interface RunOptions {
@@ -61,25 +63,28 @@ export class CarrierIsolationService {
       throw new CarrierIsolationError('BULKHEAD_FULL');
     }
     const probe = state === 'HALF_OPEN';
+    const epoch = entry.epoch;
     entry.probing ||= probe;
     entry.inFlight += 1;
     const controller = new AbortController();
     const task = Promise.resolve().then(() => call(controller.signal));
+    // D4/D7: the bulkhead slot and the probe slot stay held until the provider call itself
+    // settles, so an adapter that ignores the abort can neither exceed the limit nor overlap
+    // a second half-open probe.
     const release = () => {
       entry.inFlight -= 1;
+      if (probe) entry.probing = false;
       this.prune(id, entry);
     };
     try {
       const value = await this.withTimeout(task, controller);
-      this.record(id, entry, false);
+      this.record(id, entry, epoch, false);
       return value;
     } catch (err) {
       const counted = err instanceof CarrierIsolationError || (options.isFailure ?? countAll)(err);
-      this.record(id, entry, counted);
+      this.record(id, entry, epoch, counted);
       throw err;
     } finally {
-      if (probe) entry.probing = false;
-      // D4: after a timeout the slot stays held until the provider call itself settles.
       if (controller.signal.aborted) void task.then(release, release);
       else release();
     }
@@ -92,6 +97,8 @@ export class CarrierIsolationService {
     for (const e of this.entries.values()) {
       if (e.merchantId !== merchantId || !accounts.has(e.accountId)) continue;
       const state = this.stateOf(e);
+      // The contract lists only open, half-open or busy circuits; idle closed ones are omitted.
+      if (state === 'CLOSED' && e.inFlight === 0) continue;
       out.push({
         accountId: e.accountId,
         capability: e.capability,
@@ -113,6 +120,7 @@ export class CarrierIsolationService {
       openUntil: null,
       probing: false,
       inFlight: 0,
+      epoch: 0,
     };
     this.entries.set(id, entry);
     return entry;
@@ -127,8 +135,15 @@ export class CarrierIsolationService {
     return e.openUntil === null ? 0 : Math.max(0, e.openUntil - this.now());
   }
 
-  private record(id: string, e: Entry, failed: boolean): void {
+  /**
+   * D7: only a call started in the current epoch may change the circuit. A call admitted while
+   * closed that settles after the circuit opened is stale and ignored, so it cannot close the
+   * circuit early or extend its cooldown. In half-open only the single probe is current.
+   */
+  private record(id: string, e: Entry, epoch: number, failed: boolean): void {
+    if (epoch !== e.epoch) return;
     if (!failed) {
+      if (e.openUntil !== null) e.epoch += 1;
       e.failures = 0;
       e.openUntil = null;
     } else {
@@ -136,6 +151,7 @@ export class CarrierIsolationService {
       // A failed half-open probe reopens at once; a closed circuit opens at the threshold.
       if (e.openUntil !== null || e.failures >= this.policy.failureThreshold) {
         e.openUntil = this.now() + this.policy.openMs;
+        e.epoch += 1;
       }
     }
     this.prune(id, e);

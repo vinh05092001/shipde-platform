@@ -1,4 +1,11 @@
-import { ArgumentsHost, Catch, ExceptionFilter, HttpException, HttpStatus } from '@nestjs/common';
+import {
+  ArgumentsHost,
+  Catch,
+  ExceptionFilter,
+  HttpException,
+  HttpStatus,
+  Logger,
+} from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { CORRELATION_ID_HEADER, normalizeCorrelationId } from '@shipde/config';
 import { CanonicalApiException } from '../auth/auth.service';
@@ -10,12 +17,31 @@ const CODES: Record<number, string> = {
   404: 'NOT_FOUND',
 };
 
+interface CanonicalError {
+  code: string;
+  message: string;
+  retryable: boolean;
+}
+
+/** Only an already canonical error object passes through; anything else is mapped by status. */
+function canonicalError(payload: unknown): CanonicalError | null {
+  if (!payload || typeof payload !== 'object' || !('error' in payload)) return null;
+  const error = (payload as { error: unknown }).error;
+  if (!error || typeof error !== 'object') return null;
+  const e = error as Record<string, unknown>;
+  const ok =
+    typeof e.code === 'string' && typeof e.message === 'string' && typeof e.retryable === 'boolean';
+  return ok ? (error as CanonicalError) : null;
+}
+
 /**
  * Canonical envelope for /carrier-isolation. Every error carries meta.correlation_id; anything
  * that is not an HttpException becomes 500 INTERNAL_ERROR without detail.
  */
 @Catch()
 export class CarrierIsolationErrorFilter implements ExceptionFilter {
+  private readonly logger = new Logger('CarrierIsolationErrorFilter');
+
   catch(exception: unknown, host: ArgumentsHost) {
     const http = host.switchToHttp();
     const req = http.getRequest<Request & { correlationId?: string }>();
@@ -28,6 +54,12 @@ export class CarrierIsolationErrorFilter implements ExceptionFilter {
     res.setHeader('Cache-Control', 'private, no-store');
     const meta = { correlation_id: correlationId };
     if (!(exception instanceof HttpException)) {
+      // Class name only: the message or stack may carry provider or tenant detail.
+      const kind =
+        exception !== null && typeof exception === 'object'
+          ? exception.constructor?.name || 'Object'
+          : typeof exception;
+      this.logger.error(`Unexpected ${kind} (correlation_id=${correlationId})`);
       const error = { code: 'INTERNAL_ERROR', message: 'Đã có lỗi xảy ra', retryable: true };
       return res.status(HttpStatus.INTERNAL_SERVER_ERROR).json({ error, meta });
     }
@@ -36,9 +68,8 @@ export class CarrierIsolationErrorFilter implements ExceptionFilter {
     }
     const status = exception.getStatus();
     const payload = exception.getResponse();
-    if (payload && typeof payload === 'object' && 'error' in payload) {
-      return res.status(status).json({ error: payload.error, meta });
-    }
+    const canonical = canonicalError(payload);
+    if (canonical) return res.status(status).json({ error: canonical, meta });
     const code = CODES[status] ?? (status >= 500 ? 'INTERNAL_ERROR' : 'HTTP_ERROR');
     const error = { code, message: 'Yêu cầu không được xử lý', retryable: status >= 500 };
     return res.status(status).json({ error, meta });

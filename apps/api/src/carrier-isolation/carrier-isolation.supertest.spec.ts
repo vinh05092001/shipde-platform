@@ -18,14 +18,10 @@ let db: PrismaService;
 let isolation: CarrierIsolationService;
 
 before(async () => {
-  const ciDatabaseUrl =
-    process.env.CI === 'true' || process.env.CI === '1'
-      ? 'postgresql://postgres:postgres@localhost:5433/shipde_dev?schema=public'
-      : undefined;
-  const url =
-    process.env.DATABASE_URL?.trim()
-      .replace(/^["']|["']$/g, '')
-      .trim() || ciDatabaseUrl;
+  // No fallback: the suite seeds and deletes fixtures, so it runs only on an injected database.
+  const url = process.env.DATABASE_URL?.trim()
+    .replace(/^["']|["']$/g, '')
+    .trim();
   if (!url)
     throw new Error('[FAIL_CLOSED] DATABASE_URL must be explicitly injected for isolation tests.');
   process.env.DATABASE_URL = url;

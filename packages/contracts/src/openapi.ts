@@ -1486,7 +1486,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description FEAT-CAR-08. Read-only circuit state of the carrier accounts in the caller's scope, with the same audience and rows as listCarrierAccounts. Each account lists only its open, half-open or busy capability circuits; an empty list means every circuit is closed and idle. State is per API process (D1). */
+    /** @description FEAT-CAR-08. Read-only circuit state of the carrier accounts in the caller's scope, with the same audience and rows as listCarrierAccounts. Each account lists only its open, half-open or busy capability circuits; an empty list means every circuit is closed and idle. State is per API process (D1). Responses are live state and never cacheable: Cache-Control is private, no-store, no ETag is sent and conditional requests are not honoured (D8). */
     get: operations['listCarrierCircuits'];
     put?: never;
     post?: never;
@@ -2714,7 +2714,11 @@ export interface components {
     };
     CarrierCircuitListResponse: {
       data: components['schemas']['CarrierAccountCircuits'][];
-      meta: components['schemas']['Meta'];
+      meta: {
+        correlation_id: string;
+        page: number;
+        page_size: number;
+      };
     };
     SourceOrderInput: {
       source_order_code: string;
@@ -6163,7 +6167,7 @@ export interface operations {
   listCarrierCircuits: {
     parameters: {
       query?: {
-        page?: components['parameters']['Page'];
+        page?: number;
         page_size?: components['parameters']['PageSize'];
       };
       header?: never;

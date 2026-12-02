@@ -45,7 +45,9 @@ When one carrier account times out, errors or is overloaded, calls for every oth
 3. **D3 — Initial policy.** 5 consecutive counted failures open the circuit for 30 s; one half-open probe at a time; at most 4 concurrent calls per key, refused rather than queued; 10 s call budget. The values are injectable (`ISOLATION_POLICY`) and tunable later without code changes to callers.
 4. **D4 — Timeout semantics.** On timeout the call's `AbortSignal` fires and the caller receives `CARRIER_TIMEOUT` with outcome `OUTCOME_UNKNOWN` and `callStarted: true`, so create/cancel callers reconcile before any retry. The bulkhead slot stays held until the provider call actually settles, so an adapter that ignores the signal cannot exceed the limit. Circuit open and bulkhead full report `CARRIER_UNAVAILABLE` / `TEMPORARILY_UNAVAILABLE` and never start the call.
 5. **D5 — What counts as a failure, and who may read.** Every error counts unless the caller's `isFailure` says the provider answered (validation or business rejection); such an answer counts as success. The read endpoint uses the FEAT-CAR-02 list audience (`iam:connect_observe_token`, live grants, `accountScope`) and the same rows, so it never shows an account the list would hide.
-6. **D6 — Error envelope.** The route has its own catch-all filter: canonical `error` plus `meta.correlation_id` on every error; anything that is not an HttpException becomes 500 `INTERNAL_ERROR` without detail.
+6. **D6 — Error envelope.** The route has its own catch-all filter: canonical `error` plus `meta.correlation_id` on every error; anything that is not an HttpException becomes 500 `INTERNAL_ERROR` without detail, and only its class name is logged with the correlation ID. An HttpException body passes through only when its `error` has a string `code`, a string `message` and a boolean `retryable`; any other body is mapped by status.
+7. **D7 — Epoch-guarded outcomes and a held probe slot.** Each key carries an epoch bumped on every open, reopen and close. A call's outcome changes the circuit only if the epoch is unchanged since the call started, so a call admitted while closed that settles after the circuit opened can neither close it early nor extend its cooldown; in half-open only the single probe is current. The probe slot, like the bulkhead slot (D4), is released only when the provider call itself settles, so an adapter that ignores the abort can never overlap a second probe. The cost is that a provider call that never settles keeps that key open; that is the fail-safe direction.
+8. **D8 — The circuit read is not cacheable.** It is live per-process state, so the route sends `Cache-Control: private, no-store`, writes the body without Express `send()` (no ETag) and therefore never answers 304; the contract declares no 304. Paging is declared inline as `page` 1–100000 and `page_size` 1–200, matching `pageInput`, and `meta` declares `page` and `page_size`.
 
 ## Author boundary and scope
 
@@ -58,7 +60,7 @@ Out of scope: wiring any concrete adapter (none merged), persisting call events 
 - One key's open circuit or full bulkhead never refuses another account, capability or shop.
 - A failed half-open probe reopens immediately; a second caller during the probe is refused.
 - A timeout is never reported as "not sent"; a refusal is never reported as "sent".
-- The read endpoint scopes rows by session merchant and grants; circuits are filtered again by merchant and the returned account IDs; empty scope returns an empty list.
+- The read endpoint scopes rows by session merchant and grants; circuits are filtered again by merchant and the returned account IDs; idle closed circuits are omitted; empty scope returns an empty list.
 
 ## API, event and data impact
 
@@ -66,12 +68,12 @@ Out of scope: wiring any concrete adapter (none merged), persisting call events 
 
 ## WHERE (key files)
 
-- `apps/api/src/carrier-isolation/carrier-isolation.service.ts:49` — `run()`: circuit check, bulkhead, timeout, slot release.
-- `apps/api/src/carrier-isolation/carrier-isolation.service.ts:130` — failure counting, open and half-open reopen.
-- `apps/api/src/carrier-isolation/carrier-isolation.service.ts:167` — per merchant/account/capability key.
+- `apps/api/src/carrier-isolation/carrier-isolation.service.ts:51` — `run()`: circuit check, bulkhead, timeout, slot release.
+- `apps/api/src/carrier-isolation/carrier-isolation.service.ts:143` — failure counting, open and half-open reopen.
+- `apps/api/src/carrier-isolation/carrier-isolation.service.ts:183` — per merchant/account/capability key.
 - `apps/api/src/carrier-isolation/isolation-policy.ts:39` — refusal codes and outcomes.
 - `apps/api/src/carrier-isolation/circuit-read.service.ts:29` — scoped read reusing FEAT-CAR-02 grants.
-- `apps/api/src/carrier-isolation/carrier-isolation-error.filter.ts:17` — catch-all canonical envelope.
+- `apps/api/src/carrier-isolation/carrier-isolation-error.filter.ts:45` — catch-all canonical envelope.
 - `docs/product-spec/contracts/openapi.yaml:2576` — route and schemas.
 
 ## Acceptance matrix
@@ -94,7 +96,7 @@ Out of scope: wiring any concrete adapter (none merged), persisting call events 
 | A2 — First adapter adoption | When the first carrier adapter merges, wrap its calls in `run()` with an `isFailure` classifier mapping rejections, and map refusals to the normalized outcomes. Owned with the adapter Work Item. |
 | A3 — Optional fleet-wide state | Only if operations need cross-instance fail-fast: publish open state through Redis with memory fallback (D1). |
 
-- [x] T01 — Record D1–D6.
+- [x] T01 — Record D1–D8.
 - [x] T02 — Write unit tests AC-01–04, 07 and HTTP tests AC-05–06.
 - [x] T03 — Implement service, read route, filter, contract; unit GREEN.
 - [ ] T04 — Controller runs the HTTP suite in the isolated gate.

@@ -2581,9 +2581,16 @@ paths:
         FEAT-CAR-08. Read-only circuit state of the carrier accounts in the caller's scope, with the
         same audience and rows as listCarrierAccounts. Each account lists only its open, half-open or
         busy capability circuits; an empty list means every circuit is closed and idle. State is
-        per API process (D1).
+        per API process (D1). Responses are live state and never cacheable: Cache-Control is
+        private, no-store, no ETag is sent and conditional requests are not honoured (D8).
       parameters:
-        - $ref: '#/components/parameters/Page'
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100000
+            default: 1
         - $ref: '#/components/parameters/PageSize'
       responses:
         '200':
@@ -4937,7 +4944,19 @@ components:
           items:
             $ref: '#/components/schemas/CarrierAccountCircuits'
         meta:
-          $ref: '#/components/schemas/Meta'
+          type: object
+          required: [correlation_id, page, page_size]
+          properties:
+            correlation_id:
+              type: string
+            page:
+              type: integer
+              minimum: 1
+              maximum: 100000
+            page_size:
+              type: integer
+              minimum: 1
+              maximum: 200
     SourceOrderInput:
       type: object
       # prettier-ignore
