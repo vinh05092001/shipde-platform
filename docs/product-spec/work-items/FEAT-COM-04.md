@@ -15,7 +15,7 @@
 | Delivery order | 23 |
 | Starting head | `ab248e6e` (Slice B1; A1a from `5d024b3d2eac1ea303e9d83bb71640a5c452af42`) |
 | Local origin/main | `ab248e6e` |
-| Allowed paths | Slice B1: `apps/web/src/app/settings/imports/`, `apps/web/src/features/imports/`, `apps/web/e2e/imports.interactions.spec.ts`, `apps/web/playwright.interactions.config.ts`, `apps/web/src/tests/import-state.test.ts`, `apps/web/package.json` (test script only), this Work Item, its register row and one `TRACEABILITY.md` row. Slice A1a (merged): `apps/api/src/imports/`, `apps/api/src/storage/storage.service.ts`, `apps/api/src/app.module.ts`, `apps/api/src/main.ts` (upload-route body parser registration only), `apps/api/package.json`, `packages/config/src/`, `packages/contracts/src/`, `packages/testkit/src/index.ts`, `prisma/schema.prisma`, `prisma/migrations/20261201120000_feat_com_04_imports/`, the superseded `prisma/migrations/20261029010000_feat_com_04_imports/` and `prisma/migrations/20261030120000_feat_com_04_header_mapping/` (removed), `docs/product-spec/contracts/openapi.yaml`, this Work Item and its delivery register row |
+| Allowed paths | Slice B1: `apps/web/src/app/settings/imports/`, `apps/web/src/features/imports/`, `apps/web/e2e/imports-support.ts`, `apps/web/e2e/imports-list.interactions.spec.ts`, `apps/web/e2e/imports-upload.interactions.spec.ts`, `apps/web/e2e/imports-detail.interactions.spec.ts`, `apps/web/playwright.interactions.config.ts`, `apps/web/src/tests/import-state.test.ts`, `apps/web/package.json` (test script only), this Work Item, its register row and one `TRACEABILITY.md` row. Slice A1a (merged): `apps/api/src/imports/`, `apps/api/src/storage/storage.service.ts`, `apps/api/src/app.module.ts`, `apps/api/src/main.ts` (upload-route body parser registration only), `apps/api/package.json`, `packages/config/src/`, `packages/contracts/src/`, `packages/testkit/src/index.ts`, `prisma/schema.prisma`, `prisma/migrations/20261201120000_feat_com_04_imports/`, the superseded `prisma/migrations/20261029010000_feat_com_04_imports/` and `prisma/migrations/20261030120000_feat_com_04_header_mapping/` (removed), `docs/product-spec/contracts/openapi.yaml`, this Work Item and its delivery register row |
 
 ## Slice A (API)
 
@@ -92,6 +92,7 @@ HUMAN DECISION (operator delegated product decisions to the coordinator on 2026-
 - `apps/api/src/imports/branch-row.ts` validates one branch row.
 - `apps/api/src/imports/import-audit.ts:22` writes masked audit entries with the correlation ID.
 - `prisma/migrations/20261201120000_feat_com_04_imports/migration.sql` and the `Import`, `ImportRow` and `ImportReplayKey` models in `prisma/schema.prisma`.
+- Slice B1 web: `apps/web/src/features/imports/import-state.ts:159` (`newIdempotencyKey` RFC 4122 v4 fallback), `apps/web/src/features/imports/ImportUploadForm.tsx:126`, `apps/web/e2e/imports-support.ts:1`, `apps/web/e2e/imports-list.interactions.spec.ts:1`, `apps/web/e2e/imports-upload.interactions.spec.ts:1`, `apps/web/e2e/imports-detail.interactions.spec.ts:1`.
 
 ## Verify & RED
 
@@ -154,15 +155,18 @@ Recorded by the author on 2026-12-02 under the Operator's standing authorization
 - **D-B1-1 — Manual refresh instead of background polling:** While an import is `UPLOADED` or `VALIDATING`, show "Đang kiểm tra" with an explicit "Làm mới" button that re-fetches detail, rows, and list. Rationale: avoids silent background polling timers, prevents unexpected network chatter, and keeps operator state transitions explicit and deterministic.
 - **D-B1-2 — Raw and normalized row payloads never rendered:** Strip `raw_data` and `normalized_data` at the API client boundary (`SafeImportRow`) before storing state. Rationale: branch CSV rows can contain phone numbers and street addresses; rendering only `row_number`, `status`, `scope_identifier`, and structured `issues` (`severity`, `field`, `code`, `message`) enforces PII minimization by construction.
 - **D-B1-3 — Promotion deferred with plain note and no fake CTA:** Because Slice A1b is not merged, the detail panel displays a plain Vietnamese note stating that promotion arrives in a later release and renders no fake or disabled-looking primary "Promote" button. Rationale: satisfies `apps/web/AGENTS.md` and `DESIGN.md` rule against fake primary actions.
-- **D-B1-4 — Frozen upload command and one `Idempotency-Key` per file:** Selecting a `.csv` file reads its bytes, generates `crypto.randomUUID()` once, and deep-freezes `{ idempotencyKey, body }`. Retrying after a 503 or network failure resends the identical key and body; selecting a different file creates a new command; a synchronous in-flight ref plus pending state disables the submit button, locks the file input, and ignores Enter/double submit. Rationale: enforces idempotent retries and prevents accidental duplicate submissions.
-- **D-B1-5 — Status-before-body parsing and sticky 403 lock:** Every API call checks `res.status`/`res.ok` before parsing JSON in `try/catch`, treats malformed 2xx payloads as errors, and retains only `code`, string `next_action`, string `meta.correlation_id`, and safe `{ field, code }` entries (never displaying server `error.message` or echoed input). Any 403 — even arriving late — locks the upload form and shows the dedicated `iam:shop_config` forbidden notice. Rationale: prevents server diagnostic leakage and preserves truthful permission states.
+- **D-B1-4 — Frozen upload command and non-secure UUID fallback:** Selecting a `.csv` reads its bytes, generates one key via `newIdempotencyKey()` (`crypto.randomUUID()` when available, else RFC 4122 v4 from `crypto.getRandomValues` for non-secure HTTP contexts), and freezes `{ idempotencyKey, body }`. Retries reuse the identical key/body; a new file mints a new key; an in-flight lock blocks Enter/double submit.
+- **D-B1-5 — Status-before-body parsing and sticky 403 lock:** Every call checks `res.status`/`res.ok` before parsing JSON, rejects malformed 2xx payloads, and keeps only `code`, `next_action`, `meta.correlation_id`, and `{ field, code }` (never server `error.message` or echoed input). Any 403 — even late — locks the upload form and shows the `iam:shop_config` forbidden notice.
 - **D-B1-6 — Stale row-response guard and thin Server Component page:** `apps/web/src/app/settings/imports/page.tsx` is a Server Component rendering client `ImportsScreen`. Row queries combine `AbortController` and a monotonic sequence guard (`createStaleGuard`) so slower stale responses after quick tab, page, or import switches are always dropped. Rationale: guarantees the row table never flashes or settles on outdated filter/page data.
 
 ### Allowed paths (Slice B1)
 
 - `apps/web/src/app/settings/imports/`
 - `apps/web/src/features/imports/`
-- `apps/web/e2e/imports.interactions.spec.ts`
+- `apps/web/e2e/imports-support.ts`
+- `apps/web/e2e/imports-list.interactions.spec.ts`
+- `apps/web/e2e/imports-upload.interactions.spec.ts`
+- `apps/web/e2e/imports-detail.interactions.spec.ts`
 - `apps/web/playwright.interactions.config.ts`
 - `apps/web/src/tests/import-state.test.ts`
 - `apps/web/package.json` (`test` script only)
@@ -174,11 +178,11 @@ Recorded by the author on 2026-12-02 under the Operator's standing authorization
 
 | AC | Test location | Observed evidence |
 | --- | --- | --- |
-| AC-COM-04-10a–10e | `apps/web/src/tests/import-state.test.ts` | RED (2026-12-02): mutating `createStaleGuard().isLatest` to return `true` failed 1 of 6 (`5 pass, 1 fail` at `import-state.test.ts:135`). GREEN after restoring guard: `6 pass, 0 fail, 0 skipped` (`pnpm.cmd --filter @shipde/web exec tsx src/tests/import-state.test.ts`), covering all 7 `ImportStatus` labels, safe canonical error parsing without `error.message`, frozen `Idempotency-Key` command, stale-response guard, status-before-body + malformed 2xx rejection, `raw_data`/`normalized_data` boundary stripping, and static markup for 403/401/detail without fake promote CTA. |
-| AC-COM-04-10a–10e | `apps/web/e2e/imports.interactions.spec.ts` | Written and registered in `apps/web/playwright.interactions.config.ts`, typechecked and linted clean. Could not execute locally under worker user `agy02` because `esbuild` reads ancestor directory `C:\Users\gumac` (`../../../../..`) and receives Windows `Access is denied` (confirmed identically on the merged `address-confirmation.interactions.spec.ts`). Supervisor must run `pnpm.cmd --filter @shipde/web test:interactions --workers=1`. |
+| AC-COM-04-10a–10e | `apps/web/src/tests/import-state.test.ts` | `6 pass, 0 fail` via `pnpm.cmd --filter @shipde/web exec tsx src/tests/import-state.test.ts`. Covers all 7 `ImportStatus` labels, safe canonical error parsing, frozen upload command, `newIdempotencyKey()` `getRandomValues` RFC 4122 v4 fallback (format, uniqueness, bit masks), stale guard, malformed 2xx rejection, PII stripping, and static markup without fake promote CTA. |
+| AC-COM-04-10a–10e | `apps/web/e2e/imports-support.ts`, `imports-list.interactions.spec.ts`, `imports-upload.interactions.spec.ts`, `imports-detail.interactions.spec.ts` | Split ≤ 300 lines/file and matched in `playwright.interactions.config.ts`; linted and typechecked clean. Blocked locally under worker user `agy02` (`esbuild` cannot read `C:\Users\gumac`); supervisor runs `pnpm.cmd --filter @shipde/web test:interactions --workers=1`. |
 
 ### Residual limitations (Slice B1)
 
-- `apps/web/e2e/imports.interactions.spec.ts` could not execute under worker Windows user `agy02` due to `esbuild` reading ancestor directory `C:\Users\gumac` (`Access is denied`); it is ready for the supervisor run (`pnpm.cmd --filter @shipde/web test:interactions --workers=1`).
+- `apps/web/e2e/imports-{list,upload,detail}.interactions.spec.ts` could not execute under worker Windows user `agy02` (`esbuild` `Access is denied` on `C:\Users\gumac`); ready for supervisor run (`pnpm.cmd --filter @shipde/web test:interactions --workers=1`).
 - Proven against stubbed HTTP transport via the Playwright interaction harness (`page.route` + real esbuild-bundled `ImportsScreen`); no live API/database E2E journey runs in this slice.
 - Issues CSV export, branch promotion, supersede history, warehouse template, XLSX format, and shared navigation menu links are deferred to Slice B2 (after A1b merges).

@@ -5,7 +5,8 @@ import { defineConfig, devices } from '@playwright/test';
 // The full a11y run (playwright.config.ts) keeps its server.
 export default defineConfig({
   testDir: './e2e',
-  testMatch: /(carrier-catalog|address-confirmation|imports)\.interactions\.spec\.ts$/,
+  testMatch:
+    /(carrier-catalog|address-confirmation|imports-(?:list|upload|detail))\.interactions\.spec\.ts$/,
   reporter: [['list']],
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
 });
