@@ -6,7 +6,10 @@ import type { CreateExportJobRequest } from '@shipde/contracts';
 
 export type CreateExportJobDto = CreateExportJobRequest;
 
-const USER_FILTERS = new Set(['status', 'role', 'clamp']);
+const FILTERS: Record<string, Set<string>> = {
+  [ExportResource.USERS]: new Set(['status', 'role', 'clamp']),
+  [ExportResource.WAREHOUSES]: new Set(['status', 'clamp']),
+};
 const USER_ROLES = new Set<string>(Object.values(RoleEnum));
 
 /**
@@ -47,11 +50,11 @@ export function validateCreateExportJobDto(body: unknown): {
       code: 'INVALID_TYPE',
       message: 'Loại tài nguyên phải là chuỗi ký tự',
     });
-  } else if (raw.resource !== ExportResource.USERS) {
+  } else if (!Object.hasOwn(FILTERS, raw.resource)) {
     errors.push({
       field: 'resource',
       code: 'UNSUPPORTED_RESOURCE',
-      message: `Tài nguyên '${raw.resource}' không được hỗ trợ để xuất dữ liệu (chỉ hỗ trợ: users)`,
+      message: `Tài nguyên '${raw.resource}' không được hỗ trợ để xuất dữ liệu (chỉ hỗ trợ: users, warehouses)`,
     });
   }
 
@@ -88,7 +91,7 @@ export function validateCreateExportJobDto(body: unknown): {
     } else {
       const filtersObj = raw.filters as Record<string, unknown>;
       const resourceStr = typeof raw.resource === 'string' ? raw.resource : '';
-      const allowedKeys = resourceStr === ExportResource.USERS ? USER_FILTERS : undefined;
+      const allowedKeys = Object.hasOwn(FILTERS, resourceStr) ? FILTERS[resourceStr] : undefined;
 
       for (const [key, val] of Object.entries(filtersObj)) {
         if (allowedKeys && !allowedKeys.has(key)) {

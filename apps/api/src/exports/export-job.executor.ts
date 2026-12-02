@@ -4,6 +4,7 @@ import { Prisma } from '@prisma/client';
 import {
   ExportJobStatus,
   ExportErrorCode,
+  ExportResource,
   type ExportGenerationMetadata,
   type ExportJobItem,
 } from '@shipde/contracts';
@@ -11,6 +12,7 @@ import { resolveExportRuleVersion } from '@shipde/config';
 import { sanitizeMetadataFilters } from './export-filters';
 import { formatExportJobItem } from './export-job.view';
 import { readUserRows } from './user-export.rows';
+import { readWarehouseRows } from './warehouse-export.rows';
 import { generateCsv } from './generators/csv.generator';
 import type { CreateExportJobDto } from './exports.dto';
 import { PrismaService } from '../prisma/prisma.service';
@@ -76,12 +78,10 @@ export async function processExportJob(
     const hasPiiUnmask = await rbacService.actorHasPermissions(actor, ['pii:unmask']);
 
     const ruleVersion = resolveExportRuleVersion();
-    const { headers, exportedRows, rowResults, truncationNote } = await readUserRows(
-      prisma,
-      merchantId,
-      dto,
-      hasPiiUnmask
-    );
+    const { headers, exportedRows, rowResults, truncationNote } =
+      dto.resource === ExportResource.WAREHOUSES
+        ? await readWarehouseRows(prisma, merchantId, actor, dto, hasPiiUnmask)
+        : await readUserRows(prisma, merchantId, dto, hasPiiUnmask);
     const totalRows = rowResults.length;
     const succeededRows = rowResults.filter((r) => r.status === 'succeeded').length;
     const failedRows = rowResults.filter(

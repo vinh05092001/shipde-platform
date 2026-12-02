@@ -803,6 +803,7 @@ export type ExportFormat = (typeof ExportFormat)[keyof typeof ExportFormat];
 
 export const ExportResource = {
   USERS: 'users',
+  WAREHOUSES: 'warehouses',
 } as const;
 
 export type ExportResource = (typeof ExportResource)[keyof typeof ExportResource];

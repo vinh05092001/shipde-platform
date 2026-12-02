@@ -3,6 +3,8 @@ import { Prisma } from '@prisma/client';
 import { ExportJobStatus, ExportResource, ExportFormat } from '@shipde/contracts';
 import { formatStructuredLog } from '@shipde/config';
 import { PrismaService } from '../prisma/prisma.service';
+
+const EXPORTED_RESOURCES: string[] = [ExportResource.USERS, ExportResource.WAREHOUSES];
 @Injectable()
 export class ExportMaintenance implements OnModuleInit, OnModuleDestroy {
   private maintenanceTimer: NodeJS.Timeout | null = null;
@@ -63,7 +65,7 @@ export class ExportMaintenance implements OnModuleInit, OnModuleDestroy {
     const result = await this.prisma.exportJob.updateMany({
       where: {
         merchant_id: merchantId,
-        resource: ExportResource.USERS,
+        resource: { in: EXPORTED_RESOURCES },
         format: ExportFormat.CSV,
         status: { in: [ExportJobStatus.PENDING, ExportJobStatus.PROCESSING] },
         created_at: { lt: cutoff },
@@ -104,7 +106,7 @@ export class ExportMaintenance implements OnModuleInit, OnModuleDestroy {
     const result = await this.prisma.exportJob.deleteMany({
       where: {
         merchant_id: merchantId,
-        resource: ExportResource.USERS,
+        resource: { in: EXPORTED_RESOURCES },
         format: ExportFormat.CSV,
         expires_at: { lt: now },
       },

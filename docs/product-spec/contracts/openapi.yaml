@@ -27,7 +27,12 @@ paths:
   /exports:
     post:
       operationId: createUserCsvExport
-      summary: Generate a CSV of users in the authenticated merchant
+      summary: Generate a CSV of users or scoped warehouses in the authenticated merchant
+      description: >-
+        users requires iam:manage_users. warehouses requires iam:shop_config and exports only the
+        warehouses the caller's live warehouse_scopes match by id or code ('*' matches all, an empty
+        list matches none). Each other warehouse of the merchant is a skipped SCOPE_FORBIDDEN row
+        result without an entity_id.
       security: [{ bearerAuth: [] }]
       parameters:
         - name: Idempotency-Key
@@ -43,7 +48,7 @@ paths:
               type: object
               required: [resource, format]
               properties:
-                resource: { type: string, enum: [users] }
+                resource: { type: string, enum: [users, warehouses] }
                 format: { type: string, enum: [csv] }
                 sync: { type: boolean, enum: [true], default: true }
                 filters: { $ref: '#/components/schemas/UserExportFilters' }
@@ -81,6 +86,7 @@ paths:
     get:
       operationId: downloadUserCsvExport
       summary: Download the completed CSV with current export and PII permissions
+      description: A warehouse file returns 403 SCOPE_FORBIDDEN unless the caller's live scopes cover every exported warehouse.
       security: [{ bearerAuth: [] }]
       responses:
         '200':
@@ -2776,7 +2782,7 @@ components:
       type: object
       additionalProperties: false
       properties:
-        role: { type: [string, 'null'] }
+        role: { type: [string, 'null'], description: users only }
         status: { type: [string, 'null'] }
         clamp: { type: boolean }
     UserExportResponse:
@@ -2796,7 +2802,7 @@ components:
             id: { type: string, format: uuid }
             merchant_id: { type: string, format: uuid }
             user_id: { type: string, format: uuid }
-            resource: { type: string, enum: [users] }
+            resource: { type: string, enum: [users, warehouses] }
             format: { type: string, enum: [csv] }
             status: { type: string, enum: [pending, processing, completed, failed] }
             filters: { $ref: '#/components/schemas/UserExportFilters' }
@@ -2831,7 +2837,7 @@ components:
                 merchant_id: { type: string, format: uuid }
                 requested_by: { type: string, format: uuid }
                 user_role: { type: string }
-                resource: { type: string, enum: [users] }
+                resource: { type: string, enum: [users, warehouses] }
                 format: { type: string, enum: [csv] }
                 filters: { $ref: '#/components/schemas/UserExportFilters' }
                 rule_version: { type: string }

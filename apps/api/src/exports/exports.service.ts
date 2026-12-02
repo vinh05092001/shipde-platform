@@ -22,6 +22,13 @@ import { RbacService } from '../rbac/rbac.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { CanonicalApiException } from '../auth/auth.service';
 import { isUuid } from '../branches/branches.service';
+import { assertWarehouseDownloadScope } from './warehouse-export.rows';
+
+/** The capability each exportable resource requires, checked on create, inspect and download. */
+const EXPORT_PERMISSIONS: Record<string, string> = {
+  [ExportResource.USERS]: 'iam:manage_users',
+  [ExportResource.WAREHOUSES]: 'iam:shop_config',
+};
 
 @Injectable()
 export class ExportsService {
@@ -31,11 +38,14 @@ export class ExportsService {
   ) {}
 
   private async authorize(actor: ActorContext, resource: string, format: string) {
-    if (resource !== ExportResource.USERS)
+    const permission = Object.hasOwn(EXPORT_PERMISSIONS, resource)
+      ? EXPORT_PERMISSIONS[resource]
+      : undefined;
+    if (!permission)
       throw new CanonicalApiException(
         HttpStatus.BAD_REQUEST,
         ExportErrorCode.UNSUPPORTED_RESOURCE,
-        'Chỉ hỗ trợ xuất người dùng'
+        'Chỉ hỗ trợ xuất người dùng hoặc kho hàng'
       );
     if (format !== ExportFormat.CSV)
       throw new CanonicalApiException(
@@ -43,11 +53,11 @@ export class ExportsService {
         ExportErrorCode.UNSUPPORTED_FORMAT,
         'Chỉ hỗ trợ định dạng CSV'
       );
-    if (!(await this.rbacService.actorHasPermissions(actor, ['iam:manage_users']))) {
+    if (!(await this.rbacService.actorHasPermissions(actor, [permission]))) {
       throw new CanonicalApiException(
         HttpStatus.FORBIDDEN,
         ExportErrorCode.FORBIDDEN,
-        "Tài khoản không có quyền thực hiện xuất dữ liệu cho tài nguyên 'users' (yêu cầu quyền: iam:manage_users)"
+        `Tài khoản không có quyền thực hiện xuất dữ liệu cho tài nguyên '${resource}' (yêu cầu quyền: ${permission})`
       );
     }
   }
@@ -208,6 +218,9 @@ export class ExportsService {
       );
     }
 
+    if (job.resource === ExportResource.WAREHOUSES) {
+      await assertWarehouseDownloadScope(this.prisma, merchantId, actor, job.row_results);
+    }
     if (!job.file_data) {
       throw new CanonicalApiException(
         HttpStatus.INTERNAL_SERVER_ERROR,

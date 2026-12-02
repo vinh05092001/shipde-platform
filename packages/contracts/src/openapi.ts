@@ -8,7 +8,10 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Generate a CSV of users in the authenticated merchant */
+    /**
+     * Generate a CSV of users or scoped warehouses in the authenticated merchant
+     * @description users requires iam:manage_users. warehouses requires iam:shop_config and exports only the warehouses the caller's live warehouse_scopes match by id or code ('*' matches all, an empty list matches none). Each other warehouse of the merchant is a skipped SCOPE_FORBIDDEN row result without an entity_id.
+     */
     post: operations['createUserCsvExport'];
     delete?: never;
     options?: never;
@@ -44,7 +47,10 @@ export interface paths {
       };
       cookie?: never;
     };
-    /** Download the completed CSV with current export and PII permissions */
+    /**
+     * Download the completed CSV with current export and PII permissions
+     * @description A warehouse file returns 403 SCOPE_FORBIDDEN unless the caller's live scopes cover every exported warehouse.
+     */
     get: operations['downloadUserCsvExport'];
     put?: never;
     post?: never;
@@ -1678,6 +1684,7 @@ export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
     UserExportFilters: {
+      /** @description users only */
       role?: string | null;
       status?: string | null;
       clamp?: boolean;
@@ -1696,7 +1703,7 @@ export interface components {
         /** Format: uuid */
         user_id: string;
         /** @enum {string} */
-        resource: 'users';
+        resource: 'users' | 'warehouses';
         /** @enum {string} */
         format: 'csv';
         /** @enum {string} */
@@ -1732,7 +1739,7 @@ export interface components {
           requested_by: string;
           user_role: string;
           /** @enum {string} */
-          resource: 'users';
+          resource: 'users' | 'warehouses';
           /** @enum {string} */
           format: 'csv';
           filters: components['schemas']['UserExportFilters'];
@@ -3320,7 +3327,7 @@ export interface operations {
       content: {
         'application/json': {
           /** @enum {string} */
-          resource: 'users';
+          resource: 'users' | 'warehouses';
           /** @enum {string} */
           format: 'csv';
           /**
