@@ -5261,6 +5261,28 @@ components:
           items:
             $ref: '#/components/schemas/CompatibilityMappingResponse'
     CarrierAccountInput:
+      description: >-
+        D3: the reference rule depends on carrier_code, so each carrier is its own variant. GHN needs
+        its numeric shop ID; GHTK sends null until verification; partner-only carriers are answered
+        409 before the credential is read.
+      allOf:
+        - $ref: '#/components/schemas/CarrierAccountFields'
+        - oneOf:
+            - type: object
+              required: [carrier_code, external_account_ref]
+              properties:
+                carrier_code: { type: string, enum: [GHN] }
+                external_account_ref: { type: string, pattern: '^[1-9][0-9]{0,31}$' }
+            - type: object
+              required: [carrier_code, external_account_ref]
+              properties:
+                carrier_code: { type: string, enum: [GHTK] }
+                external_account_ref: { type: 'null' }
+            - type: object
+              required: [carrier_code]
+              properties:
+                carrier_code: { type: string, enum: [VIETTEL_POST, JT, VTP, JT_EXPRESS] }
+    CarrierAccountFields:
       type: object
       # prettier-ignore
       required: [carrier_code, alias, permission_profile, environment, scope, external_account_ref, credential]
@@ -5277,6 +5299,8 @@ components:
           type: string
           minLength: 1
           maxLength: 128
+          # Not blank and no control characters, as the API checks.
+          pattern: '^(?=[\s\S]*\S)[^\x00-\x1f\x7f-\x9f]*$'
         permission_profile:
           type: string
           enum: [OBSERVE, ACTION]
@@ -5293,8 +5317,8 @@ components:
           type: [string, 'null']
           pattern: '^[1-9][0-9]{0,31}$'
           description: >-
-            Documented carrier account identifier (D3). Required GHN shop ID for GHN; null for GHTK,
-            which documents no account identifier, until verification.
+            Documented carrier account identifier (D3); CarrierAccountInput constrains it per
+            carrier.
         credential:
           type: object
           writeOnly: true
@@ -5305,6 +5329,7 @@ components:
               type: string
               minLength: 1
               maxLength: 4096
+              pattern: '\S'
               writeOnly: true
     CarrierAccountScope:
       type: object

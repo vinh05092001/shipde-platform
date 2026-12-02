@@ -66,6 +66,8 @@ The following are recommendations for **Claude as controller** under standing au
 15. **D15 — Isolation and races. DECIDED 2026-12-02 by the controller (Claude).** Connect runs `lockAndAuthorizeActor` in RepeatableRead. A lost race shows up as P2002 (alias or key) or P2034 (serialization) and is retried once in a fresh transaction, which then sees the winner and returns the replay, 409 IDEMPOTENCY_CONFLICT or 409 CARRIER_ACCOUNT_ALIAS_CONFLICT. A second unique failure is not a race, so it keeps the A1 outcome-unknown 503 instead of a 409. The read-only list uses ordinary reads on one RepeatableRead snapshot and re-reads the session there (401 SESSION_INVALID, `next_action: LOGIN`).
 16. **D16 — Legacy route and transport. DECIDED 2026-12-02 by the controller (Claude), applying D8.** The prototype `/api/carrier-accounts` route answers 410 ENDPOINT_RETIRED for GET and POST without reading the request or the in-memory store. No web code calls it. The new list is sent with `Cache-Control: private, no-store` and no ETag. POST bodies are read by a route-scoped strict JSON reader (16 KB, the address preview reader parameterized). The filter catches everything and passes a body through only when it is canonical.
 
+17. **D17 — Review round 1 fixes. DECIDED 2026-12-02 by the controller (Claude).** The list and connect re-read the session with every SessionService rule, including the 30-day inactivity limit (`inactivityThreshold`, exported from session.service), so a lapsed session gets 401 SESSION_INVALID with `next_action: LOGIN`; the filter adds LOGIN when `lockAndAuthorizeActor` omits it. The credential is validated only after profile and target authorization, so a denied caller always gets an audited 403. The filter rebuilds field errors from string field, code and message only. Unexpected list failures are logged by class name with a UUID-only correlation id (`withheld:<uuid>` otherwise). CarrierAccountInput is one variant per carrier (GHN numeric reference, GHTK null, partners), and blank aliases or tokens fail the schema as they fail the API.
+
 ## Author boundary
 
 CODEX is the assigned L4 author. Claude reviews this plan, resolves technical choices and independently reviews implementation. The operator owns D1–D4. Stop at unresolved clarification before assigning code. Protect gates, baselines and production configuration.
@@ -116,13 +118,13 @@ Slice A1 implementation:
 
 Slice A2a implementation:
 
-- `apps/api/src/carrier-accounts/carrier-account-input.ts:51` — partner-only carriers; `:65` connectRequest answers partners before D11; `:88` GHN/GHTK input with the D3 reference rule at `:100`.
-- `apps/api/src/carrier-accounts/carrier-account-scope.ts:48` — ACTION needs the grant permission.
-- `apps/api/src/carrier-accounts/carrier-accounts.service.ts:78` — session re-read on the list snapshot; `:133` one retry on a race; `:148` RepeatableRead connect with the partner check at `:155`; `:208` 409 PARTNER_CONFIRMATION_REQUIRED.
-- `apps/api/src/carrier-accounts/carrier-accounts-exception.filter.ts:34` — catch-all filter, strict pass-through at `:13`.
-- `apps/api/src/body-parsers.ts:20` and `apps/api/src/addresses/address-body-parser.ts:68` — route-scoped JSON reader for connect.
+- `apps/api/src/carrier-accounts/carrier-account-input.ts:51` — partner-only carriers; `:66` connectRequest answers partners before D11; `:94` GHN/GHTK input with the D3 reference rule at `:106`; `:121` credential check (D17).
+- `apps/api/src/carrier-accounts/carrier-account-scope.ts:27` — session re-read with the inactivity limit (D17); `:85` ACTION needs the grant permission.
+- `apps/api/src/carrier-accounts/carrier-accounts.service.ts:57` — session re-read on the list snapshot, `:50` logged list failure; `:107` one retry on a race; `:122` RepeatableRead connect with the partner check at `:131` and the credential checked after authorization at `:136`; `:186` 409 PARTNER_CONFIRMATION_REQUIRED.
+- `apps/api/src/carrier-accounts/carrier-accounts-exception.filter.ts:73` — catch-all filter, strict pass-through at `:49`, rebuilt field errors at `:36`, UUID-only log correlation at `:12`.
+- `apps/api/src/body-parsers.ts:22` and `apps/api/src/addresses/address-body-parser.ts:68` — route-scoped JSON reader for connect.
 - `apps/web/src/app/api/carrier-accounts/route.ts` — retired prototype route (AC-12).
-- `docs/product-spec/contracts/openapi.yaml:2576` list (inline page, no-store, 400) and `:2610` connect (413, partners, ACTION); `:5066` CarrierAccountInput.
+- `docs/product-spec/contracts/openapi.yaml:2573` list (inline page, no-store, 400) and `:2610` connect (413, partners, ACTION); `:5263` CarrierAccountInput with one variant per carrier.
 
 Planning anchors:
 

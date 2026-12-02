@@ -82,7 +82,7 @@ function rejectsWith(status: number, code: string) {
 
 test('AC-CAR-02-02 list reads permissions, grants and rows on one RepeatableRead snapshot', async () => {
   const { service, calls } = harness(new CarrierVault(), () => true);
-  assert.deepEqual(await service.list(actor, { page: 1, page_size: 50 }), []);
+  assert.deepEqual(await service.list(actor, { page: 1, page_size: 50 }, randomUUID()), []);
   assert.deepEqual(calls, ['tx:RepeatableRead', 'session', 'permissions', 'grants', 'rows']);
 });
 
@@ -219,5 +219,5 @@ test('AC-CAR-02-04 a lost unique race is retried once on a fresh RepeatableRead 
   const accepted = await connect(h, body());
   assert.equal(accepted.status, 'PENDING');
   assert.equal(attempts, 2);
-  assert.deepEqual(h.calls, ['tx:RepeatableRead', 'grants']);
+  assert.deepEqual(h.calls, ['tx:RepeatableRead', 'session', 'grants']);
 });

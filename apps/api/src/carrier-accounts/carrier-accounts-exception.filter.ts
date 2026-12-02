@@ -1,13 +1,49 @@
 import { ArgumentsHost, Catch, ExceptionFilter, HttpException } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import type { Request, Response } from 'express';
 import { CORRELATION_ID_HEADER, formatStructuredLog, normalizeCorrelationId } from '@shipde/config';
 import { CanonicalApiException } from '../auth/auth.service';
+import { uuid } from './carrier-account-input';
+
+/**
+ * Logs the error class only. A client-supplied correlation id is logged only when it is a UUID
+ * (it may otherwise hold a phone number); anything else is withheld behind a fresh UUID.
+ */
+export function logFailure(message: string, correlationId: unknown, err?: unknown) {
+  const error = err instanceof Error ? err.constructor.name : typeof err;
+  const id =
+    typeof correlationId === 'string' && uuid.test(correlationId)
+      ? correlationId
+      : `withheld:${randomUUID()}`;
+  console.error(
+    formatStructuredLog({
+      level: 'error',
+      service: 'api',
+      message,
+      correlationId: id,
+      metadata: { error },
+    })
+  );
+}
 
 const UNAVAILABLE = {
   code: 'SERVICE_UNAVAILABLE',
   message: 'Dịch vụ tài khoản hãng tạm thời gián đoạn',
   retryable: true,
 };
+
+/** Field errors are rebuilt from string field, code and message; nothing else is passed on. */
+function fieldErrors(fields: unknown) {
+  if (!Array.isArray(fields)) return undefined;
+  const out: { field: string; code: string; message: string }[] = [];
+  for (const entry of fields as unknown[]) {
+    if (!entry || typeof entry !== 'object') continue;
+    const { field, code, message } = entry as Record<string, unknown>;
+    if (typeof field === 'string' && typeof code === 'string' && typeof message === 'string')
+      out.push({ field, code, message });
+  }
+  return out;
+}
 
 /** Passes a body through only when code and message are strings and retryable is a boolean. */
 function canonical(payload: unknown) {
@@ -17,12 +53,15 @@ function canonical(payload: unknown) {
   const { code, message, retryable, next_action, fields } = error as Record<string, unknown>;
   if (typeof code !== 'string' || typeof message !== 'string' || typeof retryable !== 'boolean')
     return null;
+  const checked = fieldErrors(fields);
   return {
     code,
     message,
     retryable,
     ...(typeof next_action === 'string' && { next_action }),
-    ...(Array.isArray(fields) && { fields }),
+    // SessionInvalid promises next_action LOGIN; lockAndAuthorizeActor throws without one.
+    ...(code === 'SESSION_INVALID' && typeof next_action !== 'string' && { next_action: 'LOGIN' }),
+    ...(checked && { fields: checked }),
   };
 }
 
@@ -54,18 +93,8 @@ export class CarrierAccountsExceptionFilter implements ExceptionFilter {
           ? { code: 'HTTP_ERROR', message: 'Yêu cầu không hợp lệ', retryable: false }
           : UNAVAILABLE;
     }
-    if (status >= 500 && !http) {
-      const name = exception instanceof Error ? exception.constructor.name : typeof exception;
-      console.error(
-        formatStructuredLog({
-          level: 'error',
-          service: 'api',
-          message: 'carrier accounts request failed',
-          correlationId,
-          metadata: { error: name },
-        })
-      );
-    }
+    if (status >= 500 && !http)
+      logFailure('carrier accounts request failed', correlationId, exception);
     const code = status >= 500 && error === UNAVAILABLE ? 503 : status;
     res
       .status(code)

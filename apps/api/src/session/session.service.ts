@@ -17,6 +17,11 @@ export interface RevokeAllDto {
 const ABSOLUTE_LIFETIME_DAYS = 90;
 const INACTIVITY_DAYS = 30;
 
+/** A session last active at or before this instant is expired by inactivity (BR-SESS-04). */
+export function inactivityThreshold(now: Date): Date {
+  return new Date(now.getTime() - INACTIVITY_DAYS * 24 * 60 * 60 * 1000);
+}
+
 @Injectable()
 export class SessionService implements OnApplicationBootstrap {
   constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {

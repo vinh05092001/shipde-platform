@@ -1,5 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import { CanonicalApiException } from '../auth/auth.service';
+import { inactivityThreshold } from '../session/session.service';
 import { uuid } from './carrier-account-input';
 
 /** D2: the list audience is the set of principals who may connect in the same scope. */
@@ -16,6 +17,42 @@ export interface Grants {
 
 export function forbidden(): never {
   throw new CanonicalApiException(403, 'FORBIDDEN', 'Không có quyền kết nối trong phạm vi này');
+}
+
+/**
+ * Re-reads the session on the transaction's snapshot with every rule SessionService applies:
+ * ACTIVE, not revoked, before its absolute expiry and inside the inactivity limit. A session that
+ * lapsed after the guard ran is answered 401 SESSION_INVALID with next_action LOGIN.
+ */
+export async function assertLiveSession(
+  db: Prisma.TransactionClient,
+  actor: { sessionId?: string; userId?: string }
+) {
+  const { sessionId: id, userId: user_id } = actor;
+  const now = new Date();
+  const session =
+    id && user_id
+      ? await db.deviceSession.findFirst({
+          where: {
+            id,
+            user_id,
+            status: 'ACTIVE',
+            is_revoked: false,
+            expires_at: { gt: now },
+            last_active_at: { gt: inactivityThreshold(now) },
+          },
+          select: { id: true },
+        })
+      : null;
+  if (!session) {
+    throw new CanonicalApiException(
+      401,
+      'SESSION_INVALID',
+      'Phiên đăng nhập đã hết hạn hoặc bị thu hồi',
+      false,
+      'LOGIN'
+    );
+  }
 }
 
 /** Reads the live membership; permissions come from RbacService on the same client. */

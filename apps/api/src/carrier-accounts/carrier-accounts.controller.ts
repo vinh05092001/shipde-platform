@@ -62,7 +62,7 @@ export class CarrierAccountsController {
   ) {
     const correlation_id = req.correlationId || normalizeCorrelationId();
     const paging = pageInput(page, pageSize);
-    const data = await this.accounts.list(await this.actor(req), paging);
+    const data = await this.accounts.list(await this.actor(req), paging, correlation_id);
     // Written directly so Express adds no ETag: a 304 is never reachable for this private list.
     res
       .status(200)

@@ -1,18 +1,20 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { formatStructuredLog, redactSensitiveData } from '@shipde/config';
+import { redactSensitiveData } from '@shipde/config';
 import { CanonicalApiException } from '../auth/auth.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { RbacService } from '../rbac/rbac.service';
 import type { ActorContext } from '../rbac/rbac.dto';
-import { connectRequest, type ConnectRequest } from './carrier-account-input';
+import { connectRequest, credentialToken, type ConnectRequest } from './carrier-account-input';
 import {
   accountScope,
+  assertLiveSession,
   authorizeProfile,
   authorizeTarget,
   loadGrants,
 } from './carrier-account-scope';
 import { createAccount, findPrior, keyHash, replay, type Caller } from './carrier-account-store';
+import { logFailure as log } from './carrier-accounts-exception.filter';
 import { CarrierVault } from './carrier-vault';
 import { VerificationQueue } from './verification-queue';
 
@@ -20,24 +22,11 @@ const RETRY = 'Thử lại sau với cùng Idempotency-Key';
 /** A lost acknowledgement is also an error path, so the outcome is unknown, not "nothing saved". */
 export const OUTCOME_UNKNOWN =
   'Chưa xác nhận được kết quả kết nối; hãy thử lại với cùng Idempotency-Key';
-const PAGE = { page: 1, page_size: 50 };
+type Page = { page: number; page_size: number };
 /** A unique-key race or a serialization failure: the retry's fresh snapshot sees the winner. */
 const RACE = new Set(['P2002', 'P2034']);
 const isRace = (err: unknown) =>
   err instanceof Prisma.PrismaClientKnownRequestError && RACE.has(err.code);
-
-function log(message: string, correlationId: string, err?: unknown) {
-  const error = err instanceof Error ? err.constructor.name : undefined;
-  console.error(
-    formatStructuredLog({
-      level: 'error',
-      service: 'api',
-      message,
-      correlationId,
-      metadata: { error },
-    })
-  );
-}
 
 /** Connect and list carrier accounts within the caller's live grants (FEAT-CAR-02). */
 @Injectable()
@@ -49,7 +38,7 @@ export class CarrierAccountsService {
     @Inject(VerificationQueue) private readonly queue: VerificationQueue
   ) {}
 
-  async list(actor: ActorContext, page = PAGE) {
+  async list(actor: ActorContext, page: Page, correlationId: string) {
     try {
       // One snapshot for permissions, grants and rows, so a concurrent role and grant change
       // cannot be combined half-old, half-new.
@@ -58,29 +47,14 @@ export class CarrierAccountsService {
       });
     } catch (err) {
       if (err instanceof CanonicalApiException) throw err;
+      log('carrier account list failed', correlationId, err);
       throw new CanonicalApiException(503, 'SERVICE_UNAVAILABLE', 'Chưa tải được tài khoản', true);
     }
   }
 
-  private async listInScope(tx: Prisma.TransactionClient, actor: ActorContext, page = PAGE) {
-    // Ordinary reads, no locks: a session revoked after the guard is caught on this snapshot.
-    const { sessionId: id, userId: user_id } = actor;
-    const session =
-      id && user_id
-        ? await tx.deviceSession.findFirst({
-            where: { id, user_id, status: 'ACTIVE', expires_at: { gt: new Date() } },
-            select: { id: true },
-          })
-        : null;
-    if (!session) {
-      throw new CanonicalApiException(
-        401,
-        'SESSION_INVALID',
-        'Phiên đăng nhập đã hết hạn hoặc bị thu hồi',
-        false,
-        'LOGIN'
-      );
-    }
+  private async listInScope(tx: Prisma.TransactionClient, actor: ActorContext, page: Page) {
+    // Ordinary reads, no locks: a session that lapsed after the guard is caught on this snapshot.
+    await assertLiveSession(tx, actor);
     const permissions = new Set(await this.rbac.getActorPermissions(actor, tx));
     const grants = await loadGrants(tx, actor, permissions);
     const rows = await tx.carrierAccount.findMany({
@@ -151,15 +125,19 @@ export class CarrierAccountsService {
       async (tx) => {
         await tx.$queryRaw`SELECT id FROM merchants WHERE id = ${merchantId}::uuid FOR NO KEY UPDATE`;
         const { permSet } = await this.rbac.lockAndAuthorizeActor(tx, actor, []);
+        // lockAndAuthorizeActor checks only the absolute expiry; apply the inactivity rule too.
+        await assertLiveSession(tx, actor);
         const grants = await loadGrants(tx, actor, permSet);
         if ('partner' in request) partnerRequired();
         const { intent } = request;
         authorizeProfile(permSet, intent.permission_profile);
         await authorizeTarget(tx, grants, merchantId, intent.shop_id, intent.warehouse_id);
+        // Authorized first: a denied caller is answered 403 (and audited) whatever its token.
+        const sealed = { ...intent, token: credentialToken(request.credential) };
         const key_hash = keyHash(request.key);
         const prior = await findPrior(tx, merchantId, key_hash);
         // An accepted command stays replayable even when the consumer is down (D1).
-        if (prior) return replay(prior, this.fingerprint(merchantId, intent));
+        if (prior) return replay(prior, this.fingerprint(merchantId, sealed));
         if (!this.queue.canService(intent.environment)) {
           throw new CanonicalApiException(
             503,
@@ -170,8 +148,8 @@ export class CarrierAccountsService {
           );
         }
         const deps = { vault: this.vault, queue: this.queue };
-        const fingerprint = this.fingerprint(merchantId, intent);
-        return createAccount(tx, deps, caller, intent, { key_hash, fingerprint });
+        const fingerprint = this.fingerprint(merchantId, sealed);
+        return createAccount(tx, deps, caller, sealed, { key_hash, fingerprint });
       },
       { isolationLevel: 'RepeatableRead' }
     );

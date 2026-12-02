@@ -2902,7 +2902,25 @@ export interface components {
       catalog_revision: string;
       data: components['schemas']['CompatibilityMappingResponse'][];
     };
-    CarrierAccountInput: {
+    /** @description D3: the reference rule depends on carrier_code, so each carrier is its own variant. GHN needs its numeric shop ID; GHTK sends null until verification; partner-only carriers are answered 409 before the credential is read. */
+    CarrierAccountInput: components['schemas']['CarrierAccountFields'] &
+      (
+        | {
+            /** @enum {string} */
+            carrier_code: 'GHN';
+            external_account_ref: string;
+          }
+        | {
+            /** @enum {string} */
+            carrier_code: 'GHTK';
+            external_account_ref: null;
+          }
+        | {
+            /** @enum {string} */
+            carrier_code: 'VIETTEL_POST' | 'JT' | 'VTP' | 'JT_EXPRESS';
+          }
+      );
+    CarrierAccountFields: {
       /**
        * @description Canonical carrier code or a legacy alias (VTP, JT_EXPRESS), matched case-sensitively and normalized. GHN and GHTK can be connected; VIETTEL_POST and JT return 409 PARTNER_CONFIRMATION_REQUIRED.
        * @enum {string}
@@ -2920,7 +2938,7 @@ export interface components {
        */
       environment: 'sandbox' | 'production';
       scope: components['schemas']['CarrierAccountScope'];
-      /** @description Documented carrier account identifier (D3). Required GHN shop ID for GHN; null for GHTK, which documents no account identifier, until verification. */
+      /** @description Documented carrier account identifier (D3); CarrierAccountInput constrains it per carrier. */
       external_account_ref: string | null;
       credential: {
         token: string;

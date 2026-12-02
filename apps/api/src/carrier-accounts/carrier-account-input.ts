@@ -56,7 +56,8 @@ function carrierOf(body: unknown) {
   return typeof raw === 'string' ? CARRIERS.get(raw) : undefined;
 }
 
-export type ConnectRequest = { partner: string } | { key: string; intent: ConnectIntent };
+export type ConnectRequest =
+  { partner: string } | { key: string; intent: ConnectIntent; credential: unknown };
 
 /**
  * A partner-only carrier is answered before any other field, including the credential, is read.
@@ -69,7 +70,12 @@ export function connectRequest(body: unknown, key: unknown): ConnectRequest {
   if (body && typeof body === 'object' && !Array.isArray(body))
     missing.push(...CONNECT_FIELDS.filter((field) => !Object.hasOwn(body, field)));
   if (missing.length) invalid(missing, 'REQUIRED');
-  return { key: idempotencyKey(key), intent: connectInput(body) };
+  const intent = connectInput(body);
+  // A shallow copy taken once, so a retry validates the same token; it is checked only after the
+  // caller is authorized (credentialToken), so a denied caller gets 403 whatever it holds.
+  const raw = (body as Record<string, unknown>).credential;
+  const credential = raw && typeof raw === 'object' && !Array.isArray(raw) ? { ...raw } : raw;
+  return { key: idempotencyKey(key), intent, credential };
 }
 
 function idempotencyKey(key: unknown): string {
@@ -99,10 +105,6 @@ function connectInput(body: unknown) {
   const ref = b.external_account_ref;
   if (carrier_code === 'GHTK' ? ref !== null : !isGhnShopId(ref)) invalid('external_account_ref');
   const scope = record(b.scope, ['shop_id', 'warehouse_id'], 'scope');
-  const credential = record(b.credential, ['token'], 'credential');
-  const token = credential.token;
-  if (typeof token !== 'string' || !token.trim() || codePoints(token) > 4096)
-    invalid('credential.token');
   // Fixed key order keeps the replay fingerprint independent of JSON property order.
   return {
     carrier_code,
@@ -112,8 +114,15 @@ function connectInput(body: unknown) {
     external_account_ref: ref as string | null,
     shop_id: id(scope.shop_id, 'scope.shop_id'),
     warehouse_id: scope.warehouse_id === null ? null : id(scope.warehouse_id, 'scope.warehouse_id'),
-    token,
   };
+}
+
+/** The credential is validated only after authorization, so a denial never depends on it. */
+export function credentialToken(raw: unknown): string {
+  const token = record(raw, ['token'], 'credential').token;
+  if (typeof token !== 'string' || !token.trim() || codePoints(token) > 4096)
+    invalid('credential.token');
+  return token;
 }
 
 const isGhnShopId = (ref: unknown) => typeof ref === 'string' && /^[1-9][0-9]{0,31}$/.test(ref);
@@ -132,3 +141,4 @@ export function pageInput(page: unknown, pageSize: unknown) {
 }
 
 export type ConnectIntent = ReturnType<typeof connectInput>;
+export type SealIntent = ConnectIntent & { token: string };

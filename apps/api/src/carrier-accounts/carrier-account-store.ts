@@ -3,7 +3,7 @@ import type { Prisma } from '@prisma/client';
 import { redactSensitiveData } from '@shipde/config';
 import { CanonicalApiException } from '../auth/auth.service';
 import type { CarrierVault } from './carrier-vault';
-import type { ConnectIntent } from './carrier-account-input';
+import type { SealIntent } from './carrier-account-input';
 import type { VerificationQueue } from './verification-queue';
 
 export interface Caller {
@@ -49,7 +49,7 @@ export async function createAccount(
   tx: Prisma.TransactionClient,
   deps: { vault: CarrierVault; queue: VerificationQueue },
   caller: Caller,
-  intent: ConnectIntent,
+  intent: SealIntent,
   receipt: { key_hash: string; fingerprint: string }
 ): Promise<Accepted> {
   const merchant_id = caller.merchantId;
