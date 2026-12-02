@@ -90,6 +90,20 @@ function followSession() {
   if (current.token !== null && liveToken() !== current.token) bind(null, null);
 }
 
+/**
+ * While a request is in flight, watch the live session even with the panel gone (the user may
+ * have left the returns view): a sign-out or another sign-in aborts it and keeps it uncertain.
+ */
+function watchSession(): () => void {
+  if (typeof window === 'undefined') return () => undefined;
+  const timer = window.setInterval(followSession, 200);
+  window.addEventListener('storage', followSession);
+  return () => {
+    window.clearInterval(timer);
+    window.removeEventListener('storage', followSession);
+  };
+}
+
 async function send(command: EvidenceCommand, origin: EvidenceOrigin, onSignedOut: () => void) {
   const { owner, token } = origin;
   if (!owner || !token || current.sending || current.locked) return;
@@ -109,6 +123,7 @@ async function send(command: EvidenceCommand, origin: EvidenceOrigin, onSignedOu
     return false;
   };
   set({ ...current, command, sending: true, error: null, done: null });
+  const unwatch = watchSession();
   try {
     const done = await postReturnEvidence(token, command, ctl.signal, (status) => {
       if (status === 403 && live() && !current.locked) {
@@ -146,6 +161,7 @@ async function send(command: EvidenceCommand, origin: EvidenceOrigin, onSignedOu
       locked: error.kind === 'forbidden' ? error : current.locked,
     });
   } finally {
+    unwatch();
     if (controller === ctl) controller = null;
   }
 }

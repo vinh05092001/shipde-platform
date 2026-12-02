@@ -84,26 +84,26 @@ test('ending the session mid-upload drops the late answer and keeps the upload u
   await expect(page.getByTestId('evidence-done')).toHaveCount(0);
 });
 
-test('a late 401 for an ended session never signs out the next one and keeps the upload', async ({
+test('signing out after leaving the returns view aborts the upload and keeps it uncertain', async ({
   page,
 }) => {
-  allow(page, `401 ${UPLOAD}`);
   const release = hold();
   await fill(page);
   await submit(page);
   await expect.poll(() => stub.sent.length).toBe(1);
-  // The operator leaves the returns view, so the panel is not mounted when the session ends.
+  // The operator leaves the returns view: the panel unmounts while the session is still valid.
   await showPanel(page, false);
+  const aborted = page.waitForEvent('requestfailed', (r) => r.url().endsWith(UPLOAD));
   await page.evaluate(() => (window as unknown as { endSession: () => void }).endSession());
+  await aborted;
   await signInAgain(page, 'next');
-  const answered = page.waitForEvent('requestfinished', (r) => r.url().endsWith(UPLOAD));
-  release((route) => reply(route, 401, ''));
-  await answered;
-  expect(stub.sent).toHaveLength(1);
+  // The answer the server never got to deliver cannot sign out the next session.
+  release((route) => reply(route, 401, '').catch(() => undefined));
   expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toMatch(/\.next$/);
   await showPanel(page, true);
   await expect(page.getByTestId('evidence-uncertain')).toBeVisible();
   await expect(page.getByTestId('evidence-error')).toHaveCount(0);
+  expect(stub.sent).toHaveLength(1);
 });
 
 test('without the capability the form is replaced by a forbidden state; access errors retry', async ({
