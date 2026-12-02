@@ -1351,8 +1351,8 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Run one action on many users (FEAT-COM-03 Slice A1)
-     * @description Activates or suspends up to BULK_ACTION_MAX_ITEMS users of the caller's shop (iam:manage_users). Each item is checked for tenant, store and warehouse scope and the single-user status rules, and gets its own outcome. Suspension requires confirm true and a nonblank params.reason (BR-USR-07), revokes the user's sessions and audits the reason only as [REDACTED]. Any entity_type other than users returns 400 UNSUPPORTED_BULK_ENTITY. Once bulk request handling starts (guards, validation and execution), error bodies carry meta.correlation_id equal to the X-Correlation-Id response header. Malformed JSON rejected by the body parser before routing is outside this guarantee. A repeated idempotency key with the same body returns the stored result, rechecked against the caller's current scope; with a different body it returns 409 IDEMPOTENCY_CONFLICT.
+     * Run one action on many users (FEAT-COM-03 Slices A1 and A2)
+     * @description Activates or suspends up to BULK_ACTION_MAX_ITEMS users of the caller's shop (iam:manage_users). Each item is checked for tenant, store and warehouse scope and the single-user status rules, and gets its own outcome. Suspension requires confirm true and a nonblank params.reason (BR-USR-07), revokes the user's sessions and audits the reason only as [REDACTED]. assign_scopes replaces each supplied scope list; a non-owner caller may grant only scopes it holds (per-item PRIVILEGE_ESCALATION_DENIED otherwise), and only an OWNER changes an OWNER. Any entity_type other than users returns 400 UNSUPPORTED_BULK_ENTITY. Once bulk request handling starts (guards, validation and execution), error bodies carry meta.correlation_id equal to the X-Correlation-Id response header. Malformed JSON rejected by the body parser before routing is outside this guarantee. A repeated idempotency key with the same body returns the stored result, rechecked against the caller's current scope; with a different body it returns 409 IDEMPOTENCY_CONFLICT.
      */
     post: operations['runBulkAction'];
     delete?: never;
@@ -1566,6 +1566,23 @@ export interface paths {
      * @description Requires a shop session and iam:carrier_catalog:read. The account must belong to the session shop and lie inside the caller's carrier-account and warehouse scope; a foreign, missing or out-of-scope account returns the same 404. Unsupported evidence (partner confirmation required or unverified) is reported separately from an account that is unavailable (BR-AVL-02).
      */
     get: operations['getCarrierAccountFallback'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/carrier-isolation/circuits': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-CAR-08. Read-only circuit state of the carrier accounts in the caller's scope, with the same audience and rows as listCarrierAccounts. Each account lists only its open, half-open or busy capability circuits; an empty list means every circuit is closed and idle. State is per API process (D1). Responses are live state and never cacheable: Cache-Control is private, no-store, no ETag is sent and conditional requests are not honoured (D8). */
+    get: operations['listCarrierCircuits'];
     put?: never;
     post?: never;
     delete?: never;
@@ -3218,6 +3235,30 @@ export interface components {
       data: components['schemas']['CarrierAccountSummary'][];
       meta: components['schemas']['Meta'];
     };
+    /** @enum {string} */
+    CarrierCircuitState: 'CLOSED' | 'OPEN' | 'HALF_OPEN';
+    CarrierCircuit: {
+      capability: string;
+      state: components['schemas']['CarrierCircuitState'];
+      consecutive_failures: number;
+      in_flight: number;
+      retry_after_seconds: number | null;
+    };
+    CarrierAccountCircuits: {
+      /** Format: uuid */
+      carrier_account_id: string;
+      carrier_code: string;
+      state: components['schemas']['CarrierCircuitState'];
+      circuits: components['schemas']['CarrierCircuit'][];
+    };
+    CarrierCircuitListResponse: {
+      data: components['schemas']['CarrierAccountCircuits'][];
+      meta: {
+        correlation_id: string;
+        page: number;
+        page_size: number;
+      };
+    };
     CarrierConnectionTestResponse: {
       data: {
         /** Format: uuid */
@@ -3506,7 +3547,7 @@ export interface components {
       /** @enum {string} */
       entity_type: 'users';
       /** @enum {string} */
-      action: 'activate' | 'deactivate';
+      action: 'activate' | 'deactivate' | 'assign_scopes';
       /** @description User IDs; at most BULK_ACTION_MAX_ITEMS. Duplicates are merged. */
       ids: string[];
       /** @description Must be true for deactivate (CONFIRMATION_REQUIRED otherwise). */
@@ -3514,6 +3555,10 @@ export interface components {
       params?: {
         /** @description Required and nonblank for deactivate (VALIDATION_ERROR, field params.reason, code REQUIRED, otherwise). Stored in the audit only as [REDACTED]. */
         reason?: string;
+        /** @description assign_scopes only. Replaces the user's store scopes. Elements are '*' or letters, digits, '_' and '-', at most 64 characters; duplicates are merged. assign_scopes needs store_scopes, warehouse_scopes or both. */
+        store_scopes?: string[];
+        /** @description assign_scopes only. Replaces the user's warehouse scopes; same rules as store_scopes. */
+        warehouse_scopes?: string[];
       };
       idempotency_key?: string;
     };
@@ -7297,6 +7342,34 @@ export interface operations {
           'application/json': components['schemas']['ErrorResponse'];
         };
       };
+    };
+  };
+  listCarrierCircuits: {
+    parameters: {
+      query?: {
+        page?: number;
+        page_size?: components['parameters']['PageSize'];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Circuit state per carrier account in scope */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CarrierCircuitListResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   previewAddressNormalization: {

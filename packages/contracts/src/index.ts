@@ -1002,6 +1002,7 @@ export type BulkEntityType = (typeof BulkEntityType)[keyof typeof BulkEntityType
 export const BulkActionType = {
   ACTIVATE: 'activate',
   DEACTIVATE: 'deactivate',
+  ASSIGN_SCOPES: 'assign_scopes',
 } as const;
 export type BulkActionType = (typeof BulkActionType)[keyof typeof BulkActionType];
 
@@ -1168,6 +1169,7 @@ export type CreateBranchInput = components['schemas']['CreateBranchInput'];
 export type UpdateBranchInput = components['schemas']['UpdateBranchInput'];
 export type BranchResponse = components['schemas']['BranchResponse'];
 export type ListBranchesResponse = components['schemas']['ListBranchesResponse'];
+export type CarrierAccountCircuits = components['schemas']['CarrierAccountCircuits'];
 /** FEAT-COM-02 A3a shared-list parameters of GET /branches. */
 export type ListBranchesQuery = NonNullable<operations['listBranches']['parameters']['query']>;
 export type BranchActivityItem = components['schemas']['BranchActivityItem'];

@@ -34,6 +34,7 @@ import { CarrierAddressMappingModule } from './carrier-address-mapping/carrier-a
 import { CarrierFallbackModule } from './carrier-fallback/carrier-fallback.module';
 import { CarrierHealthModule } from './carrier-health/carrier-health.module';
 import { NotificationsModule } from './notifications/notifications.module';
+import { CarrierIsolationModule } from './carrier-isolation/carrier-isolation.module';
 import { ClaimPoliciesModule } from './claim-policies/claim-policies.module';
 import { AdminJobsModule } from './admin-jobs/admin-jobs.module';
 import { AddressesModule } from './addresses/addresses.module';
@@ -62,6 +63,7 @@ import { ShipmentDraftsModule } from './shipment-drafts/shipment-drafts.module';
     CarrierHealthModule,
     NotificationsModule,
     SupportModule,
+    CarrierIsolationModule,
     CarrierCapabilitiesModule,
     ClaimPoliciesModule,
     AdminJobsModule,
