@@ -19,7 +19,8 @@ export type WarehouseListView =
   | { kind: 'ready'; page: WarehousePage }
   | {
       kind: 'error';
-      reason: 'session' | 'unavailable';
+      /** `switched`: a 401 for a session another tab has since replaced; nothing is signed out. */
+      reason: 'session' | 'switched' | 'unavailable';
       correlationId: string | null;
       /** A change was committed and only the list refresh after it failed. */
       saved: boolean;
@@ -76,7 +77,7 @@ export function useWarehouseList() {
     const controller = new AbortController();
     const sent = query;
     const current = () => !controller.signal.aborted && mine === seq.current && !forbidden.current;
-    const fail = (reason: 'session' | 'unavailable', correlationId: string | null) =>
+    const fail = (reason: 'session' | 'switched' | 'unavailable', correlationId: string | null) =>
       setView({ kind: 'error', reason, correlationId, saved: saved.current });
 
     void (async () => {
@@ -98,10 +99,10 @@ export function useWarehouseList() {
       if (response.status === 401) {
         // D9.3: decided on the status line, before any body read and even if this request was
         // aborted or superseded. Only the session that got the 401 is signed out: if another tab
-        // has since stored a newer login, that login is kept and this answer is dropped.
-        if (localStorage.getItem('shipde_token') !== token) return;
-        if (current()) fail('session', correlationOf(null, response));
-        signOut.current();
+        // has since stored a newer login, that login is kept and this tab is told to reload.
+        const stale = localStorage.getItem('shipde_token') !== token;
+        if (current()) fail(stale ? 'switched' : 'session', correlationOf(null, response));
+        if (!stale) signOut.current();
         return;
       }
       if (!current()) return;

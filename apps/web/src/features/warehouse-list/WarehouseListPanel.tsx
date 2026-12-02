@@ -80,18 +80,25 @@ export function WarehouseListPanel({
 
   if (view.kind === 'error') {
     const session = view.reason === 'session';
+    const switched = view.reason === 'switched';
+    const unchanged = view.saved ? '' : ' Không có dữ liệu nào bị thay đổi.';
+    const title = session
+      ? 'Phiên đăng nhập đã hết hạn'
+      : switched
+        ? 'Tài khoản đã thay đổi ở tab khác'
+        : 'Không tải được danh sách kho hàng';
     const detail = session
       ? view.saved
         ? 'Đăng nhập lại rồi mở lại trang này để xem danh sách mới nhất.'
-        : 'Đăng nhập lại rồi mở lại trang này. Không có dữ liệu nào bị thay đổi.'
-      : view.saved
-        ? 'Chưa tải lại được danh sách kho hàng sau thay đổi. Kiểm tra kết nối rồi tải lại danh sách.'
-        : 'Danh sách kho hàng không bị thay đổi. Kiểm tra kết nối rồi thử lại.';
+        : `Đăng nhập lại rồi mở lại trang này.${unchanged}`
+      : switched
+        ? `Tải lại trang để tiếp tục với tài khoản đang đăng nhập.${unchanged}`
+        : view.saved
+          ? 'Chưa tải lại được danh sách kho hàng sau thay đổi. Kiểm tra kết nối rồi tải lại danh sách.'
+          : 'Danh sách kho hàng không bị thay đổi. Kiểm tra kết nối rồi thử lại.';
     return (
       <section data-testid="warehouse-list-error" role="alert" className={PANEL}>
-        <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-          {session ? 'Phiên đăng nhập đã hết hạn' : 'Không tải được danh sách kho hàng'}
-        </h2>
+        <h2 className="text-sm font-semibold text-[var(--text-primary)]">{title}</h2>
         <SavedNote saved={view.saved} />
         <p className="text-sm text-[var(--text-secondary)]">{detail}</p>
         <Reference id={view.correlationId} />
@@ -100,6 +107,12 @@ export function WarehouseListPanel({
           <Link href="/" data-testid="warehouse-list-sign-in" onClick={logout} className={ACTION}>
             Đăng nhập
           </Link>
+        ) : switched ? (
+          // A plain full-page load of this URL picks up the newer login; it never signs out.
+          <a href="" data-testid="warehouse-list-reload-page" className={ACTION}>
+            <RefreshCw aria-hidden className="h-4 w-4" />
+            Tải lại trang
+          </a>
         ) : (
           <button
             type="button"
