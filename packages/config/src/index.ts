@@ -67,6 +67,12 @@ export interface AppConfig {
   ALLOWED_IMPORT_MIME_TYPES: string[];
   /** Whether the malware scanner verification is enabled (FEAT-COM-04) */
   MALWARE_SCANNER_ENABLED: boolean;
+  /** Maximum number of records permitted in a single export file (FEAT-COM-05). Default 10000, bounded 1..1000000. */
+  EXPORT_MAX_ROWS?: number;
+  /** Time-to-live for generated export files in seconds (FEAT-COM-05). Default 86400 (24h). */
+  EXPORT_JOB_TTL_SECONDS?: number;
+  /** Current business/data rule version embedded in export metadata (FEAT-COM-05). Default 'RULES_V1_2026'. */
+  EXPORT_RULE_VERSION?: string;
   /** Maximum allowed size in bytes for attachment uploads (FEAT-COM-06). Default 10MB (10485760). */
   MAX_ATTACHMENT_SIZE_BYTES: number;
   /** Default retention period in days for evidence attachments (FEAT-COM-06). Default 90 days. */
@@ -560,6 +566,27 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
     0,
     23
   );
+  let EXPORT_MAX_ROWS = 10000;
+  if (rawEnv.EXPORT_MAX_ROWS !== undefined && rawEnv.EXPORT_MAX_ROWS !== '') {
+    const parsed = Number(rawEnv.EXPORT_MAX_ROWS);
+    if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > 1000000) {
+      invalidFields.push('EXPORT_MAX_ROWS (must be an integer between 1 and 1000000)');
+    } else {
+      EXPORT_MAX_ROWS = parsed;
+    }
+  }
+
+  let EXPORT_JOB_TTL_SECONDS = 86400;
+  if (rawEnv.EXPORT_JOB_TTL_SECONDS !== undefined && rawEnv.EXPORT_JOB_TTL_SECONDS !== '') {
+    const parsed = Number(rawEnv.EXPORT_JOB_TTL_SECONDS);
+    if (!Number.isSafeInteger(parsed) || parsed < 300 || parsed > 2592000) {
+      invalidFields.push('EXPORT_JOB_TTL_SECONDS (must be an integer between 300 and 2592000)');
+    } else {
+      EXPORT_JOB_TTL_SECONDS = parsed;
+    }
+  }
+
+  const EXPORT_RULE_VERSION = (rawEnv.EXPORT_RULE_VERSION || 'RULES_V1_2026').trim();
 
   if (invalidFields.length > 0) {
     throw new ConfigValidationError(invalidFields);
@@ -607,6 +634,9 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
     NOTIFICATION_DIGEST_HOUR_LOCAL,
     NOTIFICATION_ESCALATION_HOURS,
     NOTIFICATION_CLAIM_REMINDER_HOURS,
+    EXPORT_MAX_ROWS,
+    EXPORT_JOB_TTL_SECONDS,
+    EXPORT_RULE_VERSION,
   };
 }
 
@@ -800,3 +830,9 @@ export function resolveMfaEncryptionKey(configuredKey?: string): string {
   }
   return ephemeralMfaKey;
 }
+
+export {
+  resolveExportMaxRows,
+  resolveExportJobTtlSeconds,
+  resolveExportRuleVersion,
+} from './exports.js';
