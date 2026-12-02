@@ -1,16 +1,7 @@
-import {
-  ArgumentsHost,
-  Catch,
-  ExceptionFilter,
-  HttpException,
-  HttpStatus,
-  Logger,
-} from '@nestjs/common';
+import { ArgumentsHost, Catch, ExceptionFilter, HttpException, HttpStatus } from '@nestjs/common';
 import type { Request, Response } from 'express';
-import { CORRELATION_ID_HEADER, normalizeCorrelationId } from '@shipde/config';
+import { CORRELATION_ID_HEADER, formatStructuredLog, normalizeCorrelationId } from '@shipde/config';
 import { CanonicalApiException } from '../auth/auth.service';
-
-const logger = new Logger('ExportsExceptionFilter');
 
 /** A payload passes through only with string code, string message and boolean retryable. */
 function isCanonicalPayload(payload: unknown): payload is { error: Record<string, unknown> } {
@@ -43,8 +34,19 @@ export class ExportsExceptionFilter implements ExceptionFilter {
     const meta = { correlation_id: correlationId };
     if (!(exception instanceof HttpException)) {
       // Only the error class is logged: driver messages can carry query values.
-      logger.error(
-        `Export request failed (${correlationId}): ${exception?.constructor?.name ?? typeof exception}`
+      // Structured stderr line: production runs Nest with `logger: false`, so a Nest Logger line would be lost.
+      const kind =
+        exception instanceof Error
+          ? Object.getPrototypeOf(exception)?.constructor?.name || 'Error'
+          : typeof exception;
+      console.error(
+        formatStructuredLog({
+          level: 'error',
+          service: 'api',
+          message: 'Export request failed',
+          correlationId,
+          metadata: { error: kind },
+        })
       );
       return res.status(HttpStatus.SERVICE_UNAVAILABLE).json({
         error: {
