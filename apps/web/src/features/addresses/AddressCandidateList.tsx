@@ -9,16 +9,19 @@ import { candidateCodes, candidateLabel, type AddressCandidate } from './address
  */
 export function AddressCandidateList({
   idPrefix,
+  domId,
   candidates,
   onConfirm,
 }: {
   idPrefix: string;
+  /** Per-instance id base from the parent's useId, so two pickers never share element ids. */
+  domId: string;
   candidates: AddressCandidate[];
   onConfirm: (candidate: AddressCandidate) => void;
 }) {
   const [selected, setSelected] = useState<number | null>(null);
   const [missingChoice, setMissingChoice] = useState(false);
-  const errorId = `${idPrefix}-choice-error`;
+  const errorId = `${domId}-choice-error`;
 
   const confirm = () => {
     if (selected === null) {
@@ -39,7 +42,7 @@ export function AddressCandidateList({
       </legend>
       <ul className="divide-y divide-[var(--border-subtle)] border border-[var(--border-subtle)] rounded-lg">
         {candidates.map((candidate, index) => {
-          const id = `${idPrefix}-candidate-${index}`;
+          const id = `${domId}-candidate-${index}`;
           return (
             <li key={candidateCodes(candidate)}>
               <label
@@ -49,7 +52,7 @@ export function AddressCandidateList({
                 <input
                   id={id}
                   type="radio"
-                  name={`${idPrefix}-candidate`}
+                  name={`${domId}-candidate`}
                   checked={selected === index}
                   onChange={() => {
                     setSelected(index);

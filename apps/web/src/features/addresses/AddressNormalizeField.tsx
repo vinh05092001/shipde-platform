@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { CheckCircle2, SearchX } from 'lucide-react';
 import type { AddressNormalizeResult } from '@shipde/contracts';
 import { isAddressRequestError, previewAddress, type AddressRequestError } from './api';
@@ -11,6 +11,7 @@ import {
   LEVEL_FIELD,
   candidateCodes,
   candidateLabel,
+  missingLevelsNote,
   notFoundMessage,
   resolutionOf,
   toPreviewBody,
@@ -25,7 +26,7 @@ import { AddressCandidateList } from './AddressCandidateList';
 import { AddressRequestProblem } from './AddressRequestProblem';
 
 export interface AddressNormalizeFieldProps {
-  /** Prefix for element ids and test ids, unique per form (e.g. "recipient"). */
+  /** Prefix for test ids (e.g. "recipient"). Element ids come from useId, unique per instance. */
   idPrefix?: string;
   legend?: string;
   initialDraft?: AddressDraft;
@@ -49,6 +50,9 @@ export function AddressNormalizeField({
   const [result, setResult] = useState<AddressNormalizeResult | null>(null);
   const [confirmed, setConfirmed] = useState<AddressCandidate | null>(null);
   const [requestError, setRequestError] = useState<AddressRequestError | null>(null);
+  // 403 is about the user, not the text: once forbidden, checking stays off (D8.5, D9.2).
+  const [forbidden, setForbidden] = useState(false);
+  const domId = useId();
   const sequence = useRef(0);
   const inputs = useRef<Partial<Record<AddressField, HTMLInputElement | null>>>({});
   const notify = useRef(onResolutionChange);
@@ -75,10 +79,11 @@ export function AddressNormalizeField({
     setLoading(false);
     setResult(null);
     setConfirmed(null);
-    setRequestError(null);
+    setRequestError((current) => (current?.status === 403 ? current : null));
   };
 
   const check = async () => {
+    if (forbidden) return;
     const errors = validateDraft(draft);
     setFieldErrors(errors);
     setResult(null);
@@ -99,6 +104,7 @@ export function AddressNormalizeField({
       const problem = isAddressRequestError(error) ? error : { fields: {} };
       setRequestError(problem);
       setFieldErrors(problem.fields);
+      if (problem.status === 403) setForbidden(true);
     } finally {
       if (current === sequence.current) setLoading(false);
     }
@@ -106,9 +112,9 @@ export function AddressNormalizeField({
 
   const describedBy = (field: AddressField) =>
     fieldErrors[field]
-      ? `${idPrefix}-${field}-error`
+      ? `${domId}-${field}-error`
       : unmatchedField === field
-        ? `${idPrefix}-not-found`
+        ? `${domId}-not-found`
         : undefined;
 
   return (
@@ -118,14 +124,14 @@ export function AddressNormalizeField({
         {ADDRESS_FIELDS.map((field) => (
           <div key={field} className="space-y-1">
             <label
-              htmlFor={`${idPrefix}-${field}`}
+              htmlFor={`${domId}-${field}`}
               className="block text-sm font-medium text-[var(--text-secondary)]"
             >
               {FIELD_LABEL[field]}
               {field === 'province' ? ' *' : ' (không bắt buộc)'}
             </label>
             <input
-              id={`${idPrefix}-${field}`}
+              id={`${domId}-${field}`}
               ref={(element) => {
                 inputs.current[field] = element;
               }}
@@ -143,10 +149,7 @@ export function AddressNormalizeField({
               }}
             />
             {fieldErrors[field] && (
-              <p
-                id={`${idPrefix}-${field}-error`}
-                className="text-sm text-[var(--status-risk-text)]"
-              >
+              <p id={`${domId}-${field}-error`} className="text-sm text-[var(--status-risk-text)]">
                 {fieldErrors[field]}
               </p>
             )}
@@ -154,10 +157,15 @@ export function AddressNormalizeField({
         ))}
       </div>
       <div className="flex flex-wrap items-center gap-3">
-        <button type="button" className="btn-secondary" disabled={loading} onClick={check}>
+        <button
+          type="button"
+          className="btn-secondary"
+          disabled={loading || forbidden}
+          onClick={check}
+        >
           {loading ? 'Đang kiểm tra…' : 'Kiểm tra địa chỉ'}
         </button>
-        {!result && !loading && !requestError && (
+        {!result && !loading && !requestError && !forbidden && (
           <p className="text-sm text-[var(--text-muted)]">
             Nhập ít nhất tỉnh/thành phố rồi kiểm tra để lấy địa chỉ chuẩn trước khi lưu.
           </p>
@@ -174,7 +182,7 @@ export function AddressNormalizeField({
         )}
         {result?.status === 'NOT_FOUND' && unmatchedField && (
           <p
-            id={`${idPrefix}-not-found`}
+            id={`${domId}-not-found`}
             role="alert"
             className="flex items-start gap-2 text-sm text-[var(--status-risk-text)]"
           >
@@ -185,12 +193,14 @@ export function AddressNormalizeField({
         {result?.status === 'AMBIGUOUS' && !confirmed && (
           <AddressCandidateList
             idPrefix={idPrefix}
+            domId={domId}
             candidates={result.candidates}
             onConfirm={setConfirmed}
           />
         )}
         {result && result.status !== 'NOT_FOUND' && (confirmed ?? result.status === 'MATCHED') && (
           <ConfirmedAddress
+            testId={`${idPrefix}-confirmed`}
             candidate={confirmed ?? result.candidates[0]}
             referenceVersion={result.reference_version}
             onChoose={confirmed ? () => setConfirmed(null) : undefined}
@@ -202,20 +212,24 @@ export function AddressNormalizeField({
 }
 
 function ConfirmedAddress({
+  testId,
   candidate,
   referenceVersion,
   onChoose,
 }: {
+  testId: string;
   candidate: AddressCandidate;
   referenceVersion: string;
   onChoose?: () => void;
 }) {
+  const missing = missingLevelsNote(candidate);
   return (
-    <div data-testid="address-confirmed" className="flex flex-wrap items-start gap-3 text-sm">
+    <div data-testid={testId} className="flex flex-wrap items-start gap-3 text-sm">
       <CheckCircle2 aria-hidden="true" className="mt-0.5 h-4 w-4 text-[var(--status-ok-text)]" />
       <div className="min-w-0 flex-1">
         <p className="font-medium text-[var(--status-ok-text)]">Đã xác nhận địa chỉ chuẩn</p>
         <p className="text-[var(--text-primary)]">{candidateLabel(candidate)}</p>
+        {missing && <p className="text-[var(--text-secondary)]">{missing}</p>}
         <p className="font-mono text-xs text-[var(--text-muted)]">
           {candidateCodes(candidate)} · {referenceVersion}
         </p>

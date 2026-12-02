@@ -29,22 +29,29 @@ export const LEVEL_FIELD: Record<AddressLevel, AddressField> = {
   WARD: 'ward',
 };
 
-/** Client checks mirror the API so most mistakes never leave the browser. */
+/**
+ * Client checks mirror the API and apply to exactly what is sent: trimmed text, with blank
+ * optional levels omitted, so whitespace alone never blocks a check (D9.4).
+ */
 export function validateDraft(draft: AddressDraft): FieldErrors {
   const errors: FieldErrors = {};
-  if (!draft.province.trim()) errors.province = 'Nhập tỉnh/thành phố trước khi kiểm tra.';
+  const body = toPreviewBody(draft);
+  if (!body.province) errors.province = 'Nhập tỉnh/thành phố trước khi kiểm tra.';
   for (const field of ADDRESS_FIELDS) {
-    if ([...draft[field]].length > MAX_UNIT_LENGTH)
+    const sent = body[field];
+    if (sent && [...sent].length > MAX_UNIT_LENGTH)
       errors[field] = `${FIELD_LABEL[field]} tối đa ${MAX_UNIT_LENGTH} ký tự.`;
   }
   return errors;
 }
 
-/** Blank optional levels are omitted: the API rejects empty strings and null. */
+/** Text is trimmed and blank optional levels are omitted: the API rejects empty strings and null. */
 export function toPreviewBody(draft: AddressDraft): AddressNormalizeInput {
-  const body: AddressNormalizeInput = { province: draft.province };
-  if (draft.district.trim()) body.district = draft.district;
-  if (draft.ward.trim()) body.ward = draft.ward;
+  const body: AddressNormalizeInput = { province: draft.province.trim() };
+  const district = draft.district.trim();
+  const ward = draft.ward.trim();
+  if (district) body.district = district;
+  if (ward) body.ward = ward;
   return body;
 }
 
@@ -74,9 +81,21 @@ export function resolutionOf(
   return { status: 'CONFIRMED', candidate, reference_version: result.reference_version };
 }
 
+/**
+ * A miss asks to correct the spelling of that level. It never suggests clearing a lower level
+ * "to see choices": with the ward cleared the API matches only down to the district (D9.1).
+ */
 export function notFoundMessage(level: AddressLevel): string {
   const label = FIELD_LABEL[LEVEL_FIELD[level]].toLowerCase();
   if (level === 'PROVINCE')
     return `Không tìm thấy ${label} này. Kiểm tra lại chính tả rồi kiểm tra lại địa chỉ.`;
-  return `Không tìm thấy ${label} này trong cấp trên đã chọn. Sửa ${label}, hoặc để trống để xem các lựa chọn.`;
+  return `Không tìm thấy ${label} này trong cấp trên đã nhập. Kiểm tra lại chính tả ${label} (ví dụ tên đầy đủ hoặc số) rồi kiểm tra lại địa chỉ.`;
+}
+
+/** Names the levels a confirmed candidate lacks, so a partial address is never shown as full. */
+export function missingLevelsNote(candidate: AddressCandidate): string | null {
+  if (candidate.ward) return null;
+  return candidate.district
+    ? 'Địa chỉ chuẩn chỉ đến quận/huyện, chưa có phường/xã.'
+    : 'Địa chỉ chuẩn chỉ đến tỉnh/thành phố, chưa có quận/huyện và phường/xã.';
 }

@@ -42,9 +42,14 @@ test.beforeAll(async () => {
       contents: `import React from 'react';
         import { createRoot } from 'react-dom/client';
         import { AddressNormalizeField } from './src/features/addresses';
-        createRoot(document.getElementById('root')).render(
-          <AddressNormalizeField idPrefix="recipient" legend="Địa chỉ người nhận"
-            onResolutionChange={(r) => { window.resolution = r; }} />);`,
+        const root = createRoot(document.getElementById('root'));
+        // Two pickers use default props: ids must still be unique per instance.
+        window.renderPickers = (count) => root.render(count > 1 ? <form>
+          <AddressNormalizeField legend="Địa chỉ người nhận" />
+          <AddressNormalizeField legend="Địa chỉ kho" />
+        </form> : <AddressNormalizeField idPrefix="recipient" legend="Địa chỉ người nhận"
+            onResolutionChange={(r) => { window.resolution = r; }} />);
+        window.renderPickers(1);`,
       resolveDir: resolve(process.cwd()),
       loader: 'tsx',
     },
@@ -107,8 +112,10 @@ test('abbreviated address matches once and is confirmed without a choice', async
   await field(page, 'Tỉnh/Thành phố *').fill('Tp HCM');
   await field(page, 'Phường/Xã').fill('P. Bến Nghé');
   await checkButton(page).click();
-  await expect(page.getByTestId('address-confirmed')).toContainText('Phường Bến Nghé, Quận 1');
-  await expect(page.getByTestId('address-confirmed')).toContainText('79 / 760 / 26734 · A1-SEED-1');
+  await expect(page.getByTestId('recipient-confirmed')).toContainText('Phường Bến Nghé, Quận 1');
+  await expect(page.getByTestId('recipient-confirmed')).toContainText(
+    '79 / 760 / 26734 · A1-SEED-1'
+  );
   await expect(page.getByRole('button', { name: 'Chọn lại' })).toHaveCount(0);
   expect(problems.get(page)?.bodies).toEqual([{ province: 'Tp HCM', ward: 'P. Bến Nghé' }]);
   expect(await resolution(page)).toMatchObject({
@@ -135,7 +142,7 @@ test('ambiguous address requires an explicit, changeable choice', async ({ page 
   await list.getByLabel(/Phường Bến Thành/).check();
   await expect(list.getByRole('alert')).toHaveCount(0);
   await list.getByRole('button', { name: 'Xác nhận địa chỉ' }).click();
-  await expect(page.getByTestId('address-confirmed')).toContainText('Phường Bến Thành');
+  await expect(page.getByTestId('recipient-confirmed')).toContainText('Phường Bến Thành');
   expect(await resolution(page)).toMatchObject({ status: 'CONFIRMED', candidate: BEN_THANH });
   await page.getByRole('button', { name: 'Chọn lại' }).click();
   await expect(list.getByRole('radio', { checked: true })).toHaveCount(0);
@@ -153,6 +160,9 @@ test('a miss names and focuses the unmatched level, editing keeps the other text
   await field(page, 'Quận/Huyện').fill('Quận 1');
   await checkButton(page).click();
   await expect(page.getByRole('alert')).toContainText('Không tìm thấy quận/huyện');
+  await expect(page.getByRole('alert')).toContainText('Kiểm tra lại chính tả quận/huyện');
+  await expect(page.getByRole('alert')).not.toContainText('để trống');
+  await expect(field(page, 'Quận/Huyện')).toHaveAccessibleDescription(/Không tìm thấy/);
   await expect(field(page, 'Quận/Huyện')).toBeFocused();
   await expect(field(page, 'Quận/Huyện')).toHaveAttribute('aria-invalid', 'true');
   expect(await resolution(page)).toEqual({ status: 'NOT_FOUND', unmatched_level: 'DISTRICT' });
@@ -160,37 +170,81 @@ test('a miss names and focuses the unmatched level, editing keeps the other text
   await expect(page.getByRole('alert')).toHaveCount(0);
   await expect(field(page, 'Tỉnh/Thành phố *')).toHaveValue('Hà Nội');
   expect(await resolution(page)).toEqual({ status: 'UNCHECKED' });
+  // Matched only down to the district: confirmed, but never shown as a full address.
+  const hoanKiem = { province: HCM, district: { code: '1', name: 'Quận Hoàn Kiếm' }, ward: null };
+  replies.push(ok('MATCHED', [hoanKiem as unknown as typeof BEN_NGHE]));
+  await checkButton(page).click();
+  await expect(page.getByTestId('recipient-confirmed')).toContainText('chưa có phường/xã');
+  expect(await resolution(page)).toMatchObject({ status: 'CONFIRMED', candidate: hoanKiem });
 });
 
 test('client validation blocks the request and focuses the field', async ({ page }) => {
   await checkButton(page).click();
   await expect(field(page, 'Tỉnh/Thành phố *')).toBeFocused();
-  await expect(page.locator('#recipient-province-error')).toContainText('Nhập tỉnh/thành phố');
+  await expect(field(page, 'Tỉnh/Thành phố *')).toHaveAccessibleDescription(/Nhập tỉnh/);
   await field(page, 'Tỉnh/Thành phố *').fill('HCM');
   await field(page, 'Phường/Xã').fill('x'.repeat(129));
   await checkButton(page).click();
   await expect(field(page, 'Phường/Xã')).toHaveAttribute('aria-invalid', 'true');
   expect(problems.get(page)?.bodies).toEqual([]);
+  // Limits apply to what is sent: blank optional text is omitted, other text is trimmed.
+  await field(page, 'Phường/Xã').fill(' '.repeat(129));
+  await field(page, 'Quận/Huyện').fill(` Q1${' '.repeat(128)}`);
+  await checkButton(page).click();
+  await expect(page.getByTestId('recipient-confirmed')).toBeVisible();
+  expect(problems.get(page)?.bodies).toEqual([{ province: 'HCM', district: 'Q1' }]);
 });
 
-test('server field errors, forbidden and expired session keep the text', async ({ page }) => {
+test('server field errors, expired session and forbidden keep the text', async ({ page }) => {
   problems.get(page)!.allowed.push(400, 401, 403);
   replies.push(
     failure(400, { fields: [{ field: 'district', code: 'TOO_LONG' }] }),
-    failure(403),
-    failure(401)
+    failure(401),
+    failure(403)
   );
   await field(page, 'Tỉnh/Thành phố *').fill('HCM');
   await field(page, 'Quận/Huyện').fill('Quận 1');
   await checkButton(page).click();
-  await expect(page.locator('#recipient-district-error')).toContainText('Tối đa 128');
+  await expect(field(page, 'Quận/Huyện')).toHaveAccessibleDescription(/Tối đa 128/);
+  await checkButton(page).click();
+  await expect(page.getByTestId('address-request-error')).toContainText('Đăng nhập lại');
   await checkButton(page).click();
   await expect(page.getByTestId('address-forbidden')).toContainText('order:view_create');
   await expect(page.getByTestId('address-forbidden')).not.toContainText('backend diagnostic');
   await expect(page.getByRole('button', { name: 'Thử lại' })).toHaveCount(0);
-  await checkButton(page).click();
-  await expect(page.getByTestId('address-request-error')).toContainText('Đăng nhập lại');
-  await expect(field(page, 'Quận/Huyện')).toHaveValue('Quận 1');
+  // Forbidden has no retry (D8.5): checking stays off, also after an edit.
+  await expect(checkButton(page)).toBeDisabled();
+  await field(page, 'Quận/Huyện').fill('Quận 3');
+  await field(page, 'Quận/Huyện').press('Enter');
+  await expect(checkButton(page)).toBeDisabled();
+  await expect(page.getByTestId('address-forbidden')).toBeVisible();
+  await expect(field(page, 'Tỉnh/Thành phố *')).toHaveValue('HCM');
+  expect(problems.get(page)?.bodies).toHaveLength(3);
+});
+
+test('two pickers in one form keep their own labels and inputs', async ({ page }) => {
+  await page.evaluate(() =>
+    (window as unknown as { renderPickers: (count: number) => void }).renderPickers(2)
+  );
+  const recipient = page.getByRole('group', { name: 'Địa chỉ người nhận' });
+  const warehouse = page.getByRole('group', { name: 'Địa chỉ kho' });
+  await expect(warehouse).toBeVisible();
+  for (const [own, other] of [
+    [recipient, warehouse],
+    [warehouse, recipient],
+  ]) {
+    for (const name of ['Tỉnh/Thành phố *', 'Quận/Huyện', 'Phường/Xã'] as const) {
+      const input = (scope: typeof own) => scope.getByLabel(name, { exact: name.endsWith('*') });
+      await own.locator('label', { hasText: name }).click();
+      await expect(input(own)).toBeFocused();
+      await page.keyboard.type('x');
+      await expect(input(own)).toHaveValue('x');
+      await expect(input(other)).toHaveValue('');
+      await input(own).fill('');
+    }
+  }
+  const ids = await page.locator('input').evaluateAll((all) => all.map((el) => el.id));
+  expect(new Set(ids).size).toBe(6);
 });
 
 test('outage shows correlation and retry recovers', async ({ page }) => {
@@ -200,7 +254,7 @@ test('outage shows correlation and retry recovers', async ({ page }) => {
   await checkButton(page).click();
   await expect(page.getByTestId('address-request-error')).toContainText('corr-503');
   await page.getByRole('button', { name: 'Thử lại' }).click();
-  await expect(page.getByTestId('address-confirmed')).toBeVisible();
+  await expect(page.getByTestId('recipient-confirmed')).toBeVisible();
   expect(problems.get(page)?.bodies).toHaveLength(2);
 });
 
@@ -219,6 +273,6 @@ test('a late response for edited text is discarded', async ({ page }) => {
   release();
   await late;
   await page.evaluate(() => new Promise((done) => setTimeout(done, 100)));
-  await expect(page.getByTestId('address-confirmed')).toHaveCount(0);
+  await expect(page.getByTestId('recipient-confirmed')).toHaveCount(0);
   expect(await resolution(page)).toEqual({ status: 'UNCHECKED' });
 });

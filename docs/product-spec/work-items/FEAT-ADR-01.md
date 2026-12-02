@@ -62,6 +62,12 @@ Recorded by the author (Claude) on 2026-12-02 under the Operator's standing auth
    5. *Errors.* Client checks mirror the API (province required, 128 code points). A 400 maps field codes onto the inputs; 401 asks to log in again; 403 is a dedicated forbidden state naming `order:view_create` without retry; other failures show the correlation ID and "Thử lại". Server messages are never shown, and blank optional levels are omitted from the body (the API rejects empty strings).
    6. *Browser evidence.* The existing stubbed interaction harness (esbuild bundle of the real component, `page.route` transport, fail on console/page errors, foreign or failed requests and undeclared HTTP errors) gains `address-confirmation.interactions.spec.ts`; the config test match lists it next to the carrier suite. A live-API journey runs once a host screen embeds the field.
 
+9. **D9 — Slice B review round 1 (Codex FAIL, 4 findings). Recorded by the author (Claude) on 2026-12-02 under the Operator's standing authorization.**
+   1. *Ward misses.* A district or ward miss asks the user to correct that level's spelling; it never suggests clearing it "to see choices", because with the ward cleared the API matches only down to the district (AC-03) and lists no wards. A ward stays optional (D3, AC-03), so a district-level MATCHED is still CONFIRMED, but the confirmation says which levels are missing ("chưa có phường/xã") and the host sees `ward: null`. A host that needs a ward checks it before saving (A2).
+   2. *Forbidden.* After a 403 the check button is disabled and Enter does nothing, also after edits: the permission belongs to the user, not to the text. The forbidden notice stays until the picker is remounted (for example after the user logs in again).
+   3. *Ids.* Element ids come from React `useId`, so two pickers in one form never share ids; `idPrefix` only names test ids.
+   4. *Lengths.* The body is trimmed and blank optional levels are omitted; the 128-code-point check runs on that body, so whitespace alone never blocks a check.
+
 ## Out of scope
 
 Persisting addresses, carrier identifiers (FEAT-ADR-02), serviceability, the full dataset, free-text parsing and typo tolerance. Slice B ships the picker but does not wire it into SCR-ORD-02 or the warehouse form (D8.1). Each has a later slice below or another feature.
@@ -100,8 +106,8 @@ Persisting addresses, carrier identifiers (FEAT-ADR-02), serviceability, the ful
 - `apps/api/src/addresses/addresses.controller.ts:39` — route, session and capability check.
 - `apps/api/src/addresses/address-exception.filter.ts:11` — canonical envelope with correlation.
 - `docs/product-spec/contracts/openapi.yaml:2272` — operation; `:2856` schemas.
-- `apps/web/src/features/addresses/AddressNormalizeField.tsx:40` — Slice B field, outcome and request sequence (D8).
-- `apps/web/src/features/addresses/address-state.ts:65` — resolution rule (D8.2, D8.3); `AddressCandidateList.tsx:10` choice and confirm.
+- `apps/web/src/features/addresses/AddressNormalizeField.tsx:41` — Slice B field, outcome, request sequence and forbidden lock (D8, D9.2, D9.3).
+- `apps/web/src/features/addresses/address-state.ts:36` — trimmed body and its checks (D9.4); `:72` resolution rule (D8.2, D8.3); `AddressCandidateList.tsx:10` choice and confirm.
 
 ## Slice plan and task breakdown
 
@@ -119,6 +125,7 @@ Persisting addresses, carrier identifiers (FEAT-ADR-02), serviceability, the ful
 - [x] T04 — Cross-family review round 1 (Codex FAIL, 7 findings) addressed under D7.
 - [x] T05 — Isolated gate runs the HTTP spec and `pnpm ai:check`; re-review of the exact head (merged as #713).
 - [x] T06 — Slice B: record D8, write the picker, unit and interaction tests; observe RED, then GREEN.
+- [x] T07a — Slice B review round 1 (Codex FAIL, 4 findings) addressed under D9.
 - [ ] T07 — Slice B: isolated `pnpm ai:check` and cross-family review of the exact head.
 
 ## Verify & RED
@@ -131,7 +138,7 @@ From the repository root: `pnpm --filter @shipde/api exec tsx --tsconfig tsconfi
 | AC-ADR-01-08 | same file | GREEN, validator is pure. |
 | D7.1, D7.3–D7.6 | same file (AC-01, 02, 04, 05, 08) | RED: the reviewer's repros against the previous head — `Thị trấn Củ Chi` MATCHED 783, `Đà Nẵng２` MATCHED 48, `Quận1` NOT_FOUND, `ward: null` accepted, unknown field echoed its name. GREEN: NOT_FOUND:DISTRICT, NOT_FOUND:PROVINCE, MATCHED 760, `ward`/`INVALID_TYPE`, one `body`/`UNKNOWN_FIELD`; 6/6 tests pass. |
 | D7.2 | `apps/api/src/addresses/addresses.supertest.spec.ts` (AC-08) | Database-free check with `applyBodyParsers` and the real controller and filter (guards stubbed): malformed JSON, `null`, a JSON string, `ward: null` and an unknown field each gave 400 with `private, no-store` and `meta.correlation_id` equal to the header; a 20 KB body gave 413; another route kept the global parser's default 400. The Supertest asserts the same through the real guards. |
-| AC-ADR-01-12 | `apps/web/src/tests/address-normalize.test.tsx`, `apps/web/e2e/address-confirmation.interactions.spec.ts` | RED (2026-12-02, Claude): resolution rule mutated to confirm the first candidate of an AMBIGUOUS result; unit 2 passed 1 failed, interactions 6 passed 1 failed (ambiguous choice). GREEN: unit 3/3; interactions 7 passed, 0 failed, 0 skipped; carrier suite still 17 passed. |
+| AC-ADR-01-12 | `apps/web/src/tests/address-normalize.test.tsx`, `apps/web/e2e/address-confirmation.interactions.spec.ts` | RED (2026-12-02, Claude): resolution rule mutated to confirm the first candidate of an AMBIGUOUS result; unit 2 passed 1 failed, interactions 6 passed 1 failed (ambiguous choice). GREEN: unit 3/3; interactions 7 passed, 0 failed, 0 skipped; carrier suite still 17 passed. Review round 1 (D9): RED with the forbidden lock removed, the forbidden test failed (button enabled); RED with ids from `idPrefix`, the two-picker test failed (second label focused the first input). GREEN: unit 3/3; interactions 8 passed, 0 failed, 0 skipped (25 with the carrier suite). |
 | AC-ADR-01-06–08 | `apps/api/src/addresses/addresses.supertest.spec.ts` | Written, not run locally (needs an injected PostgreSQL). Run by the isolated gate: `tsx --tsconfig tsconfig.json --test src/addresses/addresses.supertest.spec.ts`. |
 
 ## Verification
