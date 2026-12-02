@@ -1,6 +1,7 @@
-import { ArgumentsHost, Catch, ExceptionFilter, HttpException, Logger } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import { ArgumentsHost, Catch, ExceptionFilter, HttpException } from '@nestjs/common';
 import type { Request, Response } from 'express';
-import { CORRELATION_ID_HEADER, normalizeCorrelationId } from '@shipde/config';
+import { CORRELATION_ID_HEADER, formatStructuredLog, normalizeCorrelationId } from '@shipde/config';
 
 const CODES: Record<number, string> = {
   400: 'VALIDATION_ERROR',
@@ -10,8 +11,27 @@ const CODES: Record<number, string> = {
   409: 'CONFLICT',
 };
 
+const UUID = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 const GENERIC = 'Yêu cầu không được xử lý';
 const UNAVAILABLE = { code: 'SERVICE_UNAVAILABLE', message: GENERIC, retryable: true };
+
+/** Never log client-supplied non-UUID correlation ids verbatim. */
+function logCorrelation(id: string): string {
+  return UUID.test(id) ? id : `withheld:${randomUUID()}`;
+}
+
+function logUnexpectedFailure(exception: unknown, correlationId: string): void {
+  const error = exception instanceof Error ? exception.constructor.name : typeof exception;
+  console.error(
+    formatStructuredLog({
+      level: 'error',
+      service: 'api',
+      message: 'Claim policy request failed',
+      correlationId: logCorrelation(correlationId),
+      metadata: { error },
+    })
+  );
+}
 
 /** The `error` object of a CanonicalApiException: an object with a string code and message. */
 function canonicalError(payload: unknown): Record<string, unknown> | null {
@@ -25,13 +45,12 @@ function canonicalError(payload: unknown): Record<string, unknown> | null {
 }
 
 /**
- * Canonical envelope for every /policies/claims error (FEAT-CLP-01 D7). Canonical exceptions pass
- * through; other HTTP errors get a generic code (5xx: 503); anything else is 500 INTERNAL_ERROR.
+ * Canonical envelope for every /policies/claims error (FEAT-CLP-01 D7/D15). Canonical exceptions
+ * pass through; other HTTP errors get a generic code (5xx: 503); anything else is 500
+ * INTERNAL_ERROR. Unexpected failures emit one structured log line with class name only.
  */
 @Catch()
 export class ClaimPoliciesExceptionFilter implements ExceptionFilter {
-  private readonly logger = new Logger(ClaimPoliciesExceptionFilter.name);
-
   catch(exception: unknown, host: ArgumentsHost) {
     const ctx = host.switchToHttp();
     const req = ctx.getRequest<Request & { correlationId?: string }>();
@@ -45,7 +64,6 @@ export class ClaimPoliciesExceptionFilter implements ExceptionFilter {
     const meta = { correlation_id };
     if (exception instanceof HttpException) {
       const status = exception.getStatus();
-      const payload = exception.getResponse();
       const canonical = canonicalError(exception.getResponse());
       if (canonical) {
         // The shared in-transaction session recheck (RbacService.lockAndAuthorizeActor) omits the
@@ -56,13 +74,15 @@ export class ClaimPoliciesExceptionFilter implements ExceptionFilter {
         return res.status(status).json({ error: canonical, meta });
       }
       // A plain Nest error (e.g. BadRequestException) carries `error: "Bad Request"`: never forward it.
-      if (status >= 500) return res.status(503).json({ error: UNAVAILABLE, meta });
+      if (status >= 500) {
+        logUnexpectedFailure(exception, correlation_id);
+        return res.status(503).json({ error: UNAVAILABLE, meta });
+      }
       const error = { code: CODES[status] ?? 'HTTP_ERROR', message: GENERIC, retryable: false };
       return res.status(status).json({ error, meta });
     }
     // Only the error class is logged: driver messages can echo query arguments.
-    const kind = exception instanceof Error ? exception.name : typeof exception;
-    this.logger.error(`claim policy request failed kind=${kind} correlation_id=${correlation_id}`);
+    logUnexpectedFailure(exception, correlation_id);
     return res.status(500).json({
       error: { code: 'INTERNAL_ERROR', message: 'Lỗi hệ thống, vui lòng thử lại', retryable: true },
       meta,

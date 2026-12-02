@@ -1861,6 +1861,57 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/policies/claims/{id}/submit': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description FEAT-CLP-01 A2. Submits a DRAFT claim policy version for review (DRAFT -> PENDING_REVIEW). Requires reconciliation:author_rate_policy. Accepts an empty body or {}. */
+    post: operations['submitClaimPolicy'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/policies/claims/{id}/approve': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description FEAT-CLP-01 A2. Approves a PENDING_REVIEW claim policy version (PENDING_REVIEW -> APPROVED). Requires reconciliation:approve_rate_policy by a reviewer different from created_by and submitted_by, with no effective-range overlap against existing APPROVED versions for the same carrier and claim category. Accepts an empty body or {}. */
+    post: operations['approveClaimPolicy'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/policies/claims/{id}/reject': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description FEAT-CLP-01 A2. Rejects a PENDING_REVIEW claim policy version with a required reason (PENDING_REVIEW -> REJECTED). Requires reconciliation:approve_rate_policy by a reviewer different from created_by and submitted_by. */
+    post: operations['rejectClaimPolicy'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/attachments/upload': {
     parameters: {
       query?: never;
@@ -3357,6 +3408,13 @@ export interface components {
       | 'RETURN_RECEIPT_PHOTO'
       | 'CARRIER_STATEMENT'
       | 'CORRESPONDENCE';
+    /** @enum {string} */
+    ClaimPolicyStatus: 'DRAFT' | 'PENDING_REVIEW' | 'APPROVED' | 'REJECTED';
+    ClaimPolicyEmptyActionInput: Record<string, never>;
+    ClaimPolicyRejectInput: {
+      /** @description Reviewer explanation for rejecting the pending claim policy version. */
+      reason: string;
+    };
     ClaimPolicyInput: {
       carrier_code: components['schemas']['ClaimPolicyCarrier'];
       claim_category: components['schemas']['ClaimPolicyCategory'];
@@ -3376,8 +3434,7 @@ export interface components {
       carrier_code: components['schemas']['ClaimPolicyCarrier'];
       claim_category: components['schemas']['ClaimPolicyCategory'];
       version: number;
-      /** @enum {string} */
-      status: 'DRAFT';
+      status: components['schemas']['ClaimPolicyStatus'];
       trigger_event: components['schemas']['ClaimPolicyTrigger'];
       deadline_days: number;
       evidence_requirements: components['schemas']['ClaimPolicyEvidence'][];
@@ -3390,6 +3447,15 @@ export interface components {
       created_by: string;
       /** Format: date-time */
       created_at: string;
+      /** Format: uuid */
+      submitted_by: string | null;
+      /** Format: date-time */
+      submitted_at: string | null;
+      /** Format: uuid */
+      reviewed_by: string | null;
+      /** Format: date-time */
+      reviewed_at: string | null;
+      review_note: string | null;
     };
     ClaimPolicyResponse: {
       data: components['schemas']['ClaimPolicy'];
@@ -7502,6 +7568,108 @@ export interface operations {
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
       404: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  submitClaimPolicy: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['ClaimPolicyEmptyActionInput'];
+      };
+    };
+    responses: {
+      /** @description Claim policy version submitted for review */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ClaimPolicyResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  approveClaimPolicy: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['ClaimPolicyEmptyActionInput'];
+      };
+    };
+    responses: {
+      /** @description Claim policy version approved */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ClaimPolicyResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  rejectClaimPolicy: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ClaimPolicyRejectInput'];
+      };
+    };
+    responses: {
+      /** @description Claim policy version rejected */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ClaimPolicyResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
       500: components['responses']['Error'];
       503: components['responses']['Error'];
     };
