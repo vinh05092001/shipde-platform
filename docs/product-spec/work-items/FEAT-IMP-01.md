@@ -13,7 +13,7 @@
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. Bank and carrier statements are Restricted data. A cross-tenant read, a silently replaced file or an audit row with an account number breaks financial lineage or privacy. |
-| Allowed paths | `apps/api/src/raw-imports/**`, one additive import in `apps/api/src/app.module.ts`, one parser registration in `apps/api/src/main.ts`, `prisma/schema.prisma` (new model + Merchant relation), `prisma/migrations/20261202160000_feat_imp_01_raw_source_files/`, test registration in `apps/api/package.json`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts` (generated), `packages/contracts/src/index.ts`, `docs/product-spec/docs/00-control/TRACEABILITY.md`, this Work Item and its register row. Never `apps/api/src/imports/**` (FEAT-COM-04, open follow-up #718). |
+| Allowed paths | `apps/api/src/raw-imports/**`, one additive import in `apps/api/src/app.module.ts`, one parser registration in `applyBodyParsers` (`apps/api/src/body-parsers.ts`), its use in the raw-import supertest setup, `prisma/schema.prisma` (new model + Merchant relation), `prisma/migrations/20261202160000_feat_imp_01_raw_source_files/`, test registration in `apps/api/package.json`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts` (generated), `packages/contracts/src/index.ts`, `docs/product-spec/docs/00-control/TRACEABILITY.md`, this Work Item and its register row. Never `apps/api/src/imports/**` (FEAT-COM-04, open follow-up #718). |
 | Reviewer | `Codex — fresh independent task` |
 | Branch | `feat/feat-imp-01-a1` |
 | Pull Request | Pending. Proposed title `[FEAT-IMP-01] Keep uploaded statement files as immutable checksummed evidence`. |

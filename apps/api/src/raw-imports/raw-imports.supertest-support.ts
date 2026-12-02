@@ -9,7 +9,7 @@ import { resolveAccessTokenSecret, signAccessToken } from '../auth/token.util';
 import type { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
 import { APP_CONFIG } from '../config.token';
-import { registerRawImportUploadParser } from './raw-import-body-parser';
+import { applyBodyParsers } from '../body-parsers';
 
 export const shop = randomUUID();
 export const other = randomUUID();
@@ -78,7 +78,7 @@ export function useRawImportsSuite() {
     app = fixture.createNestApplication<NestExpressApplication>();
     const config = app.get(APP_CONFIG);
     maxBytes = config.MAX_IMPORT_FILE_SIZE_BYTES;
-    registerRawImportUploadParser(app, config);
+    applyBodyParsers(app, config.MAX_ATTACHMENT_SIZE_BYTES, maxBytes);
     await app.init();
     db = app.get(PrismaService);
     // The instance RawImportsService injects, not the first StorageService in the app (AC-07).
