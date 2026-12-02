@@ -16,6 +16,7 @@ import {
   Lock,
   User,
   Shield,
+  LifeBuoy,
 } from 'lucide-react';
 
 export interface NavTarget {
@@ -157,6 +158,14 @@ const targets: NavTarget[] = [
     icon: Bell,
     permissions: [],
     audience: 'member',
+  },
+  {
+    id: 'support-new',
+    label: 'Gửi yêu cầu hỗ trợ',
+    href: '/support/new',
+    group: 'Hỗ trợ',
+    icon: LifeBuoy,
+    permissions: ['support:request_create'],
   },
   {
     id: 'notification-deliveries',
