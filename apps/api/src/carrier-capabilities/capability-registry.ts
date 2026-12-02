@@ -14,6 +14,7 @@ import {
   type Source,
   type Support,
 } from './capability-catalog';
+import { checkCapability, type CapabilityCheckInput } from './capability-check';
 
 export interface CapabilityEvidenceInput {
   merchant_id: string;
@@ -148,6 +149,16 @@ export class CapabilityRegistry {
         observed_at = EXCLUDED.observed_at, recorded_at = now()
       WHERE carrier_capability_evidence.observed_at <= EXCLUDED.observed_at`;
     return written === 1 ? 'RECORDED' : 'STALE';
+  }
+
+  /**
+   * Capability check for command paths (A2, D9): call it in the command's transaction before any
+   * carrier call and map a refusal to the command's own canonical error.
+   */
+  check(client: Prisma.TransactionClient, input: CapabilityCheckInput) {
+    return checkCapability(client, input, (tx, merchant, ids) =>
+      this.evidenceFor(tx, merchant, ids)
+    );
   }
 
   /** Stored evidence for the given accounts of one merchant; an empty id list reads nothing. */
