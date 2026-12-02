@@ -2,6 +2,7 @@ import type { Prisma } from '@prisma/client';
 import { CanonicalApiException } from '../auth/auth.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { isUserActiveStatus, type RbacService } from '../rbac/rbac.service';
+import { isSessionExpired } from '../session/session.service';
 
 const sessionInvalid = () =>
   new CanonicalApiException(
@@ -25,10 +26,11 @@ export async function readActorPermissions(
   if (!actor.sessionId || !actor.userId) throw sessionInvalid();
   const session = await tx.deviceSession.findFirst({
     where: { id: actor.sessionId, user_id: actor.userId },
-    select: { status: true, expires_at: true },
+    select: { status: true, expires_at: true, last_active_at: true },
   });
-  // A session that expired or was revoked after SessionGuard accepted it must still say LOGIN.
-  if (!session || session.status !== 'ACTIVE' || session.expires_at <= new Date()) {
+  // A session that expired (absolute or inactivity) or was revoked after SessionGuard accepted
+  // it must still say LOGIN; SessionService's own expiry rule decides.
+  if (!session || session.status !== 'ACTIVE' || isSessionExpired(session, new Date())) {
     throw sessionInvalid();
   }
   const user = await tx.user.findUnique({

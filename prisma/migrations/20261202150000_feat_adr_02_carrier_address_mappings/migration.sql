@@ -47,6 +47,10 @@ ALTER TABLE "carrier_address_mappings" ADD CONSTRAINT "carrier_address_mappings_
 -- An open-ended version has no effective_to; a closed one must end after it starts.
 ALTER TABLE "carrier_address_mapping_versions" ADD CONSTRAINT "carrier_address_mapping_versions_range_check" CHECK ("effective_to" IS NULL OR "effective_to" > "effective_from");
 
+-- Boundaries are finite instants in UTC years 0000-9999: 'infinity' or a 5-digit year would be
+-- selected by a lookup and then fail to decode in Prisma (a 500 instead of a resolution).
+ALTER TABLE "carrier_address_mapping_versions" ADD CONSTRAINT "carrier_address_mapping_versions_finite_check" CHECK (isfinite("effective_from") AND "effective_from" >= '0001-01-01 00:00:00+00 BC' AND "effective_from" < '10000-01-01 00:00:00+00' AND ("effective_to" IS NULL OR (isfinite("effective_to") AND "effective_to" >= '0001-01-01 00:00:00+00 BC' AND "effective_to" < '10000-01-01 00:00:00+00')));
+
 -- Boundaries are whole milliseconds, so the API's millisecond ISO output is the stored value and
 -- an effective version never reports a range that excludes its own resolved_at (D4).
 ALTER TABLE "carrier_address_mapping_versions" ADD CONSTRAINT "carrier_address_mapping_versions_precision_check" CHECK (date_trunc('milliseconds', "effective_from") = "effective_from" AND ("effective_to" IS NULL OR date_trunc('milliseconds', "effective_to") = "effective_to"));

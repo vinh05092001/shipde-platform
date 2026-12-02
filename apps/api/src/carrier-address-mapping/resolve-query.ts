@@ -85,6 +85,12 @@ export function parseResolveQuery(
   const district = read('district_code', false, (v) => CODE.test(v));
   const ward = read('ward_code', false, (v) => CODE.test(v));
   const at = read('at', false, validInstant);
+  const instant = at === null ? now : new Date(at);
+  // The zone offset can carry a 4-digit local year outside 0000-9999 UTC (9999-12-31T23:30-01:00),
+  // which PostgreSQL timestamptz/Prisma cannot take; reject it as a field error, never a 500.
+  if (at !== null && !/^\d{4}-/.test(instant.toISOString())) {
+    fields.push(fieldError('at', 'INVALID_FORMAT', 'Giá trị không đúng định dạng'));
+  }
   if (fields.length > 0 || carrier === null || province === null) return { fields };
   return {
     query: {
@@ -92,7 +98,7 @@ export function parseResolveQuery(
       province,
       district,
       ward,
-      at: at === null ? now : new Date(at),
+      at: instant,
     },
   };
 }
