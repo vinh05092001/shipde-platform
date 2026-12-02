@@ -29,11 +29,22 @@ test('AC-COM-08-05 a draft accepts only the closed field list of a supported for
   rejected(() => draftForm('order_create'), 'form_key');
   rejected(() => draftForm('__proto__'), 'form_key');
   rejected(() => draftSave(form, null), 'body');
-  rejected(() => draftSave(form, { fields: {}, owner: 'x' }), 'owner');
+  rejected(() => draftSave(form, { version: null, fields: {}, owner: 'x' }), 'owner');
+  rejected(() => draftSave(form, { version: null, fields: {}, '': 'x' }), 'body');
+  rejected(() => draftSave(form, { fields: {} }), 'version');
   rejected(() => draftSave(form, { version: 0, fields: {} }), 'version');
   rejected(() => draftSave(form, { version: '1', fields: {} }), 'version');
-  rejected(() => draftSave(form, { fields: [] }), 'fields');
-  rejected(() => draftSave(form, { fields: { password: 'secret' } }), 'fields.password');
-  rejected(() => draftSave(form, { fields: { subject: { nested: true } } }), 'fields.subject');
-  rejected(() => draftSave(form, { fields: { subject: 'x'.repeat(201) } }), 'fields.subject');
+  rejected(() => draftSave(form, { version: null, fields: [] }), 'fields');
+  rejected(
+    () => draftSave(form, { version: null, fields: { password: 'secret' } }),
+    'fields.password'
+  );
+  rejected(
+    () => draftSave(form, { version: 1, fields: { subject: { nested: true } } }),
+    'fields.subject'
+  );
+  rejected(
+    () => draftSave(form, { version: 1, fields: { subject: 'x'.repeat(201) } }),
+    'fields.subject'
+  );
 });

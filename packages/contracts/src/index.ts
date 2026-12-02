@@ -986,6 +986,7 @@ export type FormattedAttachment = components['schemas']['FormattedAttachment'];
 export type FormDraft = components['schemas']['FormDraft'];
 export type FormDraftSave = components['schemas']['FormDraftSave'];
 export type FormDraftResponse = components['schemas']['FormDraftResponse'];
+export type FormDraftConflict = components['schemas']['FormDraftConflict'];
 
 // --- Shared Bulk Actions Framework (FEAT-COM-03) ---
 export const BulkEntityType = {

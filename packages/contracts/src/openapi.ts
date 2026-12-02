@@ -104,7 +104,7 @@ export interface paths {
     };
     /**
      * Recover the caller's unexpired draft of a form
-     * @description Only the user who saved the draft, in the same shop, can read it. Another user, another shop and an expired draft all return 404.
+     * @description Only the user who saved the draft, in the same shop, can read it. Another user, another shop, a discarded draft and an expired draft all return 404.
      */
     get: operations['getFormDraft'];
     /**
@@ -1916,8 +1916,8 @@ export interface components {
     /** @enum {string} */
     SupportContext: 'NONE' | 'ORDER' | 'SHIPMENT' | 'STATEMENT' | 'CLAIM' | 'DISCREPANCY';
     FormDraftSave: {
-      /** @description Version last read */
-      version?: number | null;
+      /** @description Version last read, or null for a new draft. Required so every save states what it was based on. */
+      version: number | null;
       fields: components['schemas']['SupportRequestDraftFields'];
     };
     /** @description Partial support request input. Values are not validated against submit rules until submission. */
@@ -1936,6 +1936,12 @@ export interface components {
       saved_at: string;
       /** Format: date-time */
       expires_at: string;
+    };
+    FormDraftConflict: components['schemas']['ErrorResponse'] & {
+      error: {
+        /** @description Version of the unexpired draft, or null when none exists. */
+        current_version: number | null;
+      };
     };
     FormDraftResponse: {
       data: components['schemas']['FormDraft'];
@@ -3917,6 +3923,7 @@ export interface operations {
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
       404: components['responses']['Error'];
+      500: components['responses']['Error'];
     };
   };
   saveFormDraft: {
@@ -3953,9 +3960,11 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          'application/json': components['schemas']['ErrorResponse'];
+          'application/json': components['schemas']['FormDraftConflict'];
         };
       };
+      413: components['responses']['Error'];
+      500: components['responses']['Error'];
     };
   };
   discardFormDraft: {
@@ -3980,6 +3989,7 @@ export interface operations {
       400: components['responses']['Error'];
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
+      500: components['responses']['Error'];
     };
   };
   globalSearch: {

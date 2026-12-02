@@ -195,7 +195,7 @@ paths:
       tags: [Drafts]
       operationId: getFormDraft
       summary: Recover the caller's unexpired draft of a form
-      description: Only the user who saved the draft, in the same shop, can read it. Another user, another shop and an expired draft all return 404.
+      description: Only the user who saved the draft, in the same shop, can read it. Another user, another shop, a discarded draft and an expired draft all return 404.
       responses:
         '200':
           description: Latest saved draft
@@ -206,6 +206,7 @@ paths:
         '401': { $ref: '#/components/responses/SessionInvalid' }
         '403': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
     put:
       tags: [Drafts]
       operationId: saveFormDraft
@@ -229,7 +230,9 @@ paths:
           description: CONFLICT when version does not match the stored draft. error.current_version gives the stored version, or null when none exists.
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              schema: { $ref: '#/components/schemas/FormDraftConflict' }
+        '413': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
     delete:
       tags: [Drafts]
       operationId: discardFormDraft
@@ -240,6 +243,7 @@ paths:
         '400': { $ref: '#/components/responses/Error' }
         '401': { $ref: '#/components/responses/SessionInvalid' }
         '403': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
   /search:
     get:
       tags: [Search]
@@ -3241,9 +3245,9 @@ components:
     FormDraftSave:
       type: object
       additionalProperties: false
-      required: [fields]
+      required: [version, fields]
       properties:
-        version: { type: [integer, 'null'], minimum: 1, description: Version last read, or null for a new draft. }
+        version: { type: [integer, 'null'], minimum: 1, description: 'Version last read, or null for a new draft. Required so every save states what it was based on.' }
         fields: { $ref: '#/components/schemas/SupportRequestDraftFields' }
     SupportRequestDraftFields:
       type: object
@@ -3264,6 +3268,17 @@ components:
         fields: { $ref: '#/components/schemas/SupportRequestDraftFields' }
         saved_at: { type: string, format: date-time }
         expires_at: { type: string, format: date-time }
+    FormDraftConflict:
+      allOf:
+        - { $ref: '#/components/schemas/ErrorResponse' }
+        - type: object
+          required: [error]
+          properties:
+            error:
+              type: object
+              required: [current_version]
+              properties:
+                current_version: { type: [integer, 'null'], minimum: 1, description: 'Version of the unexpired draft, or null when none exists.' }
     FormDraftResponse:
       type: object
       required: [data, meta]

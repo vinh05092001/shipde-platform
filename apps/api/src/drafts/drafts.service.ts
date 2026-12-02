@@ -69,7 +69,11 @@ export class DraftsService {
     return view(row);
   }
 
-  /** Saves when `version` matches the live draft, or is null when there is none (D4). */
+  /**
+   * Saves when `version` matches the live draft, or is null when there is none (D4). The row outlives
+   * discard and expiry as a tombstone, so a new draft continues the version sequence and a save based
+   * on any earlier read conflicts.
+   */
   async save(actor: ActorContext, form: DraftForm, input: DraftSave, correlationId: string) {
     return this.db.extended.$transaction(async (tx: Prisma.TransactionClient) => {
       // The actor row lock serializes this user's saves, so the version check cannot race.
@@ -91,7 +95,7 @@ export class DraftsService {
       }
       const data = {
         fields: input.fields,
-        version: (live?.version ?? 0) + 1,
+        version: (current?.version ?? 0) + 1,
         expires_at: new Date(Date.now() + DRAFT_TTL_MS),
       };
       const row = await tx.formDraft.upsert({
@@ -105,14 +109,19 @@ export class DraftsService {
     });
   }
 
-  /** Discards the draft. Repeating it, or discarding nothing, has the same outcome. */
+  /**
+   * Discards the draft: clears its fields and ends it now, keeping the version (D4 tombstone).
+   * Repeating it, or discarding nothing, has the same outcome.
+   */
   async discard(actor: ActorContext, form: DraftForm, correlationId: string) {
     await this.db.extended.$transaction(async (tx: Prisma.TransactionClient) => {
       await this.authorized(tx, actor, form);
-      const where = this.key(actor, form);
-      const removed = await tx.formDraft.deleteMany({ where });
-      if (removed.count)
-        await this.audit(tx, actor, form, 'FORM_DRAFT_DISCARDED', null, correlationId);
+      const where = { merchant_id_user_id_form_key: this.key(actor, form) };
+      const current = await tx.formDraft.findUnique({ where });
+      if (!current) return;
+      await tx.formDraft.update({ where, data: { fields: {}, expires_at: new Date() } });
+      if (current.expires_at.getTime() > Date.now())
+        await this.audit(tx, actor, form, 'FORM_DRAFT_DISCARDED', current.version, correlationId);
     });
   }
 
@@ -122,7 +131,7 @@ export class DraftsService {
     actor: ActorContext,
     form: DraftForm,
     action: string,
-    version: number | null,
+    version: number,
     correlation_id: string
   ) {
     await tx.auditLog.create({

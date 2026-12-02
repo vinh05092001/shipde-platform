@@ -15,7 +15,7 @@ import { normalizeCorrelationId } from '@shipde/config';
 import { RbacSeedGuard } from '../rbac/rbac.guard';
 import { RbacService } from '../rbac/rbac.service';
 import { SessionGuard } from '../session/session.guard';
-import { SupportExceptionFilter } from '../support/support-exception.filter';
+import { DraftsExceptionFilter } from './drafts-exception.filter';
 import { draftForm, draftSave } from './drafts.forms';
 import { DraftsService } from './drafts.service';
 
@@ -29,7 +29,7 @@ type ShopSession = {
 /** FEAT-COM-08 Slice A1: save, recover and discard the caller's own form draft. */
 @Controller('api/v1/drafts')
 @UseGuards(SessionGuard, RbacSeedGuard)
-@UseFilters(SupportExceptionFilter)
+@UseFilters(DraftsExceptionFilter)
 export class DraftsController {
   constructor(
     @Inject(RbacService) private readonly rbac: RbacService,

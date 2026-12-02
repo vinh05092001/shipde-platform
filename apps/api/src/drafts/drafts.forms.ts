@@ -41,8 +41,10 @@ export function draftSave(form: DraftForm, raw: unknown): DraftSave {
     return invalid('body', 'Thiếu nội dung');
   const body = raw as Record<string, unknown>;
   const extra = Object.keys(body).find((key) => key !== 'version' && key !== 'fields');
-  if (extra) return invalid(extra, 'Trường không được hỗ trợ');
-  const version = body.version ?? null;
+  if (extra !== undefined) return invalid(extra || 'body', 'Trường không được hỗ trợ');
+  // D4: every save states the version it was based on; omitting it is not the same as null.
+  if (!Object.hasOwn(body, 'version')) return invalid('version', 'Thiếu phiên bản');
+  const version = body.version;
   if (version !== null && (!Number.isSafeInteger(version) || (version as number) < 1)) {
     return invalid('version', 'Phiên bản không hợp lệ');
   }

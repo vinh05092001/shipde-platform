@@ -35,6 +35,7 @@ describe('FEAT-COM-08 draft recovery', () => {
     const { PrismaService } = await import('../prisma/prisma.service.js');
     const { RbacService } = await import('../rbac/rbac.service.js');
     const { DraftsModule } = await import('./drafts.module.js');
+    const { registerDraftBodyParser } = await import('./drafts-body-parser.js');
     db = new PrismaService({ datasourceUrl: url });
     const module = await Test.createTestingModule({ imports: [DraftsModule] })
       .overrideProvider(APP_CONFIG)
@@ -43,6 +44,7 @@ describe('FEAT-COM-08 draft recovery', () => {
       .useValue(db)
       .compile();
     app = module.createNestApplication();
+    registerDraftBodyParser(app);
     await app.init();
     await app.get(RbacService).seedPromise;
   });
@@ -98,7 +100,8 @@ describe('FEAT-COM-08 draft recovery', () => {
     return {
       sessionId,
       get: () => auth(request(server).get(route)),
-      put: (body: object) => auth(request(server).put(route)).send(body),
+      put: (body: object | string) =>
+        auth(request(server).put(route)).set('Content-Type', 'application/json').send(body),
       del: () => auth(request(server).delete(route)),
     };
   }
@@ -193,6 +196,25 @@ describe('FEAT-COM-08 draft recovery', () => {
     assert.equal(await db.formDraft.count({ where: { merchant_id: merchantId } }), 0);
   });
 
+  it('AC-COM-08-05 a null, malformed or versionless body is a canonical VALIDATION_ERROR', async () => {
+    const merchantId = await shop();
+    const user = await member(merchantId);
+    for (const [body, field] of [
+      ['null', 'body'],
+      ['{"fields":', 'body'],
+      [{ fields }, 'version'],
+    ] as const) {
+      const bad = await user.put(body).expect(400);
+      assert.equal(bad.body.error.code, 'VALIDATION_ERROR');
+      assert.deepEqual(
+        bad.body.error.fields.map((f: { field: string }) => f.field),
+        [field]
+      );
+      assert.ok(bad.body.meta.correlation_id);
+    }
+    assert.equal(await stored(merchantId, user.id), null);
+  });
+
   it('AC-COM-08-06 a save based on an older version is refused with the current version', async () => {
     const merchantId = await shop();
     const user = await member(merchantId);
@@ -203,11 +225,20 @@ describe('FEAT-COM-08 draft recovery', () => {
     await user.put({ version: 1, fields: { subject: 'tab 1' } }).expect(200);
     const stale = await user.put({ version: 1, fields }).expect(409);
     assert.equal(stale.body.error.current_version, 2);
+    // Another tab discards and starts over: versions continue, so the older reads still conflict.
+    await user.del().expect(204);
+    await user.put({ version: 1, fields }).expect(409);
+    const recreated = await user.put({ version: null, fields: { subject: 'tab 2' } }).expect(200);
+    assert.equal(recreated.body.data.version, 3);
+    for (const version of [1, 2]) {
+      const late = await user.put({ version, fields }).expect(409);
+      assert.equal(late.body.error.current_version, 3);
+    }
     const row = await stored(merchantId, user.id);
-    assert.deepEqual([row?.version, row?.fields], [2, { subject: 'tab 1' }]);
+    assert.deepEqual([row?.version, row?.fields], [3, { subject: 'tab 2' }]);
   });
 
-  it('AC-COM-08-07 an expired draft is not recovered and a new save starts over', async () => {
+  it('AC-COM-08-07 an expired draft is not recovered and a new save continues the version', async () => {
     const merchantId = await shop();
     const user = await member(merchantId);
     await user.put({ version: null, fields }).expect(200);
@@ -220,10 +251,10 @@ describe('FEAT-COM-08 draft recovery', () => {
     await user.put({ version: 2, fields }).expect(409);
     const restarted = await user.put({ version: null, fields: { subject: 'new' } }).expect(200);
     assert.deepEqual(restarted.body.data.fields, { subject: 'new' });
-    assert.equal(restarted.body.data.version, 1);
+    assert.equal(restarted.body.data.version, 3);
   });
 
-  it('AC-COM-08-08 discard removes the draft, repeats safely and audits no values', async () => {
+  it('AC-COM-08-08 discard clears the draft, repeats safely and audits no values', async () => {
     const merchantId = await shop();
     const user = await member(merchantId);
     await user.put({ version: null, fields }).expect(200);
@@ -231,15 +262,21 @@ describe('FEAT-COM-08 draft recovery', () => {
     await user.del().expect(204);
     await user.get().expect(404);
     await user.del().expect(204);
+    assert.deepEqual((await stored(merchantId, user.id))?.fields, {});
     const audits = await db.auditLog.findMany({
       where: { merchant_id: merchantId, entity_type: 'FormDraft' },
       orderBy: { created_at: 'asc' },
     });
     assert.deepEqual(
-      audits.map((a) => [a.action, a.user_id, a.entity_id]),
+      audits.map((a) => [
+        a.action,
+        a.user_id,
+        a.entity_id,
+        (a.new_value as { version: number }).version,
+      ]),
       [
-        ['FORM_DRAFT_STARTED', user.id, 'support_request'],
-        ['FORM_DRAFT_DISCARDED', user.id, 'support_request'],
+        ['FORM_DRAFT_STARTED', user.id, 'support_request', 1],
+        ['FORM_DRAFT_DISCARDED', user.id, 'support_request', 2],
       ]
     );
     assert.equal(JSON.stringify(audits).includes(marker), false);
