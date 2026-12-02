@@ -30,6 +30,7 @@ import { DraftsModule } from './drafts/drafts.module';
 import { CarrierCatalogModule } from './carrier-catalog/carrier-catalog.module';
 import { CarrierAccountsModule } from './carrier-accounts/carrier-accounts.module';
 import { CarrierWebhooksModule } from './carrier-webhooks/carrier-webhooks.module';
+import { CarrierFallbackModule } from './carrier-fallback/carrier-fallback.module';
 import { CarrierHealthModule } from './carrier-health/carrier-health.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { ClaimPoliciesModule } from './claim-policies/claim-policies.module';
@@ -54,6 +55,7 @@ import { AddressesModule } from './addresses/addresses.module';
     CarrierCatalogModule,
     CarrierAccountsModule,
     CarrierWebhooksModule,
+    CarrierFallbackModule,
     CarrierHealthModule,
     NotificationsModule,
     SupportModule,
