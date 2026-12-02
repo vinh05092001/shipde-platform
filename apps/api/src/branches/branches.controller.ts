@@ -16,6 +16,13 @@ import {
 } from '@nestjs/common';
 import { Request, Response } from 'express';
 import { BranchesService } from './branches.service';
+import {
+  BranchActivityService,
+  branchReadPermissions,
+  type SessionIdentity,
+} from './activity/activity.service';
+import type { ActivityQuery } from './activity/paging';
+import { ActivityErrorFilter } from './activity/activity-error.filter';
 import { CreateBranchDto, UpdateBranchDto } from './branches.dto';
 import { SessionGuard } from '../session/session.guard';
 import { RbacSeedGuard, PermissionsGuard, RequirePermissions } from '../rbac/rbac.guard';
@@ -30,6 +37,8 @@ import { CanonicalApiException } from '../auth/auth.service';
 @UseGuards(RbacSeedGuard, SessionGuard, PermissionsGuard)
 @UseFilters(CanonicalExceptionFilter)
 export class BranchesController {
+  @Inject(BranchActivityService) private readonly activity!: BranchActivityService;
+
   constructor(
     @Inject(BranchesService) private readonly branchesService: BranchesService,
     @Inject(RbacService) private readonly rbacService: RbacService
@@ -64,20 +73,28 @@ export class BranchesController {
    * registry. Role codes and display names never grant branch access directly.
    */
   private async assertCanViewBranches(actor: ActorContext): Promise<void> {
-    const hasPerm = await this.rbacService.actorHasPermissions(actor, ['iam:shop_config']);
-    if (hasPerm) {
-      return;
+    for (const code of branchReadPermissions) {
+      if (await this.rbacService.actorHasPermissions(actor, [code])) return;
     }
+    throw new CanonicalApiException(
+      HttpStatus.FORBIDDEN,
+      'FORBIDDEN',
+      'Bạn không có quyền xem danh sách chi nhánh',
+      false,
+      'Vui lòng liên hệ Chủ Shop để được cấp quyền'
+    );
+  }
 
-    if (!(await this.rbacService.actorHasPermissions(actor, ['iam:shop_view']))) {
-      throw new CanonicalApiException(
-        HttpStatus.FORBIDDEN,
-        'FORBIDDEN',
-        'Bạn không có quyền xem danh sách chi nhánh',
-        false,
-        'Vui lòng liên hệ Chủ Shop để được cấp quyền'
-      );
-    }
+  @Get(':id/activity')
+  @UseFilters(ActivityErrorFilter)
+  async getActivity(
+    @Param('id') id: string,
+    @Query() query: ActivityQuery,
+    @Req() req: Request & SessionIdentity & { correlationId: string },
+    @Res() res: Response
+  ): Promise<Response> {
+    const page = await this.activity.list(req, id, query, req.correlationId);
+    return res.set('Cache-Control', 'private, no-store').status(HttpStatus.OK).json(page);
   }
 
   /**
