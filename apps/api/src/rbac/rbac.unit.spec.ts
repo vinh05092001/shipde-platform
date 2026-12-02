@@ -1444,12 +1444,14 @@ describe('FEAT-RBAC-01 — Roles and Permissions Unit Test Suite', () => {
     const mockHost: any = {
       switchToHttp: () => ({
         getResponse: () => mockResponse,
+        getRequest: () => ({ correlationId: 'corr-1' }),
       }),
     };
 
     filter.catch(authException, mockHost);
     assert.strictEqual(sentStatus, 400);
     assert.deepStrictEqual(sentJson.error.details, authPayload.error.fields);
+    assert.deepStrictEqual(sentJson.meta, { correlation_id: 'corr-1' });
   });
 
   // Finding 3 Proving Test (Round 4): Non-role-name unique constraint failures stay 500
