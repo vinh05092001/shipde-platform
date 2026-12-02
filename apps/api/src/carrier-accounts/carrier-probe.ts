@@ -130,16 +130,28 @@ export class GhnProbe implements CarrierProbe {
     if (!res.ok) return { kind: 'INVALID_RESPONSE' } as const;
     const text = await res.text();
     try {
-      return shopsOf(JSON.parse(text));
+      return shopsOf(JSON.parse(text, exactShopIds));
     } catch {
       return { kind: 'INVALID_RESPONSE' } as const;
     }
   }
 }
 
+const CANONICAL_ID = /^[1-9][0-9]*$/;
+
+/**
+ * JSON.parse rounds numbers (12345.0000000000001 becomes 12345), so a numeric `_id` is checked on
+ * its source token (Node >= 21 reviver context) and poisoned with NaN unless it is a canonical
+ * integer; a missing source fails closed the same way.
+ */
+function exactShopIds(key: string, value: unknown, context?: { source?: string }) {
+  if (key !== '_id' || typeof value !== 'number') return value;
+  return context?.source !== undefined && CANONICAL_ID.test(context.source) ? value : Number.NaN;
+}
+
 /**
  * Every entry must carry a canonical shop ID; one malformed entry makes the whole response invalid.
- * JSON.parse has already rounded integers beyond 2^53, so unsafe numbers are rejected, never matched.
+ * Integers beyond 2^53 cannot be represented exactly, so unsafe numbers are rejected, never matched.
  */
 function shopsOf(body: unknown): ProbeOutcome {
   const shops = (body as { data?: { shops?: unknown } } | null)?.data?.shops;
@@ -154,7 +166,7 @@ function shopsOf(body: unknown): ProbeOutcome {
 }
 
 function canonicalShopId(id: unknown): string | undefined {
-  if (typeof id === 'string') return /^[1-9][0-9]*$/.test(id) ? id : undefined;
+  if (typeof id === 'string') return CANONICAL_ID.test(id) ? id : undefined;
   if (typeof id === 'number' && Number.isSafeInteger(id) && id > 0) return String(id);
   return undefined;
 }
