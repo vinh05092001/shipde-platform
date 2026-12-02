@@ -184,12 +184,8 @@ export async function processExportJob(
         completed_at: new Date(),
       },
     });
-    throw isCanonical
-      ? err
-      : new CanonicalApiException(
-          HttpStatus.INTERNAL_SERVER_ERROR,
-          ExportErrorCode.EXPORT_FAILED,
-          safeErrorMessage
-        );
+    // A non-HTTP failure (such as a database read) reaches ExportsExceptionFilter unchanged, which
+    // answers the declared 503 SERVICE_UNAVAILABLE with retryable: true.
+    throw err;
   }
 }

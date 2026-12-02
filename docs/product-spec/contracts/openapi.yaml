@@ -67,6 +67,9 @@ paths:
         '409':
           $ref: '#/components/responses/UserExportError'
           description: IDEMPOTENCY_CONFLICT when the key belongs to a different request
+        '408':
+          $ref: '#/components/responses/UserExportError'
+          description: PROCESSING_TIMEOUT when the job lease expired before the file was stored
         '410': { $ref: '#/components/responses/UserExportError' }
         '503':
           $ref: '#/components/responses/UserExportError'

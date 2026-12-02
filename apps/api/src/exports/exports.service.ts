@@ -232,9 +232,9 @@ export class ExportsService {
     }
     if (!job.file_data) {
       throw new CanonicalApiException(
-        HttpStatus.INTERNAL_SERVER_ERROR,
-        ExportErrorCode.EXPORT_FAILED,
-        'Không tìm thấy nội dung tệp xuất dữ liệu'
+        HttpStatus.GONE,
+        ExportErrorCode.EXPORT_EXPIRED,
+        'Không tìm thấy nội dung tệp xuất dữ liệu, vui lòng tạo yêu cầu xuất mới'
       );
     }
 

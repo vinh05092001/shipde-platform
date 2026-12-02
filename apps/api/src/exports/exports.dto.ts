@@ -98,8 +98,9 @@ export function validateCreateExportJobDto(body: unknown): {
 
   // 3. filters
   let parsedFilters: Record<string, unknown> | undefined = undefined;
-  if (raw.filters !== undefined && raw.filters !== null) {
-    if (typeof raw.filters !== 'object' || Array.isArray(raw.filters)) {
+  // Optional, but an explicit null is not an object (OpenAPI declares no null).
+  if (raw.filters !== undefined) {
+    if (typeof raw.filters !== 'object' || raw.filters === null || Array.isArray(raw.filters)) {
       errors.push({
         field: 'filters',
         code: 'INVALID_TYPE',
@@ -150,7 +151,7 @@ export function validateCreateExportJobDto(body: unknown): {
   }
 
   // 4. sync
-  if (raw.sync !== undefined && raw.sync !== null) {
+  if (raw.sync !== undefined) {
     if (typeof raw.sync !== 'boolean') {
       errors.push({
         field: 'sync',

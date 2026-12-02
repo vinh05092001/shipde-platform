@@ -43,7 +43,9 @@ export class ExportsExceptionFilter implements ExceptionFilter {
     const meta = { correlation_id: correlationId };
     if (!(exception instanceof HttpException)) {
       // Only the error class is logged: driver messages can carry query values.
-      logger.error(`Export request failed (${correlationId}): ${(exception as Error)?.name}`);
+      logger.error(
+        `Export request failed (${correlationId}): ${exception?.constructor?.name ?? typeof exception}`
+      );
       return res.status(HttpStatus.SERVICE_UNAVAILABLE).json({
         error: {
           code: 'SERVICE_UNAVAILABLE',

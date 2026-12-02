@@ -3970,6 +3970,8 @@ export interface operations {
       400: components['responses']['UserExportError'];
       401: components['responses']['UserExportError'];
       403: components['responses']['UserExportError'];
+      /** @description PROCESSING_TIMEOUT when the job lease expired before the file was stored */
+      408: components['responses']['UserExportError'];
       /** @description IDEMPOTENCY_CONFLICT when the key belongs to a different request */
       409: components['responses']['UserExportError'];
       410: components['responses']['UserExportError'];
