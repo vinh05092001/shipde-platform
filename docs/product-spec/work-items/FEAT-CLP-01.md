@@ -127,8 +127,8 @@ No UI in A1 or A2. The SCR-RATE-01 claim policy tab (list, create draft, review/
 - [x] T03 — Implement the A1 module, migration and contract; unit rows GREEN.
 - [x] T04 — Merge Slice A1 after isolated gate and review.
 - [x] T05 — Record D12–D15 and the A2 matrix (AC-CLP-01-07…12).
-- [ ] T06 — Add A2 migration, schema, OpenAPI contract and review service/routes/parser/filter.
-- [ ] T07 — Write A2 unit specs (observe RED then GREEN) and HTTP + PostgreSQL supertest.
+- [x] T06 — Add A2 migration, schema, OpenAPI contract and review service/routes/parser/filter.
+- [x] T07 — Write A2 unit specs (observe RED then GREEN) and HTTP + PostgreSQL supertest.
 - [ ] T08 — Run the A2 HTTP + PostgreSQL suite in the isolated gate.
 
 ## Constitution check
@@ -140,13 +140,17 @@ No UI in A1 or A2. The SCR-RATE-01 claim policy tab (list, create draft, review/
 
 ## Verify & RED
 
-Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/claim-policies/claim-policies.unit.spec.ts`.
+Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/claim-policies/claim-policy-review.unit.spec.ts src/claim-policies/claim-policies.unit.spec.ts`.
 
 | AC | Test location | Observed evidence |
 |---|---|---|
 | AC-CLP-01-02 | `apps/api/src/claim-policies/claim-policies.unit.spec.ts:32` | RED with the unknown-key check removed: `actual: undefined, expected: 'merchant_id'`. GREEN: pass. |
 | AC-CLP-01-06 | `apps/api/src/claim-policies/claim-policies.unit.spec.ts:77` | RED with the error text placed in the 500 message: marker found in the body. GREEN: pass. |
 | AC-CLP-01-01…05 | `apps/api/src/claim-policies/claim-policies.supertest.spec.ts` | Written, not run locally (no database by rule). Run: `pnpm exec tsx --tsconfig tsconfig.json --test src/claim-policies/claim-policies.supertest.spec.ts` with an injected DATABASE_URL in the isolated gate. |
+| AC-CLP-01-08 | `apps/api/src/claim-policies/claim-policy-review.unit.spec.ts:32` | RED with control-character check disabled: `actual: undefined, expected: 'reason'`. GREEN: pass (reason NFC/length/control-char, closed schema, 4 KB body parser). |
+| AC-CLP-01-11 | `apps/api/src/claim-policies/claim-policy-review.unit.spec.ts:78` | RED with boundary overlap `<` instead of `<=`: `actual: false, expected: true`. GREEN: pass. |
+| AC-CLP-01-09…12 | `apps/api/src/claim-policies/claim-policy-review.unit.spec.ts:154` | GREEN: filter preserves `SELF_REVIEW_FORBIDDEN`, `INVALID_STATE_TRANSITION`, `EFFECTIVE_RANGE_OVERLAP`, adds `next_action: LOGIN` on `SESSION_INVALID`, logs class name only and withholds non-UUID correlation IDs. |
+| AC-CLP-01-07…12 | `apps/api/src/claim-policies/claim-policy-review.supertest.spec.ts` | Written, type-checked and registered in `apps/api/test-manifest/620-claim-policy-review.txt`; not run locally (no database by rule). Run in isolated gate with injected DATABASE_URL. |
 
 ## Verification commands
 
