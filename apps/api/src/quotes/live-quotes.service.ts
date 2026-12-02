@@ -20,6 +20,29 @@ function forbidden(): never {
   throw new CanonicalApiException(403, 'FORBIDDEN', 'Không có quyền báo giá trong phạm vi này');
 }
 
+/** D3: the budget ran out before any carrier could be asked; the caller may retry at once. */
+const budgetSpent = () =>
+  new CanonicalApiException(
+    503,
+    'QUOTE_BUDGET_EXHAUSTED',
+    'Hết thời gian báo giá trước khi hỏi hãng vận chuyển',
+    true
+  );
+
+/** Settles with `work`, or rejects with the budget error once `ms` pass, whichever comes first. */
+async function within<T>(work: Promise<T>, ms: number): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(budgetSpent()), ms);
+  });
+  work.catch(() => undefined); // a late rejection after the timer won is not unhandled
+  try {
+    return await Promise.race([work, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** FEAT-QTE-01 A1: one live quote request, fanned out to every eligible in-scope account. */
 @Injectable()
 export class LiveQuotesService {
@@ -30,13 +53,25 @@ export class LiveQuotesService {
     @Inject(FANOUT_LIMITS) private readonly limits: FanoutLimits
   ) {}
 
-  /** `receivedAt` is the request's receipt time, stamped before any guard ran (D3). */
+  /**
+   * `receivedAt` is the request's receipt time, stamped before any guard ran (D3). The eligibility
+   * read gets only the budget left: if it is already spent, or the read outlasts it, the answer is
+   * 503 QUOTE_BUDGET_EXHAUSTED and no carrier is asked. Budget spent after the read gives TIMEOUT.
+   */
   async quote(actor: ActorContext, request: LiveQuoteRequest, receivedAt: number) {
+    const left = receivedAt + this.limits.budgetMs - Date.now();
+    if (left <= 0) throw budgetSpent();
     // D5: permissions, grants and rows come from one snapshot; the transaction closes before any
-    // carrier is asked, so slow carriers never hold a database connection.
-    const rows = await this.db.$transaction((tx) => this.eligible(tx, actor, request), {
-      isolationLevel: 'RepeatableRead',
-    });
+    // carrier is asked, so slow carriers never hold a database connection. Prisma's own timeout
+    // rolls the transaction back once the budget is gone.
+    const rows = await within(
+      this.db.$transaction((tx) => this.eligible(tx, actor, request), {
+        isolationLevel: 'RepeatableRead',
+        maxWait: left,
+        timeout: left,
+      }),
+      left
+    );
     const accounts = rows.slice(0, MAX_ACCOUNTS);
     const results = await fanOutQuotes(this.client, accounts, request, this.limits, receivedAt);
     return { results, truncated: rows.length > MAX_ACCOUNTS };

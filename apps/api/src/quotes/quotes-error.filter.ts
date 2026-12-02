@@ -1,17 +1,25 @@
-import { ArgumentsHost, Catch, ExceptionFilter, HttpException, Logger } from '@nestjs/common';
+import { ArgumentsHost, Catch, ExceptionFilter, HttpException } from '@nestjs/common';
 import type { Request, Response } from 'express';
-import { CORRELATION_ID_HEADER, normalizeCorrelationId } from '@shipde/config';
+import { CORRELATION_ID_HEADER, formatStructuredLog, normalizeCorrelationId } from '@shipde/config';
 
 type Field = { field: string; code: string; message?: string };
 
-function isField(f: unknown): f is Field {
+/**
+ * A field error is rebuilt from the documented keys only (field, code, message), so a `value` or
+ * any other key carrying submitted input is never echoed. A malformed entry is dropped.
+ */
+function field(f: unknown): Field[] {
   const v = f as Partial<Record<keyof Field, unknown>> | null;
-  return (
-    !!v &&
-    typeof v.field === 'string' &&
-    typeof v.code === 'string' &&
-    (v.message === undefined || typeof v.message === 'string')
-  );
+  if (!v || typeof v !== 'object' || typeof v.field !== 'string' || typeof v.code !== 'string')
+    return [];
+  if (v.message !== undefined && typeof v.message !== 'string') return [];
+  return [
+    {
+      field: v.field,
+      code: v.code,
+      ...(typeof v.message === 'string' && { message: v.message }),
+    },
+  ];
 }
 
 const GENERIC = { code: 'HTTP_ERROR', message: 'Yêu cầu không hợp lệ', retryable: false };
@@ -36,16 +44,25 @@ function canonical(exception: HttpException) {
     message: e.message,
     retryable: e.retryable,
     ...(typeof e.next_action === 'string' && { next_action: e.next_action }),
-    ...(Array.isArray(e.fields) && { fields: e.fields.filter(isField) }),
+    ...(Array.isArray(e.fields) && { fields: e.fields.flatMap(field) }),
   };
 }
 
 const IDENTIFIER = /^[A-Za-z_$][\w$]{0,63}$/;
 
-/** The constructor's name, and only when it is a plain identifier; never the instance's `name`. */
+/**
+ * The class name of a thrown Error, read from its prototype so an own `constructor` property on the
+ * thrown value cannot supply it; never the writable instance `name`. Non-errors log their typeof.
+ */
 function className(exception: unknown): string {
-  const name: unknown = (exception as object | null | undefined)?.constructor?.name;
-  return typeof name === 'string' && IDENTIFIER.test(name) ? name : 'unknown';
+  if (!(exception instanceof Error)) return exception === null ? 'null' : typeof exception;
+  try {
+    const proto: unknown = Object.getPrototypeOf(exception);
+    const name: unknown = (proto as { constructor?: { name?: unknown } } | null)?.constructor?.name;
+    return typeof name === 'string' && IDENTIFIER.test(name) ? name : 'Error';
+  } catch {
+    return 'Error';
+  }
 }
 
 /**
@@ -55,8 +72,6 @@ function className(exception: unknown): string {
  */
 @Catch()
 export class QuotesErrorFilter implements ExceptionFilter {
-  private readonly logger = new Logger(QuotesErrorFilter.name);
-
   catch(exception: unknown, host: ArgumentsHost) {
     const ctx = host.switchToHttp();
     const req = ctx.getRequest<Request & { correlationId?: string }>();
@@ -71,8 +86,17 @@ export class QuotesErrorFilter implements ExceptionFilter {
     if (exception instanceof HttpException) {
       return res.status(exception.getStatus()).json({ error: canonical(exception), meta });
     }
-    // Only the constructor's class name is logged; `name` is writable and may carry request data.
-    this.logger.error(`live quote failed: ${className(exception)}`);
+    // Production runs Nest with logger: false, so log directly; only the class name, never the
+    // message or the writable `name`, which may carry request data.
+    console.error(
+      formatStructuredLog({
+        level: 'error',
+        service: 'api',
+        message: 'live quote failed',
+        correlationId: correlation_id,
+        metadata: { error: className(exception) },
+      })
+    );
     return res.status(500).json({
       error: { code: 'INTERNAL_ERROR', message: 'Không thể báo giá lúc này', retryable: true },
       meta,

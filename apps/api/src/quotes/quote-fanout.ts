@@ -33,11 +33,29 @@ type Settled = Pick<AccountQuoteResult, 'availability' | 'reason_code' | 'option
 
 const CODE = /^[A-Za-z0-9_-]{1,32}$/;
 const MAX_FEE_VND = 1_000_000_000;
-/** RFC 3339 date-time: full date, time and offset; a date-only value is not an expiry. */
-const DATE_TIME = /^\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:[Zz]|[+-]\d{2}:\d{2})$/;
+/** RFC 3339 date-time: full date, time and offset; any number of fractional-second digits. */
+const DATE_TIME =
+  /^(\d{4})-(\d{2})-(\d{2})[Tt](\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:[Zz]|[+-](\d{2}):(\d{2}))$/;
 
+/**
+ * A date-only value is not an expiry, and an impossible date (2026-02-30) is malformed: the parsed
+ * UTC components must round-trip to the input. RFC 3339 allows second 60 (leap second).
+ */
 function dateTime(value: unknown): boolean {
-  return typeof value === 'string' && DATE_TIME.test(value) && !Number.isNaN(Date.parse(value));
+  const m = typeof value === 'string' ? DATE_TIME.exec(value) : null;
+  if (!m) return false;
+  const [y, mo, d, h, mi, s, oh = 0, om = 0] = m.slice(1).map((v) => (v ? Number(v) : 0));
+  if (s > 60 || oh > 23 || om > 59) return false;
+  const t = new Date(0);
+  t.setUTCFullYear(y, mo - 1, d);
+  t.setUTCHours(h, mi, Math.min(s, 59));
+  return (
+    t.getUTCFullYear() === y &&
+    t.getUTCMonth() === mo - 1 &&
+    t.getUTCDate() === d &&
+    t.getUTCHours() === h &&
+    t.getUTCMinutes() === mi
+  );
 }
 
 /** A carrier reason is a string in the declared code set; anything else is malformed. */
