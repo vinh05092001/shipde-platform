@@ -29,7 +29,9 @@ import { OrdersModule } from './orders/orders.module';
 import { DraftsModule } from './drafts/drafts.module';
 import { CarrierCatalogModule } from './carrier-catalog/carrier-catalog.module';
 import { CarrierAccountsModule } from './carrier-accounts/carrier-accounts.module';
+import { CarrierHealthModule } from './carrier-health/carrier-health.module';
 import { NotificationsModule } from './notifications/notifications.module';
+import { ClaimPoliciesModule } from './claim-policies/claim-policies.module';
 import { AddressesModule } from './addresses/addresses.module';
 import { ShipmentDraftsModule } from './shipment-drafts/shipment-drafts.module';
 
@@ -51,8 +53,10 @@ import { ShipmentDraftsModule } from './shipment-drafts/shipment-drafts.module';
     SearchModule,
     CarrierCatalogModule,
     CarrierAccountsModule,
+    CarrierHealthModule,
     NotificationsModule,
     SupportModule,
+    ClaimPoliciesModule,
     OrdersModule,
     DraftsModule,
     AddressesModule,
