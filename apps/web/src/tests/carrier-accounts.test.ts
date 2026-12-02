@@ -74,6 +74,44 @@ async function main() {
     // An unexpected success body is not an A1 acknowledgement.
     [200, '<html>', 'unknown'],
     [202, { data: { command_id: 'c' }, meta }, 'unknown'],
+    // B4: only A1's exact acknowledgement (202, PENDING, UUIDs, correlation ID) counts as queued.
+    [
+      200,
+      {
+        data: {
+          command_id: '7c9e6679-7425-40de-944b-e07fc1f90ae7',
+          resource_id: '7c9e6679-7425-40de-944b-e07fc1f90ae7',
+          status: 'PENDING',
+        },
+        meta,
+      },
+      'unknown',
+    ],
+    [
+      202,
+      {
+        data: {
+          command_id: '7c9e6679-7425-40de-944b-e07fc1f90ae7',
+          resource_id: '7c9e6679-7425-40de-944b-e07fc1f90ae7',
+          status: 'PENDING',
+        },
+        meta: {},
+      },
+      'unknown',
+    ],
+    [
+      202,
+      {
+        data: {
+          command_id: '7c9e6679-7425-40de-944b-e07fc1f90ae7',
+          resource_id: '7c9e6679-7425-40de-944b-e07fc1f90ae7',
+          status: 'FAILED',
+        },
+        meta,
+      },
+      'unknown',
+    ],
+    [202, { data: { command_id: 'c', resource_id: 'r', status: 'PENDING' }, meta }, 'unknown'],
   ];
   for (const [status, body, kind] of cases) {
     reply(status, body);
@@ -86,11 +124,16 @@ async function main() {
   const unsafe = await connectAccount('t', 'k', {});
   assert.strictEqual(!unsafe.ok && unsafe.correlationId, null);
 
-  reply(202, { data: { command_id: 'c', resource_id: 'r', status: 'PENDING' }, meta });
+  const ack = {
+    command_id: '7c9e6679-7425-40de-944b-e07fc1f90ae7',
+    resource_id: '7c9e6679-7425-40de-944b-e07fc1f90ae7',
+    status: 'PENDING',
+  };
+  reply(202, { data: ack, meta });
   calls.length = 0;
   assert.deepStrictEqual(await connectAccount('t', 'car02-key-0000000001', { a: 1 }), {
     ok: true,
-    data: { command_id: 'c', resource_id: 'r', status: 'PENDING' },
+    data: ack,
   });
   assert.strictEqual(
     (calls[0].headers as Record<string, string>)['Idempotency-Key'],
@@ -104,16 +147,34 @@ async function main() {
   assert.strictEqual(!lost.ok && lost.kind, 'unknown');
 
   const account = {
-    ...{ id: 'a', carrier_code: 'GHN', alias: 'x', environment: 'sandbox' },
-    ...{ permission_profile: 'OBSERVE', status: 'TESTING', scope: { shop_id: 's' } },
+    ...{
+      id: '7c9e6679-7425-40de-944b-e07fc1f90ae7',
+      carrier_code: 'GHN',
+      alias: 'x',
+      environment: 'sandbox',
+    },
+    ...{ permission_profile: 'OBSERVE', status: 'TESTING', health: 'UNKNOWN' },
+    ...{
+      scope: { shop_id: '7c9e6679-7425-40de-944b-e07fc1f90ae7', warehouse_id: null },
+      created_at: '2026-12-02T00:00:00Z',
+    },
   };
   reply(200, { data: [account], meta });
   const list = await listAccounts('t');
   assert.ok(list.ok && list.data.length === 1);
-  for (const body of ['<html>', { data: [{ id: 'a' }], meta }, { data: [account] }]) {
+  // CarrierAccountSummary is closed: a row with unexplained scope or permission is malformed.
+  const malformed = [
+    { ...account, scope: {} },
+    { ...account, scope: { shop_id: '7c9e6679-7425-40de-944b-e07fc1f90ae7' } },
+    { ...account, permission_profile: 'UNKNOWN' },
+    { ...account, environment: 'staging' },
+    { ...account, id: 'a' },
+  ];
+  const bodies = ['<html>', { data: [account] }, ...malformed.map((r) => ({ data: [r], meta }))];
+  for (const body of bodies) {
     reply(200, body);
     const bad = await listAccounts('t');
-    assert.strictEqual(!bad.ok && bad.kind, 'unknown');
+    assert.strictEqual(!bad.ok && bad.kind, 'unknown', JSON.stringify(body));
   }
   console.log('carrier-accounts.test: all assertions passed');
 }

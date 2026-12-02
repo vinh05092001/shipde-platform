@@ -69,6 +69,12 @@ test('AC-CAR-02-13 connect two, reload, open catalog', async ({ page }) => {
   await connect(page).click();
   await page.getByRole('button', { name: 'Xem GHN trong danh mục' }).click();
   await expect(page.getByRole('dialog', { name: /Dịch vụ của Giao Hàng Nhanh/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Đóng danh sách dịch vụ' }).click();
+  await page.getByTestId('tab-accounts').click();
+  // The URL follows the tab, so a reload stays on Accounts.
+  expect(new URL(page.url()).search).toBe('');
+  await mount(page, new URL(page.url()).search);
+  await expect(page.getByTestId('tab-accounts')).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('AC-CAR-02-14 lost ack replays one command', async ({ page }) => {

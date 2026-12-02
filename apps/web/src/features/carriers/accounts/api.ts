@@ -7,11 +7,11 @@ export interface CarrierAccountSummary {
   id: string;
   carrier_code: string;
   alias: string;
-  environment: string;
-  permission_profile: string;
+  environment: 'sandbox' | 'production';
+  permission_profile: 'OBSERVE' | 'ACTION';
   scope: { shop_id: string; warehouse_id: string | null };
   status: string;
-  health: string;
+  health: 'UNKNOWN';
   created_at: string;
 }
 
@@ -62,13 +62,19 @@ function failure(res: Response, body: unknown): Failure {
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
   Boolean(v) && typeof v === 'object' && !Array.isArray(v);
-const strings = (v: Record<string, unknown>, keys: string[]) =>
-  keys.every((k) => typeof v[k] === 'string');
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const isUuid = (v: unknown) => typeof v === 'string' && UUID.test(v);
+const oneOf = (v: unknown, values: readonly string[]) =>
+  typeof v === 'string' && values.includes(v);
 
-/** A1 envelope: `{ data, meta: { correlation_id } }`. Anything else is not a success. */
+/**
+ * A1 envelope: `{ data, meta: { correlation_id } }` with the exact success status. Anything else
+ * is not a success; for a command it means the outcome is unknown, so the key is kept (B4).
+ */
 async function send<T>(
   input: string,
   init: RequestInit,
+  status: number,
   valid: (data: unknown) => boolean
 ): Promise<Result<T>> {
   let res: Response;
@@ -79,17 +85,30 @@ async function send<T>(
   }
   const body: unknown = await res.json().catch(() => null);
   if (!res.ok) return { ok: false, ...failure(res, body) };
-  if (!isObject(body) || !isObject(body.meta) || !valid(body.data))
+  const metaOk =
+    isObject(body) && isObject(body.meta) && typeof body.meta.correlation_id === 'string';
+  if (res.status !== status || !metaOk || !valid(body.data))
     return { ok: false, kind: 'unknown', correlationId: correlationOf(res, body) };
   return { ok: true, data: body.data as T };
 }
 
+/** CarrierAccountSummary is a closed schema: a row the UI cannot fully explain is malformed. */
 const isAccount = (v: unknown) =>
   isObject(v) &&
-  strings(v, ['id', 'carrier_code', 'alias', 'environment', 'permission_profile', 'status']) &&
-  isObject(v.scope);
-const isCommand = (v: unknown) =>
-  isObject(v) && strings(v, ['command_id', 'resource_id', 'status']);
+  isUuid(v.id) &&
+  oneOf(v.carrier_code, ['GHN', 'GHTK', 'VIETTEL_POST', 'JT']) &&
+  typeof v.alias === 'string' &&
+  oneOf(v.environment, ['sandbox', 'production']) &&
+  oneOf(v.permission_profile, ['OBSERVE', 'ACTION']) &&
+  isObject(v.scope) &&
+  isUuid(v.scope.shop_id) &&
+  (v.scope.warehouse_id === null || isUuid(v.scope.warehouse_id)) &&
+  typeof v.status === 'string' &&
+  v.health === 'UNKNOWN' &&
+  typeof v.created_at === 'string';
+/** A1 accepts a connect with 202 and a PENDING command; nothing else counts as queued. */
+const isAccepted = (v: unknown) =>
+  isObject(v) && isUuid(v.command_id) && isUuid(v.resource_id) && v.status === 'PENDING';
 
 function headers(token: string | null, extra: Record<string, string> = {}) {
   return {
@@ -103,6 +122,7 @@ export function listAccounts(token: string | null) {
   return send<CarrierAccountSummary[]>(
     URL_PATH,
     { headers: headers(token) },
+    200,
     (data) => Array.isArray(data) && data.every(isAccount)
   );
 }
@@ -116,7 +136,8 @@ export function connectAccount(token: string | null, key: string, body: object) 
       headers: headers(token, { 'Idempotency-Key': key }),
       body: JSON.stringify(body),
     },
-    isCommand
+    202,
+    isAccepted
   );
 }
 

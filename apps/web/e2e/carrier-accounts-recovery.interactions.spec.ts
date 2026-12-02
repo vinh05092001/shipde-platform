@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import {
   SECRET,
+  SHOP,
   connect,
   dialog,
   err,
@@ -8,6 +9,7 @@ import {
   fill,
   holdPosts,
   installApi,
+  meta,
   mount,
   submit,
   type Api,
@@ -71,17 +73,42 @@ test('a dismissed request refreshes the list and never touches a new dialog', as
   await expect(dialog(page)).toBeVisible();
   await expect(alias(page)).toHaveValue('Bản nháp mới');
   await expect(page.getByTestId('accounts-notice')).toHaveText('');
+  // Settling after a tab switch refreshes the panel that is mounted now.
+  await dialog(page).getByRole('button', { name: 'Đóng', exact: true }).click();
+  release = holdPosts(api);
+  await connect(page).click();
+  await fill(page, 'GHN Kho Tab');
+  await submit(page).click();
+  await page.getByRole('button', { name: 'Huỷ' }).click();
+  await page.getByTestId('tab-catalog').click();
+  await page.getByTestId('tab-accounts').click();
+  await expect(items(page)).toHaveCount(2);
+  release();
+  await expect(items(page)).toHaveCount(3);
 });
 
 test('invalid success bodies and definite 4xx are not acknowledgements', async ({ page }) => {
   const api = apis.get(page)!;
-  api.list.push({ status: 200, body: '<html>proxy</html>' });
+  // A proxy page, then a row whose scope and permission the UI cannot explain.
+  const row = { id: SHOP, carrier_code: 'GHN', alias: 'Lạ', environment: 'sandbox' };
+  const vague = { ...row, permission_profile: 'UNKNOWN', scope: {}, status: 'TESTING' };
+  const bad = { ...vague, health: 'UNKNOWN', created_at: '2026-12-02T00:00:00.000Z' };
+  api.list.push(
+    { status: 200, body: '<html>proxy</html>' },
+    { status: 200, body: { data: [bad], meta } }
+  );
   await mount(page);
   await expect(page.getByTestId('accounts-error')).toBeVisible();
   await expect(connect(page)).toHaveCount(0);
   await page.getByRole('button', { name: 'Thử lại' }).click();
+  await expect(page.getByTestId('accounts-error')).toBeVisible();
+  await expect(page.getByText('Toàn cửa hàng')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Thử lại' }).click();
   await expect(page.getByTestId('accounts-empty')).toBeVisible();
-  api.next.push({ status: 200, body: '<html>proxy</html>' }, err(404, 'NOT_FOUND'));
+  // 200 instead of A1's 202: not an acknowledgement, even with a well-formed body.
+  const ack = { command_id: SHOP, resource_id: SHOP, status: 'PENDING' };
+  api.next.push({ status: 200, body: { data: ack, meta } }, err(404, 'NOT_FOUND'));
+  api.next.push(err(409, 'CARRIER_ACCOUNT_ALIAS_CONFLICT'));
   await connect(page).click();
   await fill(page, 'GHN Kho Proxy');
   await submit(page).click();
@@ -90,6 +117,11 @@ test('invalid success bodies and definite 4xx are not acknowledgements', async (
   await page.getByRole('button', { name: 'Gửi lại yêu cầu' }).click();
   // 404 on the replay: definite, but the first attempt may still have been saved.
   await expect(page.getByRole('alert')).toContainText('Chưa rõ yêu cầu trước đã được lưu');
+  // A fresh-key submit in the same dialog still cannot claim that nothing was saved.
+  await alias(page).fill('GHN Kho Proxy 2');
+  await submit(page).click();
+  await expect(page.getByRole('alert')).toContainText('Chưa rõ yêu cầu trước đã được lưu');
+  await expect(page.getByRole('alert')).not.toContainText('Chưa có gì được lưu');
   await page.getByRole('button', { name: 'Huỷ' }).click();
   api.next.push(err(404, 'NOT_FOUND'));
   await connect(page).click();
@@ -100,7 +132,7 @@ test('invalid success bodies and definite 4xx are not acknowledgements', async (
   await submit(page).click();
   await expect(page.getByTestId('accounts-notice')).toContainText('"GHN Kho 404"');
   const keys = api.posts.map((r) => r.headers()['idempotency-key']);
-  expect(keys[3]).not.toBe(keys[2]);
+  expect(keys[4]).not.toBe(keys[3]);
 });
 
 test('auth failure on replay reports an unknown outcome and signs out', async ({ page }) => {

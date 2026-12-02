@@ -1,4 +1,5 @@
 import { createRequire } from 'node:module';
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, type Page, type Request } from '@playwright/test';
@@ -48,7 +49,8 @@ async function build() {
 
 export type Reply = { status: number; body: unknown };
 export interface Api {
-  accounts: { id: string; alias: string }[];
+  /** Committed accounts by Idempotency-Key; `id` is the A1 resource UUID. */
+  accounts: { key: string; id: string; alias: string }[];
   posts: Request[];
   gets: number;
   /** Queued replies for POST; when empty the stub commits and returns 202. */
@@ -68,8 +70,9 @@ const fulfill = (route: Parameters<Parameters<Page['route']>[1]>[0], reply: Repl
   typeof reply.body === 'string'
     ? route.fulfill({ status: reply.status, contentType: 'text/html', body: reply.body })
     : route.fulfill({ status: reply.status, json: reply.body });
-const row = (a: { id: string; alias: string }) => ({
-  ...a,
+const row = ({ id, alias }: { id: string; alias: string }) => ({
+  id,
+  alias,
   carrier_code: 'GHN',
   environment: 'sandbox',
   permission_profile: 'OBSERVE',
@@ -77,9 +80,10 @@ const row = (a: { id: string; alias: string }) => ({
   ...{ status: 'TESTING', health: 'UNKNOWN', created_at: '2026-12-02T00:00:00.000Z' },
 });
 
-export async function mount(page: Page) {
+/** Loads the page fresh; `search` replays the current query string, as a reload would. */
+export async function mount(page: Page, search = '') {
   const { script, css } = await (assets ??= build());
-  await page.goto(`${ORIGIN}/settings/carriers`);
+  await page.goto(`${ORIGIN}/settings/carriers${search}`);
   const session = {
     shipde_user: { id: 'u1', role: 'OWNER', full_name: 'Chủ shop' },
     shipde_merchant: { id: SHOP, name: 'Cửa hàng Hoa Mai' },
@@ -138,12 +142,16 @@ export async function installApi(page: Page) {
     if (reply && reply !== 'commit-then-503') return fulfill(route, reply);
     const key = req.headers()['idempotency-key'];
     const body = req.postDataJSON();
-    if (!api.accounts.some((a) => a.id === key)) api.accounts.push({ id: key, alias: body.alias });
+    let account = api.accounts.find((a) => a.key === key);
+    if (!account) api.accounts.push((account = { key, id: randomUUID(), alias: body.alias }));
     return reply
       ? fulfill(route, err(503, 'SERVICE_UNAVAILABLE'))
       : route.fulfill({
           status: 202,
-          json: { data: { command_id: 'c', resource_id: key, status: 'PENDING' }, meta },
+          json: {
+            data: { command_id: randomUUID(), resource_id: account.id, status: 'PENDING' },
+            meta,
+          },
         });
   });
   await mount(page);

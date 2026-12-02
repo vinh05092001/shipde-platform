@@ -13,6 +13,10 @@ interface Props {
   shopId: string | null;
   shopName: string;
   onOpenCatalog: (carrierCode: string) => void;
+  /** Bumped by the page when a request from a closed dialog settles; the list then reloads. */
+  revision: number;
+  /** Owned by the page, so it still reaches the mounted panel after a tab switch. */
+  onOutcomeSettled: () => void;
   /** Clears the local session before a sign-in link navigates (a revoked session must not stay). */
   onSignIn: () => void;
 }
@@ -24,7 +28,7 @@ type ListState =
 
 /** FEAT-CAR-02 Slice B: the SCR-CAR-01 Accounts tab on the A1 list and connect API. */
 export function CarrierAccountsPanel(props: Props) {
-  const { hydrating, token, shopId, shopName, onOpenCatalog, onSignIn } = props;
+  const { hydrating, token, shopId, shopName, onOpenCatalog, onSignIn, revision } = props;
   const [state, setState] = useState<ListState>({ phase: 'loading' });
   const [dialogOpen, setDialogOpen] = useState(false);
   const [notice, setNotice] = useState('');
@@ -44,7 +48,7 @@ export function CarrierAccountsPanel(props: Props) {
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- initial accounts fetch
     if (!hydrating) load();
-  }, [load, hydrating]);
+  }, [load, hydrating, revision]);
 
   const accepted = (alias: string) => {
     setDialogOpen(false);
@@ -139,9 +143,7 @@ export function CarrierAccountsPanel(props: Props) {
                     : 'Không xác định'}
                 </Item>
                 <Item label="Trạng thái">{statusLabel(acc.status)}</Item>
-                <Item label="Bằng chứng">
-                  {acc.health === 'UNKNOWN' || !acc.health ? 'Chưa xác minh' : acc.health}
-                </Item>
+                <Item label="Bằng chứng">Chưa xác minh</Item>
               </dl>
             </li>
           ))}
@@ -154,10 +156,10 @@ export function CarrierAccountsPanel(props: Props) {
           token={token}
           onAccepted={accepted}
           onDismiss={dismissed}
-          onOrphanSettled={load}
+          onOrphanSettled={props.onOutcomeSettled}
           onSignIn={onSignIn}
-          onOpenCatalog={() => {
-            setDialogOpen(false);
+          onOpenCatalog={(unsure) => {
+            dismissed(unsure);
             onOpenCatalog('GHN');
           }}
         />

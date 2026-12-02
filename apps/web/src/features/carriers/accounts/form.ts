@@ -114,8 +114,8 @@ const CHECK_LIST = 'kiểm tra danh sách tài khoản trước khi kết nối 
 export function failureText(kind: Failure['kind'], afterUnknown: boolean) {
   if (!afterUnknown || kind === 'unknown') return FAILURE_TEXT[kind];
   if (kind === 'expired')
-    return `Phiên đăng nhập đã hết hạn nên chưa gửi lại được. ${MAYBE_SAVED}; hãy đăng nhập lại rồi ${CHECK_LIST}`;
+    return `Phiên đăng nhập đã hết hạn. ${MAYBE_SAVED}; hãy đăng nhập lại rồi ${CHECK_LIST}`;
   if (kind === 'forbidden')
-    return `Bạn không còn quyền kết nối tài khoản hãng nên chưa gửi lại được. ${MAYBE_SAVED}; hãy ${CHECK_LIST}`;
-  return `Yêu cầu gửi lại không được chấp nhận. ${MAYBE_SAVED}; hãy ${CHECK_LIST}`;
+    return `Bạn không còn quyền kết nối tài khoản hãng. ${MAYBE_SAVED}; hãy ${CHECK_LIST}`;
+  return `Yêu cầu không được chấp nhận. ${MAYBE_SAVED}; hãy ${CHECK_LIST}`;
 }

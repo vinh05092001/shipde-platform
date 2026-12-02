@@ -22,7 +22,8 @@ interface Props {
   onDismiss: (unsure: boolean) => void;
   /** A request still in flight when the dialog closed has settled; its result is not shown. */
   onOrphanSettled: () => void;
-  onOpenCatalog: () => void;
+  /** Leaves for the catalog; `unsure` as for onDismiss. */
+  onOpenCatalog: (unsure: boolean) => void;
   /** Clears the local session before the sign-in link navigates. */
   onSignIn: () => void;
 }
@@ -105,7 +106,8 @@ export function ConnectAccountDialog(props: Props) {
           ? { alias: 'Tên gợi nhớ này đã được dùng. Chọn tên khác.' }
           : {}
     );
-    setFailure({ ...result, afterUnknown: replaying });
+    // Uncertainty lasts for this dialog: no later rejection can prove nothing was saved.
+    setFailure({ ...result, afterUnknown: uncertain || replaying });
   };
 
   const field = (name: keyof ConnectDraft, label: string, input: React.ReactNode) => (
@@ -162,7 +164,11 @@ export function ConnectAccountDialog(props: Props) {
           <dt className="font-semibold">Phạm vi</dt>
           <dd className="col-span-2 break-words">Toàn cửa hàng: {shopName}</dd>
         </dl>
-        <button type="button" className="btn-secondary" onClick={props.onOpenCatalog}>
+        <button
+          type="button"
+          className="btn-secondary"
+          onClick={() => props.onOpenCatalog(sending || uncertain)}
+        >
           Xem GHN trong danh mục
         </button>
         {field('alias', 'Tên gợi nhớ', <input {...inputProps('alias')} maxLength={128} />)}

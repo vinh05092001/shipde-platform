@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, Truck, Database } from 'lucide-react';
 import { CarrierAccountsPanel } from '@/features/carriers/accounts/CarrierAccountsPanel';
@@ -55,16 +55,19 @@ export default function CarriersSettingsPage({
     setCarrierCode(code);
     setActiveTab('catalog');
   };
-  // Leaving for Accounts ends the deep link, so the next catalog link opens the detail again.
-  const showAccounts = () => {
+  // The URL follows the selected tab so a reload stays there. Leaving for Accounts ends the
+  // deep link, so the next catalog link opens the detail again.
+  const showTab = (tab: 'accounts' | 'catalog') => {
     const url = new URL(window.location.href);
-    if (url.searchParams.has('carrier')) {
-      url.searchParams.delete('carrier');
-      window.history.replaceState(null, '', url);
-    }
-    setCarrierCode(null);
-    setActiveTab('accounts');
+    if (tab === 'catalog') url.searchParams.set('tab', 'catalog');
+    else ['tab', 'carrier'].forEach((name) => url.searchParams.delete(name));
+    window.history.replaceState(null, '', url);
+    if (tab === 'accounts') setCarrierCode(null);
+    setActiveTab(tab);
   };
+  // A connect request whose dialog closed may settle after the panel remounted (tab switch).
+  const [accountsRevision, setAccountsRevision] = useState(0);
+  const refreshAccounts = useCallback(() => setAccountsRevision((r) => r + 1), []);
 
   return (
     <div className="min-h-screen bg-slate-50 py-8 px-4 sm:px-6 lg:px-8">
@@ -87,7 +90,7 @@ export default function CarriersSettingsPage({
           <div className="flex items-center gap-2 text-xs">
             <button
               type="button"
-              onClick={showAccounts}
+              onClick={() => showTab('accounts')}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-medium transition ${
                 activeTab === 'accounts'
                   ? 'bg-blue-50 border border-blue-200 text-blue-700'
@@ -101,7 +104,7 @@ export default function CarriersSettingsPage({
             </button>
             <button
               type="button"
-              onClick={() => setActiveTab('catalog')}
+              onClick={() => showTab('catalog')}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-medium transition ${
                 activeTab === 'catalog'
                   ? 'bg-orange-50 border border-orange-200 text-orange-700'
@@ -125,6 +128,8 @@ export default function CarriersSettingsPage({
             shopName={merchant?.name ?? ''}
             onOpenCatalog={openCatalog}
             onSignIn={logout}
+            revision={accountsRevision}
+            onOutcomeSettled={refreshAccounts}
           />
         )}
 
