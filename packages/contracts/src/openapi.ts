@@ -1686,6 +1686,50 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/shipment-drafts': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Create the shipment draft of a source order (FEAT-SHP-01)
+     * @description Requires shipment:create_update and a warehouse (and branch) grant over the order's sender warehouse; tenant-wide search does not grant a write. Content is copied from the order and any field in the body overrides it. One Idempotency-Key names one draft of this shop; repeating it with the same body returns that draft, with another body IDEMPOTENCY_CONFLICT. An order has at most one open draft. Unexpected failures return 503 SERVICE_UNAVAILABLE. Responses are not cacheable.
+     */
+    post: operations['createShipmentDraft'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/shipment-drafts/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Read one shipment draft at its current version
+     * @description Requires shipment:create_update and read scope over the source order. Foreign, missing and out-of-scope drafts return the same 404. A request body is drained unread; one over 16 KiB is 413, and a body stream that fails while being drained is 400.
+     */
+    get: operations['getShipmentDraft'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /**
+     * Save a new version of a shipment draft
+     * @description Requires shipment:create_update and write scope over the source order. `version` is the version the edit started from; when another save came first the request returns 409 VERSION_CONFLICT and nothing changes. Each save keeps earlier versions unchanged.
+     */
+    patch: operations['updateShipmentDraft'];
+    trace?: never;
+  };
   '/shipments': {
     parameters: {
       query?: never;
@@ -3284,6 +3328,91 @@ export interface components {
       width_cm: number | null;
       height_cm: number | null;
       declared_value_vnd: number;
+    };
+    /** @description Editable draft content. Dimensions are sent all three together or all null. */
+    ShipmentDraftContent: {
+      weight_gram?: number;
+      length_cm?: number | null;
+      width_cm?: number | null;
+      height_cm?: number | null;
+      declared_value_vnd?: number;
+      cod_vnd?: number;
+      /** @enum {string} */
+      fee_payer?: 'SHOP' | 'RECIPIENT' | 'OTHER';
+      note?: string | null;
+    };
+    ShipmentDraftCreateInput: components['schemas']['ShipmentDraftContent'] & {
+      /** Format: uuid */
+      source_order_id: string;
+    };
+    /** @description The version the edit started from and at least one content field (dimensions all three together). */
+    ShipmentDraftUpdateInput: components['schemas']['ShipmentDraftContent'] & {
+      /** @description The version the edit started from. */
+      version: number;
+    } & (
+        | {
+            weight_gram: number;
+          }
+        | {
+            length_cm: number | null;
+            width_cm: number | null;
+            height_cm: number | null;
+          }
+        | {
+            declared_value_vnd: number;
+          }
+        | {
+            cod_vnd: number;
+          }
+        | {
+            fee_payer: string;
+          }
+        | {
+            note: string | null;
+          }
+      );
+    /** @description 409 on create. SHIPMENT_DRAFT_EXISTS carries draft_id when the open draft is known. */
+    ShipmentDraftExistsError: components['schemas']['ErrorResponse'] & {
+      error: {
+        /** Format: uuid */
+        draft_id?: string;
+      };
+    };
+    /** @description 409 VERSION_CONFLICT on update, with the draft's current version when it was read. */
+    ShipmentDraftVersionConflictError: components['schemas']['ErrorResponse'] & {
+      error: {
+        current_version?: number;
+      };
+    };
+    ShipmentDraftEnvelope: {
+      data: components['schemas']['ShipmentDraft'];
+      meta: components['schemas']['Meta'];
+    };
+    ShipmentDraft: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      source_order_id: string;
+      /** @enum {string} */
+      status: 'DRAFT';
+      version: number;
+      weight_gram: number;
+      length_cm: number | null;
+      width_cm: number | null;
+      height_cm: number | null;
+      declared_value_vnd: number;
+      cod_vnd: number;
+      /** @enum {string} */
+      fee_payer: 'SHOP' | 'RECIPIENT' | 'OTHER';
+      note: string | null;
+      /** Format: uuid */
+      created_by: string;
+      /** Format: date-time */
+      created_at: string;
+      /** Format: uuid */
+      updated_by: string;
+      /** Format: date-time */
+      updated_at: string;
     };
     OrderIngestionInput: {
       source_system: components['schemas']['IngestSourceSystem'];
@@ -7344,6 +7473,116 @@ export interface operations {
         content?: never;
       };
       409: components['responses']['Error'];
+    };
+  };
+  createShipmentDraft: {
+    parameters: {
+      query?: never;
+      header: {
+        'Idempotency-Key': components['parameters']['IdempotencyKey'];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ShipmentDraftCreateInput'];
+      };
+    };
+    responses: {
+      /** @description Draft created or replayed at its current version */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShipmentDraftEnvelope'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      /** @description IDEMPOTENCY_CONFLICT for a reused key with another body; SHIPMENT_DRAFT_EXISTS (with draft_id when known) when the order already has an open draft */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShipmentDraftExistsError'];
+        };
+      };
+      413: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getShipmentDraft: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Shipment draft */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShipmentDraftEnvelope'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      413: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  updateShipmentDraft: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ShipmentDraftUpdateInput'];
+      };
+    };
+    responses: {
+      /** @description Draft saved at the next version */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShipmentDraftEnvelope'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      /** @description VERSION_CONFLICT with current_version when the draft was saved since `version` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShipmentDraftVersionConflictError'];
+        };
+      };
+      413: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   createShipment: {
