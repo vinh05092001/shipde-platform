@@ -51,7 +51,11 @@ test('AC-COM-02-02 omitted parameters return every row in the legacy order', asy
 });
 
 test('AC-COM-02-01 AC-COM-02-04 AC-COM-02-05 one page shares its predicate with the total', async () => {
-  const { prisma, calls } = fakePrisma(['0f9c1d2e-3a4b-4c5d-8e6f-7a8b9c0d1e2f', 'WH-HCM']);
+  const { prisma, calls } = fakePrisma([
+    '0f9c1d2e-3a4b-4c5d-8e6f-7a8b9c0d1e2f',
+    'WH-HCM',
+    '5A6B7C8D-9E0F-4A1B-8C2D-3E4F5A6B7C8D',
+  ]);
   const service = new WarehousesService(prisma as any);
   const query = parseListQuery(
     { page: '3', limit: '2', sort: '-name', status: 'inactive' },
@@ -66,7 +70,16 @@ test('AC-COM-02-01 AC-COM-02-04 AC-COM-02-05 one page shares its predicate with 
     merchant_id: 'm-1',
     OR: [
       { id: { in: ['0f9c1d2e-3a4b-4c5d-8e6f-7a8b9c0d1e2f'] } },
-      { code: { in: ['0f9c1d2e-3a4b-4c5d-8e6f-7a8b9c0d1e2f', 'WH-HCM'] } },
+      // An uppercase UUID-shaped code matches by code only, never another warehouse's id.
+      {
+        code: {
+          in: [
+            '0f9c1d2e-3a4b-4c5d-8e6f-7a8b9c0d1e2f',
+            'WH-HCM',
+            '5A6B7C8D-9E0F-4A1B-8C2D-3E4F5A6B7C8D',
+          ],
+        },
+      },
     ],
     status: 'inactive',
   });
