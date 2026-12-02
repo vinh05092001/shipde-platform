@@ -902,6 +902,12 @@ async function runWorkerTests() {
 
     const dispatcher = new OutboxDispatcher(config, prismaService);
     await dispatcher.onModuleInit();
+    // onModuleInit also starts the 1 s background poll. The cases below call dispatchPending and
+    // recoverStaleProcessing themselves and assert on their results; a poll tick running in between
+    // could claim or recover their rows first (TASK-AI-265). Keep the queues, stop the poll.
+    const backgroundPoll = dispatcher as unknown as { pollInterval: NodeJS.Timeout | null };
+    if (backgroundPoll.pollInterval) clearInterval(backgroundPoll.pollInterval);
+    backgroundPoll.pollInterval = null;
 
     const testCorrelationId = `corr-disp-${Date.now()}`;
     const testIdempotencyKey = `idemp-disp-${Date.now()}`;
@@ -914,6 +920,10 @@ async function runWorkerTests() {
         correlation_id: testCorrelationId,
         idempotency_key: testIdempotencyKey,
         status: OutboxStatusEnum.PENDING,
+        // Due on any clock, and first in dispatchPending's scheduled_at order (TASK-AI-265). The column
+        // default is not read from the clock dispatchPending compares against (`new Date()`); on
+        // Windows a row written just before the call can be later than that `now` and is skipped.
+        scheduled_at: new Date(0),
       },
     });
 
@@ -1632,9 +1642,17 @@ async function runWorkerTests() {
       assertSafeDatabaseReset('postgresql://postgres:postgres@127.0.0.1:5433/shipde_test', 'test');
       console.log('✅ assertSafeDatabaseReset fail-closed guards verified');
     } finally {
-      await redisService.onModuleDestroy();
-      await dispatcher.onModuleDestroy();
-      await prismaService.onModuleDestroy();
+      try {
+        // A failed run must not leave its due row behind for the next run's dispatchPending (TASK-AI-265).
+        // A failing delete is logged, never thrown, so it cannot mask the error that brought us here.
+        await prismaService.outboxEvent.deleteMany({ where: { id: event.id } });
+      } catch (cleanupErr: unknown) {
+        console.error(`⚠️ Could not delete dispatcher test row ${event.id}:`, cleanupErr);
+      } finally {
+        await redisService.onModuleDestroy();
+        await dispatcher.onModuleDestroy();
+        await prismaService.onModuleDestroy();
+      }
     }
   }
   console.log('✅ OutboxDispatcher tests passed');
