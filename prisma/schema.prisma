@@ -159,6 +159,7 @@ model Merchant {
   statements        CarrierStatement[]
   discrepancies     Discrepancy[]
   claims            Claim[]
+  claim_policy_versions ClaimPolicyVersion[]
   audit_logs        AuditLog[]
   device_sessions   DeviceSession[]
   mfa_factors       MfaFactor[]
@@ -747,6 +748,7 @@ model CarrierAccount {
   rate_cards        RateCard[]
   shipments         Shipment[]
   statements        CarrierStatement[]
+  call_events       CarrierCallEvent[]
 
   // FEAT-CAR-02: connected accounts keep only a vault version id in encrypted_credentials.
   environment          String?    @db.VarChar(16)
@@ -794,6 +796,22 @@ model CarrierTestRequest {
   @@unique([merchant_id, key_hash])
   @@index([status, created_at])
   @@map("carrier_test_requests")
+}
+
+// Append-only carrier call outcomes behind connector health (FEAT-CAR-07 D1). No payloads.
+model CarrierCallEvent {
+  id          String   @id @default(uuid()) @db.Uuid
+  merchant_id String   @db.Uuid
+  account_id  String   @db.Uuid
+  operation   String   @db.VarChar(32)
+  outcome     String   @db.VarChar(24)
+  latency_ms  Int
+  occurred_at DateTime @default(now()) @db.Timestamptz
+
+  account CarrierAccount @relation(fields: [merchant_id, account_id], references: [merchant_id, id], onDelete: Cascade)
+
+  @@index([merchant_id, account_id, occurred_at])
+  @@map("carrier_call_events")
 }
 
 model RateCard {
@@ -852,13 +870,40 @@ model Order {
   recipient_province   String         @db.VarChar(128)
   recipient_address    String         @db.Text
   item_value           BigInt?        @default(0)
+  // FEAT-SRC-01 manual source order: address parts as entered, payer, note and keyed create
+  recipient_district   String?        @db.VarChar(128)
+  recipient_ward       String?        @db.VarChar(128)
+  fee_payer            String?        @db.VarChar(16)
+  note                 String?        @db.VarChar(500)
+  created_by           String?        @db.Uuid
+  create_idempotency_key String?      @db.VarChar(128)
+  create_request_hash  String?        @db.Char(64)
 
   merchant             Merchant       @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
   shipments            Shipment[]
+  items                OrderItem[]
 
   @@unique([merchant_id, order_code])
+  @@unique([id, merchant_id])
+  @@unique([merchant_id, create_idempotency_key])
   @@index([merchant_id, created_at])
   @@map("orders")
+}
+
+model OrderItem {
+  id          String  @id @default(uuid()) @db.Uuid
+  merchant_id String  @db.Uuid
+  order_id    String  @db.Uuid
+  line_no     Int
+  name        String  @db.VarChar(255)
+  sku         String? @db.VarChar(64)
+  quantity    Int
+
+  order Order @relation(fields: [order_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
+
+  @@unique([order_id, line_no])
+  @@index([merchant_id, order_id])
+  @@map("order_items")
 }
 
 model Shipment {
@@ -1099,6 +1144,30 @@ model Claim {
 
   @@index([merchant_id, status, deadline_at])
   @@map("claims")
+}
+
+// FEAT-CLP-01: versioned, sourced claim policy per carrier and claim category (BR-CLM-01).
+// A1 stores DRAFT versions only; review, approval and effective selection follow in later slices.
+model ClaimPolicyVersion {
+  id                    String          @id @default(uuid()) @db.Uuid
+  merchant_id           String          @db.Uuid
+  carrier_code          CarrierCodeEnum
+  claim_category        String          @db.VarChar(16)
+  version               Int
+  status                String          @default("DRAFT") @db.VarChar(16)
+  trigger_event         String          @db.VarChar(32)
+  deadline_days         Int
+  evidence_requirements String[]        @db.VarChar(32)
+  source_reference      String          @db.VarChar(512)
+  effective_from        DateTime        @db.Date
+  effective_to          DateTime?       @db.Date
+  created_by            String          @db.Uuid
+  created_at            DateTime        @default(now()) @db.Timestamptz
+
+  merchant              Merchant        @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+
+  @@unique([merchant_id, carrier_code, claim_category, version])
+  @@map("claim_policy_versions")
 }
 
 // ----------------------------------------------------------------------------
