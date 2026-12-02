@@ -60,7 +60,7 @@ export function useRawImportsSuite() {
   const original = process.env.DATABASE_URL;
   before(async () => {
     const ciDatabaseUrl =
-      process.env.CI === 'true' || process.env.CI === '1'
+      process.env.GITHUB_ACTIONS === 'true'
         ? 'postgresql://postgres:postgres@localhost:5433/shipde_dev?schema=public'
         : undefined;
     const url =
