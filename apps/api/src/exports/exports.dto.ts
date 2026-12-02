@@ -1,0 +1,163 @@
+import { ExportFormat, ExportResource } from '@shipde/contracts';
+import { RoleEnum } from '@prisma/client';
+import { CanonicalFieldError } from '../auth/auth.service';
+
+import type { CreateExportJobRequest } from '@shipde/contracts';
+
+export type CreateExportJobDto = CreateExportJobRequest;
+
+const USER_FILTERS = new Set(['status', 'role', 'clamp']);
+const USER_ROLES = new Set<string>(Object.values(RoleEnum));
+
+/**
+ * Validates the DTO for creating an export job fail-closed with canonical field errors.
+ */
+export function validateCreateExportJobDto(body: unknown): {
+  valid: boolean;
+  dto?: CreateExportJobDto;
+  errors: CanonicalFieldError[];
+} {
+  const errors: CanonicalFieldError[] = [];
+
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return {
+      valid: false,
+      errors: [
+        {
+          field: 'body',
+          code: 'INVALID_BODY',
+          message: 'Nội dung yêu cầu phải là một đối tượng JSON hợp lệ',
+        },
+      ],
+    };
+  }
+
+  const raw = body as Record<string, unknown>;
+
+  // 1. resource
+  if (raw.resource === undefined || raw.resource === null || raw.resource === '') {
+    errors.push({
+      field: 'resource',
+      code: 'REQUIRED',
+      message: 'Loại tài nguyên xuất dữ liệu là bắt buộc',
+    });
+  } else if (typeof raw.resource !== 'string') {
+    errors.push({
+      field: 'resource',
+      code: 'INVALID_TYPE',
+      message: 'Loại tài nguyên phải là chuỗi ký tự',
+    });
+  } else if (raw.resource !== ExportResource.USERS) {
+    errors.push({
+      field: 'resource',
+      code: 'UNSUPPORTED_RESOURCE',
+      message: `Tài nguyên '${raw.resource}' không được hỗ trợ để xuất dữ liệu (chỉ hỗ trợ: users)`,
+    });
+  }
+
+  // 2. format
+  if (raw.format === undefined || raw.format === null || raw.format === '') {
+    errors.push({
+      field: 'format',
+      code: 'REQUIRED',
+      message: 'Định dạng xuất dữ liệu là bắt buộc',
+    });
+  } else if (typeof raw.format !== 'string') {
+    errors.push({
+      field: 'format',
+      code: 'INVALID_TYPE',
+      message: 'Định dạng xuất phải là chuỗi ký tự',
+    });
+  } else if (raw.format !== ExportFormat.CSV) {
+    errors.push({
+      field: 'format',
+      code: 'UNSUPPORTED_FORMAT',
+      message: `Định dạng '${raw.format}' không được hỗ trợ (chỉ hỗ trợ: csv)`,
+    });
+  }
+
+  // 3. filters
+  let parsedFilters: Record<string, unknown> | undefined = undefined;
+  if (raw.filters !== undefined && raw.filters !== null) {
+    if (typeof raw.filters !== 'object' || Array.isArray(raw.filters)) {
+      errors.push({
+        field: 'filters',
+        code: 'INVALID_TYPE',
+        message: 'Bộ lọc filters phải là một đối tượng key-value hợp lệ',
+      });
+    } else {
+      const filtersObj = raw.filters as Record<string, unknown>;
+      const resourceStr = typeof raw.resource === 'string' ? raw.resource : '';
+      const allowedKeys = resourceStr === ExportResource.USERS ? USER_FILTERS : undefined;
+
+      for (const [key, val] of Object.entries(filtersObj)) {
+        if (allowedKeys && !allowedKeys.has(key)) {
+          errors.push({
+            field: `filters.${key}`,
+            code: 'UNSUPPORTED_FILTER',
+            message: `Bộ lọc '${key}' không được hỗ trợ cho tài nguyên '${resourceStr}'`,
+          });
+          continue;
+        }
+
+        if (key === 'clamp') {
+          if (typeof val !== 'boolean') {
+            errors.push({
+              field: 'filters.clamp',
+              code: 'INVALID_TYPE',
+              message: 'Bộ lọc clamp phải là kiểu boolean',
+            });
+          }
+        } else if (key === 'role' && typeof val === 'string' && !USER_ROLES.has(val)) {
+          errors.push({
+            field: 'filters.role',
+            code: 'INVALID_VALUE',
+            message: 'Vai trò người dùng không hợp lệ',
+          });
+        } else {
+          if (val !== undefined && val !== null && typeof val !== 'string') {
+            errors.push({
+              field: `filters.${key}`,
+              code: 'INVALID_TYPE',
+              message: `Bộ lọc ${key} phải là chuỗi ký tự`,
+            });
+          }
+        }
+      }
+
+      parsedFilters = filtersObj;
+    }
+  }
+
+  // 4. sync
+  if (raw.sync !== undefined && raw.sync !== null) {
+    if (typeof raw.sync !== 'boolean') {
+      errors.push({
+        field: 'sync',
+        code: 'INVALID_TYPE',
+        message: 'Trường sync phải có kiểu boolean',
+      });
+    } else if (!raw.sync) {
+      errors.push({
+        field: 'sync',
+        code: 'UNSUPPORTED_MODE',
+        message: 'Chỉ hỗ trợ xuất dữ liệu đồng bộ',
+      });
+    }
+  }
+
+  if (errors.length > 0) {
+    return { valid: false, errors };
+  }
+
+  return {
+    valid: true,
+    dto: {
+      resource: raw.resource as ExportResource,
+      format: raw.format as ExportFormat,
+      filters: parsedFilters,
+      sync: true,
+    },
+    errors: [],
+  };
+}
