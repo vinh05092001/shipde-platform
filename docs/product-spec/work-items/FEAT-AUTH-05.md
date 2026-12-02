@@ -6,15 +6,17 @@
 | --- | --- |
 | Work Item ID | `FEAT-AUTH-05` |
 | Feature ID | `FEAT-AUTH-05` |
-| Status | `READY_FOR_CODEX` |
+| Status | `IN_PROGRESS` |
 | Delivery order | `9` |
 | Dependencies | `TASK-FOUND-04` — `MERGED` by PR `#13` at `9d101f4e5d9de9b880cc4311126ce8fe06de4206`; the implementation baseline also contains merged `FEAT-AUTH-01` registration/verification (PR `#14`, merge `4f32b93b18db6087559169f34eaa619cfd56da49`), `FEAT-AUTH-03` login/session issuance (PR `#124`, merge `57a0f3c22013fa0739d99eb18fb78a5fa92feefe`), and `FEAT-AUTH-06` session management (PR `#126`, merge `85ee3d86f66b1d4090bde999bd66a2dbb6d8fadb`). Note: the `FEATURE-DELIVERY-REGISTER.csv` rows for merged `FEAT-AUTH-03`, `FEAT-AUTH-04`, and `FEAT-AUTH-06` are currently stale and are synced by a separate register-housekeeping change. |
-| Assigned author | `GEMINI` |
+| Assigned author | `GEMINI` (API and MFA screens, merged in #440). Slice B2: `CLAUDE` (2026-12-02, under the Operator's standing authorization). |
+| Difficulty | `L3` |
+| Reuse Decision | IN_REPO — B2 reuses the merged API, `Sheet`, `CorrelationId` and the FEAT-COM-09 frozen-command pattern; no new dependency. |
 | Risk | `HIGH` |
-| Allowed paths | `docs/product-spec/work-items/FEAT-AUTH-05.md`; `docs/product-spec/docs/00-control/TRACEABILITY.md`; `docs/product-spec/docs/02-business/BUSINESS-RULES-DECISION-TABLES.md`; `docs/product-spec/docs/02-business/USE-CASES.md`; `docs/product-spec/docs/03-ux/INFORMATION-ARCHITECTURE.md`; `docs/product-spec/docs/03-ux/SCREEN-SPECIFICATIONS.md`; `docs/product-spec/docs/04-data/DATA-DICTIONARY.md`; `docs/product-spec/docs/08-testing/ACCEPTANCE-AND-E2E.md`; `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`; `docs/product-spec/contracts/openapi.yaml`; `prisma/schema.prisma`; `prisma/migrations/**`; `apps/api/src/auth/**`; `apps/api/src/session/**`; `apps/api/src/users/**`; `apps/web/src/app/settings/security/**`; `apps/web/src/components/auth/**`; `apps/web/src/context/AuthContext.tsx`; `packages/config/**`; `packages/contracts/**`; `packages/testkit/**`; `infra/docker/seed.ts` |
+| Allowed paths | `docs/product-spec/work-items/FEAT-AUTH-05.md`; `docs/product-spec/docs/00-control/TRACEABILITY.md`; `docs/product-spec/docs/02-business/BUSINESS-RULES-DECISION-TABLES.md`; `docs/product-spec/docs/02-business/USE-CASES.md`; `docs/product-spec/docs/03-ux/INFORMATION-ARCHITECTURE.md`; `docs/product-spec/docs/03-ux/SCREEN-SPECIFICATIONS.md`; `docs/product-spec/docs/04-data/DATA-DICTIONARY.md`; `docs/product-spec/docs/08-testing/ACCEPTANCE-AND-E2E.md`; `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`; `docs/product-spec/contracts/openapi.yaml`; `prisma/schema.prisma`; `prisma/migrations/**`; `apps/api/src/auth/**`; `apps/api/src/session/**`; `apps/api/src/users/**`; `apps/web/src/app/settings/security/**`; `apps/web/src/components/auth/**`; `apps/web/src/context/AuthContext.tsx`; `packages/config/**`; `packages/contracts/**`; `packages/testkit/**`; `infra/docker/seed.ts`. Slice B2: `apps/web/src/components/users/mfa-reset/**`; `apps/web/src/components/UserManagementTab.tsx` (wiring only); `apps/web/e2e/admin-mfa-reset.interactions.spec.ts`; `apps/web/playwright.interactions.config.ts` (test match only); this Work Item, its register row and its TRACEABILITY row. |
 | Reviewer | `Codex — fresh independent task` |
-| Branch | `feat/feat-auth-05` |
-| Pull Request | `Pending` |
+| Branch | `feat/feat-auth-05-b2-admin-mfa-reset` |
+| Pull Request | `#440` (API and MFA screens, branch `feat/feat-auth-05`, merged). Slice B2 not yet opened; proposed title `[FEAT-AUTH-05] Admins reset another user's lost MFA from the users list`. |
 
 ## Business outcome
 
@@ -167,6 +169,39 @@ The author must stay within the allowed paths and the decisions in this Work Ite
 | `AC-AUTH-05-23` | User consumes their final recovery code | 0 remaining returned; MFA remains active and challenge still required on next login | Supertest integration test |
 | `AC-AUTH-05-24` | Same IP fails MFA challenge 10 times in 15 minutes | Returns `RATE_LIMITED` even across different users/challenges | Supertest integration test |
 
+## Slice B2 — admin reset on SCR-USR-01
+
+The admin reset API (`POST /users/{user_id}/mfa/reset`, AC-14/15/21) merged in #440 without a screen; the residual note deferred it to FEAT-USR-01, which merged without it. Slice B2 closes that gap on the existing users list. Base `5065caba`.
+
+Decisions (Claude, 2026-12-02, Operator's standing authorization; the Operator may override):
+
+- **B2.1 Placement.** An "Đặt lại MFA" action on each member row of SCR-USR-01, hidden for the signed-in user (the API refuses self-reset) and for rows whose id is not a UUID. A UUID here is any canonical 8-4-4-4-12 hex string in either case, as PostgreSQL and the API produce (seeded ids such as `b0000000-0000-0000-0000-000000000002` carry no RFC 4122 version or variant). The tab already limits the members view to OWNER and OPS_CSKH; the API stays authoritative.
+- **B2.2 Frozen command.** Submitting fixes the NFC-normalized, trimmed reason (1–500 code points), a random `Idempotency-Key` and a client request id. A lost answer, a 5xx or a response that fails the strict schema leaves the reset *uncertain*: the fields lock and the only action resends exactly that command, so the API replays the first result instead of resetting twice or answering 409. A 400, 404 or 409 settles with nothing changed, and the next submit gets a new key.
+- **B2.3 Strict response.** 200 only, with exactly `{data, meta}`; `data` exactly `target_user_id` (UUID, equal to the requested user ignoring hex case), `reset: true`, a non-negative integer `revoked_sessions_count` and a string `message` that is never shown; `meta` exactly `{correlation_id}`.
+- **B2.4 Status first.** The failure kind comes from the status before the body is read (400 rejected, 401 signed out, 403 forbidden, 404 not found, 409 conflict, anything else uncertain); the body only refines 403 `MFA_FRESH_AUTH_REQUIRED`. Copy is client-owned Vietnamese; server text is never shown. The lookup code is `meta.correlation_id`, then the `x-correlation-id` header, then the client request id.
+- **B2.5 401 and 403.** A 401 calls `useAuth().logout()` and then offers sign-in. A 403 locks every reset action for the session, also when it arrives after the dialog closed; a 403 after an uncertain send keeps that send uncertain.
+- **B2.6 Session bound.** All reset state belongs to the current token. A token change aborts in-flight requests and drops their answers. Enter or a second click while a request is pending sends nothing.
+
+| AC/Test ID | Scenario | Expected result | Evidence required |
+| --- | --- | --- | --- |
+| `AC-AUTH-05-25` | B2. Owner resets another member from the users list with a reason, retries after a lost or malformed answer, and meets 400/404/409, a late 403, `MFA_FRESH_AUTH_REQUIRED`, a 401 and a session end while pending | Own row has no action; one request per command; retries resend the same key and reason; success names the user and the revoked-session count with the correlation ID; each failure shows client copy and a lookup code; 403 locks all rows; 401 signs out; answers after a session change are dropped | Playwright interactions over stubbed transport (`apps/web/e2e/admin-mfa-reset.interactions.spec.ts`) |
+
+## WHERE (key files)
+
+- `apps/web/src/components/users/mfa-reset/mfa-reset-api.ts:86` — `postMfaReset`: status-first failure kind, strict `parseSuccess`, correlation fallback.
+- `apps/web/src/components/users/mfa-reset/useAdminMfaReset.ts:48` — session-bound state, frozen-command `send`, 403 lock, 401 logout, abort on token change.
+- `apps/web/src/components/users/mfa-reset/mfa-reset-command.ts:44` — `createMfaResetCommand` (reason rules, key, request id).
+- `apps/web/src/components/users/mfa-reset/AdminMfaResetDialog.tsx` — dialog, locked fields, uncertain resend; `AdminMfaResetNotices.tsx` — sign-in, lock and success notices.
+- `apps/web/src/components/UserManagementTab.tsx` — hook, notices, row action and dialog wiring.
+
+## Verify & RED
+
+From `apps/web`: `pnpm test:interactions --workers=1` (admin MFA reset 7 + carrier catalog 17).
+
+- RED (2026-12-02), each mutation reverted afterwards: retry builds a new command → the lost-or-malformed-answer test fails; a 403 ignored once the dialog closed → the late-403 test fails; body read before status → the late-403 and 401 tests fail; pending guard removed → the Enter-while-pending test fails; open schema (extra keys, other target) → the malformed-answer test fails; no abort on session end → the session-end test fails.
+- GREEN: 24 passed, 0 failed, 0 skipped.
+- Review round 1 P1 (2026-12-02): the UUID check required RFC 4122 version `[1-8]` and variant `[89ab]` nibbles, so seeded/PostgreSQL ids hid the action and valid 200s were rejected. The fixture's target user is now the seeded-style `b0000000-0000-0000-0000-000000000002` and one success echoes it upper-cased. RED on `b01ab958`: 7 of 7 admin MFA reset tests fail (the row action never appears). GREEN after accepting any canonical 8-4-4-4-12 hex UUID: 7 passed, 0 failed, 0 skipped.
+
 ## Verification commands
 
 Run from a clean checkout on the implementation branch:
@@ -199,4 +234,4 @@ Feature-focused evidence must additionally include the repository's actual filte
 
 ## Residual limitations
 
-The `SCR-USR-01` admin reset UI is deferred to `FEAT-USR-01`; this Work Item delivers only the backend API for admin reset. Alternative second-factor methods, trusted-device bypass, support-operator reset and enforcement on future sensitive domain operations are explicitly out of scope, not incomplete behavior in this Work Item. Mandatory MFA enrollment for the `FINANCE` role will be enforced when `FEAT-RBAC-01` introduces that role.
+Slice B2 adds the `SCR-USR-01` admin reset UI that was deferred to `FEAT-USR-01`. Its browser evidence uses a stubbed transport; a live-API journey needs an MFA-verified owner fixture. The users list does not show whether a member has a factor, so resetting a member without one is answered by the API with 400 and shown as nothing changed. Alternative second-factor methods, trusted-device bypass, support-operator reset and enforcement on future sensitive domain operations are explicitly out of scope, not incomplete behavior in this Work Item. Mandatory MFA enrollment for the `FINANCE` role will be enforced when `FEAT-RBAC-01` introduces that role.
