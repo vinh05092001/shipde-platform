@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { redactSensitiveData } from '@shipde/config';
 import { CanonicalApiException } from '../auth/auth.service';
+import { accountStatuses } from '../carrier-health/call-stats';
 import { PrismaService } from '../prisma/prisma.service';
 import { RbacService } from '../rbac/rbac.service';
 import type { ActorContext } from '../rbac/rbac.dto';
@@ -65,6 +66,12 @@ export class CarrierAccountsService {
       skip: (page.page - 1) * page.page_size,
       take: page.page_size,
     });
+    // FEAT-CAR-07 AC-06: the health view's status, evaluated in this same snapshot.
+    const health = await accountStatuses(
+      tx,
+      actor.merchantId as string,
+      rows.map((r) => r.id)
+    );
     return rows.map((r) => ({
       id: r.id,
       carrier_code: r.carrier_code,
@@ -73,8 +80,7 @@ export class CarrierAccountsService {
       permission_profile: r.permission_profile,
       scope: { shop_id: r.merchant_id, warehouse_id: r.warehouse_id },
       status: r.status,
-      // CAR-04/CAR-07 own verification and health; nothing is known yet.
-      health: 'UNKNOWN',
+      health: health.get(r.id) ?? 'UNKNOWN',
       created_at: r.created_at.toISOString(),
     }));
   }
