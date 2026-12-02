@@ -48,5 +48,6 @@
 | FEAT-CAR-02  | —          | BR-AUTH-18, BR-AVL-01, BR-AVL-02 | SCR-CAR-01 | GET /carrier-accounts, POST /carrier-accounts | — | ST-CARRIER-ACCOUNT | AC-CAR-02-01…05 (Slice A1) | EPIC-CAR |
 | FEAT-CAR-05  | —          | BR-AUTH-18 | SCR-CAR-01 | POST /carrier-accounts/{id}/credential/rotate, POST /carrier-accounts/{id}/credential/revoke | — | ST-CARRIER-ACCOUNT | AC-CAR-05-01…05 (Slice A1) | EPIC-CAR |
 | FEAT-CAR-07  | —          | D1–D6 (FEAT-CAR-07.md) | SCR-CAR-01 (Slice B) | GET /carrier-health | ENT-CARRIER-CALL-EVENT | — | AC-CAR-07-01…05 (Slice A1) | EPIC-CAR |
+| FEAT-CLP-01  | —          | BR-CLM-01 | SCR-RATE-01 (Slice B) | GET /policies/claims, POST /policies/claims, GET /policies/claims/{id} | ENT-CLAIM-POLICY-VERSION | — | AC-CLP-01-01…06 (Slice A1) | EPIC-RULE |
 
 The complete matrix is expanded as use cases, APIs and tests are implemented. New CORE feature IDs cannot be merged without a traceability row.
