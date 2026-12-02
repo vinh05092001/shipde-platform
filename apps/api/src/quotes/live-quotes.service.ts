@@ -1,5 +1,5 @@
 import { HttpException, Inject, Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import type { Prisma } from '@prisma/client';
 import { CanonicalApiException } from '../auth/auth.service';
 import { accountScope } from '../carrier-accounts/carrier-account-scope';
 import { PrismaService } from '../prisma/prisma.service';
@@ -62,14 +62,20 @@ export class LiveQuotesService {
   }
 
   /**
-   * A transaction failure is budget exhaustion when Prisma reports the expired transaction (P2028)
-   * or the budget is gone by the time the error arrives, even when a lower layer (RbacService)
-   * wrapped it as SERVICE_UNAVAILABLE. A 4xx authorization outcome always keeps its own status.
+   * A non-4xx failure of the eligibility transaction is budget exhaustion when Prisma's expired
+   * transaction (P2028) is the error or anywhere in its `cause` chain, or when it arrives at or after
+   * `expiresAt`: the earliest moment Prisma's own timeout can fire. That covers a P2028 that a lower
+   * layer (RbacService) wrapped as SERVICE_UNAVAILABLE without a cause. A 4xx keeps its status.
    */
-  private expired(err: unknown, receivedAt: number): boolean {
+  private expired(err: unknown, expiresAt: number): boolean {
     if (err instanceof HttpException && err.getStatus() < 500) return false;
-    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === TX_EXPIRED) return true;
-    return receivedAt + this.limits.budgetMs - Date.now() <= 0;
+    if (Date.now() >= expiresAt) return true;
+    const seen = new Set<unknown>();
+    for (let e: unknown = err; e && typeof e === 'object' && !seen.has(e); e = (e as Error).cause) {
+      seen.add(e);
+      if ((e as { code?: unknown }).code === TX_EXPIRED) return true;
+    }
+    return false;
   }
 
   /**
@@ -78,15 +84,20 @@ export class LiveQuotesService {
    * TIMEOUT per account.
    */
   async quote(actor: ActorContext, request: LiveQuoteRequest, receivedAt: number) {
+    const { maxWait, timeout } = txBudget(this.remaining(receivedAt));
+    // Prisma's timeout starts once the transaction opens, no earlier than now; so the transaction
+    // cannot expire before now + timeout, which is also no later than the receipt deadline.
+    const expiresAt = Date.now() + timeout;
     // D5: permissions, grants and rows come from one snapshot; the transaction closes before any
     // carrier is asked, so slow carriers never hold a database connection.
     const rows = await this.db
       .$transaction((tx) => this.eligible(tx, actor, request), {
         isolationLevel: 'RepeatableRead',
-        ...txBudget(this.remaining(receivedAt)),
+        maxWait,
+        timeout,
       })
       .catch((err: unknown) => {
-        throw this.expired(err, receivedAt) ? budgetSpent() : err;
+        throw this.expired(err, expiresAt) ? budgetSpent() : err;
       });
     const accounts = rows.slice(0, MAX_ACCOUNTS);
     const results = await fanOutQuotes(this.client, accounts, request, this.limits, receivedAt);

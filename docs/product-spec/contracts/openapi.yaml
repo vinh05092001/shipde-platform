@@ -2802,15 +2802,17 @@ paths:
         outside the caller's tenant or scope, including any named in account_ids, are silently
         absent. The body must be uncompressed application/json of at most 16 KiB: a malformed,
         empty, non-JSON or compressed body is 400 VALIDATION_ERROR and an oversized one 413
-        PAYLOAD_TOO_LARGE, both checked before authentication. The quote budget (default 8 s) is
-        measured from request receipt, before the body is read, and bounds the eligibility
-        transaction and the carrier fan-out; body reading and the session and permission checks
-        count against it but cannot be interrupted. Authorization outcomes take precedence: a
-        rejected session or permission answers 401 or 403 however long the check took. Only when
-        the checks allow the request and the budget is already spent (by a slow body upload or slow
-        checks) is the response 503 QUOTE_BUDGET_EXHAUSTED, with no carrier call. A budget that runs
-        out during the eligibility transaction is the same 503; one that runs out after it marks
-        each unanswered account UNKNOWN_ERROR TIMEOUT.
+        PAYLOAD_TOO_LARGE, both checked before authentication. Errors raised before the controller
+        runs (body reader, session and permission guards) keep their own status and code
+        regardless of elapsed time; QUOTE_BUDGET_EXHAUSTED is only produced by the quote handler.
+        The quote budget (default 8 s) is measured from request receipt, before the body is read,
+        and bounds the eligibility transaction and the carrier fan-out; body reading and the guards
+        count against it but cannot be interrupted. When the guards allow the request and the
+        budget is already spent, the handler answers 503 QUOTE_BUDGET_EXHAUSTED with no carrier
+        call. A non-4xx failure of the eligibility transaction is the same 503 once that
+        transaction's own timeout or the receipt deadline has passed, or when it stems from an
+        expired transaction; earlier failures keep their code. A budget that runs out after the
+        transaction marks each unanswered account UNKNOWN_ERROR TIMEOUT.
       requestBody:
         required: true
         content:
@@ -2836,13 +2838,15 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           description: >-
-            SERVICE_UNAVAILABLE while the permission catalog initializes or the permission read
-            fails with budget left. QUOTE_BUDGET_EXHAUSTED (retryable) when the session and
-            permission checks allow the request but the budget, measured from request receipt before
-            the body is read, is spent before any carrier is called: by body reading or the checks
-            (answered as soon as they finish), or during the eligibility transaction, including a
-            permission read that fails after the deadline. A rejected session or permission is
-            always 401 or 403, never this 503.
+            Errors raised before the controller runs (body reader, session and permission guards)
+            keep their own status and code regardless of elapsed time; QUOTE_BUDGET_EXHAUSTED is
+            only produced by the quote handler. SERVICE_UNAVAILABLE: the permission catalog is
+            initializing, or a guard's permission read failed (at any elapsed time), or the
+            eligibility transaction failed before its own timeout and the receipt deadline.
+            QUOTE_BUDGET_EXHAUSTED (retryable): the guards allowed the request but the budget,
+            measured from receipt before the body is read, was already spent; or the eligibility
+            transaction failed with a non-4xx error once its timeout or the receipt deadline had
+            passed, or because it expired. No carrier is called in either case.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
