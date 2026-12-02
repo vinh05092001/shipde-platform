@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { before, test } from 'node:test';
+import { Prisma } from '@prisma/client';
 import {
   PURGE,
   csv,
@@ -152,14 +153,11 @@ test('AC-IMP-01-06 the database rejects content updates and deletes without the 
   const id = (await upload(owner.token, csv('a6')).expect(201)).body.data.raw_import.id;
   const before = await db.rawSourceFile.findFirstOrThrow({ where: { id, merchant_id: shop } });
   await assert.rejects(
-    db.$executeRawUnsafe(
-      `UPDATE raw_source_files SET sha256 = repeat('0', 64) WHERE id = $1::uuid`,
-      id
-    ),
+    db.$executeRaw`UPDATE raw_source_files SET sha256 = repeat('0', 64) WHERE id = ${id}::uuid`,
     /immutable/
   );
   await assert.rejects(
-    db.$executeRawUnsafe(`UPDATE raw_source_files SET file_name = 'x.csv' WHERE id = $1::uuid`, id),
+    db.$executeRaw`UPDATE raw_source_files SET file_name = 'x.csv' WHERE id = ${id}::uuid`,
     /immutable/
   );
   await assert.rejects(
@@ -171,7 +169,7 @@ test('AC-IMP-01-06 the database rejects content updates and deletes without the 
     before
   );
   await db.$transaction(async (tx) => {
-    await tx.$queryRawUnsafe(PURGE);
+    await tx.$queryRaw(Prisma.raw(PURGE));
     assert.equal(
       (await tx.rawSourceFile.deleteMany({ where: { id, merchant_id: shop } })).count,
       1

@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { after, before } from 'node:test';
 import { Test } from '@nestjs/testing';
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import type { RoleEnum } from '@prisma/client';
+import { Prisma, type RoleEnum } from '@prisma/client';
 import request from 'supertest';
 import { resolveAccessTokenSecret, signAccessToken } from '../auth/token.util';
 import type { PrismaService } from '../prisma/prisma.service';
@@ -48,7 +48,7 @@ async function cleanup() {
   const where = { merchant_id: { in: [shop, other] } };
   const files = await db.rawSourceFile.findMany({ where, select: { storage_path: true } });
   await db.$transaction(async (tx) => {
-    await tx.$queryRawUnsafe(PURGE);
+    await tx.$queryRaw(Prisma.raw(PURGE));
     await tx.rawSourceFile.deleteMany({ where });
   });
   for (const { storage_path } of files) await storage.discardObject(storage_path);
