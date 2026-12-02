@@ -3335,6 +3335,79 @@ paths:
           $ref: '#/components/responses/Error'
         '409':
           $ref: '#/components/responses/Error'
+  /audit-logs:
+    get:
+      tags: [Organization]
+      operationId: listAuditLogs
+      summary: List the shop's immutable audit log, newest first (FEAT-ADM-03)
+      description: >-
+        Requires a live session and audit:view, re-checked with the session, user, role and grants in
+        one snapshot on every page. Readers other than the owner also need the `*` store scope. Only
+        rows of the session merchant are listed. Entity and actor IDs are disclosed only as UUIDs;
+        snapshots, reasons, IP addresses and actor labels are never returned. Any request body is
+        ignored. Responses are sent with `Cache-Control: private, no-store` and no ETag.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
+        - name: cursor
+          in: query
+          description: Exclusive continuation for the same merchant and filters, ordered by recorded time and ID descending.
+          schema: { type: string, minLength: 1, maxLength: 512 }
+        - name: entity_type
+          in: query
+          description: Exact recorded resource type, for example `branch` or `Role`.
+          schema: { type: string, pattern: '^[A-Za-z][A-Za-z0-9_]{0,63}$' }
+        - name: action
+          in: query
+          description: Exact recorded action, for example `BRANCH_DEACTIVATED`.
+          schema: { type: string, pattern: '^[A-Z][A-Z0-9_]{0,127}$' }
+      responses:
+        '200':
+          description: Page of committed audit events with the current request correlation in metadata.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuditLogListResponse' }
+        '400':
+          description: Unknown parameter, invalid filter, limit or continuation. Restart at the first page.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example:
+                error:
+                  code: VALIDATION_ERROR
+                  message: Tham số tra cứu nhật ký không hợp lệ
+                  retryable: false
+                  fields: [{ field: cursor, code: INVALID_CURSOR, message: Giá trị không hợp lệ, vui lòng tải lại trang đầu }]
+                meta: { correlation_id: 123e4567-e89b-12d3-a456-426614174000 }
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          description: Missing audit:view, a narrower store scope, an inactive user or a user outside the session merchant.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example:
+                error: { code: FORBIDDEN, message: Bạn không có quyền xem nhật ký kiểm toán, retryable: false }
+                meta: { correlation_id: 123e4567-e89b-12d3-a456-426614174000 }
+        '500':
+          description: Unexpected read failure. Safe to retry.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example:
+                error: { code: INTERNAL_ERROR, message: Không thể tải nhật ký kiểm toán lúc này, retryable: true }
+                meta: { correlation_id: 123e4567-e89b-12d3-a456-426614174000 }
+        '503':
+          description: RBAC seed or permission store temporarily unavailable. Safe to retry.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example:
+                error: { code: SERVICE_UNAVAILABLE, message: Yêu cầu không được xử lý, retryable: true }
+                meta: { correlation_id: 123e4567-e89b-12d3-a456-426614174000 }
 components:
   securitySchemes:
     bearerAuth:
@@ -4324,6 +4397,48 @@ components:
       properties:
         status: { type: string, enum: [ACTIVE, INACTIVE] }
         is_default: { type: boolean }
+    AuditLogItem:
+      type: object
+      additionalProperties: false
+      required: [id, occurred_at, action, entity_type, entity_id, actor_user_id]
+      properties:
+        id: { type: string, format: uuid }
+        occurred_at:
+          type: string
+          description: Recorded UTC time with microseconds, for example 2026-12-02T08:15:30.123456Z.
+        action: { type: string, maxLength: 128 }
+        entity_type: { type: string, maxLength: 64 }
+        entity_id:
+          type: [string, 'null']
+          format: uuid
+          description: Null when the recorded resource ID is not a UUID (it may be free text).
+        actor_user_id:
+          type: [string, 'null']
+          format: uuid
+          description: Null for a system action or an actor not recorded as a user UUID.
+    AuditLogListResponse:
+      type: object
+      additionalProperties: false
+      required: [success, data, meta]
+      properties:
+        success: { type: boolean, const: true }
+        data:
+          type: object
+          additionalProperties: false
+          required: [items, next_cursor]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/AuditLogItem' }
+            next_cursor:
+              type: [string, 'null']
+              description: Null on the final or empty page.
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id]
+          properties:
+            correlation_id: { type: string, description: Correlation ID of this GET. }
     BranchActivityItem:
       type: object
       additionalProperties: false
