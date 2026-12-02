@@ -13,8 +13,8 @@ import {
 import { FOCUS_RING, Notice } from './ImportFeedback';
 import { ImportResultSummary } from './ImportResultSummary';
 import {
-  chooseCommand,
-  currentOwner,
+  beginFileRead,
+  finishFileRead,
   getUploadSnapshot,
   submitUpload,
   useUploadSnapshot,
@@ -23,16 +23,15 @@ import {
 export function ImportUploadForm() {
   const inputId = useId();
   const inputRef = useRef<HTMLInputElement | null>(null);
-  const readSeqRef = useRef(0);
   const {
     command,
     inFlight: uploading,
+    reading,
     outcome,
     error: uploadError,
     lock,
     ownerChanged,
   } = useUploadSnapshot();
-  const [reading, setReading] = useState(false);
   const [clientError, setClientError] = useState<string | null>(null);
   const locked = lock !== null;
   const busy = uploading || reading;
@@ -41,27 +40,23 @@ export function ImportUploadForm() {
     if (uploading || locked) return;
     const file = event.target.files?.[0];
     if (!file) return; // A cancelled chooser keeps the current (possibly unsettled) command.
-    const seq = ++readSeqRef.current;
-    // Capture the session BEFORE any await: the bytes belong to whoever chose the file. The store
-    // re-checks it against the current session after the read and discards them on a mismatch.
-    const owner = currentOwner();
+    // The store captures the session BEFORE any await (the bytes belong to whoever chose the
+    // file) and makes any earlier read stale, also one started by an unmounted form.
+    const ticket = beginFileRead();
+    if (!ticket) return;
     setClientError(null);
-    chooseCommand(null);
     const invalid = validateSelectedCsvFile(file);
     if (invalid) {
-      setClientError(invalid);
+      if (finishFileRead(ticket, null)) setClientError(invalid);
       return;
     }
-    setReading(true);
     try {
       const base64 = arrayBufferToBase64(await file.arrayBuffer());
-      if (seq !== readSeqRef.current) return;
-      chooseCommand(createFrozenUploadCommand(file.name, base64, newIdempotencyKey(), owner));
+      const key = newIdempotencyKey();
+      finishFileRead(ticket, createFrozenUploadCommand(file.name, base64, key, ticket.owner));
     } catch {
-      if (seq === readSeqRef.current)
+      if (finishFileRead(ticket, null))
         setClientError('Không thể đọc tệp CSV đã chọn. Hãy chọn lại.');
-    } finally {
-      if (seq === readSeqRef.current) setReading(false);
     }
   };
 

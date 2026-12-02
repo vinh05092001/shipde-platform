@@ -2,8 +2,8 @@ import * as assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 import { createFrozenUploadCommand } from '@/features/imports/import-state';
 import {
-  chooseCommand,
-  currentOwner,
+  beginFileRead,
+  finishFileRead,
   getUploadSnapshot,
   resetUploadStore,
   submitUpload,
@@ -68,8 +68,16 @@ function queueFetch() {
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
+/** Starts a file read; the returned function finishes it with that file's command. */
+function startRead(key = 'key-a') {
+  const ticket = beginFileRead();
+  return () =>
+    !!ticket &&
+    finishFileRead(ticket, createFrozenUploadCommand('a.csv', 'YQ==', key, ticket.owner));
+}
+
 function chooseFile() {
-  chooseCommand(createFrozenUploadCommand('a.csv', 'YQ==', 'key-a', currentOwner()));
+  startRead()();
 }
 
 beforeEach(() => {
@@ -123,7 +131,7 @@ test('the pending request and its answer live in the store, not the form', async
   await tick();
   assert.equal(getUploadSnapshot().inFlight, true);
   await submitUpload(); // A remounted form submitting again is a no-op.
-  chooseCommand(null); // ...and so is choosing another file while pending.
+  assert.equal(beginFileRead(), null); // ...and so is choosing another file while pending.
   assert.equal(sent.length, 1);
   assert.equal(getUploadSnapshot().command?.idempotencyKey, 'key-a');
   answer(accepted());
@@ -154,7 +162,7 @@ test('the 403 lock stays for its owner and is gone for the next owner', async ()
   answer(failure(403));
   await pending;
   assert.equal(getUploadSnapshot().lock?.kind, 'forbidden');
-  chooseCommand(null);
+  assert.equal(beginFileRead(), null);
   await submitUpload();
   assert.equal(getUploadSnapshot().lock?.kind, 'forbidden');
   assert.equal(getUploadSnapshot().command?.idempotencyKey, 'key-a');
@@ -162,4 +170,31 @@ test('the 403 lock stays for its owner and is gone for the next owner', async ()
   signIn('token-b', 'merchant-b');
   assert.equal(getUploadSnapshot().lock, null);
   assert.equal(getUploadSnapshot().command, null);
+});
+
+test("a late read from a previous owner never clears the current owner's retry", async () => {
+  const { sent, answer } = queueFetch();
+  const finishA = startRead('key-old'); // A's read is still pending when B signs in.
+  signIn('token-b', 'merchant-b');
+  assert.equal(getUploadSnapshot().ownerChanged, true);
+  chooseFile();
+  const first = submitUpload();
+  await tick();
+  answer(failure(503));
+  await first;
+  assert.equal(finishA(), false); // A's bytes are dropped...
+  const after = getUploadSnapshot();
+  assert.equal(after.command?.idempotencyKey, 'key-a'); // ...and B keeps its retry.
+  assert.equal(after.error?.status, 503);
+  assert.equal(after.ownerChanged, false);
+  assert.deepEqual(sent, ['Bearer token-b']);
+});
+
+test('only the latest read of the same owner lands', () => {
+  const finishOld = startRead('key-old');
+  const finishNew = startRead('key-new');
+  assert.equal(finishNew(), true);
+  assert.equal(finishOld(), false);
+  assert.equal(getUploadSnapshot().command?.idempotencyKey, 'key-new');
+  assert.equal(getUploadSnapshot().reading, false);
 });

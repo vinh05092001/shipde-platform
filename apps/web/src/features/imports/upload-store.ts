@@ -14,6 +14,8 @@ export interface UploadSnapshot {
   readonly owner: UploadOwner | null;
   readonly command: FrozenUploadCommand | null;
   readonly inFlight: boolean;
+  /** A chosen file's bytes are being read (kept here so a remounted form still shows it). */
+  readonly reading: boolean;
   readonly outcome: { readonly result: ImportResult; readonly duplicate: boolean } | null;
   readonly error: ImportRequestError | null;
   readonly lock: ScreenLock | null;
@@ -25,6 +27,7 @@ const EMPTY: UploadSnapshot = Object.freeze({
   owner: null,
   command: null,
   inFlight: false,
+  reading: false,
   outcome: null,
   error: null,
   lock: null,
@@ -36,6 +39,8 @@ const EMPTY: UploadSnapshot = Object.freeze({
 // Everything is keyed to the signed-in owner; a different owner starts from EMPTY.
 let state: UploadSnapshot = EMPTY;
 let generation = 0;
+// Store-owned (not per form instance) so a read started by an unmounted form is still stale.
+let readSeq = 0;
 const listeners = new Set<() => void>();
 
 const emit = () => listeners.forEach((listener) => listener());
@@ -67,7 +72,7 @@ function syncOwner(): boolean {
   const owner = currentOwner();
   if (sameOwner(owner, state.owner)) return false;
   generation += 1;
-  const ownerChanged = state.command !== null || state.inFlight;
+  const ownerChanged = state.command !== null || state.inFlight || state.reading;
   state = Object.freeze({ ...EMPTY, owner, ownerChanged });
   return true;
 }
@@ -97,19 +102,41 @@ export function subscribeUpload(listener: () => void): () => void {
   };
 }
 
+export interface FileReadTicket {
+  readonly seq: number;
+  readonly generation: number;
+  /** The session captured BEFORE the bytes are read; the command is bound to it. */
+  readonly owner: UploadOwner | null;
+}
+
 /**
- * A new file (or none yet): clears the previous result, error and owner notice. The command
- * carries the owner captured BEFORE the file was read; if the session changed meanwhile, the
- * bytes are discarded instead of being bound to the new owner.
+ * A new file was chosen: clears the previous command, result, error and owner notice, makes
+ * every earlier read stale and returns the ticket the read must finish with. Null while a
+ * request is pending or the screen is locked (nothing changes then).
  */
-export function chooseCommand(command: FrozenUploadCommand | null): void {
+export function beginFileRead(): FileReadTicket | null {
   resyncAndNotify();
-  if (state.inFlight || state.lock) return;
-  if (command && !sameOwner(command.owner, state.owner)) {
-    set({ command: null, outcome: null, error: null, ownerChanged: true });
-    return;
-  }
-  set({ command, outcome: null, error: null, ownerChanged: false });
+  if (state.inFlight || state.lock) return null;
+  readSeq += 1;
+  set({ command: null, outcome: null, error: null, ownerChanged: false, reading: true });
+  return { seq: readSeq, generation, owner: state.owner };
+}
+
+/**
+ * Ends a read with its command (null for an invalid or unreadable file). A stale read (a newer
+ * file was chosen, or the session changed since the ticket was issued) is a pure no-op: its
+ * bytes are dropped and the current owner's command, error, result and notice stay untouched.
+ * Returns whether the read was still current.
+ */
+export function finishFileRead(
+  ticket: FileReadTicket,
+  command: FrozenUploadCommand | null
+): boolean {
+  resyncAndNotify();
+  if (ticket.seq !== readSeq || ticket.generation !== generation) return false;
+  if (command && !sameOwner(command.owner, state.owner)) return false;
+  set({ command, reading: false });
+  return true;
 }
 
 // A 403 is about the user, not the request: once forbidden, nothing unlocks this owner.
