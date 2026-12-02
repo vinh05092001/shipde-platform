@@ -1158,6 +1158,9 @@ export type DeleteBranchResponse = components['schemas']['DeleteBranchResponse']
 export type AddressNormalizeInput = components['schemas']['AddressNormalizeInput'];
 export type AddressNormalizeResult = components['schemas']['AddressNormalizeResult'];
 export type AddressNormalizeResponse = components['schemas']['AddressNormalizeResponse'];
+export type ServiceabilityInput = components['schemas']['ServiceabilityInput'];
+export type ServiceabilityOption = components['schemas']['ServiceabilityOption'];
+export type ServiceabilityResponse = components['schemas']['ServiceabilityResponse'];
 
 export const BRANCH_CODE_REGEX = /^[A-Za-z0-9_-]{2,64}$/;
 export const VIETNAMESE_PHONE_REGEX = /^(0|\+84)[35789][0-9]{8}$/;

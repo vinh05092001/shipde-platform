@@ -1530,6 +1530,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/shipping-options/serviceability': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Route, service, parcel, COD and restricted-goods eligibility per connected account and service (FEAT-AVL-01)
+     * @description Requires shipment:quote_carrier in the session's shop. Evaluates every connected account the caller may use (at most 20) against each active catalog service of its carrier. Local rules decide account state, missing address levels and rule violations; only a carrier answer can make an option AVAILABLE (BR-AVL-01), and a timeout or outage is UNKNOWN_ERROR, never UNSUPPORTED (BR-AVL-02). Read-only: nothing is persisted. Options are ordered by account creation, then service code; an empty list when no account is in scope.
+     */
+    post: operations['checkServiceability'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/orders': {
     parameters: {
       query?: never;
@@ -1892,6 +1912,89 @@ export interface components {
     };
     AddressNormalizeResponse: {
       data: components['schemas']['AddressNormalizeResult'];
+      meta: components['schemas']['Meta'];
+    };
+    ServiceabilityEndpoint: {
+      /** @description Canonical province code from the address preview. */
+      province_code: string;
+      /** @description Optional; null is rejected. */
+      district_code?: string;
+      /** @description Optional; null is rejected. */
+      ward_code?: string;
+    };
+    ServiceabilityInput: {
+      origin: components['schemas']['ServiceabilityEndpoint'];
+      destination: components['schemas']['ServiceabilityEndpoint'];
+      /** @description Send all three dimensions or none. */
+      parcel: {
+        weight_g: number;
+        length_cm?: number;
+        width_cm?: number;
+        height_cm?: number;
+      };
+      /** @description Integer VND; 0 when no COD. */
+      cod_amount_vnd: number;
+      goods_categories: (
+        | 'GENERAL'
+        | 'DOCUMENT'
+        | 'FOOD'
+        | 'COSMETICS'
+        | 'FRAGILE'
+        | 'LIQUID'
+        | 'BATTERY'
+        | 'FLAMMABLE'
+      )[];
+    };
+    ServiceabilityReason: {
+      /** @enum {string} */
+      code:
+        | 'ACCOUNT_NOT_ACTIVE'
+        | 'ACCOUNT_EXPIRED'
+        | 'ACCOUNT_AUTH_FAILED'
+        | 'ADDRESS_LEVEL_REQUIRED'
+        | 'ROUTE_NOT_SERVED'
+        | 'WEIGHT_LIMIT_EXCEEDED'
+        | 'SIZE_LIMIT_EXCEEDED'
+        | 'COD_LIMIT_EXCEEDED'
+        | 'GOODS_PROHIBITED'
+        | 'GOODS_NOT_ALLOWED_FOR_SERVICE'
+        | 'CARRIER_REJECTED'
+        | 'CARRIER_DEGRADED'
+        | 'PARTNER_CONFIRMATION_REQUIRED'
+        | 'CARRIER_TIMEOUT'
+        | 'CARRIER_UNAVAILABLE'
+        | 'CARRIER_CHECK_UNAVAILABLE';
+      /** @description Missing input such as destination.ward_code; only with ADDRESS_LEVEL_REQUIRED. */
+      field?: string;
+    };
+    ServiceabilityOption: {
+      /** Format: uuid */
+      carrier_account_id: string;
+      /** @enum {string} */
+      carrier_code: 'GHN' | 'GHTK' | 'VIETTEL_POST' | 'JT';
+      environment: string;
+      service_code: string;
+      service_type: string;
+      /** @enum {string} */
+      availability:
+        | 'AVAILABLE'
+        | 'UNSUPPORTED'
+        | 'UNKNOWN_ERROR'
+        | 'ACCOUNT_ACTION_REQUIRED'
+        | 'INPUT_REQUIRED';
+      /** @description Empty only when AVAILABLE. */
+      reasons: components['schemas']['ServiceabilityReason'][];
+      /** @description SHA-256 of the account */
+      input_hash: string;
+    };
+    ServiceabilityResult: {
+      /** @description Eligibility rule data version used. */
+      rules_version: string;
+      catalog_revision: string;
+      options: components['schemas']['ServiceabilityOption'][];
+    };
+    ServiceabilityResponse: {
+      data: components['schemas']['ServiceabilityResult'];
       meta: components['schemas']['Meta'];
     };
     UserExportFilters: {
@@ -6389,6 +6492,69 @@ export interface operations {
         };
       };
       /** @description Retryable SERVICE_UNAVAILABLE while the permission catalog is initializing */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+    };
+  };
+  checkServiceability: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ServiceabilityInput'];
+      };
+    };
+    responses: {
+      /** @description One option per account and service */
+      200: {
+        headers: {
+          'Cache-Control'?: 'private, no-store';
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ServiceabilityResponse'];
+        };
+      };
+      /** @description VALIDATION_ERROR. Malformed or non-JSON bodies give field body/INVALID_JSON before authentication; otherwise fields carry REQUIRED, INVALID_TYPE, INVALID_FORMAT, OUT_OF_RANGE or UNKNOWN_FIELD (one entry per object, no names). Submitted values are never echoed. */
+      400: {
+        headers: {
+          'Cache-Control'?: 'private, no-store';
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      401: components['responses']['SessionInvalid'];
+      /** @description FORBIDDEN when the user lacks shipment:quote_carrier or is a platform administrator */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      /** @description PAYLOAD_TOO_LARGE when the body exceeds 16 KiB */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      /** @description Retryable SERVICE_UNAVAILABLE while the permission catalog initializes or data cannot be read */
       503: {
         headers: {
           [name: string]: unknown;
