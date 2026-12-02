@@ -63,7 +63,9 @@ test('FEAT-TRK-03 tracking status resolution over HTTP', async (t) => {
   // and 1900, before any real version. (carrier_code, effective_from) is unique, so a concurrent
   // run that picked the same slot fails to insert and retries elsewhere.
   let start = 0;
-  const tag = randomUUID().slice(0, 8);
+  // A full UUID (32 hex digits) owns this run's version labels and cleanup, so concurrent runs
+  // never collide on a label nor delete each other's rows. TEST-<32>-<n> fits VARCHAR(40).
+  const tag = randomUUID().replaceAll('-', '');
   const merchants = [randomUUID(), randomUUID()];
   const versionIds: string[] = [];
   t.after(async () => {
@@ -158,6 +160,7 @@ test('FEAT-TRK-03 tracking status resolution over HTTP', async (t) => {
     assert.equal(res.body.meta.correlation_id, res.headers['x-correlation-id']);
     assert.equal(res.body.data, undefined);
     assert.equal(res.headers['cache-control'], 'private, no-store');
+    assert.equal(res.headers.etag, undefined);
   };
   const owner = await member(merchants[0]);
   const vtp = (raw_status: string, at: number) => ({
@@ -259,7 +262,7 @@ test('FEAT-TRK-03 tracking status resolution over HTTP', async (t) => {
         ['x', 'UNKNOWN'],
         ['y', 'DRAFT'],
         ['z', ''],
-        ['   ', 'DELIVERED'],
+        ['\t\u3000 ', 'DELIVERED'],
       ]) {
         await assert.rejects(
           db.trackingStatusMapping.create({
@@ -268,7 +271,9 @@ test('FEAT-TRK-03 tracking status resolution over HTTP', async (t) => {
         );
       }
       await assert.rejects(
-        db.trackingStatusMappingVersion.create({ data: version(4, start + 63 * day, [], ' ') })
+        db.trackingStatusMappingVersion.create({
+          data: version(4, start + 63 * day, [], '\t\u00a0'),
+        })
       );
       assert.equal(
         await db.trackingStatusMapping.count({ where: { versionId: { in: versionIds } } }),

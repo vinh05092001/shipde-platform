@@ -17,6 +17,18 @@ export interface RevokeAllDto {
 const ABSOLUTE_LIFETIME_DAYS = 90;
 const INACTIVITY_DAYS = 30;
 
+/**
+ * Absolute or inactivity expiry, the same rule validateSession applies, for callers that read a
+ * session row themselves (e.g. a non-locking in-transaction recheck).
+ */
+export function isSessionExpired(
+  session: { expires_at: Date; last_active_at: Date },
+  now: Date
+): boolean {
+  const inactivityThreshold = new Date(now.getTime() - INACTIVITY_DAYS * 24 * 60 * 60 * 1000);
+  return session.expires_at <= now || session.last_active_at <= inactivityThreshold;
+}
+
 @Injectable()
 export class SessionService implements OnApplicationBootstrap {
   constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {

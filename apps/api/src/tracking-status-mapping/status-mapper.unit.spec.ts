@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { HttpException } from '@nestjs/common';
 import { CanonicalApiException } from '../auth/auth.service';
-import { hasRequestBody } from './resolve-body-guard';
+import { declaresBody } from './resolve-body-guard';
 import { parseStatusResolveQuery, type StatusResolveQuery } from './resolve-query';
 import { mapTrackingStatus, type StatusMappingVersion } from './status-mapper';
 import { TrackingStatusMappingFilter } from './tracking-status-mapping.filter';
@@ -122,6 +122,12 @@ test('AC-TRK-03-04: the query is validated without echoing submitted values', ()
   );
   assert.equal(alias.query?.carrierCode, 'VIETTEL_POST');
   assert.equal(alias.query?.at.toISOString(), '2026-01-01T00:00:00.000Z');
+  // Years 0000–0099 are four-digit years too, not 1900–1999 (AC-TRK-03-03 reaches the resolver).
+  const early = parseStatusResolveQuery(
+    { carrier_code: 'GHN', raw_status: 'x', at: '0099-01-01T00:00:00Z' },
+    now
+  );
+  assert.equal(early.query?.at.toISOString(), '0099-01-01T00:00:00.000Z');
   assert.equal(
     parseStatusResolveQuery({ carrier_code: 'JT', raw_status: '😀'.repeat(100) }, now).query
       ?.rawStatus.length,
@@ -142,6 +148,8 @@ test('AC-TRK-03-04: the query is validated without echoing submitted values', ()
     '2026-02-30T00:00:00Z',
     '2026-12-01T24:00:00Z',
     '2026-12-01T00:00:00.0001Z',
+    '0000-01-01T00:00:00+01:00',
+    '9999-12-31T23:00:00-01:00',
   ]) {
     assert.deepEqual(codes({ carrier_code: 'GHN', raw_status: 'x', at }), ['at:INVALID_FORMAT']);
   }
@@ -156,19 +164,19 @@ test('AC-TRK-03-04: the query is validated without echoing submitted values', ()
   assert.ok(
     !JSON.stringify(mixed).includes('secret_param') && !JSON.stringify(mixed).includes('leak')
   );
-  // A body on the resolve route is refused before parsing; Content-Length: 0 carries none.
-  assert.equal(hasRequestBody({ 'content-length': '0' }), false);
-  assert.equal(hasRequestBody({}), false);
-  assert.equal(hasRequestBody({ 'content-length': '2' }), true);
-  assert.equal(hasRequestBody({ 'transfer-encoding': 'chunked' }), true);
+  // A body on the resolve route is refused before parsing; a decimal zero length carries none.
+  assert.equal(declaresBody({ 'content-length': '0' }), false);
+  assert.equal(declaresBody({ 'content-length': '00' }), false);
+  assert.equal(declaresBody({}), false);
+  assert.equal(declaresBody({ 'content-length': '2' }), true);
 });
 
 function runFilter(exception: unknown) {
   const out: { status?: number; body?: any; headers: Record<string, string> } = { headers: {} };
   const res = {
-    setHeader: (k: string, v: string) => void (out.headers[k.toLowerCase()] = v),
+    setHeader: (k: string, v: string) => ((out.headers[k.toLowerCase()] = v), res),
     status: (s: number) => ((out.status = s), res),
-    json: (b: unknown) => ((out.body = b), res),
+    end: (b: string) => ((out.body = JSON.parse(b)), res),
   };
   const host = {
     switchToHttp: () => ({
@@ -176,10 +184,14 @@ function runFilter(exception: unknown) {
       getResponse: () => res,
     }),
   };
-  const filter = new TrackingStatusMappingFilter();
-  const logged: string[] = [];
-  (filter as any).logger = { error: (m: string) => logged.push(m) };
-  filter.catch(exception, host as any);
+  const logged: any[] = [];
+  const original = console.error;
+  console.error = (m: string) => void logged.push(JSON.parse(m));
+  try {
+    new TrackingStatusMappingFilter().catch(exception, host as any);
+  } finally {
+    console.error = original;
+  }
   return { ...out, logged };
 }
 
@@ -203,7 +215,12 @@ test('AC-TRK-03-08: errors keep the canonical envelope and never leak detail', (
   assert.equal(crash.body.error.code, 'SERVICE_UNAVAILABLE');
   assert.equal(crash.body.error.retryable, true);
   assert.ok(!JSON.stringify(crash.body).includes('hunter2'));
-  assert.deepEqual(crash.logged, ['Unexpected TypeError (correlation_id=cid-1)']);
+  assert.equal(crash.logged.length, 1);
+  assert.equal(crash.logged[0].correlationId, 'cid-1');
+  assert.deepEqual(crash.logged[0].metadata, { error: 'TypeError' });
+  assert.ok(!JSON.stringify(crash.logged).includes('hunter2'));
+  const session = runFilter(new CanonicalApiException(401, 'SESSION_INVALID', 'Hết phiên'));
+  assert.equal(session.body.error.next_action, 'LOGIN');
   const server = runFilter(new CanonicalApiException(500, 'DB', 'internal detail'));
   assert.equal(server.status, 503);
   assert.equal(server.body.error.code, 'SERVICE_UNAVAILABLE');

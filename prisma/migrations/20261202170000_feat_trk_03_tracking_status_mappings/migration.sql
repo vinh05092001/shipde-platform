@@ -39,11 +39,14 @@ CREATE UNIQUE INDEX "tracking_status_mappings_version_id_raw_status_key" ON "tra
 -- AddForeignKey
 ALTER TABLE "tracking_status_mappings" ADD CONSTRAINT "tracking_status_mappings_version_id_fkey" FOREIGN KEY ("version_id") REFERENCES "tracking_status_mapping_versions"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
+-- "Blank" means made only of the characters JavaScript String.prototype.trim() strips (the
+-- resolver's rule): ASCII whitespace and line terminators, NBSP, Unicode space separators, BOM.
+-- One-argument btrim would strip ordinary spaces only, so a tab-only value would pass.
 -- Provenance is required: a version without a label, source or evidence is never stored.
-ALTER TABLE "tracking_status_mapping_versions" ADD CONSTRAINT "tracking_status_mapping_versions_text_check" CHECK (length(btrim("version")) > 0 AND length(btrim("source")) > 0 AND length(btrim("evidence_ref")) > 0);
+ALTER TABLE "tracking_status_mapping_versions" ADD CONSTRAINT "tracking_status_mapping_versions_text_check" CHECK ("version" !~ '^[\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]*$' AND "source" !~ '^[\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]*$' AND "evidence_ref" !~ '^[\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]*$');
 
 -- A raw key is matched exactly as the carrier sends it, so a stored key is never blank (D4).
-ALTER TABLE "tracking_status_mappings" ADD CONSTRAINT "tracking_status_mappings_raw_status_check" CHECK (length(btrim("raw_status")) > 0);
+ALTER TABLE "tracking_status_mappings" ADD CONSTRAINT "tracking_status_mappings_raw_status_check" CHECK ("raw_status" !~ '^[\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]*$');
 
 -- Operational canonical taxonomy of FEAT-CAR-01 (CAR-GAP-05). DRAFT and command states are never
 -- a carrier observation, and there is no catch-all: an unknown raw status has no row (D2).

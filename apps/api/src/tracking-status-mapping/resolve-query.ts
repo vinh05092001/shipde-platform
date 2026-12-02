@@ -21,12 +21,21 @@ const NOT_TEXT = /[\u0000-\u001f\u007f-\u009f\ud800-\udfff]/u;
 const INSTANT =
   /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,3})?(?:Z|[+-](\d{2}):(\d{2}))$/;
 
-/** Rejects impossible calendar values (2026-02-30, 24:00) instead of letting Date roll them over. */
+/** Earliest and latest instants whose UTC form is still a four-digit year (0000–9999). */
+const MIN_INSTANT = Date.parse('0000-01-01T00:00:00.000Z');
+const MAX_INSTANT = Date.parse('9999-12-31T23:59:59.999Z');
+
+/**
+ * Rejects impossible calendar values (2026-02-30, 24:00) instead of letting Date roll them over.
+ * The round trip sets the year with setUTCFullYear, because Date.UTC reads years 0–99 as 1900–1999.
+ */
 function validInstant(value: string): boolean {
   const m = INSTANT.exec(value);
   if (!m) return false;
   const [y, mo, d, h, mi, s, oh, om] = m.slice(1).map(Number);
-  const t = new Date(Date.UTC(y, mo - 1, d, h, mi, s));
+  const t = new Date(0);
+  t.setUTCFullYear(y, mo - 1, d);
+  t.setUTCHours(h, mi, s, 0);
   const sameFields =
     t.getUTCFullYear() === y &&
     t.getUTCMonth() === mo - 1 &&
@@ -35,7 +44,10 @@ function validInstant(value: string): boolean {
     t.getUTCMinutes() === mi &&
     t.getUTCSeconds() === s;
   // A "Z" zone leaves the offset groups undefined (NaN), which is a valid zero offset.
-  return sameFields && !(oh > 23) && !(om > 59);
+  if (!sameFields || oh > 23 || om > 59) return false;
+  // The offset may carry the instant out of 0000–9999 UTC (0000-01-01T00:00:00+01:00).
+  const instant = Date.parse(value);
+  return Number.isFinite(instant) && instant >= MIN_INSTANT && instant <= MAX_INSTANT;
 }
 
 /** Canonical carrier code or a documented boundary alias (CAR-GAP-04), own keys only. */

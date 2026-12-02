@@ -1,34 +1,74 @@
-import { ArgumentsHost, Catch, ExceptionFilter, HttpException, Logger } from '@nestjs/common';
+import { ArgumentsHost, Catch, ExceptionFilter, HttpException } from '@nestjs/common';
 import type { Request, Response } from 'express';
-import { CORRELATION_ID_HEADER, normalizeCorrelationId } from '@shipde/config';
+import { CORRELATION_ID_HEADER, formatStructuredLog, normalizeCorrelationId } from '@shipde/config';
+
+interface CanonicalFieldItem {
+  field: string;
+  code: string;
+  message: string;
+}
 
 interface CanonicalError {
   code: string;
   message: string;
   retryable: boolean;
   next_action?: string;
-  fields?: unknown[];
+  fields?: CanonicalFieldItem[];
+}
+
+const NEXT_ACTION = /^[A-Z][A-Z0-9_]{0,63}$/;
+
+/** A field error is kept only with string field, code and message, rebuilt from those three. */
+function fieldItem(value: unknown): CanonicalFieldItem | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const { field, code, message } = value as Record<string, unknown>;
+  if (typeof field !== 'string' || typeof code !== 'string' || typeof message !== 'string') {
+    return null;
+  }
+  return { field, code, message };
 }
 
 /**
  * Passes an error through only when it is already canonical: string code and message, boolean
- * retryable, and a string or absent next_action. Fields are kept only as an array.
+ * retryable, a well-formed or absent next_action and well-formed or absent fields. The result is
+ * rebuilt from those members, so nothing else on the exception reaches the client.
  */
 export function canonicalError(payload: unknown): CanonicalError | null {
   if (!payload || typeof payload !== 'object' || !('error' in payload)) return null;
   const error = (payload as { error: unknown }).error;
-  if (!error || typeof error !== 'object') return null;
+  if (!error || typeof error !== 'object' || Array.isArray(error)) return null;
   const e = error as Record<string, unknown>;
   if (typeof e.code !== 'string' || typeof e.message !== 'string') return null;
   if (typeof e.retryable !== 'boolean') return null;
-  if (e.next_action !== undefined && typeof e.next_action !== 'string') return null;
+  const action = e.next_action;
+  if (action !== undefined && (typeof action !== 'string' || !NEXT_ACTION.test(action))) {
+    return null;
+  }
+  let fields: CanonicalFieldItem[] | undefined;
+  if (e.fields !== undefined) {
+    if (!Array.isArray(e.fields)) return null;
+    fields = [];
+    for (const item of e.fields) {
+      const rebuilt = fieldItem(item);
+      if (!rebuilt) return null;
+      fields.push(rebuilt);
+    }
+  }
   return {
     code: e.code,
     message: e.message,
     retryable: e.retryable,
-    ...(e.next_action !== undefined && { next_action: e.next_action as string }),
-    ...(Array.isArray(e.fields) && { fields: e.fields }),
+    ...(action !== undefined && { next_action: action as string }),
+    ...(fields !== undefined && { fields }),
   };
+}
+
+/** Written with end(), never json(): Express send() would add an ETag and allow a 304 (D6). */
+function send(res: Response, status: number, body: unknown): void {
+  res
+    .status(status)
+    .setHeader('Content-Type', 'application/json; charset=utf-8')
+    .end(JSON.stringify(body));
 }
 
 /**
@@ -38,8 +78,6 @@ export function canonicalError(payload: unknown): CanonicalError | null {
  */
 @Catch()
 export class TrackingStatusMappingFilter implements ExceptionFilter {
-  private readonly logger = new Logger('TrackingStatusMappingFilter');
-
   catch(exception: unknown, host: ArgumentsHost) {
     const ctx = host.switchToHttp();
     const req = ctx.getRequest<Request & { correlationId?: string }>();
@@ -54,19 +92,31 @@ export class TrackingStatusMappingFilter implements ExceptionFilter {
     const status = exception instanceof HttpException ? exception.getStatus() : 500;
     if (status >= 400 && status < 500) {
       const canonical = canonicalError((exception as HttpException).getResponse());
-      const error = canonical ?? {
+      let error: CanonicalError = canonical ?? {
         code: 'HTTP_ERROR',
         message: 'Yêu cầu không được xử lý',
         retryable: false,
       };
-      return res.status(status).json({ error, meta });
+      // A session recheck that omits next_action still tells the client to sign in again.
+      if (status === 401 && error.code === 'SESSION_INVALID' && !error.next_action) {
+        error = { ...error, next_action: 'LOGIN' };
+      }
+      return send(res, status, { error, meta });
     }
     const kind =
       exception !== null && typeof exception === 'object'
         ? exception.constructor?.name || 'Object'
         : typeof exception;
-    this.logger.error(`Unexpected ${kind} (correlation_id=${correlationId})`);
-    return res.status(503).json({
+    console.error(
+      formatStructuredLog({
+        level: 'error',
+        service: 'api',
+        message: 'tracking status mapping request failed',
+        correlationId,
+        metadata: { error: kind },
+      })
+    );
+    return send(res, 503, {
       error: {
         code: 'SERVICE_UNAVAILABLE',
         message: 'Không thể tra cứu trạng thái vận chuyển lúc này',
