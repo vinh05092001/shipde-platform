@@ -49,16 +49,19 @@ export class CredentialLifecycleService {
     return this.run(actor, input.account, correlation, async (tx, caller, account) => {
       const key_hash = keyHash(input.key);
       // HMAC under the vault key: the receipt binds the token without retaining it (D5).
-      const fingerprint = this.vault.fingerprint(
-        caller.merchant_id,
-        JSON.stringify(['rotate', account.id, input.token])
-      );
+      // Computed only when needed, so a state conflict never depends on the vault (D1).
+      const fingerprint = () =>
+        this.vault.fingerprint(
+          caller.merchant_id,
+          JSON.stringify(['rotate', account.id, input.token])
+        );
       const prior = await tx.carrierCredentialVersion.findUnique({
         where: { merchant_id_key_hash: { merchant_id: caller.merchant_id, key_hash } },
         select: { account_id: true, version: true, fingerprint: true },
       });
+      // Replay comes before eligibility: an accepted rotation replays even after a later revoke.
       if (prior) {
-        if (prior.fingerprint !== fingerprint)
+        if (prior.fingerprint !== fingerprint())
           conflict(
             'IDEMPOTENCY_CONFLICT',
             'Idempotency-Key đã được dùng cho yêu cầu khác',
@@ -94,7 +97,7 @@ export class CredentialLifecycleService {
           version,
           ciphertext,
           key_hash,
-          fingerprint,
+          fingerprint: fingerprint(),
         },
         select: { id: true },
       });
