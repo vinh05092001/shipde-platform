@@ -1590,3 +1590,40 @@ model CarrierCapabilityEvidence {
   @@unique([merchant_id, account_id, environment, capability])
   @@map("carrier_capability_evidence")
 }
+
+// FEAT-ADR-02: canonical administrative code -> carrier identifier, versioned per carrier.
+// Platform reference data (no merchant_id); a version is immutable once imported.
+enum CarrierAddressLevelEnum {
+  PROVINCE
+  DISTRICT
+  WARD
+}
+
+model CarrierAddressMappingVersion {
+  id            String                  @id @default(uuid()) @db.Uuid
+  carrierCode   CarrierCodeEnum         @map("carrier_code")
+  version       String                  @db.VarChar(40)
+  effectiveFrom DateTime                @map("effective_from") @db.Timestamptz(6)
+  effectiveTo   DateTime?               @map("effective_to") @db.Timestamptz(6)
+  source        String                  @db.VarChar(200)
+  evidenceRef   String                  @map("evidence_ref") @db.VarChar(200)
+  createdAt     DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  entries       CarrierAddressMapping[]
+
+  @@unique([carrierCode, version])
+  @@unique([carrierCode, effectiveFrom])
+  @@map("carrier_address_mapping_versions")
+}
+
+model CarrierAddressMapping {
+  id                String                       @id @default(uuid()) @db.Uuid
+  versionId         String                       @map("version_id") @db.Uuid
+  level             CarrierAddressLevelEnum
+  canonicalCode     String                       @map("canonical_code") @db.VarChar(20)
+  carrierIdentifier String                       @map("carrier_identifier") @db.VarChar(64)
+  createdAt         DateTime                     @default(now()) @map("created_at") @db.Timestamptz(6)
+  version           CarrierAddressMappingVersion @relation(fields: [versionId], references: [id], onDelete: Restrict)
+
+  @@unique([versionId, level, canonicalCode])
+  @@map("carrier_address_mappings")
+}
