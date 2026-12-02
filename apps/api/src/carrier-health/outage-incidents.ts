@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { OutboxStatusEnum, type Prisma } from '@prisma/client';
+import { OutboxStatusEnum, Prisma } from '@prisma/client';
 import {
   NOTIFICATION_EVENT,
   NotificationEventType,
@@ -9,8 +9,8 @@ import {
   type NotificationOutboxEnvelope,
 } from '@shipde/contracts';
 import type { PrismaService } from '../prisma/prisma.service';
-import { accountStatuses } from './call-stats';
-import { HEALTH_POLICY, type HealthStatus } from './health-policy';
+import { callStats } from './call-stats';
+import { HEALTH_POLICY, NO_CALLS, evaluate, type HealthStatus } from './health-policy';
 
 const EVENT = NotificationEventType.EVT_COM_09_04;
 /** Bounds one sweep; accounts beyond it are reached on a later tick (random order, D9). */
@@ -18,10 +18,19 @@ export const SWEEP_ACCOUNT_LIMIT = 500;
 /** Only proof of answering calls ends an outage; STALE and UNKNOWN keep it open (D9). */
 const RECOVERED = new Set<HealthStatus | undefined>(['HEALTHY', 'DEGRADED']);
 
-/** One outage per DOWN period: open on DOWN without an incident, resolve on proven recovery. */
-export function outageAction(status: HealthStatus | undefined, open: boolean) {
-  if (!open) return status === 'DOWN' ? 'OPEN' : null;
-  return RECOVERED.has(status) ? 'RESOLVE' : null;
+/**
+ * One outage per DOWN period: open on DOWN without an incident; resolve on proven recovery, which
+ * needs a call answered after the incident opened. A success from before the outage proves
+ * nothing once the failures age out of the window (D8).
+ */
+export function outageAction(
+  status: HealthStatus | undefined,
+  openedAt: Date | null,
+  lastSuccessAt: Date | null
+) {
+  if (!openedAt) return status === 'DOWN' ? 'OPEN' : null;
+  const answered = lastSuccessAt !== null && lastSuccessAt > openedAt;
+  return answered && RECOVERED.has(status) ? 'RESOLVE' : null;
 }
 
 type Pair = { merchant_id: string; account_id: string };
@@ -30,16 +39,26 @@ type Tx = Prisma.TransactionClient;
 /**
  * Opens one incident when an account turns DOWN and resolves it when the account answers again,
  * each with its EVT-COM-09-04 outbox row in the same transaction (AC-07). Candidates are accounts
- * with a call in the window plus accounts with an open incident; each tenant is reconciled alone.
+ * with a call in the window (never a future one, as in the health read) plus accounts with an open
+ * incident, both limited to accounts with an environment (legacy ones are out of scope); each
+ * tenant is reconciled alone. `merchants` narrows a run to given tenants (tests); the timer passes
+ * none.
  */
-export async function sweepOutages(db: PrismaService, limit = SWEEP_ACCOUNT_LIMIT) {
+export async function sweepOutages(
+  db: PrismaService,
+  { limit = SWEEP_ACCOUNT_LIMIT, merchants }: { limit?: number; merchants?: string[] } = {}
+) {
+  const only = merchants ? Prisma.sql`AND c.merchant_id = ANY(${merchants}::uuid[])` : Prisma.empty;
   const pairs = await db.$queryRaw<Pair[]>`
-    SELECT merchant_id::text AS merchant_id, account_id::text AS account_id FROM (
+    SELECT c.merchant_id::text AS merchant_id, c.account_id::text AS account_id FROM (
       SELECT merchant_id, account_id FROM carrier_call_events
       WHERE occurred_at > now() - make_interval(mins => ${HEALTH_POLICY.windowMinutes}::int)
+        AND occurred_at <= now()
       UNION
       SELECT merchant_id, account_id FROM carrier_outage_incidents WHERE resolved_at IS NULL
-    ) candidates
+    ) c
+    JOIN carrier_accounts a ON a.id = c.account_id AND a.merchant_id = c.merchant_id
+    WHERE a.environment IS NOT NULL ${only}
     ORDER BY random()
     LIMIT ${limit}`;
   const byMerchant = new Map<string, string[]>();
@@ -67,19 +86,21 @@ export function reconcileOutages(db: PrismaService, merchant: string, ids: strin
       // later holder never acts on an older verdict than the one before it.
       await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtextextended(${'car07:' + merchant}, 0))`;
       const [{ at }] = await tx.$queryRaw<{ at: Date }[]>`SELECT clock_timestamp() AS at`;
-      const statuses = await accountStatuses(tx, merchant, ids, at);
+      const stats = await callStats(tx, merchant, ids, at);
       const open = await tx.carrierOutageIncident.findMany({
         where: { merchant_id: merchant, account_id: { in: ids }, resolved_at: null },
-        select: { id: true, account_id: true },
+        select: { id: true, account_id: true, opened_at: true },
       });
-      const openBy = new Map(open.map((o) => [o.account_id, o.id]));
+      const openBy = new Map(open.map((o) => [o.account_id, o]));
       const result = { opened: 0, resolved: 0 };
       for (const account of ids) {
+        const s = stats.get(account) ?? NO_CALLS;
         const incident = openBy.get(account);
-        const action = outageAction(statuses.get(account), incident !== undefined);
+        const status = evaluate(s, at).status;
+        const action = outageAction(status, incident?.opened_at ?? null, s.last_success_at);
         if (action === 'OPEN') result.opened += await openIncident(tx, merchant, account, at);
         if (action === 'RESOLVE' && incident) {
-          result.resolved += await resolveIncident(tx, merchant, account, incident, at);
+          result.resolved += await resolveIncident(tx, merchant, account, incident.id, at);
         }
       }
       return result;
@@ -101,6 +122,17 @@ async function openIncident(tx: Tx, merchant: string, account: string, at: Date)
 }
 
 async function resolveIncident(tx: Tx, merchant: string, account: string, id: string, at: Date) {
+  // The worker handles rows independently, so a resolution processed before a retried opening
+  // would leave the late opening ACTIVE for a closed incident. Resolve only once the opening row
+  // is no longer waiting for dispatch (published, failed for good or cleaned up); until then the
+  // incident stays open and a later tick resolves it.
+  const waiting = await tx.outboxEvent.count({
+    where: {
+      idempotency_key: openingKey(merchant, id),
+      status: { in: [OutboxStatusEnum.PENDING, OutboxStatusEnum.PROCESSING] },
+    },
+  });
+  if (waiting) return 0;
   const claimed = await tx.carrierOutageIncident.updateMany({
     where: { id, merchant_id: merchant, resolved_at: null },
     data: { resolved_at: at },
@@ -145,11 +177,7 @@ async function emit(
         targetGroupKey: incident,
         resolutionId: incident,
       })
-    : buildNotificationOutboxKey({
-        merchantId: merchant,
-        eventType: EVENT,
-        sourceFingerprint: check.sourceFingerprint,
-      });
+    : openingKey(merchant, check.sourceFingerprint);
   await tx.outboxEvent.create({
     data: {
       event_type: NOTIFICATION_EVENT,
@@ -158,5 +186,14 @@ async function emit(
       idempotency_key,
       status: OutboxStatusEnum.PENDING,
     },
+  });
+}
+
+/** The opening row key; the EVT-COM-09-04 source fingerprint is the incident id. */
+function openingKey(merchant: string, incident: string) {
+  return buildNotificationOutboxKey({
+    merchantId: merchant,
+    eventType: EVENT,
+    sourceFingerprint: incident,
   });
 }

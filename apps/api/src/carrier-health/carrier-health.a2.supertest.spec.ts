@@ -157,8 +157,13 @@ test('AC-CAR-07-07 one EVT-COM-09-04 incident per outage, a new id after recover
   const s = await shop();
   const acct = await account(s.id);
   await calls(s.id, acct, 5, { outcome: 'OUTCOME_UNKNOWN', occurred_at: ago(1) });
-  // The scheduled sweep and a direct reconcile may both see the outage; only one may announce it.
-  await outages.sweepOutages(db);
+  // The sweep (scoped to this suite's tenant) finds the outage; a direct reconcile racing it must
+  // not announce it again.
+  assert.deepEqual(await outages.sweepOutages(db, { merchants: [s.id] }), {
+    opened: 1,
+    resolved: 0,
+    failed: 0,
+  });
   await outages.reconcileOutages(db, s.id, [acct]);
   await outages.reconcileOutages(db, s.id, [acct]);
   let events = await incidentEvents(s.id);
@@ -168,7 +173,14 @@ test('AC-CAR-07-07 one EVT-COM-09-04 incident per outage, a new id after recover
   );
   const first = events[0].payload.incident_id;
 
-  await calls(s.id, acct, 20, { occurred_at: ago(0.5) });
+  // The worker has delivered the opening notice; only then may its resolution follow (D8).
+  await db.outboxEvent.updateMany({
+    where: { idempotency_key: { startsWith: `com09:outbox:${s.id}:EVT-COM-09-04:notify:` } },
+    data: { status: 'PUBLISHED', published_at: new Date() },
+  });
+  // Recovery needs calls answered after the incident opened (database clock, as the sweep uses).
+  const { opened_at } = await db.carrierOutageIncident.findUniqueOrThrow({ where: { id: first } });
+  await calls(s.id, acct, 20, { occurred_at: new Date(opened_at.getTime() + 1) });
   assert.deepEqual(await outages.reconcileOutages(db, s.id, [acct]), { opened: 0, resolved: 1 });
   await calls(s.id, acct, 40, { outcome: 'TEMPORARILY_UNAVAILABLE', occurred_at: ago(0.2) });
   assert.deepEqual(await outages.reconcileOutages(db, s.id, [acct]), { opened: 1, resolved: 0 });
@@ -199,7 +211,7 @@ test('AC-CAR-07-08 retention deletes events past the lookback in bounded batches
   const s = await shop();
   const acct = await account(s.id);
   const lookbackMinutes = HEALTH_POLICY.lookbackHours * 60;
-  // Ten days older than the lookback, so these are the oldest rows of the shared test database.
+  // Every purge below is scoped to this suite's tenant, so other suites' rows are never touched.
   const expired = {
     outcome: 'OUTCOME_UNKNOWN',
     occurred_at: ago(lookbackMinutes + 14400),
@@ -213,9 +225,10 @@ test('AC-CAR-07-08 retention deletes events past the lookback in bounded batches
   const before = (await get(s.owner, '/carrier-health')).data;
   const old = { merchant_id: s.id, occurred_at: { lte: ago(lookbackMinutes) } };
 
-  assert.equal(await retention.purgeExpiredCallEvents(db, 2, 1), 2);
+  const only = { batch: 2, merchants: [s.id] };
+  assert.equal(await retention.purgeExpiredCallEvents(db, { ...only, maxBatches: 1 }), 2);
   assert.equal(await db.carrierCallEvent.count({ where: old }), 1);
-  await retention.purgeExpiredCallEvents(db, 2, 1000);
+  assert.equal(await retention.purgeExpiredCallEvents(db, { ...only, maxBatches: 1000 }), 1);
   assert.equal(await db.carrierCallEvent.count({ where: old }), 0);
   assert.equal(await db.carrierCallEvent.count({ where: { merchant_id: s.id } }), 3);
 

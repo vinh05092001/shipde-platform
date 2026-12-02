@@ -66,13 +66,14 @@ test('AC-CAR-07-04 recorder rejects malformed events without echoing values', ()
 
 test('AC-CAR-07-07 one incident per DOWN period; only answering calls end it', () => {
   const cases: [string, Parameters<typeof outageAction>, string | null][] = [
-    ['turns DOWN', ['DOWN', false], 'OPEN'],
-    ['stays DOWN', ['DOWN', true], null],
-    ['recovers', ['HEALTHY', true], 'RESOLVE'],
-    ['recovers slowly', ['DEGRADED', true], 'RESOLVE'],
-    ['falls silent', ['STALE', true], null],
-    ['no evidence', ['UNKNOWN', true], null],
-    ['healthy without outage', ['HEALTHY', false], null],
+    ['turns DOWN', ['DOWN', null, ago(1)], 'OPEN'],
+    ['stays DOWN', ['DOWN', ago(5), ago(1)], null],
+    ['recovers', ['HEALTHY', ago(5), ago(1)], 'RESOLVE'],
+    ['recovers slowly', ['DEGRADED', ago(5), ago(1)], 'RESOLVE'],
+    ['falls silent', ['STALE', ago(5), ago(1)], null],
+    ['no evidence', ['UNKNOWN', ago(5), null], null],
+    ['healthy only before the outage', ['HEALTHY', ago(5), ago(20)], null],
+    ['healthy without outage', ['HEALTHY', null, ago(1)], null],
   ];
   for (const [name, args, expected] of cases) assert.equal(outageAction(...args), expected, name);
 });
