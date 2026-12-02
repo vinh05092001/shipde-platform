@@ -4,10 +4,12 @@ import type { Order, OrderItem } from '@prisma/client';
 import { CanonicalApiException } from '../auth/auth.service';
 import { manualOrderInput } from './order-input';
 import type { ActorContext } from '../rbac/rbac.dto';
-import { orderInScope, orderScopes, orderWritable } from './order-scope';
+import { orderInScope, orderOrigin, orderScopes, orderWritable } from './order-scope';
 import { orderView } from './order-view';
 
 const W1 = '6f1c2a5e-0b1d-4c55-9a4f-2d7e8b9c0a11';
+const W2 = '0c7e5d4a-3b2c-4d1e-8f9a-1b2c3d4e5f60';
+const W3 = '1d8f6e5b-4c3d-4e2f-9a0b-2c3d4e5f6071';
 const B1 = '9b2d3c4e-1a2b-4c3d-8e9f-0a1b2c3d4e5f';
 
 const valid = () => ({
@@ -108,35 +110,43 @@ describe('FEAT-SRC-01 manual order', () => {
   });
 
   it('AC-SRC-01-05: an empty or partial scope never reaches an order', () => {
-    const empty = { all: false, ids: [], codes: [] };
+    const empty = { all: false, ids: [] };
     const none = { tenantWide: false, branches: empty, warehouses: empty };
-    const w1 = { tenantWide: false, branches: empty, warehouses: { ...empty, codes: ['w1'] } };
-    assert.equal(orderInScope(none, { branch_id: null, warehouse_id: 'w1' }), false);
-    assert.equal(orderInScope(w1, { branch_id: null, warehouse_id: 'w1' }), true);
-    assert.equal(orderInScope(w1, { branch_id: 'b1', warehouse_id: 'w1' }), false);
+    const w1 = { tenantWide: false, branches: empty, warehouses: { all: false, ids: [W1] } };
+    assert.equal(orderInScope(none, { branch_id: null, warehouse_id: W1 }), false);
+    assert.equal(orderInScope(w1, { branch_id: null, warehouse_id: W1 }), true);
+    assert.equal(orderInScope(w1, { branch_id: B1, warehouse_id: W1 }), false);
     assert.equal(orderInScope(w1, { branch_id: null, warehouse_id: null }), false);
+    assert.equal(orderInScope(w1, { branch_id: null, warehouse_id: '' }), false);
     const wide = { tenantWide: true, branches: empty, warehouses: empty };
-    assert.equal(orderInScope(wide, { branch_id: null, warehouse_id: 'w2' }), true);
-    assert.equal(orderWritable(wide, { branch_id: null, warehouse_id: 'w2' }), false);
+    assert.equal(orderInScope(wide, { branch_id: null, warehouse_id: W2 }), true);
+    assert.equal(orderWritable(wide, { branch_id: null, warehouse_id: W2 }), false);
   });
 
-  it('AC-SRC-01-05: a grant by code reaches orders storing the id or the code', async () => {
-    let where: unknown;
+  it('AC-SRC-01-05: scope is decided on resolved rows, by id or by code', async () => {
+    // Warehouse A's code equals warehouse B's id: a grant naming A's id must never reach B.
+    const warehouses = [
+      { id: W1, code: 'WH-HCM' },
+      { id: W2, code: W3 },
+      { id: W3, code: 'WH-HN' },
+    ];
+    const pick = (rows: typeof warehouses) => async () => rows;
     const db = {
-      user: { findFirst: async () => ({ store_scopes: ['HCM-Q3'], warehouse_scopes: ['WH-HCM'] }) },
-      warehouse: {
-        findMany: async (args: { where: unknown }) => (
-          (where = args.where),
-          [{ id: W1, code: 'WH-HCM' }]
-        ),
+      user: {
+        findFirst: async () => ({ store_scopes: ['HCM-Q3'], warehouse_scopes: ['WH-HCM', W2] }),
       },
+      warehouse: { findMany: pick(warehouses) },
       branch: { findMany: async () => [{ id: B1, code: 'HCM-Q3' }] },
     } as unknown as Parameters<typeof orderScopes>[0];
     const actor = { userId: 'u1', merchantId: 'm1' } as ActorContext;
     const scopes = await orderScopes(db, actor, new Set());
-    assert.deepEqual(where, { merchant_id: 'm1', OR: [{ code: { in: ['WH-HCM'] } }] });
+    assert.deepEqual(scopes.warehouses, { all: false, ids: [W1, W2] });
     assert.equal(orderWritable(scopes, { branch_id: B1, warehouse_id: W1 }), true);
-    assert.equal(orderInScope(scopes, { branch_id: 'HCM-Q3', warehouse_id: 'WH-HCM' }), true);
-    assert.equal(orderInScope(scopes, { branch_id: null, warehouse_id: 'WH-OTHER' }), false);
+    assert.equal(orderWritable(scopes, { branch_id: null, warehouse_id: W3 }), false);
+    const stored = (warehouse_id: string) =>
+      orderOrigin(db, 'm1', { branch_id: 'HCM-Q3', warehouse_id });
+    assert.equal(orderInScope(scopes, await stored('WH-HCM')), true);
+    assert.equal(orderInScope(scopes, await stored(W3)), false);
+    assert.equal(orderInScope(scopes, await stored('WH-OTHER')), false);
   });
 });

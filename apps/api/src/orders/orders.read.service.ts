@@ -5,7 +5,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
 import { isUuid } from './order-input';
-import { ORDER_VIEW, orderInScope, orderScopes } from './order-scope';
+import { ORDER_VIEW, orderInScope, orderOrigin, orderScopes } from './order-scope';
 import { PII_UNMASK, orderView } from './order-view';
 
 @Injectable()
@@ -33,8 +33,9 @@ export class OrdersReadService {
             where: { id: id.toLowerCase(), merchant_id },
             include: { items: { where: { merchant_id }, orderBy: { line_no: 'asc' } } },
           }));
-        if (!order || !orderInScope(await orderScopes(tx, actorSnapshot, permSet), order))
-          return null;
+        if (!order) return null;
+        const scopes = await orderScopes(tx, actorSnapshot, permSet);
+        if (!orderInScope(scopes, await orderOrigin(tx, merchant_id, order))) return null;
         return orderView(order, permSet.has(PII_UNMASK));
       },
       { isolationLevel: 'ReadCommitted' }

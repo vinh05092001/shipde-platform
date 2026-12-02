@@ -1,6 +1,5 @@
 import type { Prisma } from '@prisma/client';
 import type { ActorContext } from '../rbac/rbac.dto';
-import { warehouseScopeMatch } from '../warehouses/warehouse-list.policy';
 
 /** Read an order (matrix "V"). Finance roles hold only this one. */
 export const ORDER_VIEW = 'order:view';
@@ -9,54 +8,66 @@ export const ORDER_CREATE = 'order:view_create';
 /** The tenant-wide grant FEAT-COM-01 search already uses. It widens reads only, never writes. */
 const TENANT_WIDE = 'search:tenant_wide';
 
-/**
- * One scope dimension. `ids` holds canonical lowercase UUIDs, compared only with canonical UUID values;
- * `codes` holds every grant entry and matched row code, compared exactly, as `hasWarehouseAccess` does.
- */
-export type ScopeGrant = { all: boolean; ids: string[]; codes: string[] };
+/** One scope dimension: `all`, or the ids of the shop rows the grants resolve to. */
+export type ScopeGrant = { all: boolean; ids: string[] };
 export type OrderScopes = { tenantWide: boolean; branches: ScopeGrant; warehouses: ScopeGrant };
+/** An order's origin as resolved row ids; null when absent, `UNRESOLVED` when no shop row matches. */
+export type OrderOrigin = { branch_id: string | null; warehouse_id: string | null };
 type ScopeReader = Pick<Prisma.TransactionClient, 'user' | 'warehouse' | 'branch'>;
 type Row = { id: string; code: string };
+type Kind = 'warehouse' | 'branch';
 
 const UUID = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/;
-const NONE: ScopeGrant = { all: false, ids: [], codes: [] };
-const ALL: ScopeGrant = { all: true, ids: [], codes: [] };
-
-/** A grant reaches each matched row by its id and by its code; nothing is compared case-insensitively. */
-function grantOf(grants: string[], rows: Row[]): ScopeGrant {
-  const ids = [...grants.filter((g) => UUID.test(g)), ...rows.map((row) => row.id)];
-  const codes = [...grants, ...rows.map((row) => row.code)];
-  return { all: false, ids: [...new Set(ids)], codes: [...new Set(codes)] };
-}
+const NONE: ScopeGrant = { all: false, ids: [] };
+const ALL: ScopeGrant = { all: true, ids: [] };
+const UNRESOLVED = '';
 
 /**
- * FEAT-WH-01 and FEAT-RBAC-02 grants name a warehouse or branch by UUID or by code, and an order may
- * store either form. Rows are matched with the warehouse access policy (`warehouseScopeMatch`).
+ * FEAT-WH-01 and FEAT-RBAC-02 grants name a warehouse or branch by id or by code, and an order may
+ * store either form. Each reference resolves to one shop row: a canonical UUID to the row with that
+ * id, otherwise (or when no such row exists) to the row whose code equals it exactly. Scope is then
+ * decided on row ids only, so a code that looks like another row's id never reaches that row.
  */
-async function grantedWarehouses(db: ScopeReader, merchant_id: string, grants: string[]) {
-  if (grants.includes('*')) return ALL;
-  if (grants.length === 0) return NONE;
-  const rows = await db.warehouse.findMany({
-    where: { merchant_id, OR: warehouseScopeMatch(grants) },
-    select: { id: true, code: true },
-    take: grants.length * 2,
-  });
-  return grantOf(grants, rows);
+async function resolveRows(db: ScopeReader, kind: Kind, merchant_id: string, refs: string[]) {
+  const ids = refs.filter((ref) => UUID.test(ref));
+  const where = {
+    merchant_id,
+    OR: [...(ids.length ? [{ id: { in: ids } }] : []), { code: { in: refs } }],
+  };
+  const select = { id: true, code: true };
+  const take = refs.length * 2;
+  const rows: Row[] =
+    kind === 'warehouse'
+      ? await db.warehouse.findMany({ where, select, take })
+      : await db.branch.findMany({ where, select, take });
+  return (ref: string) =>
+    ((UUID.test(ref) && rows.find((row) => row.id === ref)) || rows.find((row) => row.code === ref))
+      ?.id;
 }
 
-async function grantedBranches(db: ScopeReader, merchant_id: string, grants: string[]) {
+async function granted(db: ScopeReader, kind: Kind, merchant_id: string, grants: string[]) {
   if (grants.includes('*')) return ALL;
   if (grants.length === 0) return NONE;
-  const ids = grants.filter((g) => UUID.test(g));
-  const rows = await db.branch.findMany({
-    where: {
-      merchant_id,
-      OR: [...(ids.length ? [{ id: { in: ids } }] : []), { code: { in: grants } }],
-    },
-    select: { id: true, code: true },
-    take: grants.length * 2,
-  });
-  return grantOf(grants, rows);
+  const resolve = await resolveRows(db, kind, merchant_id, grants);
+  const ids = grants.map(resolve).filter((id): id is string => id !== undefined);
+  return { all: false, ids: [...new Set(ids)] };
+}
+
+async function resolveRef(db: ScopeReader, kind: Kind, merchant_id: string, ref: string | null) {
+  if (ref === null) return null;
+  return (await resolveRows(db, kind, merchant_id, [ref]))(ref) ?? UNRESOLVED;
+}
+
+/** Resolves the warehouse and branch an order stores (an id or a code) to rows of this shop. */
+export async function orderOrigin(
+  db: ScopeReader,
+  merchant_id: string,
+  row: OrderOrigin
+): Promise<OrderOrigin> {
+  return {
+    branch_id: await resolveRef(db, 'branch', merchant_id, row.branch_id),
+    warehouse_id: await resolveRef(db, 'warehouse', merchant_id, row.warehouse_id),
+  };
 }
 
 /**
@@ -80,33 +91,32 @@ export async function orderScopes(
     return { tenantWide: true, branches: ALL, warehouses: ALL };
   return {
     tenantWide: permissions.has(TENANT_WIDE),
-    branches: await grantedBranches(db, merchant_id, user.store_scopes),
-    warehouses: await grantedWarehouses(db, merchant_id, user.warehouse_scopes),
+    branches: await granted(db, 'branch', merchant_id, user.store_scopes),
+    warehouses: await granted(db, 'warehouse', merchant_id, user.warehouse_scopes),
   };
 }
 
-function allows(grant: ScopeGrant, value: string | null) {
-  if (value === null || grant.all) return true;
-  return (UUID.test(value) && grant.ids.includes(value)) || grant.codes.includes(value);
+function allows(grant: ScopeGrant, rowId: string | null) {
+  return rowId === null || grant.all || (rowId !== UNRESOLVED && grant.ids.includes(rowId));
 }
 
 /**
  * Read rule, as in search: every dimension present on the order must be granted, and an order with
  * neither a branch nor a warehouse is visible only to tenant-wide readers. Empty scope denies.
+ * `origin` holds resolved row ids (`orderOrigin`), never raw grant or order values.
  */
-export function orderInScope(
-  scopes: OrderScopes,
-  row: { branch_id: string | null; warehouse_id: string | null }
-) {
+export function orderInScope(scopes: OrderScopes, origin: OrderOrigin) {
   if (scopes.tenantWide) return true;
-  if (row.branch_id === null && row.warehouse_id === null) return false;
-  return allows(scopes.branches, row.branch_id) && allows(scopes.warehouses, row.warehouse_id);
+  if (origin.branch_id === null && origin.warehouse_id === null) return false;
+  return (
+    allows(scopes.branches, origin.branch_id) && allows(scopes.warehouses, origin.warehouse_id)
+  );
 }
 
 /** Write rule: only warehouse (and branch) grants count; tenant-wide search never grants a write. */
 export function orderWritable(
   scopes: OrderScopes,
-  row: { branch_id: string | null; warehouse_id: string }
+  origin: { branch_id: string | null; warehouse_id: string }
 ) {
-  return orderInScope({ ...scopes, tenantWide: false }, row);
+  return orderInScope({ ...scopes, tenantWide: false }, origin);
 }

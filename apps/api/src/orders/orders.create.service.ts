@@ -34,14 +34,16 @@ async function checkOrigin(
     select: { id: true },
   });
   if (!warehouse) invalidField('warehouse_id', 'Kho gửi không tồn tại hoặc đã ngừng hoạt động');
+  let branch: { id: string } | null = null;
   if (input.branch_id) {
-    const branch = await tx.branch.findFirst({
+    branch = await tx.branch.findFirst({
       where: { id: input.branch_id, merchant_id, status: 'ACTIVE' },
       select: { id: true },
     });
     if (!branch) invalidField('branch_id', 'Chi nhánh không tồn tại hoặc đã ngừng hoạt động');
   }
-  if (!orderWritable(scopes, input))
+  // Scope is decided on the resolved rows' ids, never by comparing the request value with grant codes.
+  if (!orderWritable(scopes, { branch_id: branch?.id ?? null, warehouse_id: warehouse.id }))
     forbidden('SCOPE_FORBIDDEN', 'Bạn không được tạo đơn cho kho hoặc chi nhánh này');
 }
 
