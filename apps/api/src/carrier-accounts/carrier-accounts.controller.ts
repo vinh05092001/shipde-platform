@@ -8,10 +8,11 @@ import {
   Post,
   Query,
   Req,
+  Res,
   UseFilters,
   UseGuards,
 } from '@nestjs/common';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
 import { normalizeCorrelationId } from '@shipde/config';
 import { CanonicalApiException } from '../auth/auth.service';
 import { PermissionsGuard, RbacSeedGuard, RequirePermissions } from '../rbac/rbac.guard';
@@ -31,7 +32,7 @@ type ShopRequest = Request & {
   sessionId?: string;
 };
 
-/** FEAT-CAR-02 A1: listCarrierAccounts and connectCarrierAccount. */
+/** FEAT-CAR-02: listCarrierAccounts and connectCarrierAccount. */
 @Controller('api/v1/carrier-accounts')
 @UseGuards(RbacSeedGuard, SessionGuard)
 @UseFilters(CarrierAccountsExceptionFilter)
@@ -56,12 +57,18 @@ export class CarrierAccountsController {
   async list(
     @Req() req: ShopRequest,
     @Query('page') page: unknown,
-    @Query('page_size') pageSize: unknown
+    @Query('page_size') pageSize: unknown,
+    @Res() res: Response
   ) {
     const correlation_id = req.correlationId || normalizeCorrelationId();
     const paging = pageInput(page, pageSize);
     const data = await this.accounts.list(await this.actor(req), paging);
-    return { data, meta: { correlation_id, ...paging } };
+    // Written directly so Express adds no ETag: a 304 is never reachable for this private list.
+    res
+      .status(200)
+      .setHeader('Content-Type', 'application/json; charset=utf-8')
+      .setHeader('Cache-Control', 'private, no-store')
+      .end(JSON.stringify({ data, meta: { correlation_id, ...paging } }));
   }
 
   // The connect permission is checked live under the tenant lock so denials are audited.

@@ -38,11 +38,36 @@ const CONNECT_FIELDS = [
   'credential',
 ];
 
-/** D11: older clients that omit the header or the new fields learn every missing name at once. */
-export function connectRequest(body: unknown, key: unknown) {
+/** Canonical codes and the CAR-01 boundary aliases (case-sensitive), as an own-key allowlist. */
+const CARRIERS = new Map([
+  ['GHN', 'GHN'],
+  ['GHTK', 'GHTK'],
+  ['VIETTEL_POST', 'VIETTEL_POST'],
+  ['VTP', 'VIETTEL_POST'],
+  ['JT', 'JT'],
+  ['JT_EXPRESS', 'JT'],
+]);
+/** OI-001/002: no partner evidence yet, so these carriers take no credential (AC-08). */
+const PARTNER_ONLY = new Set(['VIETTEL_POST', 'JT']);
+
+function carrierOf(body: unknown) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return undefined;
+  const raw = (body as Record<string, unknown>).carrier_code;
+  return typeof raw === 'string' ? CARRIERS.get(raw) : undefined;
+}
+
+export type ConnectRequest = { partner: string } | { key: string; intent: ConnectIntent };
+
+/**
+ * A partner-only carrier is answered before any other field, including the credential, is read.
+ * D11: older clients that omit the header or the new fields learn every missing name at once.
+ */
+export function connectRequest(body: unknown, key: unknown): ConnectRequest {
+  const carrier = carrierOf(body);
+  if (carrier && PARTNER_ONLY.has(carrier)) return { partner: carrier };
   const missing = key === undefined ? ['Idempotency-Key'] : [];
   if (body && typeof body === 'object' && !Array.isArray(body))
-    missing.push(...CONNECT_FIELDS.filter((field) => !(field in body)));
+    missing.push(...CONNECT_FIELDS.filter((field) => !Object.hasOwn(body, field)));
   if (missing.length) invalid(missing, 'REQUIRED');
   return { key: idempotencyKey(key), intent: connectInput(body) };
 }
@@ -53,34 +78,45 @@ function idempotencyKey(key: unknown): string {
   return key;
 }
 
+const codePoints = (value: string) => [...value].length;
+
 /**
- * A1 accepts GHN OBSERVE only. D3: GHN shop ID is required. D4: environment and whole-shop or
- * warehouse scope are explicit; there is no production default.
+ * GHN or GHTK with an OBSERVE or ACTION request. D3: GHN needs its documented shop ID; GHTK has no
+ * documented account identifier, so its reference stays null (pending) until verification. D4:
+ * environment and whole-shop or warehouse scope are explicit; there is no production default.
  */
 function connectInput(body: unknown) {
   const b = record(body, CONNECT_FIELDS, 'body');
-  if (b.carrier_code !== 'GHN') invalid('carrier_code');
-  if (b.permission_profile !== 'OBSERVE') invalid('permission_profile');
-  const alias = typeof b.alias === 'string' ? b.alias.trim() : '';
-  if (!alias || alias.length > 128 || /\p{Cc}/u.test(alias)) invalid('alias');
+  const carrier = carrierOf(b);
+  const carrier_code =
+    carrier === 'GHN' || carrier === 'GHTK' ? (carrier as 'GHN' | 'GHTK') : invalid('carrier_code');
+  const profile = b.permission_profile;
+  const permission_profile =
+    profile === 'OBSERVE' || profile === 'ACTION' ? profile : invalid('permission_profile');
+  const alias = typeof b.alias === 'string' ? b.alias.trim().normalize('NFC') : '';
+  if (!alias || codePoints(alias) > 128 || /\p{Cc}/u.test(alias)) invalid('alias');
   if (b.environment !== 'sandbox' && b.environment !== 'production') invalid('environment');
   const ref = b.external_account_ref;
-  if (typeof ref !== 'string' || !/^[1-9][0-9]{0,31}$/.test(ref)) invalid('external_account_ref');
+  if (carrier_code === 'GHTK' ? ref !== null : !isGhnShopId(ref)) invalid('external_account_ref');
   const scope = record(b.scope, ['shop_id', 'warehouse_id'], 'scope');
   const credential = record(b.credential, ['token'], 'credential');
   const token = credential.token;
-  if (typeof token !== 'string' || !token.trim() || token.length > 4096)
+  if (typeof token !== 'string' || !token.trim() || codePoints(token) > 4096)
     invalid('credential.token');
   // Fixed key order keeps the replay fingerprint independent of JSON property order.
   return {
+    carrier_code,
+    permission_profile,
     alias,
     environment: b.environment,
-    external_account_ref: ref,
+    external_account_ref: ref as string | null,
     shop_id: id(scope.shop_id, 'scope.shop_id'),
     warehouse_id: scope.warehouse_id === null ? null : id(scope.warehouse_id, 'scope.warehouse_id'),
     token,
   };
 }
+
+const isGhnShopId = (ref: unknown) => typeof ref === 'string' && /^[1-9][0-9]{0,31}$/.test(ref);
 
 function positive(raw: unknown, fallback: number, max: number, field: string) {
   if (raw === undefined) return fallback;

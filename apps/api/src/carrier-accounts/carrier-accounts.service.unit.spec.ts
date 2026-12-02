@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { Prisma } from '@prisma/client';
 import { test } from 'node:test';
 import { CanonicalApiException } from '../auth/auth.service';
 import type { PrismaService } from '../prisma/prisma.service';
@@ -21,14 +22,30 @@ const owner = {
 };
 
 /** Reads succeed only through the transaction client; the root client refuses them. */
-function harness(vault: CarrierVault, canService: (env: string) => boolean) {
+function harness(
+  vault: CarrierVault,
+  canService: (env: string) => boolean,
+  permissions = new Set(['iam:connect_observe_token'])
+) {
   const calls: string[] = [];
+  const writes: Array<[string, Record<string, unknown>]> = [];
+  const write = (table: string) => async (args: { data: Record<string, unknown> }) => {
+    writes.push([table, args.data]);
+    return { id: randomUUID(), account_id: args.data.account_id };
+  };
   const refuse = () => Promise.reject(new Error('read outside the transaction'));
   const tx = {
     $queryRaw: async () => [],
+    deviceSession: { findFirst: async () => (calls.push('session'), { id: actor.sessionId }) },
     user: { findFirst: async () => (calls.push('grants'), owner) },
-    carrierAccount: { findMany: async () => (calls.push('rows'), []) },
-    carrierTestRequest: { findUnique: async () => null },
+    carrierAccount: {
+      findMany: async () => (calls.push('rows'), []),
+      findFirst: async () => null,
+      create: write('account'),
+    },
+    carrierCredentialVersion: { create: write('version') },
+    carrierTestRequest: { findUnique: async () => null, create: write('request') },
+    auditLog: { create: write('audit') },
   };
   const db = {
     user: { findFirst: refuse },
@@ -42,7 +59,6 @@ function harness(vault: CarrierVault, canService: (env: string) => boolean) {
       return fn(tx);
     },
   };
-  const permissions = new Set(['iam:connect_observe_token']);
   const rbac = {
     getActorPermissions: async (_actor: unknown, client?: unknown) => {
       calls.push(client === tx ? 'permissions' : 'permissions outside the transaction');
@@ -56,7 +72,7 @@ function harness(vault: CarrierVault, canService: (env: string) => boolean) {
     vault,
     new VerificationQueue(canService)
   );
-  return { service, calls };
+  return { service, calls, writes, db };
 }
 
 function rejectsWith(status: number, code: string) {
@@ -67,7 +83,7 @@ function rejectsWith(status: number, code: string) {
 test('AC-CAR-02-02 list reads permissions, grants and rows on one RepeatableRead snapshot', async () => {
   const { service, calls } = harness(new CarrierVault(), () => true);
   assert.deepEqual(await service.list(actor, { page: 1, page_size: 50 }), []);
-  assert.deepEqual(calls, ['tx:RepeatableRead', 'permissions', 'grants', 'rows']);
+  assert.deepEqual(calls, ['tx:RepeatableRead', 'session', 'permissions', 'grants', 'rows']);
 });
 
 test('AC-CAR-02-05 default providers without a vault key answer CARRIER_VERIFICATION_UNAVAILABLE', async () => {
@@ -112,4 +128,96 @@ test('AC-CAR-02-07 (D11) an older client without the new fields gets 400 listing
     assert.deepEqual(fields, ['Idempotency-Key', 'environment', 'scope', 'external_account_ref']);
     return true;
   });
+});
+
+const CONNECT = 'iam:connect_observe_token';
+function body(overrides: Record<string, unknown> = {}) {
+  return {
+    carrier_code: 'GHN',
+    alias: 'Kho chính',
+    permission_profile: 'OBSERVE',
+    environment: 'sandbox',
+    scope: { shop_id: actor.merchantId, warehouse_id: null },
+    external_account_ref: '12345',
+    credential: { token: 'synthetic-token-value' },
+    ...overrides,
+  };
+}
+const connect = (h: ReturnType<typeof harness>, b: unknown) =>
+  h.service.connect(actor, b, randomUUID(), randomUUID());
+
+test('AC-CAR-02-06 ACTION needs the grant permission and is stored as a request only', async () => {
+  const vault = new CarrierVault(randomBytes(32));
+  const denied = harness(vault, () => true);
+  const action = body({ permission_profile: 'ACTION' });
+  await assert.rejects(connect(denied, action), rejectsWith(403, 'FORBIDDEN'));
+  assert.deepEqual(denied.writes, []);
+  const granted = harness(vault, () => true, new Set([CONNECT, 'iam:grant_action_permission']));
+  await connect(granted, action);
+  const [, account] = granted.writes.find(([table]) => table === 'account')!;
+  assert.equal(account.permission_profile, 'ACTION');
+  assert.equal(account.tier, 'L0_OBSERVE');
+  assert.equal(account.status, 'TESTING');
+});
+
+test('AC-CAR-02-07 GHTK keeps a pending reference; each carrier enforces its own reference', async () => {
+  const h = harness(new CarrierVault(randomBytes(32)), () => true);
+  await connect(h, body({ carrier_code: 'GHTK', external_account_ref: null }));
+  const [, account] = h.writes.find(([table]) => table === 'account')!;
+  assert.equal(account.carrier_code, 'GHTK');
+  assert.equal(account.external_account_ref, null);
+  for (const bad of [
+    { carrier_code: 'GHTK', external_account_ref: '12345' },
+    { carrier_code: 'GHN', external_account_ref: null },
+  ]) {
+    await assert.rejects(connect(h, body(bad)), (err) => {
+      assert.ok(rejectsWith(400, 'VALIDATION_ERROR')(err));
+      assert.deepEqual(
+        (err as CanonicalApiException).fields?.map((f) => f.field),
+        ['external_account_ref']
+      );
+      return true;
+    });
+  }
+});
+
+test('AC-CAR-02-08 partner aliases need confirmation without reading the credential', async () => {
+  const h = harness(new CarrierVault(randomBytes(32)), () => true);
+  for (const carrier_code of ['VIETTEL_POST', 'VTP', 'JT', 'JT_EXPRESS']) {
+    const partner = {
+      ...body({ carrier_code }),
+      get credential(): never {
+        throw new Error('credential read');
+      },
+    };
+    await assert.rejects(connect(h, partner), (err) => {
+      assert.ok(rejectsWith(409, 'PARTNER_CONFIRMATION_REQUIRED')(err));
+      assert.ok((err as CanonicalApiException).next_action);
+      return true;
+    });
+  }
+  for (const carrier_code of ['ghn', 'constructor', 'VNPOST']) {
+    await assert.rejects(connect(h, body({ carrier_code })), rejectsWith(400, 'VALIDATION_ERROR'));
+  }
+  assert.deepEqual(h.writes, []);
+});
+
+test('AC-CAR-02-04 a lost unique race is retried once on a fresh RepeatableRead snapshot', async () => {
+  const h = harness(new CarrierVault(randomBytes(32)), () => true);
+  const real = h.db.$transaction;
+  let attempts = 0;
+  h.db.$transaction = async (fn, opts) => {
+    attempts += 1;
+    if (attempts === 1) {
+      throw new Prisma.PrismaClientKnownRequestError('unique', {
+        code: 'P2002',
+        clientVersion: Prisma.prismaVersion.client,
+      });
+    }
+    return real(fn, opts);
+  };
+  const accepted = await connect(h, body());
+  assert.equal(accepted.status, 'PENDING');
+  assert.equal(attempts, 2);
+  assert.deepEqual(h.calls, ['tx:RepeatableRead', 'grants']);
 });

@@ -61,16 +61,21 @@ function reject(req: BodyRequest, res: ServerResponse, status: 400 | 413) {
  * controller's validation turns a non-object into a canonical field error after authentication.
  */
 export function registerAddressBodyParser(app: { use: (...args: any[]) => unknown }): void {
+  registerRouteJsonReader(app, PREVIEW_PATH, ADDRESS_BODY_LIMIT);
+}
+
+/** The same strict reader for another exact `POST` path (FEAT-CAR-02 connect uses it too). */
+export function registerRouteJsonReader(
+  app: { use: (...args: any[]) => unknown },
+  path: RegExp,
+  limit: number
+): void {
   // A distinct name keeps Nest from treating its global `jsonParser` as already registered.
-  app.use(function addressPreviewJsonParser(
-    req: BodyRequest,
-    res: ServerResponse,
-    next: () => void
-  ) {
+  app.use(function routeJsonReader(req: BodyRequest, res: ServerResponse, next: () => void) {
     // Match the pathname Express routes on, so an absolute-form target cannot skip this reader.
     const pathname = req.path ?? (req.url ?? '').split('?')[0];
-    if (req.method !== 'POST' || !PREVIEW_PATH.test(pathname)) return next();
-    if (Number(req.headers['content-length']) > ADDRESS_BODY_LIMIT) {
+    if (req.method !== 'POST' || !path.test(pathname)) return next();
+    if (Number(req.headers['content-length']) > limit) {
       req.resume();
       return reject(req, res, 413);
     }
@@ -80,7 +85,7 @@ export function registerAddressBodyParser(app: { use: (...args: any[]) => unknow
     req.on('data', (chunk: Buffer) => {
       if (done) return;
       size += chunk.length;
-      if (size <= ADDRESS_BODY_LIMIT) return void chunks.push(chunk);
+      if (size <= limit) return void chunks.push(chunk);
       done = true;
       chunks.length = 0;
       reject(req, res, 413);

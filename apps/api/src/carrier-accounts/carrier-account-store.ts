@@ -73,15 +73,16 @@ export async function createAccount(
     data: {
       id: account_id,
       merchant_id,
-      carrier_code: 'GHN',
+      carrier_code: intent.carrier_code,
       label: intent.alias,
       // Only the vault version id; the credential itself lives in carrier_credential_versions.
       encrypted_credentials: version_id,
+      // A requested ACTION profile confers no capability: the tier stays observe-only (AC-06).
       tier: 'L0_OBSERVE',
       status: 'TESTING',
       environment: intent.environment,
       external_account_ref: intent.external_account_ref,
-      permission_profile: 'OBSERVE',
+      permission_profile: intent.permission_profile,
       warehouse_id: intent.warehouse_id,
     },
   });
@@ -100,10 +101,10 @@ export async function createAccount(
       new_value: redactSensitiveData({
         correlation_id: caller.correlationId,
         command_id: job.id,
-        carrier_code: 'GHN',
+        carrier_code: intent.carrier_code,
         environment: intent.environment,
         scope: intent.warehouse_id ? 'WAREHOUSE' : 'SHOP',
-        permission_profile: 'OBSERVE',
+        permission_profile: intent.permission_profile,
         status: 'TESTING',
       }) as Prisma.InputJsonObject,
     },

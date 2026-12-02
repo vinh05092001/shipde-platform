@@ -4,6 +4,8 @@ import { uuid } from './carrier-account-input';
 
 /** D2: the list audience is the set of principals who may connect in the same scope. */
 export const CONNECT_PERMISSION = 'iam:connect_observe_token';
+/** RBAC matrix "Grant action permission": the owner or an explicitly delegated manager. */
+export const GRANT_ACTION_PERMISSION = 'iam:grant_action_permission';
 
 export interface Grants {
   owner: boolean;
@@ -37,6 +39,14 @@ export async function loadGrants(
   if (!user || user.role === 'PLATFORM_ADMIN' || !permissions.has(CONNECT_PERMISSION)) forbidden();
   const { role, custom_role_id, ...scopes } = user;
   return { owner: role === 'OWNER' && !custom_role_id, ...scopes };
+}
+
+/**
+ * An ACTION request needs the grant permission on top of the connect permission (AC-06). It is
+ * stored as requested only; capability evidence stays with CAR-04/CAR-06.
+ */
+export function authorizeProfile(permissions: Set<string>, profile: string) {
+  if (profile === 'ACTION' && !permissions.has(GRANT_ACTION_PERMISSION)) forbidden();
 }
 
 /** Row filter applied before projection; non-owners see only accounts inside their grants. */

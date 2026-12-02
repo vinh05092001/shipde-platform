@@ -1483,10 +1483,10 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description FEAT-CAR-02. Redacted metadata of connected accounts, visible only to owners and principals allowed to connect in the same scope (D2). Credentials and vault references are never returned. */
+    /** @description FEAT-CAR-02. Redacted metadata of connected accounts, visible only to owners and principals allowed to connect in the same scope (D2). Credentials and vault references are never returned. Sent with Cache-Control private, no-store and no ETag. */
     get: operations['listCarrierAccounts'];
     put?: never;
-    /** @description FEAT-CAR-02. Saves the credential in the vault and queues a connection test in one commit. The same Idempotency-Key and body replay the original command; a changed body returns 409 IDEMPOTENCY_CONFLICT. When no test consumer can service the environment the call returns 503 CARRIER_VERIFICATION_UNAVAILABLE and saves nothing (D1); an already accepted key still replays. A request missing the header or required fields gets 400 VALIDATION_ERROR listing each missing name (D11). */
+    /** @description FEAT-CAR-02. Saves the credential in the vault and queues a connection test in one commit. The same Idempotency-Key and body replay the original command; a changed body returns 409 IDEMPOTENCY_CONFLICT. When no test consumer can service the environment the call returns 503 CARRIER_VERIFICATION_UNAVAILABLE and saves nothing (D1); an already accepted key still replays. A request missing the header or required fields gets 400 VALIDATION_ERROR listing each missing name (D11); a body that is not JSON gets 400 and one over 16 KB gets 413 PAYLOAD_TOO_LARGE. Viettel Post and J&T (also VTP and JT_EXPRESS) return 409 PARTNER_CONFIRMATION_REQUIRED with manual guidance; nothing, including the credential, is read or saved. An ACTION request also needs iam:grant_action_permission and is stored as a request only. */
     post: operations['connectCarrierAccount'];
     delete?: never;
     options?: never;
@@ -2783,13 +2783,13 @@ export interface components {
     };
     CarrierAccountInput: {
       /**
-       * @description Canonical carrier code. Legacy aliases VTP and JT_EXPRESS are normalized at API boundaries. Slice A1 accepts GHN only.
+       * @description Canonical carrier code or a legacy alias (VTP, JT_EXPRESS), matched case-sensitively and normalized. GHN and GHTK can be connected; VIETTEL_POST and JT return 409 PARTNER_CONFIRMATION_REQUIRED.
        * @enum {string}
        */
-      carrier_code: 'GHN' | 'GHTK' | 'VIETTEL_POST' | 'JT';
+      carrier_code: 'GHN' | 'GHTK' | 'VIETTEL_POST' | 'JT' | 'VTP' | 'JT_EXPRESS';
       alias: string;
       /**
-       * @description Requested profile only; it grants no verified capability. Slice A1 accepts OBSERVE only.
+       * @description Requested profile only; it grants no verified capability. ACTION also needs iam:grant_action_permission (owner or an explicitly delegated manager).
        * @enum {string}
        */
       permission_profile: 'OBSERVE' | 'ACTION';
@@ -2799,8 +2799,8 @@ export interface components {
        */
       environment: 'sandbox' | 'production';
       scope: components['schemas']['CarrierAccountScope'];
-      /** @description Documented carrier account identifier, the GHN shop ID (D3). */
-      external_account_ref: string;
+      /** @description Documented carrier account identifier (D3). Required GHN shop ID for GHN; null for GHTK, which documents no account identifier, until verification. */
+      external_account_ref: string | null;
       credential: {
         token: string;
       };
@@ -2837,7 +2837,11 @@ export interface components {
     };
     CarrierAccountListResponse: {
       data: components['schemas']['CarrierAccountSummary'][];
-      meta: components['schemas']['Meta'];
+      meta: {
+        correlation_id: string;
+        page: number;
+        page_size: number;
+      };
     };
     SourceOrderInput: {
       /** @description Unique within the shop across all sources. */
@@ -6420,7 +6424,8 @@ export interface operations {
   listCarrierAccounts: {
     parameters: {
       query?: {
-        page?: components['parameters']['Page'];
+        /** @description Page number, at most 100000. */
+        page?: number;
         page_size?: components['parameters']['PageSize'];
       };
       header?: never;
@@ -6432,12 +6437,14 @@ export interface operations {
       /** @description Carrier accounts in scope */
       200: {
         headers: {
+          'Cache-Control'?: 'private, no-store';
           [name: string]: unknown;
         };
         content: {
           'application/json': components['schemas']['CarrierAccountListResponse'];
         };
       };
+      400: components['responses']['Error'];
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
       503: components['responses']['Error'];
@@ -6463,6 +6470,7 @@ export interface operations {
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
       409: components['responses']['Error'];
+      413: components['responses']['Error'];
       503: components['responses']['Error'];
     };
   };
