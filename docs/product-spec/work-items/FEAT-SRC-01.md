@@ -1,0 +1,153 @@
+# FEAT-SRC-01 — A shop user creates a source order by hand
+
+## Control
+
+| Field | Value |
+|---|---|
+| Work Item ID | `FEAT-SRC-01` |
+| Feature ID | `FEAT-SRC-01` |
+| Status | `IN_PROGRESS` |
+| Delivery order | 39, S03, Orders, addresses and quotes |
+| Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses merged `FEAT-RBAC-01`, `FEAT-RBAC-02` scopes, `FEAT-WH-01` warehouses, `FEAT-ORG-02` branches and the `TASK-AI-154` orders RLS pilot. Does not depend on the in-flight `FEAT-ADR-01` branch. |
+| Assigned author | `CLAUDE` |
+| Difficulty | `L3` |
+| Reuse Decision | `IN_REPO` |
+| Risk | HIGH. An order holds recipient PII and COD money, and is the input to every quote and shipment. |
+| Allowed paths | `apps/api/src/orders/**`, `apps/api/src/app.module.ts`, `apps/api/package.json`, `apps/api/src/rbac/rbac.constants.ts` (D5 permission), `apps/api/src/cors.ts` and `apps/api/src/cors.supertest.spec.ts` (Idempotency-Key header), `apps/web/src/components/shell/navigation.ts` (D5 nav visibility), `apps/web/src/components/forms/InviteUserModal.tsx` and `apps/web/src/components/UserManagementTab.tsx` (D10 role label), `prisma/schema.prisma`, `prisma/migrations/20261202170000_feat_src_01_manual_order/**`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and its TRACEABILITY row. |
+| Reviewer | Codex, fresh cross-family review of the exact implementation head |
+| Branch | `feat/feat-src-01-a1` |
+| Pull Request | Pending. Proposed title `[FEAT-SRC-01] Shop users create and read a manual source order (Slice A1)`. |
+
+## Business outcome
+
+An order operator whose order did not come from an OMS types it in once: sender warehouse, recipient, address, items, one parcel, COD, fee payer and a note. The order is saved for the shop and can be opened again with exactly what was entered, so the next step (shipping options) starts from a real record. A double click or a network retry never creates a second order. [Catalog](../docs/01-product/MASTER-FEATURE-CATALOG.md) · [SCR-ORD-02](../docs/03-ux/SCREEN-SPECIFICATIONS.md#scr-ord-02-source-order-form)
+
+## Source references
+
+| Authority | Applies here |
+|---|---|
+| [Feature catalog](../docs/01-product/MASTER-FEATURE-CATALOG.md) | FEAT-SRC-01: sender, recipient, items, parcel, COD, payer and notes. FEAT-SRC-02 owns import, FEAT-SRC-03 owns validation of restricted goods and duplicates. |
+| [Glossary](../docs/00-control/GLOSSARY.md) | A source order is received from OMS/POS or created manually. A shipment is linked to a source order. |
+| [RBAC matrix](../docs/02-business/RBAC-APPROVAL-MATRIX.md) | "View/create source order": owner, ops manager, order operator A; CS and finance V; warehouse S; Ship Dễ operator S. |
+| [Business rules](../docs/02-business/BUSINESS-RULES-DECISION-TABLES.md) | BR-IDEM-01 (key lineage per tenant and source order), BR-ADR-01 (canonical address confirmation, deferred here). |
+| [Data dictionary](../docs/04-data/DATA-DICTIONARY.md#source-order-and-parcel) and [schema.dbml](../docs/04-data/schema.dbml) | source_system, source_order_code unique within tenant, expected_cod_vnd ≥ 0, fee_payer SHOP/RECIPIENT/OTHER, weight_gram > 0, declared_value_vnd ≥ 0, address line is PII. |
+| [Domain model](../docs/04-data/DOMAIN-MODEL-ERD.md) | WAREHOUSE originates SOURCE_ORDER; SOURCE_ORDER contains ORDER_ITEM and packs PARCEL. |
+| [Internal API](../docs/05-api-integrations/INTERNAL-API.md) and [OpenAPI](../contracts/openapi.yaml) | `/orders` resource group, integer VND, Idempotency-Key on commands, canonical errors with correlation ID. `createOrder` and `SourceOrderInput` already existed without a response. |
+| [SCR-ORD-02](../docs/03-ux/SCREEN-SPECIFICATIONS.md#scr-ord-02-source-order-form) | Sections of the form; validation never clears entered data. |
+
+## Preconditions and dependencies
+
+`prisma/schema.prisma` already has `Order` (`orders`), read by search (FEAT-COM-01) and support context checks (FEAT-SUP-01) and protected by the TASK-AI-154 RLS policy. `order:view_create` was a seeded permission held by OWNER, OPS_CSKH, WAREHOUSE and ACCOUNTANT; A1 adds the view-only `order:view` (D5). Warehouses and branches carry `status`; users carry `store_scopes` and `warehouse_scopes`.
+
+## Decisions and clarification markers
+
+Decided by Claude under the Operator's standing authorization (2026-12-01); the Operator may override.
+
+1. **D1 — Reuse `orders`.** The existing `Order` model is the source order. A1 adds nullable columns (`recipient_district`, `recipient_ward`, `fee_payer`, `note`, `created_by`, `create_idempotency_key`, `create_request_hash`) and an `order_items` table bound to its order by a composite `(order_id, merchant_id)` key. Mapping: `source_type='manual'` → `source_system=MANUAL`, `order_code` → `source_order_code`, `cod_amount` → `expected_cod_vnd`, `declared_weight_g`/`dimensions`/`item_value` → the single parcel. Rationale: search, support and RLS already use this table; a second order table would split them. A `parcels` table arrives with multi-parcel (A3).
+2. **D2 — Address as entered.** Line, ward, district and province are stored as typed. No canonical matching and no dependency on the in-flight FEAT-ADR-01 branch. BR-ADR-01 confirmation joins in a later slice.
+3. **D3 — Idempotency.** The key (16–128 chars) is stored on the order, unique per shop, with no expiry: the key names that order (BR-IDEM-01). The hash covers the parsed input, so key order or padding outside the address is not a conflict; the address is hashed as typed (D2). Same key and body returns the order (201); another body returns 409 `IDEMPOTENCY_CONFLICT`. Concurrency is resolved by the unique index (P2002 → replay), not a shop-wide lock.
+4. **D4 — Order code.** The existing `(merchant_id, order_code)` unique index applies across sources; a taken code returns 409 `DUPLICATE_ORDER_CODE`. Similarity and duplicate warnings are FEAT-SRC-03.
+5. **D5 — Access.** RBAC matrix "View/create source order" gives finance V, so A1 adds the seeded view-only `order:view` (contracts `ORDER_VIEW`). GET requires `order:view`; POST requires `order:view_create`. OWNER holds both; OPS_CSKH (ops manager A) and WAREHOUSE (S) hold both; ACCOUNTANT drops `order:view_create` for `order:view`; FINANCE gains `order:view`. The guard checks first, then each route rechecks the permission, scopes and PII grant from one `lockAndAuthorizeActor` snapshot in a transaction, so a revocation after the guard is honoured. A create (or replay) reads its own order back under `order:view_create`. Read scope follows search: warehouse and optional branch must be granted or wildcarded, and `search:tenant_wide` widens reads only. Write scope comes only from warehouse (and branch) grants, never from `search:tenant_wide`. The system Owner (no custom role) is unscoped, as for carrier accounts. A warehouse or branch grant may be a UUID or a code (FEAT-WH-01, `branches.service` scope check); each grant reaches the granted row by its id and its code, so an order storing either form matches. Matching follows the warehouse access policy (`warehouseScopeMatch`, `hasWarehouseAccess`) and is never case-insensitive: only a canonical lowercase UUID value is compared with granted ids, and every value is compared exactly with granted codes, so a code shaped like another row's UUID cannot reach that row. `order:view` is appended last to the seeded permissions, because seeded permission ids derive from array position and existing ids must never move. PLATFORM_ADMIN is refused; consented support access belongs to FEAT-SUP. Custom roles need `order:view` to read orders. `FINANCE` is not a `RoleEnum` value and the resolver reads a custom role only from the user's own shop, so a finance user is a shop custom role holding `order:view` (as FEAT-ORG-01 provisions finance); the global `FINANCE` system role stays a template with `order:view`; the web navigation accepts either order permission.
+6. **D6 — PII.** The reader without `pii:unmask` gets a masked phone and `***` for the address line. Audit rows hold order facts only (warehouse, branch, counts, VND amounts, payer, correlation), never recipient data.
+7. **D7 — A1 input.** Exactly one parcel (contract `maxItems: 1`), fee payer required, items carry name, optional SKU and quantity 1–9999, no item price (declared value is parcel-level). Money is a non-negative JS safe integer in VND.
+8. **D8 — Error envelope.** `OrderErrorFilter` catches everything, and an app-wide `OrderBodyErrorFilter` (APP_FILTER) gives `/api/v1/orders` the same envelope for malformed JSON, which the body parser rejects before routing (400 `VALIDATION_ERROR`, field `body`), an oversized body (413 `PAYLOAD_TOO_LARGE`) and an unsupported charset or encoding (415 `UNSUPPORTED_MEDIA_TYPE`); the path match is case-insensitive like Express routing; other paths keep Nest's default handling: HTTP errors go through the shared `SupportExceptionFilter` (guard errors keep `meta.correlation_id`), and any other failure becomes 500 `INTERNAL_ERROR` with `meta.correlation_id` and no internal detail. The API CORS policy now allows the `Idempotency-Key` request header, so the browser can send it.
+9. **D9 — Test database.** The supertest requires an injected `DATABASE_URL` and has no fallback, so it never writes into a shared development database.
+10. **D10 — OPS_CSKH keeps create.** `OPS_CSKH` is the only seeded operations role and already held `order:view_create` before A1; it maps to the matrix's Ops manager row (A), not the CS row (V). Making it view-only would take order creation from every shop's operations staff. The invite label and the Edit User role selector now read "Vận Hành / CSKH (Tạo đơn, ...)" so the inviter sees it grants order creation; a view-only CS user is a shop custom role holding `order:view`.
+
+## Author boundary and scope
+
+In scope (A1): `POST /api/v1/orders` and `GET /api/v1/orders/{id}`, the migration, OpenAPI and generated contracts, unit and HTTP + PostgreSQL tests. Out of scope: list/search page, edit, cancel, multi-parcel, insurance, restricted-goods acknowledgment, canonical address, quotes, web form, import (FEAT-SRC-02).
+
+## Business rules and edge cases
+
+- Tenant comes from the session only. Warehouse and branch must be active rows of the same shop; a foreign or inactive one is a field error, never a lookup of another shop.
+- Every invalid field is reported in one 400 response (`error.fields`), and nothing is stored.
+- Foreign, missing, malformed and out-of-scope IDs return the same 404 and write an `ORDER_READ_DENIED` audit row in the reader's shop.
+- An order with neither branch nor warehouse (legacy rows) is visible only to tenant-wide readers.
+
+## API, event and data impact
+
+`createOrder` gains a `SourceOrderEnvelope` response, 401/403/409 and a closed `SourceOrderInput` (adds `items`, `branch_id`, `note`; one parcel). New `getOrder` at `/orders/{id}`. Migration `20261202170000_feat_src_01_manual_order` is additive; existing rows are untouched. No outbox event in A1.
+
+## WHERE (key files)
+
+- `apps/api/src/orders/orders.controller.ts:34` — routes, SessionGuard + PermissionsGuard, `order:view_create` on POST and `order:view` on GET; `apps/api/src/orders/order-error.filter.ts:10` catch-all envelope.
+- `apps/api/src/orders/order-input.ts:109` — closed input parser, field errors, VND and parcel rules.
+- `apps/api/src/orders/orders.create.service.ts:83` — keyed create, replay and duplicate handling; `:24` origin and scope check; `:137` locked authorization, insert and masked audit.
+- `apps/api/src/orders/orders.read.service.ts:23` — locked permission, scope and PII snapshot, scoped read and denial audit.
+- `apps/api/src/orders/order-scope.ts:34` — scopes (owner, code or UUID grants); `:65` read rule; `:75` write rule.
+- `apps/api/src/rbac/rbac.constants.ts:53` — `order:view` and role grants.
+- `apps/api/src/orders/order-view.ts:13` — contract-typed projection and PII masking.
+- `prisma/schema.prisma:739` — `OrderItem`; `prisma/schema.prisma:725` — create key on `Order`.
+- `docs/product-spec/contracts/openapi.yaml:2251` — `createOrder`, `getOrder` and `SourceOrderInput`.
+
+## Acceptance matrix
+
+| AC/Test ID | Scenario | Expected result | Evidence required |
+|---|---|---|---|
+| AC-SRC-01-01 | A1. An owner POSTs a valid order with two items, one parcel with dimensions, COD, payer and note, then GETs it. | 201 and 200 return the same order: MANUAL, the entered code and address, items in line order, integer VND. The audit row holds no phone or address. | integration, HTTP + PostgreSQL |
+| AC-SRC-01-02 | A1. Two concurrent POSTs share one key and body; the key is reused with a changed body; a POST has no key. | Both concurrent calls return 201 with one order and one row. The changed body gets 409 IDEMPOTENCY_CONFLICT; the keyless call gets 400. | integration, HTTP + PostgreSQL |
+| AC-SRC-01-03 | A1. A body has a missing phone, fractional COD, zero quantity, partial dimensions, negative declared value, an unknown payer and an unknown field. | 400 VALIDATION_ERROR lists every invalid field at once and stores nothing. A valid body keeps the address exactly as typed. | unit + integration |
+| AC-SRC-01-04 | A1. Shop B reads shop A's order ID and posts an order with shop A's warehouse. | The read returns 404 RESOURCE_NOT_FOUND with correlation ID and a denial audit in shop B. The post returns a warehouse_id field error. Shop B has no order. | integration, HTTP + PostgreSQL |
+| AC-SRC-01-05 | A1. No session; a role without order permissions; a user granted W1 by code creates and reads on W2 and W1; accountant and finance users scoped to W1. | 401, then 403. The scoped user gets 403 SCOPE_FORBIDDEN on W2 create and 404 on W2 read, and creates and reads on W1. Finance roles read W1 but get 403 on create. Tenant-wide search never grants a write. Empty scope reaches nothing. | unit + integration |
+| AC-SRC-01-06 | A1. A reader without pii:unmask and one with it open the same order. | Without the grant the phone is masked and the address line is ***, with pii_masked true. With it both appear as entered. | unit, projection |
+| AC-SRC-01-07 | A1. A second order reuses a taken source_order_code under a new key. | 409 DUPLICATE_ORDER_CODE and still one order with that code. | integration, HTTP + PostgreSQL |
+| AC-SRC-01-08 | A2. A scoped user lists orders with paging and filters. | The page contains only the shop's orders inside the user's scope, newest first, with a bounded page size. | integration, HTTP + PostgreSQL |
+| AC-SRC-01-09 | A3. An order is edited with a stale version, then with the current one. | The stale edit returns 409; the current edit saves and audits a masked before/after. | integration, HTTP + PostgreSQL |
+| AC-SRC-01-10 | A3. An order is created with several parcels. | Each parcel is stored with its sequence, weight and declared value and read back in order. | integration, HTTP + PostgreSQL |
+| AC-SRC-01-11 | B. An operator fills SCR-ORD-02 and saves. | The connected form creates the order through the API and opens it, sending one key per submit. | e2e, browser + live API |
+| AC-SRC-01-12 | B. The API rejects some fields. | The form marks those fields and keeps every entered value. | integration, component |
+
+## Slice plan and task breakdown
+
+| Slice | Deliverable |
+|---|---|
+| A1 (this branch) | Create and read one manual order. AC-01 to AC-07. |
+| A2 | Paged, scoped order list with code/recipient/date filters. AC-08. |
+| A3 | Edit before shipment with version check; `parcels` table and multi-parcel. AC-09, AC-10. |
+| B | SCR-ORD-02 web form wired to A1–A3. AC-11, AC-12. |
+| Later | Canonical address from FEAT-ADR-01 (BR-ADR-01); restricted goods and duplicate checks with FEAT-SRC-03. |
+
+- [x] T01 Plan, decisions D1–D9, register and traceability rows.
+- [x] T02 A1 tests per AC; causal RED on the unit tests.
+- [x] T03 A1 implementation, migration and contracts.
+- [ ] T04 Isolated PostgreSQL run of the supertests (controller gate), cross-family review.
+
+## Constitution check
+
+- [x] Tenant from session on every query; empty scope denies; cross-tenant negative test per endpoint.
+- [x] Integer VND only; no float money.
+- [x] PII masked on read without grant and absent from audit.
+- [x] Additive migration; existing rows and consumers unchanged.
+
+## Verify & RED
+
+```sh
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/orders/orders.unit.spec.ts
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test --test-concurrency=1 src/orders/orders.supertest.spec.ts
+```
+
+| AC | Test | Observed |
+|---|---|---|
+| AC-SRC-01-03, 05, 06 | `apps/api/src/orders/orders.unit.spec.ts` | RED (Claude, 2026-12-02): with the partial-dimension check removed, masking bypassed and the no-dimension scope rule dropped, 0 pass / 3 fail. GREEN: 3 pass / 0 fail. |
+| AC-SRC-01-01, 02, 04, 05, 07 | `apps/api/src/orders/orders.supertest.spec.ts` | Written, not run by the author (no local database by rule). Run in the isolated gate with `tsx --tsconfig tsconfig.json --test --test-concurrency=1 src/orders/orders.supertest.spec.ts` and an injected `DATABASE_URL`. |
+
+## Verification commands
+
+```sh
+pnpm.cmd exec prisma generate
+pnpm.cmd contract:generate
+pnpm.cmd contract:check
+pnpm.cmd format:check
+pnpm.cmd lint
+pnpm.cmd typecheck
+python docs/product-spec/scripts/validate_docs.py
+node tools/ai-brain/validate-work-item.js --wi FEAT-SRC-01 --file docs/product-spec/work-items/FEAT-SRC-01.md --register docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv --strict
+BASE_SHA=$(git merge-base HEAD origin/main) pnpm.cmd test:specs
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test --test-concurrency=1 src/orders/orders.supertest.spec.ts
+git diff --check origin/main...HEAD
+```
+
+## Residual limitations
+
+Only one parcel per order and no list, edit or web form until A2, A3 and B. Address quality depends on what the user typed until canonical matching lands. `order_items` is merchant-scoped in every query but not yet under the orders RLS policy.
