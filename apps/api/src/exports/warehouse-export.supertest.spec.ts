@@ -10,14 +10,15 @@ async function setup(t: TestContext, scopes: (ids: string[], codes: string[]) =>
   const owner = await tenant('OWNER', []);
   const other = await tenant();
   const tag = randomUUID().slice(0, 8);
-  const add = (merchantId: string, code: string) =>
+  // Every warehouse has its own phone, so a leaked out-of-scope row is visible in the file.
+  const add = (merchantId: string, code: string, phone: string) =>
     prisma.warehouse.create({
       data: {
         merchant_id: merchantId,
         name: 'Kho ' + code,
         code,
         contact_name: 'Kho',
-        contact_phone: '0912345678',
+        contact_phone: phone,
         address_line: '1 Lê Lợi',
         district: 'Q1',
         city: 'HCM',
@@ -25,9 +26,10 @@ async function setup(t: TestContext, scopes: (ids: string[], codes: string[]) =>
       },
     });
   const own = [];
-  for (const n of [1, 2, 3]) own.push(await add(owner.merchantId, `WH-${tag}-${n}`));
+  for (const n of [1, 2, 3])
+    own.push(await add(owner.merchantId, `WH-${tag}-${n}`, `09${n}0000000`));
   // Another tenant's warehouse shares the first code; its id is also put in the scope list.
-  const foreign = await add(other.merchantId, own[0].code);
+  const foreign = await add(other.merchantId, own[0].code, '0940000000');
   await prisma.user.update({
     where: { id: owner.userId },
     data: {
@@ -53,7 +55,17 @@ test('AC-COM-05-05 PostgreSQL applies id and code scopes inside the session tena
   );
   const csv = (await owner.get(data.id + '/download').expect(200)).text;
   assert.ok(csv.includes(own[0].id) && csv.includes(own[1].id));
-  assert.ok(!csv.includes(own[2].id) && !csv.includes(foreign.id) && !csv.includes('0912345678'));
+  // OWNER holds pii:unmask (AC-COM-05-13), so in-scope phones are plaintext; masking is unit-tested.
+  assert.ok(csv.includes(own[0].contact_phone) && csv.includes(own[1].contact_phone));
+  for (const leaked of [
+    own[2].id,
+    own[2].code,
+    own[2].contact_phone,
+    foreign.id,
+    foreign.contact_phone,
+  ]) {
+    assert.ok(!csv.includes(leaked), 'out-of-scope value in CSV: ' + leaked);
+  }
 });
 
 test('AC-COM-05-05 PostgreSQL exports no warehouse for an empty scope', async (t) => {
@@ -75,6 +87,7 @@ test('AC-COM-05-07 warehouse exports deny cross-tenant probes and narrowed scope
   for (const path of [data.id, data.id + '/download']) {
     const res = await other.get(path).expect(404);
     assert.equal(res.body.error.code, 'EXPORT_NOT_FOUND');
+    assert.equal(res.body.meta.correlation_id, res.headers['x-correlation-id']);
     assert.ok(!JSON.stringify(res.body).includes(own[0].code));
   }
   await prisma.user.update({
@@ -83,7 +96,7 @@ test('AC-COM-05-07 warehouse exports deny cross-tenant probes and narrowed scope
   });
   const denied = await owner.get(data.id + '/download').expect(403);
   assert.equal(denied.body.error.code, 'SCOPE_FORBIDDEN');
-  assert.ok(denied.body.meta.correlation_id);
+  assert.equal(denied.body.meta.correlation_id, denied.headers['x-correlation-id']);
   const downloads = await prisma.auditLog.count({
     where: { merchant_id: owner.merchantId, entity_id: data.id, action: 'EXPORT_DOWNLOADED' },
   });
