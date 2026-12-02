@@ -59,7 +59,8 @@ test('COM-04-05/06: a second key replays the staged rows and leaves the original
   const service = new ImportsService(
     db as any,
     {} as any,
-    { ALLOWED_IMPORT_MIME_TYPES: ['text/csv'], MALWARE_SCANNER_ENABLED: true } as any
+    { ALLOWED_IMPORT_MIME_TYPES: ['text/csv'], MALWARE_SCANNER_ENABLED: true } as any,
+    {} as any
   );
   const actor = { userId: 'user', merchantId: 'tenant', role: 'OWNER' } as const;
   const upload = (key: string, bytes = content) =>

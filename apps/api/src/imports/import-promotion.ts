@@ -3,12 +3,14 @@ import { ImportAuditEvent, ImportStatus, type PromoteImportResponse } from '@shi
 import { CanonicalApiException } from '../auth/auth.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
+import type { RbacService } from '../rbac/rbac.service';
 import { blocked, planBranches } from './branch-promotion-plan';
 import { auditImport } from './import-audit';
 import { findImport } from './import-detail';
 
 export async function promoteImport(
   db: PrismaService,
+  rbac: RbacService,
   id: string,
   actor: ActorContext,
   correlationId: string,
@@ -40,7 +42,15 @@ export async function promoteImport(
     if (newer)
       throw new CanonicalApiException(400, 'REVISION_NOT_LATEST', 'Đã có phiên bản mới hơn.');
 
-    // A scope revocation must serialize with writes authorized by the previous grant.
+    // A permission or scope revocation must serialize with writes authorized by the previous grant:
+    // re-read the effective permissions and the grants from the same locked user row.
+    const { permSet } = await rbac.lockAndAuthorizeActor(tx, actor, []);
+    if (!permSet.has('iam:shop_config'))
+      throw new CanonicalApiException(
+        403,
+        'FORBIDDEN',
+        'Bạn không có quyền áp dụng phiên bản này.'
+      );
     const [user] = await tx.$queryRaw<{ role: string; store_scopes: string[] }[]>`
       SELECT role, store_scopes FROM users
       WHERE merchant_id = ${merchantId}::uuid AND id = ${actor.userId}::uuid AND lower(status) = 'active'
@@ -51,10 +61,9 @@ export async function promoteImport(
     const { changes, displaced, replacementRow } = await planBranches(tx, imp, grants);
     const auditBranch = (
       action: string,
-      branch: { id: string; status: string; is_default: boolean },
+      branch: { id: string; status: string; is_default: boolean; phone: string | null },
       row: number,
-      phone?: string | null,
-      before?: { status: string; is_default: boolean }
+      before?: { status: string; is_default: boolean; phone: string | null }
     ) =>
       auditImport(
         tx,
@@ -66,14 +75,19 @@ export async function promoteImport(
         'branch',
         branch.id,
         {
-          import_id: id,
+          import_id: imp.id,
           revision: imp.revision,
           row_number: row,
           status: branch.status,
           is_default: branch.is_default,
-          contact_phone: phone ?? null,
+          // `phone` is the column the branch API reads and writes.
+          contact_phone: branch.phone,
         },
-        before && { status: before.status, is_default: before.is_default }
+        before && {
+          status: before.status,
+          is_default: before.is_default,
+          contact_phone: before.phone,
+        }
       );
 
     if (displaced && !changes.has(displaced.code.toUpperCase())) {
@@ -81,7 +95,7 @@ export async function promoteImport(
         where: { ...tenant, id: displaced.id },
         data: { is_default: false },
       });
-      await auditBranch('BRANCH_UPDATED', updated, replacementRow!, undefined, displaced);
+      await auditBranch('BRANCH_UPDATED', updated, replacementRow!, displaced);
     }
     for (const { row, data, existing } of changes.values()) {
       if (displaced && existing?.id === displaced.id) data.is_default = false;
@@ -91,17 +105,11 @@ export async function promoteImport(
             data: { ...data, code: existing.code },
           })
         : await tx.branch.create({ data: { ...tenant, ...data } });
-      await auditBranch(
-        existing ? 'BRANCH_UPDATED' : 'BRANCH_CREATED',
-        branch,
-        row,
-        branch.contact_phone,
-        existing
-      );
+      await auditBranch(existing ? 'BRANCH_UPDATED' : 'BRANCH_CREATED', branch, row, existing);
     }
     const promotedAt = new Date();
     await tx.import.update({
-      where: { ...tenant, id, status: ImportStatus.STAGED },
+      where: { ...tenant, id: imp.id, status: ImportStatus.STAGED },
       data: {
         status: ImportStatus.PROMOTED,
         promoted_at: promotedAt,
@@ -113,7 +121,7 @@ export async function promoteImport(
       data: { status: ImportStatus.SUPERSEDED },
     });
     const data = {
-      id,
+      id: imp.id,
       status: ImportStatus.PROMOTED,
       promoted_at: promotedAt.toISOString(),
       promoted_rows_count: changes.size,
@@ -127,7 +135,7 @@ export async function promoteImport(
       clientIp,
       ImportAuditEvent.IMPORT_PROMOTED,
       'import',
-      id,
+      imp.id,
       {
         ...data,
         revision: imp.revision,

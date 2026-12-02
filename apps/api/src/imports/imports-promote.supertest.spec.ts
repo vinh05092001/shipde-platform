@@ -69,6 +69,7 @@ test('COM-04-07/08/09: an owner promotes without grants, audit failure rolls bac
   await assert.rejects(
     promoteImport(
       failingAudit as unknown as typeof s.prisma,
+      s.rbac,
       nextId,
       { userId: s.owner.userId, merchantId: s.merchantId, role: 'OWNER' },
       corr

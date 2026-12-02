@@ -3,12 +3,17 @@ import { test } from 'node:test';
 import { csv, importsFixture } from './imports-fixture.test';
 
 const row = (code: string, name = 'Branch', def = false) =>
-  `${code},${name},active,${def},Contact,0900000000,Sample road,Ward,District,City`;
+  `${code},${name},active,${def},Contact,090.000.0000,Sample road,Ward,District,City`;
 
-test('COM-04-07: empty and partial grants reject a non-owner; an owner is unrestricted', async () => {
+test('COM-04-07: revoked permission, empty and partial grants reject; an owner is unrestricted', async () => {
   const f = importsFixture();
   const { record } = await f.upload(csv(row('BR-A'), row('BR-B')));
-  f.user.role = 'OPS_CSKH';
+  f.user.permissions = [];
+  await assert.rejects(f.service.promoteImport(record.id, f.actor, 'corr-revoked'), {
+    status: 403,
+    code: 'FORBIDDEN',
+  });
+  Object.assign(f.user, { role: 'OPS_CSKH', permissions: ['iam:shop_config'] });
   for (const scopes of [[], ['BR-A']]) {
     f.user.store_scopes = scopes;
     await assert.rejects(f.service.promoteImport(record.id, f.actor, 'corr-scope'), {

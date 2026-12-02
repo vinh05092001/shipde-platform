@@ -1,6 +1,7 @@
 import type { Branch, Import, Prisma } from '@prisma/client';
 import { isValidWarehouseCode } from '@shipde/contracts';
 import { CanonicalApiException } from '../auth/auth.service';
+import { PHONE_REGEX } from '../branches/branches.dto';
 import { isUuid } from '../branches/branches.service';
 
 export function blocked(message: string): never {
@@ -12,7 +13,9 @@ function object(value: Prisma.JsonValue) {
 }
 
 const PAGE_SIZE = 500;
-const branchSelect = { id: true, code: true, status: true, is_default: true } as const;
+// Bounds the per-row writes held under the merchant lock well below the 120 s transaction timeout.
+export const MAX_PROMOTION_ROWS = 5_000;
+const branchSelect = { id: true, code: true, status: true, is_default: true, phone: true } as const;
 type Target = Pick<Branch, keyof typeof branchSelect>;
 
 function branchData(value: Prisma.JsonValue, identifier: string | null) {
@@ -39,7 +42,10 @@ function branchData(value: Prisma.JsonValue, identifier: string | null) {
     (is_default != null && typeof is_default !== 'boolean')
   )
     blocked('Dữ liệu chi nhánh không hợp lệ.');
-  const phone = optional('contact_phone');
+  // Normalize exactly as the branch API does, so the value fits the VARCHAR(32) phone columns.
+  const raw = optional('contact_phone');
+  const phone = raw === undefined ? undefined : raw.trim().replace(/[\s.-]/g, '') || null;
+  if (phone && !PHONE_REGEX.test(phone)) blocked('Số điện thoại chi nhánh không hợp lệ.');
   return {
     code: identifier.toUpperCase(),
     name,
@@ -66,6 +72,8 @@ export async function planBranches(tx: Prisma.TransactionClient, imp: Import, gr
   const allowed = (code: string, branch?: Target) =>
     codes.has('*') || codes.has(code.toUpperCase()) || (branch && ids.has(branch.id.toLowerCase()));
   const tenant = { merchant_id: imp.merchant_id };
+  if (imp.total_rows > MAX_PROMOTION_ROWS)
+    blocked(`Mỗi lần áp dụng tối đa ${MAX_PROMOTION_ROWS} dòng.`);
   let warnings = 0;
   let after = 0;
   let chosen: Change | undefined;

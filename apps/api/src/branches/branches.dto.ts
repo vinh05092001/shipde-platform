@@ -32,7 +32,7 @@ export interface FormattedBranch {
 }
 
 const BRANCH_CODE_REGEX = /^[A-Za-z0-9_-]{2,64}$/;
-const PHONE_REGEX = /^(0|\+84)[35789][0-9]{8}$/;
+export const PHONE_REGEX = /^(0|\+84)[35789][0-9]{8}$/;
 
 export function validateCreateBranchDto(dto: CreateBranchDto): CanonicalFieldError[] {
   const fields: CanonicalFieldError[] = [];

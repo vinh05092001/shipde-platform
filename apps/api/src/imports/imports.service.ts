@@ -6,6 +6,7 @@ import { AppConfig } from '@shipde/config';
 import { APP_CONFIG } from '../config.token';
 import { CanonicalApiException } from '../auth/auth.service';
 import type { ActorContext } from '../rbac/rbac.dto';
+import { RbacService } from '../rbac/rbac.service';
 import { ImportStatus } from '@shipde/contracts';
 import { branchTemplate } from './imports.constants';
 import { generateCsv } from './imports.parser';
@@ -27,7 +28,8 @@ export class ImportsService implements OnModuleInit, OnModuleDestroy {
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(StorageService) private readonly storageService: StorageService,
-    @Inject(APP_CONFIG) private readonly config: AppConfig
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
+    @Inject(RbacService) private readonly rbac: RbacService
   ) {
     this.worker = new ImportWorker(prisma, storageService);
   }
@@ -204,7 +206,7 @@ export class ImportsService implements OnModuleInit, OnModuleDestroy {
   }
 
   promoteImport(id: string, actor: ActorContext, correlationId: string, clientIp?: string) {
-    return promoteImport(this.prisma, id, actor, correlationId, clientIp);
+    return promoteImport(this.prisma, this.rbac, id, actor, correlationId, clientIp);
   }
   async getImportDetail(id: string, merchantId: string, correlationId?: string) {
     const imp = await findImport(this.prisma, merchantId, id);

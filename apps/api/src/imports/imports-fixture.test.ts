@@ -1,6 +1,7 @@
 import { setImmediate } from 'node:timers/promises';
 import type { AppConfig } from '@shipde/config';
 import type { ActorContext } from '../rbac/rbac.dto';
+import type { RbacService } from '../rbac/rbac.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { StorageService } from '../storage/storage.service';
 import { ImportsService } from './imports.service';
@@ -96,7 +97,13 @@ export function importsFixture(overrides: Partial<AppConfig> = {}) {
   });
   calls.length = 0;
   const branches = table('branch');
-  const user = { id: 'user-1', merchant_id: merchantId, role: 'OWNER', store_scopes: ['*'] };
+  const user = {
+    id: 'user-1',
+    merchant_id: merchantId,
+    role: 'OWNER',
+    store_scopes: ['*'],
+    permissions: ['iam:shop_config'],
+  };
   const audits: Rec[] = [];
   const replayKeys = new Map<string, string>();
   const objects = new Map<string, Buffer>();
@@ -131,10 +138,15 @@ export function importsFixture(overrides: Partial<AppConfig> = {}) {
     MALWARE_SCANNER_ENABLED: true,
     ...overrides,
   } as AppConfig;
+  // Stands in for the locked in-transaction permission read.
+  const rbac = {
+    lockAndAuthorizeActor: async () => ({ permSet: new Set(user.permissions) }),
+  } as unknown as RbacService;
   const service = new ImportsService(
     db as unknown as PrismaService,
     storage as unknown as StorageService,
-    config
+    config,
+    rbac
   );
   const actor = { userId: 'user-1', merchantId, role: 'OWNER' } as unknown as ActorContext;
 
