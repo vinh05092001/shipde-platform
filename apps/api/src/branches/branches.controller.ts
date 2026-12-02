@@ -24,6 +24,9 @@ import {
 import type { ActivityQuery } from './activity/paging';
 import { ActivityErrorFilter } from './activity/activity-error.filter';
 import { CreateBranchDto, UpdateBranchDto } from './branches.dto';
+import { BRANCH_LIST_POLICY } from './branch-list.policy';
+import { ListErrorFilter } from '../lists/list-error.filter';
+import { parseListQuery } from '../lists/list-query';
 import { SessionGuard } from '../session/session.guard';
 import { RbacSeedGuard, PermissionsGuard, RequirePermissions } from '../rbac/rbac.guard';
 import { CanonicalExceptionFilter } from '../auth/canonical-exception.filter';
@@ -98,14 +101,13 @@ export class BranchesController {
   }
 
   /**
-   * GET /api/v1/branches (AC-ORG-02-01, AC-ORG-02-02)
+   * GET /api/v1/branches (AC-ORG-02-01, AC-ORG-02-02; FEAT-COM-02 A3a paging, filter and sort)
    */
   @Get()
-  async listBranches(
-    @Query('status') status: 'ACTIVE' | 'INACTIVE' | undefined,
-    @Req() req: Request,
-    @Res() res: Response
-  ): Promise<Response> {
+  @UseFilters(ListErrorFilter)
+  async listBranches(@Req() req: Request, @Res() res: Response): Promise<Response> {
+    // Validate before any read: a rejected query never resolves the actor or touches branches.
+    const query = parseListQuery((req.query ?? {}) as Record<string, unknown>, BRANCH_LIST_POLICY);
     const correlationId = (req as any).correlationId || normalizeCorrelationId();
     const actor = await this.resolveActor(req);
     this.assertTenantMembership(actor);
@@ -114,7 +116,7 @@ export class BranchesController {
     const result = await this.branchesService.listBranches(
       actor.merchantId,
       actor,
-      { status },
+      query,
       correlationId
     );
     return res.status(HttpStatus.OK).json(result);
