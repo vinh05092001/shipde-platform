@@ -98,6 +98,37 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/drafts/{form_key}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Recoverable form. Slice A1 supports support_request, which needs support:request_create. */
+        form_key: 'support_request';
+      };
+      cookie?: never;
+    };
+    /**
+     * Recover the caller's unexpired draft of a form
+     * @description Only the user who saved the draft, in the same shop, can read it. Another user, another shop, a discarded draft and an expired draft all return 404.
+     */
+    get: operations['getFormDraft'];
+    /**
+     * Save the caller's draft of a form
+     * @description Send version null when no unexpired draft exists, otherwise the version last read. Each save extends expiry to 7 days.
+     */
+    put: operations['saveFormDraft'];
+    post?: never;
+    /**
+     * Discard the caller's draft of a form
+     * @description Returns 204 whether or not a draft existed.
+     */
+    delete: operations['discardFormDraft'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/search': {
     parameters: {
       query?: never;
@@ -1138,8 +1169,8 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * List warehouses (FEAT-WH-01)
-     * @description List authorized warehouses for caller's merchant. Users with * or iam:shop_config view all; scoped users see only permitted warehouses.
+     * List warehouses (FEAT-WH-01, FEAT-COM-02)
+     * @description List the caller's authorized warehouses within the session merchant. Results are limited to the caller's warehouse_scopes (an entry is a warehouse ID or code); `*` grants every warehouse and an empty scope returns none, whatever other permission the caller holds. FEAT-COM-02 A1 adds optional paging, a status filter and sort. Paging applies only when page or limit is sent; otherwise every authorized row is returned and meta.limit is null. Rows and meta.total share the tenant, scope and filter predicate and one snapshot. Without sort the default warehouse comes first, then the oldest; every order ends with id ascending. Unknown, repeated or malformed parameters return 400 VALIDATION_ERROR.
      */
     get: operations['listWarehouses'];
     put?: never;
@@ -1485,6 +1516,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/addresses/normalize/preview': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Match Vietnamese province, district and ward text to canonical administrative units (FEAT-ADR-01)
+     * @description Requires order:view_create in the session's shop. Read-only and deterministic: nothing is persisted and no external service is called. More than one candidate sets requires_confirmation (BR-ADR-01); the caller must not pick one automatically.
+     */
+    post: operations['previewAddressNormalization'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/orders': {
     parameters: {
       query?: never;
@@ -1813,6 +1864,42 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
+    AddressNormalizeInput: {
+      /** @description Free text such as "Tp HCM"; must not be blank. */
+      province: string;
+      /** @description Optional; omit to search wards across the province. null is rejected. */
+      district?: string;
+      /** @description Optional; null is rejected. */
+      ward?: string;
+    };
+    AddressUnitRef: {
+      code: string;
+      /** @description Official name including the unit type, e.g. "Phường Bến Nghé". */
+      name: string;
+    };
+    AddressCandidate: {
+      province: components['schemas']['AddressUnitRef'];
+      district: components['schemas']['AddressUnitRef'] | null;
+      ward: components['schemas']['AddressUnitRef'] | null;
+    };
+    AddressNormalizeResult: {
+      /** @enum {string} */
+      status: 'MATCHED' | 'AMBIGUOUS' | 'NOT_FOUND';
+      /** @description True when more than one candidate matched. */
+      requires_confirmation: boolean;
+      /**
+       * @description First level without a match when status is NOT_FOUND.
+       * @enum {string|null}
+       */
+      unmatched_level: 'PROVINCE' | 'DISTRICT' | 'WARD' | null;
+      candidates: components['schemas']['AddressCandidate'][];
+      /** @description Reference dataset version used for the match. */
+      reference_version: string;
+    };
+    AddressNormalizeResponse: {
+      data: components['schemas']['AddressNormalizeResult'];
+      meta: components['schemas']['Meta'];
+    };
     /** @description Filters stored on a job. A warehouse job never has role. */
     UserExportFilters: {
       /** @description users only */
@@ -1930,6 +2017,38 @@ export interface components {
     SupportStatus: 'OPEN' | 'IN_PROGRESS' | 'WAITING_FOR_SHOP' | 'RESOLVED';
     /** @enum {string} */
     SupportContext: 'NONE' | 'ORDER' | 'SHIPMENT' | 'STATEMENT' | 'CLAIM' | 'DISCREPANCY';
+    FormDraftSave: {
+      /** @description Version last read, or null for a new draft. Required so every save states what it was based on. */
+      version: number | null;
+      fields: components['schemas']['SupportRequestDraftFields'];
+    };
+    /** @description Partial support request input. Values are not validated against submit rules until submission. */
+    SupportRequestDraftFields: {
+      subject?: string;
+      description?: string;
+      context_type?: string;
+      context_id?: string;
+    };
+    FormDraft: {
+      /** @enum {string} */
+      form_key: 'support_request';
+      version: number;
+      fields: components['schemas']['SupportRequestDraftFields'];
+      /** Format: date-time */
+      saved_at: string;
+      /** Format: date-time */
+      expires_at: string;
+    };
+    FormDraftConflict: components['schemas']['ErrorResponse'] & {
+      error: {
+        /** @description Version of the unexpired draft, or null when none exists. */
+        current_version: number | null;
+      };
+    };
+    FormDraftResponse: {
+      data: components['schemas']['FormDraft'];
+      meta: components['schemas']['Meta'];
+    };
     SupportRequestCreate: {
       /** @description Minimum length applies after trimming. */
       subject: string;
@@ -2579,7 +2698,11 @@ export interface components {
       data: components['schemas']['Warehouse'][];
       meta: {
         correlation_id: string;
+        /** @description Authorized warehouses matching the filter, across all pages. */
         total: number;
+        page: number;
+        /** @description Rows per page, or null when the request did not ask for paging. */
+        limit: number | null;
       };
     };
     /**
@@ -3870,6 +3993,100 @@ export interface operations {
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
       404: components['responses']['Error'];
+    };
+  };
+  getFormDraft: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Recoverable form. Slice A1 supports support_request, which needs support:request_create. */
+        form_key: 'support_request';
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Latest saved draft */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FormDraftResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      500: components['responses']['Error'];
+    };
+  };
+  saveFormDraft: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Recoverable form. Slice A1 supports support_request, which needs support:request_create. */
+        form_key: 'support_request';
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['FormDraftSave'];
+      };
+    };
+    responses: {
+      /** @description Saved draft with its new version */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FormDraftResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      /** @description CONFLICT when version does not match the stored draft. error.current_version gives the stored version, or null when none exists. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FormDraftConflict'];
+        };
+      };
+      413: components['responses']['Error'];
+      500: components['responses']['Error'];
+    };
+  };
+  discardFormDraft: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Recoverable form. Slice A1 supports support_request, which needs support:request_create. */
+        form_key: 'support_request';
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description No draft remains */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      500: components['responses']['Error'];
     };
   };
   globalSearch: {
@@ -5542,14 +5759,22 @@ export interface operations {
   };
   listWarehouses: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Page number. Sending page or limit turns paging on. */
+        page?: number;
+        /** @description Rows per page when paging. */
+        limit?: number;
+        /** @description Sort field, prefixed with - for descending order. */
+        sort?: 'name' | '-name' | 'code' | '-code' | 'created_at' | '-created_at';
+        status?: 'active' | 'inactive';
+      };
       header?: never;
       path?: never;
       cookie?: never;
     };
     requestBody?: never;
     responses: {
-      /** @description List of authorized warehouses */
+      /** @description Authorized warehouses, all or one page */
       200: {
         headers: {
           [name: string]: unknown;
@@ -5558,8 +5783,10 @@ export interface operations {
           'application/json': components['schemas']['ListWarehousesResponse'];
         };
       };
+      400: components['responses']['Error'];
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   createWarehouse: {
@@ -6148,6 +6375,69 @@ export interface operations {
     requestBody?: never;
     responses: {
       202: components['responses']['CommandAccepted'];
+    };
+  };
+  previewAddressNormalization: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AddressNormalizeInput'];
+      };
+    };
+    responses: {
+      /** @description Candidates in canonical code order, at most 10 */
+      200: {
+        headers: {
+          'Cache-Control'?: 'private, no-store';
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AddressNormalizeResponse'];
+        };
+      };
+      /** @description VALIDATION_ERROR. Malformed or non-JSON bodies give field body/INVALID_JSON before authentication; otherwise fields carry REQUIRED, INVALID_TYPE, UNKNOWN_FIELD (one body entry, no names) or TOO_LONG. Submitted text is never echoed. */
+      400: {
+        headers: {
+          'Cache-Control'?: 'private, no-store';
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      401: components['responses']['SessionInvalid'];
+      /** @description FORBIDDEN_PERMISSION_REQUIRED when the user lacks order:view_create */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      /** @description PAYLOAD_TOO_LARGE when the body exceeds 16 KiB */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      /** @description Retryable SERVICE_UNAVAILABLE while the permission catalog is initializing */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
     };
   };
   listOrders: {

@@ -1,3 +1,4 @@
+import { isIPv4 } from 'node:net';
 import {
   assertValidLivenessResponse,
   assertValidReadinessResponse,
@@ -541,6 +542,19 @@ async function runWorkerTests() {
 
   // 3. SmokeWorker Redis Deduplication Guard Tests (AC-FOUND-03-10, Finding 2)
   console.log('Testing SmokeWorker Redis deduplication (smoke:dedup:${jobId})...');
+  // The live suites below dispatch due outbox events across the whole database (TASK-AI-262).
+  // Run them only against a loopback test database, never one an exported variable points elsewhere.
+  // Prisma lets a `host` query parameter override the URL host, so such a URL is never trusted.
+  const dbUrl = new URL(config.DATABASE_URL);
+  const dbHost = dbUrl.hostname.toLowerCase();
+  const loopback =
+    ['localhost', '::1', '[::1]'].includes(dbHost) || (isIPv4(dbHost) && dbHost.startsWith('127.'));
+  if (!loopback || dbUrl.searchParams.has('host')) {
+    if (process.env.CI) throw new Error('Live worker tests require a loopback test database in CI');
+    console.warn('⚠️ DATABASE_URL is not a loopback test database. Skipping live worker tests.');
+    console.log('🎉 All @shipde/worker offline tests passed successfully!');
+    return;
+  }
   {
     const prismaService = new PrismaService({
       datasources: { db: { url: config.DATABASE_URL } },
