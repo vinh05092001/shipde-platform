@@ -21,6 +21,7 @@ import {
   replayItems,
 } from './bulk-batch.store';
 import { executeUserItem, type BulkActor } from './bulk-user.executor';
+import { executeScopeItem } from './bulk-scope.executor';
 
 @Injectable()
 export class BulkService {
@@ -45,7 +46,7 @@ export class BulkService {
         `Loại thực thể '${dto.entity_type}' không được hỗ trợ`
       );
     }
-    if (dto.action !== BulkActionType.ACTIVATE && dto.action !== BulkActionType.DEACTIVATE) {
+    if (!Object.values(BulkActionType).includes(dto.action)) {
       throw new CanonicalApiException(
         HttpStatus.BAD_REQUEST,
         'VALIDATION_ERROR',
@@ -109,7 +110,17 @@ export class BulkService {
       await tx.$executeRaw(Prisma.raw(`SAVEPOINT ${savepoint}`));
       try {
         results.push(
-          await executeUserItem(tx, this.sessionService, actor, id, dto, clientIp, correlationId)
+          dto.action === BulkActionType.ASSIGN_SCOPES
+            ? await executeScopeItem(tx, actor, id, dto.params ?? {}, clientIp, correlationId)
+            : await executeUserItem(
+                tx,
+                this.sessionService,
+                actor,
+                id,
+                dto,
+                clientIp,
+                correlationId
+              )
         );
       } catch (err) {
         await tx.$executeRaw(Prisma.raw(`ROLLBACK TO SAVEPOINT ${savepoint}`));
