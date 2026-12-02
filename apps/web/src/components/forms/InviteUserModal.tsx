@@ -43,7 +43,7 @@ export interface GrantableRoleOption {
 }
 
 export const ALL_ROLES: GrantableRoleOption[] = [
-  { value: 'OPS_CSKH', label: 'CSKH / Vận Hành (Cứu đơn & xử lý sự cố)' },
+  { value: 'OPS_CSKH', label: 'Vận Hành / CSKH (Tạo đơn, cứu đơn & xử lý sự cố)' },
   { value: 'WAREHOUSE', label: 'Thủ Kho (Xuất nhập kho, quét hoàn)' },
   { value: 'ACCOUNTANT', label: 'Kế Toán (Đối soát COD, ký nhận công nợ)' },
   { value: 'OWNER', label: 'Chủ Cửa Hàng (Toàn quyền quản trị)' },
@@ -58,7 +58,7 @@ export function getGrantableRoles(actorRole?: string | null): GrantableRoleOptio
     return ALL_ROLES;
   }
   if (actorRole === 'OPS_CSKH') {
-    return [{ value: 'OPS_CSKH', label: 'CSKH / Vận Hành (Cứu đơn & xử lý sự cố)' }];
+    return [{ value: 'OPS_CSKH', label: 'Vận Hành / CSKH (Tạo đơn, cứu đơn & xử lý sự cố)' }];
   }
   if (actorRole === 'WAREHOUSE') {
     return [{ value: 'WAREHOUSE', label: 'Thủ Kho (Xuất nhập kho, quét hoàn)' }];

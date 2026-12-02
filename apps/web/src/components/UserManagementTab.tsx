@@ -2022,7 +2022,9 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                     <option value="OWNER">👑 Chủ Shop (Owner - Toàn quyền)</option>
                   )}
                   <option value="STORE_MANAGER">🏢 Quản Lý Cửa Hàng (Store Manager)</option>
-                  <option value="OPS_CSKH">🎧 CSKH / Vận Hành (Cứu đơn)</option>
+                  <option value="OPS_CSKH">
+                    🎧 Vận Hành / CSKH (Tạo đơn, cứu đơn &amp; xử lý sự cố)
+                  </option>
                   <option value="ACCOUNTANT">💼 Kế Toán Đối Soát (Maker-Checker)</option>
                   <option value="WAREHOUSE">📦 Thủ Kho (Quét hoàn)</option>
                 </select>
