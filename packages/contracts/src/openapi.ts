@@ -1064,6 +1064,26 @@ export interface paths {
     patch: operations['updateBranch'];
     trace?: never;
   };
+  '/branches/{id}/activity': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Read the recorded history of a current branch (FEAT-COM-07)
+     * @description Requires live branch-read permission, current branch scope and audit:view on every page.
+     */
+    get: operations['listBranchActivity'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/branches/{id}/activate': {
     parameters: {
       query?: never;
@@ -2176,6 +2196,53 @@ export interface components {
       is_default?: boolean;
       /** @enum {string} */
       status?: 'ACTIVE' | 'INACTIVE';
+    };
+    BranchActivityState: {
+      /** @enum {string} */
+      status?: 'ACTIVE' | 'INACTIVE';
+      is_default?: boolean;
+    };
+    BranchActivityItem: {
+      /** Format: uuid */
+      id: string;
+      /** @enum {string} */
+      action: 'BRANCH_CREATED' | 'BRANCH_UPDATED' | 'BRANCH_ACTIVATED' | 'BRANCH_DEACTIVATED';
+      /**
+       * Format: uuid
+       * @description Opaque recorded actor ID. Null means unavailable.
+       */
+      actor_id: string | null;
+      /**
+       * Format: date-time
+       * @description Recorded UTC event time.
+       */
+      occurred_at: string;
+      /** @description Validated ID from the originating event. Null means unavailable. */
+      correlation_id: string | null;
+      /** @description Null for creation or when no prior values can be disclosed. */
+      before: components['schemas']['BranchActivityState'] | null;
+      /** @description Null when no resulting values can be disclosed. */
+      after: components['schemas']['BranchActivityState'] | null;
+      /**
+       * @description Partial indicates malformed evidence alongside a validated field. Protected indicates an action-only summary. Unchanged means equal recorded values.
+       * @enum {string}
+       */
+      change: 'created' | 'recorded' | 'partial' | 'protected' | 'unavailable' | 'unchanged';
+      /** @description The recorded field set includes fields outside the public projection. */
+      protected_changes: boolean;
+    };
+    BranchActivityResponse: {
+      /** @constant */
+      success: true;
+      data: {
+        items: components['schemas']['BranchActivityItem'][];
+        /** @description Null on the final or empty page. */
+        next_cursor: string | null;
+      };
+      meta: {
+        /** @description Correlation ID of this GET. */
+        correlation_id: string;
+      };
     };
     BranchResponse: {
       success: boolean;
@@ -5151,6 +5218,97 @@ export interface operations {
       403: components['responses']['Error'];
       404: components['responses']['Error'];
       409: components['responses']['Error'];
+    };
+  };
+  listBranchActivity: {
+    parameters: {
+      query?: {
+        limit?: number;
+        /** @description Exclusive continuation for the same merchant and branch, ordered by recorded time and ID descending. */
+        cursor?: string;
+      };
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Page of committed branch activity with the current request correlation in metadata. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BranchActivityResponse'];
+        };
+      };
+      /** @description Invalid limit or continuation. Restart at the first page. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "error": {
+           *         "code": "VALIDATION_ERROR",
+           *         "message": "Tham số phân trang không hợp lệ",
+           *         "retryable": false
+           *       },
+           *       "meta": {
+           *         "correlation_id": "read-request-123"
+           *       }
+           *     }
+           */
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      401: components['responses']['SessionInvalid'];
+      /** @description Current grants or branch scope deny this read. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "error": {
+           *         "code": "FORBIDDEN",
+           *         "message": "Bạn không có quyền xem lịch sử chi nhánh",
+           *         "retryable": false
+           *       },
+           *       "meta": {
+           *         "correlation_id": "read-request-123"
+           *       }
+           *     }
+           */
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      /** @description Branch unavailable in the session merchant. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "error": {
+           *         "code": "BRANCH_NOT_FOUND",
+           *         "message": "Không tìm thấy thông tin chi nhánh",
+           *         "retryable": false
+           *       },
+           *       "meta": {
+           *         "correlation_id": "read-request-123"
+           *       }
+           *     }
+           */
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      503: components['responses']['Error'];
     };
   };
   activateBranch: {
