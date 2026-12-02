@@ -5,6 +5,7 @@ import { CanonicalApiException } from '../auth/auth.service';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService, isUserActiveStatus } from '../rbac/rbac.service';
+import { isSessionTimedOut } from '../session/session.service';
 import type { OrderListQuery } from './order-list-input';
 import { listScopeWhere } from './order-list-scope';
 import { ORDER_VIEW, inScopeSnapshot, orderScopes } from './order-scope';
@@ -21,9 +22,10 @@ async function readActor(tx: Tx, rbac: RbacService, actor: ActorContext) {
   if (actor.sessionId) {
     const session = await tx.deviceSession.findFirst({
       where: { id: actor.sessionId, user_id: actor.userId },
-      select: { status: true, expires_at: true },
+      select: { status: true, expires_at: true, last_active_at: true },
     });
-    if (!session || session.status !== 'ACTIVE' || session.expires_at <= new Date())
+    // Every rule the session guard applies: ACTIVE, before expires_at and not idle too long.
+    if (!session || session.status !== 'ACTIVE' || isSessionTimedOut(session))
       throw new CanonicalApiException(
         HttpStatus.UNAUTHORIZED,
         'SESSION_INVALID',
@@ -61,8 +63,9 @@ export class OrdersListService {
   ) {}
 
   /**
-   * One page of the shop's orders inside the reader's scope, newest first (`created_at`, then `id`,
-   * so pages never repeat or skip a row). Scope is a predicate of the query, applied before paging.
+   * One page of the shop's orders inside the reader's scope, newest first (`created_at`, then `id`:
+   * a total order, so over an unchanged set pages never repeat or skip a row; D14). Scope is a
+   * predicate of the query, applied before paging.
    */
   async list(
     actor: ActorContext,
@@ -76,6 +79,13 @@ export class OrdersListService {
         const { snapshot, permissions } = await readActor(tx, this.rbac, actor);
         if (!permissions.has(ORDER_VIEW))
           throw new CanonicalApiException(403, 'FORBIDDEN', 'Bạn không có quyền xem đơn hàng');
+        // D13: a match would confirm a masked number, so the phone filter needs pii:unmask.
+        if (query.recipient_phones && !permissions.has(PII_UNMASK))
+          throw new CanonicalApiException(
+            403,
+            'FORBIDDEN',
+            'Cần quyền xem số điện thoại đầy đủ để lọc theo số điện thoại'
+          );
         const scope = await listScopeWhere(
           tx,
           merchant_id,

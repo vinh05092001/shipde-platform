@@ -1539,7 +1539,7 @@ export interface paths {
     };
     /**
      * List the shop's source orders inside the reader's scope (FEAT-SRC-01 A2)
-     * @description Requires order:view. Only orders of the session's shop inside the reader's warehouse and branch scope are listed, newest first (created_at, then id); scope applies before paging and an empty scope gives an empty page. Phones are masked unless the reader holds pii:unmask; the address line is never listed. Unknown, repeated or malformed parameters return 400 VALIDATION_ERROR without echoing values. Sent with Cache-Control private, no-store and no ETag.
+     * @description Requires order:view. Only orders of the session's shop inside the reader's warehouse and branch scope are listed, newest first (created_at, then id); scope applies before paging and an empty scope gives an empty page. Page numbers are offsets into the current result: an order created or deleted between two requests shifts later pages, so a row can repeat or be skipped; bound the walk with created_to for a stable set. Phones are masked unless the reader holds pii:unmask; the address line is never listed. Unknown, repeated or malformed parameters return 400 VALIDATION_ERROR without echoing values. Sent with Cache-Control private, no-store and no ETag. A request body is not read: an oversized one returns 413 PAYLOAD_TOO_LARGE and an unsupported charset 415 UNSUPPORTED_MEDIA_TYPE, in the same envelope.
      */
     get: operations['listOrders'];
     put?: never;
@@ -6589,13 +6589,13 @@ export interface operations {
         page_size?: components['parameters']['PageSize'];
         /** @description Exact, case-sensitive order code. */
         source_order_code?: string;
-        /** @description Exact phone; spaces, dots and dashes are ignored and the 0 and +84 forms of one number both match. */
+        /** @description Exact phone, at most 32 characters as sent; spaces, dots and dashes are then ignored and the 0 and +84 forms of one number both match. Requires pii:unmask (403 FORBIDDEN otherwise), since a match would confirm a masked number. */
         recipient_phone?: string;
         /** @description Case-insensitive part of the recipient name, 2 to 255 characters, without %, _ or backslash. */
         recipient_name?: string;
-        /** @description First creation day (YYYY-MM-DD, Vietnam time UTC+07:00), inclusive. */
+        /** @description First creation day (YYYY-MM-DD, years 0001 to 9999, Vietnam time UTC+07:00), inclusive. */
         created_from?: string;
-        /** @description Last creation day (YYYY-MM-DD, Vietnam time UTC+07:00), inclusive; not before created_from. */
+        /** @description Last creation day (YYYY-MM-DD, years 0001 to 9999, Vietnam time UTC+07:00), inclusive; not before created_from. */
         created_to?: string;
       };
       header?: never;
@@ -6617,6 +6617,8 @@ export interface operations {
       400: components['responses']['Error'];
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
+      413: components['responses']['Error'];
+      415: components['responses']['Error'];
       500: components['responses']['Error'];
       503: components['responses']['Error'];
     };

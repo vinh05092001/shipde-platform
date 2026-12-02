@@ -2690,9 +2690,13 @@ paths:
       description: >-
         Requires order:view. Only orders of the session's shop inside the reader's warehouse and branch
         scope are listed, newest first (created_at, then id); scope applies before paging and an empty
-        scope gives an empty page. Phones are masked unless the reader holds pii:unmask; the address
-        line is never listed. Unknown, repeated or malformed parameters return 400 VALIDATION_ERROR
-        without echoing values. Sent with Cache-Control private, no-store and no ETag.
+        scope gives an empty page. Page numbers are offsets into the current result: an order created
+        or deleted between two requests shifts later pages, so a row can repeat or be skipped; bound
+        the walk with created_to for a stable set. Phones are masked unless the reader holds
+        pii:unmask; the address line is never listed. Unknown, repeated or malformed parameters return
+        400 VALIDATION_ERROR without echoing values. Sent with Cache-Control private, no-store and no
+        ETag. A request body is not read: an oversized one returns 413 PAYLOAD_TOO_LARGE and an
+        unsupported charset 415 UNSUPPORTED_MEDIA_TYPE, in the same envelope.
       parameters:
         - name: page
           in: query
@@ -2713,8 +2717,9 @@ paths:
         - name: recipient_phone
           in: query
           description: >-
-            Exact phone; spaces, dots and dashes are ignored and the 0 and +84 forms of one number
-            both match.
+            Exact phone, at most 32 characters as sent; spaces, dots and dashes are then ignored and
+            the 0 and +84 forms of one number both match. Requires pii:unmask (403 FORBIDDEN
+            otherwise), since a match would confirm a masked number.
           schema:
             type: string
             maxLength: 32
@@ -2727,13 +2732,13 @@ paths:
             maxLength: 255
         - name: created_from
           in: query
-          description: First creation day (YYYY-MM-DD, Vietnam time UTC+07:00), inclusive.
+          description: First creation day (YYYY-MM-DD, years 0001 to 9999, Vietnam time UTC+07:00), inclusive.
           schema:
             type: string
             format: date
         - name: created_to
           in: query
-          description: Last creation day (YYYY-MM-DD, Vietnam time UTC+07:00), inclusive; not before created_from.
+          description: Last creation day (YYYY-MM-DD, years 0001 to 9999, Vietnam time UTC+07:00), inclusive; not before created_from.
           schema:
             type: string
             format: date
@@ -2750,6 +2755,10 @@ paths:
         '401':
           $ref: '#/components/responses/SessionInvalid'
         '403':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '415':
           $ref: '#/components/responses/Error'
         '500':
           $ref: '#/components/responses/Error'

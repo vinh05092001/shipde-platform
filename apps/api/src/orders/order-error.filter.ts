@@ -1,35 +1,71 @@
 import { ArgumentsHost, Catch, HttpException, HttpStatus } from '@nestjs/common';
 import type { ExceptionFilter } from '@nestjs/common';
 import { BaseExceptionFilter, HttpAdapterHost } from '@nestjs/core';
+import { randomUUID } from 'node:crypto';
 import type { Request, Response } from 'express';
 import { CORRELATION_ID_HEADER, formatStructuredLog, normalizeCorrelationId } from '@shipde/config';
 import { CanonicalApiException } from '../auth/auth.service';
 
 type ErrorBody = { error: Record<string, unknown> };
+type Field = { field: string; code: string; message: string };
 
-/** Passed through only when code and message are strings, retryable is a boolean and next_action, if any, a string. */
-function isCanonical(payload: unknown): payload is ErrorBody {
-  const error = (payload as { error?: unknown } | null)?.error as
-    Record<string, unknown> | undefined;
-  if (!error || typeof error !== 'object') return false;
-  const next = error.next_action;
+const UUID = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
+
+/** A client-sent correlation id may hold a phone number: only a UUID is logged as sent. */
+function logCorrelation(correlationId: string) {
+  return UUID.test(correlationId) ? correlationId : `withheld:${randomUUID()}`;
+}
+
+function isField(entry: unknown): entry is Field {
+  const f = entry as Record<string, unknown> | null;
   return (
-    typeof error.code === 'string' &&
-    typeof error.message === 'string' &&
-    typeof error.retryable === 'boolean' &&
-    (next === undefined || typeof next === 'string')
+    !!f &&
+    typeof f === 'object' &&
+    typeof f.field === 'string' &&
+    typeof f.code === 'string' &&
+    typeof f.message === 'string'
   );
 }
 
-/** Any other HTTP error keeps a 4xx status as HTTP_ERROR without its free text; a 5xx becomes 503. */
-function byStatus(status: number): [number, ErrorBody] {
-  if (status < 500)
-    return [
-      status,
-      { error: { code: 'HTTP_ERROR', message: 'Yêu cầu không hợp lệ', retryable: false } },
-    ];
-  const message = 'Hệ thống đang bận, vui lòng thử lại';
-  return [503, { error: { code: 'SERVICE_UNAVAILABLE', message, retryable: true } }];
+/**
+ * A canonical payload rebuilt from its known members only: code and message strings, a boolean
+ * retryable, an optional string next_action, optional fields of string field/code/message and an
+ * optional numeric cooldown_seconds. Anything else, including extra members, is dropped; a payload
+ * missing a required member or carrying a malformed one is not canonical (null).
+ */
+function canonical(payload: unknown, status: number): ErrorBody | null {
+  const error = (payload as { error?: unknown } | null)?.error as
+    Record<string, unknown> | undefined;
+  if (!error || typeof error !== 'object') return null;
+  const { code, message, retryable, next_action, fields, cooldown_seconds } = error;
+  if (typeof code !== 'string' || typeof message !== 'string' || typeof retryable !== 'boolean')
+    return null;
+  if (next_action !== undefined && typeof next_action !== 'string') return null;
+  if (fields !== undefined && !(Array.isArray(fields) && fields.every(isField))) return null;
+  // A session rejected inside a transaction (lockAndAuthorizeActor) carries no next_action;
+  // the SessionInvalid response promises LOGIN.
+  const next = next_action ?? (status === 401 && code === 'SESSION_INVALID' ? 'LOGIN' : undefined);
+  return {
+    error: {
+      code,
+      message,
+      retryable,
+      ...(next !== undefined && { next_action: next }),
+      ...(fields !== undefined && {
+        fields: fields.map((f) => ({ field: f.field, code: f.code, message: f.message })),
+      }),
+      ...(typeof cooldown_seconds === 'number' && { cooldown_seconds }),
+    },
+  };
+}
+
+/**
+ * Any other HTTP error keeps its own status (as in A1: a 502 stays 502) without its free text:
+ * HTTP_ERROR, retryable for 5xx.
+ */
+function byStatus(status: number): ErrorBody {
+  const message = status < 500 ? 'Yêu cầu không hợp lệ' : 'Hệ thống đang bận, vui lòng thử lại';
+  return { error: { code: 'HTTP_ERROR', message, retryable: status >= 500 } };
 }
 
 /**
@@ -61,8 +97,8 @@ export class OrderErrorFilter implements ExceptionFilter {
   private describe(exception: unknown, correlationId: string): [number, ErrorBody] {
     if (exception instanceof HttpException) {
       const status = exception.getStatus();
-      const payload = exception.getResponse();
-      if (isCanonical(payload)) return [status, payload];
+      const payload = canonical(exception.getResponse(), status);
+      if (payload) return [status, payload];
       // Malformed JSON: Nest maps the body parser's error to a plain 400. Its message is not echoed.
       if (status === HttpStatus.BAD_REQUEST) {
         const fields = [
@@ -71,7 +107,7 @@ export class OrderErrorFilter implements ExceptionFilter {
         const message = 'Thông tin đơn hàng chưa hợp lệ';
         return [status, { error: { code: 'VALIDATION_ERROR', message, retryable: false, fields } }];
       }
-      return byStatus(status);
+      return [status, byStatus(status)];
     }
     const parser = bodyParserRejection(exception);
     if (parser) return [parser.getStatus(), parser.getResponse() as ErrorBody];
@@ -83,7 +119,7 @@ export class OrderErrorFilter implements ExceptionFilter {
         level: 'error',
         service: 'api',
         message: 'Unhandled /orders failure',
-        correlationId,
+        correlationId: logCorrelation(correlationId),
         metadata: { error: typeof name === 'string' ? name : typeof exception },
       })
     );

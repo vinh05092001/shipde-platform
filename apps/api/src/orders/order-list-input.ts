@@ -35,12 +35,17 @@ function codePoints(value: string) {
   return [...value].length;
 }
 
-/** A real calendar date in YYYY-MM-DD; `2026-02-30` or year 0000 fail the round trip. */
+/**
+ * A real calendar date in YYYY-MM-DD, years 0001-9999; `2026-02-30` fails the round trip. The year
+ * is set with setUTCFullYear because Date.UTC maps years 0-99 to 1900-1999.
+ */
 function dayStart(value: string): number | null {
   const match = DATE.exec(value);
   if (!match) return null;
   const [year, month, day] = match.slice(1).map(Number);
-  const utc = new Date(Date.UTC(year, month - 1, day));
+  if (year === 0) return null;
+  const utc = new Date(0);
+  utc.setUTCFullYear(year, month - 1, day);
   const same =
     utc.getUTCFullYear() === year && utc.getUTCMonth() === month - 1 && utc.getUTCDate() === day;
   return same ? utc.getTime() - VN_OFFSET_MS : null;
@@ -77,9 +82,11 @@ export function orderListQuery(raw: Record<string, unknown>): OrderListQuery {
   if (code !== undefined && codePoints(code) > 128) fail('source_order_code', 'Tối đa 128 ký tự');
   else if (code !== undefined) query.source_order_code = code;
 
-  const phone = text('recipient_phone')?.replace(/[\s.-]/g, '');
-  const digits = phone === undefined ? undefined : PHONE.exec(phone)?.[1];
-  if (phone !== undefined && digits === undefined) fail('recipient_phone', 'Sai định dạng');
+  // maxLength 32 applies to the value as sent, before spaces, dots and dashes are removed.
+  const sent = text('recipient_phone');
+  const phone = sent !== undefined && codePoints(sent) <= 32 ? sent.replace(/[\s.-]/g, '') : null;
+  const digits = phone ? PHONE.exec(phone)?.[1] : undefined;
+  if (sent !== undefined && digits === undefined) fail('recipient_phone', 'Sai định dạng');
   else if (digits !== undefined) query.recipient_phones = [`0${digits}`, `+84${digits}`];
 
   const name = text('recipient_name')?.trim().normalize('NFC');

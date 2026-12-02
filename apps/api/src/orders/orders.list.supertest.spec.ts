@@ -18,13 +18,19 @@ describe('FEAT-SRC-01 A2 order list', () => {
   const previous = { url: process.env.DATABASE_URL, secret: process.env.AUTH_TOKEN_SECRET };
 
   before(async () => {
-    // CI copies .env.example without exporting DATABASE_URL; that database is the runner's own.
-    const ciUrl =
-      process.env.GITHUB_ACTIONS === 'true'
-        ? 'postgresql://postgres:postgres@localhost:5433/shipde_dev?schema=public'
-        : undefined;
-    const url = process.env.DATABASE_URL?.trim() || ciUrl;
-    assert.ok(url && URL.canParse(url), 'Inject DATABASE_URL for a dedicated test database');
+    // D9: an injected, dedicated database only; no fallback, checked before any setup.
+    const url = process.env.DATABASE_URL?.trim();
+    const target = url && URL.canParse(url) ? new URL(url) : null;
+    if (
+      !url ||
+      !target ||
+      !/^postgres(?:ql)?:$/.test(target.protocol) ||
+      !target.hostname ||
+      target.pathname.length < 2
+    )
+      throw new Error(
+        '[FAIL_CLOSED] Order list Supertests require an injected PostgreSQL DATABASE_URL.'
+      );
     process.env.DATABASE_URL = url;
     process.env.AUTH_TOKEN_SECRET = signingKey;
     const { APP_CONFIG } = await import('../config.token.js');
@@ -173,8 +179,9 @@ describe('FEAT-SRC-01 A2 order list', () => {
     // Filters: exact code, the +84 form of the phone, part of the name and a Vietnam calendar day.
     const byCode = await scoped(`?source_order_code=A2-${tag}`).expect(200);
     assert.deepEqual(codes(byCode), [`A2-${tag}`]);
-    const byPhone = await scoped('?recipient_phone=%2B84901234567').expect(200);
-    assert.equal(byPhone.body.data.length, 3);
+    // Without pii:unmask a phone match would confirm a masked number (D13).
+    const phoneDenied = await scoped('?recipient_phone=%2B84901234567').expect(403);
+    assert.equal(phoneDenied.body.error.code, 'FORBIDDEN');
     const byName = await scoped(`?recipient_name=${encodeURIComponent(`thị a1-${tag}`)}`).expect(
       200
     );
@@ -189,6 +196,9 @@ describe('FEAT-SRC-01 A2 order list', () => {
     const all = await owner('?created_from=2026-11-30').expect(200);
     assert.equal(all.body.data.length, 5);
     assert.equal(all.body.data[0].recipient.phone, '0901234567');
+    const byPhone = await owner('?recipient_phone=%2B84901234567&created_from=2026-11-30');
+    assert.equal(byPhone.status, 200);
+    assert.equal(byPhone.body.data.length, 5);
     const stranger = await member(shopB, 'OWNER');
     assert.deepEqual(codes(await stranger(`?source_order_code=A1-${tag}`).expect(200)), []);
     assert.deepEqual(codes(await stranger().expect(200)), [`B1-${tag}`]);
