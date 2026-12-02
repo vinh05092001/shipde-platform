@@ -24,6 +24,7 @@ tags:
   - name: Search
   - name: Imports
   - name: Attachments
+  - name: Drafts
 paths:
   /exports:
     post:
@@ -183,6 +184,66 @@ paths:
         '401': { $ref: '#/components/responses/SessionInvalid' }
         '403': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
+  /drafts/{form_key}:
+    parameters:
+      - in: path
+        name: form_key
+        required: true
+        description: Recoverable form. Slice A1 supports support_request, which needs support:request_create.
+        schema: { type: string, enum: [support_request] }
+    get:
+      tags: [Drafts]
+      operationId: getFormDraft
+      summary: Recover the caller's unexpired draft of a form
+      description: Only the user who saved the draft, in the same shop, can read it. Another user, another shop, a discarded draft and an expired draft all return 404.
+      responses:
+        '200':
+          description: Latest saved draft
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FormDraftResponse' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+    put:
+      tags: [Drafts]
+      operationId: saveFormDraft
+      summary: Save the caller's draft of a form
+      description: Send version null when no unexpired draft exists, otherwise the version last read. Each save extends expiry to 7 days.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FormDraftSave' }
+      responses:
+        '200':
+          description: Saved draft with its new version
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FormDraftResponse' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409':
+          description: CONFLICT when version does not match the stored draft. error.current_version gives the stored version, or null when none exists.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FormDraftConflict' }
+        '413': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [Drafts]
+      operationId: discardFormDraft
+      summary: Discard the caller's draft of a form
+      description: Returns 204 whether or not a draft existed.
+      responses:
+        '204': { description: No draft remains }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
   /search:
     get:
       tags: [Search]
@@ -3268,6 +3329,49 @@ components:
             completed_at: { type: string, format: date-time }
     SupportStatus: { type: string, enum: [OPEN, IN_PROGRESS, WAITING_FOR_SHOP, RESOLVED] }
     SupportContext: { type: string, enum: [NONE, ORDER, SHIPMENT, STATEMENT, CLAIM, DISCREPANCY] }
+    FormDraftSave:
+      type: object
+      additionalProperties: false
+      required: [version, fields]
+      properties:
+        version: { type: [integer, 'null'], minimum: 1, description: 'Version last read, or null for a new draft. Required so every save states what it was based on.' }
+        fields: { $ref: '#/components/schemas/SupportRequestDraftFields' }
+    SupportRequestDraftFields:
+      type: object
+      additionalProperties: false
+      description: Partial support request input. Values are not validated against submit rules until submission.
+      properties:
+        subject: { type: string, maxLength: 200 }
+        description: { type: string, maxLength: 5000 }
+        context_type: { type: string, maxLength: 32 }
+        context_id: { type: string, maxLength: 64 }
+    FormDraft:
+      type: object
+      additionalProperties: false
+      required: [form_key, version, fields, saved_at, expires_at]
+      properties:
+        form_key: { type: string, enum: [support_request] }
+        version: { type: integer, minimum: 1 }
+        fields: { $ref: '#/components/schemas/SupportRequestDraftFields' }
+        saved_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+    FormDraftConflict:
+      allOf:
+        - { $ref: '#/components/schemas/ErrorResponse' }
+        - type: object
+          required: [error]
+          properties:
+            error:
+              type: object
+              required: [current_version]
+              properties:
+                current_version: { type: [integer, 'null'], minimum: 1, description: 'Version of the unexpired draft, or null when none exists.' }
+    FormDraftResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data: { $ref: '#/components/schemas/FormDraft' }
+        meta: { $ref: '#/components/schemas/Meta' }
     SupportRequestCreate:
       type: object
       additionalProperties: false

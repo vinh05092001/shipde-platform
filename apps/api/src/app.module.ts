@@ -25,6 +25,7 @@ import { AttachmentsModule } from './attachments/attachments.module';
 import { OnboardingModule } from './onboarding/onboarding.module';
 import { SearchModule } from './search/search.module';
 import { SupportModule } from './support/support.module';
+import { DraftsModule } from './drafts/drafts.module';
 import { CarrierCatalogModule } from './carrier-catalog/carrier-catalog.module';
 import { CarrierAccountsModule } from './carrier-accounts/carrier-accounts.module';
 import { NotificationsModule } from './notifications/notifications.module';
@@ -50,6 +51,7 @@ import { AddressesModule } from './addresses/addresses.module';
     CarrierAccountsModule,
     NotificationsModule,
     SupportModule,
+    DraftsModule,
     AddressesModule,
   ],
   controllers: [HealthController],
