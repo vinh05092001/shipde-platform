@@ -1057,8 +1057,8 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * List warehouses (FEAT-WH-01)
-     * @description List authorized warehouses for caller's merchant. Users with * or iam:shop_config view all; scoped users see only permitted warehouses.
+     * List warehouses (FEAT-WH-01, FEAT-COM-02)
+     * @description List authorized warehouses for caller's merchant. Users with * or iam:shop_config view all; scoped users see only permitted warehouses. FEAT-COM-02 A1 adds one page, a status filter and sort. Rows and meta.total share the tenant, scope and filter predicate. Without sort the default warehouse comes first, then the oldest; every order ends with id ascending. Unknown, repeated or malformed parameters, or a page above 10000, return 400 VALIDATION_ERROR.
      */
     get: operations['listWarehouses'];
     put?: never;
@@ -2129,7 +2129,10 @@ export interface components {
       data: components['schemas']['Warehouse'][];
       meta: {
         correlation_id: string;
+        /** @description Authorized warehouses matching the filter, across all pages. */
         total: number;
+        page: number;
+        limit: number;
       };
     };
     /**
@@ -4848,14 +4851,21 @@ export interface operations {
   };
   listWarehouses: {
     parameters: {
-      query?: never;
+      query?: {
+        page?: components['parameters']['Page'];
+        /** @description Rows per page. */
+        limit?: number;
+        /** @description Sort field, prefixed with - for descending order. */
+        sort?: 'name' | '-name' | 'code' | '-code' | 'created_at' | '-created_at';
+        status?: 'active' | 'inactive';
+      };
       header?: never;
       path?: never;
       cookie?: never;
     };
     requestBody?: never;
     responses: {
-      /** @description List of authorized warehouses */
+      /** @description One page of authorized warehouses */
       200: {
         headers: {
           [name: string]: unknown;
@@ -4864,8 +4874,10 @@ export interface operations {
           'application/json': components['schemas']['ListWarehousesResponse'];
         };
       };
+      400: components['responses']['Error'];
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   createWarehouse: {
