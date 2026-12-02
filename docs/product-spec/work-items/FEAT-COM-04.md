@@ -8,25 +8,32 @@
 | Feature ID | `FEAT-COM-04` |
 | Status | `IN_PROGRESS` |
 | Assigned author | `CODEX` |
-| Difficulty | `L3` |
+| Difficulty | `L4` |
 | Reuse Decision | `IN_REPO` |
-| Branch | `feat/feat-com-04-a1a-branch-import` |
+| Branch | `feat/feat-com-04-a1b-promotion` |
 | Reviewer | Claude, independent review after author handoff |
 | Delivery order | 23 |
-| Starting head | `5d024b3d2eac1ea303e9d83bb71640a5c452af42` |
-| Local origin/main | `f159a85711f88cab151883619a49f2f28d8ee0b4` |
-| Allowed paths | `apps/api/src/imports/`, `apps/api/src/storage/storage.service.ts`, `apps/api/src/app.module.ts`, `apps/api/src/main.ts` (upload-route body parser registration only), `apps/api/package.json`, `packages/config/src/`, `packages/contracts/src/`, `packages/testkit/src/index.ts`, `prisma/schema.prisma`, `prisma/migrations/20261201120000_feat_com_04_imports/`, the superseded `prisma/migrations/20261029010000_feat_com_04_imports/` and `prisma/migrations/20261030120000_feat_com_04_header_mapping/` (removed), `docs/product-spec/contracts/openapi.yaml`, this Work Item and its delivery register row |
+| Starting head | `8f5c2c93c7f2d87a1552ffe559f4cbd6e4b8a92d` |
+| Local origin/main | `8f5c2c93c7f2d87a1552ffe559f4cbd6e4b8a92d` |
+| Allowed paths | `apps/api/src/imports/`, `apps/api/package.json`, `packages/contracts/src/`, `prisma/schema.prisma`, `prisma/migrations/20261202120000_feat_com_04_branch_promotion/`, `docs/product-spec/contracts/openapi.yaml`, this Work Item and its delivery register row |
 
 ## Slice A (API)
 
-A1 is split into two stacked PRs for branch CSV. A1a (this branch) delivers template download, upload, background validation, durable row results, the issues report and the checksum replay fix, covering COM-04-01 through COM-04-06. It has no promotion route, so `POST /imports/{id}/promote` returns 404. A1a rejects warehouse templates and XLSX with 400. The migration `20261201120000_feat_com_04_imports` creates `imports` (without promotion columns), `import_rows` and `import_replay_keys`. The A1a endpoints are under `/imports` in `docs/product-spec/contracts/openapi.yaml`.
+A1a merged in PR #711 at `8f5c2c93`. It delivered template download, upload, background validation, durable row results, the issues report and the checksum replay fix, covering COM-04-01 through COM-04-06. Promotion is implemented in A1b. A1a rejects warehouse templates and XLSX with 400. The migration `20261201120000_feat_com_04_imports` creates `imports` (without promotion columns), `import_rows` and `import_replay_keys`. The A1a endpoints are under `/imports` in `docs/product-spec/contracts/openapi.yaml`.
 
 | Later PR | Scope | ACs |
 | --- | --- | --- |
-| A1b (next, stacked on A1a) | Branch promotion: per-row store scope, all-or-nothing branch writes, PROMOTED and SUPERSEDED transitions, `IMPORT_PROMOTED` and branch audit, the promote endpoint, and its own migration for `imports.promoted_at`, `imports.promoted_by_user_id` and the branch contact and address columns | COM-04-07 through COM-04-09 |
+| A1b (in progress on the merged A1a base) | Branch promotion: per-row store scope, all-or-nothing branch writes, PROMOTED and SUPERSEDED transitions, `IMPORT_PROMOTED` and branch audit, the promote endpoint, and its own migration for `imports.promoted_at`, `imports.promoted_by_user_id` and the branch contact and address columns | COM-04-07 through COM-04-09 |
 | A2 | Warehouse CSV validation, scoped promotion and entity audit | COM-04-01 through COM-04-09 for warehouses |
 | A3 | XLSX templates, bounded archive validation and parsing for both entities | COM-04-01 through COM-04-06 for the additional format, with the same scope, promotion and audit guarantees in COM-04-07 through COM-04-09 |
 | B | SCR-IMPORT-01 UI with authenticated downloads, preview, issues and revision history | COM-04-10 |
+
+### A1b decisions (2026-12-02)
+
+- Use the same merchant-row lock as uploads, validation and branch management. A higher revision in any state fences an older STAGED revision. Successful promotion supersedes only earlier PROMOTED revisions for that tenant and template. A repeated promotion returns `400 IMPORT_ALREADY_PROMOTED`.
+- Read the active session user’s grants by merchant under a shared row lock so a concurrent scope change serializes with promotion. An empty grant list denies every row, including for owners. A wildcard covers the tenant. Match branch codes case-insensitively and reserve UUID grants for existing branch IDs. Include the row numbers of scope denials in the canonical error. A change of default requires scope on the displaced branch too.
+- Reconcile every durable row against the stored valid, warning, error and total counts before applying it. A missing or ambiguous row key, a control-total mismatch or an invalid default blocks the entire revision. Preserve omitted optional fields on updates. Store the structured contact and address along with the phone and address fields used by the current branch API.
+- Apply changes and audit in one transaction. The first import into an empty tenant uses the first row as default unless the file designates one. Default changes are evaluated across the whole revision. Audit only the branch state, masked contact phone, source import, revision and row. Keep user-entered names, addresses and filenames out of the promotion audit.
 
 ### Review repairs (2026-12-02)
 
@@ -62,7 +69,7 @@ HUMAN DECISION (operator delegated product decisions to the coordinator on 2026-
 
 ## Acceptance matrix
 
-| AC | Scenario | Expected result | Evidence required | Status |
+| AC/Test ID | Scenario | Expected Result | Evidence required | Status |
 | --- | --- | --- | --- | --- |
 | COM-04-01 | Authorized user obtains a template and uploads a supported file (branches/warehouses) | Approved version and format are used; private storage, hash and malware check recorded; staging created | API and unit/integration tests | Pending |
 | COM-04-02 | Invalid file format, size exceeds config limit, or malware scanner detects threat | Canonical failure (400/422); no unsafe staging or promotion | Negative validation tests | Pending |
@@ -70,9 +77,9 @@ HUMAN DECISION (operator delegated product decisions to the coordinator on 2026-
 | COM-04-04 | Optional data is missing | Nonblocking issue marked WARNING; dependent data marked incomplete; staging succeeds | Validation and preview tests | Pending |
 | COM-04-05 | Summary stats and durable row results | Control totals (total, valid, error, warning) match row breakdown; durable rows queryable with pagination | Row results and report tests | Pending |
 | COM-04-06 | Idempotency and checksum deduplication | Same checksum returns existing import without re-processing; same idempotency key with different content returns 409 CONFLICT | Idempotency and dedupe tests | Pending |
-| COM-04-07 | User lacks permission or row scope, or accesses another tenant | Server denies access (403/404); promotion strictly verifies FEAT-RBAC-02 scope for every affected row; missing or unscoped row blocks promotion | Permission and per-row scope tests | Pending |
-| COM-04-08 | Revision is promoted or superseded | Explicit promotion applies all-or-nothing mutations to domain entities (branches/warehouses); marks revision PROMOTED and prior revisions SUPERSEDED | Promotion and state transition tests | Pending |
-| COM-04-09 | Import action audited | Audit log records IMPORT_PROMOTED with masked PII and actor context; canonical errors include correlation ID | Audit and error tests | Pending |
+| COM-04-07 | User lacks permission or row scope, or accesses another tenant | Server denies access (403/404); promotion strictly verifies FEAT-RBAC-02 scope for every affected row; missing or unscoped row blocks promotion | Permission and per-row scope tests | A1b unit PASS; isolated HTTP/DB pending |
+| COM-04-08 | Revision is promoted or superseded | Explicit promotion applies all-or-nothing mutations to domain entities (branches/warehouses); marks revision PROMOTED and prior revisions SUPERSEDED | Promotion and state transition tests | A1b unit PASS; isolated HTTP/DB pending |
+| COM-04-09 | Import action audited | Audit log records IMPORT_PROMOTED with masked PII and actor context; canonical errors include correlation ID | Audit and error tests | A1b unit PASS; isolated HTTP/DB pending |
 | COM-04-10 | SCR-IMPORT-01 UI presentation | Web UI states show truthful results and usable recovery | UI acceptance tests | Pending |
 
 ## WHERE (key files)
@@ -100,7 +107,9 @@ HUMAN DECISION (operator delegated product decisions to the coordinator on 2026-
 | COM-04-06 | `import-replay.unit.spec.ts`; `imports-upload.supertest.spec.ts` replay |
 | Review repairs | `import-storage.unit.spec.ts`, `import-worker.unit.spec.ts`, `import-tenancy.unit.spec.ts`, `import-rows.unit.spec.ts`, `import-boundary.unit.spec.ts`, `import-body-parser.unit.spec.ts`, `import-contracts.unit.spec.ts` and the new cases in `import-upload.unit.spec.ts` |
 
-COM-04-07 through COM-04-09 are verified in A1b.
+A1b evidence for COM-04-07 through COM-04-09 is in `import-promotion.unit.spec.ts` and `imports-promote.supertest.spec.ts`. The route is implemented in `imports.controller.ts`, transaction and lineage in `import-promotion.ts` and row, scope and default checks in `branch-promotion-plan.ts`. The migration adds only nullable columns, preserving existing branches and revisions.
+
+RED/GREEN on 2026-12-02: `pnpm.cmd --dir apps/api exec tsx --tsconfig tsconfig.json --test src/imports/import-promotion.unit.spec.ts` failed all three cases before wiring promotion (`promoteImport is not a function`), then passed all three. HTTP/PostgreSQL coverage includes foreign tenant, permissions, scoped rows, rollback on audit failure, default replacement and audited supersession. Execution is reserved for the isolated controller gate.
 
 A1a repair evidence against `41198e81` (2026-12-02): the focused unit run failed 13 of 30 checks before production edits. All 13 passed after repair. They cover boundary decoding, source-record loss, transaction scope, claim ownership, parser and session envelopes, uncertain PUT cleanup, lineage, safe diagnostics, tenant key isolation, test-object cleanup and routine contract compilation. Two temporary verification probes covered teardown order and compiler inclusion. A further replay-during-validation case failed during repair and passed after preserving the claim timestamp. Database, live S3 and HTTP Supertests remain for independent verification.
 
@@ -109,6 +118,19 @@ RED for the replay decision: `import-replay.unit.spec.ts` run against the starti
 ```sh
 pnpm exec tsx --tsconfig tsconfig.json --test src/imports/import-replay.unit.spec.ts
 ```
+
+### A1b local verification
+
+| Check | Result |
+| --- | --- |
+| `pnpm.cmd exec prisma generate` and config, contracts and testkit builds | PASS on Prisma 6.19.3 |
+| `pnpm.cmd contract:generate` and `pnpm.cmd contract:check` | PASS, 92 endpoints and zero generated contract drift |
+| `pnpm.cmd exec prisma migrate diff` between base and proposed datamodels | Eight nullable columns match the migration across two tables |
+| `pnpm.cmd format:check`, `pnpm.cmd lint` and `pnpm.cmd typecheck` | PASS |
+| `pnpm.cmd --dir apps/api exec tsx --tsconfig tsconfig.json --test src/imports/*.unit.spec.ts` | 35 passed, including the three promotion cases |
+| Strict TypeScript compile of the two new test files | PASS |
+| Documentation validator and strict Work Item/register validation | PASS, A1b remains IN_PROGRESS |
+| Controller verification | PostgreSQL migration, HTTP Supertests and isolated `ai:check` pending |
 
 ## Verification commands
 
