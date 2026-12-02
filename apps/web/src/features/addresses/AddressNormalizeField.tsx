@@ -1,0 +1,230 @@
+'use client';
+
+import React, { useEffect, useRef, useState } from 'react';
+import { CheckCircle2, SearchX } from 'lucide-react';
+import type { AddressNormalizeResult } from '@shipde/contracts';
+import { isAddressRequestError, previewAddress, type AddressRequestError } from './api';
+import {
+  ADDRESS_FIELDS,
+  EMPTY_DRAFT,
+  FIELD_LABEL,
+  LEVEL_FIELD,
+  candidateCodes,
+  candidateLabel,
+  notFoundMessage,
+  resolutionOf,
+  toPreviewBody,
+  validateDraft,
+  type AddressCandidate,
+  type AddressDraft,
+  type AddressField,
+  type AddressResolution,
+  type FieldErrors,
+} from './address-state';
+import { AddressCandidateList } from './AddressCandidateList';
+import { AddressRequestProblem } from './AddressRequestProblem';
+
+export interface AddressNormalizeFieldProps {
+  /** Prefix for element ids and test ids, unique per form (e.g. "recipient"). */
+  idPrefix?: string;
+  legend?: string;
+  initialDraft?: AddressDraft;
+  /** Called whenever the usable outcome changes; hosts save only a CONFIRMED resolution. */
+  onResolutionChange?: (resolution: AddressResolution, draft: AddressDraft) => void;
+}
+
+/**
+ * FEAT-ADR-01 Slice B: structured address entry with canonical normalization. It renders no
+ * <form>, so an order or warehouse form can embed it; Enter in a field runs the check.
+ */
+export function AddressNormalizeField({
+  idPrefix = 'address',
+  legend = 'Địa chỉ hành chính',
+  initialDraft = EMPTY_DRAFT,
+  onResolutionChange,
+}: AddressNormalizeFieldProps) {
+  const [draft, setDraft] = useState<AddressDraft>(initialDraft);
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
+  const [loading, setLoading] = useState(false);
+  const [result, setResult] = useState<AddressNormalizeResult | null>(null);
+  const [confirmed, setConfirmed] = useState<AddressCandidate | null>(null);
+  const [requestError, setRequestError] = useState<AddressRequestError | null>(null);
+  const sequence = useRef(0);
+  const inputs = useRef<Partial<Record<AddressField, HTMLInputElement | null>>>({});
+  const notify = useRef(onResolutionChange);
+  useEffect(() => {
+    notify.current = onResolutionChange;
+  });
+
+  useEffect(() => {
+    notify.current?.(resolutionOf(result, confirmed), draft);
+  }, [result, confirmed, draft]);
+
+  const unmatchedField =
+    result?.status === 'NOT_FOUND' ? LEVEL_FIELD[result.unmatched_level ?? 'PROVINCE'] : null;
+
+  useEffect(() => {
+    if (unmatchedField) inputs.current[unmatchedField]?.focus();
+  }, [unmatchedField]);
+
+  const edit = (field: AddressField, value: string) => {
+    // A late response for the old text must not land on the new text.
+    sequence.current += 1;
+    setDraft((current) => ({ ...current, [field]: value }));
+    setFieldErrors((current) => ({ ...current, [field]: undefined }));
+    setLoading(false);
+    setResult(null);
+    setConfirmed(null);
+    setRequestError(null);
+  };
+
+  const check = async () => {
+    const errors = validateDraft(draft);
+    setFieldErrors(errors);
+    setResult(null);
+    setConfirmed(null);
+    setRequestError(null);
+    const firstInvalid = ADDRESS_FIELDS.find((field) => errors[field]);
+    if (firstInvalid) {
+      inputs.current[firstInvalid]?.focus();
+      return;
+    }
+    const current = ++sequence.current;
+    setLoading(true);
+    try {
+      const data = await previewAddress(toPreviewBody(draft));
+      if (current === sequence.current) setResult(data);
+    } catch (error) {
+      if (current !== sequence.current) return;
+      const problem = isAddressRequestError(error) ? error : { fields: {} };
+      setRequestError(problem);
+      setFieldErrors(problem.fields);
+    } finally {
+      if (current === sequence.current) setLoading(false);
+    }
+  };
+
+  const describedBy = (field: AddressField) =>
+    fieldErrors[field]
+      ? `${idPrefix}-${field}-error`
+      : unmatchedField === field
+        ? `${idPrefix}-not-found`
+        : undefined;
+
+  return (
+    <fieldset data-testid={`${idPrefix}-normalize`} className="space-y-3">
+      <legend className="text-sm font-semibold text-[var(--text-primary)]">{legend}</legend>
+      <div className="grid gap-3 sm:grid-cols-3">
+        {ADDRESS_FIELDS.map((field) => (
+          <div key={field} className="space-y-1">
+            <label
+              htmlFor={`${idPrefix}-${field}`}
+              className="block text-sm font-medium text-[var(--text-secondary)]"
+            >
+              {FIELD_LABEL[field]}
+              {field === 'province' ? ' *' : ' (không bắt buộc)'}
+            </label>
+            <input
+              id={`${idPrefix}-${field}`}
+              ref={(element) => {
+                inputs.current[field] = element;
+              }}
+              className="modern-input"
+              value={draft[field]}
+              autoComplete="off"
+              aria-required={field === 'province'}
+              aria-invalid={Boolean(fieldErrors[field]) || unmatchedField === field}
+              aria-describedby={describedBy(field)}
+              onChange={(event) => edit(field, event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key !== 'Enter') return;
+                event.preventDefault();
+                void check();
+              }}
+            />
+            {fieldErrors[field] && (
+              <p
+                id={`${idPrefix}-${field}-error`}
+                className="text-sm text-[var(--status-risk-text)]"
+              >
+                {fieldErrors[field]}
+              </p>
+            )}
+          </div>
+        ))}
+      </div>
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="button" className="btn-secondary" disabled={loading} onClick={check}>
+          {loading ? 'Đang kiểm tra…' : 'Kiểm tra địa chỉ'}
+        </button>
+        {!result && !loading && !requestError && (
+          <p className="text-sm text-[var(--text-muted)]">
+            Nhập ít nhất tỉnh/thành phố rồi kiểm tra để lấy địa chỉ chuẩn trước khi lưu.
+          </p>
+        )}
+      </div>
+      <div aria-live="polite" data-testid={`${idPrefix}-outcome`}>
+        {loading && (
+          <p role="status" aria-busy="true" className="text-sm text-[var(--text-muted)]">
+            Đang đối chiếu với danh mục hành chính…
+          </p>
+        )}
+        {requestError && (
+          <AddressRequestProblem error={requestError} onRetry={() => void check()} />
+        )}
+        {result?.status === 'NOT_FOUND' && unmatchedField && (
+          <p
+            id={`${idPrefix}-not-found`}
+            role="alert"
+            className="flex items-start gap-2 text-sm text-[var(--status-risk-text)]"
+          >
+            <SearchX aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
+            {notFoundMessage(result.unmatched_level ?? 'PROVINCE')}
+          </p>
+        )}
+        {result?.status === 'AMBIGUOUS' && !confirmed && (
+          <AddressCandidateList
+            idPrefix={idPrefix}
+            candidates={result.candidates}
+            onConfirm={setConfirmed}
+          />
+        )}
+        {result && result.status !== 'NOT_FOUND' && (confirmed ?? result.status === 'MATCHED') && (
+          <ConfirmedAddress
+            candidate={confirmed ?? result.candidates[0]}
+            referenceVersion={result.reference_version}
+            onChoose={confirmed ? () => setConfirmed(null) : undefined}
+          />
+        )}
+      </div>
+    </fieldset>
+  );
+}
+
+function ConfirmedAddress({
+  candidate,
+  referenceVersion,
+  onChoose,
+}: {
+  candidate: AddressCandidate;
+  referenceVersion: string;
+  onChoose?: () => void;
+}) {
+  return (
+    <div data-testid="address-confirmed" className="flex flex-wrap items-start gap-3 text-sm">
+      <CheckCircle2 aria-hidden="true" className="mt-0.5 h-4 w-4 text-[var(--status-ok-text)]" />
+      <div className="min-w-0 flex-1">
+        <p className="font-medium text-[var(--status-ok-text)]">Đã xác nhận địa chỉ chuẩn</p>
+        <p className="text-[var(--text-primary)]">{candidateLabel(candidate)}</p>
+        <p className="font-mono text-xs text-[var(--text-muted)]">
+          {candidateCodes(candidate)} · {referenceVersion}
+        </p>
+      </div>
+      {onChoose && (
+        <button type="button" className="btn-secondary" onClick={onChoose}>
+          Chọn lại
+        </button>
+      )}
+    </div>
+  );
+}
