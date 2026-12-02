@@ -1,47 +1,122 @@
-import { ArgumentsHost, Catch, HttpException, HttpStatus, Logger } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import { ArgumentsHost, Catch, HttpException, HttpStatus } from '@nestjs/common';
 import type { ExceptionFilter } from '@nestjs/common';
 import { BaseExceptionFilter, HttpAdapterHost } from '@nestjs/core';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
+import { CORRELATION_ID_HEADER, formatStructuredLog, normalizeCorrelationId } from '@shipde/config';
 import { CanonicalApiException } from '../auth/auth.service';
-import { SupportExceptionFilter } from '../support/support-exception.filter';
+
+type ErrorBody = Record<string, unknown>;
+
+const GENERIC = 'Yêu cầu không được xử lý';
+
+const UUID = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 
 /**
- * Canonical envelope with meta.correlation_id for every /orders failure. HTTP errors pass through the
- * shared filter; anything else (a database timeout, say) becomes 500 INTERNAL_ERROR with no detail.
+ * The correlation id may come from the client, and an OMS could send a recipient phone. A UUID (the
+ * server's own form) cannot hold one and is logged as is; any other id is withheld, not hashed (a
+ * phone number's hash is easy to reverse), and the line gets a fresh server UUID instead.
+ */
+function logCorrelation(id: string) {
+  return UUID.test(id) ? id : `withheld:${randomUUID()}`;
+}
+
+/** Fields are rebuilt from their three string members, so nothing else an error carries leaks out. */
+function cleanFields(value: unknown) {
+  if (!Array.isArray(value)) return undefined;
+  return value.flatMap((f) => {
+    const { field, code, message } = (f ?? {}) as Record<string, unknown>;
+    return typeof field === 'string' && typeof code === 'string' && typeof message === 'string'
+      ? [{ field, code, message }]
+      : [];
+  });
+}
+
+/**
+ * The `error` object of a canonical payload, rebuilt: a string code and message, a boolean retryable
+ * and a well-formed next_action, or null so the caller maps the error by status instead.
+ */
+function canonicalError(payload: unknown): ErrorBody | null {
+  const error = (payload as { error?: unknown } | null)?.error;
+  if (!error || typeof error !== 'object' || Array.isArray(error)) return null;
+  const e = error as ErrorBody;
+  if (typeof e.code !== 'string' || typeof e.message !== 'string') return null;
+  if (typeof e.retryable !== 'boolean') return null;
+  if (e.next_action !== undefined && typeof e.next_action !== 'string') return null;
+  const fields = cleanFields(e.fields);
+  return {
+    code: e.code,
+    message: e.message,
+    retryable: e.retryable,
+    ...(e.next_action !== undefined && { next_action: e.next_action }),
+    ...(fields && { fields }),
+    ...(typeof e.cooldown_seconds === 'number' && { cooldown_seconds: e.cooldown_seconds }),
+  };
+}
+
+/**
+ * Canonical envelope with meta.correlation_id for every /orders failure, written with res.end and
+ * `Cache-Control: private, no-store` so no ETag or cached error is ever produced. Canonical payloads
+ * pass through rebuilt; other HTTP errors get a generic code (5xx: 503); anything else is 500.
  */
 @Catch()
-export class OrderErrorFilter extends SupportExceptionFilter {
-  private readonly logger = new Logger('Orders');
-
-  override catch(exception: unknown, host: ArgumentsHost) {
-    if (exception instanceof CanonicalApiException) return super.catch(exception, host);
-    if (exception instanceof HttpException && exception.getStatus() === HttpStatus.BAD_REQUEST) {
-      // Malformed JSON: Nest maps the body parser's error to a plain 400. Its message is not echoed.
-      const fields = [{ field: 'body', code: 'INVALID_JSON', message: 'Body phải là JSON hợp lệ' }];
-      const invalid = new CanonicalApiException(
-        HttpStatus.BAD_REQUEST,
-        'VALIDATION_ERROR',
-        'Thông tin đơn hàng chưa hợp lệ',
-        false,
-        undefined,
-        fields
-      );
-      return super.catch(invalid, host);
+export class OrderErrorFilter implements ExceptionFilter {
+  catch(exception: unknown, host: ArgumentsHost) {
+    const ctx = host.switchToHttp();
+    const req = ctx.getRequest<Request & { correlationId?: string }>();
+    const res = ctx.getResponse<Response>();
+    let correlation_id = req.correlationId;
+    if (!correlation_id) {
+      correlation_id = normalizeCorrelationId();
+      res.setHeader(CORRELATION_ID_HEADER, correlation_id);
     }
-    if (exception instanceof HttpException) return super.catch(exception, host);
-    const parser = bodyParserRejection(exception);
-    if (parser) return super.catch(parser, host);
+    const send = (status: number, error: ErrorBody) =>
+      res
+        .status(status)
+        .setHeader('Cache-Control', 'private, no-store')
+        .setHeader('Content-Type', 'application/json; charset=utf-8')
+        .end(JSON.stringify({ error, meta: { correlation_id } }));
+    if (exception instanceof CanonicalApiException && exception.retryAfterSeconds !== undefined)
+      res.setHeader('Retry-After', exception.retryAfterSeconds.toString());
+    const known = exception instanceof HttpException ? exception : bodyParserRejection(exception);
+    if (known) {
+      const status = known.getStatus();
+      const canonical = canonicalError(known.getResponse());
+      if (canonical) {
+        // lockAndAuthorizeActor's in-transaction recheck omits the SessionInvalid contract's LOGIN.
+        if (status === 401 && canonical.code === 'SESSION_INVALID' && !canonical.next_action)
+          canonical.next_action = 'LOGIN';
+        return send(status, canonical);
+      }
+      // Malformed JSON: Nest maps the body parser's error to a plain 400. Its message is not echoed.
+      if (status === HttpStatus.BAD_REQUEST)
+        return send(400, {
+          code: 'VALIDATION_ERROR',
+          message: 'Thông tin đơn hàng chưa hợp lệ',
+          retryable: false,
+          fields: [{ field: 'body', code: 'INVALID_JSON', message: 'Body phải là JSON hợp lệ' }],
+        });
+      if (status >= 500)
+        return send(503, { code: 'SERVICE_UNAVAILABLE', message: GENERIC, retryable: true });
+      return send(status, { code: 'HTTP_ERROR', message: GENERIC, retryable: false });
+    }
     // Only the error class is logged: driver messages can echo recipient data.
-    this.logger.error(
-      `Unhandled ${exception instanceof Error ? exception.name : typeof exception}`
+    console.error(
+      formatStructuredLog({
+        level: 'error',
+        service: 'api',
+        message: 'Order request failed',
+        correlationId: logCorrelation(correlation_id),
+        metadata: {
+          error: exception instanceof Error ? exception.constructor.name : typeof exception,
+        },
+      })
     );
-    const internal = new CanonicalApiException(
-      HttpStatus.INTERNAL_SERVER_ERROR,
-      'INTERNAL_ERROR',
-      'Hệ thống đang gặp sự cố, vui lòng thử lại',
-      true
-    );
-    return super.catch(internal, host);
+    return send(500, {
+      code: 'INTERNAL_ERROR',
+      message: 'Hệ thống đang gặp sự cố, vui lòng thử lại',
+      retryable: true,
+    });
   }
 }
 

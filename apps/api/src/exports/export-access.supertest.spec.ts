@@ -51,7 +51,7 @@ test('AC-COM-05-06 the authenticated warehouse role lacks user-export permission
 test('AC-COM-05-10 unsupported resource and format return 400 without creating a job', async (t) => {
   const { tenant, prisma } = await exportHttpFixture(t);
   const owner = await tenant();
-  const res = await owner.create({ resource: 'warehouses', format: 'xlsx' }).expect(400);
+  const res = await owner.create({ resource: 'ledgers', format: 'xlsx' }).expect(400);
   assert.equal(res.body.error.code, 'VALIDATION_ERROR');
   assert.deepEqual(
     res.body.error.fields.map((f: { code: string }) => f.code),
