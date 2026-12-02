@@ -39,6 +39,7 @@ const targets: NavTarget[] = [
     group: 'Tổng quan',
     icon: LayoutDashboard,
     permissions: [
+      'order:view',
       'order:view_create',
       'reconciliation:run_review_audit',
       'shipment:track_exceptions',
@@ -50,7 +51,7 @@ const targets: NavTarget[] = [
     href: '/?view=shipments',
     group: 'Đơn hàng',
     icon: Package,
-    permissions: ['order:view_create', 'shipment:track_exceptions'],
+    permissions: ['order:view', 'order:view_create', 'shipment:track_exceptions'],
   },
   {
     id: 'exceptions',
