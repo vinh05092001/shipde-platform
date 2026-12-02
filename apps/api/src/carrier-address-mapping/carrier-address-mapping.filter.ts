@@ -1,6 +1,6 @@
-import { ArgumentsHost, Catch, ExceptionFilter, HttpException, Logger } from '@nestjs/common';
+import { ArgumentsHost, Catch, ExceptionFilter, HttpException } from '@nestjs/common';
 import type { Request, Response } from 'express';
-import { CORRELATION_ID_HEADER, normalizeCorrelationId } from '@shipde/config';
+import { CORRELATION_ID_HEADER, formatStructuredLog, normalizeCorrelationId } from '@shipde/config';
 
 interface CanonicalError {
   code: string;
@@ -25,8 +25,6 @@ function canonicalError(payload: unknown): CanonicalError | null {
  */
 @Catch()
 export class CarrierAddressMappingFilter implements ExceptionFilter {
-  private readonly logger = new Logger('CarrierAddressMappingFilter');
-
   catch(exception: unknown, host: ArgumentsHost) {
     const ctx = host.switchToHttp();
     const req = ctx.getRequest<Request & { correlationId?: string }>();
@@ -48,11 +46,20 @@ export class CarrierAddressMappingFilter implements ExceptionFilter {
       return res.status(status).json({ error, meta });
     }
     // Class name only: the message or stack may carry query arguments or connection detail.
+    // Production runs Nest with `logger: false`, so this writes the structured line directly.
     const kind =
       exception !== null && typeof exception === 'object'
         ? exception.constructor?.name || 'Object'
         : typeof exception;
-    this.logger.error(`Unexpected ${kind} (correlation_id=${correlationId})`);
+    console.error(
+      formatStructuredLog({
+        level: 'error',
+        service: 'api',
+        message: 'Unexpected carrier address mapping failure',
+        correlationId,
+        metadata: { error: kind },
+      })
+    );
     return res.status(500).json({
       error: {
         code: 'INTERNAL_ERROR',

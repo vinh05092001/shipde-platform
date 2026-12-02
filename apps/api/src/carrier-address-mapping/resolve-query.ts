@@ -29,7 +29,10 @@ function validInstant(value: string): boolean {
   const m = INSTANT.exec(value);
   if (!m) return false;
   const [y, mo, d, h, mi, s, oh, om] = m.slice(1).map(Number);
-  const t = new Date(Date.UTC(y, mo - 1, d, h, mi, s));
+  // setUTCFullYear keeps years 0000-0099 literal; Date.UTC would read them as 1900-1999.
+  const t = new Date(0);
+  t.setUTCFullYear(y, mo - 1, d);
+  t.setUTCHours(h, mi, s, 0);
   const sameFields =
     t.getUTCFullYear() === y &&
     t.getUTCMonth() === mo - 1 &&

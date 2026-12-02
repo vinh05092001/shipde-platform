@@ -5,6 +5,7 @@ import { CanonicalApiException } from '../auth/auth.service';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
+import { readActorPermissions } from './read-actor';
 import { buildResolution } from './resolution';
 import type { ResolveQuery } from './resolve-query';
 
@@ -22,11 +23,12 @@ export class CarrierAddressMappingService {
   /**
    * Re-authorizes the actor in the session's shop and reads the mapping in one snapshot, so a user
    * moved to another shop between the guard and the read cannot use that shop's role (D6).
+   * Ordinary reads only: this GET takes no row locks.
    */
   async resolve(actor: ActorContext, query: ResolveQuery): Promise<CarrierAddressResolution> {
     return this.prisma.$transaction(
       async (tx) => {
-        const { permSet } = await this.rbac.lockAndAuthorizeActor(tx, actor, []);
+        const permSet = await readActorPermissions(tx, this.rbac, actor);
         if (!permSet.has(CARRIER_ADDRESS_RESOLVE_PERMISSION)) {
           throw new CanonicalApiException(
             403,

@@ -47,5 +47,11 @@ ALTER TABLE "carrier_address_mappings" ADD CONSTRAINT "carrier_address_mappings_
 -- An open-ended version has no effective_to; a closed one must end after it starts.
 ALTER TABLE "carrier_address_mapping_versions" ADD CONSTRAINT "carrier_address_mapping_versions_range_check" CHECK ("effective_to" IS NULL OR "effective_to" > "effective_from");
 
+-- Boundaries are whole milliseconds, so the API's millisecond ISO output is the stored value and
+-- an effective version never reports a range that excludes its own resolved_at (D4).
+ALTER TABLE "carrier_address_mapping_versions" ADD CONSTRAINT "carrier_address_mapping_versions_precision_check" CHECK (date_trunc('milliseconds', "effective_from") = "effective_from" AND ("effective_to" IS NULL OR date_trunc('milliseconds', "effective_to") = "effective_to"));
+
 -- A blank carrier identifier would read as MAPPED with nothing to send; it is never stored (D3).
-ALTER TABLE "carrier_address_mappings" ADD CONSTRAINT "carrier_address_mappings_identifier_check" CHECK (length(trim("carrier_identifier")) > 0);
+-- "Blank" is exactly what the resolver's JavaScript trim() removes: ECMAScript WhiteSpace and
+-- LineTerminator code points, listed explicitly so the result does not depend on the DB locale.
+ALTER TABLE "carrier_address_mappings" ADD CONSTRAINT "carrier_address_mappings_identifier_check" CHECK ("carrier_identifier" !~ '^[\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]*$');
