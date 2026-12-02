@@ -138,6 +138,8 @@ test('AC-SEC-01-01 an owner sets a period once per change and readers see every 
   assert.equal(stored.retention_days, 730);
   await put(owner, body).expect(200);
   await put(owner, '{"data_class":"SOURCE_ORDER_PII","retention_days":null}').expect(200);
+  // An unset class is already null: setting it to null writes no row and no audit.
+  await put(owner, '{"data_class":"IMPORT_RAW_FILES","retention_days":null}').expect(200);
   const rows = await audits(shop);
   assert.equal(rows.length, 2, 'an unchanged value writes no audit row');
   assert.equal(rows[0].action, 'privacy.retention_policy_set');
@@ -178,6 +180,9 @@ test('AC-SEC-01-03 no session is 401; missing grants are 403 with no data', asyn
     401,
     'UNAUTHENTICATED'
   );
+  // Body problems are reported only after the session checks.
+  denied(await put(null, '{"data_class":'), 401, 'UNAUTHENTICATED');
+  denied(await put(null, 'x'.repeat(2000)), 401, 'UNAUTHENTICATED');
   denied(await get(warehouse), 403, 'FORBIDDEN');
   denied(await put(ops, '{"data_class":"EXPORT_FILES","retention_days":90}'), 403, 'FORBIDDEN');
   denied(

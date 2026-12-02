@@ -1855,7 +1855,7 @@ export interface paths {
     };
     /** @description FEAT-SEC-01. The session shop's retention period for every data class, in a fixed order; a class never set has retention_days null (no automatic deletion). Requires iam:shop_view. Sent with Cache-Control private, no-store and no ETag. */
     get: operations['listRetentionPolicies'];
-    /** @description FEAT-SEC-01. Sets one data class's retention period for the session shop and writes an audit row when the value changes; an unchanged value writes nothing. Configuration only: nothing is deleted by this call. Requires iam:shop_config. */
+    /** @description FEAT-SEC-01. Sets one data class's retention period for the session shop and writes an audit row when the value changes; an unchanged value (a class never set counts as null) writes nothing. Configuration only: nothing is deleted by this call. Requires iam:shop_config. A malformed or oversized body is reported (400/413) only after the 401 and 403 checks. */
     put: operations['setRetentionPolicy'];
     post?: never;
     delete?: never;

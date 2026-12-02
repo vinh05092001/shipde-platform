@@ -5,6 +5,7 @@ import { CanonicalApiException } from '../auth/auth.service';
 import { PermissionsGuard, RbacSeedGuard, RequirePermissions } from '../rbac/rbac.guard';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { SessionGuard } from '../session/session.guard';
+import { retentionBodyError, type RetentionBodyProblem } from './retention-body-parser';
 import { retentionInput } from './retention-input';
 import { RetentionExceptionFilter } from './retention.filter';
 import {
@@ -15,7 +16,10 @@ import {
 } from './retention.service';
 
 type RetentionRequest = Request & {
+  /** The session's own shop, set by SessionGuard; null for a session without a shop. */
+  merchantId?: string | null;
   correlationId?: string;
+  retentionBodyProblem?: RetentionBodyProblem;
   actorContext?: ActorContext;
   retentionRaw?: string;
 };
@@ -36,13 +40,20 @@ function send(res: Response, body: unknown) {
 export class RetentionController {
   constructor(@Inject(RetentionService) private readonly retention: RetentionService) {}
 
-  /** The tenant comes only from the session; a session without a shop is 403 before any read. */
+  /**
+   * The tenant comes only from the session. The resolved actor carries the user's CURRENT shop and
+   * the resolver skips the comparison when the session has none, so the session's own shop must be
+   * set and equal to it: a shopless session is 403 before any read. Only then is a body problem
+   * the reader flagged reported (400/413), so 401 and 403 always come first (AC-SEC-01-05).
+   */
   private actor(req: RetentionRequest): RetentionActor {
     const actor = req.actorContext;
-    if (!actor?.merchantId || !actor.userId) {
+    const sessionShop = req.merchantId;
+    if (!sessionShop || !actor?.merchantId || sessionShop !== actor.merchantId || !actor.userId) {
       throw new CanonicalApiException(403, 'FORBIDDEN', 'Cần phiên làm việc của cửa hàng');
     }
-    return { ...actor, merchantId: actor.merchantId, userId: actor.userId };
+    if (req.retentionBodyProblem) throw retentionBodyError(req.retentionBodyProblem);
+    return { ...actor, merchantId: sessionShop, userId: actor.userId };
   }
 
   private correlation(req: RetentionRequest) {

@@ -3236,8 +3236,9 @@ paths:
       operationId: setRetentionPolicy
       description: >-
         FEAT-SEC-01. Sets one data class's retention period for the session shop and writes an audit
-        row when the value changes; an unchanged value writes nothing. Configuration only: nothing is
-        deleted by this call. Requires iam:shop_config.
+        row when the value changes; an unchanged value (a class never set counts as null) writes
+        nothing. Configuration only: nothing is deleted by this call. Requires iam:shop_config. A
+        malformed or oversized body is reported (400/413) only after the 401 and 403 checks.
       requestBody:
         required: true
         content:

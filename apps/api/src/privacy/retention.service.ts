@@ -57,7 +57,8 @@ export class RetentionService {
   /**
    * Sets one data class's period (D4). READ COMMITTED: the shop row lock serializes writers of a
    * shop, and the statements after it see a row another writer committed while this one waited.
-   * The grant is re-read under row locks after the shop lock. An unchanged value writes nothing.
+   * The grant is re-read under row locks after the shop lock. An unchanged value (a missing row
+   * counts as null) writes nothing.
    */
   async set(actor: RetentionActor, input: RetentionInput, correlationId: string) {
     const { merchantId, userId } = actor;
@@ -71,8 +72,9 @@ export class RetentionService {
           const before = await tx.retentionPolicy.findUnique({
             where: { merchant_id_data_class: key },
           });
-          if (before && before.retention_days === input.retention_days) {
-            return toPolicy(input.data_class, before);
+          // A missing row is the period null: setting an unset class to null writes nothing.
+          if ((before?.retention_days ?? null) === input.retention_days) {
+            return toPolicy(input.data_class, before ?? undefined);
           }
           const data = { retention_days: input.retention_days, updated_by: userId };
           const row = before

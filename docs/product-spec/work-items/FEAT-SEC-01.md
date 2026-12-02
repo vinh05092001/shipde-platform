@@ -13,7 +13,7 @@
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A later deletion job will act on these periods, so a wrong or foreign value would remove a shop's data too early; a leaked value tells another shop nothing sensitive. |
-| Allowed paths | `apps/api/src/privacy/**`, one import line in `apps/api/src/app.module.ts`, the retention body reader registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/690-retention-policies.txt`, `prisma/schema.prisma` (one model and one Merchant relation line), `prisma/migrations/20261203120000_feat_sec_01_retention_policies/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/privacy/**`, one import line in `apps/api/src/app.module.ts`, the retention body reader registration in `apps/api/src/body-parsers.ts`, `PUT` in the web CORS methods (`apps/api/src/cors.ts`, `apps/api/src/cors.supertest.spec.ts`), `apps/api/test-manifest/690-retention-policies.txt`, `prisma/schema.prisma` (one model and one Merchant relation line), `prisma/migrations/20261203120000_feat_sec_01_retention_policies/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
 | Branch | `feat/feat-sec-01-a1-retention` |
 | Implementation checkout | `.worktrees/sec01-a1` from main `2c1042bb`. |
@@ -45,10 +45,10 @@ All decisions were taken by the author (Claude) on 2026-12-03 under the Operator
 1. **D1 — A1 is configuration only.** A1 stores and shows periods. Nothing is deleted or anonymized; the deletion job, the data export and the audited delete request are later slices. A period therefore has no effect on data until A2 ships.
 2. **D2 — Closed data classes.** `SOURCE_ORDER_PII`, `IMPORT_RAW_FILES`, `EXPORT_FILES`, `EVIDENCE_MEDIA`. The audit log is not a class: it is immutable and must outlive any deletion. A database CHECK mirrors the set; a new class needs a contract change.
 3. **D3 — Period shape.** Whole days from 30 to 3650, or `null` for no automatic deletion (the default for a class never set, so no legal period is hardcoded). The value must be written as an integer literal: `90.0`, `9e1` or `365.00000000000001` are rejected although `JSON.parse` turns them into integers, and a key that appears twice (also through a `\u` escape) is rejected because `JSON.parse` keeps only the last one.
-4. **D4 — One PUT per class.** `PUT /api/v1/privacy/retention-policies` with `{data_class, retention_days}` sets one class; the class is in the body, not the path, so no path decoding can bypass the canonical 404/400 envelope. PUT is naturally idempotent: an unchanged value returns 200 and writes no audit row, so no Idempotency-Key is needed.
-5. **D5 — Permissions.** Reading uses `iam:shop_view` (finance and ops view the shop configuration); setting uses `iam:shop_config` (owner). No new permission and no role change. Settings are shop-wide and hold no branch or warehouse data, so no branch or warehouse scope applies. A session without a shop gets 403 before the body is examined or any row is read.
+4. **D4 — One PUT per class.** `PUT /api/v1/privacy/retention-policies` with `{data_class, retention_days}` sets one class; the class is in the body, not the path, so no path decoding can bypass the canonical 404/400 envelope. PUT is naturally idempotent: an unchanged value returns 200 and writes no audit row, so no Idempotency-Key is needed. A class without a row already has the period `null`, so setting it to `null` writes neither a row nor an audit row. The web origin may send `PUT` (it is in the CORS allowed methods).
+5. **D5 — Permissions.** Reading uses `iam:shop_view` (finance and ops view the shop configuration); setting uses `iam:shop_config` (owner). No new permission and no role change. Settings are shop-wide and hold no branch or warehouse data, so no branch or warehouse scope applies. The session's own shop (set by the session guard) must be non-null and equal to the resolved actor's shop, because the RBAC resolver fills the actor's shop from the user and skips the comparison for a session without one; otherwise 403 before the body is examined or any row is read.
 6. **D6 — Consistent reads and writes.** The GET re-reads session (status, expiry and inactivity limit), user and grant with ordinary reads in the same RepeatableRead transaction as the rows (the shared non-locking reader), so it takes no row locks. The PUT runs in READ COMMITTED: it locks the shop row, then re-authorizes with `RbacService.lockAndAuthorizeActor`, then reads the current value; under READ COMMITTED each statement after the lock sees a value another writer committed while this one waited. A unique `(merchant_id, data_class)` index backs it; a residual collision returns 409 CONFLICT (retryable).
-7. **D7 — Errors and caching.** The module's catch-all filter passes through only an error with string `code` and `message` and boolean `retryable`, rebuilds `fields` from string field/code/message only, maps other 4xx by status (`HTTP_ERROR` otherwise), any 5xx to 503 and non-HTTP errors to 500 with one structured log line naming only the error class (a non-UUID correlation id is logged as `withheld:<uuid>`). A 401 SESSION_INVALID without `next_action` gets `LOGIN`. Every response, success or error, is written with `res.end` and `Cache-Control: private, no-store`, so Express adds no ETag and a conditional GET never gets 304. The PUT body is read by a route-scoped reader registered in `applyBodyParsers` before the global JSON parser: a malformed, non-JSON, non-UTF-8 or over-1 KB body gets the canonical 400 or 413; `Content-Length` is read as a decimal number.
+7. **D7 — Errors and caching.** The module's catch-all filter passes through only an error with string `code` and `message` and boolean `retryable`, rebuilds `fields` from string field/code/message only, maps other 4xx by status (`HTTP_ERROR` otherwise), any 5xx to 503 and non-HTTP errors to 500 with one structured log line naming only the error class (a non-UUID correlation id is logged as `withheld:<uuid>`). A 401 SESSION_INVALID without `next_action` gets `LOGIN`. Every response, success or error, is written with `res.end` and `Cache-Control: private, no-store`, so Express adds no ETag and a conditional GET never gets 304. Every body sent to the route is read by a route-scoped reader registered in `applyBodyParsers` before the global JSON parser, so that parser never sees it. The reader never answers: it records a malformed, non-JSON or non-UTF-8 PUT body, a GET body that claims JSON and is malformed, or any body over 1 KB, and the controller reports it as the canonical 400 or 413 (with no-store) only after 401 and 403; `Content-Length` is read as a decimal number.
 8. **D8 — Audit.** Each change writes one `AuditLog` row in the same transaction with old and new `{data_class, retention_days}`; the request correlation id is stored only when it is a UUID. No free text is accepted, so none can reach the audit trail.
 
 ## Author boundary and scope
@@ -73,7 +73,8 @@ New table `retention_policies` (additive migration, unique `(merchant_id, data_c
 - `apps/api/src/privacy/retention.controller.ts:33` — routes, guards, permission per route, session tenant, no-store responses.
 - `apps/api/src/privacy/retention.service.ts:42` — snapshot read with in-transaction session recheck; locked, re-authorized set with audit.
 - `apps/api/src/privacy/retention-input.ts:39` — strict body: closed keys, duplicate keys and integer literal checked on the raw text.
-- `apps/api/src/privacy/retention-body-parser.ts:63` — route-scoped PUT body reader, registered in `applyBodyParsers`.
+- `apps/api/src/privacy/retention-body-parser.ts:64` — route-scoped body reader that flags body problems for the controller, registered in `applyBodyParsers`.
+- `apps/api/src/cors.ts:17` — `PUT` allowed for the web origin.
 - `apps/api/src/privacy/retention.filter.ts:46` — catch-all canonical error envelope.
 - `prisma/migrations/20261203120000_feat_sec_01_retention_policies/migration.sql:1` — table, unique index, CHECK constraint.
 
@@ -85,7 +86,7 @@ New table `retention_policies` (additive migration, unique `(merchant_id, data_c
 | AC-SEC-01-02 | A1. A body with an unknown key, unknown class, out-of-range, non-integer literal or duplicate key, malformed or oversized JSON. | 400 VALIDATION_ERROR naming the field (413 when oversized) without echoing values; nothing is written. | unit table + integration |
 | AC-SEC-01-03 | A1. No session; a set without the configuration grant; a read without the view grant. | 401 or 403 canonical error with meta.correlation_id and no data. | integration, HTTP |
 | AC-SEC-01-04 | A1. Another shop's owner reads and sets its own periods. | It sees only its own (all null at first); its change does not alter the first shop's values or audit rows. | integration, HTTP + PostgreSQL |
-| AC-SEC-01-05 | A1. A session without a shop calls either route with an invalid body. | 403 FORBIDDEN before the body is validated or the service is called. | unit, controller |
+| AC-SEC-01-05 | A1. A session without a shop (or bound to another shop than the user's current one) calls either route, also with a malformed or oversized body. | 403 FORBIDDEN before the body is validated or the service is called; the body problem is reported only to a bound session. | unit, controller + reader |
 | AC-SEC-01-06 | A1. A handler fails with a non-HTTP error; a canonical error carries extra field data; a SESSION_INVALID has no next_action. | 500 INTERNAL_ERROR without detail and one class-only log line; fields rebuilt without values; next_action LOGIN added. | unit, exception filter |
 
 ## UI states
@@ -115,12 +116,13 @@ No UI in A1. A retention section in shop settings (view for viewers, edit for ow
 
 ## Verify & RED
 
-Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/privacy/retention.unit.spec.ts`.
+Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/privacy/retention.unit.spec.ts src/privacy/retention-order.unit.spec.ts`.
 
 | AC | Test location | Observed evidence |
 |---|---|---|
 | AC-SEC-01-02 | `apps/api/src/privacy/retention.unit.spec.ts` | RED with the raw literal and duplicate-key checks removed: `actual: undefined, expected: 'retention_days'` for `90.0`. GREEN: pass. |
 | AC-SEC-01-05, AC-SEC-01-06 | `apps/api/src/privacy/retention.unit.spec.ts` | GREEN: pass. |
+| Review round 1 (AC-SEC-01-05, D4, D7, CORS) | `apps/api/src/privacy/retention-order.unit.spec.ts` | RED on head 4c8d0454 with the fixes stashed, 5 of 5 fail: shopless session `actual: [200,'OK'], expected: [403,'FORBIDDEN']`; malformed PUT answered by the reader `actual: 400, expected: undefined`; malformed GET body `actual: undefined, expected: 'invalid_json'`; unset class set to null `actual: ['create','audit'], expected: []`; CORS PUT `actual: false`. GREEN: 5 of 5 pass. |
 | AC-SEC-01-01…04 | `apps/api/src/privacy/retention.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Runs from `apps/api/test-manifest/690-retention-policies.txt` with an injected DATABASE_URL in the isolated gate. |
 
 ## Verification commands
@@ -133,7 +135,7 @@ pnpm contract:check
 pnpm format:check
 pnpm lint
 pnpm typecheck
-pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/privacy/retention.unit.spec.ts src/privacy/retention.supertest.spec.ts
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/privacy/retention.unit.spec.ts src/privacy/retention-order.unit.spec.ts src/privacy/retention.supertest.spec.ts
 pnpm ai:check
 git diff --check
 ```
@@ -141,7 +143,7 @@ git diff --check
 ## Author checklist, review record and receipt
 
 - [ ] Attach AC-to-test mapping, the isolated gate result for the HTTP suite and the `pnpm ai:check` summary.
-- [ ] Codex records an independent exact-head verdict. This document carries no approval.
+- [ ] Codex records an independent exact-head verdict. This document carries no approval. Round 1 (head 4c8d0454): FAIL, 1 P0 + 4 P1 (shopless session inherits the user's shop; reader body errors precede the 403; null on an unset class audited; malformed GET body bypasses the envelope; CORS blocks PUT); all five fixed in the next commit, see Verify & RED.
 - [ ] Record READY-to-merge time, repair rounds, gate time and cleanup in the PR receipt.
 
 ## Residual limitations

@@ -1,2 +1,2 @@
 # Retention policies (FEAT-SEC-01)
-tsx --tsconfig tsconfig.json --test src/privacy/retention.unit.spec.ts src/privacy/retention.supertest.spec.ts
+tsx --tsconfig tsconfig.json --test src/privacy/retention.unit.spec.ts src/privacy/retention-order.unit.spec.ts src/privacy/retention.supertest.spec.ts
