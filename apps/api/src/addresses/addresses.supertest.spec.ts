@@ -2,6 +2,7 @@ import 'reflect-metadata';
 import { strict as assert } from 'node:assert';
 import { createHash, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
 
 const route = '/api/v1/addresses/normalize/preview';
@@ -37,6 +38,7 @@ test('FEAT-ADR-01 normalize preview over HTTP', async (t) => {
   const { PrismaService } = await import('../prisma/prisma.service');
   const { RbacService } = await import('../rbac/rbac.service');
   const { AddressesModule } = await import('./addresses.module');
+  const { applyBodyParsers } = await import('../body-parsers');
 
   const db = new PrismaService({ datasourceUrl: url });
   const module = await Test.createTestingModule({ imports: [AddressesModule] })
@@ -45,7 +47,9 @@ test('FEAT-ADR-01 normalize preview over HTTP', async (t) => {
     .overrideProvider(PrismaService)
     .useValue(db)
     .compile();
-  const app = module.createNestApplication();
+  const app = module.createNestApplication<NestExpressApplication>();
+  // Production order (main.ts): body parsers first, then the correlation middleware.
+  applyBodyParsers(app, 5 * 1024 * 1024);
   const correlation = new CorrelationMiddleware();
   app.use(correlation.use.bind(correlation));
   await app.init();
@@ -91,11 +95,13 @@ test('FEAT-ADR-01 normalize preview over HTTP', async (t) => {
         expires_at: new Date(Date.now() + 300_000),
       },
     });
-    return (body: unknown) =>
+    // A string is sent as the raw body, so malformed JSON reaches the parser unchanged.
+    return (body: unknown, type = 'application/json') =>
       request(app.getHttpServer())
         .post(route)
         .set('Authorization', `Bearer ${token}`)
-        .send(body as object);
+        .set('Content-Type', type)
+        .send(typeof body === 'string' ? body : JSON.stringify(body));
   }
   const envelope = (res: request.Response, status: number, code: string) => {
     assert.equal(res.status, status);
@@ -103,6 +109,7 @@ test('FEAT-ADR-01 normalize preview over HTTP', async (t) => {
     assert.equal(res.body.meta.correlation_id, res.headers['x-correlation-id']);
     assert.ok(res.body.meta.correlation_id);
     assert.equal(res.body.data, undefined);
+    assert.equal(res.headers['cache-control'], 'private, no-store');
     assert.ok(!res.text.includes('Bến Nghé'));
   };
   const owner = await member();
@@ -156,8 +163,28 @@ test('FEAT-ADR-01 normalize preview over HTTP', async (t) => {
     envelope(res, 400, 'VALIDATION_ERROR');
     assert.deepEqual(
       res.body.error.fields.map((f: { field: string; code: string }) => `${f.field}:${f.code}`),
-      ['street:UNKNOWN_FIELD', 'province:REQUIRED']
+      ['body:UNKNOWN_FIELD', 'province:REQUIRED']
     );
+    const nullWard = await owner({ province: 'HCM', ward: null });
+    envelope(nullWard, 400, 'VALIDATION_ERROR');
+    assert.deepEqual(nullWard.body.error.fields[0].field, 'ward');
+    // Parser-level rejections keep the canonical envelope and never echo the submitted text.
+    for (const [body, type, field] of [
+      ['{"province":"Bến Nghé"', 'application/json', 'body:INVALID_JSON'],
+      ['province=Bến Nghé', 'text/plain', 'body:INVALID_JSON'],
+      ['null', 'application/json', 'body:INVALID_TYPE'],
+      ['"Bến Nghé"', 'application/json', 'body:INVALID_TYPE'],
+    ]) {
+      const rejected = await owner(body, type);
+      envelope(rejected, 400, 'VALIDATION_ERROR');
+      assert.deepEqual(
+        rejected.body.error.fields.map(
+          (f: { field: string; code: string }) => `${f.field}:${f.code}`
+        ),
+        [field],
+        body
+      );
+    }
     await owner({ province: 'HCM' }).expect(200);
   });
 });

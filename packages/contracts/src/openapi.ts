@@ -1702,9 +1702,10 @@ export interface components {
     AddressNormalizeInput: {
       /** @description Free text such as "Tp HCM"; must not be blank. */
       province: string;
-      /** @description Optional; omit to search wards across the province. */
-      district?: string | null;
-      ward?: string | null;
+      /** @description Optional; omit to search wards across the province. null is rejected. */
+      district?: string;
+      /** @description Optional; null is rejected. */
+      ward?: string;
     };
     AddressUnitRef: {
       code: string;
@@ -5640,9 +5641,10 @@ export interface operations {
           'application/json': components['schemas']['AddressNormalizeResponse'];
         };
       };
-      /** @description VALIDATION_ERROR with fields (REQUIRED, INVALID_TYPE, UNKNOWN_FIELD, TOO_LONG) */
+      /** @description VALIDATION_ERROR. Malformed or non-JSON bodies give field body/INVALID_JSON before authentication; otherwise fields carry REQUIRED, INVALID_TYPE, UNKNOWN_FIELD (one body entry, no names) or TOO_LONG. Submitted text is never echoed. */
       400: {
         headers: {
+          'Cache-Control'?: 'private, no-store';
           [name: string]: unknown;
         };
         content: {
@@ -5652,6 +5654,24 @@ export interface operations {
       401: components['responses']['SessionInvalid'];
       /** @description FORBIDDEN_PERMISSION_REQUIRED when the user lacks order:view_create */
       403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      /** @description PAYLOAD_TOO_LARGE when the body exceeds 16 KiB */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      /** @description Retryable SERVICE_UNAVAILABLE while the permission catalog is initializing */
+      503: {
         headers: {
           [name: string]: unknown;
         };

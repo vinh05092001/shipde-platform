@@ -2292,13 +2292,28 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/AddressNormalizeResponse' }
         '400':
-          description: VALIDATION_ERROR with fields (REQUIRED, INVALID_TYPE, UNKNOWN_FIELD, TOO_LONG)
+          description: >-
+            VALIDATION_ERROR. Malformed or non-JSON bodies give field body/INVALID_JSON before authentication;
+            otherwise fields carry REQUIRED, INVALID_TYPE, UNKNOWN_FIELD (one body entry, no names) or TOO_LONG.
+            Submitted text is never echoed.
+          headers:
+            Cache-Control: { schema: { type: string, const: 'private, no-store' } }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
         '401': { $ref: '#/components/responses/SessionInvalid' }
         '403':
           description: FORBIDDEN_PERMISSION_REQUIRED when the user lacks order:view_create
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '413':
+          description: PAYLOAD_TOO_LARGE when the body exceeds 16 KiB
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '503':
+          description: Retryable SERVICE_UNAVAILABLE while the permission catalog is initializing
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
@@ -2844,8 +2859,8 @@ components:
       required: [province]
       properties:
         province: { type: string, minLength: 1, maxLength: 128, description: 'Free text such as "Tp HCM"; must not be blank.' }
-        district: { type: [string, 'null'], minLength: 1, maxLength: 128, description: Optional; omit to search wards across the province. }
-        ward: { type: [string, 'null'], minLength: 1, maxLength: 128 }
+        district: { type: string, minLength: 1, maxLength: 128, description: Optional; omit to search wards across the province. null is rejected. }
+        ward: { type: string, minLength: 1, maxLength: 128, description: Optional; null is rejected. }
     AddressUnitRef:
       type: object
       additionalProperties: false
