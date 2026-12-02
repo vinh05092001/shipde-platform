@@ -4,9 +4,16 @@ import { validateCreateExportJobDto as validate } from './exports.dto';
 
 const csv = { resource: 'users', format: 'csv' };
 
-test('AC-COM-05-10 accepts users CSV and rejects deferred requests', () => {
+test('AC-COM-05-10 accepts users and warehouses CSV and rejects deferred requests', () => {
   assert.ok(validate(csv).valid);
-  for (const resource of ['warehouses', 'audit_logs', 'ledgers', 'unknown']) {
+  const warehouses = { ...csv, resource: 'warehouses' };
+  assert.ok(validate({ ...warehouses, filters: { status: 'active', clamp: true } }).valid);
+  assert.ok(
+    validate({ ...warehouses, filters: { role: 'OWNER' } }).errors.some(
+      (e) => e.field === 'filters.role' && e.code === 'UNSUPPORTED_FILTER'
+    )
+  );
+  for (const resource of ['audit_logs', 'ledgers', 'unknown', 'constructor']) {
     const result = validate({ ...csv, resource });
     assert.equal(result.valid, false);
     assert.ok(
