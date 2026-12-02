@@ -5,6 +5,8 @@
 import { randomUUID } from 'node:crypto';
 import { attachmentDefaults, attachmentLimits } from './attachments.js';
 export { ATTACHMENT_DISALLOWED_EXTENSIONS } from './attachments.js';
+import { draftLimits } from './drafts.js';
+export { DEFAULT_FORM_DRAFT_TTL_DAYS, resolveFormDraftTtlMs } from './drafts.js';
 
 export const WORKSPACE_ENV = {
   DEFAULT_NODE_VERSION: '24',
@@ -79,6 +81,8 @@ export interface AppConfig {
   ATTACHMENT_DEFAULT_RETENTION_DAYS: number;
   /** Maximum number of items accepted in a single bulk action batch (FEAT-COM-03). Default 100, bounded 1..1000. */
   BULK_ACTION_MAX_ITEMS: number;
+  /** Days a form draft lives from its latest save (FEAT-COM-08 D3). Default 7, bounded 1..90. */
+  FORM_DRAFT_TTL_DAYS?: number;
   /** FEAT-COM-09 D5/D6 validated notification delivery & retention configuration */
   NOTIFICATION_EMAIL_PROVIDER_MODE?: 'unconfigured' | 'smtp';
   NOTIFICATION_EMAIL_LOOKUP_SUPPORTED?: boolean;
@@ -449,6 +453,7 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
     }
   }
   const attachmentConfig = attachmentLimits(rawEnv, invalidFields);
+  const draftConfig = draftLimits(rawEnv, invalidFields);
   // --- FEAT-COM-03: Bulk action max items ---
   const bulkActionMaxItemsRaw = rawEnv.BULK_ACTION_MAX_ITEMS;
   let bulkActionMaxItemsParsed: number | null = 100;
@@ -623,6 +628,7 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
     ALLOWED_IMPORT_MIME_TYPES,
     MALWARE_SCANNER_ENABLED,
     ...attachmentConfig,
+    ...draftConfig,
     BULK_ACTION_MAX_ITEMS,
     NOTIFICATION_EMAIL_PROVIDER_MODE,
     NOTIFICATION_EMAIL_LOOKUP_SUPPORTED,

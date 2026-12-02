@@ -21,6 +21,8 @@ const TOP = [
 ];
 const PARCEL = ['weight_gram', 'length_cm', 'width_cm', 'height_cm', 'declared_value_vnd'];
 const DIMENSIONS = ['length_cm', 'width_cm', 'height_cm'] as const;
+/** PostgreSQL text cannot hold NUL, and a lone surrogate has no UTF-8 form: such text is rejected. */
+const LONE_SURROGATE = /\p{Cs}/u;
 
 export function isUuid(value: unknown): value is string {
   return typeof value === 'string' && UUID.test(value);
@@ -42,8 +44,9 @@ class Reader {
       this.fail(field, 'Phải là một đối tượng');
       return {};
     }
-    for (const extra of Object.keys(value).filter((key) => !keys.includes(key)))
-      this.fail(`${field}.${extra}`, 'Trường không được hỗ trợ');
+    // The unknown key is never echoed: a client may have mapped personal data into a property name.
+    if (Object.keys(value).some((key) => !keys.includes(key)))
+      this.errors.push({ field, code: 'UNKNOWN_FIELD', message: 'Có trường không được hỗ trợ' });
     return value as Body;
   }
 
@@ -53,6 +56,8 @@ class Reader {
     const out = asTyped ? raw : raw.trim();
     if (!raw.trim()) this.fail(field, 'Bắt buộc nhập');
     else if ([...out].length > max) this.fail(field, `Tối đa ${max} ký tự`);
+    else if (out.includes('\u0000') || LONE_SURROGATE.test(out))
+      this.fail(field, 'Có ký tự không hợp lệ');
     else if (pattern && !pattern.test(out)) this.fail(field, 'Sai định dạng');
     return out;
   }
