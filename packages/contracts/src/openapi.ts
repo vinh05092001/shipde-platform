@@ -1503,7 +1503,28 @@ export interface paths {
     };
     get?: never;
     put?: never;
+    /** @description FEAT-CAR-04 A1. Authenticates a connected GHN account with its stored credential and records the outcome and the capabilities the probe exercised. Success moves TESTING to ACTIVE; a rejected credential or unreachable declared shop moves TESTING to INVALID; timeouts, provider outages and rate limits keep the state. The same Idempotency-Key replays the recorded result; reuse for another account or command returns 409 IDEMPOTENCY_CONFLICT. A new test of the same account within 30 seconds returns 429 CARRIER_TEST_RATE_LIMITED with Retry-After. Foreign, missing and out-of-scope accounts return the same 404. An environment without a configured provider endpoint returns 503 CARRIER_VERIFICATION_UNAVAILABLE and records nothing. */
     post: operations['testCarrierAccount'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/carrier-accounts/{id}/fallback': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Show, per capability, whether the carrier API can be used or which manual/file fallback applies (FEAT-CAR-09)
+     * @description Requires a shop session and iam:carrier_catalog:read. The account must belong to the session shop and lie inside the caller's carrier-account and warehouse scope; a foreign, missing or out-of-scope account returns the same 404. Unsupported evidence (partner confirmation required or unverified) is reported separately from an account that is unavailable (BR-AVL-02).
+     */
+    get: operations['getCarrierAccountFallback'];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -2506,6 +2527,72 @@ export interface components {
         correlation_id: string;
       };
     };
+    CarrierFallbackItem: {
+      /** @enum {string} */
+      capability:
+        | 'ADDRESS_MAPPING'
+        | 'SERVICEABILITY'
+        | 'LIVE_QUOTE'
+        | 'EDD_SLA'
+        | 'CREATE_SHIPMENT'
+        | 'LOOKUP_BY_REFERENCE'
+        | 'UPDATE_SHIPMENT'
+        | 'CANCEL_BEFORE_PICKUP'
+        | 'LABEL'
+        | 'PICKUP'
+        | 'TRACKING_POLLING'
+        | 'STATUS_WEBHOOK'
+        | 'UPDATE_COD'
+        | 'REDELIVERY'
+        | 'RETURN_COMMAND'
+        | 'SETTLEMENT'
+        | 'CLAIM_TICKET';
+      /**
+       * @description Carrier capability matrix evidence for this carrier.
+       * @enum {string}
+       */
+      evidence: 'VERIFIED_OFFICIAL' | 'PARTNER_CONFIRMATION_REQUIRED' | 'UNVERIFIED';
+      /**
+       * @description UNSUPPORTED comes from evidence; UNAVAILABLE from the account; never interchanged.
+       * @enum {string}
+       */
+      state: 'API_READY' | 'UNSUPPORTED' | 'UNAVAILABLE';
+      /**
+       * @description API only when API_READY. MANUAL is the carrier portal; FILE is a file exchange.
+       * @enum {string}
+       */
+      channel: 'API' | 'MANUAL' | 'FILE';
+      /** @enum {string|null} */
+      reason:
+        | 'PARTNER_CONFIRMATION_REQUIRED'
+        | 'UNVERIFIED'
+        | 'ACCOUNT_NOT_VERIFIED'
+        | 'TEMPORARILY_UNAVAILABLE'
+        | 'ACCOUNT_INACTIVE'
+        | 'OBSERVE_ONLY'
+        | null;
+    };
+    CarrierFallbackPlan: {
+      /** Format: uuid */
+      account_id: string;
+      /** @enum {string} */
+      carrier_code: 'GHN' | 'GHTK' | 'VIETTEL_POST' | 'JT';
+      account_status: string;
+      /**
+       * Format: date
+       * @description Evidence date of the capability matrix.
+       */
+      evidence_date: string;
+      capabilities: components['schemas']['CarrierFallbackItem'][];
+    };
+    CarrierFallbackResponse: {
+      /** @constant */
+      success: true;
+      data: components['schemas']['CarrierFallbackPlan'];
+      meta: {
+        correlation_id: string;
+      };
+    };
     BranchResponse: {
       success: boolean;
       data: components['schemas']['Branch'];
@@ -2892,6 +2979,39 @@ export interface components {
     };
     CarrierAccountListResponse: {
       data: components['schemas']['CarrierAccountSummary'][];
+      meta: components['schemas']['Meta'];
+    };
+    CarrierConnectionTestResponse: {
+      data: {
+        /** Format: uuid */
+        command_id: string;
+        /** Format: uuid */
+        resource_id: string;
+        /**
+         * @description PENDING only when replaying a test whose outcome was not recorded.
+         * @enum {string}
+         */
+        status: 'PENDING' | 'SUCCEEDED' | 'FAILED';
+        result: {
+          /** @description Account state after the test (TESTING, ACTIVE or INVALID in A1). */
+          account_status: string;
+          /** Format: date-time */
+          checked_at: string | null;
+          latency_ms: number | null;
+          /** @enum {string|null} */
+          error_code:
+            | 'CARRIER_AUTH_REQUIRED'
+            | 'CARRIER_SHOP_NOT_GRANTED'
+            | 'CARRIER_SHOP_UNVERIFIED'
+            | 'CARRIER_RATE_LIMITED'
+            | 'CARRIER_TIMEOUT'
+            | 'CARRIER_UNAVAILABLE'
+            | 'CARRIER_RESPONSE_INVALID'
+            | null;
+          /** @description Only what the probe exercised; no shipping capability is inferred. */
+          capabilities: ('AUTHENTICATE' | 'SHOP_ACCESS')[];
+        } | null;
+      };
       meta: components['schemas']['Meta'];
     };
     SourceOrderInput: {
@@ -6646,7 +6766,78 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      202: components['responses']['CommandAccepted'];
+      /** @description Connection test recorded (or replayed) */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CarrierConnectionTestResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      429: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getCarrierAccountFallback: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Fallback plan of the account with the request correlation in metadata. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CarrierFallbackResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      /** @description Unexpected failure. INTERNAL_ERROR without detail. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "error": {
+           *         "code": "INTERNAL_ERROR",
+           *         "message": "Đã có lỗi hệ thống, vui lòng thử lại sau",
+           *         "retryable": true
+           *       },
+           *       "meta": {
+           *         "correlation_id": "read-request-123"
+           *       }
+           *     }
+           */
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      /** @description Permissions are still initializing. SERVICE_UNAVAILABLE, retryable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
     };
   };
   previewAddressNormalization: {
