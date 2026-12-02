@@ -91,7 +91,7 @@ B only. Autosave after typing pauses and before navigation. On 401 keep the loca
 |---|---|
 | A1 — merged #716 | Draft API for `support_request`, table, contract and AC-01 to AC-08. About 410 hand-written production lines including OpenAPI and schema. |
 | B — Connected support form | Autosave and recovery on the support request form. AC-09 and AC-10 with browser evidence. |
-| A2 — this branch | Configured lifetime, scheduled purge with an audited outcome, AC-11. About 150 production lines. |
+| A2 — this branch | Configured lifetime, scheduled purge with an audited outcome, AC-11. About 175 production lines. |
 | Later forms | Each further form adds a registry entry with its capability and field limits, plus its own AC rows. |
 
 - [x] T01 — Record D1 to D5 and the matrix.
