@@ -17,13 +17,14 @@ const valid = {
 };
 
 test('FEAT-AVL-01 serviceability check over HTTP', async (t) => {
-  // CI and the isolated gate inject a throwaway database. Never fall back to .env.
+  // DATABASE_URL first; the CI runner's own database only when GITHUB_ACTIONS is 'true'
+  // (CI copies .env.example and does not export DATABASE_URL). Never on CI=1 alone; else fail fast.
   const url =
     process.env.DATABASE_URL?.trim() ||
-    (process.env.CI === 'true' || process.env.CI === '1'
+    (process.env.GITHUB_ACTIONS === 'true'
       ? 'postgresql://postgres:postgres@localhost:5433/shipde_dev?schema=public'
       : undefined);
-  assert.ok(url && URL.canParse(url), 'Inject DATABASE_URL for a dedicated test database');
+  assert.ok(url && URL.canParse(url), '[FAIL_CLOSED] Inject DATABASE_URL for a test database');
   const inherited = { url: process.env.DATABASE_URL, key: process.env.AUTH_TOKEN_SECRET };
   const signingKey = randomUUID();
   process.env.DATABASE_URL = url;
