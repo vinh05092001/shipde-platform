@@ -1,0 +1,164 @@
+# FEAT-SEL-02 — Shop-configurable, explainable recommendation weights
+
+## Control
+
+| Field | Value |
+|---|---|
+| Work Item ID | `FEAT-SEL-02` |
+| Feature ID | `FEAT-SEL-02` |
+| Status | `IN_PROGRESS` |
+| Delivery order | 50, S03, Orders, addresses and quotes |
+| Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses merged sessions (`FEAT-AUTH-06`), RBAC (`FEAT-RBAC-01`) and shops (`FEAT-ORG-01`). Needs no quote, comparison or carrier code. |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-02, under the Operator's standing authorization) |
+| Difficulty | `L2` |
+| Reuse Decision | `IN_REPO` |
+| Risk | MEDIUM. A weight saved by the wrong person, or silently overwritten, changes which carrier every later recommendation puts first; another shop's weights reveal its commercial priorities. |
+| Allowed paths | `apps/api/src/recommendation-weights/**`, one import and one module line in `apps/api/src/app.module.ts`, the reader registration in `apps/api/src/body-parsers.ts`, the exported inactivity constant in `apps/api/src/session/session.service.ts`, `apps/api/test-manifest/640-recommendation-weights.txt`, `prisma/schema.prisma` (one model and one Merchant relation line), `prisma/migrations/20261202210000_feat_sel_02_recommendation_weights/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Reviewer | Codex, fresh cross-family review of the exact implementation head |
+| Branch | `feat/feat-sel-02-a1` |
+| Implementation checkout | `.worktrees/sel02-a1` from main `ab248e6e`. |
+| Pull Request | Pending. Proposed title `[FEAT-SEL-02] Plan + Slice A1: shops set versioned recommendation weights`. |
+
+## Business outcome
+
+A shop decides how much cost, speed and delivery reliability count when Ship Dễ ranks carrier options for it. Each change is a numbered version, so a later recommendation can name the exact weights it used and explain its reason (BR-SEL-02). Until the shop saves its own weights it ranks with a published default. [Feature catalog](../docs/01-product/MASTER-FEATURE-CATALOG.md) · [SCR-QUOTE-01](../docs/03-ux/SCREEN-SPECIFICATIONS.md)
+
+## Source references
+
+| Authority | Applies here |
+|---|---|
+| [Feature catalog](../docs/01-product/MASTER-FEATURE-CATALOG.md) | FEAT-SEL-02: shop-configurable weights and reason display. |
+| [Business rules BR-SEL-01…03](../docs/02-business/BUSINESS-RULES-DECISION-TABLES.md) | Cheapest uses total payable cost; score and inputs are stored and explainable; history influences ranking only after a minimum sample and never creates availability. |
+| [Baseline DEC-006](../docs/00-control/BASELINE-AND-DECISIONS.md) | Recommendations remain explainable and overridable. |
+| [RBAC matrix](../docs/02-business/RBAC-APPROVAL-MATRIX.md) | Shop configuration: Owner A, ops manager S. Quote/select carrier: Owner, ops, order operator A; CS and finance V. |
+| [Acceptance](../docs/08-testing/ACCEPTANCE-AND-E2E.md) | Balanced exposes its score; manual override is recorded. |
+| [API conventions](../docs/05-api-integrations/INTERNAL-API.md) | `/shipping-options` resource group, session-derived tenant, canonical errors. |
+
+## Preconditions and dependencies
+
+No recommendation, ranking or weight storage exists on main. FEAT-QTE-01 (quotes) and FEAT-SEL-01 (comparison) are not merged; this slice therefore stores and serves the weights only and computes no score. Concurrent writers own carrier accounts, capabilities and RBAC; this item adds its own module and table and does not touch their files.
+
+## Ambiguity and clarification markers
+
+All decisions were taken by the author (Claude) on 2026-12-02 under the Operator's standing authorization; the reviewer may challenge any of them.
+
+1. **D1 — A1 is configuration only.** A1 reads and saves the shop's weight profile. Scoring options with it, storing the score and inputs per recommendation and showing the reason are later slices that need quotes. No ranking behaviour changes in A1.
+2. **D2 — Three factors, whole percents.** `cost_weight` (total payable cost, BR-SEL-01), `speed_weight` (comparable SLA) and `reliability_weight` (historical delivery performance) are integers 0–100 that add up to exactly 100. Integers keep the stored version exact and reproducible; a zero weight switches a factor off. A database CHECK mirrors the rule. The reliability weight is only a weight: BR-SEL-03's minimum sample is applied by the scoring slice and can never make an option available.
+3. **D3 — Default profile.** A shop without a saved version ranks with cost 50, speed 30, reliability 20, served as version 0 with `source: DEFAULT` and no id. The default is code, not a row, so no migration back-fills shops.
+4. **D4 — Versioned, optimistic save.** `POST` saves the next version (1, 2, …) and carries `expected_version`, the version the caller last read (0 for the default). The save runs under a lock on the shop row; if another save landed first, it returns 409 CONFLICT and writes nothing, so two editors cannot silently overwrite each other. A unique `(merchant_id, version)` index backs it; a residual collision is 409 CONFLICT (retryable). A replayed request after success also gets 409, which is the safe outcome for a configuration change with no external effect, so no Idempotency-Key is needed.
+5. **D5 — Permissions.** Reading uses `shipment:quote_carrier` (everyone who may quote and select a carrier needs to see why options rank as they do); saving uses `iam:shop_config` (the matrix "Shop configuration" row). No new permission and no role change. Weights are tenant-wide, not branch or warehouse scoped. Platform sessions without a shop are denied.
+6. **D6 — In-transaction recheck.** The read runs in one RepeatableRead transaction with plain reads (no row locks on a read path): the session row (ACTIVE, not revoked, before `expires_at`, active within the shared `INACTIVITY_DAYS` exported from `session.service.ts`), the user (active member of the session shop), its permissions and the weights. The save takes the shop lock, then `RbacService.lockAndAuthorizeActor`, then the same session rule (the locked recheck omits the inactivity limit). A lapsed session gets 401 SESSION_INVALID with `next_action: LOGIN`.
+7. **D7 — Errors and caching.** The module's catch-all filter rebuilds a canonical error only from a string `code` and `message`, boolean `retryable`, string `next_action` and string-only `fields` entries; a 401 SESSION_INVALID always carries LOGIN; other HTTP errors get a generic code (any 5xx becomes 503); anything else is 500 INTERNAL_ERROR, logged with `formatStructuredLog` by class name only, with a non-UUID correlation id withheld. Every response, success or error, is written with `res.end` and `Cache-Control: private, no-store`, so no ETag or 304 exists. A route-scoped reader registered in `applyBodyParsers` before the global JSON parser answers a malformed, non-JSON or over 4 KB save body, and any body on the read, with the canonical 400 or 413.
+8. **D8 — Masked audit.** Each save writes an `AuditLog` row in the same transaction with the previous and new version, the three weights and the correlation id, passed through `redactSensitiveData`.
+
+## Author boundary
+
+Author owns the allowed paths above. No change to RBAC, carrier accounts, carrier capabilities, quotes or any existing operation.
+
+## Slice sizing rule
+
+| Slice | Deliverable |
+|---|---|
+| A1 — Weight profile (this branch) | Table, read and save API, contract, AC-01…06. About 450 production lines including the generated contract. |
+| A2 — Scored recommendation | When FEAT-QTE-01/SEL-01 land: score eligible options with the effective weights, store score, inputs and weight version per recommendation, record a manual override. |
+| B — Screen | SCR-QUOTE-01 reason display and the weight editor in shop settings. |
+
+## In scope
+
+The `recommendation_weight_versions` table and migration, `GET` and `POST /api/v1/shipping-options/recommendation-weights`, OpenAPI and generated contract types, unit and HTTP + PostgreSQL tests.
+
+## Out of scope
+
+Scoring, ranking, recommendation records, override capture, history listing of old versions, per-branch weights, the UI, and any carrier call.
+
+## Business rules and edge cases
+
+- The tenant comes only from the session. A body carrying `merchant_id` or any unknown key (including `""`) is rejected with 400 and nothing is written.
+- Validation errors name the field and never echo submitted values; a sum other than 100 names `weights`.
+- Non-integers, negatives, values over 100 and a missing or negative `expected_version` are rejected.
+- A stale `expected_version` returns 409 CONFLICT and leaves the current version unchanged.
+
+## Constitution check
+
+- [x] Every query filters by the session `merchant_id`; the client cannot supply a tenant.
+- [x] Session, RBAC and permission guards on both routes, plus the in-transaction recheck; a cross-tenant negative test per endpoint.
+- [x] Audit metadata is structured and masked.
+- [x] No money values, external calls or carrier data.
+
+## UI states
+
+No UI in A1. Slice B consumes these operations: loading, default profile notice, editor with live sum, saving (locked), 409 reload prompt, 403 read-only state.
+
+## API, event and data impact
+
+New table `recommendation_weight_versions` (additive, unique `(merchant_id, version)`, CHECK on ranges and sum). New operations `getRecommendationWeights` and `saveRecommendationWeights` and schemas `RecommendationWeight*`; generated types exported from `@shipde/contracts`. `INACTIVITY_DAYS` in `session.service.ts` becomes exported (value unchanged). No outbox event, job or change to an existing operation.
+
+## Acceptance matrix
+
+| AC/Test ID | Scenario | Expected result | Evidence required |
+|---|---|---|---|
+| AC-SEL-02-01 | A1. A shop reads its weights before and after two saves. | First read is version 0 DEFAULT 50/30/20 with no-store and no ETag; saves with expected 0 then 1 return 201 versions 1 and 2; the read returns version 2. One masked audit row per save holds previous and new version and correlation. | integration, HTTP + PostgreSQL |
+| AC-SEL-02-02 | A1. A body has an unknown key such as merchant_id, a non-integer or out-of-range weight, a sum other than 100, a bad expected_version, malformed JSON, an oversized body, or a read carries a body. | 400 VALIDATION_ERROR naming the field without echoing values, or 413 PAYLOAD_TOO_LARGE; canonical envelope; no row is written in any shop. | unit table + integration |
+| AC-SEL-02-03 | A1. A save names a stale expected_version. | 409 CONFLICT; no row written; the current version is unchanged. | integration, HTTP + PostgreSQL |
+| AC-SEL-02-04 | A1. Requests without a session, a save without iam:shop_config, a read without shipment:quote_carrier, a revoked session, and a session idle past the inactivity limit inside the transaction. | 401 UNAUTHENTICATED, 403 FORBIDDEN, or 401 SESSION_INVALID with next_action LOGIN; no data and no write. A quoting role without shop config can still read. | unit (recheck) + integration, HTTP |
+| AC-SEL-02-05 | A1. Another shop's owner reads and saves. | It sees the default profile, its first save is its own version 1, a save naming this shop's version is 409, and this shop's profile is unchanged. | integration, HTTP + PostgreSQL |
+| AC-SEL-02-06 | A1. A handler fails with a non-HTTP error, a non-canonical 5xx, or a canonical error carrying extra field data. | 500 INTERNAL_ERROR or 503 SERVICE_UNAVAILABLE with meta.correlation_id and no message, stack, driver detail or submitted value; no-store. | unit, exception filter |
+
+## Task breakdown
+
+- [x] T01 — Record D1–D8 and the A1 matrix.
+- [x] T02 — Write the A1 tests and observe RED on the unit rows.
+- [x] T03 — Implement the module, migration and contract; unit rows GREEN.
+- [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
+
+## Author checklist
+
+- [ ] Attach AC-to-test mapping, the isolated gate result for the HTTP suite and the `pnpm ai:check` summary.
+- [ ] Codex records an independent exact-head verdict. This document carries no approval.
+
+## Verification commands
+
+```sh
+python docs/product-spec/scripts/validate_docs.py
+node tools/ai-brain/validate-work-item.js --wi FEAT-SEL-02 --file docs/product-spec/work-items/FEAT-SEL-02.md --register docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv --strict
+pnpm contract:generate
+pnpm contract:check
+pnpm format:check
+pnpm lint
+pnpm typecheck
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/recommendation-weights/recommendation-weights.unit.spec.ts src/recommendation-weights/recommendation-weights.supertest.spec.ts
+git diff --check
+```
+
+## WHERE (key files and lines)
+
+- `apps/api/src/recommendation-weights/recommendation-weights.controller.ts:34` — routes, guards, permission per route, session tenant, no-store `res.end`.
+- `apps/api/src/recommendation-weights/recommendation-weights.service.ts:53` — RepeatableRead read with plain reads; `:74` versioned save under the shop lock with `expected_version` and masked audit.
+- `apps/api/src/recommendation-weights/weights-access.ts:38` — session rule and in-transaction actor recheck.
+- `apps/api/src/recommendation-weights/weights-input.ts:40` — strict body validation.
+- `apps/api/src/recommendation-weights/recommendation-weights.filter.ts:78` — catch-all canonical error envelope.
+- `apps/api/src/recommendation-weights/weights-body-parser.ts:66` — route-scoped body reader.
+- `prisma/migrations/20261202210000_feat_sel_02_recommendation_weights/migration.sql:1` — table, unique index, CHECK.
+
+## Verify & RED
+
+Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/recommendation-weights/recommendation-weights.unit.spec.ts`.
+
+| AC | Test location | Observed evidence |
+|---|---|---|
+| AC-SEL-02-02 | `apps/api/src/recommendation-weights/recommendation-weights.unit.spec.ts:25` | RED with the sum check disabled: the `weights` row fails. GREEN: pass. |
+| AC-SEL-02-04 | `apps/api/src/recommendation-weights/recommendation-weights.unit.spec.ts:64`, `:74` | RED with the inactivity condition removed: both rows fail. GREEN: pass. |
+| AC-SEL-02-06 | `apps/api/src/recommendation-weights/recommendation-weights.unit.spec.ts:142` | RED with raw `fields` forwarded: the submitted marker reaches the body. GREEN: pass. |
+| AC-SEL-02-01…05 | `apps/api/src/recommendation-weights/recommendation-weights.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Runs from `apps/api/test-manifest/640-recommendation-weights.txt` in the isolated gate. |
+
+## Codex review record
+
+Pending: first review queued.
+
+## PR receipt metrics
+
+Recorded in the PR receipt: READY-to-merge time, repair rounds, gate time and cleanup.
+
+## Residual limitations
+
+The weights are not used by any ranking yet (A2). The HTTP + PostgreSQL suite and the migration were not executed locally. Old versions are kept but not listed through the API.
