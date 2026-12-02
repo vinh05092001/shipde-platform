@@ -5,7 +5,7 @@ import type { ClaimPolicy, ClaimPolicyStatus } from '@shipde/contracts';
 import { CanonicalApiException } from '../auth/auth.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { isDeadlockOrSerializationError, RbacService } from '../rbac/rbac.service';
-import { isUuid } from './claim-policy-input';
+import { auditCorrelationId, isUuid } from './claim-policy-input';
 import { effectiveRangesOverlap } from './claim-policy-review-input';
 import { AUTHOR_PERMISSION, toPolicy, type PolicyActor } from './claim-policies.service';
 
@@ -60,11 +60,19 @@ export class ClaimPolicyReviewService {
     @Inject(RbacService) private readonly rbac: RbacService
   ) {}
 
+  /**
+   * D14: READ COMMITTED, not RepeatableRead. Every transition takes the shop-row lock as its first
+   * statement, so transitions of one shop run one at a time, and each later statement reads a fresh
+   * snapshot taken after that lock was granted. A RepeatableRead snapshot is fixed by the lock
+   * statement itself, before the wait ends, so it would hide a version created, submitted and
+   * approved meanwhile (a new row is neither visible nor locked, so no serialization failure).
+   * The retry still covers deadlocks.
+   */
   private async runInReviewTx<T>(fn: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
     for (let attempt = 1; ; attempt += 1) {
       try {
         return await this.db.$transaction(fn, {
-          isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
+          isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
         });
       } catch (err) {
         const serialConflict =
@@ -100,8 +108,9 @@ export class ClaimPolicyReviewService {
     merchantId: string,
     row: LockedPolicyRow
   ): Promise<void> {
-    // D14: lock all versions for (merchant, carrier, category) so RepeatableRead detects any
-    // concurrent approval and retries with a fresh snapshot (no btree_gist extension installed).
+    // D14: runs after the shop-row lock under READ COMMITTED, so it sees every approval committed
+    // before this transition got the lock (no btree_gist extension installed). FOR UPDATE also waits
+    // for any in-flight writer of these rows and then reads their latest committed version.
     const siblings = await tx.$queryRaw<SiblingRangeRow[]>`
       SELECT id, status, effective_from, effective_to
       FROM claim_policy_versions
@@ -135,7 +144,9 @@ export class ClaimPolicyReviewService {
     data: (now: Date) => Prisma.ClaimPolicyVersionUpdateManyMutationInput;
   }): Promise<ClaimPolicy> {
     const { merchantId, userId } = params.actor;
+    const correlation = auditCorrelationId(params.correlationId);
     return this.runInReviewTx(async (tx) => {
+      // First statement: serializes all review transitions of this shop (D14).
       await tx.$queryRaw`SELECT id FROM merchants WHERE id = ${merchantId}::uuid FOR NO KEY UPDATE`;
       await this.rbac.lockAndAuthorizeActor(tx, params.actor, [params.permission]);
       const row = await this.lockTarget(tx, merchantId, params.id);
@@ -157,7 +168,7 @@ export class ClaimPolicyReviewService {
         version: next.version,
         from_status: params.expectedStatus,
         to_status: params.toStatus,
-        correlation_id: params.correlationId,
+        correlation_id: correlation,
         ...(params.reasonPresent ? { reason_present: true } : {}),
       };
       await tx.auditLog.create({
@@ -172,7 +183,7 @@ export class ClaimPolicyReviewService {
             status: params.expectedStatus,
           }) as Prisma.InputJsonObject,
           new_value: redactSensitiveData(metadata) as Prisma.InputJsonObject,
-          reason: `correlation_id:${params.correlationId}`,
+          reason: correlation && `correlation_id:${correlation}`,
         },
       });
       return toPolicy(next);

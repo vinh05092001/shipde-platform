@@ -1,2 +1,2 @@
 # Claim policy review
-tsx --tsconfig tsconfig.json --test src/claim-policies/claim-policy-review.unit.spec.ts src/claim-policies/claim-policy-review.supertest.spec.ts
+tsx --tsconfig tsconfig.json --test src/claim-policies/claim-policy-review.unit.spec.ts src/claim-policies/claim-policy-review-tx.unit.spec.ts src/claim-policies/claim-policy-review.supertest.spec.ts

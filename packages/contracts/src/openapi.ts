@@ -3412,7 +3412,7 @@ export interface components {
     ClaimPolicyStatus: 'DRAFT' | 'PENDING_REVIEW' | 'APPROVED' | 'REJECTED';
     ClaimPolicyEmptyActionInput: Record<string, never>;
     ClaimPolicyRejectInput: {
-      /** @description Reviewer explanation for rejecting the pending claim policy version. */
+      /** @description Reviewer explanation for rejecting the pending claim policy version. The server normalizes the value to NFC first, then requires 1 to 500 Unicode code points after NFC, no control characters and not only whitespace (VALIDATION_ERROR, field reason, otherwise); the stored review_note is that NFC value, untrimmed. maxLength 2000 is only the wire bound (4 times 500) so decomposed input, such as conjoining Hangul jamo or a base letter plus combining marks, that is 500 code points or fewer after NFC is not refused by schema validation. */
       reason: string;
     };
     ClaimPolicyInput: {
