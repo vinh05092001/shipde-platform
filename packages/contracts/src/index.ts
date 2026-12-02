@@ -1149,6 +1149,10 @@ export type BranchErrorCode = (typeof BranchErrorCode)[keyof typeof BranchErrorC
 
 export type SourceOrderInput = components['schemas']['SourceOrderInput'];
 export type SourceOrder = components['schemas']['SourceOrder'];
+export type ShipmentDraft = components['schemas']['ShipmentDraft'];
+export type ShipmentDraftEnvelope = components['schemas']['ShipmentDraftEnvelope'];
+export type ShipmentDraftCreateInput = components['schemas']['ShipmentDraftCreateInput'];
+export type ShipmentDraftUpdateInput = components['schemas']['ShipmentDraftUpdateInput'];
 export type Branch = components['schemas']['Branch'];
 export type CreateBranchInput = components['schemas']['CreateBranchInput'];
 export type UpdateBranchInput = components['schemas']['UpdateBranchInput'];

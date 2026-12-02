@@ -31,6 +31,7 @@ import { CarrierCatalogModule } from './carrier-catalog/carrier-catalog.module';
 import { CarrierAccountsModule } from './carrier-accounts/carrier-accounts.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { AddressesModule } from './addresses/addresses.module';
+import { ShipmentDraftsModule } from './shipment-drafts/shipment-drafts.module';
 
 @Module({
   imports: [
@@ -55,6 +56,7 @@ import { AddressesModule } from './addresses/addresses.module';
     OrdersModule,
     DraftsModule,
     AddressesModule,
+    ShipmentDraftsModule,
   ],
   controllers: [HealthController],
   providers: [
