@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
-import { before, test } from 'node:test';
+import { test } from 'node:test';
 import { Prisma } from '@prisma/client';
 import {
   PURGE,
@@ -16,12 +16,10 @@ import {
   useRawImportsSuite,
 } from './raw-imports.supertest-support';
 
-useRawImportsSuite();
-
 let accountant: Awaited<ReturnType<typeof session>>;
 let owner: Awaited<ReturnType<typeof session>>;
 let foreign: Awaited<ReturnType<typeof session>>;
-before(async () => {
+useRawImportsSuite(async () => {
   accountant = await session('ACCOUNTANT');
   owner = await session('OWNER');
   foreign = await session('OWNER', other);

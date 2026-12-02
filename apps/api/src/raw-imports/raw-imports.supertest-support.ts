@@ -55,8 +55,11 @@ async function cleanup() {
   await db.merchant.deleteMany({ where: { id: { in: [shop, other] } } });
 }
 
-/** Registers the suite's before/after hooks in the calling spec file. */
-export function useRawImportsSuite() {
+/**
+ * Registers the suite's before/after hooks in the calling spec file. Node 24 starts file-level
+ * `before` hooks concurrently, so per-spec fixtures run inside this one hook via `ready`.
+ */
+export function useRawImportsSuite(ready: () => Promise<void> = async () => {}) {
   const original = process.env.DATABASE_URL;
   before(async () => {
     const ciDatabaseUrl =
@@ -87,6 +90,7 @@ export function useRawImportsSuite() {
     await db.merchant.createMany({
       data: [shop, other].map((id) => ({ id, code: id, name: 'Raw import shop' })),
     });
+    await ready();
   });
 
   after(async () => {
