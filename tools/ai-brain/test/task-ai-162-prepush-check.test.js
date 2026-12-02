@@ -98,12 +98,29 @@ test('spawn errors, signals and thrown errors fail closed without error text', (
 });
 
 const probe = `pnpm --filter ...[${base}] list --depth -1 --json`;
-test('filters workspace tests and dependents from the merge-base, not the moving main tip', () => {
+// TASK-AI-263: root `pnpm test` also runs test:audit, so the narrowed run does too, on
+// the named workspaces plus @shipde/config and @shipde/testkit.
+const turboRun =
+  'pnpm exec turbo run test test:audit --filter=@shipde/api --filter=@shipde/config --filter=@shipde/testkit';
+const turboProbe = `${turboRun} --dry-run=json`;
+const workspaceSelection = {
+  status: 0,
+  stdout: JSON.stringify([{ name: '@shipde/api', path: join(process.cwd(), 'apps/api') }]),
+};
+const turboSelection = {
+  status: 0,
+  stdout:
+    '• turbo 2.10.12\n{"tasks":[{"task":"test","package":"@shipde/api","command":"node test.js"},' +
+    '{"task":"test","package":"@shipde/testkit","command":"node test.js"}]}',
+};
+test('selects workspace tests and dependents from the merge-base, not the moving main tip', () => {
   const { calls, lines, code } = fixture({
-    [probe]: { status: 0, stdout: JSON.stringify([{ path: `${process.cwd()}/apps/api` }]) },
+    [probe]: workspaceSelection,
+    [turboProbe]: turboSelection,
   });
   assert.equal(code, 0);
-  assert.equal(calls.at(-1).name, `pnpm --filter ...[${base}] test`);
+  assert.ok(calls.some((c) => c.name === probe));
+  assert.equal(calls.at(-1).name, turboRun);
   assert.equal(lines.at(-2), 'PASS pnpm test (affected workspaces)');
 });
 
@@ -127,26 +144,6 @@ test('unsupported filtering, root changes, untracked files or malformed metadata
   }
 });
 
-test('a filtered test failure never falls back to disguise it as a pass', () => {
-  const result = fixture({
-    [probe]: { status: 0, stdout: JSON.stringify([{ path: `${process.cwd()}/apps/api` }]) },
-    [`pnpm --filter ...[${base}] test`]: { status: 1 },
-  });
-  assert.equal(result.code, 1);
-  assert.equal(result.lines.at(-2), 'FAIL pnpm test (affected workspaces)');
-  assert.ok(!result.calls.some((c) => c.name === 'pnpm test'));
-});
-
-const turboProbe = 'pnpm exec turbo run test --affected --dry-run=json';
-const workspaceSelection = {
-  status: 0,
-  stdout: JSON.stringify([{ name: '@shipde/api', path: join(process.cwd(), 'apps/api') }]),
-};
-const turboSelection = {
-  status: 0,
-  stdout:
-    '• turbo 2.10.12\n{"tasks":[{"task":"test","package":"@shipde/api","command":"node test.js"}]}',
-};
 test('uses turborepo affected test runner when turbo can compute the affected set', () => {
   for (const stdout of [
     turboSelection.stdout,
@@ -158,20 +155,21 @@ test('uses turborepo affected test runner when turbo can compute the affected se
       [turboProbe]: { status: 0, stdout },
     });
     assert.equal(code, 0);
-    assert.equal(calls.at(-1).name, 'pnpm exec turbo run test --affected');
+    assert.equal(calls.at(-1).name, turboRun);
     assert.equal(lines.at(-2), 'PASS pnpm test (affected workspaces)');
     assert.equal(calls.at(-1).options.env.TURBO_SCM_BASE, 'origin/main');
   }
 });
 
-test('falls back from turbo error to pnpm filter or full tests', () => {
+// TASK-AI-263 AC3 (intended change): a failed Turbo probe now runs full tests, not the pnpm filter.
+test('falls back from a turbo error to full tests', () => {
   const { calls, lines, code } = fixture({
     [turboProbe]: { status: 1, stdout: 'shallow clone' },
-    [probe]: { status: 0, stdout: JSON.stringify([{ path: `${process.cwd()}/apps/api` }]) },
+    [probe]: workspaceSelection,
   });
   assert.equal(code, 0);
-  assert.equal(calls.at(-1).name, `pnpm --filter ...[${base}] test`);
-  assert.equal(lines.at(-2), 'PASS pnpm test (affected workspaces)');
+  assert.equal(calls.at(-1).name, 'pnpm test');
+  assert.equal(lines.at(-2), 'PASS pnpm test');
 });
 
 test('empty or non-runnable Turbo task selections run full tests, never an empty success', () => {
@@ -242,11 +240,15 @@ test('Turbo cannot omit an affected dependent from the verified workspace select
       status: 0,
       stdout: JSON.stringify([
         { name: '@shipde/api', path: join(process.cwd(), 'apps/api') },
-        { name: '@shipde/web', path: join(process.cwd(), 'apps/web') },
+        { name: '@shipde/worker', path: join(process.cwd(), 'apps/worker') },
       ]),
     },
-    [turboProbe]: turboSelection,
+    [turboProbe.replace(
+      '--filter=@shipde/testkit',
+      '--filter=@shipde/testkit --filter=@shipde/worker'
+    )]: turboSelection,
   });
+  assert.ok(result.calls.some((c) => c.name.endsWith('--filter=@shipde/worker --dry-run=json')));
   assert.equal(result.calls.at(-1).name, 'pnpm test');
 });
 
@@ -281,7 +283,7 @@ test('tracked staged or unstaged workspace edits remain eligible for affected te
       [trackedDiffs[0]]: { status: 0, stdout: '' },
       [diff]: { status: 0, stdout: 'apps/api/src/api.test.ts\0' },
     });
-    assert.equal(result.calls.at(-1).name, 'pnpm exec turbo run test --affected');
+    assert.equal(result.calls.at(-1).name, turboRun);
     assert.equal(result.code, 0);
   }
 });
@@ -343,15 +345,15 @@ test('malformed pnpm metadata with a JSON fragment requires full tests', () => {
   assert.ok(result.lines.every((line) => !line.includes('private diagnostic')));
 });
 
-test('Turbo spawn errors or signals use the verified pnpm scope', () => {
+test('Turbo spawn errors or signals run full tests (TASK-AI-263 AC3)', () => {
   for (const failure of [
     { ...turboSelection, signal: 'SIGTERM' },
     { ...turboSelection, error: new Error('private turbo error') },
     new Error('private turbo exception'),
   ]) {
     const result = fixture({ [probe]: workspaceSelection, [turboProbe]: failure });
-    assert.equal(result.calls.at(-1).name, `pnpm --filter ...[${base}] test`);
-    assert.equal(result.lines.at(-2), 'PASS pnpm test (affected workspaces)');
+    assert.equal(result.calls.at(-1).name, 'pnpm test');
+    assert.equal(result.lines.at(-2), 'PASS pnpm test');
   }
 });
 
@@ -359,7 +361,7 @@ test('a Turbo test failure remains a failure without rerunning full or pnpm-filt
   const result = fixture({
     [probe]: workspaceSelection,
     [turboProbe]: turboSelection,
-    'pnpm exec turbo run test --affected': { status: 1, stderr: 'private test output' },
+    [turboRun]: { status: 1, stderr: 'private test output' },
   });
   assert.equal(result.code, 1);
   assert.deepEqual(result.lines.slice(-2), [
