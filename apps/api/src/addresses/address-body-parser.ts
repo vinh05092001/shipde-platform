@@ -3,16 +3,29 @@ import { CORRELATION_ID_HEADER, normalizeCorrelationId } from '@shipde/config';
 
 /** The preview route as Express matches it: case-insensitive, optional trailing slash. */
 const PREVIEW_PATH = /^\/api\/v1\/addresses\/normalize\/preview\/?$/i;
-/** Only the declared `application/json`, optionally with `charset=utf-8` (no `+json` or `-seq`). */
-const JSON_MEDIA_TYPE = /^application\/json\s*(?:;\s*charset\s*=\s*"?utf-8"?\s*)?$/i;
+/** The one parameter allowed: `charset=utf-8`, as a token or a fully quoted string. */
+const UTF8_CHARSET = /^charset=(?:utf-8|"utf-8")$/i;
 /** Three 128-character fields fit many times over; anything larger is not an address. */
 export const ADDRESS_BODY_LIMIT = 16 * 1024;
 
-type BodyRequest = IncomingMessage & { body?: unknown };
+/** Express's request: `path` is the pathname it routes on, also for an absolute-form target. */
+type BodyRequest = IncomingMessage & { body?: unknown; path?: string };
+
+/**
+ * Exactly `application/json` (no `+json` or `-seq`), with at most one `charset=utf-8` parameter.
+ * Parameters are split on `;` with optional surrounding whitespace; an empty or other parameter,
+ * or a half-quoted value, is not the declared JSON.
+ */
+export function isJsonMediaType(contentType: string | undefined): boolean {
+  if (contentType === undefined) return false;
+  const [type, ...params] = contentType.split(';').map((part) => part.trim());
+  if (type.toLowerCase() !== 'application/json' || params.length > 1) return false;
+  return params.every((param) => UTF8_CHARSET.test(param));
+}
 
 /** Strict reading: an empty body, another media type or invalid UTF-8 is not JSON. */
 export function parseAddressBody(contentType: string | undefined, raw: Buffer): unknown {
-  if (!raw.length || !JSON_MEDIA_TYPE.test((contentType ?? '').trim())) throw new Error('not JSON');
+  if (!raw.length || !isJsonMediaType(contentType)) throw new Error('not JSON');
   return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(raw));
 }
 
@@ -51,7 +64,9 @@ export function registerAddressBodyParser(app: { use: (...args: any[]) => unknow
     res: ServerResponse,
     next: () => void
   ) {
-    if (req.method !== 'POST' || !PREVIEW_PATH.test((req.url ?? '').split('?')[0])) return next();
+    // Match the pathname Express routes on, so an absolute-form target cannot skip this reader.
+    const pathname = req.path ?? (req.url ?? '').split('?')[0];
+    if (req.method !== 'POST' || !PREVIEW_PATH.test(pathname)) return next();
     if (Number(req.headers['content-length']) > ADDRESS_BODY_LIMIT) {
       req.resume();
       return reject(req, res, 413);
