@@ -86,7 +86,7 @@ None in A1. A2 adds the secret reveal and rotate action to the carrier account s
 
 | Slice | Deliverable and evidence |
 |---|---|
-| A1 — this branch | Receiver, raw reader, signature, ledger, contract and AC-01 to AC-06. About 520 hand-written production lines including OpenAPI and schema. |
+| A1 — this branch | Receiver, raw reader, signature, ledger, contract and AC-01 to AC-06. About 570 hand-written production lines including OpenAPI and schema. |
 | A2 — Secret lifecycle and rate limit | Owner reveal and rotate with step-up, a `v2` key in the signature header, and a per-route limit. AC-07 and AC-08. |
 | Adapter slices | Each carrier's own callback format and signature maps onto the same ledger. |
 
