@@ -8,7 +8,10 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Generate a CSV of users in the authenticated merchant */
+    /**
+     * Generate a CSV of users or scoped warehouses in the authenticated merchant
+     * @description users requires iam:manage_users. warehouses requires iam:shop_config and exports only the warehouses the caller's live warehouse_scopes match by id or code ('*' matches all, an empty list matches none). Each other warehouse of the merchant is a skipped SCOPE_FORBIDDEN row result without an entity_id.
+     */
     post: operations['createUserCsvExport'];
     delete?: never;
     options?: never;
@@ -44,7 +47,10 @@ export interface paths {
       };
       cookie?: never;
     };
-    /** Download the completed CSV with current export and PII permissions */
+    /**
+     * Download the completed CSV with current export and PII permissions
+     * @description A warehouse file returns 403 SCOPE_FORBIDDEN unless the caller's live scopes cover every exported warehouse.
+     */
     get: operations['downloadUserCsvExport'];
     put?: never;
     post?: never;
@@ -2008,10 +2014,50 @@ export interface components {
       data: components['schemas']['AddressNormalizeResult'];
       meta: components['schemas']['Meta'];
     };
+    /** @description Filters stored on a job. A warehouse job never has role. */
     UserExportFilters: {
+      /** @description users only */
       role?: string | null;
       status?: string | null;
       clamp?: boolean;
+    };
+    UserCsvExportRequest: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      resource: 'users';
+      /** @enum {string} */
+      format: 'csv';
+      /**
+       * @description Defaults to true.
+       * @enum {boolean}
+       */
+      sync?: true;
+      filters?: {
+        role?: string | null;
+        status?: string | null;
+        clamp?: boolean;
+      };
+    };
+    WarehouseCsvExportRequest: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      resource: 'warehouses';
+      /** @enum {string} */
+      format: 'csv';
+      /**
+       * @description Defaults to true.
+       * @enum {boolean}
+       */
+      sync?: true;
+      /** @description Warehouse exports accept no role filter. */
+      filters?: {
+        status?: string | null;
+        clamp?: boolean;
+      };
     };
     UserExportResponse: {
       meta: {
@@ -2027,7 +2073,7 @@ export interface components {
         /** Format: uuid */
         user_id: string;
         /** @enum {string} */
-        resource: 'users';
+        resource: 'users' | 'warehouses';
         /** @enum {string} */
         format: 'csv';
         /** @enum {string} */
@@ -2063,7 +2109,7 @@ export interface components {
           requested_by: string;
           user_role: string;
           /** @enum {string} */
-          resource: 'users';
+          resource: 'users' | 'warehouses';
           /** @enum {string} */
           format: 'csv';
           filters: components['schemas']['UserExportFilters'];
@@ -4096,9 +4142,7 @@ export interface components {
         [name: string]: unknown;
       };
       content: {
-        'application/json': {
-          error: components['schemas']['ErrorResponse']['error'];
-        };
+        'application/json': components['schemas']['ErrorResponse'];
       };
     };
     /** @description Canonical error */
@@ -4184,18 +4228,9 @@ export interface operations {
     };
     requestBody: {
       content: {
-        'application/json': {
-          /** @enum {string} */
-          resource: 'users';
-          /** @enum {string} */
-          format: 'csv';
-          /**
-           * @default true
-           * @enum {boolean}
-           */
-          sync?: true;
-          filters?: components['schemas']['UserExportFilters'];
-        };
+        'application/json':
+          | components['schemas']['UserCsvExportRequest']
+          | components['schemas']['WarehouseCsvExportRequest'];
       };
     };
     responses: {
@@ -4211,9 +4246,13 @@ export interface operations {
       400: components['responses']['UserExportError'];
       401: components['responses']['UserExportError'];
       403: components['responses']['UserExportError'];
+      /** @description PROCESSING_TIMEOUT when the job lease expired before the file was stored */
+      408: components['responses']['UserExportError'];
       /** @description IDEMPOTENCY_CONFLICT when the key belongs to a different request */
       409: components['responses']['UserExportError'];
       410: components['responses']['UserExportError'];
+      /** @description SERVICE_UNAVAILABLE (retryable) when a database read fails */
+      503: components['responses']['UserExportError'];
     };
   };
   getUserCsvExport: {
@@ -4240,6 +4279,8 @@ export interface operations {
       401: components['responses']['UserExportError'];
       403: components['responses']['UserExportError'];
       404: components['responses']['UserExportError'];
+      /** @description SERVICE_UNAVAILABLE (retryable) when a database read fails */
+      503: components['responses']['UserExportError'];
     };
   };
   downloadUserCsvExport: {
@@ -4272,6 +4313,8 @@ export interface operations {
       404: components['responses']['UserExportError'];
       409: components['responses']['UserExportError'];
       410: components['responses']['UserExportError'];
+      /** @description SERVICE_UNAVAILABLE (retryable) when a database read fails */
+      503: components['responses']['UserExportError'];
     };
   };
   listSupportRequests: {
