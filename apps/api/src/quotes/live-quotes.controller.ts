@@ -48,17 +48,18 @@ export class LiveQuotesController {
     @Body() body: unknown,
     @Req() req: ShopRequest
   ): Promise<components['schemas']['LiveQuoteResponse']> {
-    // D3: the budget counts from receipt, stamped before the guards' database reads, so guard time
-    // counts too; a budget already spent answers 503 before any more work starts.
     const receivedAt = req.quoteReceivedAt ?? Date.now();
-    this.quotes.remaining(receivedAt);
     const correlation_id = req.correlationId || normalizeCorrelationId();
+    // Validation is in-memory and comes first: an invalid body is 400 whatever the time left.
     const input = liveQuoteInput(body);
+    // D3: the budget counts from receipt, stamped before the guards' database reads, so guard time
+    // counts too; a budget already spent (nothing left) answers 503 before any database work.
+    this.quotes.remaining(receivedAt);
     const actor = req.actorContext ?? (await this.rbac.resolveActorFromSession(req));
     if (!actor?.merchantId) {
       throw new CanonicalApiException(403, 'FORBIDDEN', 'Cần phiên làm việc của cửa hàng');
     }
-    const data = await this.quotes.quote(actor, input, receivedAt);
+    const data = await this.quotes.quote(actor, input, receivedAt, correlation_id);
     return { data, meta: { correlation_id } };
   }
 }

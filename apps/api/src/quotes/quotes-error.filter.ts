@@ -54,7 +54,7 @@ const IDENTIFIER = /^[A-Za-z_$][\w$]{0,63}$/;
  * The class name of a thrown Error, read from its prototype so an own `constructor` property on the
  * thrown value cannot supply it; never the writable instance `name`. Non-errors log their typeof.
  */
-function className(exception: unknown): string {
+export function className(exception: unknown): string {
   if (!(exception instanceof Error)) return exception === null ? 'null' : typeof exception;
   try {
     const proto: unknown = Object.getPrototypeOf(exception);

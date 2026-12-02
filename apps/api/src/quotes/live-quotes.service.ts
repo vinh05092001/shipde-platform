@@ -2,6 +2,7 @@ import { HttpException, Inject, Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { CanonicalApiException } from '../auth/auth.service';
 import { accountScope } from '../carrier-accounts/carrier-account-scope';
+import { formatStructuredLog } from '@shipde/config';
 import { PrismaService } from '../prisma/prisma.service';
 import { RbacService } from '../rbac/rbac.service';
 import type { ActorContext } from '../rbac/rbac.dto';
@@ -12,6 +13,7 @@ import {
 } from './carrier-quote-client';
 import { fanOutQuotes, type FanoutLimits } from './quote-fanout';
 import { MAX_ACCOUNTS, type LiveQuoteRequest } from './quote-input';
+import { className } from './quotes-error.filter';
 
 export const QUOTE_PERMISSION = 'shipment:quote_carrier';
 export const FANOUT_LIMITS = Symbol('FANOUT_LIMITS');
@@ -26,6 +28,15 @@ const budgetSpent = () =>
     503,
     'QUOTE_BUDGET_EXHAUSTED',
     'Hết thời gian báo giá trước khi hỏi hãng vận chuyển',
+    true
+  );
+
+/** The eligibility read failed before its own timeout; the caller may retry. */
+const unavailable = () =>
+  new CanonicalApiException(
+    503,
+    'SERVICE_UNAVAILABLE',
+    'Không thể tải tài khoản vận chuyển lúc này',
     true
   );
 
@@ -53,11 +64,12 @@ export class LiveQuotesService {
 
   /**
    * Time left of the budget that started at `receivedAt`, the request's receipt (D3). Guard time
-   * counts: once nothing is left the answer is 503 QUOTE_BUDGET_EXHAUSTED and no further work starts.
+   * counts: once nothing is left (<= 0 ms) the answer is 503 QUOTE_BUDGET_EXHAUSTED and no further
+   * work starts.
    */
   remaining(receivedAt: number): number {
     const left = receivedAt + this.limits.budgetMs - Date.now();
-    if (left < 2) throw budgetSpent();
+    if (left <= 0) throw budgetSpent();
     return left;
   }
 
@@ -83,8 +95,20 @@ export class LiveQuotesService {
    * answer is 503 QUOTE_BUDGET_EXHAUSTED and no carrier is asked. Budget spent after the read gives
    * TIMEOUT per account.
    */
-  async quote(actor: ActorContext, request: LiveQuoteRequest, receivedAt: number) {
-    const { maxWait, timeout } = txBudget(this.remaining(receivedAt));
+  async quote(
+    actor: ActorContext,
+    request: LiveQuoteRequest,
+    receivedAt: number,
+    correlationId?: string
+  ) {
+    const left = this.remaining(receivedAt);
+    if (left < 2) {
+      // Too little for a 1 ms connection wait plus a 1 ms transaction: no database work starts, and
+      // the 503 is sent once the budget is actually spent.
+      await new Promise((resolve) => setTimeout(resolve, left));
+      throw budgetSpent();
+    }
+    const { maxWait, timeout } = txBudget(left);
     // Prisma's timeout starts once the transaction opens, no earlier than now; so the transaction
     // cannot expire before now + timeout, which is also no later than the receipt deadline.
     const expiresAt = Date.now() + timeout;
@@ -97,7 +121,20 @@ export class LiveQuotesService {
         timeout,
       })
       .catch((err: unknown) => {
-        throw this.expired(err, expiresAt) ? budgetSpent() : err;
+        if (this.expired(err, expiresAt)) throw budgetSpent();
+        if (err instanceof HttpException) throw err;
+        // Any other failure of the read (a Prisma or driver error) is the documented retryable 503;
+        // only its class name is logged, never its message.
+        console.error(
+          formatStructuredLog({
+            level: 'error',
+            service: 'api',
+            message: 'live quote eligibility read failed',
+            correlationId,
+            metadata: { error: className(err) },
+          })
+        );
+        throw unavailable();
       });
     const accounts = rows.slice(0, MAX_ACCOUNTS);
     const results = await fanOutQuotes(this.client, accounts, request, this.limits, receivedAt);
