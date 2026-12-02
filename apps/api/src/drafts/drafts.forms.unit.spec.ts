@@ -1,0 +1,50 @@
+import { strict as assert } from 'node:assert';
+import { test } from 'node:test';
+import { draftForm, draftSave } from './drafts.forms';
+
+function rejected(run: () => unknown, field: string) {
+  assert.throws(run, (err: { getStatus(): number; getResponse(): unknown }) => {
+    const body = err.getResponse() as { error: { code: string; fields: { field: string }[] } };
+    assert.equal(err.getStatus(), 400);
+    assert.equal(body.error.code, 'VALIDATION_ERROR');
+    assert.deepEqual(
+      body.error.fields.map((f) => f.field),
+      [field]
+    );
+    return true;
+  });
+}
+
+test('AC-COM-08-05 a draft accepts only the closed field list of a supported form', () => {
+  const form = draftForm('support_request');
+  assert.equal(form.permission, 'support:request_create');
+  assert.deepEqual(draftSave(form, { version: null, fields: { subject: '' } }), {
+    version: null,
+    fields: { subject: '' },
+  });
+  assert.deepEqual(draftSave(form, { version: 3, fields: { description: 'x'.repeat(5000) } }), {
+    version: 3,
+    fields: { description: 'x'.repeat(5000) },
+  });
+  rejected(() => draftForm('order_create'), 'form_key');
+  rejected(() => draftForm('__proto__'), 'form_key');
+  rejected(() => draftSave(form, null), 'body');
+  rejected(() => draftSave(form, { version: null, fields: {}, owner: 'x' }), 'owner');
+  rejected(() => draftSave(form, { version: null, fields: {}, '': 'x' }), 'body');
+  rejected(() => draftSave(form, { fields: {} }), 'version');
+  rejected(() => draftSave(form, { version: 0, fields: {} }), 'version');
+  rejected(() => draftSave(form, { version: '1', fields: {} }), 'version');
+  rejected(() => draftSave(form, { version: null, fields: [] }), 'fields');
+  rejected(
+    () => draftSave(form, { version: null, fields: { password: 'secret' } }),
+    'fields.password'
+  );
+  rejected(
+    () => draftSave(form, { version: 1, fields: { subject: { nested: true } } }),
+    'fields.subject'
+  );
+  rejected(
+    () => draftSave(form, { version: 1, fields: { subject: 'x'.repeat(201) } }),
+    'fields.subject'
+  );
+});

@@ -2,6 +2,7 @@ import * as path from 'path';
 import { NestFactory } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
+import { registerDraftBodyParser } from './drafts/drafts-body-parser';
 import { applyBodyParsers } from './body-parsers';
 import { registerImportUploadParser } from './imports/import-body-parser';
 import { enableWebCors } from './cors';
@@ -72,6 +73,7 @@ export async function bootstrap(): Promise<void> {
   // CORS first, so a body-parser rejection still carries the allowed-origin headers (#670).
   enableWebCors(app, config.FRONTEND_URL);
   registerImportUploadParser(app, config);
+  registerDraftBodyParser(app);
   applyBodyParsers(app, config.MAX_ATTACHMENT_SIZE_BYTES);
 
   app.enableShutdownHooks();
