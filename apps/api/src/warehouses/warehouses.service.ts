@@ -17,6 +17,7 @@ import { listMeta, listOrderBy, parseListQuery } from '../lists/list-query';
 import {
   WAREHOUSE_FALLBACK_ORDER,
   WAREHOUSE_LIST_POLICY,
+  warehouseScopeMatch,
   type WarehouseListQuery,
 } from './warehouse-list.policy';
 
@@ -131,8 +132,8 @@ export class WarehousesService {
   }
 
   /**
-   * List authorized warehouses for merchant (AC-WH-01-01, AC-WH-01-02). FEAT-COM-02 A1: one page,
-   * status filter and sort; rows and total share the tenant, scope and filter predicate.
+   * List authorized warehouses for merchant (AC-WH-01-01, AC-WH-01-02). FEAT-COM-02 A1: optional
+   * page, status filter and sort. Rows and total share one predicate and one repeatable-read snapshot.
    */
   async listWarehouses(
     merchantId: string,
@@ -148,18 +149,20 @@ export class WarehousesService {
 
     const where: Prisma.WarehouseWhereInput = {
       merchant_id: merchantId,
-      ...(scopes.includes('*') ? {} : { OR: [{ id: { in: scopes } }, { code: { in: scopes } }] }),
+      ...(scopes.includes('*') ? {} : { OR: warehouseScopeMatch(scopes) }),
       ...(query.filters.status ? { status: query.filters.status } : {}),
     };
-    const [total, warehouses] = await Promise.all([
-      this.prisma.warehouse.count({ where }),
-      this.prisma.warehouse.findMany({
-        where,
-        orderBy: listOrderBy(query.sort, WAREHOUSE_FALLBACK_ORDER),
-        skip: query.skip,
-        take: query.limit,
-      }),
-    ]);
+    const [total, warehouses] = await this.prisma.$transaction(
+      [
+        this.prisma.warehouse.count({ where }),
+        this.prisma.warehouse.findMany({
+          where,
+          orderBy: listOrderBy(query.sort, WAREHOUSE_FALLBACK_ORDER),
+          ...(query.paged ? { skip: query.skip, take: query.limit } : {}),
+        }),
+      ],
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead }
+    );
 
     return {
       success: true,

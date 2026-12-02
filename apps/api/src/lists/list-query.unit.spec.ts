@@ -19,13 +19,30 @@ function fakePrisma(scopes: string[]) {
   const prisma = {
     user: { findFirst: record('user.findFirst', { role: 'WAREHOUSE', warehouse_scopes: scopes }) },
     warehouse: { count: record('warehouse.count', 7), findMany: record('warehouse.findMany', []) },
+    $transaction: async (ops: Promise<unknown>[], options: unknown) => {
+      calls.push({ op: '$transaction', args: options });
+      return Promise.all(ops);
+    },
   };
   return { prisma, calls };
 }
 
-test('AC-COM-02-02 omitted parameters use the policy defaults and the legacy order', () => {
-  const query = parseListQuery({}, WAREHOUSE_LIST_POLICY);
-  assert.deepEqual(query, { page: 1, limit: 100, skip: 0, sort: null, filters: {} });
+test('AC-COM-02-02 omitted parameters return every row in the legacy order', async () => {
+  const query = parseListQuery({ status: 'active' }, WAREHOUSE_LIST_POLICY);
+  assert.deepEqual(query, {
+    paged: false,
+    page: 1,
+    limit: 20,
+    skip: 0,
+    sort: null,
+    filters: { status: 'active' },
+  });
+  const { prisma, calls } = fakePrisma(['*']);
+  const res = await new WarehousesService(prisma as any).listWarehouses('m-1', actor, true, 'c');
+  assert.deepEqual(res.meta, { correlation_id: 'c', total: 7, page: 1, limit: null });
+  const rows = calls.find((c) => c.op === 'warehouse.findMany')!.args;
+  assert.equal('skip' in rows || 'take' in rows, false);
+  assert.equal(parseListQuery({ page: '2' }, WAREHOUSE_LIST_POLICY).limit, 20);
   assert.deepEqual(listOrderBy(query.sort, [{ is_default: 'desc' }, { created_at: 'asc' }]), [
     { is_default: 'desc' },
     { created_at: 'asc' },
@@ -34,7 +51,7 @@ test('AC-COM-02-02 omitted parameters use the policy defaults and the legacy ord
 });
 
 test('AC-COM-02-01 AC-COM-02-04 AC-COM-02-05 one page shares its predicate with the total', async () => {
-  const { prisma, calls } = fakePrisma(['wh-a', 'WH-B']);
+  const { prisma, calls } = fakePrisma(['0f9c1d2e-3a4b-4c5d-8e6f-7a8b9c0d1e2f', 'WH-HCM']);
   const service = new WarehousesService(prisma as any);
   const query = parseListQuery(
     { page: '3', limit: '2', sort: '-name', status: 'inactive' },
@@ -47,12 +64,17 @@ test('AC-COM-02-01 AC-COM-02-04 AC-COM-02-05 one page shares its predicate with 
   assert.deepEqual(count.where, rows.where);
   assert.deepEqual(rows.where, {
     merchant_id: 'm-1',
-    OR: [{ id: { in: ['wh-a', 'WH-B'] } }, { code: { in: ['wh-a', 'WH-B'] } }],
+    OR: [
+      { id: { in: ['0f9c1d2e-3a4b-4c5d-8e6f-7a8b9c0d1e2f'] } },
+      { code: { in: ['0f9c1d2e-3a4b-4c5d-8e6f-7a8b9c0d1e2f', 'WH-HCM'] } },
+    ],
     status: 'inactive',
   });
   assert.deepEqual(rows.orderBy, [{ name: 'desc' }, { id: 'asc' }]);
   assert.equal(rows.skip, 4);
   assert.equal(rows.take, 2);
+  const tx = calls.find((c) => c.op === '$transaction')!.args;
+  assert.deepEqual(tx, { isolationLevel: 'RepeatableRead' });
 });
 
 test('AC-COM-02-06 an actor without warehouse scopes gets an empty page without a list read', async () => {
@@ -61,7 +83,7 @@ test('AC-COM-02-06 an actor without warehouse scopes gets an empty page without 
   assert.deepEqual(res, {
     success: true,
     data: [],
-    meta: { correlation_id: 'c', total: 0, page: 1, limit: 100 },
+    meta: { correlation_id: 'c', total: 0, page: 1, limit: null },
   });
   assert.deepEqual(
     calls.map((c) => c.op),
@@ -69,7 +91,7 @@ test('AC-COM-02-06 an actor without warehouse scopes gets an empty page without 
   );
 });
 
-test('AC-COM-02-03 malformed, repeated or unsupported input fails closed before any read', async () => {
+test('AC-COM-02-03 malformed, repeated or unsupported input fails closed before any actor or warehouse read', async () => {
   const invalid: Record<string, unknown>[] = [
     { page: '0' },
     { page: '-1' },

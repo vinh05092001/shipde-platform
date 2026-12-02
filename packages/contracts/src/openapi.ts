@@ -1113,7 +1113,7 @@ export interface paths {
     };
     /**
      * List warehouses (FEAT-WH-01, FEAT-COM-02)
-     * @description List authorized warehouses for caller's merchant. Users with * or iam:shop_config view all; scoped users see only permitted warehouses. FEAT-COM-02 A1 adds one page, a status filter and sort. Rows and meta.total share the tenant, scope and filter predicate. Without sort the default warehouse comes first, then the oldest; every order ends with id ascending. Unknown, repeated or malformed parameters, or a page above 10000, return 400 VALIDATION_ERROR.
+     * @description List the caller's authorized warehouses within the session merchant. Results are limited to the caller's warehouse_scopes (an entry is a warehouse ID or code); `*` grants every warehouse and an empty scope returns none, whatever other permission the caller holds. FEAT-COM-02 A1 adds optional paging, a status filter and sort. Paging applies only when page or limit is sent; otherwise every authorized row is returned and meta.limit is null. Rows and meta.total share the tenant, scope and filter predicate and one snapshot. Without sort the default warehouse comes first, then the oldest; every order ends with id ascending. Unknown, repeated or malformed parameters return 400 VALIDATION_ERROR.
      */
     get: operations['listWarehouses'];
     put?: never;
@@ -2260,7 +2260,8 @@ export interface components {
         /** @description Authorized warehouses matching the filter, across all pages. */
         total: number;
         page: number;
-        limit: number;
+        /** @description Rows per page, or null when the request did not ask for paging. */
+        limit: number | null;
       };
     };
     /**
@@ -5093,8 +5094,9 @@ export interface operations {
   listWarehouses: {
     parameters: {
       query?: {
-        page?: components['parameters']['Page'];
-        /** @description Rows per page. */
+        /** @description Page number. Sending page or limit turns paging on. */
+        page?: number;
+        /** @description Rows per page when paging. */
         limit?: number;
         /** @description Sort field, prefixed with - for descending order. */
         sort?: 'name' | '-name' | 'code' | '-code' | 'created_at' | '-created_at';
@@ -5106,7 +5108,7 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description One page of authorized warehouses */
+      /** @description Authorized warehouses, all or one page */
       200: {
         headers: {
           [name: string]: unknown;

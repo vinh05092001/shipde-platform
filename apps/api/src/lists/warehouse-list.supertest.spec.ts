@@ -132,7 +132,7 @@ test('AC-COM-02-02 omitted parameters keep the full legacy response', async () =
     res.body.data.map((w: { id: string }) => w.id),
     [ids.d, ids['1'], ids['2'], ids['3'], ids['4']]
   );
-  assert.deepEqual(res.body.meta, { correlation_id: correlation, total: 5, page: 1, limit: 100 });
+  assert.deepEqual(res.body.meta, { correlation_id: correlation, total: 5, page: 1, limit: null });
 });
 
 test('AC-COM-02-03 rejects invalid input with the canonical envelope', async () => {
@@ -193,6 +193,14 @@ test('AC-COM-02-06 never counts or returns foreign or out-of-scope warehouses', 
     [ids['3']]
   );
   assert.equal(own.meta.total, 1);
+  // A code-only scope never binds the non-UUID code to the uuid id column.
+  const byCode = (await list({ limit: 5 }, await token('WAREHOUSE', ['L1', 'L4'])).expect(200))
+    .body;
+  assert.deepEqual(
+    byCode.data.map((w: { id: string }) => w.id).sort(),
+    [ids['1'], ids['4']].sort()
+  );
+  assert.equal(byCode.meta.total, 2);
   const none = (await list({}, await token('WAREHOUSE', [])).expect(200)).body;
   assert.deepEqual([none.data, none.meta.total], [[], 0]);
 });

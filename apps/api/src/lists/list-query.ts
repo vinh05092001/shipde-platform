@@ -14,6 +14,8 @@ export interface ListPolicy<S extends string, F extends string> {
 }
 
 export interface ListQuery<S extends string, F extends string> {
+  /** True only when the client sent `page` or `limit`; otherwise the list returns every row. */
+  paged: boolean;
   page: number;
   limit: number;
   skip: number;
@@ -87,7 +89,8 @@ export function parseListQuery<S extends string, F extends string>(
       errors
     );
   }
-  return { page, limit, skip: (page - 1) * limit, sort, filters };
+  const paged = raw.page !== undefined || raw.limit !== undefined;
+  return { paged, page, limit, skip: (page - 1) * limit, sort, filters };
 }
 
 /**
@@ -104,10 +107,12 @@ export function listOrderBy<S extends string>(
   return [...primary, { id: 'asc' }];
 }
 
+/** `limit` is null when the client did not ask for paging and the response holds every row. */
 export function listMeta(
-  query: { page: number; limit: number },
+  query: { paged: boolean; page: number; limit: number },
   total: number,
   correlationId: string
 ) {
-  return { correlation_id: correlationId, total, page: query.page, limit: query.limit };
+  const limit = query.paged ? query.limit : null;
+  return { correlation_id: correlationId, total, page: query.page, limit };
 }
