@@ -1057,8 +1057,8 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * List branches (FEAT-ORG-02)
-     * @description Returns branches for the authenticated tenant. Filtered by user store_scopes when scoped.
+     * List branches (FEAT-ORG-02, FEAT-COM-02)
+     * @description Returns branches for the authenticated tenant, filtered by the caller's store_scopes when scoped (an entry is a branch ID or code; an empty scope returns none). FEAT-COM-02 A3a adds optional paging and sort to the existing status filter. Paging applies only when page or limit is sent; otherwise every authorized branch is returned and meta.limit is null. Rows and meta.total share the tenant, scope and filter predicate and one snapshot. Without sort the default branch comes first, then the oldest; every order ends with id ascending. Unknown, repeated or malformed parameters return 400 VALIDATION_ERROR.
      */
     get: operations['listBranches'];
     put?: never;
@@ -2749,7 +2749,14 @@ export interface components {
         /** @description Server-derived capability flag. True only when the caller holds iam:shop_config. The web UI must derive edit rights from this field, never from hardcoded role names. */
         can_edit: boolean;
       };
-      meta: components['schemas']['Meta'];
+      meta: {
+        correlation_id: string;
+        /** @description Authorized branches matching the filter, across all pages. */
+        total: number;
+        page: number;
+        /** @description Rows per page, or null when the request did not ask for paging. */
+        limit: number | null;
+      };
     };
     /** @description Supply content (UTF-8 CSV text) or file_base64. Slice A1 accepts only branches as a .csv file. */
     UploadImportInput: {
@@ -6112,6 +6119,12 @@ export interface operations {
   listBranches: {
     parameters: {
       query?: {
+        /** @description Page number. Sending page or limit turns paging on. */
+        page?: number;
+        /** @description Rows per page when paging. */
+        limit?: number;
+        /** @description Sort field, prefixed with - for descending order. */
+        sort?: 'name' | '-name' | 'code' | '-code' | 'created_at' | '-created_at';
         status?: 'ACTIVE' | 'INACTIVE';
       };
       header?: never;
@@ -6120,7 +6133,7 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description List of branches */
+      /** @description Authorized branches, all or one page */
       200: {
         headers: {
           [name: string]: unknown;
@@ -6129,8 +6142,10 @@ export interface operations {
           'application/json': components['schemas']['ListBranchesResponse'];
         };
       };
+      400: components['responses']['Error'];
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   createBranch: {
