@@ -20,6 +20,7 @@ interface Fixture {
   storage: StorageService;
   merchant: string;
   user: string;
+  token: string;
   returnId: string;
   upload: (changes?: Record<string, unknown>, token?: string, key?: string) => request.Test;
   server: Parameters<typeof request>[0];
@@ -179,6 +180,7 @@ async function runFixture(databaseUrl: string, run: (fixture: Fixture) => Promis
       storage,
       merchant,
       user: owner.user,
+      token: owner.token,
       returnId: record.id,
       upload,
       server: app.getHttpServer(),

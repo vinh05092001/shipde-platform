@@ -1,0 +1,92 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { AttachmentReadService } from './attachment-read.service';
+import type { ActorContext } from '../rbac/rbac.dto';
+import { png } from './upload.unit-support';
+
+type Row = Record<string, any>;
+
+// Just enough of Prisma's filter semantics for the attachment read predicates.
+export function matches(row: Row, where: Row): boolean {
+  return Object.entries(where).every(([key, value]) => {
+    if (key === 'AND') return value.every((w: Row) => matches(row, w));
+    if (key === 'OR') return value.some((w: Row) => matches(row, w));
+    if (value === null) return row[key] === null;
+    if (typeof value === 'object' && 'in' in value) return value.in.includes(row[key]);
+    if (typeof value === 'object' && 'not' in value) return row[key] !== value.not;
+    return row[key] === value;
+  });
+}
+
+export function readFixture() {
+  const actor = { merchantId: randomUUID(), userId: randomUUID() } as ActorContext;
+  const scopes = { warehouse_scopes: ['*'], store_scopes: ['*'] };
+  const rows: Row[] = [];
+  const audits: Row[] = [];
+  const objects = new Map<string, Buffer>();
+  const returnRecord = { id: randomUUID(), tracking_code: 'TRK-1' };
+  const add = (changes: Row = {}, merchant = actor.merchantId) => {
+    const id = randomUUID();
+    const row = {
+      id,
+      merchant_id: merchant,
+      file_name: 'proof.png',
+      file_size: BigInt(png.length),
+      mime_type: 'image/png',
+      checksum_sha256: createHash('sha256').update(png).digest('hex'),
+      storage_key: `merchants/${merchant}/attachments/${id}/proof.png`,
+      storage_bucket: 'test',
+      entity_type: 'RETURN',
+      entity_id: returnRecord.id,
+      warehouse_id: 'wh-a',
+      branch_id: null,
+      uploaded_by: actor.userId,
+      status: 'ACTIVE',
+      retention_days: 90,
+      expires_at: null,
+      metadata: { scan_status: 'HEURISTIC_PASSED', scan_clearance: false },
+      created_at: new Date(Date.now() + rows.length),
+      updated_at: new Date(),
+      ...changes,
+    };
+    rows.push(row);
+    objects.set(row.storage_key, png);
+    return row;
+  };
+  const storage = {
+    getObject: async (key: string, maxBytes: number) => {
+      const bytes = objects.get(key);
+      return bytes && bytes.length <= maxBytes ? bytes : null;
+    },
+  };
+  const prisma = {
+    user: { findFirst: async () => ({ status: 'active', ...scopes }) },
+    returnRecord: {
+      findFirst: async ({ where }: Row) =>
+        where.merchant_id === actor.merchantId &&
+        where.OR.some((o: Row) => o.id === returnRecord.id || o.tracking_code === 'TRK-1')
+          ? returnRecord
+          : null,
+    },
+    attachment: {
+      findFirst: async ({ where }: Row) => rows.find((r) => matches(r, where)) ?? null,
+      count: async ({ where }: Row) => rows.filter((r) => matches(r, where)).length,
+      findMany: async ({ where, orderBy, skip, take }: Row) =>
+        rows
+          .filter((r) => matches(r, where))
+          .sort((a, b) => (orderBy[0].created_at === 'desc' ? b.created_at - a.created_at : 0))
+          .slice(skip, skip + take),
+    },
+    auditLog: {
+      create: async ({ data }: Row) => {
+        audits.push(data);
+        return data;
+      },
+    },
+  };
+  const service = new AttachmentReadService(
+    prisma as never,
+    storage as never,
+    { getActorPermissions: async () => ['shipment:receive_return'] } as never
+  );
+  return { actor, scopes, rows, audits, objects, storage, add, service, returnRecord };
+}
