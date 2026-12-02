@@ -10,12 +10,18 @@ import { CarrierVault } from '../carrier-accounts/carrier-vault';
 
 test('carrier credential lifecycle', async (t) => {
   const previous = process.env.DATABASE_URL;
-  // No fallback: only an injected, isolated database may receive these fixtures (FEAT-CLP-01 D11).
-  const url = previous
-    ?.trim()
-    .replace(/^["']|["']$/g, '')
-    .trim();
-  if (!url) throw Error('Carrier credential Supertests require an injected DATABASE_URL.');
+  // DATABASE_URL first; the CI runner's own database only when GITHUB_ACTIONS is 'true'
+  // (CI copies .env.example and does not export DATABASE_URL). Never on CI=1 alone; else fail fast.
+  const url =
+    previous
+      ?.trim()
+      .replace(/^["']|["']$/g, '')
+      .trim() ||
+    (process.env.GITHUB_ACTIONS === 'true'
+      ? 'postgresql://postgres:postgres@localhost:5433/shipde_dev?schema=public'
+      : undefined);
+  if (!url || !URL.canParse(url))
+    throw new Error('[FAIL_CLOSED] Carrier credential Supertests require a valid DATABASE_URL.');
   process.env.DATABASE_URL = url;
   t.after(() => {
     if (previous === undefined) delete process.env.DATABASE_URL;
