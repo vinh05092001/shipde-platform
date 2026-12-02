@@ -63,8 +63,7 @@ test('FEAT-TRK-03 tracking status resolution over HTTP', async (t) => {
   // and 1900, before any real version. (carrier_code, effective_from) is unique, so a concurrent
   // run that picked the same slot fails to insert and retries elsewhere.
   let start = 0;
-  // A full UUID (32 hex digits) owns this run's version labels and cleanup, so concurrent runs
-  // never collide on a label nor delete each other's rows. TEST-<32>-<n> fits VARCHAR(40).
+  // Full UUID: runs never share labels or cleanup rows. TEST-<32 hex>-<n> fits VARCHAR(40).
   const tag = randomUUID().replaceAll('-', '');
   const merchants = [randomUUID(), randomUUID()];
   const versionIds: string[] = [];
