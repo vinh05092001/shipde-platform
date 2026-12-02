@@ -151,6 +151,7 @@ model Merchant {
   carrier_accounts  CarrierAccount[]
   rate_cards        RateCard[]
   support_requests  SupportRequest[]
+  form_drafts       FormDraft[]
   orders            Order[]
   shipments         Shipment[]
   exception_cases   ExceptionCase[]
@@ -271,6 +272,7 @@ model User {
 
   merchant              Merchant?             @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
   support_requests      SupportRequest[]
+  form_drafts           FormDraft[]
   assigned_cases        ExceptionCase[]       @relation("CaseAssignee")
   contact_logs          ExceptionContactLog[]
   device_sessions       DeviceSession[]
@@ -337,6 +339,24 @@ model SupportCreateReplay {
 
   @@id([merchant_id, idempotency_key])
   @@map("support_create_replays")
+}
+
+// FEAT-COM-08: one unsent form per user, shop and form. Survives session expiry, not its expires_at.
+model FormDraft {
+  merchant_id String   @db.Uuid
+  user_id     String   @db.Uuid
+  form_key    String   @db.VarChar(64)
+  fields      Json     @db.JsonB
+  version     Int
+  expires_at  DateTime @db.Timestamptz
+  created_at  DateTime @default(now()) @db.Timestamptz
+  updated_at  DateTime @updatedAt @db.Timestamptz
+  merchant    Merchant @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  user        User     @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@id([merchant_id, user_id, form_key])
+  @@index([expires_at])
+  @@map("form_drafts")
 }
 
 model VerificationToken {
@@ -727,6 +747,7 @@ model CarrierAccount {
   rate_cards        RateCard[]
   shipments         Shipment[]
   statements        CarrierStatement[]
+  call_events       CarrierCallEvent[]
 
   // FEAT-CAR-02: connected accounts keep only a vault version id in encrypted_credentials.
   environment          String?    @db.VarChar(16)
@@ -781,6 +802,22 @@ model CarrierTestRequest {
   @@unique([merchant_id, key_hash])
   @@index([status, created_at])
   @@map("carrier_test_requests")
+}
+
+// Append-only carrier call outcomes behind connector health (FEAT-CAR-07 D1). No payloads.
+model CarrierCallEvent {
+  id          String   @id @default(uuid()) @db.Uuid
+  merchant_id String   @db.Uuid
+  account_id  String   @db.Uuid
+  operation   String   @db.VarChar(32)
+  outcome     String   @db.VarChar(24)
+  latency_ms  Int
+  occurred_at DateTime @default(now()) @db.Timestamptz
+
+  account CarrierAccount @relation(fields: [merchant_id, account_id], references: [merchant_id, id], onDelete: Cascade)
+
+  @@index([merchant_id, account_id, occurred_at])
+  @@map("carrier_call_events")
 }
 
 model RateCard {
@@ -839,13 +876,40 @@ model Order {
   recipient_province   String         @db.VarChar(128)
   recipient_address    String         @db.Text
   item_value           BigInt?        @default(0)
+  // FEAT-SRC-01 manual source order: address parts as entered, payer, note and keyed create
+  recipient_district   String?        @db.VarChar(128)
+  recipient_ward       String?        @db.VarChar(128)
+  fee_payer            String?        @db.VarChar(16)
+  note                 String?        @db.VarChar(500)
+  created_by           String?        @db.Uuid
+  create_idempotency_key String?      @db.VarChar(128)
+  create_request_hash  String?        @db.Char(64)
 
   merchant             Merchant       @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
   shipments            Shipment[]
+  items                OrderItem[]
 
   @@unique([merchant_id, order_code])
+  @@unique([id, merchant_id])
+  @@unique([merchant_id, create_idempotency_key])
   @@index([merchant_id, created_at])
   @@map("orders")
+}
+
+model OrderItem {
+  id          String  @id @default(uuid()) @db.Uuid
+  merchant_id String  @db.Uuid
+  order_id    String  @db.Uuid
+  line_no     Int
+  name        String  @db.VarChar(255)
+  sku         String? @db.VarChar(64)
+  quantity    Int
+
+  order Order @relation(fields: [order_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
+
+  @@unique([order_id, line_no])
+  @@index([merchant_id, order_id])
+  @@map("order_items")
 }
 
 model Shipment {

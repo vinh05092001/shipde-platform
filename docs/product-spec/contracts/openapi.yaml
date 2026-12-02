@@ -24,6 +24,7 @@ tags:
   - name: Search
   - name: Imports
   - name: Attachments
+  - name: Drafts
 paths:
   /exports:
     post:
@@ -183,6 +184,66 @@ paths:
         '401': { $ref: '#/components/responses/SessionInvalid' }
         '403': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
+  /drafts/{form_key}:
+    parameters:
+      - in: path
+        name: form_key
+        required: true
+        description: Recoverable form. Slice A1 supports support_request, which needs support:request_create.
+        schema: { type: string, enum: [support_request] }
+    get:
+      tags: [Drafts]
+      operationId: getFormDraft
+      summary: Recover the caller's unexpired draft of a form
+      description: Only the user who saved the draft, in the same shop, can read it. Another user, another shop, a discarded draft and an expired draft all return 404.
+      responses:
+        '200':
+          description: Latest saved draft
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FormDraftResponse' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+    put:
+      tags: [Drafts]
+      operationId: saveFormDraft
+      summary: Save the caller's draft of a form
+      description: Send version null when no unexpired draft exists, otherwise the version last read. Each save extends expiry to 7 days.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FormDraftSave' }
+      responses:
+        '200':
+          description: Saved draft with its new version
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FormDraftResponse' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409':
+          description: CONFLICT when version does not match the stored draft. error.current_version gives the stored version, or null when none exists.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FormDraftConflict' }
+        '413': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [Drafts]
+      operationId: discardFormDraft
+      summary: Discard the caller's draft of a form
+      description: Returns 204 whether or not a draft existed.
+      responses:
+        '204': { description: No draft remains }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
   /search:
     get:
       tags: [Search]
@@ -2650,6 +2711,54 @@ paths:
       responses:
         '202':
           $ref: '#/components/responses/CommandAccepted'
+  /addresses/normalize/preview:
+    post:
+      tags: [Orders]
+      operationId: previewAddressNormalization
+      summary: Match Vietnamese province, district and ward text to canonical administrative units (FEAT-ADR-01)
+      description: >-
+        Requires order:view_create in the session's shop. Read-only and deterministic: nothing is
+        persisted and no external service is called. More than one candidate sets
+        requires_confirmation (BR-ADR-01); the caller must not pick one automatically.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AddressNormalizeInput' }
+      responses:
+        '200':
+          description: Candidates in canonical code order, at most 10
+          headers:
+            Cache-Control: { schema: { type: string, const: 'private, no-store' } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AddressNormalizeResponse' }
+        '400':
+          description: >-
+            VALIDATION_ERROR. Malformed or non-JSON bodies give field body/INVALID_JSON before authentication;
+            otherwise fields carry REQUIRED, INVALID_TYPE, UNKNOWN_FIELD (one body entry, no names) or TOO_LONG.
+            Submitted text is never echoed.
+          headers:
+            Cache-Control: { schema: { type: string, const: 'private, no-store' } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403':
+          description: FORBIDDEN_PERMISSION_REQUIRED when the user lacks order:view_create
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '413':
+          description: PAYLOAD_TOO_LARGE when the body exceeds 16 KiB
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '503':
+          description: Retryable SERVICE_UNAVAILABLE while the permission catalog is initializing
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
   /orders:
     get:
       tags: [Orders]
@@ -2663,6 +2772,14 @@ paths:
     post:
       tags: [Orders]
       operationId: createOrder
+      summary: Create a manual source order for the authenticated shop (FEAT-SRC-01)
+      description: >-
+        Requires order:view_create and a warehouse (and optional branch) grant over the sender
+        warehouse; tenant-wide search does not grant a write. The address is stored as entered.
+        Any unexpected failure returns 500 INTERNAL_ERROR with meta.correlation_id. An oversized body
+        returns 413 PAYLOAD_TOO_LARGE and an unsupported charset 415 UNSUPPORTED_MEDIA_TYPE, both in the
+        same envelope. One Idempotency-Key names one order of this shop; repeating it
+        with the same body returns that order, with another body IDEMPOTENCY_CONFLICT.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -2673,8 +2790,48 @@ paths:
               $ref: '#/components/schemas/SourceOrderInput'
       responses:
         '201':
-          description: Source order created
+          description: Source order created or replayed
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SourceOrderEnvelope' }
         '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '409':
+          description: IDEMPOTENCY_CONFLICT for a reused key with another body; DUPLICATE_ORDER_CODE for a taken source_order_code
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '413':
+          $ref: '#/components/responses/Error'
+        '415':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+  /orders/{id}:
+    get:
+      tags: [Orders]
+      operationId: getOrder
+      summary: Read one source order of the authenticated shop within the reader's scope
+      description: Requires order:view. Phone and address line are masked unless the reader holds pii:unmask. Foreign, missing and out-of-scope orders return the same 404.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Source order
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SourceOrderEnvelope' }
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
           $ref: '#/components/responses/Error'
   /orders/{id}/shipping-options:
     post:
@@ -2887,6 +3044,43 @@ paths:
         '403':
           $ref: '#/components/responses/Error'
         '409':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /carrier-health:
+    get:
+      tags: [Carriers]
+      operationId: listCarrierHealth
+      description: >-
+        FEAT-CAR-07. Read-only connector health per connected carrier account, for the same audience
+        and account scope as listCarrierAccounts. Error rate and latency cover the last
+        window_minutes; last success/failure and freshness look back at most seven days. Status is
+        UNKNOWN before any call is recorded, DOWN at an error rate of at least 50 % over 5 or more
+        calls, STALE without a successful call in the last 60 minutes, DEGRADED at an error rate of
+        at least 5 % or p95 latency of at least 5000 ms over 5 or more calls, and HEALTHY otherwise.
+        No carrier is called to answer this request.
+      parameters:
+        - name: page
+          in: query
+          description: Page number, at most 100000.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100000
+            default: 1
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Connector health for carrier accounts in scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CarrierHealthListResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
@@ -3186,6 +3380,45 @@ components:
           schema:
             $ref: '#/components/schemas/CommandResponse'
   schemas:
+    AddressNormalizeInput:
+      type: object
+      additionalProperties: false
+      required: [province]
+      properties:
+        province: { type: string, minLength: 1, maxLength: 128, description: 'Free text such as "Tp HCM"; must not be blank.' }
+        district: { type: string, minLength: 1, maxLength: 128, description: Optional; omit to search wards across the province. null is rejected. }
+        ward: { type: string, minLength: 1, maxLength: 128, description: Optional; null is rejected. }
+    AddressUnitRef:
+      type: object
+      additionalProperties: false
+      required: [code, name]
+      properties:
+        code: { type: string }
+        name: { type: string, description: 'Official name including the unit type, e.g. "Phường Bến Nghé".' }
+    AddressCandidate:
+      type: object
+      additionalProperties: false
+      required: [province, district, ward]
+      properties:
+        province: { $ref: '#/components/schemas/AddressUnitRef' }
+        district: { oneOf: [{ $ref: '#/components/schemas/AddressUnitRef' }, { type: 'null' }] }
+        ward: { oneOf: [{ $ref: '#/components/schemas/AddressUnitRef' }, { type: 'null' }] }
+    AddressNormalizeResult:
+      type: object
+      additionalProperties: false
+      required: [status, requires_confirmation, unmatched_level, candidates, reference_version]
+      properties:
+        status: { type: string, enum: [MATCHED, AMBIGUOUS, NOT_FOUND] }
+        requires_confirmation: { type: boolean, description: True when more than one candidate matched. }
+        unmatched_level: { type: [string, 'null'], enum: [PROVINCE, DISTRICT, WARD, null], description: First level without a match when status is NOT_FOUND. }
+        candidates: { type: array, maxItems: 10, items: { $ref: '#/components/schemas/AddressCandidate' } }
+        reference_version: { type: string, description: Reference dataset version used for the match. }
+    AddressNormalizeResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data: { $ref: '#/components/schemas/AddressNormalizeResult' }
+        meta: { $ref: '#/components/schemas/Meta' }
     UserExportFilters:
       type: object
       additionalProperties: false
@@ -3258,6 +3491,49 @@ components:
             completed_at: { type: string, format: date-time }
     SupportStatus: { type: string, enum: [OPEN, IN_PROGRESS, WAITING_FOR_SHOP, RESOLVED] }
     SupportContext: { type: string, enum: [NONE, ORDER, SHIPMENT, STATEMENT, CLAIM, DISCREPANCY] }
+    FormDraftSave:
+      type: object
+      additionalProperties: false
+      required: [version, fields]
+      properties:
+        version: { type: [integer, 'null'], minimum: 1, description: 'Version last read, or null for a new draft. Required so every save states what it was based on.' }
+        fields: { $ref: '#/components/schemas/SupportRequestDraftFields' }
+    SupportRequestDraftFields:
+      type: object
+      additionalProperties: false
+      description: Partial support request input. Values are not validated against submit rules until submission.
+      properties:
+        subject: { type: string, maxLength: 200 }
+        description: { type: string, maxLength: 5000 }
+        context_type: { type: string, maxLength: 32 }
+        context_id: { type: string, maxLength: 64 }
+    FormDraft:
+      type: object
+      additionalProperties: false
+      required: [form_key, version, fields, saved_at, expires_at]
+      properties:
+        form_key: { type: string, enum: [support_request] }
+        version: { type: integer, minimum: 1 }
+        fields: { $ref: '#/components/schemas/SupportRequestDraftFields' }
+        saved_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+    FormDraftConflict:
+      allOf:
+        - { $ref: '#/components/schemas/ErrorResponse' }
+        - type: object
+          required: [error]
+          properties:
+            error:
+              type: object
+              required: [current_version]
+              properties:
+                current_version: { type: [integer, 'null'], minimum: 1, description: 'Version of the unexpired draft, or null when none exists.' }
+    FormDraftResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data: { $ref: '#/components/schemas/FormDraft' }
+        meta: { $ref: '#/components/schemas/Meta' }
     SupportRequestCreate:
       type: object
       additionalProperties: false
@@ -4981,14 +5257,144 @@ components:
           $ref: '#/components/schemas/Meta'
     SourceOrderInput:
       type: object
+      additionalProperties: false
       # prettier-ignore
-      required: [source_order_code, warehouse_id, recipient, address, parcels, expected_cod_vnd, fee_payer]
+      required: [source_order_code, warehouse_id, recipient, address, items, parcels, expected_cod_vnd, fee_payer]
       properties:
         source_order_code:
           type: string
+          maxLength: 64
+          pattern: '^[A-Za-z0-9][A-Za-z0-9._/-]*$'
+          description: Unique within the shop across all sources.
         warehouse_id:
           type: string
           format: uuid
+          description: Active sender warehouse of the shop.
+        branch_id:
+          type: [string, 'null']
+          format: uuid
+        recipient:
+          type: object
+          additionalProperties: false
+          required: [name, phone]
+          properties:
+            name:
+              type: string
+              maxLength: 255
+            phone:
+              type: string
+              description: Vietnamese number with a 0 or +84 prefix. Spaces, dots and dashes are removed.
+        address:
+          type: object
+          additionalProperties: false
+          required: [line1, province, district, ward]
+          description: Stored as entered. Canonical matching is a later slice.
+          properties:
+            line1:
+              type: string
+              maxLength: 500
+            province:
+              type: string
+              maxLength: 128
+            district:
+              type: string
+              maxLength: 128
+            ward:
+              type: string
+              maxLength: 128
+        items:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/SourceOrderItemInput'
+        expected_cod_vnd:
+          type: integer
+          minimum: 0
+        fee_payer:
+          $ref: '#/components/schemas/FeePayer'
+        parcels:
+          type: array
+          minItems: 1
+          maxItems: 1
+          description: FEAT-SRC-01 Slice A1 accepts exactly one parcel.
+          items:
+            $ref: '#/components/schemas/ParcelInput'
+        note:
+          type: [string, 'null']
+          maxLength: 500
+    FeePayer:
+      type: string
+      enum: [SHOP, RECIPIENT, OTHER]
+    SourceOrderItemInput:
+      type: object
+      additionalProperties: false
+      required: [name, quantity]
+      properties:
+        name:
+          type: string
+          maxLength: 255
+        sku:
+          type: [string, 'null']
+          maxLength: 64
+        quantity:
+          type: integer
+          minimum: 1
+          maximum: 9999
+    ParcelInput:
+      type: object
+      additionalProperties: false
+      required: [weight_gram, declared_value_vnd]
+      description: Give all three dimensions or none.
+      properties:
+        weight_gram:
+          type: integer
+          minimum: 1
+          maximum: 1000000
+        length_cm:
+          type: integer
+          minimum: 1
+          maximum: 1000
+        width_cm:
+          type: integer
+          minimum: 1
+          maximum: 1000
+        height_cm:
+          type: integer
+          minimum: 1
+          maximum: 1000
+        declared_value_vnd:
+          type: integer
+          minimum: 0
+    SourceOrderEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/SourceOrder'
+        meta:
+          type: object
+          required: [correlation_id]
+          properties:
+            correlation_id:
+              type: string
+    SourceOrder:
+      type: object
+      # prettier-ignore
+      required: [id, source_system, source_order_code, warehouse_id, branch_id, recipient, address, items, parcels, expected_cod_vnd, fee_payer, note, created_by, created_at, pii_masked]
+      properties:
+        id:
+          type: string
+          format: uuid
+        source_system:
+          type: string
+          description: MANUAL for orders created here. Imported orders keep their source.
+        source_order_code:
+          type: string
+        warehouse_id:
+          type: [string, 'null']
+        branch_id:
+          type: [string, 'null']
         recipient:
           type: object
           required: [name, phone]
@@ -4997,48 +5403,71 @@ components:
               type: string
             phone:
               type: string
+              description: Masked unless the reader holds pii:unmask.
         address:
           type: object
           required: [line1, province, district, ward]
           properties:
             line1:
               type: string
+              description: Three asterisks unless the reader holds pii:unmask.
             province:
               type: string
             district:
-              type: string
+              type: [string, 'null']
             ward:
-              type: string
-        expected_cod_vnd:
-          type: integer
-          minimum: 0
-        fee_payer:
-          type: string
-          enum: [SHOP, RECIPIENT, OTHER]
+              type: [string, 'null']
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/SourceOrderItem'
         parcels:
           type: array
-          minItems: 1
           items:
-            $ref: '#/components/schemas/ParcelInput'
-    ParcelInput:
+            $ref: '#/components/schemas/SourceOrderParcel'
+        expected_cod_vnd:
+          type: integer
+        fee_payer:
+          type: [string, 'null']
+          enum: [SHOP, RECIPIENT, OTHER, null]
+        note:
+          type: [string, 'null']
+        created_by:
+          type: [string, 'null']
+        created_at:
+          type: string
+          format: date-time
+        pii_masked:
+          type: boolean
+    SourceOrderItem:
       type: object
-      required: [weight_gram, declared_value_vnd]
+      required: [line_no, name, sku, quantity]
       properties:
+        line_no:
+          type: integer
+        name:
+          type: string
+        sku:
+          type: [string, 'null']
+        quantity:
+          type: integer
+    SourceOrderParcel:
+      type: object
+      # prettier-ignore
+      required: [sequence_no, weight_gram, length_cm, width_cm, height_cm, declared_value_vnd]
+      properties:
+        sequence_no:
+          type: integer
         weight_gram:
           type: integer
-          minimum: 1
         length_cm:
-          type: integer
-          minimum: 1
+          type: [integer, 'null']
         width_cm:
-          type: integer
-          minimum: 1
+          type: [integer, 'null']
         height_cm:
-          type: integer
-          minimum: 1
+          type: [integer, 'null']
         declared_value_vnd:
           type: integer
-          minimum: 0
     AuditPeriodInput:
       type: object
       required: [carrier_account_id, period_start, period_end]
@@ -5231,6 +5660,74 @@ components:
       properties:
         correlation_id:
           type: string
+    CarrierHealth:
+      type: object
+      # prettier-ignore
+      required: [carrier_account_id, carrier_code, alias, environment, status, calls, failures, error_rate, latency_p50_ms, latency_p95_ms, last_success_at, last_failure_at, data_freshness_seconds]
+      properties:
+        carrier_account_id:
+          type: string
+          format: uuid
+        carrier_code:
+          type: string
+          enum: [GHN, GHTK, VIETTEL_POST, JT]
+        alias:
+          type: string
+        environment:
+          type: string
+          enum: [sandbox, production]
+        status:
+          type: string
+          enum: [HEALTHY, DEGRADED, DOWN, STALE, UNKNOWN]
+        calls:
+          type: integer
+          minimum: 0
+          description: Recorded carrier calls in the window.
+        failures:
+          type: integer
+          minimum: 0
+          description: Calls in the window with OUTCOME_UNKNOWN or TEMPORARILY_UNAVAILABLE.
+        error_rate:
+          type: [number, 'null']
+          minimum: 0
+          maximum: 1
+          description: failures / calls, rounded to 4 decimals; null without calls in the window.
+        latency_p50_ms:
+          type: [integer, 'null']
+        latency_p95_ms:
+          type: [integer, 'null']
+        last_success_at:
+          type: [string, 'null']
+          format: date-time
+        last_failure_at:
+          type: [string, 'null']
+          format: date-time
+        data_freshness_seconds:
+          type: [integer, 'null']
+          description: Seconds since the last successful call; null when none is recorded.
+    CarrierHealthListResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/CarrierHealth'
+        meta:
+          type: object
+          required: [correlation_id, page, page_size, window_minutes, evaluated_at]
+          properties:
+            correlation_id:
+              type: string
+            page:
+              type: integer
+            page_size:
+              type: integer
+            window_minutes:
+              type: integer
+            evaluated_at:
+              type: string
+              format: date-time
     LivenessResponse:
       type: object
       required: [status, service, timestamp, correlationId]
