@@ -2570,6 +2570,32 @@ paths:
           $ref: '#/components/responses/SessionInvalid'
         '403':
           $ref: '#/components/responses/Error'
+  /admin/carrier-catalog/revisions:
+    get:
+      tags: [Carrier Catalog]
+      operationId: listAdminCarrierCatalogRevisions
+      summary: Phiên bản danh mục hãng vận chuyển (quản trị nền tảng)
+      description: >-
+        FEAT-ADM-01. Read-only inventory of carrier catalog revisions for Ship Dễ platform
+        operators (an active PLATFORM_ADMIN user without a shop). Lists every revision present in
+        any catalog table, newest identifier first (descending database order), at most 100, with
+        row counts per table and the live revision tenants read. A request body is ignored.
+        Responses carry Cache-Control private, no-store.
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Catalog revisions with row counts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CarrierCatalogRevisionListResponse'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /carrier-accounts:
     get:
       tags: [Carriers]
@@ -5269,6 +5295,62 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/CompatibilityMappingResponse'
+    CarrierCatalogRevisionSummary:
+      type: object
+      additionalProperties: false
+      required: [catalog_revision, live, counts]
+      properties:
+        catalog_revision:
+          type: string
+        live:
+          type: boolean
+          description: True for the revision tenant catalog reads currently serve.
+        counts:
+          type: object
+          additionalProperties: false
+          # prettier-ignore
+          required: [carriers, services, statuses, fee_components, mappings, unmapped_mappings]
+          properties:
+            carriers:
+              type: integer
+              minimum: 0
+            services:
+              type: integer
+              minimum: 0
+            statuses:
+              type: integer
+              minimum: 0
+            fee_components:
+              type: integer
+              minimum: 0
+            mappings:
+              type: integer
+              minimum: 0
+            unmapped_mappings:
+              type: integer
+              minimum: 0
+              description: Compatibility rows with disposition UNMAPPED.
+    CarrierCatalogRevisionListResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/CarrierCatalogRevisionSummary'
+        meta:
+          type: object
+          required: [correlation_id, live_revision, truncated]
+          properties:
+            correlation_id:
+              type: string
+            live_revision:
+              type: string
+              description: The revision tenant reads serve; it may be absent from data if no rows exist.
+            truncated:
+              type: boolean
+              description: True when more than 100 revisions exist and older ones were left out.
     CarrierAccountInput:
       type: object
       # prettier-ignore

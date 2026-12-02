@@ -1,0 +1,2 @@
+# Admin carrier catalog revisions (FEAT-ADM-01)
+tsx --tsconfig tsconfig.json --test src/admin-catalog/admin-catalog.unit.spec.ts src/admin-catalog/admin-catalog.supertest.spec.ts

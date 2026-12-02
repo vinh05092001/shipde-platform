@@ -28,6 +28,7 @@ import { SupportModule } from './support/support.module';
 import { OrdersModule } from './orders/orders.module';
 import { DraftsModule } from './drafts/drafts.module';
 import { CarrierCatalogModule } from './carrier-catalog/carrier-catalog.module';
+import { AdminCatalogModule } from './admin-catalog/admin-catalog.module';
 import { CarrierAccountsModule } from './carrier-accounts/carrier-accounts.module';
 import { CarrierFallbackModule } from './carrier-fallback/carrier-fallback.module';
 import { CarrierHealthModule } from './carrier-health/carrier-health.module';
@@ -52,6 +53,7 @@ import { AddressesModule } from './addresses/addresses.module';
     OnboardingModule,
     SearchModule,
     CarrierCatalogModule,
+    AdminCatalogModule,
     CarrierAccountsModule,
     CarrierFallbackModule,
     CarrierHealthModule,

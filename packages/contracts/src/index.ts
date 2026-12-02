@@ -1252,6 +1252,9 @@ export type SearchResponseData = components['schemas']['SearchResponseData'];
 export type SearchResponse = components['schemas']['SearchResponse'];
 export type CarrierHealth = components['schemas']['CarrierHealth'];
 export type CarrierHealthListResponse = components['schemas']['CarrierHealthListResponse'];
+export type CarrierCatalogRevisionSummary = components['schemas']['CarrierCatalogRevisionSummary'];
+export type CarrierCatalogRevisionListResponse =
+  components['schemas']['CarrierCatalogRevisionListResponse'];
 export type ClaimPolicy = components['schemas']['ClaimPolicy'];
 export type ClaimPolicyInput = components['schemas']['ClaimPolicyInput'];
 export type ClaimPolicyResponse = components['schemas']['ClaimPolicyResponse'];

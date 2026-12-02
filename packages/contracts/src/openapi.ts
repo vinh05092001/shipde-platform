@@ -1476,6 +1476,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/admin/carrier-catalog/revisions': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Phiên bản danh mục hãng vận chuyển (quản trị nền tảng)
+     * @description FEAT-ADM-01. Read-only inventory of carrier catalog revisions for Ship Dễ platform operators (an active PLATFORM_ADMIN user without a shop). Lists every revision present in any catalog table, newest identifier first (descending database order), at most 100, with row counts per table and the live revision tenants read. A request body is ignored. Responses carry Cache-Control private, no-store.
+     */
+    get: operations['listAdminCarrierCatalogRevisions'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/carrier-accounts': {
     parameters: {
       query?: never;
@@ -2902,6 +2922,30 @@ export interface components {
     CompatibilityMappingListResponse: {
       catalog_revision: string;
       data: components['schemas']['CompatibilityMappingResponse'][];
+    };
+    CarrierCatalogRevisionSummary: {
+      catalog_revision: string;
+      /** @description True for the revision tenant catalog reads currently serve. */
+      live: boolean;
+      counts: {
+        carriers: number;
+        services: number;
+        statuses: number;
+        fee_components: number;
+        mappings: number;
+        /** @description Compatibility rows with disposition UNMAPPED. */
+        unmapped_mappings: number;
+      };
+    };
+    CarrierCatalogRevisionListResponse: {
+      data: components['schemas']['CarrierCatalogRevisionSummary'][];
+      meta: {
+        correlation_id: string;
+        /** @description The revision tenant reads serve; it may be absent from data if no rows exist. */
+        live_revision: string;
+        /** @description True when more than 100 revisions exist and older ones were left out. */
+        truncated: boolean;
+      };
     };
     CarrierAccountInput: {
       /**
@@ -6631,6 +6675,29 @@ export interface operations {
       };
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
+    };
+  };
+  listAdminCarrierCatalogRevisions: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Catalog revisions with row counts */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CarrierCatalogRevisionListResponse'];
+        };
+      };
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   listCarrierAccounts: {
