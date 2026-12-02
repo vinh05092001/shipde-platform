@@ -876,6 +876,7 @@ export type ExportFormat = (typeof ExportFormat)[keyof typeof ExportFormat];
 
 export const ExportResource = {
   USERS: 'users',
+  WAREHOUSES: 'warehouses',
 } as const;
 
 export type ExportResource = (typeof ExportResource)[keyof typeof ExportResource];
@@ -970,12 +971,10 @@ export interface ExportJobItem {
   completed_at?: string;
 }
 
-export interface CreateExportJobRequest {
-  resource: ExportResource;
-  format: ExportFormat;
-  filters?: Record<string, unknown>;
-  sync?: true;
-}
+/** The POST /exports body, generated from OpenAPI: a warehouse request accepts no role filter. */
+export type CreateExportJobRequest = NonNullable<
+  operations['createUserCsvExport']['requestBody']
+>['content']['application/json'];
 
 export interface CreateExportJobResponse {
   data: ExportJobItem;

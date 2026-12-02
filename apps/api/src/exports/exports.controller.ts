@@ -16,7 +16,7 @@ import { ExportsService } from './exports.service';
 import { validateCreateExportJobDto } from './exports.dto';
 import { SessionGuard } from '../session/session.guard';
 import { RbacSeedGuard } from '../rbac/rbac.guard';
-import { CanonicalExceptionFilter } from '../auth/canonical-exception.filter';
+import { ExportsExceptionFilter } from './exports-exception.filter';
 import { RbacService } from '../rbac/rbac.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { normalizeCorrelationId } from '@shipde/config';
@@ -25,7 +25,7 @@ import { CanonicalApiException } from '../auth/auth.service';
 
 @Controller(['api/v1/exports', 'exports'])
 @UseGuards(RbacSeedGuard, SessionGuard)
-@UseFilters(CanonicalExceptionFilter)
+@UseFilters(ExportsExceptionFilter)
 export class ExportsController {
   constructor(
     @Inject(ExportsService) private readonly exportsService: ExportsService,
