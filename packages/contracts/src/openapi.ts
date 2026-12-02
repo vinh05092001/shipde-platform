@@ -1324,8 +1324,10 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** @description FEAT-CAR-02. Redacted metadata of connected accounts, visible only to owners and principals allowed to connect in the same scope (D2). Credentials and vault references are never returned. */
     get: operations['listCarrierAccounts'];
     put?: never;
+    /** @description FEAT-CAR-02. Saves the credential in the vault and queues a connection test in one commit. The same Idempotency-Key and body replay the original command; a changed body returns 409 IDEMPOTENCY_CONFLICT. When no test consumer can service the environment the call returns 503 CARRIER_VERIFICATION_UNAVAILABLE and saves nothing (D1); an already accepted key still replays. A request missing the header or required fields gets 400 VALIDATION_ERROR listing each missing name (D11). */
     post: operations['connectCarrierAccount'];
     delete?: never;
     options?: never;
@@ -2398,16 +2400,61 @@ export interface components {
     };
     CarrierAccountInput: {
       /**
-       * @description Canonical carrier code. Legacy aliases VTP and JT_EXPRESS are normalized at API boundaries.
+       * @description Canonical carrier code. Legacy aliases VTP and JT_EXPRESS are normalized at API boundaries. Slice A1 accepts GHN only.
        * @enum {string}
        */
       carrier_code: 'GHN' | 'GHTK' | 'VIETTEL_POST' | 'JT';
       alias: string;
+      /**
+       * @description Requested profile only; it grants no verified capability. Slice A1 accepts OBSERVE only.
+       * @enum {string}
+       */
+      permission_profile: 'OBSERVE' | 'ACTION';
+      /**
+       * @description Explicit carrier environment; there is no default (D4).
+       * @enum {string}
+       */
+      environment: 'sandbox' | 'production';
+      scope: components['schemas']['CarrierAccountScope'];
+      /** @description Documented carrier account identifier, the GHN shop ID (D3). */
+      external_account_ref: string;
+      credential: {
+        token: string;
+      };
+    };
+    CarrierAccountScope: {
+      /** Format: uuid */
+      shop_id: string;
+      /**
+       * Format: uuid
+       * @description Null for an explicit whole-shop account (D4).
+       */
+      warehouse_id: string | null;
+    };
+    CarrierAccountSummary: {
+      /** Format: uuid */
+      id: string;
+      /** @enum {string} */
+      carrier_code: 'GHN' | 'GHTK' | 'VIETTEL_POST' | 'JT';
+      alias: string;
+      /** @enum {string} */
+      environment: 'sandbox' | 'production';
       /** @enum {string} */
       permission_profile: 'OBSERVE' | 'ACTION';
-      credential: {
-        [key: string]: unknown;
-      };
+      scope: components['schemas']['CarrierAccountScope'];
+      /** @description Account state; TESTING until CAR-04 records a verification outcome. */
+      status: string;
+      /**
+       * @description No health evidence exists before CAR-07.
+       * @enum {string}
+       */
+      health: 'UNKNOWN';
+      /** Format: date-time */
+      created_at: string;
+    };
+    CarrierAccountListResponse: {
+      data: components['schemas']['CarrierAccountSummary'][];
+      meta: components['schemas']['Meta'];
     };
     SourceOrderInput: {
       source_order_code: string;
@@ -5507,7 +5554,10 @@ export interface operations {
   };
   listCarrierAccounts: {
     parameters: {
-      query?: never;
+      query?: {
+        page?: components['parameters']['Page'];
+        page_size?: components['parameters']['PageSize'];
+      };
       header?: never;
       path?: never;
       cookie?: never;
@@ -5519,14 +5569,21 @@ export interface operations {
         headers: {
           [name: string]: unknown;
         };
-        content?: never;
+        content: {
+          'application/json': components['schemas']['CarrierAccountListResponse'];
+        };
       };
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   connectCarrierAccount: {
     parameters: {
       query?: never;
-      header?: never;
+      header: {
+        'Idempotency-Key': components['parameters']['IdempotencyKey'];
+      };
       path?: never;
       cookie?: never;
     };
@@ -5536,14 +5593,12 @@ export interface operations {
       };
     };
     responses: {
-      /** @description Connection test queued */
-      202: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
+      202: components['responses']['CommandAccepted'];
       400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      409: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   testCarrierAccount: {
