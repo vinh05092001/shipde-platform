@@ -24,6 +24,11 @@
       "inputs": ["$TURBO_DEFAULT$"],
       "env": ["DATABASE_URL", "S3_ACCESS_KEY", "S3_SECRET_KEY"]
     },
+    "@shipde/worker#test": {
+      "dependsOn": ["build", "^build"],
+      "inputs": ["$TURBO_DEFAULT$"],
+      "env": ["DATABASE_URL", "REDIS_HOST", "REDIS_PORT"]
+    },
     "test:audit": {
       "dependsOn": ["build", "^build"],
       "cache": false

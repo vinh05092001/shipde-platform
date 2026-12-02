@@ -50,3 +50,8 @@ node tools/ai-brain/validate-work-item.js --wi TASK-AI-262 --file docs/product-s
 RED: the native gate on `92acd0f9` without this change fails `pnpm test` ("PostgreSQL and Redis must be reachable in
 CI environment"), because the hard-coded endpoints point at ports the private services do not use. GREEN: the same
 commit with this change passes all seven `ai:check` steps.
+
+AC4 repair (review of a324bef6): any 127.0.0.0/8 address counts as loopback; a `host` query parameter (which Prisma
+prefers over the URL host) is never trusted; `@shipde/worker#test` hashes DATABASE_URL, REDIS_HOST and REDIS_PORT so a
+cached loopback pass cannot stand in for a non-loopback CI run (`turbo --dry-run=json` with CI=true: localhost
+`b6bf39f0f73d7cbd`, synthetic-host.invalid `bd55fe0820881c60`).
