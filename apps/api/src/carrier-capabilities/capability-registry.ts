@@ -30,14 +30,18 @@ export interface CapabilityEvidenceInput {
 
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const oneOf = (list: readonly string[], value: unknown) => list.includes(value as string);
+const isId = (value: unknown): value is string => typeof value === 'string' && UUID.test(value);
+// D5: a reference is a plain id or a bare document URL. A query string, fragment or userinfo may
+// carry a signed credential, so a reference containing one is rejected rather than stored.
+const SECRET_BEARING = /[?#]|^[a-z][a-z0-9+.-]*:\/\/[^/]*@/i;
 
 /** Validates evidence; the message names the field only, never a submitted value. */
 export function evidenceInput(e: CapabilityEvidenceInput) {
   const bad = (field: string): never => {
     throw new Error(`Invalid capability evidence: ${field}`);
   };
-  if (!UUID.test(e.merchant_id)) bad('merchant_id');
-  if (!UUID.test(e.account_id)) bad('account_id');
+  if (!isId(e.merchant_id)) bad('merchant_id');
+  if (!isId(e.account_id)) bad('account_id');
   if (!oneOf(ENVIRONMENTS, e.environment)) bad('environment');
   if (!oneOf(CAPABILITIES, e.capability)) bad('capability');
   if (!oneOf(SUPPORT, e.support)) bad('support');
@@ -46,7 +50,11 @@ export function evidenceInput(e: CapabilityEvidenceInput) {
   const ref = e.source_ref ?? null;
   if (
     ref !== null &&
-    (typeof ref !== 'string' || !ref.trim() || ref.length > 200 || /\p{Cc}/u.test(ref))
+    (typeof ref !== 'string' ||
+      !ref.trim() ||
+      ref.length > 200 ||
+      /\p{Cc}/u.test(ref) ||
+      SECRET_BEARING.test(ref))
   )
     bad('source_ref');
   if (!(e.observed_at instanceof Date) || Number.isNaN(e.observed_at.getTime())) bad('observed_at');
@@ -68,19 +76,29 @@ export class CapabilityRegistry {
 
   /**
    * Upserts evidence when it is at least as new as the stored observation (D5). Throws when the
-   * account is not this merchant's or not in this environment. Pass the caller's transaction to
-   * commit with the caller's own write.
+   * account is not this merchant's or not in this environment. The account row stays share-locked
+   * until the write commits, so its environment cannot change in between. Pass the caller's
+   * transaction to commit with the caller's own write.
    */
   async record(
     input: CapabilityEvidenceInput,
-    client: Prisma.TransactionClient = this.db
+    client?: Prisma.TransactionClient
   ): Promise<'RECORDED' | 'STALE'> {
     const e = evidenceInput(input);
-    const account = await client.carrierAccount.findFirst({
-      where: { merchant_id: e.merchant_id, id: e.account_id, environment: e.environment },
-      select: { id: true },
-    });
-    if (!account) throw new Error('Invalid capability evidence: account');
+    if (client) return this.write(client, e);
+    return this.db.$transaction((tx) => this.write(tx, e));
+  }
+
+  private async write(
+    client: Prisma.TransactionClient,
+    e: ReturnType<typeof evidenceInput>
+  ): Promise<'RECORDED' | 'STALE'> {
+    const account = await client.$queryRaw<{ id: string }[]>`
+      SELECT id FROM carrier_accounts
+      WHERE merchant_id = ${e.merchant_id}::uuid AND id = ${e.account_id}::uuid
+        AND environment = ${e.environment}
+      FOR SHARE`;
+    if (!account.length) throw new Error('Invalid capability evidence: account');
     const written = await client.$executeRaw`
       INSERT INTO carrier_capability_evidence (id, merchant_id, account_id, environment,
         capability, support, evidence_level, source, source_ref, observed_at)

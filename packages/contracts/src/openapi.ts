@@ -1352,7 +1352,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description FEAT-CAR-06. Effective capabilities per connected carrier account, for the same audience and account scope as listCarrierAccounts. Evidence recorded for the account in its own environment wins; otherwise the catalog default from the carrier capability matrix applies with source CATALOG_DEFAULT and observed_at null. AUTHENTICATE and SHOP_ACCESS appear only once recorded. verified_for_account is true only for recorded SUPPORTED evidence at VERIFIED_OFFICIAL or VERIFIED_PARTNER. No carrier is called to answer this request. */
+    /** @description FEAT-CAR-06. Effective capabilities per connected carrier account, for the same audience and account scope as listCarrierAccounts. Evidence recorded for the account in its own environment wins; otherwise the catalog default from the carrier capability matrix applies with source CATALOG_DEFAULT and observed_at null. AUTHENTICATE and SHOP_ACCESS appear only once recorded. verified_for_account is true only for recorded SUPPORTED evidence at VERIFIED_OFFICIAL or VERIFIED_PARTNER from an account-observed source (CONNECTION_TEST, CARRIER_CALL or PARTNER_CONFIRMATION); public documentation never verifies an account. No carrier is called to answer this request. */
     get: operations['listCarrierCapabilities'];
     put?: never;
     post?: never;
@@ -2573,6 +2573,7 @@ export interface components {
         | 'CARRIER_CALL'
         | 'PARTNER_CONFIRMATION'
         | 'OFFICIAL_DOCUMENTATION';
+      /** @description Non-secret command id or document URL without query, fragment or userinfo. */
       source_ref: string | null;
       /**
        * Format: date-time
@@ -5996,7 +5997,8 @@ export interface operations {
   listCarrierCapabilities: {
     parameters: {
       query?: {
-        page?: components['parameters']['Page'];
+        /** @description Page number, at most 100000. */
+        page?: number;
         page_size?: components['parameters']['PageSize'];
       };
       header?: never;

@@ -9,14 +9,12 @@ import request from 'supertest';
 import type { PrismaService } from '../prisma/prisma.service';
 import { resolveAccessTokenSecret, signAccessToken } from '../auth/token.util';
 import type { CapabilityEvidenceInput, CapabilityRegistry } from './capability-registry';
-import type { CarrierCapabilitiesService } from './carrier-capabilities.service';
 
 const tenants: string[] = [];
 const route = '/api/v1/carrier-capabilities';
 let app: INestApplication;
 let db: PrismaService;
 let registry: CapabilityRegistry;
-let service: CarrierCapabilitiesService;
 
 before(async () => {
   const ciDatabaseUrl =
@@ -36,14 +34,12 @@ before(async () => {
   const { PrismaService } = await import('../prisma/prisma.service.js');
   const { RbacService } = await import('../rbac/rbac.service.js');
   const { CapabilityRegistry } = await import('./capability-registry.js');
-  const { CarrierCapabilitiesService } = await import('./carrier-capabilities.service.js');
   const module = await Test.createTestingModule({ imports: [AppModule] }).compile();
   app = module.createNestApplication();
   await app.init();
   await app.get(RbacService).ensurePlatformSeed();
   db = app.get(PrismaService);
   registry = app.get(CapabilityRegistry);
-  service = app.get(CarrierCapabilitiesService);
 });
 after(async () => {
   try {
@@ -248,9 +244,9 @@ test('AC-CAR-06-05 evidence is bound to the owning tenant and environment and ne
   );
   assert.equal(await db.carrierCapabilityEvidence.count({ where: { merchant_id: b.id } }), 0);
 
-  // A non-HTTP failure still answers with the canonical envelope and correlation id.
-  const spy = t.mock.method(service, 'list', async () => {
-    throw new Error('database password=hunter2');
+  // A programming error inside the read is a canonical 500, not a retryable 503.
+  const spy = t.mock.method(registry, 'evidenceFor', async () => {
+    throw new TypeError('database password=hunter2');
   });
   try {
     const res = await list(a.owner).expect(500);

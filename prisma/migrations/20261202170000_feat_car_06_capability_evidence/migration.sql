@@ -24,10 +24,14 @@ CREATE UNIQUE INDEX "carrier_capability_evidence_merchant_id_account_id_environm
 ALTER TABLE "carrier_capability_evidence" ADD CONSTRAINT "carrier_capability_evidence_merchant_id_account_id_fkey" FOREIGN KEY ("merchant_id", "account_id") REFERENCES "carrier_accounts"("merchant_id", "id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- Closed vocabularies (FEAT-CAR-06 D2): spec evidence levels, adapter support states and sources.
+-- The capability list mirrors CAPABILITIES in capability-catalog.ts; a new code needs a migration.
 ALTER TABLE "carrier_capability_evidence" ADD CONSTRAINT "carrier_capability_evidence_environment_check"
   CHECK ("environment" IN ('sandbox', 'production'));
 ALTER TABLE "carrier_capability_evidence" ADD CONSTRAINT "carrier_capability_evidence_capability_check"
-  CHECK ("capability" ~ '^[A-Z][A-Z0-9_]{0,31}$');
+  CHECK ("capability" IN ('AUTHENTICATE', 'SHOP_ACCESS', 'ADDRESS_MAPPING', 'SERVICEABILITY',
+    'QUOTE', 'EDD', 'CREATE', 'LOOKUP_BY_CLIENT_REF', 'UPDATE', 'CANCEL', 'LABEL', 'PICKUP',
+    'TRACKING_POLL', 'STATUS_WEBHOOK', 'UPDATE_COD', 'REDELIVERY', 'RETURN', 'SETTLEMENT_API',
+    'CLAIM_TICKET'));
 ALTER TABLE "carrier_capability_evidence" ADD CONSTRAINT "carrier_capability_evidence_support_check"
   CHECK ("support" IN ('SUPPORTED', 'UNSUPPORTED', 'PARTNER_CONFIRMATION_REQUIRED', 'TEMPORARILY_UNAVAILABLE'));
 ALTER TABLE "carrier_capability_evidence" ADD CONSTRAINT "carrier_capability_evidence_evidence_level_check"

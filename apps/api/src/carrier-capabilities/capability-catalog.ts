@@ -21,6 +21,12 @@ export const SOURCES = [
   'PARTNER_CONFIRMATION',
   'OFFICIAL_DOCUMENTATION',
 ] as const;
+// Sources observed on the account itself; public documentation proves feasibility only (D4).
+export const ACCOUNT_SOURCES: readonly string[] = [
+  'CONNECTION_TEST',
+  'CARRIER_CALL',
+  'PARTNER_CONFIRMATION',
+];
 export const CATALOG_SOURCE = 'CATALOG_DEFAULT';
 export const MATRIX_REF = 'CARRIER-CAPABILITY-MATRIX@2026-08-24';
 
@@ -108,6 +114,7 @@ export function effectiveCapabilities(
         observed_at: row.observed_at.toISOString(),
         verified_for_account:
           support === 'SUPPORTED' &&
+          ACCOUNT_SOURCES.includes(row.source) &&
           (evidence_level === 'VERIFIED_OFFICIAL' || evidence_level === 'VERIFIED_PARTNER'),
       });
       continue;

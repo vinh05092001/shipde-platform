@@ -2388,9 +2388,18 @@ paths:
         wins; otherwise the catalog default from the carrier capability matrix applies with source
         CATALOG_DEFAULT and observed_at null. AUTHENTICATE and SHOP_ACCESS appear only once recorded.
         verified_for_account is true only for recorded SUPPORTED evidence at VERIFIED_OFFICIAL or
-        VERIFIED_PARTNER. No carrier is called to answer this request.
+        VERIFIED_PARTNER from an account-observed source (CONNECTION_TEST, CARRIER_CALL or
+        PARTNER_CONFIRMATION); public documentation never verifies an account. No carrier is called
+        to answer this request.
       parameters:
-        - $ref: '#/components/parameters/Page'
+        - name: page
+          in: query
+          description: Page number, at most 100000.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100000
+            default: 1
         - $ref: '#/components/parameters/PageSize'
       responses:
         '200':
@@ -4610,12 +4619,11 @@ components:
           # prettier-ignore
           enum: [CATALOG_DEFAULT, CONNECTION_TEST, CARRIER_CALL, PARTNER_CONFIRMATION, OFFICIAL_DOCUMENTATION]
         source_ref:
-          type: string
-          nullable: true
+          type: [string, 'null']
+          description: Non-secret command id or document URL without query, fragment or userinfo.
         observed_at:
-          type: string
+          type: [string, 'null']
           format: date-time
-          nullable: true
           description: When the account evidence was observed; null for a catalog default.
         verified_for_account:
           type: boolean

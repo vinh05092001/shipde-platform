@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { CanonicalApiException } from '../auth/auth.service';
 import { accountScope, loadGrants } from '../carrier-accounts/carrier-account-scope';
 import { PrismaService } from '../prisma/prisma.service';
@@ -9,6 +9,18 @@ import { effectiveCapabilities, type Environment } from './capability-catalog';
 import { CapabilityRegistry } from './capability-registry';
 
 type Page = { page: number; page_size: number };
+
+// Connection, pool timeout, transaction and serialization failures: retrying may succeed.
+const UNAVAILABLE_CODES = new Set(['P1001', 'P1002', 'P1008', 'P1017', 'P2024', 'P2028', 'P2034']);
+
+/** True for database connectivity failures only; programming errors stay a canonical 500. */
+function databaseUnavailable(err: unknown) {
+  return (
+    err instanceof Prisma.PrismaClientInitializationError ||
+    err instanceof Prisma.PrismaClientRustPanicError ||
+    (err instanceof Prisma.PrismaClientKnownRequestError && UNAVAILABLE_CODES.has(err.code))
+  );
+}
 
 /** Effective capabilities of the accounts the caller may list (FEAT-CAR-06 A1). */
 @Injectable()
@@ -26,7 +38,8 @@ export class CarrierCapabilitiesService {
         isolationLevel: 'RepeatableRead',
       });
     } catch (err) {
-      if (err instanceof CanonicalApiException) throw err;
+      // Anything else reaches the filter, which answers 500 INTERNAL_ERROR without its message.
+      if (!databaseUnavailable(err)) throw err;
       throw new CanonicalApiException(
         503,
         'SERVICE_UNAVAILABLE',
