@@ -18,8 +18,8 @@ function canonical(value: unknown): Payload | null {
 
 /**
  * Canonical envelope with meta.correlation_id for every /shipment-drafts failure (D8): guard errors,
- * validation, conflicts and anything unexpected. A well-formed payload passes through; any other 4xx
- * becomes HTTP_ERROR and anything else 503 SERVICE_UNAVAILABLE. Only the exception class is logged.
+ * validation, conflicts and anything unexpected. A well-formed 4xx payload passes through; any other
+ * 4xx becomes HTTP_ERROR and anything else 503 SERVICE_UNAVAILABLE. Only the exception class is logged.
  */
 @Catch()
 export class ShipmentDraftErrorFilter implements ExceptionFilter {
@@ -33,7 +33,7 @@ export class ShipmentDraftErrorFilter implements ExceptionFilter {
     const payload = exception instanceof HttpException ? canonical(exception.getResponse()) : null;
     if (exception instanceof CanonicalApiException && exception.retryAfterSeconds !== undefined)
       res.setHeader('Retry-After', String(exception.retryAfterSeconds));
-    if (payload && status >= 400 && status < 600) return sendError(req, res, status, payload);
+    if (payload && status >= 400 && status < 500) return sendError(req, res, status, payload);
     if (status >= 400 && status < 500)
       return sendError(req, res, status, {
         code: 'HTTP_ERROR',

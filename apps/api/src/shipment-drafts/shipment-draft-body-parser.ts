@@ -47,6 +47,8 @@ export function registerShipmentDraftBodyParser(app: { use: (...args: any[]) => 
     SHIPMENT_DRAFT_PATH,
     function shipmentDraftBodyParser(req: DraftRequest, res: ServerResponse, next: () => void) {
       req._body = true;
+      // Only create and update read a body; a body sent with a read is ignored, never parsed.
+      if (req.method !== 'POST' && req.method !== 'PATCH') return next();
       const length = Number(req.headers['content-length'] ?? 0);
       const chunked = req.headers['transfer-encoding'] !== undefined;
       if (!chunked && !(length > 0)) return next();
