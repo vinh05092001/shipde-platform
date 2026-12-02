@@ -41,8 +41,9 @@ with Git for Windows bash on Windows and plain `bash` elsewhere, forwarding stdi
 
 ## WHERE (key files and lines)
 
-- `tools/openspec-check/run-sh.mjs`
-- `package.json` script `test:specs`
+- `tools/openspec-check/run-sh.mjs:11-22` finds Git for Windows bash; `:24-37` refuses a missing bash and passes the
+  exit code through.
+- `package.json:45` script `test:specs`.
 
 ## Verification commands
 
@@ -56,8 +57,10 @@ node tools/ai-brain/validate-work-item.js --wi TASK-AI-264 --file docs/product-s
 ## Verify & RED
 
 ```sh
-pnpm.cmd test:specs
+pnpm test:specs
 ```
+
+On Windows run it as `pnpm.cmd test:specs` from PowerShell or cmd, then `tasklist | grep -i vmmem` must print nothing.
 
 RED (operator report, not re-run so WSL is not started): on the base, `pnpm.cmd test:specs` resolves `bash` to WSL and
 fails because no WSL distro is installed. GREEN: on this branch it runs `run.sh` with Git for Windows bash and exits 0.

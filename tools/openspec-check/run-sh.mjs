@@ -15,15 +15,17 @@ function gitBash() {
     // <git root>/mingw64/libexec/git-core -> <git root>/bin/bash.exe
     candidates.push(path.resolve(execPath.stdout.trim(), '..', '..', '..', 'bin', 'bash.exe'));
   }
-  candidates.push(path.join(process.env.ProgramFiles || 'C:\Program Files', 'Git', 'bin', 'bash.exe'));
+  candidates.push(
+    path.join(process.env.ProgramFiles || 'C:\\Program Files', 'Git', 'bin', 'bash.exe')
+  );
   return candidates.find((candidate) => existsSync(candidate));
 }
 
 const bash = process.platform === 'win32' ? gitBash() : 'bash';
 if (!bash) {
   console.error(
-    'test:specs: Git for Windows bash.exe not found (checked `git --exec-path` and Program Files\Git\bin). ' +
-      'Install Git for Windows; WSL bash is deliberately not used.',
+    'test:specs: Git for Windows bash.exe not found (checked `git --exec-path` and Program Files\\Git\\bin). ' +
+      'Install Git for Windows; WSL bash is deliberately not used.'
   );
   process.exit(1);
 }
