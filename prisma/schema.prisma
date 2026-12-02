@@ -1181,7 +1181,7 @@ model Claim {
 }
 
 // FEAT-CLP-01: versioned, sourced claim policy per carrier and claim category (BR-CLM-01).
-// A1 stores DRAFT versions only; review, approval and effective selection follow in later slices.
+// A1 stores DRAFT versions; A2 adds submit/approve/reject review lifecycle; A3 adds effective selection.
 model ClaimPolicyVersion {
   id                    String          @id @default(uuid()) @db.Uuid
   merchant_id           String          @db.Uuid
@@ -1197,6 +1197,11 @@ model ClaimPolicyVersion {
   effective_to          DateTime?       @db.Date
   created_by            String          @db.Uuid
   created_at            DateTime        @default(now()) @db.Timestamptz
+  submitted_by          String?         @db.Uuid
+  submitted_at          DateTime?       @db.Timestamptz
+  reviewed_by           String?         @db.Uuid
+  reviewed_at           DateTime?       @db.Timestamptz
+  review_note           String?         @db.VarChar(500)
 
   merchant              Merchant        @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
 
