@@ -32,18 +32,37 @@ const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const oneOf = (list: readonly string[], value: unknown) => list.includes(value as string);
 const isId = (value: unknown): value is string => typeof value === 'string' && UUID.test(value);
 // D5: a reference is a plain id or a bare document URL. A query string, fragment or userinfo may
-// carry a signed credential, so a reference containing one is rejected rather than stored. Any value
-// with "://" or "@" anywhere must be one whole scheme://host[/path] URL whose host part has no "@".
+// carry a signed credential, so a reference containing one is rejected rather than stored. No "@" is
+// allowed anywhere, even percent-encoded or in a URL nested inside the path, and a value with "://"
+// must be one whole scheme://host[/path] URL with a non-empty host.
 const BARE_URL = /^[a-z][a-z0-9+.-]*:\/\/[^/\\@\s]+(?:\/[^\\\s]*)?$/i;
+
+/** Decodes percent-escapes until stable, so "%2540" cannot hide an "@"; null when malformed. */
+function decoded(ref: string): string | null {
+  let value = ref;
+  for (let i = 0; i < 5; i += 1) {
+    let next: string;
+    try {
+      next = decodeURIComponent(value);
+    } catch {
+      return null;
+    }
+    if (next === value) return value;
+    value = next;
+  }
+  return null;
+}
 
 function safeRef(ref: string) {
   // Leading or trailing whitespace could hide a URL from the checks below.
   if (ref !== ref.trim() || /[\p{Cc}\p{Cf}?#]/u.test(ref)) return false;
-  if (!ref.includes('://') && !ref.includes('@')) return true;
+  const plain = decoded(ref);
+  if (plain === null || plain.includes('@')) return false;
+  if (!ref.includes('://')) return true;
   if (!BARE_URL.test(ref)) return false;
   try {
     const url = new URL(ref);
-    return !url.username && !url.password && !url.search && !url.hash;
+    return !!url.hostname && !url.username && !url.password && !url.search && !url.hash;
   } catch {
     return false;
   }
