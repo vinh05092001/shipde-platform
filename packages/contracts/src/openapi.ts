@@ -1631,7 +1631,7 @@ export interface paths {
     };
     /**
      * Read one shipment draft at its current version
-     * @description Requires shipment:create_update and read scope over the source order. Foreign, missing and out-of-scope drafts return the same 404.
+     * @description Requires shipment:create_update and read scope over the source order. Foreign, missing and out-of-scope drafts return the same 404. A request body is drained unread; one over 16 KiB is 413, and a body stream that fails while being drained is 400.
      */
     get: operations['getShipmentDraft'];
     put?: never;
@@ -6964,9 +6964,11 @@ export interface operations {
           'application/json': components['schemas']['ShipmentDraftEnvelope'];
         };
       };
+      400: components['responses']['Error'];
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
       404: components['responses']['Error'];
+      413: components['responses']['Error'];
       503: components['responses']['Error'];
     };
   };

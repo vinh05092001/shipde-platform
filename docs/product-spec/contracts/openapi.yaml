@@ -2838,7 +2838,10 @@ paths:
       tags: [Shipping]
       operationId: getShipmentDraft
       summary: Read one shipment draft at its current version
-      description: Requires shipment:create_update and read scope over the source order. Foreign, missing and out-of-scope drafts return the same 404.
+      description: >-
+        Requires shipment:create_update and read scope over the source order. Foreign, missing and
+        out-of-scope drafts return the same 404. A request body is drained unread; one over 16 KiB is
+        413, and a body stream that fails while being drained is 400.
       parameters:
         - $ref: '#/components/parameters/Id'
       responses:
@@ -2847,11 +2850,15 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ShipmentDraftEnvelope' }
+        '400':
+          $ref: '#/components/responses/Error'
         '401':
           $ref: '#/components/responses/SessionInvalid'
         '403':
           $ref: '#/components/responses/Error'
         '404':
+          $ref: '#/components/responses/Error'
+        '413':
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
@@ -5590,7 +5597,29 @@ components:
           type: [string, 'null']
           minLength: 1
           maxLength: 500
+          # Not blank: at least one non-whitespace character.
+          pattern: '\S'
+      # Dimensions travel together, as the API enforces: any one needs the other two, and the three
+      # are all integers or all null.
+      dependentRequired:
+        length_cm: [width_cm, height_cm]
+        width_cm: [length_cm, height_cm]
+        height_cm: [length_cm, width_cm]
+      dependentSchemas:
+        length_cm:
+          oneOf:
+            - properties:
+                length_cm: { type: 'null' }
+                width_cm: { type: 'null' }
+                height_cm: { type: 'null' }
+            - properties:
+                length_cm: { type: integer }
+                width_cm: { type: integer }
+                height_cm: { type: integer }
     ShipmentDraftCreateInput:
+      # Unknown fields are rejected, as the API does.
+      propertyNames:
+        enum: [source_order_id, weight_gram, length_cm, width_cm, height_cm, declared_value_vnd, cod_vnd, fee_payer, note]
       allOf:
         - $ref: '#/components/schemas/ShipmentDraftContent'
         - type: object
@@ -5601,6 +5630,8 @@ components:
               format: uuid
     ShipmentDraftUpdateInput:
       description: The version the edit started from and at least one content field (dimensions all three together).
+      propertyNames:
+        enum: [version, weight_gram, length_cm, width_cm, height_cm, declared_value_vnd, cod_vnd, fee_payer, note]
       allOf:
         - $ref: '#/components/schemas/ShipmentDraftContent'
         - type: object

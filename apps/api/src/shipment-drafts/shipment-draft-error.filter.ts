@@ -2,6 +2,7 @@ import { ArgumentsHost, Catch, ExceptionFilter, HttpException } from '@nestjs/co
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { formatStructuredLog } from '@shipde/config';
 import { CanonicalApiException } from '../auth/auth.service';
+import { isUuid } from '../orders/order-input';
 import { correlationOf, sendJson } from './shipment-draft-http';
 
 type FieldError = { field: string; code: string; message?: string };
@@ -16,6 +17,9 @@ type Payload = {
 };
 
 const str = (value: unknown): value is string => typeof value === 'string';
+/** The published conflict schemas: current_version is an integer 1..2^31-1, draft_id a UUID. */
+const isVersion = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 1 && value <= 2_147_483_647;
 
 function fieldErrors(value: unknown): FieldError[] | null {
   if (!Array.isArray(value)) return null;
@@ -31,7 +35,8 @@ function fieldErrors(value: unknown): FieldError[] | null {
 
 /**
  * Rebuilds a canonical error from known keys only: string code and message, boolean retryable,
- * optional string next_action, well-formed fields, and the draft conflict facts. Anything malformed
+ * optional string next_action, well-formed fields, and the draft conflict facts as the contract
+ * types them (a UUID draft_id, an integer current_version >= 1). Anything malformed
  * is not canonical, so nothing unexpected (a raw message or a query) is ever forwarded.
  */
 function canonical(value: unknown): Payload | null {
@@ -42,16 +47,16 @@ function canonical(value: unknown): Payload | null {
   if (e.next_action !== undefined && !str(e.next_action)) return null;
   const fields = e.fields === undefined ? undefined : fieldErrors(e.fields);
   if (fields === null) return null;
+  if (e.draft_id !== undefined && !isUuid(e.draft_id)) return null;
+  if (e.current_version !== undefined && !isVersion(e.current_version)) return null;
   return {
     code: e.code,
     message: e.message,
     retryable: e.retryable,
     ...(str(e.next_action) && { next_action: e.next_action }),
     ...(fields && { fields }),
-    ...(str(e.draft_id) && { draft_id: e.draft_id }),
-    ...(Number.isSafeInteger(e.current_version) && {
-      current_version: e.current_version as number,
-    }),
+    ...(isUuid(e.draft_id) && { draft_id: e.draft_id }),
+    ...(isVersion(e.current_version) && { current_version: e.current_version }),
   };
 }
 
