@@ -1846,6 +1846,24 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/privacy/retention-policies': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-SEC-01. The session shop's retention period for every data class, in a fixed order; a class never set has retention_days null (no automatic deletion). Requires iam:shop_view. Sent with Cache-Control private, no-store and no ETag. */
+    get: operations['listRetentionPolicies'];
+    /** @description FEAT-SEC-01. Sets one data class's retention period for the session shop and writes an audit row when the value changes; an unchanged value writes nothing. Configuration only: nothing is deleted by this call. Requires iam:shop_config. */
+    put: operations['setRetentionPolicy'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/policies/claims': {
     parameters: {
       query?: never;
@@ -3410,6 +3428,29 @@ export interface components {
         resource_id?: string;
         next_action?: string;
       };
+      meta: components['schemas']['Meta'];
+    };
+    /** @enum {string} */
+    RetentionDataClass: 'SOURCE_ORDER_PII' | 'IMPORT_RAW_FILES' | 'EXPORT_FILES' | 'EVIDENCE_MEDIA';
+    RetentionPolicyInput: {
+      data_class: components['schemas']['RetentionDataClass'];
+      /** @description Whole days written as an integer literal; null turns automatic deletion off. */
+      retention_days: number | null;
+    };
+    RetentionPolicy: {
+      data_class: components['schemas']['RetentionDataClass'];
+      retention_days: number | null;
+      /** Format: uuid */
+      updated_by: string | null;
+      /** Format: date-time */
+      updated_at: string | null;
+    };
+    RetentionPolicyResponse: {
+      data: components['schemas']['RetentionPolicy'];
+      meta: components['schemas']['Meta'];
+    };
+    RetentionPolicyListResponse: {
+      data: components['schemas']['RetentionPolicy'][];
       meta: components['schemas']['Meta'];
     };
     /** @enum {string} */
@@ -7559,6 +7600,65 @@ export interface operations {
         content?: never;
       };
       409: components['responses']['Error'];
+    };
+  };
+  listRetentionPolicies: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One entry per data class */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RetentionPolicyListResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      413: components['responses']['Error'];
+      415: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  setRetentionPolicy: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['RetentionPolicyInput'];
+      };
+    };
+    responses: {
+      /** @description The stored setting */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RetentionPolicyResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      415: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   listClaimPolicies: {

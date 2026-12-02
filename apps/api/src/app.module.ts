@@ -35,6 +35,7 @@ import { CarrierFallbackModule } from './carrier-fallback/carrier-fallback.modul
 import { CarrierHealthModule } from './carrier-health/carrier-health.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { ClaimPoliciesModule } from './claim-policies/claim-policies.module';
+import { RetentionModule } from './privacy/retention.module';
 import { AddressesModule } from './addresses/addresses.module';
 
 @Module({
@@ -62,6 +63,7 @@ import { AddressesModule } from './addresses/addresses.module';
     SupportModule,
     CarrierCapabilitiesModule,
     ClaimPoliciesModule,
+    RetentionModule,
     OrdersModule,
     DraftsModule,
     AddressesModule,

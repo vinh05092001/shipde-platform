@@ -160,6 +160,7 @@ model Merchant {
   discrepancies     Discrepancy[]
   claims            Claim[]
   claim_policy_versions ClaimPolicyVersion[]
+  retention_policies RetentionPolicy[]
   audit_logs        AuditLog[]
   device_sessions   DeviceSession[]
   mfa_factors       MfaFactor[]
@@ -1202,6 +1203,21 @@ model ClaimPolicyVersion {
 
   @@unique([merchant_id, carrier_code, claim_category, version])
   @@map("claim_policy_versions")
+}
+
+// FEAT-SEC-01 A1: one retention period per shop and data class; null = no automatic deletion.
+model RetentionPolicy {
+  id             String   @id @default(uuid()) @db.Uuid
+  merchant_id    String   @db.Uuid
+  data_class     String   @db.VarChar(32)
+  retention_days Int?
+  updated_by     String   @db.Uuid
+  updated_at     DateTime @default(now()) @updatedAt @db.Timestamptz
+
+  merchant Merchant @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+
+  @@unique([merchant_id, data_class])
+  @@map("retention_policies")
 }
 
 // ----------------------------------------------------------------------------
