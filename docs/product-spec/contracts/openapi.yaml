@@ -203,6 +203,69 @@ paths:
         '401': { $ref: '#/components/responses/SessionInvalid' }
         '403': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
+  /support/access-grants:
+    post:
+      tags: [Support]
+      operationId: grantSupportAccess
+      description: >-
+        FEAT-SEC-02. The shop consents to Ship Dễ support access for one purpose and 1 to 72 hours
+        from now. At most one grant is active per shop; while one is active the answer is 409.
+        Writes an audit row. Requires iam:shop_config.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SupportAccessGrantInput'
+      responses:
+        '201':
+          description: Grant recorded and active
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SupportAccessGrantResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /support/access-grants/revoke-active:
+    post:
+      tags: [Support]
+      operationId: revokeSupportAccess
+      description: >-
+        FEAT-SEC-02. Withdraws the shop's active support access grant now and writes an audit row;
+        409 when no grant is active. The request takes no body. Requires iam:shop_config.
+      responses:
+        '200':
+          description: The grant, now REVOKED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SupportAccessGrantResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /drafts/{form_key}:
     parameters:
       - in: path
@@ -6316,6 +6379,63 @@ components:
           $ref: '#/components/schemas/ClaimPolicy'
         meta:
           $ref: '#/components/schemas/Meta'
+    SupportAccessPurpose:
+      type: string
+      enum: [SUPPORT_REQUEST, ONBOARDING, DATA_CORRECTION, CARRIER_CONNECTION]
+    SupportAccessGrantInput:
+      type: object
+      additionalProperties: false
+      required: [purpose, duration_hours]
+      properties:
+        purpose:
+          $ref: '#/components/schemas/SupportAccessPurpose'
+        duration_hours:
+          type: integer
+          minimum: 1
+          maximum: 72
+    SupportAccessGrant:
+      type: object
+      additionalProperties: false
+      required:
+        [id, purpose, status, granted_by, granted_at, expires_at, revoked_by, revoked_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        purpose:
+          $ref: '#/components/schemas/SupportAccessPurpose'
+        status:
+          type: string
+          enum: [ACTIVE, EXPIRED, REVOKED]
+        granted_by:
+          type: string
+          format: uuid
+        granted_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+        revoked_by:
+          type: [string, 'null']
+          format: uuid
+        revoked_at:
+          type: [string, 'null']
+          format: date-time
+    SupportAccessGrantResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/SupportAccessGrant'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id]
+          properties:
+            correlation_id:
+              type: string
     ClaimPolicyListResponse:
       type: object
       required: [data, meta]

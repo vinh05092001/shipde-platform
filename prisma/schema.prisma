@@ -160,6 +160,7 @@ model Merchant {
   discrepancies     Discrepancy[]
   claims            Claim[]
   claim_policy_versions ClaimPolicyVersion[]
+  support_access_grants SupportAccessGrant[]
   audit_logs        AuditLog[]
   device_sessions   DeviceSession[]
   mfa_factors       MfaFactor[]
@@ -1202,6 +1203,23 @@ model ClaimPolicyVersion {
 
   @@unique([merchant_id, carrier_code, claim_category, version])
   @@map("claim_policy_versions")
+}
+
+/// FEAT-SEC-02: a shop's time-bound consent for Ship De support to access its data.
+model SupportAccessGrant {
+  id          String    @id @default(uuid()) @db.Uuid
+  merchant_id String    @db.Uuid
+  purpose     String    @db.VarChar(32)
+  granted_by  String    @db.Uuid
+  granted_at  DateTime  @db.Timestamptz
+  expires_at  DateTime  @db.Timestamptz
+  revoked_by  String?   @db.Uuid
+  revoked_at  DateTime? @db.Timestamptz
+
+  merchant Merchant @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+
+  @@index([merchant_id, granted_at])
+  @@map("support_access_grants")
 }
 
 // ----------------------------------------------------------------------------

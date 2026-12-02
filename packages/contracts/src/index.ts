@@ -1265,6 +1265,9 @@ export type ClaimPolicy = components['schemas']['ClaimPolicy'];
 export type ClaimPolicyInput = components['schemas']['ClaimPolicyInput'];
 export type ClaimPolicyResponse = components['schemas']['ClaimPolicyResponse'];
 export type ClaimPolicyListResponse = components['schemas']['ClaimPolicyListResponse'];
+export type SupportAccessGrant = components['schemas']['SupportAccessGrant'];
+export type SupportAccessGrantInput = components['schemas']['SupportAccessGrantInput'];
+export type SupportAccessGrantResponse = components['schemas']['SupportAccessGrantResponse'];
 
 // FEAT-ADR-02: carrier address mapping resolution.
 export type CarrierAddressLevelMapping = components['schemas']['CarrierAddressLevelMapping'];

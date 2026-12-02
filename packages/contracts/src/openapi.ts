@@ -98,6 +98,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/support/access-grants': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description FEAT-SEC-02. The shop consents to Ship Dễ support access for one purpose and 1 to 72 hours from now. At most one grant is active per shop; while one is active the answer is 409. Writes an audit row. Requires iam:shop_config. */
+    post: operations['grantSupportAccess'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/support/access-grants/revoke-active': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description FEAT-SEC-02. Withdraws the shop's active support access grant now and writes an audit row; 409 when no grant is active. The request takes no body. Requires iam:shop_config. */
+    post: operations['revokeSupportAccess'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/drafts/{form_key}': {
     parameters: {
       query?: never;
@@ -3465,6 +3499,36 @@ export interface components {
       data: components['schemas']['ClaimPolicy'];
       meta: components['schemas']['Meta'];
     };
+    /** @enum {string} */
+    SupportAccessPurpose:
+      'SUPPORT_REQUEST' | 'ONBOARDING' | 'DATA_CORRECTION' | 'CARRIER_CONNECTION';
+    SupportAccessGrantInput: {
+      purpose: components['schemas']['SupportAccessPurpose'];
+      duration_hours: number;
+    };
+    SupportAccessGrant: {
+      /** Format: uuid */
+      id: string;
+      purpose: components['schemas']['SupportAccessPurpose'];
+      /** @enum {string} */
+      status: 'ACTIVE' | 'EXPIRED' | 'REVOKED';
+      /** Format: uuid */
+      granted_by: string;
+      /** Format: date-time */
+      granted_at: string;
+      /** Format: date-time */
+      expires_at: string;
+      /** Format: uuid */
+      revoked_by: string | null;
+      /** Format: date-time */
+      revoked_at: string | null;
+    };
+    SupportAccessGrantResponse: {
+      data: components['schemas']['SupportAccessGrant'];
+      meta: {
+        correlation_id: string;
+      };
+    };
     ClaimPolicyListResponse: {
       data: components['schemas']['ClaimPolicy'][];
       meta: {
@@ -4558,6 +4622,64 @@ export interface operations {
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
       404: components['responses']['Error'];
+    };
+  };
+  grantSupportAccess: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SupportAccessGrantInput'];
+      };
+    };
+    responses: {
+      /** @description Grant recorded and active */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SupportAccessGrantResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  revokeSupportAccess: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The grant, now REVOKED */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SupportAccessGrantResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   getFormDraft: {
