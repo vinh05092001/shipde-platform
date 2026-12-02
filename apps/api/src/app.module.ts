@@ -27,6 +27,7 @@ import { SearchModule } from './search/search.module';
 import { SupportModule } from './support/support.module';
 import { OrdersModule } from './orders/orders.module';
 import { DraftsModule } from './drafts/drafts.module';
+import { SettlementPoliciesModule } from './settlement-policies/settlement-policies.module';
 import { CarrierCatalogModule } from './carrier-catalog/carrier-catalog.module';
 import { CarrierAccountsModule } from './carrier-accounts/carrier-accounts.module';
 import { NotificationsModule } from './notifications/notifications.module';
@@ -55,6 +56,7 @@ import { AddressesModule } from './addresses/addresses.module';
     OrdersModule,
     DraftsModule,
     AddressesModule,
+    SettlementPoliciesModule,
   ],
   controllers: [HealthController],
   providers: [
