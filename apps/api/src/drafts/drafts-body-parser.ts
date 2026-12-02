@@ -7,6 +7,12 @@ import { CORRELATION_ID_HEADER, normalizeCorrelationId } from '@shipde/config';
 export const DRAFT_PATH = '/api/v1/drafts';
 /** The largest support_request draft fully \u-escaped is about 32 KiB. */
 const DRAFT_BODY_LIMIT = 64 * 1024;
+/** Compressed bytes read before decoding: stored (level 0) deflate adds well under 1 %. */
+const COMPRESSED_BODY_LIMIT = 2 * DRAFT_BODY_LIMIT;
+/** The one parameter allowed: `charset=utf-8`, as a token or a fully quoted string. */
+const UTF8_CHARSET = /^charset=(?:utf-8|"utf-8")$/i;
+/** Methods whose draft route reads a body; an empty one there is a client error. */
+const BODY_METHODS = new Set(['PUT', 'POST', 'PATCH']);
 const DECODERS: Record<string, (() => Transform) | undefined> = {
   identity: undefined,
   gzip: createGunzip,
@@ -17,13 +23,14 @@ const DECODERS: Record<string, (() => Transform) | undefined> = {
 
 type Next = (err?: unknown) => void;
 type DraftRequest = IncomingMessage & { body?: unknown; _body?: boolean };
-type Problem = 'too_large' | 'invalid_json' | 'not_json' | 'encoding';
+type Problem = 'too_large' | 'invalid_json' | 'not_json' | 'encoding' | 'empty';
 
 const MESSAGES: Record<Problem, string> = {
   too_large: 'Bản nháp quá lớn',
   invalid_json: 'Nội dung JSON không hợp lệ',
   not_json: 'Bản nháp phải gửi dưới dạng JSON',
   encoding: 'Kiểu nén nội dung không được hỗ trợ',
+  empty: 'Bản nháp không được để trống',
 };
 
 function reject(req: DraftRequest, res: Response, problem: Problem) {
@@ -42,6 +49,19 @@ function reject(req: DraftRequest, res: Response, problem: Problem) {
   });
 }
 
+/**
+ * Exactly `application/json` (no `+json` or `-seq`), with at most one `charset=utf-8` parameter.
+ * Parts are split on `;` and trimmed of HTTP optional whitespace (space, tab) only.
+ */
+function isJsonMediaType(contentType: string | undefined): boolean {
+  if (contentType === undefined) return false;
+  const [type, ...params] = contentType
+    .split(';')
+    .map((part) => part.replace(/^[ \t]+|[ \t]+$/g, ''));
+  if (type.toLowerCase() !== 'application/json' || params.length > 1) return false;
+  return params.every((param) => UTF8_CHARSET.test(param));
+}
+
 function hasBody(req: DraftRequest) {
   return (
     req.headers['transfer-encoding'] !== undefined || Number(req.headers['content-length']) > 0
@@ -53,11 +73,11 @@ function hasBody(req: DraftRequest) {
  * a `null`, malformed, oversized or form-encoded body with a bare error; this one decodes gzip,
  * deflate or br like them, parses any JSON value so the controller can reject it as
  * VALIDATION_ERROR on `body`, and answers everything else in the canonical envelope (AC-05, D6).
- * The 64 KiB limit applies to the decoded body. Register it before the global parsers.
+ * The 64 KiB limit applies to the decoded body; an empty body on a save is 400 here too, never a
+ * bare Nest error. Register it before the global parsers.
  */
 export function registerDraftBodyParser(app: { use: (...args: any[]) => unknown }): void {
   app.use(DRAFT_PATH, function draftBodyParser(req: DraftRequest, res: Response, next: Next) {
-    if (!hasBody(req)) return next();
     // Marks the body as read so the global JSON and urlencoded parsers skip this request.
     req._body = true;
     const encoding = String(req.headers['content-encoding'] ?? 'identity').toLowerCase();
@@ -65,11 +85,15 @@ export function registerDraftBodyParser(app: { use: (...args: any[]) => unknown 
       req.resume();
       return reject(req, res, 'encoding');
     }
-    if (Number(req.headers['content-length']) > DRAFT_BODY_LIMIT) {
+    const readsBody = BODY_METHODS.has(String(req.method).toUpperCase());
+    if (!hasBody(req)) return readsBody ? reject(req, res, 'empty') : next();
+    const decoder = DECODERS[encoding];
+    // Content-Length counts wire bytes; the decoded limit is enforced while reading.
+    const rawLimit = decoder ? COMPRESSED_BODY_LIMIT : DRAFT_BODY_LIMIT;
+    if (Number(req.headers['content-length']) > rawLimit) {
       req.resume();
       return reject(req, res, 'too_large');
     }
-    const decoder = DECODERS[encoding];
     const source: Readable = decoder ? req.pipe(decoder()) : req;
     const chunks: Buffer[] = [];
     let size = 0;
@@ -85,6 +109,13 @@ export function registerDraftBodyParser(app: { use: (...args: any[]) => unknown 
       req.resume();
       reject(req, res, problem);
     };
+    let rawSize = 0;
+    if (decoder) {
+      req.on('data', (chunk: Buffer) => {
+        rawSize += chunk.length;
+        if (rawSize > COMPRESSED_BODY_LIMIT) fail('too_large');
+      });
+    }
     source.on('data', (chunk: Buffer) => {
       if (done) return;
       size += chunk.length;
@@ -94,12 +125,11 @@ export function registerDraftBodyParser(app: { use: (...args: any[]) => unknown 
     source.on('end', () => {
       if (done) return;
       if (!size) {
+        if (readsBody) return fail('empty');
         done = true;
         return next();
       }
-      if (!/^application\/json\b/i.test(String(req.headers['content-type'] ?? ''))) {
-        return fail('not_json');
-      }
+      if (!isJsonMediaType(req.headers['content-type'])) return fail('not_json');
       try {
         req.body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
       } catch {
