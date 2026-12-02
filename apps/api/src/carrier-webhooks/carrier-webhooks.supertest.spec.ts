@@ -13,8 +13,13 @@ const vault = new CarrierVault(randomBytes(32));
 const INVALID = 'WEBHOOK_SIGNATURE_INVALID';
 
 test('FEAT-TRK-01 carrier webhook ingestion over HTTP + PostgreSQL', async (t) => {
-  // The isolated gate injects a throwaway database. Fail fast; never fall back to a shared one.
-  const url = process.env.DATABASE_URL?.trim();
+  // DATABASE_URL first; the CI runner's own database only when GITHUB_ACTIONS is 'true'
+  // (CI copies .env.example and does not export DATABASE_URL). Never on CI=1 alone; else fail fast.
+  const url =
+    process.env.DATABASE_URL?.trim() ||
+    (process.env.GITHUB_ACTIONS === 'true'
+      ? 'postgresql://postgres:postgres@localhost:5433/shipde_dev?schema=public'
+      : undefined);
   assert.ok(url && URL.canParse(url), '[FAIL_CLOSED] Inject DATABASE_URL for a test database');
   const inherited = process.env.DATABASE_URL;
   process.env.DATABASE_URL = url;
