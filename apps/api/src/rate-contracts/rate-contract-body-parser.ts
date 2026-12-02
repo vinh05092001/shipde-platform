@@ -78,36 +78,51 @@ export function registerRateContractBodyParser(
       req.resume();
       return reject(req, res, 'TOO_LONG');
     }
-    if (decoder === null) {
-      req.resume();
-      return reject(req, res, 'UNSUPPORTED_ENCODING');
-    }
-    if (!isJsonMediaType(req.headers['content-type'])) {
-      req.resume();
-      return reject(req, res, 'NOT_JSON');
-    }
-    const source: Readable = decoder ? req.pipe(decoder()) : req;
+    // Refused bodies are still read and counted, so chunked framing reaches the same 413 (D8).
+    const refused: Problem | null =
+      decoder === null
+        ? 'UNSUPPORTED_ENCODING'
+        : isJsonMediaType(req.headers['content-type'])
+          ? null
+          : 'NOT_JSON';
+    const source: Readable | null = refused ? null : decoder ? req.pipe(decoder()) : req;
     const chunks: Buffer[] = [];
     let size = 0;
     let rawSize = 0;
     let done = false;
+    let requestEnded = false;
+    let parsed: { value: unknown } | null = null;
     const fail = (problem: Problem) => {
       if (done) return;
       done = true;
       chunks.length = 0;
-      if (source !== req) {
+      if (source && source !== req) {
         req.unpipe();
         source.destroy();
       }
       req.resume();
       reject(req, res, problem);
     };
-    if (decoder) {
-      req.on('data', (chunk: Buffer) => {
-        rawSize += chunk.length;
-        if (rawSize > compressedLimit) fail('TOO_LONG');
-      });
-    }
+    // Hand off only once the request itself has ended: a decoder can finish before trailing bytes
+    // arrive, and those bytes must still count against the cap and never reach the global parsers.
+    const finish = () => {
+      if (done || !requestEnded) return;
+      if (refused) return fail(refused);
+      if (parsed === null) return;
+      done = true;
+      req.body = parsed.value;
+      next();
+    };
+    req.on('data', (chunk: Buffer) => {
+      rawSize += chunk.length;
+      if (rawSize > rawLimit) fail('TOO_LONG');
+    });
+    req.on('end', () => {
+      requestEnded = true;
+      finish();
+    });
+    req.on('error', () => fail('INVALID_JSON'));
+    if (source === null) return;
     source.on('data', (chunk: Buffer) => {
       if (done) return;
       size += chunk.length;
@@ -117,15 +132,19 @@ export function registerRateContractBodyParser(
     source.on('end', () => {
       if (done) return;
       try {
-        req.body = JSON.parse(UTF8.decode(Buffer.concat(chunks)));
+        parsed = { value: JSON.parse(UTF8.decode(Buffer.concat(chunks))) };
       } catch {
         return fail('INVALID_JSON');
       }
-      done = true;
-      next();
+      chunks.length = 0;
+      if (source !== req) {
+        // Keep reading (and counting) whatever follows the compressed stream.
+        req.unpipe(source);
+        req.resume();
+      }
+      finish();
     });
     // A corrupt compressed body is the client's input, not a server failure.
     if (source !== req) source.on('error', () => fail('INVALID_JSON'));
-    req.on('error', () => fail('INVALID_JSON'));
   });
 }
