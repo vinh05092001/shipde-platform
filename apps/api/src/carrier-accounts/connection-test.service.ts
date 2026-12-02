@@ -7,10 +7,16 @@ import { PrismaService } from '../prisma/prisma.service';
 import { RbacService } from '../rbac/rbac.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { accountScope, loadGrants } from './carrier-account-scope';
-import { keyHash, replay } from './carrier-account-store';
+import { keyHash } from './carrier-account-store';
 import { CARRIER_PROBE, type CarrierProbe, classify, type TestResult } from './carrier-probe';
 import { CarrierVault } from './carrier-vault';
-import { type Prepared, type Replayed, testInput, view } from './connection-test-input';
+import {
+  idempotencyConflict,
+  type Prepared,
+  type Replayed,
+  testInput,
+  view,
+} from './connection-test-input';
 
 /** D5: one new test per account in this window; a replay of the same key is never limited. */
 export const COOLDOWN_MS = 30_000;
@@ -20,8 +26,9 @@ const NOT_RECORDED = 'Chưa ghi nhận được kết quả kiểm tra; hãy th�
 const ROW = {
   id: true,
   account_id: true,
-  fingerprint: true,
+  operation: true,
   status: true,
+  account_status: true,
   checked_at: true,
   latency_ms: true,
   error_code: true,
@@ -29,6 +36,9 @@ const ROW = {
 } as const;
 
 type Caller = { merchantId: string; userId: string; correlationId: string };
+type Input = { id: string; key: string };
+
+const isUniqueViolation = (err: unknown) => (err as { code?: unknown } | null)?.code === 'P2002';
 
 /** FEAT-CAR-04 A1: authenticate a connected GHN account and record what the token grants. */
 @Injectable()
@@ -51,10 +61,13 @@ export class ConnectionTestService {
     const input = testInput(id, key);
     let prepared: Prepared | Replayed;
     try {
-      prepared = await this.db.$transaction((tx) => this.prepare(tx, actor, input), {
-        isolationLevel: 'ReadCommitted',
+      prepared = await this.begin(actor, input).catch((err: unknown) => {
+        if (!isUniqueViolation(err)) throw err;
+        // Another account's request took this key first; re-read it as a replay or a conflict.
+        return this.begin(actor, input);
       });
-    } catch (err) {
+    } catch (caught) {
+      const err = isUniqueViolation(caught) ? idempotencyConflict() : caught;
       if (err instanceof CanonicalApiException) {
         if ([403, 404].includes(err.getStatus())) await this.auditDenied(caller, err.code);
         throw err;
@@ -66,11 +79,17 @@ export class ConnectionTestService {
     return this.run(caller, prepared);
   }
 
+  private begin(actor: ActorContext, input: Input) {
+    return this.db.$transaction((tx) => this.prepare(tx, actor, input), {
+      isolationLevel: 'ReadCommitted',
+    });
+  }
+
   /** Authorizes, locks the account and either replays the key or writes a PENDING request. */
   private async prepare(
     tx: Prisma.TransactionClient,
     actor: ActorContext,
-    input: { id: string; key: string }
+    input: Input
   ): Promise<Prepared | Replayed> {
     const merchant_id = actor.merchantId as string;
     const { permSet } = await this.rbac.lockAndAuthorizeActor(tx, actor, []);
@@ -96,14 +115,16 @@ export class ConnectionTestService {
       throw new CanonicalApiException(404, 'NOT_FOUND', 'Không tìm thấy tài khoản hãng vận chuyển');
     }
     const key_hash = keyHash(input.key);
-    const fingerprint = this.vault.fingerprint(merchant_id, JSON.stringify(['TEST', account.id]));
     const prior = await tx.carrierTestRequest.findUnique({
       where: { merchant_id_key_hash: { merchant_id, key_hash } },
       select: ROW,
     });
+    // The fingerprint binds tenant, operation and account (D6); the receipt holds the latter two,
+    // so a replay is matched without the vault and reports the state recorded with its outcome.
     if (prior) {
-      replay(prior, fingerprint);
-      return { row: prior, account_status: account.status };
+      if (prior.operation !== 'TEST' || prior.account_id !== account.id)
+        throw idempotencyConflict();
+      return { row: prior, account_status: prior.account_status ?? account.status };
     }
     if (account.status !== 'TESTING' && account.status !== 'ACTIVE') {
       throw new CanonicalApiException(
@@ -125,6 +146,7 @@ export class ConnectionTestService {
     if (!version) {
       throw new CanonicalApiException(503, 'CARRIER_VERIFICATION_UNAVAILABLE', UNAVAILABLE, true);
     }
+    const fingerprint = this.vault.fingerprint(merchant_id, JSON.stringify(['TEST', account.id]));
     const request = await tx.carrierTestRequest.create({
       data: {
         merchant_id,
@@ -171,7 +193,11 @@ export class ConnectionTestService {
       };
       const token = this.vault.open(address, p.version.ciphertext);
       const outcome = await this.probe.probe(
-        { environment: p.account.environment as string, token },
+        {
+          environment: p.account.environment as string,
+          token,
+          shopId: p.account.external_account_ref ?? undefined,
+        },
         AbortSignal.timeout(PROBE_TIMEOUT_MS)
       );
       result = classify(outcome, p.account.external_account_ref ?? '');
@@ -196,11 +222,6 @@ export class ConnectionTestService {
   ) {
     const merchant_id = caller.merchantId;
     const { next, ...outcome } = result;
-    const row = await tx.carrierTestRequest.update({
-      where: { id: p.request, merchant_id, status: 'PENDING' },
-      data: { ...outcome, latency_ms, checked_at: new Date() },
-      select: ROW,
-    });
     // Only TESTING moves, and only while the tested credential version is still current.
     if (next && p.account.status === 'TESTING') {
       await tx.carrierAccount.updateMany({
@@ -216,6 +237,11 @@ export class ConnectionTestService {
     const account = await tx.carrierAccount.findFirstOrThrow({
       where: { merchant_id, id: p.account.id },
       select: { status: true },
+    });
+    const row = await tx.carrierTestRequest.update({
+      where: { id: p.request, merchant_id, status: 'PENDING' },
+      data: { ...outcome, latency_ms, checked_at: new Date(), account_status: account.status },
+      select: ROW,
     });
     await tx.auditLog.create({
       data: {

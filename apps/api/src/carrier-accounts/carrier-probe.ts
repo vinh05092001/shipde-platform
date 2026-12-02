@@ -2,12 +2,14 @@ export const CARRIER_PROBE = Symbol('carrier connection probe');
 
 /** What the provider said, without its body: no token, shop name, phone or address leaves here. */
 export type ProbeOutcome =
-  | { kind: 'AUTHENTICATED'; shops: string[] }
+  | { kind: 'AUTHENTICATED'; shops: string[]; truncated?: boolean }
   | { kind: 'REJECTED' | 'RATE_LIMITED' | 'TIMEOUT' | 'UNAVAILABLE' | 'INVALID_RESPONSE' };
 
 export interface ProbeInput {
   environment: string;
   token: string;
+  /** Declared GHN shop; paging stops once it is found. */
+  shopId?: string;
 }
 
 export interface CarrierProbe {
@@ -38,7 +40,7 @@ const FAILURE: Record<Exclude<ProbeOutcome['kind'], 'AUTHENTICATED'>, string> = 
  */
 export function classify(outcome: ProbeOutcome, shopId: string): TestResult {
   if (outcome.kind === 'AUTHENTICATED') {
-    if (outcome.shops.includes(shopId)) {
+    if (shopId && outcome.shops.includes(shopId)) {
       return {
         status: 'SUCCEEDED',
         error_code: null,
@@ -46,11 +48,12 @@ export function classify(outcome: ProbeOutcome, shopId: string): TestResult {
         next: 'ACTIVE',
       };
     }
+    // A list cut at the page bound proves nothing about the declared shop: keep the state.
     return {
       status: 'FAILED',
-      error_code: 'CARRIER_SHOP_NOT_GRANTED',
+      error_code: outcome.truncated ? 'CARRIER_SHOP_UNVERIFIED' : 'CARRIER_SHOP_NOT_GRANTED',
       capabilities: ['AUTHENTICATE'],
-      next: 'INVALID',
+      next: outcome.truncated ? null : 'INVALID',
     };
   }
   const next = outcome.kind === 'REJECTED' ? 'INVALID' : null;
@@ -59,9 +62,12 @@ export function classify(outcome: ProbeOutcome, shopId: string): TestResult {
 
 type Fetch = (url: string, init: RequestInit) => Promise<Response>;
 
+export const SHOP_PAGE_SIZE = 200;
+export const SHOP_MAX_PAGES = 5;
+
 /**
  * D4: GHN shop listing authenticates the token and discovers the shops it reaches. Base URLs come
- * from configuration only; without an https endpoint the environment cannot be tested.
+ * from configuration only; without a valid https endpoint the environment cannot be tested.
  */
 export class GhnProbe implements CarrierProbe {
   constructor(
@@ -76,41 +82,72 @@ export class GhnProbe implements CarrierProbe {
     });
   }
 
+  private endpoint(environment: string) {
+    try {
+      const url = new URL(this.bases[environment] ?? '');
+      if (url.protocol !== 'https:' || !url.hostname || url.username || url.password) return null;
+      return `${url.origin}${url.pathname.replace(/\/+$/, '')}/v2/shop/all`;
+    } catch {
+      return null;
+    }
+  }
+
   canProbe(environment: string) {
-    return /^https:\/\/[^\s/]+/.test(this.bases[environment] ?? '');
+    return this.endpoint(environment) !== null;
   }
 
   async probe(input: ProbeInput, signal: AbortSignal): Promise<ProbeOutcome> {
-    if (!this.canProbe(input.environment)) return { kind: 'UNAVAILABLE' };
-    const base = (this.bases[input.environment] as string).replace(/\/+$/, '');
+    const url = this.endpoint(input.environment);
+    if (!url) return { kind: 'UNAVAILABLE' };
+    const shops: string[] = [];
     try {
-      const res = await this.fetcher(`${base}/v2/shop/all`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Token: input.token },
-        body: JSON.stringify({ offset: 0, limit: 200, client_phone: '' }),
-        redirect: 'error',
-        signal,
-      });
-      if (res.status === 401 || res.status === 403) return { kind: 'REJECTED' };
-      if (res.status === 429) return { kind: 'RATE_LIMITED' };
-      if (res.status >= 500) return { kind: 'UNAVAILABLE' };
-      if (!res.ok) return { kind: 'INVALID_RESPONSE' };
-      const body: unknown = await res.json().catch(() => undefined);
-      if (body === undefined && signal.aborted) return { kind: 'TIMEOUT' };
-      return shopsOf(body);
+      for (let page = 0; page < SHOP_MAX_PAGES; page++) {
+        const outcome = await this.page(url, input.token, page * SHOP_PAGE_SIZE, signal);
+        if (outcome.kind !== 'AUTHENTICATED') return outcome;
+        shops.push(...outcome.shops);
+        const found = input.shopId !== undefined && outcome.shops.includes(input.shopId);
+        if (found || outcome.shops.length < SHOP_PAGE_SIZE) return { kind: 'AUTHENTICATED', shops };
+      }
+      return { kind: 'AUTHENTICATED', shops, truncated: true };
     } catch {
       // Never surface the error: it can echo the request, including the token header.
       return { kind: signal.aborted ? 'TIMEOUT' : 'UNAVAILABLE' };
     }
   }
+
+  /** Transport and body-stream failures throw to the caller; only unparseable JSON is invalid. */
+  private async page(url: string, token: string, offset: number, signal: AbortSignal) {
+    const res = await this.fetcher(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Token: token },
+      body: JSON.stringify({ offset, limit: SHOP_PAGE_SIZE, client_phone: '' }),
+      redirect: 'error',
+      signal,
+    });
+    if (res.status === 401 || res.status === 403) return { kind: 'REJECTED' } as const;
+    if (res.status === 429) return { kind: 'RATE_LIMITED' } as const;
+    if (res.status >= 500) return { kind: 'UNAVAILABLE' } as const;
+    if (!res.ok) return { kind: 'INVALID_RESPONSE' } as const;
+    const text = await res.text();
+    try {
+      return shopsOf(JSON.parse(text));
+    } catch {
+      return { kind: 'INVALID_RESPONSE' } as const;
+    }
+  }
 }
 
+/** Every entry must carry a shop ID; one malformed entry makes the whole response invalid. */
 function shopsOf(body: unknown): ProbeOutcome {
   const shops = (body as { data?: { shops?: unknown } } | null)?.data?.shops;
   if (!Array.isArray(shops)) return { kind: 'INVALID_RESPONSE' };
-  const ids = shops
-    .map((shop) => (shop as { _id?: unknown } | null)?._id)
-    .filter((id) => typeof id === 'number' || typeof id === 'string')
-    .map(String);
+  const ids: string[] = [];
+  for (const shop of shops) {
+    const id = (shop as { _id?: unknown } | null)?._id;
+    if (!((typeof id === 'number' && Number.isFinite(id)) || (typeof id === 'string' && id))) {
+      return { kind: 'INVALID_RESPONSE' };
+    }
+    ids.push(String(id));
+  }
   return { kind: 'AUTHENTICATED', shops: ids };
 }

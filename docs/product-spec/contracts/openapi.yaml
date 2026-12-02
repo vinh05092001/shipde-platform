@@ -4924,7 +4924,7 @@ components:
                   minimum: 0
                 error_code:
                   type: [string, 'null']
-                  enum: [CARRIER_AUTH_REQUIRED, CARRIER_SHOP_NOT_GRANTED, CARRIER_RATE_LIMITED, CARRIER_TIMEOUT, CARRIER_UNAVAILABLE, CARRIER_RESPONSE_INVALID, null]
+                  enum: [CARRIER_AUTH_REQUIRED, CARRIER_SHOP_NOT_GRANTED, CARRIER_SHOP_UNVERIFIED, CARRIER_RATE_LIMITED, CARRIER_TIMEOUT, CARRIER_UNAVAILABLE, CARRIER_RESPONSE_INVALID, null]
                 capabilities:
                   type: array
                   description: Only what the probe exercised; no shipping capability is inferred.

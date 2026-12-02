@@ -2701,6 +2701,7 @@ export interface components {
           error_code:
             | 'CARRIER_AUTH_REQUIRED'
             | 'CARRIER_SHOP_NOT_GRANTED'
+            | 'CARRIER_SHOP_UNVERIFIED'
             | 'CARRIER_RATE_LIMITED'
             | 'CARRIER_TIMEOUT'
             | 'CARRIER_UNAVAILABLE'

@@ -6,6 +6,8 @@ export interface TestRow {
   id: string;
   account_id: string;
   status: string;
+  /** Account state recorded with the outcome; replays return it verbatim. */
+  account_status: string | null;
   checked_at: Date | null;
   latency_ms: number | null;
   error_code: string | null;
@@ -26,6 +28,17 @@ export interface Prepared {
 export interface Replayed {
   row: TestRow;
   account_status: string;
+}
+
+/** Same key for another account or for a connect (D6); shared namespace with CAR-02. */
+export function idempotencyConflict() {
+  return new CanonicalApiException(
+    409,
+    'IDEMPOTENCY_CONFLICT',
+    'Idempotency-Key đã được dùng cho nội dung kết nối khác',
+    false,
+    'Tạo Idempotency-Key mới cho yêu cầu đã thay đổi'
+  );
 }
 
 /** Field names only; the submitted values never enter the error. */
