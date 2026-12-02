@@ -19,7 +19,7 @@ function decodable(segment: string): boolean {
 }
 
 /**
- * FEAT-COM-02 D12/D15: Express decodes `:listKey` and `:viewId` before Nest runs, and an undecodable
+ * FEAT-COM-02 D15/D18: Express decodes `:listKey` and `:viewId` before Nest runs, and an undecodable
  * segment (`%FF`) would become its own 400 that quotes the value. This replaces such a segment with a
  * fixed unknown value, so the request passes the session guards (401/403 first) and then gets the
  * canonical 404 RESOURCE_NOT_FOUND from the saved view code. The raw value is never kept.

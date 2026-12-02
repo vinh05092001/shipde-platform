@@ -36,7 +36,7 @@ function reject(req: BodyRequest, res: ServerResponse, status: 400 | 413) {
 }
 
 /**
- * Route-scoped JSON reader for `POST /api/v1/lists/:listKey/views` (FEAT-COM-02 D15, following the
+ * Route-scoped JSON reader for `POST /api/v1/lists/:listKey/views` (FEAT-COM-02 D18, following the
  * FEAT-CLP-01 reader). Registered before the global JSON parser, it consumes the request, so a
  * malformed, non-JSON or oversized body gets the canonical envelope instead of Express's error page.
  */

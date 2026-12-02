@@ -182,7 +182,7 @@ function run(exception: unknown) {
   return sent;
 }
 
-test('D15 errors keep the canonical envelope; a revoked session says LOGIN; crashes say 503', () => {
+test('D18 errors keep the canonical envelope; a revoked session says LOGIN; crashes say 503', () => {
   const revoked = run(new CanonicalApiException(401, 'SESSION_INVALID', 'x'));
   assert.equal(revoked.status, 401);
   assert.equal(revoked.body?.error.next_action, 'LOGIN');

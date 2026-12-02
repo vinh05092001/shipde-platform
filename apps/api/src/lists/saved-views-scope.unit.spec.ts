@@ -41,7 +41,7 @@ const routes = (c: ReturnType<typeof controller>, req: Request) => [
   () => c.ctl.remove(req, c.res, 'warehouses', VIEW_ID),
 ];
 
-test('D12 a session without a shop, or bound to another shop, gets 403 before any view read', async () => {
+test('D15 a session without a shop, or bound to another shop, gets 403 before any view read', async () => {
   // A platform session issued with no shop stays valid after the user is assigned to shop-1.
   for (const merchantId of [null, undefined, '', 'shop-2']) {
     const c = controller();
@@ -65,7 +65,7 @@ test('D12 a session without a shop, or bound to another shop, gets 403 before an
   assert.deepEqual(owner.reads, ['list', 'apply', 'create', 'remove']);
 });
 
-test('D12 a shopless session gets 403 before the list key or view id is resolved', async () => {
+test('D15 a shopless session gets 403 before the list key or view id is resolved', async () => {
   // GET /api/v1/lists/%FF/views reaches the route as listKey "invalid": still 403, never 404.
   for (const merchantId of [null, 'shop-2']) {
     const c = controller();
@@ -88,7 +88,7 @@ test('D12 a shopless session gets 403 before the list key or view id is resolved
   }
 });
 
-test('D11 a decomposed name of 80 NFC characters is accepted (wire bound 320 in the contract)', () => {
+test('D14 a decomposed name of 80 NFC characters is accepted (wire bound 320 in the contract)', () => {
   const decomposed = 'ệ'.repeat(80); // 240 code points, NFC "ệ" x 80
   const name = savedViewInput({ ...valid, name: decomposed }, savedViewList('warehouses')).name;
   assert.equal([...name].length, 80);
@@ -117,7 +117,7 @@ function route(url: string): Promise<{ params?: Record<string, string>; error?: 
   });
 }
 
-test('D12/D15 an undecodable list key or view id reaches the route as an unknown value', async () => {
+test('D15/D18 an undecodable list key or view id reaches the route as an unknown value', async () => {
   const cases: [string, Record<string, string>][] = [
     ['/api/v1/lists/warehouses/views/%FF', { listKey: 'warehouses', viewId: 'invalid' }],
     [

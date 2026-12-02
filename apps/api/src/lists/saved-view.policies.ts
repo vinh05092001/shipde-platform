@@ -10,7 +10,7 @@ export interface SavedViewList {
 }
 
 /**
- * FEAT-COM-02 D10: list key -> policy and column allowlist. A Map, so a key such as `__proto__` or
+ * FEAT-COM-02 D13: list key -> policy and column allowlist. A Map, so a key such as `__proto__` or
  * `constructor` never resolves to an inherited property. The migration's CHECK holds the same keys.
  */
 export const SAVED_VIEW_LISTS: ReadonlyMap<string, SavedViewList> = new Map([

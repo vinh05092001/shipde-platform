@@ -8,7 +8,7 @@ import { RbacService } from '../rbac/rbac.service';
 import { applySavedView, savedViewInput } from './saved-view-input';
 import { viewNotFound, type SavedViewList } from './saved-view.policies';
 
-/** D13: at most this many views per user and list. */
+/** D16: at most this many views per user and list. */
 export const MAX_VIEWS_PER_LIST = 50;
 const UUID = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 
@@ -40,7 +40,7 @@ function conflict(message: string): never {
   throw new CanonicalApiException(409, 'CONFLICT', message);
 }
 
-/** D12: every saved view query is keyed by the session's shop and user, never by client input. */
+/** D15: every saved view query is keyed by the session's shop and user, never by client input. */
 function owner(actor: ActorContext) {
   if (!actor.merchantId || !actor.userId || actor.role === 'PLATFORM_ADMIN') forbidden();
   return { merchant_id: actor.merchantId, user_id: actor.userId };
@@ -54,7 +54,7 @@ export class SavedViewsService {
     @Inject(RbacService) private readonly rbac: RbacService
   ) {}
 
-  /** The caller's views of one list, newest first. Reads take no locks (D13). */
+  /** The caller's views of one list, newest first. Reads take no locks (D16). */
   async list(actor: ActorContext, list: SavedViewList) {
     const rows = await this.db.savedListView.findMany({
       where: { ...owner(actor), list_key: list.key },
@@ -100,7 +100,7 @@ export class SavedViewsService {
     }
   }
 
-  /** A view of another user or shop, a malformed id and a missing id are the same 404 (D12). */
+  /** A view of another user or shop, a malformed id and a missing id are the same 404 (D15). */
   async remove(actor: ActorContext, list: SavedViewList, id: string, cid: string) {
     const scope = owner(actor);
     if (!UUID.test(id)) viewNotFound();
@@ -113,13 +113,13 @@ export class SavedViewsService {
     });
   }
 
-  /** Re-checks the session and locks the user row, serialising one user's writes (D13). */
+  /** Re-checks the session and locks the user row, serialising one user's writes (D16). */
   private async authorize(tx: Prisma.TransactionClient, actor: ActorContext) {
     const { actorSnapshot } = await this.rbac.lockAndAuthorizeActor(tx, actor, []);
     if (actorSnapshot.role === 'PLATFORM_ADMIN') forbidden();
   }
 
-  // D14: identifiers only; the name and query values stay out of the audit trail.
+  // D17: identifiers only; the name and query values stay out of the audit trail.
   private async audit(
     tx: Prisma.TransactionClient,
     scope: { merchant_id: string; user_id: string },
