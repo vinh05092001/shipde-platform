@@ -1,0 +1,145 @@
+# FEAT-EXC-02 — Operators work the most urgent delivery exceptions first
+
+## Control
+
+| Field | Value |
+|---|---|
+| Work Item ID | `FEAT-EXC-02` |
+| Feature ID | `FEAT-EXC-02` |
+| Status | `IN_PROGRESS` |
+| Delivery order | 71, S05, Tracking, recipient and exceptions |
+| Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses merged sessions, RBAC (`FEAT-RBAC-01`, `FEAT-RBAC-02` branch/warehouse grants), the order read scope rule (`FEAT-SRC-01`) and the foundation `exception_cases` and `shipments` tables. |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-02, under the Operator's standing authorization) |
+| Difficulty | `L2` |
+| Reuse Decision | `IN_REPO` |
+| Risk | MEDIUM. A leaked case exposes another shop's or another warehouse's shipments and COD; a wrong order makes operators miss a carrier deadline. Read-only: no write, no carrier call. |
+| Allowed paths | `apps/api/src/exceptions/**`, one import line in `apps/api/src/app.module.ts`, the body guard registration in `apps/api/src/body-parsers.ts`, the `INACTIVITY_DAYS` export in `apps/api/src/session/session.service.ts`, `apps/api/test-manifest/650-exception-workbox.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Reviewer | Codex, fresh cross-family review of the exact implementation head |
+| Branch | `feat/feat-exc-02-a1` |
+| Implementation checkout | `.worktrees/exc02-a1` from main `2c72d9d7`. |
+| Pull Request | Pending. Proposed title `[FEAT-EXC-02] Slice A1: list open delivery exceptions by deadline and COD`. |
+
+## Business outcome
+
+Operations staff open one workbox and see their shop's open delivery exceptions with the most urgent first: cases past or near their deadline at the top and, among equally urgent cases, the one holding more cash on delivery. Each row says how much COD is at stake, whether the case is overdue, due soon or on track, and who owns it. [Feature catalog](../docs/01-product/MASTER-FEATURE-CATALOG.md) · [SCR-EXC-01 Exception workbox](../docs/03-ux/SCREEN-SPECIFICATIONS.md)
+
+## Source references
+
+| Authority | Applies here |
+|---|---|
+| [Feature catalog](../docs/01-product/MASTER-FEATURE-CATALOG.md) | FEAT-EXC-02: prioritized workbox by COD value, age, attempts and SLA. |
+| [Business rules, BR-EXC-01](../docs/02-business/BUSINESS-RULES-DECISION-TABLES.md) | Exception priority considers COD, age, attempts, SLA and return risk. |
+| [SCR-EXC-01](../docs/03-ux/SCREEN-SPECIFICATIONS.md) | Filters type, carrier, warehouse, age, COD, attempts, owner, due state; columns priority, waybill, status, age, COD, attempts, owner, recommended action. |
+| [RBAC matrix](../docs/02-business/RBAC-APPROVAL-MATRIX.md) | Track/view exceptions. |
+| [API conventions](../docs/05-api-integrations/INTERNAL-API.md) | `/exceptions` resource: workbox, assignment and recovery actions; session-derived tenant, page pagination, canonical errors. |
+| [Domain model](../docs/04-data/DOMAIN-MODEL-ERD.md) | Shipment raises OperationalException (`exception_cases`). |
+
+## Preconditions and dependencies
+
+`exception_cases` and `shipments` exist on main from the foundation schema; nothing writes cases yet (FEAT-EXC-01 detection is BACKLOG). This slice adds no table and no migration. The scope rule is the merged FEAT-SRC-01 order read rule (`apps/api/src/orders/order-scope.ts`), reused, not changed.
+
+## Decisions and clarification markers
+
+All decisions were taken by the author (Claude) on 2026-12-02 under the Operator's standing authorization; the reviewer may challenge any of them.
+
+1. **D1 — A1 is the read-only list.** `GET /api/v1/exceptions` only. Assignment, notes, snooze and resolve are FEAT-EXC-03; detection and `priority_score` computation are FEAT-EXC-01.
+2. **D2 — Order.** Earliest `deadline_at` first (overdue cases come first because their deadline is earliest), then higher shipment `cod_amount`, then older case (`created_at`), then `id` for a stable page boundary. Delivery attempts and return risk are not stored yet (they need FEAT-TRK-03 mappings and FEAT-EXC-01), so they do not take part in A1. `priority_score` is returned as stored but not used for ordering, because no producer sets it yet.
+3. **D3 — Default state filter.** Without `status`, finished cases (`RESCUED`, `RETURNED`, `UNRESOLVED`) are left out; `RETURNING` is still worked and stays. An explicit `status` returns exactly that state, finished ones included.
+4. **D4 — Scope.** The merged order read rule, applied to the branch and warehouse stored on the case: the system Owner and holders of `search:tenant_wide` see every case of the shop; anyone else needs every dimension the case names to be granted, and a case naming neither is visible tenant-wide only. Stored references are row ids or codes and resolve as in FEAT-SRC-01 (a lowercase UUID names the row with that id first, anything else the row's code), so a granted row's code is not honoured when it equals the id of another, ungranted row. Empty scope denies. The query also requires the joined shipment to belong to the same shop.
+5. **D5 — Permission and session.** `shipment:track_exceptions` (no new permission, no role change). The route has `SessionGuard` and `PermissionsGuard`; the service then re-reads, with ordinary reads in one RepeatableRead snapshot, the session (ACTIVE, not revoked, absolute expiry and the shared `INACTIVITY_DAYS` limit), the user, role, permissions and grants. No `FOR UPDATE`: a read must not queue behind role administration. A session that ended in between gets 401 `SESSION_INVALID` with `next_action: LOGIN`.
+6. **D6 — Due state.** Computed at the database clock read in the same snapshot (`meta.evaluated_at`): `OVERDUE` once the deadline has passed, `DUE_SOON` within 4 hours, else `ON_TRACK`. COD is integer VND.
+7. **D7 — Errors and caching.** A catch-all module filter rebuilds canonical errors (string code and message, boolean retryable, well-formed next_action, `fields` from string members only), maps other HTTP errors by status (5xx to 503) and anything else to 500 with one structured log line naming only the error class (a non-UUID client correlation id is withheld). Every response, success or error, is written with `res.end` and `Cache-Control: private, no-store`, so no ETag or 304 exists. A GET carrying a body is answered 400 `VALIDATION_ERROR` by a route-scoped guard registered in `applyBodyParsers` before the global JSON parser, without reading it.
+
+## Author boundary and scope
+
+In scope: `GET /api/v1/exceptions` with `type`, `status`, `page`, `page_size`; OpenAPI and generated contract types; unit and HTTP + PostgreSQL tests.
+
+Out of scope: carrier, warehouse, age, COD, attempts, owner and due-state filters; recommended action; the detail drawer; any write; the SCR-EXC-01 screen.
+
+## Business rules and edge cases
+
+- The tenant comes only from the session; an unknown query key such as `merchant_id` is rejected with 400 naming `query`.
+- Validation errors name the field and never echo submitted values. Repeated parameters are rejected.
+- The list is bounded (default 50, max 200, page at most 100000).
+
+## API, event and data impact
+
+New operation `listExceptionWorkbox` and schemas `ExceptionType`, `ExceptionCaseStatus`, `ExceptionWorkItem`, `ExceptionWorkboxResponse`; generated types exported from `@shipde/contracts`. No table, migration, event or change to an existing operation. `INACTIVITY_DAYS` becomes an export of the session service (same value).
+
+## WHERE (key files)
+
+- `apps/api/src/exceptions/exceptions.controller.ts:25` — route, guards, permission and no-ETag response.
+- `apps/api/src/exceptions/exceptions.service.ts:63` — one snapshot: live actor, scope, clock, ordered page.
+- `apps/api/src/exceptions/exceptions-scope.ts:17` — granted references and the case scope filter; due state.
+- `apps/api/src/exceptions/exceptions-actor.ts:49` — non-locking in-snapshot session and permission re-read.
+- `apps/api/src/exceptions/exceptions-input.ts:44` — strict query validation.
+- `apps/api/src/exceptions/exceptions.filter.ts:66` — catch-all canonical envelope.
+- `apps/api/src/exceptions/exceptions-body-guard.ts:20` — GET-with-body guard.
+
+## Acceptance matrix
+
+| AC/Test ID | Scenario | Expected result | Evidence required |
+|---|---|---|---|
+| AC-EXC-02-01 | A1. The owner lists a shop with overdue, due-soon, later and finished cases. | 200; open cases only, earliest deadline first, higher COD first on equal deadlines; due_state, COD and carrier per row; no-store, no ETag, meta with correlation, page and evaluated_at. | unit + integration, HTTP + PostgreSQL |
+| AC-EXC-02-02 | A1. A user granted one warehouse lists the same shop. | Only cases whose warehouse (stored by id or by the granted row's code) is granted; cases of other warehouses and cases naming no place are hidden. | unit + integration |
+| AC-EXC-02-03 | A1. Another shop's owner lists. | Only that shop's cases; neither shop sees the other's. | integration, HTTP + PostgreSQL |
+| AC-EXC-02-04 | A1. Type and status filters, paging and invalid values. | Filters and pages applied; an invalid or unknown parameter gives 400 naming the field without echoing it. | unit + integration |
+| AC-EXC-02-05 | A1. No session, a role without the permission, a body on the GET, a revoked session, an unexpected error. | 401 UNAUTHENTICATED, 403 FORBIDDEN, 400 VALIDATION_ERROR, 401 SESSION_INVALID with next_action LOGIN, 500 without detail; all with meta.correlation_id and no-store. | unit + integration |
+
+## UI states
+
+No UI in A1. SCR-EXC-01 (list, filters, empty, forbidden and error states) is Slice B and consumes this operation.
+
+## Slice plan and task breakdown
+
+| Slice | Deliverable |
+|---|---|
+| A1 — Workbox list (this branch) | Read-only list, contract, AC-01…05. About 525 production lines. |
+| A2 — Full filters | Carrier, warehouse, age, COD range, owner and due-state filters; attempts once FEAT-TRK-03 maps failed-attempt events. |
+| B — Screen | SCR-EXC-01 workbox list. |
+
+- [x] T01 — Record D1–D7 and the A1 matrix.
+- [x] T02 — Write the A1 tests and observe RED on a unit row.
+- [x] T03 — Implement the module and contract; unit rows GREEN.
+- [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
+
+## Constitution check
+
+- [x] Every query filters by the session `merchant_id`; the client cannot supply a tenant.
+- [x] Session, RBAC and permission guards on the route; cross-tenant negative test.
+- [x] No audit row: a read-only list of the caller's own work; nothing sensitive is logged.
+- [x] Money is integer VND; no external call.
+
+## Verify & RED
+
+Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/exceptions/exceptions.unit.spec.ts`.
+
+| AC | Test location | Observed evidence |
+|---|---|---|
+| AC-EXC-02-02 | `apps/api/src/exceptions/exceptions.unit.spec.ts` | RED with the shadowed-code filter removed: the ungranted row's id appeared among the granted references. GREEN: pass. |
+| AC-EXC-02-01, 04, 05 | `apps/api/src/exceptions/exceptions.unit.spec.ts` | GREEN: 6 of 6 pass. |
+| AC-EXC-02-01…05 | `apps/api/src/exceptions/exceptions.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/650-exception-workbox.txt` for the isolated gate. |
+
+## Verification commands
+
+```sh
+python docs/product-spec/scripts/validate_docs.py
+node tools/ai-brain/validate-work-item.js --wi FEAT-EXC-02 --file docs/product-spec/work-items/FEAT-EXC-02.md --register docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv --strict
+pnpm contract:check
+pnpm format:check
+pnpm lint
+pnpm typecheck
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/exceptions/exceptions.unit.spec.ts src/exceptions/exceptions.supertest.spec.ts
+pnpm ai:check
+git diff --check
+```
+
+## Author checklist, review record and receipt
+
+- [ ] Attach AC-to-test mapping, the isolated gate result for the HTTP suite and the `pnpm ai:check` summary.
+- [ ] Codex records an independent exact-head verdict. This document carries no approval.
+- [ ] Record READY-to-merge time, repair rounds, gate time and cleanup in the PR receipt.
+
+## Residual limitations
+
+The workbox stays empty in production until FEAT-EXC-01 creates cases. Attempts and return risk do not yet affect the order (D2). The HTTP + PostgreSQL suite was not executed locally.
