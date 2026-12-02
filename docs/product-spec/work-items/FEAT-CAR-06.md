@@ -55,8 +55,8 @@ No `[NEEDS CLARIFICATION]` marker remains. The sources leave the following open;
 8. **D8 — Slice B screen (2026-12-02).**
    1. *Placement.* FEAT-CAR-02 Slice B (#729, open) owns `apps/web/src/features/carriers/accounts/**` and the Accounts tab in `apps/web/src/app/settings/carriers/page.tsx`, so B adds its own feature folder `apps/web/src/features/carriers/capabilities/**` and route `/settings/carriers/capabilities` (part of SCR-CAR-01) instead of a column in the accounts list. The Accounts tab can link to the route or embed the exported `CapabilityEvidencePanel` once both are merged; no CAR-02 file changes here.
    2. *Verified versus documented.* "Đã xác minh cho tài khoản" appears only when `verified_for_account` is true. A catalog default or recorded public documentation reads "Chỉ theo tài liệu, chưa xác minh"; any other recorded observation reads "Đã ghi nhận, chưa đủ để xác minh". Support, evidence level and source each have a Vietnamese text label; colour is never the only signal. `source_ref` is shown as plain text, never as a link.
-   3. *Closed decoding.* Only an exact 200 whose `meta` echoes the requested page, carries `correlation_id` and a page size not smaller than the row count, and whose rows match the closed schema, is data. A catalog default claiming `verified_for_account`, recorded evidence without `observed_at`, or an unknown enum value turns the whole answer into the error state, never into partial data. Server messages are never rendered; a correlation ID is shown only when it matches `[A-Za-z0-9._:-]{1,128}`.
-   4. *States and recovery.* Loading, empty (link to the Accounts tab), data, forbidden (own state, no retry, stops further requests even when the 403 answers an older request), expired (sign-in link that clears the local session first), 400 (back to the first page), 500 and 503 (nothing changed, correlation ID, retry). Refresh, paging and retry are disabled while a request is pending, and an answer for a superseded request is dropped.
+   3. *Closed decoding.* Only an exact 200 whose `meta` echoes the requested page, carries a non-empty `correlation_id` and a page size not smaller than the row count, and whose rows match the closed schema, is data. A row claiming `verified_for_account` without SUPPORTED support, a VERIFIED_OFFICIAL or VERIFIED_PARTNER level and a CONNECTION_TEST, CARRIER_CALL or PARTNER_CONFIRMATION source (the contract rule; this covers catalog defaults and public documentation), recorded evidence without `observed_at`, or an unknown enum value turns the whole answer into the error state, never into partial data. Server messages are never rendered; a correlation ID is shown only when it matches `[A-Za-z0-9._:-]{1,128}`.
+   4. *States and recovery.* Loading, empty (link to the Accounts tab), data, forbidden (own state, no retry, stops further requests even when the 403 answers an older request), expired (sign-in link that clears the local session first), 400 (back to the first page), 500 and 503 (nothing changed, correlation ID, retry). The header refresh shows only with data or after a 500/503. Refresh, paging and retry are disabled while a request is pending, and an answer for a superseded request is dropped.
    5. *Paging.* The panel asks for `page_size=50` (the contract default); "Trang sau" is enabled only after a full page, and an empty later page offers the first page.
    6. *Evidence level of AC-08.* The journey runs against stubbed `listCarrierCapabilities` responses over an esbuild bundle of the real panel, as FEAT-ADR-01 B and FEAT-CAR-02 B do; a live-API browser journey is a residual limitation.
 
@@ -195,6 +195,13 @@ Supertest: `tsx --tsconfig tsconfig.json --test src/carrier-capabilities/carrier
 | 1 | 4f10dd04 | FAIL | 8: account-observed verification, secret-bearing source_ref, locked environment check, closed capability list, 500 vs 503, 3.1 null types, documented page bound, type-checked ids |
 | 2 | 8b065352 | FAIL | 3: whitespace-prefixed and mid-string userinfo in source_ref, root client bypassing the lock transaction, RBAC permission-read errors as 503 (recorded as a pre-existing shared-RBAC limitation) |
 | 3 | pending | pending | — |
+
+## Slice B review record
+
+| Review round | Commit | Verdict | Findings resolved |
+|---|---|---|---|
+| 1 (Gemini, cross-family) | 45ef1acb | FAIL | P1: decoder trusted `verified_for_account` on any non-catalog row (documentation, UNSUPPORTED, UNVERIFIED); now the full contract rule (D8.3), two unit inputs added, causal RED shown. P2s also fixed: header refresh hidden for 400/401/403, `aria-busy` during first load, empty `correlation_id` rejected |
+| 2 | pending | pending | — |
 
 ## PR receipt metrics
 

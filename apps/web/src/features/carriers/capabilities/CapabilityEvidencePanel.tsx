@@ -51,10 +51,17 @@ export function CapabilityEvidencePanel({ hydrating, token, onSignIn }: Props) {
   }, [load, hydrating]);
 
   const page = state.phase === 'loading' ? 1 : state.page;
-  const locked = state.phase === 'failed' && state.failure.kind === 'forbidden';
+  // Rejected, expired and forbidden answers have their own way out; a header refresh would repeat them.
+  const retryable =
+    state.phase === 'failed' &&
+    (state.failure.kind === 'unavailable' || state.failure.kind === 'error');
 
   return (
-    <section className="space-y-4" aria-labelledby="capabilities-title" aria-busy={pending}>
+    <section
+      className="space-y-4"
+      aria-labelledby="capabilities-title"
+      aria-busy={pending || state.phase === 'loading'}
+    >
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-(--border-subtle) pb-3">
         <div>
           <h1 id="capabilities-title" className="text-base font-bold text-(--text-primary)">
@@ -65,7 +72,7 @@ export function CapabilityEvidencePanel({ hydrating, token, onSignIn }: Props) {
             Tài liệu công khai chỉ cho biết hãng có thể hỗ trợ.
           </p>
         </div>
-        {!locked && state.phase !== 'loading' && (
+        {(state.phase === 'ready' || retryable) && (
           <button
             type="button"
             className="btn-secondary"

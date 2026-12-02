@@ -37,6 +37,10 @@ const SOURCES = [
   'OFFICIAL_DOCUMENTATION',
 ];
 
+// openapi CarrierCapability.verified_for_account: true only for recorded SUPPORTED evidence.
+const VERIFYING_SOURCES = ['CONNECTION_TEST', 'CARRIER_CALL', 'PARTNER_CONFIRMATION'];
+const VERIFYING_LEVELS = ['VERIFIED_OFFICIAL', 'VERIFIED_PARTNER'];
+
 const isObject = (v: unknown): v is Record<string, unknown> =>
   Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 const oneOf = (v: unknown, values: readonly string[]) =>
@@ -58,8 +62,12 @@ export function isCapability(v: unknown): v is CarrierCapability {
     // A catalog default is never observed; recorded evidence always has its observation time.
     (catalog ? v.observed_at === null : isDate(v.observed_at)) &&
     typeof v.verified_for_account === 'boolean' &&
-    // D4: a catalog default never verifies an account, so such a row is not trusted.
-    !(catalog && v.verified_for_account)
+    // D4/D8.3: only recorded SUPPORTED evidence at a verified level from an account-level
+    // source may verify an account; any other row claiming it is off-contract, not trusted.
+    (v.verified_for_account === false ||
+      (v.support === 'SUPPORTED' &&
+        oneOf(v.source, VERIFYING_SOURCES) &&
+        oneOf(v.evidence_level, VERIFYING_LEVELS)))
   );
 }
 
@@ -101,6 +109,7 @@ export function decodeCapabilities(res: Response, body: unknown, page: number): 
     res.status !== 200 ||
     !meta ||
     typeof meta.correlation_id !== 'string' ||
+    meta.correlation_id === '' ||
     meta.page !== page ||
     !isPositiveInt(meta.page_size) ||
     !Array.isArray((body as { data?: unknown }).data)

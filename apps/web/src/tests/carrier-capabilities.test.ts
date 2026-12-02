@@ -48,6 +48,26 @@ test('a well-formed 200 is data; any doubtful answer is an error, never data', (
       body([row([{ ...catalog, verified_for_account: true }])]),
       1,
     ],
+    [
+      'official documentation claiming verification (D8.3)',
+      body([row([{ ...quote, source: 'OFFICIAL_DOCUMENTATION', verified_for_account: true }])]),
+      1,
+    ],
+    [
+      'unsupported unverified connection test claiming verification (D8.3)',
+      body([
+        row([
+          {
+            ...quote,
+            support: 'UNSUPPORTED',
+            evidence_level: 'UNVERIFIED',
+            verified_for_account: true,
+          },
+        ]),
+      ]),
+      1,
+    ],
+    ['empty correlation id', body([row([])], { correlation_id: '' }), 1],
     ['recorded evidence without time', body([row([{ ...quote, observed_at: null }])]), 1],
     ['unknown support value', body([row([{ ...quote, support: 'MAYBE' }])]), 1],
     ['non-uuid account id', body([{ ...row([]), carrier_account_id: 'x' }]), 1],
