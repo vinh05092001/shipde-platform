@@ -38,7 +38,12 @@ test('AC-ADR-02-01: the resolve query is validated without echoing values', () =
     at: now,
   });
   const at = parseResolveQuery(
-    { carrier_code: 'JT', province_code: '79', ward_code: '26740', at: '2026-01-01T07:00+07:00' },
+    {
+      carrier_code: 'JT',
+      province_code: '79',
+      ward_code: '26740',
+      at: '2026-01-01T07:00:00+07:00',
+    },
     now
   );
   assert.equal(at.query?.at.toISOString(), '2026-01-01T00:00:00.000Z');

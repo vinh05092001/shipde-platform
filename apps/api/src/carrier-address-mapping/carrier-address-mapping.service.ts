@@ -1,19 +1,52 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { CarrierAddressLevelEnum } from '@prisma/client';
+import type { CarrierAddressLevelEnum, Prisma } from '@prisma/client';
 import type { CarrierAddressResolution } from '@shipde/contracts';
+import { CanonicalApiException } from '../auth/auth.service';
 import { PrismaService } from '../prisma/prisma.service';
+import type { ActorContext } from '../rbac/rbac.dto';
+import { RbacService } from '../rbac/rbac.service';
 import { buildResolution } from './resolution';
 import type { ResolveQuery } from './resolve-query';
+
+/** Resolution feeds order creation and quoting, so the order capability gates it (D6). */
+export const CARRIER_ADDRESS_RESOLVE_PERMISSION = 'order:view_create';
 
 /** Reads platform reference data only; no tenant-owned rows are involved (D2). */
 @Injectable()
 export class CarrierAddressMappingService {
-  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
+  constructor(
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Inject(RbacService) private readonly rbac: RbacService
+  ) {}
 
-  async resolve(query: ResolveQuery): Promise<CarrierAddressResolution> {
+  /**
+   * Re-authorizes the actor in the session's shop and reads the mapping in one snapshot, so a user
+   * moved to another shop between the guard and the read cannot use that shop's role (D6).
+   */
+  async resolve(actor: ActorContext, query: ResolveQuery): Promise<CarrierAddressResolution> {
+    return this.prisma.$transaction(
+      async (tx) => {
+        const { permSet } = await this.rbac.lockAndAuthorizeActor(tx, actor, []);
+        if (!permSet.has(CARRIER_ADDRESS_RESOLVE_PERMISSION)) {
+          throw new CanonicalApiException(
+            403,
+            'FORBIDDEN',
+            'Bạn không có quyền tra cứu mã địa chỉ'
+          );
+        }
+        return this.read(tx, query);
+      },
+      { isolationLevel: 'RepeatableRead' }
+    );
+  }
+
+  private async read(
+    tx: Prisma.TransactionClient,
+    query: ResolveQuery
+  ): Promise<CarrierAddressResolution> {
     // Effective version: the carrier's latest start at or before `at` whose range still covers it.
     // (carrier_code, effective_from) is unique, so the choice is deterministic (D4).
-    const version = await this.prisma.carrierAddressMappingVersion.findFirst({
+    const version = await tx.carrierAddressMappingVersion.findFirst({
       where: {
         carrierCode: query.carrierCode,
         effectiveFrom: { lte: query.at },
@@ -29,7 +62,7 @@ export class CarrierAddressMappingService {
     if (query.district !== null) wanted.push({ level: 'DISTRICT', canonicalCode: query.district });
     if (query.ward !== null) wanted.push({ level: 'WARD', canonicalCode: query.ward });
     // At most three rows: one per requested level, by the (version, level, code) unique key.
-    const entries = await this.prisma.carrierAddressMapping.findMany({
+    const entries = await tx.carrierAddressMapping.findMany({
       where: { versionId: version.id, OR: wanted },
       select: { level: true, canonicalCode: true, carrierIdentifier: true },
       take: wanted.length,

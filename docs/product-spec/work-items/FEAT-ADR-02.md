@@ -36,15 +36,16 @@ When Ship Dễ quotes or books a parcel, each carrier needs the destination in i
 
 ## Decisions
 
-Recorded by the author (Claude) on 2026-12-02 under the Operator's standing authorization. The Operator may override; each choice is local to the slices named.
+Recorded by the author (Claude) on 2026-12-02 (D8 and the D3, D5–D7 refinements after the first cross-family review) under the Operator's standing authorization. The Operator may override; each choice is local to the slices named.
 
 1. **D1 — No production mapping data in A1.** The specification provides no carrier identifier dataset; GHN.md names the GHN master-data API as the source and requires pinning provider behavior at implementation time. A1 ships the versioned store and the resolution read; tests use clearly synthetic identifiers. Until A2 imports a verified snapshot, every resolution returns `NOT_MAPPED`/`NO_EFFECTIVE_VERSION`. Rationale: identifiers typed from memory would be exactly the guess this feature exists to prevent.
 2. **D2 — Platform reference data, no tenant column.** Carrier administrative identifiers are carrier-wide, not per shop or per carrier account, so the tables carry no `merchant_id` and every shop reads the same rows. The route still requires a shop session and a capability. The cross-tenant check therefore asserts that two shops get identical results containing no shop data, instead of a denied read.
-3. **D3 — Model.** `carrier_address_mapping_versions` holds one row per carrier version: label, effective range `[effective_from, effective_to)`, `source` and `evidence_ref` (provenance such as a snapshot checksum). `carrier_address_mappings` holds `(version, level, canonical_code) → carrier_identifier`, unique per version, level and code. Levels are mapped independently, a ward without a district is allowed (two-tier units), and parent consistency is owned by the FEAT-ADR-01 confirmed address. Identifiers are opaque strings up to 64 characters because carriers use both numeric IDs and string codes.
+3. **D3 — Model.** `carrier_address_mapping_versions` holds one row per carrier version: label, effective range `[effective_from, effective_to)`, `source` and `evidence_ref` (provenance such as a snapshot checksum). `carrier_address_mappings` holds `(version, level, canonical_code) → carrier_identifier`, unique per version, level and code. Levels are mapped independently, a ward without a district is allowed (two-tier units), and parent consistency is owned by the FEAT-ADR-01 confirmed address. Identifiers are opaque strings up to 64 characters because carriers use both numeric IDs and string codes; a CHECK rejects a blank identifier, and the resolution also treats a blank one as unmapped, so `MAPPED` always carries something to send.
 4. **D4 — Effective version.** For a carrier and instant `at`, the version with the latest `effective_from ≤ at` whose `effective_to` is null or after `at`. `(carrier_code, effective_from)` is unique, so the choice is deterministic; a CHECK keeps `effective_to > effective_from`. Overlap is not blocked in the database (that needs the `btree_gist` extension); the A2 import rejects an overlapping version. Versions are append-only: no update or delete API exists.
-5. **D5 — API input.** `GET /api/v1/carrier-address-mappings/resolve` with `carrier_code` (canonical code only; legacy aliases are rejected so a consumer cannot depend on them), `province_code`, optional `district_code` and `ward_code` (1–10 digits, leading zeros kept) and optional `at` (ISO 8601 with a zone; default: now). Codes are not personal data, so a query string is acceptable. Unknown parameters give one `query`/`UNKNOWN_FIELD`, repeated ones `INVALID_TYPE`; values and names are never echoed.
-6. **D6 — Result and access.** 200 with `MAPPED` only when every supplied level has an identifier in the effective version; otherwise `NOT_MAPPED` with `reason` `NO_EFFECTIVE_VERSION` or `CODE_NOT_MAPPED` and the first `unmapped_level`. A missing level is never filled from a parent, another level, another version or another carrier. Per-level identifiers are returned with null for gaps so the gap is visible; callers must not send a carrier request on `NOT_MAPPED`. Guards: RbacSeedGuard, SessionGuard and PermissionsGuard with `order:view_create` (same capability as the FEAT-ADR-01 preview; resolution serves order creation and quotes). A session without a shop is 403. Responses are `private, no-store`.
-7. **D7 — Module boundary.** Own folder `apps/api/src/carrier-address-mapping/` with its own catch-all filter (canonical envelope with `meta.correlation_id`; a non-HTTP failure is 500 `INTERNAL_ERROR` without detail). One additive import in `app.module.ts`. Nothing in `apps/api/src/addresses/` is imported or changed.
+5. **D5 — API input.** `GET /api/v1/carrier-address-mappings/resolve` with `carrier_code` (canonical code only; legacy aliases are rejected so a consumer cannot depend on them), `province_code`, optional `district_code` and `ward_code` (1–10 digits, leading zeros kept) and optional `at` (RFC 3339 with seconds and a zone, matching the contract's `date-time` and pattern; default: now). Impossible calendar values (2026-02-30, 24:00) fail a round-trip check and are `INVALID_FORMAT` instead of rolling over to another day. `at` is limited to millisecond precision: a JavaScript `Date` would silently truncate microseconds while versions are stored with microseconds, so a finer instant could select the wrong version at a boundary; rejecting it is simpler and more explicit than comparing at microsecond precision in raw SQL. Codes are not personal data, so a query string is acceptable. Unknown parameters give one `query`/`UNKNOWN_FIELD`, repeated ones `INVALID_TYPE`; values and names are never echoed.
+6. **D6 — Result and access.** 200 with `MAPPED` only when every supplied level has an identifier in the effective version; otherwise `NOT_MAPPED` with `reason` `NO_EFFECTIVE_VERSION` or `CODE_NOT_MAPPED` and the first `unmapped_level`. A missing level is never filled from a parent, another level, another version or another carrier. Per-level identifiers are returned with null for gaps so the gap is visible; callers must not send a carrier request on `NOT_MAPPED`. Guards: RbacSeedGuard, SessionGuard and PermissionsGuard with `order:view_create` (same capability as the FEAT-ADR-01 preview; resolution serves order creation and quotes). A session without a shop is 403. The guard's result is re-checked inside the read: one RepeatableRead transaction runs `lockAndAuthorizeActor` against the session's shop and then reads the mapping, so a user moved to another shop between the guard and the read cannot use that shop's role. Responses are `private, no-store`; the body is written without Express `send()`, so no ETag is generated and the route never answers 304 (as FEAT-CAR-08 D8).
+7. **D7 — Module boundary.** Own folder `apps/api/src/carrier-address-mapping/` with its own catch-all filter (canonical envelope with `meta.correlation_id`; only an error object with string `code`, string `message` and boolean `retryable` passes through, other HTTP errors are mapped by status; a non-HTTP failure is 500 `INTERNAL_ERROR` without detail and is logged by class name only). One additive import in `app.module.ts`. Nothing in `apps/api/src/addresses/` is imported or changed.
+8. **D8 — HTTP test database and fixtures.** The HTTP + PostgreSQL spec has no default database, also under CI: it fails fast unless `DATABASE_URL` is injected (as FEAT-CLP-01 D11). Its synthetic JT versions live in one of 5000 disjoint 64-day slots between the years 1001 and 1900; the `(carrier_code, effective_from)` unique key makes a concurrent run that picked the same slot fail and retry elsewhere, so two runs never see each other's versions.
 
 ## Out of scope
 
@@ -73,12 +74,12 @@ Importing carrier master data (A2), wiring adapters, quotes or shipment creation
 
 ## WHERE (key files)
 
-- `apps/api/src/carrier-address-mapping/resolve-query.ts:32` — query validation (D5).
+- `apps/api/src/carrier-address-mapping/resolve-query.ts:54` — query validation (D5).
 - `apps/api/src/carrier-address-mapping/resolution.ts:22` — result, NOT_MAPPED rules (D6).
-- `apps/api/src/carrier-address-mapping/carrier-address-mapping.service.ts:13` — effective version selection (D4).
-- `apps/api/src/carrier-address-mapping/carrier-address-mapping.controller.ts:16` — route and guards.
-- `apps/api/src/carrier-address-mapping/carrier-address-mapping.filter.ts:9` — canonical envelope (D7).
-- `prisma/migrations/20261202150000_feat_adr_02_carrier_address_mappings/migration.sql` — tables, keys, range CHECK (D3, D4).
+- `apps/api/src/carrier-address-mapping/carrier-address-mapping.service.ts:26` — in-snapshot authorization (D6) and effective version selection (D4).
+- `apps/api/src/carrier-address-mapping/carrier-address-mapping.controller.ts:22` — route, guards, no-ETag response.
+- `apps/api/src/carrier-address-mapping/carrier-address-mapping.filter.ts:26` — canonical envelope (D7).
+- `prisma/migrations/20261202150000_feat_adr_02_carrier_address_mappings/migration.sql` — tables, keys, range and non-blank identifier CHECKs (D3, D4).
 
 ## Slice plan and task breakdown
 
@@ -88,7 +89,7 @@ Importing carrier master data (A2), wiring adapters, quotes or shipment creation
 | A2 — Carrier snapshot import | Provenance-checked, all-or-nothing import of a pinned GHN master-data snapshot as a new version, rejecting overlaps. AC-08. |
 | A3 — Adapter consumption | Quote and create paths resolve the confirmed address before any carrier call and stop on NOT_MAPPED. AC-09. |
 
-- [x] T01 — Record decisions D1–D7 and the slice plan.
+- [x] T01 — Record decisions D1–D8 and the slice plan.
 - [x] T02 — Write the A1 unit tests and observe RED.
 - [x] T03 — Implement A1, migration and contract; unit tests GREEN; write the HTTP spec.
 - [ ] T04 — Isolated gate runs the HTTP spec and `pnpm ai:check`; cross-family review of the exact head.
@@ -100,7 +101,7 @@ From the repository root: `pnpm --filter @shipde/api exec tsx --tsconfig tsconfi
 | AC | Test location | Observed evidence |
 |---|---|---|
 | AC-ADR-02-01–04, 07 | `apps/api/src/carrier-address-mapping/carrier-address-mapping.unit.spec.ts` | RED (2026-12-02, Claude): with the entry lookup loosened to "same code or same level" (a guessing lookup), AC-ADR-02-03 failed, 4 passed 1 failed. GREEN: 5 passed, 0 failed. |
-| AC-ADR-02-05–07 | `apps/api/src/carrier-address-mapping/carrier-address-mapping.supertest.spec.ts` | Written, not run locally (needs an injected PostgreSQL). Run by the isolated gate. |
+| AC-ADR-02-05–07 | `apps/api/src/carrier-address-mapping/carrier-address-mapping.supertest.spec.ts` (AC-07 includes an unexpected failure through the controller) | Written, not run locally (needs an injected PostgreSQL). Run by the isolated gate. |
 
 ## Verification
 

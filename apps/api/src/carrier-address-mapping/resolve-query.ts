@@ -14,10 +14,32 @@ export interface ResolveQuery {
 
 /** GSO administrative codes are digit strings; leading zeros are significant ("01"). */
 const CODE = /^[0-9]{1,10}$/;
-/** ISO 8601 instant with an explicit zone, so the selected version never depends on server TZ. */
-const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})$/;
+/**
+ * RFC 3339 instant with seconds and an explicit zone, so the selected version never depends on
+ * server TZ. At most millisecond precision: a finer instant would be truncated by Date and could
+ * select the wrong version at a boundary stored with microseconds (D5).
+ */
+const INSTANT =
+  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,3})?(?:Z|[+-](\d{2}):(\d{2}))$/;
 const KNOWN = new Set(['carrier_code', 'province_code', 'district_code', 'ward_code', 'at']);
 const CARRIERS = new Set<string>(Object.values(CarrierCode));
+
+/** Rejects impossible calendar values (2026-02-30, 24:00) instead of letting Date roll them over. */
+function validInstant(value: string): boolean {
+  const m = INSTANT.exec(value);
+  if (!m) return false;
+  const [y, mo, d, h, mi, s, oh, om] = m.slice(1).map(Number);
+  const t = new Date(Date.UTC(y, mo - 1, d, h, mi, s));
+  const sameFields =
+    t.getUTCFullYear() === y &&
+    t.getUTCMonth() === mo - 1 &&
+    t.getUTCDate() === d &&
+    t.getUTCHours() === h &&
+    t.getUTCMinutes() === mi &&
+    t.getUTCSeconds() === s;
+  // A "Z" zone leaves the offset groups undefined (NaN), which is a valid zero offset.
+  return sameFields && !(oh > 23) && !(om > 59);
+}
 
 const fieldError = (field: string, code: string, message: string): CanonicalFieldError => ({
   field,
@@ -59,7 +81,7 @@ export function parseResolveQuery(
   const province = read('province_code', true, (v) => CODE.test(v));
   const district = read('district_code', false, (v) => CODE.test(v));
   const ward = read('ward_code', false, (v) => CODE.test(v));
-  const at = read('at', false, (v) => INSTANT.test(v) && !Number.isNaN(Date.parse(v)));
+  const at = read('at', false, validInstant);
   if (fields.length > 0 || carrier === null || province === null) return { fields };
   return {
     query: {

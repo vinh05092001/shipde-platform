@@ -6129,7 +6129,7 @@ export interface operations {
         /** @description Omit for a ward directly under the province. */
         district_code?: string;
         ward_code?: string;
-        /** @description ISO 8601 instant with a time zone; defaults to the request time. */
+        /** @description RFC 3339 instant with seconds, at most millisecond precision and an explicit zone (Z or ±hh:mm); impossible calendar values such as 2026-02-30 are rejected. Defaults to the request time. */
         at?: string;
       };
       header?: never;
@@ -6138,7 +6138,7 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description MAPPED or NOT_MAPPED; a valid request that finds no mapping is not an error. */
+      /** @description MAPPED or NOT_MAPPED; a valid request that finds no mapping is not an error. Never cached: no ETag is sent and a conditional request never yields 304. */
       200: {
         headers: {
           'Cache-Control'?: 'private, no-store';

@@ -2526,10 +2526,21 @@ paths:
         - { name: province_code, in: query, required: true, schema: { type: string, pattern: '^[0-9]{1,10}$' } }
         - { name: district_code, in: query, required: false, description: Omit for a ward directly under the province., schema: { type: string, pattern: '^[0-9]{1,10}$' } }
         - { name: ward_code, in: query, required: false, schema: { type: string, pattern: '^[0-9]{1,10}$' } }
-        - { name: at, in: query, required: false, description: ISO 8601 instant with a time zone; defaults to the request time., schema: { type: string, format: date-time } }
+        - name: at
+          in: query
+          required: false
+          description: >-
+            RFC 3339 instant with seconds, at most millisecond precision and an explicit zone (Z or ±hh:mm);
+            impossible calendar values such as 2026-02-30 are rejected. Defaults to the request time.
+          schema:
+            type: string
+            format: date-time
+            pattern: '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?(Z|[+-]\d{2}:\d{2})$'
       responses:
         '200':
-          description: MAPPED or NOT_MAPPED; a valid request that finds no mapping is not an error.
+          description: >-
+            MAPPED or NOT_MAPPED; a valid request that finds no mapping is not an error. Never cached: no
+            ETag is sent and a conditional request never yields 304.
           headers:
             Cache-Control: { schema: { type: string, const: 'private, no-store' } }
           content:

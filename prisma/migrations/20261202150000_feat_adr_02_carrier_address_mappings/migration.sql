@@ -46,3 +46,6 @@ ALTER TABLE "carrier_address_mappings" ADD CONSTRAINT "carrier_address_mappings_
 
 -- An open-ended version has no effective_to; a closed one must end after it starts.
 ALTER TABLE "carrier_address_mapping_versions" ADD CONSTRAINT "carrier_address_mapping_versions_range_check" CHECK ("effective_to" IS NULL OR "effective_to" > "effective_from");
+
+-- A blank carrier identifier would read as MAPPED with nothing to send; it is never stored (D3).
+ALTER TABLE "carrier_address_mappings" ADD CONSTRAINT "carrier_address_mappings_identifier_check" CHECK (length(trim("carrier_identifier")) > 0);

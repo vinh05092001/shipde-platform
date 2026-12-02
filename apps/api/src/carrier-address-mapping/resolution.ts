@@ -24,11 +24,13 @@ export function buildResolution(
   version: MappingVersionRow | null,
   entries: readonly MappingEntryRow[]
 ): CarrierAddressResolution {
-  const lookup = (level: AddressLevel, code: string): CarrierAddressLevelMapping => ({
-    canonical_code: code,
-    carrier_identifier:
-      entries.find((e) => e.level === level && e.canonicalCode === code)?.carrierIdentifier ?? null,
-  });
+  const lookup = (level: AddressLevel, code: string): CarrierAddressLevelMapping => {
+    const id = entries.find(
+      (e) => e.level === level && e.canonicalCode === code
+    )?.carrierIdentifier;
+    // A blank identifier is no identifier: it is unmapped, never sent to a carrier (D3, D6).
+    return { canonical_code: code, carrier_identifier: id?.trim() ? id : null };
+  };
   const province = lookup('PROVINCE', query.province);
   const district = query.district === null ? null : lookup('DISTRICT', query.district);
   const ward = query.ward === null ? null : lookup('WARD', query.ward);

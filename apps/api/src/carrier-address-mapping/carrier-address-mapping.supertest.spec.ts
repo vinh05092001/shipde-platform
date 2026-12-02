@@ -8,13 +8,10 @@ import request from 'supertest';
 const route = '/api/v1/carrier-address-mappings/resolve';
 
 test('FEAT-ADR-02 carrier address resolution over HTTP', async (t) => {
-  // CI and the isolated ai:check inject a throwaway database. Never fall back to .env.
-  const url =
-    process.env.DATABASE_URL?.trim() ||
-    (process.env.CI === 'true' || process.env.CI === '1'
-      ? 'postgresql://postgres:postgres@localhost:5433/shipde_dev?schema=public'
-      : undefined);
-  assert.ok(url && URL.canParse(url), 'Inject DATABASE_URL for a dedicated test database');
+  // No default database, also under CI: the suite writes fixtures, so it runs only on an
+  // injected throwaway database and fails fast otherwise. Never falls back to .env.
+  const url = process.env.DATABASE_URL?.trim();
+  assert.ok(url && URL.canParse(url), '[FAIL_CLOSED] Inject DATABASE_URL for a test database');
   // Config validation and PrismaService read the URL from the environment, so bind it before
   // the application is imported, and restore the caller's values afterwards.
   const inherited = { url: process.env.DATABASE_URL, key: process.env.AUTH_TOKEN_SECRET };
@@ -38,6 +35,7 @@ test('FEAT-ADR-02 carrier address resolution over HTTP', async (t) => {
   const { PrismaService } = await import('../prisma/prisma.service');
   const { RbacService } = await import('../rbac/rbac.service');
   const { CarrierAddressMappingModule } = await import('./carrier-address-mapping.module');
+  const { CarrierAddressMappingService } = await import('./carrier-address-mapping.service');
 
   const db = new PrismaService({ datasourceUrl: url });
   const module = await Test.createTestingModule({ imports: [CarrierAddressMappingModule] })
@@ -52,11 +50,12 @@ test('FEAT-ADR-02 carrier address resolution over HTTP', async (t) => {
   await app.init();
   await app.get(RbacService).seedPromise;
 
-  // Synthetic JT versions in 2001 so no real mapping version can overlap them. A random start
-  // keeps (carrier_code, effective_from) unique across concurrent runs.
-  const start = Date.UTC(2001, 0, 1) + randomInt(0, 2 ** 24) * 1000;
   const day = 86_400_000;
   const iso = (ms: number) => new Date(ms).toISOString();
+  // Synthetic JT versions in 64-day slots between the years 1001 and 1900, before any real
+  // version. Each run owns one slot: (carrier_code, effective_from) is unique, so a concurrent run
+  // that picked the same slot fails to insert and retries elsewhere, and slots never overlap.
+  let start = 0;
   const tag = randomUUID().slice(0, 8);
   const merchants = [randomUUID(), randomUUID()];
   const versionIds: string[] = [];
@@ -72,33 +71,51 @@ test('FEAT-ADR-02 carrier address resolution over HTTP', async (t) => {
       await app.close();
     }
   });
-  for (const [n, from, to] of [
-    [1, start, start + 30 * day],
-    [2, start + 30 * day, start + 60 * day],
-  ] as const) {
-    const version = await db.carrierAddressMappingVersion.create({
-      data: {
-        carrierCode: 'JT',
-        version: `TEST-${tag}-${n}`,
-        effectiveFrom: new Date(from),
-        effectiveTo: new Date(to),
-        source: 'synthetic supertest fixture',
-        evidenceRef: `test:${tag}`,
-        entries: {
-          create: [
-            { level: 'PROVINCE', canonicalCode: '79', carrierIdentifier: `P79-v${n}` },
-            { level: 'DISTRICT', canonicalCode: '760', carrierIdentifier: `D760-v${n}` },
-            // Version 2 drops the ward, so the earlier identifier must not be reused.
-            ...(n === 1
-              ? [{ level: 'WARD' as const, canonicalCode: '26740', carrierIdentifier: 'W26740-v1' }]
-              : []),
-          ],
-        },
-      },
-    });
-    versionIds.push(version.id);
+  for (let attempt = 0; versionIds.length === 0; attempt += 1) {
+    const slot = Date.UTC(1001, 0, 1) + randomInt(0, 5000) * 64 * day;
+    try {
+      const ids = await db.$transaction(async (tx) => {
+        const created: string[] = [];
+        for (const [n, from, to] of [
+          [1, slot, slot + 30 * day],
+          [2, slot + 30 * day, slot + 60 * day],
+        ] as const) {
+          const version = await tx.carrierAddressMappingVersion.create({
+            data: {
+              carrierCode: 'JT',
+              version: `TEST-${tag}-${n}`,
+              effectiveFrom: new Date(from),
+              effectiveTo: new Date(to),
+              source: 'synthetic supertest fixture',
+              evidenceRef: `test:${tag}`,
+              entries: {
+                create: [
+                  { level: 'PROVINCE', canonicalCode: '79', carrierIdentifier: `P79-v${n}` },
+                  { level: 'DISTRICT', canonicalCode: '760', carrierIdentifier: `D760-v${n}` },
+                  // Version 2 drops the ward, so the earlier identifier must not be reused.
+                  ...(n === 1
+                    ? [
+                        {
+                          level: 'WARD' as const,
+                          canonicalCode: '26740',
+                          carrierIdentifier: 'W26740-v1',
+                        },
+                      ]
+                    : []),
+                ],
+              },
+            },
+          });
+          created.push(version.id);
+        }
+        return created;
+      });
+      start = slot;
+      versionIds.push(...ids);
+    } catch (err) {
+      if (attempt >= 4 || (err as { code?: string }).code !== 'P2002') throw err;
+    }
   }
-
   async function member(merchant: string, customRoleId?: string) {
     await db.merchant.upsert({
       where: { id: merchant },
@@ -204,7 +221,7 @@ test('FEAT-ADR-02 carrier address resolution over HTTP', async (t) => {
     envelope(denied, 403, 'FORBIDDEN');
   });
 
-  await t.test('AC-ADR-02-07: an invalid query gives 400 with field reasons', async () => {
+  await t.test('AC-ADR-02-07: invalid query is 400, unexpected failure 500', async (st) => {
     const res = await owner({ carrier_code: 'VTP', province_code: ['79', '01'], street: 'x' });
     envelope(res, 400, 'VALIDATION_ERROR');
     assert.deepEqual(
@@ -214,5 +231,13 @@ test('FEAT-ADR-02 carrier address resolution over HTTP', async (t) => {
     assert.ok(!res.text.includes('VTP') && !res.text.includes('street'));
     const corrected = await owner({ carrier_code: 'JT', province_code: '79' });
     assert.equal(corrected.status, 200);
+    // An unexpected failure behind the controller becomes the canonical 500 without detail.
+    st.mock.method(app.get(CarrierAddressMappingService), 'resolve', async () => {
+      throw new Error('db password=hunter2 at 10.0.0.5');
+    });
+    const failed = await owner({ ...full, at: iso(start + day) });
+    envelope(failed, 500, 'INTERNAL_ERROR');
+    assert.equal(failed.body.error.retryable, true);
+    assert.ok(!failed.text.includes('hunter2') && !failed.text.includes('10.0.0.5'));
   });
 });
