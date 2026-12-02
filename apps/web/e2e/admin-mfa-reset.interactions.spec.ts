@@ -7,7 +7,8 @@ import { test, expect, type Page, type Route } from '@playwright/test';
 // reset contract. Authorization, atomicity and idempotency are covered by the API Supertests.
 const ORIGIN = 'http://users.test';
 const SELF = '00000000-0000-4000-8000-000000000001';
-const OTHER = '00000000-0000-4000-8000-000000000002';
+// Seeded and PostgreSQL ids are any canonical 8-4-4-4-12 hex UUID, not only RFC 4122 v1-v8.
+const OTHER = 'b0000000-0000-0000-0000-000000000002';
 const SECOND = '00000000-0000-4000-8000-000000000003';
 const RESET_PATH = `/api/v1/users/${OTHER}/mfa/reset`;
 const SERVER_TEXT = 'SERVER-ONLY-TEXT';
@@ -205,7 +206,8 @@ test('a lost or malformed answer keeps the frozen command and retries it unchang
     (route) => reply(route, 200, success({ target_user_id: SECOND })),
     (route) => reply(route, 200, success({ reset: false })),
     (route) => reply(route, 200, success({}, { page: 1 })),
-    (route) => reply(route, 200, success()),
+    // The binding to the requested user ignores hex case.
+    (route) => reply(route, 200, success({ target_user_id: OTHER.toUpperCase() })),
   ];
   resetHandler = (route) => answers.shift()!(route);
   await fillAndSubmit(page, 'Mất máy');

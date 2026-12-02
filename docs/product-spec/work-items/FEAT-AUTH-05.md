@@ -175,9 +175,9 @@ The admin reset API (`POST /users/{user_id}/mfa/reset`, AC-14/15/21) merged in #
 
 Decisions (Claude, 2026-12-02, Operator's standing authorization; the Operator may override):
 
-- **B2.1 Placement.** An "Đặt lại MFA" action on each member row of SCR-USR-01, hidden for the signed-in user (the API refuses self-reset) and for rows whose id is not a UUID. The tab already limits the members view to OWNER and OPS_CSKH; the API stays authoritative.
+- **B2.1 Placement.** An "Đặt lại MFA" action on each member row of SCR-USR-01, hidden for the signed-in user (the API refuses self-reset) and for rows whose id is not a UUID. A UUID here is any canonical 8-4-4-4-12 hex string in either case, as PostgreSQL and the API produce (seeded ids such as `b0000000-0000-0000-0000-000000000002` carry no RFC 4122 version or variant). The tab already limits the members view to OWNER and OPS_CSKH; the API stays authoritative.
 - **B2.2 Frozen command.** Submitting fixes the NFC-normalized, trimmed reason (1–500 code points), a random `Idempotency-Key` and a client request id. A lost answer, a 5xx or a response that fails the strict schema leaves the reset *uncertain*: the fields lock and the only action resends exactly that command, so the API replays the first result instead of resetting twice or answering 409. A 400, 404 or 409 settles with nothing changed, and the next submit gets a new key.
-- **B2.3 Strict response.** 200 only, with exactly `{data, meta}`; `data` exactly `target_user_id` (UUID, equal to the requested user), `reset: true`, a non-negative integer `revoked_sessions_count` and a string `message` that is never shown; `meta` exactly `{correlation_id}`.
+- **B2.3 Strict response.** 200 only, with exactly `{data, meta}`; `data` exactly `target_user_id` (UUID, equal to the requested user ignoring hex case), `reset: true`, a non-negative integer `revoked_sessions_count` and a string `message` that is never shown; `meta` exactly `{correlation_id}`.
 - **B2.4 Status first.** The failure kind comes from the status before the body is read (400 rejected, 401 signed out, 403 forbidden, 404 not found, 409 conflict, anything else uncertain); the body only refines 403 `MFA_FRESH_AUTH_REQUIRED`. Copy is client-owned Vietnamese; server text is never shown. The lookup code is `meta.correlation_id`, then the `x-correlation-id` header, then the client request id.
 - **B2.5 401 and 403.** A 401 calls `useAuth().logout()` and then offers sign-in. A 403 locks every reset action for the session, also when it arrives after the dialog closed; a 403 after an uncertain send keeps that send uncertain.
 - **B2.6 Session bound.** All reset state belongs to the current token. A token change aborts in-flight requests and drops their answers. Enter or a second click while a request is pending sends nothing.
@@ -200,6 +200,7 @@ From `apps/web`: `pnpm test:interactions --workers=1` (admin MFA reset 7 + carri
 
 - RED (2026-12-02), each mutation reverted afterwards: retry builds a new command → the lost-or-malformed-answer test fails; a 403 ignored once the dialog closed → the late-403 test fails; body read before status → the late-403 and 401 tests fail; pending guard removed → the Enter-while-pending test fails; open schema (extra keys, other target) → the malformed-answer test fails; no abort on session end → the session-end test fails.
 - GREEN: 24 passed, 0 failed, 0 skipped.
+- Review round 1 P1 (2026-12-02): the UUID check required RFC 4122 version `[1-8]` and variant `[89ab]` nibbles, so seeded/PostgreSQL ids hid the action and valid 200s were rejected. The fixture's target user is now the seeded-style `b0000000-0000-0000-0000-000000000002` and one success echoes it upper-cased. RED on `b01ab958`: 7 of 7 admin MFA reset tests fail (the row action never appears). GREEN after accepting any canonical 8-4-4-4-12 hex UUID: 7 passed, 0 failed, 0 skipped.
 
 ## Verification commands
 
