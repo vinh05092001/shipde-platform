@@ -107,7 +107,7 @@ test('AC-CAR-08-07 the route filter turns a non-HTTP error into 500 INTERNAL_ERR
   const res = {
     setHeader: (k: string, v: string) => (sent.headers[k.toLowerCase()] = v),
     status: (s: number) => ((sent.status = s), res),
-    json: (b: unknown) => ((sent.body = b), res),
+    end: (b: string) => ((sent.body = JSON.parse(b)), res),
   };
   const host = {
     switchToHttp: () => ({
