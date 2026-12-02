@@ -9,14 +9,14 @@
 | Status | `IN_PROGRESS` |
 | Delivery order  | `29`, slice `S01`, Shared platform                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | Dependencies    | `TASK-FOUND-04` (merged), `FEAT-AUTH-01` (merged), `FEAT-AUTH-06` (merged), `FEAT-RBAC-01` (merged), `FEAT-RBAC-02` (merged); attachment and support-access boundaries governed by approved decisions G05–G07 (COM-06 private attachment contract, SEC-02 consent enforcement alignment) under `HUMAN-DECISION-FEAT-SUP-01-2026-10-31`                                                                                                                          |
-| Assigned author | `CODEX` |
+| Assigned author | `CODEX` (A1). Slice B1: `CLAUDE` (2026-12-02, under the Operator's standing authorization). |
 | Difficulty | `L4` |
 | Reuse Decision | IN_REPO — COM-03-A1 merchant lock and replay-store pattern, RbacService, SessionGuard, AuditLog, redactSensitiveData and CanonicalApiException. |
 | Risk            | `HIGH` — tenant access, restricted files, support identity and consent                                                                                                                                                                                                                                                                                                                                                                                                  |
-| Allowed paths   | `apps/api/src/support/*`, `apps/api/src/app.module.ts`, `apps/api/package.json` (adds the support specs to `pnpm test` so CI runs them), `apps/api/src/rbac/rbac.constants.ts`, `apps/api/src/rbac/rbac.dto.ts`, `prisma/schema.prisma`, `prisma/migrations/*`, `infra/docker/seed.ts`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, `apps/web/src/app/support/*`, `apps/web/src/components/support/*`, `apps/web/src/components/navigation/*`, `apps/web/e2e/support.spec.ts`, `docs/product-spec/work-items/FEAT-SUP-01.md`, `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`, `docs/product-spec/docs/00-control/BASELINE-AND-DECISIONS.md` |
+| Allowed paths   | `apps/api/src/support/*`, `apps/api/src/app.module.ts`, `apps/api/package.json` (adds the support specs to `pnpm test` so CI runs them), `apps/api/src/rbac/rbac.constants.ts`, `apps/api/src/rbac/rbac.dto.ts`, `prisma/schema.prisma`, `prisma/migrations/*`, `infra/docker/seed.ts`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, `apps/web/src/app/support/*`, `apps/web/src/components/support/*`, `apps/web/src/components/navigation/*`, `apps/web/e2e/support.spec.ts`, `docs/product-spec/work-items/FEAT-SUP-01.md`, `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`, `docs/product-spec/docs/00-control/BASELINE-AND-DECISIONS.md` Slice B1: `apps/web/src/features/support/**`, `apps/web/src/app/support/**`, `apps/web/src/components/shell/navigation.ts` (one entry), `apps/web/e2e/support-request*.ts`, `apps/web/playwright.interactions.config.ts` (test match only), `docs/product-spec/docs/00-control/TRACEABILITY.md` (this Work Item's row). |
 | Reviewer | Claude, independent cross-family review |
-| Branch | `feat/feat-sup-01-a1` |
-| Pull Request    | To be opened upon implementation                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Branch | `feat/feat-sup-01-b1` |
+| Pull Request | A1 merged (#706). Slice B1 not yet opened; proposed title `[FEAT-SUP-01] Slice B1: shop users submit a support request and open it`. |
 
 Planning assessment: 2026-10-31. On 2026-10-31, the product owner (operator) APPROVED ALL recommended decisions G01–G09 as written. All former planning gaps have been converted into recorded decisions under `HUMAN-DECISION-FEAT-SUP-01-2026-10-31`. Product decisions are resolved; author handoff remains blocked until the inherited-content checks below pass and the planning PR receives an independent review PASS.
 
@@ -59,6 +59,35 @@ From `apps/api`, run `pnpm exec tsx --test src/support/support.create.unit.spec.
 | Error envelope | Route errors carry `meta.correlation_id` (`SupportExceptionFilter`). RED: with the old `CanonicalExceptionFilter` the Supertest failed 1/2 on the missing `meta`. |
 | Generated client | `contract:generate` and `contract:check` pass, covering the create route. API `tsc` is clean after `prisma generate`. |
 | Static checks | API ESLint and Prettier on the changed files, `git diff --check`, `validate_docs.py` and strict Work Item/register validation pass. Full isolated `pnpm ai:check` runs before publication. |
+
+## Slice B1 — submit a support request and open it (SCR-SUP-02/03)
+
+Base `2c72d9d7`. The A1 API (`POST`, `GET /api/v1/support/requests/{id}`) is on main without a screen. B1 adds `/support/new` and `/support/{id}` for the subject and description form. Context picker, attachments, consent, the `/support` list, replies and draft recovery (FEAT-COM-08 B) follow in later slices.
+
+Decisions (Claude, 2026-12-02, Operator's standing authorization; the Operator may override):
+
+- **B1.1 Scope.** The form sends only `subject` and `description`, so the ticket is created with `context_type` `NONE`. Picking an order or shipment needs those screens' pickers and stays for B2+. A navigation entry "Gửi yêu cầu hỗ trợ" is shown to roles holding `support:request_create`; the API stays authoritative.
+- **B1.2 Client limits.** Subject 5–200 and description 10–5000 code points, counted on the trimmed text (the API's minimum rule). The trimmed text is sent. A failed check shows inline messages and a summary with the count, moves focus to the first invalid field and sends nothing.
+- **B1.3 Frozen command.** Submitting fixes the text, a random 32-hex `Idempotency-Key` and a client request id. A lost answer, a 5xx or a 201 without a UUID `data.id` leaves the create uncertain: the text locks and "Thử lại" resends exactly that command, so the 24-hour replay (AC-SUP-03) returns the first ticket instead of a second one. A 400 or 409 settles with nothing created, and the next submit gets a new key.
+- **B1.4 Status first, client copy.** The failure kind comes from the status before the body is read (400, 401, 403, 404, 409; anything else uncertain). Server text is never shown. The lookup code is `meta.correlation_id`, then `x-correlation-id`, then the client request id.
+- **B1.5 401 and 403.** A 401 calls `useAuth().logout()`. The typed text stays on a locked form beside a sign-in link; restoring it after sign-in is FEAT-COM-08 B. A 403 locks the form for the session; a 403 after an uncertain send keeps that send uncertain.
+- **B1.6 Session bound.** State belongs to the current token. A token change aborts the in-flight request and drops its answer. Enter or a second click while pending sends nothing.
+- **B1.7 Success.** Only after a 201 the screen says the ticket was created (with the lookup code), moves the address bar to `/support/{id}` and reads the ticket back with `GET`, focusing its heading. The ticket has no display code, so its UUID is shown as "Mã yêu cầu". A reload of `/support/{id}` reads the same ticket.
+- **B1.8 Detail read.** The answer must carry the requested id (hex case ignored), a known status and context, string subject and description and a parseable `created_at`; anything else is shown as a failed read with retry. 404 and 400 show "Yêu cầu hỗ trợ không tồn tại hoặc đã bị xóa.", 403 its own forbidden state, 401 signs out. Statuses are labelled "Mới tiếp nhận", "Đang xử lý", "Chờ shop phản hồi" and "Đã giải quyết", times in Asia/Ho_Chi_Minh.
+
+| AC/Test ID | Scenario | Expected result | Evidence required |
+| --- | --- | --- | --- |
+| AC-SUP-02 (B1 UI part) | Subject or description outside its limits | Inline and summary messages, focus on the first invalid field, typed text kept, no request | Playwright interactions over stubbed transport |
+| AC-SUP-03 (B1 UI part) | Lost connection, 503, malformed 201, then success; 400, 409, 403 | Every retry of an uncertain create sends the same key and body; settled failures use a new key next time; 403 locks | Playwright interactions over stubbed transport |
+| AC-SUP-11 (B1 part) | `/support/new` and `/support/{id}`: loading, validation, error, forbidden, not found, success, signed out, session end while pending | Each state renders client copy with a lookup code; success only after 201; the ticket is read back and its heading focused; axe finds no violations on the form and the ticket | `apps/web/e2e/support-request.interactions.spec.ts` |
+
+WHERE (B1):
+
+- `apps/web/src/features/support/useSupportCreate.ts` — session-bound frozen-command `send`, 403 lock, 401 logout, abort on token change.
+- `apps/web/src/features/support/support-api.ts` — status-first failure kind, 201 and detail parsing, correlation fallback.
+- `apps/web/src/features/support/support-command.ts` — limits and command creation; `SupportRequestForm.tsx` — fields, summary, locking; `SupportRequestDetail.tsx` — ticket read; `NewSupportRequest.tsx`, `SupportRequestPage.tsx` — routes `apps/web/src/app/support/new` and `apps/web/src/app/support/[id]`.
+
+Verify & RED (B1), from `apps/web`: `pnpm test:interactions --workers=1` runs this suite (7) with the carrier, address and admin MFA suites. RED (2026-12-02), each mutation reverted afterwards: a retry that builds a new key → the lost-answer test fails; the response id binding removed → the ticket-page test fails; the pending guards removed and the submit button left enabled → the first test sees 3 POSTs instead of 1. GREEN: 39 passed, 0 failed, 0 skipped.
 
 ## Business outcome
 
