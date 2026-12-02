@@ -1057,8 +1057,8 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * List branches (FEAT-ORG-02)
-     * @description Returns branches for the authenticated tenant. Filtered by user store_scopes when scoped.
+     * List branches (FEAT-ORG-02, FEAT-COM-02)
+     * @description Returns branches for the authenticated tenant, filtered by the caller's store_scopes when scoped (an entry is a branch ID or code; an empty scope returns none). FEAT-COM-02 A3a adds optional paging and sort to the existing status filter. Paging applies only when page or limit is sent; otherwise every authorized branch is returned and meta.limit is null. Rows and meta.total share the tenant, scope and filter predicate and one snapshot. Without sort the default branch comes first, then the oldest; every order ends with id ascending. Unknown, repeated or malformed parameters return 400 VALIDATION_ERROR.
      */
     get: operations['listBranches'];
     put?: never;
@@ -1491,6 +1491,26 @@ export interface paths {
      * @description Returns raw-to-canonical compatibility mappings for carrier aliases, status codes, and fee keys.
      */
     get: operations['listCompatibilityMappings'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/carrier-address-mappings/resolve': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Resolve canonical administrative codes to one carrier's identifiers (FEAT-ADR-02)
+     * @description Requires order:view_create in the session's shop. Reads platform reference data only; nothing is persisted and no carrier is called. The mapping version effective at `at` (default: now) is the one whose range contains it; a code missing from that version is NOT_MAPPED and is never substituted from another version, level or carrier.
+     */
+    get: operations['resolveCarrierAddressMapping'];
     put?: never;
     post?: never;
     delete?: never;
@@ -2668,7 +2688,14 @@ export interface components {
         /** @description Server-derived capability flag. True only when the caller holds iam:shop_config. The web UI must derive edit rights from this field, never from hardcoded role names. */
         can_edit: boolean;
       };
-      meta: components['schemas']['Meta'];
+      meta: {
+        correlation_id: string;
+        /** @description Authorized branches matching the filter, across all pages. */
+        total: number;
+        page: number;
+        /** @description Rows per page, or null when the request did not ask for paging. */
+        limit: number | null;
+      };
     };
     /** @description Supply content (UTF-8 CSV text) or file_base64. Slice A1 accepts only branches as a .csv file. */
     UploadImportInput: {
@@ -2904,6 +2931,49 @@ export interface components {
         /** @description Rows per page, or null when the request did not ask for paging. */
         limit: number | null;
       };
+    };
+    CarrierAddressLevelMapping: {
+      canonical_code: string;
+      /** @description Null when this level has no mapping in the version. */
+      carrier_identifier: string | null;
+    };
+    CarrierAddressResolution: {
+      /**
+       * @description MAPPED only when every supplied level has an identifier.
+       * @enum {string}
+       */
+      status: 'MAPPED' | 'NOT_MAPPED';
+      /** @enum {string|null} */
+      reason: 'NO_EFFECTIVE_VERSION' | 'CODE_NOT_MAPPED' | null;
+      /**
+       * @description First supplied level without an identifier.
+       * @enum {string|null}
+       */
+      unmapped_level: 'PROVINCE' | 'DISTRICT' | 'WARD' | null;
+      carrier_code: components['schemas']['CarrierCode'];
+      /** @description Null when no version is effective. */
+      mapping_version: string | null;
+      /** Format: date-time */
+      effective_from: string | null;
+      /**
+       * Format: date-time
+       * @description Exclusive end; null when open-ended.
+       */
+      effective_to: string | null;
+      /** @description Provenance of the version. */
+      source: string | null;
+      /**
+       * Format: date-time
+       * @description Instant the version was selected for.
+       */
+      resolved_at: string;
+      province: components['schemas']['CarrierAddressLevelMapping'];
+      district: components['schemas']['CarrierAddressLevelMapping'] | null;
+      ward: components['schemas']['CarrierAddressLevelMapping'] | null;
+    };
+    CarrierAddressResolutionResponse: {
+      data: components['schemas']['CarrierAddressResolution'];
+      meta: components['schemas']['Meta'];
     };
     CarrierCapability: {
       /** @description Upper snake case capability code, for example QUOTE, CREATE or AUTHENTICATE. */
@@ -5978,6 +6048,12 @@ export interface operations {
   listBranches: {
     parameters: {
       query?: {
+        /** @description Page number. Sending page or limit turns paging on. */
+        page?: number;
+        /** @description Rows per page when paging. */
+        limit?: number;
+        /** @description Sort field, prefixed with - for descending order. */
+        sort?: 'name' | '-name' | 'code' | '-code' | 'created_at' | '-created_at';
         status?: 'ACTIVE' | 'INACTIVE';
       };
       header?: never;
@@ -5986,7 +6062,7 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description List of branches */
+      /** @description Authorized branches, all or one page */
       200: {
         headers: {
           [name: string]: unknown;
@@ -5995,8 +6071,10 @@ export interface operations {
           'application/json': components['schemas']['ListBranchesResponse'];
         };
       };
+      400: components['responses']['Error'];
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   createBranch: {
@@ -6834,6 +6912,72 @@ export interface operations {
       };
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
+    };
+  };
+  resolveCarrierAddressMapping: {
+    parameters: {
+      query: {
+        carrier_code: components['schemas']['CarrierCode'];
+        province_code: string;
+        /** @description Omit for a ward directly under the province. */
+        district_code?: string;
+        ward_code?: string;
+        /** @description RFC 3339 instant with seconds, at most millisecond precision and an explicit zone (Z or ±hh:mm); impossible calendar values such as 2026-02-30 are rejected. Defaults to the request time. */
+        at?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description MAPPED or NOT_MAPPED; a valid request that finds no mapping is not an error. Never cached: no ETag is sent and a conditional request never yields 304. */
+      200: {
+        headers: {
+          'Cache-Control'?: 'private, no-store';
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CarrierAddressResolutionResponse'];
+        };
+      };
+      /** @description VALIDATION_ERROR; fields carry REQUIRED, INVALID_TYPE, INVALID_FORMAT or UNKNOWN_FIELD (one query entry, no names). Submitted values are never echoed. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      401: components['responses']['SessionInvalid'];
+      /** @description FORBIDDEN without a shop session or without order:view_create */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      /** @description INTERNAL_ERROR on an unexpected failure, without detail */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      /** @description Retryable SERVICE_UNAVAILABLE while the permission catalog is initializing */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
     };
   };
   listCarrierAccounts: {

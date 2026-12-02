@@ -1161,6 +1161,8 @@ export type CreateBranchInput = components['schemas']['CreateBranchInput'];
 export type UpdateBranchInput = components['schemas']['UpdateBranchInput'];
 export type BranchResponse = components['schemas']['BranchResponse'];
 export type ListBranchesResponse = components['schemas']['ListBranchesResponse'];
+/** FEAT-COM-02 A3a shared-list parameters of GET /branches. */
+export type ListBranchesQuery = NonNullable<operations['listBranches']['parameters']['query']>;
 export type BranchActivityItem = components['schemas']['BranchActivityItem'];
 export type BranchActivityState = components['schemas']['BranchActivityState'];
 export type BranchActivityResponse = components['schemas']['BranchActivityResponse'];
@@ -1263,6 +1265,12 @@ export type ClaimPolicy = components['schemas']['ClaimPolicy'];
 export type ClaimPolicyInput = components['schemas']['ClaimPolicyInput'];
 export type ClaimPolicyResponse = components['schemas']['ClaimPolicyResponse'];
 export type ClaimPolicyListResponse = components['schemas']['ClaimPolicyListResponse'];
+
+// FEAT-ADR-02: carrier address mapping resolution.
+export type CarrierAddressLevelMapping = components['schemas']['CarrierAddressLevelMapping'];
+export type CarrierAddressResolution = components['schemas']['CarrierAddressResolution'];
+export type CarrierAddressResolutionResponse =
+  components['schemas']['CarrierAddressResolutionResponse'];
 
 // --- Notification Center Contracts (FEAT-COM-09) ---
 /**
