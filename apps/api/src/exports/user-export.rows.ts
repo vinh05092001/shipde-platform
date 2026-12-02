@@ -7,6 +7,23 @@ import type { CreateExportJobDto } from './exports.dto';
 import { PrismaService } from '../prisma/prisma.service';
 import { CanonicalApiException } from '../auth/auth.service';
 
+/** Fails closed above the sync row ceiling unless the request asked to clamp (BR-COM05-09). */
+export function rowLimitNote(
+  totalMatching: number,
+  maxRows: number,
+  dto: CreateExportJobDto
+): string | undefined {
+  if (totalMatching <= maxRows) return undefined;
+  if (dto.filters?.clamp !== true) {
+    throw new CanonicalApiException(
+      HttpStatus.BAD_REQUEST,
+      ExportErrorCode.EXPORT_LIMIT_EXCEEDED,
+      `Số lượng bản ghi (${totalMatching}) vượt quá giới hạn xuất tối đa (${maxRows}). Vui lòng thu hẹp bộ lọc.`
+    );
+  }
+  return `Kết quả xuất đã được giới hạn ở ${maxRows} bản ghi đầu tiên do vượt quá số lượng tối đa cho phép (${totalMatching} bản ghi phù hợp)`;
+}
+
 export async function readUserRows(
   prisma: PrismaService,
   merchantId: string,
@@ -16,7 +33,6 @@ export async function readUserRows(
   const maxRows = resolveExportMaxRows();
   const exportedRows: Record<string, unknown>[] = [];
   const rowResults: ExportRowResult[] = [];
-  let truncationNote: string | undefined;
   const headers = [
     { key: 'id', label: 'User ID' },
     { key: 'full_name', label: 'Họ và tên' },
@@ -36,16 +52,7 @@ export async function readUserRows(
   }
 
   const totalMatching = await prisma.user.count({ where: userWhere });
-  if (totalMatching > maxRows) {
-    if (dto.filters?.clamp !== true) {
-      throw new CanonicalApiException(
-        HttpStatus.BAD_REQUEST,
-        ExportErrorCode.EXPORT_LIMIT_EXCEEDED,
-        `Số lượng bản ghi (${totalMatching}) vượt quá giới hạn xuất tối đa (${maxRows}). Vui lòng thu hẹp bộ lọc.`
-      );
-    }
-    truncationNote = `Kết quả xuất đã được giới hạn ở ${maxRows} bản ghi đầu tiên do vượt quá số lượng tối đa cho phép (${totalMatching} bản ghi phù hợp)`;
-  }
+  const truncationNote = rowLimitNote(totalMatching, maxRows, dto);
 
   const users = await prisma.user.findMany({
     where: userWhere,
