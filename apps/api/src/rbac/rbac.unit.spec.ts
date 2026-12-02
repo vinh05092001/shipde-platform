@@ -2158,6 +2158,65 @@ describe('FEAT-RBAC-01 — Roles and Permissions Unit Test Suite', () => {
     );
   });
 
+  // FEAT-RBAC-01-F2: a session acts only for the shop it was issued for, never for the user's current shop
+  test('AC-RBAC-01-F2-01..03: a shopless or other-shop session cannot resolve a shop actor; a matching session can', async () => {
+    mockPrisma.users.push({
+      id: 'user-joined-shop-later',
+      merchant_id: MERCHANT_A,
+      role: 'OWNER',
+      custom_role_id: null,
+      status: 'ACTIVE',
+    });
+    const refusedAsForeignShop = (err: any) => {
+      assert.ok(err instanceof CanonicalApiException);
+      assert.strictEqual(err.getStatus(), 403);
+      assert.strictEqual(err.code, 'FORBIDDEN');
+      return true;
+    };
+
+    // AC-RBAC-01-F2-01: the session has no shop (null, undefined or empty) but the user now has one
+    for (const merchantId of [null, undefined, '']) {
+      await assert.rejects(
+        service.resolveActorFromSession({
+          userId: 'user-joined-shop-later',
+          merchantId: merchantId as any,
+          sessionId: 'session-shopless',
+        }),
+        refusedAsForeignShop,
+        `session merchantId ${JSON.stringify(merchantId)} must not borrow the user's shop`
+      );
+    }
+    // AC-RBAC-01-F2-02: the session belongs to another shop
+    await assert.rejects(
+      service.resolveActorFromSession({ userId: 'user-joined-shop-later', merchantId: MERCHANT_B }),
+      refusedAsForeignShop
+    );
+
+    // AC-RBAC-01-F2-03: the session's shop matches the user's shop
+    const actor = await service.resolveActorFromSession({
+      userId: 'user-joined-shop-later',
+      merchantId: MERCHANT_A,
+    });
+    assert.strictEqual(actor.merchantId, MERCHANT_A);
+    assert.strictEqual(actor.role, 'OWNER');
+
+    // Platform admin without a shop: still refused here (platform routes use AdminAuthGuard, not this resolver)
+    mockPrisma.users.push({
+      id: 'user-platform-admin-f2',
+      merchant_id: null,
+      role: 'PLATFORM_ADMIN',
+      custom_role_id: null,
+      status: 'ACTIVE',
+    });
+    await assert.rejects(
+      service.resolveActorFromSession({
+        userId: 'user-platform-admin-f2',
+        merchantId: null as any,
+      }),
+      refusedAsForeignShop
+    );
+  });
+
   // Finding 3 (P1 Round 2): resolveActorFromSession rejects non-active or disabled users
   test('Finding 3 / AC-RBAC-01-14: Non-active users are rejected with 403 FORBIDDEN during session actor resolution', async () => {
     // 1. Suspended / revoked user
