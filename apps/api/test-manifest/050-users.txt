@@ -1,0 +1,7 @@
+# Current user, users and user scopes
+tsx --test src/users/me.unit.spec.ts
+tsx --tsconfig tsconfig.json src/users/me.supertest.spec.ts
+tsx --test src/users/users.unit.spec.ts
+tsx --tsconfig tsconfig.json src/users/users.supertest.spec.ts
+tsx --test src/users/users.scopes.unit.spec.ts
+tsx --tsconfig tsconfig.json src/users/users.scopes.supertest.spec.ts
