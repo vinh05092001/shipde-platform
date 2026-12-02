@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { ArgumentsHost, Catch, HttpException, HttpStatus } from '@nestjs/common';
 import type { ExceptionFilter } from '@nestjs/common';
 import { BaseExceptionFilter, HttpAdapterHost } from '@nestjs/core';
@@ -8,6 +9,17 @@ import { CanonicalApiException } from '../auth/auth.service';
 type ErrorBody = Record<string, unknown>;
 
 const GENERIC = 'Yêu cầu không được xử lý';
+
+const UUID = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
+
+/**
+ * The correlation id may come from the client, and an OMS could send a recipient phone. A UUID (the
+ * server's own form) cannot hold one and is logged as is; any other id is withheld, not hashed (a
+ * phone number's hash is easy to reverse), and the line gets a fresh server UUID instead.
+ */
+function logCorrelation(id: string) {
+  return UUID.test(id) ? id : `withheld:${randomUUID()}`;
+}
 
 /** Fields are rebuilt from their three string members, so nothing else an error carries leaks out. */
 function cleanFields(value: unknown) {
@@ -94,7 +106,7 @@ export class OrderErrorFilter implements ExceptionFilter {
         level: 'error',
         service: 'api',
         message: 'Order request failed',
-        correlationId: correlation_id,
+        correlationId: logCorrelation(correlation_id),
         metadata: {
           error: exception instanceof Error ? exception.constructor.name : typeof exception,
         },
