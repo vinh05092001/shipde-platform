@@ -30,6 +30,7 @@ import { CarrierCatalogModule } from './carrier-catalog/carrier-catalog.module';
 import { CarrierAccountsModule } from './carrier-accounts/carrier-accounts.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { AddressesModule } from './addresses/addresses.module';
+import { TrackingStatusMappingModule } from './tracking-status-mapping/tracking-status-mapping.module';
 
 @Module({
   imports: [
@@ -53,6 +54,7 @@ import { AddressesModule } from './addresses/addresses.module';
     SupportModule,
     DraftsModule,
     AddressesModule,
+    TrackingStatusMappingModule,
   ],
   controllers: [HealthController],
   providers: [
