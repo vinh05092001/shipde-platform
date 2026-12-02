@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
-import { isAbsolute, relative, resolve } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -22,6 +23,12 @@ function extractJson(text) {
     return null;
   }
 }
+
+const TASKS = ['test', 'test:audit'];
+// Workspaces read by root steps of `pnpm test`: verify-a11y.ts (packages/ui,
+// apps/web), verify-visual.ts and verify-perf.ts (apps/web) and contract:check
+// (packages/contracts).
+const ROOT_STEP_DIRS = ['apps/web/', 'packages/ui/', 'packages/contracts/'];
 
 function succeeded(result) {
   return result?.status === 0 && !result.error && !result.signal;
@@ -101,47 +108,41 @@ export function affectedTestArgs(run, options, cwd) {
     if (code.some((file) => !directories.some((dir) => file.startsWith(dir)))) {
       return ['test'];
     }
-    const pnpmScope = ['--filter', filter, ...ignore, 'test'];
+    // Root steps of `pnpm test` (a11y, visual, perf, contract:check) read these
+    // workspaces directly, so no workspace filter can stand in for them.
+    if (directories.some((dir) => ROOT_STEP_DIRS.includes(dir))) return ['test'];
+    // Root `pnpm test` runs test:audit too; a narrowed run must not drop it.
+    const audited = packages
+      .filter((pkg) => {
+        const manifest = JSON.parse(readFileSync(join(pkg.path, 'package.json'), 'utf8'));
+        return Boolean(manifest?.scripts?.['test:audit']);
+      })
+      .map((pkg) => pkg.name);
 
-    // Preserve Turbo's build graph when every selected workspace has a test.
-    // Unsupported Turbo probing may fall back to the already verified pnpm scope.
-    let turboResult;
-    try {
-      turboResult = capture('pnpm', [
-        'exec',
-        'turbo',
-        'run',
-        'test',
-        '--affected',
-        '--dry-run=json',
-      ]);
-    } catch {
-      // Probe errors never escape into the safe summary.
-      return pnpmScope;
-    }
-    if (!succeeded(turboResult)) return pnpmScope;
-    const turbo = extractJson(turboResult.stdout);
-    if (Array.isArray(turbo?.tasks)) {
-      const covered = packages.every(
-        (pkg) =>
-          typeof pkg.name === 'string' &&
-          turbo.tasks.some(
-            (task) =>
-              task?.task === 'test' &&
-              task.package === pkg.name &&
-              typeof task.command === 'string' &&
-              task.command.trim() &&
-              task.command !== '<NONEXISTENT>'
-          )
+    // Preserve Turbo's build graph when every selected workspace has its tasks.
+    // Any Turbo probe failure runs the full suite (TASK-AI-263 AC3).
+    const turbo = extractJson(probe('pnpm', ['exec', 'turbo', 'run', ...TASKS, '--affected', '--dry-run=json']));
+    if (!Array.isArray(turbo?.tasks)) return ['test'];
+    const runnable = (name, pkg) =>
+      turbo.tasks.some(
+        (task) =>
+          task?.task === name &&
+          task.package === pkg &&
+          typeof task.command === 'string' &&
+          task.command.trim() &&
+          task.command !== '<NONEXISTENT>'
       );
-      if (!covered) return ['test'];
-      // Turbo may treat the ignored docs as global; keep the verified pnpm scope then.
-      const extra = turbo.tasks.some(
-        (task) => task?.task === 'test' && !packages.some((pkg) => pkg.name === task.package)
-      );
-      return ignore.length && extra ? pnpmScope : ['exec', 'turbo', 'run', 'test', '--affected'];
-    }
-    return ['test'];
+    const covered =
+      packages.every((pkg) => typeof pkg.name === 'string' && runnable('test', pkg.name)) &&
+      audited.every((pkg) => runnable('test:audit', pkg));
+    if (!covered) return ['test'];
+    // Turbo may treat the ignored docs as global; keep the verified pnpm scope then.
+    // That scope runs only `test`, so a workspace with test:audit needs the full run.
+    const extra = turbo.tasks.some(
+      (task) => TASKS.includes(task?.task) && !packages.some((pkg) => pkg.name === task.package)
+    );
+    if (!ignore.length || !extra) return ['exec', 'turbo', 'run', ...TASKS, '--affected'];
+    return audited.length ? ['test'] : ['--filter', filter, ...ignore, 'test'];
   } catch {
     return ['test'];
   }
