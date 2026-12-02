@@ -27,6 +27,7 @@ import { SearchModule } from './search/search.module';
 import { SupportModule } from './support/support.module';
 import { CarrierCatalogModule } from './carrier-catalog/carrier-catalog.module';
 import { CarrierAccountsModule } from './carrier-accounts/carrier-accounts.module';
+import { CarrierAddressMappingModule } from './carrier-address-mapping/carrier-address-mapping.module';
 import { NotificationsModule } from './notifications/notifications.module';
 
 @Module({
@@ -47,6 +48,7 @@ import { NotificationsModule } from './notifications/notifications.module';
     SearchModule,
     CarrierCatalogModule,
     CarrierAccountsModule,
+    CarrierAddressMappingModule,
     NotificationsModule,
     SupportModule,
   ],
