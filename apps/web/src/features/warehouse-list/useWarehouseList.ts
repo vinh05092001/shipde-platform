@@ -26,13 +26,6 @@ export type WarehouseListView =
     }
   | { kind: 'forbidden'; correlationId: string | null; saved: boolean };
 
-/**
- * A 401 signs out at once, and signing out remounts this screen outside the shell; what the lost
- * session showed (its reference and whether a change had been saved) survives that here, in memory
- * only, until a session exists again.
- */
-let signedOut: { correlationId: string | null; saved: boolean } | null = null;
-
 const safeId = (value: unknown): string | null =>
   typeof value === 'string' && SAFE_ID.test(value) ? value : null;
 
@@ -89,16 +82,9 @@ export function useWarehouseList() {
     void (async () => {
       // Without a session the answer can only be 401, so it is not asked for.
       if (!token) {
-        if (current())
-          setView({
-            kind: 'error',
-            reason: 'session',
-            correlationId: signedOut?.correlationId ?? null,
-            saved: signedOut?.saved ?? saved.current,
-          });
+        if (current()) fail('session', null);
         return;
       }
-      signedOut = null;
       let response: Response;
       try {
         response = await fetch(`${API_BASE}${warehouseListPath(sent)}`, {
@@ -107,6 +93,15 @@ export function useWarehouseList() {
         });
       } catch {
         if (current()) fail('unavailable', null);
+        return;
+      }
+      if (response.status === 401) {
+        // D9.3: decided on the status line, before any body read and even if this request was
+        // aborted or superseded. Only the session that got the 401 is signed out: if another tab
+        // has since stored a newer login, that login is kept and this answer is dropped.
+        if (localStorage.getItem('shipde_token') !== token) return;
+        if (current()) fail('session', correlationOf(null, response));
+        signOut.current();
         return;
       }
       if (!current()) return;
@@ -127,13 +122,6 @@ export function useWarehouseList() {
       const body: unknown = await response.json().catch(() => null);
       if (!current()) return;
       const correlationId = correlationOf(body, response);
-      if (response.status === 401) {
-        // D9.3: an expired session is signed out now, not only when the link is followed.
-        signedOut = { correlationId, saved: saved.current };
-        fail('session', correlationId);
-        signOut.current();
-        return;
-      }
       const page = response.ok ? readWarehousePage(body, sent) : null;
       if (!page) {
         fail('unavailable', correlationId);
