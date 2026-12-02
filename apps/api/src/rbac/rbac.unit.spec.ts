@@ -1,4 +1,5 @@
 import * as assert from 'node:assert';
+import { Prisma } from '@prisma/client';
 import { test, describe, beforeEach } from 'node:test';
 import type { ActorContext } from './rbac.dto';
 import { RbacService, SYSTEM_ROLE_IDS, hasForbiddenRoleTextCharacters } from './rbac.service';
@@ -27,6 +28,7 @@ class MockPrismaService {
   deviceSessions: any[] = [];
   shouldFailAudit = false;
   shouldFailRoleFindFirst = false;
+  roleFindFirstError: unknown = null;
   shouldFailPermissionFindMany = false;
   shouldFailUserCount = false;
   shouldFailRolePermissionUnique = false;
@@ -131,6 +133,7 @@ class MockPrismaService {
     ];
     this.shouldFailAudit = false;
     this.shouldFailRoleFindFirst = false;
+    this.roleFindFirstError = null;
     this.shouldFailPermissionFindMany = false;
     this.shouldFailRolePermissionUnique = false;
   }
@@ -195,7 +198,11 @@ class MockPrismaService {
     },
     findFirst: async (args: any) => {
       if (this.shouldFailRoleFindFirst) {
-        throw new Error('Database connection failed during role lookup');
+        if (this.roleFindFirstError) throw this.roleFindFirstError;
+        throw new Prisma.PrismaClientKnownRequestError('Database connection failed', {
+          code: 'P1001',
+          clientVersion: 'test',
+        });
       }
       const r = this.roles.find((r) => {
         if (args?.where?.id && r.id !== args.where.id) return false;
@@ -1437,12 +1444,14 @@ describe('FEAT-RBAC-01 — Roles and Permissions Unit Test Suite', () => {
     const mockHost: any = {
       switchToHttp: () => ({
         getResponse: () => mockResponse,
+        getRequest: () => ({ correlationId: 'corr-1' }),
       }),
     };
 
     filter.catch(authException, mockHost);
     assert.strictEqual(sentStatus, 400);
     assert.deepStrictEqual(sentJson.error.details, authPayload.error.fields);
+    assert.deepStrictEqual(sentJson.meta, { correlation_id: 'corr-1' });
   });
 
   // Finding 3 Proving Test (Round 4): Non-role-name unique constraint failures stay 500
@@ -1913,11 +1922,31 @@ describe('FEAT-RBAC-01 — Roles and Permissions Unit Test Suite', () => {
       },
       (err: any) => {
         assert.ok(err instanceof CanonicalApiException);
-        assert.ok(err.getStatus() === 500 || err.getStatus() === 503);
-        assert.ok(err.code === 'INTERNAL_SERVER_ERROR' || err.code === 'SERVICE_UNAVAILABLE');
+        assert.strictEqual(err.getStatus(), 503);
+        assert.strictEqual(err.code, 'SERVICE_UNAVAILABLE');
+        assert.strictEqual(err.retryable, true);
         return true;
       }
     );
+
+    // A non-connectivity failure is a defect: a canonical non-retryable 500, never 503.
+    const defects = [
+      new TypeError('unexpected row shape'),
+      new Prisma.PrismaClientKnownRequestError('constraint', {
+        code: 'P2002',
+        clientVersion: 'test',
+      }),
+    ];
+    for (const defect of defects) {
+      mockPrisma.roleFindFirstError = defect;
+      await assert.rejects(service.getActorPermissions(actorWithCustomRole), (err: any) => {
+        assert.ok(err instanceof CanonicalApiException);
+        assert.strictEqual(err.getStatus(), 500);
+        assert.strictEqual(err.code, 'INTERNAL_ERROR');
+        assert.strictEqual(err.retryable, false);
+        return true;
+      });
+    }
   });
 
   // Finding 3 (P1): Platform seed and queries do not substitute fake static rows on DB failure
@@ -3482,6 +3511,7 @@ describe('FEAT-RBAC-01 — Roles and Permissions Unit Test Suite', () => {
         assert.ok(err instanceof CanonicalApiException);
         assert.strictEqual(err.getStatus(), 401);
         assert.strictEqual(err.code, 'SESSION_INVALID');
+        assert.strictEqual(err.next_action, 'LOGIN');
         return true;
       }
     );
@@ -3510,6 +3540,7 @@ describe('FEAT-RBAC-01 — Roles and Permissions Unit Test Suite', () => {
         assert.ok(err instanceof CanonicalApiException);
         assert.strictEqual(err.getStatus(), 401);
         assert.strictEqual(err.code, 'SESSION_INVALID');
+        assert.strictEqual(err.next_action, 'LOGIN');
         return true;
       }
     );
