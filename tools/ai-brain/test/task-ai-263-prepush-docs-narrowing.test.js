@@ -8,8 +8,10 @@ const { test, before } = require('node:test');
 
 let runChecks;
 let isIgnorableDoc;
+let isConfigFile;
 before(async () => {
-  ({ runChecks, isIgnorableDoc } = await import('../../../scripts/ai/prepush-check.mjs'));
+  ({ runChecks, isIgnorableDoc, isConfigFile } =
+    await import('../../../scripts/ai/prepush-check.mjs'));
 });
 
 const base = 'b'.repeat(40);
@@ -23,13 +25,19 @@ const ignore = [
 const committed = `git diff --name-only --no-renames -z ${base} HEAD`;
 const narrowProbe = `pnpm --filter ...[${base}] ${ignore} list --depth -1 --json`;
 const plainProbe = `pnpm --filter ...[${base}] list --depth -1 --json`;
-const turboRun = 'pnpm exec turbo run test test:audit --affected';
+const turboFor = (...names) =>
+  `pnpm exec turbo run test test:audit ${names.map((n) => `--filter=${n}`).join(' ')}`;
+const turboRun = turboFor('@shipde/api', '@shipde/config', '@shipde/testkit');
 const turboProbe = `${turboRun} --dry-run=json`;
 const api = { name: '@shipde/api', path: join(process.cwd(), 'apps/api') };
 const turboTasks = (...packages) => ({
   status: 0,
   stdout: JSON.stringify({
-    tasks: packages.map((pkg) => ({ task: 'test', package: pkg, command: 'node test.js' })),
+    tasks: [...packages, '@shipde/testkit'].map((pkg) => ({
+      task: 'test',
+      package: pkg,
+      command: 'node test.js',
+    })),
   }),
 });
 
@@ -76,27 +84,48 @@ test('docs-only changes skip the test gate but keep every other gate', () => {
   assert.equal(result.lines.length, 7);
 });
 
-test('docs plus a workspace change narrow to that workspace with the docs ignored', () => {
+test('docs plus a workspace change narrow to named workspaces plus testkit and config', () => {
   const result = fixture([workItem, register, 'apps/api/src/api.test.ts']);
   assert.ok(result.calls.includes(narrowProbe));
+  assert.ok(result.calls.includes(turboProbe));
   assert.equal(result.testCall, turboRun);
+  assert.ok(!result.calls.some((c) => c.includes('--affected')));
   assert.equal(result.lines.at(-2), 'PASS pnpm test (affected workspaces)');
 });
 
-test('when Turbo treats the ignored docs as global, the verified pnpm scope runs instead', () => {
-  const result = fixture([workItem, 'apps/api/src/api.test.ts'], {
-    [turboProbe]: turboTasks('@shipde/api', '@shipde/web', '@shipde/worker'),
-  });
-  assert.equal(result.testCall, `pnpm --filter ...[${base}] ${ignore} test`);
-  assert.equal(result.lines.at(-2), 'PASS pnpm test (affected workspaces)');
-});
-
-test('a Turbo superset without ignored docs keeps the previous Turbo behaviour', () => {
-  const result = fixture(['apps/api/src/api.test.ts'], {
-    [turboProbe]: turboTasks('@shipde/api', '@shipde/web'),
-  });
+test('a narrowed run needs a runnable testkit test; the pnpm filter never runs tests', () => {
+  for (const stdout of [
+    JSON.stringify({ tasks: [{ task: 'test', package: '@shipde/api', command: 'node t.js' }] }),
+    JSON.stringify({ tasks: [] }),
+  ]) {
+    const result = fixture([workItem, 'apps/api/src/api.test.ts'], {
+      [turboProbe]: { status: 0, stdout },
+    });
+    assert.equal(result.testCall, 'pnpm test');
+  }
+  const result = fixture(['apps/api/src/api.test.ts']);
   assert.ok(result.calls.includes(plainProbe));
   assert.equal(result.testCall, turboRun);
+  assert.ok(!result.calls.some((c) => / --filter \S+ (\S+ )*test$/.test(c)));
+});
+
+test('manifest and shared config changes anywhere force the full run', () => {
+  for (const path of [
+    'apps/worker/package.json',
+    'apps/api/tsconfig.json',
+    'apps/api/tsconfig.build.json',
+    'apps/worker/eslint.config.mjs',
+    'apps/worker/.prettierrc.json',
+    'apps/api/.npmrc',
+    'apps/api/src/schema.prisma',
+  ]) {
+    assert.equal(isConfigFile(path), true, path);
+    const result = fixture([workItem, path, 'apps/api/src/api.test.ts']);
+    assert.equal(result.testCall, 'pnpm test', path);
+  }
+  for (const path of ['apps/api/src/api.test.ts', 'apps/api/src/package-json.ts', 'README.md']) {
+    assert.equal(isConfigFile(path), false, path);
+  }
 });
 
 test('docs that code or tests read force the full run', () => {
@@ -113,6 +142,7 @@ test('docs that code or tests read force the full run', () => {
     'package.json',
     'turbo.json',
     'pnpm-lock.yaml',
+    'pnpm-workspace.yaml',
     'prisma/schema.prisma',
     'scripts/ai/prepush-check.mjs',
   ]) {
@@ -150,7 +180,7 @@ test('untracked files and failed probes still force the full run with docs chang
   }
 });
 
-test('any Turbo probe failure forces the full run, never the pnpm filter (AC3)', () => {
+test('any Turbo probe failure forces the full run, never a pnpm filter (AC3)', () => {
   for (const failure of [
     { status: 1, stdout: 'shallow clone' },
     { status: 0, signal: 'SIGTERM', stdout: '' },
@@ -178,21 +208,21 @@ test('a workspace with test:audit narrows only when Turbo runs that task too', (
   const scripts = { test: 'node t.js', 'test:audit': 'node a.js' };
   writeFileSync(join(cwd, 'apps/aud/package.json'), JSON.stringify({ scripts }));
   const aud = { name: '@x/aud', path: join(cwd, 'apps/aud') };
+  const run = turboFor('@shipde/config', '@shipde/testkit', '@x/aud');
   const task = (name, pkg) => ({ task: name, package: pkg, command: 'node x.js' });
-  const tasks = (...list) => ({ status: 0, stdout: JSON.stringify({ tasks: list }) });
+  const tasks = (...list) => ({
+    status: 0,
+    stdout: JSON.stringify({ tasks: [...list, task('test', '@shipde/testkit')] }),
+  });
   const files = ['apps/aud/src/a.test.ts'];
-  const probes = (turbo, docs = []) => ({
-    [docs.length ? narrowProbe : plainProbe]: { status: 0, stdout: JSON.stringify([aud]) },
-    [turboProbe]: turbo,
+  const probes = (turbo) => ({
+    [plainProbe]: { status: 0, stdout: JSON.stringify([aud]) },
+    [`${run} --dry-run=json`]: turbo,
   });
   const both = tasks(task('test', aud.name), task('test:audit', aud.name));
-  assert.equal(fixture(files, probes(both), {}, cwd).testCall, turboRun);
+  assert.equal(fixture(files, probes(both), {}, cwd).testCall, run);
   const noAudit = tasks(task('test', aud.name));
   assert.equal(fixture(files, probes(noAudit), {}, cwd).testCall, 'pnpm test');
-  // The pnpm scope runs only `test`, so a superset with ignored docs runs everything.
-  const wide = tasks(task('test', aud.name), task('test:audit', aud.name), task('test', '@x/b'));
-  const docs = [workItem, ...files];
-  assert.equal(fixture(docs, probes(wide, docs), {}, cwd).testCall, 'pnpm test');
 });
 
 test('a workspace file the ignore patterns hide from pnpm still forces the full run', () => {

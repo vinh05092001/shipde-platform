@@ -62,6 +62,25 @@ export function isIgnorableDoc(file) {
   );
 }
 
+// Manifests and shared config change install, build or lint for every workspace.
+// The clean-install audit (apps/web regression-audit) only runs in the full suite.
+export function isConfigFile(file) {
+  const name = file.slice(file.lastIndexOf('/') + 1);
+  return (
+    ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.npmrc', 'turbo.json'].includes(name) ||
+    /^tsconfig.*\.json$/.test(name) ||
+    /^(\.eslintrc.*|eslint\.config\..*|\.eslintignore)$/.test(name) ||
+    /^(\.prettierrc.*|prettier\.config\..*|\.prettierignore)$/.test(name) ||
+    file.startsWith('prisma/') ||
+    name.endsWith('.prisma')
+  );
+}
+
+// Always tested in a narrowed run: they hold cross-workspace assertions, e.g.
+// packages/testkit/src/database.test.ts checks the API readiness diagnostic.
+const ALWAYS = ['@shipde/config', '@shipde/testkit'];
+const PACKAGE_NAME = /^(@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*$/i;
+
 // Returns pnpm arguments for the test gate, or [] when only ignorable docs changed.
 export function affectedTestArgs(run, options, cwd) {
   if (options.env?.SHIPDE_AI_CHECK_FULL === '1') return ['test'];
@@ -92,6 +111,7 @@ export function affectedTestArgs(run, options, cwd) {
     if (!changed.length) return ['test'];
     const code = changed.filter((file) => !isIgnorableDoc(file));
     if (!code.length) return [];
+    if (code.some(isConfigFile)) return ['test'];
     const ignore = code.length < changed.length ? DOC_IGNORE_ARGS : [];
 
     const packages = JSON.parse(
@@ -119,9 +139,15 @@ export function affectedTestArgs(run, options, cwd) {
       })
       .map((pkg) => pkg.name);
 
-    // Preserve Turbo's build graph when every selected workspace has its tasks.
-    // Any Turbo probe failure runs the full suite (TASK-AI-263 AC3).
-    const turbo = extractJson(probe('pnpm', ['exec', 'turbo', 'run', ...TASKS, '--affected', '--dry-run=json']));
+    // Name each workspace so Turbo keeps its build graph (test dependsOn build)
+    // without change detection, which may count the ignored docs as global.
+    // There is no pnpm-filter fallback: anything unverified runs full tests.
+    const names = [...new Set([...packages.map((pkg) => pkg.name), ...ALWAYS])].sort();
+    if (!names.every((name) => typeof name === 'string' && PACKAGE_NAME.test(name))) {
+      return ['test'];
+    }
+    const args = ['exec', 'turbo', 'run', ...TASKS, ...names.map((name) => `--filter=${name}`)];
+    const turbo = extractJson(probe('pnpm', [...args, '--dry-run=json']));
     if (!Array.isArray(turbo?.tasks)) return ['test'];
     const runnable = (name, pkg) =>
       turbo.tasks.some(
@@ -133,16 +159,10 @@ export function affectedTestArgs(run, options, cwd) {
           task.command !== '<NONEXISTENT>'
       );
     const covered =
-      packages.every((pkg) => typeof pkg.name === 'string' && runnable('test', pkg.name)) &&
-      audited.every((pkg) => runnable('test:audit', pkg));
-    if (!covered) return ['test'];
-    // Turbo may treat the ignored docs as global; keep the verified pnpm scope then.
-    // That scope runs only `test`, so a workspace with test:audit needs the full run.
-    const extra = turbo.tasks.some(
-      (task) => TASKS.includes(task?.task) && !packages.some((pkg) => pkg.name === task.package)
-    );
-    if (!ignore.length || !extra) return ['exec', 'turbo', 'run', ...TASKS, '--affected'];
-    return audited.length ? ['test'] : ['--filter', filter, ...ignore, 'test'];
+      packages.every((pkg) => runnable('test', pkg.name)) &&
+      audited.every((pkg) => runnable('test:audit', pkg)) &&
+      runnable('test', '@shipde/testkit');
+    return covered ? args : ['test'];
   } catch {
     return ['test'];
   }

@@ -10,7 +10,7 @@
 | Base | `7beca86c` |
 | Difficulty | L4 |
 | Risk | Gate change (`AGENT-OPERATING-RULES.md` L4: gate/security): changes the local pre-push gate. CI stays authoritative and unchanged; any doubt still runs the full suite. Strongest cross-family pair and standing operator merge sign-off under D5. |
-| Reuse Decision | IN_REPO: the existing coverage check and pnpm filter fallback in `scripts/ai/prepush-check.mjs`; pnpm's changed-files-ignore-pattern option |
+| Reuse Decision | IN_REPO: the existing coverage check in `scripts/ai/prepush-check.mjs`; pnpm's changed-files-ignore-pattern option; Turbo's named `--filter` |
 | Assigned author | Claude |
 | Reviewer | Codex, strongest tier, independent, exact head; operator merge sign-off (D5) |
 | Branch | `feat/task-ai-263-prepush-docs-narrowing` |
@@ -29,8 +29,8 @@ still force the full run: `docs/product-spec/contracts/**` (contract:check, the 
 | ID | Criterion | Evidence |
 | --- | --- | --- |
 | AC1 | Only ignorable docs changed: the test gate prints `PASS pnpm test (docs only)`; format, lint, typecheck, secrets and diff-check still run. | `task-ai-263` test; dry run on a docs-only scratch commit chose `[]` |
-| AC2 | Docs plus a workspace change narrow to that workspace and run both `test` and `test:audit` (`turbo run test test:audit --affected`, each task checked for coverage). pnpm gets the same ignore patterns; if Turbo still selects extra workspaces, the verified pnpm filter runs, unless a selected workspace has `test:audit`. A selected `apps/web`, `packages/ui` or `packages/contracts` (read by the root a11y, visual, perf and contract:check steps) forces full. | `task-ai-263` test; dry runs below |
-| AC3 | A read-by-code doc, root config, lockfile, `prisma/`, `scripts/`, untracked file or failed probe, including a failed or throwing Turbo probe, still forces full `pnpm test`. | `task-ai-263` and `task-ai-162` tests |
+| AC2 | Docs plus a workspace change narrow to `turbo run test test:audit --filter=<name>...` over the pnpm-selected workspaces (with the docs ignored) plus `@shipde/config` and `@shipde/testkit`. The dry run must show a runnable `test` for each selected workspace and testkit, and `test:audit` where the script exists. There is no pnpm-filter fallback. A selected `apps/web`, `packages/ui` or `packages/contracts` (read by the root a11y, visual, perf and contract:check steps) forces full. | `task-ai-263` test; dry runs below |
+| AC3 | A read-by-code doc, any manifest or shared config (`package.json` anywhere, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `.npmrc`, `turbo.json`, `tsconfig*.json`, ESLint/Prettier config, `prisma/**`, `*.prisma`), `scripts/`, an untracked file or a failed probe, including a failed or throwing Turbo probe, forces full `pnpm test`. | `task-ai-263` and `task-ai-162` tests |
 | AC4 | `SHIPDE_AI_CHECK_FULL=1` (exact value) forces full `pnpm test`. | `task-ai-263` test |
 
 ## Notes
@@ -39,6 +39,18 @@ still force the full run: `docs/product-spec/contracts/**` (contract:check, the 
   runs full `pnpm test`. The TASK-AI-162 tests that encoded the old fallback were updated.
 - `docs/product-spec/docs/00-control/TRACEABILITY.md` and the register are read by
   `docs/product-spec/scripts/validate_docs.py`, which runs in CI, not in `pnpm test`. Ignoring them locally is acceptable.
+
+- Review 2 decisions (Codex FAIL on `e93e5c8e`):
+  - The pnpm-filter fallback is removed. It ran workspace `test` scripts without Turbo's `build` dependency, so a
+    broken build could pass. Anything Turbo cannot verify now runs full `pnpm test`.
+  - Turbo runs named workspaces (`--filter=<name>`) instead of `--affected`. Turbo 2.10 counts root docs as global
+    changes, which would select every workspace. Named filters keep the build graph: a dry run on `@shipde/api` lists
+    `@shipde/api#build` and its dependency builds before `@shipde/api#test`.
+  - `@shipde/testkit` and `@shipde/config` always join a narrowed run. `packages/testkit/src/database.test.ts`
+    asserts the API readiness diagnostic, which is not visible in the dependency graph. `@shipde/config` has no `test`
+    script today, so only testkit's `test` must be runnable.
+  - Manifest and config changes force full tests, because only the full run has the clean-install audit
+    (`apps/web/src/tests/regression-audit.test.ts`).
 
 ## WHERE (key files and lines)
 

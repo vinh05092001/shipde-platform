@@ -98,8 +98,10 @@ test('spawn errors, signals and thrown errors fail closed without error text', (
 });
 
 const probe = `pnpm --filter ...[${base}] list --depth -1 --json`;
-// TASK-AI-263: root `pnpm test` also runs test:audit, so the narrowed run does too.
-const turboRun = 'pnpm exec turbo run test test:audit --affected';
+// TASK-AI-263: root `pnpm test` also runs test:audit, so the narrowed run does too, on
+// the named workspaces plus @shipde/config and @shipde/testkit.
+const turboRun =
+  'pnpm exec turbo run test test:audit --filter=@shipde/api --filter=@shipde/config --filter=@shipde/testkit';
 const turboProbe = `${turboRun} --dry-run=json`;
 const workspaceSelection = {
   status: 0,
@@ -108,7 +110,8 @@ const workspaceSelection = {
 const turboSelection = {
   status: 0,
   stdout:
-    '• turbo 2.10.12\n{"tasks":[{"task":"test","package":"@shipde/api","command":"node test.js"}]}',
+    '• turbo 2.10.12\n{"tasks":[{"task":"test","package":"@shipde/api","command":"node test.js"},' +
+    '{"task":"test","package":"@shipde/testkit","command":"node test.js"}]}',
 };
 test('selects workspace tests and dependents from the merge-base, not the moving main tip', () => {
   const { calls, lines, code } = fixture({
@@ -240,8 +243,12 @@ test('Turbo cannot omit an affected dependent from the verified workspace select
         { name: '@shipde/worker', path: join(process.cwd(), 'apps/worker') },
       ]),
     },
-    [turboProbe]: turboSelection,
+    [turboProbe.replace(
+      '--filter=@shipde/testkit',
+      '--filter=@shipde/testkit --filter=@shipde/worker'
+    )]: turboSelection,
   });
+  assert.ok(result.calls.some((c) => c.name.endsWith('--filter=@shipde/worker --dry-run=json')));
   assert.equal(result.calls.at(-1).name, 'pnpm test');
 });
 
