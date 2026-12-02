@@ -4,6 +4,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, Store, GitBranch, Users, Shield } from 'lucide-react';
 import { BranchManagementView } from '@/components/BranchManagementView';
+import { BranchActivityPanel } from '@/features/branch-activity/BranchActivityPanel';
 import { useAuth } from '@/context/AuthContext';
 import type { Branch, CreateBranchInput, UpdateBranchInput } from '@shipde/contracts';
 
@@ -24,8 +25,20 @@ export default function BranchesSettingsPage({
   initialError = null,
   initialScopedStores = null,
 }: BranchesSettingsPageProps) {
-  const { user } = useAuth();
+  const { user, token: sessionToken, logout } = useAuth();
   const token = typeof window !== 'undefined' ? localStorage.getItem('shipde_token') : null;
+  const [activityBranch, setActivityBranch] = useState<Branch | null>(null);
+
+  const closeActivity = () => {
+    const id = activityBranch?.id;
+    setActivityBranch(null);
+    // Return keyboard focus to the control that opened the history.
+    if (id) {
+      requestAnimationFrame(() =>
+        document.querySelector<HTMLElement>(`[data-testid="view-activity-button-${id}"]`)?.focus()
+      );
+    }
+  };
 
   // Edit rights are server-authoritative: the branches list endpoint returns
   // `can_edit`, derived from the actor's `iam:shop_config` permission. We never
@@ -233,7 +246,18 @@ export default function BranchesSettingsPage({
           onUpdate={handleUpdate}
           onActivate={handleActivate}
           onDeactivate={handleDeactivate}
+          onViewActivity={setActivityBranch}
         />
+
+        {activityBranch && (
+          <BranchActivityPanel
+            key={`${sessionToken ?? token ?? ''}:${activityBranch.id}`}
+            token={sessionToken ?? token ?? ''}
+            branch={activityBranch}
+            onClose={closeActivity}
+            onSignIn={logout}
+          />
+        )}
       </div>
     </div>
   );
