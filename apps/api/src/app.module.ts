@@ -19,6 +19,7 @@ import { ShopsModule } from './shops/shops.module';
 import { BulkModule } from './bulk/bulk.module';
 import { BranchesModule } from './branches/branches.module';
 import { WarehousesModule } from './warehouses/warehouses.module';
+import { ExportsModule } from './exports/exports.module';
 import { AttachmentsModule } from './attachments/attachments.module';
 import { OnboardingModule } from './onboarding/onboarding.module';
 import { SearchModule } from './search/search.module';
@@ -37,6 +38,7 @@ import { NotificationsModule } from './notifications/notifications.module';
     BulkModule,
     BranchesModule,
     WarehousesModule,
+    ExportsModule,
     AttachmentsModule,
     OnboardingModule,
     SearchModule,
