@@ -8,7 +8,10 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Generate a CSV of users in the authenticated merchant */
+    /**
+     * Generate a CSV of users or scoped warehouses in the authenticated merchant
+     * @description users requires iam:manage_users. warehouses requires iam:shop_config and exports only the warehouses the caller's live warehouse_scopes match by id or code ('*' matches all, an empty list matches none). Each other warehouse of the merchant is a skipped SCOPE_FORBIDDEN row result without an entity_id.
+     */
     post: operations['createUserCsvExport'];
     delete?: never;
     options?: never;
@@ -44,7 +47,10 @@ export interface paths {
       };
       cookie?: never;
     };
-    /** Download the completed CSV with current export and PII permissions */
+    /**
+     * Download the completed CSV with current export and PII permissions
+     * @description A warehouse file returns 403 SCOPE_FORBIDDEN unless the caller's live scopes cover every exported warehouse.
+     */
     get: operations['downloadUserCsvExport'];
     put?: never;
     post?: never;
@@ -1588,6 +1594,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/orders/ingestions': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Ingest a batch of OMS/POS orders with lineage (FEAT-SRC-02)
+     * @description Requires order:view_create; each row needs a warehouse (and optional branch) grant over its sender warehouse, as for createOrder. Each row is idempotent per shop, source system and external_order_id: the same payload returns the order it created (REPLAYED), another payload is rejected with IDEMPOTENCY_CONFLICT (409). Rows succeed or fail on their own and the response lists every row's outcome; a malformed envelope rejects the request with 400. Permission, scope and every row are decided in one snapshot. 409 INGESTION_CONFLICT (retryable) means a concurrent batch kept colliding; resend the batch. An oversized body returns 413 and an unsupported charset 415, both in the canonical envelope; any unexpected failure returns 500 INTERNAL_ERROR.
+     */
+    post: operations['ingestOrders'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/orders/{id}': {
     parameters: {
       query?: never;
@@ -2008,10 +2034,50 @@ export interface components {
       data: components['schemas']['AddressNormalizeResult'];
       meta: components['schemas']['Meta'];
     };
+    /** @description Filters stored on a job. A warehouse job never has role. */
     UserExportFilters: {
+      /** @description users only */
       role?: string | null;
       status?: string | null;
       clamp?: boolean;
+    };
+    UserCsvExportRequest: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      resource: 'users';
+      /** @enum {string} */
+      format: 'csv';
+      /**
+       * @description Defaults to true.
+       * @enum {boolean}
+       */
+      sync?: true;
+      filters?: {
+        role?: string | null;
+        status?: string | null;
+        clamp?: boolean;
+      };
+    };
+    WarehouseCsvExportRequest: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      resource: 'warehouses';
+      /** @enum {string} */
+      format: 'csv';
+      /**
+       * @description Defaults to true.
+       * @enum {boolean}
+       */
+      sync?: true;
+      /** @description Warehouse exports accept no role filter. */
+      filters?: {
+        status?: string | null;
+        clamp?: boolean;
+      };
     };
     UserExportResponse: {
       meta: {
@@ -2027,7 +2093,7 @@ export interface components {
         /** Format: uuid */
         user_id: string;
         /** @enum {string} */
-        resource: 'users';
+        resource: 'users' | 'warehouses';
         /** @enum {string} */
         format: 'csv';
         /** @enum {string} */
@@ -2063,7 +2129,7 @@ export interface components {
           requested_by: string;
           user_role: string;
           /** @enum {string} */
-          resource: 'users';
+          resource: 'users' | 'warehouses';
           /** @enum {string} */
           format: 'csv';
           filters: components['schemas']['UserExportFilters'];
@@ -3171,6 +3237,57 @@ export interface components {
       height_cm: number | null;
       declared_value_vnd: number;
     };
+    OrderIngestionInput: {
+      source_system: components['schemas']['IngestSourceSystem'];
+      orders: components['schemas']['OrderIngestionRowInput'][];
+    };
+    /** @enum {string} */
+    IngestSourceSystem: 'PANCAKE' | 'HARAVAN' | 'SAPO' | 'KIOTVIET';
+    OrderIngestionRowInput: {
+      /** @description The order's immutable id in the source system; visible ASCII only. */
+      external_order_id: string;
+      order: components['schemas']['SourceOrderInput'];
+    };
+    OrderIngestionEnvelope: {
+      data: components['schemas']['OrderIngestionResult'];
+      meta: {
+        correlation_id: string;
+      };
+    };
+    OrderIngestionResult: {
+      /**
+       * Format: uuid
+       * @description Recorded in the lineage of the orders this request created.
+       */
+      batch_id: string;
+      source_system: components['schemas']['IngestSourceSystem'];
+      created: number;
+      replayed: number;
+      rejected: number;
+      rows: components['schemas']['OrderIngestionRow'][];
+    };
+    OrderIngestionRow: {
+      row_no: number;
+      /** @description Null only when the submitted value was not a valid id. */
+      external_order_id: string | null;
+      /** @enum {string} */
+      outcome: 'CREATED' | 'REPLAYED' | 'REJECTED';
+      /** Format: uuid */
+      order_id: string | null;
+      error: components['schemas']['OrderIngestionRowError'] | null;
+    };
+    OrderIngestionRowError: {
+      /** @description VALIDATION_ERROR, SCOPE_FORBIDDEN, IDEMPOTENCY_CONFLICT or DUPLICATE_ORDER_CODE. */
+      code: string;
+      /** @description The HTTP status this row would have had on its own (400, 403 or 409). */
+      status: number;
+      message: string;
+      fields: {
+        field: string;
+        code: string;
+        message: string;
+      }[];
+    };
     AuditPeriodInput: {
       /** Format: uuid */
       carrier_account_id: string;
@@ -4118,9 +4235,7 @@ export interface components {
         [name: string]: unknown;
       };
       content: {
-        'application/json': {
-          error: components['schemas']['ErrorResponse']['error'];
-        };
+        'application/json': components['schemas']['ErrorResponse'];
       };
     };
     /** @description Canonical error */
@@ -4206,18 +4321,9 @@ export interface operations {
     };
     requestBody: {
       content: {
-        'application/json': {
-          /** @enum {string} */
-          resource: 'users';
-          /** @enum {string} */
-          format: 'csv';
-          /**
-           * @default true
-           * @enum {boolean}
-           */
-          sync?: true;
-          filters?: components['schemas']['UserExportFilters'];
-        };
+        'application/json':
+          | components['schemas']['UserCsvExportRequest']
+          | components['schemas']['WarehouseCsvExportRequest'];
       };
     };
     responses: {
@@ -4233,9 +4339,13 @@ export interface operations {
       400: components['responses']['UserExportError'];
       401: components['responses']['UserExportError'];
       403: components['responses']['UserExportError'];
+      /** @description PROCESSING_TIMEOUT when the job lease expired before the file was stored */
+      408: components['responses']['UserExportError'];
       /** @description IDEMPOTENCY_CONFLICT when the key belongs to a different request */
       409: components['responses']['UserExportError'];
       410: components['responses']['UserExportError'];
+      /** @description SERVICE_UNAVAILABLE (retryable) when a database read fails */
+      503: components['responses']['UserExportError'];
     };
   };
   getUserCsvExport: {
@@ -4262,6 +4372,8 @@ export interface operations {
       401: components['responses']['UserExportError'];
       403: components['responses']['UserExportError'];
       404: components['responses']['UserExportError'];
+      /** @description SERVICE_UNAVAILABLE (retryable) when a database read fails */
+      503: components['responses']['UserExportError'];
     };
   };
   downloadUserCsvExport: {
@@ -4294,6 +4406,8 @@ export interface operations {
       404: components['responses']['UserExportError'];
       409: components['responses']['UserExportError'];
       410: components['responses']['UserExportError'];
+      /** @description SERVICE_UNAVAILABLE (retryable) when a database read fails */
+      503: components['responses']['UserExportError'];
     };
   };
   listSupportRequests: {
@@ -7007,6 +7121,39 @@ export interface operations {
       413: components['responses']['Error'];
       415: components['responses']['Error'];
       500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  ingestOrders: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['OrderIngestionInput'];
+      };
+    };
+    responses: {
+      /** @description Batch processed; every row has an outcome */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['OrderIngestionEnvelope'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      415: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   getOrder: {
@@ -7033,6 +7180,7 @@ export interface operations {
       403: components['responses']['Error'];
       404: components['responses']['Error'];
       500: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   getShippingOptions: {
