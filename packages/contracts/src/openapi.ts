@@ -1445,6 +1445,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/carrier-accounts/{id}/credential/rotate': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description FEAT-CAR-05. Stores a new credential version in the vault, erases the previous version and moves the account to TESTING until a connection test verifies it. Requires a built-in owner with connect permission and fresh MFA. The same Idempotency-Key and body replay the original result; a changed body returns 409 IDEMPOTENCY_CONFLICT. A revoked account returns 409 CARRIER_ACCOUNT_STATE_CONFLICT. The credential is never returned or logged. */
+    post: operations['rotateCarrierCredential'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/carrier-accounts/{id}/credential/revoke': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description FEAT-CAR-05. Erases every stored version of the account's credential and moves the account to the terminal REVOKED state. Requires a built-in owner with connect permission and fresh MFA. Repeating the call on a revoked account changes nothing and returns the same state. */
+    post: operations['revokeCarrierCredential'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/carrier-accounts': {
     parameters: {
       query?: never;
@@ -2620,6 +2654,26 @@ export interface components {
     CompatibilityMappingListResponse: {
       catalog_revision: string;
       data: components['schemas']['CompatibilityMappingResponse'][];
+    };
+    CarrierCredentialRotateInput: {
+      credential: {
+        token: string;
+      };
+    };
+    CarrierCredentialLifecycleResult: {
+      /** Format: uuid */
+      id: string;
+      /**
+       * @description Account state committed by the command.
+       * @enum {string}
+       */
+      status: 'TESTING' | 'REVOKED';
+      /** @description Current credential version number; null once the credential is revoked. */
+      credential_version: number | null;
+    };
+    CarrierCredentialLifecycleResponse: {
+      data: components['schemas']['CarrierCredentialLifecycleResult'];
+      meta: components['schemas']['Meta'];
     };
     CarrierAccountInput: {
       /**
@@ -6056,6 +6110,70 @@ export interface operations {
       };
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
+    };
+  };
+  rotateCarrierCredential: {
+    parameters: {
+      query?: never;
+      header: {
+        'Idempotency-Key': components['parameters']['IdempotencyKey'];
+      };
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CarrierCredentialRotateInput'];
+      };
+    };
+    responses: {
+      /** @description Committed credential state of the account */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CarrierCredentialLifecycleResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  revokeCarrierCredential: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Committed credential state of the account */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CarrierCredentialLifecycleResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   listCarrierAccounts: {
