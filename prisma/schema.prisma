@@ -757,6 +757,7 @@ model CarrierAccount {
   warehouse_id         String?    @db.Uuid
   warehouse            Warehouse? @relation(fields: [warehouse_id, merchant_id], references: [id, merchant_id], onDelete: NoAction)
   credential_versions  CarrierCredentialVersion[]
+  capability_evidence  CarrierCapabilityEvidence[]
 
   @@unique([merchant_id, id])
   @@unique([merchant_id, label])
@@ -891,6 +892,7 @@ model Order {
   merchant             Merchant       @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
   shipments            Shipment[]
   items                OrderItem[]
+  ingestion            OrderIngestion?
 
   @@unique([merchant_id, order_code])
   @@unique([id, merchant_id])
@@ -913,6 +915,29 @@ model OrderItem {
   @@unique([order_id, line_no])
   @@index([merchant_id, order_id])
   @@map("order_items")
+}
+
+/// FEAT-SRC-02 lineage of an order ingested from an OMS/POS: one row per (shop, source, external id).
+model OrderIngestion {
+  id                String   @id @default(uuid()) @db.Uuid
+  merchant_id       String   @db.Uuid
+  order_id          String   @db.Uuid
+  source_system     String   @db.VarChar(16)
+  external_order_id String   @db.VarChar(128)
+  payload_hash      String   @db.Char(64)
+  channel           String   @db.VarChar(8)
+  mapping_version   String   @db.VarChar(16)
+  batch_id          String   @db.Uuid
+  row_no            Int
+  ingested_by       String   @db.Uuid
+  ingested_at       DateTime @default(now()) @db.Timestamptz
+
+  order Order @relation(fields: [order_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
+
+  @@unique([merchant_id, source_system, external_order_id], map: "order_ingestions_merchant_source_external_order_key")
+  @@unique([order_id, merchant_id])
+  @@index([merchant_id, batch_id])
+  @@map("order_ingestions")
 }
 
 model Shipment {
@@ -1533,4 +1558,28 @@ model CatalogCompatibilityMapping {
   @@unique([catalogRevision, carrierCode, domain, rawKey])
   @@index([catalogRevision, domain])
   @@map("catalog_compatibility_mappings")
+}
+
+// ============================================================================
+// 10. Carrier Capability Registry (FEAT-CAR-06)
+// ============================================================================
+
+// Current capability evidence per account, environment and capability (D1). No payloads.
+model CarrierCapabilityEvidence {
+  id             String   @id @db.Uuid
+  merchant_id    String   @db.Uuid
+  account_id     String   @db.Uuid
+  environment    String   @db.VarChar(16)
+  capability     String   @db.VarChar(32)
+  support        String   @db.VarChar(32)
+  evidence_level String   @db.VarChar(24)
+  source         String   @db.VarChar(32)
+  source_ref     String?  @db.VarChar(200)
+  observed_at    DateTime @db.Timestamptz
+  recorded_at    DateTime @default(now()) @db.Timestamptz
+
+  account CarrierAccount @relation(fields: [merchant_id, account_id], references: [merchant_id, id], onDelete: Cascade)
+
+  @@unique([merchant_id, account_id, environment, capability])
+  @@map("carrier_capability_evidence")
 }
