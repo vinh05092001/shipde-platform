@@ -208,7 +208,7 @@ test('a malformed success is an error, never data', async ({ page }) => {
   await open(page, ok([account(1, [forged])]));
   await expect(page.getByTestId('capabilities-error')).toBeVisible();
   await expect(page.getByText('Đã xác minh cho tài khoản', { exact: true })).toHaveCount(0);
-  // D8.4: the header refresh belongs to data and 500/503 only; the error state keeps its own retry.
+  // D10.4: the header refresh belongs to data and 500/503 only; the error state keeps its own retry.
   await expect(button(page, 'Làm mới')).toHaveCount(0);
   replies.push({ json: { data: [], meta: { correlation_id: '', page: 1, page_size: 50 } } });
   await button(page, 'Thử lại').click();

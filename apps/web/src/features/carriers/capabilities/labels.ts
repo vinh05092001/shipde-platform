@@ -59,7 +59,7 @@ export const levelLabel = (l: CarrierCapability['evidence_level']) => LEVEL[l];
 export const sourceLabel = (s: CarrierCapability['source']) => SOURCE[s];
 
 /**
- * D8.2: the verification column. Only `verified_for_account` earns "verified"; catalog defaults
+ * D10.2: the verification column. Only `verified_for_account` earns "verified"; catalog defaults
  * and public documentation prove feasibility only; other account observations are not proof.
  */
 export function verificationLabel(c: CarrierCapability): { text: string; tone: Tone } {

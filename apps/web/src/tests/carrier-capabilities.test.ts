@@ -49,12 +49,12 @@ test('a well-formed 200 is data; any doubtful answer is an error, never data', (
       1,
     ],
     [
-      'official documentation claiming verification (D8.3)',
+      'official documentation claiming verification (D10.3)',
       body([row([{ ...quote, source: 'OFFICIAL_DOCUMENTATION', verified_for_account: true }])]),
       1,
     ],
     [
-      'unsupported unverified connection test claiming verification (D8.3)',
+      'unsupported unverified connection test claiming verification (D10.3)',
       body([
         row([
           {

@@ -31,7 +31,7 @@ export function CapabilityEvidencePanel({ hydrating, token, onSignIn }: Props) {
       const id = ++request.current;
       setPending(true);
       const result = await listCapabilities(token, page);
-      // D8.4: a 403 locks the panel even when it answers an older request.
+      // D10.4: a 403 locks the panel even when it answers an older request.
       if (!result.ok && result.kind === 'forbidden') {
         forbidden.current = true;
         request.current += 1;
@@ -51,7 +51,7 @@ export function CapabilityEvidencePanel({ hydrating, token, onSignIn }: Props) {
   }, [load, hydrating]);
 
   const page = state.phase === 'loading' ? 1 : state.page;
-  // D8.4: the header refresh shows only with data or after a 500/503. Every other failure,
+  // D10.4: the header refresh shows only with data or after a 500/503. Every other failure,
   // including a malformed 200 and a network error, keeps only the recovery its Failure state offers.
   const retryable =
     state.phase === 'failed' && (state.failure.status === 500 || state.failure.status === 503);

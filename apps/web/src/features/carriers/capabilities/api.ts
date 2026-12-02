@@ -64,7 +64,7 @@ export function isCapability(v: unknown): v is CarrierCapability {
     // A catalog default is never observed; recorded evidence always has its observation time.
     (catalog ? v.observed_at === null : isDate(v.observed_at)) &&
     typeof v.verified_for_account === 'boolean' &&
-    // D4/D8.3: only recorded SUPPORTED evidence at a verified level from an account-level
+    // D4/D10.3: only recorded SUPPORTED evidence at a verified level from an account-level
     // source may verify an account; any other row claiming it is off-contract, not trusted.
     (v.verified_for_account === false ||
       (v.support === 'SUPPORTED' &&
