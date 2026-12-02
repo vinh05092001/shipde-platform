@@ -1503,6 +1503,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
+    /** @description FEAT-CAR-04 A1. Authenticates a connected GHN account with its stored credential and records the outcome and the capabilities the probe exercised. Success moves TESTING to ACTIVE; a rejected credential or unreachable declared shop moves TESTING to INVALID; timeouts, provider outages and rate limits keep the state. The same Idempotency-Key replays the recorded result; reuse for another account or command returns 409 IDEMPOTENCY_CONFLICT. A new test of the same account within 30 seconds returns 429 CARRIER_TEST_RATE_LIMITED with Retry-After. Foreign, missing and out-of-scope accounts return the same 404. An environment without a configured provider endpoint returns 503 CARRIER_VERIFICATION_UNAVAILABLE and records nothing. */
     post: operations['testCarrierAccount'];
     delete?: never;
     options?: never;
@@ -3020,6 +3021,39 @@ export interface components {
         results: components['schemas']['LiveQuoteResult'][];
         /** @description True when more than 25 accounts were eligible and only the first 25 were asked. */
         truncated: boolean;
+      };
+      meta: components['schemas']['Meta'];
+    };
+    CarrierConnectionTestResponse: {
+      data: {
+        /** Format: uuid */
+        command_id: string;
+        /** Format: uuid */
+        resource_id: string;
+        /**
+         * @description PENDING only when replaying a test whose outcome was not recorded.
+         * @enum {string}
+         */
+        status: 'PENDING' | 'SUCCEEDED' | 'FAILED';
+        result: {
+          /** @description Account state after the test (TESTING, ACTIVE or INVALID in A1). */
+          account_status: string;
+          /** Format: date-time */
+          checked_at: string | null;
+          latency_ms: number | null;
+          /** @enum {string|null} */
+          error_code:
+            | 'CARRIER_AUTH_REQUIRED'
+            | 'CARRIER_SHOP_NOT_GRANTED'
+            | 'CARRIER_SHOP_UNVERIFIED'
+            | 'CARRIER_RATE_LIMITED'
+            | 'CARRIER_TIMEOUT'
+            | 'CARRIER_UNAVAILABLE'
+            | 'CARRIER_RESPONSE_INVALID'
+            | null;
+          /** @description Only what the probe exercised; no shipping capability is inferred. */
+          capabilities: ('AUTHENTICATE' | 'SHOP_ACCESS')[];
+        } | null;
       };
       meta: components['schemas']['Meta'];
     };
@@ -6724,7 +6758,22 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      202: components['responses']['CommandAccepted'];
+      /** @description Connection test recorded (or replayed) */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CarrierConnectionTestResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      429: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   getCarrierAccountFallback: {
