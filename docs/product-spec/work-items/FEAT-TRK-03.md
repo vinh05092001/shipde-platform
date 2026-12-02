@@ -91,7 +91,7 @@ Publishing or importing mapping versions and seeding the CAR-01 crosswalk (A2), 
 
 | Slice | Deliverable and completion evidence |
 |---|---|
-| A1 — Versioned mapping store and resolve API (this PR) | Two platform tables with DB-enforced non-overlap and taxonomy, a pure mapper, one guarded read-only endpoint, OpenAPI and generated types. About 380 hand-written production TypeScript lines plus a 50-line migration, 30 schema lines and about 90 OpenAPI lines; every file under 300. AC-01 to AC-08. |
+| A1 — Versioned mapping store and resolve API (this PR) | Two platform tables with DB-enforced non-overlap and taxonomy, a pure mapper, one guarded read-only endpoint, OpenAPI and generated types. About 470 hand-written production TypeScript lines plus a 50-line migration, 30 schema lines, 90 OpenAPI lines and 118 generated; every file under 300. AC-01 to AC-08. |
 | A2 — Publish a version | Platform-admin command with evidence and audit; publishes the CAR-01 golden GHN/GHTK crosswalk as the first versions. AC-09. |
 | A3 — Unmapped status work queue | BR-TRK-03 queue fed by ingestion (with FEAT-TRK-01). AC-10. |
 | A4 — Canonical history under new versions | Explicit, audited re-derivation of canonical history (with FEAT-TRK-04). AC-11. |
