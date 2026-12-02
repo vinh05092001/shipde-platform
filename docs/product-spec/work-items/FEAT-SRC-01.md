@@ -13,10 +13,10 @@
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. An order holds recipient PII and COD money, and is the input to every quote and shipment. |
-| Allowed paths | `apps/api/src/orders/**`, `apps/api/src/app.module.ts`, `apps/api/package.json`, `apps/api/src/rbac/rbac.constants.ts` (D5 permission), `apps/api/src/cors.ts` and `apps/api/src/cors.supertest.spec.ts` (Idempotency-Key header), `apps/web/src/components/shell/navigation.ts` (D5 nav visibility), `apps/web/src/components/forms/InviteUserModal.tsx` and `apps/web/src/components/UserManagementTab.tsx` (D10 role label), `prisma/schema.prisma`, `prisma/migrations/20261202170000_feat_src_01_manual_order/**`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and its TRACEABILITY row. |
+| Allowed paths | `apps/api/src/orders/**`, `apps/api/src/app.module.ts`, `apps/api/package.json`, `apps/api/src/rbac/rbac.constants.ts` (D5 permission), `apps/api/src/cors.ts` and `apps/api/src/cors.supertest.spec.ts` (Idempotency-Key header), `apps/web/src/components/shell/navigation.ts` (D5 nav visibility), `apps/web/src/components/forms/InviteUserModal.tsx` and `apps/web/src/components/UserManagementTab.tsx` (D10 role label), `prisma/schema.prisma`, `prisma/migrations/20261202170000_feat_src_01_manual_order/**`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and its TRACEABILITY row. Slice B adds `apps/web/src/features/orders/source-order/**`, `apps/web/src/app/orders/**`, `apps/web/e2e/source-order.interactions.spec.ts`, `apps/web/e2e/source-order-fixtures.ts` and `apps/web/playwright.interactions.config.ts` (test match only). |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-src-01-a1` |
-| Pull Request | Pending. Proposed title `[FEAT-SRC-01] Shop users create and read a manual source order (Slice A1)`. |
+| Branch | `feat/feat-src-01-b` |
+| Pull Request | Slice A1 #715 (merged, branch `feat/feat-src-01-a1`). Slice B pending, proposed title `[FEAT-SRC-01] Order operators type a manual order into SCR-ORD-02 and open it (Slice B)`. |
 
 ## Business outcome
 
@@ -53,10 +53,18 @@ Decided by Claude under the Operator's standing authorization (2026-12-01); the 
 8. **D8 — Error envelope.** `OrderErrorFilter` catches everything, and an app-wide `OrderBodyErrorFilter` (APP_FILTER) gives `/api/v1/orders` the same envelope for malformed JSON, which the body parser rejects before routing (400 `VALIDATION_ERROR`, field `body`), an oversized body (413 `PAYLOAD_TOO_LARGE`) and an unsupported charset or encoding (415 `UNSUPPORTED_MEDIA_TYPE`); the path match is case-insensitive like Express routing; other paths keep Nest's default handling: HTTP errors go through the shared `SupportExceptionFilter` (guard errors keep `meta.correlation_id`), and any other failure becomes 500 `INTERNAL_ERROR` with `meta.correlation_id` and no internal detail. The API CORS policy now allows the `Idempotency-Key` request header, so the browser can send it.
 9. **D9 — Test database.** The supertest requires an injected `DATABASE_URL` and has no fallback, so it never writes into a shared development database.
 10. **D10 — OPS_CSKH keeps create.** `OPS_CSKH` is the only seeded operations role and already held `order:view_create` before A1; it maps to the matrix's Ops manager row (A), not the CS row (V). Making it view-only would take order creation from every shop's operations staff. The invite label and the Edit User role selector now read "Vận Hành / CSKH (Tạo đơn, ...)" so the inviter sees it grants order creation; a view-only CS user is a shop custom role holding `order:view`.
+11. **D11 — Slice B is wired to A1 only.** A2 (list) and A3 (edit, multi-parcel) are not merged, so B ships the create form and the order page for one parcel. List, edit and multi-parcel screens follow their API slices.
+12. **D12 — Primary action is "Lưu đơn".** SCR-ORD-02 names "Save and find shipping options", but quotes (FEAT-QTE) do not exist yet. A button that promised options would be a fake primary action, so B saves and opens the order; the quote hand-off joins with FEAT-QTE.
+13. **D13 — One key per distinct body.** The form generates a 32-hex Idempotency-Key from `crypto.getRandomValues` (works outside a secure context) and reuses it while the body is unchanged. A retry after a 5xx or no response therefore replays the same order (BR-IDEM-01); any edit, or 409 `IDEMPOTENCY_CONFLICT`, gets a fresh key. The button is disabled while a save is in flight.
+14. **D14 — Server field paths are the form's keys.** Values are kept by API path (`recipient.phone`, `parcels[0].weight_gram`), so `error.fields[]` from a 400 marks the same input; paths the form does not render are listed in the summary. `DUPLICATE_ORDER_CODE` marks the code, `SCOPE_FORBIDDEN` marks the warehouse. The client checks only blanks and whole numbers (thousand separators accepted); every other rule stays with the API. No failure clears a value.
+15. **D15 — Routes and navigation.** `/orders/new` loads active warehouses (`GET /warehouses?status=active&limit=100`, scope decided by the API) and the form; a saved order opens in place and the address moves to `/orders/{id}` with `history.replaceState`, so a reload reads it back through `GET /orders/{id}`. Navigation shows "Tạo đơn thủ công" to holders of `order:view_create`. Branch selection is not offered in B: the order is stored without a branch, which A1 accepts. The legacy mock `CreateOrderModal` and `/api/orders` route are untouched.
+16. **D16 — Stubbed browser suite.** `apps/web/e2e/source-order.interactions.spec.ts` bundles the real components with esbuild and stubs the API through `page.route`, as the carrier catalog suite does; `playwright.interactions.config.ts` now matches both suites. It fails on page or console errors, foreign or failed requests and undeclared HTTP errors. The live-API journey of AC-11 needs a running API and database and stays with the controller gate.
 
 ## Author boundary and scope
 
 In scope (A1): `POST /api/v1/orders` and `GET /api/v1/orders/{id}`, the migration, OpenAPI and generated contracts, unit and HTTP + PostgreSQL tests. Out of scope: list/search page, edit, cancel, multi-parcel, insurance, restricted-goods acknowledgment, canonical address, quotes, web form, import (FEAT-SRC-02).
+
+In scope (B): SCR-ORD-02 create form at `/orders/new` (source code, sender warehouse, recipient, address as typed, item lines, one parcel, COD, fee payer, note), the read-only order page `/orders/{id}`, their loading, empty, error, forbidden, validation and recovery states, and the navigation entry. Out of scope (B): branch picker, list, edit, multi-parcel, insurance, restricted goods, quotes.
 
 ## Business rules and edge cases
 
@@ -80,6 +88,7 @@ In scope (A1): `POST /api/v1/orders` and `GET /api/v1/orders/{id}`, the migratio
 - `apps/api/src/orders/order-view.ts:13` — contract-typed projection and PII masking.
 - `prisma/schema.prisma:739` — `OrderItem`; `prisma/schema.prisma:725` — create key on `Order`.
 - `docs/product-spec/contracts/openapi.yaml:2251` — `createOrder`, `getOrder` and `SourceOrderInput`.
+- B: `apps/web/src/features/orders/source-order/SourceOrderForm.tsx` — submit, key reuse (D13) and server error mapping (D14); `form-model.ts` — path-keyed values and body builder; `api.ts` — envelope decoding; `SourceOrderDetail.tsx` — order page and loader; `NewSourceOrder.tsx` — warehouse states and open-after-save; `apps/web/src/components/shell/navigation.ts` — nav entry.
 
 ## Acceptance matrix
 
@@ -95,8 +104,8 @@ In scope (A1): `POST /api/v1/orders` and `GET /api/v1/orders/{id}`, the migratio
 | AC-SRC-01-08 | A2. A scoped user lists orders with paging and filters. | The page contains only the shop's orders inside the user's scope, newest first, with a bounded page size. | integration, HTTP + PostgreSQL |
 | AC-SRC-01-09 | A3. An order is edited with a stale version, then with the current one. | The stale edit returns 409; the current edit saves and audits a masked before/after. | integration, HTTP + PostgreSQL |
 | AC-SRC-01-10 | A3. An order is created with several parcels. | Each parcel is stored with its sequence, weight and declared value and read back in order. | integration, HTTP + PostgreSQL |
-| AC-SRC-01-11 | B. An operator fills SCR-ORD-02 and saves. | The connected form creates the order through the API and opens it, sending one key per submit. | e2e, browser + live API |
-| AC-SRC-01-12 | B. The API rejects some fields. | The form marks those fields and keeps every entered value. | integration, component |
+| AC-SRC-01-11 | B. An operator fills SCR-ORD-02 and saves; a retry follows an unknown outcome. | The connected form creates the order through the API and opens it. An unchanged retry resends the same key; a changed body sends a new one. | e2e, browser + stubbed API; live API in controller gate |
+| AC-SRC-01-12 | B. The API rejects some fields, the code, the warehouse scope or the session. | The form marks those fields, says what to do and keeps every entered value. | e2e, browser + stubbed API |
 
 ## Slice plan and task breakdown
 
@@ -105,13 +114,16 @@ In scope (A1): `POST /api/v1/orders` and `GET /api/v1/orders/{id}`, the migratio
 | A1 (this branch) | Create and read one manual order. AC-01 to AC-07. |
 | A2 | Paged, scoped order list with code/recipient/date filters. AC-08. |
 | A3 | Edit before shipment with version check; `parcels` table and multi-parcel. AC-09, AC-10. |
-| B | SCR-ORD-02 web form wired to A1–A3. AC-11, AC-12. |
+| B (`feat/feat-src-01-b`) | SCR-ORD-02 web form and order page wired to A1. AC-11, AC-12. Screens for A2 and A3 follow those slices. |
 | Later | Canonical address from FEAT-ADR-01 (BR-ADR-01); restricted goods and duplicate checks with FEAT-SRC-03. |
 
 - [x] T01 Plan, decisions D1–D9, register and traceability rows.
 - [x] T02 A1 tests per AC; causal RED on the unit tests.
 - [x] T03 A1 implementation, migration and contracts.
 - [ ] T04 Isolated PostgreSQL run of the supertests (controller gate), cross-family review.
+- [x] T05 B form, order page, navigation and decisions D11–D16.
+- [x] T06 B interaction suite; causal RED on key reuse and value retention.
+- [ ] T07 B live-API journey and cross-family review (controller).
 
 ## Constitution check
 
@@ -125,11 +137,13 @@ In scope (A1): `POST /api/v1/orders` and `GET /api/v1/orders/{id}`, the migratio
 ```sh
 pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/orders/orders.unit.spec.ts
 pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test --test-concurrency=1 src/orders/orders.supertest.spec.ts
+pnpm --filter @shipde/web test:interactions
 ```
 
 | AC | Test | Observed |
 |---|---|---|
 | AC-SRC-01-03, 05, 06 | `apps/api/src/orders/orders.unit.spec.ts` | RED (Claude, 2026-12-02): with the partial-dimension check removed, masking bypassed and the no-dimension scope rule dropped, 0 pass / 3 fail. GREEN: 3 pass / 0 fail. |
+| AC-SRC-01-11, 12 | `apps/web/e2e/source-order.interactions.spec.ts` | RED (Claude, 2026-12-02): with a new key on every submit and values reset after a failure, 4 pass / 3 fail. GREEN: 7 pass / 0 fail / 0 skipped; with the carrier suite 24 / 0 / 0. |
 | AC-SRC-01-01, 02, 04, 05, 07 | `apps/api/src/orders/orders.supertest.spec.ts` | Written, not run by the author (no local database by rule). Run in the isolated gate with `tsx --tsconfig tsconfig.json --test --test-concurrency=1 src/orders/orders.supertest.spec.ts` and an injected `DATABASE_URL`. |
 
 ## Verification commands
@@ -140,7 +154,9 @@ pnpm.cmd contract:generate
 pnpm.cmd contract:check
 pnpm.cmd format:check
 pnpm.cmd lint
+pnpm.cmd lint:style-money
 pnpm.cmd typecheck
+pnpm.cmd --filter @shipde/web test:interactions
 python docs/product-spec/scripts/validate_docs.py
 node tools/ai-brain/validate-work-item.js --wi FEAT-SRC-01 --file docs/product-spec/work-items/FEAT-SRC-01.md --register docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv --strict
 BASE_SHA=$(git merge-base HEAD origin/main) pnpm.cmd test:specs
@@ -150,4 +166,4 @@ git diff --check origin/main...HEAD
 
 ## Residual limitations
 
-Only one parcel per order and no list, edit or web form until A2, A3 and B. Address quality depends on what the user typed until canonical matching lands. `order_items` is merchant-scoped in every query but not yet under the orders RLS policy.
+Only one parcel per order and no list or edit until A2 and A3. The B form offers no branch, insurance or restricted-goods input and no quote hand-off (D11, D12, D15); the warehouse picker reads at most 100 active warehouses. Address quality depends on what the user typed until canonical matching lands. `order_items` is merchant-scoped in every query but not yet under the orders RLS policy.
