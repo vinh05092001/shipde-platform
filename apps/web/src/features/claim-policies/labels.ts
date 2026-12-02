@@ -43,7 +43,12 @@ const TIMESTAMP = new Intl.DateTimeFormat('vi-VN', {
   timeZone: 'Asia/Ho_Chi_Minh',
 });
 
+/**
+ * RFC 3339 allows lowercase `t`/`z` and any fraction length; `Date` only promises the
+ * ISO subset, so normalise to upper case and milliseconds before parsing.
+ */
 export function formatTimestamp(value: string): string {
-  const date = new Date(value);
+  const iso = value.toUpperCase().replace(/(\.\d{1,3})\d*/, '$1');
+  const date = new Date(iso);
   return Number.isNaN(date.getTime()) ? value : TIMESTAMP.format(date);
 }
