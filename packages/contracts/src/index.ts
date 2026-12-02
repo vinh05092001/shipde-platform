@@ -381,6 +381,7 @@ export interface QueueSmokePayload {
 
 // --- Session Management Contracts (FEAT-AUTH-06) ---
 import { components } from './openapi';
+import type { operations } from './openapi';
 
 export const SessionStatus = {
   ACTIVE: 'ACTIVE',
@@ -576,6 +577,8 @@ export type CreateWarehouseInput = components['schemas']['CreateWarehouseInput']
 export type UpdateWarehouseInput = components['schemas']['UpdateWarehouseInput'];
 export type WarehouseResponse = components['schemas']['WarehouseResponse'];
 export type ListWarehousesResponse = components['schemas']['ListWarehousesResponse'];
+/** FEAT-COM-02 A1 shared-list parameters of GET /warehouses. */
+export type ListWarehousesQuery = NonNullable<operations['listWarehouses']['parameters']['query']>;
 
 export const WAREHOUSE_CODE_REGEX = /^[A-Za-z0-9_-]{2,64}$/;
 export const WAREHOUSE_PHONE_REGEX = /^(0|\+84)[35789][0-9]{8}$/;
@@ -789,6 +792,70 @@ export type ActivateUserRequest = components['schemas']['ActivateUserRequest'];
 export type ActivateUserResponse = components['schemas']['ActivateUserResponse'];
 export type DeactivateUserRequest = components['schemas']['DeactivateUserRequest'];
 export type DeactivateUserResponse = components['schemas']['DeactivateUserResponse'];
+// --- Import Framework Contracts (FEAT-COM-04) ---
+export const ImportTemplateType = {
+  BRANCHES: 'branches',
+} as const;
+export type ImportTemplateType = (typeof ImportTemplateType)[keyof typeof ImportTemplateType];
+
+export const ImportStatus = {
+  UPLOADED: 'UPLOADED',
+  VALIDATING: 'VALIDATING',
+  STAGED: 'STAGED',
+  BLOCKED: 'BLOCKED',
+  PROMOTED: 'PROMOTED',
+  SUPERSEDED: 'SUPERSEDED',
+  FAILED: 'FAILED',
+} as const;
+export type ImportStatus = (typeof ImportStatus)[keyof typeof ImportStatus];
+
+export const ImportRowStatus = {
+  VALID: 'VALID',
+  ERROR: 'ERROR',
+  WARNING: 'WARNING',
+} as const;
+export type ImportRowStatus = (typeof ImportRowStatus)[keyof typeof ImportRowStatus];
+
+export const ImportIssueSeverity = {
+  BLOCKING: 'BLOCKING',
+  WARNING: 'WARNING',
+} as const;
+export type ImportIssueSeverity = (typeof ImportIssueSeverity)[keyof typeof ImportIssueSeverity];
+
+export const ImportAuditEvent = {
+  IMPORT_UPLOADED: 'IMPORT_UPLOADED',
+  IMPORT_VALIDATED: 'IMPORT_VALIDATED',
+  IMPORT_PROCESSING_FAILED: 'IMPORT_PROCESSING_FAILED',
+} as const;
+export type ImportAuditEvent = (typeof ImportAuditEvent)[keyof typeof ImportAuditEvent];
+
+export const ImportErrorCode = {
+  IMPORT_NOT_FOUND: 'IMPORT_NOT_FOUND',
+  IDEMPOTENCY_CONFLICT: 'IDEMPOTENCY_CONFLICT',
+  FILE_TOO_LARGE: 'FILE_TOO_LARGE',
+  INVALID_FILE_TYPE: 'INVALID_FILE_TYPE',
+  MALWARE_DETECTED: 'MALWARE_DETECTED',
+  MALWARE_SCANNER_UNAVAILABLE: 'MALWARE_SCANNER_UNAVAILABLE',
+  EMPTY_FILE: 'EMPTY_FILE',
+  FILE_PARSE_ERROR: 'FILE_PARSE_ERROR',
+  STORAGE_ERROR: 'STORAGE_ERROR',
+  MULTIPLE_DEFAULTS: 'MULTIPLE_DEFAULTS',
+  FORBIDDEN: 'FORBIDDEN',
+  VALIDATION_ERROR: 'VALIDATION_ERROR',
+} as const;
+export type ImportErrorCode = (typeof ImportErrorCode)[keyof typeof ImportErrorCode];
+
+export type {
+  UploadImportInput,
+  ImportControlTotals,
+  ImportColumnMapping,
+  ImportRowIssue,
+  ImportSummary,
+  ImportRow,
+  ImportDetailResponse,
+  ListImportsResponse,
+  ListImportRowsResponse,
+} from './imports';
 // --- Export Contracts (FEAT-COM-05) ---
 /**
  * @shipde/contracts - Exports (FEAT-COM-05)
@@ -1078,6 +1145,9 @@ export type CreateBranchInput = components['schemas']['CreateBranchInput'];
 export type UpdateBranchInput = components['schemas']['UpdateBranchInput'];
 export type BranchResponse = components['schemas']['BranchResponse'];
 export type ListBranchesResponse = components['schemas']['ListBranchesResponse'];
+export type BranchActivityItem = components['schemas']['BranchActivityItem'];
+export type BranchActivityState = components['schemas']['BranchActivityState'];
+export type BranchActivityResponse = components['schemas']['BranchActivityResponse'];
 export type DeleteBranchResponse = components['schemas']['DeleteBranchResponse'];
 export type AddressNormalizeInput = components['schemas']['AddressNormalizeInput'];
 export type AddressNormalizeResult = components['schemas']['AddressNormalizeResult'];
