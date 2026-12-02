@@ -2734,6 +2734,8 @@ paths:
           $ref: '#/components/responses/Error'
         '500':
           $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /orders/ingestions:
     post:
       tags: [Orders]
@@ -2797,6 +2799,8 @@ paths:
         '404':
           $ref: '#/components/responses/Error'
         '500':
+          $ref: '#/components/responses/Error'
+        '503':
           $ref: '#/components/responses/Error'
   /orders/{id}/shipping-options:
     post:

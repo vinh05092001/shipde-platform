@@ -6772,6 +6772,7 @@ export interface operations {
       413: components['responses']['Error'];
       415: components['responses']['Error'];
       500: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   ingestOrders: {
@@ -6830,6 +6831,7 @@ export interface operations {
       403: components['responses']['Error'];
       404: components['responses']['Error'];
       500: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   getShippingOptions: {
