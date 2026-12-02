@@ -41,18 +41,18 @@ test('AC-ADR-01-11: dataset import against PostgreSQL', async (t) => {
     .split(/;\s*$/m)
     .map((statement) => statement.replace(/^\s*--.*$/gm, '').trim())
     .filter(Boolean);
-  await admin.$executeRawUnsafe(`CREATE SCHEMA "${schema}"`);
+  await admin.$executeRaw(Prisma.raw(`CREATE SCHEMA "${schema}"`));
   const isolated = new URL(url);
   isolated.searchParams.set('schema', schema);
   const prisma = new PrismaClient({ datasources: { db: { url: isolated.toString() } } });
   t.after(async () => {
     await prisma.$disconnect();
-    await admin.$executeRawUnsafe(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+    await admin.$executeRaw(Prisma.raw(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`));
     await admin.$disconnect();
   });
   await admin.$transaction(async (tx) => {
-    await tx.$executeRawUnsafe(`SET LOCAL search_path TO "${schema}"`);
-    for (const statement of migration) await tx.$executeRawUnsafe(statement);
+    await tx.$executeRaw(Prisma.raw(`SET LOCAL search_path TO "${schema}"`));
+    for (const statement of migration) await tx.$executeRaw(Prisma.raw(statement));
   });
   const provenance = (expectedSha256: string, tag: string) => ({
     source: 'thanglequoc/vietnamese-provinces-database@fixture',
