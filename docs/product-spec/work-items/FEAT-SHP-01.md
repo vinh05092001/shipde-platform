@@ -72,7 +72,7 @@ New `createShipmentDraft`, `getShipmentDraft` and `updateShipmentDraft`. Migrati
 
 - `apps/api/src/shipment-drafts/shipment-drafts.controller.ts:35` — routes, SessionGuard + PermissionsGuard, `shipment:create_update`; `:53` create, `:66` read, `:73` update.
 - `apps/api/src/shipment-drafts/shipment-draft-input.ts:100` — closed create input; `:112` update input; `:124` merge with the order and required fields.
-- `apps/api/src/shipment-drafts/shipment-drafts.service.ts:51` — keyed create, replay and one P2002 retry; `:136` read; `:150` versioned update with the conditional claim at `:167`.
+- `apps/api/src/shipment-drafts/shipment-drafts.service.ts:62` — keyed create, replay and one P2002 retry; `:151` read; `:165` versioned update with the conditional claim at `:182`.
 - `apps/api/src/shipment-drafts/shipment-draft-access.ts:36` — locked permission and scopes; `:51` read/write access from the order origin.
 - `apps/api/src/shipment-drafts/shipment-draft-body-parser.ts:45` and `apps/api/src/shipment-drafts/shipment-draft-error.filter.ts:25` — envelope for every failure.
 - `prisma/schema.prisma:895` — `ShipmentDraft` and `ShipmentDraftVersion`; `prisma/migrations/20261202180000_feat_shp_01_shipment_drafts/migration.sql:58` open-draft index, `:74` immutability trigger.

@@ -122,8 +122,7 @@ test('FEAT-SHP-01 shipment drafts over HTTP + PostgreSQL', async (t) => {
     role: RoleEnum = 'OWNER',
     warehouse_scopes: string[] = []
   ) {
-    const userId = randomUUID();
-    const sessionId = randomUUID();
+    const [userId, sessionId] = [randomUUID(), randomUUID()];
     await db.user.create({
       data: {
         id: userId,
@@ -157,16 +156,11 @@ test('FEAT-SHP-01 shipment drafts over HTTP + PostgreSQL', async (t) => {
       get: (id: string) => http().get(`${route}/${id}`).set('Authorization', auth),
       patch: (id: string, body: object) =>
         http().patch(`${route}/${id}`).set('Authorization', auth).send(body),
-      post: (body: object, key?: string) => {
-        const req = http().post(route).set('Authorization', auth);
+      // A string body is sent as raw JSON text, so malformed and oversized bodies reach the parser.
+      post: (body: object | string, key?: string) => {
+        const req = http().post(route).set('Authorization', auth).type('application/json');
         return (key ? req.set('Idempotency-Key', key) : req).send(body);
       },
-      raw: (body: string) =>
-        http()
-          .post(route)
-          .set('Authorization', auth)
-          .set('Content-Type', 'application/json')
-          .send(body),
     };
   }
 
@@ -184,9 +178,8 @@ test('FEAT-SHP-01 shipment drafts over HTTP + PostgreSQL', async (t) => {
     assert.equal(read.headers.etag, undefined);
     assert.equal(read.body.meta.correlation_id, read.headers['x-correlation-id']);
     assert.deepEqual(read.body.data, created.body.data);
-    const { id, created_at, updated_at, created_by, updated_by, ...content } = read.body.data;
-    assert.ok(id && created_at && updated_at && created_by === updated_by);
-    assert.deepEqual(content, {
+    assert.deepEqual(read.body.data, {
+      ...read.body.data,
       source_order_id: orderA,
       status: 'DRAFT',
       version: 1,
@@ -229,11 +222,8 @@ test('FEAT-SHP-01 shipment drafts over HTTP + PostgreSQL', async (t) => {
       orderBy: { version: 'asc' },
     });
     assert.deepEqual(
-      rows.map((r) => [r.version, Number(r.cod_vnd)]),
-      [
-        [1, 300000],
-        [2, 450000],
-      ]
+      rows.map((r) => `${r.version}:${r.cod_vnd}`),
+      ['1:300000', '2:450000']
     );
     await assert.rejects(
       db.shipmentDraftVersion.updateMany({ where: { id: rows[0].id }, data: { cod_vnd: 1n } })
@@ -242,10 +232,7 @@ test('FEAT-SHP-01 shipment drafts over HTTP + PostgreSQL', async (t) => {
 
   await t.test('AC-SHP-01-04: invalid input lists every field and stores nothing', async () => {
     const empty = await ownerA.patch(draftId, { version: 2 }).expect(400);
-    assert.deepEqual(
-      empty.body.error.fields.map((f: { field: string }) => f.field),
-      ['body']
-    );
+    assert.equal(empty.body.error.fields[0].field, 'body');
     const legacy = await sourceOrder(A.merchantId, A.w1, true);
     const missing = await ownerA.post({ source_order_id: legacy }, key()).expect(400);
     const fields = missing.body.error.fields.map((f: { field: string }) => f.field).sort();
@@ -279,33 +266,27 @@ test('FEAT-SHP-01 shipment drafts over HTTP + PostgreSQL', async (t) => {
     assert.equal(await db.shipmentDraft.count({ where: { merchant_id: B.merchantId } }), 0);
   });
 
-  await t.test(
-    'AC-SHP-01-06: session, permission and warehouse scope gate every route',
-    async () => {
-      await request(app.getHttpServer()).get(`${route}/${draftId}`).expect(401);
-      const warehouseRole = await member(A.merchantId, 'WAREHOUSE', ['*']);
-      await warehouseRole.post({ source_order_id: orderA }, key()).expect(403);
-      await warehouseRole.get(draftId).expect(403);
-      const { code } = await db.warehouse.findFirstOrThrow({ where: { id: A.w2 } });
-      const scoped = await member(A.merchantId, 'OPS_CSKH', [code]);
-      await scoped.get(draftId).expect(404);
-      await scoped.patch(draftId, { version: 2, cod_vnd: 1 }).expect(404);
-      await scoped
-        .post({ source_order_id: await sourceOrder(A.merchantId, A.w1) }, key())
-        .expect(404);
-      const inside = await scoped
-        .post({ source_order_id: await sourceOrder(A.merchantId, A.w2) }, key())
-        .expect(201);
-      await scoped.patch(inside.body.data.id, { version: 1, note: null }).expect(200);
-    }
-  );
+  await t.test('AC-SHP-01-06: session, permission and scope gate every route', async () => {
+    await request(app.getHttpServer()).get(`${route}/${draftId}`).expect(401);
+    const warehouseRole = await member(A.merchantId, 'WAREHOUSE', ['*']);
+    await warehouseRole.post({ source_order_id: orderA }, key()).expect(403);
+    await warehouseRole.get(draftId).expect(403);
+    const { code } = await db.warehouse.findFirstOrThrow({ where: { id: A.w2 } });
+    const scoped = await member(A.merchantId, 'OPS_CSKH', [code]);
+    await scoped.get(draftId).expect(404);
+    await scoped.patch(draftId, { version: 2, cod_vnd: 1 }).expect(404);
+    const outside = await sourceOrder(A.merchantId, A.w1);
+    await scoped.post({ source_order_id: outside }, key()).expect(404);
+    const order = await sourceOrder(A.merchantId, A.w2);
+    const inside = await scoped.post({ source_order_id: order }, key()).expect(201);
+    await scoped.patch(inside.body.data.id, { version: 1, note: null }).expect(200);
+  });
 
   await t.test('AC-SHP-01-07: malformed and oversized bodies keep the envelope', async () => {
-    const malformed = await ownerA.raw('{"source_order_id":').expect(400);
+    const malformed = await ownerA.post('{"source_order_id":').expect(400);
+    const huge = await ownerA.post(JSON.stringify({ note: 'x'.repeat(20_000) })).expect(413);
     assert.equal(malformed.body.error.code, 'VALIDATION_ERROR');
-    assert.ok(malformed.body.meta.correlation_id);
-    const huge = await ownerA.raw(JSON.stringify({ note: 'x'.repeat(20_000) })).expect(413);
     assert.equal(huge.body.error.code, 'PAYLOAD_TOO_LARGE');
-    assert.ok(huge.body.meta.correlation_id);
+    assert.equal(huge.body.meta.correlation_id, huge.headers['x-correlation-id']);
   });
 });

@@ -29,6 +29,17 @@ import {
 type Tx = Prisma.TransactionClient;
 type Keyed = { merchant_id: string; create_idempotency_key: string; create_request_hash: string };
 type CreateInput = ReturnType<typeof createDraftInput>;
+const ORDER_FIELDS = {
+  id: true,
+  branch_id: true,
+  warehouse_id: true,
+  declared_weight_g: true,
+  dimensions: true,
+  item_value: true,
+  cod_amount: true,
+  fee_payer: true,
+  note: true,
+} as const;
 
 function conflict(code: string, message: string, next_action: string, extra?: object): never {
   throw new CanonicalApiException(409, code, message, false, next_action, undefined, undefined, {
@@ -96,7 +107,11 @@ export class ShipmentDraftsService {
     const { merchant_id } = keyed;
     return inScopeSnapshot(this.db, async (tx: Tx) => {
       const scopes = await authorize(this.rbac, tx, actor);
-      const order = await tx.order.findFirst({ where: { id: input.source_order_id, merchant_id } });
+      // Recipient columns are never read: a draft holds no PII (D6).
+      const order = await tx.order.findFirst({
+        where: { id: input.source_order_id, merchant_id },
+        select: ORDER_FIELDS,
+      });
       const access = order ? await orderAccess(tx, merchant_id, scopes, order) : 'none';
       if (!order || access === 'none') notFound();
       if (access !== 'write') scopeForbidden();
