@@ -5,7 +5,8 @@ import { defineConfig, devices } from '@playwright/test';
 // (playwright.config.ts) keeps its server.
 export default defineConfig({
   testDir: './e2e',
-  testMatch: /(carrier-catalog|address-confirmation|warehouse-export)\.interactions\.spec\.ts$/,
+  testMatch:
+    /(carrier-catalog|address-confirmation|warehouse-export|warehouse-export-forbidden)\.interactions\.spec\.ts$/,
   reporter: [['list']],
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
 });

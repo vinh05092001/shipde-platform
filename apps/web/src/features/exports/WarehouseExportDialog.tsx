@@ -30,8 +30,10 @@ type Phase =
 /**
  * FEAT-COM-05 Slice B1: export the caller's scoped warehouses as CSV. A submitted command is
  * frozen with its Idempotency-Key, so "Thử lại" replays exactly what was sent; only the newest
- * answer is shown, and a 403 locks the dialog even when it answers an older request. The shared
- * Sheet (native modal dialog) traps focus and returns it to the launcher on close.
+ * answer is shown. A 403 locks the dialog as soon as its status line arrives, through the api's
+ * `onForbidden`, so neither a newer request nor an abort can discard it. Loading, a status check
+ * and a download each lock the form. The shared Sheet (native modal dialog) traps focus and
+ * returns it to the launcher on close.
  */
 export function WarehouseExportDialog({ onClose }: { onClose: () => void }) {
   const domId = useId();
@@ -44,16 +46,19 @@ export function WarehouseExportDialog({ onClose }: { onClose: () => void }) {
   const command = useRef<ExportCommand | null>(null);
   const sequence = useRef(0);
   const controller = useRef<AbortController | null>(null);
-  const loading = phase.kind === 'loading';
-  const locked = loading || forbidden || downloading;
+  // A 403 that arrives before its body ends the loading state at once.
+  const loading = phase.kind === 'loading' && !forbidden;
+  const locked = loading || forbidden || downloading || refreshing;
 
   // Closing (unmount) drops every in-flight answer; a parent re-render must not.
   useEffect(() => () => controller.current?.abort(), []);
 
+  // Every request reports a 403 itself, before its body and whether or not it is still current.
+  const lock = () => setForbidden(true);
   const begin = () => {
     controller.current?.abort();
     controller.current = new AbortController();
-    return controller.current;
+    return { signal: controller.current.signal, onForbidden: lock };
   };
 
   // A pending job keeps its command, so "Xuất CSV" with the same filters replays the same key.
@@ -63,9 +68,8 @@ export function WarehouseExportDialog({ onClose }: { onClose: () => void }) {
   };
 
   const fail = (error: unknown, stale: boolean, sent?: ExportCommand) => {
-    if (!isExportRequestError(error)) return;
-    if (error.status === 403) setForbidden(true);
-    if (stale) return;
+    // A 403 already locked the dialog through onForbidden; only the newest answer is shown.
+    if (!isExportRequestError(error) || stale) return;
     const problem = requestProblem(error);
     if (!problem.retry) command.current = null;
     const retry = problem.retry ? sent : undefined;
@@ -78,7 +82,7 @@ export function WarehouseExportDialog({ onClose }: { onClose: () => void }) {
     setPhase({ kind: 'loading' });
     setCheckFailed(false);
     try {
-      const job = await createExport(sent, current.signal);
+      const job = await createExport(sent, current);
       if (id === sequence.current) show(job);
     } catch (error) {
       if (current.signal.aborted) return;
@@ -96,18 +100,17 @@ export function WarehouseExportDialog({ onClose }: { onClose: () => void }) {
 
   // A failed status check keeps the job and its command; only the check is offered again.
   const refresh = async (jobId: string) => {
-    if (refreshing || forbidden) return;
+    if (locked) return;
     const id = ++sequence.current;
     const current = begin();
     setRefreshing(true);
     setCheckFailed(false);
     try {
-      const job = await getExport(jobId, current.signal);
+      const job = await getExport(jobId, current);
       if (id === sequence.current) show(job);
     } catch (error) {
-      if (current.signal.aborted || !isExportRequestError(error)) return;
-      if (error.status === 403) setForbidden(true);
-      else if (id === sequence.current) setCheckFailed(true);
+      if (current.signal.aborted || !isExportRequestError(error) || error.status === 403) return;
+      if (id === sequence.current) setCheckFailed(true);
     } finally {
       setRefreshing(false);
     }
@@ -203,7 +206,8 @@ export function WarehouseExportDialog({ onClose }: { onClose: () => void }) {
                   <button
                     type="button"
                     className="btn-secondary"
-                    onClick={() => phase.retry && void run(phase.retry)}
+                    disabled={locked}
+                    onClick={() => !locked && phase.retry && void run(phase.retry)}
                   >
                     Thử lại
                   </button>
@@ -215,7 +219,7 @@ export function WarehouseExportDialog({ onClose }: { onClose: () => void }) {
                 key={phase.job.id}
                 job={phase.job}
                 forbidden={forbidden}
-                onForbidden={() => setForbidden(true)}
+                onForbidden={lock}
                 refreshing={refreshing}
                 checkFailed={checkFailed}
                 downloading={downloading}

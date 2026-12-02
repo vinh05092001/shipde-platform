@@ -187,3 +187,38 @@ export async function openHarness(page: Page, role = 'OWNER', open = true): Prom
   await expect(page.getByRole('dialog', { name: 'Xuất danh sách kho (CSV)' })).toBeVisible();
   return h;
 }
+
+/**
+ * Answers the next fetch to `path` in the page with only a status line and headers: the body
+ * starts but never finishes until the request is aborted, like a 403 whose body is still loading.
+ * Returns a probe that counts how often the stalled answer was served.
+ */
+export async function stallNextResponse(page: Page, method: string, path: string, status: number) {
+  await page.evaluate(
+    ({ method, url, status }) => {
+      const real = window.fetch;
+      const w = window as unknown as { stalled: number };
+      w.stalled = 0;
+      window.fetch = (input, init) => {
+        const same = String(input) === url && (init?.method ?? 'GET') === method;
+        if (!same || w.stalled > 0) return real(input, init);
+        w.stalled += 1;
+        let stream: ReadableStreamDefaultController<Uint8Array> | undefined;
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            stream = controller;
+            controller.enqueue(new TextEncoder().encode('{"error":{"code":"FORB'));
+          },
+        });
+        init?.signal?.addEventListener('abort', () =>
+          stream?.error(new DOMException('The operation was aborted.', 'AbortError'))
+        );
+        return Promise.resolve(
+          new Response(body, { status, headers: { 'Content-Type': 'application/json' } })
+        );
+      };
+    },
+    { method, url: `${ORIGIN}${path}`, status }
+  );
+  return () => page.evaluate(() => (window as unknown as { stalled: number }).stalled);
+}

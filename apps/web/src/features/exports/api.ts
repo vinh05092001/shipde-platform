@@ -54,6 +54,15 @@ function authHeaders(extra: Record<string, string> = {}): Record<string, string>
   return headers;
 }
 
+/**
+ * Per-request options. `onForbidden` runs as soon as a 403 status line is known, before any body
+ * is read, so a later abort (close, a newer request) can never discard a known 403 (D-B1-2).
+ */
+export interface RequestOptions {
+  signal?: AbortSignal;
+  onForbidden?: () => void;
+}
+
 async function send(url: string, init: RequestInit, signal?: AbortSignal): Promise<Response> {
   try {
     return await fetch(url, { ...init, cache: 'no-store', signal });
@@ -63,7 +72,9 @@ async function send(url: string, init: RequestInit, signal?: AbortSignal): Promi
   }
 }
 
-async function readJob(res: Response): Promise<ExportJobItem> {
+/** Status first: a 403 is reported before the body, which may still be loading or be aborted. */
+async function readJob(res: Response, options: RequestOptions): Promise<ExportJobItem> {
+  if (res.status === 403) options.onForbidden?.();
   const body: unknown = await res.json().catch(() => null);
   if (!res.ok) throw toRequestError(res.status, body);
   const data = (body as { data?: ExportJobItem } | null)?.data;
@@ -83,7 +94,7 @@ export function newIdempotencyKey(): string {
 
 export async function createExport(
   command: ExportCommand,
-  signal?: AbortSignal
+  options: RequestOptions = {}
 ): Promise<ExportJobItem> {
   const res = await send(
     EXPORTS,
@@ -95,29 +106,35 @@ export async function createExport(
       }),
       body: JSON.stringify(command.body),
     },
-    signal
+    options.signal
   );
-  return readJob(res);
+  return readJob(res, options);
 }
 
-export async function getExport(id: string, signal?: AbortSignal): Promise<ExportJobItem> {
+export async function getExport(id: string, options: RequestOptions = {}): Promise<ExportJobItem> {
   const res = await send(
     `${EXPORTS}/${encodeURIComponent(id)}`,
     { headers: authHeaders() },
-    signal
+    options.signal
   );
-  return readJob(res);
+  return readJob(res, options);
 }
 
-/** Fetches the CSV with the session token; the browser never follows a server-supplied URL. */
-export async function downloadExport(id: string, signal?: AbortSignal): Promise<Blob> {
+/**
+ * Fetches the CSV with the session token; the browser never follows a server-supplied URL. A
+ * download 403 needs its code, since `SCOPE_FORBIDDEN` keeps the dialog usable (D-B1-4); any
+ * other 403, including one whose body is aborted or unreadable, reports forbidden (fail closed).
+ */
+export async function downloadExport(id: string, options: RequestOptions = {}): Promise<Blob> {
   const res = await send(
     `${EXPORTS}/${encodeURIComponent(id)}/download`,
     { headers: authHeaders() },
-    signal
+    options.signal
   );
-  if (!res.ok) throw toRequestError(res.status, await res.json().catch(() => null));
-  return res.blob();
+  if (res.ok) return res.blob();
+  const error = toRequestError(res.status, await res.json().catch(() => null));
+  if (res.status === 403 && error.code !== 'SCOPE_FORBIDDEN') options.onForbidden?.();
+  throw error;
 }
 
 /**

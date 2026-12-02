@@ -50,7 +50,7 @@ export function ExportResult({
     onDownloading(true);
     setProblem(null);
     try {
-      const blob = await downloadExport(job.id, current.signal);
+      const blob = await downloadExport(job.id, { signal: current.signal, onForbidden });
       if (current.signal.aborted) return;
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
@@ -62,9 +62,7 @@ export function ExportResult({
       setTimeout(() => URL.revokeObjectURL(url), 0);
     } catch (error) {
       if (current.signal.aborted || !isExportRequestError(error)) return;
-      const found = downloadProblem(error);
-      if (found.forbidden) onForbidden();
-      setProblem(found.message);
+      setProblem(downloadProblem(error).message);
     } finally {
       if (controller.current === current) onDownloading(false);
     }
@@ -85,7 +83,12 @@ export function ExportResult({
             Chưa kiểm tra được trạng thái tệp. Tệp xuất vẫn được giữ; bấm Kiểm tra lại để thử lại.
           </p>
         )}
-        <button type="button" className="btn-secondary" disabled={refreshing} onClick={onRefresh}>
+        <button
+          type="button"
+          className="btn-secondary"
+          disabled={refreshing || forbidden}
+          onClick={onRefresh}
+        >
           {refreshing ? 'Đang kiểm tra…' : 'Kiểm tra lại'}
         </button>
       </div>
