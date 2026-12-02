@@ -25,6 +25,7 @@ function call(handler: any, method: string, url: string, body: Buffer, type: str
   return new Promise<{ next: boolean; req: any; status?: number; json?: any }>((resolve) => {
     const res: any = {
       setHeader: () => res,
+      on: () => res,
       status: (status: number) => ({
         json: (json: any) => resolve({ next: false, req, status, json }),
       }),
