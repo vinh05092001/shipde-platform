@@ -1,11 +1,12 @@
 import { defineConfig, devices } from '@playwright/test';
 
-// Stubbed interaction suites (carrier catalog and capabilities, address confirmation): each
-// serves its own HTML and API responses through page.route, so it needs no app server. The full
-// a11y run (playwright.config.ts) keeps its server.
+// Stubbed interaction suites (carrier catalog and capabilities, address confirmation, admin MFA
+// reset): each serves its own HTML and API responses through page.route, so it needs no app server.
+// The full a11y run (playwright.config.ts) keeps its server.
 export default defineConfig({
   testDir: './e2e',
-  testMatch: /(carrier-catalog|carrier-capabilities|address-confirmation)\.interactions\.spec\.ts$/,
+  testMatch:
+    /(carrier-catalog|carrier-capabilities|address-confirmation|admin-mfa-reset)\.interactions\.spec\.ts$/,
   reporter: [['list']],
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
 });
