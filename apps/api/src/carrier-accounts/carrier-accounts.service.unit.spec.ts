@@ -21,7 +21,11 @@ const owner = {
 };
 
 /** Reads succeed only through the transaction client; the root client refuses them. */
-function harness(vault: CarrierVault, canService: (env: string) => boolean) {
+function harness(
+  vault: CarrierVault,
+  canService: (env: string) => boolean,
+  lockAndAuthorizeActor = async () => ({ permSet: new Set(['iam:connect_observe_token']) })
+) {
   const calls: string[] = [];
   const refuse = () => Promise.reject(new Error('read outside the transaction'));
   const tx = {
@@ -48,7 +52,7 @@ function harness(vault: CarrierVault, canService: (env: string) => boolean) {
       calls.push(client === tx ? 'permissions' : 'permissions outside the transaction');
       return [...permissions];
     },
-    lockAndAuthorizeActor: async () => ({ permSet: permissions }),
+    lockAndAuthorizeActor,
   };
   const service = new CarrierAccountsService(
     db as unknown as PrismaService,
@@ -110,6 +114,33 @@ test('AC-CAR-02-07 (D11) an older client without the new fields gets 400 listing
     assert.ok(rejectsWith(400, 'VALIDATION_ERROR')(err));
     const fields = (err as CanonicalApiException).fields?.map((f) => f.field);
     assert.deepEqual(fields, ['Idempotency-Key', 'environment', 'scope', 'external_account_ref']);
+    return true;
+  });
+});
+
+test('AC-RBAC-01-F1-04 a failed authorization read is not reported as an unknown outcome', async () => {
+  const { service } = harness(
+    new CarrierVault(),
+    () => true,
+    async () => {
+      throw new TypeError('unexpected row shape');
+    }
+  );
+  const body = {
+    carrier_code: 'GHN',
+    alias: 'Kho chính',
+    permission_profile: 'OBSERVE',
+    environment: 'sandbox',
+    scope: { shop_id: actor.merchantId, warehouse_id: null },
+    external_account_ref: '12345',
+    credential: { token: 'synthetic-token-value' },
+  };
+  await assert.rejects(service.connect(actor, body, randomUUID(), randomUUID()), (err) => {
+    assert.ok(rejectsWith(500, 'INTERNAL_ERROR')(err));
+    const e = err as CanonicalApiException;
+    assert.equal(e.retryable, false);
+    assert.equal(e.next_action, undefined);
+    assert.ok(!e.message.includes('Idempotency-Key'));
     return true;
   });
 });
