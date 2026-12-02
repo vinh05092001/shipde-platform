@@ -39,7 +39,12 @@ export function reserveObject(
   });
 }
 
-/** Compensating delete for an object whose document never committed. */
+/**
+ * Compensating delete for an object whose document never committed (D6). Cleanup first claims the
+ * PENDING ledger row (PENDING -> ORPHANED); the document transaction needs its own PENDING -> DONE
+ * update to affect one row, so exactly one side wins. Only the claimant deletes, then marks DONE.
+ * Returns false when the claim lost: the document transaction committed and owns the object.
+ */
 export async function discardObject(
   prisma: PrismaService,
   storage: StorageService,
@@ -47,18 +52,23 @@ export async function discardObject(
   intentId: string,
   key: string,
   bucket: string
-): Promise<void> {
-  const owned = ownsObject(merchantId, bucket, key, bucket);
-  const status = owned
-    ? await storage.deleteObject(key).then(
-        () => 'DONE',
-        () => 'ORPHANED'
-      )
-    : 'ORPHANED';
-  await prisma.attachmentOrphanCleanup
-    .updateMany({
-      where: { id: intentId, merchant_id: merchantId, status: 'PENDING' },
-      data: { status, error_code: 'RATE_CONTRACT_NOT_COMMITTED' },
-    })
-    .catch(() => undefined);
+): Promise<boolean> {
+  const claimed = await prisma.attachmentOrphanCleanup.updateMany({
+    where: { id: intentId, merchant_id: merchantId, status: 'PENDING' },
+    data: { status: 'ORPHANED', error_code: 'RATE_CONTRACT_NOT_COMMITTED' },
+  });
+  if (claimed.count !== 1) return false;
+  if (!ownsObject(merchantId, bucket, key, bucket)) return true;
+  const deleted = await storage.deleteObject(key).then(
+    () => true,
+    () => false
+  );
+  if (deleted)
+    await prisma.attachmentOrphanCleanup
+      .updateMany({
+        where: { id: intentId, merchant_id: merchantId, status: 'ORPHANED' },
+        data: { status: 'DONE' },
+      })
+      .catch(() => undefined);
+  return true;
 }

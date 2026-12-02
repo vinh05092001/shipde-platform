@@ -1489,7 +1489,7 @@ export interface paths {
     /** @description FEAT-RATE-01. Contract documents of the session shop, newest first. Owners see every carrier account; other readers only accounts in their carrier-account grants, and an empty grant list returns an empty page (D2). Storage bucket and key are never returned. */
     get: operations['listRateContractDocuments'];
     put?: never;
-    /** @description FEAT-RATE-01. Stores one PDF privately under the shop's storage prefix and registers it as a DRAFT contract document for a carrier account in scope. MIME type is derived from the bytes; active PDF content is refused. The same Idempotency-Key and body return the stored document with 200; a changed body returns 409 IDEMPOTENCY_CONFLICT. A version label already used for the account returns 409 CONTRACT_VERSION_EXISTS. A foreign or out-of-scope account returns 404. */
+    /** @description FEAT-RATE-01. Stores one PDF privately under the shop's storage prefix and registers it as a DRAFT contract document for a carrier account in scope. MIME type is derived from the bytes; active PDF content is refused. The same Idempotency-Key and body return the stored document with 200; a changed body returns 409 IDEMPOTENCY_CONFLICT. A version label already used for the account returns 409 CONTRACT_VERSION_EXISTS. A foreign or out-of-scope account returns 404. A body that is not UTF-8 JSON (any other media type, an unsupported Content-Encoding or malformed JSON) returns 400; a body over the size limit, decoded size for gzip, deflate or br, returns 413 PAYLOAD_TOO_LARGE. Both carry meta.correlation_id. */
     post: operations['registerRateContractDocument'];
     delete?: never;
     options?: never;
@@ -6280,6 +6280,7 @@ export interface operations {
       403: components['responses']['Error'];
       404: components['responses']['Error'];
       409: components['responses']['Error'];
+      413: components['responses']['Error'];
       503: components['responses']['Error'];
     };
   };

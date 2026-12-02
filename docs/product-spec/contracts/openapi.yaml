@@ -2618,6 +2618,9 @@ paths:
         active PDF content is refused. The same Idempotency-Key and body return the stored document
         with 200; a changed body returns 409 IDEMPOTENCY_CONFLICT. A version label already used for
         the account returns 409 CONTRACT_VERSION_EXISTS. A foreign or out-of-scope account returns 404.
+        A body that is not UTF-8 JSON (any other media type, an unsupported Content-Encoding or
+        malformed JSON) returns 400; a body over the size limit, decoded size for gzip, deflate or br,
+        returns 413 PAYLOAD_TOO_LARGE. Both carry meta.correlation_id.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -2648,6 +2651,8 @@ paths:
         '404':
           $ref: '#/components/responses/Error'
         '409':
+          $ref: '#/components/responses/Error'
+        '413':
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'

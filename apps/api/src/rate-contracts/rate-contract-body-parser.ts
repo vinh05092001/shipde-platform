@@ -1,22 +1,37 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { Readable, Transform } from 'node:stream';
+import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
 import { CORRELATION_ID_HEADER, normalizeCorrelationId } from '@shipde/config';
 import { uploadBodyLimit } from '../attachments/attachments.dto';
 
 /** The register route as Express matches it: case-insensitive, optional trailing slash. */
 const REGISTER_PATH = /^\/api\/v1\/rate-contract-documents\/?$/i;
+/** The one parameter allowed: `charset=utf-8`, as a token or a fully quoted string. */
+const UTF8_CHARSET = /^charset=(?:utf-8|"utf-8")$/i;
+const UTF8 = new TextDecoder('utf-8', { fatal: true });
+/** The encodings the previous global JSON parser inflated (D8). */
+const DECODERS: Record<string, (() => Transform) | undefined> = {
+  identity: undefined,
+  gzip: createGunzip,
+  'x-gzip': createGunzip,
+  deflate: createInflate,
+  br: createBrotliDecompress,
+};
 
-type BodyRequest = IncomingMessage & { body?: unknown; path?: string };
+type BodyRequest = IncomingMessage & { body?: unknown; path?: string; _body?: boolean };
+type Problem = 'TOO_LONG' | 'INVALID_JSON' | 'NOT_JSON' | 'UNSUPPORTED_ENCODING';
 
-function reject(req: BodyRequest, res: ServerResponse, status: 400 | 413) {
+function reject(req: BodyRequest, res: ServerResponse, problem: Problem) {
   const raw = req.headers[CORRELATION_ID_HEADER];
   const correlationId = normalizeCorrelationId(Array.isArray(raw) ? raw[0] : raw);
+  const status = problem === 'TOO_LONG' ? 413 : 400;
   // The submitted text is never echoed: the parser's own message can quote it (D7).
   const body = JSON.stringify({
     error: {
       code: status === 413 ? 'PAYLOAD_TOO_LARGE' : 'VALIDATION_ERROR',
       message: 'Nội dung yêu cầu không hợp lệ',
       retryable: false,
-      fields: [{ field: 'body', code: status === 413 ? 'TOO_LONG' : 'INVALID_JSON' }],
+      fields: [{ field: 'body', code: problem }],
     },
     meta: { correlation_id: correlationId },
   });
@@ -27,54 +42,90 @@ function reject(req: BodyRequest, res: ServerResponse, status: 400 | 413) {
   res.end(body);
 }
 
+/** Exactly `application/json`, with at most one `charset=utf-8` parameter. */
+function isJsonMediaType(contentType: string | undefined): boolean {
+  if (contentType === undefined) return false;
+  const [type, ...params] = contentType
+    .split(';')
+    .map((part) => part.replace(/^[ \t]+|[ \t]+$/g, ''));
+  if (type.toLowerCase() !== 'application/json' || params.length > 1) return false;
+  return params.every((param) => UTF8_CHARSET.test(param));
+}
+
 /**
- * Route-scoped JSON reader for contract registration (FEAT-RATE-01 D8). Malformed or oversized
- * bodies fail before the controller filter and correlation middleware run, so this reader answers
- * them with the canonical envelope itself. Register it before the global JSON parser: it consumes
- * the request, so the global parser skips it. Other media types fall through to the controller's
- * canonical `body` field error.
+ * Route-scoped body reader for contract registration (FEAT-RATE-01 D8). Every body on this route is
+ * read here, whatever its media type or encoding, so no global parser can answer it without the
+ * canonical envelope and correlation id. gzip, deflate and br are inflated with the size cap applied
+ * to the decoded bytes; any other encoding, media type or malformed JSON is 400, oversized is 413.
+ * Register it before the global parsers: `_body` makes them skip the request.
  */
 export function registerRateContractBodyParser(
   app: { use: (...args: any[]) => unknown },
   maxAttachmentBytes: number
 ): void {
   const limit = uploadBodyLimit(maxAttachmentBytes);
+  // Compressed bytes are counted, not buffered: stored (level 0) deflate adds well under 1 %.
+  const compressedLimit = 2 * limit;
   // A distinct name keeps Nest from treating its global `jsonParser` as already registered.
   app.use(function rateContractJsonParser(req: BodyRequest, res: ServerResponse, next: () => void) {
     const pathname = req.path ?? (req.url ?? '').split('?')[0];
     if (req.method !== 'POST' || !REGISTER_PATH.test(pathname)) return next();
-    if (!/^application\/json\b/i.test(String(req.headers['content-type'] ?? ''))) return next();
-    if (Number(req.headers['content-length']) > limit) {
+    req._body = true;
+    const encoding = String(req.headers['content-encoding'] ?? 'identity').toLowerCase();
+    const decoder = Object.hasOwn(DECODERS, encoding) ? DECODERS[encoding] : null;
+    const rawLimit = decoder ? compressedLimit : limit;
+    if (Number(req.headers['content-length']) > rawLimit) {
       req.resume();
-      return reject(req, res, 413);
+      return reject(req, res, 'TOO_LONG');
     }
+    if (decoder === null) {
+      req.resume();
+      return reject(req, res, 'UNSUPPORTED_ENCODING');
+    }
+    if (!isJsonMediaType(req.headers['content-type'])) {
+      req.resume();
+      return reject(req, res, 'NOT_JSON');
+    }
+    const source: Readable = decoder ? req.pipe(decoder()) : req;
     const chunks: Buffer[] = [];
     let size = 0;
+    let rawSize = 0;
     let done = false;
-    req.on('data', (chunk: Buffer) => {
+    const fail = (problem: Problem) => {
       if (done) return;
-      size += chunk.length;
-      if (size <= limit) return void chunks.push(chunk);
       done = true;
       chunks.length = 0;
-      reject(req, res, 413);
-    });
-    req.on('end', () => {
-      if (done) return;
-      done = true;
-      try {
-        const text = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks));
-        req.body = JSON.parse(text);
-      } catch {
-        return reject(req, res, 400);
+      if (source !== req) {
+        req.unpipe();
+        source.destroy();
       }
+      req.resume();
+      reject(req, res, problem);
+    };
+    if (decoder) {
+      req.on('data', (chunk: Buffer) => {
+        rawSize += chunk.length;
+        if (rawSize > compressedLimit) fail('TOO_LONG');
+      });
+    }
+    source.on('data', (chunk: Buffer) => {
+      if (done) return;
+      size += chunk.length;
+      if (size > limit) return fail('TOO_LONG');
+      chunks.push(chunk);
+    });
+    source.on('end', () => {
+      if (done) return;
+      try {
+        req.body = JSON.parse(UTF8.decode(Buffer.concat(chunks)));
+      } catch {
+        return fail('INVALID_JSON');
+      }
+      done = true;
       next();
     });
-    req.on('error', () => {
-      if (!done) {
-        done = true;
-        reject(req, res, 400);
-      }
-    });
+    // A corrupt compressed body is the client's input, not a server failure.
+    if (source !== req) source.on('error', () => fail('INVALID_JSON'));
+    req.on('error', () => fail('INVALID_JSON'));
   });
 }

@@ -111,14 +111,13 @@ export class RateContractsService {
     throw versionExists();
   }
 
-  /** The ledger turns DONE only inside the document transaction, so DONE proves the commit. */
-  private async committed(merchant: string, ledgerId: string, id: string) {
-    const ledger = await this.prisma.attachmentOrphanCleanup.findFirst({
-      where: { id: ledgerId, merchant_id: merchant },
-      select: { status: true },
+  /** A lost cleanup claim means the document transaction committed: return its row. */
+  private async committed(merchant: string, id: string, err: unknown) {
+    const row = await this.prisma.rateContractDocument.findFirst({
+      where: { id, merchant_id: merchant },
     });
-    if (ledger?.status !== 'DONE') return null;
-    return this.prisma.rateContractDocument.findFirst({ where: { id, merchant_id: merchant } });
+    if (!row) throw err;
+    return { data: view(row), replayed: false };
   }
 
   async register(actor: ActorContext, input: RegisterInput, key: string, correlationId: string) {
@@ -142,7 +141,14 @@ export class RateContractsService {
     try {
       await this.storage.putObject(storageKey, file.bytes, 'application/pdf');
     } catch {
-      await discardObject(this.prisma, this.storage, merchant, reserved.id, storageKey, bucket);
+      await discardObject(
+        this.prisma,
+        this.storage,
+        merchant,
+        reserved.id,
+        storageKey,
+        bucket
+      ).catch(() => undefined);
       throw new CanonicalApiException(503, 'STORAGE_UNAVAILABLE', 'Kho lưu trữ tạm lỗi', true);
     }
     try {
@@ -186,21 +192,29 @@ export class RateContractsService {
             reason: `correlation_id:${correlationId}`,
           },
         });
-        await tx.attachmentOrphanCleanup.updateMany({
+        // D6: the commit owns the object only if cleanup has not claimed the reservation first.
+        const owned = await tx.attachmentOrphanCleanup.updateMany({
           where: { id: reserved.id, merchant_id: merchant, status: 'PENDING' },
           data: { status: 'DONE' },
         });
+        if (owned.count !== 1) throw new Error('rate contract reservation already claimed');
         return created;
       });
       return { data: view(row), replayed: false };
     } catch (err) {
-      // A lost commit acknowledgement must not delete an accepted PDF: check the ledger first.
-      // If the check itself fails, the object stays under its PENDING ledger row (D6).
-      const done = await this.committed(merchant, reserved.id, id).catch(() => {
+      // D6: claim the reservation before deleting. A lost claim means the commit won (even one
+      // whose acknowledgement was lost); if the claim cannot run, the object stays PENDING.
+      const discarded = await discardObject(
+        this.prisma,
+        this.storage,
+        merchant,
+        reserved.id,
+        storageKey,
+        bucket
+      ).catch(() => {
         throw err;
       });
-      if (done) return { data: view(done), replayed: false };
-      await discardObject(this.prisma, this.storage, merchant, reserved.id, storageKey, bucket);
+      if (!discarded) return this.committed(merchant, id, err);
       if (!(err instanceof Prisma.PrismaClientKnownRequestError) || err.code !== 'P2002') throw err;
       return this.replayOrConflict(actor, key, input.request_hash, scope);
     }

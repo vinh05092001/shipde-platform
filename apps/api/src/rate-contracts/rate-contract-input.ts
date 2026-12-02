@@ -65,8 +65,10 @@ function pdf(b: Record<string, unknown>, maxBytes: number) {
   const claimed = b.checksum_sha256;
   if (claimed !== undefined && (typeof claimed !== 'string' || claimed.toLowerCase() !== sha))
     invalid('checksum_sha256', 'CHECKSUM_MISMATCH');
-  const name = text(b.file_name, 'file_name', 255).normalize('NFC');
-  return { bytes, sha, name, file_name: sanitizeFileName(name) };
+  // D7: the fingerprint keeps the raw NFC name, untrimmed, so " a.pdf" and "a.pdf" stay distinct.
+  const name = typeof b.file_name === 'string' ? b.file_name.normalize('NFC') : '';
+  if (name.length > 255) invalid('file_name');
+  return { bytes, sha, name, file_name: sanitizeFileName(text(name, 'file_name', 255)) };
 }
 
 export function idempotencyKey(key: unknown): string {
