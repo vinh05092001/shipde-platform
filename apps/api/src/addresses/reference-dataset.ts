@@ -85,7 +85,8 @@ function readRow(row: unknown, level: 'PROVINCE' | 'WARD', at: string): Referenc
     !CODE_PATTERN[level].test(code) ||
     typeof name !== 'string' ||
     typeof fullName !== 'string' ||
-    (level === 'WARD' ? typeof parent !== 'string' : parent !== undefined)
+    // Only known columns are checked; a province's own province_code (often null) is ignored.
+    (level === 'WARD' && typeof parent !== 'string')
   ) {
     throw new ReferenceDatasetError('MALFORMED_ROW', at);
   }

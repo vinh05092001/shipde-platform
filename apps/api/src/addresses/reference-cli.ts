@@ -1,6 +1,6 @@
-import { readFileSync } from 'node:fs';
+import { closeSync, fstatSync, openSync, readSync } from 'node:fs';
 import { PrismaClient } from '@prisma/client';
-import { ReferenceDatasetError } from './reference-dataset';
+import { MAX_DATASET_BYTES, ReferenceDatasetError } from './reference-dataset';
 import { activateReferenceVersion, importReferenceDataset } from './reference-import';
 
 /**
@@ -27,6 +27,26 @@ export function parseArgs(argv: readonly string[]): Map<string, string> {
   return args;
 }
 
+/**
+ * Reads at most MAX_DATASET_BYTES: an oversized file is TOO_LARGE before its content is read,
+ * and a file that grows after the size check still stops one byte past the cap.
+ */
+export function readDatasetFile(path: string): Buffer {
+  const fd = openSync(path, 'r');
+  try {
+    if (fstatSync(fd).size > MAX_DATASET_BYTES) throw new ReferenceDatasetError('TOO_LARGE');
+    const buffer = Buffer.alloc(MAX_DATASET_BYTES + 1);
+    let length = 0;
+    for (let read = -1; read !== 0 && length < buffer.length; length += read) {
+      read = readSync(fd, buffer, length, buffer.length - length, null);
+    }
+    if (length > MAX_DATASET_BYTES) throw new ReferenceDatasetError('TOO_LARGE');
+    return buffer.subarray(0, length);
+  } finally {
+    closeSync(fd);
+  }
+}
+
 function required(args: Map<string, string>, keys: readonly string[]): string[] {
   if (args.size !== keys.length || keys.some((key) => !args.has(key))) throw new Error(USAGE);
   return keys.map((key) => args.get(key) as string);
@@ -46,7 +66,7 @@ export async function runReferenceCli(
       'dataset-version',
       'importer',
     ]);
-    const bytes = readFileSync(file);
+    const bytes = readDatasetFile(file);
     return importReferenceDataset(prisma, bytes, {
       expectedSha256: sha256,
       source,

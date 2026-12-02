@@ -9,6 +9,9 @@ import { ReferenceDatasetError, sha256Hex } from './reference-dataset';
 import { activateReferenceVersion, importReferenceDataset } from './reference-import';
 import { AddressReferenceStore } from './reference-store';
 
+const MIGRATION =
+  '../../../../prisma/migrations/20261202180000_feat_adr_01_reference_versions/migration.sql';
+
 const fixture = JSON.parse(
   readFileSync(join(__dirname, 'fixtures', 'vn-units-two-tier.fixture.json'), 'utf8')
 ) as { provinces: Record<string, string>[]; wards: Record<string, string>[] };
@@ -29,24 +32,33 @@ test('AC-ADR-01-11: dataset import against PostgreSQL', async (t) => {
       ? 'postgresql://postgres:postgres@localhost:5433/shipde_dev?schema=public'
       : undefined);
   assert.ok(url && URL.canParse(url), 'Inject DATABASE_URL for a dedicated test database');
-  const prisma = new PrismaClient({ datasources: { db: { url } } });
+  // The spec activates versions, so it runs in its own schema built from the A3 migration:
+  // other importers and previews on the same database never see or lose an activation.
   const run = randomUUID().slice(0, 8);
+  const schema = `adr_ref_it_${run}`;
+  const admin = new PrismaClient({ datasources: { db: { url } } });
+  const migration = readFileSync(join(__dirname, MIGRATION), 'utf8')
+    .split(/;\s*$/m)
+    .map((statement) => statement.replace(/^\s*--.*$/gm, '').trim())
+    .filter(Boolean);
+  await admin.$executeRawUnsafe(`CREATE SCHEMA "${schema}"`);
+  const isolated = new URL(url);
+  isolated.searchParams.set('schema', schema);
+  const prisma = new PrismaClient({ datasources: { db: { url: isolated.toString() } } });
+  t.after(async () => {
+    await prisma.$disconnect();
+    await admin.$executeRawUnsafe(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+    await admin.$disconnect();
+  });
+  await admin.$transaction(async (tx) => {
+    await tx.$executeRawUnsafe(`SET LOCAL search_path TO "${schema}"`);
+    for (const statement of migration) await tx.$executeRawUnsafe(statement);
+  });
   const provenance = (expectedSha256: string, tag: string) => ({
     source: 'thanglequoc/vietnamese-provinces-database@fixture',
     datasetVersion: `it-${run}-${tag}`,
     expectedSha256,
     importer: 'integration-spec',
-  });
-  const previous = await prisma.addressReferenceVersion.findFirst({
-    where: { status: 'ACTIVE' },
-    select: { label: true },
-  });
-  t.after(async () => {
-    await prisma.addressReferenceVersion.deleteMany({
-      where: { dataset_version: { startsWith: `it-${run}-` } },
-    });
-    if (previous) await activateReferenceVersion(prisma, previous.label);
-    await prisma.$disconnect();
   });
   const activeLabels = async () =>
     (
