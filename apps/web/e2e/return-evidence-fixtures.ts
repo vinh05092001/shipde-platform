@@ -87,21 +87,25 @@ export const stub = {
   sent: [] as Sent[],
   accessCalls: 0,
 };
-export const signIn = (page: Page) =>
-  page.evaluate(() => {
+/** Stores a session; `session` makes the token differ, as a real sign-in would. */
+export const signIn = (page: Page, session = 'x') =>
+  page.evaluate((tag) => {
     const exp = Math.floor(Date.now() / 1000) + 3600;
-    localStorage.setItem('shipde_token', `e30.${btoa(JSON.stringify({ exp }))}.x`);
+    localStorage.setItem('shipde_token', `e30.${btoa(JSON.stringify({ exp }))}.${tag}`);
     localStorage.setItem(
       'shipde_user',
       JSON.stringify({ id: 'u-1', merchant_id: 'm-1', role: 'WAREHOUSE', full_name: 'Kho' })
     );
     localStorage.setItem('shipde_merchant', JSON.stringify({ id: 'm-1', name: 'Shop mẫu' }));
-  });
-type Harness = { remountPanel(): void; signInAgain(): void };
+  }, session);
+type Harness = { remountPanel(): void; signInAgain(): void; showPanel(shown: boolean): void };
 export const remount = (page: Page) =>
   page.evaluate(() => (window as unknown as Harness).remountPanel());
-export const signInAgain = async (page: Page) => {
-  await signIn(page);
+/** Leaves or returns to the returns view, as the console's tabs do. */
+export const showPanel = (page: Page, shown: boolean) =>
+  page.evaluate((value) => (window as unknown as Harness).showPanel(value), shown);
+export const signInAgain = async (page: Page, session = 'x') => {
+  await signIn(page, session);
   await page.evaluate(() => (window as unknown as Harness).signInAgain());
 };
 
@@ -133,10 +137,14 @@ export function installHarness() {
           import { ReturnEvidencePanel } from './src/features/return-evidence/ReturnEvidencePanel';
           import { AuthProvider, useAuth } from './src/context/AuthContext';
           function SessionProbe() { window.endSession = useAuth().logout; return null; }
+          // Same gate as the console route (page.tsx): signed out, the panel is not mounted at all.
           function Harness() {
+            const { isAuthenticated } = useAuth();
             const [n, setN] = React.useState(0);
+            const [shown, setShown] = React.useState(window.panelShown ?? true);
             window.remountPanel = () => setN((v) => v + 1);
-            return <ReturnEvidencePanel key={n} />;
+            window.showPanel = (value) => setShown((window.panelShown = value));
+            return isAuthenticated && shown ? <ReturnEvidencePanel key={n} /> : null;
           }
           let root;
           // A fresh AuthProvider reads the stored session: used to sign in again after a sign-out.

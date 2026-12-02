@@ -99,7 +99,7 @@ export function ReturnEvidencePanel() {
   }, [token, check]);
 
   // Signed out, the console route shows the sign-in view; an unanswered upload stays in memory.
-  if (isHydrating || !token) return null;
+  if (isHydrating || !token || !owner) return null;
   const known = access?.token === token ? access.value : null;
   if (!known || known === 'unauthenticated') return <LoadingPanel label="Đang kiểm tra quyền" />;
   if (known === 'forbidden') {
@@ -128,13 +128,15 @@ export function ReturnEvidencePanel() {
     event.preventDefault();
     if (busy || preparingNow.current || state.locked) return;
     if (frozen) return retry();
+    // The command belongs to the session that clicked; the store refuses it in any other.
+    const origin = { owner, token };
     preparingNow.current = true;
     setPreparing(true);
     try {
       const result = await createEvidenceCommand(returnRef, file);
       if ('problem' in result) return setProblem(result.problem);
       setProblem(null);
-      submit(result.command);
+      submit(result.command, origin);
     } catch {
       setProblem('file_missing');
     } finally {
@@ -195,10 +197,11 @@ export function ReturnEvidencePanel() {
           >
             <p className="font-semibold">Chưa rõ ảnh đã được lưu hay chưa</p>
             <p>
-              Ảnh có thể đã được lưu. Nút bên dưới gửi lại đúng ảnh này với cùng mã yêu cầu, nên
-              không lưu hai lần.
+              {state.locked
+                ? 'Ảnh có thể đã được lưu. Sau khi đăng nhập lại, bạn có thể gửi lại đúng ảnh này với cùng mã yêu cầu.'
+                : 'Ảnh có thể đã được lưu. Nút bên dưới gửi lại đúng ảnh này với cùng mã yêu cầu, nên không lưu hai lần.'}
             </p>
-            <CorrelationId value={state.error?.correlationId ?? null} />
+            {!state.locked && <CorrelationId value={state.error?.correlationId ?? null} />}
           </div>
         )}
         <div className="flex justify-end">

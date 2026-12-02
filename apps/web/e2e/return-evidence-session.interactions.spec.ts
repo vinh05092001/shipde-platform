@@ -10,6 +10,7 @@ import {
   installHarness,
   remount,
   reply,
+  showPanel,
   signInAgain,
   stub,
   submit,
@@ -72,7 +73,7 @@ test('ending the session mid-upload drops the late answer and keeps the upload u
   const release = hold();
   await fill(page);
   await submit(page);
-  await expect(page.getByTestId('evidence-submit')).toHaveText('Đang tải ảnh…');
+  await expect.poll(() => stub.sent.length).toBe(1);
   const aborted = page.waitForEvent('requestfailed', (r) => r.url().endsWith(UPLOAD));
   await page.evaluate(() => (window as unknown as { endSession: () => void }).endSession());
   await aborted;
@@ -81,6 +82,28 @@ test('ending the session mid-upload drops the late answer and keeps the upload u
   await signInAgain(page);
   await expect(page.getByTestId('evidence-uncertain')).toBeVisible();
   await expect(page.getByTestId('evidence-done')).toHaveCount(0);
+});
+
+test('a late 401 for an ended session never signs out the next one and keeps the upload', async ({
+  page,
+}) => {
+  allow(page, `401 ${UPLOAD}`);
+  const release = hold();
+  await fill(page);
+  await submit(page);
+  await expect.poll(() => stub.sent.length).toBe(1);
+  // The operator leaves the returns view, so the panel is not mounted when the session ends.
+  await showPanel(page, false);
+  await page.evaluate(() => (window as unknown as { endSession: () => void }).endSession());
+  await signInAgain(page, 'next');
+  const answered = page.waitForEvent('requestfinished', (r) => r.url().endsWith(UPLOAD));
+  release((route) => reply(route, 401, ''));
+  await answered;
+  expect(stub.sent).toHaveLength(1);
+  expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toMatch(/\.next$/);
+  await showPanel(page, true);
+  await expect(page.getByTestId('evidence-uncertain')).toBeVisible();
+  await expect(page.getByTestId('evidence-error')).toHaveCount(0);
 });
 
 test('without the capability the form is replaced by a forbidden state; access errors retry', async ({

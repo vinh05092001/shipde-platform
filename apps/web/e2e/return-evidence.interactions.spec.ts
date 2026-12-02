@@ -46,6 +46,7 @@ test('uploads one PNG once with its checksum; Enter and clicks are ignored while
   await submit(page);
   await expect(page.getByTestId('evidence-submit')).toHaveText('Đang tải ảnh…');
   await expect(page.getByTestId('evidence-ref')).toBeDisabled();
+  await expect.poll(() => stub.sent.length).toBe(1);
   await page.getByTestId('evidence-submit').press('Enter');
   await page.getByTestId('evidence-submit').click({ force: true });
   expect(stub.sent).toHaveLength(1);
