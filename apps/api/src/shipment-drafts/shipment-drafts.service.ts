@@ -23,6 +23,7 @@ import {
   createDraftInput,
   draftKey,
   mergeContent,
+  noChanges,
   updateDraftInput,
 } from './shipment-draft-input';
 
@@ -179,6 +180,8 @@ export class ShipmentDraftsService {
         });
       const before = versionContent(await this.currentVersion(tx, draft));
       const after = mergeContent(before, input.changes);
+      const changed_fields = changedFields(before, after);
+      if (!changed_fields.length) noChanges();
       const version = draft.version + 1;
       // The claim: only the row still at the expected version moves, so one concurrent save wins.
       const claimed = await tx.shipmentDraft.updateMany({
@@ -200,7 +203,7 @@ export class ShipmentDraftsService {
         correlation_id: cid,
         source_order_id: draft.order_id,
         version,
-        changed_fields: changedFields(before, after),
+        changed_fields,
       });
       return this.view(tx, merchant_id, draft.id);
     });

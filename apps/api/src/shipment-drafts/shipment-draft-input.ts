@@ -136,6 +136,13 @@ export function mergeContent(base: BaseContent, patch: Patch): DraftContent {
   return { ...merged, fee_payer: merged.fee_payer as FeePayer };
 }
 
+/** A PATCH whose values equal the current version changes nothing: 400, no new version (D3). */
+export function noChanges(): never {
+  throw invalid([
+    { field: 'body', code: 'NO_CHANGES', message: 'Cần thay đổi ít nhất một trường' },
+  ]);
+}
+
 /** Changed content field names only, for the audit trail; values (the note) never leave. */
 export function changedFields(before: DraftContent, after: DraftContent): string[] {
   return CONTENT.filter(

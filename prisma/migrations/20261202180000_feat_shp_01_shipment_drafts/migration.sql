@@ -38,10 +38,14 @@ CREATE TABLE "shipment_draft_versions" (
     CONSTRAINT "shipment_draft_versions_pkey" PRIMARY KEY ("id"),
     CONSTRAINT "shipment_draft_versions_version_check" CHECK ("version" >= 1),
     CONSTRAINT "shipment_draft_versions_weight_check" CHECK ("weight_gram" BETWEEN 1 AND 1000000),
-    -- All three dimensions or none, each 1..1000 cm.
+    -- All three dimensions or none, each 1..1000 cm. The IS NOT NULL tests keep a partial triple
+    -- from evaluating to UNKNOWN, which a CHECK would accept.
     CONSTRAINT "shipment_draft_versions_dimensions_check" CHECK (
         ("length_cm" IS NULL AND "width_cm" IS NULL AND "height_cm" IS NULL)
-        OR ("length_cm" BETWEEN 1 AND 1000 AND "width_cm" BETWEEN 1 AND 1000 AND "height_cm" BETWEEN 1 AND 1000)
+        OR (
+            "length_cm" IS NOT NULL AND "width_cm" IS NOT NULL AND "height_cm" IS NOT NULL
+            AND "length_cm" BETWEEN 1 AND 1000 AND "width_cm" BETWEEN 1 AND 1000 AND "height_cm" BETWEEN 1 AND 1000
+        )
     ),
     -- Integer VND within the JavaScript safe-integer range the API reads back.
     CONSTRAINT "shipment_draft_versions_declared_value_check" CHECK ("declared_value_vnd" BETWEEN 0 AND 9007199254740991),

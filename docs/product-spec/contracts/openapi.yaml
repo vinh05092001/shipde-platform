@@ -2828,7 +2828,7 @@ paths:
           description: IDEMPOTENCY_CONFLICT for a reused key with another body; SHIPMENT_DRAFT_EXISTS (with draft_id when known) when the order already has an open draft
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              schema: { $ref: '#/components/schemas/ShipmentDraftExistsError' }
         '413':
           $ref: '#/components/responses/Error'
         '503':
@@ -2889,7 +2889,7 @@ paths:
           description: VERSION_CONFLICT with current_version when the draft was saved since `version`
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              schema: { $ref: '#/components/schemas/ShipmentDraftVersionConflictError' }
         '413':
           $ref: '#/components/responses/Error'
         '503':
@@ -5600,6 +5600,7 @@ components:
               type: string
               format: uuid
     ShipmentDraftUpdateInput:
+      description: The version the edit started from and at least one content field (dimensions all three together).
       allOf:
         - $ref: '#/components/schemas/ShipmentDraftContent'
         - type: object
@@ -5610,6 +5611,45 @@ components:
               minimum: 1
               maximum: 2147483647
               description: The version the edit started from.
+        # At least one content field; each branch only names it as required (Content holds the rules).
+        - anyOf:
+            - { type: object, required: [weight_gram], properties: { weight_gram: { type: integer } } }
+            - type: object
+              required: [length_cm, width_cm, height_cm]
+              properties:
+                length_cm: { type: [integer, 'null'] }
+                width_cm: { type: [integer, 'null'] }
+                height_cm: { type: [integer, 'null'] }
+            - { type: object, required: [declared_value_vnd], properties: { declared_value_vnd: { type: integer } } }
+            - { type: object, required: [cod_vnd], properties: { cod_vnd: { type: integer } } }
+            - { type: object, required: [fee_payer], properties: { fee_payer: { type: string } } }
+            - { type: object, required: [note], properties: { note: { type: [string, 'null'] } } }
+    ShipmentDraftExistsError:
+      description: 409 on create. SHIPMENT_DRAFT_EXISTS carries draft_id when the open draft is known.
+      allOf:
+        - $ref: '#/components/schemas/ErrorResponse'
+        - type: object
+          required: [error]
+          properties:
+            error:
+              type: object
+              properties:
+                draft_id:
+                  type: string
+                  format: uuid
+    ShipmentDraftVersionConflictError:
+      description: 409 VERSION_CONFLICT on update, with the draft's current version when it was read.
+      allOf:
+        - $ref: '#/components/schemas/ErrorResponse'
+        - type: object
+          required: [error]
+          properties:
+            error:
+              type: object
+              properties:
+                current_version:
+                  type: integer
+                  minimum: 1
     ShipmentDraftEnvelope:
       type: object
       required: [data, meta]

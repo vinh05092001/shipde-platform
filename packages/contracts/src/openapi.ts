@@ -3029,9 +3029,44 @@ export interface components {
       /** Format: uuid */
       source_order_id: string;
     };
+    /** @description The version the edit started from and at least one content field (dimensions all three together). */
     ShipmentDraftUpdateInput: components['schemas']['ShipmentDraftContent'] & {
       /** @description The version the edit started from. */
       version: number;
+    } & (
+        | {
+            weight_gram: number;
+          }
+        | {
+            length_cm: number | null;
+            width_cm: number | null;
+            height_cm: number | null;
+          }
+        | {
+            declared_value_vnd: number;
+          }
+        | {
+            cod_vnd: number;
+          }
+        | {
+            fee_payer: string;
+          }
+        | {
+            note: string | null;
+          }
+      );
+    /** @description 409 on create. SHIPMENT_DRAFT_EXISTS carries draft_id when the open draft is known. */
+    ShipmentDraftExistsError: components['schemas']['ErrorResponse'] & {
+      error: {
+        /** Format: uuid */
+        draft_id?: string;
+      };
+    };
+    /** @description 409 VERSION_CONFLICT on update, with the draft's current version when it was read. */
+    ShipmentDraftVersionConflictError: components['schemas']['ErrorResponse'] & {
+      error: {
+        current_version?: number;
+      };
     };
     ShipmentDraftEnvelope: {
       data: components['schemas']['ShipmentDraft'];
@@ -6902,7 +6937,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          'application/json': components['schemas']['ErrorResponse'];
+          'application/json': components['schemas']['ShipmentDraftExistsError'];
         };
       };
       413: components['responses']['Error'];
@@ -6969,7 +7004,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          'application/json': components['schemas']['ErrorResponse'];
+          'application/json': components['schemas']['ShipmentDraftVersionConflictError'];
         };
       };
       413: components['responses']['Error'];

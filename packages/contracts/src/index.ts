@@ -1153,6 +1153,9 @@ export type ShipmentDraft = components['schemas']['ShipmentDraft'];
 export type ShipmentDraftEnvelope = components['schemas']['ShipmentDraftEnvelope'];
 export type ShipmentDraftCreateInput = components['schemas']['ShipmentDraftCreateInput'];
 export type ShipmentDraftUpdateInput = components['schemas']['ShipmentDraftUpdateInput'];
+export type ShipmentDraftExistsError = components['schemas']['ShipmentDraftExistsError'];
+export type ShipmentDraftVersionConflictError =
+  components['schemas']['ShipmentDraftVersionConflictError'];
 export type Branch = components['schemas']['Branch'];
 export type CreateBranchInput = components['schemas']['CreateBranchInput'];
 export type UpdateBranchInput = components['schemas']['UpdateBranchInput'];
