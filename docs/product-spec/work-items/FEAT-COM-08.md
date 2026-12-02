@@ -13,10 +13,10 @@
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. Drafts hold free text that can include recipient addresses or phone numbers. A leak across users or shops, or an overwrite from another tab, loses or exposes input. |
-| Allowed paths | `apps/api/src/drafts/**`, `apps/api/src/app.module.ts`, `apps/api/src/main.ts` (draft body parser registration), `apps/api/package.json`, `prisma/schema.prisma`, `prisma/migrations/20261202160000_feat_com_08_form_drafts/**`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and its traceability row. |
+| Allowed paths | `apps/api/src/drafts/**`, `packages/config/src/drafts.ts` and `packages/config/src/index.ts` (A2 lifetime setting), `.env.example` (A2), `apps/api/src/app.module.ts`, `apps/api/src/main.ts` (draft body parser registration), `apps/api/package.json`, `prisma/schema.prisma`, `prisma/migrations/20261202160000_feat_com_08_form_drafts/**`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and its traceability row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-com-08-a1` |
-| Pull Request | Pending. Proposed title `[FEAT-COM-08] Recover a support request draft after the session expires`. |
+| Branch | `feat/feat-com-08-a2` |
+| Pull Request | A1 #716 merged from `feat/feat-com-08-a1`. A2 pending, proposed title `[FEAT-COM-08] Slice A2: configured draft lifetime and audited purge`. |
 
 ## Business outcome
 
@@ -43,14 +43,15 @@ Decided by Claude on 2026-12-02 under the Operator's standing authorization. The
 
 1. **D1 — Server-side drafts.** Browser-only storage cannot survive a different device, cleared storage or a shared terminal where the next user must not see the input. A1 stores the draft server-side, keyed by shop, user and form. The B slice may also keep a local copy for offline typing, but recovery after sign-in reads the server.
 2. **D2 — Closed form registry.** A draft is accepted only for a listed form, with that form's field names and lengths, and only from a user holding the capability that submits the form. Unknown forms and fields are rejected, not dropped. This keeps arbitrary JSON and secrets out of storage. A1 lists one form, `support_request` (`support:request_create`), because its free-text description is the costliest input to retype. Other forms are added per slice.
-3. **D3 — Lifetime.** A draft lives 7 days from its latest save, then reads as absent. A1 uses a code constant. Moving the period to configuration and purging expired rows is Slice A2, which closes the retention rule. The owner's user or shop deletion cascades.
+3. **D3 — Lifetime.** A draft lives `FORM_DRAFT_TTL_DAYS` days from its latest save (default 7, an integer from 1 to 90; any other set value fails startup validation), then reads as absent. A1 used a code constant; A2 moved it to validated configuration in `@shipde/config`. A changed setting applies to later saves, not to drafts already saved. The owner's user or shop deletion cascades.
 4. **D4 — Version check.** Each save must send the version it last read, or `null` for a new draft; omitting it is a 400. A mismatch is `409 CONFLICT` with `current_version`, so a second tab cannot silently overwrite the first. The save locks the actor row through `RbacService.lockAndAuthorizeActor`, which serializes one user's saves. Versions never repeat for a user and form: discard clears the fields and ends the draft at the epoch (not at the instance's clock, so an instance whose clock runs behind still treats it as ended) but keeps its row as a tombstone, and a new draft after discard or expiry continues from the last version. A save based on any earlier read therefore conflicts. Rejected alternative: deleting the row and restarting at 1, which let a stale tab overwrite a replacement draft. The A2 purge must keep this property (clear expired fields, keep the version).
 5. **D5 — Audit.** Autosave can fire every few seconds, so each save is not audited. Starting a draft and discarding it are audited with form key, version (the started or discarded one) and correlation ID only. Field values never enter the audit log, errors or logs.
 6. **D6 — Error envelope.** Draft routes read every request body with their own parser, registered before the global JSON and urlencoded parsers, so a `null` body reaches validation as 400 `VALIDATION_ERROR` on `body`. Like the global parser it decodes `gzip`, `deflate` and `br` and applies the 64 KiB limit to the decoded body. Only `application/json` with at most a `charset=utf-8` parameter counts as JSON. An empty save body, another media type, an unknown or corrupt encoding (even with an empty body), unparsable input or invalid UTF-8 (never replaced with U+FFFD), or a read or discard that carries a body or a non-identity `Content-Encoding` gets 400 and an over-64 KiB decoded body 413, all in the canonical envelope (no 415 code exists in the catalogue). `Content-Length` is checked early against 64 KiB only for identity encoding; compressed input is capped at 128 KiB on the wire. The controller filter turns any non-HTTP failure into 500 `INTERNAL_ERROR` without detail. Every error carries `meta.correlation_id`.
+7. **D7 — Purge (A2).** Every API instance runs the purge every 10 minutes. It clears the fields of drafts whose lifetime has ended and ends them at the epoch, keeping row and version (D4), rather than deleting rows. Rows are claimed with `FOR UPDATE SKIP LOCKED` and the update re-checks the claim, so concurrent runs clear disjoint rows, never block each other and never clear a row twice or one re-saved meanwhile. A run handles at most 10 batches of 500 rows in one transaction with its audit row, so the recorded counts always match the committed purge; a larger backlog drains over later runs. Each run that clears at least one draft writes one platform audit row `FORM_DRAFTS_PURGED` (`merchant_id` null, actor `SYSTEM`) with the fixed reason `Draft lifetime elapsed` and run ID, cleared count, batches and batch size only: no shop, user, form values or draft keys. A run that clears nothing writes no row, so idle instances do not flood the audit log (the retention rule audits deletion). Rejected alternatives: deleting rows (breaks D4 version continuity) and `@nestjs/schedule` (new dependency; the repo runs maintenance with unref'd intervals, as `ExportMaintenance` does).
 
 ## Author boundary and scope
 
-In scope for A1: `GET`, `PUT` and `DELETE /api/v1/drafts/{form_key}`, the `form_drafts` table, OpenAPI and generated contract types, and tests for AC-01 to AC-08. Out of scope: web autosave and recovery prompt (B), further forms, configurable lifetime and purge (A2), drafts for shipment or order commands that have their own `DRAFT` domain state (FEAT-SHP-01), and any submit behaviour.
+In scope for A2: the `FORM_DRAFT_TTL_DAYS` setting, the scheduled purge with its audit row, a unit spec and a job + PostgreSQL Supertest for AC-11. In scope for A1: `GET`, `PUT` and `DELETE /api/v1/drafts/{form_key}`, the `form_drafts` table, OpenAPI and generated contract types, and tests for AC-01 to AC-08. Out of scope: web autosave and recovery prompt (B), further forms, configurable lifetime and purge (A2), drafts for shipment or order commands that have their own `DRAFT` domain state (FEAT-SHP-01), and any submit behaviour.
 
 ## Business rules and edge cases
 
@@ -78,7 +79,7 @@ In scope for A1: `GET`, `PUT` and `DELETE /api/v1/drafts/{form_key}`, the `form_
 | AC-COM-08-08 | A1. The user discards a draft twice. | Both get 204, a read gets 404 and the stored fields are empty, ended at the epoch. Audit has one start (version 1) and one discard (version 2) row without field values. | integration, HTTP + PostgreSQL |
 | AC-COM-08-09 | B. The session expires while the support form has unsaved text, and the user signs in again. | The form offers to restore the last saved text in Vietnamese, and restore or discard works by keyboard. | e2e, browser + live API |
 | AC-COM-08-10 | B. The support request is submitted successfully, or the save gets 409. | Submit discards the draft. A conflict shows the newer draft and lets the user choose. | integration, component states |
-| AC-COM-08-11 | A2. Configured lifetime elapses for many drafts. | A purge clears only expired drafts, keeps their version and records the outcome. | integration, job + PostgreSQL |
+| AC-COM-08-11 | A2. Configured lifetime elapses for many drafts. | A purge clears only expired drafts, keeps their version and records the outcome. | unit, config and batching; integration, job + PostgreSQL |
 
 ## UI states
 
@@ -88,15 +89,17 @@ B only. Autosave after typing pauses and before navigation. On 401 keep the loca
 
 | Slice | Deliverable and evidence |
 |---|---|
-| A1 — this branch | Draft API for `support_request`, table, contract and AC-01 to AC-08. About 410 hand-written production lines including OpenAPI and schema. |
+| A1 — merged #716 | Draft API for `support_request`, table, contract and AC-01 to AC-08. About 410 hand-written production lines including OpenAPI and schema. |
 | B — Connected support form | Autosave and recovery on the support request form. AC-09 and AC-10 with browser evidence. |
-| A2 — Lifetime and purge | Configured lifetime, scheduled purge with an audited outcome, AC-11. |
+| A2 — this branch | Configured lifetime, scheduled purge with an audited outcome, AC-11. About 175 production lines. |
 | Later forms | Each further form adds a registry entry with its capability and field limits, plus its own AC rows. |
 
 - [x] T01 — Record D1 to D5 and the matrix.
 - [x] T02 — Write the A1 unit and Supertest specs.
 - [x] T03 — Implement A1 and run the unit spec, typecheck and lint.
 - [ ] T04 — Run the Supertests against an isolated database in the controller gate.
+- [x] T05 — A2: move the lifetime to configuration, add the purge, write the AC-11 unit spec and Supertest.
+- [ ] T06 — A2: run the purge Supertest in the controller gate.
 
 ## Constitution check
 
@@ -108,6 +111,8 @@ B only. Autosave after typing pauses and before navigation. On 401 keep the loca
 ## WHERE (key files)
 
 - `apps/api/src/drafts/drafts.forms.ts:10` — form registry. `:39` closed save validation.
+- `packages/config/src/drafts.ts` — `FORM_DRAFT_TTL_DAYS` validation and `resolveFormDraftTtlMs`.
+- `apps/api/src/drafts/drafts-purge.ts` — scheduled purge, `SKIP LOCKED` claim, count-only audit row.
 - `apps/api/src/drafts/drafts.service.ts:58` — capability check under the actor lock. `:83` versioned save with continuing versions. `:123` epoch tombstone discard. `:136` value-free audit.
 - `apps/api/src/drafts/drafts.controller.ts:30` — guarded routes. `drafts-exception.filter.ts` — catch-all canonical filter. `drafts-body-parser.ts` — draft body reader (any content type, decoded) registered in `apps/api/src/main.ts`.
 - `prisma/schema.prisma:342` and `prisma/migrations/20261202160000_feat_com_08_form_drafts/migration.sql` — table.
@@ -125,6 +130,13 @@ The Supertests (AC-01 to 04 and 06 to 08) need an injected test `DATABASE_URL` w
 
 ```sh
 pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/drafts/drafts.supertest.spec.ts
+```
+
+A2, AC-COM-08-11. RED: with the audit written for runs that clear nothing (`cleared >= 0`), the unit spec failed with `AssertionError: Expected values to be strictly equal` (1 pass, 1 fail). GREEN: 2 pass, 0 fail. The purge Supertest was type-checked but not run by the writer.
+
+```sh
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/drafts/drafts-purge.unit.spec.ts
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/drafts/drafts-purge.supertest.spec.ts
 ```
 
 ## Verification commands
@@ -149,4 +161,4 @@ git diff --check
 
 ## Residual limitations
 
-A1 supports one form and has no UI, so a user does not yet see recovery. The lifetime is a code constant and expired rows remain until A2 purges them, although they are never returned. Discarded rows remain as empty tombstones, one per user and form, to keep versions unique.
+A1 supports one form and has no UI, so a user does not yet see recovery. Expired drafts keep their text for up to one purge interval (10 minutes) plus any backlog beyond 5,000 rows per run, although they are never returned. Purge audit rows are platform-level, so a shop's own audit view does not list them. Discarded rows remain as empty tombstones, one per user and form, to keep versions unique.
