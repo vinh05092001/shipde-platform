@@ -97,6 +97,32 @@ export function createConcurrencyConflictException(): CanonicalApiException {
   );
 }
 
+/**
+ * Maps a failed permission read to a canonical error at the RBAC boundary, so every guard,
+ * controller and filter renders the envelope: a database connectivity failure becomes a
+ * retryable 503, anything else (a defect) a non-retryable 500 INTERNAL_ERROR.
+ */
+function permissionReadFailure(
+  err: unknown,
+  unavailableMessage: string
+): BaseCanonicalApiException {
+  if (err instanceof BaseCanonicalApiException) return err;
+  if (isDatabaseConnectivityError(err)) {
+    return new CanonicalApiException(
+      HttpStatus.SERVICE_UNAVAILABLE,
+      'SERVICE_UNAVAILABLE',
+      unavailableMessage,
+      true
+    );
+  }
+  return new CanonicalApiException(
+    HttpStatus.INTERNAL_SERVER_ERROR,
+    'INTERNAL_ERROR',
+    'Không thể kiểm tra quyền truy cập lúc này',
+    false
+  );
+}
+
 // Validation helper rejecting angle brackets (<, >) and ASCII control characters (Finding / P2-01)
 // Defense-in-depth: backend rejects dangerous characters with VALIDATION_ERROR; React handles standard output escaping.
 export const FORBIDDEN_CHARACTERS_REGEX = /[<>\u0000-\u001F\u007F]/;
@@ -699,13 +725,7 @@ export class RbacService implements OnModuleInit, OnModuleDestroy {
         customRoleId = user.custom_role_id ?? undefined;
         merchantId = user.merchant_id || merchantId;
       } catch (err) {
-        if (!isDatabaseConnectivityError(err)) throw err;
-        throw new CanonicalApiException(
-          HttpStatus.SERVICE_UNAVAILABLE,
-          'SERVICE_UNAVAILABLE',
-          'Không thể tải thông tin người dùng lúc này',
-          true
-        );
+        throw permissionReadFailure(err, 'Không thể tải thông tin người dùng lúc này');
       }
     }
 
@@ -722,13 +742,7 @@ export class RbacService implements OnModuleInit, OnModuleDestroy {
           },
         });
       } catch (err) {
-        if (!isDatabaseConnectivityError(err)) throw err;
-        throw new CanonicalApiException(
-          HttpStatus.SERVICE_UNAVAILABLE,
-          'SERVICE_UNAVAILABLE',
-          'Không thể tải thông tin vai trò tùy chỉnh lúc này',
-          true
-        );
+        throw permissionReadFailure(err, 'Không thể tải thông tin vai trò tùy chỉnh lúc này');
       }
       if (!customRole) {
         return [];
@@ -749,13 +763,7 @@ export class RbacService implements OnModuleInit, OnModuleDestroy {
           },
         });
       } catch (err) {
-        if (!isDatabaseConnectivityError(err)) throw err;
-        throw new CanonicalApiException(
-          HttpStatus.SERVICE_UNAVAILABLE,
-          'SERVICE_UNAVAILABLE',
-          'Không thể tải thông tin vai trò hệ thống lúc này',
-          true
-        );
+        throw permissionReadFailure(err, 'Không thể tải thông tin vai trò hệ thống lúc này');
       }
       if (sysRole) {
         return sysRole.permissions.map((rp: any) => rp.permission.code);

@@ -1927,19 +1927,24 @@ describe('FEAT-RBAC-01 — Roles and Permissions Unit Test Suite', () => {
       }
     );
 
-    // A non-connectivity failure is a defect: rethrown as is (500 via filters), never 503.
-    const defect = new TypeError('unexpected row shape');
-    mockPrisma.roleFindFirstError = defect;
-    await assert.rejects(service.getActorPermissions(actorWithCustomRole), (err) => err === defect);
-    const constraint = new Prisma.PrismaClientKnownRequestError('constraint', {
-      code: 'P2002',
-      clientVersion: 'test',
-    });
-    mockPrisma.roleFindFirstError = constraint;
-    await assert.rejects(
-      service.getActorPermissions(actorWithCustomRole),
-      (err) => err === constraint
-    );
+    // A non-connectivity failure is a defect: a canonical non-retryable 500, never 503.
+    const defects = [
+      new TypeError('unexpected row shape'),
+      new Prisma.PrismaClientKnownRequestError('constraint', {
+        code: 'P2002',
+        clientVersion: 'test',
+      }),
+    ];
+    for (const defect of defects) {
+      mockPrisma.roleFindFirstError = defect;
+      await assert.rejects(service.getActorPermissions(actorWithCustomRole), (err: any) => {
+        assert.ok(err instanceof CanonicalApiException);
+        assert.strictEqual(err.getStatus(), 500);
+        assert.strictEqual(err.code, 'INTERNAL_ERROR');
+        assert.strictEqual(err.retryable, false);
+        return true;
+      });
+    }
   });
 
   // Finding 3 (P1): Platform seed and queries do not substitute fake static rows on DB failure
