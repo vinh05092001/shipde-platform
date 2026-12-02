@@ -2,11 +2,20 @@ import { ExportFormat, ExportResource } from '@shipde/contracts';
 import { RoleEnum } from '@prisma/client';
 import { CanonicalFieldError } from '../auth/auth.service';
 
-import type { CreateExportJobRequest } from '@shipde/contracts';
+/** The validated POST /exports body; filters keys are already checked against the resource. */
+export interface CreateExportJobDto {
+  resource: ExportResource;
+  format: ExportFormat;
+  filters?: Record<string, unknown>;
+  sync?: true;
+}
 
-export type CreateExportJobDto = CreateExportJobRequest;
+const BODY_FIELDS = new Set(['resource', 'format', 'filters', 'sync']);
 
-const USER_FILTERS = new Set(['status', 'role', 'clamp']);
+const FILTERS: Record<string, Set<string>> = {
+  [ExportResource.USERS]: new Set(['status', 'role', 'clamp']),
+  [ExportResource.WAREHOUSES]: new Set(['status', 'clamp']),
+};
 const USER_ROLES = new Set<string>(Object.values(RoleEnum));
 
 /**
@@ -34,6 +43,17 @@ export function validateCreateExportJobDto(body: unknown): {
 
   const raw = body as Record<string, unknown>;
 
+  // 0. unknown top-level fields: a misplaced filter must not silently broaden the export.
+  for (const key of Object.keys(raw)) {
+    if (!BODY_FIELDS.has(key)) {
+      errors.push({
+        field: key,
+        code: 'UNSUPPORTED_FIELD',
+        message: `Trường '${key}' không được hỗ trợ trong yêu cầu xuất dữ liệu`,
+      });
+    }
+  }
+
   // 1. resource
   if (raw.resource === undefined || raw.resource === null || raw.resource === '') {
     errors.push({
@@ -47,11 +67,11 @@ export function validateCreateExportJobDto(body: unknown): {
       code: 'INVALID_TYPE',
       message: 'Loại tài nguyên phải là chuỗi ký tự',
     });
-  } else if (raw.resource !== ExportResource.USERS) {
+  } else if (!Object.hasOwn(FILTERS, raw.resource)) {
     errors.push({
       field: 'resource',
       code: 'UNSUPPORTED_RESOURCE',
-      message: `Tài nguyên '${raw.resource}' không được hỗ trợ để xuất dữ liệu (chỉ hỗ trợ: users)`,
+      message: `Tài nguyên '${raw.resource}' không được hỗ trợ để xuất dữ liệu (chỉ hỗ trợ: users, warehouses)`,
     });
   }
 
@@ -78,8 +98,9 @@ export function validateCreateExportJobDto(body: unknown): {
 
   // 3. filters
   let parsedFilters: Record<string, unknown> | undefined = undefined;
-  if (raw.filters !== undefined && raw.filters !== null) {
-    if (typeof raw.filters !== 'object' || Array.isArray(raw.filters)) {
+  // Optional, but an explicit null is not an object (OpenAPI declares no null).
+  if (raw.filters !== undefined) {
+    if (typeof raw.filters !== 'object' || raw.filters === null || Array.isArray(raw.filters)) {
       errors.push({
         field: 'filters',
         code: 'INVALID_TYPE',
@@ -88,7 +109,7 @@ export function validateCreateExportJobDto(body: unknown): {
     } else {
       const filtersObj = raw.filters as Record<string, unknown>;
       const resourceStr = typeof raw.resource === 'string' ? raw.resource : '';
-      const allowedKeys = resourceStr === ExportResource.USERS ? USER_FILTERS : undefined;
+      const allowedKeys = Object.hasOwn(FILTERS, resourceStr) ? FILTERS[resourceStr] : undefined;
 
       for (const [key, val] of Object.entries(filtersObj)) {
         if (allowedKeys && !allowedKeys.has(key)) {
@@ -130,7 +151,7 @@ export function validateCreateExportJobDto(body: unknown): {
   }
 
   // 4. sync
-  if (raw.sync !== undefined && raw.sync !== null) {
+  if (raw.sync !== undefined) {
     if (typeof raw.sync !== 'boolean') {
       errors.push({
         field: 'sync',
