@@ -18,7 +18,10 @@ type BodyRequest = IncomingMessage & { body?: unknown; path?: string };
  */
 export function isJsonMediaType(contentType: string | undefined): boolean {
   if (contentType === undefined) return false;
-  const [type, ...params] = contentType.split(';').map((part) => part.trim());
+  // Only HTTP optional whitespace (space, tab) around parts; String.trim() would also strip NBSP and others.
+  const [type, ...params] = contentType
+    .split(';')
+    .map((part) => part.replace(/^[ \t]+|[ \t]+$/g, ''));
   if (type.toLowerCase() !== 'application/json' || params.length > 1) return false;
   return params.every((param) => UTF8_CHARSET.test(param));
 }
