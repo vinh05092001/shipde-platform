@@ -7510,9 +7510,9 @@ export interface operations {
         limit?: number;
         /** @description Exclusive continuation for the same merchant and filters, ordered by recorded time and ID descending. */
         cursor?: string;
-        /** @description Exact recorded resource type, for example `branch` or `Role`. */
+        /** @description Exact recorded resource type, for example `branch`, `Role` or `auth/login`. */
         entity_type?: string;
-        /** @description Exact recorded action, for example `BRANCH_DEACTIVATED`. */
+        /** @description Exact recorded action, for example `BRANCH_DEACTIVATED` or `carrier.connect.accepted`. */
         action?: string;
       };
       header?: never;
@@ -7546,8 +7546,7 @@ export interface operations {
            *           {
            *             "field": "cursor",
            *             "code": "INVALID_CURSOR",
-           *             "message": "Giá trị không hợp lệ",
-           *             "vui lòng tải lại trang đầu": null
+           *             "message": "Giá trị không hợp lệ, vui lòng tải lại trang đầu"
            *           }
            *         ]
            *       },

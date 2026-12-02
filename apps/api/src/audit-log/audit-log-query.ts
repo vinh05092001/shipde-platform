@@ -17,9 +17,14 @@ export interface AuditLogBoundary {
 
 const UUID = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
 const ALLOWED = new Set(['limit', 'cursor', 'entity_type', 'action']);
-/** Writers use PascalCase, snake_case and lower-case resource names (`Role`, `carrier_account`). */
-const ENTITY_TYPE = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
-const ACTION = /^[A-Z][A-Z0-9_]{0,127}$/;
+/**
+ * Shapes of every value merged writers store (D4): resource names are PascalCase, snake_case or
+ * lower-case and may be slash paths (`Role`, `carrier_account`, `auth/login`); actions are
+ * UPPER_SNAKE or dotted lower-case (`BRANCH_UPDATED`, `carrier.connect.accepted`). Lengths are the
+ * column limits (entity_type VARCHAR(64), action VARCHAR(128)).
+ */
+const ENTITY_TYPE = { shape: /^[A-Za-z][A-Za-z0-9_]*(?:\/[A-Za-z][A-Za-z0-9_]*)*$/, max: 64 };
+const ACTION = { shape: /^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)*$/, max: 128 };
 const TIME = /^[1-9]\d{3}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z$/;
 
 export function isUuid(value: unknown): value is string {
@@ -38,10 +43,15 @@ function invalid(field: string, code: string): never {
 }
 
 /** One optional string filter; repeated parameters arrive as arrays and are rejected. */
-function filter(raw: Record<string, unknown>, field: string, shape: RegExp): string | null {
+function filter(
+  raw: Record<string, unknown>,
+  field: string,
+  rule: { shape: RegExp; max: number }
+): string | null {
   if (!Object.hasOwn(raw, field)) return null;
   const value = raw[field];
-  if (typeof value !== 'string' || !shape.test(value)) invalid(field, 'INVALID_FORMAT');
+  if (typeof value !== 'string' || value.length > rule.max || !rule.shape.test(value))
+    invalid(field, 'INVALID_FORMAT');
   return value;
 }
 

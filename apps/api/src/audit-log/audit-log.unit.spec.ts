@@ -65,7 +65,8 @@ test('AC-ADM-03-06 rejects malformed input and continuations bound to another li
     [{ limit: ['5', '6'] }, 'limit'],
     [{ entity_type: 'branch;drop' }, 'entity_type'],
     [{ entity_type: ['branch'] }, 'entity_type'],
-    [{ action: 'branch_updated' }, 'action'],
+    [{ action: 'carrier..connect' }, 'action'],
+    [{ entity_type: 'auth//login' }, 'entity_type'],
     [{ cursor: '' }, 'cursor'],
     [{ merchant_id: shop }, 'merchant_id'],
   ] as const) {
@@ -74,6 +75,17 @@ test('AC-ADM-03-06 rejects malformed input and continuations bound to another li
       `400 VALIDATION_ERROR ${expected}`
     );
   }
+  // Filters accept every shape merged writers store (dotted actions, slash resource paths).
+  for (const raw of [
+    { action: 'carrier.connect.accepted', entity_type: 'carrier_account' },
+    { action: 'AUTH_LOGIN_FAILED', entity_type: 'auth/login' },
+  ])
+    assert.deepEqual(parseAuditLogQuery(raw), {
+      limit: 25,
+      entityType: raw.entity_type,
+      action: raw.action,
+      cursor: null,
+    });
   const query = parseAuditLogQuery({ limit: '2', entity_type: 'branch' });
   const last = { time: '2026-12-02T10:15:00.000001Z', id: sessionId };
   const cursor = encodeCursor(shop, query, last);

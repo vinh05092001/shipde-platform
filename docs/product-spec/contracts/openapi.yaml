@@ -3358,12 +3358,12 @@ paths:
           schema: { type: string, minLength: 1, maxLength: 512 }
         - name: entity_type
           in: query
-          description: Exact recorded resource type, for example `branch` or `Role`.
-          schema: { type: string, pattern: '^[A-Za-z][A-Za-z0-9_]{0,63}$' }
+          description: Exact recorded resource type, for example `branch`, `Role` or `auth/login`.
+          schema: { type: string, maxLength: 64, pattern: '^[A-Za-z][A-Za-z0-9_]*(?:/[A-Za-z][A-Za-z0-9_]*)*$' }
         - name: action
           in: query
-          description: Exact recorded action, for example `BRANCH_DEACTIVATED`.
-          schema: { type: string, pattern: '^[A-Z][A-Z0-9_]{0,127}$' }
+          description: Exact recorded action, for example `BRANCH_DEACTIVATED` or `carrier.connect.accepted`.
+          schema: { type: string, maxLength: 128, pattern: '^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)*$' }
       responses:
         '200':
           description: Page of committed audit events with the current request correlation in metadata.
@@ -3380,7 +3380,7 @@ paths:
                   code: VALIDATION_ERROR
                   message: Tham số tra cứu nhật ký không hợp lệ
                   retryable: false
-                  fields: [{ field: cursor, code: INVALID_CURSOR, message: Giá trị không hợp lệ, vui lòng tải lại trang đầu }]
+                  fields: [{ field: cursor, code: INVALID_CURSOR, message: 'Giá trị không hợp lệ, vui lòng tải lại trang đầu' }]
                 meta: { correlation_id: 123e4567-e89b-12d3-a456-426614174000 }
         '401':
           $ref: '#/components/responses/SessionInvalid'
