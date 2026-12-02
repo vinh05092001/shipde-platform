@@ -203,14 +203,24 @@ test('AC-COM-09-07 and AC-COM-09-15: fixture notices keep the worker wording and
   await forbidden.getByRole('link', { name: 'Về trang Thông báo' }).click();
   await expect(rows).toHaveCount(5);
 
+  // The order page exists (FEAT-SRC-01). An order the API does not return shows the page's own
+  // not-found state, with no record data.
+  await rows.nth(0).getByRole('link').click();
+  await expect(page).toHaveURL(items[0].link_path);
+  const missingOrder = page.getByTestId('order-load-error');
+  await expect(missingOrder).toContainText('Không tìm thấy đơn này');
+  await expect(page.locator('main')).not.toContainText(items[0].source_id);
+  await page.goBack();
+  await expect(rows).toHaveCount(5);
+
   // Destinations that are not built yet open the shared 404, with no record data. This shows
   // safe failure only; reaching those authorized destinations is deferred (AC-COM-09-15 note).
-  for (const index of [0, 2, 3, 4]) {
+  for (const index of [2, 3, 4]) {
     await rows.nth(index).getByRole('link').click();
     const notFound = page.getByTestId('state-not-found');
     await expect(notFound).toBeVisible();
     await expect(notFound).not.toContainText(items[index].source_id);
-    if (index === 0) await checkState(page, info, 'not-found');
+    if (index === 2) await checkState(page, info, 'not-found');
     await notFound.getByRole('link').click();
     await expect(rows).toHaveCount(5);
   }
