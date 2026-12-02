@@ -2209,12 +2209,37 @@ paths:
     get:
       tags: [Carriers]
       operationId: listCarrierAccounts
+      description: >-
+        FEAT-CAR-02. Redacted metadata of connected accounts, visible only to owners and principals
+        allowed to connect in the same scope (D2). Credentials and vault references are never returned.
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
       responses:
         '200':
           description: Carrier accounts in scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CarrierAccountListResponse'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
     post:
       tags: [Carriers]
       operationId: connectCarrierAccount
+      description: >-
+        FEAT-CAR-02. Saves the credential in the vault and queues a connection test in one commit.
+        The same Idempotency-Key and body replay the original command; a changed body returns 409
+        IDEMPOTENCY_CONFLICT. When no test consumer can service the environment the call returns 503
+        CARRIER_VERIFICATION_UNAVAILABLE and saves nothing (D1); an already accepted key still replays.
+        A request missing the header or required fields gets 400 VALIDATION_ERROR listing each
+        missing name (D11).
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         required: true
         content:
@@ -2223,8 +2248,16 @@ paths:
               $ref: '#/components/schemas/CarrierAccountInput'
       responses:
         '202':
-          description: Connection test queued
+          $ref: '#/components/responses/CommandAccepted'
         '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '503':
           $ref: '#/components/responses/Error'
   /carrier-accounts/{id}/test:
     post:
@@ -4207,21 +4240,97 @@ components:
             $ref: '#/components/schemas/CompatibilityMappingResponse'
     CarrierAccountInput:
       type: object
-      required: [carrier_code, alias, permission_profile, credential]
+      # prettier-ignore
+      required: [carrier_code, alias, permission_profile, environment, scope, external_account_ref, credential]
+      additionalProperties: false
       properties:
         carrier_code:
           type: string
           enum: [GHN, GHTK, VIETTEL_POST, JT]
-          description: Canonical carrier code. Legacy aliases VTP and JT_EXPRESS are normalized at API boundaries.
+          description: Canonical carrier code. Legacy aliases VTP and JT_EXPRESS are normalized at API boundaries. Slice A1 accepts GHN only.
         alias:
           type: string
+          minLength: 1
+          maxLength: 128
         permission_profile:
           type: string
           enum: [OBSERVE, ACTION]
+          description: Requested profile only; it grants no verified capability. Slice A1 accepts OBSERVE only.
+        environment:
+          type: string
+          enum: [sandbox, production]
+          description: Explicit carrier environment; there is no default (D4).
+        scope:
+          $ref: '#/components/schemas/CarrierAccountScope'
+        external_account_ref:
+          type: string
+          pattern: '^[1-9][0-9]{0,31}$'
+          description: Documented carrier account identifier, the GHN shop ID (D3).
         credential:
           type: object
-          additionalProperties: true
           writeOnly: true
+          additionalProperties: false
+          required: [token]
+          properties:
+            token:
+              type: string
+              minLength: 1
+              maxLength: 4096
+              writeOnly: true
+    CarrierAccountScope:
+      type: object
+      required: [shop_id, warehouse_id]
+      additionalProperties: false
+      properties:
+        shop_id:
+          type: string
+          format: uuid
+        warehouse_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: Null for an explicit whole-shop account (D4).
+    CarrierAccountSummary:
+      type: object
+      # prettier-ignore
+      required: [id, carrier_code, alias, environment, permission_profile, scope, status, health, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        carrier_code:
+          type: string
+          enum: [GHN, GHTK, VIETTEL_POST, JT]
+        alias:
+          type: string
+        environment:
+          type: string
+          enum: [sandbox, production]
+        permission_profile:
+          type: string
+          enum: [OBSERVE, ACTION]
+        scope:
+          $ref: '#/components/schemas/CarrierAccountScope'
+        status:
+          type: string
+          description: Account state; TESTING until CAR-04 records a verification outcome.
+        health:
+          type: string
+          enum: [UNKNOWN]
+          description: No health evidence exists before CAR-07.
+        created_at:
+          type: string
+          format: date-time
+    CarrierAccountListResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/CarrierAccountSummary'
+        meta:
+          $ref: '#/components/schemas/Meta'
     SourceOrderInput:
       type: object
       additionalProperties: false
