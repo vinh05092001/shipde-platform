@@ -8,9 +8,13 @@ import request from 'supertest';
 const route = '/api/v1/carrier-address-mappings/resolve';
 
 test('FEAT-ADR-02 carrier address resolution over HTTP', async (t) => {
-  // No default database, also under CI: the suite writes fixtures, so it runs only on an
-  // injected throwaway database and fails fast otherwise. Never falls back to .env.
-  const url = process.env.DATABASE_URL?.trim();
+  // DATABASE_URL first; the CI runner's own database only when GITHUB_ACTIONS is 'true'
+  // (CI copies .env.example and does not export DATABASE_URL). Never on CI=1 alone; else fail fast.
+  const url =
+    process.env.DATABASE_URL?.trim() ||
+    (process.env.GITHUB_ACTIONS === 'true'
+      ? 'postgresql://postgres:postgres@localhost:5433/shipde_dev?schema=public'
+      : undefined);
   assert.ok(url && URL.canParse(url), '[FAIL_CLOSED] Inject DATABASE_URL for a test database');
   // Config validation and PrismaService read the URL from the environment, so bind it before
   // the application is imported, and restore the caller's values afterwards.
