@@ -253,6 +253,16 @@ test('AC-TRK-04-04 scope and tenant: out-of-scope, foreign and unknown ids are t
   assert.equal(audits, 1);
 });
 
+test('AC-TRK-04-04 an undecodable id is the same audited 404 and echoes nothing', async () => {
+  const malformed = { merchant_id: shop, action: 'TRACKING_READ_DENIED', entity_id: 'invalid-id' };
+  const before = await db.auditLog.count({ where: malformed });
+  const res = await read(owner, '%FF');
+  denied(res, 404, 'RESOURCE_NOT_FOUND');
+  assert.doesNotMatch(res.text, /%FF|\\xff/i);
+  assert.equal(await db.auditLog.count({ where: malformed }), before + 1);
+  denied(await read(null, '%FF'), 401, 'UNAUTHENTICATED');
+});
+
 test('AC-TRK-04-05 no session, no permission, a body or a revoked session are refused', async () => {
   denied(await read(null, shipments.moving), 401, 'UNAUTHENTICATED');
   denied(await read(accountant, shipments.moving), 403, 'FORBIDDEN');

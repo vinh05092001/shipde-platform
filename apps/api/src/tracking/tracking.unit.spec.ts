@@ -2,6 +2,8 @@ import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { CanonicalApiException } from '../auth/auth.service';
+import { applyBodyParsers } from '../body-parsers';
+import { registerTrackingBodyGuard } from './tracking-body-guard';
 import { TrackingService } from './tracking.service';
 import {
   currentState,
@@ -92,6 +94,19 @@ test('AC-TRK-04-01 the view carries no raw payload and reports truncation', () =
 /** A one-shop database for the service: a WAREHOUSE user granted WH_A, one shipment stored at `wh`. */
 function fixture(wh: string, permissions = ['shipment:track_exceptions']) {
   const audits: unknown[] = [];
+  const userWheres: unknown[] = [];
+  const userRow = {
+    role: 'WAREHOUSE',
+    custom_role_id: null,
+    merchant_id: SHOP,
+    status: 'active',
+    store_scopes: ['*'],
+    warehouse_scopes: [WH_A],
+  };
+  const userLookup = async ({ where }: { where: { merchant_id?: string } }) => {
+    userWheres.push(where);
+    return where.merchant_id === undefined || where.merchant_id === SHOP ? userRow : null;
+  };
   const rows = [
     { id: WH_A, code: 'HN-01' },
     { id: WH_B, code: 'HCM-01' },
@@ -106,15 +121,7 @@ function fixture(wh: string, permissions = ['shipment:track_exceptions']) {
     );
   const tx = {
     deviceSession: { findFirst: async () => ({ id: 's1' }) },
-    user: {
-      findUnique: async () => ({
-        role: 'WAREHOUSE',
-        custom_role_id: null,
-        merchant_id: SHOP,
-        status: 'active',
-      }),
-      findFirst: async () => ({ store_scopes: ['*'], warehouse_scopes: [WH_A] }),
-    },
+    user: { findUnique: userLookup, findFirst: userLookup },
     warehouse: { findMany },
     branch: { findMany },
     shipment: {
@@ -141,7 +148,7 @@ function fixture(wh: string, permissions = ['shipment:track_exceptions']) {
   const rbac = { getActorPermissions: async () => permissions };
   const service = new TrackingService(db as never, rbac as never);
   const actor = { userId: USER, merchantId: SHOP, role: 'WAREHOUSE', sessionId: 's1' };
-  return { service, actor, audits };
+  return { service, actor, audits, userWheres };
 }
 
 async function status(run: Promise<unknown>) {
@@ -179,4 +186,83 @@ test('AC-TRK-04-05 a role without shipment:track_exceptions is refused before an
   const f = fixture(WH_A, ['order:view']);
   assert.equal(await status(f.service.read(f.actor, SHIPMENT, 'c1')), 403);
   assert.equal(f.audits.length, 0);
+});
+
+test('AC-TRK-04-05 every user read is pinned to the session tenant', async () => {
+  const f = fixture(WH_A);
+  await f.service.read(f.actor, SHIPMENT, 'c1');
+  assert.ok(f.userWheres.length > 0);
+  for (const where of f.userWheres)
+    assert.equal((where as { merchant_id?: string }).merchant_id, SHOP);
+});
+
+type Middleware = (req: unknown, res: unknown, next: () => void) => void;
+
+/** The first middleware the production order registers, so it runs before every reader and route. */
+function firstMiddleware(): Middleware {
+  const chain: unknown[][] = [];
+  const app = {
+    use: (...args: unknown[]) => void chain.push(args),
+    useBodyParser: () => undefined,
+  };
+  applyBodyParsers(app as never, 1024);
+  const [first] = chain;
+  assert.equal(first.length, 1, 'registered for every path');
+  return first[0] as Middleware;
+}
+
+test('AC-TRK-04-04 an undecodable id is rewritten before the routes, keeping no raw value', () => {
+  const guard = firstMiddleware();
+  const run = (url: string) => {
+    const req = { method: 'GET', url, headers: {} };
+    let passed = false;
+    guard(req, {}, () => (passed = true));
+    assert.equal(passed, true);
+    return req.url;
+  };
+  for (const raw of ['%FF', '%E0%A4%A', 'ab%ZZ'])
+    assert.equal(
+      run(`/api/v1/shipments/${raw}/tracking?x=1`),
+      '/api/v1/shipments/invalid/tracking?x=1'
+    );
+  assert.equal(
+    run('http://h/API/V1/Shipments/%FF/Tracking/'),
+    'http://h/API/V1/Shipments/invalid/Tracking/'
+  );
+  for (const url of [
+    `/api/v1/shipments/${SHIPMENT}/tracking`,
+    '/api/v1/shipments/a%20b/tracking',
+    '/api/v1/orders/%FF',
+  ])
+    assert.equal(run(url), url);
+});
+
+test('AC-TRK-04-04 the rewritten id is the same audited 404 and stores no raw value', async () => {
+  const f = fixture(WH_A);
+  assert.equal(await status(f.service.read(f.actor, 'invalid', 'c1')), 404);
+  assert.equal(f.audits.length, 1);
+  assert.doesNotMatch(JSON.stringify(f.audits), /%FF|invalid"/);
+});
+
+test('D7 a zero Content-Length in any decimal spelling is no body; others are refused', () => {
+  const url = `/api/v1/shipments/${SHIPMENT}/tracking`;
+  const passes = (headers: Record<string, string>) => {
+    let passed = false;
+    const app = {
+      use: (fn: Middleware) =>
+        fn(
+          { method: 'GET', url, headers, resume: () => undefined },
+          { writeHead: () => undefined, end: () => undefined },
+          () => (passed = true)
+        ),
+    };
+    registerTrackingBodyGuard(app);
+    return passed;
+  };
+  assert.equal(passes({}), true);
+  for (const length of ['0', '00', '000']) assert.equal(passes({ 'content-length': length }), true);
+  for (const length of ['1', '01', '-0', '+0', '0x0', ' 0a', 'abc'])
+    assert.equal(passes({ 'content-length': length }), false, length);
+  assert.equal(passes({ 'transfer-encoding': 'chunked' }), false);
+  assert.equal(passes({ 'content-length': '00', 'transfer-encoding': 'chunked' }), false);
 });

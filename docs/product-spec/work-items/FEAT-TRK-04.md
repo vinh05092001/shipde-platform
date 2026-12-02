@@ -73,7 +73,8 @@ Operation `getTracking` gains its responses and the schemas `ShipmentStatus`, `S
 - `apps/api/src/tracking/tracking.service.ts:66` — live actor, scope, events, counts and clock.
 - `apps/api/src/tracking/tracking-view.ts:46` — current state, freshness and the raw-safe view.
 - `apps/api/src/tracking/tracking-actor.ts:49` — non-locking in-snapshot session and permission re-read.
-- `apps/api/src/tracking/tracking-body-guard.ts:20` — GET-with-body guard.
+- `apps/api/src/tracking/tracking-body-guard.ts:26` — GET-with-body guard (decimal Content-Length, any transfer coding).
+- `apps/api/src/tracking/tracking-path-guard.ts:27` — undecodable shipment id rewritten to a fixed unknown id before routing.
 
 ## Acceptance matrix
 
@@ -117,8 +118,11 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/t
 |---|---|---|
 | AC-TRK-04-04 | `apps/api/src/tracking/tracking.unit.spec.ts` | RED with the `orderInScope` check disabled: the other warehouse's shipment was returned instead of 404. GREEN: pass. |
 | AC-TRK-04-03 | `apps/api/src/tracking/tracking.unit.spec.ts` | RED with the FINAL rule removed: a delivered shipment read STALE. GREEN: pass. |
-| AC-TRK-04-01, 02, 05 | `apps/api/src/tracking/tracking.unit.spec.ts` | GREEN: 6 of 6 pass. |
-| AC-TRK-04-01…05 | `apps/api/src/tracking/tracking.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/660-tracking-timeline.txt` for the isolated gate. |
+| AC-TRK-04-04 | `apps/api/src/tracking/tracking.unit.spec.ts` | Review round 1: RED with the path guard not registered: the first middleware in `applyBodyParsers` was a path-scoped reader, and `%FF` would reach Express's param decoder (router 2.2.0 `decodeParam` throws a 400 quoting the value, no audit). GREEN: `%FF`, `%E0%A4%A`, `ab%ZZ` become `invalid` before routing; the service answers the audited 404 storing `invalid-id` only. |
+| AC-TRK-04-05 | `apps/api/src/tracking/tracking.unit.spec.ts` | Review round 1: RED with the user read by id alone: the recorded `where` had no `merchant_id`. GREEN: every user read is pinned to the session tenant. |
+| AC-TRK-04-05 | `apps/api/src/tracking/tracking.unit.spec.ts` | Review round 1: RED with the text comparison: `Content-Length: 00` was refused as a body. GREEN: `0`, `00`, `000` pass; `1`, `01`, `-0`, `+0`, `0x0`, non-digits and any transfer coding are refused. |
+| AC-TRK-04-01, 02, 05 | `apps/api/src/tracking/tracking.unit.spec.ts` | GREEN: 10 of 10 pass. |
+| AC-TRK-04-01…05 | `apps/api/src/tracking/tracking.supertest.spec.ts` (incl. the `%FF` audited 404 and 401-first case) | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/660-tracking-timeline.txt` for the isolated gate. |
 
 ## Verification commands
 

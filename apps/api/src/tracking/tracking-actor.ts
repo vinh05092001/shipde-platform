@@ -53,8 +53,9 @@ export async function readTrackingActor(
   permission: string
 ) {
   await assertLiveSession(tx, actor);
-  const user = await tx.user.findUnique({
-    where: { id: actor.userId },
+  // Pinned to the session tenant: a user id never resolves to a row of another shop.
+  const user = await tx.user.findFirst({
+    where: { id: actor.userId, merchant_id: actor.merchantId },
     select: { role: true, custom_role_id: true, merchant_id: true, status: true },
   });
   if (

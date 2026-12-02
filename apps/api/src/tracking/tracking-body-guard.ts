@@ -6,10 +6,15 @@ const TRACKING_PATH = /^\/api\/v1\/shipments\/[^/]+\/tracking\/?$/i;
 
 type BodyRequest = IncomingMessage & { path?: string };
 
-/** A request carries a body when it declares a non-zero length or any transfer coding. */
+/**
+ * A request carries a body when it declares any transfer coding or a Content-Length that is not a
+ * decimal zero (`0`, `00`, ...). A length that is not all digits is refused as a body too.
+ */
 function hasBody(headers: IncomingMessage['headers']) {
   const length = headers['content-length'];
-  return headers['transfer-encoding'] !== undefined || (length !== undefined && length !== '0');
+  if (headers['transfer-encoding'] !== undefined) return true;
+  if (length === undefined) return false;
+  return !/^\d+$/.test(length) || Number(length) !== 0;
 }
 
 /**
