@@ -30,11 +30,14 @@ import { OrdersModule } from './orders/orders.module';
 import { DraftsModule } from './drafts/drafts.module';
 import { CarrierCatalogModule } from './carrier-catalog/carrier-catalog.module';
 import { CarrierAccountsModule } from './carrier-accounts/carrier-accounts.module';
+import { CarrierAddressMappingModule } from './carrier-address-mapping/carrier-address-mapping.module';
 import { CarrierFallbackModule } from './carrier-fallback/carrier-fallback.module';
 import { CarrierHealthModule } from './carrier-health/carrier-health.module';
 import { NotificationsModule } from './notifications/notifications.module';
+import { CarrierIsolationModule } from './carrier-isolation/carrier-isolation.module';
 import { ClaimPoliciesModule } from './claim-policies/claim-policies.module';
 import { AddressesModule } from './addresses/addresses.module';
+import { ShipmentDraftsModule } from './shipment-drafts/shipment-drafts.module';
 
 @Module({
   imports: [
@@ -54,15 +57,18 @@ import { AddressesModule } from './addresses/addresses.module';
     SearchModule,
     CarrierCatalogModule,
     CarrierAccountsModule,
+    CarrierAddressMappingModule,
     CarrierFallbackModule,
     CarrierHealthModule,
     NotificationsModule,
     SupportModule,
+    CarrierIsolationModule,
     CarrierCapabilitiesModule,
     ClaimPoliciesModule,
     OrdersModule,
     DraftsModule,
     AddressesModule,
+    ShipmentDraftsModule,
   ],
   controllers: [HealthController],
   providers: [

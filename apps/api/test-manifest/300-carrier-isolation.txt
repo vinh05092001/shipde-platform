@@ -1,0 +1,2 @@
+# FEAT-CAR-08 Carrier isolation
+tsx --tsconfig tsconfig.json --test src/carrier-isolation/carrier-isolation.unit.spec.ts src/carrier-isolation/carrier-isolation.supertest.spec.ts
