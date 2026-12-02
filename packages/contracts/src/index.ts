@@ -442,6 +442,7 @@ export const CanonicalPermissionCode = {
   IAM_MANAGE_USERS: 'iam:manage_users',
   IAM_CONNECT_OBSERVE_TOKEN: 'iam:connect_observe_token',
   IAM_GRANT_ACTION_PERMISSION: 'iam:grant_action_permission',
+  ORDER_VIEW: 'order:view',
   ORDER_VIEW_CREATE: 'order:view_create',
   SHIPMENT_QUOTE_CARRIER: 'shipment:quote_carrier',
   SHIPMENT_CREATE_UPDATE: 'shipment:create_update',
@@ -1148,6 +1149,8 @@ export const BranchErrorCode = {
 } as const;
 export type BranchErrorCode = (typeof BranchErrorCode)[keyof typeof BranchErrorCode];
 
+export type SourceOrderInput = components['schemas']['SourceOrderInput'];
+export type SourceOrder = components['schemas']['SourceOrder'];
 export type Branch = components['schemas']['Branch'];
 export type CreateBranchInput = components['schemas']['CreateBranchInput'];
 export type UpdateBranchInput = components['schemas']['UpdateBranchInput'];
@@ -1246,6 +1249,12 @@ export type SearchErrorCode = (typeof SearchErrorCode)[keyof typeof SearchErrorC
 export type SearchResultItem = components['schemas']['SearchResultItem'];
 export type SearchResponseData = components['schemas']['SearchResponseData'];
 export type SearchResponse = components['schemas']['SearchResponse'];
+export type CarrierHealth = components['schemas']['CarrierHealth'];
+export type CarrierHealthListResponse = components['schemas']['CarrierHealthListResponse'];
+export type ClaimPolicy = components['schemas']['ClaimPolicy'];
+export type ClaimPolicyInput = components['schemas']['ClaimPolicyInput'];
+export type ClaimPolicyResponse = components['schemas']['ClaimPolicyResponse'];
+export type ClaimPolicyListResponse = components['schemas']['ClaimPolicyListResponse'];
 
 // --- Notification Center Contracts (FEAT-COM-09) ---
 /**

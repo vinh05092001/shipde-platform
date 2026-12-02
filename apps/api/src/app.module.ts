@@ -25,11 +25,14 @@ import { AttachmentsModule } from './attachments/attachments.module';
 import { OnboardingModule } from './onboarding/onboarding.module';
 import { SearchModule } from './search/search.module';
 import { SupportModule } from './support/support.module';
+import { OrdersModule } from './orders/orders.module';
 import { DraftsModule } from './drafts/drafts.module';
 import { CarrierCatalogModule } from './carrier-catalog/carrier-catalog.module';
 import { CarrierAccountsModule } from './carrier-accounts/carrier-accounts.module';
 import { CarrierWebhooksModule } from './carrier-webhooks/carrier-webhooks.module';
+import { CarrierHealthModule } from './carrier-health/carrier-health.module';
 import { NotificationsModule } from './notifications/notifications.module';
+import { ClaimPoliciesModule } from './claim-policies/claim-policies.module';
 import { AddressesModule } from './addresses/addresses.module';
 
 @Module({
@@ -51,8 +54,11 @@ import { AddressesModule } from './addresses/addresses.module';
     CarrierCatalogModule,
     CarrierAccountsModule,
     CarrierWebhooksModule,
+    CarrierHealthModule,
     NotificationsModule,
     SupportModule,
+    ClaimPoliciesModule,
+    OrdersModule,
     DraftsModule,
     AddressesModule,
   ],
