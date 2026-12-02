@@ -101,8 +101,15 @@ export async function bundleScript(): Promise<string> {
         import { createRoot } from 'react-dom/client';
         import { UserManagementTab } from './src/components/UserManagementTab';
         import { AuthProvider } from './src/context/AuthContext';
-        createRoot(document.getElementById('root')).render(
-          <AuthProvider><UserManagementTab /></AuthProvider>);`,
+        // The toggle unmounts the list, as leaving the Team settings section does.
+        function Page() {
+          const [shown, setShown] = React.useState(true);
+          return <AuthProvider>
+            <button type="button" data-testid="toggle-list" onClick={() => setShown(!shown)}>
+              Danh sách</button>
+            {shown && <UserManagementTab />}</AuthProvider>;
+        }
+        createRoot(document.getElementById('root')).render(<Page />);`,
       resolveDir: resolve(process.cwd()),
       loader: 'tsx',
     },
@@ -126,6 +133,7 @@ export interface Harness {
   sent: { key: string; body: unknown }[];
   lists: number;
   bulk: Handler;
+  me: Handler;
   roles: Handler;
 }
 
@@ -136,6 +144,7 @@ export async function installStubs(page: Page): Promise<Harness> {
     sent: [],
     lists: 0,
     bulk: (route) => reply(route, 200, answer('deactivate', [[HOA, true]])),
+    me: (route) => reply(route, 200, { data: { id: SELF, role: 'OWNER', custom_role_id: null } }),
     roles: roles(['iam:manage_users']),
   };
   page.on('pageerror', (error) => h.problems.push(`pageerror: ${error.message}`));
@@ -161,9 +170,7 @@ export async function installStubs(page: Page): Promise<Harness> {
       h.sent.push({ key: request.headers()['idempotency-key'], body: request.postDataJSON() });
       return h.bulk(route);
     }
-    if (path === '/api/v1/me') {
-      return reply(route, 200, { data: { id: SELF, role: 'OWNER', custom_role_id: null } });
-    }
+    if (path === '/api/v1/me') return h.me(route);
     if (path === '/api/v1/roles') return h.roles(route);
     if (path === '/api/v1/users') {
       h.lists += 1;

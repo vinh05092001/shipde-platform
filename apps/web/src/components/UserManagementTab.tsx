@@ -480,8 +480,10 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
     }
   }, [token, isForbidden, userRoleFilter, userStatusFilter, userSearch]);
 
-  // FEAT-COM-03 B1: bulk activate and suspend, offered only with iam:manage_users from /me + /roles.
+  // FEAT-COM-03 B1: bulk activate and suspend, offered only with iam:manage_users from /me + /roles
+  // and only where this tab shows the list at all (its own login-role gate predates B1).
   const bulk = useUserBulkStatus(token, logout, () => void fetchUsers());
+  const bulkOn = bulk.enabled && !isForbidden;
   const bulkTargets = users
     .filter((u) => isUuid(u.id))
     .map((u) => ({ id: u.id, name: String(u.full_name || u.email || u.id) }));
@@ -985,7 +987,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
       {activeSubTab === 'members' && (
         <div className="space-y-4">
           <AdminMfaResetNotices reset={mfaReset} />
-          <UserBulkStatusBar bulk={bulk} users={bulkTargets} />
+          {!isForbidden && <UserBulkStatusBar bulk={bulk} users={bulkTargets} />}
           {/* Search, Filter and Actions Toolbar */}
           <div className="modern-card p-4 bg-slate-50/60 space-y-3">
             <div className="flex flex-wrap gap-3 items-center justify-between">
@@ -1111,7 +1113,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                 >
                   <thead>
                     <tr className="bg-slate-50/80 border-b border-slate-200 text-slate-600 font-bold uppercase text-[11px] tracking-wider">
-                      {bulk.enabled && (
+                      {bulkOn && (
                         <th className="py-3 px-4">
                           <input
                             type="checkbox"
@@ -1168,7 +1170,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                           className="hover:bg-slate-50/80 transition"
                           data-testid={`user-row-${u.id}`}
                         >
-                          {bulk.enabled && (
+                          {bulkOn && (
                             <td className="py-3.5 px-4">
                               {isUuid(u.id) && (
                                 <input
@@ -2448,7 +2450,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
 
       {/* MODAL: DEACTIVATE USER */}
       {mfaReset.target && <AdminMfaResetDialog key={mfaReset.target.id} reset={mfaReset} />}
-      {bulk.draft && <UserBulkStatusDialog bulk={bulk} />}
+      {bulk.draft && !isForbidden && <UserBulkStatusDialog bulk={bulk} />}
 
       {deactivatingUser && (
         <div

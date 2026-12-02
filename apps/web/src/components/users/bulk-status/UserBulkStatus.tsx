@@ -1,11 +1,11 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { Sheet } from '@/components/ui/sheet';
 import { CorrelationId } from '@/components/notifications/StatePanels';
 import { isDisplayableCode, type BulkStatusError, type BulkStatusFailure } from './bulk-status-api';
-import { BULK_MAX_ITEMS, REASON_MAX_CODE_POINTS, reasonProblem } from './bulk-status-command';
+import { BULK_MAX_ITEMS, REASON_MAX_LENGTH, reasonProblem } from './bulk-status-command';
 import type { BulkTarget } from './bulk-status-command';
 import type { UserBulkStatus } from './useUserBulkStatus';
 
@@ -26,6 +26,9 @@ const ITEM_TEXT: Record<string, string> = {
   SELF_SUSPENSION_PROHIBITED: 'Bạn không thể tạm dừng tài khoản của chính mình.',
   CANNOT_REMOVE_LAST_OWNER: 'Không thể tạm dừng chủ cửa hàng cuối cùng còn hoạt động.',
 };
+/** Own keys only: a code such as `__proto__` must not reach an inherited value. */
+const itemText = (code: string) =>
+  Object.hasOwn(ITEM_TEXT, code) ? ITEM_TEXT[code] : 'Không xử lý được người dùng này.';
 const ACTION_LABEL = { activate: 'Kích hoạt lại', deactivate: 'Tạm dừng' } as const;
 const note = 'space-y-1 rounded-lg border p-3';
 const risk = `${note} border-(--status-risk-border) bg-(--status-risk-bg) text-(--status-risk-text)`;
@@ -42,9 +45,25 @@ function ErrorNote({ error, testId }: { error: BulkStatusError; testId: string }
 
 /** Selection count and actions above the users table (AC-COM-03-15, 16, 21). */
 export function UserBulkStatusBar({ bulk, users }: { bulk: UserBulkStatus; users: BulkTarget[] }) {
+  // Focus return when the opener is disabled or gone after the dialog closes (AC-COM-03-22).
+  const anchor = useRef<HTMLElement>(null);
+  const open = !!bulk.draft;
+  const wasOpen = useRef(open);
+  useEffect(() => {
+    const active = document.activeElement;
+    const lost = !active || active === document.body || active.matches(':disabled');
+    if (wasOpen.current && !open && lost) anchor.current?.focus();
+    wasOpen.current = open;
+  }, [open]);
   if (bulk.locked) {
     return (
-      <section role="alert" data-testid="bulk-locked" className={`${warn} text-sm`}>
+      <section
+        ref={anchor}
+        tabIndex={-1}
+        role="alert"
+        data-testid="bulk-locked"
+        className={`${warn} text-sm`}
+      >
         <p>{FAILURE_TEXT.forbidden}</p>
         <p className="text-(--text-secondary)">Thao tác hàng loạt đã bị khóa trong phiên này.</p>
         <CorrelationId value={bulk.locked.correlationId} />
@@ -63,7 +82,7 @@ export function UserBulkStatusBar({ bulk, users }: { bulk: UserBulkStatus; users
       data-testid="bulk-bar"
       className="modern-card flex flex-wrap items-center gap-2 p-3 text-sm"
     >
-      <span data-testid="bulk-count" className="font-semibold">
+      <span ref={anchor} tabIndex={-1} data-testid="bulk-count" className="font-semibold">
         Đã chọn <span className="tabular-nums">{count}</span> người dùng
       </span>
       {count > BULK_MAX_ITEMS && (
@@ -125,7 +144,7 @@ function ResultView({ bulk, names }: { bulk: UserBulkStatus; names: Map<string, 
             </div>
             {item.code && (
               <p className="text-(--text-secondary)">
-                {ITEM_TEXT[item.code] ?? 'Không xử lý được người dùng này.'}{' '}
+                {itemText(item.code)}{' '}
                 {isDisplayableCode(item.code) && <code className="font-mono">{item.code}</code>}
               </p>
             )}
@@ -173,7 +192,7 @@ export function UserBulkStatusDialog({ bulk }: { bulk: UserBulkStatus }) {
       setProblem(
         invalid === 'empty'
           ? 'Hãy nhập lý do tạm dừng.'
-          : `Lý do tối đa ${REASON_MAX_CODE_POINTS} ký tự.`
+          : `Lý do tối đa ${REASON_MAX_LENGTH} ký tự.`
       );
       return;
     }
@@ -217,7 +236,7 @@ export function UserBulkStatusDialog({ bulk }: { bulk: UserBulkStatus }) {
                   data-testid="bulk-reason"
                   disabled={!editable}
                   value={frozen ? (frozen.reason ?? '') : reason}
-                  maxLength={REASON_MAX_CODE_POINTS * 2}
+                  maxLength={REASON_MAX_LENGTH * 2}
                   onChange={(event) => setReason(event.target.value)}
                 />
               </label>

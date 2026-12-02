@@ -1,80 +1,60 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  BulkStatusError,
-  loadCanManageUsers,
-  postBulkStatus,
-  type BulkStatusResult,
-} from './bulk-status-api';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { BulkStatusError, loadCanManageUsers, postBulkStatus } from './bulk-status-api';
 import {
   createBulkStatusCommand,
   type BulkStatusAction,
   type BulkStatusCommand,
   type BulkTarget,
 } from './bulk-status-command';
-
-/** Everything here belongs to one signed-in session and is dropped when the token changes. */
-interface SessionState {
-  token: string | null;
-  allowed: boolean;
-  selected: string[];
-  draft: { action: BulkStatusAction; targets: BulkTarget[] } | null;
-  /** Kept while the batch may have been committed; a retry resends exactly this. */
-  command: BulkStatusCommand | null;
-  sending: boolean;
-  error: BulkStatusError | null;
-  result: BulkStatusResult | null;
-  /** A 403 locks bulk actions for the rest of the session, even when it arrives late. */
-  locked: BulkStatusError | null;
-}
-
-const fresh = (token: string | null): SessionState => ({
-  token,
-  allowed: false,
-  selected: [],
-  draft: null,
-  command: null,
-  sending: false,
-  error: null,
-  result: null,
-  locked: null,
-});
+import {
+  adoptBulkSession,
+  fresh,
+  parkBulkSession,
+  readBulkSession,
+  subscribeBulkSession,
+  writeBulkSession as update,
+  type SessionState,
+} from './bulk-status-store';
 
 export function useUserBulkStatus(
   token: string | null,
   onSignedOut: () => void,
   onChanged: () => void
 ) {
-  const [stored, setStored] = useState<SessionState>(() => fresh(token));
+  const stored = useSyncExternalStore(subscribeBulkSession, readBulkSession, readBulkSession);
   const state = stored.token === token ? stored : fresh(token);
-  const session = useRef(token);
   const inFlight = useRef<AbortController | null>(null);
-
-  const update = useCallback((owner: string, change: (s: SessionState) => SessionState) => {
-    setStored((prev) => {
-      if (owner !== session.current) return prev;
-      return change(prev.token === owner ? prev : fresh(owner));
-    });
-  }, []);
+  const signedOut = useRef(onSignedOut);
+  useEffect(() => {
+    signedOut.current = onSignedOut;
+  });
 
   useEffect(() => {
-    session.current = token;
+    adoptBulkSession(token);
     const load = new AbortController();
     if (token) {
       const lock = () =>
         update(token, (s) => ({ ...s, locked: new BulkStatusError('forbidden', 'web-load') }));
       loadCanManageUsers(token, load.signal, lock)
         .then((allowed) => update(token, (s) => ({ ...s, allowed })))
-        .catch(() => undefined);
+        .catch((error: unknown) => {
+          if (load.signal.aborted || !(error instanceof BulkStatusError)) return;
+          // A 401 while resolving permissions ends the session like a 401 on the batch.
+          update(token, () => fresh(token));
+          signedOut.current();
+        });
     }
     // A new or ended session aborts the old session's requests; their answers are never applied.
+    // Leaving the list keeps only the lock and an unsettled command for this token.
     return () => {
       load.abort();
       inFlight.current?.abort();
       inFlight.current = null;
+      parkBulkSession(token);
     };
-  }, [token, update]);
+  }, [token]);
 
   const send = async (command: BulkStatusCommand) => {
     const owner = token;

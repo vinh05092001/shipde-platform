@@ -3,6 +3,7 @@ import {
   type RoleConfiguration,
   type ShellProfile,
 } from '@/components/shell/navigation';
+import { isUuid } from '../mfa-reset/mfa-reset-command';
 import type { BulkStatusAction, BulkStatusCommand } from './bulk-status-command';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
@@ -61,7 +62,8 @@ const KIND_BY_STATUS: Record<number, BulkStatusFailure> = {
 
 /**
  * iam:manage_users resolved the way the app shell does (GET /me + GET /roles). A 403 on either
- * status line calls `onForbidden` before any body is read; anything off-contract denies.
+ * status line calls `onForbidden` before any body is read; a 401 throws `unauthenticated`;
+ * anything off-contract denies.
  */
 export async function loadCanManageUsers(
   token: string,
@@ -79,13 +81,19 @@ export async function loadCanManageUsers(
       return answer;
     });
   const answers = await Promise.all([get('me'), get('roles')]);
+  if (answers.some((answer) => answer.status === 401)) {
+    throw new BulkStatusError('unauthenticated', 'web-load');
+  }
   if (!answers.every((answer) => answer.status === 200)) return false;
   const [me, roles] = await Promise.all(answers.map((answer) => answer.json()));
   const profile: unknown = isRecord(me) ? me.data : null;
   const list: unknown = isRecord(roles) && isRecord(roles.data) ? roles.data.roles : null;
   if (!isRecord(profile) || typeof profile.role !== 'string' || !Array.isArray(list)) return false;
+  // The contract sends a UUID or null; "" or a missing key would fall back to the system role.
   const customRole = profile.custom_role_id;
-  if (customRole != null && typeof customRole !== 'string') return false;
+  if (!Object.hasOwn(profile, 'custom_role_id') || (customRole !== null && !isUuid(customRole))) {
+    return false;
+  }
   const wellTyped = list.every(
     (role) =>
       isRecord(role) &&
@@ -135,7 +143,7 @@ function parseResult(body: unknown, command: BulkStatusCommand): BulkStatusResul
   if (Object.hasOwn(meta, 'timestamp') && typeof meta.timestamp !== 'string') return null;
   const keys = ['batch_id', 'entity_type', 'action', 'total_count', 'success_count'];
   keys.push('failure_count', 'is_partial_failure', 'results', 'succeeded_ids', 'failed_ids');
-  if (!shaped(data, keys) || typeof data.batch_id !== 'string') return null;
+  if (!shaped(data, keys) || !isUuid(data.batch_id)) return null;
   if (data.entity_type !== 'users' || data.action !== command.action) return null;
   if (!Array.isArray(data.results)) return null;
   const items = data.results.map((raw) => parseItem(raw, command.action));
@@ -143,7 +151,9 @@ function parseResult(body: unknown, command: BulkStatusCommand): BulkStatusResul
   const outcomes = items as BulkItemOutcome[];
   const ids = outcomes.map((item) => item.id);
   const asked = new Set(command.ids);
-  if (new Set(ids).size !== command.ids.length || !ids.every((id) => asked.has(id))) return null;
+  // Exactly one outcome per sent id: no id twice (say SUCCEEDED and FAILED), none missing.
+  if (ids.length !== asked.size || new Set(ids).size !== ids.length) return null;
+  if (!ids.every((id) => asked.has(id))) return null;
   const succeeded = outcomes.filter((item) => item.ok).map((item) => item.id);
   const failed = outcomes.filter((item) => !item.ok).map((item) => item.id);
   if (!sameIds(data.succeeded_ids, succeeded) || !sameIds(data.failed_ids, failed)) return null;
