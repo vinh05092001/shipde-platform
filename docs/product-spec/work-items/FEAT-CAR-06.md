@@ -9,16 +9,16 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 35, S02, EPIC-CAR |
 | Dependencies | `TASK-FOUND-04` (MERGED). Consumes the merged FEAT-CAR-01 catalog vocabulary and the FEAT-CAR-02 Slice A1 account model and scope (#709). |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-02, under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1 and Slice A2, 2026-12-02, under the Operator's standing authorization) |
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | `MEDIUM` — tenant-owned capability evidence that later gates carrier commands; no credential, payload, money or carrier side effect |
 | Allowed paths | Listed under Author boundary. |
 | Reviewer | Codex — fresh independent cross-family review of the exact implementation head |
-| Branch | `feat/feat-car-06-a1` |
-| Pull Request | Not yet opened. Proposed title `[FEAT-CAR-06] Show capability evidence per carrier account and environment`. |
+| Branch | `feat/feat-car-06-a2` |
+| Pull Request | A1 #731 merged from `feat/feat-car-06-a1`. A2 pending, proposed title `[FEAT-CAR-06] Slice A2: connection tests record capability evidence and commands check it`. |
 
-Authored in `.worktrees/car06-a1` on base `7beca86c` (origin/main).
+A1 authored in `.worktrees/car06-a1` on base `7beca86c`; A2 in `.worktrees/car06-a2` on base `ab248e6e` (origin/main).
 
 ## Business outcome
 
@@ -53,6 +53,9 @@ No `[NEEDS CLARIFICATION]` marker remains. The sources leave the following open;
 6. **D6 — Audience and placement.** Same audience as the CAR-02 list and CAR-07: `iam:connect_observe_token` through `PermissionsGuard`, live grants re-read in one RepeatableRead snapshot, `accountScope` applied before paging; PLATFORM_ADMIN is denied; an empty account scope returns an empty list. A separate `carrier-capabilities` module with route `GET /api/v1/carrier-capabilities`, its own exception filter and contract, so A1 edits no CAR-02/03/04/07 file. Every error carries `meta.correlation_id`; non-HTTP errors become a canonical 500 without their message. Only database connectivity failures (Prisma initialization, engine panic, and P1001/P1002/P1008/P1017/P2024/P2028/P2034) become the retryable 503; a programming error in the read stays 500 INTERNAL_ERROR (AC-05). Exception: errors inside the shared `RbacService.getActorPermissions` (main, `apps/api/src/rbac/rbac.service.ts`) are already mapped there to a retryable 503 before this module sees them; A1 does not change shared RBAC and passes that HttpException through unchanged (see Residual limitations).
 7. **D7 — Page bound.** `page` reuses the CAR-02 parser (1 to 100000) and the operation documents that maximum inline, as `listWarehouses` and FEAT-CAR-07 D7 do, instead of the shared unbounded `Page` parameter. Rationale: an unbounded offset is a cost without a use; changing the shared parameter would alter other operations.
 
+8. **D8 — Connection test as producer (A2).** The CAR-04 connection test writes `AUTHENTICATE` and `SHOP_ACCESS` evidence through `CapabilityRegistry.record` in the same transaction that stores the test result, with source `CONNECTION_TEST`, the test request id as `source_ref` and the result's `checked_at` as `observed_at`, so the result and the evidence commit or roll back together and a replayed key writes nothing. A capability the probe exercised is `SUPPORTED` at `VERIFIED_PARTNER` (baseline: confirmed in the carrier's sandbox or account by the shop or Ship Dễ, which is what a live probe on the account is). One it disproved (`CARRIER_AUTH_REQUIRED` disproves both; `CARRIER_SHOP_NOT_GRANTED` disproves `SHOP_ACCESS`) is `UNSUPPORTED` at the same level. One it could not decide (timeout, rate limit, outage, invalid response, a shop list cut at its bound) is `TEMPORARILY_UNAVAILABLE` at `UNVERIFIED`: the latest test replaces the earlier one, so a verification the carrier no longer confirms stops counting (fail closed); the next successful test restores it. Evidence is written only while the account is still in the environment that was probed. Carrier call outcomes (`CARRIER_CALL`) have no producer on main yet, because no carrier command exists; each command feature records them through the same `record` call.
+9. **D9 — Capability check for command paths (A2).** `CapabilityRegistry.check(tx, {merchant_id, account_id, capability})` reads the merchant's account and its evidence in the caller's transaction and returns `{allowed: true}` or `{allowed: false, outcome}` with outcome `UNSUPPORTED`, `PARTNER_CONFIRMATION_REQUIRED` or `TEMPORARILY_UNAVAILABLE` (the adapter's normalized outcomes). A recorded or default non-SUPPORTED state is returned as is. SUPPORTED allows a production command only when `verified_for_account` (D4; the matrix says production needs account verification) and a sandbox command only at `VERIFIED_OFFICIAL` or `VERIFIED_PARTNER`; otherwise `PARTNER_CONFIRMATION_REQUIRED`. No default and no evidence (probe codes, an unknown carrier) is `UNSUPPORTED`. The caller authorizes and scopes the account first; a foreign, missing or legacy account throws naming the field only. Each command feature maps a refusal to its own canonical error (`CARRIER_UNSUPPORTED` in ERROR-IDEMPOTENCY-RETRY) before any carrier call; A2 adds no HTTP route, contract or migration.
+
 ## Author boundary
 
 Claude authors A1 because it is a bounded registry and read model on merged code with no carrier side effect; Codex reviews. A1 paths:
@@ -62,7 +65,7 @@ Claude authors A1 because it is a bounded registry and read model on merged code
 - `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts` (generated), `packages/contracts/src/index.ts`.
 - This Work Item, its register row and the FEAT-CAR-06 row of `docs/product-spec/docs/00-control/TRACEABILITY.md`.
 
-A2 wires producers (CAR-04 connection test result, carrier call outcomes) and a capability check helper for command paths. B adds the evidence column to `apps/web/src/features/carriers/accounts/**` and its tests.
+A2 wires the CAR-04 connection test as a producer (D8) and adds the command capability check (D9). A2 paths: `apps/api/src/carrier-capabilities/capability-check.ts`, `capability-registry.ts` (the `check` method), `capability-a2.*.spec.ts`; `apps/api/src/carrier-accounts/connection-evidence.ts`, `connection-test.service.ts` and `carrier-accounts.module.ts` (imports `CarrierCapabilitiesModule`); `apps/api/test-manifest/600-carrier-capability-a2.txt`; this Work Item, its register row and traceability row. B adds the evidence column to `apps/web/src/features/carriers/accounts/**` and its tests.
 
 ## Slice sizing rule
 
@@ -71,6 +74,8 @@ A1 is about 420 hand-written production lines in the new module plus migration, 
 ## In scope
 
 A1: capability vocabulary and matrix defaults, the validated tenant- and environment-bound registry write with monotonic `observed_at`, the guarded read of effective capabilities per in-scope account with page and page_size, canonical errors with `meta.correlation_id`, OpenAPI and generated types.
+
+A2: connection test results recorded as AUTHENTICATE and SHOP_ACCESS evidence in the result's transaction, and the capability check helper with its normalized refusal outcomes.
 
 ## Out of scope
 
@@ -124,7 +129,7 @@ Slice B on SCR-CAR-01: loading, empty (no accounts), per-capability chip with te
 
 - [x] `T01` [P] Write the A1 unit tests (AC-03, AC-04) and Supertests (AC-01, AC-02, AC-05).
 - [x] `T02` Implement migration, vocabulary, registry, service, controller, filter and contract to pass `T01`.
-- [ ] `T03` A2: failing tests for AC-06–07, then producer wiring and the command capability check.
+- [x] `T03` A2: failing tests for AC-06–07, then producer wiring and the command capability check.
 - [ ] `T04` [P] B: failing component and journey tests for AC-08–09.
 - [ ] `T05` B: evidence column on SCR-CAR-01; run the full verification suite and attach evidence.
 
@@ -141,6 +146,8 @@ pnpm contract:generate
 pnpm contract:check
 pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/carrier-capabilities/carrier-capabilities.unit.spec.ts
 pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/carrier-capabilities/carrier-capabilities.supertest.spec.ts
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/carrier-capabilities/capability-a2.unit.spec.ts
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/carrier-capabilities/capability-a2.supertest.spec.ts
 pnpm lint
 pnpm format:check
 pnpm typecheck
@@ -157,6 +164,8 @@ git diff --check
 - `apps/api/src/carrier-capabilities/carrier-capabilities.controller.ts:34` — guarded GET; filter at `carrier-capabilities-exception.filter.ts:16`.
 - `prisma/migrations/20261202170000_feat_car_06_capability_evidence/migration.sql` — table, key and checks; model at `prisma/schema.prisma:1446`.
 - `docs/product-spec/contracts/openapi.yaml:2381` — listCarrierCapabilities.
+- A2: `apps/api/src/carrier-accounts/connection-evidence.ts:30` — D8 result-to-evidence mapping; written in the result transaction at `connection-test.service.ts:253`, after the merchant-scoped account row lock at `:229`.
+- A2: `apps/api/src/carrier-capabilities/capability-check.ts:23` — D9 decision; tenant-bound read at `:66`; `CapabilityRegistry.check` at `capability-registry.ts:158`.
 
 ## Verify & RED
 
@@ -168,6 +177,16 @@ Unit, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/carrie
 
 Supertest: `tsx --tsconfig tsconfig.json --test src/carrier-capabilities/carrier-capabilities.supertest.spec.ts` with an injected `DATABASE_URL`. Not run by the author (no Docker in the writer environment); the controller runs it in the isolated gate. Expected RED on the base: 404 for every GET where 200 is expected, and `CapabilityRegistry` missing for AC-05.
 
+### A2 RED and GREEN
+
+Unit, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/carrier-capabilities/capability-a2.unit.spec.ts`.
+
+- RED (2026-12-02, base `ab248e6e`, tests before code): the file fails to load (`connection-evidence` and `capability-check` missing): pass 0, fail 1.
+- Causal RED (production check allowing any SUPPORTED, and `CARRIER_SHOP_NOT_GRANTED` not mapped as a denial): pass 0, fail 2.
+- GREEN: pass 2, fail 0; the A1 and CAR-04 unit specs still pass (6 of 6).
+
+Supertest `capability-a2.supertest.spec.ts` with an injected `DATABASE_URL`: written and type-checked, not run by the author (no Docker in the writer environment); the controller runs it in the isolated gate. Expected RED on the base: AC-06 finds no AUTHENTICATE evidence after a test, AC-07 has no `check` method.
+
 ## Codex review record
 
 | Review round | Commit | Verdict | Findings resolved |
@@ -175,6 +194,8 @@ Supertest: `tsx --tsconfig tsconfig.json --test src/carrier-capabilities/carrier
 | 1 | 4f10dd04 | FAIL | 8: account-observed verification, secret-bearing source_ref, locked environment check, closed capability list, 500 vs 503, 3.1 null types, documented page bound, type-checked ids |
 | 2 | 8b065352 | FAIL | 3: whitespace-prefixed and mid-string userinfo in source_ref, root client bypassing the lock transaction, RBAC permission-read errors as 503 (recorded as a pre-existing shared-RBAC limitation) |
 | 3 | pending | pending | — |
+| A2-1 | faa67b2e | FAIL | 1 (P1): an ACTIVE retest read the environment unlocked, so a concurrent switch made the registry reject evidence and roll back the result (stuck PENDING on replay); the result transaction now locks the merchant-scoped account row `FOR UPDATE` first, as `prepare` does, so the result always commits and evidence is written only for the still-current environment |
+| A2-2 | pending | pending | — |
 
 ## PR receipt metrics
 
@@ -185,7 +206,8 @@ Supertest: `tsx --tsconfig tsconfig.json --test src/carrier-capabilities/carrier
 
 ## Residual limitations
 
-- No producer records evidence yet, so every account shows catalog defaults until CAR-04 and call outcomes are wired (A2). Owner: A2 with CAR-04/CAR-07. Risk: low; defaults are never marked verified.
+- A2 wires the CAR-04 connection test only; `CARRIER_CALL` evidence waits for the first carrier command feature, which records it through `CapabilityRegistry.record` and calls `check` before its carrier call. Owner: each command feature (quote, create, cancel). Risk: low; without evidence a production command is refused as PARTNER_CONFIRMATION_REQUIRED, which fails closed.
+- A transient connection test failure turns AUTHENTICATE and SHOP_ACCESS to TEMPORARILY_UNAVAILABLE until the next successful test (D8). Owner: Operator, if a softer rule is wanted. Risk: low; it only withholds verification.
 - Catalog defaults are code constants mirroring the 2026-08-24 matrix; a matrix change needs a code change in the same PR. Owner: whoever updates the matrix.
 - The CAR-02 account list does not yet embed capabilities; SCR-CAR-01 joins the two in Slice B.
 - Supertests were written but not executed by the author; the isolated gate result is pending.
