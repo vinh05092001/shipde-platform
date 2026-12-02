@@ -3,6 +3,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { redactSensitiveData } from '@shipde/config';
 import { CanonicalApiException } from '../auth/auth.service';
+import { CapabilityRegistry } from '../carrier-capabilities/capability-registry';
 import { PrismaService } from '../prisma/prisma.service';
 import { RbacService } from '../rbac/rbac.service';
 import type { ActorContext } from '../rbac/rbac.dto';
@@ -10,6 +11,7 @@ import { accountScope, loadGrants } from './carrier-account-scope';
 import { keyHash } from './carrier-account-store';
 import { CARRIER_PROBE, type CarrierProbe, classify, type TestResult } from './carrier-probe';
 import { CarrierVault } from './carrier-vault';
+import { recordProbeEvidence } from './connection-evidence';
 import {
   idempotencyConflict,
   type Prepared,
@@ -49,7 +51,8 @@ export class ConnectionTestService {
     @Inject(PrismaService) private readonly db: PrismaService,
     @Inject(RbacService) private readonly rbac: RbacService,
     @Inject(CarrierVault) private readonly vault: CarrierVault,
-    @Inject(CARRIER_PROBE) private readonly probe: CarrierProbe
+    @Inject(CARRIER_PROBE) private readonly probe: CarrierProbe,
+    @Inject(CapabilityRegistry) private readonly capabilities: CapabilityRegistry
   ) {}
 
   async test(actor: ActorContext, id: string, key: unknown, correlationId: string) {
@@ -236,13 +239,19 @@ export class ConnectionTestService {
     }
     const account = await tx.carrierAccount.findFirstOrThrow({
       where: { merchant_id, id: p.account.id },
-      select: { status: true },
+      select: { status: true, environment: true },
     });
+    const checked_at = new Date();
     const row = await tx.carrierTestRequest.update({
       where: { id: p.request, merchant_id, status: 'PENDING' },
-      data: { ...outcome, latency_ms, checked_at: new Date(), account_status: account.status },
+      data: { ...outcome, latency_ms, checked_at, account_status: account.status },
       select: ROW,
     });
+    // FEAT-CAR-06 A2 (D8): evidence commits with the result, only for the probed environment.
+    if (account.environment === p.account.environment) {
+      const target = { merchant_id, account_id: p.account.id, environment: account.environment };
+      await recordProbeEvidence(this.capabilities, tx, target, row.id, checked_at, result);
+    }
     await tx.auditLog.create({
       data: {
         merchant_id,
