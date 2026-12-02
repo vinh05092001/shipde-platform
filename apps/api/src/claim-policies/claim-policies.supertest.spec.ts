@@ -55,7 +55,7 @@ async function session(merchant: string, role: RoleEnum) {
 }
 
 const server = () => app.getHttpServer();
-const post = (token: string, payload: unknown = body) =>
+const post = (token: string, payload: object = body) =>
   request(server())
     .post('/api/v1/policies/claims')
     .set('Authorization', `Bearer ${token}`)
