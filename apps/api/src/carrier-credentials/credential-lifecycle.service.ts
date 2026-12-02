@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
-import { redactSensitiveData } from '@shipde/config';
+import { formatStructuredLog, redactSensitiveData } from '@shipde/config';
 import type { components } from '@shipde/contracts';
 import { CanonicalApiException } from '../auth/auth.service';
 import { CONNECT_PERMISSION } from '../carrier-accounts/carrier-account-scope';
@@ -25,6 +25,9 @@ interface Locked {
   version: number | null;
 }
 
+/** D1: the only states a credential can be rotated from; REVOKED, DRAFT and others conflict. */
+const ROTATABLE = new Set(['TESTING', 'ACTIVE', 'DEGRADED', 'EXPIRED', 'INVALID']);
+
 const masked = (value: Record<string, unknown>) =>
   redactSensitiveData(value) as Prisma.InputJsonObject;
 
@@ -35,8 +38,6 @@ function conflict(code: string, message: string, next: string): never {
 /** FEAT-CAR-05 A1: owner-only rotation and revocation of one connected account's credential. */
 @Injectable()
 export class CredentialLifecycleService {
-  private readonly logger = new Logger(CredentialLifecycleService.name);
-
   constructor(
     @Inject(PrismaService) private readonly db: PrismaService,
     @Inject(RbacService) private readonly rbac: RbacService,
@@ -70,6 +71,13 @@ export class CredentialLifecycleService {
           'CARRIER_ACCOUNT_STATE_CONFLICT',
           'Tài khoản đã bị thu hồi thông tin xác thực',
           'Kết nối một tài khoản mới'
+        );
+      }
+      if (!ROTATABLE.has(account.status)) {
+        conflict(
+          'CARRIER_ACCOUNT_STATE_CONFLICT',
+          'Trạng thái tài khoản không cho phép đổi thông tin xác thực',
+          'Hoàn tất kết nối tài khoản trước khi đổi thông tin xác thực'
         );
       }
       const version = (account.version ?? 0) + 1;
@@ -152,8 +160,17 @@ export class CredentialLifecycleService {
       );
     } catch (err) {
       if (err instanceof CanonicalApiException) throw err;
-      // Never log the error itself: driver messages can echo query arguments.
-      this.logger.warn(`carrier credential command failed correlation_id=${correlation}`);
+      // Class name only: driver messages can echo query arguments. Production runs Nest with
+      // `logger: false`, so the structured line is written directly.
+      console.warn(
+        formatStructuredLog({
+          level: 'warn',
+          service: 'api',
+          message: 'Carrier account lifecycle command failed',
+          correlationId: correlation,
+          metadata: { error: err instanceof Error ? err.constructor.name : typeof err },
+        })
+      );
       throw new CanonicalApiException(
         503,
         'SERVICE_UNAVAILABLE',

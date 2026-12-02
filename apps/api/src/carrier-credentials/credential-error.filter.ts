@@ -1,6 +1,6 @@
-import { ArgumentsHost, Catch, ExceptionFilter, HttpException, Logger } from '@nestjs/common';
+import { ArgumentsHost, Catch, ExceptionFilter, HttpException } from '@nestjs/common';
 import type { Request, Response } from 'express';
-import { CORRELATION_ID_HEADER, normalizeCorrelationId } from '@shipde/config';
+import { CORRELATION_ID_HEADER, formatStructuredLog, normalizeCorrelationId } from '@shipde/config';
 
 const CODES: Record<number, string> = {
   400: 'VALIDATION_ERROR',
@@ -28,8 +28,6 @@ function canonicalError(payload: unknown): Record<string, unknown> | null {
  */
 @Catch()
 export class CredentialErrorFilter implements ExceptionFilter {
-  private readonly logger = new Logger(CredentialErrorFilter.name);
-
   catch(exception: unknown, host: ArgumentsHost) {
     const ctx = host.switchToHttp();
     const req = ctx.getRequest<Request & { correlationId?: string }>();
@@ -42,8 +40,20 @@ export class CredentialErrorFilter implements ExceptionFilter {
     res.setHeader('Cache-Control', 'no-store');
     const http = exception instanceof HttpException;
     if (!http) {
-      const name = exception instanceof Error ? exception.constructor.name : typeof exception;
-      this.logger.error(`unexpected ${name} correlation_id=${correlation_id}`);
+      const name =
+        exception !== null && typeof exception === 'object'
+          ? exception.constructor?.name || 'Object'
+          : typeof exception;
+      // Production runs Nest with `logger: false`, so the structured line is written directly.
+      console.error(
+        formatStructuredLog({
+          level: 'error',
+          service: 'api',
+          message: 'Unexpected carrier account lifecycle failure',
+          correlationId: correlation_id,
+          metadata: { error: name },
+        })
+      );
     }
     const status = http ? exception.getStatus() : 500;
     const error = (http && canonicalError(exception.getResponse())) || {
