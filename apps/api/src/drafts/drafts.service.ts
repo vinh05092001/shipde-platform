@@ -1,0 +1,156 @@
+import { Inject, Injectable } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
+import type { FormDraft } from '@shipde/contracts';
+import { CanonicalApiException } from '../auth/auth.service';
+import { PrismaService } from '../prisma/prisma.service';
+import type { ActorContext } from '../rbac/rbac.dto';
+import { RbacService } from '../rbac/rbac.service';
+import { DRAFT_TTL_MS, type DraftForm, type DraftSave } from './drafts.forms';
+
+type DraftRow = {
+  form_key: string;
+  fields: Prisma.JsonValue;
+  version: number;
+  updated_at: Date;
+  expires_at: Date;
+};
+
+function view(row: DraftRow): FormDraft {
+  return {
+    form_key: row.form_key as FormDraft['form_key'],
+    version: row.version,
+    fields: row.fields as FormDraft['fields'],
+    saved_at: row.updated_at.toISOString(),
+    expires_at: row.expires_at.toISOString(),
+  };
+}
+
+/**
+ * Discard ends a draft at the epoch rather than at this instance's clock, so an instance whose
+ * clock runs behind still treats it as ended and cannot serve or accept a stale version.
+ */
+const DISCARDED_AT = new Date(0);
+
+function forbidden(): never {
+  throw new CanonicalApiException(
+    403,
+    'FORBIDDEN_PERMISSION_REQUIRED',
+    'Bạn không có quyền dùng bản nháp của biểu mẫu này'
+  );
+}
+
+function notFound(): never {
+  throw new CanonicalApiException(404, 'RESOURCE_NOT_FOUND', 'Không có bản nháp để khôi phục');
+}
+
+/** Unsent form input kept per shop, user and form (FEAT-COM-08 Slice A1). */
+@Injectable()
+export class DraftsService {
+  constructor(
+    @Inject(PrismaService) private readonly db: PrismaService,
+    @Inject(RbacService) private readonly rbac: RbacService
+  ) {}
+
+  private key(actor: ActorContext, form: DraftForm) {
+    return { merchant_id: actor.merchantId, user_id: actor.userId, form_key: form.key };
+  }
+
+  private async authorized(tx: Prisma.TransactionClient, actor: ActorContext, form: DraftForm) {
+    if (!actor.merchantId) forbidden();
+    const { actorSnapshot, permSet } = await this.rbac.lockAndAuthorizeActor(tx, actor, []);
+    if (actorSnapshot.role === 'PLATFORM_ADMIN' || !permSet.has(form.permission)) forbidden();
+  }
+
+  /** Reads take no locks: the actor comes from the live session, permissions from current grants. */
+  async read(actor: ActorContext, form: DraftForm) {
+    const allowed =
+      actor.merchantId &&
+      actor.role !== 'PLATFORM_ADMIN' &&
+      (await this.rbac.actorHasPermissions(actor, [form.permission]));
+    if (!allowed) forbidden();
+    const row = await this.db.formDraft.findUnique({
+      where: { merchant_id_user_id_form_key: this.key(actor, form) },
+    });
+    if (!row || row.expires_at.getTime() <= Date.now()) return notFound();
+    return view(row);
+  }
+
+  /**
+   * Saves when `version` matches the live draft, or is null when there is none (D4). The row outlives
+   * discard and expiry as a tombstone, so a new draft continues the version sequence and a save based
+   * on any earlier read conflicts.
+   */
+  async save(actor: ActorContext, form: DraftForm, input: DraftSave, correlationId: string) {
+    return this.db.extended.$transaction(async (tx: Prisma.TransactionClient) => {
+      // The actor row lock serializes this user's saves, so the version check cannot race.
+      await this.authorized(tx, actor, form);
+      const where = { merchant_id_user_id_form_key: this.key(actor, form) };
+      const current = await tx.formDraft.findUnique({ where });
+      const live = current && current.expires_at.getTime() > Date.now() ? current : null;
+      if ((live?.version ?? null) !== input.version) {
+        throw new CanonicalApiException(
+          409,
+          'CONFLICT',
+          'Bản nháp đã được lưu ở nơi khác',
+          false,
+          'Tải lại bản nháp mới nhất trước khi lưu',
+          undefined,
+          undefined,
+          { current_version: live?.version ?? null }
+        );
+      }
+      const data = {
+        fields: input.fields,
+        version: (current?.version ?? 0) + 1,
+        expires_at: new Date(Date.now() + DRAFT_TTL_MS),
+      };
+      const row = await tx.formDraft.upsert({
+        where,
+        create: { ...this.key(actor, form), ...data },
+        update: live ? data : { ...data, created_at: new Date() },
+      });
+      if (!live)
+        await this.audit(tx, actor, form, 'FORM_DRAFT_STARTED', row.version, correlationId);
+      return view(row);
+    });
+  }
+
+  /**
+   * Discards the draft: clears its fields and ends it at the epoch, keeping the version (D4
+   * tombstone).
+   * Repeating it, or discarding nothing, has the same outcome.
+   */
+  async discard(actor: ActorContext, form: DraftForm, correlationId: string) {
+    await this.db.extended.$transaction(async (tx: Prisma.TransactionClient) => {
+      await this.authorized(tx, actor, form);
+      const where = { merchant_id_user_id_form_key: this.key(actor, form) };
+      const current = await tx.formDraft.findUnique({ where });
+      if (!current) return;
+      await tx.formDraft.update({ where, data: { fields: {}, expires_at: DISCARDED_AT } });
+      if (current.expires_at.getTime() > Date.now())
+        await this.audit(tx, actor, form, 'FORM_DRAFT_DISCARDED', current.version, correlationId);
+    });
+  }
+
+  // Drafts hold free text that can contain addresses or phone numbers: audit facts, never values.
+  private async audit(
+    tx: Prisma.TransactionClient,
+    actor: ActorContext,
+    form: DraftForm,
+    action: string,
+    version: number,
+    correlation_id: string
+  ) {
+    await tx.auditLog.create({
+      data: {
+        merchant_id: actor.merchantId,
+        user_id: actor.userId,
+        actor: actor.userId,
+        action,
+        entity_type: 'FormDraft',
+        entity_id: form.key,
+        new_value: { correlation_id, form_key: form.key, version },
+      },
+    });
+  }
+}
