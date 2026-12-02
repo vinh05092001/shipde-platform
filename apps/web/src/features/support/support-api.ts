@@ -1,0 +1,150 @@
+import { isUuid, type SupportCreateCommand } from './support-command';
+
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
+
+export type SupportFailure =
+  | 'unauthenticated'
+  | 'forbidden'
+  | 'not_found'
+  /** 400: nothing was created or read. */
+  | 'rejected'
+  /** 409 IDEMPOTENCY_CONFLICT: the key was used with other text; nothing new was created. */
+  | 'conflict'
+  /** No usable answer. For a create, the ticket may or may not exist. */
+  | 'unavailable';
+
+/** Carries only a kind and a lookup code. Server text is never shown. */
+export class SupportRequestError extends Error {
+  constructor(
+    readonly kind: SupportFailure,
+    readonly correlationId: string
+  ) {
+    super(kind);
+    this.name = 'SupportRequestError';
+  }
+}
+
+export const SUPPORT_STATUSES = ['OPEN', 'IN_PROGRESS', 'WAITING_FOR_SHOP', 'RESOLVED'] as const;
+export const SUPPORT_CONTEXTS = [
+  'NONE',
+  'ORDER',
+  'SHIPMENT',
+  'STATEMENT',
+  'CLAIM',
+  'DISCREPANCY',
+] as const;
+
+export interface SupportTicket {
+  id: string;
+  subject: string;
+  description: string;
+  status: (typeof SUPPORT_STATUSES)[number];
+  context_type: (typeof SUPPORT_CONTEXTS)[number];
+  context_id: string | null;
+  created_at: string;
+}
+
+/** Decided from the status alone, before the body is read, so a broken body cannot unlock. */
+const KIND_BY_STATUS: Record<number, SupportFailure> = {
+  400: 'rejected',
+  401: 'unauthenticated',
+  403: 'forbidden',
+  404: 'not_found',
+  409: 'conflict',
+};
+
+type Json = Record<string, unknown>;
+const isRecord = (value: unknown): value is Json =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const SAFE_ID = /^[A-Za-z0-9._:-]{1,128}$/;
+
+function correlationOf(body: unknown, response: Response, fallback: string): string {
+  const fromMeta = isRecord(body) && isRecord(body.meta) ? body.meta.correlation_id : null;
+  if (typeof fromMeta === 'string' && SAFE_ID.test(fromMeta)) return fromMeta;
+  const fromHeader = response.headers.get('x-correlation-id');
+  if (fromHeader && SAFE_ID.test(fromHeader)) return fromHeader;
+  return fallback;
+}
+
+/** One call: a lost connection is `unavailable`; an abort is rethrown for the caller to drop. */
+async function call(url: string, init: RequestInit, fallback: string) {
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE}/api/v1${url}`, { ...init, cache: 'no-store' });
+  } catch (error) {
+    if (init.signal?.aborted) throw error;
+    throw new SupportRequestError('unavailable', fallback);
+  }
+  const failure = response.ok ? null : (KIND_BY_STATUS[response.status] ?? 'unavailable');
+  const body: unknown = await response.json().catch(() => null);
+  if (init.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+  const correlationId = correlationOf(body, response, fallback);
+  if (failure) throw new SupportRequestError(failure, correlationId);
+  return { status: response.status, body, correlationId };
+}
+
+/** POST /api/v1/support/requests with the command's fixed text and Idempotency-Key. */
+export async function postSupportRequest(
+  token: string,
+  command: SupportCreateCommand,
+  signal: AbortSignal
+): Promise<{ id: string; correlationId: string }> {
+  const { status, body, correlationId } = await call(
+    '/support/requests',
+    {
+      method: 'POST',
+      signal,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+        'Idempotency-Key': command.idempotencyKey,
+      },
+      body: JSON.stringify({ subject: command.subject, description: command.description }),
+    },
+    command.requestId
+  );
+  const data = isRecord(body) ? body.data : null;
+  if (status !== 201 || !isRecord(data) || !isUuid(data.id)) {
+    throw new SupportRequestError('unavailable', correlationId);
+  }
+  return { id: data.id, correlationId };
+}
+
+function parseTicket(data: unknown, id: string): SupportTicket | null {
+  if (!isRecord(data) || !isUuid(data.id) || data.id.toLowerCase() !== id.toLowerCase()) {
+    return null;
+  }
+  const { subject, description, status, context_type, context_id, created_at } = data;
+  if (typeof subject !== 'string' || typeof description !== 'string') return null;
+  if (!SUPPORT_STATUSES.some((s) => s === status)) return null;
+  if (!SUPPORT_CONTEXTS.some((c) => c === context_type)) return null;
+  if (context_id !== null && typeof context_id !== 'string') return null;
+  if (typeof created_at !== 'string' || Number.isNaN(Date.parse(created_at))) return null;
+  return {
+    id: data.id,
+    subject,
+    description,
+    status: status as SupportTicket['status'],
+    context_type: context_type as SupportTicket['context_type'],
+    context_id,
+    created_at,
+  };
+}
+
+/** GET /api/v1/support/requests/{id}; the answer must describe the ticket that was asked for. */
+export async function fetchSupportRequest(
+  token: string,
+  id: string,
+  signal: AbortSignal,
+  requestId: string
+): Promise<SupportTicket> {
+  const { body, correlationId } = await call(
+    `/support/requests/${encodeURIComponent(id)}`,
+    { signal, headers: { Authorization: `Bearer ${token}` } },
+    requestId
+  );
+  const ticket = parseTicket(isRecord(body) ? body.data : null, id);
+  if (!ticket) throw new SupportRequestError('unavailable', correlationId);
+  return ticket;
+}
