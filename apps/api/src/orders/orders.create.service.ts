@@ -53,14 +53,20 @@ async function checkOrigin(
     forbidden('SCOPE_FORBIDDEN', 'Bạn không được tạo đơn cho kho hoặc chi nhánh này');
 }
 
-function orderData(input: ManualOrderInput, merchant_id: string, actor: ActorContext) {
+/** The order row for a parsed input. FEAT-SRC-02 ingestion passes its OMS source in lowercase. */
+export function orderData(
+  input: ManualOrderInput,
+  merchant_id: string,
+  actor: ActorContext,
+  source_type = 'manual'
+) {
   const { parcel, address, recipient } = input;
   const hasDims = parcel.length_cm !== null;
   return {
     merchant_id,
     branch_id: input.branch_id,
     warehouse_id: input.warehouse_id,
-    source_type: 'manual',
+    source_type,
     order_code: input.source_order_code,
     created_at: new Date(),
     cod_amount: BigInt(input.expected_cod_vnd),
