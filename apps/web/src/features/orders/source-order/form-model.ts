@@ -1,0 +1,126 @@
+import type { SourceOrderInput } from '@shipde/contracts';
+
+export const FEE_PAYER_LABELS = {
+  SHOP: 'Shop trả phí',
+  RECIPIENT: 'Người nhận trả phí',
+  OTHER: 'Bên khác trả phí',
+} as const;
+
+export interface ItemDraft {
+  name: string;
+  sku: string;
+  quantity: string;
+}
+export const MAX_ITEMS = 50;
+export const emptyItem = (): ItemDraft => ({ name: '', sku: '', quantity: '1' });
+
+/**
+ * Everything the user typed, as typed, keyed by the API field path (`recipient.phone`,
+ * `parcels[0].weight_gram`). Server field errors use the same paths, so they mark the same input,
+ * and a failed save never replaces a value (SCR-ORD-02).
+ */
+export type DraftValues = Record<string, string>;
+export type FieldErrors = Record<string, string>;
+
+export const initialValues = (warehouseId: string): DraftValues => ({
+  warehouse_id: warehouseId,
+  'parcels[0].declared_value_vnd': '0',
+  expected_cod_vnd: '0',
+});
+
+export interface TextSpec {
+  path: string;
+  label: string;
+  hint?: string;
+  inputMode?: 'numeric' | 'tel';
+  wide?: boolean;
+}
+const numeric = (path: string, label: string): TextSpec => ({ path, label, inputMode: 'numeric' });
+
+export const RECIPIENT: TextSpec[] = [
+  { path: 'recipient.name', label: 'Tên người nhận' },
+  { path: 'recipient.phone', label: 'Số điện thoại', inputMode: 'tel' },
+  {
+    path: 'address.line1',
+    label: 'Số nhà, đường',
+    hint: 'Địa chỉ được lưu đúng như nhập.',
+    wide: true,
+  },
+  { path: 'address.ward', label: 'Phường/xã' },
+  { path: 'address.district', label: 'Quận/huyện' },
+  { path: 'address.province', label: 'Tỉnh/thành phố' },
+];
+export const PARCEL: TextSpec[] = [
+  numeric('parcels[0].weight_gram', 'Khối lượng (gram)'),
+  numeric('parcels[0].declared_value_vnd', 'Giá trị khai báo (VND)'),
+  numeric('parcels[0].length_cm', 'Dài (cm)'),
+  numeric('parcels[0].width_cm', 'Rộng (cm)'),
+  numeric('parcels[0].height_cm', 'Cao (cm)'),
+];
+export const COD = numeric('expected_cod_vnd', 'Tiền thu hộ COD (VND)');
+
+/** Whole numbers only; dots, commas and spaces are accepted as thousand separators. */
+function whole(value: string): number | null {
+  const digits = value.replace(/[\s.,]/g, '');
+  if (!/^\d+$/.test(digits)) return null;
+  const parsed = Number(digits);
+  return Number.isSafeInteger(parsed) ? parsed : null;
+}
+
+/**
+ * Builds the API body. Only blanks and non-numbers are caught here; every other rule (phone format,
+ * ranges, partial dimensions, scope, duplicate code) is the API's and comes back as field errors.
+ */
+export function buildInput(values: DraftValues, items: ItemDraft[]) {
+  const errors: FieldErrors = Object.create(null);
+  const raw = (path: string) => (Object.hasOwn(values, path) ? values[path] : '');
+  const need = (path: string, value = raw(path)) => {
+    if (!value.trim()) errors[path] = 'Bắt buộc nhập';
+    return value;
+  };
+  const integer = (path: string, value = raw(path), required = true) => {
+    if (!value.trim()) {
+      if (required) errors[path] = 'Bắt buộc nhập';
+      return undefined;
+    }
+    const parsed = whole(value);
+    if (parsed === null) errors[path] = 'Nhập số nguyên không âm';
+    return parsed ?? undefined;
+  };
+  const dimensions: Record<string, number> = {};
+  for (const key of ['length_cm', 'width_cm', 'height_cm']) {
+    const value = integer(`parcels[0].${key}`, undefined, false);
+    if (value !== undefined) dimensions[key] = value;
+  }
+  const payer = (['SHOP', 'RECIPIENT', 'OTHER'] as const).find((key) => key === raw('fee_payer'));
+  if (!payer) errors.fee_payer = 'Chọn bên trả phí';
+  const input: SourceOrderInput = {
+    source_order_code: need('source_order_code'),
+    warehouse_id: need('warehouse_id'),
+    recipient: { name: need('recipient.name'), phone: need('recipient.phone') },
+    address: {
+      line1: need('address.line1'),
+      ward: need('address.ward'),
+      district: need('address.district'),
+      province: need('address.province'),
+    },
+    items: items.map((item, i) => ({
+      name: need(`items[${i}].name`, item.name),
+      sku: item.sku.trim() ? item.sku : null,
+      quantity: integer(`items[${i}].quantity`, item.quantity) ?? 0,
+    })),
+    parcels: [
+      {
+        weight_gram: integer('parcels[0].weight_gram') ?? 0,
+        ...dimensions,
+        declared_value_vnd: integer('parcels[0].declared_value_vnd') ?? 0,
+      },
+    ],
+    expected_cod_vnd: integer('expected_cod_vnd') ?? 0,
+    fee_payer: payer ?? 'SHOP',
+    note: raw('note').trim() ? raw('note') : null,
+  };
+  return { input: Object.keys(errors).length ? null : input, errors };
+}
+
+export const formatVnd = (amount: number) => `${amount.toLocaleString('vi-VN')} ₫`;
