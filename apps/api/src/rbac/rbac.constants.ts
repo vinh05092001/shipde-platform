@@ -172,6 +172,13 @@ export const PLATFORM_PERMISSIONS: CanonicalPermissionDefinition[] = [
     description: 'Xem danh sách và nội dung yêu cầu hỗ trợ của cửa hàng',
     category: 'IAM',
   },
+  // Appended last: seeded permission ids derive from array position, so existing ids never move.
+  {
+    code: 'order:view',
+    name: 'Xem đơn hàng gốc',
+    description: 'Xem chi tiết đơn hàng gốc trong phạm vi được giao, không được tạo hay sửa đơn',
+    category: 'ORDERS',
+  },
 ];
 
 export interface SystemRoleDefinition {
@@ -198,6 +205,7 @@ export const SYSTEM_ROLES: SystemRoleDefinition[] = [
       'support:request_create',
       'iam:shop_view',
       'iam:carrier_catalog:read',
+      'order:view',
       'order:view_create',
       'shipment:quote_carrier',
       'shipment:create_update',
@@ -213,6 +221,7 @@ export const SYSTEM_ROLES: SystemRoleDefinition[] = [
     permissions: [
       'support:request_read',
       'support:request_create',
+      'order:view',
       'order:view_create',
       'shipment:print_handover',
       'shipment:receive_return',
@@ -226,7 +235,8 @@ export const SYSTEM_ROLES: SystemRoleDefinition[] = [
     permissions: [
       'support:request_read',
       'support:request_create',
-      'order:view_create',
+      // Finance is view-only on source orders (RBAC matrix "View/create source order": V).
+      'order:view',
       'shipment:quote_carrier',
       'reconciliation:view_contract_rates',
       'reconciliation:import_settlement_bank',
@@ -247,6 +257,7 @@ export const SYSTEM_ROLES: SystemRoleDefinition[] = [
       'support:request_create',
       'iam:shop_view',
       'iam:carrier_catalog:read',
+      'order:view',
       'reconciliation:view_contract_rates',
       'reconciliation:approve_rate_policy',
       'reconciliation:import_settlement_bank',
