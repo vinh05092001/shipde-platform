@@ -1707,6 +1707,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/carrier-health': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-CAR-07. Read-only connector health per connected carrier account, for the same audience and account scope as listCarrierAccounts. Error rate and latency cover the last window_minutes; last success/failure and freshness look back at most seven days. Status is UNKNOWN before any call is recorded, DOWN at an error rate of at least 50 % over 5 or more calls, STALE without a successful call in the last 60 minutes, DEGRADED at an error rate of at least 5 % or p95 latency of at least 5000 ms over 5 or more calls, and HEALTHY otherwise. No carrier is called to answer this request. */
+    get: operations['listCarrierHealth'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/notifications': {
     parameters: {
       query?: never;
@@ -2801,6 +2818,42 @@ export interface components {
     };
     Meta: {
       correlation_id: string;
+    };
+    CarrierHealth: {
+      /** Format: uuid */
+      carrier_account_id: string;
+      /** @enum {string} */
+      carrier_code: 'GHN' | 'GHTK' | 'VIETTEL_POST' | 'JT';
+      alias: string;
+      /** @enum {string} */
+      environment: 'sandbox' | 'production';
+      /** @enum {string} */
+      status: 'HEALTHY' | 'DEGRADED' | 'DOWN' | 'STALE' | 'UNKNOWN';
+      /** @description Recorded carrier calls in the window. */
+      calls: number;
+      /** @description Calls in the window with OUTCOME_UNKNOWN or TEMPORARILY_UNAVAILABLE. */
+      failures: number;
+      /** @description failures / calls, rounded to 4 decimals; null without calls in the window. */
+      error_rate: number | null;
+      latency_p50_ms: number | null;
+      latency_p95_ms: number | null;
+      /** Format: date-time */
+      last_success_at: string | null;
+      /** Format: date-time */
+      last_failure_at: string | null;
+      /** @description Seconds since the last successful call; null when none is recorded. */
+      data_freshness_seconds: number | null;
+    };
+    CarrierHealthListResponse: {
+      data: components['schemas']['CarrierHealth'][];
+      meta: {
+        correlation_id: string;
+        page: number;
+        page_size: number;
+        window_minutes: number;
+        /** Format: date-time */
+        evaluated_at: string;
+      };
     };
     LivenessResponse: {
       /** @enum {string} */
@@ -6458,6 +6511,33 @@ export interface operations {
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
       409: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  listCarrierHealth: {
+    parameters: {
+      query?: {
+        page?: components['parameters']['Page'];
+        page_size?: components['parameters']['PageSize'];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Connector health for carrier accounts in scope */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CarrierHealthListResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
       503: components['responses']['Error'];
     };
   };
