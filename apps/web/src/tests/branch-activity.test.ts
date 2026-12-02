@@ -2,6 +2,7 @@ import * as assert from 'node:assert';
 import type { BranchActivityItem } from '@shipde/contracts';
 import { BranchActivityError, fetchBranchActivity } from '@/features/branch-activity/api';
 import { fieldChanges, formatOccurredAt } from '@/features/branch-activity/format';
+import { mergeUnique } from '@/features/branch-activity/useBranchActivity';
 
 // FEAT-COM-07 Slice B: response envelope checks and display of recorded evidence.
 const item: BranchActivityItem = {
@@ -36,6 +37,8 @@ async function failure(): Promise<BranchActivityError> {
 }
 
 async function run() {
+  // Exit non-zero if the checks never reach the end (for example a body read that never settles).
+  process.exitCode = 1;
   respond(200, {
     success: true,
     data: { items: [item], next_cursor: 'next-1' },
@@ -51,12 +54,47 @@ async function run() {
     { items: [{ ...item, before: { address: 'x' } }], next_cursor: null },
     { items: [{ ...item, occurred_at: 'not-a-date' }], next_cursor: null },
     { items: 'none', next_cursor: null },
+    { items: [{ ...item, actor_id: 'employee@example.test' }], next_cursor: null },
+    { items: [{ ...item, occurred_at: '2026-12-01' }], next_cursor: null },
+    { items: [{ ...item, id: 'not-a-uuid' }], next_cursor: null },
+    { items: [{ ...item, actor_name: 'x' }], next_cursor: null },
+    { items: [item], next_cursor: null, total: 1 },
   ]) {
     respond(200, { success: true, data, meta: { correlation_id: 'get-2' } });
     const error = await failure();
     assert.strictEqual(error.kind, 'unavailable');
     assert.strictEqual(error.correlationId, 'get-2');
   }
+
+  // The A1 envelope, data and meta objects are closed.
+  for (const body of [
+    {
+      success: true,
+      data: { items: [], next_cursor: null },
+      meta: { correlation_id: 'get-2' },
+      x: 1,
+    },
+    {
+      success: true,
+      data: { items: [], next_cursor: null },
+      meta: { correlation_id: 'get-2', y: 1 },
+    },
+  ]) {
+    respond(200, body);
+    assert.strictEqual((await failure()).kind, 'unavailable');
+  }
+
+  // A denial acts on its status at once, even while its body is still streaming.
+  globalThis.fetch = (async () =>
+    new Response(new ReadableStream({ start() {} }), {
+      status: 403,
+      headers: { 'x-correlation-id': 'header-403' },
+    })) as typeof fetch;
+  const started = Date.now();
+  const denied = await failure();
+  assert.strictEqual(denied.kind, 'forbidden');
+  assert.ok(Date.now() - started < 1000, 'denial must not wait for the body');
+  assert.strictEqual((await denied.details)?.correlationId, 'header-403');
 
   // Status decides the recovery; server text never becomes the message.
   const cases: [number, string][] = [
@@ -74,8 +112,11 @@ async function run() {
     });
     const error = await failure();
     assert.strictEqual(error.kind, kind);
-    assert.strictEqual(error.correlationId, `c-${status}`);
-    assert.ok(!error.message.includes('internal diagnostic'));
+    // Access failures report at once; their body correlation follows through `details`.
+    const settled = error.details ? await error.details : error;
+    assert.strictEqual(settled.kind, kind);
+    assert.strictEqual(settled.correlationId, `c-${status}`);
+    assert.ok(!settled.message.includes('internal diagnostic'));
   }
   globalThis.fetch = realFetch;
 
@@ -90,7 +131,13 @@ async function run() {
     [{ field: 'Chi nhánh mặc định', before: null, after: 'Mặc định' }]
   );
   assert.deepStrictEqual(fieldChanges({ ...item, after: null, change: 'protected' }), []);
+  const second = { ...item, id: '6f1c1b1e-1111-4222-8333-944444444445' };
+  assert.deepStrictEqual(
+    mergeUnique([item], [second, second, item]).map((entry) => entry.id),
+    [item.id, second.id]
+  );
   console.log('branch-activity: all checks passed');
+  process.exitCode = 0;
 }
 
 run().catch((error) => {

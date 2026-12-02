@@ -11,6 +11,8 @@ import { useBranchActivity } from './useBranchActivity';
 export interface BranchActivityPanelProps {
   token: string;
   branch: { id: string; name: string };
+  /** Move focus to the heading on mount: true when the reader opened it, false on a refresh. */
+  autoFocus: boolean;
   onClose: () => void;
   /** Clears the stored session before the reader signs in again. */
   onSignIn: () => void;
@@ -83,6 +85,7 @@ function Failure({ error, onRetry }: { error: BranchActivityError; onRetry: () =
 export function BranchActivityPanel({
   token,
   branch,
+  autoFocus,
   onClose,
   onSignIn,
 }: BranchActivityPanelProps) {
@@ -90,7 +93,9 @@ export function BranchActivityPanel({
   const headingId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
 
-  useEffect(() => heading.current?.focus(), []);
+  useEffect(() => {
+    if (autoFocus) heading.current?.focus();
+  }, [autoFocus]);
 
   const denied =
     view.error && view.error.kind !== 'unavailable' && view.error.kind !== 'invalid_page';
@@ -178,7 +183,7 @@ export function BranchActivityPanel({
           Đóng lịch sử
         </button>
       </div>
-      {view.restarted && (
+      {view.restarted && view.items && (
         <p role="status" className="text-sm text-(--status-warn-text)">
           Vị trí tải thêm không còn hợp lệ, lịch sử đã được tải lại từ hoạt động mới nhất.
         </p>

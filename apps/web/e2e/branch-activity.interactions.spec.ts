@@ -144,7 +144,7 @@ test('AC-COM-07-12: a failed load-more keeps entries and retries the same cursor
     cursors.push(cursor);
     if (!cursor) return route.fulfill(page1([event(1), event(2)], 'cursor-2'));
     if (cursors.length === 2) return route.fulfill(failure(500, 'INTERNAL', 'more-correlation'));
-    return route.fulfill(page1([event(2), event(3)], null, 'get-3'));
+    return route.fulfill(page1([event(2), event(3), event(3)], null, 'get-3'));
   });
   await panel.getByRole('button', { name: 'Tải thêm' }).click();
   await expect(panel.getByTestId('activity-more-error')).toContainText('more-correlation');

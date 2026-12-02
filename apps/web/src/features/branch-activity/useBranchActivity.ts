@@ -1,8 +1,8 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { BranchActivityItem } from '@shipde/contracts';
-import { BranchActivityError, fetchBranchActivity } from './api';
+import { BranchActivityError, fetchBranchActivity, storedSessionToken } from './api';
 
 export interface ActivityView {
   /** null until the first page of the current load arrives, and after access is lost. */
@@ -32,6 +32,31 @@ const EMPTY: ActivityView = {
 const toError = (error: unknown) =>
   error instanceof BranchActivityError ? error : new BranchActivityError('unavailable');
 
+function subscribeToStorage(onChange: () => void) {
+  window.addEventListener('storage', onChange);
+  return () => window.removeEventListener('storage', onChange);
+}
+
+/**
+ * The session token stored for this origin, re-read on every render and whenever another tab
+ * changes storage. Key the history on it so a sign-in elsewhere drops the previous tenant's rows.
+ */
+export function useStoredSessionToken(): string | null {
+  return useSyncExternalStore(subscribeToStorage, storedSessionToken, () => null);
+}
+
+/** Append entries in order, keeping the first copy of every event ID (also within one page). */
+export function mergeUnique(shown: BranchActivityItem[], incoming: BranchActivityItem[]) {
+  const known = new Set(shown.map((item) => item.id));
+  const merged = [...shown];
+  for (const item of incoming) {
+    if (known.has(item.id)) continue;
+    known.add(item.id);
+    merged.push(item);
+  }
+  return merged;
+}
+
 /**
  * Server state for one branch's history. Mount with `key` = session token + branch ID, so another
  * session, tenant or branch starts empty and answers for the previous context are dropped.
@@ -42,29 +67,46 @@ export function useBranchActivity(token: string, branchId: string) {
   /** Bumped by every first-page load; a load-more answer from an older load is ignored. */
   const generation = useRef(0);
   const more = useRef<AbortController | null>(null);
+  /** An answer is used only while this panel's session is still the stored one. */
+  const current = useCallback(
+    (signal: AbortSignal, version = generation.current) =>
+      !signal.aborted && version === generation.current && storedSessionToken() === token,
+    [token]
+  );
+  /** Access lost: clear history now, then add the error body's correlation ID if it arrives. */
+  const deny = useCallback((error: BranchActivityError) => {
+    setView({ ...EMPTY, error });
+    void error.details?.then((detailed) =>
+      setView((prev) => (prev.error === error ? { ...prev, error: detailed } : prev))
+    );
+  }, []);
 
   useEffect(() => {
     const abort = new AbortController();
     generation.current += 1;
     more.current?.abort();
+    const version = generation.current;
     void fetchBranchActivity(token, branchId, null, abort.signal).then(
       (page) => {
-        if (abort.signal.aborted) return;
+        if (!current(abort.signal, version)) return;
         setView((prev) => ({
           ...EMPTY,
           restarted: prev.restarted,
-          items: page.items,
+          items: mergeUnique([], page.items),
           nextCursor: page.nextCursor,
           correlationId: page.correlationId,
         }));
       },
-      (error: unknown) => {
-        if (abort.signal.aborted) return;
-        setView((prev) => ({ ...EMPTY, restarted: prev.restarted, error: toError(error) }));
+      (caught: unknown) => {
+        if (!current(abort.signal, version)) return;
+        const error = toError(caught);
+        if (error.details) deny(error);
+        // The restart notice only stands next to a restarted page that actually arrived.
+        else setView({ ...EMPTY, error });
       }
     );
     return () => abort.abort();
-  }, [token, branchId, reload]);
+  }, [token, branchId, reload, current, deny]);
 
   useEffect(() => () => more.current?.abort(), []);
 
@@ -82,21 +124,18 @@ export function useBranchActivity(token: string, branchId: string) {
     setView((prev) => ({ ...prev, loadingMore: true, moreError: null }));
     void fetchBranchActivity(token, branchId, cursor, abort.signal).then(
       (page) => {
-        if (abort.signal.aborted || version !== generation.current) return;
-        setView((prev) => {
-          const known = new Set((prev.items ?? []).map((item) => item.id));
-          return {
-            ...prev,
-            items: [...(prev.items ?? []), ...page.items.filter((item) => !known.has(item.id))],
-            nextCursor: page.nextCursor,
-            correlationId: page.correlationId,
-            loadingMore: false,
-            restarted: false,
-          };
-        });
+        if (!current(abort.signal, version)) return;
+        setView((prev) => ({
+          ...prev,
+          items: mergeUnique(prev.items ?? [], page.items),
+          nextCursor: page.nextCursor,
+          correlationId: page.correlationId,
+          loadingMore: false,
+          restarted: false,
+        }));
       },
       (caught: unknown) => {
-        if (abort.signal.aborted || version !== generation.current) return;
+        if (!current(abort.signal, version)) return;
         const error = toError(caught);
         if (error.kind === 'invalid_page') {
           // The continuation is no longer accepted: start again from the newest entries.
@@ -106,11 +145,11 @@ export function useBranchActivity(token: string, branchId: string) {
           setView((prev) => ({ ...prev, loadingMore: false, moreError: error }));
         } else {
           // Session, permission or branch lost: entries shown so far must not stay visible.
-          setView({ ...EMPTY, error });
+          deny(error);
         }
       }
     );
-  }, [token, branchId, view.nextCursor, view.loadingMore, view.items]);
+  }, [token, branchId, view.nextCursor, view.loadingMore, view.items, current, deny]);
 
   return { view, retry, loadMore };
 }
