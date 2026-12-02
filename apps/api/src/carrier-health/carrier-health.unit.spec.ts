@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { callEvent, type CarrierCallInput } from './carrier-call-recorder';
 import { HEALTH_POLICY, NO_CALLS, evaluate, type CallStats } from './health-policy';
+import { outageAction } from './outage-incidents';
 
 const now = new Date('2026-12-02T08:00:00.000Z');
 const ago = (minutes: number) => new Date(now.getTime() - minutes * 60000);
@@ -61,4 +62,17 @@ test('AC-CAR-07-04 recorder rejects malformed events without echoing values', ()
       (err: Error) => err.message.endsWith(field) && !err.message.includes(secret)
     );
   }
+});
+
+test('AC-CAR-07-07 one incident per DOWN period; only answering calls end it', () => {
+  const cases: [string, Parameters<typeof outageAction>, string | null][] = [
+    ['turns DOWN', ['DOWN', false], 'OPEN'],
+    ['stays DOWN', ['DOWN', true], null],
+    ['recovers', ['HEALTHY', true], 'RESOLVE'],
+    ['recovers slowly', ['DEGRADED', true], 'RESOLVE'],
+    ['falls silent', ['STALE', true], null],
+    ['no evidence', ['UNKNOWN', true], null],
+    ['healthy without outage', ['HEALTHY', false], null],
+  ];
+  for (const [name, args, expected] of cases) assert.equal(outageAction(...args), expected, name);
 });
