@@ -185,8 +185,8 @@ describe('FEAT-COM-08 draft recovery', () => {
       data: { merchant_id: merchantId, name: 'No support', name_lower: 'no support' },
     });
     const user = await member(merchantId, 'OWNER', role.id);
-    for (const call of [user.put({ version: null, fields }), user.get(), user.del()]) {
-      const denied = await call.expect(403);
+    for (const call of [() => user.put({ version: null, fields }), user.get, user.del]) {
+      const denied = await call().expect(403);
       assert.equal(denied.body.error.code, 'FORBIDDEN_PERMISSION_REQUIRED');
       assert.ok(denied.body.meta.correlation_id);
     }
