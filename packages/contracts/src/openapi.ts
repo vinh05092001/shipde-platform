@@ -2437,7 +2437,7 @@ export interface components {
         promoted_rows_count: number;
         /** Format: date-time */
         promoted_at: string;
-        superseded_revisions_count?: number;
+        superseded_revisions_count: number;
       };
       meta: components['schemas']['Meta'];
     };

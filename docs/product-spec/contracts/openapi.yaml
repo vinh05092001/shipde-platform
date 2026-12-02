@@ -4191,7 +4191,7 @@ components:
           type: boolean
         data:
           type: object
-          required: [id, status, promoted_rows_count, promoted_at]
+          required: [id, status, promoted_rows_count, promoted_at, superseded_revisions_count]
           properties:
             id:
               type: string
