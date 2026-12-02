@@ -3121,8 +3121,12 @@ paths:
       parameters:
         - name: carrier_code
           in: query
+          description: >-
+            Carrier filter: a canonical CarrierCode or a legacy alias (VTP for VIETTEL_POST,
+            JT_EXPRESS for JT), normalized before filtering; matching is case-sensitive.
           schema:
-            $ref: '#/components/schemas/CarrierCode'
+            type: string
+            enum: [GHN, GHTK, VIETTEL_POST, JT, VTP, JT_EXPRESS]
         - name: page
           in: query
           description: Page number, 1-based.
@@ -6245,7 +6249,7 @@ components:
     CodLedgerEntry:
       type: object
       additionalProperties: false
-      required: [shipment_id, tracking_code, order_code, carrier_code, delivered_at, expected_cod_vnd, carrier_reported_cod_vnd, difference_vnd, statement_count, state]
+      required: [shipment_id, tracking_code, order_code, carrier_code, delivered_at, expected_cod_vnd, carrier_reported_cod_vnd, difference_vnd, statement_count, statement_reports, state]
       properties:
         shipment_id:
           type: string
@@ -6265,15 +6269,37 @@ components:
           description: COD amount the shipment carries from its source order, integer VND.
         carrier_reported_cod_vnd:
           type: [integer, 'null']
-          description: Sum of COD on exact-matched statement rows, integer VND; null when none.
+          description: >-
+            Sum of COD on the exact-matched rows of the one statement that reports the shipment,
+            integer VND; null when no statement or more than one statement reports it (amounts
+            from distinct statements are never summed; see statement_reports).
         difference_vnd:
           type: [integer, 'null']
-          description: Reported minus expected, integer VND; null when nothing is reported.
+          description: >-
+            Reported minus expected, integer VND; null whenever carrier_reported_cod_vnd is null.
         statement_count:
           type: integer
           minimum: 0
+        statement_reports:
+          type: array
+          description: >-
+            One entry per statement with exact-matched rows for the shipment, ordered by
+            statement_id; empty when none. Each amount is that statement's own sum.
+          items:
+            $ref: '#/components/schemas/CodLedgerStatementReport'
         state:
           $ref: '#/components/schemas/CodLedgerState'
+    CodLedgerStatementReport:
+      type: object
+      additionalProperties: false
+      required: [statement_id, carrier_reported_cod_vnd]
+      properties:
+        statement_id:
+          type: string
+          format: uuid
+        carrier_reported_cod_vnd:
+          type: integer
+          description: Sum of COD on this statement's exact-matched rows for the shipment, integer VND.
     CodLedgerListResponse:
       type: object
       required: [data, meta]

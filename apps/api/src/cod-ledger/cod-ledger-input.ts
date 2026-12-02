@@ -1,4 +1,5 @@
 import type { CarrierCodeEnum } from '@prisma/client';
+import { normalizeCarrierCode } from '@shipde/contracts';
 import { CanonicalApiException } from '../auth/auth.service';
 
 const CARRIERS: readonly CarrierCodeEnum[] = ['GHN', 'GHTK', 'VIETTEL_POST', 'JT'];
@@ -34,11 +35,11 @@ function positive(raw: unknown, fallback: number, max: number, field: string) {
 export function ledgerQuery(query: Record<string, unknown>): LedgerQuery {
   const unknownKey = Object.keys(query).find((key) => !KEYS.has(key));
   if (unknownKey !== undefined) invalid('query', 'UNKNOWN_FIELD');
-  const carrier = query.carrier_code;
-  if (
-    carrier !== undefined &&
-    (typeof carrier !== 'string' || !(CARRIERS as readonly string[]).includes(carrier))
-  )
+  // Legacy aliases (VTP, JT_EXPRESS) normalize at the boundary like every CarrierCode input; the
+  // membership check also refuses inherited keys the shared alias map would otherwise return.
+  const raw = query.carrier_code;
+  const carrier = raw === undefined ? undefined : normalizeCarrierCode(raw as string);
+  if (raw !== undefined && !(CARRIERS as readonly unknown[]).includes(carrier))
     invalid('carrier_code');
   return {
     carrier_code: carrier as CarrierCodeEnum | undefined,

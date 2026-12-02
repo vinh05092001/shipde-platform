@@ -230,6 +230,13 @@ test('AC-COD-01-01 the ledger compares expected with exact-matched carrier COD',
   assert.equal(byId.get(ids.short)?.difference_vnd, -100_000);
   assert.equal(byId.get(ids.twice)?.state, 'MULTIPLE_STATEMENTS');
   assert.equal(byId.get(ids.twice)?.statement_count, 2);
+  // D5: the duplicate statement is not summed into a 100,000 overage.
+  assert.equal(byId.get(ids.twice)?.carrier_reported_cod_vnd, null);
+  assert.equal(byId.get(ids.twice)?.difference_vnd, null);
+  assert.deepEqual(
+    byId.get(ids.twice)?.statement_reports.map((r) => r.carrier_reported_cod_vnd),
+    [100_000, 100_000]
+  );
   assert.equal(byId.get(ids.awaiting)?.state, 'AWAITING_CARRIER_REPORT');
   assert.equal(byId.get(ids.awaiting)?.carrier_reported_cod_vnd, null);
 });
@@ -254,6 +261,10 @@ test('AC-COD-01-04 only delivered COD shipments, filters, paging and query error
   assert.equal(all.size, 4);
   assert.equal(all.has(ids.transit) || all.has(ids.nocod), false);
   assert.equal((await ledger(owner, '?carrier_code=JT')).body.data.length, 0);
+  const alias = await ledger(owner, '?carrier_code=JT_EXPRESS');
+  assert.equal(alias.status, 200);
+  assert.equal(alias.body.data.length, 0);
+  assert.equal(lines(await ledger(owner, '?carrier_code=GHN')).size, 4);
   const page = await ledger(owner, '?page=2&page_size=3');
   assert.equal(page.body.data.length, 1);
   assert.deepEqual(

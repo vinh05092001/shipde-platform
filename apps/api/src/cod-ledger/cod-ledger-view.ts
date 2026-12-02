@@ -36,10 +36,18 @@ export function ledgerState(expected: bigint, reports: StatementCod[]): CodLedge
   return reported < expected ? 'SHORT' : 'OVER';
 }
 
-/** One ledger line: expected (source order COD on the shipment) against carrier-reported COD. */
+/**
+ * One ledger line: expected (source order COD on the shipment) against carrier-reported COD. Amounts
+ * from distinct statements stay separate (D5): `statement_reports` lists each statement's sum, and the
+ * single reported amount and difference are given only when exactly one statement reports the line.
+ */
 export function ledgerEntry(shipment: LedgerShipment, all: StatementCod[]): CodLedgerEntry {
   const reports = all.filter((r) => r.shipment_id === shipment.id);
-  const reported = reports.length ? reports.reduce((sum, r) => sum + r.cod_vnd, 0n) : null;
+  const perStatement = new Map<string, bigint>();
+  for (const r of reports)
+    perStatement.set(r.statement_id, (perStatement.get(r.statement_id) ?? 0n) + r.cod_vnd);
+  const statements = [...perStatement.keys()].sort();
+  const reported = statements.length === 1 ? (perStatement.get(statements[0]) as bigint) : null;
   return {
     shipment_id: shipment.id,
     tracking_code: shipment.tracking_code,
@@ -49,7 +57,11 @@ export function ledgerEntry(shipment: LedgerShipment, all: StatementCod[]): CodL
     expected_cod_vnd: vnd(shipment.cod_amount),
     carrier_reported_cod_vnd: reported === null ? null : vnd(reported),
     difference_vnd: reported === null ? null : vnd(reported - shipment.cod_amount),
-    statement_count: new Set(reports.map((r) => r.statement_id)).size,
+    statement_count: statements.length,
+    statement_reports: statements.map((statement_id) => ({
+      statement_id,
+      carrier_reported_cod_vnd: vnd(perStatement.get(statement_id) as bigint),
+    })),
     state: ledgerState(shipment.cod_amount, reports),
   };
 }

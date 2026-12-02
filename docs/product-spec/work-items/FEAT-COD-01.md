@@ -46,27 +46,27 @@ All decisions were taken by the author (Claude) on 2026-12-02 under the Operator
 2. **D2 — Permission.** `reconciliation:run_review_audit` (Owner, Accountant, Finance hold it; Warehouse and Ops/CS do not). No new permission or role change. Platform sessions without a shop are denied.
 3. **D3 — Which shipments.** One line per shipment of the session shop with `current_status = DELIVERED` and `cod_amount > 0`: COD is owed once the parcel is delivered. Returned, lost or in-transit shipments owe no COD and are out of A1; COD reported for them is a discrepancy (FEAT-AUD-02).
 4. **D4 — Carrier-reported amount.** The sum of `cod_collected` over statement rows with `match_status = MATCHED_EXACT` whose statement belongs to the session shop. Fuzzy, ambiguous and unmatched rows are not a carrier report (FEAT-MAT-01 exact match only). A matched row with zero COD counts as a report of zero.
-5. **D5 — State.** `AWAITING_CARRIER_REPORT` (no exact row), `MULTIPLE_STATEMENTS` (rows from more than one statement: a revised or duplicate statement must be reviewed, never summed into a silent match), otherwise `MATCHED`, `SHORT` or `OVER` by exact integer comparison. `difference_vnd` is reported minus expected. Amounts are integer VND; a value outside the safe-integer range fails the request (500) instead of being rounded.
+5. **D5 — State.** `AWAITING_CARRIER_REPORT` (no exact row), `MULTIPLE_STATEMENTS` (rows from more than one statement: a revised or duplicate statement must be reviewed, never summed into a silent match), otherwise `MATCHED`, `SHORT` or `OVER` by exact integer comparison. Amounts from distinct statements stay separate: `statement_reports` lists each statement's own sum (ordered by statement id), and `carrier_reported_cod_vnd` and `difference_vnd` (reported minus expected) are set only when exactly one statement reports the line, so they are null for AWAITING_CARRIER_REPORT and MULTIPLE_STATEMENTS. Amounts are integer VND; a value outside the safe-integer range fails the request (500) instead of being rounded.
 6. **D6 — Fresh authorization without locks.** The permission, user, role and session (status, absolute expiry and the 30-day inactivity limit through `isSessionExpired` from `session.service.ts`) are re-read with ordinary reads in the same RepeatableRead transaction as the ledger rows. A read takes no FOR UPDATE locks, which would deadlock with role deletion and serialize shops on the system role rows. An invalid session gives 401 SESSION_INVALID with `next_action: LOGIN`.
-7. **D7 — Scope.** The FEAT-RBAC-02 order read rule applies to the shipment's own `branch_id` and `warehouse_id`: the system Owner and `search:tenant_wide` holders see all lines; others see a line only when every present dimension resolves to a granted row, and never a line with neither. Resolution matches order-scope exactly (a canonical UUID resolves to the row with that id first, then by code), expressed as a query filter so paging stays correct. Empty grants deny.
+7. **D7 — Scope.** The FEAT-RBAC-02 order read rule applies to the shipment's own `branch_id` and `warehouse_id`: the system Owner and `search:tenant_wide` holders see all lines; others see a line only when every present dimension resolves to a granted row, and never a line with neither. Resolution matches order-scope exactly (a canonical UUID resolves to the row with that id first, then by code), expressed as a query filter so paging stays correct. Empty grants deny. A wildcard (`*`) grant covers its whole dimension, including a stored reference that no longer resolves, exactly as `allows()` in `order-scope.ts` decides it for orders.
 8. **D8 — Errors and caching.** A catch-all filter passes a canonical error only with string `code`/`message` and boolean `retryable`, rebuilds `fields` from strings, maps other 4xx by status and any 5xx to 503 SERVICE_UNAVAILABLE, and any non-HTTP error to 500 INTERNAL_ERROR with one structured log line (class name only; a non-UUID correlation id is withheld). Every response is `Cache-Control: private, no-store`, written with `res.end` so no ETag and never a 304. A body sent on the GET is drained unread by a route-scoped reader registered in `applyBodyParsers`, so the global JSON parser cannot answer it with a non-canonical 400/413/415.
 9. **D9 — Paging.** `page` 1–100000 (default 1) and `page_size` 1–200 (default 50); unknown query keys are rejected as `query` without echoing names or values. Order: newest delivery first, then shipment id.
 
 ## Author boundary and scope
 
-In scope: `GET /api/v1/cod-ledger` with `carrier_code`, `page`, `page_size`; OpenAPI and generated contract types; unit and HTTP + PostgreSQL tests.
+In scope: `GET /api/v1/cod-ledger` with `carrier_code` (canonical code or the shared VTP / JT_EXPRESS aliases, normalized by `normalizeCarrierCode` from `@shipde/contracts`), `page`, `page_size`; OpenAPI and generated contract types; unit and HTTP + PostgreSQL tests.
 
 Out of scope: the bank-received leg, ledger totals and period filters (A2); exports; the SCR ledger view (B); discrepancy findings and cases (FEAT-AUD-02, FEAT-CAS-01); any write or carrier call.
 
 ## Business rules and edge cases
 
 - The tenant comes only from the session; another shop's statement row that names this shop's shipment never counts.
-- Two statements reporting the same shipment never produce MATCHED or OVER by summing; the line says MULTIPLE_STATEMENTS.
+- Two statements reporting the same shipment never produce MATCHED or OVER by summing; the line says MULTIPLE_STATEMENTS, with null single reported amount and difference and each statement's amount in `statement_reports`.
 - Validation errors name the field and never echo submitted values.
 
 ## API, event and data impact
 
-New operation `listCodLedger` and schemas `CodLedgerState`, `CodLedgerEntry`, `CodLedgerListResponse`; generated types exported from `@shipde/contracts`. No migration, outbox event, job or change to an existing operation. `isSessionExpired` is extracted in `session.service.ts` without behaviour change (same hunk as FEAT-ADR-02, so either merge order is clean).
+New operation `listCodLedger` and schemas `CodLedgerState`, `CodLedgerEntry`, `CodLedgerStatementReport`, `CodLedgerListResponse`; generated types exported from `@shipde/contracts`. No migration, outbox event, job or change to an existing operation. `isSessionExpired` is extracted in `session.service.ts` without behaviour change (same hunk as FEAT-ADR-02, so either merge order is clean).
 
 ## WHERE (key files)
 
@@ -82,10 +82,10 @@ New operation `listCodLedger` and schemas `CodLedgerState`, `CodLedgerEntry`, `C
 
 | AC/Test ID | Scenario | Expected result | Evidence required |
 |---|---|---|---|
-| AC-COD-01-01 | A1. Delivered COD shipments with an exact full report, a short report plus a fuzzy row, reports on two statements, and none. | MATCHED, SHORT with the difference (fuzzy ignored), MULTIPLE_STATEMENTS with count 2, AWAITING_CARRIER_REPORT with null reported and difference; integer VND. | unit + integration, HTTP + PostgreSQL |
+| AC-COD-01-01 | A1. Delivered COD shipments with an exact full report, a short report plus a fuzzy row, reports on two statements, and none. | MATCHED, SHORT with the difference (fuzzy ignored), MULTIPLE_STATEMENTS with count 2, null reported and difference and one amount per statement, AWAITING_CARRIER_REPORT with null reported and difference; integer VND. | unit + integration, HTTP + PostgreSQL |
 | AC-COD-01-02 | A1. Another shop's owner lists; its statement also names this shop's shipment. | Each shop sees only its own lines; the foreign row never changes this shop's amounts. | integration, HTTP + PostgreSQL |
 | AC-COD-01-03 | A1. No session, a role without `reconciliation:run_review_audit`, and a holder. | 401 / 403 canonical with meta.correlation_id and no data; the holder gets 200. | integration, HTTP |
-| AC-COD-01-04 | A1. In-transit and zero-COD shipments exist; carrier filter, paging, bad and unknown query values. | Only delivered COD lines; filter and paging honoured with meta page/page_size; 400 VALIDATION_ERROR naming the field without echo. | unit + integration |
+| AC-COD-01-04 | A1. In-transit and zero-COD shipments exist; carrier filter, paging, bad and unknown query values. | Only delivered COD lines; filter (aliases VTP and JT_EXPRESS normalized) and paging honoured with meta page/page_size; 400 VALIDATION_ERROR naming the field without echo. | unit + integration |
 | AC-COD-01-05 | A1. An accountant scoped to one warehouse. | Sees only lines in that warehouse (stored by code or id); lines with no branch or warehouse are hidden; empty grants deny. | unit + integration |
 | AC-COD-01-06 | A1. A non-HTTP failure, a 5xx, a forged field value, a GET with a malformed body, a revoked session. | 500 INTERNAL_ERROR without detail and one class-name log; 503; no echoed value; body ignored (200); 401 SESSION_INVALID with LOGIN; all `private, no-store`, no ETag. | unit + integration |
 
@@ -120,6 +120,8 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/c
 |---|---|---|
 | AC-COD-01-01 | `apps/api/src/cod-ledger/cod-ledger.unit.spec.ts` | RED with the MULTIPLE_STATEMENTS check removed: the two-statement case is reported as MATCHED. GREEN: pass. |
 | AC-COD-01-05 | `apps/api/src/cod-ledger/cod-ledger.unit.spec.ts` | RED with UUID-code shadowing removed: the other row's id appears among granted references. GREEN: pass. |
+| AC-COD-01-01 (D5, review round 1) | `apps/api/src/cod-ledger/cod-ledger.unit.spec.ts` | RED with `cod-ledger-view.ts` at dcdd5212: expected 100 000 with two statements of 100 000 each gave `carrier_reported_cod_vnd` 200000 (expected null) and no `statement_reports`. GREEN: pass. |
+| AC-COD-01-04 (aliases, review round 1) | `apps/api/src/cod-ledger/cod-ledger.unit.spec.ts` | RED with `cod-ledger-input.ts` at dcdd5212: `carrier_code=VTP` threw 400 VALIDATION_ERROR on `carrier_code`. GREEN: VTP gives VIETTEL_POST, JT_EXPRESS gives JT; `vtp`, `constructor`, `__proto__` stay 400. |
 | AC-COD-01-04, 06 | `apps/api/src/cod-ledger/cod-ledger.unit.spec.ts` | GREEN: pass. |
 | AC-COD-01-01…06 | `apps/api/src/cod-ledger/cod-ledger.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Runs from `apps/api/test-manifest/610-cod-ledger.txt` in the isolated gate. |
 
@@ -146,4 +148,4 @@ git diff --check
 
 ## Residual limitations
 
-The bank leg is not shown yet (A2), so MATCHED means "carrier report agrees", not "cash received" (DEC-009). The HTTP + PostgreSQL suite was not executed locally. Shipments whose stored branch or warehouse reference resolves to no shop row are visible only to tenant-wide readers, as for orders.
+The bank leg is not shown yet (A2), so MATCHED means "carrier report agrees", not "cash received" (DEC-009). The HTTP + PostgreSQL suite was not executed locally. A shipment whose stored branch or warehouse reference resolves to no shop row is visible only to tenant-wide readers and to readers holding the wildcard grant for that dimension, as for orders.

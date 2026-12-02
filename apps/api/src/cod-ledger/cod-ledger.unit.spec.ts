@@ -47,6 +47,7 @@ test('AC-COD-01-01 a ledger line carries amounts, difference and only its own re
     carrier_reported_cod_vnd: 240_000,
     difference_vnd: -10_000,
     statement_count: 1,
+    statement_reports: [{ statement_id: 'st-1', carrier_reported_cod_vnd: 240_000 }],
     state: 'SHORT',
   });
   const waiting = ledgerEntry({ ...shipment, delivered_at: null }, []);
@@ -54,8 +55,26 @@ test('AC-COD-01-01 a ledger line carries amounts, difference and only its own re
   assert.equal(waiting.difference_vnd, null);
   assert.equal(waiting.delivered_at, null);
   assert.equal(waiting.statement_count, 0);
+  assert.deepEqual(waiting.statement_reports, []);
   // An amount that cannot be shown exactly fails instead of being rounded.
   assert.throws(() => vnd(2n ** 60n), RangeError);
+});
+
+test('AC-COD-01-01 D5 amounts from distinct statements stay separate, never summed', () => {
+  // A duplicate statement repeating the full amount is not an overage of 100,000.
+  const dup = ledgerEntry({ ...shipment, cod_amount: 100_000n }, [
+    row('st-2', 100_000n),
+    row('st-1', 60_000n),
+    row('st-1', 40_000n),
+  ]);
+  assert.equal(dup.state, 'MULTIPLE_STATEMENTS');
+  assert.equal(dup.statement_count, 2);
+  assert.equal(dup.carrier_reported_cod_vnd, null);
+  assert.equal(dup.difference_vnd, null);
+  assert.deepEqual(dup.statement_reports, [
+    { statement_id: 'st-1', carrier_reported_cod_vnd: 100_000 },
+    { statement_id: 'st-2', carrier_reported_cod_vnd: 100_000 },
+  ]);
 });
 
 function rejectsField(query: Record<string, unknown>, field: string) {
@@ -79,6 +98,12 @@ test('AC-COD-01-04 the query has a closed key set and bounded paging', () => {
     page: 3,
     page_size: 200,
   });
+  // Documented CarrierCode aliases normalize at this boundary (case-sensitive).
+  assert.equal(ledgerQuery({ carrier_code: 'VTP' }).carrier_code, 'VIETTEL_POST');
+  assert.equal(ledgerQuery({ carrier_code: 'JT_EXPRESS' }).carrier_code, 'JT');
+  rejectsField({ carrier_code: 'vtp' }, 'carrier_code');
+  rejectsField({ carrier_code: 'constructor' }, 'carrier_code');
+  rejectsField({ carrier_code: '__proto__' }, 'carrier_code');
   rejectsField({ merchant_id: '0901234567' }, 'query');
   rejectsField({ '': 'x' }, 'query');
   rejectsField({ carrier_code: '0901234567' }, 'carrier_code');

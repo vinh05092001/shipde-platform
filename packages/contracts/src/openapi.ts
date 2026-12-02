@@ -3428,12 +3428,20 @@ export interface components {
       delivered_at: string | null;
       /** @description COD amount the shipment carries from its source order, integer VND. */
       expected_cod_vnd: number;
-      /** @description Sum of COD on exact-matched statement rows, integer VND; null when none. */
+      /** @description Sum of COD on the exact-matched rows of the one statement that reports the shipment, integer VND; null when no statement or more than one statement reports it (amounts from distinct statements are never summed; see statement_reports). */
       carrier_reported_cod_vnd: number | null;
-      /** @description Reported minus expected, integer VND; null when nothing is reported. */
+      /** @description Reported minus expected, integer VND; null whenever carrier_reported_cod_vnd is null. */
       difference_vnd: number | null;
       statement_count: number;
+      /** @description One entry per statement with exact-matched rows for the shipment, ordered by statement_id; empty when none. Each amount is that statement's own sum. */
+      statement_reports: components['schemas']['CodLedgerStatementReport'][];
       state: components['schemas']['CodLedgerState'];
+    };
+    CodLedgerStatementReport: {
+      /** Format: uuid */
+      statement_id: string;
+      /** @description Sum of COD on this statement's exact-matched rows for the shipment, integer VND. */
+      carrier_reported_cod_vnd: number;
     };
     CodLedgerListResponse: {
       data: components['schemas']['CodLedgerEntry'][];
@@ -7468,7 +7476,8 @@ export interface operations {
   listCodLedger: {
     parameters: {
       query?: {
-        carrier_code?: components['schemas']['CarrierCode'];
+        /** @description Carrier filter: a canonical CarrierCode or a legacy alias (VTP for VIETTEL_POST, JT_EXPRESS for JT), normalized before filtering; matching is case-sensitive. */
+        carrier_code?: 'GHN' | 'GHTK' | 'VIETTEL_POST' | 'JT' | 'VTP' | 'JT_EXPRESS';
         /** @description Page number, 1-based. */
         page?: number;
         page_size?: components['parameters']['PageSize'];
