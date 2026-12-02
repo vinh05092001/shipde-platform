@@ -10,7 +10,12 @@ const script = path.join(path.dirname(fileURLToPath(import.meta.url)), 'run.sh')
 
 function gitBash() {
   const candidates = [];
-  const execPath = spawnSync('git', ['--exec-path'], { encoding: 'utf8' });
+  // A custom GIT_EXEC_PATH would make `git --exec-path` point at any bash.exe; ask git without it.
+  const gitEnv = { ...process.env };
+  for (const key of Object.keys(gitEnv)) {
+    if (key.toUpperCase() === 'GIT_EXEC_PATH') delete gitEnv[key];
+  }
+  const execPath = spawnSync('git', ['--exec-path'], { encoding: 'utf8', env: gitEnv });
   if (execPath.status === 0 && execPath.stdout.trim()) {
     // <git root>/mingw64/libexec/git-core -> <git root>/bin/bash.exe
     candidates.push(path.resolve(execPath.stdout.trim(), '..', '..', '..', 'bin', 'bash.exe'));
@@ -33,5 +38,9 @@ const result = spawnSync(bash, [script], { stdio: 'inherit', env: process.env })
 if (result.error) {
   console.error(`test:specs: could not start ${bash}: ${result.error.message}`);
   process.exit(1);
+}
+if (result.signal) {
+  // Re-raise the child's signal so callers see the same status (e.g. 143) as running bash directly.
+  process.kill(process.pid, result.signal);
 }
 process.exit(result.status ?? 1);

@@ -13,7 +13,7 @@
 | Reuse Decision | IN_REPO: the existing `tools/openspec-check/run.sh`; Node's `child_process.spawnSync`; `git --exec-path` to locate Git for Windows |
 | Assigned author | Claude |
 | Reviewer | Codex, independent, exact head |
-| Branch | `chore/task-ai-264-test-specs-git-bash` |
+| Branch | `fix/task-ai-264-test-specs-git-bash` |
 | Allowed paths | `tools/openspec-check/run-sh.mjs`, the `test:specs` script in `package.json`, the `pnpm test:specs` trigger line in `docs/product-spec/docs/10-ai-collaboration/repo-integration/GROUP-2-WORKFLOW.md`, this Work Item and its register row |
 
 ## Outcome
@@ -41,8 +41,9 @@ with Git for Windows bash on Windows and plain `bash` elsewhere, forwarding stdi
 
 ## WHERE (key files and lines)
 
-- `tools/openspec-check/run-sh.mjs:11-22` finds Git for Windows bash; `:24-37` refuses a missing bash and passes the
-  exit code through.
+- `tools/openspec-check/run-sh.mjs:11-27` finds Git for Windows bash, asking `git --exec-path` with `GIT_EXEC_PATH`
+  removed so a custom value cannot redirect it; `:29-46` refuses a missing bash and passes the exit code through,
+  re-raising the child's signal when it was killed by one.
 - `package.json:45` script `test:specs`.
 
 ## Verification commands
