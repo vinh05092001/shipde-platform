@@ -9,13 +9,13 @@
 | Status | `IN_PROGRESS` |
 | Delivery order  | `29`, slice `S01`, Shared platform                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | Dependencies    | `TASK-FOUND-04` (merged), `FEAT-AUTH-01` (merged), `FEAT-AUTH-06` (merged), `FEAT-RBAC-01` (merged), `FEAT-RBAC-02` (merged); attachment and support-access boundaries governed by approved decisions G05–G07 (COM-06 private attachment contract, SEC-02 consent enforcement alignment) under `HUMAN-DECISION-FEAT-SUP-01-2026-10-31`                                                                                                                          |
-| Assigned author | `CODEX` |
+| Assigned author | `CLAUDE` |
 | Difficulty | `L4` |
 | Reuse Decision | IN_REPO — COM-03-A1 merchant lock and replay-store pattern, RbacService, SessionGuard, AuditLog, redactSensitiveData and CanonicalApiException. |
 | Risk            | `HIGH` — tenant access, restricted files, support identity and consent                                                                                                                                                                                                                                                                                                                                                                                                  |
-| Allowed paths   | `apps/api/src/support/*`, `apps/api/src/app.module.ts`, `apps/api/package.json` (adds the support specs to `pnpm test` so CI runs them), `apps/api/src/rbac/rbac.constants.ts`, `apps/api/src/rbac/rbac.dto.ts`, `prisma/schema.prisma`, `prisma/migrations/*`, `infra/docker/seed.ts`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, `apps/web/src/app/support/*`, `apps/web/src/components/support/*`, `apps/web/src/components/navigation/*`, `apps/web/e2e/support.spec.ts`, `docs/product-spec/work-items/FEAT-SUP-01.md`, `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`, `docs/product-spec/docs/00-control/BASELINE-AND-DECISIONS.md` |
-| Reviewer | Claude, independent cross-family review |
-| Branch | `feat/feat-sup-01-a1` |
+| Allowed paths   | `apps/api/src/support/*`, `apps/api/src/app.module.ts`, `apps/api/package.json` (adds the support specs to `pnpm test` so CI runs them), `apps/api/src/rbac/rbac.constants.ts`, `apps/api/src/rbac/rbac.dto.ts`, `apps/api/src/session/session.service.ts` (exports the inactivity limit only), `apps/api/src/addresses/address-body-parser.ts` and `apps/api/src/body-parsers.ts` (route-scoped JSON reader reuse), `prisma/schema.prisma`, `prisma/migrations/*`, `infra/docker/seed.ts`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, `apps/web/src/app/support/*`, `apps/web/src/components/support/*`, `apps/web/src/components/navigation/*`, `apps/web/e2e/support.spec.ts`, `docs/product-spec/work-items/FEAT-SUP-01.md`, `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`, `docs/product-spec/docs/00-control/BASELINE-AND-DECISIONS.md`, `docs/product-spec/docs/00-control/TRACEABILITY.md` |
+| Reviewer | Codex, fresh cross-family review of the exact implementation head |
+| Branch | `feat/feat-sup-01-a2` |
 | Pull Request    | To be opened upon implementation                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 
 Planning assessment: 2026-10-31. On 2026-10-31, the product owner (operator) APPROVED ALL recommended decisions G01–G09 as written. All former planning gaps have been converted into recorded decisions under `HUMAN-DECISION-FEAT-SUP-01-2026-10-31`. Product decisions are resolved; author handoff remains blocked until the inherited-content checks below pass and the planning PR receives an independent review PASS.
@@ -37,6 +37,29 @@ Operator assignment supersedes the historical planning handoff below. Codex (cod
 
 A2+ covers agent access and grants, replies, state changes, attachments and UI in separate PRs. AC-SUP-04/07/08/09/11/12/14 and the later portions of shared ACs remain open.
 
+## Current A2 author handoff (2026-12-02)
+
+Slice A2 is the shop side of the reply thread (UC-SUP-02, ST-SUP-01). Claude writes it in `.worktrees/sup01-a2` on `feat/feat-sup-01-a2` from `origin/main` `10c316ce`, and Codex reviews. A2 was chosen because it needs no unmerged feature and no web UI. Operator replies, status transitions, grants and context data need a Ship Dễ operator identity, which `RoleEnum` does not have yet. Attachments need the support staging and scan contract (G05) on top of COM-06. Each of those is a later slice.
+
+| A2 acceptance | Boundary and evidence |
+|---|---|
+| UC-SUP-02 / AC-SUP-03 | `POST /api/v1/support/requests/{id}/replies` stores a shop reply (`author_role` `SHOP`). `Idempotency-Key` is required. The same user, ticket, key and message replay the original reply. A different message returns 409 `IDEMPOTENCY_CONFLICT`. |
+| ST-SUP-01 / AC-SUP-04 (shop part) | A shop reply moves `WAITING_FOR_SHOP` to `IN_PROGRESS`. Every reply increments `version`. A `RESOLVED` ticket returns 409 `SUPPORT_REQUEST_RESOLVED` and writes nothing. |
+| AC-SUP-05 | `GET /api/v1/support/requests/{id}/replies` returns the thread oldest first. Both routes return 404 `RESOURCE_NOT_FOUND` for another shop's ticket. The denial is audited after the rollback. |
+| AC-SUP-06 | The write needs live `support:request_reply` and the read needs live `support:request_read`. `PLATFORM_ADMIN` is refused. An ended session returns 401 `SESSION_INVALID` with `next_action` `LOGIN`. |
+| AC-SUP-10 | `SUPPORT_REPLY_ADD` is written in the reply transaction with status, version and reply ID. The message text is never audited. |
+| AC-SUP-13 | One additive migration (`support_replies`). OpenAPI and generated types cover both routes. |
+
+**A2 decisions (controller authorization, recorded by the author).**
+
+- **D-A2-1 Reply receipt.** The reply row is its own idempotency receipt. It is unique on (ticket, author, key) and has no 24-hour expiry, because a reply is never deleted. The hash covers the NFC message without trimming. On a unique-index race the transaction is retried once and then replays. A second conflict returns 409 `CONCURRENT_MODIFICATION` (retryable).
+- **D-A2-2 Resolved tickets.** G03 reopens a ticket through a status change with a reason. A plain reply cannot reopen a ticket, so a `RESOLVED` ticket refuses replies with 409 `SUPPORT_REQUEST_RESOLVED`. The reopen route ships with transitions.
+- **D-A2-3 Version.** Each reply increments `version`. This lets a later status change based on an older read fail with `CONCURRENT_MODIFICATION`.
+- **D-A2-4 No attachments yet.** `attachment_ids` returns 400 until the attachment slice links staged files. The field is not silently ignored.
+- **D-A2-5 Consistency.** The write runs in one RepeatableRead transaction. `lockAndAuthorizeActor` comes first, then the session is re-read with every SessionGuard rule (including inactivity), then the ticket row is locked `FOR UPDATE`. The thread read uses ordinary reads in one RepeatableRead transaction (session, user, permissions, ticket and replies) and takes no locks.
+- **D-A2-6 Envelope.** The thread routes use a catch-all filter. A response is written with `res.end` and `Cache-Control: private, no-store`, so no ETag is set. A route-scoped body reader (64 KiB) keeps malformed and oversized bodies in the canonical envelope. Paging follows G08 (`limit` 1–100 with default 50, `offset` 0–100000). Any other query parameter returns 400.
+- **D-A2-7 Seeded capability.** `support:request_reply` is appended to the platform permissions, so seeded IDs do not move. The four non-owner shop system roles receive it, and OWNER receives every permission.
+
 ## WHERE (key files)
 
 - `apps/api/src/support/support.create.service.ts:38` owns the merchant lock, transactional replay, context check, create and masked audit. The reference is `origin/feat/feat-com-03-a1-user-bulk:apps/api/src/bulk/bulk-batch.store.ts` at `b2b3cfa1`.
@@ -44,6 +67,7 @@ A2+ covers agent access and grants, replies, state changes, attachments and UI i
 - `apps/api/src/rbac/rbac.constants.ts:164` registers the two shop capabilities. Existing shop system roles receive them and custom roles retain their configured permission ceilings.
 - `prisma/schema.prisma:273` and `prisma/migrations/20261202120000_feat_sup_01_a1/migration.sql:4` define request and replay storage.
 - `docs/product-spec/contracts/openapi.yaml:26` defines the HTTP list and detail contracts.
+- A2: `apps/api/src/support/support.reply.service.ts` owns the reply transaction and thread read. `support-live-actor.ts` re-reads the session and actor, and `support-thread.filter.ts` writes the envelope. `prisma/migrations/20261202180000_feat_sup_01_a2/migration.sql` adds `support_replies`.
 
 ## Verify & RED
 
@@ -59,6 +83,16 @@ From `apps/api`, run `pnpm exec tsx --test src/support/support.create.unit.spec.
 | Error envelope | Route errors carry `meta.correlation_id` (`SupportExceptionFilter`). RED: with the old `CanonicalExceptionFilter` the Supertest failed 1/2 on the missing `meta`. |
 | Generated client | `contract:generate` and `contract:check` pass, covering the create route. API `tsc` is clean after `prisma generate`. |
 | Static checks | API ESLint and Prettier on the changed files, `git diff --check`, `validate_docs.py` and strict Work Item/register validation pass. Full isolated `pnpm ai:check` runs before publication. |
+
+A2 evidence. Run from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/support/support.reply.unit.spec.ts`.
+
+| A2 check | Evidence on this checkout |
+|---|---|
+| Causal RED (missing implementation) | With the reply service, DTO and filter moved aside, 0/7 tests passed. All seven failed with ERR_MODULE_NOT_FOUND. |
+| Causal RED (behavior) | When the `WAITING_FOR_SHOP` handoff was removed from the service, the ST-SUP-01 test failed (6/7). Restoring it passes 7/7. |
+| Unit GREEN | Reply specs pass 7/7. Support plus address unit specs pass 18/18. RBAC unit specs pass 80/80. |
+| HTTP / database | `support.reply.supertest.spec.ts` was written and added to `pnpm test`. It is not run locally, because the isolated gate runs it on its own database. |
+| Specs type-check | A temporary tsconfig that includes `src/support/*.spec.ts` compiles cleanly. |
 
 ## Business outcome
 
