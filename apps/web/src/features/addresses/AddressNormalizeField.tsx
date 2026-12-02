@@ -83,7 +83,8 @@ export function AddressNormalizeField({
   };
 
   const check = async () => {
-    if (forbidden) return;
+    // Enter while a preview is pending must not send a second one (the button is disabled too).
+    if (forbidden || loading) return;
     const errors = validateDraft(draft);
     setFieldErrors(errors);
     setResult(null);
@@ -100,11 +101,20 @@ export function AddressNormalizeField({
       const data = await previewAddress(toPreviewBody(draft));
       if (current === sequence.current) setResult(data);
     } catch (error) {
-      if (current !== sequence.current) return;
       const problem = isAddressRequestError(error) ? error : { fields: {} };
+      if (problem.status === 403) {
+        // Locks even when the text changed meanwhile: the permission is the user's (D9.2, D10.1).
+        sequence.current += 1;
+        setLoading(false);
+        setResult(null);
+        setConfirmed(null);
+        setForbidden(true);
+        setRequestError(problem);
+        return;
+      }
+      if (current !== sequence.current) return;
       setRequestError(problem);
       setFieldErrors(problem.fields);
-      if (problem.status === 403) setForbidden(true);
     } finally {
       if (current === sequence.current) setLoading(false);
     }
@@ -194,6 +204,7 @@ export function AddressNormalizeField({
           <AddressCandidateList
             idPrefix={idPrefix}
             domId={domId}
+            addressLabel={legend}
             candidates={result.candidates}
             onConfirm={setConfirmed}
           />

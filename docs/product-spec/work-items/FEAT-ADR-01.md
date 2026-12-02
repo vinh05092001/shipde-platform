@@ -68,6 +68,11 @@ Recorded by the author (Claude) on 2026-12-02 under the Operator's standing auth
    3. *Ids.* Element ids come from React `useId`, so two pickers in one form never share ids; `idPrefix` only names test ids.
    4. *Lengths.* The body is trimmed and blank optional levels are omitted; the 128-code-point check runs on that body, so whitespace alone never blocks a check.
 
+10. **D10 — Slice B review round 2 (Codex FAIL, 3 findings). Recorded by the author (Claude) on 2026-12-02 under the Operator's standing authorization.**
+    1. *Late 403.* A 403 locks checking even when it answers a request for text that has since changed; it also discards any newer pending preview. Other late outcomes are still discarded (D8.4).
+    2. *Pending check.* While a preview is pending, Enter does nothing, like the disabled button, so the unchanged draft is never posted twice.
+    3. *Choice instruction.* The candidate list names the picker's own legend ("Chọn đúng địa chỉ kho."), never a fixed recipient wording.
+
 ## Out of scope
 
 Persisting addresses, carrier identifiers (FEAT-ADR-02), serviceability, the full dataset, free-text parsing and typo tolerance. Slice B ships the picker but does not wire it into SCR-ORD-02 or the warehouse form (D8.1). Each has a later slice below or another feature.
@@ -126,6 +131,7 @@ Persisting addresses, carrier identifiers (FEAT-ADR-02), serviceability, the ful
 - [x] T05 — Isolated gate runs the HTTP spec and `pnpm ai:check`; re-review of the exact head (merged as #713).
 - [x] T06 — Slice B: record D8, write the picker, unit and interaction tests; observe RED, then GREEN.
 - [x] T07a — Slice B review round 1 (Codex FAIL, 4 findings) addressed under D9.
+- [x] T07b — Slice B review round 2 (Codex FAIL, 3 findings) addressed under D10.
 - [ ] T07 — Slice B: isolated `pnpm ai:check` and cross-family review of the exact head.
 
 ## Verify & RED
@@ -138,7 +144,7 @@ From the repository root: `pnpm --filter @shipde/api exec tsx --tsconfig tsconfi
 | AC-ADR-01-08 | same file | GREEN, validator is pure. |
 | D7.1, D7.3–D7.6 | same file (AC-01, 02, 04, 05, 08) | RED: the reviewer's repros against the previous head — `Thị trấn Củ Chi` MATCHED 783, `Đà Nẵng２` MATCHED 48, `Quận1` NOT_FOUND, `ward: null` accepted, unknown field echoed its name. GREEN: NOT_FOUND:DISTRICT, NOT_FOUND:PROVINCE, MATCHED 760, `ward`/`INVALID_TYPE`, one `body`/`UNKNOWN_FIELD`; 6/6 tests pass. |
 | D7.2 | `apps/api/src/addresses/addresses.supertest.spec.ts` (AC-08) | Database-free check with `applyBodyParsers` and the real controller and filter (guards stubbed): malformed JSON, `null`, a JSON string, `ward: null` and an unknown field each gave 400 with `private, no-store` and `meta.correlation_id` equal to the header; a 20 KB body gave 413; another route kept the global parser's default 400. The Supertest asserts the same through the real guards. |
-| AC-ADR-01-12 | `apps/web/src/tests/address-normalize.test.tsx`, `apps/web/e2e/address-confirmation.interactions.spec.ts` | RED (2026-12-02, Claude): resolution rule mutated to confirm the first candidate of an AMBIGUOUS result; unit 2 passed 1 failed, interactions 6 passed 1 failed (ambiguous choice). GREEN: unit 3/3; interactions 7 passed, 0 failed, 0 skipped; carrier suite still 17 passed. Review round 1 (D9): RED with the forbidden lock removed, the forbidden test failed (button enabled); RED with ids from `idPrefix`, the two-picker test failed (second label focused the first input). GREEN: unit 3/3; interactions 8 passed, 0 failed, 0 skipped (25 with the carrier suite). |
+| AC-ADR-01-12 | `apps/web/src/tests/address-normalize.test.tsx`, `apps/web/e2e/address-confirmation.interactions.spec.ts` | RED (2026-12-02, Claude): resolution rule mutated to confirm the first candidate of an AMBIGUOUS result; unit 2 passed 1 failed, interactions 6 passed 1 failed (ambiguous choice). GREEN: unit 3/3; interactions 7 passed, 0 failed, 0 skipped; carrier suite still 17 passed. Review round 1 (D9): RED with the forbidden lock removed, the forbidden test failed (button enabled); RED with ids from `idPrefix`, the two-picker test failed (second label focused the first input). GREEN: unit 3/3; interactions 8 passed, 0 failed, 0 skipped (25 with the carrier suite). Round 2 (D10): RED with the `loading` guard removed (2 requests sent), with the stale check before the 403 branch (no forbidden notice) and with the fixed recipient legend (ambiguous and two-picker tests failed). GREEN: interactions 9 passed, 0 failed, 0 skipped (26 with the carrier suite, `--workers=1`). |
 | AC-ADR-01-06–08 | `apps/api/src/addresses/addresses.supertest.spec.ts` | Written, not run locally (needs an injected PostgreSQL). Run by the isolated gate: `tsx --tsconfig tsconfig.json --test src/addresses/addresses.supertest.spec.ts`. |
 
 ## Verification

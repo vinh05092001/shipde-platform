@@ -43,7 +43,6 @@ test.beforeAll(async () => {
         import { createRoot } from 'react-dom/client';
         import { AddressNormalizeField } from './src/features/addresses';
         const root = createRoot(document.getElementById('root'));
-        // Two pickers use default props: ids must still be unique per instance.
         window.renderPickers = (count) => root.render(count > 1 ? <form>
           <AddressNormalizeField legend="Địa chỉ người nhận" />
           <AddressNormalizeField legend="Địa chỉ kho" />
@@ -131,6 +130,7 @@ test('ambiguous address requires an explicit, changeable choice', async ({ page 
   await field(page, 'Phường/Xã').press('Enter');
   const list = page.getByTestId('recipient-candidates');
   await expect(list.getByRole('radio')).toHaveCount(2);
+  await expect(page.getByRole('group', { name: /Chọn đúng địa chỉ người nhận\./ })).toBeVisible();
   await expect(list.getByRole('radio', { checked: true })).toHaveCount(0);
   expect(await resolution(page)).toEqual({ status: 'NEEDS_CHOICE', candidate_count: 2 });
   expect(
@@ -223,12 +223,9 @@ test('server field errors, expired session and forbidden keep the text', async (
 });
 
 test('two pickers in one form keep their own labels and inputs', async ({ page }) => {
-  await page.evaluate(() =>
-    (window as unknown as { renderPickers: (count: number) => void }).renderPickers(2)
-  );
+  await page.evaluate('window.renderPickers(2)'); // default props: ids still unique
   const recipient = page.getByRole('group', { name: 'Địa chỉ người nhận' });
   const warehouse = page.getByRole('group', { name: 'Địa chỉ kho' });
-  await expect(warehouse).toBeVisible();
   for (const [own, other] of [
     [recipient, warehouse],
     [warehouse, recipient],
@@ -245,6 +242,11 @@ test('two pickers in one form keep their own labels and inputs', async ({ page }
   }
   const ids = await page.locator('input').evaluateAll((all) => all.map((el) => el.id));
   expect(new Set(ids).size).toBe(6);
+  replies.push(ok('AMBIGUOUS', [BEN_NGHE, BEN_THANH]));
+  await warehouse.getByLabel('Tỉnh/Thành phố *').fill('HCM');
+  await warehouse.getByRole('button', { name: 'Kiểm tra địa chỉ' }).click();
+  await expect(warehouse.getByRole('group', { name: /Chọn đúng địa chỉ kho\./ })).toBeVisible();
+  await expect(page.getByRole('group', { name: /người nhận\./ })).toHaveCount(0);
 });
 
 test('outage shows correlation and retry recovers', async ({ page }) => {
@@ -258,21 +260,41 @@ test('outage shows correlation and retry recovers', async ({ page }) => {
   expect(problems.get(page)?.bodies).toHaveLength(2);
 });
 
-test('a late response for edited text is discarded', async ({ page }) => {
+/** Holds the preview open, presses Enter (ignored while pending), edits, then answers late. */
+async function answerLate(page: Page, reply: Parameters<Route['fulfill']>[0]) {
   let release!: () => void;
   const gate = new Promise<void>((done) => (release = done));
+  let sent = 0;
   await page.route(`${ORIGIN}${PREVIEW}`, async (route) => {
+    sent += 1;
     await gate;
-    await route.fulfill(ok('MATCHED', [BEN_NGHE]));
+    await route.fulfill(reply);
   });
   await field(page, 'Tỉnh/Thành phố *').fill('HCM');
   await checkButton(page).click();
   await expect(page.getByRole('status')).toContainText('Đang đối chiếu');
-  await field(page, 'Tỉnh/Thành phố *').fill('Hà Nội');
+  await field(page, 'Tỉnh/Thành phố *').press('Enter');
+  await field(page, 'Quận/Huyện').fill('Quận 1');
   const late = page.waitForResponse(`${ORIGIN}${PREVIEW}`);
   release();
   await late;
+  return () => sent;
+}
+
+test('a late response for edited text is discarded', async ({ page }) => {
+  const sent = await answerLate(page, ok('MATCHED', [BEN_NGHE]));
   await page.evaluate(() => new Promise((done) => setTimeout(done, 100)));
   await expect(page.getByTestId('recipient-confirmed')).toHaveCount(0);
   expect(await resolution(page)).toEqual({ status: 'UNCHECKED' });
+  expect(sent()).toBe(1);
+});
+
+test('pending check ignores Enter and a late 403 still locks checking', async ({ page }) => {
+  problems.get(page)!.allowed.push(403);
+  const sent = await answerLate(page, failure(403));
+  await expect(page.getByTestId('address-forbidden')).toContainText('order:view_create');
+  await expect(checkButton(page)).toBeDisabled();
+  await field(page, 'Quận/Huyện').press('Enter');
+  await expect(field(page, 'Quận/Huyện')).toHaveValue('Quận 1');
+  expect(sent()).toBe(1);
 });

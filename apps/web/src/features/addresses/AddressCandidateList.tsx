@@ -10,12 +10,15 @@ import { candidateCodes, candidateLabel, type AddressCandidate } from './address
 export function AddressCandidateList({
   idPrefix,
   domId,
+  addressLabel,
   candidates,
   onConfirm,
 }: {
   idPrefix: string;
   /** Per-instance id base from the parent's useId, so two pickers never share element ids. */
   domId: string;
+  /** The picker's own legend, e.g. "Địa chỉ kho", so the instruction names the right address. */
+  addressLabel: string;
   candidates: AddressCandidate[];
   onConfirm: (candidate: AddressCandidate) => void;
 }) {
@@ -38,7 +41,8 @@ export function AddressCandidateList({
       className="space-y-3 border-t border-[var(--border-subtle)] pt-3"
     >
       <legend className="text-sm font-semibold text-[var(--text-primary)]">
-        Địa chỉ khớp với {candidates.length} đơn vị hành chính. Chọn đúng địa chỉ của người nhận.
+        Địa chỉ khớp với {candidates.length} đơn vị hành chính. Chọn đúng{' '}
+        {addressLabel.charAt(0).toLowerCase() + addressLabel.slice(1)}.
       </legend>
       <ul className="divide-y divide-[var(--border-subtle)] border border-[var(--border-subtle)] rounded-lg">
         {candidates.map((candidate, index) => {
