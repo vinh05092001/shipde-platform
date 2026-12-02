@@ -50,7 +50,7 @@ to 503, other errors are rethrown, and both `SESSION_INVALID` throws carry `LOGI
 
 ## WHERE (key files and lines)
 
-- `apps/api/src/rbac/db-connectivity.ts:18-28` decides which errors are database connectivity failures.
+- `apps/api/src/rbac/db-connectivity.ts:18-25` decides which errors are database connectivity failures.
 - `apps/api/src/rbac/rbac.service.ts:702`, `:725`, `:752` rethrow anything else; `:853-870` add `next_action` LOGIN.
 - `apps/api/src/rbac/rbac.unit.spec.ts:1899-1943` and `:3507`, `:3536` cover the three criteria.
 

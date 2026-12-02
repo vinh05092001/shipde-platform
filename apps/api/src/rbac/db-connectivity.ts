@@ -22,7 +22,5 @@ export function isDatabaseConnectivityError(err: unknown): boolean {
   ) {
     return true;
   }
-  return (
-    err instanceof Prisma.PrismaClientKnownRequestError && DB_CONNECTIVITY_CODES.has(err.code)
-  );
+  return err instanceof Prisma.PrismaClientKnownRequestError && DB_CONNECTIVITY_CODES.has(err.code);
 }
