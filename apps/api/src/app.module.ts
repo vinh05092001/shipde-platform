@@ -35,8 +35,10 @@ import { CarrierFallbackModule } from './carrier-fallback/carrier-fallback.modul
 import { CarrierHealthModule } from './carrier-health/carrier-health.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { CodLedgerModule } from './cod-ledger/cod-ledger.module';
+import { CarrierIsolationModule } from './carrier-isolation/carrier-isolation.module';
 import { ClaimPoliciesModule } from './claim-policies/claim-policies.module';
 import { AddressesModule } from './addresses/addresses.module';
+import { ShipmentDraftsModule } from './shipment-drafts/shipment-drafts.module';
 
 @Module({
   imports: [
@@ -62,11 +64,13 @@ import { AddressesModule } from './addresses/addresses.module';
     NotificationsModule,
     CodLedgerModule,
     SupportModule,
+    CarrierIsolationModule,
     CarrierCapabilitiesModule,
     ClaimPoliciesModule,
     OrdersModule,
     DraftsModule,
     AddressesModule,
+    ShipmentDraftsModule,
   ],
   controllers: [HealthController],
   providers: [
