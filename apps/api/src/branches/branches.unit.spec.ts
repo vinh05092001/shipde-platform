@@ -10,10 +10,13 @@ import {
 } from './branches.dto';
 import { CanonicalApiException } from '../auth/auth.service';
 import type { ActorContext } from '../rbac/rbac.dto';
+import { parseListQuery } from '../lists/list-query';
+import { BRANCH_LIST_POLICY } from './branch-list.policy';
 
 const B1_ID = '11111111-1111-1111-1111-111111111111';
 const B2_ID = '22222222-2222-2222-2222-222222222222';
 const B_FOREIGN_ID = '99999999-9999-9999-9999-999999999999';
+const ALL_BRANCHES = parseListQuery({}, BRANCH_LIST_POLICY);
 
 function createMockPrismaService() {
   const branches: any[] = [
@@ -179,9 +182,7 @@ function createMockPrismaService() {
           }) || null
         );
       },
-      count: async ({ where }: any) => {
-        return branches.filter((b) => b.merchant_id === where.merchant_id).length;
-      },
+      count: async ({ where }: any) => (await db.branch.findMany({ where })).length,
       create: mockTx.branch.create,
       update: mockTx.branch.update,
       updateMany: mockTx.branch.updateMany,
@@ -194,11 +195,13 @@ function createMockPrismaService() {
     },
     auditLog: mockTx.auditLog,
     $transaction: async (cb: any) =>
-      cb({
-        ...mockTx,
-        $queryRaw: async () => [{ id: 'm-tenant-1' }],
-        branch: { ...db.branch },
-      }),
+      Array.isArray(cb)
+        ? Promise.all(cb)
+        : cb({
+            ...mockTx,
+            $queryRaw: async () => [{ id: 'm-tenant-1' }],
+            branch: { ...db.branch },
+          }),
   };
   return db;
 }
@@ -400,7 +403,7 @@ describe('FEAT-ORG-02: Branches Unit Test Suite', () => {
         role: 'OWNER',
       };
 
-      const result = await service.listBranches('m-tenant-1', actor, {}, 'corr-1');
+      const result = await service.listBranches('m-tenant-1', actor, ALL_BRANCHES, 'corr-1');
       assert.strictEqual(result.success, true);
       assert.strictEqual(result.data.branches.length, 2);
       assert.strictEqual(result.data.branches[0].code, 'HCM-Q3');
@@ -416,7 +419,7 @@ describe('FEAT-ORG-02: Branches Unit Test Suite', () => {
         role: 'OPS_CSKH',
       };
 
-      const result = await service.listBranches('m-tenant-1', actor, {}, 'corr-2');
+      const result = await service.listBranches('m-tenant-1', actor, ALL_BRANCHES, 'corr-2');
       assert.strictEqual(result.success, true);
       assert.strictEqual(result.data.branches.length, 1);
       assert.strictEqual(result.data.branches[0].code, 'HCM-Q3');
@@ -651,23 +654,9 @@ describe('FEAT-ORG-02: Branches Unit Test Suite', () => {
     });
 
     it('Finding 8: listBranches rejects invalid status query with 400 VALIDATION_ERROR', async () => {
-      const mockPrisma = createMockPrismaService();
-      const service = new BranchesService(mockPrisma as any);
-
-      const actor: ActorContext = {
-        userId: 'u-owner-1',
-        merchantId: 'm-tenant-1',
-        role: 'OWNER',
-      };
-
       await assert.rejects(
         async () => {
-          await service.listBranches(
-            'm-tenant-1',
-            actor,
-            { status: 'INVALID_STATUS' as any },
-            'corr-invalid-status'
-          );
+          parseListQuery({ status: 'INVALID_STATUS' }, BRANCH_LIST_POLICY);
         },
         (err: any) => {
           assert.strictEqual(err.getStatus(), 400);
@@ -889,7 +878,12 @@ describe('FEAT-ORG-02: Branches Unit Test Suite', () => {
         const service = new BranchesService(mockPrisma as any);
         const actor: ActorContext = { userId, merchantId: 'm-tenant-1', role: 'OPS_CSKH' };
 
-        const result = await service.listBranches('m-tenant-1', actor, {}, 'corr-scope-none');
+        const result = await service.listBranches(
+          'm-tenant-1',
+          actor,
+          ALL_BRANCHES,
+          'corr-scope-none'
+        );
         assert.strictEqual(result.success, true);
         assert.strictEqual(result.data.branches.length, 0);
       });
@@ -1190,7 +1184,7 @@ describe('FEAT-ORG-02: Branches Unit Test Suite', () => {
             actorContext: { userId: 'user', merchantId: 'merchant', role, customRoleId },
           };
           await assert.rejects(
-            () => controller.listBranches(undefined, req, {} as any),
+            () => controller.listBranches(req, {} as any),
             (err: any) => err.getStatus() === 403 && err.code === 'FORBIDDEN'
           );
           await assert.rejects(
@@ -1229,7 +1223,7 @@ describe('FEAT-ORG-02: Branches Unit Test Suite', () => {
       const { req: req1, res: res1 } = makeReqRes('role-non-finance');
       await assert.rejects(
         async () => {
-          await controller.listBranches(undefined, req1, res1);
+          await controller.listBranches(req1, res1);
         },
         (err: any) => {
           assert.strictEqual(err.getStatus(), 403);
@@ -1253,7 +1247,7 @@ describe('FEAT-ORG-02: Branches Unit Test Suite', () => {
       const { req: req2, res: res2 } = makeReqRes('role-finance-name');
       await assert.rejects(
         async () => {
-          await controller.listBranches(undefined, req2, res2);
+          await controller.listBranches(req2, res2);
         },
         (err: any) => {
           assert.strictEqual(err.getStatus(), 403);
@@ -1304,7 +1298,7 @@ describe('FEAT-ORG-02: Branches Unit Test Suite', () => {
         },
       };
 
-      await controller.listBranches(undefined, reqFinance, resFinance);
+      await controller.listBranches(reqFinance, resFinance);
       assert.strictEqual(statusSet, 200);
 
       await controller.getBranchById(B1_ID, reqFinance, resFinance);
@@ -1318,7 +1312,7 @@ describe('FEAT-ORG-02: Branches Unit Test Suite', () => {
         hasPerm: true,
       };
       const reqPerm: any = { actorContext: actorWithPerm };
-      await controller.listBranches(undefined, reqPerm, resFinance);
+      await controller.listBranches(reqPerm, resFinance);
       assert.strictEqual(statusSet, 200);
 
       await controller.getBranchById(B1_ID, reqPerm, resFinance);
