@@ -1,0 +1,63 @@
+import { CanonicalApiException } from '../auth/auth.service';
+
+/** Draft lifetime from the latest save (FEAT-COM-08 D3). */
+export const DRAFT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * Recoverable forms (FEAT-COM-08 D2). A draft accepts only the listed text fields, each up to its
+ * length, and requires the capability that submits the form. Later slices add forms here.
+ */
+export const DRAFT_FORMS: Record<string, { permission: string; fields: Record<string, number> }> = {
+  support_request: {
+    permission: 'support:request_create',
+    fields: { subject: 200, description: 5000, context_type: 32, context_id: 64 },
+  },
+};
+
+export type DraftForm = (typeof DRAFT_FORMS)[string] & { key: string };
+export type DraftSave = { version: number | null; fields: Record<string, string> };
+
+function invalid(field: string, message: string): never {
+  throw new CanonicalApiException(
+    400,
+    'VALIDATION_ERROR',
+    'Bản nháp không hợp lệ',
+    false,
+    'Sửa nội dung rồi lưu lại',
+    [{ field, code: 'INVALID', message }]
+  );
+}
+
+export function draftForm(key: unknown): DraftForm {
+  if (typeof key !== 'string' || !Object.hasOwn(DRAFT_FORMS, key)) {
+    return invalid('form_key', 'Biểu mẫu không hỗ trợ bản nháp');
+  }
+  return { key, ...DRAFT_FORMS[key] };
+}
+
+/** Validates a save body against the form's closed field list. Unknown keys are rejected, not dropped. */
+export function draftSave(form: DraftForm, raw: unknown): DraftSave {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw))
+    return invalid('body', 'Thiếu nội dung');
+  const body = raw as Record<string, unknown>;
+  const extra = Object.keys(body).find((key) => key !== 'version' && key !== 'fields');
+  if (extra !== undefined) return invalid(extra || 'body', 'Trường không được hỗ trợ');
+  // D4: every save states the version it was based on; omitting it is not the same as null.
+  if (!Object.hasOwn(body, 'version')) return invalid('version', 'Thiếu phiên bản');
+  const version = body.version;
+  if (version !== null && (!Number.isSafeInteger(version) || (version as number) < 1)) {
+    return invalid('version', 'Phiên bản không hợp lệ');
+  }
+  const fields = body.fields;
+  if (!fields || typeof fields !== 'object' || Array.isArray(fields)) {
+    return invalid('fields', 'Thiếu nội dung biểu mẫu');
+  }
+  for (const [name, value] of Object.entries(fields)) {
+    const max = Object.hasOwn(form.fields, name) ? form.fields[name] : undefined;
+    if (max === undefined) return invalid(`fields.${name}`, 'Trường không được hỗ trợ');
+    if (typeof value !== 'string' || [...value].length > max) {
+      return invalid(`fields.${name}`, `Tối đa ${max} ký tự`);
+    }
+  }
+  return { version: version as number | null, fields: fields as Record<string, string> };
+}
