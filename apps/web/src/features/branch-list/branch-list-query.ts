@@ -48,6 +48,8 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 const isText = (value: unknown): value is string => typeof value === 'string';
 const isOptionalText = (value: unknown): value is string | null => value === null || isText(value);
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const isUuid = (value: unknown): value is string => isText(value) && UUID.test(value);
 const count = (value: unknown, min: number): value is number =>
   typeof value === 'number' && Number.isInteger(value) && value >= min;
 
@@ -57,6 +59,7 @@ function readBranch(row: unknown): Branch | null {
   const { id, merchant_id, name, code, address, phone, is_default, status } = row;
   const { created_at, updated_at } = row;
   if (![id, merchant_id, name, code, created_at, updated_at].every(isText)) return null;
+  if (!isUuid(id) || !isUuid(merchant_id)) return null;
   if (!isOptionalText(address ?? null) || !isOptionalText(phone ?? null)) return null;
   if (typeof is_default !== 'boolean' || (status !== 'ACTIVE' && status !== 'INACTIVE')) {
     return null;
@@ -77,7 +80,8 @@ function readBranch(row: unknown): Branch | null {
 
 /**
  * Accepts only a page that answers the query that was sent: `success` is true, `can_edit` is a
- * boolean, every row is a branch, page and limit echo the request and no more rows than the
+ * boolean, `meta.correlation_id` is present, every row is a branch with UUID ids, the row count
+ * matches the offset into `meta.total`, page and limit echo the request and no more rows than the
  * limit arrive. Anything else is a broken answer and is shown as an error, never as data.
  */
 export function readBranchPage(body: unknown, sent: BranchListQuery): BranchPage | null {
@@ -85,9 +89,13 @@ export function readBranchPage(body: unknown, sent: BranchListQuery): BranchPage
   const { data, meta } = body;
   if (!isObject(data) || !isObject(meta) || !Array.isArray(data.branches)) return null;
   if (typeof data.can_edit !== 'boolean') return null;
+  if (!isText(meta.correlation_id) || meta.correlation_id === '') return null;
   const { total, page, limit } = meta;
   if (!count(total, 0) || page !== sent.page || limit !== sent.limit) return null;
-  if (data.branches.length > sent.limit || data.branches.length > total) return null;
+  // The row count must match the offset: a full page before the last, the remainder on it,
+  // none past it.
+  const expected = Math.min(sent.limit, Math.max(0, total - (sent.page - 1) * sent.limit));
+  if (data.branches.length !== expected) return null;
   const rows: Branch[] = [];
   for (const raw of data.branches) {
     const row = readBranch(raw);
@@ -97,5 +105,8 @@ export function readBranchPage(body: unknown, sent: BranchListQuery): BranchPage
   return { rows, canEdit: data.can_edit, total, page: sent.page, limit: sent.limit };
 }
 
+/** The API accepts page 1..10,000 (`MAX_LIST_PAGE`), so no later page is ever offered. */
+export const MAX_PAGE = 10_000;
+
 export const pageCount = (total: number, limit: number): number =>
-  Math.max(1, Math.ceil(total / limit));
+  Math.min(MAX_PAGE, Math.max(1, Math.ceil(total / limit)));

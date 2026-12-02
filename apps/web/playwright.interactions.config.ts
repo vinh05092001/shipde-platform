@@ -6,7 +6,7 @@ import { defineConfig, devices } from '@playwright/test';
 export default defineConfig({
   testDir: './e2e',
   testMatch:
-    /(carrier-catalog|address-confirmation|admin-mfa-reset|branch-list)\.interactions\.spec\.ts$/,
+    /(carrier-catalog|address-confirmation|admin-mfa-reset|branch-list|branch-list-recovery)\.interactions\.spec\.ts$/,
   reporter: [['list']],
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
 });

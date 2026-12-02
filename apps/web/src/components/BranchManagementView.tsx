@@ -101,6 +101,13 @@ export function BranchManagementView({
   const [localError, setLocalError] = useState<string | null>(null);
   const [localSuccess, setLocalSuccess] = useState<string | null>(null);
 
+  // Edit rights follow the latest answer (D12.2): an open form closes once an answered page
+  // says the user may no longer edit, instead of reappearing after the reload.
+  if (isFormOpen && !loading && !canEdit) {
+    setIsFormOpen(false);
+    setEditingBranch(null);
+  }
+
   const viewError = localError ?? error;
   const viewSuccess = localSuccess ?? success;
   const setViewError = (val: string | null) => setLocalError(val);
@@ -198,6 +205,7 @@ export function BranchManagementView({
   // Submit Create or Update
   const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canEdit) return;
     setModalError(null);
 
     const { isValid, errors } = validateBranchForm(formState);
@@ -328,8 +336,11 @@ export function BranchManagementView({
               <h1 className="text-lg font-bold text-slate-900" data-testid="branch-header-title">
                 Quản lý Chi nhánh &amp; Điểm gửi hàng
               </h1>
-              <span className="text-xs font-semibold bg-orange-50 text-orange-700 border border-orange-200 px-2 py-0.5 rounded-md">
-                {branches.length} chi nhánh
+              <span
+                data-testid="branch-header-count"
+                className="text-xs font-semibold bg-orange-50 text-orange-700 border border-orange-200 px-2 py-0.5 rounded-md"
+              >
+                {serverList?.total ?? branches.length} chi nhánh
               </span>
             </div>
             <p className="text-xs text-slate-500 mt-1">
