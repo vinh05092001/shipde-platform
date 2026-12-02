@@ -1247,6 +1247,10 @@ export type SearchErrorCode = (typeof SearchErrorCode)[keyof typeof SearchErrorC
 export type SearchResultItem = components['schemas']['SearchResultItem'];
 export type SearchResponseData = components['schemas']['SearchResponseData'];
 export type SearchResponse = components['schemas']['SearchResponse'];
+export type SettlementPolicy = components['schemas']['SettlementPolicy'];
+export type SettlementPolicyInput = components['schemas']['SettlementPolicyInput'];
+export type SettlementPolicyResponse = components['schemas']['SettlementPolicyResponse'];
+export type SettlementPolicyListResponse = components['schemas']['SettlementPolicyListResponse'];
 
 // --- Notification Center Contracts (FEAT-COM-09) ---
 /**

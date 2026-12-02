@@ -1698,6 +1698,41 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/policies/settlement': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-SET-01. Settlement policy versions of the session shop, newest version first within each carrier account. Requires reconciliation:view_contract_rates. */
+    get: operations['listSettlementPolicies'];
+    put?: never;
+    /** @description FEAT-SET-01. Records the next DRAFT version for a carrier account of the session shop with its source, eligibility lag, batch schedule, holidays and transfer lag. A draft is never used to predict settlement milestones. Requires reconciliation:author_rate_policy. */
+    post: operations['createSettlementPolicy'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/policies/settlement/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-SET-01. One version of the session shop; a foreign or unknown id is 404. */
+    get: operations['getSettlementPolicy'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/audit-periods': {
     parameters: {
       query?: never;
@@ -3575,6 +3610,60 @@ export interface components {
         revoked_sessions_count: number;
         message: string;
       };
+      meta: components['schemas']['Meta'];
+    };
+    SettlementPolicyInput: {
+      /**
+       * Format: uuid
+       * @description A carrier account of the session shop; a foreign or unknown id is 400.
+       */
+      carrier_account_id: string;
+      /** @description Calendar days after delivery until COD becomes eligible for a batch. */
+      eligibility_days_after_delivery: number;
+      /** @description ISO weekdays (1 = Monday) on which the carrier closes a settlement batch. */
+      batch_weekdays: number[];
+      /** @description Batch close time, HH:MM in Asia/Ho_Chi_Minh. */
+      batch_cutoff_time: string;
+      /** @description Business days (Monday to Friday, not a listed holiday) from batch close to transfer. */
+      transfer_lag_business_days: number;
+      /** @description Dates on which no batch closes and no transfer day is counted. */
+      holidays?: string[];
+      /** @description Contract or carrier document and clause the policy comes from. */
+      source_reference: string;
+      /** Format: date */
+      effective_from: string;
+      /** Format: date */
+      effective_to?: string | null;
+    };
+    SettlementPolicy: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      carrier_account_id: string;
+      version: number;
+      /** @enum {string} */
+      status: 'DRAFT';
+      eligibility_days_after_delivery: number;
+      batch_weekdays: number[];
+      batch_cutoff_time: string;
+      transfer_lag_business_days: number;
+      holidays: string[];
+      source_reference: string;
+      /** Format: date */
+      effective_from: string;
+      /** Format: date */
+      effective_to: string | null;
+      /** Format: uuid */
+      created_by: string;
+      /** Format: date-time */
+      created_at: string;
+    };
+    SettlementPolicyResponse: {
+      data: components['schemas']['SettlementPolicy'];
+      meta: components['schemas']['Meta'];
+    };
+    SettlementPolicyListResponse: {
+      data: components['schemas']['SettlementPolicy'][];
       meta: components['schemas']['Meta'];
     };
     SearchResultItem: {
@@ -6746,6 +6835,89 @@ export interface operations {
         };
         content?: never;
       };
+    };
+  };
+  listSettlementPolicies: {
+    parameters: {
+      query?: {
+        carrier_account_id?: string;
+        page?: components['parameters']['Page'];
+        page_size?: components['parameters']['PageSize'];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Settlement policy versions in the session shop */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SettlementPolicyListResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      500: components['responses']['Error'];
+    };
+  };
+  createSettlementPolicy: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SettlementPolicyInput'];
+      };
+    };
+    responses: {
+      /** @description Draft version created */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SettlementPolicyResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      409: components['responses']['Error'];
+      500: components['responses']['Error'];
+    };
+  };
+  getSettlementPolicy: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Settlement policy version */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SettlementPolicyResponse'];
+        };
+      };
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      500: components['responses']['Error'];
     };
   };
   createAuditPeriod: {
