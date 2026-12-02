@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { CanonicalApiException } from '../auth/auth.service';
 import { accountScope } from '../carrier-accounts/carrier-account-scope';
 import { PrismaService } from '../prisma/prisma.service';
@@ -29,18 +29,16 @@ const budgetSpent = () =>
     true
   );
 
-/** Settles with `work`, or rejects with the budget error once `ms` pass, whichever comes first. */
-async function within<T>(work: Promise<T>, ms: number): Promise<T> {
-  let timer: NodeJS.Timeout | undefined;
-  const late = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(budgetSpent()), ms);
-  });
-  work.catch(() => undefined); // a late rejection after the timer won is not unhandled
-  try {
-    return await Promise.race([work, late]);
-  } finally {
-    clearTimeout(timer);
-  }
+/** Prisma's interactive-transaction error: timed out, or no connection within maxWait. */
+const TX_EXPIRED = 'P2028';
+
+/**
+ * Splits the time left so maxWait + timeout <= left: Prisma itself gives up waiting for a
+ * connection, or rolls the transaction back and frees the connection, by the response deadline.
+ */
+export function txBudget(left: number): { maxWait: number; timeout: number } {
+  const maxWait = Math.max(1, Math.min(Math.floor(left / 4), 1000));
+  return { maxWait, timeout: left - maxWait };
 }
 
 /** FEAT-QTE-01 A1: one live quote request, fanned out to every eligible in-scope account. */
@@ -54,24 +52,33 @@ export class LiveQuotesService {
   ) {}
 
   /**
-   * `receivedAt` is the request's receipt time, stamped before any guard ran (D3). The eligibility
-   * read gets only the budget left: if it is already spent, or the read outlasts it, the answer is
-   * 503 QUOTE_BUDGET_EXHAUSTED and no carrier is asked. Budget spent after the read gives TIMEOUT.
+   * Time left of the budget that started at `receivedAt`, the request's receipt (D3). Guard time
+   * counts: once nothing is left the answer is 503 QUOTE_BUDGET_EXHAUSTED and no further work starts.
+   */
+  remaining(receivedAt: number): number {
+    const left = receivedAt + this.limits.budgetMs - Date.now();
+    if (left < 2) throw budgetSpent();
+    return left;
+  }
+
+  /**
+   * The eligibility read gets only the budget left; if it runs out before or during the read the
+   * answer is 503 QUOTE_BUDGET_EXHAUSTED and no carrier is asked. Budget spent after the read gives
+   * TIMEOUT per account.
    */
   async quote(actor: ActorContext, request: LiveQuoteRequest, receivedAt: number) {
-    const left = receivedAt + this.limits.budgetMs - Date.now();
-    if (left <= 0) throw budgetSpent();
     // D5: permissions, grants and rows come from one snapshot; the transaction closes before any
-    // carrier is asked, so slow carriers never hold a database connection. Prisma's own timeout
-    // rolls the transaction back once the budget is gone.
-    const rows = await within(
-      this.db.$transaction((tx) => this.eligible(tx, actor, request), {
+    // carrier is asked, so slow carriers never hold a database connection.
+    const rows = await this.db
+      .$transaction((tx) => this.eligible(tx, actor, request), {
         isolationLevel: 'RepeatableRead',
-        maxWait: left,
-        timeout: left,
-      }),
-      left
-    );
+        ...txBudget(this.remaining(receivedAt)),
+      })
+      .catch((err: unknown) => {
+        if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === TX_EXPIRED)
+          throw budgetSpent();
+        throw err;
+      });
     const accounts = rows.slice(0, MAX_ACCOUNTS);
     const results = await fanOutQuotes(this.client, accounts, request, this.limits, receivedAt);
     return { results, truncated: rows.length > MAX_ACCOUNTS };

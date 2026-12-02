@@ -2803,8 +2803,8 @@ paths:
         the caller's tenant or scope, including any named in account_ids, are silently absent. The
         body must be uncompressed application/json of at most 16 KiB: a malformed, empty, non-JSON
         or compressed body is 400 VALIDATION_ERROR and an oversized one 413 PAYLOAD_TOO_LARGE, both
-        checked before authentication. The budget counts from receipt: if it runs out before or
-        during the eligibility read, no carrier is asked and the answer is 503
+        checked before authentication. The budget counts from receipt, including authentication:
+        if it runs out before or during the eligibility read, no carrier is asked and the answer is 503
         QUOTE_BUDGET_EXHAUSTED (retryable); if it runs out after, each account is UNKNOWN_ERROR
         TIMEOUT.
       requestBody:
