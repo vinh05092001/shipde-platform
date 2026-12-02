@@ -43,9 +43,9 @@ still force the full run: `docs/product-spec/contracts/**` (contract:check, the 
 - Review 2 decisions (Codex FAIL on `e93e5c8e`):
   - The pnpm-filter fallback is removed. It ran workspace `test` scripts without Turbo's `build` dependency, so a
     broken build could pass. Anything Turbo cannot verify now runs full `pnpm test`.
-  - Turbo runs named workspaces (`--filter=<name>`) instead of `--affected`. Turbo 2.10 counts root docs as global
-    changes, which would select every workspace. Named filters keep the build graph: a dry run on `@shipde/api` lists
-    `@shipde/api#build` and its dependency builds before `@shipde/api#test`.
+  - Turbo runs named workspaces (`--filter=<name>`) instead of `--affected`, so Turbo's own change detection cannot
+    widen or shrink the verified pnpm selection when docs changed. Named filters keep the build graph: a Turbo 2.10.12
+    dry run on `@shipde/api` lists `@shipde/api#build` and its dependency builds before `@shipde/api#test`.
   - `@shipde/testkit` and `@shipde/config` always join a narrowed run. `packages/testkit/src/database.test.ts`
     asserts the API readiness diagnostic, which is not visible in the dependency graph. `@shipde/config` has no `test`
     script today, so only testkit's `test` must be runnable.
@@ -71,5 +71,11 @@ node tools/ai-brain/validate-work-item.js --wi TASK-AI-263 --file docs/product-s
 node --test tools/ai-brain/test/task-ai-263-prepush-docs-narrowing.test.js
 ```
 
-RED: this test against the base `prepush-check.mjs` fails 5 of 9 tests; after the review fixes, against `7e3c66f0` it fails 4 of 12. GREEN: all 39 tests in this file and
+Dry runs of `affectedTestArgs` with real git, pnpm and Turbo on a detached `origin/main` (`ecdd137a`), using tracked
+working-tree edits that were restored afterwards: `README.md` plus a Work Item gave `[]`; adding an `apps/api` source
+edit gave `exec turbo run test test:audit --filter=@shipde/api --filter=@shipde/config --filter=@shipde/testkit`; the
+same with a failing Turbo probe gave `["test"]`; adding an `apps/worker/package.json` edit gave `["test"]`.
+
+RED: this test against the base `prepush-check.mjs` fails 5 of 9 tests; after the review fixes, against `7e3c66f0` it
+fails 4 of 12; after review 2, against `e93e5c8e` it fails 4 of 12. GREEN: all 39 tests in this file and
 `task-ai-162-prepush-check.test.js` pass.
