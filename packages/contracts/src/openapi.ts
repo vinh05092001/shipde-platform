@@ -1132,8 +1132,8 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * List warehouses (FEAT-WH-01)
-     * @description List authorized warehouses for caller's merchant. Users with * or iam:shop_config view all; scoped users see only permitted warehouses.
+     * List warehouses (FEAT-WH-01, FEAT-COM-02)
+     * @description List the caller's authorized warehouses within the session merchant. Results are limited to the caller's warehouse_scopes (an entry is a warehouse ID or code); `*` grants every warehouse and an empty scope returns none, whatever other permission the caller holds. FEAT-COM-02 A1 adds optional paging, a status filter and sort. Paging applies only when page or limit is sent; otherwise every authorized row is returned and meta.limit is null. Rows and meta.total share the tenant, scope and filter predicate and one snapshot. Without sort the default warehouse comes first, then the oldest; every order ends with id ascending. Unknown, repeated or malformed parameters return 400 VALIDATION_ERROR.
      */
     get: operations['listWarehouses'];
     put?: never;
@@ -2533,7 +2533,11 @@ export interface components {
       data: components['schemas']['Warehouse'][];
       meta: {
         correlation_id: string;
+        /** @description Authorized warehouses matching the filter, across all pages. */
         total: number;
+        page: number;
+        /** @description Rows per page, or null when the request did not ask for paging. */
+        limit: number | null;
       };
     };
     /**
@@ -5501,14 +5505,22 @@ export interface operations {
   };
   listWarehouses: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Page number. Sending page or limit turns paging on. */
+        page?: number;
+        /** @description Rows per page when paging. */
+        limit?: number;
+        /** @description Sort field, prefixed with - for descending order. */
+        sort?: 'name' | '-name' | 'code' | '-code' | 'created_at' | '-created_at';
+        status?: 'active' | 'inactive';
+      };
       header?: never;
       path?: never;
       cookie?: never;
     };
     requestBody?: never;
     responses: {
-      /** @description List of authorized warehouses */
+      /** @description Authorized warehouses, all or one page */
       200: {
         headers: {
           [name: string]: unknown;
@@ -5517,8 +5529,10 @@ export interface operations {
           'application/json': components['schemas']['ListWarehousesResponse'];
         };
       };
+      400: components['responses']['Error'];
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   createWarehouse: {

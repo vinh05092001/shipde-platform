@@ -381,6 +381,7 @@ export interface QueueSmokePayload {
 
 // --- Session Management Contracts (FEAT-AUTH-06) ---
 import { components } from './openapi';
+import type { operations } from './openapi';
 
 export const SessionStatus = {
   ACTIVE: 'ACTIVE',
@@ -576,6 +577,8 @@ export type CreateWarehouseInput = components['schemas']['CreateWarehouseInput']
 export type UpdateWarehouseInput = components['schemas']['UpdateWarehouseInput'];
 export type WarehouseResponse = components['schemas']['WarehouseResponse'];
 export type ListWarehousesResponse = components['schemas']['ListWarehousesResponse'];
+/** FEAT-COM-02 A1 shared-list parameters of GET /warehouses. */
+export type ListWarehousesQuery = NonNullable<operations['listWarehouses']['parameters']['query']>;
 
 export const WAREHOUSE_CODE_REGEX = /^[A-Za-z0-9_-]{2,64}$/;
 export const WAREHOUSE_PHONE_REGEX = /^(0|\+84)[35789][0-9]{8}$/;

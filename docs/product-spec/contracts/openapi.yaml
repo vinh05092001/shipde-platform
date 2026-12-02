@@ -1878,21 +1878,61 @@ paths:
   /warehouses:
     get:
       tags: [Warehouse]
-      summary: List warehouses (FEAT-WH-01)
-      description: List authorized warehouses for caller's merchant. Users with * or iam:shop_config view all; scoped users see only permitted warehouses.
+      summary: List warehouses (FEAT-WH-01, FEAT-COM-02)
+      description: >-
+        List the caller's authorized warehouses within the session merchant. Results are limited to
+        the caller's warehouse_scopes (an entry is a warehouse ID or code); `*` grants every
+        warehouse and an empty scope returns none, whatever other permission the caller holds.
+        FEAT-COM-02 A1 adds optional paging, a status filter and sort. Paging applies only when page
+        or limit is sent; otherwise every authorized row is returned and meta.limit is null. Rows and
+        meta.total share the tenant, scope and filter predicate and one snapshot. Without sort the
+        default warehouse comes first, then the oldest; every order ends with id ascending. Unknown,
+        repeated or malformed parameters return 400 VALIDATION_ERROR.
       operationId: listWarehouses
       security:
         - bearerAuth: []
+      parameters:
+        - name: page
+          in: query
+          description: Page number. Sending page or limit turns paging on.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 10000
+            default: 1
+        - name: limit
+          in: query
+          description: Rows per page when paging.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: sort
+          in: query
+          description: Sort field, prefixed with - for descending order.
+          schema:
+            type: string
+            enum: [name, -name, code, -code, created_at, -created_at]
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [active, inactive]
       responses:
         '200':
-          description: List of authorized warehouses
+          description: Authorized warehouses, all or one page
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ListWarehousesResponse'
+        '400':
+          $ref: '#/components/responses/Error'
         '401':
           $ref: '#/components/responses/SessionInvalid'
         '403':
+          $ref: '#/components/responses/Error'
+        '503':
           $ref: '#/components/responses/Error'
     post:
       tags: [Warehouse]
@@ -4502,11 +4542,24 @@ components:
           required:
             - correlation_id
             - total
+            - page
+            - limit
           properties:
             correlation_id:
               type: string
             total:
               type: integer
+              description: Authorized warehouses matching the filter, across all pages.
+            page:
+              type: integer
+              minimum: 1
+            limit:
+              type:
+                - integer
+                - 'null'
+              minimum: 1
+              maximum: 100
+              description: Rows per page, or null when the request did not ask for paging.
     CarrierCode:
       type: string
       enum: [GHN, GHTK, VIETTEL_POST, JT]
