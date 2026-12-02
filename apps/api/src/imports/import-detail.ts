@@ -47,6 +47,8 @@ export async function formatImportDetail(
       valid_rows: true,
       error_rows: true,
       warning_rows: true,
+      promoted_at: true,
+      promoted_by_user_id: true,
       created_at: true,
       updated_at: true,
     },
@@ -109,6 +111,8 @@ export async function formatImportDetail(
         header_mapping: columns,
         mapping,
         created_by_user_id: imp.created_by_user_id,
+        promoted_at: imp.promoted_at?.toISOString() ?? null,
+        promoted_by_user_id: imp.promoted_by_user_id ?? null,
         created_at:
           imp.created_at?.toISOString?.() ||
           (imp.created_at ? new Date(imp.created_at).toISOString() : new Date().toISOString()),

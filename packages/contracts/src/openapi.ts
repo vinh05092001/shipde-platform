@@ -1270,6 +1270,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/imports/{id}/promote': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Promote the latest staged branch import (FEAT-COM-04 Slice A1b)
+     * @description All-or-nothing. Requires iam:shop_config and store scope for every row and for any displaced default branch. Marks the revision PROMOTED and earlier promoted revisions SUPERSEDED, and writes an IMPORT_PROMOTED audit entry.
+     */
+    post: operations['promoteImport'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/imports/{id}/rows': {
     parameters: {
       query?: never;
@@ -2350,6 +2370,9 @@ export interface components {
           }[]
         | null;
       created_by_user_id?: string | null;
+      promoted_by_user_id?: string | null;
+      /** Format: date-time */
+      promoted_at?: string | null;
       /** Format: date-time */
       created_at: string;
       /** Format: date-time */
@@ -2403,6 +2426,20 @@ export interface components {
         page: number;
         limit: number;
       };
+    };
+    PromoteImportResponse: {
+      success: boolean;
+      data: {
+        /** Format: uuid */
+        id: string;
+        /** @enum {string} */
+        status: 'PROMOTED';
+        promoted_rows_count: number;
+        /** Format: date-time */
+        promoted_at: string;
+        superseded_revisions_count?: number;
+      };
+      meta: components['schemas']['Meta'];
     };
     DeleteBranchResponse: {
       success: boolean;
@@ -5780,6 +5817,33 @@ export interface operations {
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
       404: components['responses']['Error'];
+    };
+  };
+  promoteImport: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Import promoted */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PromoteImportResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      500: components['responses']['Error'];
     };
   };
   listImportRows: {

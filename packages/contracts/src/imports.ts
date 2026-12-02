@@ -32,3 +32,4 @@ export type ImportRow = components['schemas']['ImportRowResult'] & {
 export type ImportDetailResponse = components['schemas']['ImportDetailResponse'];
 export type ListImportsResponse = components['schemas']['ListImportsResponse'];
 export type ListImportRowsResponse = components['schemas']['ListImportRowsResponse'];
+export type PromoteImportResponse = components['schemas']['PromoteImportResponse'];
