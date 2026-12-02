@@ -49,6 +49,7 @@ Users with `iam:shop_config` can create, inspect and download `{ "resource": "wa
 - **Out-of-scope rows are counted, never loaded.** The reader counts the merchant's matching warehouses and the scoped subset. The difference becomes `SCOPE_FORBIDDEN` row results with no id, so the file and the job response reveal no out-of-scope id, code or contact to a scoped actor. Only the count is visible.
 - **Scope matching stays exact.** Only canonical lowercase UUID entries are compared with the UUID column, so a malformed entry never reaches PostgreSQL and an uppercase UUID matches neither check. Code entries compare case-sensitively in both places.
 - **Download rechecks scopes.** Export permission alone does not let a narrowed or different viewer download warehouses outside their current scopes. A file with no exported warehouse needs no scope.
+- **Every export error carries `meta.correlation_id`.** The isolated gate showed that `CanonicalExceptionFilter` returned export errors without `meta`. `ExportsExceptionFilter` adds the correlation id from the response header to every `HttpException`, like the support and carrier-account filters.
 - **The row ceiling counts every matching warehouse of the merchant**, including out-of-scope ones, so the A1 limit and clamp rule (BR-COM05-09) applies unchanged. TTL cleanup and stale-job recovery now cover warehouse jobs too.
 
 ### Later PRs
@@ -94,7 +95,7 @@ pnpm exec tsx --tsconfig tsconfig.json --test src/exports/export-access.supertes
 
 ### A2 RED and GREEN
 
-Before the A2 source edits, `warehouse-export.unit.spec.ts` and the updated `exports-dto.unit.spec.ts` failed 6 of 7 tests on the A1 code because the warehouse resource was rejected. A separate check removed only the download scope guard, and the narrowed-scope download test failed. With A2, the four export unit specs pass 18 of 18. `warehouse-export.supertest.spec.ts` covers the PostgreSQL query, the empty scope, cross-tenant 404 probes and the narrowed-scope 403. It runs in the isolated DB gate.
+Before the A2 source edits, `warehouse-export.unit.spec.ts` and the updated `exports-dto.unit.spec.ts` failed 6 of 7 tests on the A1 code because the warehouse resource was rejected. A separate check removed only the download scope guard, and the narrowed-scope download test failed. With A2, the four export unit specs pass 18 of 18. `warehouse-export.supertest.spec.ts` covers the PostgreSQL query, the empty scope, cross-tenant 404 probes and the narrowed-scope 403. It runs in the isolated DB gate. That gate failed twice at `9ce19789`. One assertion expected a masked phone, but the HTTP Owner holds `pii:unmask`. Each warehouse now has a distinct phone, and the test asserts that no out-of-scope id, code or phone appears. The 403 response had no `meta`, which the filter above fixes.
 
 ```sh
 pnpm exec tsx --tsconfig tsconfig.json --test src/exports/warehouse-export.unit.spec.ts
