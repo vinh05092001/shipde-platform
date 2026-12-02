@@ -1196,6 +1196,114 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/imports/templates/{templateType}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Download an import template (FEAT-COM-04 Slice A1)
+     * @description Slice A1 serves only the branches template in CSV. Other templates and formats return 400.
+     */
+    get: operations['downloadImportTemplate'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/imports/upload': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Upload a branch CSV for validation (FEAT-COM-04 Slice A1)
+     * @description Stores the file privately, records its SHA-256 checksum and validates it in the background. Requires iam:shop_config. An identical checksum returns the existing import with 200 and binds a new Idempotency-Key to it without creating a revision. Reusing a key with different content returns 409 IDEMPOTENCY_CONFLICT.
+     */
+    post: operations['uploadImport'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/imports': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List branch imports (FEAT-COM-04 Slice A1) */
+    get: operations['listImports'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/imports/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get an import with mapping, preview rows and revisions (FEAT-COM-04 Slice A1) */
+    get: operations['getImport'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/imports/{id}/rows': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List durable row results (FEAT-COM-04 Slice A1) */
+    get: operations['listImportRows'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/imports/{id}/issues/export': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Export row issues as CSV (FEAT-COM-04 Slice A1) */
+    get: operations['exportImportIssues'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/bulk-actions': {
     parameters: {
       query?: never;
@@ -2196,6 +2304,105 @@ export interface components {
         can_edit: boolean;
       };
       meta: components['schemas']['Meta'];
+    };
+    /** @description Supply content (UTF-8 CSV text) or file_base64. Slice A1 accepts only branches as a .csv file. */
+    UploadImportInput: {
+      /** @enum {string} */
+      template_type: 'branches';
+      file_name?: string;
+      content?: string;
+      file_base64?: string;
+      mime_type?: string;
+    };
+    ImportRowIssue: {
+      field?: string | null;
+      code: string;
+      message: string;
+      /** @enum {string} */
+      severity: 'BLOCKING' | 'WARNING';
+    };
+    ImportSummary: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      merchant_id: string;
+      template_type: string;
+      file_name: string;
+      file_size: number;
+      file_hash: string;
+      mime_type: string;
+      storage_path?: string | null;
+      /** @enum {string} */
+      status:
+        'UPLOADED' | 'VALIDATING' | 'STAGED' | 'BLOCKED' | 'PROMOTED' | 'SUPERSEDED' | 'FAILED';
+      revision: number;
+      idempotency_key?: string | null;
+      total_rows: number;
+      valid_rows: number;
+      error_rows: number;
+      warning_rows: number;
+      control_totals?: {
+        [key: string]: unknown;
+      } | null;
+      header_mapping?:
+        | {
+            [key: string]: unknown;
+          }[]
+        | null;
+      created_by_user_id?: string | null;
+      /** Format: date-time */
+      created_at: string;
+      /** Format: date-time */
+      updated_at: string;
+    };
+    ImportRowResult: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      import_id: string;
+      row_number: number;
+      raw_data: {
+        [key: string]: unknown;
+      };
+      normalized_data?: {
+        [key: string]: unknown;
+      } | null;
+      /** @enum {string} */
+      status: 'VALID' | 'ERROR' | 'WARNING';
+      scope_identifier?: string | null;
+      issues?: components['schemas']['ImportRowIssue'][];
+      /** Format: date-time */
+      created_at: string;
+    };
+    ImportDetailResponse: {
+      success: boolean;
+      data: {
+        import: components['schemas']['ImportSummary'];
+        mapping: {
+          [key: string]: unknown;
+        }[];
+        preview_rows: components['schemas']['ImportRowResult'][];
+        revisions: components['schemas']['ImportSummary'][];
+      };
+      meta: components['schemas']['Meta'];
+    };
+    ListImportsResponse: {
+      success: boolean;
+      data: components['schemas']['ImportSummary'][];
+      meta: {
+        correlation_id: string;
+        total: number;
+      };
+    };
+    ListImportRowsResponse: {
+      success: boolean;
+      data: components['schemas']['ImportRowResult'][];
+      meta: {
+        correlation_id: string;
+        total: number;
+        page: number;
+        limit: number;
+      };
     };
     DeleteBranchResponse: {
       success: boolean;
@@ -5454,6 +5661,188 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['WarehouseResponse'];
+        };
+      };
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+    };
+  };
+  downloadImportTemplate: {
+    parameters: {
+      query?: {
+        format?: 'csv';
+      };
+      header?: never;
+      path: {
+        templateType: 'branches';
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description CSV template with the canonical header row and sample rows */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'text/csv': string;
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+    };
+  };
+  uploadImport: {
+    parameters: {
+      query?: never;
+      header?: {
+        'Idempotency-Key'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['UploadImportInput'];
+      };
+    };
+    responses: {
+      /** @description Existing import for the same checksum or idempotency key */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ImportDetailResponse'];
+        };
+      };
+      /** @description New import revision accepted for validation */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ImportDetailResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      409: components['responses']['Error'];
+      /** @description MALWARE_SCANNER_UNAVAILABLE; no import is staged without a scanner verdict */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+    };
+  };
+  listImports: {
+    parameters: {
+      query?: {
+        template_type?: 'branches';
+        status?: string;
+        limit?: number;
+        offset?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Imports for the authenticated tenant, newest first */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ListImportsResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+    };
+  };
+  getImport: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Import detail */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ImportDetailResponse'];
+        };
+      };
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+    };
+  };
+  listImportRows: {
+    parameters: {
+      query?: {
+        status?: 'VALID' | 'ERROR' | 'WARNING';
+        page?: number;
+        limit?: number;
+      };
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Paginated row results */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ListImportRowsResponse'];
+        };
+      };
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+    };
+  };
+  exportImportIssues: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One CSV line per ERROR or WARNING issue */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'text/csv': string;
         };
       };
       401: components['responses']['SessionInvalid'];

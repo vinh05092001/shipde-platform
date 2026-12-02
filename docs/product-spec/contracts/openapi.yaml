@@ -22,6 +22,7 @@ tags:
   - name: Claims
   - name: Health
   - name: Search
+  - name: Imports
   - name: Attachments
 paths:
   /exports:
@@ -2059,6 +2060,215 @@ paths:
           $ref: '#/components/responses/Error'
         '404':
           $ref: '#/components/responses/Error'
+  /imports/templates/{templateType}:
+    get:
+      tags: [Imports]
+      summary: Download an import template (FEAT-COM-04 Slice A1)
+      description: Slice A1 serves only the branches template in CSV. Other templates and formats return 400.
+      operationId: downloadImportTemplate
+      parameters:
+        - name: templateType
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [branches]
+        - name: format
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [csv]
+            default: csv
+      responses:
+        '200':
+          description: CSV template with the canonical header row and sample rows
+          content:
+            text/csv:
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+  /imports/upload:
+    post:
+      tags: [Imports]
+      summary: Upload a branch CSV for validation (FEAT-COM-04 Slice A1)
+      description: >-
+        Stores the file privately, records its SHA-256 checksum and validates it in the background.
+        Requires iam:shop_config. An identical checksum returns the existing import with 200 and binds a
+        new Idempotency-Key to it without creating a revision. Reusing a key with different content returns
+        409 IDEMPOTENCY_CONFLICT.
+      operationId: uploadImport
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema:
+            type: string
+            maxLength: 255
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UploadImportInput'
+      responses:
+        '200':
+          description: Existing import for the same checksum or idempotency key
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportDetailResponse'
+        '202':
+          description: New import revision accepted for validation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportDetailResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '503':
+          description: MALWARE_SCANNER_UNAVAILABLE; no import is staged without a scanner verdict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /imports:
+    get:
+      tags: [Imports]
+      summary: List branch imports (FEAT-COM-04 Slice A1)
+      operationId: listImports
+      parameters:
+        - name: template_type
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [branches]
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: Imports for the authenticated tenant, newest first
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListImportsResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+  /imports/{id}:
+    get:
+      tags: [Imports]
+      summary: Get an import with mapping, preview rows and revisions (FEAT-COM-04 Slice A1)
+      operationId: getImport
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Import detail
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportDetailResponse'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+  /imports/{id}/rows:
+    get:
+      tags: [Imports]
+      summary: List durable row results (FEAT-COM-04 Slice A1)
+      operationId: listImportRows
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [VALID, ERROR, WARNING]
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+      responses:
+        '200':
+          description: Paginated row results
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListImportRowsResponse'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+  /imports/{id}/issues/export:
+    get:
+      tags: [Imports]
+      summary: Export row issues as CSV (FEAT-COM-04 Slice A1)
+      operationId: exportImportIssues
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: One CSV line per ERROR or WARNING issue
+          content:
+            text/csv:
+              schema:
+                type: string
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
   /bulk-actions:
     post:
       tags: [Organization]
@@ -3791,6 +4001,193 @@ components:
                 field, never from hardcoded role names.
         meta:
           $ref: '#/components/schemas/Meta'
+    UploadImportInput:
+      type: object
+      required: [template_type]
+      description: Supply content (UTF-8 CSV text) or file_base64. Slice A1 accepts only branches as a .csv file.
+      properties:
+        template_type:
+          type: string
+          enum: [branches]
+        file_name:
+          type: string
+        content:
+          type: string
+        file_base64:
+          type: string
+        mime_type:
+          type: string
+    ImportRowIssue:
+      type: object
+      required: [code, message, severity]
+      properties:
+        field:
+          type: string
+          nullable: true
+        code:
+          type: string
+        message:
+          type: string
+        severity:
+          type: string
+          enum: [BLOCKING, WARNING]
+    ImportSummary:
+      type: object
+      required: [id, merchant_id, template_type, file_name, file_size, file_hash, mime_type, status, revision, total_rows, valid_rows, error_rows, warning_rows, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        merchant_id:
+          type: string
+          format: uuid
+        template_type:
+          type: string
+        file_name:
+          type: string
+        file_size:
+          type: integer
+        file_hash:
+          type: string
+        mime_type:
+          type: string
+        storage_path:
+          type: string
+          nullable: true
+        status:
+          type: string
+          enum: [UPLOADED, VALIDATING, STAGED, BLOCKED, PROMOTED, SUPERSEDED, FAILED]
+        revision:
+          type: integer
+        idempotency_key:
+          type: string
+          nullable: true
+        total_rows:
+          type: integer
+        valid_rows:
+          type: integer
+        error_rows:
+          type: integer
+        warning_rows:
+          type: integer
+        control_totals:
+          type: object
+          nullable: true
+          additionalProperties: true
+        header_mapping:
+          type: array
+          nullable: true
+          items:
+            type: object
+            additionalProperties: true
+        created_by_user_id:
+          type: string
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    ImportRowResult:
+      type: object
+      required: [id, import_id, row_number, raw_data, status, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        import_id:
+          type: string
+          format: uuid
+        row_number:
+          type: integer
+        raw_data:
+          type: object
+          additionalProperties: true
+        normalized_data:
+          type: object
+          nullable: true
+          additionalProperties: true
+        status:
+          type: string
+          enum: [VALID, ERROR, WARNING]
+        scope_identifier:
+          type: string
+          nullable: true
+        issues:
+          type: array
+          items:
+            $ref: '#/components/schemas/ImportRowIssue'
+        created_at:
+          type: string
+          format: date-time
+    ImportDetailResponse:
+      type: object
+      required: [success, data, meta]
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          required: [import, mapping, preview_rows, revisions]
+          properties:
+            import:
+              $ref: '#/components/schemas/ImportSummary'
+            mapping:
+              type: array
+              items:
+                type: object
+                additionalProperties: true
+            preview_rows:
+              type: array
+              items:
+                $ref: '#/components/schemas/ImportRowResult'
+            revisions:
+              type: array
+              items:
+                $ref: '#/components/schemas/ImportSummary'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    ListImportsResponse:
+      type: object
+      required: [success, data, meta]
+      properties:
+        success:
+          type: boolean
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/ImportSummary'
+        meta:
+          type: object
+          required: [correlation_id, total]
+          properties:
+            correlation_id:
+              type: string
+            total:
+              type: integer
+    ListImportRowsResponse:
+      type: object
+      required: [success, data, meta]
+      properties:
+        success:
+          type: boolean
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/ImportRowResult'
+        meta:
+          type: object
+          required: [correlation_id, total, page, limit]
+          properties:
+            correlation_id:
+              type: string
+            total:
+              type: integer
+            page:
+              type: integer
+            limit:
+              type: integer
     DeleteBranchResponse:
       type: object
       required:

@@ -792,6 +792,70 @@ export type ActivateUserRequest = components['schemas']['ActivateUserRequest'];
 export type ActivateUserResponse = components['schemas']['ActivateUserResponse'];
 export type DeactivateUserRequest = components['schemas']['DeactivateUserRequest'];
 export type DeactivateUserResponse = components['schemas']['DeactivateUserResponse'];
+// --- Import Framework Contracts (FEAT-COM-04) ---
+export const ImportTemplateType = {
+  BRANCHES: 'branches',
+} as const;
+export type ImportTemplateType = (typeof ImportTemplateType)[keyof typeof ImportTemplateType];
+
+export const ImportStatus = {
+  UPLOADED: 'UPLOADED',
+  VALIDATING: 'VALIDATING',
+  STAGED: 'STAGED',
+  BLOCKED: 'BLOCKED',
+  PROMOTED: 'PROMOTED',
+  SUPERSEDED: 'SUPERSEDED',
+  FAILED: 'FAILED',
+} as const;
+export type ImportStatus = (typeof ImportStatus)[keyof typeof ImportStatus];
+
+export const ImportRowStatus = {
+  VALID: 'VALID',
+  ERROR: 'ERROR',
+  WARNING: 'WARNING',
+} as const;
+export type ImportRowStatus = (typeof ImportRowStatus)[keyof typeof ImportRowStatus];
+
+export const ImportIssueSeverity = {
+  BLOCKING: 'BLOCKING',
+  WARNING: 'WARNING',
+} as const;
+export type ImportIssueSeverity = (typeof ImportIssueSeverity)[keyof typeof ImportIssueSeverity];
+
+export const ImportAuditEvent = {
+  IMPORT_UPLOADED: 'IMPORT_UPLOADED',
+  IMPORT_VALIDATED: 'IMPORT_VALIDATED',
+  IMPORT_PROCESSING_FAILED: 'IMPORT_PROCESSING_FAILED',
+} as const;
+export type ImportAuditEvent = (typeof ImportAuditEvent)[keyof typeof ImportAuditEvent];
+
+export const ImportErrorCode = {
+  IMPORT_NOT_FOUND: 'IMPORT_NOT_FOUND',
+  IDEMPOTENCY_CONFLICT: 'IDEMPOTENCY_CONFLICT',
+  FILE_TOO_LARGE: 'FILE_TOO_LARGE',
+  INVALID_FILE_TYPE: 'INVALID_FILE_TYPE',
+  MALWARE_DETECTED: 'MALWARE_DETECTED',
+  MALWARE_SCANNER_UNAVAILABLE: 'MALWARE_SCANNER_UNAVAILABLE',
+  EMPTY_FILE: 'EMPTY_FILE',
+  FILE_PARSE_ERROR: 'FILE_PARSE_ERROR',
+  STORAGE_ERROR: 'STORAGE_ERROR',
+  MULTIPLE_DEFAULTS: 'MULTIPLE_DEFAULTS',
+  FORBIDDEN: 'FORBIDDEN',
+  VALIDATION_ERROR: 'VALIDATION_ERROR',
+} as const;
+export type ImportErrorCode = (typeof ImportErrorCode)[keyof typeof ImportErrorCode];
+
+export type {
+  UploadImportInput,
+  ImportControlTotals,
+  ImportColumnMapping,
+  ImportRowIssue,
+  ImportSummary,
+  ImportRow,
+  ImportDetailResponse,
+  ListImportsResponse,
+  ListImportRowsResponse,
+} from './imports';
 // --- Export Contracts (FEAT-COM-05) ---
 /**
  * @shipde/contracts - Exports (FEAT-COM-05)
