@@ -88,9 +88,9 @@ before(async () => {
   const { RbacService } = await import('../rbac/rbac.service.js');
   const fixture = await Test.createTestingModule({ imports: [AppModule] }).compile();
   app = fixture.createNestApplication<NestExpressApplication>();
-  // Production order (main.ts): the route-scoped reader runs before Nest's global JSON parser.
-  const { registerClaimPolicyBodyParser } = await import('./claim-policy-body-parser.js');
-  registerClaimPolicyBodyParser(app);
+  // Production order (body-parsers.ts): route-scoped readers run before Nest's global JSON parser.
+  const { applyBodyParsers } = await import('../body-parsers.js');
+  applyBodyParsers(app, 5 * 1024 * 1024);
   await app.init();
   db = app.get(PrismaService);
   await app.get(RbacService).ensurePlatformSeed();

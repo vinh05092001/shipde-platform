@@ -24,6 +24,7 @@ tags:
   - name: Search
   - name: Imports
   - name: Attachments
+  - name: Drafts
 paths:
   /exports:
     post:
@@ -183,6 +184,66 @@ paths:
         '401': { $ref: '#/components/responses/SessionInvalid' }
         '403': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
+  /drafts/{form_key}:
+    parameters:
+      - in: path
+        name: form_key
+        required: true
+        description: Recoverable form. Slice A1 supports support_request, which needs support:request_create.
+        schema: { type: string, enum: [support_request] }
+    get:
+      tags: [Drafts]
+      operationId: getFormDraft
+      summary: Recover the caller's unexpired draft of a form
+      description: Only the user who saved the draft, in the same shop, can read it. Another user, another shop, a discarded draft and an expired draft all return 404.
+      responses:
+        '200':
+          description: Latest saved draft
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FormDraftResponse' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+    put:
+      tags: [Drafts]
+      operationId: saveFormDraft
+      summary: Save the caller's draft of a form
+      description: Send version null when no unexpired draft exists, otherwise the version last read. Each save extends expiry to 7 days.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FormDraftSave' }
+      responses:
+        '200':
+          description: Saved draft with its new version
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FormDraftResponse' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409':
+          description: CONFLICT when version does not match the stored draft. error.current_version gives the stored version, or null when none exists.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FormDraftConflict' }
+        '413': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [Drafts]
+      operationId: discardFormDraft
+      summary: Discard the caller's draft of a form
+      description: Returns 204 whether or not a draft existed.
+      responses:
+        '204': { description: No draft remains }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
   /search:
     get:
       tags: [Search]
@@ -2573,6 +2634,54 @@ paths:
       responses:
         '202':
           $ref: '#/components/responses/CommandAccepted'
+  /addresses/normalize/preview:
+    post:
+      tags: [Orders]
+      operationId: previewAddressNormalization
+      summary: Match Vietnamese province, district and ward text to canonical administrative units (FEAT-ADR-01)
+      description: >-
+        Requires order:view_create in the session's shop. Read-only and deterministic: nothing is
+        persisted and no external service is called. More than one candidate sets
+        requires_confirmation (BR-ADR-01); the caller must not pick one automatically.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AddressNormalizeInput' }
+      responses:
+        '200':
+          description: Candidates in canonical code order, at most 10
+          headers:
+            Cache-Control: { schema: { type: string, const: 'private, no-store' } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AddressNormalizeResponse' }
+        '400':
+          description: >-
+            VALIDATION_ERROR. Malformed or non-JSON bodies give field body/INVALID_JSON before authentication;
+            otherwise fields carry REQUIRED, INVALID_TYPE, UNKNOWN_FIELD (one body entry, no names) or TOO_LONG.
+            Submitted text is never echoed.
+          headers:
+            Cache-Control: { schema: { type: string, const: 'private, no-store' } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403':
+          description: FORBIDDEN_PERMISSION_REQUIRED when the user lacks order:view_create
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '413':
+          description: PAYLOAD_TOO_LARGE when the body exceeds 16 KiB
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '503':
+          description: Retryable SERVICE_UNAVAILABLE while the permission catalog is initializing
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
   /orders:
     get:
       tags: [Orders]
@@ -3209,6 +3318,45 @@ components:
           schema:
             $ref: '#/components/schemas/CommandResponse'
   schemas:
+    AddressNormalizeInput:
+      type: object
+      additionalProperties: false
+      required: [province]
+      properties:
+        province: { type: string, minLength: 1, maxLength: 128, description: 'Free text such as "Tp HCM"; must not be blank.' }
+        district: { type: string, minLength: 1, maxLength: 128, description: Optional; omit to search wards across the province. null is rejected. }
+        ward: { type: string, minLength: 1, maxLength: 128, description: Optional; null is rejected. }
+    AddressUnitRef:
+      type: object
+      additionalProperties: false
+      required: [code, name]
+      properties:
+        code: { type: string }
+        name: { type: string, description: 'Official name including the unit type, e.g. "Phường Bến Nghé".' }
+    AddressCandidate:
+      type: object
+      additionalProperties: false
+      required: [province, district, ward]
+      properties:
+        province: { $ref: '#/components/schemas/AddressUnitRef' }
+        district: { oneOf: [{ $ref: '#/components/schemas/AddressUnitRef' }, { type: 'null' }] }
+        ward: { oneOf: [{ $ref: '#/components/schemas/AddressUnitRef' }, { type: 'null' }] }
+    AddressNormalizeResult:
+      type: object
+      additionalProperties: false
+      required: [status, requires_confirmation, unmatched_level, candidates, reference_version]
+      properties:
+        status: { type: string, enum: [MATCHED, AMBIGUOUS, NOT_FOUND] }
+        requires_confirmation: { type: boolean, description: True when more than one candidate matched. }
+        unmatched_level: { type: [string, 'null'], enum: [PROVINCE, DISTRICT, WARD, null], description: First level without a match when status is NOT_FOUND. }
+        candidates: { type: array, maxItems: 10, items: { $ref: '#/components/schemas/AddressCandidate' } }
+        reference_version: { type: string, description: Reference dataset version used for the match. }
+    AddressNormalizeResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data: { $ref: '#/components/schemas/AddressNormalizeResult' }
+        meta: { $ref: '#/components/schemas/Meta' }
     UserExportFilters:
       type: object
       additionalProperties: false
@@ -3281,6 +3429,49 @@ components:
             completed_at: { type: string, format: date-time }
     SupportStatus: { type: string, enum: [OPEN, IN_PROGRESS, WAITING_FOR_SHOP, RESOLVED] }
     SupportContext: { type: string, enum: [NONE, ORDER, SHIPMENT, STATEMENT, CLAIM, DISCREPANCY] }
+    FormDraftSave:
+      type: object
+      additionalProperties: false
+      required: [version, fields]
+      properties:
+        version: { type: [integer, 'null'], minimum: 1, description: 'Version last read, or null for a new draft. Required so every save states what it was based on.' }
+        fields: { $ref: '#/components/schemas/SupportRequestDraftFields' }
+    SupportRequestDraftFields:
+      type: object
+      additionalProperties: false
+      description: Partial support request input. Values are not validated against submit rules until submission.
+      properties:
+        subject: { type: string, maxLength: 200 }
+        description: { type: string, maxLength: 5000 }
+        context_type: { type: string, maxLength: 32 }
+        context_id: { type: string, maxLength: 64 }
+    FormDraft:
+      type: object
+      additionalProperties: false
+      required: [form_key, version, fields, saved_at, expires_at]
+      properties:
+        form_key: { type: string, enum: [support_request] }
+        version: { type: integer, minimum: 1 }
+        fields: { $ref: '#/components/schemas/SupportRequestDraftFields' }
+        saved_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+    FormDraftConflict:
+      allOf:
+        - { $ref: '#/components/schemas/ErrorResponse' }
+        - type: object
+          required: [error]
+          properties:
+            error:
+              type: object
+              required: [current_version]
+              properties:
+                current_version: { type: [integer, 'null'], minimum: 1, description: 'Version of the unexpired draft, or null when none exists.' }
+    FormDraftResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data: { $ref: '#/components/schemas/FormDraft' }
+        meta: { $ref: '#/components/schemas/Meta' }
     SupportRequestCreate:
       type: object
       additionalProperties: false
