@@ -24,6 +24,7 @@ import { AttachmentsModule } from './attachments/attachments.module';
 import { OnboardingModule } from './onboarding/onboarding.module';
 import { SearchModule } from './search/search.module';
 import { SupportModule } from './support/support.module';
+import { OrdersModule } from './orders/orders.module';
 import { CarrierCatalogModule } from './carrier-catalog/carrier-catalog.module';
 import { NotificationsModule } from './notifications/notifications.module';
 
@@ -45,6 +46,7 @@ import { NotificationsModule } from './notifications/notifications.module';
     CarrierCatalogModule,
     NotificationsModule,
     SupportModule,
+    OrdersModule,
   ],
   controllers: [HealthController],
   providers: [

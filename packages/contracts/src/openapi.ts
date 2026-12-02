@@ -1358,7 +1358,31 @@ export interface paths {
     };
     get: operations['listOrders'];
     put?: never;
+    /**
+     * Create a manual source order for the authenticated shop (FEAT-SRC-01)
+     * @description Requires order:view_create and scope over the sender warehouse and optional branch. The address is stored as entered. One Idempotency-Key names one order of this shop; repeating it with the same body returns that order, with another body IDEMPOTENCY_CONFLICT.
+     */
     post: operations['createOrder'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/orders/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Read one source order of the authenticated shop within the reader's scope
+     * @description Phone and address line are masked unless the reader holds pii:unmask. Foreign, missing and out-of-scope orders return the same 404.
+     */
+    get: operations['getOrder'];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -2355,29 +2379,98 @@ export interface components {
       };
     };
     SourceOrderInput: {
+      /** @description Unique within the shop across all sources. */
       source_order_code: string;
-      /** Format: uuid */
+      /**
+       * Format: uuid
+       * @description Active sender warehouse of the shop.
+       */
       warehouse_id: string;
+      /** Format: uuid */
+      branch_id?: string | null;
       recipient: {
         name: string;
+        /** @description Vietnamese number with a 0 or +84 prefix. Spaces, dots and dashes are removed. */
         phone: string;
       };
+      /** @description Stored as entered. Canonical matching is a later slice. */
       address: {
         line1: string;
         province: string;
         district: string;
         ward: string;
       };
+      items: components['schemas']['SourceOrderItemInput'][];
       expected_cod_vnd: number;
-      /** @enum {string} */
-      fee_payer: 'SHOP' | 'RECIPIENT' | 'OTHER';
+      fee_payer: components['schemas']['FeePayer'];
+      /** @description FEAT-SRC-01 Slice A1 accepts exactly one parcel. */
       parcels: components['schemas']['ParcelInput'][];
+      note?: string | null;
     };
+    /** @enum {string} */
+    FeePayer: 'SHOP' | 'RECIPIENT' | 'OTHER';
+    SourceOrderItemInput: {
+      name: string;
+      sku?: string | null;
+      quantity: number;
+    };
+    /** @description Give all three dimensions or none. */
     ParcelInput: {
       weight_gram: number;
       length_cm?: number;
       width_cm?: number;
       height_cm?: number;
+      declared_value_vnd: number;
+    };
+    SourceOrderEnvelope: {
+      data: components['schemas']['SourceOrder'];
+      meta: {
+        correlation_id: string;
+      };
+    };
+    SourceOrder: {
+      /** Format: uuid */
+      id: string;
+      /** @description MANUAL for orders created here. Imported orders keep their source. */
+      source_system: string;
+      source_order_code: string;
+      warehouse_id: string | null;
+      branch_id: string | null;
+      recipient: {
+        name: string;
+        /** @description Masked unless the reader holds pii:unmask. */
+        phone: string;
+      };
+      address: {
+        /** @description Three asterisks unless the reader holds pii:unmask. */
+        line1: string;
+        province: string;
+        district: string | null;
+        ward: string | null;
+      };
+      items: components['schemas']['SourceOrderItem'][];
+      parcels: components['schemas']['SourceOrderParcel'][];
+      expected_cod_vnd: number;
+      /** @enum {string|null} */
+      fee_payer: 'SHOP' | 'RECIPIENT' | 'OTHER' | null;
+      note: string | null;
+      created_by: string | null;
+      /** Format: date-time */
+      created_at: string;
+      pii_masked: boolean;
+    };
+    SourceOrderItem: {
+      line_no: number;
+      name: string;
+      sku: string | null;
+      quantity: number;
+    };
+    SourceOrderParcel: {
+      sequence_no: number;
+      weight_gram: number;
+      length_cm: number | null;
+      width_cm: number | null;
+      height_cm: number | null;
       declared_value_vnd: number;
     };
     AuditPeriodInput: {
@@ -5543,14 +5636,52 @@ export interface operations {
       };
     };
     responses: {
-      /** @description Source order created */
+      /** @description Source order created or replayed */
       201: {
         headers: {
           [name: string]: unknown;
         };
-        content?: never;
+        content: {
+          'application/json': components['schemas']['SourceOrderEnvelope'];
+        };
       };
       400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      /** @description IDEMPOTENCY_CONFLICT for a reused key with another body; DUPLICATE_ORDER_CODE for a taken source_order_code */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+    };
+  };
+  getOrder: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Source order */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SourceOrderEnvelope'];
+        };
+      };
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
     };
   };
   getShippingOptions: {
