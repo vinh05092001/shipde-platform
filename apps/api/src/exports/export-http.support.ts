@@ -56,7 +56,7 @@ export async function exportHttpFixture(t: TestContext) {
   await app.init();
   await app.get(RbacService).ensurePlatformSeed();
   const server = app.getHttpServer();
-  async function tenant(role: 'OWNER' | 'WAREHOUSE' = 'OWNER') {
+  async function tenant(role: 'OWNER' | 'WAREHOUSE' = 'OWNER', warehouseScopes = ['*']) {
     const merchantId = randomUUID(),
       userId = randomUUID(),
       sessionId = randomUUID();
@@ -79,7 +79,7 @@ export async function exportHttpFixture(t: TestContext) {
         password_hash: 'fixture',
         role,
         status: 'active',
-        warehouse_scopes: ['*'],
+        warehouse_scopes: warehouseScopes,
         store_scopes: ['*'],
         carrier_account_scopes: ['*'],
       },
