@@ -1078,6 +1078,9 @@ export type CreateBranchInput = components['schemas']['CreateBranchInput'];
 export type UpdateBranchInput = components['schemas']['UpdateBranchInput'];
 export type BranchResponse = components['schemas']['BranchResponse'];
 export type ListBranchesResponse = components['schemas']['ListBranchesResponse'];
+export type BranchActivityItem = components['schemas']['BranchActivityItem'];
+export type BranchActivityState = components['schemas']['BranchActivityState'];
+export type BranchActivityResponse = components['schemas']['BranchActivityResponse'];
 export type DeleteBranchResponse = components['schemas']['DeleteBranchResponse'];
 
 export const BRANCH_CODE_REGEX = /^[A-Za-z0-9_-]{2,64}$/;
