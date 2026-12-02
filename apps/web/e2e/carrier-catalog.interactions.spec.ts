@@ -280,12 +280,14 @@ test.beforeEach(async ({ page }) => {
                   alias: 'Test account',
                   environment: 'sandbox',
                   status: 'ACTIVE',
+                  ...{ permission_profile: 'OBSERVE', scope: { shop_id: 'shop-fixture' } },
                 },
               ]
             : path.includes('/carriers/')
               ? MOCK_CARRIER_DETAIL.data
               : [];
-    return route.fulfill({ json: { catalog_revision: 'CATALOG-2026-10-31', data } });
+    const meta = { correlation_id: 'corr-catalog' }; // the A1 envelope carries meta
+    return route.fulfill({ json: { catalog_revision: 'CATALOG-2026-10-31', data, meta } });
   });
   await page.addStyleTag({ content: styles });
   await page.addScriptTag({ content: script });

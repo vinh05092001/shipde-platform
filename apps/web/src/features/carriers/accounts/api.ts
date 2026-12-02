@@ -20,6 +20,8 @@ export type Failure =
   | { kind: 'invalid'; fields: FieldErrors; other: boolean; correlationId: string | null }
   | { kind: 'alias_conflict' | 'key_conflict'; correlationId: string | null }
   | { kind: 'forbidden' | 'expired'; correlationId: string | null }
+  // B4: any other 4xx is a definite rejection of this request.
+  | { kind: 'rejected'; correlationId: string | null }
   // D1: the verification service is closed, so nothing was written.
   | { kind: 'unavailable'; correlationId: string | null }
   // Transport loss or server failure after sending: the command may or may not be committed.
@@ -53,10 +55,22 @@ function failure(res: Response, body: unknown): Failure {
     };
   if (res.status === 503 && code === 'CARRIER_VERIFICATION_UNAVAILABLE')
     return { kind: 'unavailable', correlationId };
+  if (res.status >= 400 && res.status < 500) return { kind: 'rejected', correlationId };
+  // 5xx, or a status the A1 contract never sends: the command may have been committed.
   return { kind: 'unknown', correlationId };
 }
 
-async function send<T>(input: string, init: RequestInit): Promise<Result<T>> {
+const isObject = (v: unknown): v is Record<string, unknown> =>
+  Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+const strings = (v: Record<string, unknown>, keys: string[]) =>
+  keys.every((k) => typeof v[k] === 'string');
+
+/** A1 envelope: `{ data, meta: { correlation_id } }`. Anything else is not a success. */
+async function send<T>(
+  input: string,
+  init: RequestInit,
+  valid: (data: unknown) => boolean
+): Promise<Result<T>> {
   let res: Response;
   try {
     res = await fetch(input, { ...init, cache: 'no-store' });
@@ -65,9 +79,17 @@ async function send<T>(input: string, init: RequestInit): Promise<Result<T>> {
   }
   const body: unknown = await res.json().catch(() => null);
   if (!res.ok) return { ok: false, ...failure(res, body) };
-  const data = body && typeof body === 'object' ? (body as { data?: unknown }).data : undefined;
-  return { ok: true, data: data as T };
+  if (!isObject(body) || !isObject(body.meta) || !valid(body.data))
+    return { ok: false, kind: 'unknown', correlationId: correlationOf(res, body) };
+  return { ok: true, data: body.data as T };
 }
+
+const isAccount = (v: unknown) =>
+  isObject(v) &&
+  strings(v, ['id', 'carrier_code', 'alias', 'environment', 'permission_profile', 'status']) &&
+  isObject(v.scope);
+const isCommand = (v: unknown) =>
+  isObject(v) && strings(v, ['command_id', 'resource_id', 'status']);
 
 function headers(token: string | null, extra: Record<string, string> = {}) {
   return {
@@ -77,22 +99,25 @@ function headers(token: string | null, extra: Record<string, string> = {}) {
   };
 }
 
-export async function listAccounts(token: string | null) {
-  const result = await send<unknown>(URL_PATH, { headers: headers(token) });
-  if (!result.ok) return result;
-  return {
-    ok: true as const,
-    data: (Array.isArray(result.data) ? result.data : []) as CarrierAccountSummary[],
-  };
+export function listAccounts(token: string | null) {
+  return send<CarrierAccountSummary[]>(
+    URL_PATH,
+    { headers: headers(token) },
+    (data) => Array.isArray(data) && data.every(isAccount)
+  );
 }
 
 /** The same key and body are resent on retry, so a lost acknowledgement cannot add an account. */
 export function connectAccount(token: string | null, key: string, body: object) {
-  return send<{ command_id: string; resource_id: string; status: string }>(URL_PATH, {
-    method: 'POST',
-    headers: headers(token, { 'Idempotency-Key': key }),
-    body: JSON.stringify(body),
-  });
+  return send<{ command_id: string; resource_id: string; status: string }>(
+    URL_PATH,
+    {
+      method: 'POST',
+      headers: headers(token, { 'Idempotency-Key': key }),
+      body: JSON.stringify(body),
+    },
+    isCommand
+  );
 }
 
 /** getRandomValues also works outside secure contexts, unlike randomUUID. */

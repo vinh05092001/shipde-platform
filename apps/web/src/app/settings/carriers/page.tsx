@@ -22,7 +22,7 @@ export default function CarriersSettingsPage({
   initialForbidden = false,
   initialCorrelationId = null,
 }: CarriersSettingsPageProps) {
-  const { token, merchant, isHydrating } = useAuth();
+  const { token, merchant, isHydrating, logout } = useAuth();
   const [activeTab, setActiveTab] = useState<'accounts' | 'catalog'>('accounts');
 
   const [carrierCode, setCarrierCode] = useState<string | null>(null);
@@ -55,6 +55,16 @@ export default function CarriersSettingsPage({
     setCarrierCode(code);
     setActiveTab('catalog');
   };
+  // Leaving for Accounts ends the deep link, so the next catalog link opens the detail again.
+  const showAccounts = () => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('carrier')) {
+      url.searchParams.delete('carrier');
+      window.history.replaceState(null, '', url);
+    }
+    setCarrierCode(null);
+    setActiveTab('accounts');
+  };
 
   return (
     <div className="min-h-screen bg-slate-50 py-8 px-4 sm:px-6 lg:px-8">
@@ -77,7 +87,7 @@ export default function CarriersSettingsPage({
           <div className="flex items-center gap-2 text-xs">
             <button
               type="button"
-              onClick={() => setActiveTab('accounts')}
+              onClick={showAccounts}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-medium transition ${
                 activeTab === 'accounts'
                   ? 'bg-blue-50 border border-blue-200 text-blue-700'
@@ -114,6 +124,7 @@ export default function CarriersSettingsPage({
             shopId={merchant?.id ?? null}
             shopName={merchant?.name ?? ''}
             onOpenCatalog={openCatalog}
+            onSignIn={logout}
           />
         )}
 

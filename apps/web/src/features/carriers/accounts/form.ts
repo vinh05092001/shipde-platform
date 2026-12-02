@@ -1,5 +1,7 @@
 /** FEAT-CAR-02 Slice B: pure form rules for the GHN OBSERVE connect form (A1 contract). */
 
+import type { Failure } from './api';
+
 export type Environment = 'sandbox' | 'production';
 
 export interface ConnectDraft {
@@ -90,4 +92,30 @@ export const STATUS_LABEL: Record<string, string> = {
 
 export function statusLabel(status: string) {
   return Object.hasOwn(STATUS_LABEL, status) ? STATUS_LABEL[status] : 'Không xác định';
+}
+
+export const FAILURE_TEXT: Record<Failure['kind'], string> = {
+  invalid: 'Một số trường chưa hợp lệ. Sửa các trường được đánh dấu rồi gửi lại.',
+  alias_conflict: 'Tên gợi nhớ đã được dùng cho tài khoản khác của cửa hàng. Chưa có gì được lưu.',
+  key_conflict: 'Yêu cầu trước đó có nội dung khác. Chưa có gì được lưu; hãy gửi lại.',
+  forbidden: 'Bạn không có quyền kết nối tài khoản hãng trong phạm vi này. Chưa có gì được lưu.',
+  expired: 'Phiên đăng nhập đã hết hạn. Chưa có gì được lưu; vui lòng đăng nhập lại.',
+  rejected: 'Máy chủ từ chối yêu cầu. Chưa có gì được lưu; thử lại sau.',
+  unavailable:
+    'Dịch vụ kiểm tra kết nối chưa hoạt động cho môi trường này. Chưa có gì được lưu; thử lại sau.',
+  unknown:
+    'Chưa xác nhận được kết quả. Gửi lại sẽ dùng đúng yêu cầu này và không tạo thêm tài khoản.',
+};
+
+/** B4: once an outcome was unknown, a later rejection cannot prove nothing was saved. */
+const MAYBE_SAVED = 'Chưa rõ yêu cầu trước đã được lưu hay chưa';
+const CHECK_LIST = 'kiểm tra danh sách tài khoản trước khi kết nối lại.';
+
+export function failureText(kind: Failure['kind'], afterUnknown: boolean) {
+  if (!afterUnknown || kind === 'unknown') return FAILURE_TEXT[kind];
+  if (kind === 'expired')
+    return `Phiên đăng nhập đã hết hạn nên chưa gửi lại được. ${MAYBE_SAVED}; hãy đăng nhập lại rồi ${CHECK_LIST}`;
+  if (kind === 'forbidden')
+    return `Bạn không còn quyền kết nối tài khoản hãng nên chưa gửi lại được. ${MAYBE_SAVED}; hãy ${CHECK_LIST}`;
+  return `Yêu cầu gửi lại không được chấp nhận. ${MAYBE_SAVED}; hãy ${CHECK_LIST}`;
 }

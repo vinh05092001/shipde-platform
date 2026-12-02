@@ -69,6 +69,11 @@ async function main() {
     [503, { error: { code: 'CARRIER_VERIFICATION_UNAVAILABLE' }, meta }, 'unavailable'],
     [503, { error: { code: 'SERVICE_UNAVAILABLE' }, meta }, 'unknown'],
     [500, null, 'unknown'],
+    // B4: only transport loss and 5xx keep the command for replay; other 4xx are definite.
+    [404, null, 'rejected'],
+    // An unexpected success body is not an A1 acknowledgement.
+    [200, '<html>', 'unknown'],
+    [202, { data: { command_id: 'c' }, meta }, 'unknown'],
   ];
   for (const [status, body, kind] of cases) {
     reply(status, body);
@@ -98,9 +103,18 @@ async function main() {
   const lost = await connectAccount('t', 'k', {});
   assert.strictEqual(!lost.ok && lost.kind, 'unknown');
 
-  reply(200, { data: [{ id: 'a' }], meta });
+  const account = {
+    ...{ id: 'a', carrier_code: 'GHN', alias: 'x', environment: 'sandbox' },
+    ...{ permission_profile: 'OBSERVE', status: 'TESTING', scope: { shop_id: 's' } },
+  };
+  reply(200, { data: [account], meta });
   const list = await listAccounts('t');
   assert.ok(list.ok && list.data.length === 1);
+  for (const body of ['<html>', { data: [{ id: 'a' }], meta }, { data: [account] }]) {
+    reply(200, body);
+    const bad = await listAccounts('t');
+    assert.strictEqual(!bad.ok && bad.kind, 'unknown');
+  }
   console.log('carrier-accounts.test: all assertions passed');
 }
 
