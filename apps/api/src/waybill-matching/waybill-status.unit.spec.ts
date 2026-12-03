@@ -3,7 +3,12 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { CanonicalApiException } from '../auth/auth.service';
 import type { MatchStatus } from './waybill-match';
-import { registerWaybillMatchBodyGuard } from './waybill-match-body-guard';
+import {
+  hasRejectedBody,
+  registerWaybillMatchBodyGuard,
+  WAYBILL_BODY_REJECTED,
+} from './waybill-match-body-guard';
+import { WaybillStatusController } from './waybill-status.controller';
 import { decideProcessingStatus } from './waybill-status';
 import { WaybillStatusService } from './waybill-status.service';
 
@@ -122,22 +127,67 @@ test('AC-MAT-04-04 a waybill no side knows, or a match outside the scope, is a 4
   assert.equal(result.shipment, null);
 });
 
-test('AC-MAT-04-05 a body on the status read is refused like on the match read', () => {
-  const passes = (headers: Record<string, string>, url: string) => {
+test('AC-MAT-04-05 a body on the status read is marked, not answered, before the guards', () => {
+  const run = (headers: Record<string, string>, url: string) => {
     let passed = false;
+    let answered = false;
+    const req = { method: 'GET', url, headers, resume: () => undefined };
     const app = {
       use: (fn: (req: unknown, res: unknown, next: () => void) => void) =>
         fn(
-          { method: 'GET', url, headers, resume: () => undefined },
-          { writeHead: () => undefined, end: () => undefined },
+          req,
+          { writeHead: () => (answered = true), end: () => undefined },
           () => (passed = true)
         ),
     };
     registerWaybillMatchBodyGuard(app);
-    return passed;
+    return { passed, answered, rejected: hasRejectedBody(req), headers };
   };
-  assert.equal(passes({ 'content-length': '5' }, '/api/v1/waybill-processing-statuses?x'), false);
-  assert.equal(passes({ 'content-length': '5' }, '/API/V1/Waybill-Processing-Statuses/'), false);
-  assert.equal(passes({}, '/api/v1/waybill-processing-statuses'), true);
-  assert.equal(passes({ 'content-length': '5' }, '/api/v1/waybill-processing-statuses/x'), true);
+  for (const url of [
+    '/api/v1/waybill-processing-statuses?x',
+    '/API/V1/Waybill-Processing-Statuses/',
+  ]) {
+    const r = run({ 'content-length': '5', 'transfer-encoding': 'chunked' }, url);
+    assert.deepEqual([r.passed, r.answered, r.rejected], [true, false, true], url);
+    // No later parser sees a body to read, so none can answer 400/413/415 before the guards.
+    assert.equal(r.headers['content-length'], undefined);
+    assert.equal(r.headers['transfer-encoding'], undefined);
+  }
+  assert.equal(run({}, '/api/v1/waybill-processing-statuses').rejected, false);
+  assert.equal(
+    run({ 'content-length': '5' }, '/api/v1/waybill-processing-statuses/x').rejected,
+    false
+  );
+  // The FEAT-MAT-01 match read keeps its own immediate answer.
+  const match = run({ 'content-length': '5' }, '/api/v1/waybill-matches');
+  assert.deepEqual([match.passed, match.answered, match.rejected], [false, true, false]);
+});
+
+test('AC-MAT-04-05 the refused body is raised only after the shop check', async () => {
+  let reads = 0;
+  const controller = new WaybillStatusController({
+    status: async () => {
+      reads++;
+      return {};
+    },
+  } as never);
+  const res = { status: () => res, setHeader: () => res, end: () => undefined };
+  const shop = { merchantId: SHOP, userId: USER };
+  const call = (actor: unknown) =>
+    controller.status(
+      { actorContext: actor, merchantId: SHOP, [WAYBILL_BODY_REJECTED]: true } as never,
+      res as never,
+      { carrier_account_id: ACCOUNT, waybill: 'GHN1' }
+    );
+  assert.equal(await status(call({ merchantId: null, userId: USER })), 403);
+  await assert.rejects(call(shop), (e: unknown) => {
+    assert.ok(e instanceof CanonicalApiException);
+    assert.equal(e.getStatus(), 400);
+    assert.equal(e.code, 'VALIDATION_ERROR');
+    assert.deepEqual(e.fields, [
+      { field: 'body', code: 'NOT_ALLOWED', message: 'Bỏ nội dung yêu cầu' },
+    ]);
+    return true;
+  });
+  assert.equal(reads, 0);
 });

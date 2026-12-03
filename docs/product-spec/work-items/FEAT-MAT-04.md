@@ -49,7 +49,7 @@ All decisions were taken by the author (Claude) on 2026-12-03 under the Operator
 3. **D3 — One status, first rule that applies.** AMBIGUOUS when the exact rule is ambiguous (never pick one); with a line of a STAGED import, MATCHED when one shipment matches, else CARRIER_ONLY; with lines of BLOCKED imports only, DATA_INCOMPLETE (the carrier evidence cannot be used until a corrected statement is staged); one shipment and no line, SOURCE_ONLY; neither side knows the waybill, 404. A STAGED line wins over BLOCKED ones because the corrected statement is the usable evidence. A missing charged weight (a WARNING with code DATA_INCOMPLETE on the line) only makes weight checks incomplete (BR-AUD-02) and does not change the processing status.
 4. **D4 — Snapshot, permission and scope.** Exactly FEAT-MAT-01 D5/D6: `reconciliation:run_review_audit`, shop session required before parameters are read, live session, user and grants re-read with ordinary reads in one RepeatableRead snapshot, carrier-account read rule, and the order read rule on a matched shipment. The statement lines are read in the same snapshot, filtered by the session shop on both tables and by the account. FEAT-MAT-01's snapshot step is extracted into `exactMatchInSnapshot` and reused unchanged.
 5. **D5 — Same 404 for anything not visible.** A foreign, missing or out-of-scope account, a matched shipment outside the caller's branch/warehouse scope, and a waybill neither side knows give the same 404 `RESOURCE_NOT_FOUND`.
-6. **D6 — Errors, caching and body.** Same as FEAT-MAT-01 D3/D7: the shared query validation (400 naming fields only), the `/orders` catch-all filter, `res.end` with `Cache-Control: private, no-store` and no ETag, and the route-scoped GET-body guard, now matching both waybill reads.
+6. **D6 — Errors, caching and body.** Same as FEAT-MAT-01 D3/D7: the shared query validation (400 naming fields only), the `/orders` catch-all filter, `res.end` with `Cache-Control: private, no-store` and no ETag, and a route-scoped GET-body check. On this route the pre-routing guard only drains the body unread, marks the request and drops its body headers (so no later parser answers 400/413/415); the controller raises the same 400 `VALIDATION_ERROR` with `body NOT_ALLOWED` after the session, permission and shop checks, so 401/403 always come first (AC-MAT-04-05). The FEAT-MAT-01 match route keeps its immediate answer unchanged.
 
 ## Author boundary and scope
 
@@ -73,7 +73,8 @@ New operation `getWaybillProcessingStatus` with schemas `WaybillProcessingStatus
 - `apps/api/src/waybill-matching/waybill-status.service.ts:23` — snapshot and statement evidence read (D2, D4).
 - `apps/api/src/waybill-matching/waybill-match.service.ts:54` — shared exact-match snapshot (D4).
 - `apps/api/src/waybill-matching/waybill-status.controller.ts:21` — route, guards, permission, no-ETag response (D6).
-- `apps/api/src/waybill-matching/waybill-match-body-guard.ts:8` — GET-body guard path (D6).
+- `apps/api/src/waybill-matching/waybill-match-body-guard.ts:7` — status-route body mark, drained unread (D6).
+- `apps/api/src/waybill-matching/waybill-status.controller.ts:40` — body refusal raised after the shop check (D6).
 
 ## Acceptance matrix
 
@@ -117,6 +118,7 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/w
 |---|---|---|
 | AC-MAT-04-02 | `apps/api/src/waybill-matching/waybill-status.unit.spec.ts` | RED with the AMBIGUOUS rule moved after the staged-line rule: an ambiguous waybill with a staged line returned CARRIER_ONLY. GREEN: pass. |
 | AC-MAT-04-03 | `apps/api/src/waybill-matching/waybill-status.unit.spec.ts` | RED with the account filter removed from the evidence read: the query-shape assertion failed. GREEN: pass. |
+| AC-MAT-04-05 | `apps/api/src/waybill-matching/waybill-status.unit.spec.ts` | Round 1 fix (body before 401/403). RED with the guard still answering the status route itself: the guard row got `[passed, answered, marked] = [false, true, false]` and the controller row reported "Missing expected rejection". GREEN: pass. |
 | AC-MAT-04-01…05 | `apps/api/src/waybill-matching/waybill-status.unit.spec.ts` | GREEN: 6 of 6 pass; FEAT-MAT-01 unit spec still 6 of 6 after the extraction. |
 | AC-MAT-04-01, 03…05 | `apps/api/src/waybill-matching/waybill-status.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/1050-waybill-processing-status.txt` for the isolated gate. |
 
@@ -138,6 +140,8 @@ git diff --check
 
 - [ ] Attach AC-to-test mapping, the isolated gate result for the HTTP suite and the `pnpm ai:check` summary.
 - [ ] Codex records an independent exact-head verdict. This document carries no approval.
+- Review round 1: CHANGES_REQUIRED. P1: a GET body on the status read was answered 400 by the pre-routing guard before the 401/403 checks. Fix: the guard marks and drains the body on this route only; the controller raises the 400 after the session, permission and shop checks; supertest rows added for no session + body (401) and no permission + body (403).
+- Review round 2: pending.
 - [ ] Record READY-to-merge time, repairs, gate time and cleanup in the PR receipt.
 
 ## Residual limitations

@@ -287,6 +287,13 @@ test('AC-MAT-04-05 bad parameters, a body, no session or no permission are refus
     .send('{"x":');
   denied(withBody, 400, 'VALIDATION_ERROR');
   assert.equal(withBody.body.error.fields[0].code, 'NOT_ALLOWED');
+  // D6: a body is judged only after the session and the permission (401/403 come first).
+  const bodyOf = (token: string | null) =>
+    read(token, q('main', code('MAT')))
+      .set('Content-Type', 'application/json')
+      .send('{"x":');
+  denied(await bodyOf(null), 401, 'UNAUTHENTICATED');
+  denied(await bodyOf(warehouseUser), 403, 'FORBIDDEN');
   denied(await read(null, q('main', code('MAT'))), 401, 'UNAUTHENTICATED');
   denied(await read(warehouseUser, 'phone=1'), 403, 'FORBIDDEN');
   const ended = await session(shop, 'OWNER');

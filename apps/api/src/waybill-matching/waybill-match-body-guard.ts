@@ -1,13 +1,26 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { CORRELATION_ID_HEADER, normalizeCorrelationId } from '@shipde/config';
 
-/**
- * The body-free waybill reads as Express matches them (case-insensitive, optional trailing slash):
- * the FEAT-MAT-01 match and the FEAT-MAT-04 processing status.
- */
-const MATCH_PATH = /^\/api\/v1\/waybill-(?:matches|processing-statuses)\/?$/i;
+/** The FEAT-MAT-01 match read as Express matches it (case-insensitive, optional trailing slash). */
+const MATCH_PATH = /^\/api\/v1\/waybill-matches\/?$/i;
+/** The FEAT-MAT-04 processing status read, matched the same way. */
+const STATUS_PATH = /^\/api\/v1\/waybill-processing-statuses\/?$/i;
 
-type BodyRequest = IncomingMessage & { path?: string };
+/** Set on a processing status request whose body was drained unread (FEAT-MAT-04 D6). */
+export const WAYBILL_BODY_REJECTED = Symbol('waybillBodyRejected');
+
+type BodyRequest = IncomingMessage & { path?: string; [WAYBILL_BODY_REJECTED]?: boolean };
+
+/** The canonical 400 for a body sent to a body-free waybill read. */
+export const BODY_NOT_ALLOWED = {
+  code: 'VALIDATION_ERROR',
+  message: 'Yêu cầu tra cứu vận đơn không nhận nội dung',
+  field: { field: 'body', code: 'NOT_ALLOWED', message: 'Bỏ nội dung yêu cầu' },
+} as const;
+
+export function hasRejectedBody(req: object): boolean {
+  return (req as BodyRequest)[WAYBILL_BODY_REJECTED] === true;
+}
 
 /**
  * A request carries a body when it declares any transfer coding or a Content-Length that is not a
@@ -21,14 +34,27 @@ function hasBody(headers: IncomingMessage['headers']) {
 }
 
 /**
- * D7: the match read takes no body. Registered in `applyBodyParsers` before the global JSON parser,
- * it answers any GET body on the route with the canonical 400 (never read, so no 413/415 and no
- * parser error page) and leaves every other request untouched.
+ * D7 (FEAT-MAT-01): the match read takes no body. Registered in `applyBodyParsers` before the
+ * global JSON parser, it answers any GET body on the match route with the canonical 400 (never
+ * read, so no 413/415 and no parser error page).
+ *
+ * D6 (FEAT-MAT-04): a body on the processing status read is drained unread and only marked; its
+ * body headers are dropped so no later parser reads it. The controller raises the same 400 after
+ * the session, permission and shop checks, so 401/403 still come first (AC-MAT-04-05).
+ * Every other request is left untouched.
  */
 export function registerWaybillMatchBodyGuard(app: { use: (...args: any[]) => unknown }): void {
   app.use(function waybillMatchBodyGuard(req: BodyRequest, res: ServerResponse, next: () => void) {
     const pathname = req.path ?? (req.url ?? '').split('?')[0];
-    if (req.method !== 'GET' || !MATCH_PATH.test(pathname) || !hasBody(req.headers)) return next();
+    if (req.method !== 'GET' || !hasBody(req.headers)) return next();
+    if (STATUS_PATH.test(pathname)) {
+      req.resume();
+      req[WAYBILL_BODY_REJECTED] = true;
+      delete req.headers['content-length'];
+      delete req.headers['transfer-encoding'];
+      return next();
+    }
+    if (!MATCH_PATH.test(pathname)) return next();
     req.resume();
     const raw = req.headers[CORRELATION_ID_HEADER];
     const correlationId = normalizeCorrelationId(Array.isArray(raw) ? raw[0] : raw);
@@ -40,10 +66,10 @@ export function registerWaybillMatchBodyGuard(app: { use: (...args: any[]) => un
     res.end(
       JSON.stringify({
         error: {
-          code: 'VALIDATION_ERROR',
-          message: 'Yêu cầu tra cứu vận đơn không nhận nội dung',
+          code: BODY_NOT_ALLOWED.code,
+          message: BODY_NOT_ALLOWED.message,
           retryable: false,
-          fields: [{ field: 'body', code: 'NOT_ALLOWED', message: 'Bỏ nội dung yêu cầu' }],
+          fields: [BODY_NOT_ALLOWED.field],
         },
         meta: { correlation_id: correlationId },
       })
