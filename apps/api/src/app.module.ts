@@ -40,6 +40,7 @@ import { ClaimPoliciesModule } from './claim-policies/claim-policies.module';
 import { AddressesModule } from './addresses/addresses.module';
 import { ShipmentDraftsModule } from './shipment-drafts/shipment-drafts.module';
 import { TrackingModule } from './tracking/tracking.module';
+import { LabelsModule } from './labels/labels.module';
 
 @Module({
   imports: [
@@ -73,6 +74,7 @@ import { TrackingModule } from './tracking/tracking.module';
     AddressesModule,
     ShipmentDraftsModule,
     TrackingModule,
+    LabelsModule,
   ],
   controllers: [HealthController],
   providers: [
