@@ -1,14 +1,14 @@
 import { Module } from '@nestjs/common';
 import { CarrierCatalogController } from './carrier-catalog.controller';
 import { CarrierCatalogService } from './carrier-catalog.service';
-import { PrismaService } from '../prisma/prisma.service';
+import { PrismaModule } from '../prisma/prisma.module';
 import { RbacModule } from '../rbac/rbac.module';
 import { SessionModule } from '../session/session.module';
 
 @Module({
-  imports: [RbacModule, SessionModule],
+  imports: [PrismaModule, RbacModule, SessionModule],
   controllers: [CarrierCatalogController],
-  providers: [CarrierCatalogService, PrismaService],
+  providers: [CarrierCatalogService],
   exports: [CarrierCatalogService],
 })
 export class CarrierCatalogModule {}

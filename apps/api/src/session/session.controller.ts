@@ -12,7 +12,7 @@ import {
   HttpStatus,
   UseGuards,
 } from '@nestjs/common';
-import { SessionService, RevokeAllDto } from './session.service';
+import { SessionService, type RevokeAllDto } from './session.service';
 import { normalizeCorrelationId } from '@shipde/config';
 import { SessionGuard } from './session.guard';
 import { SessionIdPipe } from './session-id.pipe';

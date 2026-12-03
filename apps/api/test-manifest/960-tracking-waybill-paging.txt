@@ -1,0 +1,2 @@
+# Shipment tracking by waybill and event paging (FEAT-TRK-04 A2)
+bun test ./src/tracking/tracking-a2.unit.spec.ts && bun test ./src/tracking/tracking-a2.supertest.spec.ts

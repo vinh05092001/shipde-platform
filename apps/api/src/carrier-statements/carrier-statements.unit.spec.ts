@@ -4,7 +4,8 @@ import { test } from 'node:test';
 import type { ArgumentsHost } from '@nestjs/common';
 import { CanonicalApiException } from '../auth/auth.service';
 import { CarrierStatementsExceptionFilter } from './carrier-statements.filter';
-import { hasDuplicateTopLevelKey, parseStatementBody } from './statement-body-parser';
+import { parseStatementBody } from './statement-body-parser';
+import { hasDuplicateKey } from './strict-json';
 import { statementImportInput } from './statement-input';
 import { StatementFileError, validateStatement } from './statement-lines';
 
@@ -129,9 +130,16 @@ test('AC-IMP-04-03 files and bodies that are not template v1 are rejected before
   assert.deepEqual(fields({ ...ok, content: 'a\ud800b' }), ['content:INVALID_CONTENT']);
 
   const json = 'application/json';
-  assert.equal(hasDuplicateTopLevelKey('{"a":"x","b":{"a":1},"c":"\\"a\\""}'), false);
-  assert.equal(hasDuplicateTopLevelKey('{"a":"x","\\u0061":"y"}'), true);
+  assert.equal(hasDuplicateKey('{"a":"x","b":{"a":1},"c":"\\"a\\""}'), false);
+  assert.equal(hasDuplicateKey('{"a":"x","\\u0061":"y"}'), true);
   assert.throws(() => parseStatementBody(json, Buffer.from('{"a":1,"a":2}')));
+  // Round 3: the body goes through the module's one strict reader (strict-json.ts).
+  assert.equal(hasDuplicateKey('[{"a":1},{"a":2}]'), false);
+  assert.equal(hasDuplicateKey('{"b":[{"a":1,"\\u0061":2}]}'), true);
+  assert.throws(() => parseStatementBody(json, Buffer.from('{"b":{"a":"x","a":"y"}}')));
+  for (const literal of ['1.00000000000000001', '1.0', '1e0', '-0', '9007199254740993'])
+    assert.throws(() => parseStatementBody(json, Buffer.from(`{"a":${literal}}`)), literal);
+  assert.deepEqual(parseStatementBody(json, Buffer.from('{"a":[1,-2,0]}')), { a: [1, -2, 0] });
   assert.throws(() => parseStatementBody(json, Buffer.from('{"a":')));
   assert.throws(() => parseStatementBody('text/plain', Buffer.from('{}')));
   assert.throws(() => parseStatementBody(json, Buffer.from([0x7b, 0xff, 0x7d])));
@@ -252,5 +260,5 @@ test('review round 1: a file name needs a name before .csv and no raw control or
   assert.equal(rejected('  .CSV '), true);
   assert.equal(rejected('\na.csv'), true);
   assert.equal(rejected('a\ud800.csv'), true);
-  assert.equal(hasDuplicateTopLevelKey('{"a'), false, 'an unterminated string never loops');
+  assert.equal(hasDuplicateKey('{"a'), false, 'an unterminated string never loops');
 });

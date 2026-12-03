@@ -1,0 +1,2 @@
+# FEAT-BNK-01 Exact-reference bank match
+bun test ./src/bank-matches/bank-matches.unit.spec.ts && bun test ./src/bank-matches/bank-matches.supertest.spec.ts
