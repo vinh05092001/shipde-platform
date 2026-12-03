@@ -1038,7 +1038,7 @@ export class UsersService {
             carrier_account_scopes: updatedUser.carrier_account_scopes,
           },
           meta: {
-            correlation_id: auditCorrelationId(correlationId),
+            correlation_id: correlationId,
           },
         };
       });
@@ -1792,7 +1792,7 @@ export class UsersService {
             message: 'Đã đặt lại xác thực hai yếu tố cho người dùng thành công',
           },
           meta: {
-            correlation_id: auditCorrelationId(correlationId),
+            correlation_id: correlationId,
           },
         };
 

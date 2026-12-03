@@ -39,7 +39,7 @@ activity's `eventCorrelation`, supertests that look rows up by a UUID correlatio
 | --- | --- | --- |
 | AC1 | `auditCorrelationId` returns a UUID unchanged and null for a phone number, free text, a padded or suffixed UUID, an empty string or a non-string; `auditCorrelationReason` returns `correlation_id:<uuid>` or null. | unit: `apps/api/src/audit/audit-correlation.unit.spec.ts` |
 | AC2 | FEAT-TRK-04's 404 audit stores `new_value.correlation_id = null` for `0912345678` and the UUID for a UUID. Observed failing on `origin/main`. | unit: `apps/api/src/tracking/tracking.unit.spec.ts` (TASK-AI-268 AC2) |
-| AC3 | Every other audit write in `apps/api/src` that stored the request correlation id uses the helper; responses still echo the client's id unchanged. | Diff review against the WHERE list; the `git grep` in Verification finds no raw write left |
+| AC3 | Every other audit write in `apps/api/src` that stored the request correlation id uses the helper; responses still echo the client's id unchanged. | Diff review against the WHERE list; unit: `apps/api/src/audit/audit-correlation.response.unit.spec.ts` (scope update and MFA reset echo the id in `meta.correlation_id` and in the stored replay body while the audit row holds null; claim policy draft metadata holds null) |
 | AC4 | Supertests that looked audit rows up by a non-UUID correlation id now send a UUID, so they still find the row. | Diff review; the isolated gate runs them |
 | AC5 | Type-check, lint, format and the unit specs of every touched module pass. | Verification commands below; 52 unit spec files, 0 failures |
 
@@ -55,6 +55,9 @@ activity's `eventCorrelation`, supertests that look rows up by a UUID correlatio
 - Decision: the notification recovery audit `reason` keeps its text and writes `correlation=withheld` instead of a
   non-UUID id.
 - Decision: the UUID is kept as sent (not lower-cased) so the audit row matches the response's `meta.correlation_id`.
+- Decision (round 2): the helper is applied only where a value reaches `audit_logs`, including metadata objects built
+  before the `auditLog.create` call (claim policy draft `metadata`). Response bodies, `meta.correlation_id` and the
+  stored MFA-reset idempotent-replay body keep the request's id unchanged.
 
 ## WHERE (key files and lines)
 
@@ -70,7 +73,7 @@ activity's `eventCorrelation`, supertests that look rows up by a UUID correlatio
   `users/me.service.ts:562`, `rbac/rbac.service.ts` (7 writes), `users/users.service.ts` (9 writes).
 - `reason` writes, all under `apps/api/src/`: `attachments/upload-audit.ts:88`, `branches/activity/activity.service.ts:37`,
   `branches/branches.service.ts` (5), `carrier-accounts/carrier-profile.service.ts:55`,
-  `claim-policies/claim-policies.service.ts:103`, `exports/export-audit.ts:34`, `imports/import-audit.ts:42`,
+  `claim-policies/claim-policies.service.ts:85` (metadata) and `:103`, `exports/export-audit.ts:34`, `imports/import-audit.ts:42`,
   `notifications/notifications.redeliver.ts:320`, `onboarding/onboarding.service.ts` (5),
   `raw-imports/raw-imports.service.ts:88`, `search/search.service.ts:426`, `shops/shops.service.ts:239`,
   `warehouses/warehouses.service.ts` (4).
@@ -89,6 +92,7 @@ pnpm --filter @shipde/api lint
 pnpm format:check
 pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/audit/audit-correlation.unit.spec.ts src/tracking/tracking.unit.spec.ts
 pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/bulk/bulk-scopes.unit.spec.ts src/rbac/rbac.unit.spec.ts src/shops/shops.unit.spec.ts src/attachments/upload.unit.spec.ts
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/audit/audit-correlation.response.unit.spec.ts src/claim-policies/claim-policies.unit.spec.ts src/users/users.suspend-lock.unit.spec.ts src/users/users.scopes.unit.spec.ts src/users/users.unit.spec.ts
 python docs/product-spec/scripts/validate_docs.py
 node tools/ai-brain/validate-work-item.js --wi TASK-AI-268 --file docs/product-spec/work-items/TASK-AI-268.md --register docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv --strict
 ```
@@ -102,3 +106,15 @@ pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/audit/aud
 RED: with `tracking.service.ts` as on `origin/main`, the TASK-AI-268 AC2 test fails (`new_value` holds
 `{ correlation_id: '0912345678' }`). GREEN: on this branch both specs pass. Supertests run only in the isolated gate,
 never against the shared services.
+
+RED (round 2): with `users.service.ts` and `claim-policies.service.ts` as at `d71a3001`,
+`audit-correlation.response.unit.spec.ts` fails 3 of 6: scope update and MFA reset return
+`meta.correlation_id: null` for `customer_nguyen_0912345678`, and the claim policy audit `new_value` holds the raw id.
+GREEN: 6/6 pass on the fix; with the related users, claim-policies, tracking and audit specs, 71 tests, 0 failures.
+
+## Review rounds
+
+| Round | Head | Verdict | Findings and fixes |
+| --- | --- | --- | --- |
+| 1 | `d71a3001` | CHANGES_REQUIRED | P1 `users.service.ts:1041` scope update response `meta.correlation_id` filtered: restored to the raw request id. P1 `users.service.ts:1795` MFA reset response and stored replay body filtered: restored. P1 `claim-policies.service.ts:85` audit metadata kept the raw id: now `auditCorrelationId`. Swept the 28 production files for both classes: no other response/replay meta uses the helper, no other audit write keeps the raw id. |
+| 2 | pending | pending | |

@@ -7,7 +7,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
 import { isUuid, type ListInput, type PolicyInput } from './claim-policy-input';
-import { auditCorrelationReason } from '../audit/audit-correlation';
+import { auditCorrelationId, auditCorrelationReason } from '../audit/audit-correlation';
 
 /** D5: viewing uses the contract-rate grant; authoring a draft uses the rate/policy author grant. */
 export const VIEW_PERMISSION = 'reconciliation:view_contract_rates';
@@ -82,7 +82,7 @@ export class ClaimPoliciesService {
         });
         // D6: the free-text source reference stays out of the audit trail.
         const metadata = {
-          correlation_id: correlationId,
+          correlation_id: auditCorrelationId(correlationId),
           carrier_code: row.carrier_code,
           claim_category: row.claim_category,
           version: row.version,
