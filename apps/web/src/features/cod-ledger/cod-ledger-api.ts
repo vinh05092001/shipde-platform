@@ -75,6 +75,10 @@ function isReport(v: unknown) {
 function consistent(e: CodLedgerEntry) {
   const reports = e.statement_reports;
   if (e.statement_count !== reports.length) return false;
+  // One report per distinct statement, ordered by statement id (strictly ascending, as the API
+  // sorts them): a repeated id would let two rows of one statement pass as MULTIPLE_STATEMENTS.
+  const ids = reports.map((r) => r.statement_id.toLowerCase());
+  for (let i = 1; i < ids.length; i++) if (!(ids[i - 1] < ids[i])) return false;
   if (e.state === 'AWAITING_CARRIER_REPORT' || e.state === 'MULTIPLE_STATEMENTS') {
     const count = e.state === 'AWAITING_CARRIER_REPORT' ? reports.length === 0 : reports.length > 1;
     return count && e.carrier_reported_cod_vnd === null && e.difference_vnd === null;

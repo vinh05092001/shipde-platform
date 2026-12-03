@@ -1,25 +1,24 @@
 'use client';
 
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect } from 'react';
+import { AlertTriangle } from 'lucide-react';
 import { CorrelationId, SignInPanel } from '@/components/notifications/StatePanels';
 import { useAuth } from '@/context/AuthContext';
 import { CodLedgerList } from '@/features/cod-ledger/CodLedgerList';
+import {
+  forgetOtherSessionEnd,
+  reportSessionEnd,
+  useSessionEnd,
+} from '@/features/cod-ledger/session-end';
 
 export default function CodLedgerPage() {
   const { token, isHydrating, logout } = useAuth();
-  // The list unmounts once logout drops the token, so the 401 correlation id lives here.
-  const [sessionCorrelation, setSessionCorrelation] = useState<string | null>(null);
-  const latest = useRef(0);
+  // Kept in module memory: signing out makes AppShell remount this page, which would reset any
+  // page state and lose the 401's correlation id (D14).
+  const ended = useSessionEnd(token);
+  useEffect(() => forgetOtherSessionEnd(token), [token]);
   const onSessionInvalid = useCallback(
-    (correlationId: Promise<string>) => {
-      const mine = ++latest.current;
-      setSessionCorrelation(null);
-      // Drop this session at once; the id arrives with the body (or a fallback) shortly after.
-      logout();
-      void correlationId.then((id) => {
-        if (latest.current === mine) setSessionCorrelation(id);
-      });
-    },
+    (used: string, correlationId: string | null) => reportSessionEnd(used, correlationId, logout),
     [logout]
   );
   if (isHydrating) return null;
@@ -32,12 +31,32 @@ export default function CodLedgerPage() {
           Khớp báo cáo hãng chưa có nghĩa là tiền đã về ngân hàng.
         </p>
       </header>
-      {token ? (
+      {ended?.stale ? (
+        <section
+          role="alert"
+          data-testid="state-stale-session"
+          className="modern-card space-y-3 p-6"
+        >
+          <h2 className="flex items-center gap-2 font-semibold">
+            <AlertTriangle aria-hidden="true" className="h-5 w-5 text-(--status-warn-text)" />
+            Phiên đăng nhập đã thay đổi
+          </h2>
+          <p className="text-sm text-(--text-secondary)">
+            Tab này đang dùng phiên cũ; một tab khác đã đăng nhập lại.
+          </p>
+          <CorrelationId value={ended.correlationId} />
+          <button type="button" className="btn-secondary" onClick={() => window.location.reload()}>
+            Tải lại trang
+          </button>
+        </section>
+      ) : token ? (
         <CodLedgerList key={token} token={token} onSessionInvalid={onSessionInvalid} />
       ) : (
         <div className="space-y-2" data-testid="signed-out">
+          {/* logout() already ran at the 401 status line; calling it again here could sign out a
+              newer session another tab stored since. */}
           <SignInPanel />
-          <CorrelationId value={sessionCorrelation} />
+          <CorrelationId value={ended?.correlationId ?? null} />
         </div>
       )}
     </main>

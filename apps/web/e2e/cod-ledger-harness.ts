@@ -69,6 +69,11 @@ export const failure = (status: number, code: string) => ({
   },
 });
 
+// Next's router hooks read the browser address, so the real AppShell runs outside Next.
+const navigationStub = `export const usePathname = () => window.location.pathname;
+  export const useSearchParams = () => new URLSearchParams(window.location.search);
+  export const useRouter = () => ({ push() {}, replace() {}, prefetch() {} });`;
+
 let script: string;
 
 // Fails a test on a page error, console error, foreign request, undeclared 4xx/5xx or a failed
@@ -89,11 +94,32 @@ export function registerLedgerHarness() {
         import { createRoot } from 'react-dom/client';
         import Page from './src/app/reconciliation/cod-ledger/page';
         import { AuthProvider } from './src/context/AuthContext';
-        window.mountLedger = () => createRoot(document.getElementById('root')).render(
-          <AuthProvider><Page /></AuthProvider>);`,
+        import { AppShell } from './src/components/shell/AppShell';
+        // The page runs inside the real AppShell, which swaps to bare content (remounting the
+        // page) when the token clears, exactly as in the app.
+        window.mountLedger = () => {
+          window.history.replaceState(null, '', '/reconciliation/cod-ledger');
+          createRoot(document.getElementById('root')).render(
+            <AuthProvider><AppShell defaultOpen><Page /></AppShell></AuthProvider>);
+        };`,
         resolveDir: resolve(process.cwd()),
         loader: 'tsx',
       },
+      plugins: [
+        {
+          name: 'next-navigation-stub',
+          setup(stub: {
+            onResolve: (o: object, f: () => object) => void;
+            onLoad: (o: object, f: () => object) => void;
+          }) {
+            stub.onResolve({ filter: /^next\/navigation$/ }, () => ({
+              path: 'nav',
+              namespace: 'stub',
+            }));
+            stub.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: navigationStub }));
+          },
+        },
+      ],
       bundle: true,
       write: false,
       platform: 'browser',
@@ -145,9 +171,31 @@ export function registerLedgerHarness() {
   });
 }
 
-/** Routes the ledger endpoint, mounts the page and records every query string it receives. */
+/**
+ * Routes the ledger endpoint and the shell's navigation reads, mounts the page inside the real
+ * AppShell and records every ledger query string it receives.
+ */
 export async function serve(page: Page, answer: (url: URL, route: Route) => unknown) {
   const seen: URL[] = [];
+  await page.route(`${ORIGIN}/api/v1/me`, (route) =>
+    route.fulfill({ json: { data: { role: 'ACCOUNTANT' } } })
+  );
+  await page.route(`${ORIGIN}/api/v1/roles`, (route) =>
+    route.fulfill({
+      json: {
+        data: {
+          roles: [
+            {
+              id: 'r1',
+              code: 'ACCOUNTANT',
+              is_system: true,
+              permissions: [{ code: 'reconciliation:run_review_audit' }],
+            },
+          ],
+        },
+      },
+    })
+  );
   await page.route(`${ORIGIN}${LIST}*`, async (route) => {
     const url = new URL(route.request().url());
     seen.push(url);

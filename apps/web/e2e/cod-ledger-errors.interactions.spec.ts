@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import {
+  ORIGIN,
   SECRET,
   allow,
   entry,
@@ -47,6 +48,50 @@ test('401 for the current session signs out and keeps the correlation id', async
   expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBeNull();
   await expect(page.getByText(SECRET)).toHaveCount(0);
   await expect(signedOut.getByRole('link', { name: 'Đăng nhập' })).toHaveAttribute('href', '/');
+});
+
+test('a 401 signs out at its status line with the header id; the late body id replaces it', async ({
+  page,
+}) => {
+  // The 401 status line arrives at once with its header id; the body is held until released.
+  await page.evaluate((origin) => {
+    const real = window.fetch.bind(window);
+    const w = window as unknown as { releaseBody: (text: string) => void; listCalls: number };
+    w.listCalls = 0;
+    window.fetch = (input, init) => {
+      if (!String(input).startsWith(`${origin}/api/v1/cod-ledger`)) return real(input, init);
+      w.listCalls += 1;
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          w.releaseBody = (text) => {
+            controller.enqueue(new TextEncoder().encode(text));
+            controller.close();
+          };
+        },
+      });
+      return Promise.resolve(
+        new Response(body, {
+          status: 401,
+          headers: { 'content-type': 'application/json', 'x-correlation-id': 'corr-401-header' },
+        })
+      );
+    };
+  }, ORIGIN);
+  await serve(page, () => list([]));
+  // AppShell dropped its frame and remounted the page; the header id is shown before the body.
+  const signedOut = page.getByTestId('signed-out');
+  await expect(signedOut.getByTestId('state-unauthenticated')).toBeVisible();
+  await expect(signedOut).toContainText('corr-401-header');
+  expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBeNull();
+  await page.evaluate(
+    (json) => (window as unknown as { releaseBody: (text: string) => void }).releaseBody(json),
+    JSON.stringify(failure(401, 'SESSION_INVALID').json)
+  );
+  // The body was still read after logout and its id replaces the header id.
+  await expect(signedOut).toContainText('corr-401');
+  await expect(signedOut).not.toContainText('corr-401-header');
+  await expect(page.getByText(SECRET)).toHaveCount(0);
+  expect(await page.evaluate(() => (window as unknown as { listCalls: number }).listCalls)).toBe(1);
 });
 
 test('a stale tab 401 does not sign out the newer session', async ({ page }) => {

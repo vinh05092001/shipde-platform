@@ -20,8 +20,8 @@ export function CodLedgerList({
   onSessionInvalid,
 }: {
   token: string;
-  /** Receives the 401 correlation id, which the page keeps beside its sign-in panel. */
-  onSessionInvalid: (correlationId: Promise<string>) => void;
+  /** Receives each 401 report (status line, then body id), which the page keeps beside its sign-in panel. */
+  onSessionInvalid: (token: string, correlationId: string | null) => void;
 }) {
   const { carrier, setCarrier, page, setPage, retry, loading, data, failure } = useCodLedger(
     token,
@@ -42,8 +42,6 @@ export function CodLedgerList({
       />
     );
   }
-  // The page swaps to the sign-in panel once the session is dropped.
-  if (error?.kind === 'session') return null;
 
   const changeCarrier = (next: CarrierFilter) => {
     setState('');
@@ -105,33 +103,17 @@ export function CodLedgerList({
 
       {loading ? (
         <LoadingPanel label="Đang tải sổ COD" />
-      ) : error?.kind === 'validation' || error?.kind === 'stale-session' ? (
-        <section
-          role="alert"
-          data-testid={`state-${error.kind}`}
-          className="modern-card space-y-3 p-6"
-        >
+      ) : error?.kind === 'validation' ? (
+        <section role="alert" data-testid="state-validation" className="modern-card space-y-3 p-6">
           <h2 className="flex items-center gap-2 font-semibold">
             <AlertTriangle aria-hidden="true" className="h-5 w-5 text-(--status-warn-text)" />
-            {error.kind === 'validation'
-              ? 'Không áp dụng được bộ lọc'
-              : 'Phiên đăng nhập đã thay đổi'}
+            Không áp dụng được bộ lọc
           </h2>
           <p className="text-sm text-(--text-secondary)">{error.message}</p>
           <CorrelationId value={failure?.correlationId ?? null} />
-          {error.kind === 'validation' ? (
-            <button type="button" className="btn-secondary" onClick={() => changeCarrier('')}>
-              Xoá bộ lọc và tải lại
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="btn-secondary"
-              onClick={() => window.location.reload()}
-            >
-              Tải lại trang
-            </button>
-          )}
+          <button type="button" className="btn-secondary" onClick={() => changeCarrier('')}>
+            Xoá bộ lọc và tải lại
+          </button>
         </section>
       ) : error ? (
         <ErrorPanel
