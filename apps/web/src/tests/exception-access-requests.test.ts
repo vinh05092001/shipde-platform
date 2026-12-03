@@ -1,6 +1,7 @@
 import * as assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 import { loadAccess } from '@/features/exceptions/access-check';
+import { statusLineLookup } from '@/features/exceptions/status-line';
 import { ME_BODY, rolesBody } from './exception-access-fixtures';
 import {
   type Lookup,
@@ -35,15 +36,14 @@ function stubFetch(status: number) {
 /** Longer than stubFetch's /roles delay. */
 const tick = () => new Promise((resolve) => setTimeout(resolve, 30));
 
-/** What the hook's statusFor does, recording every report per request. */
+/** What the hook's status-line handler does, recording every report per request. */
 function recorder() {
   const reports: Lookup[] = [];
   const reportFor =
-    (request: string, fallback: string | null) => (status: number, header: string | null) => {
+    (request: string, fallback: string) => (status: number, header: string | null) => {
       if (status !== 401 && status !== 403) return;
-      const correlationId = header ?? (status === 401 ? fallback : null);
-      const source = header !== null ? 'header' : 'client';
-      const report: Lookup = { request, correlationId, source };
+      // Round 10: header, else this request's own fallback, for a 401 and a 403 alike.
+      const report = statusLineLookup(request, fallback, header);
       reports.push(report);
       if (status === 401) reportSessionEnd('tok-a', report, () => storage.delete('shipde_token'));
     };
@@ -79,7 +79,8 @@ test('a later /roles 403 cannot fill the missing code of /me’s first 403', asy
   assert.equal(answer, 'forbidden');
   await tick();
   const [me, roles] = reports;
-  assert.equal(me.correlationId, null);
+  assert.equal(me.source, 'client', 'the status line shows /me’s own fallback (round 10)');
+  assert.ok(me.correlationId);
   assert.equal(roles.correlationId, 'corr-roles');
   assert.equal(replacesLookup(me, roles), false, 'another request never fills the lock code');
 });
@@ -220,10 +221,10 @@ test('a /me 403 body code fills the lock while /roles stalls', async () => {
   const take = (next: Lookup) => {
     if (lock.held === null || replacesLookup(lock.held, next)) lock.held = next;
   };
-  const reportFor = (request: string) => (status: number, header: string | null) => {
-    if (status === 403)
-      take({ request, correlationId: header, source: header !== null ? 'header' : 'client' });
-  };
+  const reportFor =
+    (request: string, fallback: string) => (status: number, header: string | null) => {
+      if (status === 403) take(statusLineLookup(request, fallback, header));
+    };
   const result = loadAccess('tok-a', new AbortController().signal, reportFor, (_s, request, e) =>
     take({ request, correlationId: e.correlationId, source: e.source })
   );

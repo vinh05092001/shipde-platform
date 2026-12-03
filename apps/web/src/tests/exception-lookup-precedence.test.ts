@@ -102,13 +102,10 @@ test("another request's body never replaces or fills the owner's code", async ()
   assert.equal(readSessionEnd()?.correlationId, 'corr-header');
 
   const { lock, take } = lockHolder();
-  const onlyStatusLine = (status: number, report: Lookup) =>
-    status === 403 && report.correlationId === null && take(report);
-  stub(403, null, null);
-  await listRequest('req-a', onlyStatusLine); // the lock is held, its body not yet read
-  assert.equal(lock.held?.correlationId, null);
+  // The lock is held by req-a's status line with its own client fallback (round 10), body unread.
+  take({ request: 'req-a', correlationId: 'fallback-a', source: 'client' });
   stub(403, 'corr-hdr-b', 'corr-body-b');
   await listRequest('req-b', (status, report) => status === 403 && take(report));
   assert.equal(lock.held?.request, 'req-a');
-  assert.equal(lock.held?.correlationId, null, 'another request never fills the lock');
+  assert.equal(lock.held?.correlationId, 'fallback-a', 'another request never replaces the lock');
 });

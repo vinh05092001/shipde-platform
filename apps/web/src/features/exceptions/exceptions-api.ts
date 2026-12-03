@@ -200,13 +200,17 @@ export async function fetchStatusFirst(
   return response;
 }
 
-/** GET /api/v1/exceptions; `stale` never cancels it before its status line (fetchStatusFirst). */
+/**
+ * GET /api/v1/exceptions; `stale` never cancels it before its status line (fetchStatusFirst).
+ * `fallback` is this request's own client code, the same one its status line used (D10).
+ */
 export async function fetchWorkbox(
   token: string,
   filters: WorkboxFilters,
   page: number,
   stale: AbortSignal,
-  onStatus: OnStatus
+  onStatus: OnStatus,
+  fallback: string = clientRequestId()
 ): Promise<WorkboxPage> {
   const query = new URLSearchParams({ page: String(page), page_size: String(PAGE_SIZE) });
   if (filters.type) query.set('type', filters.type);
@@ -220,10 +224,10 @@ export async function fetchWorkbox(
       onStatus
     );
   } catch {
-    throw new WorkboxError('unavailable', clientRequestId());
+    throw new WorkboxError('unavailable', fallback);
   }
   const body: unknown = await response.json().catch(() => null);
-  const lookup = correlationOf(body, response);
+  const lookup = correlationOf(body, response, fallback);
   if (response.status !== 200) {
     const kind = response.ok ? 'unavailable' : kindForStatus(response.status);
     throw new WorkboxError(kind, lookup.id, lookup.source);
