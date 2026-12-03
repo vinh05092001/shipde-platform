@@ -66,8 +66,8 @@ export function SaveOutcome({ state, actions }: { state: EditorState; actions: A
         <div role="alert" className={WARN}>
           <p>
             {state.unsure
-              ? `Bản nháp đã được gửi tạo vận đơn. ${UNSURE} Tải lại để xem phiên bản hiện tại.`
-              : 'Bản nháp đã được gửi tạo vận đơn, không lưu được thay đổi.'}
+              ? `Bản nháp đã được gửi tạo vận đơn hoặc đã bị hủy. ${UNSURE} Tải lại để xem phiên bản hiện tại.`
+              : 'Bản nháp đã được gửi tạo vận đơn hoặc đã bị hủy, không lưu được thay đổi.'}
           </p>
           <button
             type="button"

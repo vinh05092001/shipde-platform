@@ -106,13 +106,20 @@ function merged(s: EditorState, fresh: ShipmentDraft): DraftValues {
  */
 export type ReadMode = 'merge' | 'fresh' | 'open';
 
-/** The editor after a successful read of the current version, applied as `mode` says. */
+/**
+ * A read whose status is not DRAFT (discarded, or claimed by the create command) is final for
+ * editing: no PATCH can land on it any more (the API refuses every non-DRAFT status), so whatever
+ * the mode, the editor shows exactly the saved version, read-only. Typed values are never merged
+ * into it, a frozen or unsure save ends, and no notice asks the operator to save again (D12d, D13d).
+ */
 export function afterRead(s: EditorState, draft: ShipmentDraft, mode: ReadMode): EditorState {
-  const keepValues = mode === 'merge';
+  const final = draft.status !== 'DRAFT';
+  const keepValues = mode === 'merge' && !final;
   // A frozen save is never dropped by a merge reload: only a fresh read discards it.
   if (keepValues && (s.frozen || s.reloadOnly)) return { ...s, loading: false };
   // A save restored frozen after a page reload stays frozen with the values it carries.
-  if (mode === 'open' && s.frozen) return { ...s, draft, loading: false, revision: s.revision + 1 };
+  if (mode === 'open' && s.frozen && !final)
+    return { ...s, draft, loading: false, revision: s.revision + 1 };
   return {
     ...s,
     draft,

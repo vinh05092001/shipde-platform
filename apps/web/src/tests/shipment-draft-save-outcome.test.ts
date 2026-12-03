@@ -187,3 +187,69 @@ for (const [label, status, body] of ROWS) {
     });
   }
 }
+
+/**
+ * Merge review m1 (D12d, D13d): a read whose status is not DRAFT is final for editing. Every status
+ * × read mode × editor before the read: a non-DRAFT read shows exactly the saved version (typed
+ * values never merged, a frozen or reload-only save ended, no "save again" notice); a DRAFT read
+ * keeps the D13 d-e behaviour.
+ */
+const STATUSES = [
+  'DRAFT',
+  'CREATING',
+  'CREATED',
+  'CREATE_FAILED',
+  'CREATE_OUTCOME_UNKNOWN',
+  'DISCARDED',
+] as const;
+const typed = (s: EditorState) => ({
+  ...s,
+  values: { ...valuesOf(draftAt(3)), cod_vnd: '300000' },
+});
+const BEFORE: [string, () => EditorState][] = [
+  ['typing', () => typed({ ...sending(), saving: false, frozen: null, unsure: false })],
+  [
+    '409 conflict',
+    () =>
+      typed({
+        ...sending(),
+        saving: false,
+        frozen: null,
+        unsure: false,
+        saveError: new DraftError('conflict', null, [], 4),
+      }),
+  ],
+  ['frozen', () => typed({ ...sending(), saving: false })],
+  ['reload-only', () => typed({ ...sending(), saving: false, frozen: null, reloadOnly: true })],
+];
+
+for (const status of STATUSES) {
+  for (const mode of ['merge', 'fresh', 'open'] as const) {
+    for (const [label, make] of BEFORE) {
+      test(`read ${status} (${mode}) after ${label}`, () => {
+        const before = make();
+        const fresh = { ...draftAt(4), cod_vnd: 400000, status };
+        const next = afterRead(before, fresh, mode);
+        const shown = { cod: next.values?.cod_vnd, notice: next.notice?.kind ?? null };
+        if (status !== 'DRAFT') {
+          assert.deepEqual(shown, { cod: '400000', notice: null });
+          assert.deepEqual(next.values, valuesOf(fresh));
+          assert.equal(next.draft, fresh);
+          assert.deepEqual(
+            [next.frozen, next.reloadOnly, next.unsure, next.saveError],
+            [null, false, false, null]
+          );
+          return;
+        }
+        const held = before.frozen !== null && mode !== 'fresh';
+        const want =
+          mode === 'merge' && !before.frozen && !before.reloadOnly
+            ? { cod: '300000', notice: 'reloaded' }
+            : held
+              ? { cod: '300000', notice: null }
+              : { cod: mode === 'merge' ? '300000' : '400000', notice: null };
+        assert.deepEqual(shown, want);
+      });
+    }
+  }
+}
