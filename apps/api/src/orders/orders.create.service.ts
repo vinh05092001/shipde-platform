@@ -176,7 +176,7 @@ export class OrdersCreateService {
       const codes = resolveCanonical(
         address,
         address.canonical ?? null,
-        await activeReference(this.reference, tx),
+        await activeReference(this.reference, tx, 'snapshot'),
         'address.canonical'
       );
       const order = await tx.order.create({

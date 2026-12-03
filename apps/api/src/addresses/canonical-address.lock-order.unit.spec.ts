@@ -89,6 +89,7 @@ function database(activateOn?: string, serializeOnce = false) {
       } else log.push('tx:other-query');
       return [];
     },
+    $executeRaw: async () => 0, // the hold's savepoint (D15.3 round 5)
     warehouse: {
       count: async () => 1,
       findUnique: async () => null,

@@ -18,7 +18,8 @@ export type ReferenceReader = Pick<
 >;
 
 /** The open transaction of a write that stores canonical codes. */
-export type ReferenceWriter = ReferenceReader & Pick<Prisma.TransactionClient, '$queryRaw'>;
+export type ReferenceWriter = ReferenceReader &
+  Pick<Prisma.TransactionClient, '$queryRaw' | '$executeRaw'>;
 
 /** How often a write re-reads the active version that changed while it waited (D15.3). */
 export const HOLD_ATTEMPTS = 3;
@@ -61,6 +62,12 @@ export class AddressReferenceStore {
    * with 40001, which the caller's snapshot retry handles. Call it after every other lock of the
    * write; the units are those of the locked id. With no active version the seed answers and
    * nothing is locked; seed codes are never stored (D11.7).
+   *
+   * Each locking read runs in a savepoint. A row found no longer ACTIVE is let go with ROLLBACK TO
+   * SAVEPOINT, which in PostgreSQL releases the row lock taken inside it, so the write only ever
+   * holds the lock of the row that is ACTIVE when locked. An activation updates the ACTIVE row
+   * first and its target second, so it can wait for a write but a write never holds the target it
+   * still has to update: no deadlock with a rollback to an older version (D15.3 round 5).
    */
   async held(tx: ReferenceWriter): Promise<ReferenceSet> {
     for (let attempt = 0; attempt < HOLD_ATTEMPTS; attempt++) {
@@ -69,10 +76,17 @@ export class AddressReferenceStore {
         select: { id: true },
       });
       if (!head) return SEED_REFERENCE;
+      await tx.$executeRaw`SAVEPOINT address_reference_hold`;
       const [row] = await tx.$queryRaw<VersionRow[]>`
         SELECT id::text AS id, label, status FROM address_reference_versions
         WHERE id = ${head.id}::uuid FOR SHARE`;
-      if (row?.id === head.id && row.status === 'ACTIVE') return this.load(tx, row);
+      if (row?.id === head.id && row.status === 'ACTIVE') {
+        await tx.$executeRaw`RELEASE SAVEPOINT address_reference_hold`;
+        return this.load(tx, row);
+      }
+      // Lets go of the share lock on a version that is no longer active.
+      await tx.$executeRaw`ROLLBACK TO SAVEPOINT address_reference_hold`;
+      await tx.$executeRaw`RELEASE SAVEPOINT address_reference_hold`;
     }
     throw new Error('the active address reference version kept changing');
   }

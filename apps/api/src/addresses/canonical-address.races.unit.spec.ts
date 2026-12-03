@@ -75,6 +75,7 @@ function onePool() {
       sql.join('?').includes('address_reference_versions')
         ? [{ ...VERSION, status: 'ACTIVE' }]
         : [],
+    $executeRaw: async () => 0, // the hold's savepoint
     warehouse: { findFirst: async () => ({ id: W1 }), findMany: async () => [] },
     branch: { findFirst: async () => null, findMany: async () => [] },
     user: { findFirst: async () => ({ store_scopes: [], warehouse_scopes: [] }) },
@@ -157,6 +158,7 @@ function racedWarehouse() {
       sql.join('?').includes('address_reference_versions')
         ? [{ ...VERSION, status: 'ACTIVE' }]
         : [{ city: current.city, district: current.district, ward: current.ward }],
+    $executeRaw: async () => 0,
     warehouse: {
       update: async ({ data }: { data: Record<string, unknown> }) => {
         updates.push(data);

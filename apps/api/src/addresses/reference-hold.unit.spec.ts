@@ -45,6 +45,12 @@ function rowLockDatabase(active: number | null = 1) {
   const exclusive = new Map<string, string>();
   const shared = new Map<string, Set<string>>();
   const log: string[] = [];
+  /** Runs once right after the named log line: another session acting at that exact point. */
+  const hooks = new Map<string, () => void>();
+  const note = (line: string) => {
+    log.push(line);
+    hooks.get(line)?.();
+  };
   let wake: (() => void)[] = [];
   const changed = () => {
     const waiting = wake;
@@ -57,12 +63,17 @@ function rowLockDatabase(active: number | null = 1) {
   const copy = (row: Row | undefined) => (row ? { ...row } : undefined);
   const activeRow = () => [...rows.values()].find((row) => row.status === 'ACTIVE');
 
-  /** A writer's transaction client; `commit` releases its share locks. */
+  /**
+   * A writer's transaction client; `commit` releases its share locks. ROLLBACK TO SAVEPOINT
+   * releases the share locks taken since SAVEPOINT, as PostgreSQL does for an aborted subtransaction.
+   */
   function writer(name: string) {
+    let sub: string[] | null = null;
     const share = async (id: string) => {
       await until(() => !exclusive.has(id));
+      if (sub && !shared.get(id)?.has(name)) sub.push(id);
       shared.set(id, (shared.get(id) ?? new Set()).add(name));
-      log.push(`${name}:share(${id})`);
+      note(`${name}:share(${id})`);
       changed();
     };
     const tx = {
@@ -79,7 +90,7 @@ function rowLockDatabase(active: number | null = 1) {
         if (/WHERE\s+id\s*=/.test(text)) {
           const id = String(values[0]);
           if (!rows.has(id)) return [];
-          log.push(`${name}:wait(${id})`);
+          note(`${name}:wait(${id})`);
           await share(id);
           return [copy(rows.get(id))];
         }
@@ -94,6 +105,17 @@ function rowLockDatabase(active: number | null = 1) {
           locked.push({ ...(rows.get(id) as Row) });
         }
         return locked;
+      },
+      $executeRaw: async (sql: TemplateStringsArray) => {
+        const text = sql.join('?');
+        if (text.startsWith('ROLLBACK TO SAVEPOINT')) {
+          for (const id of sub ?? []) shared.get(id)?.delete(name);
+          log.push(`${name}:release(${(sub ?? []).join(',')})`);
+          sub = [];
+          changed();
+        } else if (text.startsWith('SAVEPOINT')) sub = [];
+        else if (text.startsWith('RELEASE SAVEPOINT')) sub = null;
+        return 0;
       },
     };
     return {
@@ -121,8 +143,24 @@ function rowLockDatabase(active: number | null = 1) {
     };
   }
 
+  /** A rollback `from` -> `to`: write-locks the ACTIVE `from` now, then waits for `to`. */
+  async function rollback(name: string, from: number, to: number, gate?: Promise<void>) {
+    const [old, target] = [`ver-${from}`, `ver-${to}`];
+    assert.ok(!exclusive.has(old) && !shared.get(old)?.size, 'nobody holds the active row yet');
+    exclusive.set(old, name);
+    log.push(`${name}:locked(${old})`);
+    await gate;
+    await until(() => !exclusive.has(target) && !shared.get(target)?.size);
+    log.push(`${name}:locked(${target})`);
+    (rows.get(old) as Row).status = 'INACTIVE';
+    (rows.get(target) as Row).status = 'ACTIVE';
+    exclusive.delete(old);
+    log.push(`${name}:commit`);
+    changed();
+  }
+
   const store = new AddressReferenceStore({} as PrismaService);
-  return { writer, activate, log, store, rows };
+  return { writer, activate, rollback, hooks, log, store, rows };
 }
 
 const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
@@ -155,6 +193,7 @@ test('round 4 repro: V1->V2 during the wait, then V2->V3 waits for the write to 
   assert.deepEqual(tail, [
     'A1:commit',
     'W:share(ver-1)',
+    'W:release(ver-1)',
     'W:wait(ver-2)',
     'W:share(ver-2)',
     'W:commit',
@@ -197,6 +236,7 @@ test('a version that keeps changing is a retryable 503 after a bounded number of
     },
     addressReferenceUnit: { findMany: async () => [] },
     $queryRaw: async () => [{ id: 'ver-1', label: label(1), status: 'INACTIVE' }],
+    $executeRaw: async () => 0,
   } as unknown as ReferenceWriter;
   await assert.rejects(activeReference(db.store, tx), (error: unknown) => {
     assert.ok(error instanceof CanonicalApiException);
@@ -213,4 +253,48 @@ test('without an active version the seed answers and nothing is locked', async (
   const set = await activeReference(db.store, db.writer('W').tx);
   assert.equal(set.units.length > 0, true);
   assert.deepEqual(db.log, []);
+});
+
+test('round 5 repro: a rollback V2 -> V1 during the hold does not deadlock with the write', async () => {
+  const db = rowLockDatabase();
+  const commitA1 = await db.activate('A1', 1, 2);
+  const w = db.writer('W');
+  const pending = activeReference(db.store, w.tx);
+  await settle();
+  // Right after the write locks V1 (now INACTIVE) a rollback writes V2; it needs V1 once W waits.
+  let rollback: Promise<void> = Promise.resolve();
+  let writeWaits = () => {};
+  const gate = new Promise<void>((resolve) => (writeWaits = resolve));
+  db.hooks.set('W:share(ver-1)', () => {
+    db.hooks.delete('W:share(ver-1)');
+    rollback = db.rollback('R', 2, 1, gate);
+  });
+  db.hooks.set('W:wait(ver-2)', writeWaits);
+  commitA1();
+  await settle();
+  let timer: NodeJS.Timeout | undefined;
+  const stuck = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`deadlock: ${db.log.join(' ')}`)), 500);
+  });
+  try {
+    await Promise.race([rollback, stuck]);
+    const set = await Promise.race([pending, stuck]);
+    assert.equal(set.version, label(1), 'the write holds the version the rollback activated');
+  } finally {
+    clearTimeout(timer);
+  }
+  assert.deepEqual(db.log.slice(db.log.indexOf('A1:commit')), [
+    'A1:commit',
+    'W:share(ver-1)',
+    'R:locked(ver-2)',
+    'W:release(ver-1)',
+    'W:wait(ver-2)',
+    'R:locked(ver-1)',
+    'R:commit',
+    'W:share(ver-2)',
+    'W:release(ver-2)',
+    'W:wait(ver-1)',
+    'W:share(ver-1)',
+  ]);
+  w.commit();
 });

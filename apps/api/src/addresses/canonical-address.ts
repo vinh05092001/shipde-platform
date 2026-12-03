@@ -167,14 +167,20 @@ export function resolveCanonical(
  * or kept changing (D15.3). `tx` is the writing transaction: call this after the write has taken
  * all its other locks, so that exact version is held to commit (AddressReferenceStore.held) and
  * read on the transaction that stores the codes, and a version activated while the write waited is
- * the one checked (D12.2 REFERENCE_CHANGED). A serialization failure is passed on unchanged, so a
- * snapshot transaction retries.
+ * the one checked (D12.2 REFERENCE_CHANGED). With `retry: 'snapshot'` (order create and validate,
+ * inScopeSnapshot) a deadlock or serialization failure is passed on unchanged, so the snapshot
+ * transaction retries; every other caller (warehouse and onboarding writes) has no such retry and
+ * gets the retryable 503 instead of the raw driver error (D12.8).
  */
-export async function activeReference(store: ReferenceHolder, tx: ReferenceWriter) {
+export async function activeReference(
+  store: ReferenceHolder,
+  tx: ReferenceWriter,
+  retry: 'snapshot' | 'none' = 'none'
+) {
   try {
     return await store.held(tx);
   } catch (error) {
-    if (isDeadlockOrSerializationError(error)) throw error;
+    if (retry === 'snapshot' && isDeadlockOrSerializationError(error)) throw error;
     throw new CanonicalApiException(
       503,
       'SERVICE_UNAVAILABLE',

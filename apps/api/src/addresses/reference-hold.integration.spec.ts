@@ -79,13 +79,13 @@ test('D15.3: the exact version used for matching is held to commit (PostgreSQL)'
   const store = new AddressReferenceStore(prisma as unknown as PrismaService);
   const pid = (tx: Prisma.TransactionClient) =>
     tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`.then(([row]) => row.pid);
-  /** Waits until some session is blocked by `holder`'s locks. */
-  async function blocks(holder: number) {
+  /** Waits until `count` sessions are blocked by `holder`'s locks. */
+  async function blocks(holder: number, count = 1) {
     for (let i = 0; i < 400; i++) {
       const [row] = await admin.$queryRaw<{ n: number }[]>`
         SELECT count(*)::int AS n FROM pg_stat_activity
         WHERE ${holder}::int = ANY(pg_blocking_pids(pid))`;
-      if (row.n > 0) return;
+      if (row.n >= count) return;
       await sleep(25);
     }
     throw new Error(`no session waited for ${holder}`);
@@ -158,4 +158,36 @@ test('D15.3: the exact version used for matching is held to commit (PostgreSQL)'
     await a2;
     assert.deepEqual(events, ['W:commit', 'A2:commit']);
   }
+
+  // Round 5 (D15.3): V1 -> V2 commits while the write waits on V1, and a rollback V2 -> V1 that
+  // queued on V2 behind A1 writes V2 first. The write then locks V1 (now INACTIVE) and waits for V2.
+  // Its share lock on V1 was taken in a savepoint it rolled back, so the rollback's UPDATE of V1
+  // does not wait for it: no deadlock, and the write ends up holding V1.
+  await activateReferenceVersion(prisma, v1.label);
+  const a1Commit = deferred();
+  let a1Pid = 0;
+  const a1 = activation(v1.versionId, v2.versionId, a1Commit.promise, (p) => {
+    a1Pid = p;
+  });
+  while (!a1Pid) await sleep(10);
+  const write = prisma.$transaction(async (tx) => (await store.held(tx)).version, TX);
+  await blocks(a1Pid);
+  let rPid = 0;
+  const rollback = prisma.$transaction(async (tx) => {
+    rPid = await pid(tx);
+    await tx.$executeRaw`UPDATE address_reference_versions SET status = 'INACTIVE'
+      WHERE id = ${v2.versionId}::uuid`;
+    await blocks(rPid); // the write, holding V1 as of round 4, now waits for V2
+    // Fails as a lock timeout (55P03) if the write still held V1, before the deadlock detector.
+    await tx.$executeRaw`SET LOCAL lock_timeout = '500ms'`;
+    await tx.$executeRaw`UPDATE address_reference_versions SET status = 'ACTIVE'
+      WHERE id = ${v1.versionId}::uuid`;
+    events.push('R:commit');
+  }, TX);
+  await blocks(a1Pid, 2); // the write on V1 and the rollback on V2 both queue behind A1
+  a1Commit.resolve();
+  await a1;
+  await rollback; // a deadlock would abort one of the two with 40P01
+  assert.equal(await write, v1.label, 'the write holds the version the rollback activated');
+  assert.equal(events.at(-1), 'R:commit');
 });

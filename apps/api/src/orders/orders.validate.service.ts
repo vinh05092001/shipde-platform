@@ -71,7 +71,7 @@ export class OrdersValidateService {
     if ([...failed].some((field) => field === 'address' || field.startsWith('address.'))) return;
     const { address } = input;
     // Read on the snapshot's own connection after its other locks, as create does (D12.2).
-    const set = await activeReference(this.reference, tx);
+    const set = await activeReference(this.reference, tx, 'snapshot');
     try {
       resolveCanonical(address, address.canonical ?? null, set, 'address.canonical');
     } catch (error) {
