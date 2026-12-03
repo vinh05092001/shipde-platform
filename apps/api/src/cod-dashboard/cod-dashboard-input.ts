@@ -58,10 +58,29 @@ function dayNumber(value: unknown): number | null {
   return back.getTime();
 }
 
-const iso = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+/** D4: the earliest date the window may cover; a default `from` never reaches before it. */
+const FIRST_DAY = (() => {
+  const d = new Date(0);
+  d.setUTCFullYear(0, 0, 1);
+  return d.getTime();
+})();
 
 /**
- * D4: closed key set. `to` defaults to today in Vietnam and `from` to the 30 days ending on `to`;
+ * `YYYY-MM-DD` of a UTC midnight, built from its parts: `toISOString` expands years outside
+ * 0000-9999 to `±YYYYYY`, which is not an OpenAPI `format: date`, so those fail closed instead.
+ */
+export function isoDay(ms: number): string {
+  const d = new Date(ms);
+  const year = d.getUTCFullYear();
+  if (!Number.isInteger(year) || year < 0 || year > 9999)
+    throw new Error('dashboard date outside 0000-9999');
+  const pad = (n: number, width: number) => String(n).padStart(width, '0');
+  return `${pad(year, 4)}-${pad(d.getUTCMonth() + 1, 2)}-${pad(d.getUTCDate(), 2)}`;
+}
+
+/**
+ * D4: closed key set. `to` defaults to today in Vietnam and `from` to the 30 days ending on `to`
+ * (never before 0000-01-01);
  * `from` after `to`, a start in the future or a window over 92 days is a 400 naming the field.
  * Carrier aliases (VTP, JT_EXPRESS) normalize like every CarrierCode input; the membership check
  * also refuses inherited keys the shared alias map would otherwise return.
@@ -89,7 +108,8 @@ export function dashboardQuery(query: Record<string, unknown>, now: Date): Dashb
   if (fields.length) invalid(fields);
   const today = Math.floor((now.getTime() + OFFSET_MS) / DAY_MS) * DAY_MS;
   const last = days.to ?? today;
-  const first = days.from ?? last - (DEFAULT_DAYS - 1) * DAY_MS;
+  // D4: the 30-day default is clamped at 0000-01-01 so it never yields a year before 0000.
+  const first = days.from ?? Math.max(FIRST_DAY, last - (DEFAULT_DAYS - 1) * DAY_MS);
   if (first > last)
     invalid([{ field: 'from', code: 'AFTER_TO', message: 'Ngày bắt đầu sau ngày kết thúc' }]);
   if (first > today)
@@ -97,8 +117,8 @@ export function dashboardQuery(query: Record<string, unknown>, now: Date): Dashb
   if ((last - first) / DAY_MS + 1 > MAX_DAYS)
     invalid([{ field: 'to', code: 'RANGE_TOO_LONG', message: 'Tối đa 92 ngày mỗi lần xem' }]);
   return {
-    from: iso(first),
-    to: iso(last),
+    from: isoDay(first),
+    to: isoDay(last),
     start: new Date(first - OFFSET_MS),
     end: new Date(last + DAY_MS - OFFSET_MS),
     carrier_code: carrier as CarrierCodeEnum | undefined,

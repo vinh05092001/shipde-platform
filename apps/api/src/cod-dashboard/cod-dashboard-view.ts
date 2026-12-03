@@ -5,7 +5,7 @@ import type {
   CodLedgerState,
 } from '@shipde/contracts';
 import { ledgerState, vnd, type StatementCod } from '../cod-ledger/cod-ledger-view';
-import type { DashboardQuery } from './cod-dashboard-input';
+import { type DashboardQuery, isoDay } from './cod-dashboard-input';
 
 /** A DELIVERED shipment with COD inside the window and the caller's scope (D3). */
 export type DashboardShipment = { id: string; carrier_code: string; cod_amount: bigint };
@@ -46,7 +46,7 @@ function amounts(a: Acc): CodDashboardAmounts {
   };
 }
 
-const day = (d: Date) => d.toISOString().slice(0, 10);
+const day = (d: Date) => isoDay(d.getTime());
 
 /**
  * Pure aggregate of the Batch/COD dashboard (D3-D6). Each shipment's ledger state comes from the

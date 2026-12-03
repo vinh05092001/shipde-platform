@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { CanonicalApiException } from '../auth/auth.service';
 import { registerCodLedgerBodyDrain } from '../cod-ledger/cod-ledger-body-drain';
 import type { StatementCod } from '../cod-ledger/cod-ledger-view';
-import { dashboardQuery } from './cod-dashboard-input';
+import { dashboardQuery, isoDay } from './cod-dashboard-input';
 import { BATCH_LIMIT, codDashboard, type StatementMeta } from './cod-dashboard-view';
 import { CHUNK, CodDashboardService } from './cod-dashboard.service';
 
@@ -160,6 +160,18 @@ test('AC-DASH-04-03 every valid YYYY-MM-DD round-trips, including years 0000-009
   assert.equal(dashboardQuery({ from: '0000-01-01', to: '0000-01-01' }, NOW).to, '0000-01-01');
   assert.equal(dashboardQuery({ from: '0096-02-29', to: '0096-03-01' }, NOW).from, '0096-02-29');
   rejects({ from: '0099-02-29', to: '0099-03-01' }, 'from', 'INVALID_DATE');
+});
+
+test('AC-DASH-04-03 the default window never reaches before 0000-01-01', () => {
+  const w = dashboardQuery({ to: '0000-01-01' }, NOW);
+  assert.deepEqual([w.from, w.to], ['0000-01-01', '0000-01-01']);
+  assert.equal(w.end.getTime() - w.start.getTime(), 24 * 60 * 60 * 1000);
+  assert.equal(dashboardQuery({ to: '0000-01-15' }, NOW).from, '0000-01-01');
+  assert.equal(dashboardQuery({ to: '0000-01-30' }, NOW).from, '0000-01-01');
+  assert.equal(dashboardQuery({ to: '0000-01-31' }, NOW).from, '0000-01-02');
+  assert.equal(isoDay(Date.parse('9999-12-31T00:00:00Z')), '9999-12-31');
+  assert.throws(() => isoDay(Date.parse('-000001-12-31T00:00:00Z')));
+  assert.throws(() => isoDay(Date.parse('+010000-01-01T00:00:00Z')));
 });
 
 test('AC-DASH-04-04 shipments are read in id chunks inside the same snapshot', async () => {
