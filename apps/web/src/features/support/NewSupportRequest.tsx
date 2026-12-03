@@ -23,13 +23,17 @@ export function NewSupportRequest() {
     [token, userId, merchantId]
   );
   const discarded = useRef<string | null>(null);
+  const cancelRecheck = useRef<(() => void) | null>(null);
+
+  // The follow-up read after a lost save runs only while this page is mounted (D8).
+  useEffect(() => () => cancelRecheck.current?.(), []);
 
   useEffect(() => {
     if (!created || discarded.current === created.id) return;
     discarded.current = created.id;
     // The request exists now: this session's draft is discarded (AC-COM-08-10). `created` belongs
     // to the current token only (useSupportCreate drops it on any token change).
-    if (owner) discardSubmittedDraft(owner);
+    if (owner) cancelRecheck.current = discardSubmittedDraft(owner);
     window.history.replaceState(null, '', `/support/${encodeURIComponent(created.id)}`);
   }, [created, owner]);
 
