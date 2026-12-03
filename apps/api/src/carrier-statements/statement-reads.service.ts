@@ -7,6 +7,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { RbacService } from '../rbac/rbac.service';
 import {
   IMPORT_PERMISSION,
+  ISSUE_LINE_SELECT,
   ISSUE_LINES,
   toImport,
   type StatementActor,
@@ -80,7 +81,7 @@ export class StatementReadsService {
         where: { import_id: row.id, merchant_id: actor.merchantId, status: { not: 'VALID' } },
         orderBy: { row_number: 'asc' },
         take: ISSUE_LINES,
-        select: { row_number: true, issues: true },
+        select: ISSUE_LINE_SELECT,
       });
       return toImport(row, issueLines);
     });

@@ -17,9 +17,9 @@ import {
   STATEMENT_RULE_VERSIONS,
   StatementFileError,
   validateStatement,
-  type LineIssue,
   type StatementLine,
 } from './statement-lines';
+import { corrupt, importSummary, storedIssues } from './statement-read-views';
 
 /** D2: the RBAC matrix "Import settlement/bank" grant (Owner, Accountant, Finance). */
 export const IMPORT_PERMISSION = 'reconciliation:import_settlement_bank';
@@ -31,7 +31,7 @@ type Tx = Prisma.TransactionClient;
 
 const big = (n: number | null) => (n === null ? null : BigInt(n));
 
-function lineRow(merchantId: string, importId: string, l: StatementLine) {
+export function lineRow(merchantId: string, importId: string, l: StatementLine) {
   const fees = Object.fromEntries(FEE_COLUMNS.map((f) => [f, big(l.fees[f])]));
   return {
     import_id: importId,
@@ -52,27 +52,23 @@ function lineRow(merchantId: string, importId: string, l: StatementLine) {
   };
 }
 
-export function toImport(
-  row: ImportRow,
-  issueLines: Array<{ row_number: number; issues: Prisma.JsonValue }>
-): CarrierStatementImport {
-  const issues = issueLines.flatMap((l) =>
-    ((l.issues ?? []) as unknown as LineIssue[]).map((i) => ({
-      row_number: l.row_number,
-      field: i.field,
-      code: i.code,
-      severity: i.severity,
-    }))
-  );
-  // Every stored column except the tenant and the private storage path (closed response schema).
-  const { merchant_id: _tenant, storage_path: _path, ...stored } = row;
+/** A line that has issues, as the import response reads it (status decides what is valid). */
+export type IssueLine = { row_number: number; status: string; issues: Prisma.JsonValue };
+export const ISSUE_LINE_SELECT = { row_number: true, status: true, issues: true } as const;
+
+/** The import as the upload answered it; every stored value goes through the strict decoders. */
+export function toImport(row: ImportRow, issueLines: IssueLine[]): CarrierStatementImport {
+  const summary = importSummary(row);
+  const issues = issueLines.flatMap((l) => {
+    if (l.status === 'VALID') corrupt();
+    const rowNumber = l.row_number;
+    if (!Number.isSafeInteger(rowNumber) || rowNumber < 1) corrupt();
+    return storedIssues(l.status, l.issues).map((i) => ({ row_number: rowNumber, ...i }));
+  });
   return {
-    ...stored,
-    status: row.status as CarrierStatementImport['status'],
-    batches: row.batches as unknown as CarrierStatementImport['batches'],
+    ...summary,
     issues,
-    issues_truncated: row.error_line_count + row.warning_line_count > issueLines.length,
-    created_at: row.created_at.toISOString(),
+    issues_truncated: summary.error_line_count + summary.warning_line_count > issueLines.length,
   };
 }
 
@@ -218,7 +214,7 @@ export class CarrierStatementsService {
       where: { import_id: row.id, merchant_id: row.merchant_id, status: { not: 'VALID' } },
       orderBy: { row_number: 'asc' },
       take: ISSUE_LINES,
-      select: { row_number: true, issues: true },
+      select: ISSUE_LINE_SELECT,
     });
     return toImport(row, issueLines);
   }

@@ -60,7 +60,7 @@ All decisions were taken by the author (Claude) on 2026-12-03 under the Operator
 14. **D14 — A2 query strings are split by hand.** The three reads parse the raw request target themselves (split on `&` and the first `=`, `+` is a space, percent-decoding with `decodeURIComponent`), never `req.query`: Express's parser drops pairs after the 1000th and could hide a repeated key. Empty segments are skipped. An undecodable pair is `query INVALID_ENCODING`, an unknown key `query UNKNOWN_PARAMETER` (its name is client text and is not echoed), a repeated key `<key> DUPLICATE_PARAMETER`. `GET /imports/{import_id}` takes no parameter at all.
 15. **D15 — Filters and page size.** `GET /imports` requires `carrier_account_id` (UUID). Lines take optional `status` (`VALID`, `WARNING`, `ERROR`), `batch_ref` (the A1 batch reference shape, exact match) and `issue_code` (UPPER_SNAKE; the line carries at least one issue with that code, JSONB containment); filters combine with AND. `limit` is 1–100 without a leading zero, default 50. Imports are newest revision first, lines in row order.
 16. **D16 — Strict cursor.** `next_cursor` is base64url of a JSON array: listing kind, shop, account or import, every filter value, then the last revision or row number (exclusive keyset on the two unique keys). It must re-encode to exactly the same text, have exactly that length, the same binding (another account, import, shop or filter is rejected) and a last key that is an integer 1..2^31-1; otherwise `400 cursor INVALID_CURSOR`. It is checked only after the shop and grant are known.
-17. **D17 — Fail closed on stored data.** BIGINT amounts become JSON numbers only within 0..`Number.MAX_SAFE_INTEGER`; a line status outside VALID/WARNING/ERROR, an import status outside STAGED/BLOCKED, issues that are not an array of string `field`/`code` with a known severity, or a raw payload that is not an object of strings answer a non-retryable 500 `INTERNAL_ERROR` (one structured log line from the A1 filter), never an off-contract body.
+17. **D17 — Fail closed on stored data.** Every read path (list, one import, lines, and the upload answer) builds its body only from strict decoders in `statement-read-views.ts`, one per stored JSON, enum and money column, derived from the OpenAPI schemas and the A1 writer's output: BIGINT amounts become JSON numbers only within 0..`Number.MAX_SAFE_INTEGER`; INTEGER columns must be safe integers at their schema minimum; statuses must be in their closed list; SHA-256 columns must match the pattern; `batches` must be an array of objects with exactly the seven `CarrierStatementBatch` keys (non-empty `batch_ref`, `line_count` ≥ 1, safe non-negative integer totals, nullable declared totals, `control_status` MATCHED/MISMATCH/UNVERIFIABLE); `issues` must be NULL on a VALID line and otherwise a non-empty array of objects with exactly `field`, `code` (non-empty strings) and `severity` BLOCKING/WARNING, with the line status ERROR exactly when one issue is BLOCKING (as the writer derives it); a raw payload must be an object of strings. Each import field is copied by name, so a new column never leaks into the closed schema. Anything else answers a non-retryable 500 `INTERNAL_ERROR` (one structured log line from the A1 filter), never an off-contract body (round 1).
 18. **D18 — Read isolation.** Each read is one REPEATABLE READ transaction with ordinary reads (no `FOR UPDATE`, which would deadlock with role deletion): session validity (status, expiry, inactivity) and the user's shop are re-read with the shared `readActorPermissions`, then the grant (`reconciliation:import_settlement_bank`, as A1), then the query, then the carrier account scope and the rows, so a page never mixes two states. A session without its own shop gets 403 in the controller before the path or query is read.
 19. **D19 — Not found.** A malformed, unknown, foreign or out-of-account-scope import id is the same 404 `RESOURCE_NOT_FOUND`; an unknown, foreign or out-of-scope `carrier_account_id` on the list is the same `400 carrier_account_id NOT_FOUND` as on upload (A1 D2). Unlike upload, an account without a connected environment is still listed, so its history stays readable. A platform admin or a missing member is 403.
 20. **D20 — Path and body guard.** `statement-reads-guard.ts`, registered in `applyBodyParsers` before the global JSON parser, rewrites an undecodable `{import_id}` (`%FF`) on the one-import and lines reads to a fixed unknown id (canonical 404 after the session guards instead of Express's 400), and answers a GET or HEAD on the three reads that carries a body (any transfer coding, or a Content-Length that is not decimal zero) with the canonical 400 without reading it. Responses are `Cache-Control: private, no-store`, written with `res.end` (no ETag, no 304). `GET /imports/{import_id}` returns exactly the upload's response shape (the A1 `toImport`, now exported).
@@ -153,7 +153,7 @@ pnpm format:check
 pnpm lint
 pnpm typecheck
 pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/carrier-statements/carrier-statements.unit.spec.ts src/carrier-statements/carrier-statements.supertest.spec.ts
-pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/carrier-statements/statement-reads.unit.spec.ts src/carrier-statements/statement-reads.supertest.spec.ts
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/carrier-statements/statement-reads.unit.spec.ts src/carrier-statements/statement-read-views.unit.spec.ts src/carrier-statements/statement-reads.supertest.spec.ts
 pnpm ai:check
 git diff --check
 ```
@@ -169,7 +169,7 @@ git diff --check
 - `prisma/migrations/20261203090000_feat_imp_04_carrier_statement_imports/migration.sql:1` — tables, keys, CHECK constraints.
 - A2 `apps/api/src/carrier-statements/statement-read-query.ts:44` — hand-split query (D14), filters and limit (D15), strict cursor (D16).
 - A2 `apps/api/src/carrier-statements/statement-reads.service.ts:39` — REPEATABLE READ reads, grant, scope and keyset paging (D18, D19).
-- A2 `apps/api/src/carrier-statements/statement-read-views.ts:15` — fail-closed line and summary views (D17).
+- A2 `apps/api/src/carrier-statements/statement-read-views.ts:71` — strict decoders for every stored column; fail-closed line and summary views (D17).
 - A2 `apps/api/src/carrier-statements/statement-reads-guard.ts:45` — `%FF` id rewrite and GET body refusal (D20).
 
 ## Verify & RED
@@ -191,6 +191,8 @@ a.csv"` and a lone surrogate are rejected on the raw value. |
 | AC-IMP-04-10 (A2) | `apps/api/src/carrier-statements/statement-reads.unit.spec.ts` | RED with the repeated-key check removed: `a=1` + 1100 `&` + `a=2` was accepted. GREEN: pass. |
 | AC-IMP-04-10 (A2) | same | RED with the cursor binding check removed: a cursor for `status=ERROR` continued `status=WARNING` and another shop. GREEN: pass. |
 | AC-IMP-04-12 (A2) | same | RED with the BIGINT range check removed: `MAX_SAFE_INTEGER + 1` and `-1` became numbers. GREEN: pass. |
+| AC-IMP-04-12 (A2 round 1) | `apps/api/src/carrier-statements/statement-read-views.unit.spec.ts` | RED on `74269cba`: `batches = [null]` was returned by the list (and the detail passed batches and a severity `INFO` issue through unchecked). GREEN after the strict decoders: one malformed value per field (batch keys, types, ranges, enum; import status, counts, hash, date; issue shape, severity, status consistency; line status, row, weight, hash, payload, amounts, date) is a non-retryable 500 on the list, the one-import read and the lines read. |
+| AC-IMP-04-12 (A2 round 1) | same | GREEN (no false 500): twelve writer-produced files (clean, missing weight, duplicate waybill, each blocking issue, mismatch, inconsistent declared totals, a 16-digit declared total) round-tripped through JSONB read back through every decoder. |
 | AC-IMP-04-07…11 (A2) | `apps/api/src/carrier-statements/statement-reads.supertest.spec.ts` | Written and type-checked with a temporary tsconfig; runs in CI through `apps/api/test-manifest/1650-carrier-statement-reads.txt`, not locally (no database by rule). |
 
 ## Codex review record
@@ -200,7 +202,10 @@ a.csv"` and a lone surrogate are rejected on the raw value. |
   2. Declared batch totals used the 10-digit line regex, blocking valid batches ≥ 10 000 000 000 VND. Fixed: declared totals accept 1–16 digits and must be a safe integer; line amounts keep 10 digits; OpenAPI and D4 aligned.
   3. `file_name: ".csv"` was accepted against `minLength: 5`. Fixed: at least 5 characters after trimming. Same class: control characters and lone surrogates are now checked on the raw name before trimming (P2), and the duplicate-key scanner stops at the end of unterminated text (P2).
 - Round 2: pending.
-- Slice A2: pending, first review queued.
+- Slice A2 round 1 on `74269cba` (Codex): CHANGES_REQUIRED, two P1.
+  1. The one-import read passed stored issues to `toImport` unvalidated (a severity `INFO` issue gave 200). Fixed: `toImport` decodes every issue line with `storedIssues` (closed keys, severity, status consistency) and reads the line status for it.
+  2. Both import reads passed `batches` through with only an array check (`[null]` gave 200). Fixed: `storedBatches` decodes each item against `CarrierStatementBatch`. Same class: every stored column of the list, detail and lines reads now goes through one strict decoder (D17).
+- Slice A2 round 2: pending.
 
 ## PR receipt metrics
 
