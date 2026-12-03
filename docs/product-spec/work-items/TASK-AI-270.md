@@ -247,3 +247,5 @@ bun install --frozen-lockfile && bun run test
 
 RED: on the base `bun install` has no lockfile and `pnpm` is required by every script, hook and workflow.
 GREEN: install, scripts and tests run through Bun; CI has no Node setup step.
+
+- CI round on head 2b752678: `apps/api/src/api.test.ts` started `node --env-file-if-exists=…`; on the Bun CI runner `node` is not the runtime that starts the API, and PORT came back undefined. Fix: the test starts `process.execPath` with `--env-file=…`, the same form as the `start` script. Verified locally: `bun --env-file=<tmp>/.env -e 'console.log(process.env.PORT)'` prints 3099. Review of the CI fix: pending.
