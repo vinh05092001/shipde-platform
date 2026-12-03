@@ -4,14 +4,22 @@ import { test } from 'node:test';
 import { CanonicalApiException } from '../auth/auth.service';
 import { registerExceptionOutcomesBodyGuard } from './exception-outcomes-body-guard';
 import { outcomeMetrics, safeCount, type OutcomeGroup } from './exception-outcomes-metrics';
-import { parseRfc3339, parseWindowQuery, resolveWindow } from './exception-outcomes-window';
-import { ExceptionOutcomesService } from './exception-outcomes.service';
+import { SYSTEM_ROLES } from '../rbac/rbac.constants';
+import {
+  formatMicros,
+  parseRfc3339,
+  parseWindowQuery,
+  resolveWindow,
+} from './exception-outcomes-window';
+import { ExceptionOutcomesService, OUTCOME_PERMISSION } from './exception-outcomes.service';
 
 const SHOP = '0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a';
 const USER = '0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b';
 const WH_A = '0d0d0d0d-0d0d-4d0d-8d0d-0d0d0d0d0d0d';
 const WH_B = '0e0e0e0e-0e0e-4e0e-8e0e-0e0e0e0e0e0e';
 const NOW = new Date('2026-12-03T10:00:00Z');
+const NOW_US = BigInt(NOW.getTime()) * 1000n;
+const us = (iso: string) => BigInt(Date.parse(iso)) * 1000n;
 const PATH = '/api/v1/reports/exception-outcomes';
 
 function group(
@@ -79,6 +87,25 @@ test('AC-EXC-05-05 unknown statuses or counts outside the safe range fail closed
   assert.equal(await status(() => safeCount(-1n)), 500);
   assert.equal(await status(() => safeCount(BigInt(Number.MAX_SAFE_INTEGER) + 1n)), 500);
   assert.equal(safeCount(BigInt(Number.MAX_SAFE_INTEGER)), Number.MAX_SAFE_INTEGER);
+  // Each bucket is safe, but their sum is not: resolved and cases fail closed too.
+  const max = Number.MAX_SAFE_INTEGER;
+  assert.equal(
+    await status(() => outcomeMetrics([group('RESCUED', max, 0), group('RETURNED', 2, 0)])),
+    500
+  );
+  assert.equal(
+    await status(() => outcomeMetrics([group('RESCUED', max, 0), group('OPEN', 2, 0)])),
+    500
+  );
+});
+
+test('AC-EXC-05-01 the rate and time are exact integer quotients rounded down', () => {
+  const m = outcomeMetrics([
+    group('RESCUED', 1_999_799_999_999, 0),
+    group('RETURNED', 200_000_000, 1_999_999_999_998),
+  ]);
+  assert.equal(m.totals.rescue_rate_bps, 9998);
+  assert.equal(m.totals.avg_seconds_to_outcome, 0);
 });
 
 test('AC-EXC-05-03 the window is strict RFC 3339, closed and bounded', async () => {
@@ -87,24 +114,44 @@ test('AC-EXC-05-03 the window is strict RFC 3339, closed and bounded', async () 
   assert.equal(parseRfc3339('2026-12-01T10:00:00'), null);
   assert.equal(parseRfc3339('2026-12-01'), null);
   assert.equal(parseRfc3339('2026-12-01T10:00:00+24:00'), null);
-  assert.equal(
-    parseRfc3339('2026-12-01T17:00:00+07:00')?.toISOString(),
-    '2026-12-01T10:00:00.000Z'
-  );
+  assert.equal(parseRfc3339('2026-12-01T17:00:00+07:00'), us('2026-12-01T10:00:00Z'));
   const ok = parseWindowQuery(`${PATH}?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00.5Z`);
-  assert.equal(ok.to?.toISOString(), '2026-12-01T00:00:00.500Z');
+  assert.equal(formatMicros(ok.to as bigint), '2026-12-01T00:00:00.500Z');
   for (const q of ['x=1', 'from=2026-11-01T00:00:00Z&from=2026-11-02T00:00:00Z', 'to=', 'to=soon'])
     assert.equal(await status(() => parseWindowQuery(`${PATH}?${q}`)), 400, q);
-  const def = resolveWindow({}, NOW);
-  assert.equal(def.from.toISOString(), '2026-11-03T10:00:00.000Z');
-  assert.equal(def.to.toISOString(), NOW.toISOString());
-  assert.equal(await status(() => resolveWindow({ from: NOW, to: NOW }, NOW)), 400);
-  const long = { from: new Date('2026-08-01T00:00:00Z'), to: new Date('2026-11-02T00:00:01Z') };
-  assert.equal(await status(() => resolveWindow(long, NOW)), 400);
+  const def = resolveWindow({}, NOW_US);
+  assert.equal(formatMicros(def.from), '2026-11-03T10:00:00.000Z');
+  assert.equal(def.to, NOW_US);
+  assert.equal(await status(() => resolveWindow({ from: NOW_US, to: NOW_US }, NOW_US)), 400);
+  const long = { from: us('2026-08-02T00:00:00Z'), to: us('2026-11-02T00:00:00Z') + 1n };
+  assert.equal(await status(() => resolveWindow(long, NOW_US)), 400);
+  assert.equal(resolveWindow({ ...long, to: long.to - 1n }, NOW_US).to, long.to - 1n);
+});
+
+test('AC-EXC-05-03 any RFC 3339 precision and year is exact; sub-microsecond bounds round up', () => {
+  const midnight = us('2026-12-01T00:00:00Z');
+  // Ten fractional digits are valid RFC 3339; a case at midnight is not before 00:00:00.0005.
+  assert.equal(parseRfc3339('2026-12-01T00:00:00.0000000000Z'), midnight);
+  assert.equal(parseRfc3339('2026-12-01T00:00:00.0005Z'), midnight + 500n);
+  assert.equal(parseRfc3339('2026-12-01T00:00:00.0000001Z'), midnight + 1n);
+  assert.equal(parseRfc3339('2026-12-01T00:00:00.000001999Z'), midnight + 2n);
+  assert.equal(formatMicros(midnight + 500n), '2026-12-01T00:00:00.000500Z');
+  // Years 0000-0099 are not shifted to 1900-1999; Feb 29 follows the Gregorian leap rule.
+  const y99 = parseRfc3339('0099-12-01T00:00:00Z') as bigint;
+  assert.equal(formatMicros(y99), '0099-12-01T00:00:00.000Z');
+  assert.equal(
+    formatMicros(parseRfc3339('0000-02-29T00:00:00Z') as bigint),
+    '0000-02-29T00:00:00.000Z'
+  );
+  assert.equal(parseRfc3339('1900-02-29T00:00:00Z'), null);
+  assert.equal(resolveWindow({ to: y99 }, NOW_US).to, y99);
 });
 
 /** One shop: a WAREHOUSE user granted WH_A (or the Owner); the grouped read returns `groups`. */
-function fixture(groups: OutcomeGroup[], opts: { owner?: boolean; perms?: string[] } = {}) {
+function fixture(
+  groups: OutcomeGroup[],
+  opts: { owner?: boolean; perms?: string[]; scopes?: string[] } = {}
+) {
   const sql: string[] = [];
   const params: unknown[][] = [];
   const userRow = {
@@ -113,7 +160,7 @@ function fixture(groups: OutcomeGroup[], opts: { owner?: boolean; perms?: string
     merchant_id: SHOP,
     status: 'active',
     store_scopes: [],
-    warehouse_scopes: [WH_A],
+    warehouse_scopes: opts.scopes ?? [WH_A],
   };
   const rows = [
     { id: WH_A, code: 'HN-01' },
@@ -139,7 +186,7 @@ function fixture(groups: OutcomeGroup[], opts: { owner?: boolean; perms?: string
       const text = strings.join('?');
       sql.push(text);
       params.push(values);
-      return text.includes('exception_cases') ? groups : [{ now: NOW }];
+      return text.includes('exception_cases') ? groups : [{ now: NOW_US }];
     },
   };
   const db = { extended: { $transaction: async (run: (t: unknown) => unknown) => run(tx) } };
@@ -163,12 +210,31 @@ test('AC-EXC-05-04 a warehouse grant counts only its own cases, by id or by row 
   assert.equal(data.totals.rescued, 7);
   const owner = fixture(groups, { owner: true });
   assert.equal((await owner.service.read(owner.actor, PATH)).data.totals.rescued, 38);
+  // D6: the order read rule unchanged: a '*' grant also covers an unmatched stored reference.
+  const all = fixture(groups, { scopes: ['*'] });
+  assert.equal((await all.service.read(all.actor, PATH)).data.totals.rescued, 25);
+});
+
+test('AC-EXC-05-04 the Finance template views exception outcomes (RBAC matrix V)', () => {
+  const finance = SYSTEM_ROLES.find((r) => r.code === 'FINANCE');
+  assert.ok(finance?.permissions.includes(OUTCOME_PERMISSION));
 });
 
 test('AC-EXC-05-02 the grouped read is pinned to the session shop and the default window', async () => {
   const f = fixture([]);
   const { data, evaluated_at } = await f.service.read(f.actor, PATH);
   assert.equal(evaluated_at, NOW.toISOString());
+  const sub = fixture([]);
+  const bounded = `${PATH}?from=2026-12-01T00:00:00.0005Z&to=2026-12-02T00:00:00Z`;
+  await sub.service.read(sub.actor, bounded);
+  const read = sub.params[sub.sql.findIndex((t) => t.includes('exception_cases'))];
+  // [merchant, from seconds, from micros, to seconds, to micros]: no millisecond truncation.
+  assert.deepEqual(read.slice(1, 5), [
+    Date.parse('2026-12-01T00:00:00Z') / 1000,
+    500,
+    Date.parse('2026-12-02T00:00:00Z') / 1000,
+    0,
+  ]);
   assert.deepEqual(data.window, { from: '2026-11-03T10:00:00.000Z', to: NOW.toISOString() });
   assert.equal(data.totals.cases, 0);
   const at = f.sql.findIndex((s) => s.includes('exception_cases'));

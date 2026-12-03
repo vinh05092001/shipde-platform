@@ -1,17 +1,21 @@
 import { CanonicalApiException } from '../auth/auth.service';
 
-const DAY_MS = 24 * 60 * 60 * 1000;
+/** Instants are whole microseconds since the Unix epoch: the precision of PostgreSQL timestamptz. */
+export type Micros = bigint;
+
+const SECOND_US = 1_000_000n;
+const DAY_US = 86_400n * SECOND_US;
 /** D5: the default window is the last 30 days; no window may exceed 92 days. */
 export const DEFAULT_WINDOW_DAYS = 30;
 export const MAX_WINDOW_DAYS = 92;
 const KEYS = new Set(['from', 'to']);
 
-/** RFC 3339 date-time with an explicit offset; fractional seconds up to nanoseconds. */
+/** RFC 3339 date-time with an explicit offset; any number of fractional digits. */
 const RFC3339 =
-  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d{1,9})?(Z|[+-](\d{2}):(\d{2}))$/;
+  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(Z|([+-])(\d{2}):(\d{2}))$/;
 
 type Field = { field: string; code: string; message: string };
-export type WindowQuery = { from?: Date; to?: Date };
+export type WindowQuery = { from?: Micros; to?: Micros };
 
 function invalid(fields: Field[]): never {
   throw new CanonicalApiException(
@@ -24,20 +28,61 @@ function invalid(fields: Field[]): never {
   );
 }
 
-/** A real calendar date and clock time (no Feb 30, no second 60), else null. */
-export function parseRfc3339(text: string): Date | null {
+const isLeap = (y: number) => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+const MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+/** Days from 1970-01-01 in the proleptic Gregorian calendar, for any year 0000…9999. */
+function daysFromCivil(year: number, month: number, day: number): number {
+  const y = month <= 2 ? year - 1 : year;
+  const era = Math.floor(y / 400);
+  const yoe = y - era * 400;
+  const doy = Math.floor((153 * (month + (month > 2 ? -3 : 9)) + 2) / 5) + day - 1;
+  const doe = yoe * 365 + Math.floor(yoe / 4) - Math.floor(yoe / 100) + doy;
+  return era * 146097 + doe - 719468;
+}
+
+/** Instants a UTC RFC 3339 answer can state: years 0000…9999. */
+const FIRST_US = BigInt(daysFromCivil(0, 1, 1)) * DAY_US;
+const END_US = BigInt(daysFromCivil(10000, 1, 1)) * DAY_US;
+
+/**
+ * A real calendar date and clock time (no Feb 30, no second 60) as epoch microseconds, else null.
+ * Digits past the sixth are rounded UP: for the `>= from` and `< to` predicates on a microsecond
+ * column that is exactly the requested real-number bound, so no case outside the window counts.
+ */
+export function parseRfc3339(text: string): Micros | null {
   const m = RFC3339.exec(text);
   if (!m) return null;
   const [year, month, day, hour, minute, second] = m.slice(1, 7).map(Number);
-  const probe = new Date(Date.UTC(year, month - 1, day));
-  const realDate =
-    probe.getUTCFullYear() === year &&
-    probe.getUTCMonth() === month - 1 &&
-    probe.getUTCDate() === day;
-  const offsetOk = m[8] === 'Z' || (Number(m[9]) < 24 && Number(m[10]) < 60);
-  if (!realDate || hour > 23 || minute > 59 || second > 59 || !offsetOk) return null;
-  const at = new Date(text);
-  return Number.isNaN(at.getTime()) ? null : at;
+  const fraction = m[7] ?? '';
+  const monthDays = month === 2 && isLeap(year) ? 29 : MONTH_DAYS[month - 1];
+  const offsetH = m[8] === 'Z' ? 0 : Number(m[10]);
+  const offsetM = m[8] === 'Z' ? 0 : Number(m[11]);
+  if (month < 1 || month > 12 || day < 1 || day > monthDays) return null;
+  if (hour > 23 || minute > 59 || second > 59 || offsetH > 23 || offsetM > 59) return null;
+  const sign = m[9] === '-' ? -1 : 1;
+  const seconds =
+    daysFromCivil(year, month, day) * 86_400 +
+    hour * 3600 +
+    minute * 60 +
+    second -
+    sign * (offsetH * 3600 + offsetM * 60);
+  const micros = BigInt(fraction.slice(0, 6).padEnd(6, '0'));
+  const roundUp = /[1-9]/.test(fraction.slice(6)) ? 1n : 0n;
+  return BigInt(seconds) * SECOND_US + micros + roundUp;
+}
+
+/** RFC 3339 in UTC: milliseconds, plus three more digits only when the instant has them. */
+export function formatMicros(at: Micros): string {
+  const subMs = ((at % 1000n) + 1000n) % 1000n;
+  const iso = new Date(Number((at - subMs) / 1000n)).toISOString();
+  return subMs === 0n ? iso : `${iso.slice(0, -1)}${subMs.toString().padStart(3, '0')}Z`;
+}
+
+/** Whole seconds and the microsecond remainder (0…999999), for exact SQL arithmetic. */
+export function splitMicros(at: Micros): { seconds: number; micros: number } {
+  const micros = ((at % SECOND_US) + SECOND_US) % SECOND_US;
+  return { seconds: Number((at - micros) / SECOND_US), micros: Number(micros) };
 }
 
 /**
@@ -61,7 +106,7 @@ export function parseWindowQuery(url: string): WindowQuery {
     }
     seen.add(key);
     const parsed = parseRfc3339(value);
-    if (!parsed)
+    if (parsed === null)
       fields.push({ field: key, code: 'INVALID_DATE_TIME', message: 'Cần thời điểm RFC 3339' });
     else out[key as 'from' | 'to'] = parsed;
   }
@@ -69,13 +114,15 @@ export function parseWindowQuery(url: string): WindowQuery {
   return out;
 }
 
-/** Fills the defaults from the database clock and checks order and width (D5). */
-export function resolveWindow(query: WindowQuery, now: Date) {
+/** Fills the defaults from the database clock and checks order and width exactly (D5). */
+export function resolveWindow(query: WindowQuery, now: Micros) {
   const to = query.to ?? now;
-  const from = query.from ?? new Date(to.getTime() - DEFAULT_WINDOW_DAYS * DAY_MS);
-  if (from.getTime() >= to.getTime())
+  const from = query.from ?? to - BigInt(DEFAULT_WINDOW_DAYS) * DAY_US;
+  if (from < FIRST_US || to >= END_US)
+    invalid([{ field: 'from', code: 'OUT_OF_RANGE', message: 'Ngoài khoảng năm 0000–9999 (UTC)' }]);
+  if (from >= to)
     invalid([{ field: 'from', code: 'NOT_BEFORE_TO', message: 'Thời điểm bắt đầu phải trước to' }]);
-  if (to.getTime() - from.getTime() > MAX_WINDOW_DAYS * DAY_MS)
+  if (to - from > BigInt(MAX_WINDOW_DAYS) * DAY_US)
     invalid([{ field: 'from', code: 'WINDOW_TOO_LONG', message: 'Tối đa 92 ngày' }]);
   return { from, to };
 }

@@ -13,7 +13,13 @@ import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
 import { readTrackingActor } from '../tracking/tracking-actor';
 import { outcomeMetrics, type OutcomeGroup } from './exception-outcomes-metrics';
-import { parseWindowQuery, resolveWindow } from './exception-outcomes-window';
+import {
+  formatMicros,
+  parseWindowQuery,
+  resolveWindow,
+  splitMicros,
+  type Micros,
+} from './exception-outcomes-window';
 import { CanonicalApiException } from '../auth/auth.service';
 
 /** RBAC matrix "Track/view exceptions" (Finance holds it as view); no new permission. */
@@ -45,8 +51,12 @@ export class ExceptionOutcomesService {
       OUTCOME_PERMISSION
     );
     const query = parseWindowQuery(url);
-    const [{ now }] = await tx.$queryRaw<{ now: Date }[]>`SELECT now() AS now`;
+    // The snapshot clock at full microsecond precision (a JS Date would drop the last 3 digits).
+    const [{ now }] = await tx.$queryRaw<{ now: Micros }[]>`
+      SELECT (extract(epoch FROM now()) * 1000000)::bigint AS now`;
     const { from, to } = resolveWindow(query, now);
+    const lo = splitMicros(from);
+    const hi = splitMicros(to);
     const merchant_id = actor.merchantId;
     // D1: cohort by creation time; time to outcome is updated_at minus created_at, never negative.
     const groups = await tx.$queryRaw<OutcomeGroup[]>`
@@ -57,7 +67,8 @@ export class ExceptionOutcomesService {
                AS seconds
         FROM exception_cases
        WHERE merchant_id = ${merchant_id}::uuid
-         AND created_at >= ${from} AND created_at < ${to}
+         AND created_at >= to_timestamp(${lo.seconds}::bigint) + ${lo.micros}::int * interval '1 microsecond'
+         AND created_at < to_timestamp(${hi.seconds}::bigint) + ${hi.micros}::int * interval '1 microsecond'
        GROUP BY branch_id, warehouse_id, exception_type, status
        LIMIT ${MAX_GROUPS + 1}`;
     if (groups.length > MAX_GROUPS)
@@ -72,10 +83,10 @@ export class ExceptionOutcomesService {
     const scopes = await orderScopes(tx, actor, permissions);
     const visible = await this.inScope(tx, merchant_id, scopes, groups);
     const data: ExceptionOutcomeMetrics = {
-      window: { from: from.toISOString(), to: to.toISOString() },
+      window: { from: formatMicros(from), to: formatMicros(to) },
       ...outcomeMetrics(visible),
     };
-    return { data, evaluated_at: now.toISOString() };
+    return { data, evaluated_at: formatMicros(now) };
   }
 
   /**

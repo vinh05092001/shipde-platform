@@ -20,12 +20,19 @@ let db: PrismaService;
 let owner: string;
 let scoped: string;
 let accountant: string;
+let finance: string;
 let otherOwner: string;
 
-async function session(merchant: string, role: RoleEnum, warehouse_scopes: string[] = ['*']) {
+async function session(
+  merchant: string,
+  role: RoleEnum,
+  warehouse_scopes: string[] = ['*'],
+  custom_role_id: string | null = null
+) {
   const user = await db.user.create({
     data: {
       merchant_id: merchant,
+      custom_role_id,
       full_name: 'Outcome fixture',
       password_hash: 'fixture',
       role,
@@ -48,20 +55,10 @@ async function session(merchant: string, role: RoleEnum, warehouse_scopes: strin
 }
 
 async function warehouse(merchant: string, code: string) {
-  const row = await db.warehouse.create({
-    data: {
-      merchant_id: merchant,
-      code,
-      name: code,
-      contact_name: 'Fixture',
-      contact_phone: '0',
-      address_line: 'Fixture',
-      district: 'Fixture',
-      city: 'Fixture',
-      address_json: {},
-    },
-  });
-  return row.id;
+  const f = 'Fixture';
+  const data = { merchant_id: merchant, code, name: code, contact_name: f, contact_phone: '0' };
+  const address = { address_line: f, district: f, city: f, address_json: {} };
+  return (await db.warehouse.create({ data: { ...data, ...address } })).id;
 }
 
 /** One shipment and one exception case created `ageH` hours ago that reached its status 1h later. */
@@ -74,7 +71,12 @@ async function exceptionCase(
   outcomeH = 1
 ) {
   const account = await db.carrierAccount.create({
-    data: { merchant_id: merchant, carrier_code: 'GHN', label: 'f', encrypted_credentials: 'x' },
+    data: {
+      merchant_id: merchant,
+      carrier_code: 'GHN',
+      label: `f-${randomUUID()}`,
+      encrypted_credentials: 'x',
+    },
   });
   const order = await db.order.create({
     data: {
@@ -177,6 +179,17 @@ before(async () => {
   scoped = (await session(shop, 'WAREHOUSE', [granted])).token;
   // ACCOUNTANT does not hold shipment:track_exceptions.
   accountant = (await session(shop, 'ACCOUNTANT')).token;
+  // A shop Finance role provisioned from the seeded FINANCE template (RBAC matrix: views
+  // exceptions); this reader is granted the first warehouse only.
+  const template = await db.role.findFirstOrThrow({
+    where: { code: 'FINANCE', is_system: true },
+    select: { permissions: { select: { permission_id: true } } },
+  });
+  const name = `finance ${shop.slice(0, 8)}`;
+  const permissions = { create: template.permissions };
+  const role = { merchant_id: shop, name, name_lower: name, is_system: false, permissions };
+  const financeRole = await db.role.create({ data: role });
+  finance = (await session(shop, 'ACCOUNTANT', [granted], financeRole.id)).token;
   otherOwner = (await session(other, 'OWNER')).token;
   await exceptionCase(shop, grantedCode, 'DELIVERY_FAIL', 'RESCUED', 3);
   await exceptionCase(shop, granted, 'PICKUP_DELAY', 'RETURNED', 4, 2);
@@ -261,6 +274,8 @@ test('AC-EXC-05-04 scope and tenant: grants narrow the counts; other shops never
     avg_seconds_to_outcome: 5400,
     prevented_returns: 1,
   });
+  // The Finance template reads with the same scope rule as any scoped reader.
+  assert.equal(totals(await read(finance)).cases, 3);
   const foreign = totals(await read(otherOwner));
   assert.equal(foreign.cases, 1);
   assert.equal(foreign.prevented_returns, 1);

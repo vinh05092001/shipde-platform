@@ -64,18 +64,21 @@ function addSafe(a: number, b: number): number {
   return Number.isSafeInteger(sum) ? sum : failClosed();
 }
 
+/** Exact integer quotient, rounded down (D3): no floating-point division of large counts. */
+const floorDiv = (a: bigint, b: number) => Number(a / BigInt(b));
+
 function counts(t: Tally): ExceptionOutcomeCounts {
-  const resolved = t.rescued + t.returned + t.unresolved;
+  const resolved = addSafe(addSafe(t.rescued, t.returned), t.unresolved);
   return {
-    cases: t.open + resolved,
+    cases: addSafe(t.open, resolved),
     open: t.open,
     rescued: t.rescued,
     returned: t.returned,
     unresolved: t.unresolved,
     resolved,
     // D3: whole basis points, rounded down; null when nothing is resolved yet.
-    rescue_rate_bps: resolved === 0 ? null : Math.floor((t.rescued * 10000) / resolved),
-    avg_seconds_to_outcome: resolved === 0 ? null : Math.floor(t.secs / resolved),
+    rescue_rate_bps: resolved === 0 ? null : floorDiv(BigInt(t.rescued) * 10000n, resolved),
+    avg_seconds_to_outcome: resolved === 0 ? null : floorDiv(BigInt(t.secs), resolved),
   };
 }
 

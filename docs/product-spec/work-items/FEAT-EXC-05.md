@@ -13,7 +13,7 @@
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. Counts leaking another shop's or another warehouse's cases expose their volumes; a wrong rate misleads staffing decisions. Read-only: no write, no carrier call, no money. |
-| Allowed paths | `apps/api/src/exception-outcomes/**`, one import line in `apps/api/src/app.module.ts`, the body guard registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/950-exception-outcomes.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/exception-outcomes/**`, one import line in `apps/api/src/app.module.ts`, the `FINANCE` template's permission list in `apps/api/src/rbac/rbac.constants.ts` (D8), the body guard registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/950-exception-outcomes.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
 | Branch | `feat/feat-exc-05-a1-outcome-metrics` |
 | Implementation checkout | `.worktrees/exc05` from main `ac11a2e6`. |
@@ -41,13 +41,14 @@ Operations and CS leads, and finance as readers, see for a period how many deliv
 
 All decisions were taken by the author (Claude) on 2026-12-03 under the Operator's standing authorization; the reviewer may challenge any of them.
 
-1. **D1 — Cohort and time.** Cases are counted by creation time in `[from, to)`. Time to outcome is `updated_at − created_at` in whole seconds (never negative), averaged over resolved cases. The foundation table has no `resolved_at`; a later edit of a resolved case would move `updated_at`, which is recorded as a limitation. Time to acknowledge needs FEAT-EXC-03's acknowledgement and is left to a later slice.
+1. **D1 — Cohort and time.** Cases are counted by creation time in `[from, to)`. Bounds are compared at the column's microsecond precision (D5). Time to outcome is `updated_at − created_at` in whole seconds (never negative), averaged over resolved cases. The foundation table has no `resolved_at`; a later edit of a resolved case would move `updated_at`, which is recorded as a limitation. Time to acknowledge needs FEAT-EXC-03's acknowledgement and is left to a later slice.
 2. **D2 — Outcome buckets.** open = OPEN, ASSIGNED, CONTACTING, WAITING_CUSTOMER, REATTEMPT_REQUESTED, WAITING_REATTEMPT; rescued = RESCUED; returned = RETURNING, RETURNED; unresolved = UNRESOLVED. resolved = rescued + returned + unresolved. An unknown status or type fails closed (500), never dropped.
-3. **D3 — Rate.** `rescue_rate_bps` = rescued × 10000 ÷ resolved, rounded down, integer basis points; null with no resolved case. Totals and each of the four exception types (fixed order, zero rows kept).
+3. **D3 — Rate.** `rescue_rate_bps` = rescued × 10000 ÷ resolved, rounded down, integer basis points, computed as an exact integer (BigInt) quotient, as is the average time; null with no resolved case. Totals and each of the four exception types (fixed order, zero rows kept).
 4. **D4 — Prevented return.** A rescued `DELIVERY_FAIL` case: only a failed delivery starts the carrier's return. Count only; the avoided return fee (BR-50 in the prototype ledger) needs rate data and is a later slice.
-5. **D5 — Window.** `from`/`to` are optional strict RFC 3339 date-times with an offset (real calendar date, second < 60). Defaults: `to` = database clock of the snapshot (`meta.evaluated_at`), `from` = `to` − 30 days. At most 92 days; `from` must be before `to`. Unknown or repeated parameters are refused, not ignored; values are never echoed.
-6. **D6 — Permission, session and scope.** `shipment:track_exceptions` (no new permission). The FEAT-TRK-04 reader re-reads session (ACTIVE, not revoked, expiry and `INACTIVITY_DAYS`), user, role and permissions with ordinary reads in one RepeatableRead snapshot (no `FOR UPDATE`); this happens before the query string is parsed, so 403 precedes 400. One grouped `$queryRaw` (tagged, `merchant_id` bound) returns counts per branch, warehouse, type and status, at most 5000 groups (more is a 400 asking for a narrower window). Each distinct stored branch or warehouse reference is resolved once with `orderOrigin` and every group is decided by the merged `orderInScope`, unchanged: tenant-wide readers see all; others need every named dimension granted; a case naming neither counts for tenant-wide readers only.
-7. **D7 — Errors and caching.** The merged `/orders` catch-all filter (`OrderErrorFilter`). Responses are written with `res.end` and `Cache-Control: private, no-store` (no ETag, no 304). A GET with a body gets 400 from a route-scoped guard registered before the global JSON parser. BigInt counts outside 0…MAX_SAFE_INTEGER fail closed with a logged non-retryable 500.
+5. **D5 — Window.** `from`/`to` are optional strict RFC 3339 date-times with an offset (real Gregorian calendar date for any year 0000–9999, second < 60, any number of fractional digits). Instants are kept as whole epoch microseconds, the precision of `timestamptz`; digits past the sixth round the bound up, which for `>= from` and `< to` on a microsecond column is exactly the requested real-number bound. A window whose UTC instants fall outside years 0000–9999 (unstatable in the UTC answer) is 400 `OUT_OF_RANGE`. Defaults: `to` = database clock of the snapshot at microsecond precision (`meta.evaluated_at`), `from` = `to` − 30 days. At most 92 days; `from` must be before `to`. Unknown or repeated parameters are refused, not ignored; values are never echoed.
+6. **D6 — Permission, session and scope.** `shipment:track_exceptions` (no new permission). The FEAT-TRK-04 reader re-reads session (ACTIVE, not revoked, expiry and `INACTIVITY_DAYS`), user, role and permissions with ordinary reads in one RepeatableRead snapshot (no `FOR UPDATE`); this happens before the query string is parsed, so 403 precedes 400. One grouped `$queryRaw` (tagged, `merchant_id` bound) returns counts per branch, warehouse, type and status, at most 5000 groups (more is a 400 asking for a narrower window). Each distinct stored branch or warehouse reference is resolved once with `orderOrigin` and every group is decided by the merged `orderInScope`, unchanged: tenant-wide readers see all; others need every named dimension granted; a case naming neither counts for tenant-wide readers only. As in order search, a stored reference that matches no shop row is never in a specific grant, but a `'*'` grant for that dimension covers it (round 1 finding 3: the rule is kept identical to `orderInScope` rather than forked).
+7. **D7 — Errors and caching.** The merged `/orders` catch-all filter (`OrderErrorFilter`). Responses are written with `res.end` and `Cache-Control: private, no-store` (no ETag, no 304). A GET with a body gets 400 from a route-scoped guard registered before the global JSON parser. BigInt counts outside 0…MAX_SAFE_INTEGER, and any sum of counts (`resolved`, `cases`, seconds, prevented returns) leaving the safe range, fail closed with a logged non-retryable 500.
+8. **D8 — Finance reads.** The RBAC matrix gives Finance V on Track/view exceptions, but the seeded `FINANCE` template lacked `shipment:track_exceptions`, so a Finance reader got 403. The template now holds it; on main and in the open FEAT-EXC branches the permission guards reads only (tracking timeline, exception list, these metrics), while exception actions use `shipment:cancel_redeliver`. The startup seed reconciles the system role.
 
 ## Author boundary and scope
 
@@ -58,7 +59,7 @@ Out of scope: time to acknowledge, avoided return fee, per-owner or per-carrier 
 ## Business rules and edge cases
 
 - The tenant comes only from the session; another shop's cases never count.
-- A stored warehouse or branch reference that matches no shop row is out of scope for non-tenant-wide readers.
+- A stored warehouse or branch reference that matches no shop row is out of scope for non-tenant-wide readers unless their grant for that dimension is `'*'` (the order read rule, D6).
 - An empty window or scope gives zero counts with null rate and time.
 
 ## API, event and data impact
@@ -68,9 +69,9 @@ New operation `getExceptionOutcomes` with schemas `ExceptionOutcomeCounts`, `Exc
 ## WHERE (key files)
 
 - `apps/api/src/exception-outcomes/exception-outcomes.controller.ts:28` — route, guards, permission and no-ETag response.
-- `apps/api/src/exception-outcomes/exception-outcomes.service.ts:39` — snapshot, grouped read and scope filter.
-- `apps/api/src/exception-outcomes/exception-outcomes-metrics.ts:88` — buckets, rate, time and prevented returns.
-- `apps/api/src/exception-outcomes/exception-outcomes-window.ts:47` — closed query parsing and window rules.
+- `apps/api/src/exception-outcomes/exception-outcomes.service.ts:45` — snapshot, grouped read and scope filter.
+- `apps/api/src/exception-outcomes/exception-outcomes-metrics.ts:91` — buckets, rate, time and prevented returns.
+- `apps/api/src/exception-outcomes/exception-outcomes-window.ts:53` — microsecond RFC 3339 parsing, closed query and window rules.
 - `apps/api/src/exception-outcomes/exception-outcomes-body-guard.ts:21` — GET-with-body guard.
 
 ## Acceptance matrix
@@ -80,7 +81,7 @@ New operation `getExceptionOutcomes` with schemas `ExceptionOutcomeCounts`, `Exc
 | AC-EXC-05-01 | A1. The owner reads metrics over rescued, returned, unresolved and open cases. | 200; totals and four per-type rows with counts, rescue_rate_bps, avg_seconds_to_outcome and prevented_returns; no-store, no ETag, meta with correlation and evaluated_at. | unit + integration, HTTP + PostgreSQL |
 | AC-EXC-05-02 | A1. No window given; an explicit wider window. | Default window is the 30 days ending at evaluated_at; a 41-day window also counts the older case. | unit + integration |
 | AC-EXC-05-03 | A1. Feb 30, a word, an unknown key, a repeated key, a 151-day and a reversed window. | 400 VALIDATION_ERROR each, values not echoed. | unit + integration |
-| AC-EXC-05-04 | A1. A warehouse-scoped user, another shop's owner. | The scoped user counts only cases of the granted warehouse (stored by id or code); cases of another warehouse, an unknown reference or no origin are left out; another shop's owner sees only their own. | unit + integration |
+| AC-EXC-05-04 | A1. A warehouse-scoped user, a Finance reader, another shop's owner. | The scoped user (and a Finance-template reader with the same grant) counts only cases of the granted warehouse (stored by id or code); cases of another warehouse, an unknown reference or no origin are left out; another shop's owner sees only their own. | unit + integration |
 | AC-EXC-05-05 | A1. No session, a role without the permission (with a bad parameter), a body, a revoked session, out-of-range data. | 401 UNAUTHENTICATED, 403 FORBIDDEN, 400 VALIDATION_ERROR, 401 SESSION_INVALID with next_action LOGIN, 500 fail-closed; errors with meta.correlation_id and no-store. | unit + integration |
 
 ## UI states
@@ -115,8 +116,12 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/e
 |---|---|---|
 | AC-EXC-05-04 | `apps/api/src/exception-outcomes/exception-outcomes.unit.spec.ts` | RED with the scope filter bypassed (`tenantWide \|\| true`): the warehouse user counted 38 rescued instead of 7. GREEN: pass. |
 | AC-EXC-05-05 | `apps/api/src/exception-outcomes/exception-outcomes.unit.spec.ts` | RED with the query parsed before the actor read: a role without the permission got 400 instead of 403. GREEN: pass. |
-| AC-EXC-05-01…05 | `apps/api/src/exception-outcomes/exception-outcomes.unit.spec.ts` | GREEN: 7 of 7 pass. |
-| AC-EXC-05-01…05 | `apps/api/src/exception-outcomes/exception-outcomes.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/950-exception-outcomes.txt` for the isolated gate. |
+| AC-EXC-05-03 | `apps/api/src/exception-outcomes/exception-outcomes.unit.spec.ts` | Round 1 fixes. RED without the round-up of digits past the sixth (`.0000001Z` read as midnight); RED with fractions capped at 9 digits (10-digit midnight refused); RED with years below 100 shifted by 1900. GREEN: pass. |
+| AC-EXC-05-05 | `apps/api/src/exception-outcomes/exception-outcomes.unit.spec.ts` | Round 1 fix. RED with an unchecked `cases` sum: MAX_SAFE_INTEGER rescued plus 2 open returned 200. GREEN: 500. |
+| AC-EXC-05-01 | `apps/api/src/exception-outcomes/exception-outcomes.unit.spec.ts` | Round 1 fix. RED with floating-point division: 1,999,799,999,999 rescued of 1,999,999,999,999 resolved gave 9999 bps. GREEN: 9998. |
+| AC-EXC-05-04 | `apps/api/src/exception-outcomes/exception-outcomes.unit.spec.ts` | Round 1 fix. RED without `shipment:track_exceptions` in the `FINANCE` template. GREEN: pass. |
+| AC-EXC-05-01…05 | `apps/api/src/exception-outcomes/exception-outcomes.unit.spec.ts` | GREEN: 10 of 10 pass. |
+| AC-EXC-05-01…05 | `apps/api/src/exception-outcomes/exception-outcomes.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Round 1 fix: each fixture carrier account gets a unique label (the second fixture violated `(merchant_id, label)` uniqueness in `before`); a Finance-template reader was added. Listed in `apps/api/test-manifest/950-exception-outcomes.txt` for the isolated gate. |
 
 ## Verification commands
 
@@ -137,6 +142,13 @@ git diff --check
 - [ ] Attach AC-to-test mapping, the isolated gate result for the HTTP suite and the `pnpm ai:check` summary.
 - [ ] Codex records an independent exact-head verdict. This document carries no approval.
 - [ ] Record READY-to-merge time, repair rounds, gate time and cleanup in the PR receipt.
+
+### Review rounds
+
+| Round | Head | Verdict | Findings and fixes |
+|---|---|---|---|
+| 1 | `ef15cc67` | CHANGES_REQUIRED | (1) sub-millisecond `from` truncated → microsecond bounds, rounded up (D5). (2) >9 fractional digits and years 0000–0099 refused → unbounded fraction, own Gregorian day count. (3) `'*'` grant counted unknown references against this document → document aligned with `orderInScope` (D6), unit row pins it. (4) Finance template lacked the permission → added (D8). (5) unchecked `resolved`/`cases` sums → `addSafe`. (6) float rate rounded up → BigInt quotient. (7) supertest carrier-account label collision → unique labels. |
+| 2 | pending | pending | — |
 
 ## Residual limitations
 
