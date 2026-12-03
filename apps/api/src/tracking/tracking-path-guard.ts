@@ -1,13 +1,14 @@
 /**
- * The tracking routes as Express matches them: optional absolute-form origin, case-insensitive,
- * optional trailing slash. Groups: prefix, the shipment id or waybill segment, the rest of the
- * target. Covers `shipments/{id}/tracking`, `shipments/{id}/tracking/events` and
+ * The tracking, label (FEAT-LBL-01) and FEAT-SHP-06 cancel routes as Express matches them: optional
+ * absolute-form origin, case-insensitive, optional trailing slash. Groups: prefix, the shipment id or
+ * waybill segment, the rest of the target. Covers `shipments/{id}/tracking`,
+ * `shipments/{id}/tracking/events` (A2), `shipments/{id}/label`, `shipments/{id}/cancel` and
  * `tracking/waybills/{waybill}` (A2). Each replacement decodes cleanly and is neither a UUID nor
  * a stored waybill form (`~` is never part of one), so the service answers its audited 404.
  */
 const TRACKING_TARGETS: Array<[RegExp, string]> = [
   [
-    /^((?:[a-z][a-z\d+.-]*:\/\/[^/?#]*)?\/api\/v1\/shipments\/)([^/?#]+)(\/tracking(?:\/events)?\/?(?:[?#].*)?)$/is,
+    /^((?:[a-z][a-z\d+.-]*:\/\/[^/?#]*)?\/api\/v1\/shipments\/)([^/?#]+)(\/(?:tracking(?:\/events)?|label|cancel)\/?(?:[?#].*)?)$/is,
     'invalid',
   ],
   [
