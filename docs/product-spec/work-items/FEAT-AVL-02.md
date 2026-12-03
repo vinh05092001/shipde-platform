@@ -1,0 +1,153 @@
+# FEAT-AVL-02 — Explain why a shipment has no carrier option and offer a way forward
+
+## Control
+
+| Field | Value |
+|---|---|
+| Work Item ID | `FEAT-AVL-02` |
+| Feature ID | `FEAT-AVL-02` |
+| Status | `IN_PROGRESS` |
+| Delivery order | 45, S03, Orders, addresses and quotes |
+| Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). A1 reads shipment drafts from merged `FEAT-SHP-01` code, carrier accounts from merged `FEAT-CAR-02`, the account decision of merged `FEAT-CAR-09`, order scopes of `FEAT-RBAC-02` and sessions of `FEAT-AUTH-06`. It does not depend on `FEAT-AVL-01` (not merged); A2 consumes its live serviceability outcomes. |
+| Assigned author | `CLAUDE` |
+| Difficulty | `L3` |
+| Reuse Decision | `IN_REPO` |
+| Risk | MEDIUM. An outage shown as "unsupported" breaks BR-AVL-02. A cross-tenant or out-of-scope probe could reveal another shop's draft or accounts. Recipient address values must not leak into the plan. |
+| Allowed paths | A1 API, tests and contracts listed under Author boundary and scope, this Work Item, its delivery register row and its traceability row. |
+| Reviewer | Codex, fresh independent review of the exact implementation head |
+| Branch | `feat/feat-avl-02-a1` |
+| Implementation checkout | `.worktrees/avl02` on main `89fca20e`. |
+| Pull Request | Pending. Proposed title `[FEAT-AVL-02] Explain why a shipment draft has no carrier option and offer the recovery actions`. |
+
+## Business outcome
+
+When no carrier can serve a shipment, the operator must not hit a dead end. Ship Dễ explains the known reasons (a missing input, a carrier outage, an account to repair, a carrier only usable on its portal, no carrier connected) and offers the way forward: edit the input, retry, fix the connection, keep the draft or ship through a manual carrier. Entered data is never lost. [Feature catalog](../docs/01-product/MASTER-FEATURE-CATALOG.md) · [E2E journey](../docs/08-testing/ACCEPTANCE-AND-E2E.md)
+
+## Source references
+
+| Authority in precedence order | Applies here |
+|---|---|
+| [Baseline DEC-003](../docs/00-control/BASELINE-AND-DECISIONS.md) | Carrier API failure is UNKNOWN, not UNSUPPORTED. |
+| [Feature catalog](../docs/01-product/MASTER-FEATURE-CATALOG.md) | FEAT-AVL-02: "Explain reasons, edit input, retry, save draft or manual carrier". |
+| [Business rules BR-AVL-02 and the serviceability decision table](../docs/02-business/BUSINESS-RULES-DECISION-TABLES.md) | Timeout/5xx → UNKNOWN_ERROR, retry/manual. Authentication or permission error → ACCOUNT_ACTION_REQUIRED, fix connection. Invalid input → INPUT_REQUIRED, correct fields. Explicit rejection → UNSUPPORTED, show reason/edit. |
+| [Screen SCR-QUOTE-01](../docs/03-ux/SCREEN-SPECIFICATIONS.md) | "Save draft or manual carrier when no option." "UNKNOWN_ERROR offers retry and carrier incident detail, not unsupported text." |
+| [Agent contract](../docs/10-ai-collaboration/AGENT-CONTRACT-DETAILS.md) | "When no carrier can serve an address, explain known reasons and offer edit, retry, draft or documented manual fallback; API failure must not be shown as route unsupported." |
+| [Acceptance E2E](../docs/08-testing/ACCEPTANCE-AND-E2E.md) | Invalid/unsupported route → show reasons → edit ward/parcel → retry without re-entry → obtain option or save manual draft. |
+| [Capability matrix](../docs/05-api-integrations/CARRIER-CAPABILITY-MATRIX.md) and [FEAT-CAR-09](FEAT-CAR-09.md) | Serviceability and create evidence per carrier; the per-account API-or-manual decision reused here. |
+| [Register](../docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv) and [traceability](../docs/00-control/TRACEABILITY.md#initial-traceability) | Order 45, S03. A1 adds its traceability row. |
+
+## Preconditions and dependencies
+
+A shipment draft (FEAT-SHP-01) is already the saved form of the operator's input: keeping it is the "save draft" path, and editing it is the "edit input" path (PATCH with version check). Carrier accounts carry `carrier_code`, `status`, `environment`, `permission_profile` and an optional `warehouse_id`. No feature on main calls a carrier for serviceability yet (FEAT-AVL-01 is not merged), so A1 explains every reason that is knowable without a carrier call; A2 adds the per-account UNSUPPORTED and INPUT_REQUIRED answers that only a live check gives.
+
+## Decisions and clarification markers
+
+Each decision was taken by the author (Claude) under the Operator's standing authorization; the Operator may override. No `[NEEDS CLARIFICATION]` marker remains.
+
+1. **D1 — Route and audience.** `GET /api/v1/shipment-drafts/{id}/recovery`, in its own `shipping-recovery` module so the FEAT-SHP-01 folder stays untouched. It needs `shipment:create_update`, exactly like reading the draft, and reuses the draft routes' error filter, no-store writer and body drain. Platform admins and sessions without a shop are refused (403) before the id is read.
+2. **D2 — One non-locking snapshot.** The route is read-only, so session (ACTIVE, absolute expiry and inactivity, via the shared `readActorPermissions`), user, role, permissions, grants, draft, order and accounts are ordinary reads in one RepeatableRead transaction (`inScopeSnapshot`). No FOR UPDATE: a read never queues behind role administration. A session that ended after the guard is 401 SESSION_INVALID with `next_action: LOGIN`.
+3. **D3 — Input reasons.** Every serviceability check needs a sender warehouse that resolves to a shop row, and a recipient province, district and ward. Missing ones are listed as `{ field, code: REQUIRED }`. Only presence is read; recipient values never leave the service. Weight and payer are already required by every draft (FEAT-SHP-01) and are not repeated.
+4. **D4 — Account reasons.** Each account goes through the FEAT-CAR-09 plan for SERVICEABILITY and CREATE_SHIPMENT. Account unavailable for a temporary outage (DEGRADED) → `UNKNOWN_ERROR` with RETRY and MANUAL_CARRIER, never unsupported. Not verified or inactive → `ACCOUNT_ACTION_REQUIRED` with FIX_CONNECTION and MANUAL_CARRIER. Serviceability or create evidence not verified official, or an observe-only profile → `MANUAL_ONLY` with its reason and MANUAL_CARRIER. Otherwise `CHECKABLE`. Unknown values fail closed through CAR-09.
+5. **D5 — Recovery actions.** `no_option` is true when an input is missing or no account is CHECKABLE. Actions, in one fixed order and each once: EDIT_INPUT (missing input and write scope), CONNECT_CARRIER (no usable account), RETRY (an outage), FIX_CONNECTION (an account to repair), CHECK_OPTIONS (only when there is an option), KEEP_DRAFT and MANUAL_CARRIER (always when there is no option). `editable` says whether the caller has write scope.
+6. **D6 — Accounts considered.** The accounts the user may use (the CAR-02 `accountScope` filter, imported unchanged) that are bound to no warehouse or to the draft's sender warehouse, oldest first, at most 100 (a shop has a handful). Account ids and carrier codes are returned; labels, credentials and references are not.
+7. **D7 — Malformed ids.** Foreign, missing, out-of-scope, non-UUID and undecodable ids all return the same 404 RESOURCE_NOT_FOUND. As in FEAT-TRK-04 D6, a path guard registered in `applyBodyParsers` replaces an undecodable id segment before Express decodes it, so `%FF` never becomes Express's bare 400; the guards still answer 401/403 first.
+8. **D8 — No write, no audit.** The read changes nothing and writes no audit row; a repeated read returns the same plan.
+
+## Author boundary and scope
+
+A1 paths: `apps/api/src/shipping-recovery/**`, one import and one module entry in `apps/api/src/app.module.ts`, one guard registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/900-shipping-recovery.txt`, `docs/product-spec/contracts/openapi.yaml`, generated `packages/contracts/src/openapi.ts`, type aliases in `packages/contracts/src/index.ts`, this Work Item, register row 45 and its traceability row.
+
+In scope for A1: the scoped read, input and account reasons, the action list, canonical errors and contracts. Out of scope: calling carriers (FEAT-AVL-01), quotes, saving a manual-carrier shipment, the retry command itself and the UI.
+
+## Business rules and edge cases
+
+- Session tenant only; a client-supplied merchant is never read. Empty carrier-account scope lists return no accounts, never all.
+- An outage is never reported as unsupported (BR-AVL-02); an outage on a portal-only carrier stays MANUAL_ONLY, as in CAR-09.
+- A draft whose sender warehouse is missing is readable but not editable; it is told what is missing and is not offered EDIT_INPUT.
+- No recipient name, phone, address or administrative value appears in the response.
+
+## API, event and data impact
+
+New read `GET /api/v1/shipment-drafts/{id}/recovery` returning `ShipmentRecoveryEnvelope`: `data.draft_id`, `draft_version`, `evidence_date`, `no_option`, `actions`, `editable`, `input_issues` and `accounts` (`account_id`, `carrier_code`, `outcome`, `reason`, `actions`), plus `meta.correlation_id`. No migration, event or outbox change. Existing operations are unchanged.
+
+## WHERE (key files)
+
+- `apps/api/src/shipping-recovery/recovery-plan.ts:34` — input reasons; `recovery-plan.ts:48` the per-account decision; `recovery-plan.ts:79` the action list.
+- `apps/api/src/shipping-recovery/shipping-recovery.service.ts:63` — the snapshot read; `shipping-recovery.service.ts:98` the scoped account read.
+- `apps/api/src/shipping-recovery/shipping-recovery.controller.ts:31` — guarded route.
+- `apps/api/src/shipping-recovery/recovery-path-guard.ts:25` — undecodable id rewrite.
+- `docs/product-spec/contracts/openapi.yaml:3352` — `getShipmentDraftRecovery`; `openapi.yaml:6614` the `ShipmentRecovery*` schemas.
+
+## Acceptance matrix
+
+| AC/Test ID | Scenario | Expected result | Evidence required |
+|---|---|---|---|
+| AC-AVL-02-01 | A1. A draft lacks the sender warehouse, district or ward. | Each missing input is listed by field with REQUIRED; no value appears. | unit |
+| AC-AVL-02-02 | A1. Accounts that are ACTIVE, DEGRADED, TESTING, legacy, REVOKED, observe-only, Viettel Post and a degraded J&T are planned. | CHECKABLE; UNKNOWN_ERROR with RETRY (never unsupported); ACCOUNT_ACTION_REQUIRED with FIX_CONNECTION; MANUAL_ONLY with its reason. Every non-checkable account offers MANUAL_CARRIER. | unit, decision table |
+| AC-AVL-02-03 | A1. No account is checkable, none is connected, or an input is missing, with and without write scope. | no_option is true and KEEP_DRAFT and MANUAL_CARRIER are offered, with RETRY, FIX_CONNECTION, CONNECT_CARRIER or EDIT_INPUT as the reasons allow; with an option only CHECK_OPTIONS (and RETRY) is offered. | unit |
+| AC-AVL-02-04 | A1. An owner reads the plan of an incomplete draft with a chosen correlation ID, repeats it, then reads a complete draft. | 200, no-store, no ETag, correlation echoed, reasons and actions as above, the account of another warehouse left out, no recipient value, the draft unchanged; the complete draft has an option. | integration, HTTP + PostgreSQL |
+| AC-AVL-02-05 | A1. Another shop's owner, an operator scoped to another warehouse, a random, a non-UUID and an undecodable id probe the plan. | The same 404 RESOURCE_NOT_FOUND with meta.correlation_id and without the probed value. | unit (path guard), integration |
+| AC-AVL-02-06 | A1. No session (also with an undecodable id), a role without the permission, an operator granted one account, an operator granted none. | 401; 403; only the granted account is listed; no account and CONNECT_CARRIER. | integration, HTTP + PostgreSQL |
+| AC-AVL-02-07 | A2. FEAT-AVL-01 returns UNSUPPORTED or INPUT_REQUIRED for an account. | The plan shows the carrier's reason with EDIT_INPUT, still never converting a timeout. | integration |
+| AC-AVL-02-08 | B. The operator opens shipping options with no option. | The screen explains each reason in Vietnamese and every action works by keyboard; editing keeps entered data. | e2e, browser |
+
+## UI states
+
+B. On SCR-QUOTE-01, when `no_option` is true, list the reasons ("Thiếu thông tin", "Hãng đang gián đoạn", "Cần kết nối lại tài khoản", "Chỉ tạo được trên cổng hãng", "Chưa kết nối hãng") and the actions. Never show unsupported text for UNKNOWN_ERROR. Loading, forbidden, not found and failure states show the correlation ID.
+
+## Slice plan and task breakdown
+
+| Slice | Deliverable and completion evidence |
+|---|---|
+| A1 — Recovery plan read | Draft and account facts → reasons and actions → guarded HTTP read → OpenAPI. AC-01 through AC-06. |
+| A2 — Live serviceability reasons | Merge FEAT-AVL-01 outcomes into the plan. AC-07. |
+| B — No-option screen | SCR-QUOTE-01 recovery panel. AC-08. |
+
+- [x] T01 — Record D1–D8 and the acceptance matrix.
+- [x] T02 — Write the A1 tests and observe RED on the decision table, action list, input reasons and path guard.
+- [x] T03 — Implement the route, decision and contract; tests GREEN.
+- [ ] T04 — A2 and B.
+
+## Constitution check
+
+- [x] Tenant and scope are enforced server-side in the same snapshot as the draft and accounts; foreign and out-of-scope look missing.
+- [x] No credential, reference or recipient value leaves the server; errors carry no internal detail.
+- [x] No money, no carrier call, no state change.
+- [x] RED then GREEN captured for the unit rows; integration rows run in the isolated gate.
+
+## Verify & RED
+
+A1 writer receipt, 2026-12-03, from `apps/api`: `npx tsx --tsconfig tsconfig.json --test src/shipping-recovery/shipping-recovery.unit.spec.ts`.
+
+| AC | Test location | Observed evidence |
+|---|---|---|
+| AC-AVL-02-01 | `shipping-recovery.unit.spec.ts` | RED with the district not checked: 1 failed. GREEN: pass. |
+| AC-AVL-02-02 | `shipping-recovery.unit.spec.ts` | RED with an outage mapped to MANUAL_ONLY: 2 failed. GREEN: pass. |
+| AC-AVL-02-03 | `shipping-recovery.unit.spec.ts` | RED with KEEP_DRAFT never offered: 1 failed. GREEN: pass. |
+| AC-AVL-02-05 | `shipping-recovery.unit.spec.ts` | RED with the path guard disabled: 1 failed. GREEN: pass. |
+| AC-AVL-02-04–06 | `shipping-recovery.supertest.spec.ts` | Written, type-checked, not run locally (no private database by rule). The controller runs it in the isolated gate. |
+
+## Verification commands
+
+```sh
+pnpm contract:generate
+pnpm contract:check
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/shipping-recovery/shipping-recovery.unit.spec.ts src/shipping-recovery/shipping-recovery.supertest.spec.ts
+pnpm lint
+pnpm format:check
+pnpm typecheck
+python docs/product-spec/scripts/validate_docs.py
+node tools/ai-brain/validate-work-item.js --wi FEAT-AVL-02 --file docs/product-spec/work-items/FEAT-AVL-02.md --register docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv --strict
+pnpm ai:check
+git diff --check
+```
+
+## Author checklist, review record and receipt
+
+- [ ] Attach the AC-to-test mapping, the isolated supertest result and the `pnpm ai:check` summary.
+- [ ] Codex records an independent exact-head verdict. This document carries no approval.
+- [ ] Record READY-to-merge time, repair rounds, gate time and cleanup in the PR receipt.
+
+## Residual limitations
+
+A1 knows only the reasons that need no carrier call; a CHECKABLE account may still reject the route when FEAT-AVL-01 asks it (A2). Account health comes from the account status only; CAR-07 health and CAR-08 breaker state are not consulted yet. The manual-carrier path is offered as an action; recording a shipment created on a carrier portal belongs to the shipment features.
