@@ -62,9 +62,9 @@ test('AC-COM-03-14 rejects unsupported entities and deferred actions', () => {
   for (const entity_type of entities) {
     rejects({ ...request, entity_type }, 'UNSUPPORTED_BULK_ENTITY');
   }
-  // assign_scopes ships in Slice A2; export_csv stays deferred to A3.
+  // assign_scopes ships in Slice A2 and export_csv in A3; other actions stay unsupported.
   rejects(
-    { ...request, action: 'export_csv', params: { store_scopes: ['*'] } },
+    { ...request, action: 'delete', params: { store_scopes: ['*'] } },
     'VALIDATION_ERROR',
     'INVALID_ACTION'
   );

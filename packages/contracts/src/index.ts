@@ -1003,6 +1003,7 @@ export const BulkActionType = {
   ACTIVATE: 'activate',
   DEACTIVATE: 'deactivate',
   ASSIGN_SCOPES: 'assign_scopes',
+  EXPORT_CSV: 'export_csv',
 } as const;
 export type BulkActionType = (typeof BulkActionType)[keyof typeof BulkActionType];
 
@@ -1036,6 +1037,8 @@ export interface BulkActionResponseData {
   results: BulkActionItemResult[];
   succeeded_ids: string[];
   failed_ids: string[];
+  /** export_csv only: RFC 4180 CSV (CRLF) of the succeeded users, contacts masked. */
+  csv?: string;
 }
 
 export interface BulkActionResponse {
