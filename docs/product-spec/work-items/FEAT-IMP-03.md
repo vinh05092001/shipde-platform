@@ -139,10 +139,10 @@ git diff --check
 
 ## WHERE (key files and lines)
 
-- `apps/api/src/source-order-imports/source-order-imports.controller.ts:31` — route, guards, permission and the shop-session check before the file.
-- `apps/api/src/source-order-imports/source-order-template.ts:60` — template v1 columns and cell rules.
-- `apps/api/src/source-order-imports/source-order-profile.ts:75` — file checks, duplicates, metrics and issue cap.
-- `apps/api/src/source-order-imports/source-order-body-reader.ts:50` — route-scoped CSV reader.
+- `apps/api/src/source-order-imports/source-order-imports.controller.ts:43` — route, guards, permission and the shop-session check before the file.
+- `apps/api/src/source-order-imports/source-order-template.ts:63` — template v1 columns and cell rules.
+- `apps/api/src/source-order-imports/source-order-profile.ts:86` — file checks, duplicates, metrics and issue cap.
+- `apps/api/src/source-order-imports/source-order-body-reader.ts:54` — route-scoped CSV reader.
 - `docs/product-spec/contracts/openapi.yaml` — `profileSourceOrderImport` and `SourceOrderImport*` schemas.
 
 ## Verify & RED
