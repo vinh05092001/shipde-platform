@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, Truck, Database, ShieldAlert } from 'lucide-react';
+import { ArrowLeft, Truck, Database, ShieldAlert, AlertTriangle } from 'lucide-react';
 import { CarrierCatalogView } from '@/features/carriers/catalog';
 import { ConnectionTestAction } from '@/features/carriers/connection-test';
 import { useAuth } from '@/context/AuthContext';
@@ -53,18 +53,15 @@ export default function CarriersSettingsPage({
   const [accountsLoading, setAccountsLoading] = useState<boolean>(true);
   const [accountsError, setAccountsError] = useState<string | null>(null);
   const [accountsForbidden, setAccountsForbidden] = useState(false);
-  // FEAT-CAR-04 B: a 403 from a connection test locks every row, bound to the token that got it.
-  const [testLockedFor, setTestLockedFor] = useState<{ token: string | null } | null>(null);
+  // FEAT-CAR-04 B: the token whose connection test got 403; every row stays locked for it.
+  const [testLockedToken, setTestLockedToken] = useState<string | null>();
 
-  // `silent` re-reads after a connection test without unmounting the rows or replacing the list
-  // with an error, so the test result stays on screen next to the refreshed account state.
-  const loadAccounts = useCallback(
-    async (silent: boolean) => {
+  // `silent` (after a connection test) keeps the rows mounted and the old list on failure.
+  const fetchAccounts = useCallback(
+    async (silent?: boolean) => {
       if (accountsForbidden) return;
-      if (!silent) {
-        setAccountsLoading(true);
-        setAccountsError(null);
-      }
+      if (!silent) setAccountsLoading(true);
+      if (!silent) setAccountsError(null);
       try {
         const headers: Record<string, string> = { 'Content-Type': 'application/json' };
         if (token) headers['Authorization'] = `Bearer ${token}`;
@@ -86,7 +83,6 @@ export default function CarriersSettingsPage({
     },
     [token, accountsForbidden]
   );
-  const fetchAccounts = useCallback(() => loadAccounts(false), [loadAccounts]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- initial accounts fetch
@@ -182,24 +178,12 @@ export default function CarriersSettingsPage({
                 data-testid="accounts-error"
               >
                 <div className="flex items-center gap-2">
-                  <svg
-                    className="w-4 h-4 text-rose-600 shrink-0"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth={2}
-                      d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"
-                    />
-                  </svg>
+                  <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" aria-hidden="true" />
                   <span>{accountsError}</span>
                 </div>
                 <button
                   type="button"
-                  onClick={fetchAccounts}
+                  onClick={() => fetchAccounts()}
                   className="btn-secondary text-xs py-1 px-3 bg-white hover:bg-slate-50"
                 >
                   Thử lại
@@ -281,10 +265,10 @@ export default function CarriersSettingsPage({
                     <ConnectionTestAction
                       account={acc}
                       token={token}
-                      locked={testLockedFor !== null && testLockedFor.token === token}
-                      onForbidden={(owner) => setTestLockedFor({ token: owner })}
+                      locked={testLockedToken === token}
+                      onForbidden={setTestLockedToken}
                       onSignIn={logout}
-                      onSettled={() => loadAccounts(true)}
+                      onSettled={() => fetchAccounts(true)}
                     />
                   </div>
                 ))}
