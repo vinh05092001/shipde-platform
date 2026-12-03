@@ -4,6 +4,7 @@ const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 
 export const CARRIERS = ['GHN', 'GHTK', 'VIETTEL_POST', 'JT'] as const;
 export const CATEGORIES = ['LOST', 'DAMAGED', 'FEE', 'COD'] as const;
+const STATUSES = ['DRAFT', 'PENDING_REVIEW', 'APPROVED', 'REJECTED'] as const;
 const TRIGGERS = ['PICKED_UP', 'DELIVERED', 'RETURN_RECEIVED', 'STATEMENT_RECEIVED'] as const;
 const EVIDENCE = [
   'PACKING_PHOTO',
@@ -69,9 +70,12 @@ function isDate(v: unknown): v is string {
   const day = new Date(`${v}T00:00:00Z`);
   return !Number.isNaN(day.getTime()) && day.toISOString().slice(0, 10) === v;
 }
-/** RFC 3339 `date-time`: `T`/`Z` in either case, any fraction length, `Z` or a ±hh:mm offset. */
+/**
+ * RFC 3339 `date-time`: `T`/`Z` in either case, any fraction length, `Z` or a ±hh:mm offset.
+ * Seconds run 00-60 because §5.7 allows a leap second (`23:59:60Z`).
+ */
 const TIMESTAMP =
-  /^(\d{4}-\d{2}-\d{2})T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/i;
+  /^(\d{4}-\d{2}-\d{2})T(?:[01]\d|2[0-3]):[0-5]\d:(?:[0-5]\d|60)(?:\.\d+)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/i;
 /** A full RFC 3339 date-time on a real calendar day. */
 function isTimestamp(v: unknown) {
   const match = typeof v === 'string' ? TIMESTAMP.exec(v) : null;
@@ -92,7 +96,15 @@ const POLICY_KEYS = [
   'effective_to',
   'created_by',
   'created_at',
+  'submitted_by',
+  'submitted_at',
+  'reviewed_by',
+  'reviewed_at',
+  'review_note',
 ] as const;
+/** `review_note` is `maxLength: 500`; JSON Schema counts code points, not UTF-16 units. */
+const REVIEW_NOTE_MAX = 500;
+const isNote = (v: unknown) => typeof v === 'string' && [...v].length <= REVIEW_NOTE_MAX;
 
 function isEvidenceList(v: unknown) {
   return (
@@ -114,7 +126,7 @@ export function isClaimPolicy(v: unknown): v is ClaimPolicy {
     oneOf(CARRIERS, v.carrier_code) &&
     oneOf(CATEGORIES, v.claim_category) &&
     isInt(v.version, 1, Number.MAX_SAFE_INTEGER) &&
-    v.status === 'DRAFT' &&
+    oneOf(STATUSES, v.status) &&
     oneOf(TRIGGERS, v.trigger_event) &&
     isInt(v.deadline_days, 1, 365) &&
     isEvidenceList(v.evidence_requirements) &&
@@ -122,7 +134,12 @@ export function isClaimPolicy(v: unknown): v is ClaimPolicy {
     isDate(v.effective_from) &&
     (v.effective_to === null || isDate(v.effective_to)) &&
     isUuid(v.created_by) &&
-    isTimestamp(v.created_at)
+    isTimestamp(v.created_at) &&
+    (v.submitted_by === null || isUuid(v.submitted_by)) &&
+    (v.submitted_at === null || isTimestamp(v.submitted_at)) &&
+    (v.reviewed_by === null || isUuid(v.reviewed_by)) &&
+    (v.reviewed_at === null || isTimestamp(v.reviewed_at)) &&
+    (v.review_note === null || isNote(v.review_note))
   );
 }
 
