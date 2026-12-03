@@ -9,14 +9,14 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 33, S02, EPIC-CAR |
 | Dependencies | `TASK-FOUND-04` (MERGED). Consumes merged FEAT-CAR-02 Slice A1 (#709): GHN OBSERVE accounts, vault versions and `carrier_test_requests`. Independent of the open FEAT-CAR-03 branch. |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-02, under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-02; Slice A2 and Slice B, 2026-12-03; under the Operator's standing authorization) |
 | Difficulty | `L4` |
 | Reuse Decision | `IN_REPO` |
 | Risk | `HIGH` — a stored carrier credential is decrypted and sent to the provider; a wrong outcome could activate an unusable account or invalidate a good one |
 | Allowed paths | Listed under Author boundary. Planning: this Work Item, its register row (33) and its TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family exact-head review |
-| Branch | `feat/feat-car-04-a1` |
-| Pull Request | Pending. Proposed title `[FEAT-CAR-04] Test a GHN account connection and record granted access`. |
+| Branch | `feat/feat-car-04-a2-connect-queue-consumer` |
+| Pull Request | A1 #726 merged. B #799 merged. A2 pending, proposed title `[FEAT-CAR-04] Slice A2: test connect-queued GHN accounts automatically and open connect`. |
 
 Authored in `.worktrees/car04-a1` on base `7beca86cdd8c4f75fdd4d1c4a5a24a734391d875` (`origin/main`).
 
@@ -53,6 +53,15 @@ All decisions were taken by Claude on 2026-12-02 under the Operator's standing a
 5. **D5 — State and rate limiting.** Only TESTING transitions, and only while the tested credential version is still current. ACTIVE accounts may be re-tested; the result is recorded but the state is unchanged (DEGRADED belongs to CAR-07). INVALID and other states return 409 CARRIER_ACCOUNT_STATE_CONFLICT (new credentials are CAR-05). One new test per account per 30 s returns 429 CARRIER_TEST_RATE_LIMITED with Retry-After, serialized by an account row lock. A replay is never limited.
 6. **D6 — Storage.** Additive columns on `carrier_test_requests` (`operation`, `checked_at`, `latency_ms`, `error_code`, `capabilities`, `account_status`) and one index. `account_status` is the state recorded with the outcome, so a replay returns the original body even after the account later changes. Existing rows become `operation = CONNECT`. The key namespace is shared with connect, and the fingerprint binds operation and account, so a connect key reused for a test conflicts. The receipt holds operation and account, so a replay is matched on them without the vault: a completed result stays replayable when the vault key is unavailable. A concurrent insert that loses the key's unique constraint re-reads the receipt once and answers the replay or 409 IDEMPOTENCY_CONFLICT, never 503.
 7. **D7 — Connect stays closed.** `CAN_SERVICE_TEST` is unchanged. Enabling connect and consuming the connect-queued requests automatically is A2.
+8. **D8 — Slice B screen (2026-12-03, Claude).** Recorded under the Operator's standing authorization; rationale in each point.
+   1. *Placement.* Each row of the SCR-CAR-01 accounts tab gets its own `ConnectionTestAction` (`apps/web/src/features/carriers/connection-test/`). The button shows only for GHN accounts in TESTING or ACTIVE, the states A1 can test (D5); other rows say why. The page edit is limited to wiring, so the parallel CAR-03/CAR-07 screens merge cleanly.
+   2. *Audience.* The list and the test share one audience (D2: whoever may connect in scope), so a row the list returns may offer the test; the server decides. A 403 locks every row as soon as the status line arrives, before the body, bound to the token that received it.
+   3. *Idempotency.* A 128-bit key (`crypto.getRandomValues`, usable outside a secure context) is frozen per attempt and bound to the token. A decoded 202 (SUCCEEDED, FAILED or PENDING), 400, 404 and 409 settle it; any other answer (network, timeout, 5xx, 429, malformed 202) keeps it, so "Thử lại" replays the recorded test instead of probing again. 409 IDEMPOTENCY_CONFLICT starts afresh with a new key.
+   4. *No module memory.* The key and outcome live in the row only. A remount or another sign-in drops them; the worst case is a second read-only probe, which the 30 s server cooldown answers with 429. This avoids keeping state across tokens or merchants.
+   5. *Decoding.* The 202 is decoded against the closed CarrierConnectionTestResponse: exact keys, `resource_id` equal to the tested account, SUCCEEDED without and FAILED with a known `error_code`, PENDING only with a null result, unique known capabilities, strict RFC 3339 `checked_at` and required `meta.correlation_id`. Anything else is "no answer" and keeps the key. Server error text is never shown; only the kind and the correlation ID.
+   6. *Cooldown.* After a recorded test the button waits 30 s (D5); after 429 it waits `Retry-After` (1–3600 s, else 30). The countdown re-reads the clock each tick.
+   7. *No confirmation dialog.* The probe is a read-only provider call that creates, cancels or charges nothing; it can only settle a TESTING account. DESIGN.md §2.4 confirmation is for destructive or chargeable carrier actions.
+   8. *Refresh.* A recorded outcome, 404 or state conflict re-reads the list silently (rows stay mounted, a failed refresh keeps the old list) so the new account state appears next to the result.
 
 ## Author boundary
 
@@ -63,11 +72,13 @@ Claude authors Plan + A1; Codex reviews the exact head. Allowed paths for A1:
 - Contracts: `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts` (generated).
 - Docs: this Work Item, register row 33, TRACEABILITY row.
 
+Slice B (Claude authors, Codex reviews the exact head): `apps/web/src/features/carriers/connection-test/**`, wiring in `apps/web/src/app/settings/carriers/page.tsx`, `apps/web/src/tests/carrier-connection-test.test.ts` with its `apps/web/package.json` test entry, `apps/web/e2e/carrier-connection-test.interactions.spec.ts` with its `apps/web/playwright.interactions.config.ts` match, and the docs above. No API, contract or schema change.
+
 The existing CAR-02 controller, service and input files are untouched so the open CAR-03 branch merges cleanly.
 
 ### Out of scope
 
-Background consumer for connect-queued requests and enabling connect (A2). GHTK, Viettel Post and J&T probes. Rotation and re-entry after INVALID (CAR-05). Capability registry and evidence levels (CAR-06). Health polling, DEGRADED and last-successful-call display (CAR-07). Circuit breaking (CAR-08). The SCR-CAR-01 test button and result display (B).
+Background consumer for connect-queued requests and enabling connect (A2). GHTK, Viettel Post and J&T probes. Rotation and re-entry after INVALID (CAR-05). Capability registry and evidence levels (CAR-06). Health polling, DEGRADED and last-successful-call display (CAR-07). Circuit breaking (CAR-08). The SCR-CAR-01 test button and result display are Slice B (D8).
 
 ## Business rules and edge cases
 
@@ -103,7 +114,7 @@ IDs are local to this Work Item. Each row names one executable test. A1 covers A
 | AC-CAR-04-05 | A1. Retest within cooldown, reuse a key for another account, send bad ID and no key, test an unconfigured environment | 429 with Retry-After, 409 IDEMPOTENCY_CONFLICT, 400 naming id and Idempotency-Key, 503 CARRIER_VERIFICATION_UNAVAILABLE. Only the first test wrote a row. | integration, table-driven HTTP |
 | AC-CAR-04-06 | A1. Classify every probe outcome | Success activates; rejection and missing shop invalidate; transient failures keep state with their codes. | unit |
 | AC-CAR-04-07 | A1. GHN probe against stubbed transport: 200, 401, 429, 502, 400, bad JSON, network error, abort, http or missing URL | Token sent only in the header to the configured https endpoint. Outcomes match the table and never echo the token. No request without an https URL. | unit, no network |
-| AC-CAR-04-08 | A2. Connect is enabled for a configured environment and its queued request is consumed | The connect request is tested once per command identity; a lost worker leaves it recoverable. | integration, worker |
+| AC-CAR-04-08 | A2. Connect is enabled for a configured environment and its queued request is consumed | The connect request is tested once per command identity; a lost worker leaves it recoverable. | integration, worker (`connect-consumer.supertest.spec.ts`) + unit (`connect-consumer.unit.spec.ts`) |
 | AC-CAR-04-09 | B. Owner presses Kiểm tra kết nối on SCR-CAR-01 | Accessible pending, success, invalid and transient states with correlation ID; cooldown shown; no secret in the browser. | e2e, browser + live API |
 
 ## Slice plan and task breakdown
@@ -116,8 +127,8 @@ IDs are local to this Work Item. Each row names one executable test. A1 covers A
 
 - [x] T01 Write the A1 unit tests and capture RED.
 - [x] T02 Implement A1 and the contract; unit tests GREEN; supertests written for the isolated gate.
-- [ ] T03 A2 consumer and connect enablement.
-- [ ] T04 B screen with browser evidence.
+- [x] T03 A2 consumer and connect enablement (D9).
+- [x] T04 B screen with stubbed-transport browser evidence (`apps/web/e2e/carrier-connection-test.interactions.spec.ts`, 7 passed) and decoder unit tests.
 
 ## Constitution check
 
@@ -138,6 +149,16 @@ pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/carrier-a
 - RED (2026-12-02): `classify` treating REJECTED as transient and `GhnProbe` without the 401/403 branch → pass 0, fail 2 (AC-06 INVALID expected, got null; AC-07 REJECTED expected, got INVALID_RESPONSE).
 - GREEN: pass 2, fail 0. Existing CAR-02 unit specs: pass 4, fail 0.
 - Supertests (`connection-test.supertest.spec.ts`, AC-01–05) are written but not run by the writer; the controller runs them against isolated PostgreSQL.
+
+Slice B (AC-CAR-04-09), from `apps/web`:
+
+```text
+pnpm exec tsx src/tests/carrier-connection-test.test.ts
+pnpm exec playwright test -c playwright.interactions.config.ts e2e/carrier-connection-test.interactions.spec.ts --workers=1
+```
+
+- RED (2026-12-03): `decodeAccepted` without the `resource_id` binding → pass 3, fail 1 ("any doubtful 202 is not a result"). GREEN: pass 4, fail 0.
+- Interactions (stubbed transport, real component bundle): 7 passed, 0 failed, 0 skipped — pending and Enter lock, success with capabilities and cooldown, invalid versus transient failure, same-key retry after a lost answer and a malformed 202, new key after 409 IDEMPOTENCY_CONFLICT, 429 with Retry-After, 403 locking every row, 401 sign-in that clears the session, 404/state-conflict refresh and 503 not configured; axe clean.
 
 ## Verification commands
 
@@ -161,6 +182,34 @@ git diff --check
 - [ ] Codex records an independent exact-head verdict. This plan carries no approval.
 - [ ] Record READY-to-merge time, repair rounds, gate time and cleanup at merge.
 
+## Slice A2 — automatic consumer (D9)
+
+Decided by Claude on 2026-12-03 under the Operator's standing authorization; the Operator may override.
+
+9. **D9 — Connect-queue consumer.**
+   1. *Where it runs.* `ConnectQueueConsumer` (`apps/api/src/carrier-accounts/connect-consumer.ts`) runs in every API instance every 5 s, like the tracking poller. No new infrastructure. Rationale: the probe is a short read-only call and the API already holds the vault and probe.
+   2. *Opening connect.* `CAN_SERVICE_TEST` now asks the consumer: an environment is open only when the vault key is configured and the probe has a valid https endpoint for it (D4). Elsewhere connect still answers 503 CARRIER_VERIFICATION_UNAVAILABLE and saves nothing (CAR-02 D1). The contract is unchanged.
+   3. *Once per command identity.* One request per claim, oldest first: `FOR UPDATE SKIP LOCKED` in one READ COMMITTED statement stamps a claim token, a 60 s lease and an attempt count. The probe runs outside any transaction. The outcome is written only while the claim token still holds the PENDING row (account lock first, then the request, as A1 does), so a request gets exactly one outcome. A consumer that dies leaves the row PENDING with an expiring lease; the next run takes it over. Rationale: a lease survives a crash without holding a transaction open over a provider call.
+   4. *Same rules as A1.* Same probe, timeout, classification and transitions (D3, D5): only TESTING moves, and only while the tested credential version is current. Transient failures are recorded as FAILED and keep TESTING; the owner can then test by hand (A1). No automatic retry of a recorded outcome. Capability evidence is written as in CAR-06 D8, only from a probe that ran.
+   5. *Poison requests.* A request claimed more than 3 times without an outcome is closed as FAILED CARRIER_UNAVAILABLE without another probe. A missing account or credential version is closed the same way.
+   6. *Audit.* `carrier.test.completed` with `operation: CONNECT`, actor `system:carrier-connect-consumer`, no user and no correlation ID; outcome keys only, never the credential.
+   7. *Storage.* Additive `claim_token`, `lease_until` and `attempts` columns on `carrier_test_requests` with CHECKs (claim and lease set together, attempts not negative) and a queue index (`prisma/migrations/20261205090000_feat_car_04_connect_consumer/`).
+   8. *Test isolation.* Supertests that stub the probe and drive TESTING accounts by hand (`connection-test.supertest.spec.ts`, `capability-a2.supertest.spec.ts`) replace the consumer with an inert value, so its timer cannot settle their accounts.
+
+   9. *Evidence only from a probe that ran (round 1 repair).* `probeOnce` (`carrier-probe.ts`) opens the credential and probes once and reports `ran`; a credential this instance cannot open (another replica's vault key) or a probe that throws records FAILED CARRIER_UNAVAILABLE with `ran: false`. Both the consumer and the A1 manual test write capability evidence only when `ran` is true, the account is still in the probed environment and the tested credential version is still current; a rotated credential's evidence comes from its own test. Rationale: a local decryption failure says nothing about the carrier and must not overwrite verified evidence. Early returns audited: exhausted attempts and missing account or version already carry no version (no evidence); vault not configured never claims (`canService`) and a key mismatch is the decrypt path above.
+
+A2 allowed paths: `apps/api/src/carrier-accounts/{connect-claim.ts,connect-consumer.ts,connect-consumer.unit.spec.ts,connect-consumer.supertest.spec.ts}`, `probeOnce` in `carrier-probe.ts` and its use in `connection-test.service.ts` with `connection-test.unit.spec.ts` (D9.9), wiring in `carrier-accounts.module.ts`, `CarrierVault.ready` in `carrier-vault.ts`, the factory-based assertion in `carrier-accounts.service.unit.spec.ts`, the consumer override in the two supertests above, `apps/api/test-manifest/1630-carrier-connect-consumer.txt`, `prisma/schema.prisma` (CarrierTestRequest only), the migration above and the docs rows.
+
+A2 verification, from `apps/api`:
+
+```text
+pnpm exec tsx --tsconfig tsconfig.json --test src/carrier-accounts/connect-consumer.unit.spec.ts src/carrier-accounts/carrier-accounts.service.unit.spec.ts src/carrier-accounts/connection-test.unit.spec.ts
+```
+
+- RED (2026-12-03): consumer without the claim-holder check and without the attempt cap → pass 4, fail 2 (lost claim wrote the outcome; exhausted request probed again). GREEN: pass 12, fail 0 across the three files.
+- Round 1 (Codex, 2026-12-03): CHANGES_REQUIRED — P1 a credential the consumer could not decrypt still wrote TEMPORARILY_UNAVAILABLE evidence over verified capabilities (D9.4). Fixed by D9.9. RED (sources at `cce211d4`, new specs): pass 8, fail 3 (consumer decrypt failure wrote evidence; consumer evidence for a rotated credential; A1 manual test decrypt failure and rotation wrote evidence). GREEN: pass 15, fail 0 across the three files. Round 2: pending.
+- Supertests (`connect-consumer.supertest.spec.ts`: connect opens for sandbox and stays closed for production, one probe and one outcome per command, scoped run leaves another shop's request queued, expired lease recovered) are written and type-checked but not run by the writer; the isolated gate runs them.
+
 ## Residual limitations
 
-The GHN endpoint path and response shape are taken from public documentation and have not been exercised against a live sandbox; nothing is reachable until the base URLs are provisioned. When a token reaches more than 1,000 shops and the declared shop is not among the first 1,000 listed, the result is CARRIER_SHOP_UNVERIFIED rather than a verdict; GHN's `offset` is assumed to be a row offset until the sandbox confirms it. Connect remains closed, so A1 has no production traffic until A2. Latency includes vault decryption.
+The GHN endpoint path and response shape are taken from public documentation and have not been exercised against a live sandbox; nothing is reachable until the base URLs are provisioned. When a token reaches more than 1,000 shops and the declared shop is not among the first 1,000 listed, the result is CARRIER_SHOP_UNVERIFIED rather than a verdict; GHN's `offset` is assumed to be a row offset until the sandbox confirms it. Connect opens per environment only once the vault key and GHN base URL are provisioned (A2 D9). A connect whose first automatic test failed transiently stays TESTING until the owner tests it again. Latency includes vault decryption.
