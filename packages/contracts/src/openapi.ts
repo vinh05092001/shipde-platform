@@ -1867,6 +1867,30 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/findings/{id}/case': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Read the case of a finding
+     * @description FEAT-CAS-01 A1, read-only. Requires reconciliation:run_review_audit; the session, user, permission and grants are re-read with ordinary reads in one RepeatableRead snapshot. The finding must be visible under the order read rule (tenant-wide for the Owner or search:tenant_wide, else every branch or warehouse it names is granted). Foreign, missing, out-of-scope and malformed ids return 404 RESOURCE_NOT_FOUND; a visible finding without a case returns 404 CASE_NOT_OPENED. The request takes no body (400 VALIDATION_ERROR). Responses are Cache-Control private, no-store and carry no ETag.
+     */
+    get: operations['getFindingCase'];
+    put?: never;
+    /**
+     * Open the one case of a finding, or return the case it already has
+     * @description FEAT-CAS-01 A1. Requires reconciliation:run_review_audit; the session, user, permission and branch/warehouse grants are re-read in one RepeatableRead snapshot after the actor rows are locked. Each finding has exactly one case (BR-CAS-01): the first open returns 201 with a SUSPECTED case whose suspected_vnd is the finding amount in integer VND; any later open returns 200 with the existing case. The finding must be in the caller's branch and warehouse scope; search:tenant_wide does not widen this write. Foreign, missing, out-of-scope and malformed ids return 404 RESOURCE_NOT_FOUND. The request takes no body (400 VALIDATION_ERROR). A concurrent open that loses twice returns 409 CONFLICT (retryable). An amount outside 0..9007199254740991 fails closed with a non-retryable 500. Responses are Cache-Control private, no-store and carry no ETag.
+     */
+    post: operations['openFindingCase'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/audit-periods': {
     parameters: {
       query?: never;
@@ -3810,6 +3834,60 @@ export interface components {
         correlation_id: string;
         /** Format: date-time */
         evaluated_at: string;
+      };
+    };
+    FindingCase: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      finding_id: string;
+      /**
+       * @description Discrepancy-case state (STATE-MACHINES.md). A1 opens cases in SUSPECTED.
+       * @enum {string}
+       */
+      status:
+        | 'SUSPECTED'
+        | 'NEEDS_DATA'
+        | 'INTERNALLY_VERIFIED'
+        | 'DISMISSED'
+        | 'READY_TO_SUBMIT'
+        | 'SUBMITTED'
+        | 'CARRIER_ACCEPTED_FULL'
+        | 'CARRIER_ACCEPTED_PARTIAL'
+        | 'CARRIER_REJECTED'
+        | 'SUPPLEMENTING'
+        | 'ACCEPTED_UNPAID'
+        | 'PARTIALLY_RECOVERED'
+        | 'RECOVERED_FULL'
+        | 'CLOSED_RECOVERED'
+        | 'CLOSED_UNRECOVERED';
+      /** @description Suspected amount in integer VND, taken from the finding when the case opened. */
+      suspected_vnd: number;
+      /** Format: uuid */
+      opened_by: string;
+      /** Format: date-time */
+      opened_at: string;
+      finding: {
+        /** @enum {string} */
+        type:
+          | 'D1_WEIGHT'
+          | 'D2_FREIGHT'
+          | 'D3_SURCHARGE'
+          | 'D4_DUPLICATE'
+          | 'D5_COD_MISMATCH'
+          | 'D6_OVERDUE_COD'
+          | 'D7_MISSING';
+        /** @enum {string} */
+        status: 'OPEN' | 'CONFIRMED' | 'DISPUTED' | 'WAIVED' | 'CARRIED_FORWARD' | 'RESOLVED';
+        tracking_code: string;
+        /** Format: uuid */
+        shipment_id: string;
+      };
+    };
+    FindingCaseResponse: {
+      data: components['schemas']['FindingCase'];
+      meta: {
+        correlation_id: string;
       };
     };
     LivenessResponse: {
@@ -7924,6 +8002,72 @@ export interface operations {
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
       404: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getFindingCase: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The finding's case */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FindingCaseResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  openFindingCase: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The finding already had this case */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FindingCaseResponse'];
+        };
+      };
+      /** @description Case opened */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FindingCaseResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
       500: components['responses']['Error'];
       503: components['responses']['Error'];
     };

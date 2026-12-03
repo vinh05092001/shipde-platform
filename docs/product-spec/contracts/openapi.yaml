@@ -3361,6 +3361,84 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /findings/{id}/case:
+    post:
+      tags: [Reconciliation]
+      operationId: openFindingCase
+      summary: Open the one case of a finding, or return the case it already has
+      description: >-
+        FEAT-CAS-01 A1. Requires reconciliation:run_review_audit; the session, user, permission and
+        branch/warehouse grants are re-read in one RepeatableRead snapshot after the actor rows are
+        locked. Each finding has exactly one case (BR-CAS-01): the first open returns 201 with a
+        SUSPECTED case whose suspected_vnd is the finding amount in integer VND; any later open
+        returns 200 with the existing case. The finding must be in the caller's branch and
+        warehouse scope; search:tenant_wide does not widen this write. Foreign, missing,
+        out-of-scope and malformed ids return 404 RESOURCE_NOT_FOUND. The request takes no body
+        (400 VALIDATION_ERROR). A concurrent open that loses twice returns 409 CONFLICT (retryable).
+        An amount outside 0..9007199254740991 fails closed with a non-retryable 500. Responses are
+        Cache-Control private, no-store and carry no ETag.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: The finding already had this case
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FindingCaseResponse'
+        '201':
+          description: Case opened
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FindingCaseResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+    get:
+      tags: [Reconciliation]
+      operationId: getFindingCase
+      summary: Read the case of a finding
+      description: >-
+        FEAT-CAS-01 A1, read-only. Requires reconciliation:run_review_audit; the session, user,
+        permission and grants are re-read with ordinary reads in one RepeatableRead snapshot. The
+        finding must be visible under the order read rule (tenant-wide for the Owner or
+        search:tenant_wide, else every branch or warehouse it names is granted). Foreign, missing,
+        out-of-scope and malformed ids return 404 RESOURCE_NOT_FOUND; a visible finding without a
+        case returns 404 CASE_NOT_OPENED. The request takes no body (400 VALIDATION_ERROR).
+        Responses are Cache-Control private, no-store and carry no ETag.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: The finding's case
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FindingCaseResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /audit-periods:
     post:
       tags: [Reconciliation]
@@ -7066,6 +7144,62 @@ components:
             evaluated_at:
               type: string
               format: date-time
+    FindingCase:
+      type: object
+      additionalProperties: false
+      required: [id, finding_id, status, suspected_vnd, opened_by, opened_at, finding]
+      properties:
+        id:
+          type: string
+          format: uuid
+        finding_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          description: Discrepancy-case state (STATE-MACHINES.md). A1 opens cases in SUSPECTED.
+          enum: [SUSPECTED, NEEDS_DATA, INTERNALLY_VERIFIED, DISMISSED, READY_TO_SUBMIT, SUBMITTED, CARRIER_ACCEPTED_FULL, CARRIER_ACCEPTED_PARTIAL, CARRIER_REJECTED, SUPPLEMENTING, ACCEPTED_UNPAID, PARTIALLY_RECOVERED, RECOVERED_FULL, CLOSED_RECOVERED, CLOSED_UNRECOVERED]
+        suspected_vnd:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+          description: Suspected amount in integer VND, taken from the finding when the case opened.
+        opened_by:
+          type: string
+          format: uuid
+        opened_at:
+          type: string
+          format: date-time
+        finding:
+          type: object
+          additionalProperties: false
+          required: [type, status, tracking_code, shipment_id]
+          properties:
+            type:
+              type: string
+              enum: [D1_WEIGHT, D2_FREIGHT, D3_SURCHARGE, D4_DUPLICATE, D5_COD_MISMATCH, D6_OVERDUE_COD, D7_MISSING]
+            status:
+              type: string
+              enum: [OPEN, CONFIRMED, DISPUTED, WAIVED, CARRIED_FORWARD, RESOLVED]
+            tracking_code:
+              type: string
+            shipment_id:
+              type: string
+              format: uuid
+    FindingCaseResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/FindingCase'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id]
+          properties:
+            correlation_id:
+              type: string
     LivenessResponse:
       type: object
       required: [status, service, timestamp, correlationId]
