@@ -150,7 +150,8 @@ git diff --check
 - [ ] Codex records an independent exact-head verdict. This document carries no approval.
 - Round 1 (Codex, head `7a647788`): CHANGES_REQUIRED. P1 candidate SQL used a bare `btrim` (spaces only) so a tab-wrapped twin was hidden and AMBIGUOUS became MATCHED — fixed by trimming the D2 set (`WAYBILL_TRIM_CHARS`) in SQL with `upper(... COLLATE "C")`, app-side re-check unchanged. P1 OpenAPI `maxLength: 64` on the raw query value rejected a valid padded waybill — removed; the description states the post-trim limit; `openapi.ts` regenerated.
 - Round 2 (Codex, head `0a6fbf9b`): CHANGES_REQUIRED. P1 the controller validated Express's parsed `req.query`, whose parser stops at 1000 parameters, so `waybill=ABC` + 1000 `&` + `unknown=1` dropped `unknown=1` and returned 200 — fixed: the controller validates `rawQuery(req.originalUrl)` (`URLSearchParams`, no key limit, repeated keys kept as arrays) instead of `@Query()`; unit and supertest cases added.
-- Round 3: pending.
+- Round 3 (`200cc73e`): CHANGES_REQUIRED — P1 `??carrier_account_id=…` returned 200: `URLSearchParams` strips one leading `?`, so the literal key `?carrier_account_id` was read as `carrier_account_id` — fixed: the query is parsed as `&` + the raw query, so nothing is stripped and the key is refused as unknown (bun RED/GREEN on the parse; unit case added).
+- Round 4: pending.
 - [ ] Record READY-to-merge time, repair rounds, gate time and cleanup in the PR receipt.
 
 ## Residual limitations

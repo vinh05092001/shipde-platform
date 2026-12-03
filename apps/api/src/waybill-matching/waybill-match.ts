@@ -34,7 +34,8 @@ export function rawQuery(url: string): Record<string, unknown> {
   const query: Record<string, unknown> = Object.create(null);
   const at = url.indexOf('?');
   if (at < 0) return query;
-  for (const [key, value] of new URLSearchParams(url.slice(at + 1))) {
+  // The leading `&` keeps URLSearchParams from stripping a second `?`: `??a=1` has the key `?a`.
+  for (const [key, value] of new URLSearchParams(`&${url.slice(at + 1)}`)) {
     const seen = query[key];
     query[key] = seen === undefined ? value : [...(Array.isArray(seen) ? seen : [seen]), value];
   }

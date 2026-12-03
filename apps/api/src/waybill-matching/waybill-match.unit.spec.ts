@@ -101,6 +101,12 @@ test('AC-MAT-01-04 a key past the 1000th pair is still refused; a repeated key s
     carrierAccountId: ACCOUNT,
     waybill: 'GHN1',
   });
+  // Review round 3: a second `?` is part of the first key, never stripped.
+  assert.ok(
+    fieldCodes(() =>
+      matchQuery(rawQuery(`/x??carrier_account_id=${ACCOUNT}&waybill=ABC`))
+    ).includes('query:UNKNOWN_FIELD')
+  );
 });
 
 test('AC-MAT-01-02 one exact candidate matches; none is NO_MATCH; two or a capped read is AMBIGUOUS', () => {
