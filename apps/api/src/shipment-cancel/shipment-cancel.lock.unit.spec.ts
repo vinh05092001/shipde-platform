@@ -91,6 +91,8 @@ test('D4/D7: no root-client query is made while a cancel transaction holds its c
       lock: () => [shipmentRow()],
       'shipmentCancelRequest.updateMany': () => ((row.status = 'CANCELLED'), { count: 1 }),
       'shipment.updateMany': () => ({ count: 1 }),
+      // FEAT-LBL-03: the confirmed outcome voids the label in the same transaction.
+      'shipmentLabelVoid.createManyAndReturn': () => [{ id: 'void-1' }],
       'shipmentCancelRequest.findFirstOrThrow': () => ({
         ...row,
         failure_code: null,
@@ -113,6 +115,8 @@ test('D4/D7: no root-client query is made while a cancel transaction holds its c
   assert.ok(log.indexOf('user.findFirst') < log.indexOf('lock'));
   assert.ok(!log.includes('shopLock'));
   assert.ok(log.lastIndexOf('lock') < log.indexOf('shipmentCancelRequest.updateMany'));
+  // FEAT-LBL-03 D4: the label void is written on the transaction client, after the shipment move.
+  assert.ok(log.indexOf('shipment.updateMany') < log.indexOf('shipmentLabelVoid.createManyAndReturn'));
 });
 
 test('D4: another key whose request committed while this one waited on the lock is CANCEL_IN_PROGRESS', async () => {
