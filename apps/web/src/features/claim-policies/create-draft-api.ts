@@ -6,7 +6,12 @@ import {
 } from '@/components/shell/navigation';
 import { decodeCreated, isDraftField, type DraftCommand, type DraftField } from './draft-command';
 import { clientRequestId as clientId } from './claim-policies-api';
-import { isStoredToken, sessionRequest, type SessionAnswer } from './session-request';
+import {
+  isStoredOwner,
+  sessionRequest,
+  type SessionAnswer,
+  type SessionOwner,
+} from './session-request';
 export const AUTHOR_PERMISSION = 'reconciliation:author_rate_policy';
 
 /**
@@ -66,7 +71,7 @@ function fieldsOf(body: unknown): DraftField[] {
  * status line arrives, so a 403 locks the form even if the body never comes.
  */
 export async function postClaimPolicy(
-  token: string,
+  owner: SessionOwner,
   command: DraftCommand,
   signal: AbortSignal,
   /** Gets the status and the header correlation id, if any, before the body is read. */
@@ -74,7 +79,7 @@ export async function postClaimPolicy(
 ): Promise<{ policy: ClaimPolicy; correlationId: string }> {
   let answer: SessionAnswer;
   try {
-    answer = await sessionRequest(token, '/api/v1/policies/claims', {
+    answer = await sessionRequest(owner, '/api/v1/policies/claims', {
       method: 'POST',
       body: command.json,
       signal,
@@ -149,7 +154,10 @@ function accessOf(me: SessionAnswer, roles: SessionAnswer): AccessAnswer {
  * as `replaced` too (sessionRequest's table), so it is decided at once. Only when both requests
  * have settled with nothing decisive is the answer `unknown` or the resolved role.
  */
-export function loadAuthorAccess(token: string, signal: AbortSignal): Promise<AccessAnswer> {
+export function loadAuthorAccess(
+  owner: SessionOwner | null,
+  signal: AbortSignal
+): Promise<AccessAnswer> {
   if (signal.aborted) return Promise.reject(new DOMException('Aborted', 'AbortError'));
   // Aborted once the answer is decided, so the request that lost does not linger.
   const inner = new AbortController();
@@ -173,7 +181,7 @@ export function loadAuthorAccess(token: string, signal: AbortSignal): Promise<Ac
       resolve(answer);
     };
     const decide = () => {
-      if (replaced || !isStoredToken(token)) finish({ access: 'replaced' });
+      if (replaced || !isStoredOwner(owner)) finish({ access: 'replaced' });
       else if (pending401 === 0 && forbidden) finish({ access: 'denied' });
     };
     const request = (path: string) => {
@@ -190,7 +198,7 @@ export function loadAuthorAccess(token: string, signal: AbortSignal): Promise<Ac
         saw401 = false;
         pending401 -= 1;
       };
-      return sessionRequest(token, path, { signal: inner.signal, onStatus }).then(
+      return sessionRequest(owner, path, { signal: inner.signal, onStatus }).then(
         (answer) => {
           settle401();
           if (answer.outcome === 'expired')

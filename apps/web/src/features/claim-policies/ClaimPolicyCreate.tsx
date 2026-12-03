@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { CorrelationId } from '@/components/notifications/StatePanels';
 import { Sheet } from '@/components/ui/sheet';
 import { loadAuthorAccess, type AuthorAccess } from './create-draft-api';
+import type { DraftOwner } from './create-draft-store';
 import { EMPTY_DRAFT, commandValues, type DraftValues } from './draft-command';
 import { DraftForm } from './DraftForm';
 import { deriveDraftView, type DraftPermission } from './draft-view';
@@ -14,12 +15,13 @@ const TITLE = 'Tạo bản nháp chính sách khiếu nại';
 
 /** SCR-RATE-01 claim policy tab, create part (FEAT-CLP-01 Slice B2). */
 export function ClaimPolicyCreate({
-  token,
+  owner,
   onSessionInvalid,
   onWritten,
   offerNew = true,
 }: {
-  token: string;
+  /** The token AND shop the screen mounted for; null once another session replaced it. */
+  owner: DraftOwner | null;
   onSessionInvalid: (correlationId: string) => void;
   /** Re-reads the list after a create, a conflict or an unknown outcome. */
   onWritten: () => void;
@@ -41,12 +43,12 @@ export function ClaimPolicyCreate({
     },
     [onWritten]
   );
-  const create = useCreateDraft(token, onSessionInvalid, written);
+  const create = useCreateDraft(owner, onSessionInvalid, written);
   const { created } = create;
 
   useEffect(() => {
     const abort = new AbortController();
-    loadAuthorAccess(token, abort.signal).then(
+    loadAuthorAccess(owner, abort.signal).then(
       (answer) => {
         if (abort.signal.aborted) return;
         // A 401 for the stored token drops the session; the page then shows sign-in.
@@ -56,7 +58,7 @@ export function ClaimPolicyCreate({
       () => {}
     );
     return () => abort.abort();
-  }, [token, check, onSessionInvalid]);
+  }, [owner, check, onSessionInvalid]);
 
   const start = () => {
     create.dismiss();

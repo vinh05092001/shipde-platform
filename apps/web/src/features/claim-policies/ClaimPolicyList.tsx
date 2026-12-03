@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import {
   CorrelationId,
@@ -12,6 +12,7 @@ import { CARRIERS, CATEGORIES, PAGE_SIZE, type ClaimPolicyFilters } from './clai
 import { ClaimPolicyCreate } from './ClaimPolicyCreate';
 import { CARRIER_LABEL, CATEGORY_LABEL } from './labels';
 import { ClaimPolicyRow } from './ClaimPolicyRow';
+import { screenOwner } from './session-request';
 import { NO_FILTERS, useClaimPolicies } from './useClaimPolicies';
 
 /** SCR-RATE-01 claim policy tab: list (FEAT-CLP-01 Slice B1) and create draft (Slice B2). */
@@ -23,8 +24,11 @@ export function ClaimPolicyList({
   /** Receives the 401 correlation id, which the page keeps beside its sign-in panel. */
   onSessionInvalid: (correlationId: string) => void;
 }) {
+  // The full owner (token AND shop) this screen mounted for: every request and every create outcome
+  // is bound to it, so a shop switch under the same token never feeds this screen (D22).
+  const [owner] = useState(() => screenOwner(token));
   const { filters, setFilters, page, setPage, retry, loading, data, error } = useClaimPolicies(
-    token,
+    owner,
     onSessionInvalid
   );
   const filtered = filters.carrier !== '' || filters.category !== '';
@@ -34,7 +38,7 @@ export function ClaimPolicyList({
   // outcome) never unmounts a held command, its warning or its retry (D22).
   const create = (
     <ClaimPolicyCreate
-      token={token}
+      owner={owner}
       onSessionInvalid={onSessionInvalid}
       onWritten={retry}
       offerNew={error?.kind !== 'forbidden'}

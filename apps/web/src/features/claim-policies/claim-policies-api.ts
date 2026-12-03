@@ -1,5 +1,5 @@
 import type { ClaimPolicy } from '@shipde/contracts';
-import { sessionRequest } from './session-request';
+import { sessionRequest, type SessionOwner } from './session-request';
 
 export const CARRIERS = ['GHN', 'GHTK', 'VIETTEL_POST', 'JT'] as const;
 export const CATEGORIES = ['LOST', 'DAMAGED', 'FEE', 'COD'] as const;
@@ -166,7 +166,7 @@ export function kindForStatus(status: number): FailureKind {
 }
 
 export async function fetchClaimPolicies(
-  token: string,
+  owner: SessionOwner | null,
   filters: ClaimPolicyFilters,
   page: number,
   signal: AbortSignal
@@ -176,7 +176,7 @@ export async function fetchClaimPolicies(
   if (filters.category) query.set('claim_category', filters.category);
   let answer;
   try {
-    answer = await sessionRequest(token, `/api/v1/policies/claims?${query}`, { signal });
+    answer = await sessionRequest(owner, `/api/v1/policies/claims?${query}`, { signal });
   } catch (error) {
     if (signal.aborted) throw error;
     throw new ClaimPolicyApiError('unavailable', clientRequestId());

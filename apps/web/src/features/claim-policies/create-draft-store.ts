@@ -1,6 +1,7 @@
 import type { ClaimPolicy } from '@shipde/contracts';
 import { CreateDraftError, postClaimPolicy } from './create-draft-api';
 import type { DraftCommand } from './draft-command';
+import { isStoredOwner, sameOwner, storedOwner, type SessionOwner } from './session-request';
 
 export interface CreateState {
   /** Held while a draft may exist: the form stays locked and a retry resends exactly this. */
@@ -25,13 +26,14 @@ export const FRESH: CreateState = Object.freeze({
   owner: null,
 });
 
-/** The signed-in session a held command belongs to: AuthContext's stored token and shop. */
-export interface DraftOwner {
-  readonly token: string;
-  readonly merchantId: string;
-}
+/** The signed-in session a held command or a screen belongs to: the stored token AND shop. */
+export type DraftOwner = SessionOwner;
 
-/** What a send reports to the screen that started it, or to the one showing it now. */
+/**
+ * What a send reports. While its owner is still stored: to the latest mounted screen of that exact
+ * owner (token AND shop), else the sender. After any owner change: only `onDetached`, and only to
+ * the screen that sent it while it is still mounted (D22, review round 7).
+ */
 export interface DraftHandlers {
   onSessionInvalid: (correlationId: string) => void;
   /** Called after a write may have happened; `true` only for a confirmed new draft. */
@@ -47,29 +49,19 @@ let slot: { owner: DraftOwner; state: CreateState } | null = null;
 let generation = 0;
 let busy: AbortController | null = null;
 const listeners = new Set<() => void>();
-// Handlers of the mounted screens per token; the latest one hears a send's outcome.
+// Handlers of the mounted screens per full owner (token AND shop); the latest one hears an outcome
+// for that owner. `mounted` holds every mounted screen, so a sender that left hears nothing.
 const screens = new Map<string, DraftHandlers[]>();
+const mounted = new Set<DraftHandlers>();
+const ownerKey = (owner: DraftOwner) => JSON.stringify([owner.token, owner.merchantId]);
 
 const emit = () => listeners.forEach((listener) => listener());
 
-export function storedOwner(): DraftOwner | null {
-  if (typeof window === 'undefined') return null;
-  try {
-    const token = window.localStorage.getItem('shipde_token');
-    const merchant: unknown = JSON.parse(window.localStorage.getItem('shipde_merchant') ?? 'null');
-    const id =
-      typeof merchant === 'object' && merchant !== null && 'id' in merchant ? merchant.id : null;
-    return token ? { token, merchantId: typeof id === 'string' ? id : '' } : null;
-  } catch {
-    return null;
-  }
-}
-
-const sameOwner = (a: DraftOwner | null, b: DraftOwner | null) =>
-  a !== null && b !== null && a.token === b.token && a.merchantId === b.merchantId;
-
 /** True while `owner` (a held command's) is exactly the stored token and shop. */
-export const ownsStoredSession = (owner: DraftOwner | null) => sameOwner(owner, storedOwner());
+export const ownsStoredSession = isStoredOwner;
+
+/** The latest mounted screen of exactly `owner`, if any. */
+const screenOf = (owner: DraftOwner) => screens.get(ownerKey(owner))?.at(-1) ?? null;
 
 /** The state a screen shows for a command whose owner is no longer the stored session. */
 function replacedView(view: CreateState, command: DraftCommand): CreateState {
@@ -90,7 +82,7 @@ function syncOwner(): boolean {
   const { command, sending } = dropped.state;
   if (command && !sending) {
     const shown = replacedView(dropped.state, command);
-    const list = screens.get(dropped.owner.token) ?? [];
+    const list = screens.get(ownerKey(dropped.owner)) ?? [];
     queueMicrotask(() => list.forEach((h) => h.onDetached(shown)));
   }
   return true;
@@ -100,11 +92,11 @@ function resyncAndNotify() {
   if (syncOwner()) emit();
 }
 
-/** The held state for `token`, or FRESH when the slot belongs to no stored session of it. */
-export function draftSnapshot(token: string): CreateState {
+/** The held state for the screen's `owner` (token AND shop), or FRESH when the slot is not its. */
+export function draftSnapshot(owner: DraftOwner | null): CreateState {
   // Read during render: never notify synchronously, but tell every subscriber afterwards.
   if (syncOwner()) queueMicrotask(emit);
-  return slot && slot.owner.token === token ? slot.state : FRESH;
+  return slot && sameOwner(slot.owner, owner) ? slot.state : FRESH;
 }
 
 export function subscribeDraft(listener: () => void): () => void {
@@ -120,26 +112,32 @@ export function subscribeDraft(listener: () => void): () => void {
   };
 }
 
-/** Registers a mounted screen's handlers; returns the unregister call. */
-export function registerDraftScreen(token: string, handlers: DraftHandlers): () => void {
-  const list = screens.get(token) ?? [];
-  screens.set(token, [...list, handlers]);
+/**
+ * Registers a mounted screen's handlers under the full owner it mounted for (null: a screen whose
+ * session was already replaced, which hears only its own sends); returns the unregister call.
+ */
+export function registerDraftScreen(owner: DraftOwner | null, handlers: DraftHandlers): () => void {
+  mounted.add(handlers);
+  const key = owner ? ownerKey(owner) : null;
+  if (key) screens.set(key, [...(screens.get(key) ?? []), handlers]);
   return () => {
-    const rest = (screens.get(token) ?? []).filter((h) => h !== handlers);
-    if (rest.length > 0) screens.set(token, rest);
-    else screens.delete(token);
+    mounted.delete(handlers);
+    if (!key) return;
+    const rest = (screens.get(key) ?? []).filter((h) => h !== handlers);
+    if (rest.length > 0) screens.set(key, rest);
+    else screens.delete(key);
   };
 }
 
-/** Sends a new command under the stored session, which must be `token` (the screen's). */
+/** Sends a new command under the stored session, which must be the screen's full `owner`. */
 export function submitDraft(
-  token: string,
+  screen: DraftOwner | null,
   command: DraftCommand,
   view: CreateState,
   initiator: DraftHandlers
 ): Promise<void> {
   const owner = storedOwner();
-  if (!owner || owner.token !== token) {
+  if (!owner || !sameOwner(owner, screen)) {
     // Another tab signed in: never send under it; this screen alone shows the lock.
     initiator.onDetached(replacedView(view, command));
     return Promise.resolve();
@@ -169,7 +167,8 @@ async function send(
     return;
   }
   syncOwner();
-  const handlers = () => screens.get(owner.token)?.at(-1) ?? initiator;
+  // The sender hears an outcome only while it is mounted (a click proves it is, a later answer not).
+  const sender = () => (mounted.has(initiator) ? initiator : null);
   const current = slot && sameOwner(slot.owner, owner) ? slot.state : FRESH;
   // The module flag, not rendered state, refuses a second submit (Enter) before React re-renders.
   if (busy || current.locked) return;
@@ -185,17 +184,23 @@ async function send(
   };
   let last = slot.state;
   emit();
-  /** Updates the slot while its owner is still stored; otherwise only the sending screen. */
-  const apply = (change: (s: CreateState) => CreateState) => {
+  /**
+   * Updates the slot while its owner is still stored and returns who hears the outcome's side
+   * effects (refresh, logout): the latest screen of that exact owner, else the mounted sender.
+   * After any owner change nothing in the store changes, only the mounted sender is shown the
+   * outcome (`onDetached`), and null is returned so no screen refreshes or logs out (D22).
+   */
+  const apply = (change: (s: CreateState) => CreateState): DraftHandlers | null => {
     syncOwner();
-    if (slot && generation === mine) {
+    if (slot && generation === mine && sameOwner(slot.owner, owner)) {
       slot = { owner: slot.owner, state: change(slot.state) };
       last = slot.state;
       emit();
-    } else {
-      last = change(last);
-      handlers().onDetached(last);
+      return screenOf(owner) ?? sender();
     }
+    last = change(last);
+    sender()?.onDetached(last);
+    return null;
   };
   try {
     const onStatus = (status: number, header: string | null) => {
@@ -205,9 +210,8 @@ async function send(
         apply((s) => ({ ...s, locked: s.locked ?? error }));
       }
     };
-    const created = await postClaimPolicy(owner.token, command, controller.signal, onStatus);
-    apply(() => ({ ...FRESH, created }));
-    handlers().onWritten(true);
+    const created = await postClaimPolicy(owner, command, controller.signal, onStatus);
+    apply(() => ({ ...FRESH, created }))?.onWritten(true);
   } catch (caught) {
     const error =
       caught instanceof CreateDraftError
@@ -216,15 +220,14 @@ async function send(
     // `session` is a 401 for the still-stored token (sessionRequest checked): log out, which
     // changes the stored session and so drops the slot.
     if (error.kind === 'session') {
-      apply((s) => ({ ...s, sending: false }));
-      handlers().onSessionInvalid(error.correlationId);
+      apply((s) => ({ ...s, sending: false }))?.onSessionInvalid(error.correlationId);
       return;
     }
     if (error.kind === 'replaced') {
       // Another tab signed in: lock creating and keep its newer session. If the POST went out
       // first, the draft may exist, so the sending screen keeps showing the command.
       const uncertain = error.sent || wasUncertain;
-      apply((s) => ({
+      const hears = apply((s) => ({
         ...s,
         command: uncertain ? command : s.command,
         sending: false,
@@ -232,14 +235,14 @@ async function send(
         error,
         locked: error,
       }));
-      if (error.sent) handlers().onWritten(false);
+      if (error.sent) hears?.onWritten(false);
       return;
     }
     // Only 400 and 409 prove nothing was written. A 403 does not settle an earlier uncertain
     // send; anything else leaves the draft possibly created.
     const settled = error.kind === 'rejected' || error.kind === 'conflict';
     const uncertain = error.kind === 'forbidden' ? wasUncertain : !settled;
-    apply((s) => ({
+    const hears = apply((s) => ({
       ...s,
       command: uncertain ? command : null,
       sending: false,
@@ -249,16 +252,16 @@ async function send(
       locked: error.kind === 'forbidden' ? error : s.locked,
     }));
     // A conflict or unknown outcome refreshes the list so the shop sees what exists.
-    if (error.kind === 'conflict' || error.kind === 'unavailable') handlers().onWritten(false);
+    if (error.kind === 'conflict' || error.kind === 'unavailable') hears?.onWritten(false);
   } finally {
     if (busy === controller) busy = null;
   }
 }
 
 /** Clears a finished outcome before a new draft; a held or sending command is kept. */
-export function dismissDraft(token: string) {
+export function dismissDraft(owner: DraftOwner | null) {
   resyncAndNotify();
-  if (!slot || slot.owner.token !== token) return;
+  if (!slot || !sameOwner(slot.owner, owner)) return;
   const s = slot.state;
   if (s.command || s.sending) return;
   slot = { owner: slot.owner, state: { ...FRESH, locked: s.locked } };
@@ -269,9 +272,9 @@ export function dismissDraft(token: string) {
  * The user checked the list and gives up a held command whose outcome is unknown: the form
  * opens empty for a new draft. Never while it is sending; a lock stays.
  */
-export function discardDraft(token: string) {
+export function discardDraft(owner: DraftOwner | null) {
   resyncAndNotify();
-  if (!slot || slot.owner.token !== token || slot.state.sending) return;
+  if (!slot || !sameOwner(slot.owner, owner) || slot.state.sending) return;
   slot = { owner: slot.owner, state: { ...FRESH, locked: slot.state.locked } };
   emit();
 }
@@ -282,4 +285,5 @@ export function resetDraftStore() {
   generation += 1;
   busy = null;
   screens.clear();
+  mounted.clear();
 }

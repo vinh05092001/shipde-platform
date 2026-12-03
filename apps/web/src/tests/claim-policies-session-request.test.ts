@@ -18,6 +18,15 @@ Object.assign(globalThis, {
   },
 });
 
+/** The token AND shop every request below is bound to (review round 7: a shop is part of it). */
+const OWNER = { token: 'session-token', merchantId: 'shop-a' };
+
+/** Another tab switches shop under the same token: this tab gets a `storage` event for it. */
+function switchShopFromOtherTab() {
+  storage.set('shipde_merchant', JSON.stringify({ id: 'shop-b' }));
+  events.dispatchEvent(Object.assign(new Event('storage'), { key: 'shipde_merchant' }));
+}
+
 /** Another tab signs in: the stored token changes and this tab gets a `storage` event. */
 function swapFromOtherTab() {
   storage.set('shipde_token', 'newer-token');
@@ -55,6 +64,7 @@ async function settledSoon<T>(promise: Promise<T>): Promise<T | typeof PENDING> 
 beforeEach(() => {
   storage.clear();
   storage.set('shipde_token', 'session-token');
+  storage.set('shipde_merchant', JSON.stringify({ id: 'shop-a' }));
 });
 
 const STATUSES = [200, 201, 400, 401, 403, 409, 500, 503];
@@ -78,7 +88,7 @@ for (const status of STATUSES) {
       return answer.response;
     };
     const result = await settledSoon(
-      session.sessionRequest('session-token', '/x', { signal: new AbortController().signal })
+      session.sessionRequest(OWNER, '/x', { signal: new AbortController().signal })
     );
     assert.deepEqual(result, {
       outcome: 'replaced',
@@ -93,7 +103,7 @@ for (const status of STATUSES) {
     const answer = stalled(status);
     globalThis.fetch = async () => answer.response;
     const seen: number[] = [];
-    const request = session.sessionRequest('session-token', '/x', {
+    const request = session.sessionRequest(OWNER, '/x', {
       signal: new AbortController().signal,
       onStatus: (s) => seen.push(s),
     });
@@ -112,7 +122,7 @@ for (const status of STATUSES) {
   test(`${status} for the stored token: the released body decides ${status === 401 ? 'expired' : 'answered'}`, async () => {
     const answer = stalled(status);
     globalThis.fetch = async () => answer.response;
-    const request = session.sessionRequest('session-token', '/x', {
+    const request = session.sessionRequest(OWNER, '/x', {
       signal: new AbortController().signal,
     });
     answer.release(JSON.stringify({ meta: { correlation_id: 'corr-body' } }));
@@ -132,7 +142,7 @@ test('a token replaced before sending sends nothing', async () => {
     return new Response('{}');
   };
   storage.set('shipde_token', 'newer-token');
-  const result = await session.sessionRequest('session-token', '/x', {
+  const result = await session.sessionRequest(OWNER, '/x', {
     signal: new AbortController().signal,
   });
   assert.deepEqual(result, {
@@ -153,7 +163,7 @@ test('permission check: /me network failure, swap, /roles 401 with a stalled bod
     storage.set('shipde_token', 'newer-token');
     return roles.response;
   };
-  const access = loadAuthorAccess('session-token', new AbortController().signal);
+  const access = loadAuthorAccess(OWNER, new AbortController().signal);
   assert.deepEqual(await settledSoon(access), { access: 'replaced' });
   assert.equal(roles.cancelled(), true);
   assert.equal(storage.get('shipde_token'), 'newer-token');
@@ -169,7 +179,7 @@ test('permission check: a stored-token 401 waiting for its body yields to a late
       });
     return roles.response;
   };
-  const access = loadAuthorAccess('session-token', new AbortController().signal);
+  const access = loadAuthorAccess(OWNER, new AbortController().signal);
   assert.equal(await settledSoon(access), PENDING);
   // Same-tab swap (no storage event): the next request event still sees the token is gone.
   storage.set('shipde_token', 'newer-token');
@@ -183,8 +193,66 @@ test('permission check: a stored-token 401 with a stalled body still waits for i
     if (String(input).endsWith('/api/v1/me')) return me.response;
     throw new TypeError('Failed to fetch');
   };
-  const access = loadAuthorAccess('session-token', new AbortController().signal);
+  const access = loadAuthorAccess(OWNER, new AbortController().signal);
   assert.equal(await settledSoon(access), PENDING);
   me.release(JSON.stringify({ meta: { correlation_id: 'corr-401' } }));
   assert.deepEqual(await settledSoon(access), { access: 'expired', correlationId: 'corr-401' });
+});
+
+// Review round 7 (D22): the owner is the token AND shop. The same token under another shop is a
+// replaced session at every step, so no answer for shop A is ever used once shop B is stored.
+for (const status of STATUSES) {
+  test(`${status} after a same-token shop switch before the status line: replaced, body cancelled`, async () => {
+    const answer = stalled(status);
+    globalThis.fetch = async () => {
+      storage.set('shipde_merchant', JSON.stringify({ id: 'shop-b' }));
+      return answer.response;
+    };
+    const seen: number[] = [];
+    const result = await settledSoon(
+      session.sessionRequest(OWNER, '/x', {
+        signal: new AbortController().signal,
+        onStatus: (s) => seen.push(s),
+      })
+    );
+    assert.equal((result as session.SessionAnswer).outcome, 'replaced');
+    assert.deepEqual(seen, []);
+    assert.equal(answer.cancelled(), true);
+  });
+
+  test(`${status} with a stalled body: a same-token shop switch decides replaced`, async () => {
+    const answer = stalled(status);
+    globalThis.fetch = async () => answer.response;
+    const request = session.sessionRequest(OWNER, '/x', { signal: new AbortController().signal });
+    assert.equal(await settledSoon(request), PENDING);
+    switchShopFromOtherTab();
+    assert.equal(((await settledSoon(request)) as session.SessionAnswer).outcome, 'replaced');
+    assert.equal(answer.cancelled(), true);
+  });
+}
+
+test('a 201 body read after a same-tab shop switch (no storage event) is replaced', async () => {
+  const answer = stalled(201);
+  globalThis.fetch = async () => answer.response;
+  const request = session.sessionRequest(OWNER, '/x', { signal: new AbortController().signal });
+  assert.equal(await settledSoon(request), PENDING);
+  storage.set('shipde_merchant', JSON.stringify({ id: 'shop-b' }));
+  answer.release(JSON.stringify({ meta: { correlation_id: 'corr-201' } }));
+  assert.equal(((await settledSoon(request)) as session.SessionAnswer).outcome, 'replaced');
+});
+
+test('an owner whose shop is not the stored one sends nothing', async () => {
+  let sent = 0;
+  globalThis.fetch = async () => {
+    sent += 1;
+    return new Response('{}');
+  };
+  const other = { token: 'session-token', merchantId: 'shop-b' };
+  const result = await session.sessionRequest(other, '/x', {
+    signal: new AbortController().signal,
+  });
+  assert.equal(result.outcome, 'replaced');
+  assert.equal(sent, 0);
+  assert.equal(session.screenOwner('session-token')?.merchantId, 'shop-a');
+  assert.equal(session.screenOwner('other-token'), null);
 });
