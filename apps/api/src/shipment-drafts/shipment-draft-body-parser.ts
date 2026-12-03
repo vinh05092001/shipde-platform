@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { CanonicalApiException } from '../auth/auth.service';
 import { sendError } from './shipment-draft-http';
 
 export const SHIPMENT_DRAFT_PATH = '/api/v1/shipment-drafts';
@@ -7,7 +8,11 @@ export const SHIPMENT_DRAFT_BODY_LIMIT = 16 * 1024;
 const UTF8_CHARSET = /^charset=(?:utf-8|"utf-8")$/i;
 const UTF8 = new TextDecoder('utf-8', { fatal: true });
 
-type DraftRequest = IncomingMessage & { body?: unknown };
+type DraftRequest = IncomingMessage & {
+  body?: unknown;
+  originalUrl?: string;
+  shipmentDraftBodyProblem?: Problem;
+};
 type Problem = 'too_large' | 'invalid_json' | 'not_json' | 'duplicate_key' | 'non_integer_number';
 
 const MESSAGES: Record<Problem, string> = {
@@ -21,6 +26,9 @@ const MESSAGES: Record<Problem, string> = {
 const DRAFT_TARGET =
   /^((?:[a-z][a-z\d+.-]*:\/\/[^/?#]*)?\/api\/v1\/shipment-drafts\/)([^/?#]+)((?:\/[^?#]*)?(?:[?#].*)?)$/is;
 const NUMBER = /-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/y;
+/** The discard route as Express matches it (absolute form, any case, optional trailing slash). */
+const DISCARD_TARGET =
+  /^(?:[a-z][a-z\d+.-]*:\/\/[^/?#]*)?\/api\/v1\/shipment-drafts\/[^/?#]+\/discard\/?(?:[?#].*)?$/is;
 
 /**
  * FEAT-SHP-02 D8: an undecodable draft id (`%FF`) would become Express's own 400 quoting the
@@ -82,6 +90,45 @@ export function isJsonMediaType(contentType: unknown): boolean {
   return params.every((param) => UTF8_CHARSET.test(param));
 }
 
+/**
+ * D12(a): discard decides permission before the body, so a body problem there is not answered here.
+ * It is recorded on the request, the body is dropped and its length headers removed (so the global
+ * JSON parser sees no body), and the request goes on to the guards once the stream is drained; the
+ * controller raises the recorded problem after them via `recordedBodyProblem`.
+ */
+function defer(req: DraftRequest, next: () => void, problem: Problem, drained: boolean) {
+  req.shipmentDraftBodyProblem = problem;
+  req.body = undefined;
+  delete req.headers['content-length'];
+  delete req.headers['transfer-encoding'];
+  if (drained) return next();
+  let done = false;
+  const go = () => {
+    if (done) return;
+    done = true;
+    next();
+  };
+  req.on('end', go);
+  req.on('error', go);
+  req.resume();
+}
+
+/** The body problem the reader recorded for a discard, as the canonical 400/413, or null. */
+export function recordedBodyProblem(req: unknown): CanonicalApiException | null {
+  const problem = (req as DraftRequest | null)?.shipmentDraftBodyProblem;
+  if (!problem || !(problem in MESSAGES)) return null;
+  const message = MESSAGES[problem];
+  const tooLarge = problem === 'too_large';
+  return new CanonicalApiException(
+    tooLarge ? 413 : 400,
+    tooLarge ? 'PAYLOAD_TOO_LARGE' : 'VALIDATION_ERROR',
+    message,
+    false,
+    undefined,
+    [{ field: 'body', code: problem.toUpperCase(), message }]
+  );
+}
+
 function reject(req: DraftRequest, res: ServerResponse, problem: Problem) {
   req.resume();
   const message = MESSAGES[problem];
@@ -134,25 +181,29 @@ export function registerShipmentDraftBodyParser(app: { use: (...args: any[]) => 
       const length = Number(req.headers['content-length'] ?? 0);
       const chunked = req.headers['transfer-encoding'] !== undefined;
       if (!chunked && !(length > 0)) return next();
-      if (length > SHIPMENT_DRAFT_BODY_LIMIT) return reject(req, res, 'too_large');
-      // Only create and update read a body; a body sent with a read is drained, never parsed.
+      const deferred =
+        req.method === 'POST' && DISCARD_TARGET.test(req.originalUrl ?? req.url ?? '');
+      if (length > SHIPMENT_DRAFT_BODY_LIMIT)
+        return deferred ? defer(req, next, 'too_large', false) : reject(req, res, 'too_large');
+      // Only create, update and discard read a body; a body sent with a read is drained, never parsed.
       if (req.method !== 'POST' && req.method !== 'PATCH') return discard(req, res, next);
       const encoding = String(req.headers['content-encoding'] ?? 'identity').toLowerCase();
       if (encoding !== 'identity' || !isJsonMediaType(req.headers['content-type']))
-        return reject(req, res, 'not_json');
+        return deferred ? defer(req, next, 'not_json', false) : reject(req, res, 'not_json');
       const chunks: Buffer[] = [];
       let size = 0;
       let done = false;
-      const fail = (problem: Problem) => {
+      const fail = (problem: Problem, drained = true) => {
         if (done) return;
         done = true;
         chunks.length = 0;
-        reject(req, res, problem);
+        if (deferred) defer(req, next, problem, drained);
+        else reject(req, res, problem);
       };
       req.on('data', (chunk: Buffer) => {
         if (done) return;
         size += chunk.length;
-        if (size > SHIPMENT_DRAFT_BODY_LIMIT) return fail('too_large');
+        if (size > SHIPMENT_DRAFT_BODY_LIMIT) return fail('too_large', false);
         chunks.push(chunk);
       });
       req.on('end', () => {

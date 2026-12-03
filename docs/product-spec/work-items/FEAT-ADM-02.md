@@ -9,16 +9,16 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 131, S11, EPIC-REPORT (Reporting, billing and administration) |
 | Dependencies | `TASK-FOUND-04` (MERGED). Uses the merged outbox (`outbox_events`, TASK-FOUND-04), sessions (`FEAT-AUTH-06`) and the PLATFORM_ADMIN role (`FEAT-AUTH-02`). Depends on no open branch. |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-02, under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-02; Slice A2, 2026-12-03; under the Operator's standing authorization) |
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
-| Risk | `MEDIUM` — cross-tenant platform data; read-only, no payload, money or carrier side effect |
+| Risk | `MEDIUM` — cross-tenant platform data; A1 read-only; A2 changes one outbox row per audited operator command, no payload, money or carrier side effect |
 | Allowed paths | Listed under Author boundary. |
 | Reviewer | Codex — fresh independent cross-family review of the exact implementation head |
-| Branch | `feat/feat-adm-02-a1` |
+| Branch | `feat/feat-adm-02-a2-requeue-discard` |
 | Pull Request | Not yet opened. Proposed title `[FEAT-ADM-02] Let platform operators inspect the outbox queue and its dead letters`. |
 
-Authored in `.worktrees/adm02-a1` on base `d5d495ed` (origin/main).
+Authored in `.worktrees/adm02-a1` on base `d5d495ed` (origin/main). A2 authored in `.worktrees/adm02a2` on base `7279d0f3` (origin/main); A1 merged from `feat/feat-adm-02-a1` in #738.
 
 ## Business outcome
 
@@ -47,9 +47,14 @@ No `[NEEDS CLARIFICATION]` marker remains. The sources leave the following open;
 1. **D1 — Audience.** An active PLATFORM_ADMIN user without a shop (`merchant_id` null). `SessionGuard` proves the session; the service then re-reads the session (ACTIVE, not revoked, before expiry and the `inactivityThreshold` exported by `SessionService`) and the user role and status with ordinary reads inside the read transaction. No `PermissionsGuard`: the tenant permission catalog has no platform capability and the outbox has no tenant, as in FEAT-AUTH-02. Shop users, including owners, get 403. Rationale: the queue is platform data; the RBAC matrix's Ship Dễ operator column covers shop data under consent, which this view does not show. Read-only, so no FOR UPDATE locks.
 2. **D2 — Consistency.** Counts and the page are read in one RepeatableRead transaction after authorization, so `meta.total` equals the count for the requested status.
 3. **D3 — Statuses.** PENDING, PROCESSING and FAILED are inspectable; FAILED is the dead letter (attempts exhausted). PUBLISHED is history, not queue work, and is rejected. Default FAILED. Oldest `scheduled_at` first, then id.
-4. **D4 — Disclosure.** A closed item: id, event_type, status, attempts, `has_error`, correlation_id, created_at, scheduled_at. Payload and `last_error` are never returned (they can hold recipient or provider text). `event_type` is returned only when it is a plain name, else null. A stored correlation ID is returned only in UUID form, else null, because a client may have sent a phone number as its correlation ID.
+4. **D4 — Disclosure.** A closed item: id, event_type, status, attempts, version (A2, D8), `has_error`, correlation_id, created_at, scheduled_at. Payload and `last_error` are never returned (they can hold recipient or provider text). `event_type` is returned only when it is a plain name, else null. A stored correlation ID is returned only in UUID form, else null, because a client may have sent a phone number as its correlation ID.
 5. **D5 — Validation.** Query values are type-checked before any pattern, validated only after authorization, and errors name fields only. `page` 1..100000 (documented inline), `page_size` 1..200 default 50 (shared `PageSize`).
 6. **D6 — Placement and transport.** New `admin-jobs` module, route `GET /api/v1/admin/jobs/outbox-events`, its own catch-all filter. Success and error bodies are written with `res.end` and `Cache-Control: private, no-store`, so no ETag or 304. Failures log only the error class, with the correlation ID only in UUID form (`withheld:<uuid>` otherwise).
+7. **D7 — Commands (A2).** `POST /admin/jobs/outbox-events/{id}/requeue` and `/discard` take exactly `{"expected_version": n}`, the event version the operator saw in the list (D8). The event is read and one conditional update then applies only while the row is still FAILED at that exact version, so a repeat, a moved event or any later state of the event changes nothing and gets 409 `STALE_OUTBOX_EVENT`. The body is matched on its raw text (no fraction, exponent, duplicate or extra key; at most 15 digits) after authorization; an id that is not a UUID or not an event gets 404.
+8. **D8 — Requeue and discard semantics (rewritten in round 2).** An attempt count cannot serve as the precondition: the dispatchers increment `attempts` while the smoke worker overwrites it with the new BullMQ job's `attemptsMade`, so the count can fall and repeat across rounds. Instead `outbox_events.version BIGINT NOT NULL DEFAULT 0` (additive) is maintained by a `BEFORE UPDATE` trigger that sets `NEW.version = OLD.version + 1` on every update, whoever makes it (dispatcher, worker, recovery or command) and whatever the update sets, so no worker or dispatcher code changes and no code writes it (no other trigger exists on `outbox_events`). The A1 list item and the command responses expose `version`; every later state of an event has a strictly larger version, so an old command can never match it (409 `STALE_OUTBOX_EVENT`, no audit row). `attempts` stays exactly as stored: the attempts of the current dispatch round, not a cumulative count. Requeue sets PENDING, due now, keeps `last_error` and starts a new round at `attempts` 0 (the dispatchers' limit of 3 is per round), so it buys one more round. Requeue is limited to event types whose worker may run again safely, today only the queue smoke event; notification events get 409 `OUTBOX_EVENT_NOT_REQUEUEABLE` because their BullMQ job id repeats per attempt and a resend could duplicate an email (recovery is FEAT-COM-09). Discard sets a new `DISCARDED` status (additive enum migration) that no dispatcher reads, for any dead letter. The audit row records status, attempts and version before and after.
+9. **D9 — Transport (A2).** A route-scoped reader in `applyBodyParsers` reads at most 1 KB (canonical 413 above), keeps the text for the service and rewrites an undecodable id (`%FF`) to a fixed unknown one, so the guards run first and the answer is the canonical 404.
+10. **D10 — Concurrency.** READ COMMITTED transaction: the operator's user row is locked `FOR SHARE` first, so a concurrent suspension either waits for the command or is seen by it; then the A1 session and role re-read; then the conditional update, which PostgreSQL re-checks on the locked row.
+11. **D11 — Audit.** One `audit_logs` row per applied command, platform-level (`merchant_id` null): action `OUTBOX_EVENT_REQUEUED` or `OUTBOX_EVENT_DISCARDED`, entity `OutboxEvent`, old and new status, attempts and version only (version per D8), reason `correlation_id:<uuid>` only when the request correlation is a UUID. Rejected commands write none.
 
 ## Author boundary
 
@@ -59,19 +64,21 @@ Claude authors A1: a bounded read on merged code with no side effect; Codex revi
 - `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts` (generated), `packages/contracts/src/index.ts`.
 - This Work Item, its register row and the FEAT-ADM-02 row of `docs/product-spec/docs/00-control/TRACEABILITY.md`.
 
-A2 adds a guarded requeue command in `apps/api/src/admin-jobs/**` and an audit row. B adds `apps/web/src/app/admin/jobs/**` and its tests.
+A2 paths: `apps/api/src/admin-jobs/**`, one registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/1670-admin-jobs-commands.txt`, the `DISCARDED` value and the `version` column and its trigger (D8) in `prisma/schema.prisma` with their migrations, the `OutboxStatus` constant in `packages/contracts/src/index.ts`, plus the A1 contract and docs paths. B adds `apps/web/src/app/admin/jobs/**` and its tests.
 
 ## Slice sizing rule
 
-A1 is about 330 hand-written production lines (module about 230, OpenAPI about 110, wiring and helper about 10); generated contracts are outside the estimate. Every file stays under 300 lines.
+A1 is about 330 hand-written production lines (module about 230, OpenAPI about 110, wiring and helper about 10); generated contracts are outside the estimate. A2 is about 420 (commands about 300, OpenAPI about 110, schema and wiring about 10). Every file stays under 300 lines.
 
 ## In scope
 
 A1: the guarded read with per-status counts, one status page, closed projection, field-only validation, canonical errors with `meta.correlation_id`, OpenAPI and generated types, unit tests and Supertests.
 
+A2: requeue and discard of one dead letter with the attempt-count precondition, audit row, strict body, canonical 400/404/409/413, migration, OpenAPI, unit tests and Supertests.
+
 ## Out of scope
 
-Requeue, discard or edit of an event (A2); audit of operator commands (A2); worker or dispatcher changes; BullMQ queues; notification delivery recovery (FEAT-COM-09); UI (B); alerts and metrics export.
+Editing an event or its payload; bulk requeue; requeue of notification events (FEAT-COM-09); worker or dispatcher changes; BullMQ queues; notification delivery recovery (FEAT-COM-09); UI (B); alerts and metrics export.
 
 ## Business rules and edge cases
 
@@ -80,12 +87,13 @@ Requeue, discard or edit of an event (A2); audit of operator commands (A2); work
 - Payload, error text, non-UUID correlation and odd event types never leave the server, in bodies or logs.
 - An empty status returns an empty page with zero total. A page past the end returns an empty page.
 - Repeated GETs are safe and change no event.
+- A2: a command applies only to a FAILED event at the version the operator saw; anything else is 409 and writes nothing. Every later change to the event raises its version, so the original command replayed after the event fails again gets 409, even when the attempt count matches.
 
 ## Constitution check
 
 - [x] **Tenant scope**: no tenant data is returned; the outbox is platform-owned and the view excludes payloads. Shop sessions are denied.
 - [x] **RBAC & permissions**: `SessionGuard` plus a live PLATFORM_ADMIN re-read in the transaction (D1).
-- [x] **Audit & sensitive data**: no PII in responses or logs; a read is not a sensitive action, so no audit row (A2 audits commands).
+- [x] **Audit & sensitive data**: no PII in responses or logs; a read is not a sensitive action, so no audit row. A2 writes one platform audit row per applied command with states, counts and a UUID-only correlation (D11).
 - [x] **VND integer arithmetic**: no money.
 - [x] **Carrier reconciliation**: no carrier operation.
 - [x] **Tests at the lowest useful level**: projection, validation and error mapping by unit tests; HTTP + PostgreSQL for authorization and ordering.
@@ -97,7 +105,9 @@ Slice B at `/admin/jobs`: loading, empty queue, counts per status, dead-letter l
 ## API, event and data impact
 
 - `GET /api/v1/admin/jobs/outbox-events?status&page&page_size` → `data[]` of `OutboxEventSummary`, `meta { correlation_id, status, page, page_size, total, counts { PENDING, PROCESSING, FAILED } }`. 400, 401, 403, 503. Additive.
-- No schema change, migration, event or job.
+- A2: `POST /api/v1/admin/jobs/outbox-events/{id}/requeue` and `/discard` with `OutboxEventCommandRequest` `{ expected_version }` → `OutboxEventCommandResponse` `data { id, status PENDING|DISCARDED, attempts, version, scheduled_at }`, `meta { correlation_id }`. 400, 401, 403, 404, 409, 413, 503. `OutboxEventSummary` gains the required `version` (A2). Additive.
+- A2 migration `20261205090000_feat_adm_02_outbox_discarded`: `OutboxStatusEnum` gains `DISCARDED`. No event or job; dispatchers read only PENDING and PROCESSING.
+- A2 migration `20261205090100_feat_adm_02_outbox_version`: `outbox_events.version BIGINT NOT NULL DEFAULT 0` and the `BEFORE UPDATE` trigger `trg_outbox_events_bump_version` (D8). Workers and dispatchers neither read nor write it; the A1 list and the commands report it.
 
 ## Acceptance matrix
 
@@ -109,14 +119,16 @@ Slice B at `/admin/jobs`: loading, empty queue, counts per status, dead-letter l
 | AC-ADM-02-04 | A1. Invalid status, page or page size, arrays and bounds | 400 VALIDATION_ERROR naming only the fields; defaults FAILED/1/50; a corrected request succeeds | unit and integration |
 | AC-ADM-02-05 | A1. Project a row with error text, an odd event type and a non-UUID correlation | Closed DTO; marker text and phone number absent; UUID correlation lower-cased | unit |
 | AC-ADM-02-06 | A1. Map guard and service errors | Typed fields pass through; SESSION_INVALID always has LOGIN; non-canonical bodies are rejected; logs keep only UUID correlation | unit |
-| AC-ADM-02-07 | A2. Operator requeues a FAILED event with the attempt count it saw, then repeats it | One PENDING transition with an audit row; the stale repeat gets 409 | integration, HTTP + PostgreSQL |
+| AC-ADM-02-07 | A2. Operator requeues a FAILED event at the version it saw, then repeats it; the event fails again (three worker failures, or mixed enqueue and worker failures) and the old command is replayed | One PENDING transition with an audit row; the stale repeat and every replay get 409 with no further audit row | integration, HTTP + PostgreSQL |
+| AC-ADM-02-09 | A2. Operator discards a notification dead letter after a refused requeue and a stale count; unknown, non-UUID and undecodable ids | Requeue 409 not requeueable, stale 409, then DISCARDED with one audit row without phone correlation; ids 404 | unit and integration |
+| AC-ADM-02-10 | A2. No token, a shop owner, then an operator with malformed, fractional, duplicate, extra-key, text or oversized bodies | 401; 403 before validation; 400 naming only expected_version; 413; event unchanged, no audit | unit and integration |
 | AC-ADM-02-08 | B. Operator opens Job/queue with dead letters, then loses access | Accessible counts and list from the live API; forbidden and expired states clear data | e2e, browser + live API |
 
 ## Task breakdown
 
 - [x] `T01` [P] Write the A1 unit tests (AC-04 to AC-06) and Supertests (AC-01 to AC-04).
 - [x] `T02` Implement module, service, filter and contract to pass `T01`.
-- [ ] `T03` A2: failing test for AC-07, then the requeue command and audit.
+- [x] `T03` A2: failing test for AC-07, AC-09 and AC-10, then the requeue and discard commands and audit.
 - [ ] `T04` B: failing journey for AC-08, then the Job/queue screen; run the full verification suite.
 
 ## Author checklist
@@ -132,6 +144,8 @@ pnpm contract:generate
 pnpm contract:check
 pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/admin-jobs/admin-jobs.unit.spec.ts
 pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/admin-jobs/admin-jobs.supertest.spec.ts
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/admin-jobs/outbox-command.unit.spec.ts
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/admin-jobs/outbox-command.supertest.spec.ts
 pnpm lint
 pnpm format:check
 pnpm typecheck
@@ -148,6 +162,11 @@ git diff --check
 - `apps/api/src/session/session.service.ts:21` — shared inactivity threshold.
 - `docs/product-spec/contracts/openapi.yaml:3339` — listAdminOutboxEvents; schemas at `:5972`.
 - `prisma/schema.prisma:1263` — existing OutboxEvent model.
+- A2: `apps/api/src/admin-jobs/outbox-command.service.ts:60` — D10 lock and re-read; D8 version read at `:66`; D7 conditional update at `:77`; D11 audit at `:94`.
+- A2: `apps/api/src/admin-jobs/outbox-command.ts:12` — D8 requeueable types; D7 body grammar at `:15`.
+- A2: `apps/api/src/admin-jobs/outbox-command-body.ts:81` — D9 reader and id rewrite.
+- A2: `prisma/migrations/20261205090000_feat_adm_02_outbox_discarded/migration.sql` — D8 status.
+- A2: `prisma/migrations/20261205090100_feat_adm_02_outbox_version/migration.sql` — D8 version column and trigger; projection at `apps/api/src/admin-jobs/outbox-view.ts:92`, safe-integer guard at `:74`.
 
 ## Verify & RED
 
@@ -156,13 +175,26 @@ Unit: `pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/ad
 - RED (2026-12-02, projection returning the stored correlation unchanged and `page_size` bound 1000): pass 1, fail 2. AC-05 `actual correlation_id 'A1B2…' expected 'a1b2…'`; AC-04 `Missing expected exception`.
 - GREEN: pass 3, fail 0, skipped 0.
 
+A2 unit: `pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/admin-jobs/outbox-command.unit.spec.ts`.
+
+- RED (2026-12-03, conditional update without the attempt-count and requeueable-type conditions): pass 2, fail 2 (AC-07 stale repeat applied again; AC-09 notification requeue applied).
+- GREEN: pass 4, fail 0, skipped 0.
+- RED (2026-12-03, round 1 fix, the reviewed `a525e73a` service with the new test): pass 3, fail 2. AC-07 D8 replay: requeue at `{"expected_attempts":3}`, three worker failures writing `attemptsMade` 1..3, replay `actual 'ok' expected '409 STALE_OUTBOX_EVENT'`; AC-07 carry `actual [0, 3] expected [3, 0]`.
+- GREEN: pass 5, fail 0, skipped 0; A1 unit pass 3, fail 0. Superseded by round 2.
+- RED (2026-12-03, round 2, tests first against the round 1 service): pass 3, fail 6 (`expectedVersion` missing, every command 400 on `{"expected_version":n}`, list item without `version`). Causal RED (round 2 service with `version` removed from the read check and the conditional update): pass 3, fail 3. AC-07 D8 r1 (requeue, claim, three worker failures back to FAILED/3, replay) `actual 'ok' expected '409 STALE_OUTBOX_EVENT'`; AC-07 D8 r2 (two failed enqueues, worker failure overwriting attempts with 1, then FAILED/3) same; AC-09 stale discard same.
+- GREEN: command unit pass 6, A1 unit pass 3; fail 0, skipped 0.
+
+A2 Supertest `src/admin-jobs/outbox-command.supertest.spec.ts` (manifest `1670-admin-jobs-commands.txt`): written and type-checked under a temporary tsconfig, not run by the author; it proves the trigger on PostgreSQL (version 0 → 1 on requeue, 5 after claim and three worker writes, an explicit `version: 0n` update overridden) and the exact r1 and r2 replays (409, one audit row). Expected RED on the base is 404 for every command.
+
 Supertest: `pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/admin-jobs/admin-jobs.supertest.spec.ts` with an injected `DATABASE_URL`. Not run by the author (no Docker in the writer environment); the controller runs it in the isolated gate. Expected RED on the base: 404 for every request. The spec type-checks under a temporary tsconfig that includes it.
 
 ## Codex review record
 
 | Review round | Commit | Verdict | Findings resolved |
 |---|---|---|---|
-| 1 | pending | pending | pending |
+| 1 | `a525e73a` | CHANGES_REQUIRED | P1: a requeue kept `attempts`, but the worker overwrites it with the new job's `attemptsMade`, so after three failures the event was FAILED/3 again and the replayed `{"expected_attempts":3}` applied a second time. Fixed: `prior_attempts` column carries the count, the operator count is `prior_attempts + attempts`, and the compare-and-set matches the exact stored pair (D7, D8); unit and Supertest repro. |
+| 2 | `54232284` | CHANGES_REQUIRED | P1: the `prior_attempts + attempts` count could fall and undercount, because the dispatchers increment `attempts` and the worker overwrites it (requeue at 3, two enqueue failures report 5, a worker failure then reports 4). Fixed by D8 rewrite: drop `prior_attempts`; `version` bumped by a `BEFORE UPDATE` trigger on every update; the command body is `{"expected_version": n}` and the compare-and-set is FAILED at that version; `attempts` is the stored per-round count; unit and Supertest repro of r1 and r2. |
+| 3 | pending | pending | pending |
 
 ## PR receipt metrics
 
@@ -173,7 +205,9 @@ Supertest: `pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test s
 
 ## Residual limitations
 
-- Inspection only: requeue and dead-letter recovery are A2 (AC-07); the screen is B (AC-08). Owner: this Work Item.
+- The screen is B (AC-08); A2 commands are API only until B adds buttons. Owner: this Work Item.
+- Only the queue smoke event is requeueable; notification events need FEAT-COM-09 recovery. A new type joins `REQUEUEABLE_EVENT_TYPES` once its worker is proven idempotent. Owner: the feature adding the event type.
+- No bulk requeue or discard. Owner: A3 if dead letters grow.
 - `last_error` text is withheld entirely; a sanitized error class needs the dispatcher to store one. Owner: A2.
 - Offset paging over a large FAILED backlog costs more on deep pages; the bound is 100000 pages. Owner: A2 if dead letters grow.
-- Supertests were written but not executed by the author; the isolated gate result is pending.
+- Supertests (A1 and A2) were written but not executed by the author; the isolated gate result is pending.
