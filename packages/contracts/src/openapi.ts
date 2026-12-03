@@ -2015,6 +2015,46 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/findings/{id}/case/periods': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List the settlement periods a finding case was carried into
+     * @description FEAT-CAS-04 A1, read-only. Requires reconciliation:run_review_audit; the session, user, permission and grants are re-read with ordinary reads in one RepeatableRead snapshot. The finding must be visible under the order read rule. Returns the case's origin period (the Vietnam calendar month it was opened in) and every period it was carried into, oldest first. Foreign, missing, out-of-scope and malformed ids return 404 RESOURCE_NOT_FOUND; a visible finding without a case returns 404 CASE_NOT_OPENED. The request takes no body (400 VALIDATION_ERROR). Responses are Cache-Control private, no-store and carry no ETag.
+     */
+    get: operations['listFindingCasePeriods'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/findings/{id}/case/periods/{period}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Carry a finding case forward into a settlement period
+     * @description FEAT-CAS-04 A1. Carry-forward is a case-period link, not a case state (BR-CAS-03): it is allowed in every case state and never changes the case status. Requires reconciliation:run_review_audit; the session, user, permission and grants are re-read in one RepeatableRead snapshot after the actor rows are locked, and the finding must be in the caller's branch and warehouse scope (search:tenant_wide does not widen this write). The period is a YYYY-MM month after the case's origin period and no later than the month after the current Vietnam month; otherwise 400 VALIDATION_ERROR with field period and code INVALID_FORMAT, NOT_AFTER_ORIGIN or TOO_FAR_AHEAD. The first carry into a period returns 201; a repeat returns 200 and writes nothing. A concurrent carry that loses twice returns 409 CONFLICT (retryable). Foreign, missing, out-of-scope and malformed ids return 404 RESOURCE_NOT_FOUND; a visible finding without a case returns 404 CASE_NOT_OPENED. The request takes no body (400 VALIDATION_ERROR). Responses are Cache-Control private, no-store and carry no ETag.
+     */
+    put: operations['carryFindingCaseForward'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/batches/{id}/bank-allocations': {
     parameters: {
       query?: never;
@@ -3925,6 +3965,28 @@ export interface components {
       period_start: string;
       /** Format: date */
       period_end: string;
+    };
+    FindingCasePeriods: {
+      /** Format: uuid */
+      case_id: string;
+      /** Format: uuid */
+      finding_id: string;
+      /** @description The Vietnam calendar month the case was opened in. */
+      origin_period: string;
+      /** @description Every period the case was carried into, oldest first. */
+      periods: {
+        period: string;
+        /** Format: uuid */
+        carried_by: string;
+        /** Format: date-time */
+        carried_at: string;
+      }[];
+    };
+    FindingCasePeriodsResponse: {
+      data: components['schemas']['FindingCasePeriods'];
+      meta: {
+        correlation_id: string;
+      };
     };
     BankAllocationInput: {
       /** Format: uuid */
@@ -8911,6 +8973,73 @@ export interface operations {
     requestBody?: never;
     responses: {
       202: components['responses']['CommandAccepted'];
+    };
+  };
+  listFindingCasePeriods: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The case's periods */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FindingCasePeriodsResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  carryFindingCaseForward: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+        period: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The case was already carried into this period */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FindingCasePeriodsResponse'];
+        };
+      };
+      /** @description The case was carried into this period */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FindingCasePeriodsResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   allocateBankTransaction: {

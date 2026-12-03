@@ -2157,5 +2157,9 @@ export function evaluateRecipientSchedule(params: {
   return { localDate, localHour, digestDue, escalationTier, claimReminderTier };
 }
 
+// FEAT-CAS-04: finding case carry-forward periods.
+export type FindingCasePeriods = components['schemas']['FindingCasePeriods'];
+export type FindingCasePeriodsResponse = components['schemas']['FindingCasePeriodsResponse'];
+
 // --- Generated OpenAPI Schema Types ---
 export type * from './openapi';

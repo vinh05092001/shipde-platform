@@ -11,6 +11,7 @@ import {
 import { registerCodLedgerBodyDrain } from './cod-ledger/cod-ledger-body-drain';
 import { registerDraftBodyParser } from './drafts/drafts-body-parser';
 import { registerExceptionsBodyGuard } from './exceptions/exceptions-body-guard';
+import { registerCasePeriodGuard } from './finding-cases/case-period-guard';
 import { registerFindingCaseGuard } from './finding-cases/finding-case-guard';
 import { registerImportUploadParser } from './imports/import-body-parser';
 import { registerShipmentDraftBodyParser } from './shipment-drafts/shipment-draft-body-parser';
@@ -26,7 +27,7 @@ import { registerTrackingPathGuard } from './tracking/tracking-path-guard';
  * carrier permission profile FEAT-CAR-03, shipment drafts FEAT-SHP-01, raw import upload FEAT-IMP-01
  * D2, the body-free shipment tracking read FEAT-TRK-04, carrier statement import FEAT-IMP-04, the
  * body-free exception workbox read FEAT-EXC-02, the body-free finding case routes FEAT-CAS-01,
- * which also rewrite an undecodable finding id), each answering malformed or oversized JSON with its
+ * which also rewrite an undecodable finding id, the body-free case period routes FEAT-CAS-04), each answering malformed or oversized JSON with its
  * canonical envelope, then the global JSON parser. Nest's 100 KB default would answer 413 before
  * the attachment size check (FEAT-COM-06). An unset import limit falls back to the config default.
  */
@@ -51,5 +52,6 @@ export function applyBodyParsers(
   registerRawImportUploadParser(app, { MAX_IMPORT_FILE_SIZE_BYTES: importFileBytes });
   registerTrackingBodyGuard(app);
   registerFindingCaseGuard(app);
+  registerCasePeriodGuard(app);
   app.useBodyParser('json', { limit: uploadBodyLimit(maxAttachmentBytes) });
 }
