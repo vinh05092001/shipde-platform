@@ -1,4 +1,5 @@
 import type { ExceptionWorkItem } from '@shipde/contracts';
+import { formatVietnamTime, parseTimestamp } from './timestamp';
 
 /** Left out of the default list by the API (FEAT-EXC-02 D3); shown only when asked for by name. */
 export const FINISHED: readonly string[] = ['RESCUED', 'RETURNED', 'UNRESOLVED'];
@@ -53,26 +54,17 @@ export const DUE_BADGE: Record<
   ON_TRACK: { label: 'Còn hạn', className: 'badge-ok' },
 };
 
-const DATE_TIME = new Intl.DateTimeFormat('vi-VN', {
-  timeZone: 'Asia/Ho_Chi_Minh',
-  day: '2-digit',
-  month: '2-digit',
-  year: 'numeric',
-  hour: '2-digit',
-  minute: '2-digit',
-  hour12: false,
-});
-export const formatDateTime = (iso: string) => DATE_TIME.format(new Date(iso));
+/** Deadline in Vietnam time; '—' for a value the parser rejects (never throws). */
+export const formatDateTime = (iso: string) => formatVietnamTime(iso);
 
 /** Integer VND with Vietnamese digit grouping; the API already guarantees 0..MAX_SAFE_INTEGER. */
 export const formatCod = (amount: number) => `${amount.toLocaleString('vi-VN')} ₫`;
 
 /** Case age at the server's evaluation time, never the browser clock. */
 export function formatAge(createdAt: string, evaluatedAt: string): string {
-  const minutes = Math.max(
-    0,
-    Math.floor((Date.parse(evaluatedAt) - Date.parse(createdAt)) / 60000)
-  );
+  const [created, evaluated] = [parseTimestamp(createdAt), parseTimestamp(evaluatedAt)];
+  if (created === null || evaluated === null) return '—';
+  const minutes = Math.max(0, Math.floor((evaluated - created) / 60000));
   if (minutes < 60) return `${minutes} phút`;
   const hours = Math.floor(minutes / 60);
   if (hours < 24) return `${hours} giờ`;

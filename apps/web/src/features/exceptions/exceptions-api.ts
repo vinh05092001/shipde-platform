@@ -5,6 +5,9 @@ import {
   type ShellProfile,
 } from '@/components/shell/navigation';
 import { CARRIERS, DUE_STATES, FINISHED, SHIPMENT_STATUSES, STATUSES, TYPES } from './labels';
+import { isTimestamp } from './timestamp';
+
+export { isTimestamp };
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 
@@ -74,19 +77,6 @@ const lookupCode = (v: unknown): string | null =>
   typeof v === 'string' && v.trim() !== '' ? v : null;
 /** `type: [string, 'null']` with no length or pattern: any string, the empty one included. */
 const isNullableString = (v: unknown) => v === null || typeof v === 'string';
-
-/** RFC 3339 date-time with a real calendar day and second below 60 (Date.parse accepts Feb 30). */
-const TIMESTAMP =
-  /^(\d{4})-(\d{2})-(\d{2})T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/i;
-export function isTimestamp(v: unknown): v is string {
-  const match = typeof v === 'string' ? TIMESTAMP.exec(v) : null;
-  if (!match) return false;
-  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
-  const date = new Date(Date.UTC(year, month - 1, day));
-  return (
-    date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
-  );
-}
 
 const ITEM_KEYS = (
   'id shipment_id tracking_code carrier_code shipment_status exception_type status cod_amount ' +
@@ -246,21 +236,30 @@ const isRoleList = (list: unknown): list is RoleConfiguration[] =>
       role.permissions.every((p: unknown) => isRecord(p) && typeof p.code === 'string')
   );
 
+/** Builds the status-line handler for one HTTP request: its own request id and client fallback. */
+export type ReportFor = (request: string, fallback: string) => OnStatus;
+
 /**
- * Permissions resolved the way the app shell does: GET /me and /roles, then the role's codes. Each
- * request reports its own status line through `onStatus` and is never cancelled before it
- * (fetchStatusFirst), so a 401 or 403 takes effect even when the check was superseded.
+ * Permissions resolved the way the app shell does: GET /me and /roles, then the role's codes. They
+ * are two HTTP requests, so each gets its own request id and fallback code from `reportFor` (D10:
+ * a later answer may only fill in its own request's lookup code). Each reports its own status line
+ * and is never cancelled before it (fetchStatusFirst), so a 401 or 403 takes effect even when the
+ * check was superseded.
  */
 export async function loadAccess(
   token: string,
   stale: AbortSignal,
-  onStatus: OnStatus
+  reportFor: ReportFor
 ): Promise<Access> {
+  const request = (path: string) =>
+    fetchStatusFirst(
+      `${API_BASE}/api/v1/${path}`,
+      token,
+      stale,
+      reportFor(clientRequestId(), clientRequestId())
+    );
   try {
-    const [me, roles] = await Promise.all([
-      fetchStatusFirst(`${API_BASE}/api/v1/me`, token, stale, onStatus),
-      fetchStatusFirst(`${API_BASE}/api/v1/roles`, token, stale, onStatus),
-    ]);
+    const [me, roles] = await Promise.all([request('me'), request('roles')]);
     if (me.status === 401 || roles.status === 401) return 'session';
     if (me.status === 403 || roles.status === 403) return 'forbidden';
     if (me.status !== 200 || roles.status !== 200) return 'unavailable';

@@ -70,9 +70,8 @@ export function useExceptionWorkbox(
 
   useEffect(() => {
     const stale = new AbortController();
-    // One request id and lookup code per check: /me and /roles report as one request.
-    const check = clientRequestId();
-    loadAccess(token, stale.signal, statusFor(check, clientRequestId())).then((answer) => {
+    // /me and /roles are two requests: loadAccess gives each its own request id and fallback.
+    loadAccess(token, stale.signal, statusFor).then((answer) => {
       if (!stale.signal.aborted) setChecked({ attempt: accessAttempt, answer });
     });
     return () => stale.abort();
