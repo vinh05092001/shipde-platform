@@ -1,0 +1,2 @@
+# FEAT-QTE-01 Live quotes
+tsx --tsconfig tsconfig.json --test src/quotes/quotes.unit.spec.ts src/quotes/live-quotes.supertest.spec.ts

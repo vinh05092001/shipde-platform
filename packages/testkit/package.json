@@ -17,7 +17,7 @@
   "scripts": {
     "build": "tsgo",
     "lint": "oxlint",
-    "test": "tsgo && tsx src/index.test.ts && tsx src/carriers/carrier-mock.test.ts && tsx src/msw/msw.test.ts && tsx src/quality-gates.test.ts && tsx --test src/database.test.ts src/notifications-migration.test.ts src/rate-version-review-migration.test.ts",
+    "test": "tsgo && bun src/index.test.ts && bun src/carriers/carrier-mock.test.ts && bun src/msw/msw.test.ts && bun src/quality-gates.test.ts && bun test ./src/database.test.ts && bun test ./src/notifications-migration.test.ts && bun test ./src/rate-version-review-migration.test.ts && bun test ./src/period-close-migration.test.ts",
     "typecheck": "tsgo --noEmit"
   },
   "devDependencies": {
@@ -28,7 +28,6 @@
     "@typescript/native-preview": "7.0.0-dev.20260707.2",
     "oxlint": "1.96.0",
     "oxlint-tsgolint": "7.0.2009",
-    "tsx": "^4.21.0",
     "typescript": "^5"
   },
   "dependencies": {

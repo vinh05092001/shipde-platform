@@ -9,7 +9,7 @@ import {
   UseFilters,
   Inject,
 } from '@nestjs/common';
-import { Request } from 'express';
+import { type Request } from 'express';
 import { CarrierCatalogService } from './carrier-catalog.service';
 import { SessionGuard } from '../session/session.guard';
 import { RbacSeedGuard, PermissionsGuard, RequirePermissions } from '../rbac/rbac.guard';
