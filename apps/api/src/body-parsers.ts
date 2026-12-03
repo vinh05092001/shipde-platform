@@ -24,11 +24,13 @@ import { registerImportUploadParser } from './imports/import-body-parser';
 import { registerRateVersionBodyParser } from './rate-versions/rate-version-body-parser';
 import { registerSettlementPolicyBodyParser } from './settlement-policies/settlement-policy-body-parser';
 import { registerSettlementPolicyPathGuard } from './settlement-policies/settlement-policy-path-guard';
+import { registerSettlementThresholdBodyParser } from './settlement-thresholds/settlement-threshold-body-parser';
 import { registerShipmentCancelBodyParser } from './shipment-cancel/cancel-body-parser';
 import { registerShipmentDraftBodyParser } from './shipment-drafts/shipment-draft-body-parser';
 import { registerReturnIssueBodyParser } from './return-issues/return-issue-body-parser';
 import { registerShipmentDraftPathGuard } from './shipment-drafts/shipment-draft-path-guard';
 import { registerRecoveryPathGuard } from './shipping-recovery/recovery-path-guard';
+import { registerStatusResolveBodyGuard } from './tracking-status-mapping/resolve-body-guard';
 import { registerWaybillLinkPathGuard } from './shipment-waybill-link/waybill-link-transport';
 import { registerTrackingBodyGuard } from './tracking/tracking-body-guard';
 import { registerTrackingPathGuard } from './tracking/tracking-path-guard';
@@ -52,6 +54,7 @@ import { registerTrackingPathGuard } from './tracking/tracking-path-guard';
  * import limit falls back to the config default. The catalog revision list (FEAT-ADM-01) and the
  * audit log list (FEAT-ADM-03) read none. The outbox requeue/discard reader (FEAT-ADM-02 D9) also
  * rewrites an undecodable event id.
+ * The tracking status resolve route takes no body and rejects one canonically (FEAT-TRK-03).
  */
 export function applyBodyParsers(
   app: NestExpressApplication,
@@ -85,7 +88,10 @@ export function applyBodyParsers(
   registerShipmentCancelBodyParser(app);
   registerExceptionsBodyGuard(app);
   registerRawImportUploadParser(app, { MAX_IMPORT_FILE_SIZE_BYTES: importFileBytes });
+  registerStatusResolveBodyGuard(app);
   registerTrackingBodyGuard(app);
+  // FEAT-SET-02 D8: settlement threshold create and list.
+  registerSettlementThresholdBodyParser(app);
   // FEAT-IMP-05 bank statement import: the body is set aside, unread, before the global JSON
   // parser; the controller reads it after the guards and the shop check (D2).
   registerBankStatementBodyParser(app, maxImportFileBytes ?? 10 * 1024 * 1024);

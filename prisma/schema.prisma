@@ -878,6 +878,7 @@ model CarrierAccount {
   shipment_create_commands ShipmentCreateCommand[]
   waybill_links     ShipmentWaybillLink[]
   outage_incidents  CarrierOutageIncident[]
+  settlement_threshold_versions SettlementThresholdVersion[]
 
   // FEAT-CAR-02: connected accounts keep only a vault version id in encrypted_credentials.
   environment          String?    @db.VarChar(16)
@@ -1751,6 +1752,26 @@ model ClaimPolicyVersion {
   @@map("claim_policy_versions")
 }
 
+// FEAT-SET-02: versioned minimum remittance threshold per carrier account (account level, never
+// per waybill). A1 stores DRAFT versions only; approval and effective selection follow later.
+model SettlementThresholdVersion {
+  id                     String   @id @default(uuid()) @db.Uuid
+  merchant_id            String   @db.Uuid
+  carrier_account_id     String   @db.Uuid
+  version                Int
+  status                 String   @default("DRAFT") @db.VarChar(16)
+  minimum_remittance_vnd BigInt
+  source_reference       String   @db.VarChar(512)
+  effective_from         DateTime @db.Date
+  created_by             String   @db.Uuid
+  created_at             DateTime @default(now()) @db.Timestamptz
+
+  carrier_account CarrierAccount @relation(fields: [merchant_id, carrier_account_id], references: [merchant_id, id], onDelete: Cascade)
+
+  @@unique([merchant_id, carrier_account_id, version])
+  @@map("settlement_threshold_versions")
+}
+
 // ----------------------------------------------------------------------------
 // 7b. Attachments & Evidence Management (FEAT-COM-06, ADR-005, ADR-007)
 // ----------------------------------------------------------------------------
@@ -2193,6 +2214,36 @@ model CatalogCompatibilityMapping {
   @@unique([catalogRevision, carrierCode, domain, rawKey])
   @@index([catalogRevision, domain])
   @@map("catalog_compatibility_mappings")
+}
+
+// FEAT-TRK-03: carrier raw tracking status -> canonical shipment status, versioned per carrier.
+// Platform reference data (no merchant_id). A version is in force from its effective_from until
+// the same carrier's next effective_from, so versions of one carrier cannot overlap (D3).
+model TrackingStatusMappingVersion {
+  id            String                  @id @default(uuid()) @db.Uuid
+  carrierCode   CarrierCodeEnum         @map("carrier_code")
+  version       String                  @db.VarChar(40)
+  effectiveFrom DateTime                @map("effective_from") @db.Timestamptz(6)
+  source        String                  @db.VarChar(200)
+  evidenceRef   String                  @map("evidence_ref") @db.VarChar(200)
+  createdAt     DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  entries       TrackingStatusMapping[]
+
+  @@unique([carrierCode, version])
+  @@unique([carrierCode, effectiveFrom])
+  @@map("tracking_status_mapping_versions")
+}
+
+model TrackingStatusMapping {
+  id              String                       @id @default(uuid()) @db.Uuid
+  versionId       String                       @map("version_id") @db.Uuid
+  rawStatus       String                       @map("raw_status") @db.VarChar(100)
+  canonicalStatus String                       @map("canonical_status") @db.VarChar(30)
+  createdAt       DateTime                     @default(now()) @map("created_at") @db.Timestamptz(6)
+  version         TrackingStatusMappingVersion @relation(fields: [versionId], references: [id], onDelete: Restrict)
+
+  @@unique([versionId, rawStatus])
+  @@map("tracking_status_mappings")
 }
 
 // FEAT-ADR-01 Slice A3: versioned administrative reference data. Global, not tenant-owned.

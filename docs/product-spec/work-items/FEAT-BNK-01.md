@@ -169,3 +169,7 @@ Recorded in the PR receipt after merge: READY-to-merge time, repair rounds, gate
 ## Residual limitations
 
 Links point at staged lines until both promotions exist (A3). Links cannot be read or removed yet (A2). The link has no amount, so a receipt that differs from the batch's net transfer is not flagged until FEAT-BNK-03. A reference typed with extra text by the payer never auto-links; it waits for suggestions (FEAT-BNK-02). The run holds the shop lock while it reads at most one import's lines. The HTTP + PostgreSQL suite and the migration were not executed locally. The PR diff includes FEAT-IMP-05 until that branch merges.
+
+## Shared Prisma client (2026-12-04)
+
+`BankMatchesModule` imports the shared `PrismaModule` (FEAT-COM-07 CI note) instead of providing its own `PrismaService`, so the app keeps one Prisma client and connection pool. No behaviour change.
