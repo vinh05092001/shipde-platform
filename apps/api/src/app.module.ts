@@ -37,6 +37,7 @@ import { NotificationsModule } from './notifications/notifications.module';
 import { CarrierIsolationModule } from './carrier-isolation/carrier-isolation.module';
 import { ClaimPoliciesModule } from './claim-policies/claim-policies.module';
 import { AddressesModule } from './addresses/addresses.module';
+import { ShipmentCreateModule } from './shipment-create/shipment-create.module';
 import { ShipmentDraftsModule } from './shipment-drafts/shipment-drafts.module';
 import { TrackingModule } from './tracking/tracking.module';
 
@@ -70,6 +71,7 @@ import { TrackingModule } from './tracking/tracking.module';
     DraftsModule,
     AddressesModule,
     ShipmentDraftsModule,
+    ShipmentCreateModule,
     TrackingModule,
   ],
   controllers: [HealthController],

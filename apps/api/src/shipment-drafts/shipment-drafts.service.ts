@@ -113,7 +113,8 @@ export class ShipmentDraftsService {
       // The hash covers source_order_id, so a replayed draft belongs to the order just authorised.
       if (prior) return this.view(tx, merchant_id, prior.id);
       const open = await tx.shipmentDraft.findFirst({
-        where: { merchant_id, order_id: order.id, status: 'DRAFT' },
+        // A draft being created or created still holds the order; a failed create frees it.
+        where: { merchant_id, order_id: order.id, status: { not: 'CREATE_FAILED' } },
         select: { id: true },
       });
       if (open)
@@ -174,6 +175,13 @@ export class ShipmentDraftsService {
       const access = draft ? await orderAccess(tx, merchant_id, scopes, draft.order) : 'none';
       if (!draft || access === 'none') notFound();
       if (access !== 'write') scopeForbidden();
+      // BR-SHP-01: once the create command claimed the draft, its content is the booked parcel.
+      if (draft.status !== 'DRAFT')
+        conflict(
+          'SHIPMENT_NOT_EDITABLE',
+          'Vận đơn đã được gửi tạo, không sửa bản nháp',
+          'RELOAD_DRAFT'
+        );
       if (draft.version !== input.version)
         conflict('VERSION_CONFLICT', 'Bản nháp đã được người khác lưu', 'RELOAD_DRAFT', {
           current_version: draft.version,
