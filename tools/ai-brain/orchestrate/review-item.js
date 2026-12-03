@@ -275,10 +275,10 @@ async function reviewItem(
   };
 
   // DT-R02: after a worker commit and BEFORE review, the Controller runs a
-  // host-side prettier --check over the worker's changed files only. An
+  // host-side Biome format check over the worker's changed files only. An
   // unformatted commit is never reviewed and never published: the item takes
   // exactly one bounded repair round on a finding that names the files, and is
-  // refused if it still does not format. A prettier the host cannot run is
+  // refused if it still does not format. A Biome the host cannot run is
   // recorded as FORMAT_CHECK_UNAVAILABLE and does not block.
   const formatBaseSha = (session && session.baseSha) || o.baseSha || null;
   if ((o.isolatedWorker || o.formatCheck === true) && workerRoot && formatBaseSha) {
@@ -434,12 +434,12 @@ async function reviewItem(
     (Array.isArray(reviewerResult.ranking) && reviewerResult.ranking.length > 0);
   const configuredReviewerEligible = Boolean(
     configuredReviewer &&
-    !controllerJudgedCandidates &&
-    !failedKeySet.has(configuredReviewerKey) &&
-    !failedKeySet.has(configuredReviewer) &&
-    (isRunCombo(configuredReviewerKey) ||
-      (!excludedDomainSet.has(configuredReviewerDomain) &&
-        (domainAttemptsMap.get(configuredReviewerDomain) || 0) < 2))
+      !controllerJudgedCandidates &&
+      !failedKeySet.has(configuredReviewerKey) &&
+      !failedKeySet.has(configuredReviewer) &&
+      (isRunCombo(configuredReviewerKey) ||
+        (!excludedDomainSet.has(configuredReviewerDomain) &&
+          (domainAttemptsMap.get(configuredReviewerDomain) || 0) < 2))
   );
   // A configured reviewer that is the writer is passed through only so the
   // review lane refuses it with REVIEWER_EQUALS_WRITER; it is never launched.
@@ -474,9 +474,9 @@ async function reviewItem(
 
     const isLauncherTimedOut = Boolean(
       res &&
-      (res.timedOut === true ||
-        /\[ISOLATION_LAUNCHER\] worker timed out/i.test(res.stderr || '') ||
-        /\[ISOLATION_LAUNCHER\] worker timed out/i.test(res.failureReason || ''))
+        (res.timedOut === true ||
+          /\[ISOLATION_LAUNCHER\] worker timed out/i.test(res.stderr || '') ||
+          /\[ISOLATION_LAUNCHER\] worker timed out/i.test(res.failureReason || ''))
     );
     const classification = classifyFailure({
       exitCode: res ? res.exitCode : 1,
@@ -762,13 +762,13 @@ async function reviewItem(
             const configuredDomain = configuredReviewerDomain;
             const configuredStillEligible = Boolean(
               configuredReviewerKey &&
-              configuredReviewerCandidate &&
-              !nextJudged &&
-              !nextFailedKeys.has(configuredReviewerKey) &&
-              !nextFailedKeys.has(configuredReviewer) &&
-              !failedKeySet.has(configuredReviewerKey) &&
-              !excludedDomainSet.has(configuredDomain) &&
-              (domainAttemptsMap.get(configuredDomain) || 0) < 2
+                configuredReviewerCandidate &&
+                !nextJudged &&
+                !nextFailedKeys.has(configuredReviewerKey) &&
+                !nextFailedKeys.has(configuredReviewer) &&
+                !failedKeySet.has(configuredReviewerKey) &&
+                !excludedDomainSet.has(configuredDomain) &&
+                (domainAttemptsMap.get(configuredDomain) || 0) < 2
             );
             activeReviewerKey = configuredStillEligible ? configuredReviewerKey : null;
           }
