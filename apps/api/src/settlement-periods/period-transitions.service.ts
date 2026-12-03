@@ -6,7 +6,12 @@ import { PrismaService } from '../prisma/prisma.service';
 import { RbacService } from '../rbac/rbac.service';
 import { isUuid } from './period-input';
 import { periodNotFound, type TransitionCommand } from './period-transition-input';
-import { PERIOD_PERMISSION, toPeriod, type PeriodActor } from './settlement-periods.service';
+import {
+  grantedAccounts,
+  PERIOD_PERMISSION,
+  toPeriod,
+  type PeriodActor,
+} from './settlement-periods.service';
 
 /** D3: reopening is a finance approval, the checker grant claim policies also use. */
 export const REOPEN_PERMISSION = 'reconciliation:approve_rate_policy';
@@ -52,8 +57,10 @@ export class PeriodTransitionsService {
   }
 
   /**
-   * READ COMMITTED (D5): the grant is re-read under row locks, then the period row is locked FOR NO
-   * KEY UPDATE, scoped by shop. Commands on one period therefore run one at a time, and every read
+   * READ COMMITTED (D5): the grant is re-read under row locks; a period whose carrier account is
+   * outside the actor's live account and warehouse grants is the same 404 as an unknown one
+   * (FEAT-BAT-01 D6), checked before the key lookup so a replay cannot bypass it. Then the period row
+   * is locked FOR NO KEY UPDATE, scoped by shop. Commands on one period therefore run one at a time, and every read
    * after the lock (the key lookup, the status) sees what the previous holder committed.
    */
   private once(actor: PeriodActor, cmd: TransitionCommand, correlationId: string) {
@@ -64,6 +71,12 @@ export class PeriodTransitionsService {
         const { permSet } = await this.rbac.lockAndAuthorizeActor(tx, actor, []);
         if (!permSet.has(rule.permission))
           throw new CanonicalApiException(403, 'FORBIDDEN', 'Bạn không có quyền với kỳ đối soát');
+        const scope = await grantedAccounts(tx, actor);
+        const visible = await tx.auditPeriod.findFirst({
+          where: { id: cmd.periodId, merchant_id: merchantId, carrier_account: { is: scope } },
+          select: { id: true },
+        });
+        if (!visible) throw periodNotFound();
         const locked = await tx.$queryRaw<{ id: string }[]>`
           SELECT id FROM audit_periods
           WHERE id = ${cmd.periodId}::uuid AND merchant_id = ${merchantId}::uuid

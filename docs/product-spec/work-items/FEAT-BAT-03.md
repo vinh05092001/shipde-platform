@@ -117,6 +117,7 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/s
 |---|---|---|
 | AC-BAT-03-01 | `apps/api/src/settlement-periods/period-transitions.unit.spec.ts` | RED with the status rule removed: `expected a rejection` (a second close succeeded). GREEN: pass. |
 | AC-BAT-03-02 | same file | RED with the hash comparison removed (a changed reopen replayed) and with reopen using the close permission (the accountant reopened). GREEN: pass. |
+| AC-BAT-03-03 (grant scope) | same file | RED with the carrier-account scope check removed: a scoped accountant closed an ungranted account's period. GREEN: pass. |
 | AC-BAT-03-04 | same file | RED with the note length counted in UTF-16 units: the 500-emoji note was rejected. GREEN: pass. |
 | AC-BAT-03-02 (D4 persistence) | `packages/testkit/src/period-close-migration.test.ts` | Applies every migration in PGlite, then inserts transition rows. RED before the round-1 fix: `Missing expected rejection: reopen without a reason code` (`IN` over NULL is unknown and passes the CHECK). GREEN with `"reason_code" IS NOT NULL` in the REOPEN branch: pass. |
 | AC-BAT-03-01…04 | `apps/api/src/settlement-periods/period-transitions.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Run in the isolated gate via `apps/api/test-manifest/1170-settlement-period-close.txt`. |
@@ -144,7 +145,8 @@ git diff --check
 Review rounds:
 
 - Round 1 (Codex, head `033965fe`): CHANGES_REQUIRED. P1: the REOPEN branch of `audit_period_transitions_values_check` used `reason_code IN (...)` only, which is unknown for a NULL reason code, so a reopen row without a reason passed. Fix: the branch also requires `"reason_code" IS NOT NULL`; the other CHECK branches were rechecked (every other comparison is on a NOT NULL column or already pairs with `IS NOT NULL`). New PGlite migration test `packages/testkit/src/period-close-migration.test.ts`, run by `@shipde/testkit` `test`.
-- Round 2: pending.
+- Round 2 (attest rm2/rm3, head `365d9eb9`): FAIL. P0: close and reopen locked the period by id and shop only and ignored the actor's carrier-account and warehouse grants, so an accountant (or finance approver) scoped to account A could close (or reopen) a period of account B, while create/list answer 404 for an ungranted account (FEAT-BAT-01 D6, RBAC matrix). Fix: inside the transaction, after `lockAndAuthorizeActor` and before the row lock and the idempotency lookup, the period must match the actor's live `grantedAccounts` scope (reused from `settlement-periods.service.ts`); otherwise it is the unknown-period 404, so a replay cannot bypass it and nothing changes. Unit test `AC-BAT-03-03 a period outside the actor carrier-account grants ...` (RED without the fix: `expected a rejection`; GREEN with it); supertest with a scoped accountant (close) and a scoped finance approver (reopen) answering the same 404 with the period unchanged. The supertest fixture users now carry all-store/warehouse/account grants, as in the FEAT-BAT-01 suite.
+- Round 3: pending.
 
 ## Residual limitations
 

@@ -106,8 +106,11 @@ test('AC-BAT-03-04 an undecodable period id becomes the canonical 404 path', () 
 
 const actor = { merchantId: 'm-1', userId: 'u-1' } as PeriodActor;
 
-/** An in-memory period, transition table and audit log behind the service's Prisma calls. */
-function harness(status: string, perms = ['reconciliation:run_review_audit']) {
+/**
+ * An in-memory period, transition table and audit log behind the service's Prisma calls. `scopes`
+ * is the actor's live carrier_account_scopes (an ACCOUNTANT/FINANCE user, all stores and warehouses).
+ */
+function harness(status: string, perms = ['reconciliation:run_review_audit'], scopes = ['*']) {
   const period = { id, status, closed_at: null, closed_by: null } as unknown as AuditPeriod;
   Object.assign(period, {
     carrier_account_id: id,
@@ -127,7 +130,22 @@ function harness(status: string, perms = ['reconciliation:run_review_audit']) {
         ) ?? null,
       create: async ({ data }: any) => (transitions.push(data), { id: `t-${transitions.length}` }),
     },
+    user: {
+      findFirst: async () => ({
+        role: 'ACCOUNTANT',
+        custom_role_id: null,
+        store_scopes: ['*'],
+        warehouse_scopes: ['*'],
+        carrier_account_scopes: scopes,
+      }),
+    },
     auditPeriod: {
+      // Only the carrier-account filter `accountScope` builds for these grants is modelled.
+      findFirst: async ({ where }: any) => {
+        const ids: string[] | undefined = where.carrier_account?.is?.id?.in;
+        const inScope = !ids || ids.includes(period.carrier_account_id);
+        return where.id === period.id && inScope ? { id } : null;
+      },
       findUniqueOrThrow: async () => ({ ...period }),
       update: async ({ data }: any) => Object.assign(period, data) && { ...period },
     },
@@ -137,7 +155,7 @@ function harness(status: string, perms = ['reconciliation:run_review_audit']) {
   const rbac = {
     lockAndAuthorizeActor: async () => ({ permSet: new Set(perms) }),
   } as unknown as RbacService;
-  return { service: new PeriodTransitionsService(db, rbac), period, transitions, audits };
+  return { service: new PeriodTransitionsService(db, rbac), period, transitions, audits, scopes };
 }
 
 async function rejection(run: Promise<unknown>) {
@@ -185,4 +203,30 @@ test('AC-BAT-03-02 reopen needs the approver grant, a CLOSED period and a fresh 
     await rejection(h.service.apply(actor, reopenCommand(id, `${key}-2`, reopen), 'c')),
     '409 PERIOD_NOT_CLOSED'
   );
+});
+
+test('AC-BAT-03-03 a period outside the actor carrier-account grants is the unknown-period 404, replay included', async () => {
+  const otherAccount = '7c2d1e00-5a4b-4c3d-8e2f-1a2b3c4d5e6f';
+  const close = harness('OPEN', ['reconciliation:run_review_audit'], [otherAccount]);
+  assert.equal(
+    await rejection(close.service.apply(actor, closeCommand(id, key, undefined), 'c')),
+    '404 NOT_FOUND'
+  );
+  assert.deepEqual(
+    [close.period.status, close.transitions.length, close.audits.length],
+    ['OPEN', 0, 0]
+  );
+  const reopenScoped = harness('CLOSED', ['reconciliation:approve_rate_policy'], [otherAccount]);
+  assert.equal(
+    await rejection(reopenScoped.service.apply(actor, reopenCommand(id, key, reopen), 'c')),
+    '404 NOT_FOUND'
+  );
+  assert.equal(reopenScoped.period.status, 'CLOSED');
+  // A grant narrowed after a close: replaying the same key is the 404, not the stored answer.
+  const h = harness('OPEN');
+  const cmd = closeCommand(id, key, undefined);
+  assert.equal((await h.service.apply(actor, cmd, 'c')).status, 'CLOSED');
+  h.scopes.splice(0, h.scopes.length, otherAccount);
+  assert.equal(await rejection(h.service.apply(actor, cmd, 'c')), '404 NOT_FOUND');
+  assert.equal(h.transitions.length, 1);
 });

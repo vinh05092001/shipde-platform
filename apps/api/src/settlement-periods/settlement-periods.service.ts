@@ -28,7 +28,7 @@ const notFound = () =>
  * D6: the actor's live grants as a carrier account row filter (FEAT-CAR-02 `accountScope`): the
  * owner sees every account, anyone else only accounts inside their account and warehouse scopes.
  */
-async function grantedAccounts(
+export async function grantedAccounts(
   tx: Prisma.TransactionClient,
   actor: PeriodActor
 ): Promise<Prisma.CarrierAccountWhereInput> {

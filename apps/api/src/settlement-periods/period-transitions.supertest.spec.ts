@@ -20,18 +20,30 @@ let accountant: string;
 let warehouse: string;
 let otherOwner: string;
 let account: string;
+let otherAccount: string;
+// An accountant and a finance approver whose carrier-account grant is only `account` (FEAT-BAT-01 D6).
+let scopedAccountant: string;
+let scopedFinance: string;
 
 const reopenBody = { reason_code: 'BANK_CORRECTION', note: 'Ngân hàng điều chỉnh giao dịch' };
 
-async function session(merchant: string, role: RoleEnum) {
+async function session(
+  merchant: string,
+  role: RoleEnum,
+  carrierAccounts = ['*'],
+  customRoleId: string | null = null
+) {
   const user = await db.user.create({
     data: {
       merchant_id: merchant,
       full_name: 'Period close fixture',
       password_hash: 'fixture',
       role,
+      custom_role_id: customRoleId,
       status: 'active',
       store_scopes: ['*'],
+      warehouse_scopes: ['*'],
+      carrier_account_scopes: carrierAccounts,
     },
   });
   const sid = randomUUID();
@@ -49,12 +61,12 @@ async function session(merchant: string, role: RoleEnum) {
 
 let month = 0;
 /** A fresh OPEN period of this shop's account; each test uses its own month. */
-async function period() {
+async function period(carrierAccount = account) {
   month += 1;
   const row = await db.auditPeriod.create({
     data: {
       merchant_id: shop,
-      carrier_account_id: account,
+      carrier_account_id: carrierAccount,
       period_start: new Date(Date.UTC(2025, month, 1)),
       period_end: new Date(Date.UTC(2025, month, 20)),
       status: 'OPEN',
@@ -131,15 +143,35 @@ before(async () => {
   accountant = await session(shop, 'ACCOUNTANT');
   warehouse = await session(shop, 'WAREHOUSE');
   otherOwner = await session(other, 'OWNER');
-  const row = await db.carrierAccount.create({
-    data: {
-      merchant_id: shop,
-      carrier_code: 'GHN',
-      label: `GHN ${randomUUID()}`,
-      encrypted_credentials: 'fixture',
+  const carrierAccount = async (carrier_code: string) =>
+    (
+      await db.carrierAccount.create({
+        data: {
+          merchant_id: shop,
+          carrier_code,
+          label: `${carrier_code} ${randomUUID()}`,
+          encrypted_credentials: 'fixture',
+        },
+      })
+    ).id;
+  account = await carrierAccount('GHN');
+  otherAccount = await carrierAccount('GHTK');
+  scopedAccountant = await session(shop, 'ACCOUNTANT', [account]);
+  // A finance approver: the reopen grant through a shop role (FINANCE is not a RoleEnum value).
+  const grants = await db.permission.findMany({
+    where: {
+      code: { in: ['reconciliation:run_review_audit', 'reconciliation:approve_rate_policy'] },
     },
   });
-  account = row.id;
+  assert.equal(grants.length, 2);
+  const name = `period-finance-${randomUUID()}`;
+  const financeRole = await db.role.create({
+    data: { merchant_id: shop, name, name_lower: name, is_system: false },
+  });
+  await db.rolePermission.createMany({
+    data: grants.map((p) => ({ role_id: financeRole.id, permission_id: p.id })),
+  });
+  scopedFinance = await session(shop, 'ACCOUNTANT', [account], financeRole.id);
 });
 
 after(async () => {
@@ -234,4 +266,22 @@ test('AC-BAT-03-04 invalid commands are 400 by field name and change nothing', a
   denied(dup, 400, 'VALIDATION_ERROR');
   assert.equal(await statusOf(id), 'CLOSED');
   assert.equal((await transitions(id)).length, 1);
+});
+
+test('AC-BAT-03-03 a period of an ungranted carrier account is the same 404 for close and reopen', async () => {
+  const id = await period(otherAccount);
+  const unknown = await command(owner, randomUUID(), 'close');
+  const close = await command(scopedAccountant, id, 'close');
+  denied(close, 404, 'NOT_FOUND');
+  assert.deepEqual(close.body.error, unknown.body.error);
+  assert.equal(await statusOf(id), 'OPEN');
+  assert.equal((await command(owner, id, 'close')).status, 200);
+  const reopen = await command(scopedFinance, id, 'reopen', reopenBody);
+  denied(reopen, 404, 'NOT_FOUND');
+  assert.equal(await statusOf(id), 'CLOSED');
+  assert.equal((await transitions(id)).length, 1);
+  // The same actors still act on periods of their granted account.
+  const granted = await period();
+  assert.equal((await command(scopedAccountant, granted, 'close')).status, 200);
+  assert.equal((await command(scopedFinance, granted, 'reopen', reopenBody)).status, 200);
 });
