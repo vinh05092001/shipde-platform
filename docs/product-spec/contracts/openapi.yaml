@@ -25,6 +25,7 @@ tags:
   - name: Imports
   - name: Attachments
   - name: Drafts
+  - name: Admin
 paths:
   /exports:
     post:
@@ -3928,6 +3929,48 @@ paths:
           $ref: '#/components/responses/Error'
         '409':
           $ref: '#/components/responses/Error'
+  /admin/jobs/outbox-events:
+    get:
+      tags: [Admin]
+      operationId: listAdminOutboxEvents
+      description: >-
+        FEAT-ADM-02. Read-only outbox queue inspection for Ship Dễ platform operators (an active
+        PLATFORM_ADMIN user without a shop). Lists events in one inspectable status, oldest
+        scheduled first, with queue counts per status. FAILED events have exhausted their retries
+        (dead letter). Payload and error text are never returned; correlation_id is returned only
+        when it is a UUID. Query parameters are validated after authorization. Responses carry
+        Cache-Control private, no-store.
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [PENDING, PROCESSING, FAILED]
+            default: FAILED
+        - name: page
+          in: query
+          description: Page number, at most 100000.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100000
+            default: 1
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: One page of outbox events in the requested status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OutboxEventListResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
 components:
   securitySchemes:
     bearerAuth:
@@ -7179,6 +7222,75 @@ components:
             evaluated_at:
               type: string
               format: date-time
+    OutboxEventSummary:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [id, event_type, status, attempts, has_error, correlation_id, created_at, scheduled_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        event_type:
+          type: [string, 'null']
+          description: Null when the stored type is not a plain event name.
+        status:
+          type: string
+          enum: [PENDING, PROCESSING, FAILED]
+        attempts:
+          type: integer
+          minimum: 0
+        has_error:
+          type: boolean
+          description: True when a delivery error was recorded; its text is withheld.
+        correlation_id:
+          type: [string, 'null']
+          format: uuid
+          description: The originating correlation ID in UUID form; null otherwise.
+        created_at:
+          type: string
+          format: date-time
+        scheduled_at:
+          type: string
+          format: date-time
+    OutboxEventListResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/OutboxEventSummary'
+        meta:
+          type: object
+          required: [correlation_id, status, page, page_size, total, counts]
+          properties:
+            correlation_id:
+              type: string
+            status:
+              type: string
+              enum: [PENDING, PROCESSING, FAILED]
+            page:
+              type: integer
+            page_size:
+              type: integer
+            total:
+              type: integer
+              minimum: 0
+              description: Events in the requested status.
+            counts:
+              type: object
+              required: [PENDING, PROCESSING, FAILED]
+              properties:
+                PENDING:
+                  type: integer
+                  minimum: 0
+                PROCESSING:
+                  type: integer
+                  minimum: 0
+                FAILED:
+                  type: integer
+                  minimum: 0
     ShipmentStatus:
       type: string
       enum:
