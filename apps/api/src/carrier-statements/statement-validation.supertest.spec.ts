@@ -200,7 +200,7 @@ test('AC-IMP-02-03 a stored line that disappears is reported, never hidden', asy
   assert.equal(data.promotable, false);
 });
 
-test('AC-IMP-02-03 a missing batch record or an emptied WARNING line blocks promotion', async () => {
+test('AC-IMP-02-03 a missing batch record blocks promotion; an emptied WARNING line fails closed', async () => {
   const one = L1.replace('GH123', 'GH901').replace('150000,48950', '150000,28600');
   const noBatch = await upload([HEADER, one].join('\r\n'));
   await db.carrierStatementImport.update({ where: { id: noBatch }, data: { batches: [] } });
@@ -210,16 +210,36 @@ test('AC-IMP-02-03 a missing batch record or an emptied WARNING line blocks prom
   assert.equal(a.promotable, false);
 
   const warned = await upload(
-    [HEADER, one.replace('GH901', 'GH902').replace(',500,', ',,')].join('\r\n')
+    [HEADER, one.replace('GH901', 'GH902').replace(',500,', ',,')].join('\n')
   );
-  await db.carrierStatementImportLine.updateMany({
-    where: { import_id: warned, merchant_id: shop },
-    data: { issues: [] },
-  });
-  const b = ((await read(owner, warned)).body as CarrierStatementValidationResponse).data;
-  assert.equal(b.lines.warning, 1);
-  assert.equal(b.lines.accounted, false);
-  assert.equal(b.promotable, false);
+  const where = { import_id: warned, merchant_id: shop };
+  await db.carrierStatementImportLine.updateMany({ where, data: { issues: [] } });
+  // Round 7: the writer stores an issue-free line as NULL and derives VALID for it (D6, 500).
+  denied(await read(owner, warned), 500, 'INTERNAL_ERROR');
+});
+
+// Round 6/7: derived values other than the writer's own rules give fail closed (D6, 500).
+test('AC-IMP-02-04 derived stored values other than the writer derives fail closed with 500', async () => {
+  const one = L1.replace('GH123', 'GH910').replace('150000,48950', '150000,28600');
+  const lines = (id: string) => ({ where: { import_id: id, merchant_id: shop } });
+  // The round 6 repro: one WARNING line, a null declared total stored as MISMATCH, BLOCKED.
+  const repro = await upload([HEADER, one.replace(',500,', ',,')].join('\r\n'));
+  const { batches } = await db.carrierStatementImport.findUniqueOrThrow({ where: { id: repro } });
+  const [b] = batches as Array<Record<string, unknown>>;
+  const nulled = [{ ...b, declared_cod_total_vnd: null, control_status: 'MISMATCH' }];
+  const data = { status: 'BLOCKED', batches: nulled };
+  await db.carrierStatementImport.update({ where: { id: repro }, data });
+  denied(await read(owner, repro), 500, 'INTERNAL_ERROR');
+  // A MATCHED batch whose stored line COD no longer sums to its total.
+  const sum = await upload([HEADER, one.replace('GH910', 'GH911')].join('\r\n'));
+  await db.carrierStatementImportLine.updateMany({ ...lines(sum), data: { cod_vnd: 1n } });
+  denied(await read(owner, sum), 500, 'INTERNAL_ERROR');
+  // An ERROR line (extra cell) restated as WARNING, with the header counts moved along.
+  const err = await upload([HEADER, `${one.replace('GH910', 'GH912')},extra`].join('\r\n'));
+  await db.carrierStatementImportLine.updateMany({ ...lines(err), data: { status: 'WARNING' } });
+  const counts = { error_line_count: 0, warning_line_count: 1 };
+  await db.carrierStatementImport.update({ where: { id: err }, data: counts });
+  denied(await read(owner, err), 500, 'INTERNAL_ERROR');
 });
 
 test('AC-IMP-02-04 a stored issue field that is not a JSON string fails closed with 500', async () => {

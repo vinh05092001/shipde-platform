@@ -11,10 +11,27 @@ import {
   type BatchLineRow,
   buildValidationReport,
   type IssueGroupRow,
+  type LineShapeRow,
   type LineTally,
 } from './statement-validation';
 
 type Tx = Prisma.TransactionClient;
+
+/**
+ * Per stored line: whether it carries a BLOCKING issue, a WARNING issue, any issue, and the columns
+ * its REQUIRED or INVALID_AMOUNT issues name (an `issues` value that is not an array reads as none;
+ * the tally fails closed on it).
+ */
+const ISSUE_FLAGS = Prisma.sql`CROSS JOIN LATERAL (
+        SELECT COALESCE(bool_or(i->>'severity' = 'BLOCKING'), false) AS blocking,
+          COALESCE(bool_or(i->>'severity' = 'WARNING'), false) AS warning,
+          COUNT(*) > 0 AS issued,
+          COALESCE(array_agg(i->>'field') FILTER (WHERE i->>'code' IN ('REQUIRED', 'INVALID_AMOUNT')),
+            '{}') AS amount_issue_fields
+        FROM jsonb_array_elements(
+          CASE WHEN jsonb_typeof(l.issues) = 'array' THEN l.issues ELSE '[]'::jsonb END
+        ) AS i
+      ) b`;
 
 const notFound = () =>
   new CanonicalApiException(404, 'RESOURCE_NOT_FOUND', 'Không tìm thấy lần nhập bảng kê');
@@ -59,7 +76,8 @@ export class StatementValidationService {
         const [tally] = await this.tally(tx, header.id, actor.merchantId);
         const groups = await this.issueGroups(tx, header.id, actor.merchantId);
         const lineBatches = await this.lineBatches(tx, header.id, actor.merchantId);
-        return buildValidationReport(header, tally, groups, lineBatches);
+        const shapes = await this.lineShapes(tx, header.id, actor.merchantId);
+        return buildValidationReport(header, tally, groups, lineBatches, shapes);
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead }
     );
@@ -88,7 +106,11 @@ export class StatementValidationService {
    * never falls out of the status counts), a stored `issues` value that is not a JSON array is
    * counted, not read, and a VALID or WARNING line without a batch reference (FEAT-IMP-04 makes a
    * missing reference a blocking ERROR) is counted in `missing_batch_ref`, since the per-batch read
-   * leaves NULL references out; any of them makes the report fail closed.
+   * leaves NULL references out; any of them makes the report fail closed. Round 7: a stored `[]`
+   * is malformed too (the writer stores an issue-free line as NULL, carrier-statements.service.ts
+   * `lineRow`), and the line amounts are held to the writer's rules (statement-lines.ts:29,
+   * :100-106, :114-116): each 0 to 9 999 999 999, the fee total the sum of the six fees (NULL when
+   * one is NULL), and an amount NULL exactly when its column carries REQUIRED or INVALID_AMOUNT.
    */
   private tally(tx: Tx, importId: string, merchantId: string) {
     return tx.$queryRaw<LineTally[]>`
@@ -98,25 +120,31 @@ export class StatementValidationService {
         COUNT(*) FILTER (WHERE l.status = 'ERROR')::int AS error,
         COUNT(*) FILTER (WHERE l.status IS NULL OR l.status NOT IN ('VALID', 'WARNING', 'ERROR'))::int
           AS unknown_status,
-        COUNT(*) FILTER (WHERE l.status = 'ERROR' AND b.blocking)::int AS error_with_blocking,
-        COUNT(*) FILTER (WHERE l.status = 'WARNING' AND b.warning AND NOT b.blocking)::int
-          AS warning_with_warning_only,
         COUNT(*) FILTER (WHERE b.blocking)::int AS blocking_lines,
         COUNT(*) FILTER (WHERE b.warning)::int AS warning_lines,
         COALESCE(MIN(l.row_number), 1)::int AS min_row,
         COALESCE(MAX(l.row_number), 0)::int AS max_row,
-        COUNT(*) FILTER (WHERE l.issues IS NOT NULL AND jsonb_typeof(l.issues) <> 'array')::int
-          AS malformed_issues,
+        COUNT(*) FILTER (WHERE l.issues IS NOT NULL AND (jsonb_typeof(l.issues) <> 'array'
+          OR l.issues = '[]'::jsonb))::int AS malformed_issues,
         COUNT(*) FILTER (WHERE l.status IN ('VALID', 'WARNING') AND (l.batch_ref IS NULL OR l.batch_ref = ''))::int
-          AS missing_batch_ref
+          AS missing_batch_ref,
+        COUNT(*) FILTER (WHERE LEAST(l.cod_vnd, l.fee_base_vnd, l.fee_surcharge_vnd, l.fee_cod_vnd,
+            l.fee_insurance_vnd, l.fee_return_vnd, l.fee_vat_vnd) < 0
+          OR GREATEST(l.cod_vnd, l.fee_base_vnd, l.fee_surcharge_vnd, l.fee_cod_vnd,
+            l.fee_insurance_vnd, l.fee_return_vnd, l.fee_vat_vnd) > 9999999999)::int
+          AS amount_out_of_domain,
+        COUNT(*) FILTER (WHERE l.fee_total_vnd IS DISTINCT FROM (l.fee_base_vnd + l.fee_surcharge_vnd
+          + l.fee_cod_vnd + l.fee_insurance_vnd + l.fee_return_vnd + l.fee_vat_vnd))::int
+          AS fee_total_not_derived,
+        COUNT(*) FILTER (WHERE EXISTS (
+          SELECT 1 FROM (VALUES ('cod_vnd', l.cod_vnd), ('fee_base_vnd', l.fee_base_vnd),
+            ('fee_surcharge_vnd', l.fee_surcharge_vnd), ('fee_cod_vnd', l.fee_cod_vnd),
+            ('fee_insurance_vnd', l.fee_insurance_vnd), ('fee_return_vnd', l.fee_return_vnd),
+            ('fee_vat_vnd', l.fee_vat_vnd)) AS a(field, amount)
+          WHERE (a.amount IS NULL) <> (a.field = ANY(b.amount_issue_fields))))::int
+          AS amount_null_unflagged
       FROM carrier_statement_import_lines l
-      CROSS JOIN LATERAL (
-        SELECT COALESCE(bool_or(i->>'severity' = 'BLOCKING'), false) AS blocking,
-          COALESCE(bool_or(i->>'severity' = 'WARNING'), false) AS warning
-        FROM jsonb_array_elements(
-          CASE WHEN jsonb_typeof(l.issues) = 'array' THEN l.issues ELSE '[]'::jsonb END
-        ) AS i
-      ) b
+      ${ISSUE_FLAGS}
       WHERE l.import_id = ${importId}::uuid AND l.merchant_id = ${merchantId}::uuid`;
   }
 
@@ -144,13 +172,30 @@ export class StatementValidationService {
   /**
    * D3: the stored line count of every batch reference, checked against the batch records. Only
    * ERROR lines may lack a reference (the tally fails closed on any other), so NULL is left out.
+   * D6 round 7: with its blocking lines and COD and fee sums (NULL as 0, statement-lines.ts:194-195)
+   * the batch control result is re-derived. The sums are exact (at most 49 999 x 6 x 9 999 999 999,
+   * below 2^53); a larger one is not a safe integer and fails closed.
    */
   private lineBatches(tx: Tx, importId: string, merchantId: string) {
     return tx.$queryRaw<BatchLineRow[]>`
-      SELECT l.batch_ref, COUNT(*)::int AS line_count
+      SELECT l.batch_ref, COUNT(*)::int AS line_count,
+        COUNT(*) FILTER (WHERE b.blocking)::int AS blocking_lines,
+        COALESCE(SUM(l.cod_vnd), 0)::float8 AS cod_total_vnd,
+        COALESCE(SUM(l.fee_total_vnd), 0)::float8 AS fee_total_vnd
       FROM carrier_statement_import_lines l
+      ${ISSUE_FLAGS}
       WHERE l.import_id = ${importId}::uuid AND l.merchant_id = ${merchantId}::uuid
         AND l.batch_ref IS NOT NULL
       GROUP BY l.batch_ref`;
+  }
+
+  /** D6 round 7: the stored lines by (status, blocking, any issue), so each status is re-derived. */
+  private lineShapes(tx: Tx, importId: string, merchantId: string) {
+    return tx.$queryRaw<LineShapeRow[]>`
+      SELECT l.status, b.blocking, b.issued, COUNT(*)::int AS line_count
+      FROM carrier_statement_import_lines l
+      ${ISSUE_FLAGS}
+      WHERE l.import_id = ${importId}::uuid AND l.merchant_id = ${merchantId}::uuid
+      GROUP BY 1, 2, 3`;
   }
 }

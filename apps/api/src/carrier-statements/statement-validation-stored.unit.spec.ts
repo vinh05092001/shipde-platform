@@ -127,8 +127,8 @@ test('AC-IMP-02-04 an impossible stored line aggregate fails closed', () => {
       x.tally.max_row = (x.tally.stored as number) - 1;
     },
     'valid string': (x) => (x.tally.valid = '2'),
-    'error_with_blocking above error': (x) => (x.tally.error_with_blocking = 1),
-    'warning_with_warning_only above warning': (x) => (x.tally.warning_with_warning_only = 1),
+    'line shapes missing': (x) => (x.shapes = []),
+    'amount_out_of_domain not a count': (x) => (x.tally.amount_out_of_domain = null),
     'blocking lines above stored': (x) => (x.tally.blocking_lines = 3),
     'warning lines above stored': (x) => (x.tally.warning_lines = 3),
     'line batch ref empty': (x) => (x.lineBatches[0].batch_ref = ''),

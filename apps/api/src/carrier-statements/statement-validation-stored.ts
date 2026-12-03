@@ -1,6 +1,26 @@
 import type { CarrierStatementValidation } from '@shipde/contracts';
 import { UUID } from './statement-input';
 import { FEE_COLUMNS } from './statement-lines';
+import {
+  bounded,
+  check,
+  count,
+  nullableCount,
+  oneOf,
+  StoredValidationError,
+  text,
+} from './statement-validation-checks';
+import {
+  type ControlStatus,
+  declaredTotalMissing,
+  derivedBatches,
+  type LineShapeRow,
+  storedShapes,
+  writerControlStatus,
+  writerImportStatus,
+} from './statement-validation-derive';
+
+export { StoredValidationError } from './statement-validation-checks';
 
 // FEAT-IMP-02 D6: the stored values the validation report reads and the domain each must be in.
 
@@ -8,7 +28,7 @@ import { FEE_COLUMNS } from './statement-lines';
 export const FIRST_ROWS = 5;
 
 export type Severity = CarrierStatementValidation['issues'][number]['severity'];
-export type ControlStatus = 'MATCHED' | 'MISMATCH' | 'UNVERIFIABLE';
+export type { ControlStatus };
 export const SEVERITIES: readonly Severity[] = ['BLOCKING', 'WARNING'];
 const CONTROL: readonly ControlStatus[] = ['MATCHED', 'MISMATCH', 'UNVERIFIABLE'];
 const STATUSES = ['STAGED', 'BLOCKED'] as const;
@@ -60,20 +80,29 @@ export interface LineTally {
   warning: unknown;
   error: unknown;
   unknown_status: unknown;
-  error_with_blocking: unknown;
-  warning_with_warning_only: unknown;
   blocking_lines: unknown;
   warning_lines: unknown;
   min_row: unknown;
   max_row: unknown;
   malformed_issues: unknown;
   missing_batch_ref: unknown;
+  amount_out_of_domain: unknown;
+  fee_total_not_derived: unknown;
+  amount_null_unflagged: unknown;
 }
 
-/** The stored lines of one batch reference (ERROR lines without a batch reference are not listed). */
+export type { LineShapeRow } from './statement-validation-derive';
+
+/**
+ * The stored lines of one batch reference (ERROR lines without a batch reference are not listed):
+ * how many, how many carry a blocking issue, and their COD and fee sums (NULL amounts as 0).
+ */
 export interface BatchLineRow {
   batch_ref: unknown;
   line_count: unknown;
+  blocking_lines: unknown;
+  cod_total_vnd: unknown;
+  fee_total_vnd: unknown;
 }
 
 /** One `(severity, field, code)` group over every stored issue (D4). */
@@ -86,46 +115,20 @@ export interface IssueGroupRow {
   first_rows: unknown;
 }
 
-/** Stored data that does not have the shape the import wrote: fail closed (500), never guess. */
-export class StoredValidationError extends Error {}
-
-function count(value: unknown): number {
-  if (!Number.isSafeInteger(value) || (value as number) < 0) throw new StoredValidationError();
-  return value as number;
-}
-
-function text(value: unknown): string {
-  if (typeof value !== 'string' || !value) throw new StoredValidationError();
-  return value;
-}
-
 /** A stored batch reference: exactly what statement-lines.ts:33 lets through. */
 function batchRef(value: unknown): string {
   if (!BATCH_REF.test(text(value))) throw new StoredValidationError();
   return value as string;
 }
 
-/** A count no larger than `max` (a writer bound). */
-function bounded(value: unknown, max: number): number {
-  if (count(value) > max) throw new StoredValidationError();
-  return value as number;
-}
-
-function oneOf<T extends string>(value: unknown, allowed: readonly T[]): T {
-  if (!allowed.includes(value as T)) throw new StoredValidationError();
-  return value as T;
-}
-
-function nullableCount(value: unknown): number | null {
-  return value === null ? null : count(value);
-}
-
 /**
  * One stored batch record exactly as FEAT-IMP-04 writes it (`BatchTotals`): every field present
  * with its stored type, a reference in the writer's format, 1 to MAX_LINES lines, totals no larger
  * than that many line amounts (six per fee total), declared totals a safe integer or null (blank),
- * MATCHED only when both totals equal the declared ones and MISMATCH only when they do not
- * (statement-lines.ts:211). Anything else is not guessed (D6).
+ * and a MATCHED or MISMATCH status exactly the one the writer derives from the record alone
+ * (`writerControlStatus`; a null declared total always comes with a blocking line, so it is only
+ * ever UNVERIFIABLE). UNVERIFIABLE is re-derived from the lines (`derivedBatches`). Anything else
+ * is not guessed (D6).
  */
 function batchRecord(value: unknown) {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
@@ -142,19 +145,13 @@ function batchRecord(value: unknown) {
     declared_fee_total_vnd: nullableCount(r.declared_fee_total_vnd),
     control_status: oneOf(r.control_status, CONTROL),
   };
-  const matched =
-    record.cod_total_vnd === record.declared_cod_total_vnd &&
-    record.fee_total_vnd === record.declared_fee_total_vnd;
   check(record.line_count >= 1 && record.cod_total_vnd <= record.line_count * MAX_LINE_VND);
   check(record.fee_total_vnd <= record.line_count * FEE_COLUMNS.length * MAX_LINE_VND);
-  check(record.control_status !== 'MATCHED' || matched);
-  check(record.control_status !== 'MISMATCH' || !matched);
+  if (record.control_status !== 'UNVERIFIABLE') {
+    const blocking = declaredTotalMissing(record);
+    check(writerControlStatus({ ...record, blocking }) === record.control_status);
+  }
   return record;
-}
-
-/** Fails closed unless `ok`: a stored value outside the domain the import writes (D6). */
-function check(ok: boolean): void {
-  if (!ok) throw new StoredValidationError();
 }
 
 /**
@@ -176,17 +173,19 @@ function storedHeader(h: ValidationHeader) {
   const records = h.batches.map(batchRecord);
   check(new Set(records.map((r) => r.batch_ref)).size === records.length);
   check(records.reduce((sum, r) => sum + r.line_count, 0) <= declared);
-  const clean = errorLines === 0 && records.every((r) => r.control_status === 'MATCHED');
-  check((status === 'STAGED') === clean);
+  const control = records.map((r) => r.control_status);
+  check(status === writerImportStatus(errorLines, control));
   return { status, declared, errorLines, warningLines, records };
 }
 
 /**
  * The line aggregate (D3, D6): every value a count, no line of an unknown status, no malformed
  * issues and no VALID or WARNING line without a batch reference (FEAT-IMP-04 makes a missing
- * reference a blocking line error, so such a line was never written), row numbers from 1 (unique
- * per import, so the highest is at least the stored count), and every sub-count within the lines
- * it is taken from.
+ * reference a blocking line error, so such a line was never written), no line amount outside 0 to
+ * 9 999 999 999, no fee total other than the sum of its six fees (null if one is null), no amount
+ * null without its REQUIRED or INVALID_AMOUNT issue or flagged but not null (statement-lines.ts:29,
+ * :94-106, :114-116), row numbers from 1 (unique per import, so the highest is at least the stored
+ * count), and every sub-count within the lines it is taken from.
  */
 function storedTally(tally: LineTally | undefined) {
   if (!tally) throw new StoredValidationError();
@@ -195,16 +194,14 @@ function storedTally(tally: LineTally | undefined) {
     valid: count(tally.valid),
     warning: count(tally.warning),
     error: count(tally.error),
-    errorWithBlocking: count(tally.error_with_blocking),
-    warningOnly: count(tally.warning_with_warning_only),
     blockingLines: count(tally.blocking_lines),
     warningLines: count(tally.warning_lines),
     maxRow: bounded(tally.max_row, MAX_INT4),
   };
   check(count(tally.unknown_status) === 0 && count(tally.malformed_issues) === 0);
-  check(count(tally.missing_batch_ref) === 0);
+  check(count(tally.missing_batch_ref) === 0 && count(tally.amount_out_of_domain) === 0);
+  check(count(tally.fee_total_not_derived) === 0 && count(tally.amount_null_unflagged) === 0);
   check(count(tally.min_row) >= 1 && t.maxRow >= t.stored);
-  check(t.errorWithBlocking <= t.error && t.warningOnly <= t.warning);
   check(t.blockingLines <= t.stored && t.warningLines <= t.stored);
   return t;
 }
@@ -240,12 +237,21 @@ function issueGroup(row: IssueGroupRow, t: TallyBounds) {
   return group;
 }
 
-/** The per-batch line rows (D6): each a reference in the writer's format, distinct, 1 to MAX_LINES lines. */
+/**
+ * The per-batch line rows (D6): each a reference in the writer's format, distinct, 1 to MAX_LINES
+ * lines, at most that many blocking, sums within that many line amounts (six per fee total).
+ */
 function storedLineBatches(rows: BatchLineRow[]) {
-  const lines = rows.map((row) => ({
-    ref: batchRef(row.batch_ref),
-    n: bounded(row.line_count, MAX_LINES),
-  }));
+  const lines = rows.map((row) => {
+    const n = bounded(row.line_count, MAX_LINES);
+    return {
+      ref: batchRef(row.batch_ref),
+      n,
+      blocking: bounded(row.blocking_lines, n),
+      cod: bounded(row.cod_total_vnd, n * MAX_LINE_VND),
+      fee: bounded(row.fee_total_vnd, n * FEE_COLUMNS.length * MAX_LINE_VND),
+    };
+  });
   check(lines.every((l) => l.n >= 1) && new Set(lines.map((l) => l.ref)).size === lines.length);
   return lines;
 }
@@ -255,7 +261,8 @@ export const groupKey = (i: { severity: Severity; field: string; code: string })
 
 /**
  * D6 in one pass: every stored value the report reads (header, batch records, tally, per-batch
- * line rows, issue groups) is checked against its domain and the first broken one throws
+ * line rows, line shapes, issue groups) is checked against its domain, every derived value is
+ * re-derived with the writer's rules (`statement-validation-derive.ts`), and the first broken one throws
  * `StoredValidationError`. It runs in full before any accounting is computed, so no domain check
  * can be skipped because the header and the lines already disagree.
  */
@@ -263,11 +270,14 @@ export function validateStored(
   header: ValidationHeader,
   tally: LineTally | undefined,
   groups: IssueGroupRow[],
-  lineBatches: BatchLineRow[]
+  lineBatches: BatchLineRow[],
+  lineShapes: LineShapeRow[]
 ) {
   const h = storedHeader(header);
   const t = storedTally(tally);
   const lines = storedLineBatches(lineBatches);
+  storedShapes(lineShapes, t);
+  derivedBatches(h.records, lines);
   const issues = groups.map((g) => issueGroup(g, t));
   check(new Set(issues.map(groupKey)).size === issues.length);
   return { h, t, lines, issues };

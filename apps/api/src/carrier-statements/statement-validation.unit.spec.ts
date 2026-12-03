@@ -79,9 +79,13 @@ test('AC-IMP-02-03 a line missing from storage or a demoted error is never silen
   assert.deepEqual(lost.blocking_reasons, ['LINES_UNACCOUNTED']);
   assert.equal(lost.promotable, false, 'a STAGED import with a lost line cannot be promoted');
 
+  // Round 7: an ERROR line stored as WARNING contradicts its own blocking issue (D6, 500).
   const s = stage([HEADER, L1.replace('GH123', ''), L2].join('\r\n'));
-  s.tally.error_with_blocking = 0;
-  assert.equal(report(s).lines.accounted, false, 'an ERROR line must carry a blocking issue');
+  const error = s.shapes.find((x) => x.status === 'ERROR') as (typeof s.shapes)[number];
+  error.status = 'WARNING';
+  s.tally.error = 0;
+  s.tally.warning = 1;
+  assert.throws(() => report(s), StoredValidationError, 'an ERROR line carries a blocking issue');
 });
 
 test('AC-IMP-02-03 a line whose batch record is missing blocks promotion', () => {
@@ -104,22 +108,26 @@ test('AC-IMP-02-03 a line whose batch record is missing blocks promotion', () =>
 test('AC-IMP-02-03 a WARNING line with no warning issue is never silent', () => {
   const s = stage([HEADER, ONE.replace(',500,', ',,')].join('\r\n'));
   assert.equal(report(s).promotable, true);
-  // The stored issues of the WARNING line were replaced with [].
+  // The stored issues of the WARNING line were replaced with []: the writer stores an issue-free
+  // line as NULL and derives VALID for it, so this fails closed (D6 round 7, 500).
   s.tally.warning_lines = 0;
-  s.tally.warning_with_warning_only = 0;
+  s.tally.malformed_issues = 1;
+  s.shapes = [{ status: 'WARNING', blocking: false, issued: false, line_count: 1 }];
   s.groups = [];
-  const r = report(s);
-  assert.equal(r.lines.warning, 1);
-  assert.equal(r.lines.accounted, false);
-  assert.deepEqual(r.blocking_reasons, ['LINES_UNACCOUNTED']);
-  assert.equal(r.promotable, false);
+  assert.throws(() => report(s), StoredValidationError);
+  s.tally.malformed_issues = 0;
+  assert.throws(() => report(s), StoredValidationError, 'the status alone is not derived');
 });
 
 test('AC-IMP-02-02 blocking.line_count counts the lines carrying a blocking issue (D4)', () => {
-  // A stored WARNING line carries a BLOCKING issue: unaccounted, and the tally says so.
+  const r = report(
+    stage([HEADER, L1, L1.replace(',22000,', ',x,'), L2.replace('GH124', '')].join('\n'))
+  );
+  assert.deepEqual(r.blocking, { line_count: 2, issue_count: 2 });
+  // A stored WARNING line carrying a BLOCKING issue is not what the writer derives (500).
   const s = stage([HEADER, ONE.replace(',500,', ',,')].join('\r\n'));
   s.tally.blocking_lines = 1;
-  s.tally.warning_with_warning_only = 0;
+  s.shapes[0].blocking = true;
   s.groups.push({
     severity: 'BLOCKING',
     field: 'cod_vnd',
@@ -128,9 +136,7 @@ test('AC-IMP-02-02 blocking.line_count counts the lines carrying a blocking issu
     line_count: 1,
     first_rows: [1],
   });
-  const r = report(s);
-  assert.deepEqual(r.blocking_reasons, ['LINES_UNACCOUNTED']);
-  assert.deepEqual(r.blocking, { line_count: 1, issue_count: 1 });
+  assert.throws(() => report(s), StoredValidationError);
 });
 
 test('AC-IMP-02-04 issue fields that are not JSON strings read as NULL and fail closed', async () => {
@@ -223,11 +229,15 @@ test('AC-IMP-02-04 a batch record missing or mistyping any stored field fails cl
     copy.header.batches = [b];
     assert.throws(() => report(copy), StoredValidationError, JSON.stringify(b));
   }
-  // A declared total the carrier left blank is stored as null; that record is a valid MISMATCH.
+  // Round 6: a declared total stored as null comes with a blocking REQUIRED issue, so the writer
+  // makes that batch UNVERIFIABLE; a null declared total read as MISMATCH is impossible (500).
   const blank = structuredClone(s);
   blank.header.status = 'BLOCKED';
   blank.header.batches = [{ ...record, declared_cod_total_vnd: null, control_status: 'MISMATCH' }];
-  assert.equal(report(blank).batches.mismatch, 1);
+  assert.throws(() => report(blank), StoredValidationError);
+  // What the writer stores for a blank declared total reads: UNVERIFIABLE.
+  const real = report(stage([HEADER, ONE.replace('150000,28600', ',28600')].join('\r\n')));
+  assert.equal(real.batches.unverifiable, 1);
 });
 
 test('AC-IMP-02-04 a stored line whose issues are not a JSON array fails closed (D6)', () => {

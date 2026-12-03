@@ -4,6 +4,7 @@ import {
   type ControlStatus,
   groupKey,
   type IssueGroupRow,
+  type LineShapeRow,
   type LineTally,
   type Severity,
   type ValidationHeader,
@@ -14,6 +15,7 @@ export {
   type BatchLineRow,
   FIRST_ROWS,
   type IssueGroupRow,
+  type LineShapeRow,
   type LineTally,
   StoredValidationError,
   type ValidationHeader,
@@ -46,22 +48,25 @@ export function buildValidationReport(
   header: ValidationHeader,
   tally: LineTally,
   groups: IssueGroupRow[],
-  lineBatches: BatchLineRow[]
+  lineBatches: BatchLineRow[],
+  lineShapes: LineShapeRow[]
 ): CarrierStatementValidation {
-  const { h, t, lines, issues: checked } = validateStored(header, tally, groups, lineBatches);
+  const {
+    h,
+    t,
+    lines,
+    issues: checked,
+  } = validateStored(header, tally, groups, lineBatches, lineShapes);
   const control = h.records.map((r) => r.control_status);
   const batchCount = (s: ControlStatus) => control.filter((c) => c === s).length;
-  // Every declared line is stored with the recorded status, the ERROR lines are exactly the lines
-  // that carry a blocking issue, every WARNING line carries a warning and no blocking issue, and
-  // every batch reference has its control result. Anything else is reported, never smoothed over.
+  // Every declared line is stored with the recorded status and every batch reference has its
+  // control result. (Each line's own status is the one its issues derive: D6, `validateStored`.)
+  // Anything else is reported, never smoothed over.
   const accounted =
     t.stored === h.declared &&
     t.valid + t.warning + t.error === t.stored &&
     t.error === h.errorLines &&
     t.warning === h.warningLines &&
-    t.blockingLines === t.error &&
-    t.errorWithBlocking === t.error &&
-    t.warningOnly === t.warning &&
     batchesAccounted(h.records, lines);
   // Blocking groups first, then by field and code (code-unit order, locale independent).
   const issues = checked.sort((x, y) => (groupKey(x) < groupKey(y) ? -1 : 1));
