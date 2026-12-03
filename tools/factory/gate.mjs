@@ -2,10 +2,13 @@
 // The writer cannot change these rules; the runner reads them from its own
 // checkout, not from the writer's worktree.
 import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { findProtected, globToRegExp, normalisePath } from './protected-paths.mjs';
 import { runWithTimeout } from './proc.mjs';
+import { claim, release, stateDir } from './state.mjs';
 
 // The runner's own commits carry a fixed identity, set for that one command, so
 // they do not depend on (or change) the machine's Git configuration. Hooks run.
@@ -244,15 +247,40 @@ export function commitWriterChanges(workdir, startHead, item, protectedPatterns)
   }
 }
 
+async function acquireHeavyGate(slotRoot, owner, remainingMs) {
+  // This claim sits outside writer reconcile. A dead runner or an empty child
+  // process tree cannot prove that Docker or a database finished its cleanup.
+  const root = path.join(stateDir(slotRoot), 'heavy-gates');
+  const id = 'HEAVY-GATE';
+  const runId = randomUUID();
+  const deadline = performance.now() + remainingMs();
+  const waitRemaining = () => Math.min(deadline - performance.now(), remainingMs());
+  while (waitRemaining() > 0) {
+    if (claim(root, id, { runId, meta: owner }).ok) {
+      return () => {
+        try {
+          return release(root, id, runId);
+        } catch {
+          return false;
+        }
+      };
+    }
+    const waitMs = Math.min(250, waitRemaining());
+    if (waitMs > 0) await delay(waitMs);
+  }
+  return null;
+}
+
 /**
  * @param {object} o
  * @param {object[]} o.steps     verify steps resolved from the trusted catalog
  * @param {object} o.env         environment for verify commands (already filtered)
+ * @param {string} [o.slotRoot]  machine-wide slot root, required for heavy steps
  * @param {() => number} o.remainingMs  time left in the item's budget
  * @param {Function} [o.runProcess]     process runner (tests inject one)
  * @returns {Promise<{ ok, failures, changes, verify, verifyWallMs, stopUnverified }>}
- *   stopUnverified is true when a verify step's stop was not proven; the gate
- *   stops at that step and the caller must keep its claims.
+ *   stopUnverified is true when a verify step's stop or heavy resource cleanup
+ *   was not proven; the gate stops at that step and the caller keeps its claims.
  */
 export async function runGate({
   workdir,
@@ -261,6 +289,7 @@ export async function runGate({
   env,
   protectedPatterns,
   logDir,
+  slotRoot,
   remainingMs = () => 600_000,
   runProcess = runWithTimeout,
   launchHooks = () => ({}),
@@ -276,20 +305,87 @@ export async function runGate({
   if (failures.length === 0) {
     fs.mkdirSync(logDir, { recursive: true });
     for (const [i, step] of steps.entries()) {
-      const timeoutMs = remainingMs();
-      if (timeoutMs <= 0) {
+      if (remainingMs() <= 0) {
         failures.push(`ITEM_DEADLINE: no time left before ${step.name}`);
         break;
       }
       const logFile = path.join(logDir, `verify-${i}-${step.name.replace(/[^\w.-]/g, '_')}.log`);
       const before = treeState(workdir);
-      const r = await runProcess(step.command, step.args, {
-        cwd: path.join(workdir, step.cwd || '.'),
-        env,
-        timeoutMs,
-        logFile,
-        ...launchHooks(`VERIFY:${step.name}`),
-      });
+      if (step.heavyGate === true && !['node-test', 'playwright-json'].includes(step.kind)) {
+        failures.push(`VERIFY_HEAVY_REPORT_REQUIRED: ${step.name}`);
+        break;
+      }
+      let hooks;
+      try {
+        hooks = launchHooks(`VERIFY:${step.name}`);
+      } catch (error) {
+        if (step.heavyGate !== true) throw error;
+        failures.push(`VERIFY_PREPARE_FAILED: ${step.name}`);
+        break;
+      }
+      let releaseHeavyGate;
+      let queueWallMs = 0;
+      if (step.heavyGate === true) {
+        if (!slotRoot) throw new Error('Heavy verification requires the shared slot root');
+        const queuedAt = performance.now();
+        releaseHeavyGate = await acquireHeavyGate(
+          slotRoot,
+          { itemId: item.id, workdir, step: step.name },
+          remainingMs
+        );
+        queueWallMs = Math.ceil(performance.now() - queuedAt);
+        if (!releaseHeavyGate) {
+          failures.push(`ITEM_DEADLINE: waiting for heavy verify step ${step.name}`);
+          break;
+        }
+      }
+      const timeoutMs = remainingMs();
+      if (timeoutMs <= 0) {
+        if (releaseHeavyGate && !releaseHeavyGate()) {
+          failures.push(`VERIFY_HEAVY_RELEASE_FAILED: ${step.name}`);
+          stopUnverified = true;
+        }
+        failures.push(`ITEM_DEADLINE: no time left before ${step.name}`);
+        break;
+      }
+      let r;
+      try {
+        r = await runProcess(step.command, step.args, {
+          cwd: path.join(workdir, step.cwd || '.'),
+          env,
+          timeoutMs,
+          logFile,
+          ...hooks,
+        });
+      } catch (error) {
+        if (!releaseHeavyGate) throw error;
+      }
+      if (!r && releaseHeavyGate) {
+        failures.push(`VERIFY_HEAVY_LAUNCH_UNPROVEN: ${step.name}`);
+        verify.push({
+          name: step.name,
+          kind: step.kind,
+          stoppedVerified: false,
+          queueWallMs,
+          logFile,
+        });
+        stopUnverified = true;
+        break;
+      }
+      // Heavy wrappers must exit zero only after their external resources are
+      // cleaned up. Retry after an ambiguous stop or cleanup requires evidence.
+      if (releaseHeavyGate) {
+        const cleared =
+          r.stoppedVerified &&
+          (r.launched === false || (!r.timedOut && !r.error && r.exitCode === 0));
+        if (!cleared) {
+          failures.push(`VERIFY_HEAVY_CLEANUP_UNVERIFIED: ${step.name}`);
+          stopUnverified = true;
+        } else if (!releaseHeavyGate()) {
+          failures.push(`VERIFY_HEAVY_RELEASE_FAILED: ${step.name}`);
+          stopUnverified = true;
+        }
+      }
       if (!r.stoppedVerified) {
         // Something from this step may still be running in the worktree.
         // Stop the whole pipeline here; nothing else runs.
@@ -308,6 +404,7 @@ export async function runGate({
         exitCode: r.exitCode,
         timedOut: r.timedOut,
         stoppedVerified: r.stoppedVerified,
+        ...(releaseHeavyGate ? { queueWallMs } : {}),
         wallTimeMs: r.wallTimeMs,
         peakJobMemoryMb: r.peakJobMemoryMb,
         head: before.head,
@@ -320,6 +417,7 @@ export async function runGate({
       if (before.head !== after.head || before.status !== after.status)
         failures.push(`VERIFY_DRIFT: ${step.name} changed the commit or the working tree`);
       failures.push(...stepFailures);
+      if (stopUnverified) break;
     }
   }
   return {

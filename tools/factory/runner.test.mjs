@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runGate } from './gate.mjs';
 import { makePrivateDir } from './logs.mjs';
 import { runWithTimeout } from './proc.mjs';
 import { buildBrief, buildEnv, runItem, Status, WRITER_SLOT } from './runner.mjs';
@@ -122,6 +123,129 @@ async function run(mode, overrides, extra = {}) {
 }
 
 const once = { budget: { wallMinutes: fixtureWallMinutes, repairRounds: 0 } };
+
+function makeGateFixture(slotRoot) {
+  const repo = makeRepo();
+  fs.writeFileSync(path.join(repo.dir, 'src', 'answer.txt'), 'ok\n');
+  execFileSync('git', ['commit', '-qam', 'answer'], { cwd: repo.dir });
+  return (heavyGate, runProcess, timeoutMs = 10_000, overrides = {}) => {
+    const deadline = Date.now() + timeoutMs;
+    return runGate({
+      workdir: repo.dir,
+      item: item(repo.baseSha),
+      steps: [
+        {
+          name: 'fixture',
+          kind: heavyGate ? 'node-test' : 'exit',
+          command: 'unused',
+          args: [],
+          heavyGate,
+        },
+      ],
+      env: {},
+      protectedPatterns: PROTECTED,
+      logDir: path.join(repo.dir, '.factory', 'gate-fixture'),
+      slotRoot,
+      remainingMs: () => deadline - Date.now(),
+      runProcess,
+      ...overrides,
+    });
+  };
+}
+
+test('heavy gate steps queue across worktrees while light steps continue', async () => {
+  const slotRoot = newSlotRoot();
+  const runFirstGate = makeGateFixture(slotRoot);
+  const runSecondGate = makeGateFixture(slotRoot);
+  const proof = { exitCode: 0, stoppedVerified: true };
+  const report = ({ logFile }) => fs.writeFileSync(logFile, 'ℹ tests 1\nℹ pass 1\nℹ fail 0\n');
+  let notifyFirst;
+  const firstEntered = new Promise((resolve) => (notifyFirst = resolve));
+  let finishFirst;
+  const firstStop = new Promise((resolve) => (finishFirst = resolve));
+  const firstRun = runFirstGate(true, (_command, _args, options) => {
+    report(options);
+    notifyFirst();
+    return firstStop;
+  });
+  await Promise.race([
+    firstEntered,
+    firstRun.then(() => assert.fail('the first verify step never started')),
+  ]);
+  let secondEntered = false;
+  const secondRun = runSecondGate(true, (_command, _args, options) => {
+    report(options);
+    secondEntered = true;
+    return proof;
+  });
+  try {
+    assert.equal((await runSecondGate(false, () => proof)).ok, true);
+    assert.equal(secondEntered, false);
+  } finally {
+    finishFirst(proof);
+    const results = await Promise.all([firstRun, secondRun]);
+    assert.equal(
+      results.every((result) => result.ok),
+      true
+    );
+  }
+  assert.equal(secondEntered, true);
+});
+
+test('heavy gate with unknown cleanup keeps the shared claim after runner reconcile', async () => {
+  const slotRoot = newSlotRoot();
+  const runFirstGate = makeGateFixture(slotRoot);
+  const runSecondGate = makeGateFixture(slotRoot);
+  const invalidCleanup = await runFirstGate(true, () => ({ exitCode: 1, stoppedVerified: true }));
+  assert.equal(invalidCleanup.stopUnverified, true);
+  assert.ok(invalidCleanup.failures.includes('VERIFY_HEAVY_CLEANUP_UNVERIFIED: fixture'));
+  assert.deepEqual(reconcileClaims(slotRoot, { alive: () => false }), []);
+  const blocked = await runSecondGate(
+    true,
+    () => assert.fail('a second heavy verify step started without cleanup proof'),
+    500
+  );
+  assert.ok(blocked.failures.includes('ITEM_DEADLINE: waiting for heavy verify step fixture'));
+});
+
+test('heavy gate requires test evidence and releases after verified cleanup', async () => {
+  const runFixture = makeGateFixture(newSlotRoot());
+  const proof = { exitCode: 0, stoppedVerified: true };
+  const invalidKind = await runFixture(true, () => assert.fail('unsupported gate ran'), 10_000, {
+    steps: [{ name: 'fixture', kind: 'exit', command: 'unused', args: [], heavyGate: true }],
+  });
+  assert.deepEqual(invalidKind.failures, ['VERIFY_HEAVY_REPORT_REQUIRED: fixture']);
+
+  const missing = await runFixture(true, () => proof);
+  assert.equal(missing.stopUnverified, false);
+  assert.match(missing.failures.join(' '), /VERIFY_NO_COUNTS/);
+  const failed = await runFixture(true, (_command, _args, { logFile }) => {
+    fs.writeFileSync(logFile, 'ℹ tests 1\nℹ pass 0\nℹ fail 1\n');
+    return proof;
+  });
+  assert.equal(failed.stopUnverified, false);
+  assert.match(failed.failures.join(' '), /VERIFY_COUNTS/);
+  assert.ok(failed.verify[0].queueWallMs >= 0);
+});
+
+test('heavy gate distinguishes pre-launch failure from an ambiguous launch', async () => {
+  const runFixture = makeGateFixture(newSlotRoot());
+  const prepareFailure = await runFixture(true, () => assert.fail('prepared launch only'), 10_000, {
+    launchHooks: () => {
+      throw new Error('no hooks');
+    },
+  });
+  assert.deepEqual(prepareFailure.failures, ['VERIFY_PREPARE_FAILED: fixture']);
+  assert.equal(prepareFailure.stopUnverified, false);
+
+  const ambiguous = await runFixture(true, () => {
+    throw new Error('unknown launch outcome');
+  });
+  assert.deepEqual(ambiguous.failures, ['VERIFY_HEAVY_LAUNCH_UNPROVEN: fixture']);
+  assert.equal(ambiguous.stopUnverified, true);
+  const next = await runFixture(true, () => assert.fail('quarantined gate must not run'), 500);
+  assert.match(next.failures.join(' '), /ITEM_DEADLINE/);
+});
 
 test('opt-in review stages only an independently verified exact-head candidate', async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'factory-run-stage-'));
