@@ -59,7 +59,7 @@
 | FEAT-SHP-03  | UC-SHIP-03 | BR-IDEM-01, BR-IDEM-02 | N/A (Slice B: order list bulk action) | API-SHIPMENT-BULK-CREATE | ENT-SHIPMENT-BULK-CREATE-BATCH, ENT-SHIPMENT-CREATE-COMMAND | ST-SHIPMENT | AC-SHP-03-01 .. AC-SHP-03-06 | EPIC-SHIP |
 | FEAT-CAR-02  | —          | BR-AUTH-18, BR-AVL-01, BR-AVL-02 | SCR-CAR-01 | GET /carrier-accounts, POST /carrier-accounts | — | ST-CARRIER-ACCOUNT | AC-CAR-02-01…05 (Slice A1) | EPIC-CAR |
 | FEAT-CAR-03 | UC-SHIP-01 (consumer) | BR-AUTH-18, BR-EXC-02 | SCR-CAR-01 | PUT /carrier-accounts/{id}/permission-profile | CarrierAccount, AuditLog | ST-CARRIER-ACCOUNT | AC-CAR-03-01…03 (Slice A1) | EPIC-CAR |
-| FEAT-CAR-04  | —          | BR-AVL-02 | SCR-CAR-01 | POST /carrier-accounts/{id}/test | — | ST-CARRIER-ACCOUNT | AC-CAR-04-01…07 (Slice A1) | EPIC-CAR |
+| FEAT-CAR-04  | —          | BR-AVL-02, D1–D8 (FEAT-CAR-04.md) | SCR-CAR-01 (Slice B, accounts tab) | POST /carrier-accounts/{id}/test | — | ST-CARRIER-ACCOUNT | AC-CAR-04-01…07 (Slice A1), AC-CAR-04-09 (Slice B, stubbed transport) | EPIC-CAR |
 | FEAT-ADR-02  | UC-SHIP-01 | BR-ADR-01, D1–D9 (FEAT-ADR-02.md) | — | GET /carrier-address-mappings/resolve; operator snapshot import CLI (Slice A2) | ENT-CARRIER-ADDRESS-MAPPING | — | AC-ADR-02-01…07 (Slice A1), AC-ADR-02-08 (Slice A2) | EPIC-ORDER |
 | FEAT-CAR-07  | —          | D1–D10 (FEAT-CAR-07.md) | SCR-CAR-01 (Slice B) | GET /carrier-health; GET /carrier-accounts health; outage and retention job (EVT-COM-09-04) | ENT-CARRIER-CALL-EVENT; ENT-CARRIER-OUTAGE-INCIDENT | — | AC-CAR-07-01…05 (Slice A1); AC-CAR-07-06…08 (Slice A2) | EPIC-CAR |
 | FEAT-CAR-08  | —          | BR-AVL-02 | — | GET /carrier-isolation/circuits | — | — | AC-CAR-08-01…07 (Slice A1) | EPIC-CAR |
@@ -70,6 +70,7 @@
 | FEAT-AUD-04  | —          | BR-AUD-02, BR-AUD-04, D1–D9 (FEAT-AUD-04.md) | SCR-AUD-01 (Slice B) | POST /carrier-statements/imports/{id}/weight-findings | ENT-FINDING (weight_findings) | — | AC-AUD-04-01…05 (Slice A1) | EPIC-AUDIT |
 | FEAT-TRK-04  | —          | BR-TRK-01, BR-TRK-03, D1–D7 (FEAT-TRK-04.md) | SCR-TRACK-01, SCR-SHIP-01 (Slice B) | GET /shipments/{id}/tracking | ENT-TRACK-EVENT, ENT-SHIPMENT | ST-SHIPMENT | AC-TRK-04-01…05 (Slice A1) | EPIC-TRACK |
 | FEAT-COD-01  | —          | DEC-009 | Ledger screen (Slice B) | GET /cod-ledger | ENT-SHIPMENT, ENT-CARRIER-STATEMENT | — | AC-COD-01-01…06 (Slice A1) | EPIC-MONEY |
+| FEAT-DASH-04 | —          | DEC-009, BR-BAT-01, BR-BNK-04, D1–D8 (FEAT-DASH-04.md) | SCR-BATCH-01 (Slice B) | GET /cod-ledger/dashboard | ENT-SHIPMENT, ENT-CARRIER-STATEMENT | — | AC-DASH-04-01…06 (Slice A1) | EPIC-MONEY |
 | FEAT-QTE-02  | UC-SHIP-01 | BR-QTE-01, BR-QTE-03, BR-SEL-01, D1–D7 (FEAT-QTE-02.md) | SCR-QUOTE-01 (Slice B) | — (A1 is a domain module; live-quote options in Slice A2) | ENT-QUOTE, ENT-FEE-COMPONENT | ST-QUOTE | AC-QTE-02-01…05 (Slice A1) | EPIC-QUOTE |
 | FEAT-QTE-03  | UC-SHIP-01 | BR-QTE-01, BR-QTE-03, D1–D9 (FEAT-QTE-03.md) | — (A1 has no screen) | — (A1 is a persistence module; selection route in Slice A2) | ENT-QUOTE | ST-QUOTE | AC-QTE-03-01…07 (Slice A1) | EPIC-QUOTE |
 | FEAT-ADM-02  | —          | D1–D6 (FEAT-ADM-02.md) | Job/queue (Slice B) | GET /admin/jobs/outbox-events | ENT-OUTBOX-EVENT | — | AC-ADM-02-01…06 (Slice A1) | EPIC-REPORT |

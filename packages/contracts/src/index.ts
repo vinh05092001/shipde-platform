@@ -1319,6 +1319,13 @@ export type CodLedgerState = components['schemas']['CodLedgerState'];
 export type CodLedgerEntry = components['schemas']['CodLedgerEntry'];
 export type CodLedgerStatementReport = components['schemas']['CodLedgerStatementReport'];
 export type CodLedgerListResponse = components['schemas']['CodLedgerListResponse'];
+export type CodBankStatus = components['schemas']['CodBankStatus'];
+export type CodDashboardAmounts = components['schemas']['CodDashboardAmounts'];
+export type CodDashboardCarrier = components['schemas']['CodDashboardCarrier'];
+export type CodDashboardStateCount = components['schemas']['CodDashboardStateCount'];
+export type CodDashboardBatch = components['schemas']['CodDashboardBatch'];
+export type CodDashboard = components['schemas']['CodDashboard'];
+export type CodDashboardResponse = components['schemas']['CodDashboardResponse'];
 
 // FEAT-ADR-02: carrier address mapping resolution.
 export type CarrierAddressLevelMapping = components['schemas']['CarrierAddressLevelMapping'];
