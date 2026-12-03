@@ -58,7 +58,7 @@ function canonical(payload: unknown) {
     code,
     message,
     retryable,
-    ...(typeof next_action === 'string' && { next_action }),
+    ...(typeof next_action === 'string' && next_action !== '' && { next_action }),
     // SessionInvalid promises next_action LOGIN; lockAndAuthorizeActor throws without one.
     ...(code === 'SESSION_INVALID' && typeof next_action !== 'string' && { next_action: 'LOGIN' }),
     ...(checked && { fields: checked }),
@@ -66,9 +66,11 @@ function canonical(payload: unknown) {
 }
 
 /**
- * Canonical error envelope for /carrier-accounts (FEAT-CAR-02). Catches everything: guard and
- * service errors keep a well-formed canonical body, any other 4xx becomes HTTP_ERROR and anything
- * else the retryable 503. Bodies carry meta.correlation_id and are written without an ETag.
+ * Canonical error envelope for /carrier-accounts (FEAT-CAR-02, FEAT-CAR-03). Catches everything:
+ * guard and service errors keep a well-formed canonical body, any other 4xx becomes HTTP_ERROR and
+ * anything else the retryable 503. A SESSION_INVALID always tells the client to LOGIN (AC-SESS-06),
+ * including one raised by the in-transaction re-check. Bodies carry meta.correlation_id and are
+ * written without an ETag.
  */
 @Catch()
 export class CarrierAccountsExceptionFilter implements ExceptionFilter {
@@ -87,14 +89,15 @@ export class CarrierAccountsExceptionFilter implements ExceptionFilter {
     const http = exception instanceof HttpException ? exception : null;
     const status = http ? http.getStatus() : 503;
     let error = http ? canonical(http.getResponse()) : null;
+    // Only the class name is logged: a message could echo a credential or carrier response.
+    if (!error && status >= 500)
+      logFailure('carrier accounts request failed', correlationId, exception);
     if (!error) {
       error =
         status < 500
           ? { code: 'HTTP_ERROR', message: 'Yêu cầu không hợp lệ', retryable: false }
           : UNAVAILABLE;
     }
-    if (status >= 500 && !http)
-      logFailure('carrier accounts request failed', correlationId, exception);
     const code = status >= 500 && error === UNAVAILABLE ? 503 : status;
     res
       .status(code)
