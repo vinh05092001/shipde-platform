@@ -4,10 +4,20 @@ const MAX_CSV_ROWS = 50_000;
 const MAX_CSV_FIELDS_PER_ROW = 10_000;
 const MAX_RETAINED_SURPLUS_COLUMNS = 10;
 
+export interface CsvParseOptions {
+  /** A quote may open a field only as its first character; `A, "1"` is broken quoting. */
+  strictQuotes?: boolean;
+  /**
+   * Mark a row past the field limit only when a dropped field is populated, so a run of empty
+   * trailing cells never reads as surplus data.
+   */
+  populatedOverflowOnly?: boolean;
+}
+
 /**
  * Standard RFC-4180 CSV parser supporting quoted values, commas, and CRLF.
  */
-export function parseCsv(csvText: string) {
+export function parseCsv(csvText: string, options: CsvParseOptions = {}) {
   // Strip UTF-8 BOM if present
   let text = csvText;
   if (text.charCodeAt(0) === 0xfeff) {
@@ -26,7 +36,7 @@ export function parseCsv(csvText: string) {
   const pushField = (value: string): void => {
     if (currentRow.length < MAX_CSV_FIELDS_PER_ROW) {
       currentRow.push(value);
-    } else {
+    } else if (!options.populatedOverflowOnly || value.length > 0) {
       rowOverflowed = true;
     }
   };
@@ -75,7 +85,7 @@ export function parseCsv(csvText: string) {
     } else {
       if (char === '"') {
         // RFC 4180: a quote may only open a field; mid-field it means a malformed row.
-        if (currentField.trim().length > 0) {
+        if ((options.strictQuotes ? currentField : currentField.trim()).length > 0) {
           throw new Error('CSV contains a quote inside an unquoted field');
         }
         insideQuotes = true;

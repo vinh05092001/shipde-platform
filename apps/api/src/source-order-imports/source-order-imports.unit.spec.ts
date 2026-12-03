@@ -109,6 +109,16 @@ test('AC-IMP-03-03: a file that is not template v1 is refused whole', () => {
   assert.equal(fileErrorCode('source_order_id,expected_cod_vnd\n'), 'NO_ROWS');
   assert.equal(fileErrorCode(''), 'MISSING_COLUMN');
   assert.equal(fileErrorCode('source_order_id,expected_cod_vnd\n"A,1'), 'INVALID_CSV');
+  // A quote that does not open its field is broken quoting, never trimmed into a value.
+  assert.equal(fileErrorCode('source_order_id,expected_cod_vnd\nA, "1"'), 'INVALID_CSV');
+});
+
+test('AC-IMP-03-02: only populated cells past the field limit are EXTRA_CELLS', () => {
+  const header = 'source_order_id,expected_cod_vnd\n';
+  const empty = profileSourceOrders(`${header}A,1${','.repeat(9_999)}`);
+  assert.deepEqual([empty.blocked, empty.issue_count, empty.expected_cod_total_vnd], [false, 0, 1]);
+  const populated = profileSourceOrders(`${header}A,1${','.repeat(10_005)}x`);
+  assert.deepEqual(issueKeys(populated), ['1:row:EXTRA_CELLS:ERROR']);
 });
 
 test('AC-IMP-03-03: only text/csv with an optional UTF-8 charset is read', () => {

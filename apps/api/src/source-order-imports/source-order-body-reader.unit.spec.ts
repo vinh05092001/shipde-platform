@@ -110,6 +110,8 @@ test('AC-IMP-03-04: a JSON, form or oversized body never reaches the global pars
     [['{"a":', '1}'], { ...json, 'content-length': '7' }, 'not_csv'],
     [['{"a":', '"xxxxx"}'], { ...json, 'content-length': '13' }, 'too_large'],
     [['{"a":', '"xxxxx"}'], { 'content-type': 'text/csv' }, 'too_large'],
+    // D7: a chunked body above the limit is 413 even when its type is also wrong.
+    [['{"a":', '"xxxxx"}'], json, 'too_large'],
     [
       ['a=', '1'],
       { 'content-type': 'application/x-www-form-urlencoded; charset=latin1' },

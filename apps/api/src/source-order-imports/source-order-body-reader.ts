@@ -85,15 +85,16 @@ export function registerSourceOrderProfileReader(
         next();
       };
       req.on('data', (chunk: Buffer) => {
-        if (done || early) return;
+        if (done) return;
+        // Streamed bytes are counted even for a body already refused by type, so an oversized
+        // body is 413 whether it was declared or chunked (D7); nothing more is kept.
         size += chunk.length;
-        // Keep draining so the route can still answer; nothing more is kept.
-        if (size > maxFileBytes) chunks.length = 0;
+        if (early || size > maxFileBytes) chunks.length = 0;
         else chunks.push(chunk);
       });
       req.on('end', () => {
+        if (early === 'too_large' || size > maxFileBytes) return finish({ problem: 'too_large' });
         if (early) return finish({ problem: early });
-        if (size > maxFileBytes) return finish({ problem: 'too_large' });
         const bytes = Buffer.concat(chunks);
         let text: string;
         try {
