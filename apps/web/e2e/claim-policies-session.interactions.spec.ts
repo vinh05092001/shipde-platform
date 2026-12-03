@@ -1,4 +1,4 @@
-import { test, expect, type Locator, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page, type Route } from '@playwright/test';
 import {
   AUTHOR,
   ORIGIN,
@@ -6,6 +6,7 @@ import {
   failure,
   list,
   policy,
+  problems,
   registerClaimsHarness,
   roles,
   serve,
@@ -150,3 +151,23 @@ test('a permission re-check after another tab replaced the token sends nothing',
   expect(await stored(page)).toBe('newer-token');
   await expect(page.getByRole('button', { name: 'Tạo bản nháp' })).toHaveCount(0);
 });
+
+// Round 3: /me and /roles are judged one by one as each answers, so a 401 for the stored token
+// signs out at once even when /roles fails at the network layer or never answers.
+for (const [name, roleAnswer] of [
+  ['fails at the network layer', (route: Route) => route.abort('aborted')],
+  ['never answers', () => new Promise<void>(() => {})],
+] as const) {
+  test(`a /me 401 signs out even when /roles ${name}`, async ({ page }) => {
+    allow(page, 401);
+    problems.get(page)!.aborts = true;
+    await page.route(`${ORIGIN}/api/v1/me`, (route) =>
+      route.fulfill(failure(401, 'SESSION_INVALID'))
+    );
+    await page.route(`${ORIGIN}/api/v1/roles`, roleAnswer);
+    await serve(page, () => list([policy(1)]));
+    await expect(page.getByTestId('signed-out')).toContainText('corr-401');
+    expect(await stored(page)).toBeNull();
+    await expect(page.getByRole('button', { name: 'Kiểm tra lại quyền' })).toHaveCount(0);
+  });
+}

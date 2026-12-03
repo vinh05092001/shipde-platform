@@ -123,26 +123,7 @@ const isRole = (v: unknown): v is RoleConfiguration =>
   Array.isArray(v.permissions) &&
   v.permissions.every((p: unknown) => isRecord(p) && typeof p.code === 'string');
 
-/**
- * Whether the create action is offered, resolved the way the app shell does: GET /me and
- * /roles, then the role's permission codes. The API still decides; this only hides the action.
- */
-export async function loadAuthorAccess(token: string, signal: AbortSignal): Promise<AccessAnswer> {
-  let me: SessionAnswer;
-  let roles: SessionAnswer;
-  try {
-    [me, roles] = await Promise.all([
-      sessionRequest(token, '/api/v1/me', { signal }),
-      sessionRequest(token, '/api/v1/roles', { signal }),
-    ]);
-  } catch (error) {
-    if (signal.aborted) throw error;
-    return { access: 'unknown' };
-  }
-  if (me.outcome === 'replaced' || roles.outcome === 'replaced') return { access: 'replaced' };
-  const expired = [me, roles].find((answer) => answer.outcome === 'expired');
-  if (expired) return { access: 'expired', correlationId: correlationOf(expired, clientId()) };
-  if (me.status === 403 || roles.status === 403) return { access: 'denied' };
+function accessOf(me: SessionAnswer, roles: SessionAnswer): AccessAnswer {
   if (me.status !== 200 || roles.status !== 200) return { access: 'unknown' };
   const profile = isRecord(me.body) ? me.body.data : null;
   const data = isRecord(roles.body) ? roles.body.data : null;
@@ -154,4 +135,83 @@ export async function loadAuthorAccess(token: string, signal: AbortSignal): Prom
       ? 'allowed'
       : 'denied',
   };
+}
+
+/**
+ * Whether the create action is offered, resolved the way the app shell does: GET /me and
+ * /roles, then the role's permission codes. The API still decides; this only hides the action.
+ *
+ * Each request is judged on its own as it answers, so one that fails or stalls never hides the
+ * other's outcome. The first decisive outcome wins, by precedence: a 401 for the stored token
+ * (signs out at once, D22) > `replaced` > a 403 (at its status line) > anything else. While a
+ * 401 status line waits for its body (the correlation id), lower outcomes wait for it. Only when
+ * both requests have settled with nothing decisive is the answer `unknown` or the resolved role.
+ */
+export function loadAuthorAccess(token: string, signal: AbortSignal): Promise<AccessAnswer> {
+  if (signal.aborted) return Promise.reject(new DOMException('Aborted', 'AbortError'));
+  // Aborted once the answer is decided, so the request that lost does not linger.
+  const inner = new AbortController();
+  return new Promise<AccessAnswer>((resolve, reject) => {
+    let done = false;
+    let pending401 = 0;
+    let replaced = false;
+    let forbidden = false;
+    const onAbort = () => {
+      if (done) return;
+      done = true;
+      inner.abort();
+      reject(new DOMException('Aborted', 'AbortError'));
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    const finish = (answer: AccessAnswer) => {
+      if (done) return;
+      done = true;
+      signal.removeEventListener('abort', onAbort);
+      inner.abort();
+      resolve(answer);
+    };
+    const decide = () => {
+      if (pending401 > 0) return;
+      if (replaced) finish({ access: 'replaced' });
+      else if (forbidden) finish({ access: 'denied' });
+    };
+    const request = (path: string) => {
+      let saw401 = false;
+      const onStatus = (status: number) => {
+        if (status === 401) {
+          saw401 = true;
+          pending401 += 1;
+        } else if (status === 403) forbidden = true;
+        decide();
+      };
+      const settle401 = () => {
+        if (!saw401) return;
+        saw401 = false;
+        pending401 -= 1;
+      };
+      return sessionRequest(token, path, { signal: inner.signal, onStatus }).then(
+        (answer) => {
+          settle401();
+          if (answer.outcome === 'expired')
+            finish({ access: 'expired', correlationId: correlationOf(answer, clientId()) });
+          if (answer.outcome === 'replaced') replaced = true;
+          if (answer.status === 403) forbidden = true;
+          decide();
+          return answer;
+        },
+        (error: unknown) => {
+          settle401();
+          decide();
+          throw error;
+        }
+      );
+    };
+    void Promise.allSettled([request('/api/v1/me'), request('/api/v1/roles')]).then(
+      ([me, roles]) => {
+        if (me.status === 'fulfilled' && roles.status === 'fulfilled')
+          finish(accessOf(me.value, roles.value));
+        else finish({ access: 'unknown' });
+      }
+    );
+  });
 }
