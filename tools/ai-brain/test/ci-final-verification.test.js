@@ -116,6 +116,11 @@ test('TASK-AI-270 mq2: node-only executables (tsx, node --test, npx) become thei
         'bun --tsconfig-override=tsconfig.build.json src/a.ts',
       ],
       ['node --test tools/ai-brain/test/a.test.js', 'bun test ./tools/ai-brain/test/a.test.js'],
+      // Review mq10: a test-name filter is a flag, not a spec path, and its quoted value stays whole.
+      [
+        'node --test --test-name-pattern="MERGED without a merge commit is an error" tools/ai-brain/test/reconcile.test.js',
+        'bun test --test-name-pattern="MERGED without a merge commit is an error" ./tools/ai-brain/test/reconcile.test.js',
+      ],
       ['node --import tsx --test ./a.spec.ts', 'bun test ./a.spec.ts'],
       ['node scripts/run-test-manifest.mjs', 'bun scripts/run-test-manifest.mjs'],
       ['npx tsx --test a.spec.ts', 'bun test ./a.spec.ts'],

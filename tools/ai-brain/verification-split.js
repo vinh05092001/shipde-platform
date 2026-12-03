@@ -122,6 +122,11 @@ function asTestPath(file) {
   return /^(?:\.{1,2}\/|\/|[A-Za-z]:)/.test(file) ? file : './' + file;
 }
 
+/** Splits on blanks outside quotes; quotes are kept, so the word is passed back to the shell as written. */
+function shellWords(text) {
+  return String(text).match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g) || [];
+}
+
 /**
  * `tsx ...`, `node ...` or `npx ...` (tokens[0]) in the form the rest of the
  * migration uses (see apps/worker and packages/testkit package.json):
@@ -152,6 +157,7 @@ function nodeBinToBun(tokens, dir, segment, root) {
   }
   if (bin !== 'tsx' && bin !== 'node' && bin !== 'nodejs') throw nodeOnlyError(segment, bin);
   const runtimeFlags = [];
+  const testFlags = [];
   let testMode = false;
   let i = 1;
   for (; i < tokens.length && tokens[i].startsWith('-'); i++) {
@@ -170,6 +176,7 @@ function nodeBinToBun(tokens, dir, segment, root) {
         ' '
       );
     } else if (flag === '--test') testMode = true;
+    else if (flag === '--test-name-pattern') testFlags.push('--test-name-pattern=' + value());
     else if (flag === '--test-concurrency') value();
     else if (flag === '--tsconfig') {
       const v = String(value());
@@ -194,7 +201,9 @@ function nodeBinToBun(tokens, dir, segment, root) {
   const cwdFlag = dir ? ['--cwd=' + dir] : [];
   if (testMode) {
     if (args.length === 0) throw nodeOnlyError(segment, bin + ' --test without a spec path');
-    return ['bun', ...cwdFlag, ...runtimeFlags, 'test', ...args.map(asTestPath)].join(' ');
+    return ['bun', ...cwdFlag, ...runtimeFlags, 'test', ...testFlags, ...args.map(asTestPath)].join(
+      ' '
+    );
   }
   if (args.length === 0) throw nodeOnlyError(segment, bin + ' without a script');
   return ['bun', ...cwdFlag, ...runtimeFlags, ...args].join(' ');
@@ -204,7 +213,7 @@ function nodeBinToBun(tokens, dir, segment, root) {
 function pnpmSegmentToBun(segment, root) {
   const bare = /^(\s*)(\S+)(\s+.*)?$/.exec(segment);
   if (bare && NODE_ONLY_BINS.has(bare[2])) {
-    const tokens = (bare[2] + String(bare[3] || '')).trim().split(/\s+/);
+    const tokens = shellWords(bare[2] + String(bare[3] || ''));
     return bare[1] + nodeBinToBun(tokens, null, segment, root);
   }
   const m = /^(\s*)pnpm(\s+.*)?$/.exec(segment);
