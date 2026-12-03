@@ -35,6 +35,7 @@ import { CarrierAddressMappingModule } from './carrier-address-mapping/carrier-a
 import { CarrierFallbackModule } from './carrier-fallback/carrier-fallback.module';
 import { CarrierHealthModule } from './carrier-health/carrier-health.module';
 import { NotificationsModule } from './notifications/notifications.module';
+import { CodLedgerModule } from './cod-ledger/cod-ledger.module';
 import { CarrierIsolationModule } from './carrier-isolation/carrier-isolation.module';
 import { ClaimPoliciesModule } from './claim-policies/claim-policies.module';
 import { AdminJobsModule } from './admin-jobs/admin-jobs.module';
@@ -44,6 +45,7 @@ import { ShipmentCreateModule } from './shipment-create/shipment-create.module';
 import { ShipmentDraftsModule } from './shipment-drafts/shipment-drafts.module';
 import { ShippingRecoveryModule } from './shipping-recovery/shipping-recovery.module';
 import { WaybillLinkModule } from './shipment-waybill-link/waybill-link.module';
+import { ExceptionsModule } from './exceptions/exceptions.module';
 import { TrackingModule } from './tracking/tracking.module';
 import { TrackingPollModule } from './tracking-poll/tracking-poll.module';
 
@@ -70,6 +72,7 @@ import { TrackingPollModule } from './tracking-poll/tracking-poll.module';
     CarrierFallbackModule,
     CarrierHealthModule,
     NotificationsModule,
+    CodLedgerModule,
     SupportModule,
     CarrierIsolationModule,
     CarrierCapabilitiesModule,
@@ -83,6 +86,7 @@ import { TrackingPollModule } from './tracking-poll/tracking-poll.module';
     ShipmentCreateModule,
     ShippingRecoveryModule,
     WaybillLinkModule,
+    ExceptionsModule,
     TrackingModule,
     TrackingPollModule,
   ],
