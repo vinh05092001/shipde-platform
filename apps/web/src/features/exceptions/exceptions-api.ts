@@ -26,11 +26,12 @@ const MESSAGES: Record<FailureKind, string> = {
   unavailable: 'Chưa tải được hộp việc ngoại lệ. Dữ liệu không thay đổi.',
 };
 
-/** Carries only a kind and a lookup code. */
+/** Carries only a kind and a lookup code; `server` says the code came from the server. */
 export class WorkboxError extends Error {
   constructor(
     readonly kind: FailureKind,
-    readonly correlationId: string
+    readonly correlationId: string,
+    readonly server = false
   ) {
     super(MESSAGES[kind]);
     this.name = 'WorkboxError';
@@ -56,13 +57,23 @@ export function clientRequestId(): string {
 type Json = Record<string, unknown>;
 const isRecord = (v: unknown): v is Json =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
+const hasKeys = (v: unknown, keys: readonly string[]): v is Json =>
+  isRecord(v) && keys.every((k) => Object.hasOwn(v, k));
+/** For closed schemas (`additionalProperties: false`): the required keys and nothing else. */
 const hasExactly = (v: unknown, keys: readonly string[]): v is Json =>
-  isRecord(v) && Object.keys(v).length === keys.length && keys.every((k) => Object.hasOwn(v, k));
+  hasKeys(v, keys) && Object.keys(v).length === keys.length;
 const oneOf = (list: readonly string[], v: unknown) => typeof v === 'string' && list.includes(v);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const isUuid = (v: unknown) => typeof v === 'string' && UUID.test(v);
-const SAFE_ID = /^[A-Za-z0-9._:-]{1,128}$/;
-const isNullableText = (v: unknown) => v === null || (typeof v === 'string' && v !== '');
+/**
+ * A lookup code the server sent. Meta.correlation_id and the x-correlation-id header are plain
+ * strings in OpenAPI (no pattern or length); only a blank one is treated as missing, since it
+ * names nothing to look up. React renders it as text.
+ */
+const lookupCode = (v: unknown): string | null =>
+  typeof v === 'string' && v.trim() !== '' ? v : null;
+/** `type: [string, 'null']` with no length or pattern: any string, the empty one included. */
+const isNullableString = (v: unknown) => v === null || typeof v === 'string';
 
 /** RFC 3339 date-time with a real calendar day and second below 60 (Date.parse accepts Feb 30). */
 const TIMESTAMP =
@@ -82,14 +93,20 @@ const ITEM_KEYS = (
   'assigned_to warehouse_id branch_id priority_score deadline_at due_state created_at'
 ).split(' ');
 
-/** ExceptionWorkItem is closed (`additionalProperties: false`); anything else is off-contract. */
+/**
+ * ExceptionWorkItem exactly as OpenAPI publishes it (D11): closed (`additionalProperties: false`),
+ * every key required; uuid and date-time formats, enums and `cod_amount` minimum 0 are enforced;
+ * plain strings (`tracking_code`, `warehouse_id`, `branch_id`) have no length or pattern rule, so
+ * '' is valid. `cod_amount` must also be a safe integer: a larger JSON integer cannot be read back
+ * exactly, and money is never shown rounded. The filter checks only test that the answer belongs
+ * to the query that was sent (the API leaves finished cases out of the unfiltered list, D3).
+ */
 export function isWorkItem(v: unknown, filters: WorkboxFilters): v is ExceptionWorkItem {
   if (!hasExactly(v, ITEM_KEYS)) return false;
   return (
     isUuid(v.id) &&
     isUuid(v.shipment_id) &&
     typeof v.tracking_code === 'string' &&
-    v.tracking_code !== '' &&
     oneOf(CARRIERS, v.carrier_code) &&
     oneOf(SHIPMENT_STATUSES, v.shipment_status) &&
     oneOf(TYPES, v.exception_type) &&
@@ -101,25 +118,29 @@ export function isWorkItem(v: unknown, filters: WorkboxFilters): v is ExceptionW
     Number.isSafeInteger(v.cod_amount) &&
     (v.cod_amount as number) >= 0 &&
     (v.assigned_to === null || isUuid(v.assigned_to)) &&
-    isNullableText(v.warehouse_id) &&
-    isNullableText(v.branch_id) &&
-    Number.isSafeInteger(v.priority_score) &&
+    isNullableString(v.warehouse_id) &&
+    isNullableString(v.branch_id) &&
+    Number.isInteger(v.priority_score) &&
     isTimestamp(v.deadline_at) &&
     oneOf(DUE_STATES, v.due_state) &&
     isTimestamp(v.created_at)
   );
 }
 
-/** Strict decode of ExceptionWorkboxResponse for the page and filters that were asked for. */
+/**
+ * Decode of ExceptionWorkboxResponse for the page and filters that were asked for. The envelope and
+ * `meta` are open in OpenAPI (no `additionalProperties: false`), so extra keys are allowed;
+ * `meta.correlation_id` is any string. `page` and `page_size` must echo the request.
+ */
 export function decodeWorkbox(
   body: unknown,
   page: number,
   filters: WorkboxFilters
 ): Omit<WorkboxPage, 'page'> | null {
-  if (!hasExactly(body, ['data', 'meta']) || !Array.isArray(body.data)) return null;
+  if (!hasKeys(body, ['data', 'meta']) || !Array.isArray(body.data)) return null;
   const { meta, data } = body;
-  if (!hasExactly(meta, ['correlation_id', 'page', 'page_size', 'evaluated_at'])) return null;
-  if (typeof meta.correlation_id !== 'string' || !SAFE_ID.test(meta.correlation_id)) return null;
+  if (!hasKeys(meta, ['correlation_id', 'page', 'page_size', 'evaluated_at'])) return null;
+  if (typeof meta.correlation_id !== 'string') return null;
   if (meta.page !== page || meta.page_size !== PAGE_SIZE || !isTimestamp(meta.evaluated_at))
     return null;
   if (data.length > PAGE_SIZE || !data.every((item) => isWorkItem(item, filters))) return null;
@@ -140,15 +161,14 @@ export function kindForStatus(status: number): FailureKind {
 
 /** The correlation id the status line carries, if any (readable before the body). */
 export function headerCorrelation(response: Response): string | null {
-  const header = response.headers.get('x-correlation-id');
-  return header && SAFE_ID.test(header) ? header : null;
+  return lookupCode(response.headers.get('x-correlation-id'));
 }
 
-function correlationOf(body: unknown, response: Response): string {
+/** The server's lookup code (body, then header), or a client fallback marked as such. */
+function correlationOf(body: unknown, response: Response): { id: string; server: boolean } {
   const meta = isRecord(body) && isRecord(body.meta) ? body.meta : null;
-  if (typeof meta?.correlation_id === 'string' && SAFE_ID.test(meta.correlation_id))
-    return meta.correlation_id;
-  return headerCorrelation(response) ?? clientRequestId();
+  const sent = lookupCode(meta?.correlation_id) ?? headerCorrelation(response);
+  return sent ? { id: sent, server: true } : { id: clientRequestId(), server: false };
 }
 
 type OnStatus = (status: number, correlationId: string | null) => void;
@@ -202,15 +222,13 @@ export async function fetchWorkbox(
     throw new WorkboxError('unavailable', clientRequestId());
   }
   const body: unknown = await response.json().catch(() => null);
-  const correlationId = correlationOf(body, response);
+  const lookup = correlationOf(body, response);
   if (response.status !== 200) {
-    throw new WorkboxError(
-      response.ok ? 'unavailable' : kindForStatus(response.status),
-      correlationId
-    );
+    const kind = response.ok ? 'unavailable' : kindForStatus(response.status);
+    throw new WorkboxError(kind, lookup.id, lookup.server);
   }
   const decoded = decodeWorkbox(body, page, filters);
-  if (!decoded) throw new WorkboxError('unavailable', correlationId);
+  if (!decoded) throw new WorkboxError('unavailable', lookup.id, lookup.server);
   return { ...decoded, page };
 }
 

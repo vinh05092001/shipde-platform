@@ -8,6 +8,7 @@ import {
   forgetOtherSessionEnd,
   reportSessionEnd,
   useSessionEnd,
+  type Lookup,
 } from '@/features/exceptions/session-end';
 
 /** SCR-EXC-01 exception workbox (FEAT-EXC-02 Slice B). */
@@ -18,7 +19,7 @@ export default function ExceptionsPage() {
   const ended = useSessionEnd(token);
   useEffect(() => forgetOtherSessionEnd(token), [token]);
   const onSessionInvalid = useCallback(
-    (used: string, correlationId: string | null) => reportSessionEnd(used, correlationId, logout),
+    (used: string, report: Lookup) => reportSessionEnd(used, report, logout),
     [logout]
   );
   if (isHydrating) return null;

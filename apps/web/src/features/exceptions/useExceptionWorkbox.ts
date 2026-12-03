@@ -10,6 +10,7 @@ import {
   type WorkboxFilters,
   type WorkboxPage,
 } from './exceptions-api';
+import { replacesLookup, type Lookup } from './session-end';
 
 export const NO_FILTERS: WorkboxFilters = { type: '', status: '' };
 
@@ -18,6 +19,7 @@ interface Query {
   page: number;
 }
 type Result = { query: Query; page: WorkboxPage | null; error: WorkboxError | null };
+type Locked = { error: WorkboxError; lookup: Lookup };
 
 /**
  * Server state for the workbox (D9). Access is resolved first from /me and /roles; only an allowed
@@ -29,14 +31,14 @@ type Result = { query: Query; page: WorkboxPage | null; error: WorkboxError | nu
  */
 export function useExceptionWorkbox(
   token: string,
-  onSessionInvalid: (token: string, correlationId: string | null) => void
+  onSessionInvalid: (token: string, report: Lookup) => void
 ) {
   const [accessAttempt, setAccessAttempt] = useState(0);
   const [checked, setChecked] = useState<{ attempt: number; answer: Access } | null>(null);
   const access = checked?.attempt === accessAttempt ? checked.answer : null;
   const [query, setQuery] = useState<Query>({ filters: NO_FILTERS, page: 1 });
   const [result, setResult] = useState<Result | null>(null);
-  const [locked, setLocked] = useState<WorkboxError | null>(null);
+  const [locked, setLocked] = useState<Locked | null>(null);
   const sessionInvalid = useRef(onSessionInvalid);
   useEffect(() => {
     sessionInvalid.current = onSessionInvalid;
@@ -44,45 +46,54 @@ export function useExceptionWorkbox(
 
   // A ref, not a dependency: locking must not supersede the request whose body names the lookup code.
   const lockedRef = useRef(false);
-  const lock = useCallback((error: WorkboxError) => {
+  /** The first 403 owns the lock's lookup code; see `replacesLookup` for what may change it. */
+  const lock = useCallback((request: string, error: WorkboxError) => {
     lockedRef.current = true;
-    setLocked((held) => (held?.correlationId ? held : error));
+    const lookup = { request, correlationId: error.correlationId || null, server: error.server };
+    setLocked((held) => (held && !replacesLookup(held.lookup, lookup) ? held : { error, lookup }));
   }, []);
-  /** Applied for every request, current or stale, as soon as its status line arrives. */
-  const onStatus = useCallback(
-    (status: number, correlationId: string | null) => {
-      if (status === 403) lock(new WorkboxError('forbidden', correlationId ?? ''));
-      if (status === 401) sessionInvalid.current(token, correlationId);
-    },
+  /**
+   * The status-line handler for one request, applied whether it is current or stale. `fallback`
+   * is the client code a 401 reports when the header has none (the access check reads no body).
+   */
+  const statusFor = useCallback(
+    (request: string, fallback: string | null = null) =>
+      (status: number, header: string | null) => {
+        if (status === 403) lock(request, new WorkboxError('forbidden', header ?? '', !!header));
+        if (status === 401) {
+          const correlationId = header ?? fallback;
+          sessionInvalid.current(token, { request, correlationId, server: header !== null });
+        }
+      },
     [token, lock]
   );
 
   useEffect(() => {
     const stale = new AbortController();
-    // One lookup code per check, so a 401 on both /me and /roles reports the same one.
-    const fallback = clientRequestId();
-    loadAccess(token, stale.signal, (status, correlationId) =>
-      onStatus(status, status === 401 ? (correlationId ?? fallback) : correlationId)
-    ).then((answer) => {
+    // One request id and lookup code per check: /me and /roles report as one request.
+    const check = clientRequestId();
+    loadAccess(token, stale.signal, statusFor(check, clientRequestId())).then((answer) => {
       if (!stale.signal.aborted) setChecked({ attempt: accessAttempt, answer });
     });
     return () => stale.abort();
-  }, [token, accessAttempt, onStatus]);
+  }, [token, accessAttempt, statusFor]);
 
   useEffect(() => {
     if (access !== 'allowed' || lockedRef.current) return;
     const stale = new AbortController();
-    fetchWorkbox(token, query.filters, query.page, stale.signal, onStatus).then(
+    const request = clientRequestId();
+    fetchWorkbox(token, query.filters, query.page, stale.signal, statusFor(request)).then(
       (page) => {
         if (!stale.signal.aborted) setResult({ query, page, error: null });
       },
       (caught: unknown) => {
         if (caught instanceof WorkboxError && caught.kind === 'forbidden') {
-          lock(caught);
+          lock(request, caught);
           return;
         }
         if (caught instanceof WorkboxError && caught.kind === 'session') {
-          sessionInvalid.current(token, caught.correlationId);
+          const { correlationId, server } = caught;
+          sessionInvalid.current(token, { request, correlationId, server });
           return;
         }
         if (stale.signal.aborted) return;
@@ -94,7 +105,7 @@ export function useExceptionWorkbox(
       }
     );
     return () => stale.abort();
-  }, [token, access, query, onStatus, lock]);
+  }, [token, access, query, statusFor, lock]);
 
   const current = result?.query === query ? result : null;
   const setFilters = useCallback((filters: WorkboxFilters) => setQuery({ filters, page: 1 }), []);
@@ -106,7 +117,7 @@ export function useExceptionWorkbox(
 
   return {
     access,
-    locked,
+    locked: locked?.error ?? null,
     filters: query.filters,
     page: query.page,
     setFilters,

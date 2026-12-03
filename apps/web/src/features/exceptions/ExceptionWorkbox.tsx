@@ -22,6 +22,7 @@ import {
   formatCod,
   formatDateTime,
 } from './labels';
+import type { Lookup } from './session-end';
 import { NO_FILTERS, useExceptionWorkbox } from './useExceptionWorkbox';
 
 const FORBIDDEN_LINKS = [{ href: '/', label: 'Về bảng điều khiển' }];
@@ -37,7 +38,10 @@ function Row({ item, evaluatedAt }: { item: ExceptionWorkItem; evaluatedAt: stri
         </span>
       </td>
       <td>
-        <span className="font-mono break-all">{item.tracking_code}</span>
+        {/* The contract allows an empty code; a dash keeps the cell readable. */}
+        <span className="font-mono break-all">
+          {item.tracking_code.trim() === '' ? '—' : item.tracking_code}
+        </span>
         <span className="block text-xs text-(--text-secondary)">
           {CARRIER_LABEL[item.carrier_code]}
         </span>
@@ -95,7 +99,7 @@ export function ExceptionWorkbox({
   onSessionInvalid,
 }: {
   token: string;
-  onSessionInvalid: (token: string, correlationId: string | null) => void;
+  onSessionInvalid: (token: string, report: Lookup) => void;
 }) {
   const { access, locked, filters, setFilters, page, setPage, retry, loading, data, error } =
     useExceptionWorkbox(token, onSessionInvalid);

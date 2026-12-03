@@ -2,6 +2,7 @@
 
 import React, { createContext, useContext, useState, useEffect, useSyncExternalStore } from 'react';
 import { User, Merchant, Role } from '@/types/domain';
+import { forgetOtherSessionEnd } from '@/features/exceptions/session-end';
 
 export interface FieldError {
   field: string;
@@ -269,6 +270,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [merchant, setMerchant] = useState<Merchant | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [isHydrating, setIsHydrating] = useState(true);
+  // Every auth change reaches the exceptions 401 record, whichever page is mounted (FEAT-EXC-02
+  // D10): a sign-in anywhere discards an older session's record.
+  useEffect(() => forgetOtherSessionEnd(token), [token]);
 
   // Restore a persisted session when present. No fabricated default session:
   // FEAT-AUTH-03 (CD-10) removes the prototype's mock auto-login.
