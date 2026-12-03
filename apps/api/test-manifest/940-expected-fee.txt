@@ -1,2 +1,2 @@
 # Expected fee calculation (FEAT-AUD-01)
-tsx --tsconfig tsconfig.json --test src/expected-fees/expected-fee.unit.spec.ts src/expected-fees/expected-fee.supertest.spec.ts
+tsx --tsconfig tsconfig.json --test src/expected-fees/expected-fee.unit.spec.ts src/expected-fees/expected-fee-edge.unit.spec.ts src/expected-fees/expected-fee.supertest.spec.ts

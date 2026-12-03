@@ -67,7 +67,8 @@ export class ExpectedFeeService {
         action: 'EXPECTED_FEE_READ_DENIED',
         entity_type: 'Shipment',
         entity_id: isUuid(id) ? id.toLowerCase() : 'invalid-id',
-        new_value: { correlation_id: correlationId },
+        // A client correlation id may hold a phone number: only a UUID is kept (no PII in audit).
+        new_value: { correlation_id: isUuid(correlationId) ? correlationId : null },
       },
     });
     throw new CanonicalApiException(

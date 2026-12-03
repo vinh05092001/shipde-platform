@@ -241,8 +241,11 @@ test('AC-AUD-01-05 another warehouse, an unknown or a malformed id is the same a
     [WH_A, 'invalid'],
   ]) {
     const f = fixture(wh);
-    assert.equal(await status(f.service.read(f.actor, id, 'c1')), 404);
+    // A client correlation id may be a phone number: only a UUID reaches the audit row.
+    assert.equal(await status(f.service.read(f.actor, id, '0912345678')), 404);
     assert.equal(f.audits.length, 1);
+    const row = f.audits[0] as { data: { new_value: unknown } };
+    assert.deepEqual(row.data.new_value, { correlation_id: null });
     assert.equal(f.cardWheres.length, 0);
   }
 });

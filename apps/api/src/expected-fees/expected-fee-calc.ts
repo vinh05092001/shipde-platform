@@ -16,6 +16,7 @@ export type FeeReason =
   | 'ROUTE_UNRESOLVED'
   | 'NO_RATE_CARD'
   | 'RATE_CARD_OVERLAP'
+  | 'RATE_CARD_INVALID'
   | 'NO_TIER'
   | 'TIER_OVERLAP'
   | 'TIER_INVALID'
@@ -34,7 +35,7 @@ export const UNCOVERED_COMPONENTS = [
 
 /** Upper bound on tiers read for one route; more than this is refused, never silently cut. */
 export const MAX_TIERS = 200;
-/** Largest accepted parcel side, so length x width x height x 1000 stays an exact integer. */
+/** Largest accepted parcel side: L x W x H x 1000 / divisor stays below MAX_SAFE_INTEGER. */
 const MAX_SIDE_CM = 10_000;
 const MAX_GRAMS = 2_147_483_647;
 const VN_OFFSET_MS = 7 * 3600 * 1000;
@@ -60,6 +61,10 @@ export interface WeightResult {
   declared_g: number | null;
   volumetric_g: number | null;
   dimensions_invalid: boolean;
+  /** Usable dimensions but no usable divisor: the volumetric weight, so the weight, is unknown. */
+  volumetric_unknown: boolean;
+  /** The card's divisor is needed (usable dimensions, no carrier weight) but is not positive. */
+  divisor_invalid: boolean;
 }
 
 /** The shipment's calendar date in Vietnam (UTC+7, no daylight saving), as YYYY-MM-DD (D3). */
@@ -70,38 +75,56 @@ export function vietnamDate(at: Date): string {
 const positiveInt = (v: unknown, max: number): v is number =>
   typeof v === 'number' && Number.isSafeInteger(v) && v > 0 && v <= max;
 
-/** ceil(L x W x H cm x 1000 / divisor) grams; null without three valid sides (D5). */
-export function volumetricGrams(dimensions: unknown, divisor: number): number | null | 'INVALID' {
+const validDivisor = (d: number | null): d is number =>
+  typeof d === 'number' && Number.isSafeInteger(d) && d > 0;
+
+/** L x W x H in cm3; null without dimensions; INVALID unless three integer sides 1..10,000 (D5). */
+function parcelVolume(dimensions: unknown): bigint | null | 'INVALID' {
   if (dimensions === null || dimensions === undefined) return null;
   if (typeof dimensions !== 'object' || Array.isArray(dimensions)) return 'INVALID';
   const d = dimensions as Record<string, unknown>;
   const sides = ['length', 'width', 'height'].map((k) => (Object.hasOwn(d, k) ? d[k] : undefined));
-  if (!sides.every((s) => positiveInt(s, MAX_SIDE_CM)) || !positiveInt(divisor, MAX_SIDE_CM))
-    return 'INVALID';
-  const volume =
-    BigInt(sides[0] as number) * BigInt(sides[1] as number) * BigInt(sides[2] as number);
-  const grams = (volume * 1000n + BigInt(divisor) - 1n) / BigInt(divisor);
-  return grams > BigInt(MAX_GRAMS) ? 'INVALID' : Number(grams);
+  if (!sides.every((s) => positiveInt(s, MAX_SIDE_CM))) return 'INVALID';
+  return sides.reduce<bigint>((v, s) => v * BigInt(s as number), 1n);
+}
+
+/**
+ * ceil(L x W x H cm x 1000 / divisor) grams (D5), exact in BigInt and at most 10^15 (a safe
+ * integer). It is never capped: a weight above every tier is NO_TIER, not a lighter fallback.
+ */
+export function volumetricGrams(dimensions: unknown, divisor: number): number | null | 'INVALID' {
+  const volume = parcelVolume(dimensions);
+  if (typeof volume !== 'bigint' || !validDivisor(divisor))
+    return volume === 'INVALID' ? volume : null;
+  return Number((volume * 1000n + BigInt(divisor) - 1n) / BigInt(divisor));
 }
 
 /**
  * BR-AUD-04: the carrier's charged weight when it reported one; otherwise the larger of the shop's
- * declared weight and the volumetric weight. Zero or missing weights never count.
+ * declared weight and the volumetric weight. Zero or missing weights never count. With usable
+ * dimensions but no usable divisor the weight is unknown, never the declared weight alone.
  */
 export function chargeableWeight(input: WeightInput, divisor: number | null): WeightResult {
   const carrier = positiveInt(input.charged_weight_g, MAX_GRAMS) ? input.charged_weight_g : null;
   const declared = positiveInt(input.declared_weight_g, MAX_GRAMS) ? input.declared_weight_g : null;
-  const volumetric = divisor === null ? null : volumetricGrams(input.dimensions, divisor);
-  const vol = typeof volumetric === 'number' ? volumetric : null;
+  const volume = parcelVolume(input.dimensions);
+  const usable = typeof volume === 'bigint';
+  const vol =
+    usable && validDivisor(divisor) ? (volumetricGrams(input.dimensions, divisor) as number) : null;
   const base = { carrier_charged_g: carrier, declared_g: declared, volumetric_g: vol };
-  const dimensions_invalid = volumetric === 'INVALID';
+  const flags = {
+    dimensions_invalid: volume === 'INVALID',
+    volumetric_unknown: carrier === null && usable && vol === null,
+    divisor_invalid: carrier === null && usable && divisor !== null && !validDivisor(divisor),
+  };
   if (carrier !== null)
-    return { ...base, basis: 'CARRIER_CHARGED', chargeable_g: carrier, dimensions_invalid };
+    return { ...base, ...flags, basis: 'CARRIER_CHARGED', chargeable_g: carrier };
+  if (flags.volumetric_unknown) return { ...base, ...flags, basis: null, chargeable_g: null };
   if (vol !== null && (declared === null || vol > declared))
-    return { ...base, basis: 'VOLUMETRIC', chargeable_g: vol, dimensions_invalid };
+    return { ...base, ...flags, basis: 'VOLUMETRIC', chargeable_g: vol };
   if (declared !== null)
-    return { ...base, basis: 'SHOP_DECLARED', chargeable_g: declared, dimensions_invalid };
-  return { ...base, basis: null, chargeable_g: null, dimensions_invalid };
+    return { ...base, ...flags, basis: 'SHOP_DECLARED', chargeable_g: declared };
+  return { ...base, ...flags, basis: null, chargeable_g: null };
 }
 
 /** A comparable province key: the reference code when known, else the folded bare name (D6). */
@@ -149,16 +172,18 @@ export type TierPick =
 /**
  * D7: a tier covers weights above `weight_from_g` up to and including `weight_to_g`. Its fee is
  * `base_fee` plus `step_fee` for every started `step_weight_g` above `weight_from_g`. No tier, more
- * than one tier or an invalid tier is never guessed around.
+ * than one tier or an invalid tier is never guessed around. Any invalid tier of the route makes the
+ * route's table ambiguous: an empty or reversed band covers no weight, so it is checked first.
  */
 export function pickTier(tiers: readonly TierRow[], grams: number): TierPick {
   if (tiers.length > MAX_TIERS)
     return { ok: false, status: 'RATE_AMBIGUOUS', reason: 'TOO_MANY_TIERS' };
+  if (!tiers.every(tierValid))
+    return { ok: false, status: 'RATE_AMBIGUOUS', reason: 'TIER_INVALID' };
   const hits = tiers.filter((t) => t.weight_from_g < grams && grams <= t.weight_to_g);
   if (hits.length === 0) return { ok: false, status: 'NO_RATE', reason: 'NO_TIER' };
   if (hits.length > 1) return { ok: false, status: 'RATE_AMBIGUOUS', reason: 'TIER_OVERLAP' };
   const [tier] = hits;
-  if (!tierValid(tier)) return { ok: false, status: 'RATE_AMBIGUOUS', reason: 'TIER_INVALID' };
   const above = grams - tier.weight_from_g;
   const steps = tier.step_fee > 0n ? Math.ceil(above / tier.step_weight_g) : 0;
   const amount = vnd(tier.base_fee + BigInt(steps) * tier.step_fee);

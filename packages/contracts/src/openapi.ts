@@ -3969,6 +3969,7 @@ export interface components {
         | 'ROUTE_UNRESOLVED'
         | 'NO_RATE_CARD'
         | 'RATE_CARD_OVERLAP'
+        | 'RATE_CARD_INVALID'
         | 'NO_TIER'
         | 'TIER_OVERLAP'
         | 'TIER_INVALID'

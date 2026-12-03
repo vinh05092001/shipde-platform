@@ -45,11 +45,11 @@ All decisions were taken by the author (Claude) on 2026-12-03 under the Operator
 2. **D2 — Permission.** `reconciliation:run_review_audit` (route guard) and `reconciliation:view_contract_rates` (re-checked in the snapshot), because the result reveals tier prices. No new permission or role change. Session, user, role, permissions and grants are re-read with ordinary reads in one RepeatableRead snapshot (the FEAT-TRK-04 reader, given its own denial message); a session that ended in between gets 401 `SESSION_INVALID` with `next_action: LOGIN`.
 3. **D3 — Card selection.** The shop's cards for the shipment's carrier account in force on the shipment's calendar date in Vietnam (UTC+7): `effective_from <= date` and `effective_to` null or `>= date` (inclusive). None is `NO_RATE`; two or more is `RATE_AMBIGUOUS` (never the newest guessed).
 4. **D4 — Components.** The card holds only base-freight rules, so A1 returns `BASE_FREIGHT` and lists the other canonical components (`SURCHARGE`, `REMOTE_AREA_SURCHARGE`, `COD_FEE`, `INSURANCE_FEE`, `RETURN_FEE`, `OTHER_FEE`, `VAT`) as `uncovered_components`; `expected_total` is the base freight only.
-5. **D5 — Weight (BR-AUD-04).** The carrier's charged weight when reported; otherwise the larger of the declared weight and the volumetric weight `ceil(L × W × H cm × 1000 / divisor)` grams. Zero weights do not count. Dimensions that are not three positive integers up to 10,000 cm add `DIMENSIONS_INVALID` and are ignored.
+5. **D5 — Weight (BR-AUD-04).** The carrier's charged weight when reported; otherwise the larger of the declared weight and the volumetric weight `ceil(L × W × H cm × 1000 / divisor)` grams. Zero weights do not count. Dimensions that are not three positive integers up to 10,000 cm add `DIMENSIONS_INVALID` and are ignored, with or without a card. The volumetric weight is exact in BigInt (at most 10^15 g, a safe integer) and never capped: a weight above every tier is `NO_TIER`, never replaced by the lighter declared weight. With usable dimensions and no carrier weight, a weight needs the card's divisor: without a single card the weight is unknown (not `WEIGHT_MISSING`), and a divisor that is not a positive integer is `RATE_AMBIGUOUS` / `RATE_CARD_INVALID` (review round 1).
 6. **D6 — Route.** `INTRA_PROVINCE` when the warehouse's province (`warehouses.city`) equals the order's `recipient_province`, else `INTER_PROVINCE`. Provinces in the FEAT-ADR-01 reference compare by code (aliases such as "TP. HCM"); others by the folded name without "Tỉnh"/"Thành phố". A missing side is `DATA_INCOMPLETE` / `ROUTE_UNRESOLVED`. `SPECIAL` tiers are never chosen in A1.
-7. **D7 — Tier and price.** A tier covers weights above `weight_from_g` up to and including `weight_to_g`. The fee is `base_fee + step_fee × ceil((weight − weight_from_g) / step_weight_g)` when `step_fee > 0`. No covering tier is `NO_RATE`/`NO_TIER`; two are `TIER_OVERLAP`; a negative fee, an empty band or a step fee without a step weight is `TIER_INVALID`; more than 200 tiers is `TOO_MANY_TIERS` (all `RATE_AMBIGUOUS`).
-8. **D8 — Status and money.** The first failing input sets `status`; `reasons` lists every one found. Only `CALCULATED` carries `components` and `expected_total`. Money is computed in BigInt and leaves it only inside 0…MAX_SAFE_INTEGER; anything else is a non-retryable 500, never a rounded number.
-9. **D9 — Scope, errors and caching.** As FEAT-TRK-04: the merged order read rule on the shipment's branch and warehouse; foreign, missing, out-of-scope and malformed ids give the same 404 with one `EXPECTED_FEE_READ_DENIED` audit row naming only the requested id; the `/orders` catch-all filter; `res.end` with `Cache-Control: private, no-store` (no ETag); a GET body gets 400 unread; an undecodable id is rewritten before routing. The tracking guards are generalized to serve both routes. Rate rows are read only through the shop's own card (`rate_card: { merchant_id }`).
+7. **D7 — Tier and price.** A tier covers weights above `weight_from_g` up to and including `weight_to_g`. The fee is `base_fee + step_fee × ceil((weight − weight_from_g) / step_weight_g)` when `step_fee > 0`. No covering tier is `NO_RATE`/`NO_TIER`; two are `TIER_OVERLAP`; a negative fee, an empty or reversed band or a step fee without a step weight is `TIER_INVALID` — any invalid tier of the route's table is checked before coverage, since an empty band covers no weight (review round 1); more than 200 tiers is `TOO_MANY_TIERS` (all `RATE_AMBIGUOUS`).
+8. **D8 — Status and money.** The first failing input sets `status`; `reasons` lists every one found — a missing card does not hide a weight that no input could give (no carrier, declared or usable dimensions). Only `CALCULATED` carries `components` and `expected_total`. Money is computed in BigInt and leaves it only inside 0…MAX_SAFE_INTEGER; anything else is a non-retryable 500, never a rounded number.
+9. **D9 — Scope, errors and caching.** As FEAT-TRK-04: the merged order read rule on the shipment's branch and warehouse; foreign, missing, out-of-scope and malformed ids give the same 404 with one `EXPECTED_FEE_READ_DENIED` audit row naming only the requested id and the correlation id when it is a UUID (any other client value, which may be a phone number, is stored as null; review round 1); the `/orders` catch-all filter; `res.end` with `Cache-Control: private, no-store` (no ETag); a GET body gets 400 unread; an undecodable id is rewritten before routing. The tracking guards are generalized to serve both routes. Rate rows are read only through the shop's own card (`rate_card: { merchant_id }`).
 
 ## Author boundary and scope
 
@@ -94,7 +94,7 @@ No UI in A1. SCR-AUD-01 shows the result in a later slice (loading, not authorit
 
 | Slice | Deliverable |
 |---|---|
-| A1 — Expected base freight (this branch) | Read-only calculation from the foundation rate card, contract, AC-01…06. About 535 hand-written production lines plus 269 OpenAPI and generated contract lines. |
+| A1 — Expected base freight (this branch) | Read-only calculation from the foundation rate card, contract, AC-01…06. About 575 hand-written production lines plus 269 OpenAPI and generated contract lines. |
 | A2 — Approved versions and components | Calculate from approved FEAT-RATE versions (authoritative), surcharges, COD, insurance, return and VAT. |
 | B — Screen | Expected fee panel in SCR-AUD-01 / shipment detail. |
 
@@ -107,12 +107,12 @@ No UI in A1. SCR-AUD-01 shows the result in a later slice (loading, not authorit
 
 - [x] Every query filters by the session `merchant_id`; tiers only through the shop's card.
 - [x] Session, RBAC and permission guards on the route; cross-tenant negative test.
-- [x] Denials write one audit row holding only the requested id and correlation id.
+- [x] Denials write one audit row holding only the requested id and a UUID correlation id (never a client free-text value).
 - [x] Integer VND; BigInt money fails closed outside the safe range. No external call.
 
 ## Verify & RED
 
-Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/expected-fees/expected-fee.unit.spec.ts`.
+Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/expected-fees/expected-fee.unit.spec.ts src/expected-fees/expected-fee-edge.unit.spec.ts`.
 
 | AC | Test location | Observed evidence |
 |---|---|---|
@@ -120,7 +120,12 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/e
 | AC-AUD-01-05 | same | RED with `rate_card: { merchant_id }` removed from the tier query: the tenant pin assertion failed. GREEN: pass. |
 | AC-AUD-01-06 | same | RED with the `view_contract_rates` re-check disabled: a role with only run_review_audit got 200. GREEN: 403. |
 | AC-AUD-01-06 | same | RED with `expected-fee` removed from the path guard: `%FF` was not rewritten. GREEN: rewritten to `invalid`. |
-| AC-AUD-01-01…06 | same, plus `src/tracking/tracking.unit.spec.ts` (guards shared) | GREEN: 10 of 10 and 12 of 12 pass. |
+| AC-AUD-01-05 | `apps/api/src/expected-fees/expected-fee.unit.spec.ts` | Review round 1: RED at `dde391d0`: a denied read with correlation id `0912345678` stored it in `new_value`. GREEN: stored as null. |
+| AC-AUD-01-04 | `apps/api/src/expected-fees/expected-fee-edge.unit.spec.ts` | Review round 1: RED at `dde391d0`: an empty band `[500, 500]` at 500 g gave `NO_RATE`/`NO_TIER`. GREEN: `RATE_AMBIGUOUS`/`TIER_INVALID` (also a reversed band). |
+| AC-AUD-01-02 | same | Review round 1: RED at `dde391d0`: 3,000 cm sides, divisor 5,000, 500 g declared counted 500 g (`SHOP_DECLARED`). GREEN: `VOLUMETRIC` 5,400,000,000 g, `NO_TIER` on a `(0, 500]` table. |
+| AC-AUD-01-04 | same | Review round 1: RED at `dde391d0`: divisor 0 with usable dimensions gave `CALCULATED` with `DIMENSIONS_INVALID`. GREEN: `RATE_AMBIGUOUS`/`RATE_CARD_INVALID`; without dimensions the divisor is not needed. |
+| AC-AUD-01-04 | same | Review round 1: RED at `dde391d0`: no card and no weight gave only `NO_RATE_CARD`. GREEN: `NO_RATE` with `NO_RATE_CARD` and `WEIGHT_MISSING` (also with overlapping cards and invalid dimensions); valid dimensions without a card stay inconclusive. |
+| AC-AUD-01-01…06 | both unit specs, plus `src/tracking/tracking.unit.spec.ts` (guards shared) | GREEN: 14 of 14 and 12 of 12 pass. |
 | AC-AUD-01-01…06 | `apps/api/src/expected-fees/expected-fee.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/940-expected-fee.txt` for the isolated gate. |
 
 ## Verification commands
@@ -132,7 +137,7 @@ pnpm contract:check
 pnpm format:check
 pnpm lint
 pnpm typecheck
-pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/expected-fees/expected-fee.unit.spec.ts src/expected-fees/expected-fee.supertest.spec.ts
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/expected-fees/expected-fee.unit.spec.ts src/expected-fees/expected-fee-edge.unit.spec.ts src/expected-fees/expected-fee.supertest.spec.ts
 pnpm ai:check
 git diff --check
 ```
@@ -141,6 +146,8 @@ git diff --check
 
 - [ ] Attach AC-to-test mapping, the isolated gate result for the HTTP suite and the `pnpm ai:check` summary.
 - [ ] Codex records an independent exact-head verdict. This document carries no approval.
+- Review round 1 at `dde391d0`: CHANGES_REQUIRED (four P1): client correlation id stored in the denial audit row; an empty tier band read as `NO_TIER`; a volumetric weight above 2^31 g replaced by the declared weight; a missing card hid `WEIGHT_MISSING`. Fixed as recorded in D5, D7, D8 and D9 with the RED/GREEN rows above; the same class was fixed for an unusable card divisor (`RATE_CARD_INVALID`) and for `DIMENSIONS_INVALID` hidden without a card.
+- Review round 2: pending.
 - [ ] Record READY-to-merge time, repair rounds, gate time and cleanup in the PR receipt.
 
 ## Residual limitations

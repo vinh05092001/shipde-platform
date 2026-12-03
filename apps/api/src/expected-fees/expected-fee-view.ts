@@ -50,8 +50,11 @@ export function expectedFeeView({ shipment, cards, route, tiers }: FeeInputs): S
   };
   if (cards.length === 0) fail('NO_RATE', 'NO_RATE_CARD');
   if (cards.length > 1) fail('RATE_AMBIGUOUS', 'RATE_CARD_OVERLAP');
+  if (weight.divisor_invalid) fail('RATE_AMBIGUOUS', 'RATE_CARD_INVALID');
   if (weight.dimensions_invalid) reasons.push('DIMENSIONS_INVALID');
-  if (card && weight.chargeable_g === null) fail('DATA_INCOMPLETE', 'WEIGHT_MISSING');
+  // Missing whenever no input could give a weight, with or without a card (D8).
+  if (weight.chargeable_g === null && !weight.volumetric_unknown)
+    fail('DATA_INCOMPLETE', 'WEIGHT_MISSING');
   if (route === null) fail('DATA_INCOMPLETE', 'ROUTE_UNRESOLVED');
   let base_freight: ShipmentExpectedFee['components'][number] | null = null;
   if (status === null && weight.chargeable_g !== null) {
