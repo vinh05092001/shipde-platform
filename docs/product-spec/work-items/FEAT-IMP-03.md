@@ -13,7 +13,7 @@
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. The file holds the expected COD a shop will later reconcile against carrier statements; a rounded amount or a silently dropped row would distort that, and the file carries recipient data that must not leak back into responses or logs. A1 stores nothing. |
-| Allowed paths | `apps/api/src/source-order-imports/**`, one import line in `apps/api/src/app.module.ts`, the reader registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/810-source-order-import.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/source-order-imports/**`, one import line in `apps/api/src/app.module.ts`, the reader registration in `apps/api/src/body-parsers.ts`, opt-in `parseCsv` options in `apps/api/src/imports/imports.parser.ts` (round 3, defaults unchanged), `apps/api/test-manifest/810-source-order-import.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
 | Branch | `feat/feat-imp-03-a1` |
 | Implementation checkout | `.worktrees/imp03` from main `2aaac0b7` |
@@ -54,7 +54,7 @@ All decisions were taken by the author (Claude) on 2026-12-03 under the Operator
 
 ## Author boundary
 
-Claude authors the plan and Slice A1 only. Codex reviews independently. No change to the FEAT-COM-04 imports module, the orders module, `.github/`, gate configs or the lockfile.
+Claude authors the plan and Slice A1 only. Codex reviews independently. No change to the FEAT-COM-04 imports module except two opt-in `parseCsv` options (`strictQuotes`, `populatedOverflowOnly`, round 3) whose defaults leave its behaviour unchanged; no change to the orders module, `.github/`, gate configs or the lockfile.
 
 ## Slice sizing rule
 
@@ -144,6 +144,7 @@ git diff --check
 - `apps/api/src/source-order-imports/source-order-template.ts:59` — template v1 columns and cell rules.
 - `apps/api/src/source-order-imports/source-order-profile.ts:85` — file checks, duplicates, metrics and issue cap.
 - `apps/api/src/source-order-imports/source-order-body-reader.ts:56` — route-scoped CSV reader that records body problems for the route and hands over only a fully read request.
+- `apps/api/src/imports/imports.parser.ts:10` — opt-in `strictQuotes` and `populatedOverflowOnly`, used only by the profile.
 - `docs/product-spec/contracts/openapi.yaml` — `profileSourceOrderImport` and `SourceOrderImport*` schemas.
 
 ## Verify & RED
