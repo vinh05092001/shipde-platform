@@ -20,6 +20,7 @@ import { PermissionsGuard, RbacSeedGuard, RequirePermissions } from '../rbac/rba
 import type { ActorContext } from '../rbac/rbac.dto';
 import { SessionGuard } from '../session/session.guard';
 import { sendJson } from '../shipment-drafts/shipment-draft-http';
+import { recordedPeriodBodyProblem } from './period-body-parser';
 import { listInput, periodInput } from './period-input';
 import { PeriodErrorFilter } from './period-error.filter';
 import { closeCommand, reopenCommand, type TransitionCommand } from './period-transition-input';
@@ -51,12 +52,14 @@ export class SettlementPeriodsController {
 
   /**
    * The tenant comes only from the session actor. A session without a shop is denied before the
-   * body or query is looked at.
+   * body or query is looked at; only then is a body problem the reader recorded raised (D7).
    */
   private actor(req: PeriodRequest): PeriodActor {
     const actor = req.actorContext;
     if (!actor?.merchantId || !actor.userId)
       throw new CanonicalApiException(403, 'FORBIDDEN', 'Cần phiên làm việc của cửa hàng');
+    const bodyProblem = recordedPeriodBodyProblem(req);
+    if (bodyProblem) throw bodyProblem;
     return { ...actor, merchantId: actor.merchantId, userId: actor.userId };
   }
 
