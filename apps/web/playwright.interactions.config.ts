@@ -7,7 +7,7 @@ import { defineConfig, devices } from '@playwright/test';
 export default defineConfig({
   testDir: './e2e',
   testMatch:
-    /(carrier-catalog|branch-activity(-session)?|claim-policies|claim-policies-errors|address-confirmation|admin-mfa-reset|return-evidence|return-evidence-session|support-request)\.interactions\.spec\.ts$/,
+    /(carrier-catalog|branch-activity(-session)?|claim-policies|claim-policies-errors|address-confirmation|admin-mfa-reset|return-evidence|return-evidence-session|support-request|login-form)\.interactions\.spec\.ts$/,
   reporter: [['list']],
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
 });
