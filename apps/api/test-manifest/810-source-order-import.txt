@@ -1,0 +1,3 @@
+# FEAT-IMP-03 Source order import
+tsx --tsconfig tsconfig.json --test src/source-order-imports/source-order-imports.unit.spec.ts
+tsx --tsconfig tsconfig.json --test --test-concurrency=1 src/source-order-imports/source-order-imports.supertest.spec.ts

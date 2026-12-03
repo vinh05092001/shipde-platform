@@ -27,6 +27,7 @@ import { SearchModule } from './search/search.module';
 import { CarrierCapabilitiesModule } from './carrier-capabilities/carrier-capabilities.module';
 import { SupportModule } from './support/support.module';
 import { OrdersModule } from './orders/orders.module';
+import { SourceOrderImportsModule } from './source-order-imports/source-order-imports.module';
 import { DraftsModule } from './drafts/drafts.module';
 import { CarrierCatalogModule } from './carrier-catalog/carrier-catalog.module';
 import { CarrierAccountsModule } from './carrier-accounts/carrier-accounts.module';
@@ -67,6 +68,7 @@ import { TrackingModule } from './tracking/tracking.module';
     CarrierCapabilitiesModule,
     ClaimPoliciesModule,
     OrdersModule,
+    SourceOrderImportsModule,
     DraftsModule,
     AddressesModule,
     ShipmentDraftsModule,

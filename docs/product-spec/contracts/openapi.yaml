@@ -2256,6 +2256,48 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+  /imports/source-orders/profile:
+    post:
+      tags: [Imports]
+      operationId: profileSourceOrderImport
+      summary: Profile a source-order CSV against the canonical template (FEAT-IMP-03 Slice A1)
+      description: >-
+        Requires a shop session with order:view_create. Reads the file against template v1 and returns
+        per-field completeness, row counts, the expected COD total of valid cells and the first 200
+        issues in row order; nothing is stored. An issue names the row, the field and a code, never the
+        submitted value. A file that is not template v1 (unreadable CSV, unknown, duplicate or missing
+        required column, no data row) returns 400 VALIDATION_ERROR with a content field code. A body that
+        is not text/csv (optionally charset=utf-8) or is compressed returns 415, invalid UTF-8 400, and a
+        file above the import size limit 413, all in the canonical envelope.
+      requestBody:
+        required: true
+        content:
+          text/csv:
+            schema:
+              type: string
+      responses:
+        '200':
+          description: Profile of the file; blocked is true when any row has an ERROR issue
+          headers:
+            Cache-Control:
+              schema: { type: string, enum: ['private, no-store'] }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SourceOrderImportProfileEnvelope' }
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '415':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /imports:
     get:
       tags: [Imports]
@@ -6900,6 +6942,77 @@ components:
       properties:
         correlation_id:
           type: string
+    SourceOrderImportField:
+      type: string
+      description: Template v1 canonical source-order column (FEAT-IMP-03 D3).
+      enum: [source_order_id, expected_cod_vnd, carrier_code, waybill, delivery_status, status_as_of, created_on, delivered_on, declared_weight_g, declared_value_vnd, fee_payer]
+    SourceOrderImportFieldMetric:
+      type: object
+      additionalProperties: false
+      required: [field, column_present, filled, missing, invalid]
+      properties:
+        field: { $ref: '#/components/schemas/SourceOrderImportField' }
+        column_present:
+          type: boolean
+          description: False when the file has no column for the field; every row then counts as missing.
+        filled: { type: integer, minimum: 0, description: Rows with a non-empty cell. }
+        missing: { type: integer, minimum: 0, description: Rows with an empty or absent cell. }
+        invalid: { type: integer, minimum: 0, description: Non-empty cells that fail the field format. }
+    SourceOrderImportIssue:
+      type: object
+      additionalProperties: false
+      required: [row, field, code, severity]
+      properties:
+        row: { type: integer, minimum: 1, description: Data record number after the header. }
+        field:
+          description: A template field, or row for a problem of the whole record.
+          oneOf:
+            - $ref: '#/components/schemas/SourceOrderImportField'
+            - { type: string, enum: [row] }
+        code:
+          type: string
+          description: >-
+            ERROR codes REQUIRED, INVALID, DUPLICATE (a source_order_id repeated in the file) and
+            EXTRA_CELLS; WARNING code DATA_INCOMPLETE.
+          enum: [REQUIRED, INVALID, DUPLICATE, EXTRA_CELLS, DATA_INCOMPLETE]
+        severity: { type: string, enum: [ERROR, WARNING] }
+    SourceOrderImportProfile:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [file_sha256, file_bytes, template_version, blocked, row_count, valid_row_count, warning_row_count, error_row_count, expected_cod_total_vnd, fields, issue_count, issues, issues_truncated]
+      properties:
+        file_sha256: { type: string, pattern: '^[0-9a-f]{64}$' }
+        file_bytes: { type: integer, minimum: 0 }
+        template_version: { type: integer, enum: [1] }
+        blocked:
+          type: boolean
+          description: True when any row has an ERROR issue; such a file must not be promoted.
+        row_count: { type: integer, minimum: 1 }
+        valid_row_count: { type: integer, minimum: 0, description: Rows without any issue. }
+        warning_row_count: { type: integer, minimum: 0, description: Rows with warnings only. }
+        error_row_count: { type: integer, minimum: 0, description: Rows with at least one ERROR. }
+        expected_cod_total_vnd:
+          type: integer
+          minimum: 0
+          description: Sum in whole VND of every valid expected_cod_vnd cell.
+        fields:
+          type: array
+          description: One metric per template field, in template order.
+          items: { $ref: '#/components/schemas/SourceOrderImportFieldMetric' }
+        issue_count: { type: integer, minimum: 0 }
+        issues:
+          type: array
+          maxItems: 200
+          items: { $ref: '#/components/schemas/SourceOrderImportIssue' }
+        issues_truncated: { type: boolean }
+    SourceOrderImportProfileEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data: { $ref: '#/components/schemas/SourceOrderImportProfile' }
+        meta: { $ref: '#/components/schemas/Meta' }
     CarrierHealth:
       type: object
       # prettier-ignore
