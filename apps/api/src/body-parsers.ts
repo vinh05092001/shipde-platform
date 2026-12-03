@@ -77,7 +77,8 @@ export function applyBodyParsers(
   registerExceptionsBodyGuard(app);
   registerRawImportUploadParser(app, { MAX_IMPORT_FILE_SIZE_BYTES: importFileBytes });
   registerTrackingBodyGuard(app);
-  // FEAT-IMP-05 bank statement import: canonical 400/413 before the global JSON parser.
+  // FEAT-IMP-05 bank statement import: the body is set aside, unread, before the global JSON
+  // parser; the controller reads it after the guards and the shop check (D2).
   registerBankStatementBodyParser(app, maxImportFileBytes ?? 10 * 1024 * 1024);
   registerWeightCheckGuard(app);
   app.useBodyParser('json', { limit: uploadBodyLimit(maxAttachmentBytes) });

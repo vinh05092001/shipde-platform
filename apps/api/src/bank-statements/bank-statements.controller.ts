@@ -1,10 +1,15 @@
-import { Body, Controller, Inject, Post, Req, Res, UseFilters, UseGuards } from '@nestjs/common';
+import { Controller, Inject, Post, Req, Res, UseFilters, UseGuards } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { normalizeCorrelationId } from '@shipde/config';
 import { CanonicalApiException } from '../auth/auth.service';
 import { PermissionsGuard, RbacSeedGuard, RequirePermissions } from '../rbac/rbac.guard';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { SessionGuard } from '../session/session.guard';
+import {
+  BankBodyError,
+  readBankStatementBody,
+  type BankBodyRequest,
+} from './bank-statement-body-parser';
 import { bankStatementInput } from './bank-statement-input';
 import { BankStatementsExceptionFilter } from './bank-statements.filter';
 import {
@@ -13,7 +18,26 @@ import {
   type BankActor,
 } from './bank-statements.service';
 
-type BankRequest = Request & { correlationId?: string; actorContext?: ActorContext };
+type BankRequest = Request &
+  BankBodyRequest & { correlationId?: string; actorContext?: ActorContext };
+
+/** D4: the canonical 400/413 for a body that cannot be used; the submitted text is never echoed. */
+async function readBody(req: BankRequest): Promise<unknown> {
+  try {
+    return await readBankStatementBody(req);
+  } catch (error) {
+    const tooLarge = error instanceof BankBodyError && error.code === 'TOO_LONG';
+    const code = tooLarge ? 'TOO_LONG' : 'INVALID_JSON';
+    throw new CanonicalApiException(
+      tooLarge ? 413 : 400,
+      tooLarge ? 'PAYLOAD_TOO_LARGE' : 'VALIDATION_ERROR',
+      'Nội dung yêu cầu không hợp lệ',
+      false,
+      undefined,
+      [{ field: 'body', code }]
+    );
+  }
+}
 
 /** FEAT-IMP-05 A1: importBankStatement. */
 @Controller('api/v1/bank-statements')
@@ -25,13 +49,13 @@ export class BankStatementsController {
   /** 201 for a new import, 200 with the stored import when the same file was already imported. */
   @Post('imports')
   @RequirePermissions(IMPORT_PERMISSION)
-  async importStatement(@Req() req: BankRequest, @Body() body: unknown, @Res() res: Response) {
+  async importStatement(@Req() req: BankRequest, @Res() res: Response) {
     const actor = req.actorContext;
-    // A session without its own shop is denied before the body is looked at.
+    // D2: a session without its own shop is denied before the body is read.
     if (!actor?.merchantId || !actor.userId) {
       throw new CanonicalApiException(403, 'FORBIDDEN', 'Cần phiên làm việc của cửa hàng');
     }
-    const input = bankStatementInput(body);
+    const input = bankStatementInput(await readBody(req));
     const correlation_id = req.correlationId || normalizeCorrelationId();
     const result = await this.statements.importStatement(actor as BankActor, input, correlation_id);
     res

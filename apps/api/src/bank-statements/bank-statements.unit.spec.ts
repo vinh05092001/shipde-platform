@@ -1,9 +1,17 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
+import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
 import type { ArgumentsHost } from '@nestjs/common';
 import { CanonicalApiException } from '../auth/auth.service';
-import { hasDuplicateTopLevelKey, parseBankStatementBody } from './bank-statement-body-parser';
+import { parseCsv } from '../imports/imports.parser';
+import {
+  type BankBodyRequest,
+  hasDuplicateTopLevelKey,
+  parseBankStatementBody,
+  readBankStatementBody,
+  registerBankStatementBodyParser,
+} from './bank-statement-body-parser';
 import { bankStatementInput, decodeBase64 } from './bank-statement-input';
 import {
   BankFileError,
@@ -12,6 +20,7 @@ import {
   readInstant,
   settleBankStatement,
 } from './bank-statement-lines';
+import { BankStatementsController } from './bank-statements.controller';
 import { BankStatementsExceptionFilter } from './bank-statements.filter';
 
 const HEADER =
@@ -274,4 +283,89 @@ test('AC-IMP-05-02/03 review round 1: offsets above 14:00 and a bare ".csv" name
     bankStatementInput({ file_name: 'a.csv', content_base64: 'QUJD' }).file_name,
     'a.csv'
   );
+});
+
+const lineCodes = (r: ReturnType<typeof stage>) => r.lines.map((l) => l.issues.map((x) => x.code));
+
+test('AC-IMP-05-02/04 review round 3: cells are kept as written and empty surplus cells block', () => {
+  // BR-BNK-01: a reference with a leading space is another reference, so the copy conflicts.
+  const spaced = stage(csv(C1, C1.replace('GHN-BATCH-7', '" GHN-BATCH-7"')));
+  assert.equal(spaced.lines[1].transfer_reference, ' GHN-BATCH-7');
+  assert.deepEqual(lineCodes(spaced), [[], ['CONFLICTING_TRANSACTION']]);
+  assert.equal(spaced.summary.status, 'BLOCKED');
+  // An extra cell blocks even when it is empty.
+  const bare = 'transaction_id,posted_at,amount_vnd,direction';
+  const extra = stage(`${bare}\r\nTX1,2026-11-30T10:00:00Z,100,CREDIT,`);
+  assert.deepEqual(extra.lines[0].issues, [
+    { field: 'row_structure', code: 'EXTRA_COLUMNS', severity: 'BLOCKING' },
+  ]);
+  assert.equal(extra.summary.status, 'BLOCKED');
+  // The shared reader keeps its defaults for FEAT-COM-04 and carrier statements.
+  assert.deepEqual({ ...parseCsv('a,b\r\n " x ",y,\r\n').rows[0] }, { a: 'x', b: 'y' });
+});
+
+test('AC-IMP-05-02 review round 3: RFC 3339 fractions of any length are exact instants', () => {
+  assert.equal(readInstant('2026-11-30T10:00:00.123456Z'), '2026-11-30T10:00:00.123456Z');
+  assert.equal(
+    readInstant('2026-11-30T17:00:00.1234567890+07:00'),
+    '2026-11-30T10:00:00.123456789Z'
+  );
+  assert.equal(readInstant('2026-11-30T10:00:00.1Z'), '2026-11-30T10:00:00.100Z');
+  assert.equal(readInstant('2026-11-30T10:00:00.Z'), null);
+  assert.equal(readInstant('2026-11-30T10:00:00.123456'), null);
+  // Sub-millisecond digits are never rounded away, so such copies conflict instead of matching.
+  const micro = C1.replace('09:15:00+07:00', '09:15:00.1234+07:00');
+  const other = C1.replace('09:15:00+07:00', '09:15:00.1235+07:00');
+  assert.deepEqual(lineCodes(stage(csv(micro, other))), [[], ['CONFLICTING_TRANSACTION']]);
+});
+
+function pendingRequest(text: string) {
+  const req = Object.assign(new PassThrough(), {
+    method: 'POST',
+    url: '/api/v1/bank-statements/imports',
+    headers: { 'content-type': 'application/json', 'content-length': String(text.length) },
+  }) as unknown as BankBodyRequest;
+  (req as unknown as PassThrough).end(text);
+  return req;
+}
+
+test('AC-IMP-05-05 review round 3: a shopless session gets 403 before the body is read', async () => {
+  let reader: (req: unknown, res: unknown, next: () => void) => void = () => undefined;
+  registerBankStatementBodyParser({ use: (fn: typeof reader) => (reader = fn) }, 1024);
+  const req = pendingRequest('{not json');
+  let nexted = false;
+  reader(req, { writeHead: () => assert.fail('the reader never answers') }, () => (nexted = true));
+  assert.equal(nexted, true);
+  assert.equal(req.readableFlowing, null, 'the stream is left unread');
+  assert.equal(req.headers['content-length'], undefined, 'the global JSON parser skips it');
+
+  const controller = new BankStatementsController({
+    importStatement: () => assert.fail('never imported'),
+  } as never);
+  const shopless = Object.assign(req, { actorContext: { userId: 'u1' } });
+  await assert.rejects(
+    controller.importStatement(shopless as never, {} as never),
+    (e: unknown) => e instanceof CanonicalApiException && e.getStatus() === 403
+  );
+  assert.equal(req.readableFlowing, null, 'still unread after the 403');
+
+  // With a shop, the body is read after the check: malformed JSON is 400, oversize 413.
+  const shop = { userId: 'u1', merchantId: 'm1' };
+  for (const [text, status] of [
+    ['{not json', 400],
+    [`{"x":"${'a'.repeat(70_000)}"}`, 413],
+  ] as const) {
+    const pending = pendingRequest(text);
+    reader(pending, {}, () => undefined);
+    await assert.rejects(
+      controller.importStatement(
+        Object.assign(pending, { actorContext: shop }) as never,
+        {} as never
+      ),
+      (e: unknown) => e instanceof CanonicalApiException && e.getStatus() === status
+    );
+  }
+  const ok = pendingRequest('{"file_name":"a.csv"}');
+  reader(ok, {}, () => undefined);
+  assert.deepEqual(await readBankStatementBody(ok), { file_name: 'a.csv' });
 });

@@ -39,7 +39,8 @@ function lineRow(merchantId: string, importId: string, l: BankLine) {
     raw_payload: l.raw_payload,
     raw_sha256: l.raw_sha256,
     transaction_id: l.transaction_id,
-    posted_at: l.posted_at ? new Date(l.posted_at) : null,
+    // The column holds milliseconds; the exact value stays in raw_payload and the canonical hash.
+    posted_at: l.posted_at ? new Date(`${l.posted_at.slice(0, 23)}Z`) : null,
     amount_vnd: l.amount_vnd === null ? null : BigInt(l.amount_vnd),
     direction: l.direction,
     transfer_reference: l.transfer_reference,

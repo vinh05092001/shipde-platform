@@ -13,9 +13,12 @@ const NEVER_STORED = new Set(['description']);
 const TXN_ID = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/;
 /** D5: whole VND, 1 to 12 digits, never a sign, separator or decimal point. */
 const MONEY = /^[0-9]{1,12}$/;
-/** RFC 3339 with an explicit offset (D5): a time without one is never guessed. */
+/**
+ * RFC 3339 with an explicit offset (D5): a time without one is never guessed. The fraction may
+ * have any number of digits; RFC 3339 sets no precision limit.
+ */
 const INSTANT =
-  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d{1,3})?(Z|([+-])(\d{2}):(\d{2}))$/;
+  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d+)?(Z|([+-])(\d{2}):(\d{2}))$/;
 const CONTROL = /[\u0000-\u001f\u007f]/;
 
 export type Severity = 'BLOCKING' | 'WARNING';
@@ -63,7 +66,14 @@ export function readInstant(value: string): string | null {
   // D5: the offset is at most 14 hours, so +14:00 is the last valid value.
   if (m[9] && Number(m[11]) > 59) return null;
   if (m[9] && Number(m[10]) * 60 + Number(m[11]) > 14 * 60) return null;
-  return new Date(value).toISOString();
+  // The exact instant in UTC: whole seconds from the offset, then the fraction as written
+  // (trailing zeros dropped, at least 3 digits), so sub-millisecond digits are never rounded.
+  const sign = m[9] === '-' ? -1 : 1;
+  const offsetMinutes = m[9] ? sign * (Number(m[10]) * 60 + Number(m[11])) : 0;
+  const utc = new Date(Date.UTC(y, mo - 1, d, h, mi, s) - offsetMinutes * 60_000);
+  if (utc.getUTCFullYear() < 1 || utc.getUTCFullYear() > 9999) return null;
+  const fraction = (m[7] ?? '').slice(1).replace(/0+$/, '').padEnd(3, '0');
+  return `${utc.toISOString().slice(0, 19)}.${fraction}Z`;
 }
 
 /** D6: the first code point of each word, then `***`; nothing else of the name is kept. */
@@ -95,7 +105,9 @@ function readLine(row: Record<string, string>, headers: string[], rowNumber: num
   const amount_vnd = amount === null ? null : Number(amount);
   const dir = need('direction', 'INVALID_VALUE', (v) => /^(credit|debit)$/i.test(v));
   const direction = dir ? (dir.toUpperCase() as 'CREDIT' | 'DEBIT') : null;
-  const reference = cell.transfer_reference ?? '';
+  // BR-BNK-01: the reference is kept exactly as written, surrounding spaces included.
+  const referenceHeader = headers.find((h) => h.toLowerCase() === 'transfer_reference');
+  const reference = referenceHeader ? (row[referenceHeader] ?? '') : '';
   const badReference = [...reference].length > 140 || CONTROL.test(reference);
   if (badReference) add('transfer_reference', 'INVALID_FORMAT');
   const transfer_reference = reference && !badReference ? reference : null;
@@ -140,7 +152,9 @@ function readLine(row: Record<string, string>, headers: string[], rowNumber: num
 export function readBankStatement(text: string): BankLine[] {
   let parsed: ReturnType<typeof parseCsv>;
   try {
-    parsed = parseCsv(text);
+    // Cells exactly as written (the reference is compared byte for byte) and an empty surplus
+    // cell kept, so a row with extra cells is EXTRA_COLUMNS even when they are empty (D5).
+    parsed = parseCsv(text, { keepCellWhitespace: true, keepEmptySurplus: true });
   } catch {
     throw new BankFileError('FILE_PARSE_ERROR');
   }

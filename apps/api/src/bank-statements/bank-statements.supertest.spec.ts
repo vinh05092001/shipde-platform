@@ -253,6 +253,14 @@ test('AC-IMP-05-04 the same file is never imported twice; overlapping transactio
 test('AC-IMP-05-05 sessions, grants and shops are enforced', async () => {
   denied(await post(null, body(CLEAN)), 401, 'UNAUTHENTICATED');
   denied(await post(warehouse, body(CLEAN)), 403, 'FORBIDDEN');
+  // D2: the body is read only after the guards, so a malformed body cannot pre-empt them.
+  const malformed = (token: string | null) => {
+    const req = request(app.getHttpServer()).post(PATH).set('Content-Type', 'application/json');
+    return (token === null ? req : req.set('Authorization', `Bearer ${token}`)).send('{not json');
+  };
+  denied(await malformed(null), 401, 'UNAUTHENTICATED');
+  denied(await malformed(warehouse), 403, 'FORBIDDEN');
+  denied(await malformed(owner), 400, 'VALIDATION_ERROR');
   // Another shop never sees this shop's file or transactions: its own revision 1, no duplicate.
   const foreign = await post(otherOwner, body(CLEAN));
   assert.equal(foreign.status, 201);
