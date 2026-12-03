@@ -40,6 +40,7 @@ import { ClaimPoliciesModule } from './claim-policies/claim-policies.module';
 import { AdminJobsModule } from './admin-jobs/admin-jobs.module';
 import { CarrierStatementsModule } from './carrier-statements/carrier-statements.module';
 import { AddressesModule } from './addresses/addresses.module';
+import { ShipmentCreateModule } from './shipment-create/shipment-create.module';
 import { ShipmentDraftsModule } from './shipment-drafts/shipment-drafts.module';
 import { SupportAccessModule } from './support-access/support-access.module';
 import { ShippingRecoveryModule } from './shipping-recovery/shipping-recovery.module';
@@ -80,6 +81,7 @@ import { TrackingPollModule } from './tracking-poll/tracking-poll.module';
     AddressesModule,
     ShipmentDraftsModule,
     SupportAccessModule,
+    ShipmentCreateModule,
     ShippingRecoveryModule,
     TrackingModule,
     TrackingPollModule,
