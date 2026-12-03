@@ -191,7 +191,13 @@ test('AC-SEL-02-01 the audit row keeps a UUID correlation id and no client free 
   const audits: { new_value: Record<string, unknown>; reason: string | null }[] = [];
   const tx = {
     $queryRaw: async () => [],
-    deviceSession: { findFirst: async () => ({ ...live, last_active_at: new Date() }) },
+    deviceSession: {
+      findFirst: async () => ({
+        ...live,
+        last_active_at: new Date(),
+        expires_at: new Date(Date.now() + DAY),
+      }),
+    },
     user: { findFirst: async () => ({ status: 'active' }) },
     recommendationWeightVersion: {
       findFirst: async () => null,
