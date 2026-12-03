@@ -82,7 +82,7 @@ New operations `createShipmentAuditRun` and `getAuditRun`; schemas `AuditRun` an
 |---|---|---|---|
 | AC-AUD-08-01 | A1. The owner runs the audit of a shipment. | 201 run 1 with no previous run, the inputs, rules and result; the result reproduces from the snapshot; hash present; one audit row without provinces or free text; no-store, no ETag. | unit + integration, HTTP + PostgreSQL |
 | AC-AUD-08-02 | A1. The rate changes, then the audit runs again. | 201 run 2 linked to run 1 with the new amount; run 1 reads back unchanged; a direct UPDATE of a run is refused by the database. | unit + integration |
-| AC-AUD-08-03 | A1. The same key again, the key on another shipment, no or a bad key. | 200 with the same run; 409 IDEMPOTENCY_CONFLICT; 400 VALIDATION_ERROR (after authorization). | unit + integration |
+| AC-AUD-08-03 | A1. The same key again, the key on a different shipment the actor can read, no or a bad key. | 200 with the same run; 409 IDEMPOTENCY_CONFLICT (a foreign, missing, out-of-scope or malformed id is the audited D8 404 instead); 400 VALIDATION_ERROR (after authorization). | unit + integration |
 | AC-AUD-08-04 | A1. Two runs of one shipment at once. | Consecutive run numbers, each linked to the previous; a second lost insert is 409 AUDIT_RUN_CONFLICT. | unit + integration |
 | AC-AUD-08-05 | A1. A warehouse-scoped accountant, another shop's owner, unknown and malformed ids. | The same audited 404 for create and read. | unit + integration |
 | AC-AUD-08-06 | A1. No session, a role without the permissions, a body, a revoked session. | 401 UNAUTHENTICATED, 403 FORBIDDEN, 400 VALIDATION_ERROR, 401 SESSION_INVALID with next_action LOGIN. | unit + integration |
@@ -144,7 +144,8 @@ git diff --check
 - [ ] Attach AC-to-test mapping, the isolated gate result for the HTTP suite and the `pnpm ai:check` summary.
 - [ ] Codex records an independent exact-head verdict. This document carries no approval.
 - Review round 1 (Codex, head `6f3ce41e`): CHANGES_REQUIRED. P1: a used Idempotency-Key on a malformed shipment id returned 409 `IDEMPOTENCY_CONFLICT` before the D8 denial. Fix: create() refuses a malformed id (audited 404) right after authorization and before the key; a key reused on another shipment is 409 only when that shipment is in scope, otherwise the audited 404 (same class: unknown and out-of-scope UUIDs).
-- Review round 2: pending.
+- Review round 2 (Codex, head `4515c552`): CHANGES_REQUIRED. P1: the createShipmentAuditRun contract still said a key used for another shipment is 409 `IDEMPOTENCY_CONFLICT`, contradicting the round 1 fix (D7/D8). Fix: the operation, 404 and 409 descriptions (OpenAPI and generated `packages/contracts/src/openapi.ts`) limit 409 to a different shipment the actor can read and name the audited 404 for foreign, missing, out-of-scope and malformed ids with a used key; AC-AUD-08-03 wording aligned. Docs/contract only.
+- Review round 3: pending.
 - [ ] Record READY-to-merge time, repair rounds, gate time and cleanup in the PR receipt.
 
 ## Residual limitations
