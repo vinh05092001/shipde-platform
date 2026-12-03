@@ -24,7 +24,7 @@ import {
   seedSchedules,
   type PollShipment,
 } from './poll-store';
-import { TRACKING_SOURCE, type PollTarget, type TrackingSource } from './tracking-source';
+import { prepareCall, TRACKING_SOURCE, type TrackingSource } from './tracking-source';
 
 export type { PollShipment } from './poll-store';
 
@@ -190,7 +190,7 @@ export class TrackingPoller implements OnModuleInit, OnModuleDestroy {
 
   /** One isolated carrier call; its connector-health outcome is recorded when a call started. */
   async poll(target: PollShipment): Promise<PollAttempt> {
-    const input: PollTarget = Object.freeze({
+    const input = Object.freeze({
       merchant_id: target.merchant_id,
       carrier_account_id: target.carrier_account_id,
       carrier_code: target.carrier_code,
@@ -201,11 +201,13 @@ export class TrackingPoller implements OnModuleInit, OnModuleDestroy {
       accountId: target.carrier_account_id,
       capability: POLL_CAPABILITY,
     };
+    const call = await prepareCall(this.source, input); // D9: refused before any call: deferred
+    if (!call) return attemptOf('DEFERRED', FAILURE_CAP_MS);
     const started = Date.now();
     let attempt: PollAttempt;
     try {
       const checked = await this.isolation.run(key, async (signal) => {
-        const result = checkResult(await this.source.track(input, signal), Date.now());
+        const result = checkResult(await call(signal), Date.now());
         if (result.kind === 'UNAVAILABLE') throw new ProviderUnavailable();
         return result;
       });

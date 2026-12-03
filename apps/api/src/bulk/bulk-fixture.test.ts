@@ -17,6 +17,8 @@ export function bulkFixture(permission = true) {
     status,
     email: 'user@example.invalid',
     phone: '0901234567',
+    full_name: 'Bulk user',
+    created_at: new Date('2026-12-01T00:00:00.000Z'),
     store_scopes: ['north'],
     warehouse_scopes: ['warehouse'],
   });
@@ -58,6 +60,10 @@ export function bulkFixture(permission = true) {
         const user = findUser(where);
         return user ? { ...user } : null;
       },
+      findMany: ({ where }: { where: { merchant_id: string; id: { in: string[] } } }) =>
+        users
+          .filter((u) => u.merchant_id === where.merchant_id && where.id.in.includes(u.id))
+          .map((u) => ({ ...u })),
       count: ({
         where,
       }: {

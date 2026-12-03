@@ -1,0 +1,190 @@
+{
+  "_comment": "FEAT-CAR-09 B (AC-CAR-09-08): getCarrierAccountFallback answers the browser spec stubs. The plan is the live answer for an ACTIVE sandbox ACTION GHN account whose CREATE circuit is open; carrier-fallback-contract.unit.spec.ts and carrier-fallback-live.supertest.spec.ts hold it to the OpenAPI schema and the real API.",
+  "account_id": "00000000-0000-4000-8000-000000000001",
+  "plan": {
+    "success": true,
+    "data": {
+      "account_id": "00000000-0000-4000-8000-000000000001",
+      "carrier_code": "GHN",
+      "account_status": "ACTIVE",
+      "evidence_date": "2026-08-24",
+      "capabilities": [
+        {
+          "capability": "ADDRESS_MAPPING",
+          "evidence": "VERIFIED_OFFICIAL",
+          "state": "API_READY",
+          "channel": "API",
+          "reason": null
+        },
+        {
+          "capability": "SERVICEABILITY",
+          "evidence": "VERIFIED_OFFICIAL",
+          "state": "API_READY",
+          "channel": "API",
+          "reason": null
+        },
+        {
+          "capability": "LIVE_QUOTE",
+          "evidence": "VERIFIED_OFFICIAL",
+          "state": "API_READY",
+          "channel": "API",
+          "reason": null
+        },
+        {
+          "capability": "EDD_SLA",
+          "evidence": "VERIFIED_OFFICIAL",
+          "state": "API_READY",
+          "channel": "API",
+          "reason": null
+        },
+        {
+          "capability": "CREATE_SHIPMENT",
+          "evidence": "VERIFIED_OFFICIAL",
+          "state": "UNAVAILABLE",
+          "channel": "MANUAL",
+          "reason": "TEMPORARILY_UNAVAILABLE"
+        },
+        {
+          "capability": "LOOKUP_BY_REFERENCE",
+          "evidence": "VERIFIED_OFFICIAL",
+          "state": "API_READY",
+          "channel": "API",
+          "reason": null
+        },
+        {
+          "capability": "UPDATE_SHIPMENT",
+          "evidence": "VERIFIED_OFFICIAL",
+          "state": "API_READY",
+          "channel": "API",
+          "reason": null
+        },
+        {
+          "capability": "CANCEL_BEFORE_PICKUP",
+          "evidence": "VERIFIED_OFFICIAL",
+          "state": "API_READY",
+          "channel": "API",
+          "reason": null
+        },
+        {
+          "capability": "LABEL",
+          "evidence": "VERIFIED_OFFICIAL",
+          "state": "API_READY",
+          "channel": "API",
+          "reason": null
+        },
+        {
+          "capability": "PICKUP",
+          "evidence": "VERIFIED_OFFICIAL",
+          "state": "API_READY",
+          "channel": "API",
+          "reason": null
+        },
+        {
+          "capability": "TRACKING_POLLING",
+          "evidence": "VERIFIED_OFFICIAL",
+          "state": "API_READY",
+          "channel": "API",
+          "reason": null
+        },
+        {
+          "capability": "STATUS_WEBHOOK",
+          "evidence": "VERIFIED_OFFICIAL",
+          "state": "API_READY",
+          "channel": "API",
+          "reason": null
+        },
+        {
+          "capability": "UPDATE_COD",
+          "evidence": "VERIFIED_OFFICIAL",
+          "state": "API_READY",
+          "channel": "API",
+          "reason": null
+        },
+        {
+          "capability": "REDELIVERY",
+          "evidence": "VERIFIED_OFFICIAL",
+          "state": "API_READY",
+          "channel": "API",
+          "reason": null
+        },
+        {
+          "capability": "RETURN_COMMAND",
+          "evidence": "VERIFIED_OFFICIAL",
+          "state": "API_READY",
+          "channel": "API",
+          "reason": null
+        },
+        {
+          "capability": "SETTLEMENT",
+          "evidence": "UNVERIFIED",
+          "state": "UNSUPPORTED",
+          "channel": "FILE",
+          "reason": "UNVERIFIED"
+        },
+        {
+          "capability": "CLAIM_TICKET",
+          "evidence": "PARTNER_CONFIRMATION_REQUIRED",
+          "state": "UNSUPPORTED",
+          "channel": "MANUAL",
+          "reason": "PARTNER_CONFIRMATION_REQUIRED"
+        }
+      ]
+    },
+    "meta": {
+      "correlation_id": "corr-200"
+    }
+  },
+  "errors": {
+    "401": {
+      "error": {
+        "code": "SESSION_INVALID",
+        "message": "backend diagnostic secret",
+        "retryable": false,
+        "next_action": "LOGIN"
+      },
+      "meta": {
+        "correlation_id": "corr-401"
+      }
+    },
+    "403": {
+      "error": {
+        "code": "FORBIDDEN",
+        "message": "backend diagnostic secret",
+        "retryable": false
+      },
+      "meta": {
+        "correlation_id": "corr-403"
+      }
+    },
+    "404": {
+      "error": {
+        "code": "RESOURCE_NOT_FOUND",
+        "message": "backend diagnostic secret",
+        "retryable": false
+      },
+      "meta": {
+        "correlation_id": "corr-404"
+      }
+    },
+    "500": {
+      "error": {
+        "code": "INTERNAL_ERROR",
+        "message": "backend diagnostic secret",
+        "retryable": true
+      },
+      "meta": {
+        "correlation_id": "corr-500"
+      }
+    },
+    "503": {
+      "error": {
+        "code": "SERVICE_UNAVAILABLE",
+        "message": "backend diagnostic secret",
+        "retryable": true
+      },
+      "meta": {
+        "correlation_id": "corr-503"
+      }
+    }
+  }
+}
