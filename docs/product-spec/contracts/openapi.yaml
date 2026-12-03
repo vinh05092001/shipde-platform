@@ -4275,6 +4275,61 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
+  /billing/usage-statement:
+    get:
+      tags: [Billing]
+      operationId: getUsageStatement
+      summary: Read the shop's usage statement for one month, one explained line per ledger entry
+      description: >-
+        FEAT-BIL-02 A1. Requires reconciliation:run_review_audit and a shop-wide reader (the system
+        Owner, search:tenant_wide, or grants on every branch and every warehouse); anyone else gets
+        403. The session, permission and grants are re-read in the same snapshot as the ledger.
+        `period` is a calendar month in Vietnam time (UTC+07:00). The ledger holds every billable
+        event recorded in the period (kind CHARGE, +1 unit, reason FIRST_CONCLUSIVE_AUDIT) and every
+        adjustment made in it (WAIVER -1 or REINSTATEMENT +1 unit, with its reason), ordered by
+        occurred_at then id; each line repeats the charge's evidence (statement, row, line number
+        while the row exists, shipment and billing time). Totals cover the whole period; lines are
+        paged. No body is accepted (400). Responses are Cache-Control private, no-store and carry
+        no ETag.
+      parameters:
+        - name: period
+          in: query
+          required: true
+          schema:
+            type: string
+            pattern: '^[2-9][0-9]{3}-(0[1-9]|1[0-2])$'
+            example: '2026-12'
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100000
+            default: 1
+        - name: page_size
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+      responses:
+        '200':
+          description: The usage statement of the period
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UsageStatementResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /policies/settlement:
     get:
       tags: [Reconciliation]
@@ -12406,6 +12461,130 @@ components:
           properties:
             correlation_id:
               type: string
+    UsageStatementLine:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          kind,
+          id,
+          occurred_at,
+          units,
+          reason_code,
+          waybill,
+          carrier_account_id,
+          billable_event_id,
+          evidence,
+        ]
+      properties:
+        kind:
+          type: string
+          enum: [CHARGE, WAIVER, REINSTATEMENT]
+        id:
+          type: string
+          format: uuid
+          description: The billable event id for a CHARGE, the adjustment id otherwise
+        occurred_at:
+          type: string
+          format: date-time
+        units:
+          type: integer
+          enum: [-1, 1]
+        reason_code:
+          type: string
+          enum: [FIRST_CONCLUSIVE_AUDIT, AUDIT_REVERSED, DUPLICATE_WAYBILL, GOODWILL, CORRECTION]
+        waybill:
+          type: string
+        carrier_account_id:
+          type: string
+          format: uuid
+        billable_event_id:
+          type: string
+          format: uuid
+          description: The charge this line is or adjusts
+        evidence:
+          type: object
+          additionalProperties: false
+          required: [statement_id, statement_row_id, line_number, shipment_id, billed_at]
+          properties:
+            statement_id:
+              type: string
+              format: uuid
+            statement_row_id:
+              type: string
+              format: uuid
+            line_number:
+              type: [integer, 'null']
+              description: Null once the evidence row no longer exists
+            shipment_id:
+              type: string
+              format: uuid
+            billed_at:
+              type: string
+              format: date-time
+              description: When the charge was recorded, possibly in an earlier period
+    UsageStatement:
+      type: object
+      additionalProperties: false
+      required: [period, timezone, period_start, period_end, totals, lines]
+      properties:
+        period:
+          type: string
+        timezone:
+          type: string
+          enum: [Asia/Ho_Chi_Minh]
+        period_start:
+          type: string
+          format: date-time
+        period_end:
+          type: string
+          format: date-time
+          description: Exclusive
+        totals:
+          type: object
+          additionalProperties: false
+          required: [charged_waybills, waived, reinstated, net_units]
+          properties:
+            charged_waybills:
+              type: integer
+              minimum: 0
+            waived:
+              type: integer
+              minimum: 0
+            reinstated:
+              type: integer
+              minimum: 0
+            net_units:
+              type: integer
+              description: charged_waybills - waived + reinstated; negative when older charges are waived
+        lines:
+          type: array
+          items:
+            $ref: '#/components/schemas/UsageStatementLine'
+    UsageStatementResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/UsageStatement'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id, page, page_size, total]
+          properties:
+            correlation_id:
+              type: string
+            page:
+              type: integer
+              minimum: 1
+            page_size:
+              type: integer
+              minimum: 1
+            total:
+              type: integer
+              minimum: 0
+              description: Ledger lines in the period across all pages
     ShipmentCancelInput:
       type: object
       additionalProperties: false
