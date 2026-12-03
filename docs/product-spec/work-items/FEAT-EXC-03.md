@@ -48,7 +48,7 @@ All decisions were taken by the author (Claude) on 2026-12-03 under the Operator
 4. **D4 — Assignee.** An active user of the same shop, not a platform operator, holding `shipment:track_exceptions`, who can read the case under the same scope rule. Anyone else (another shop's user included) is 400 `ASSIGNEE_NOT_ELIGIBLE` on `assignee_user_id`, with one message for every reason.
 5. **D5 — Caller, permission and scope.** `shipment:track_exceptions` on the route (`SessionGuard`, `PermissionsGuard`); a session without its own shop or a platform operator gets 403 before any shop read. In the transaction `lockAndAuthorizeActor` locks the actor, re-checks the session (401 `SESSION_INVALID` with `next_action: LOGIN`) and re-reads permissions. A case the caller cannot read (order read rule on the case's branch and warehouse, Owner or `search:tenant_wide` tenant-wide) is 404 like a foreign, missing or malformed id. Changing it needs branch and warehouse grants: tenant-wide search never grants a write, and a case naming no place needs every branch and warehouse (the system Owner), else 403 `SCOPE_FORBIDDEN`. The case query also requires its shipment to belong to the same shop.
 6. **D6 — Audit.** One `EXCEPTION_CASE_ASSIGN` row per change with the old and new status, owner id and version only: no free text and no client correlation id.
-7. **D7 — Transport.** A route-scoped reader, registered before the global JSON parser, accepts only uncompressed `application/json` up to 4 KiB and rejects malformed JSON, repeated keys and non-integer number literals (`1.0`, `1e0`) with 400 naming `body`, oversized bodies with 413; Content-Length is read as a decimal. An undecodable path id (`%FF`) is rewritten to a fixed non-UUID so it reaches the canonical 404 after the guards. A catch-all filter rebuilds canonical errors from string/boolean members only and maps anything else to 503 with one structured log line naming the error class (a non-UUID client correlation id is withheld). Every response is written with `res.end` and `private, no-store`, so no ETag or 304 exists.
+7. **D7 — Transport.** A route-scoped reader, registered before the global JSON parser, accepts only uncompressed `application/json` up to 4 KiB and rejects malformed JSON, repeated keys and non-integer number literals (`1.0`, `1e0`) with 400 naming `body`, oversized bodies with 413; Content-Length is read as a decimal. The reader is selected by Express's pathname (`req.path`), not `req.url`, so an absolute-form request target (`POST http://host/api/v1/exceptions/{id}/assignment`), whose `req.url` keeps the origin after the mount is trimmed, is still read strictly. An undecodable path id (`%FF`) is rewritten to a fixed non-UUID so it reaches the canonical 404 after the guards. A catch-all filter rebuilds canonical errors from string/boolean members only and maps anything else to 503 with one structured log line naming the error class (a non-UUID client correlation id is withheld). Every response is written with `res.end` and `private, no-store`, so no ETag or 304 exists.
 
 ## Author boundary and scope
 
@@ -73,7 +73,7 @@ New operation `assignExceptionCase` and schemas `ExceptionAssignmentInput`, `Exc
 - `apps/api/src/exception-tasks/exception-tasks.service.ts:144` — assignee eligibility (D4).
 - `apps/api/src/exception-tasks/exception-task-rules.ts:30` — transition decision; `:43` write scope rule.
 - `apps/api/src/exception-tasks/exception-task-input.ts:26` — strict command validation.
-- `apps/api/src/exception-tasks/exception-task-body.ts:38` — strict body parse; `:77` path guard; `:122` registration.
+- `apps/api/src/exception-tasks/exception-task-body.ts:38` — strict body parse; `:77` path guard; `:122` registration (the reader matches `req.path`, `:131`).
 - `apps/api/src/exception-tasks/exception-task.filter.ts:65` — catch-all canonical envelope.
 
 ## Acceptance matrix
@@ -118,7 +118,8 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/e
 |---|---|---|
 | AC-EXC-03-03 | `apps/api/src/exception-tasks/exception-tasks.unit.spec.ts` | RED with the assignee scope check removed: a W1-only agent was given a W2 case (actual 0, expected 400 ASSIGNEE_NOT_ELIGIBLE). GREEN: pass. |
 | AC-EXC-03-04 | `apps/api/src/exception-tasks/exception-tasks.unit.spec.ts` | RED with tenant-wide reading allowed to write: `caseWritable` returned true for an ungranted warehouse. GREEN: pass. |
-| AC-EXC-03-01…05 | `apps/api/src/exception-tasks/exception-tasks.unit.spec.ts` | GREEN: 5 of 5 pass. |
+| AC-EXC-03-05 | `apps/api/src/exception-tasks/exception-tasks.unit.spec.ts` | Review round 1: RED on the pre-fix reader, which matched `req.url`: an absolute-form target with `{"version":1.0}` went to the global parser (actual `{ status: 200, next: true }`, expected 400). GREEN after matching `req.path`: pass. |
+| AC-EXC-03-01…05 | `apps/api/src/exception-tasks/exception-tasks.unit.spec.ts` | GREEN: 6 of 6 pass. |
 | AC-EXC-03-01…05 | `apps/api/src/exception-tasks/exception-tasks.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/930-exception-task-workflow.txt` for the isolated gate. |
 
 ## Verification commands
@@ -139,6 +140,8 @@ git diff --check
 
 - [ ] Attach AC-to-test mapping, the isolated gate result for the HTTP suite and the `pnpm ai:check` summary.
 - [ ] Codex records an independent exact-head verdict. This document carries no approval.
+- Review round 1 (CHANGES_REQUIRED on `c6144fc4`): P1, an absolute-form request target skipped the strict assignment reader, because Express keeps the scheme and host in `req.url` after trimming the mount, so the global parser turned `"version":1.0` into 1 and the assignment committed. Fix: the reader matches the Express pathname `req.path` (D7); unit RED→GREEN recorded under Verify & RED. Confirmed against Express 5.2.1: for that target `req.url` is `http://host/{id}/assignment`, `req.path` is `/{id}/assignment`. The `%FF` path guard already accepted an absolute-form origin.
+- Review round 2: pending.
 - [ ] Record READY-to-merge time, repair rounds, gate time and cleanup in the PR receipt.
 
 ## Residual limitations

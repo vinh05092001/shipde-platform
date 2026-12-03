@@ -6,8 +6,8 @@ import { sendError } from '../shipment-drafts/shipment-draft-http';
 export const EXCEPTIONS_PATH = '/api/v1/exceptions';
 /** An assignment body is one UUID and one integer; 4 KiB is many times that. */
 export const ASSIGNMENT_BODY_LIMIT = 4 * 1024;
-/** The assignment route below the mount point, as Express matches it (case-insensitive, optional slash). */
-const ASSIGNMENT = /^\/[^/?#]+\/assignment\/?(?:[?#].*)?$/i;
+/** The assignment pathname below the mount point, as Express matches it (case-insensitive, optional slash). */
+const ASSIGNMENT = /^\/[^/]+\/assignment\/?$/i;
 /** The full assignment target, with optional absolute-form origin. Groups: prefix, case id, rest. */
 const ASSIGNMENT_TARGET =
   /^((?:[a-z][a-z\d+.-]*:\/\/[^/?#]*)?\/api\/v1\/exceptions\/)([^/?#]+)(\/assignment\/?(?:[?#].*)?)$/is;
@@ -15,7 +15,7 @@ const INTEGER = /^-?(?:0|[1-9]\d*)$/;
 const DECIMAL = /^\d+$/;
 const UTF8 = new TextDecoder('utf-8', { fatal: true });
 
-type BodyRequest = IncomingMessage & { body?: unknown };
+type BodyRequest = IncomingMessage & { body?: unknown; path?: string };
 type UrlRequest = { url?: string };
 export type BodyProblem =
   'too_large' | 'not_json' | 'invalid_json' | 'duplicate_key' | 'not_integer';
@@ -127,7 +127,8 @@ export function registerExceptionTaskParsers(app: { use: (...args: any[]) => unk
   app.use(
     EXCEPTIONS_PATH,
     function exceptionAssignmentBody(req: BodyRequest, res: ServerResponse, next: () => void) {
-      if (req.method !== 'POST' || !ASSIGNMENT.test(req.url ?? '')) return next();
+      // Express's pathname: an absolute-form target keeps its origin in req.url but not in req.path.
+      if (req.method !== 'POST' || !ASSIGNMENT.test(req.path ?? '')) return next();
       const raw = req.headers['content-length'];
       const chunked = req.headers['transfer-encoding'] !== undefined;
       const length = typeof raw === 'string' && DECIMAL.test(raw) ? Number(raw) : NaN;

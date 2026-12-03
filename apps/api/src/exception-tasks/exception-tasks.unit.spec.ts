@@ -4,7 +4,12 @@ import { test } from 'node:test';
 import { CanonicalApiException } from '../auth/auth.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { RbacService } from '../rbac/rbac.service';
-import { parseAssignmentBody, rewriteAssignmentPath } from './exception-task-body';
+import { Readable } from 'node:stream';
+import {
+  parseAssignmentBody,
+  registerExceptionTaskParsers,
+  rewriteAssignmentPath,
+} from './exception-task-body';
 import { canonicalPayload } from './exception-task.filter';
 import { assignmentInput } from './exception-task-input';
 import { caseWritable, decide } from './exception-task-rules';
@@ -244,5 +249,45 @@ test('AC-EXC-03-05: strict body and input validation never echo values', () => {
       error: { code: 'X', message: 'm', retryable: false, current_version: 1.5 },
     }),
     null
+  );
+});
+
+/** Runs the strict assignment reader as Express mounts it: url keeps an absolute-form origin, path does not. */
+function runAssignmentReader(url: string, path: string, body: string) {
+  const layers: any[] = [];
+  registerExceptionTaskParsers({ use: (...args: any[]) => layers.push(args.at(-1)) });
+  const req: any = Readable.from([Buffer.from(body)]);
+  Object.assign(req, {
+    method: 'POST',
+    url,
+    path,
+    headers: { 'content-type': 'application/json', 'content-length': String(body.length) },
+  });
+  const res: any = { statusCode: 200, headersSent: false, setHeader() {}, end() {} };
+  return new Promise<{ status: number; next: boolean; body?: unknown }>((resolve) => {
+    res.end = () => resolve({ status: res.statusCode, next: false });
+    layers[1](req, res, () => resolve({ status: res.statusCode, next: true, body: req.body }));
+  });
+}
+
+test('AC-EXC-03-05: an absolute-form assignment request still gets the strict body reader', async () => {
+  const absolute = `http://shop.example/${CASE}/assignment`;
+  assert.deepEqual(await runAssignmentReader(absolute, `/${CASE}/assignment`, '{"version":1.0}'), {
+    status: 400,
+    next: false,
+  });
+  assert.deepEqual(
+    await runAssignmentReader(absolute, `/${CASE}/ASSIGNMENT/`, '{"version":1,"version":2}'),
+    { status: 400, next: false }
+  );
+  assert.deepEqual(await runAssignmentReader(absolute, `/${CASE}/assignment`, '{"version":1}'), {
+    status: 200,
+    next: true,
+    body: { version: 1 },
+  });
+  // Other routes under /exceptions are left to the global parser.
+  assert.equal(
+    (await runAssignmentReader(`http://shop.example/${CASE}`, `/${CASE}`, '{"version":1.0}')).next,
+    true
   );
 });
