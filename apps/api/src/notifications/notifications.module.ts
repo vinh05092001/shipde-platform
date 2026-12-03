@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common';
-import { PrismaService } from '../prisma/prisma.service';
+import { PrismaModule } from '../prisma/prisma.module';
 import { SessionModule } from '../session/session.module';
 import { validateConfig, AppConfig } from '@shipde/config';
 import { APP_CONFIG } from '../config.token';
@@ -8,14 +8,13 @@ import { NotificationsService } from './notifications.service';
 import { NotificationsProducer } from './notifications.producer';
 
 @Module({
-  imports: [SessionModule],
+  imports: [PrismaModule, SessionModule],
   controllers: [NotificationsController],
   providers: [
     {
       provide: APP_CONFIG,
       useFactory: (): AppConfig => validateConfig(),
     },
-    PrismaService,
     NotificationsService,
     NotificationsProducer,
   ],
