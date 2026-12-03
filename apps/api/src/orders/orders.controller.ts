@@ -7,10 +7,13 @@ import {
   Inject,
   Param,
   Post,
+  Query,
   Req,
+  Res,
   UseFilters,
   UseGuards,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import { normalizeCorrelationId } from '@shipde/config';
 import { CanonicalApiException } from '../auth/auth.service';
 import { PermissionsGuard, RbacSeedGuard, RequirePermissions } from '../rbac/rbac.guard';
@@ -18,8 +21,10 @@ import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
 import { SessionGuard } from '../session/session.guard';
 import { OrderErrorFilter } from './order-error.filter';
+import { orderListQuery } from './order-list-input';
 import { ORDER_CREATE, ORDER_VIEW } from './order-scope';
 import { OrdersCreateService } from './orders.create.service';
+import { OrdersListService } from './orders.list.service';
 import { OrdersIngestService } from './orders.ingest.service';
 import { OrdersReadService } from './orders.read.service';
 import { OrdersValidateService } from './orders.validate.service';
@@ -41,6 +46,7 @@ export class OrdersController {
     @Inject(RbacService) private readonly rbac: RbacService,
     @Inject(OrdersCreateService) private readonly creation: OrdersCreateService,
     @Inject(OrdersReadService) private readonly reads: OrdersReadService,
+    @Inject(OrdersListService) private readonly lists: OrdersListService,
     @Inject(OrdersValidateService) private readonly validation: OrdersValidateService,
     @Inject(OrdersIngestService) private readonly ingestion: OrdersIngestService
   ) {}
@@ -61,6 +67,20 @@ export class OrdersController {
   ) {
     const actor = await this.shopActor(req);
     return this.creation.create(actor, body, key, normalizeCorrelationId(req.correlationId));
+  }
+
+  /** FEAT-SRC-01 A2. Sent with res.end and no-store, so no ETag (and no 304) is ever produced. */
+  @Get()
+  @RequirePermissions(ORDER_VIEW)
+  async list(@Req() req: ShopRequest, @Query() raw: Record<string, unknown>, @Res() res: Response) {
+    const query = orderListQuery(raw);
+    const actor = await this.shopActor(req);
+    const page = await this.lists.list(actor, query, normalizeCorrelationId(req.correlationId));
+    res
+      .status(200)
+      .setHeader('Cache-Control', 'private, no-store')
+      .setHeader('Content-Type', 'application/json; charset=utf-8')
+      .end(JSON.stringify(page));
   }
 
   /** FEAT-SRC-03: checks an order body without saving it. Same permission as create. */
