@@ -16,6 +16,7 @@ import { CanonicalApiException } from '../auth/auth.service';
 import { assertRecoveryOperator } from './notifications.access';
 import { UUID_REGEX } from './notifications.paging';
 import { isRecordedRepeat } from './notifications.redeliver-repeat';
+import { auditCorrelationId } from '../audit/audit-correlation';
 
 export async function redeliverNotificationDelivery(
   prisma: PrismaService,
@@ -316,7 +317,7 @@ export async function redeliverNotificationDelivery(
           },
           new_value: snapshot,
           ip_address: clientIp,
-          reason: `Manual recovery resolution (${body.resolution}) correlation=${correlationId}`,
+          reason: `Manual recovery resolution (${body.resolution}) correlation=${auditCorrelationId(correlationId) ?? 'withheld'}`,
         },
       });
 
