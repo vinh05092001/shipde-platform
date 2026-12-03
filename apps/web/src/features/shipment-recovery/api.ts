@@ -135,11 +135,16 @@ export function decodePlan(body: unknown, draftId: string): RecoveryPlan | null 
   return valid ? (d as unknown as RecoveryPlan) : null;
 }
 
+/** The lookup code the status line carries: the API's header, else the client request id. */
+function headerCorrelation(res: Response, fallback: string): string {
+  const header = res.headers.get('x-correlation-id');
+  return header && SAFE_ID.test(header) ? header : fallback;
+}
+
 function correlationOf(body: unknown, res: Response, fallback: string): string {
   const meta = isRecord(body) && isRecord(body.meta) ? body.meta.correlation_id : null;
   if (typeof meta === 'string' && SAFE_ID.test(meta)) return meta;
-  const header = res.headers.get('x-correlation-id');
-  return header && SAFE_ID.test(header) ? header : fallback;
+  return headerCorrelation(res, fallback);
 }
 
 /** Decided from the status line alone, before any body is read. */
@@ -151,14 +156,15 @@ const KIND_BY_STATUS: Record<number, RecoveryFailure> = {
 
 /**
  * GET getShipmentDraftRecovery. `onStatus` runs as soon as the status line arrives, so a 403
- * locks and a 401 signs out even when the body is slow, broken or the request is later dropped.
+ * locks (with the header's lookup code) and a 401 signs out even when the body is slow, broken or
+ * the request is later dropped.
  * An abort is rethrown for the caller to ignore.
  */
 export async function fetchRecoveryPlan(
   token: string,
   draftId: string,
   requestId: string,
-  onStatus: (kind: RecoveryFailure) => void,
+  onStatus: (kind: RecoveryFailure, correlationId: string) => void,
   signal: AbortSignal
 ): Promise<{ plan: RecoveryPlan; correlationId: string }> {
   let res: Response;
@@ -176,7 +182,7 @@ export async function fetchRecoveryPlan(
     throw new RecoveryError('unavailable', requestId);
   }
   const failure = res.status === 200 ? null : (KIND_BY_STATUS[res.status] ?? 'unavailable');
-  if (failure) onStatus(failure);
+  if (failure) onStatus(failure, headerCorrelation(res, requestId));
   const body: unknown = await res.json().catch(() => null);
   if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
   const correlationId = correlationOf(body, res, requestId);

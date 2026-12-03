@@ -14,27 +14,41 @@ import {
 export type HostAction = 'EDIT_INPUT' | 'CHECK_OPTIONS' | 'KEEP_DRAFT' | 'MANUAL_CARRIER';
 export type HostActions = Partial<Record<HostAction, () => void>>;
 
-/** Where an action goes when no host screen handles it (D9.2). */
+/**
+ * Where an action goes when no host screen handles it (D9.2). MANUAL_CARRIER has no link: the
+ * FEAT-CAR-09 manual checklist screen is not on main yet, so it is an instruction.
+ */
 const LINK: Partial<Record<PlanAction, string>> = {
   CONNECT_CARRIER: '/settings/carriers',
   FIX_CONNECTION: '/settings/carriers',
   KEEP_DRAFT: '/?view=shipments',
-  MANUAL_CARRIER: '/settings/carriers/capabilities',
 };
 /** Said instead of a button when no host screen can do it here; never a fake action. */
-const GUIDE: Partial<Record<PlanAction, string>> = {
-  EDIT_INPUT:
-    'Bổ sung các thông tin còn thiếu trên đơn hàng rồi bấm "Kiểm tra lại"; bản nháp và dữ liệu đã nhập được giữ nguyên.',
-  CHECK_OPTIONS: 'Có hãng kiểm tra được tuyến này: lấy báo giá trên màn hình lựa chọn vận chuyển.',
-};
+function guide(action: PlanAction, plan: RecoveryPlan): string | undefined {
+  if (action === 'EDIT_INPUT')
+    return 'Bổ sung các thông tin còn thiếu trên đơn hàng rồi bấm "Kiểm tra lại"; bản nháp và dữ liệu đã nhập được giữ nguyên.';
+  if (action === 'CHECK_OPTIONS')
+    return 'Có hãng kiểm tra được tuyến này: lấy báo giá trên màn hình lựa chọn vận chuyển.';
+  if (action !== 'MANUAL_CARRIER') return undefined;
+  const carriers = [
+    ...new Set(
+      plan.accounts
+        .filter((a) => a.actions.includes('MANUAL_CARRIER'))
+        .map((a) => CARRIER_LABEL[a.carrier_code])
+    ),
+  ];
+  const portal = carriers.length > 0 ? `cổng của hãng (${carriers.join(', ')})` : 'cổng của hãng';
+  return `Gửi thủ công: đăng nhập ${portal} bằng tài khoản của shop và tạo vận đơn với thông tin của bản nháp này. Bản nháp vẫn được giữ nguyên.`;
+}
 
 function ActionItem(props: {
   action: PlanAction;
+  plan: RecoveryPlan;
   host: HostActions;
   pending: boolean;
   onRetry: () => void;
 }) {
-  const { action, host, pending, onRetry } = props;
+  const { action, plan, host, pending, onRetry } = props;
   const label = ACTION_LABEL[action];
   const handler = action === 'RETRY' ? onRetry : host[action as HostAction];
   if (handler)
@@ -58,7 +72,7 @@ function ActionItem(props: {
     );
   return (
     <p className="text-sm text-[var(--text-secondary)]" data-testid={`recovery-guide-${action}`}>
-      {GUIDE[action]}
+      {guide(action, plan)}
     </p>
   );
 }
@@ -153,6 +167,7 @@ export function RecoveryPlanView(props: {
             <ActionItem
               key={action}
               action={action}
+              plan={plan}
               host={host}
               pending={pending}
               onRetry={onRetry}

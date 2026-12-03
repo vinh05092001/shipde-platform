@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { fetchRecoveryPlan, RecoveryError, type RecoveryPlan } from './api';
 import { FAILURE_LABEL } from './labels';
 import { RecoveryPlanView, type HostActions } from './RecoveryPlanView';
@@ -18,6 +18,8 @@ const isCurrentToken = (token: string) =>
 /** `randomUUID` only exists on HTTPS and localhost; `getRandomValues` works on every origin. */
 const requestId = () =>
   `web-${Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('')}`;
+/** A fresh id for each read: the read's key only selects when a new one is drawn. */
+const requestIdFor = (_read: string) => requestId();
 
 /**
  * FEAT-AVL-02 Slice B: the no-option recovery panel over getShipmentDraftRecovery. Standalone so
@@ -33,8 +35,11 @@ export function ShipmentRecoveryPanel(props: {
   const { draftId, token, onSignedOut, host = {} } = props;
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState<Result | null>(null);
-  /** The token that received a 403: locked from the status line on, even if the call was dropped. */
-  const [lockedFor, setLockedFor] = useState<string | null>(null);
+  /**
+   * The token that received a 403 and the lookup code of its status line: locked from the status
+   * line on, even if the call was dropped; the body's code replaces it once read.
+   */
+  const [lockedFor, setLockedFor] = useState<{ token: string; correlationId: string } | null>(null);
   const lockedRef = useRef<string | null>(null);
   const signOut = useRef(onSignedOut);
   useEffect(() => {
@@ -42,16 +47,17 @@ export function ShipmentRecoveryPanel(props: {
   }, [onSignedOut]);
   const base = `${token}|${draftId}`;
   const key = `${base}|${attempt}`;
-  const locked = lockedFor === token;
+  const locked = lockedFor?.token === token;
+  /** This read's client request id: the loading state's lookup code and the lost answer's. */
+  const id = useMemo(() => requestIdFor(key), [key]);
 
   useEffect(() => {
     if (lockedRef.current === token) return;
-    const id = requestId();
     const controller = new AbortController();
-    const onStatus = (kind: RecoveryError['kind']) => {
+    const onStatus = (kind: RecoveryError['kind'], correlationId: string) => {
       if (kind === 'forbidden') {
         lockedRef.current = token;
-        setLockedFor(token);
+        setLockedFor({ token, correlationId });
       }
       if (kind === 'expired' && isCurrentToken(token)) signOut.current();
     };
@@ -67,7 +73,7 @@ export function ShipmentRecoveryPanel(props: {
       }
     );
     return () => controller.abort();
-  }, [key, base, token, draftId]);
+  }, [id, key, base, token, draftId]);
 
   const pending = result?.key !== key;
   const retry = useCallback(() => {
@@ -81,7 +87,11 @@ export function ShipmentRecoveryPanel(props: {
     body = (
       <Problem
         kind="forbidden"
-        correlationId={shown?.error?.kind === 'forbidden' ? shown.error.correlationId : null}
+        correlationId={
+          shown?.error?.kind === 'forbidden'
+            ? shown.error.correlationId
+            : (lockedFor?.correlationId ?? null)
+        }
         token={token}
       />
     );
@@ -106,9 +116,17 @@ export function ShipmentRecoveryPanel(props: {
     );
   } else {
     body = (
-      <p role="status" aria-busy="true" className="text-sm text-[var(--text-muted)]">
-        Đang tải cách xử lý cho bản nháp…
-      </p>
+      <div
+        role="status"
+        aria-busy="true"
+        className="space-y-1 text-sm text-[var(--text-muted)]"
+        data-testid="recovery-loading"
+      >
+        <p>Đang tải cách xử lý cho bản nháp…</p>
+        <p className="text-xs">
+          Mã tra cứu: <span className="font-mono">{id}</span>
+        </p>
+      </div>
     );
   }
   return (

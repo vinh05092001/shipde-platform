@@ -54,11 +54,12 @@ Each decision was taken by the author (Claude) under the Operator's standing aut
 8. **D8 — No write, no audit.** The read changes nothing and writes no audit row; a repeated read returns the same plan.
 9. **D9 — Slice B panel (2026-12-03, Claude).**
    1. *Placement.* SCR-QUOTE-01 is not on main (FEAT-QTE-01 #754 is open), so the panel is the standalone `ShipmentRecoveryPanel` (`apps/web/src/features/shipment-recovery/`) on its own route `/shipments/drafts/{id}/recovery`. SCR-QUOTE-01 mounts the same component when its list is empty; no screen of another feature is edited.
-   2. *Actions.* Each action of the plan, in the API order. RETRY (and "Kiểm tra lại" when RETRY is absent) re-reads the plan; CONNECT_CARRIER and FIX_CONNECTION open the carrier accounts screen; MANUAL_CARRIER opens the FEAT-CAR-09 manual-fallback screen; KEEP_DRAFT returns to the shipments view, the draft being already saved. EDIT_INPUT and CHECK_OPTIONS need the draft editor or SCR-QUOTE-01: a host passes `host` callbacks (also for KEEP_DRAFT and MANUAL_CARRIER); without a host they are an instruction, never a fake button.
+   2. *Actions.* Each action of the plan, in the API order. RETRY (and "Kiểm tra lại" when RETRY is absent) re-reads the plan; CONNECT_CARRIER and FIX_CONNECTION open the carrier accounts screen; KEEP_DRAFT returns to the shipments view, the draft being already saved. EDIT_INPUT and CHECK_OPTIONS need the draft editor or SCR-QUOTE-01: a host passes `host` callbacks (also for KEEP_DRAFT and MANUAL_CARRIER); without a host they are an instruction, never a fake button. MANUAL_CARRIER (round-1 fix): the FEAT-CAR-09 manual checklist screen is not on main (CAR-09 B is open; `/settings/carriers/capabilities` is CAR-06 evidence and cannot do it), and its A1 read `GET /carrier-accounts/{id}/fallback` gives only channels, needs another permission (`iam:carrier_catalog:read`) and has no steps, so without a host MANUAL_CARRIER is an instruction naming the plan's portal carriers (log in to the carrier portal, create the waybill from this draft; the draft is kept), never a link. CAR-09 B or SCR-QUOTE-01 takes it over through `host.MANUAL_CARRIER`.
    3. *Wording.* The reasons use the five Vietnamese groups of the UI states; an outage reads "Hãng đang gián đoạn" with a temporary-incident reason and never unsupported wording.
    4. *Decoding.* Closed ShipmentRecoveryEnvelope: exact keys, the draft asked for, known enums, actions unique in the fixed order, a real calendar `evidence_date`, at most 100 accounts and a safe `meta.correlation_id`. Anything else is a failure with its lookup code.
    5. *Session.* No permission pre-gate: the API decides and a 403 locks the panel from the status line, bound to the token that got it. A 401 signs out only when it answered the token still stored, so a stale tab never wipes a newer sign-in. No module memory is kept.
    6. *Pending.* While a re-read is pending the last plan stays shown, the re-check buttons are disabled and Enter does nothing; an older answer is dropped.
+   7. *Lookup codes (round-1 fix).* Every state shows one: loading shows this read's client request id (`web-…`, the same code a lost answer then reports; the API's CORS accepts no request correlation header, so it is not sent); a 403 shows the `x-correlation-id` header of its status line as soon as it locks, replaced by the body's `meta.correlation_id` once read; not found and failure show the body's code, else the header's, else the request id; a plan shows its `meta.correlation_id`. A 401 leaves the panel for the signed-out notice.
 
 ## Author boundary and scope
 
@@ -139,6 +140,7 @@ A1 writer receipt, 2026-12-03, from `apps/api`: `npx tsx --tsconfig tsconfig.jso
 | AC-AVL-02-04–06 | `shipping-recovery.supertest.spec.ts` | Written, type-checked, not run locally (no private database by rule). The controller runs it in the isolated gate. |
 | AC-AVL-02-08 | `apps/web/src/tests/shipment-recovery.test.ts` | RED with duplicate actions accepted: pass 2, fail 1. GREEN: pass 3. |
 | AC-AVL-02-08 | `apps/web/e2e/shipment-recovery.interactions.spec.ts` | RED with unsupported wording on an outage and with a 401 signing out a newer token: 6 passed, 2 failed. GREEN: 8 passed, 0 failed, 0 skipped; axe clean. |
+| AC-AVL-02-08 | `apps/web/e2e/shipment-recovery.interactions.spec.ts` (round 1) | RED on `ed48ef88` with MANUAL_CARRIER linking to the capabilities screen, a code-less loading state and a 403 whose body stalls: 6 passed, 4 failed. GREEN: 10 passed, 0 failed, 0 skipped. |
 
 ## Verification commands
 
@@ -161,6 +163,11 @@ git diff --check
 - [ ] Codex records an independent exact-head verdict. This document carries no approval.
 - [ ] Record READY-to-merge time, repair rounds, gate time and cleanup in the PR receipt.
 
+Review rounds:
+
+- Round 1 (Codex, `ed48ef88`): CHANGES_REQUIRED. P1 MANUAL_CARRIER opened the CAR-06 capability evidence screen, not a CAR-09 manual checklist: now an instruction naming the portal carriers, no link (D9.2). P1 the loading state and a 403 with a stalled body showed no lookup code: loading shows the client request id and the 403 lock shows the header's `x-correlation-id` at once (D9.7).
+- Round 2: pending.
+
 ## Residual limitations
 
-Slice B is proven against a stubbed transport on its own route; EDIT_INPUT and CHECK_OPTIONS become buttons once the draft editor and SCR-QUOTE-01 mount the panel with `host` callbacks. A1 knows only the reasons that need no carrier call; a CHECKABLE account may still reject the route when FEAT-AVL-01 asks it (A2). Account health comes from the account status only; CAR-07 health and CAR-08 breaker state are not consulted yet. The manual-carrier path is offered as an action; recording a shipment created on a carrier portal belongs to the shipment features.
+Slice B is proven against a stubbed transport on its own route; EDIT_INPUT and CHECK_OPTIONS become buttons once the draft editor and SCR-QUOTE-01 mount the panel with `host` callbacks. A1 knows only the reasons that need no carrier call; a CHECKABLE account may still reject the route when FEAT-AVL-01 asks it (A2). Account health comes from the account status only; CAR-07 health and CAR-08 breaker state are not consulted yet. The manual-carrier path is an instruction until CAR-09 B or SCR-QUOTE-01 mounts the panel with `host.MANUAL_CARRIER`; recording a shipment created on a carrier portal belongs to the shipment features.

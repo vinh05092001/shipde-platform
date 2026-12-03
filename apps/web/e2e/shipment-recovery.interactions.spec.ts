@@ -5,6 +5,7 @@ import {
   failure,
   noOption,
   ORIGIN,
+  PLAN_PATH,
   reply,
   SERVER_TEXT,
   stubRecoveryPage,
@@ -77,6 +78,9 @@ test('explains each reason in Vietnamese and re-checks by keyboard without re-en
   await expect(panel(page).getByText(/không hỗ trợ/i)).toHaveCount(0);
   await expect(page.getByTestId('recovery-draft-kept')).toContainText('phiên bản 2');
   await expect(page.getByTestId('recovery-guide-EDIT_INPUT')).toContainText('được giữ nguyên');
+  await expect(page.getByTestId('recovery-guide-MANUAL_CARRIER')).toContainText(
+    'cổng của hãng (GHN, GHTK, Viettel Post)'
+  );
   await expect(panel(page)).toContainText('corr-plan');
   await expect(panel(page)).toContainText('kiểm chứng ngày 28/11/2026');
   expect(
@@ -104,7 +108,6 @@ test('explains each reason in Vietnamese and re-checks by keyboard without re-en
 test('each link leads to its real screen', async ({ page }) => {
   const targets: [string, string, unknown][] = [
     ['FIX_CONNECTION', '/settings/carriers', noOption()],
-    ['MANUAL_CARRIER', '/settings/carriers/capabilities', noOption()],
     ['KEEP_DRAFT', '/?view=shipments', noOption()],
     [
       'CONNECT_CARRIER',
@@ -136,9 +139,10 @@ test('a host screen takes over editing and keeping the draft', async ({ page }) 
   expect(
     await page.evaluate(() => (window as unknown as { hostCalls: string[] }).hostCalls)
   ).toEqual(['EDIT_INPUT', 'KEEP_DRAFT']);
-  await expect(action(page, 'MANUAL_CARRIER')).toHaveAttribute(
-    'href',
-    '/settings/carriers/capabilities'
+  // No screen on main can run the CAR-09 manual checklist yet: an instruction, never a link (D9.2).
+  await expect(action(page, 'MANUAL_CARRIER')).toHaveCount(0);
+  await expect(page.getByTestId('recovery-guide-MANUAL_CARRIER')).toContainText(
+    'GHN, GHTK, Viettel Post'
   );
   expect(h.reads).toBe(1);
 });
@@ -174,6 +178,40 @@ test('lost, failed and off-contract answers show the lookup code and retry', asy
   await expect(page.getByTestId('recovery-plan')).toBeVisible();
   await expect(page.getByText('Phường Bến Nghé')).toHaveCount(0);
   expect(h.reads).toBe(4);
+});
+
+test('loading shows the request lookup code that a lost answer then reports', async ({ page }) => {
+  const first = hold();
+  h.answers = [first.handler];
+  await render(page);
+  const loading = page.getByTestId('recovery-loading');
+  await expect(loading).toContainText(/Mã tra cứu: web-[0-9a-f]{32}/);
+  const code = (await loading.locator('.font-mono').textContent()) ?? '';
+  first.release((route) => route.abort('connectionreset'));
+  await expect(page.getByTestId('recovery-unavailable')).toContainText(code);
+});
+
+test('a 403 shows the header lookup code as soon as it locks, before the body', async ({
+  page,
+}) => {
+  // The status line and headers arrive; the body never does.
+  await page.evaluate((path) => {
+    const real = window.fetch.bind(window);
+    window.fetch = (input, init) =>
+      String(input).endsWith(path)
+        ? Promise.resolve(
+            new Response(new ReadableStream({ start() {} }), {
+              status: 403,
+              headers: { 'x-correlation-id': 'hdr-403' },
+            })
+          )
+        : real(input, init);
+  }, PLAN_PATH);
+  await render(page);
+  const forbidden = page.getByTestId('recovery-forbidden');
+  await expect(forbidden).toContainText('shipment:create_update');
+  await expect(forbidden).toContainText('Mã tra cứu: hdr-403');
+  await expect(panel(page).getByRole('button')).toHaveCount(0);
 });
 
 test('403 locks the panel and 404 is its own state', async ({ page }) => {
