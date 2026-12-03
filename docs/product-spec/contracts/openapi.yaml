@@ -257,12 +257,23 @@ paths:
       tags: [Drafts]
       operationId: discardFormDraft
       summary: Discard the caller's draft of a form
-      description: Returns 204 whether or not a draft existed. Keeps a tombstone for the draft lifetime that refuses saves not based on its version (409 DRAFT_DISCARDED).
+      description: Discards only the draft the caller last saw. Send version with the version of that draft, or omit it when no unexpired draft is known; an unexpired draft of any other version is newer and is kept (409 CONFLICT, nothing written). Otherwise returns 204 whether or not a draft existed and keeps a tombstone for the draft lifetime that refuses saves not based on its version (409 DRAFT_DISCARDED on PUT). Repeating a discard that succeeded returns 204 and writes nothing.
+      parameters:
+        - in: query
+          name: version
+          required: false
+          description: Version of the draft being discarded (decimal, no leading zeros). Omit when no unexpired draft is known.
+          schema: { type: string, pattern: '^[1-9][0-9]{0,15}$' }
       responses:
         '204': { description: No draft remains }
         '400': { $ref: '#/components/responses/Error' }
         '401': { $ref: '#/components/responses/SessionInvalid' }
         '403': { $ref: '#/components/responses/Error' }
+        '409':
+          description: CONFLICT when an unexpired draft of another version exists (saved by another tab or session after the one being discarded); error.current_version gives its version. Nothing is written.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FormDraftConflict' }
         '500': { $ref: '#/components/responses/Error' }
   /search:
     get:

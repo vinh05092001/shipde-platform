@@ -142,28 +142,53 @@ export class DraftsService {
   }
 
   /**
-   * Discards the draft: clears its fields, ends it at the epoch and keeps the row as a tombstone
-   * (D4) under a new version, held for the draft lifetime so a save sent earlier cannot recreate
-   * it (D8). A tombstone is kept even when no draft exists. Repeating it has the same outcome.
+   * Discards the draft the client last saw (D8): `expected` is its version, or null when the client
+   * knows no live draft. A live draft of another version is newer (another tab, a session signed in
+   * again) and is never erased: 409 CONFLICT with its version, nothing written. Otherwise the fields
+   * are cleared, the row ends at the epoch and stays as a tombstone (D4) under a new version, held
+   * for the draft lifetime so a save sent earlier cannot recreate it. A repeat of a discard that
+   * already succeeded finds its held tombstone (newer than `expected`) and writes nothing.
    */
-  async discard(actor: ActorContext, form: DraftForm, correlationId: string) {
+  async discard(
+    actor: ActorContext,
+    form: DraftForm,
+    expected: number | null,
+    correlationId: string
+  ) {
     await this.db.extended.$transaction(async (tx: Prisma.TransactionClient) => {
+      // The actor row lock serializes this user's saves and discards, so the check cannot race.
       await this.authorized(tx, actor, form);
       const where = { merchant_id_user_id_form_key: this.key(actor, form) };
       const current = await tx.formDraft.findUnique({ where });
+      const now = Date.now();
+      const live = current && current.expires_at.getTime() > now ? current : null;
+      if (live && live.version !== expected) {
+        throw new CanonicalApiException(
+          409,
+          'CONFLICT',
+          'Bản nháp đã được lưu ở nơi khác',
+          false,
+          'Tải lại bản nháp mới nhất trước khi huỷ',
+          undefined,
+          undefined,
+          { current_version: live.version }
+        );
+      }
+      const held = !live && (current?.discarded_until?.getTime() ?? 0) > now;
+      if (held && current && (expected === null || current.version > expected)) return;
       const tombstone = {
         fields: {},
         version: (current?.version ?? 0) + 1,
         expires_at: DISCARDED_AT,
-        discarded_until: new Date(Date.now() + this.ttlMs),
+        discarded_until: new Date(now + this.ttlMs),
       };
       await tx.formDraft.upsert({
         where,
         create: { ...this.key(actor, form), ...tombstone },
         update: tombstone,
       });
-      if (current && current.expires_at.getTime() > Date.now())
-        await this.audit(tx, actor, form, 'FORM_DRAFT_DISCARDED', current.version, correlationId);
+      if (live)
+        await this.audit(tx, actor, form, 'FORM_DRAFT_DISCARDED', live.version, correlationId);
     });
   }
 

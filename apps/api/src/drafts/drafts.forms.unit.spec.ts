@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { draftForm, draftSave } from './drafts.forms';
+import { draftDiscardVersion, draftForm, draftSave } from './drafts.forms';
 
 function rejected(run: () => unknown, field: string) {
   assert.throws(run, (err: { getStatus(): number; getResponse(): unknown }) => {
@@ -47,4 +47,13 @@ test('AC-COM-08-05 a draft accepts only the closed field list of a supported for
     () => draftSave(form, { version: 1, fields: { subject: 'x'.repeat(201) } }),
     'fields.subject'
   );
+});
+
+test('D8 a DELETE names the version it discards: absent is none, anything else malformed is 400', () => {
+  assert.equal(draftDiscardVersion({}), null);
+  assert.equal(draftDiscardVersion({ version: '7' }), 7);
+  assert.equal(draftDiscardVersion({ version: '9007199254740991' }), Number.MAX_SAFE_INTEGER);
+  for (const version of ['0', '07', '-1', '1.0', '1e3', '', ' 1', '9007199254740992', ['1', '2']]) {
+    rejected(() => draftDiscardVersion({ version }), 'version');
+  }
 });

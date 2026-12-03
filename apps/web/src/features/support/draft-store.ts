@@ -152,13 +152,17 @@ function run(effect: DraftEffect): void {
     case 'load': {
       if (effect.discardFirst) {
         // The post-create DELETE queued before this one may confirm the discard first: then no
-        // second DELETE goes out, as it could erase a draft another tab saved since (D8).
-        const identity = state.identity;
-        const retry = (token: string, signal: AbortSignal): Promise<DraftAnswer> =>
-          state.pendingDiscard === identity
-            ? discardDraft(token, signal)
-            : Promise.resolve({ kind: 'discarded' });
-        return request(retry, (answer) => ({ type: 'preDiscarded', answer }));
+        // second DELETE goes out. One that does go out names the version it discards, so the
+        // server keeps a newer draft another tab or session saved since (409, D8).
+        const identity = state.identity ?? '';
+        let sent: number | null | undefined;
+        const retry = (token: string, signal: AbortSignal): Promise<DraftAnswer> => {
+          const entry = state.pendingDiscard[identity];
+          if (!entry || entry.verify) return Promise.resolve({ kind: 'discarded' });
+          sent = entry.version;
+          return discardDraft(token, entry.version, signal);
+        };
+        return request(retry, (answer) => ({ type: 'preDiscarded', sent, answer }));
       }
       return request(readDraft, (answer) => ({ type: 'loaded', answer }));
     }
@@ -171,7 +175,10 @@ function run(effect: DraftEffect): void {
       );
     }
     case 'discard':
-      return request(discardDraft, (answer) => ({ type: 'discarded', answer }));
+      return request(
+        (token, signal) => discardDraft(token, effect.version, signal),
+        (answer) => ({ type: 'discarded', answer })
+      );
     case 'forget':
       clearTimer();
       controllers.forEach((controller) => controller.abort());
@@ -209,19 +216,23 @@ export const leaveDraft = () => dispatch({ type: 'leave' });
  * The ticket was created by `owner` (AC-COM-08-10): forget the text and discard that session's
  * server draft once the PUT already sent has its answer (unsent saves are dropped). Sent only
  * while `owner` is the stored session, checked right before the DELETE; until a 204 confirms it,
- * the next read for that user first retries the discard. A PUT whose connection was lost and that
- * lands after this DELETE is refused by the server's tombstone (D8), so it cannot recreate it.
- * Its answer counts only while `owner` is still the stored session.
+ * the next read for that user first retries the discard (kept per user, draft-pending.ts). A PUT
+ * whose connection was lost and that lands after this DELETE is refused by the server's tombstone;
+ * one that landed before it makes the DELETE a 409, and the next read discards that version only
+ * if it holds the ticket's own text (D8). Its answer counts only while `owner` is still stored.
  */
 export function discardSubmittedDraft(owner: DraftOwner): void {
   const identity = identityOf(owner);
   dispatch({ type: 'submitted', identity });
+  // The version of the draft holding the ticket's text: a newer draft is kept by the server (D8).
+  const sent = state.pendingDiscard[identity]?.version ?? null;
   chain = chain.then(async () => {
     if (!stored(owner)) return;
-    const answer = await discardDraft(owner.token, new AbortController().signal).catch(() => null);
+    const signal = new AbortController().signal;
+    const answer = await discardDraft(owner.token, sent, signal).catch(() => null);
     // Another tab's sign-in meanwhile: the answer is dropped and the next read retries (D8).
     if (!stored(owner)) return;
-    dispatch({ type: 'submitDiscarded', identity, answer });
+    dispatch({ type: 'submitDiscarded', identity, sent, answer });
   });
 }
 

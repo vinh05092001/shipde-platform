@@ -121,7 +121,7 @@ export interface paths {
     post?: never;
     /**
      * Discard the caller's draft of a form
-     * @description Returns 204 whether or not a draft existed. Keeps a tombstone for the draft lifetime that refuses saves not based on its version (409 DRAFT_DISCARDED).
+     * @description Discards only the draft the caller last saw. Send version with the version of that draft, or omit it when no unexpired draft is known; an unexpired draft of any other version is newer and is kept (409 CONFLICT, nothing written). Otherwise returns 204 whether or not a draft existed and keeps a tombstone for the draft lifetime that refuses saves not based on its version (409 DRAFT_DISCARDED on PUT). Repeating a discard that succeeded returns 204 and writes nothing.
      */
     delete: operations['discardFormDraft'];
     options?: never;
@@ -5849,7 +5849,10 @@ export interface operations {
   };
   discardFormDraft: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Version of the draft being discarded (decimal, no leading zeros). Omit when no unexpired draft is known. */
+        version?: string;
+      };
       header?: never;
       path: {
         /** @description Recoverable form. Slice A1 supports support_request, which needs support:request_create. */
@@ -5869,6 +5872,15 @@ export interface operations {
       400: components['responses']['Error'];
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
+      /** @description CONFLICT when an unexpired draft of another version exists (saved by another tab or session after the one being discarded); error.current_version gives its version. Nothing is written. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FormDraftConflict'];
+        };
+      };
       500: components['responses']['Error'];
     };
   };

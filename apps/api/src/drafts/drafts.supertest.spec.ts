@@ -103,7 +103,7 @@ describe('FEAT-COM-08 draft recovery', () => {
       get: () => auth(request(server).get(route)),
       put: (body: object | string) =>
         auth(request(server).put(route)).set('Content-Type', 'application/json').send(body),
-      del: () => auth(request(server).delete(route)),
+      del: (v?: number) => auth(request(server).delete(v ? `${route}?version=${v}` : route)),
       raw: (type: string) => auth(request(server).put(route)).set('Content-Type', type),
     };
   }
@@ -240,7 +240,7 @@ describe('FEAT-COM-08 draft recovery', () => {
     const stale = await user.put({ version: 1, fields }).expect(409);
     assert.equal(stale.body.error.current_version, 2);
     // Another tab discards and starts over from the tombstone's version (D8): versions continue.
-    await user.del().expect(204);
+    await user.del(2).expect(204);
     const held = (await user.put({ version: null, fields }).expect(409)).body.error;
     assert.deepEqual([held.code, held.discarded_version], ['DRAFT_DISCARDED', 3]);
     await user.put({ version: 3, fields: { subject: 'tab 2' } }).expect(200);
@@ -273,7 +273,7 @@ describe('FEAT-COM-08 draft recovery', () => {
     const user = await member(merchantId);
     await user.put({ version: null, fields }).expect(200);
     await user.put({ version: 1, fields }).expect(200);
-    await user.del().expect(204);
+    await user.del(2).expect(204);
     await user.get().expect(404);
     await user.del().expect(204);
     const tombstone = await stored(merchantId, user.id);

@@ -113,7 +113,7 @@ test('P0: a reopened form does not repeat a post-create DELETE the earlier one c
   assert.deepEqual(net.sent, ['GET', 'PUT', 'DELETE', 'GET'], 'read, no second DELETE');
   net.answer(none());
   await settle();
-  assert.equal(getDraftSnapshot().pendingDiscard, null);
+  assert.deepEqual(getDraftSnapshot().pendingDiscard, {});
 });
 
 test('P0: an unconfirmed post-create DELETE is still retried before the next read', async () => {
@@ -137,5 +137,5 @@ test('P1: the post-create DELETE answer is dropped once another session is store
   signIn('t2', 'other'); // Another tab replaces the stored session while the DELETE is pending.
   net.answer(gone());
   await settle();
-  assert.equal(getDraftSnapshot().pendingDiscard, 'm:u', 'still unconfirmed for this session');
+  assert.ok(getDraftSnapshot().pendingDiscard['m:u'], 'still unconfirmed for this session');
 });

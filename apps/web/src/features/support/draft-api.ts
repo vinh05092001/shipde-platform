@@ -14,7 +14,7 @@ export interface ServerDraft {
 
 /**
  * A read's 404 is "no draft", a discard's 204 (or 404) is "discarded"; a 409 carries the stored
- * version (null when no live draft exists), or `tombstone`: the draft was discarded and only its
+ * version (null when no live draft exists; a discard's 409 always names the newer draft), or `tombstone`: the draft was discarded and only its
  * `discarded_version` starts a new one (D8). Every error body is decoded strictly first.
  */
 export type DraftAnswer =
@@ -122,10 +122,10 @@ function conflict(body: unknown): DraftAnswer {
  * One draft request. The status decides first (401/403 never wait for a body that may never
  * arrive); an abort is rethrown so the caller drops the answer.
  */
-async function call(token: string, init: RequestInit): Promise<DraftAnswer> {
+async function call(token: string, init: RequestInit, query = ''): Promise<DraftAnswer> {
   let response: Response;
   try {
-    response = await fetch(`${API_BASE}${DRAFT_URL}`, {
+    response = await fetch(`${API_BASE}${DRAFT_URL}${query}`, {
       ...init,
       cache: 'no-store',
       headers: { ...init.headers, Authorization: `Bearer ${token}` },
@@ -146,6 +146,13 @@ async function call(token: string, init: RequestInit): Promise<DraftAnswer> {
     return discard ? { kind: 'discarded' } : { kind: 'none' };
   }
   if (response.status === 409 && init.method === 'PUT') return conflict(body);
+  if (response.status === 409 && discard) {
+    // A newer draft than the one discarded: nothing was deleted (D8).
+    const answer = conflict(body);
+    return answer.kind === 'conflict' && answer.currentVersion !== null
+      ? answer
+      : { kind: 'failed' };
+  }
   const draft = response.status === 200 && !discard ? decodeDraft(body) : null;
   return draft ? { kind: 'draft', draft } : { kind: 'failed' };
 }
@@ -169,6 +176,9 @@ export const saveDraft = (
     body: JSON.stringify({ version, fields }),
   });
 
-/** DELETE: 204 whether or not a draft existed (a canonical 404 counts the same). */
-export const discardDraft = (token: string, signal: AbortSignal) =>
-  call(token, { method: 'DELETE', signal });
+/**
+ * DELETE of the draft at `version` (null: no live draft known). 204 whether or not a draft existed
+ * (a canonical 404 counts the same); 409 `conflict`: a newer draft exists and was kept (D8).
+ */
+export const discardDraft = (token: string, version: number | null, signal: AbortSignal) =>
+  call(token, { method: 'DELETE', signal }, version === null ? '' : `?version=${version}`);

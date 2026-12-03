@@ -102,7 +102,7 @@ describe('FEAT-COM-08 discard tombstone (D8)', () => {
       get: () => auth(request(server).get(route)),
       put: (body: object | string) =>
         auth(request(server).put(route)).set('Content-Type', 'application/json').send(body),
-      del: () => auth(request(server).delete(route)),
+      del: (v?: number) => auth(request(server).delete(v ? `${route}?version=${v}` : route)),
     };
   }
 
@@ -157,7 +157,7 @@ describe('FEAT-COM-08 discard tombstone (D8)', () => {
     const merchantId = await shop();
     const user = await member(merchantId);
     await user.put({ version: null, fields }).expect(200);
-    await user.del().expect(204);
+    await user.del(1).expect(204);
     for (const version of [null, 1]) {
       const late = await user.put({ version, fields }).expect(409);
       assert.deepEqual(
@@ -174,5 +174,33 @@ describe('FEAT-COM-08 discard tombstone (D8)', () => {
     });
     const later = await user.put({ version: null, fields: { subject: 'new' } }).expect(200);
     assert.equal(later.body.data.version, 3);
+  });
+  it('P0 D8 a DELETE retried after its dropped 204 never erases a newer draft', async () => {
+    const merchantId = await shop();
+    const tabA = await member(merchantId);
+    await tabA.put({ version: null, fields }).expect(200);
+    await tabA.del(1).expect(204); // the ticket is created; tab A drops this 204
+    // The same user signs in again in tab B and starts a new draft from the tombstone.
+    const tabB = await signIn(merchantId, tabA.id, 'OWNER');
+    await tabB.put({ version: null, fields }).expect(409);
+    const next = { subject: 'Yêu cầu mới' };
+    await tabB.put({ version: 2, fields: next }).expect(200);
+    for (const stale of [1, undefined]) {
+      const refused = await tabA.del(stale).expect(409);
+      assert.deepEqual(
+        [refused.body.error.code, refused.body.error.current_version],
+        ['CONFLICT', 3]
+      );
+      assert.ok(refused.body.meta.correlation_id);
+    }
+    const row = await stored(merchantId, tabA.id);
+    assert.deepEqual([row?.version, row?.fields], [3, next]);
+    await tabB.del(3).expect(204);
+    await tabB.del(3).expect(204); // a retry of its own success writes nothing
+    assert.equal((await stored(merchantId, tabA.id))?.version, 4);
+    for (const bad of ['0', '01', 'x', '1&version=2']) {
+      const invalid = await tabB.del().query(`version=${bad}`).expect(400);
+      assert.equal(invalid.body.error.code, 'VALIDATION_ERROR');
+    }
   });
 });

@@ -23,6 +23,8 @@ const drafted = (version: number, subject: string): DraftAnswer => ({
   draft: server(version, subject),
 });
 const failed: DraftAnswer = { kind: 'failed' };
+const gone: DraftAnswer = { kind: 'discarded' };
+const due = (v: number) => ({ [ID]: { version: v, values: text('mine'), verify: false } });
 /** Attached, read, typed: the usual state before a save. */
 const typed = (over: Partial<DraftSnapshot> = {}): DraftSnapshot => ({
   ...EMPTY,
@@ -52,7 +54,7 @@ test('attach: another identity starts empty; the same one keeps text and offer; 
   assert.equal(kept.s.offer, offer);
   assert.equal(kept.s.version, 1);
   assert.equal(kept.s.known, false);
-  const pending = run(typed({ pendingDiscard: ID }), { type: 'attach', identity: ID });
+  const pending = run(typed({ pendingDiscard: due(1) }), { type: 'attach', identity: ID });
   assert.deepEqual(pending.fx.at(-1), { type: 'load', discardFirst: true });
 });
 
@@ -111,12 +113,12 @@ test('loaded 403 blocks; 401 leaves the text for the next sign-in', () => {
 });
 
 test('preDiscarded: only a confirmed discard lets the read run', () => {
-  const pending = typed({ known: false, loading: true, pendingDiscard: ID, values: text('') });
-  const ok = run(pending, { type: 'preDiscarded', answer: { kind: 'discarded' } });
-  assert.equal(ok.s.pendingDiscard, null);
+  const pending = typed({ known: false, loading: true, pendingDiscard: due(1), values: text('') });
+  const ok = run(pending, { type: 'preDiscarded', sent: 1, answer: { kind: 'discarded' } });
+  assert.deepEqual(ok.s.pendingDiscard, {});
   assert.deepEqual(ok.fx, [{ type: 'load', discardFirst: false }]);
-  const ko = run(pending, { type: 'preDiscarded', answer: failed });
-  assert.equal(ko.s.pendingDiscard, ID);
+  const ko = run(pending, { type: 'preDiscarded', sent: 1, answer: failed });
+  assert.deepEqual(ko.s.pendingDiscard, due(1));
   assert.equal(ko.s.phase, 'failed');
   assert.deepEqual(ko.fx, []);
 });
@@ -245,7 +247,7 @@ test('choose: restore and keep move the base; discard waits for the DELETE', () 
   const discard = run(blank, { type: 'choose', choice: 'discard' });
   assert.equal(discard.s.discard, 'sending');
   assert.equal(discard.s.offer, recover);
-  assert.deepEqual(discard.fx, [{ type: 'discard' }]);
+  assert.deepEqual(discard.fx, [{ type: 'discard', version: 2 }]);
   assert.deepEqual(run(discard.s, { type: 'choose', choice: 'restore' }).s, discard.s);
 });
 
@@ -253,8 +255,7 @@ test('discarded: only a 204/404 clears the offer; a failure keeps it and says so
   const recover = { kind: 'recover' as const, draft: server(2, 'old') };
   const sending = typed({ offer: recover, values: text(''), dirty: false, discard: 'sending' });
   const ok = run(sending, { type: 'discarded', answer: { kind: 'discarded' } });
-  assert.equal(ok.s.offer, null);
-  assert.equal(ok.s.version, null);
+  assert.deepEqual([ok.s.offer, ok.s.version], [null, null]);
   for (const answer of [failed, null, { kind: 'unauthenticated' } as DraftAnswer]) {
     const ko = run(sending, { type: 'discarded', answer });
     assert.equal(ko.s.offer, recover);
@@ -272,12 +273,12 @@ test('pause: frozen text is not saved; release schedules it', () => {
 test('submitted: the text is done with; the discard stays pending until confirmed', () => {
   const { s, fx } = run(typed(), { type: 'submitted', identity: ID });
   assert.equal(s.values.subject, '');
-  assert.equal(s.pendingDiscard, ID);
+  assert.deepEqual(s.pendingDiscard, due(1));
   assert.deepEqual(kinds(fx), ['cancel', 'forget']);
-  const kept = run(s, { type: 'submitDiscarded', identity: ID, answer: failed });
-  assert.equal(kept.s.pendingDiscard, ID);
-  const done = run(s, { type: 'submitDiscarded', identity: ID, answer: { kind: 'discarded' } });
-  assert.equal(done.s.pendingDiscard, null);
+  const kept = run(s, { type: 'submitDiscarded', identity: ID, sent: 1, answer: failed });
+  assert.deepEqual(kept.s.pendingDiscard, due(1));
+  const done = run(s, { type: 'submitDiscarded', identity: ID, sent: 1, answer: gone });
+  assert.deepEqual(done.s.pendingDiscard, {});
 });
 
 test('leave: clean text is forgotten; unsent text is flushed and kept until its 200', () => {

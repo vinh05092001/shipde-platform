@@ -108,7 +108,7 @@ test('repro 1: the post-create DELETE waits for the answer of the PUT already se
   assert.deepEqual(sent, ['GET', 'PUT', 'DELETE']);
   answers.shift()!(new Response(null, { status: 204 }));
   await settle();
-  assert.equal(getDraftSnapshot().pendingDiscard, null);
+  assert.deepEqual(getDraftSnapshot().pendingDiscard, {});
 });
 
 test('repro 2: a 403 on the recovery discard leaves the prompt actionable', () => {

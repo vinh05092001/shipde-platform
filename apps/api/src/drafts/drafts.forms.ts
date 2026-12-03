@@ -58,3 +58,17 @@ export function draftSave(form: DraftForm, raw: unknown): DraftSave {
   }
   return { version: version as number | null, fields: fields as Record<string, string> };
 }
+
+/**
+ * The version a DELETE discards (D8): `?version=N` for the draft the client last saw, absent when
+ * it knows no live draft. A decimal 1..2^53-1 without leading zeros; a repeated key is refused.
+ */
+export function draftDiscardVersion(query: unknown): number | null {
+  const raw =
+    query && typeof query === 'object' ? (query as Record<string, unknown>).version : undefined;
+  if (raw === undefined) return null;
+  const version = typeof raw === 'string' && /^[1-9]\d{0,15}$/.test(raw) ? Number(raw) : 0;
+  return Number.isSafeInteger(version) && version >= 1
+    ? version
+    : invalid('version', 'Phiên bản không hợp lệ');
+}
