@@ -90,8 +90,8 @@ test('TEST-COM-09-13: refused requests keep their correlation ID and leak nothin
     // is the user ID, so a blank name cannot put the email in the audit.
     await prisma.user.update({ where: { id: owner1.id }, data: { full_name: '' } });
     const rejections: unknown[] = [];
-    for (const [index, path] of ['/api/v1/me', '/api/v1/me/preferences'].entries()) {
-      const correlationId = `corr-pref-${index}-${suffix}`;
+    for (const path of ['/api/v1/me', '/api/v1/me/preferences']) {
+      const correlationId = randomUUID();
       const rejected = await request(app.getHttpServer())
         .patch(path)
         .set('Authorization', `Bearer ${owner1Token}`)
