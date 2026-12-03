@@ -1,0 +1,2 @@
+# Shipment label retrieval (FEAT-LBL-01)
+tsx --tsconfig tsconfig.json --test src/labels/label.unit.spec.ts src/labels/label.supertest.spec.ts
