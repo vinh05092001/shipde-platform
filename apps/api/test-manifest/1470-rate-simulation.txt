@@ -1,0 +1,2 @@
+# Rate simulation and explanation (FEAT-RATE-05)
+tsx --tsconfig tsconfig.json --test src/rate-versions/rate-simulation.unit.spec.ts src/rate-versions/rate-simulation.supertest.spec.ts

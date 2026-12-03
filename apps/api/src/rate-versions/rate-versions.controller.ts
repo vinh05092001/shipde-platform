@@ -16,6 +16,8 @@ import { PermissionsGuard, RbacSeedGuard, RequirePermissions } from '../rbac/rba
 import type { ActorContext } from '../rbac/rbac.dto';
 import { SessionGuard } from '../session/session.guard';
 import { correlationOf, sendJson } from '../shipment-drafts/shipment-draft-http';
+import { calculateRate } from './rate-calculation';
+import { rateSimulationInput } from './rate-simulation-input';
 import { rateVersionInput } from './rate-version-input';
 import { RateVersionsExceptionFilter } from './rate-versions.filter';
 import {
@@ -25,11 +27,16 @@ import {
   type RateActor,
 } from './rate-versions.service';
 
-type RateRequest = IncomingMessage & { correlationId?: string; actorContext?: ActorContext };
+type RateRequest = IncomingMessage & {
+  correlationId?: string;
+  actorContext?: ActorContext;
+  originalUrl?: string;
+};
 
 /**
- * FEAT-RATE-02 A1: createRateVersion and getRateVersion. Answers are written with `res.end` and
- * `Cache-Control: private, no-store`, so no ETag is produced and a 304 is unreachable (D7).
+ * FEAT-RATE-02 A1: createRateVersion and getRateVersion; FEAT-RATE-05 A1: simulateRateVersion.
+ * Answers are written with `res.end` and `Cache-Control: private, no-store`, so no ETag is
+ * produced and a 304 is unreachable (D7).
  */
 @Controller('api/v1/rates/versions')
 @UseGuards(RbacSeedGuard, SessionGuard, PermissionsGuard)
@@ -60,6 +67,20 @@ export class RateVersionsController {
   async get(@Req() req: RateRequest, @Res() res: ServerResponse, @Param('id') id: string) {
     const actor = this.actor(req);
     const data = await this.rates.get(actor, id);
+    sendJson(res, 200, { data, meta: { correlation_id: correlationOf(req, res) } });
+  }
+
+  /**
+   * FEAT-RATE-05 A1: one worked example priced on one visible version. The version is read (and
+   * the caller authorized) before the query is validated; nothing is written (D1, D5).
+   */
+  @Get(':id/simulation')
+  @RequirePermissions(VIEW_PERMISSION)
+  async simulate(@Req() req: RateRequest, @Res() res: ServerResponse, @Param('id') id: string) {
+    const actor = this.actor(req);
+    const rate_version = await this.rates.get(actor, id);
+    const input = rateSimulationInput(req.originalUrl ?? req.url ?? '');
+    const data = { rate_version, input, calculation: calculateRate(rate_version, input) };
     sendJson(res, 200, { data, meta: { correlation_id: correlationOf(req, res) } });
   }
 }

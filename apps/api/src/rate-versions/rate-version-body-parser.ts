@@ -10,9 +10,12 @@ export const RATE_VERSION_BODY_LIMIT = 32 * 1024;
 const UTF8 = new TextDecoder('utf-8', { fatal: true });
 const DECIMAL = /^[0-9]+$/;
 const INTEGER_TOKEN = /^-?(?:0|[1-9][0-9]*)$/;
-/** One version id segment as Express routes it: optional origin, any case, optional slash. */
+/**
+ * One version id segment as Express routes it: optional origin, any case, optional slash, and the
+ * optional `/simulation` sub-resource (FEAT-RATE-05).
+ */
 const ID_TARGET =
-  /^((?:[a-z][a-z\d+.-]*:\/\/[^/?#]*)?\/api\/v1\/rates\/versions\/)([^/?#]+)(\/?(?:[?#].*)?)$/is;
+  /^((?:[a-z][a-z\d+.-]*:\/\/[^/?#]*)?\/api\/v1\/rates\/versions\/)([^/?#]+)((?:\/simulation)?\/?(?:[?#].*)?)$/is;
 
 type BodyRequest = IncomingMessage & { body?: unknown };
 type Problem = 'too_large' | 'invalid_json' | 'not_json';
