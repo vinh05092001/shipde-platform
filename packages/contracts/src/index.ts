@@ -1293,6 +1293,9 @@ export type CarrierStatementImportResponse =
   components['schemas']['CarrierStatementImportResponse'];
 export type ShipmentTracking = components['schemas']['ShipmentTracking'];
 export type ShipmentTrackingResponse = components['schemas']['ShipmentTrackingResponse'];
+// FEAT-EXC-04 A1: confirmed redelivery request of a delivery exception.
+export type ExceptionRedelivery = components['schemas']['ExceptionRedelivery'];
+export type ExceptionRedeliveryInput = components['schemas']['ExceptionRedeliveryInput'];
 
 // FEAT-ADR-02: carrier address mapping resolution.
 export type CarrierAddressLevelMapping = components['schemas']['CarrierAddressLevelMapping'];
