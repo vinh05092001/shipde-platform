@@ -1819,6 +1819,26 @@ export interface paths {
     patch: operations['updateShipmentDraft'];
     trace?: never;
   };
+  '/shipment-drafts/{id}/versions': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List the saved versions of a shipment draft, newest first (FEAT-SHP-01 Slice A2a)
+     * @description Requires shipment:create_update and read scope over the source order, as getShipmentDraft. Each saved version is returned once with its full content, author and time; versions are never changed after they are saved. Permission is checked before the paging parameters; foreign, missing, malformed and out-of-scope drafts return the same 404. A request body is drained unread; one over 16 KiB is 413, and a body stream that fails while being drained is 400. Responses are private, no-store and carry no ETag.
+     */
+    get: operations['listShipmentDraftVersions'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/shipment-drafts/{id}/create': {
     parameters: {
       query?: never;
@@ -2077,6 +2097,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/carrier-statements/imports/{id}/weight-findings': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description FEAT-AUD-04 A1. Compares the weight the carrier charged on every line of a STAGED statement import with the weight the shop declared on the shipment matched on the import's carrier account and waybill. Carrier weight above the declared weight is a suspected weight finding (WEIGHT_SUSPECTED, BR-AUD-04) that carries no money: the fee check prices the line at the carrier weight on its own. A missing carrier weight or declared weight makes the line UNVERIFIABLE. Each line gets one stored, immutable result; the first request runs the check (201) and later requests return the stored results (200). Requires reconciliation:run_review_audit and the order read scope over every matched shipment (403 otherwise). Foreign, missing, malformed and out-of-account-scope ids return the same 404; a BLOCKED import returns 409 IMPORT_NOT_STAGED. The request takes no body (400). Responses are Cache-Control private, no-store and carry no ETag. */
+    post: operations['checkCarrierStatementWeight'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/policies/claims': {
     parameters: {
       query?: never;
@@ -2307,6 +2344,26 @@ export interface paths {
     get?: never;
     put?: never;
     post: operations['redeliverNotificationDelivery'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/audit-logs': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List the shop's immutable audit log, newest first (FEAT-ADM-03)
+     * @description Requires a live session and audit:view, re-checked with the session, user, role and grants in one snapshot on every page. Readers other than the owner also need the `*` store scope. Only rows of the session merchant are listed. Entity and actor IDs are disclosed only as UUIDs; snapshots, reasons, IP addresses and actor labels are never returned. Any request body is ignored. Responses are sent with `Cache-Control: private, no-store` and no ETag.
+     */
+    get: operations['listAuditLogs'];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -2883,6 +2940,37 @@ export interface components {
       /** @enum {string} */
       status?: 'ACTIVE' | 'INACTIVE';
       is_default?: boolean;
+    };
+    AuditLogItem: {
+      /** Format: uuid */
+      id: string;
+      /** @description Recorded UTC time with microseconds, for example 2026-12-02T08:15:30.123456Z. */
+      occurred_at: string;
+      action: string;
+      entity_type: string;
+      /**
+       * Format: uuid
+       * @description Null when the recorded resource ID is not a UUID (it may be free text).
+       */
+      entity_id: string | null;
+      /**
+       * Format: uuid
+       * @description Null for a system action or an actor not recorded as a user UUID.
+       */
+      actor_user_id: string | null;
+    };
+    AuditLogListResponse: {
+      /** @constant */
+      success: true;
+      data: {
+        items: components['schemas']['AuditLogItem'][];
+        /** @description Null on the final or empty page. */
+        next_cursor: string | null;
+      };
+      meta: {
+        /** @description Correlation ID of this GET. */
+        correlation_id: string;
+      };
     };
     BranchActivityItem: {
       /** Format: uuid */
@@ -3845,6 +3933,35 @@ export interface components {
       /** Format: date-time */
       updated_at: string;
     };
+    /** @description One saved version of a draft with its full content, author and time. */
+    ShipmentDraftVersion: {
+      version: number;
+      weight_gram: number;
+      length_cm: number | null;
+      width_cm: number | null;
+      height_cm: number | null;
+      declared_value_vnd: number;
+      cod_vnd: number;
+      /** @enum {string} */
+      fee_payer: 'SHOP' | 'RECIPIENT' | 'OTHER';
+      note: string | null;
+      /** Format: uuid */
+      created_by: string;
+      /** Format: date-time */
+      created_at: string;
+    };
+    ShipmentDraftVersionListResponse: {
+      data: components['schemas']['ShipmentDraftVersion'][];
+      meta: {
+        correlation_id: string;
+        page: number;
+        page_size: number;
+        /** @description Number of saved versions of the draft. */
+        total: number;
+        /** @description The version the draft currently points to (the newest). */
+        current_version: number;
+      };
+    };
     ShipmentRecoveryEnvelope: {
       data: components['schemas']['ShipmentRecoveryPlan'];
       meta: {
@@ -4124,6 +4241,45 @@ export interface components {
     };
     CarrierStatementImportResponse: {
       data: components['schemas']['CarrierStatementImport'];
+      meta: components['schemas']['Meta'];
+    };
+    WeightFinding: {
+      row_number: number;
+      waybill: string;
+      /** Format: uuid */
+      shipment_id: string;
+      /** @enum {string} */
+      outcome: 'WEIGHT_SUSPECTED';
+      /** @description The weight the carrier charged, in grams. */
+      carrier_weight_g: number;
+      /** @description The weight the shop declared on the shipment, in grams. */
+      declared_weight_g: number;
+      /** @description Carrier weight minus declared weight, in grams; a suspicion only, no money. */
+      excess_weight_g: number;
+    };
+    WeightCheckCounts: {
+      WITHIN_DECLARED: number;
+      WEIGHT_SUSPECTED: number;
+      NO_SHIPMENT: number;
+      UNVERIFIABLE: number;
+    };
+    WeightCheck: {
+      /** Format: uuid */
+      import_id: string;
+      /** Format: uuid */
+      carrier_account_id: string;
+      line_count: number;
+      counts: components['schemas']['WeightCheckCounts'];
+      /** @description The first 100 WEIGHT_SUSPECTED results, in row order. */
+      findings: components['schemas']['WeightFinding'][];
+      findings_truncated: boolean;
+      /** Format: uuid */
+      checked_by: string;
+      /** Format: date-time */
+      checked_at: string;
+    };
+    WeightCheckResponse: {
+      data: components['schemas']['WeightCheck'];
       meta: components['schemas']['Meta'];
     };
     ClaimPolicy: {
@@ -8581,6 +8737,37 @@ export interface operations {
       503: components['responses']['Error'];
     };
   };
+  listShipmentDraftVersions: {
+    parameters: {
+      query?: {
+        page?: number;
+        page_size?: components['parameters']['PageSize'];
+      };
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page of the draft's versions, newest first */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShipmentDraftVersionListResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      413: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
   createShipmentFromDraft: {
     parameters: {
       query?: never;
@@ -9045,6 +9232,44 @@ export interface operations {
       503: components['responses']['Error'];
     };
   };
+  checkCarrierStatementWeight: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The check had already run; the stored results */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['WeightCheckResponse'];
+        };
+      };
+      /** @description The check ran and its results were stored */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['WeightCheckResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
   listClaimPolicies: {
     parameters: {
       query?: {
@@ -9498,6 +9723,126 @@ export interface operations {
       403: components['responses']['Error'];
       404: components['responses']['Error'];
       409: components['responses']['Error'];
+    };
+  };
+  listAuditLogs: {
+    parameters: {
+      query?: {
+        limit?: number;
+        /** @description Exclusive continuation for the same merchant and filters, ordered by recorded time and ID descending. */
+        cursor?: string;
+        /** @description Exact recorded resource type, for example `branch`, `Role` or `auth/login`. */
+        entity_type?: string;
+        /** @description Exact recorded action, for example `BRANCH_DEACTIVATED` or `carrier.connect.accepted`. */
+        action?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Page of committed audit events with the current request correlation in metadata. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AuditLogListResponse'];
+        };
+      };
+      /** @description Unknown parameter, invalid filter, limit or continuation. Restart at the first page. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "error": {
+           *         "code": "VALIDATION_ERROR",
+           *         "message": "Tham số tra cứu nhật ký không hợp lệ",
+           *         "retryable": false,
+           *         "fields": [
+           *           {
+           *             "field": "cursor",
+           *             "code": "INVALID_CURSOR",
+           *             "message": "Giá trị không hợp lệ, vui lòng tải lại trang đầu"
+           *           }
+           *         ]
+           *       },
+           *       "meta": {
+           *         "correlation_id": "123e4567-e89b-12d3-a456-426614174000"
+           *       }
+           *     }
+           */
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      401: components['responses']['SessionInvalid'];
+      /** @description Missing audit:view, a narrower store scope, an inactive user or a user outside the session merchant. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "error": {
+           *         "code": "FORBIDDEN",
+           *         "message": "Bạn không có quyền xem nhật ký kiểm toán",
+           *         "retryable": false
+           *       },
+           *       "meta": {
+           *         "correlation_id": "123e4567-e89b-12d3-a456-426614174000"
+           *       }
+           *     }
+           */
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      /** @description Unexpected read failure. Safe to retry. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "error": {
+           *         "code": "INTERNAL_ERROR",
+           *         "message": "Không thể tải nhật ký kiểm toán lúc này",
+           *         "retryable": true
+           *       },
+           *       "meta": {
+           *         "correlation_id": "123e4567-e89b-12d3-a456-426614174000"
+           *       }
+           *     }
+           */
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      /** @description RBAC seed or permission store temporarily unavailable. Safe to retry. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "error": {
+           *         "code": "SERVICE_UNAVAILABLE",
+           *         "message": "Yêu cầu không được xử lý",
+           *         "retryable": true
+           *       },
+           *       "meta": {
+           *         "correlation_id": "123e4567-e89b-12d3-a456-426614174000"
+           *       }
+           *     }
+           */
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
     };
   };
   listAdminOutboxEvents: {
