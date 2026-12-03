@@ -215,14 +215,26 @@ test('D13: a 2xx other than 200 (206 Partial Content) is off-contract, never a p
           status,
           headers: { 'content-type': 'application/json', 'x-correlation-id': 'hdr' },
         });
-      await assert.rejects(
-        fetchCodLedger('t', '', 1, new AbortController().signal),
-        (error: unknown) =>
-          error instanceof CodLedgerApiError &&
-          error.kind === 'unavailable' &&
-          error.correlationId === 'corr-206'
-      );
+      let caught: unknown;
+      await fetchCodLedger('t', '', 1, new AbortController().signal).catch((e) => {
+        caught = e;
+      });
+      assert.ok(caught instanceof CodLedgerApiError && caught.kind === 'unavailable');
+      assert.equal(caught.correlationId, 'hdr');
+      assert.equal(await caught.details, 'corr-206');
     }
+    // Round 5: a stalled body still fails at once with the header id (D14).
+    globalThis.fetch = async () =>
+      new Response(new ReadableStream({ start() {} }), {
+        status: 206,
+        headers: { 'x-correlation-id': 'corr-hdr' },
+      });
+    const stalled = await Promise.race([
+      fetchCodLedger('t', '', 1, new AbortController().signal).catch((e: unknown) => e),
+      new Promise((resolve) => setTimeout(() => resolve('stalled'), 200)),
+    ]);
+    assert.ok(stalled instanceof CodLedgerApiError, 'a stalled 206 body must not hold the state');
+    assert.equal(stalled.correlationId, 'corr-hdr');
   } finally {
     globalThis.fetch = realFetch;
   }
