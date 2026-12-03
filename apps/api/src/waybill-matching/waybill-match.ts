@@ -8,6 +8,13 @@ import { normalizeSourceOrderId } from './source-order-match';
  * rewritten. A waybill is 1–64 characters of `A–Z a–z 0–9 . _ / -` starting with a letter or digit.
  */
 export const WAYBILL_NORMALIZATION_VERSION = 1;
+/**
+ * Every character `String.prototype.trim` strips (ECMAScript WhiteSpace and LineTerminator), so the
+ * candidate query's `btrim` drops exactly what v1 drops and never hides a row v1 would keep.
+ */
+export const WAYBILL_TRIM_CHARS =
+  '\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a' +
+  '\u2028\u2029\u202f\u205f\u3000\ufeff';
 const WAYBILL = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}$/;
 const UUID = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 const QUERY_KEYS = new Set(['carrier_account_id', 'waybill', 'source_order_id']);
@@ -17,6 +24,23 @@ export function normalizeWaybill(raw: unknown): string | null {
   if (typeof raw !== 'string') return null;
   const trimmed = raw.trim();
   return WAYBILL.test(trimmed) ? trimmed.toUpperCase() : null;
+}
+
+/**
+ * D3: the query pairs read from the raw request target, not from Express's parsed `req.query`: that
+ * parser stops at 1000 parameters, so a key past the limit would silently vanish instead of being
+ * refused. A repeated key becomes an array; nothing is dropped, nested or merged.
+ */
+export function rawQuery(url: string): Record<string, unknown> {
+  const query: Record<string, unknown> = Object.create(null);
+  const at = url.indexOf('?');
+  if (at < 0) return query;
+  // The leading `&` keeps URLSearchParams from stripping a second `?`: `??a=1` has the key `?a`.
+  for (const [key, value] of new URLSearchParams(`&${url.slice(at + 1)}`)) {
+    const seen = query[key];
+    query[key] = seen === undefined ? value : [...(Array.isArray(seen) ? seen : [seen]), value];
+  }
+  return query;
 }
 
 export type MatchQuery = {
