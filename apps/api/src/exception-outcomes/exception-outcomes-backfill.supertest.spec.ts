@@ -17,6 +17,8 @@ const migration = readFileSync(join(__dirname, MIGRATION), 'utf8')
 const previousTemplate = (SYSTEM_ROLES.find((r) => r.code === 'FINANCE')?.permissions ?? []).filter(
   (code) => code !== OUTCOME_PERMISSION
 );
+// A permission outside the FINANCE template (the template now holds audit:view, FEAT-ADM-03).
+const EXTRA_PERMISSION = 'test:exc05-extra-permission';
 
 test('AC-EXC-05-04 the backfill is one statement and names only the FINANCE system role', () => {
   assert.equal(migration.length, 1, 'one statement, so it applies atomically');
@@ -48,7 +50,7 @@ test('AC-EXC-05-04 the FINANCE system role gains the view; no shop role is widen
       async (tx) => {
         await tx.merchant.create({ data: { id: shop, code: shop, name: 'Backfill shop' } });
         const ids = new Map<string, string>();
-        for (const code of [...previousTemplate, OUTCOME_PERMISSION]) {
+        for (const code of [...previousTemplate, OUTCOME_PERMISSION, EXTRA_PERMISSION]) {
           const create = { id: randomUUID(), code, name: code, category: 'IAM' };
           const row = await tx.permission.upsert({ where: { code }, update: {}, create });
           ids.set(code, row.id);
@@ -80,7 +82,7 @@ test('AC-EXC-05-04 the FINANCE system role gains the view; no shop role is widen
         // A shop role holding exactly the old template, and one holding it plus another permission
         // while deliberately leaving the view out: neither proves template origin.
         const copy = await role('finance copy', previousTemplate);
-        const custom = await role('finance custom', [...previousTemplate, 'audit:view']);
+        const custom = await role('finance custom', [...previousTemplate, EXTRA_PERMISSION]);
         const held = (role_id: string) =>
           tx.rolePermission.count({ where: { role_id, permission: { code: OUTCOME_PERMISSION } } });
         const audits = () =>
