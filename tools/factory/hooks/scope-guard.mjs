@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 // Claude Code PreToolUse hook for factory writers.
 // Early feedback only: it stops the obvious mistakes before they happen. The
 // runner's local gate and the protected-path check are what actually decide.

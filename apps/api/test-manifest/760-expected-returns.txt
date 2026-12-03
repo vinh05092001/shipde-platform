@@ -1,2 +1,2 @@
 # Expected returns queue (FEAT-RET-01)
-tsx --tsconfig tsconfig.json --test src/returns/returns.unit.spec.ts src/returns/returns.supertest.spec.ts
+bun test ./src/returns/returns.unit.spec.ts && bun test ./src/returns/returns.supertest.spec.ts
