@@ -149,7 +149,8 @@ git diff --check
 - [ ] Codex records an independent exact-head verdict. This document carries no approval.
 - Review round 1 at `dde391d0`: CHANGES_REQUIRED (four P1): client correlation id stored in the denial audit row; an empty tier band read as `NO_TIER`; a volumetric weight above 2^31 g replaced by the declared weight; a missing card hid `WEIGHT_MISSING`. Fixed as recorded in D5, D7, D8 and D9 with the RED/GREEN rows above; the same class was fixed for an unusable card divisor (`RATE_CARD_INVALID`) and for `DIMENSIONS_INVALID` hidden without a card.
 - Review round 2 at `b58133d3`: CHANGES_REQUIRED (one P1): a missing weight hid an invalid tier table (`status === null` gated tier validation). Fixed as recorded in D7 and D8 with the RED/GREEN row above: the table check (`tierTableFault`) runs regardless of weight; the same class was fixed for `TOO_MANY_TIERS` and for an unusable card divisor hiding `TIER_INVALID`.
-- Review round 3: pending.
+- Review round 3 (agy14 on `5da2af4f`): CHANGES_REQUIRED, one P1: with 201 tiers including an empty band and no weight, only `TOO_MANY_TIERS` was reported because `tierTableFault` returned the first fault. Fix: `tierTableFaults` lists every table fault (count and every loaded tier checked), the view reports each (D8). RED at `5da2af4f`: reasons lacked `TIER_INVALID`; GREEN: `expected-fee-edge.unit.spec.ts` 5/5, with `expected-fee.unit.spec.ts` 15/15.
+- Review round 4: pending.
 - [ ] Record READY-to-merge time, repair rounds, gate time and cleanup in the PR receipt.
 
 ## Residual limitations

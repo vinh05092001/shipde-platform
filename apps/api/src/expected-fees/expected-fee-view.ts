@@ -2,7 +2,7 @@ import type { ShipmentExpectedFee } from '@shipde/contracts';
 import {
   chargeableWeight,
   pickTier,
-  tierTableFault,
+  tierTableFaults,
   UNCOVERED_COMPONENTS,
   type FeeReason,
   type FeeStatus,
@@ -59,8 +59,7 @@ export function expectedFeeView({ shipment, cards, route, tiers }: FeeInputs): S
   if (route === null) fail('DATA_INCOMPLETE', 'ROUTE_UNRESOLVED');
   // The route's tier table is judged without a weight, so no earlier failure hides it (D7, D8).
   // Tiers are read only for a single card and a known route; otherwise the list is empty.
-  const table = tierTableFault(tiers);
-  if (table) fail(table.status, table.reason);
+  for (const fault of tierTableFaults(tiers)) fail(fault.status, fault.reason);
   let base_freight: ShipmentExpectedFee['components'][number] | null = null;
   if (status === null && weight.chargeable_g !== null) {
     const pick = pickTier(tiers, weight.chargeable_g);

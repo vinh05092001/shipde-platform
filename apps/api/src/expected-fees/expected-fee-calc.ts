@@ -171,12 +171,19 @@ type TierFault = { ok: false; status: FeeStatus; reason: FeeReason };
  * D7: faults of the route's tier table as a whole. They need no weight, so they are reported even
  * when an earlier input (weight, divisor) already failed (D8: every reason found is listed).
  */
-export function tierTableFault(tiers: readonly TierRow[]): TierFault | null {
+export function tierTableFaults(tiers: readonly TierRow[]): TierFault[] {
+  const faults: TierFault[] = [];
   if (tiers.length > MAX_TIERS)
-    return { ok: false, status: 'RATE_AMBIGUOUS', reason: 'TOO_MANY_TIERS' };
+    faults.push({ ok: false, status: 'RATE_AMBIGUOUS', reason: 'TOO_MANY_TIERS' });
+  // Every loaded tier is checked even when there are too many: both faults are reported (D8).
   if (!tiers.every(tierValid))
-    return { ok: false, status: 'RATE_AMBIGUOUS', reason: 'TIER_INVALID' };
-  return null;
+    faults.push({ ok: false, status: 'RATE_AMBIGUOUS', reason: 'TIER_INVALID' });
+  return faults;
+}
+
+/** The first fault of the route's tier table, or null when the table is usable. */
+export function tierTableFault(tiers: readonly TierRow[]): TierFault | null {
+  return tierTableFaults(tiers)[0] ?? null;
 }
 
 export type TierPick =

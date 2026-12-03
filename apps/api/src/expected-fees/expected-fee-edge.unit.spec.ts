@@ -113,6 +113,13 @@ test('AC-AUD-01-04 D7/D8 an earlier failure never hides an invalid tier table of
     'WEIGHT_MISSING',
     'TOO_MANY_TIERS',
   ]);
+  // Review mq2: 201 tiers with an empty band report both table faults, not only the count.
+  assert.deepEqual(run({ shipment: none, tiers: [...many.slice(1), tier(500, 500, 1n)] }), [
+    'DATA_INCOMPLETE',
+    'WEIGHT_MISSING',
+    'TOO_MANY_TIERS',
+    'TIER_INVALID',
+  ]);
   const dimensions = { length: 30, width: 20, height: 20 };
   assert.deepEqual(
     run({
