@@ -229,7 +229,7 @@ function writerOutput(st: State): boolean {
     const lines = replayedLines(st.lines);
     const recs = st.header.batches as Array<{ batch_ref: string }>;
     const byRef = new Map(recs.map((r) => [r.batch_ref, r]));
-    const { csv } = replayInput(lines, byRef as never, new Set(), true);
+    const { csv } = replayInput(lines, byRef as never, [], true);
     const w = validateStatement(csv);
     const sort = (xs: StoredLineRow[]) =>
       [...xs].sort((a, b) => (a.row_number as number) - (b.row_number as number));

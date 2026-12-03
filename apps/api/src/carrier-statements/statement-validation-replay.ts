@@ -1,4 +1,4 @@
-// FEAT-IMP-02 D6 (round 8): the stored import is replayed through the real FEAT-IMP-04 writer.
+// FEAT-IMP-02 D6 (rounds 8-9): the stored import is replayed through the real FEAT-IMP-04 writer.
 // Every coupling the writer creates between a stored value and a stored issue (the D6 coupling
 // table) is enforced in both directions by one construction: from the stored lines, `replayInput`
 // builds the canonical CSV whose cells carry exactly the stored values and the stored issues (a
@@ -10,6 +10,7 @@
 // can be missed or enforced in one direction only.
 
 import { type BatchTotals, type StatementLine, validateStatement } from './statement-lines';
+import { type Anchor, lostRowAnchors } from './statement-validation-anchors';
 import { bounded, check, StoredValidationError } from './statement-validation-checks';
 
 /** One stored line as the per-line read returns it (amounts as decimal text, date YYYY-MM-DD). */
@@ -123,48 +124,47 @@ function cell(l: ReplayedLine, column: (typeof CSV)[number], batch: Rec | undefi
 const quote = (s: string) => `"${s.replaceAll('"', '""')}"`;
 
 /**
- * The canonical input of the stored lines (row order). A batch in `anchored` (lines lost, D3) gets
- * an anchor line first that declares the record's totals, and an anchor with the waybill before a
- * stored `DUPLICATE_WAYBILL` line whose first occurrence was lost; anchors are not compared.
- * `rowGaps` adds the blank records that reproduce the stored row numbers (property-test witness).
+ * The canonical input of the stored lines (row order). Each anchor (a lost row the stored lines
+ * need, `lostRowAnchors` in statement-validation-anchors.ts) is inserted at its row number: it
+ * declares its batch's recorded totals and carries its waybill; anchors are not compared. So the
+ * input holds at most the declared lines. `rowGaps` adds the blank records that reproduce the
+ * stored row numbers (property-test witness).
  */
 export function replayInput(
   lines: ReplayedLine[],
   records: Map<string, Rec>,
-  anchored: ReadonlySet<string> = new Set(),
+  anchors: readonly Anchor[] = [],
   rowGaps = false
 ) {
   const out = [CSV.join(',')];
   const origin: Array<number | null> = [];
-  const seen = new Set<string>();
-  const opened = new Set<string>();
-  const anchor = (b: Rec, waybill: string) => {
+  let last = 0;
+  const at = (row: number) => {
+    if (rowGaps) for (let r = last + 1; r < row; r++) out.push('');
+    last = row;
+  };
+  const anchor = (a: Anchor) => {
+    const b = records.get(a.batch);
+    if (!b) throw new StoredValidationError();
     const declared = (d: number | null) => (d === null ? '' : String(d));
-    const cells: Record<string, string> = { waybill, batch_ref: b.batch_ref };
+    const cells: Record<string, string> = { waybill: a.waybill, batch_ref: b.batch_ref };
     cells.batch_total_cod_vnd = declared(b.declared_cod_total_vnd);
     cells.batch_total_fee_vnd = declared(b.declared_fee_total_vnd);
+    at(a.row);
     out.push(CSV.map((c) => quote(cells[c] ?? '')).join(','));
     origin.push(null);
-    seen.add(`${b.batch_ref}\u0000${waybill}`);
   };
-  let last = 0;
+  let a = 0;
   lines.forEach((l, k) => {
+    while (a < anchors.length && anchors[a].row < l.row) anchor(anchors[a++]);
     const ref = typeof l.cells.batch_ref === 'string' ? l.cells.batch_ref : null;
     const batch = ref === null ? undefined : records.get(ref);
-    const key = `${ref}\u0000${l.cells.waybill}`;
-    if (batch && anchored.has(batch.batch_ref)) {
-      if (!opened.has(batch.batch_ref)) anchor(batch, '');
-      opened.add(batch.batch_ref);
-      const lostFirst = has(l, 'waybill', 'DUPLICATE_WAYBILL') && !seen.has(key);
-      if (lostFirst && typeof l.cells.waybill === 'string') anchor(batch, l.cells.waybill);
-    }
-    if (rowGaps) for (let r = last + 1; r < l.row; r++) out.push('');
-    last = l.row;
+    at(l.row);
     const cells = CSV.map((c) => quote(cell(l, c, batch)));
     out.push(cells.join(',') + (has(l, 'row_structure', 'EXTRA_COLUMNS') ? `,${quote('x')}` : ''));
     origin.push(k);
-    seen.add(key);
   });
+  while (a < anchors.length) anchor(anchors[a++]);
   return { csv: out.join('\n'), origin };
 }
 
@@ -228,8 +228,10 @@ export interface ReplayHeader {
  * D6 round 8: the writer re-run on the canonical input of the stored lines. Every stored line must
  * equal the writer's line. When every declared line is stored, the header (status, error and
  * warning counts) and every batch record (order and all seven fields) must equal the writer's
- * too. When lines are lost (D3), only batches with all their lines stored are compared as records;
- * the others are anchored, and `lostLines` (statement-validation-lost.ts) checks the rest.
+ * too. When lines are lost (D3), only batches with all their lines stored are compared as records
+ * (the others only by their declared totals); the replay adds exactly the lost rows the stored
+ * flags need (`lostRowAnchors`, else 500), and `lostLines` (statement-validation-lines.ts) checks
+ * the sums and status counts.
  * Returns the batches with lost lines.
  */
 export function replayStored(h: ReplayHeader, rawRecords: unknown[], lines: ReplayedLine[]) {
@@ -252,7 +254,9 @@ export function replayStored(h: ReplayHeader, rawRecords: unknown[], lines: Repl
   }
   check(!full || anchored.size === 0);
   if (!lines.length) return anchored;
-  const { csv, origin } = replayInput(lines, records, anchored);
+  const lineCount = new Map(h.records.map((r) => [r.batch_ref, r.line_count]));
+  const anchors = lostRowAnchors(lines, lineCount, h.declared - lines.length);
+  const { csv, origin } = replayInput(lines, records, anchors);
   let out: ReturnType<typeof validateStatement>;
   try {
     out = validateStatement(csv);
@@ -267,6 +271,13 @@ export function replayStored(h: ReplayHeader, rawRecords: unknown[], lines: Repl
   const raw = new Map(h.records.map((r, i) => [r.batch_ref, rawRecords[i]]));
   for (const b of out.batches) {
     if (!anchored.has(b.batch_ref)) check(sameRecord(raw.get(b.batch_ref), b));
+    // A batch with lost lines still declares its recorded totals, first line lost or not.
+    const r = records.get(b.batch_ref);
+    check(
+      !!r &&
+        b.declared_cod_total_vnd === r.declared_cod_total_vnd &&
+        b.declared_fee_total_vnd === r.declared_fee_total_vnd
+    );
   }
   if (full) {
     const n = (s: string) => out.lines.filter((l) => l.status === s).length;
