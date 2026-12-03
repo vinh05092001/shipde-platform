@@ -240,6 +240,14 @@ describe('FEAT-SHP-04 waybill link service', () => {
     assert.equal(sent.code, 'SHIPMENT_NOT_EDITABLE');
   });
 
+  it('FEAT-SHP-01 D12(d): a discarded draft cannot be linked and nothing is written', async () => {
+    const discarded = harness({ status: 'DISCARDED' });
+    const refused = await conflictCode(discarded.run());
+    assert.deepEqual([refused.status, refused.code], [409, 'SHIPMENT_NOT_EDITABLE']);
+    const { claims, shipments, links, audits } = discarded.writes;
+    assert.equal(claims.length + shipments.length + links.length + audits.length, 0);
+  });
+
   it('AC-SHP-04-04: an account outside the grants or warehouse is one 400 and writes nothing', async () => {
     const { writes, run } = harness({ account: false });
     const refused = await conflictCode(run());

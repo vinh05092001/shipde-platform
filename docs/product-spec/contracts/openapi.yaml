@@ -20,6 +20,7 @@ tags:
   - name: Tracking
   - name: Reconciliation
   - name: Claims
+  - name: Rates
   - name: Health
   - name: Search
   - name: Imports
@@ -2386,7 +2387,7 @@ paths:
   /bulk-actions:
     post:
       tags: [Organization]
-      summary: Run one action on many users (FEAT-COM-03 Slices A1, A2 and A3)
+      summary: Run one action on many users, branches or warehouses (FEAT-COM-03 Slices A1-A4)
       description: >-
         Activates or suspends up to BULK_ACTION_MAX_ITEMS users of the caller's shop (iam:manage_users).
         Each item is checked for tenant, store and warehouse scope and the single-user status rules,
@@ -2400,8 +2401,18 @@ paths:
         with an apostrophe); others fail with
         ITEM_NOT_FOUND or SCOPE_FORBIDDEN. Every delivered export writes one USERS_BULK_EXPORTED
         audit row. A keyed replay rebuilds data.csv from current rows of the users that still
-        pass the caller's current scope; the stored batch holds outcomes only. Any
-        entity_type other than users returns 400 UNSUPPORTED_BULK_ENTITY. Once bulk request
+        pass the caller's current scope; the stored batch holds outcomes only.
+        branches and warehouses (Slice A4, iam:shop_config) take activate, deactivate and
+        export_csv; assign_scopes is users only (VALIDATION_ERROR, code INVALID_ACTION). Each row
+        is checked for tenant (ITEM_NOT_FOUND) and for the caller's store (branches) or warehouse
+        (warehouses) grant, resolved by id or code as order scope does; the system Owner is
+        unscoped (SCOPE_FORBIDDEN otherwise). deactivate needs confirm true but no reason, and
+        never deactivates the default row (CANNOT_DEACTIVATE_DEFAULT_BRANCH or
+        CANNOT_DEACTIVATE_DEFAULT_WAREHOUSE). A row already in the requested status succeeds with
+        data.note ALREADY_ACTIVE or ALREADY_INACTIVE and no audit; each changed row writes one
+        BRANCH_ACTIVATED, BRANCH_DEACTIVATED, WAREHOUSE_ACTIVATED or WAREHOUSE_DEACTIVATED audit.
+        Their exports write one BRANCHES_BULK_EXPORTED or WAREHOUSES_BULK_EXPORTED audit. Any
+        other entity_type returns 400 UNSUPPORTED_BULK_ENTITY. Once bulk request
         handling starts (guards, validation and execution), error bodies carry meta.correlation_id
         equal to the X-Correlation-Id response header. Malformed JSON rejected by the body parser
         before routing is outside this guarantee.
@@ -2671,6 +2682,32 @@ paths:
         '401':
           $ref: '#/components/responses/SessionInvalid'
         '403':
+          $ref: '#/components/responses/Error'
+  /admin/carrier-catalog/revisions:
+    get:
+      tags: [Carrier Catalog]
+      operationId: listAdminCarrierCatalogRevisions
+      summary: Phiên bản danh mục hãng vận chuyển (quản trị nền tảng)
+      description: >-
+        FEAT-ADM-01. Read-only inventory of carrier catalog revisions for Ship Dễ platform
+        operators (an active PLATFORM_ADMIN user without a shop). Lists every revision present in
+        any catalog table, newest identifier first (descending database order), at most 100, with
+        row counts per table and the live revision tenants read. A request body is ignored.
+        Responses carry Cache-Control private, no-store.
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Catalog revisions with row counts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CarrierCatalogRevisionListResponse'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '503':
           $ref: '#/components/responses/Error'
   /carrier-address-mappings/resolve:
     get:
@@ -3017,6 +3054,51 @@ paths:
           $ref: '#/components/responses/Error'
         '404':
           $ref: '#/components/responses/Error'
+  /raw-imports/{id}/content:
+    get:
+      tags: [Imports]
+      operationId: downloadRawImport
+      description: >-
+        FEAT-IMP-01 Slice A2. The exact stored bytes of a raw statement file, sent only after they
+        re-hash to the recorded SHA-256 and size (D11). Requires reconciliation:import_settlement_bank;
+        every download writes one RAW_IMPORT_DOWNLOADED audit row. A changed, truncated or missing
+        object answers 500 RAW_IMPORT_INTEGRITY_FAILED (not retryable) and writes a
+        RAW_IMPORT_INTEGRITY_FAILED audit row; an unreachable store (any error other than NoSuchKey or
+        an empty body) answers 503 STORAGE_UNAVAILABLE. If the required audit row cannot be written
+        the answer is a retryable 503 SERVICE_UNAVAILABLE and no byte is sent.
+        A foreign, missing, malformed or undecodable ID returns the same 404 RAW_IMPORT_NOT_FOUND.
+        No ETag is sent, so no 304 is reachable; a request body is ignored.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Attachment with the exact uploaded bytes; Content-Type is the stored one.
+          headers:
+            Content-Disposition:
+              description: RFC 6266 attachment with an ASCII fallback and the UTF-8 name (RFC 8187).
+              schema: { type: string }
+            Content-Length: { schema: { type: integer, minimum: 1 } }
+            Cache-Control: { schema: { type: string, const: 'private, no-store' } }
+            X-Content-Type-Options: { schema: { type: string, const: nosniff } }
+            Repr-Digest:
+              description: RFC 9530 SHA-256 of the body.
+              schema: { type: string, pattern: '^sha-256=:[A-Za-z0-9+/]{43}=:$' }
+            X-Raw-Import-SHA256: { schema: { type: string, pattern: '^[0-9a-f]{64}$' } }
+          content:
+            text/csv:
+              schema: { type: string, format: binary }
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema: { type: string, format: binary }
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /carrier-isolation/circuits:
     get:
       tags: [Carriers]
@@ -3348,6 +3430,50 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
   /shipment-drafts:
+    get:
+      tags: [Shipping]
+      operationId: listShipmentDraftsForOrder
+      summary: List the shipment drafts of one source order, newest first (FEAT-SHP-01 Slice A2b)
+      description: >-
+        Requires shipment:create_update and read scope over the source order. Returns every draft of
+        the order in any status (including DISCARDED and CREATE_FAILED), each at its current version.
+        Permission is checked before the query parameters; every invalid parameter is reported in one
+        400. A foreign, missing or out-of-scope order returns 404. A request body is drained unread;
+        one over 16 KiB is 413, and a body stream that fails while being drained is 400. Responses are
+        private, no-store and carry no ETag.
+      parameters:
+        - name: source_order_id
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100000
+            default: 1
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: One page of the order's drafts, newest first
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShipmentDraftListResponse' }
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
     post:
       tags: [Shipping]
       operationId: createShipmentDraft
@@ -3450,7 +3576,7 @@ paths:
         '404':
           $ref: '#/components/responses/Error'
         '409':
-          description: VERSION_CONFLICT with current_version when the draft was saved since `version`; SHIPMENT_NOT_EDITABLE once the draft was sent to the carrier
+          description: VERSION_CONFLICT with current_version when the draft was saved since `version`; SHIPMENT_NOT_EDITABLE once the draft was sent to the carrier or discarded
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ShipmentDraftVersionConflictError' }
@@ -3550,6 +3676,50 @@ paths:
           $ref: '#/components/responses/Error'
         '404':
           $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /shipment-drafts/{id}/discard:
+    post:
+      tags: [Shipping]
+      operationId: discardShipmentDraft
+      summary: Discard a shipment draft (FEAT-SHP-01 Slice A2b)
+      description: >-
+        Requires shipment:create_update and write scope over the source order. Moves a DRAFT to
+        DISCARDED: it can no longer be edited or sent to the carrier, its versions are kept, and the
+        order is free for a new draft. `version` is the version the operator saw; when another save
+        came first the request returns 409 VERSION_CONFLICT with current_version. Discarding a draft
+        that is already DISCARDED returns it again (200), so a retry needs no Idempotency-Key. A draft
+        sent to the carrier returns 409 SHIPMENT_NOT_EDITABLE. Foreign, missing, malformed and
+        out-of-scope drafts return the same 404; read-only scope is 403 SCOPE_FORBIDDEN.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ShipmentDraftDiscardInput'
+      responses:
+        '200':
+          description: The draft, now DISCARDED
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShipmentDraftEnvelope' }
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          description: VERSION_CONFLICT with current_version when the draft was saved since `version`; SHIPMENT_NOT_EDITABLE once the draft was sent to the carrier
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShipmentDraftVersionConflictError' }
         '413':
           $ref: '#/components/responses/Error'
         '503':
@@ -3690,6 +3860,25 @@ paths:
     post:
       tags: [Shipping]
       operationId: cancelShipment
+      summary: Cancel one shipment after explicit confirmation (FEAT-SHP-06 A1)
+      description: >-
+        Requires shipment:cancel_redeliver and the order write rule over the shipment's branch and
+        warehouse (tenant-wide search never grants it); a shipment the caller may read but not write
+        is 403 SCOPE_FORBIDDEN. Foreign, missing, out-of-scope and malformed ids return the same 404.
+        Only a DRAFT or PICKING shipment (before pickup) can be cancelled: CANCELLED is 409
+        SHIPMENT_ALREADY_CANCELLED, any other status 409 SHIPMENT_NOT_CANCELLABLE. The carrier CANCEL
+        capability decides before any call; when it is not confirmed for the account, or no carrier
+        adapter is wired, the request is recorded MANUAL_REQUIRED and the shipment is left unchanged.
+        Only a carrier-confirmed cancel moves the shipment to CANCELLED. A carrier call still running
+        after 20 s is answered PENDING and is never sent again while it runs (the same key is 409
+        CANCEL_IN_PROGRESS); its outcome is recorded when it settles. A call aborted at 30 s records
+        OUTCOME_UNKNOWN; repeating the same key reads the carrier's state and never sends the cancel
+        again: cancelled there records CANCELLED, anything else stays OUTCOME_UNKNOWN (retry the same
+        key, or cancel on the carrier portal and retry to record it). One Idempotency-Key names one cancel request of this shop: the same key and body
+        return the recorded request, another body is 409 IDEMPOTENCY_CONFLICT. A shipment has at most
+        one request in flight (409 CANCEL_IN_PROGRESS). The body is read strictly (duplicate keys,
+        malformed JSON and non-JSON are 400; over 4 KiB is 413). Responses are Cache-Control private,
+        no-store and carry no ETag. Source sync is a later slice.
       parameters:
         - $ref: '#/components/parameters/Id'
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -3698,14 +3887,30 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              required: [reason]
-              properties:
-                reason:
-                  type: string
+              $ref: '#/components/schemas/ShipmentCancelInput'
       responses:
-        '202':
-          $ref: '#/components/responses/CommandAccepted'
+        '200':
+          description: The recorded cancel request, created or replayed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShipmentCancelResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /shipments/{id}/label:
     get:
       tags: [Shipping]
@@ -4029,6 +4234,185 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+  /returns/{return_id}/custody:
+    get:
+      tags: [Shipping]
+      operationId: getReturnCustody
+      description: >-
+        FEAT-RET-05 A1. Chain of custody of one return record of the session shop: every handover
+        and every read of this history, newest first, each sealed by a SHA-256 hash linking it to the
+        event before it. Reading it appends the caller's own ACCESS event. Pages count only events
+        with seq up to as_of_seq; without it the anchor is the caller's own new event, so page 1
+        shows it first. meta.as_of_seq names the anchor used: pass it back for the following pages
+        so they do not shift while reads keep appending. Requires shipment:receive_return or
+        audit:view; branch and warehouse scopes of the return's shipment apply as for orders. Never
+        cached (no ETag, never 304). A request body is rejected with 400, after authorization.
+      parameters:
+        - $ref: '#/components/parameters/ReturnId'
+        - name: page
+          in: query
+          description: Page number, 1-based.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100000
+            default: 1
+        - $ref: '#/components/parameters/PageSize'
+        - name: as_of_seq
+          in: query
+          description: >-
+            Paging anchor: only events with seq up to this value are paged (capped at this read's own
+            event). Pass the meta.as_of_seq of the first page to keep later pages fixed.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 2147483647
+      responses:
+        '200':
+          description: The custody history page
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: 'private, no-store'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReturnCustodyResponse'
+        '400':
+          description: >-
+            VALIDATION_ERROR naming the field (page, page_size, as_of_seq, query for an unknown
+            parameter, or body when a body is sent); submitted values are never echoed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          description: FORBIDDEN without a shop session or without a read permission
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: RESOURCE_NOT_FOUND for an unknown, malformed or out-of-scope return id
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: INTERNAL_ERROR on an unexpected failure, without detail
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Retryable SERVICE_UNAVAILABLE while the permission catalog is initializing or a permission read fails
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /returns/{return_id}/custody/handovers:
+    post:
+      tags: [Shipping]
+      operationId: recordReturnHandover
+      description: >-
+        FEAT-RET-05 A1. Records that the return passes from its current holder (null before the first
+        handover) to another staff member of the shop. The receiver must be an active user holding
+        shipment:receive_return whose own scopes allow writing this return. Requires
+        shipment:receive_return and write scope (warehouse and branch grants) on the return. One
+        Idempotency-Key names one handover per shop forever: the same request replays it (200),
+        another request with the key is 409 IDEMPOTENCY_CONFLICT.
+      parameters:
+        - $ref: '#/components/parameters/ReturnId'
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string, minLength: 16, maxLength: 128 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [to_user_id]
+              properties:
+                to_user_id:
+                  type: string
+                  format: uuid
+      responses:
+        '200':
+          description: Replay of the handover this Idempotency-Key already recorded
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: 'private, no-store'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReturnCustodyHandoverResponse'
+        '201':
+          description: The handover was recorded
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: 'private, no-store'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReturnCustodyHandoverResponse'
+        '400':
+          description: >-
+            VALIDATION_ERROR naming the field (body, to_user_id, Idempotency-Key); to_user_id
+            NOT_ELIGIBLE when the receiver cannot hold this return. Values are never echoed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          description: >-
+            FORBIDDEN without a shop session or shipment:receive_return; SCOPE_FORBIDDEN when the
+            caller may read but not write this return.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: RESOURCE_NOT_FOUND for an unknown, malformed or out-of-scope return id
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: IDEMPOTENCY_CONFLICT (key reused for another request) or CUSTODY_SAME_HOLDER
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '413':
+          description: PAYLOAD_TOO_LARGE when the body exceeds 1024 bytes (checked after authorization)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: INTERNAL_ERROR on an unexpected failure, without detail
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Retryable SERVICE_UNAVAILABLE while the permission catalog is initializing or a permission read fails
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /cod-ledger/dashboard:
     get:
       tags: [Reconciliation]
@@ -4290,6 +4674,79 @@ paths:
         '403':
           $ref: '#/components/responses/Error'
         '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /rates/versions:
+    post:
+      tags: [Rates]
+      operationId: createRateVersion
+      description: >-
+        FEAT-RATE-02 A1. Records the next DRAFT rate version for a carrier account and service:
+        zones with ascending weight brackets in whole VND, an optional extra step above the last
+        bracket, weight rounding, volumetric divisor and VAT basis. Every number must be an integer
+        literal and no key may repeat. A draft never decides that a carrier charge is wrong
+        (BR-RATE-01). Requires reconciliation:author_rate_policy; a carrier account outside the
+        session shop or the caller's carrier account grants is 404.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RateVersionInput'
+      responses:
+        '201':
+          description: Draft version created
+          headers:
+            Cache-Control: { schema: { type: string, const: 'private, no-store' } }
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RateVersionResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /rates/versions/{id}:
+    get:
+      tags: [Rates]
+      operationId: getRateVersion
+      description: >-
+        FEAT-RATE-02 A1. One rate version of the session shop inside the caller's carrier account
+        grants; a foreign, out-of-grant, unknown or malformed id is the same 404. Requires
+        reconciliation:view_contract_rates. A body sent with the read is drained, never parsed.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Rate version
+          headers:
+            Cache-Control: { schema: { type: string, const: 'private, no-store' } }
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RateVersionResponse'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '413':
           $ref: '#/components/responses/Error'
         '500':
           $ref: '#/components/responses/Error'
@@ -4850,6 +5307,76 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /admin/jobs/outbox-events/{id}/requeue:
+    post:
+      tags: [Admin]
+      operationId: requeueAdminOutboxEvent
+      description: >-
+        FEAT-ADM-02 A2. Returns a dead-lettered outbox event to PENDING, due now, for one more dispatch round under the dispatcher's own retry limit; attempts restarts at 0 for that round. Only event types whose worker is safe to run again are requeueable (409 OUTBOX_EVENT_NOT_REQUEUEABLE otherwise; notification email recovery is FEAT-COM-09). Only an active PLATFORM_ADMIN user without a shop. The event must still be FAILED at expected_version; otherwise 409 STALE_OUTBOX_EVENT, so a repeated command, or one made before any later change to the event, changes nothing. One audit row per command. The body is exactly {"expected_version": integer} and is validated after authorization; an id that is not a known event gets 404. Responses carry Cache-Control private, no-store.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OutboxEventCommandRequest'
+      responses:
+        '200':
+          description: The event after the command
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OutboxEventCommandResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /admin/jobs/outbox-events/{id}/discard:
+    post:
+      tags: [Admin]
+      operationId: discardAdminOutboxEvent
+      description: >-
+        FEAT-ADM-02 A2. Marks a dead-lettered outbox event DISCARDED; no dispatcher or worker picks it up again and it leaves the dead-letter count. Only an active PLATFORM_ADMIN user without a shop. The event must still be FAILED at expected_version; otherwise 409 STALE_OUTBOX_EVENT, so a repeated command, or one made before any later change to the event, changes nothing. One audit row per command. The body is exactly {"expected_version": integer} and is validated after authorization; an id that is not a known event gets 404. Responses carry Cache-Control private, no-store.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OutboxEventCommandRequest'
+      responses:
+        '200':
+          description: The event after the command
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OutboxEventCommandResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
 components:
   securitySchemes:
     bearerAuth:
@@ -4886,6 +5413,13 @@ components:
         type: integer
         minimum: 1
         default: 1
+    ReturnId:
+      name: return_id
+      in: path
+      required: true
+      description: Return record id (UUID); any other value is RESOURCE_NOT_FOUND.
+      schema:
+        type: string
     PageSize:
       name: page_size
       in: query
@@ -6970,6 +7504,62 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/CompatibilityMappingResponse'
+    CarrierCatalogRevisionSummary:
+      type: object
+      additionalProperties: false
+      required: [catalog_revision, live, counts]
+      properties:
+        catalog_revision:
+          type: string
+        live:
+          type: boolean
+          description: True for the revision tenant catalog reads currently serve.
+        counts:
+          type: object
+          additionalProperties: false
+          # prettier-ignore
+          required: [carriers, services, statuses, fee_components, mappings, unmapped_mappings]
+          properties:
+            carriers:
+              type: integer
+              minimum: 0
+            services:
+              type: integer
+              minimum: 0
+            statuses:
+              type: integer
+              minimum: 0
+            fee_components:
+              type: integer
+              minimum: 0
+            mappings:
+              type: integer
+              minimum: 0
+            unmapped_mappings:
+              type: integer
+              minimum: 0
+              description: Compatibility rows with disposition UNMAPPED.
+    CarrierCatalogRevisionListResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/CarrierCatalogRevisionSummary'
+        meta:
+          type: object
+          required: [correlation_id, live_revision, truncated]
+          properties:
+            correlation_id:
+              type: string
+            live_revision:
+              type: string
+              description: The revision tenant reads serve; it may be absent from data if no rows exist.
+            truncated:
+              type: boolean
+              description: True when more than 100 revisions exist and older ones were left out.
     CarrierAccountInput:
       type: object
       # prettier-ignore
@@ -7778,8 +8368,8 @@ components:
           format: uuid
         status:
           type: string
-          description: ST-SHIPMENT state; the draft is editable only in DRAFT.
-          enum: [DRAFT, CREATING, CREATED, CREATE_FAILED, CREATE_OUTCOME_UNKNOWN]
+          description: ST-SHIPMENT state; the draft is editable only in DRAFT. DISCARDED is final.
+          enum: [DRAFT, CREATING, CREATED, CREATE_FAILED, CREATE_OUTCOME_UNKNOWN, DISCARDED]
         version:
           type: integer
           minimum: 1
@@ -7812,6 +8402,41 @@ components:
         updated_at:
           type: string
           format: date-time
+    ShipmentDraftDiscardInput:
+      type: object
+      additionalProperties: false
+      required: [version]
+      properties:
+        version:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+          description: The version the operator saw when choosing to discard.
+    ShipmentDraftListResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/ShipmentDraft'
+        meta:
+          type: object
+          required: [correlation_id, page, page_size, total]
+          properties:
+            correlation_id:
+              type: string
+            page:
+              type: integer
+              minimum: 1
+              maximum: 100000
+            page_size:
+              type: integer
+              minimum: 1
+              maximum: 200
+            total:
+              type: integer
+              minimum: 0
     ShipmentDraftVersion:
       type: object
       description: One saved version of a draft with its full content, author and time.
@@ -8105,14 +8730,14 @@ components:
       properties:
         entity_type:
           type: string
-          enum: [users]
+          enum: [users, branches, warehouses]
         action:
           type: string
           enum: [activate, deactivate, assign_scopes, export_csv]
         ids:
           type: array
           minItems: 1
-          description: User IDs; at most BULK_ACTION_MAX_ITEMS. Duplicates are merged.
+          description: User, branch or warehouse IDs; at most BULK_ACTION_MAX_ITEMS. Duplicates are merged.
           items:
             type: string
             format: uuid
@@ -8126,7 +8751,7 @@ components:
               type: string
               maxLength: 500
               description: >-
-                Required and nonblank for deactivate (VALIDATION_ERROR, field params.reason,
+                Required and nonblank to deactivate users (VALIDATION_ERROR, field params.reason,
                 code REQUIRED, otherwise). Stored in the audit only as [REDACTED].
             store_scopes:
               type: array
@@ -8212,9 +8837,12 @@ components:
             csv:
               type: string
               description: >-
-                export_csv only. Header id,full_name_masked,email_masked,phone_masked,role,status,
+                export_csv only. Users header id,full_name_masked,email_masked,phone_masked,role,status,
                 store_scopes,warehouse_scopes,created_at; scope lists joined with ';', keeping
-                UUID and * grants and redacting other names.
+                UUID and * grants and redacting other names. Branches header
+                id,name,code,phone_masked,status,is_default,created_at. Warehouses header
+                id,name,code,contact_name_masked,contact_phone_masked,district,city,status,is_default,created_at
+                (contact name one initial per word, no street address).
         meta:
           $ref: '#/components/schemas/Meta'
     CommandResponse:
@@ -8674,6 +9302,99 @@ components:
               type: integer
               minimum: 1
               maximum: 200
+    ReturnCustodyEvent:
+      type: object
+      additionalProperties: false
+      required: [seq, event_type, actor_user_id, from_user_id, to_user_id, occurred_at, prev_hash, event_hash]
+      properties:
+        seq:
+          type: integer
+          minimum: 1
+        event_type:
+          type: string
+          enum: [HANDOVER, ACCESS]
+        actor_user_id:
+          type: string
+          format: uuid
+        from_user_id:
+          type: [string, 'null']
+          format: uuid
+          description: Holder before a handover (null for the first handover and for ACCESS).
+        to_user_id:
+          type: [string, 'null']
+          format: uuid
+          description: Receiver of a handover (null for ACCESS).
+        occurred_at:
+          type: string
+          format: date-time
+          description: Server time, millisecond precision.
+        prev_hash:
+          type: [string, 'null']
+          pattern: '^[0-9a-f]{64}$'
+          description: event_hash of the previous event; null only for seq 1.
+        event_hash:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+    ReturnCustody:
+      type: object
+      additionalProperties: false
+      required: [return_id, current_holder_user_id, page_chain_intact, events]
+      properties:
+        return_id:
+          type: string
+          format: uuid
+        current_holder_user_id:
+          type: [string, 'null']
+          format: uuid
+          description: Receiver of the newest handover; null before the first handover.
+        page_chain_intact:
+          type: boolean
+          description: >-
+            Every event on the page matches its seal, numbers are consecutive and each names the hash
+            of the event before it (including the event just older than the page).
+        events:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReturnCustodyEvent'
+    ReturnCustodyResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/ReturnCustody'
+        meta:
+          type: object
+          required: [correlation_id, page, page_size, as_of_seq]
+          properties:
+            correlation_id:
+              type: string
+            page:
+              type: integer
+              minimum: 1
+              maximum: 100000
+            page_size:
+              type: integer
+              minimum: 1
+              maximum: 200
+            as_of_seq:
+              type: integer
+              minimum: 1
+              maximum: 2147483647
+              description: The paging anchor this page was counted under.
+    ReturnCustodyHandoverResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/ReturnCustodyEvent'
+        meta:
+          type: object
+          required: [correlation_id, replayed]
+          properties:
+            correlation_id:
+              type: string
+            replayed:
+              type: boolean
     CodBankStatus:
       type: string
       enum: [NO_EVIDENCE]
@@ -8862,6 +9583,187 @@ components:
               type: integer
               minimum: 1
               maximum: 200
+    RateZone:
+      type: string
+      enum: [INTRA_PROVINCE, INTRA_REGION, ADJACENT_REGION, INTER_REGION, SPECIAL]
+    RateBracket:
+      type: object
+      additionalProperties: false
+      required: [up_to_g, fee_vnd]
+      properties:
+        up_to_g:
+          type: integer
+          minimum: 1
+          maximum: 1000000
+          description: Inclusive upper weight bound in grams; brackets ascend strictly from 0 g.
+        fee_vnd:
+          type: integer
+          minimum: 0
+          maximum: 1000000000
+    RateExtraStep:
+      type: object
+      additionalProperties: false
+      required: [step_g, fee_vnd]
+      description: Each started step_g above the last bracket adds fee_vnd.
+      properties:
+        step_g:
+          type: integer
+          minimum: 1
+          maximum: 1000000
+        fee_vnd:
+          type: integer
+          minimum: 0
+          maximum: 1000000000
+    RateZoneRulesInput:
+      type: object
+      additionalProperties: false
+      required: [zone, brackets]
+      properties:
+        zone:
+          $ref: '#/components/schemas/RateZone'
+        brackets:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/RateBracket'
+        extra_step:
+          oneOf:
+            - $ref: '#/components/schemas/RateExtraStep'
+            - type: 'null'
+    RateZoneRules:
+      type: object
+      additionalProperties: false
+      required: [zone, brackets, extra_step]
+      properties:
+        zone:
+          $ref: '#/components/schemas/RateZone'
+        brackets:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/RateBracket'
+        extra_step:
+          oneOf:
+            - $ref: '#/components/schemas/RateExtraStep'
+            - type: 'null'
+    RateVersionInput:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [carrier_account_id, service_code, effective_from, source_reference, volumetric_divisor, weight_rounding_step_g, vat_rate_bps, prices_include_vat, vat_rounding, zones]
+      properties:
+        carrier_account_id:
+          type: string
+          format: uuid
+        service_code:
+          type: string
+          pattern: '^[A-Z0-9][A-Z0-9_]{0,63}$'
+        effective_from:
+          type: string
+          format: date
+        effective_to:
+          type: [string, 'null']
+          format: date
+        source_reference:
+          type: string
+          minLength: 1
+          maxLength: 512
+          description: Contract page or clause the rates come from. Never written to the audit log.
+        volumetric_divisor:
+          type: [integer, 'null']
+          minimum: 1000
+          maximum: 20000
+          description: cm3 per kg; null prices on actual weight only.
+        weight_rounding_step_g:
+          type: integer
+          minimum: 1
+          maximum: 10000
+        vat_rate_bps:
+          type: integer
+          minimum: 0
+          maximum: 10000
+          description: VAT in basis points (800 = 8 %).
+        prices_include_vat:
+          type: boolean
+        vat_rounding:
+          $ref: '#/components/schemas/RateVatRounding'
+        zones:
+          type: array
+          minItems: 1
+          maxItems: 5
+          items:
+            $ref: '#/components/schemas/RateZoneRulesInput'
+    RateVatRounding:
+      type: string
+      enum: [HALF_UP, UP, DOWN]
+    RateVersion:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [id, carrier_account_id, service_code, version, status, effective_from, effective_to, source_reference, volumetric_divisor, weight_rounding_step_g, vat_rate_bps, prices_include_vat, vat_rounding, zones, created_by, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        carrier_account_id:
+          type: string
+          format: uuid
+        service_code:
+          type: string
+          pattern: '^[A-Z0-9][A-Z0-9_]{0,63}$'
+        version:
+          type: integer
+          minimum: 1
+        status:
+          type: string
+          enum: [DRAFT]
+        effective_from:
+          type: string
+          format: date
+        effective_to:
+          type: [string, 'null']
+          format: date
+        source_reference:
+          type: string
+        volumetric_divisor:
+          type: [integer, 'null']
+          minimum: 1000
+          maximum: 20000
+        weight_rounding_step_g:
+          type: integer
+          minimum: 1
+          maximum: 10000
+        vat_rate_bps:
+          type: integer
+          minimum: 0
+          maximum: 10000
+        prices_include_vat:
+          type: boolean
+        vat_rounding:
+          $ref: '#/components/schemas/RateVatRounding'
+        zones:
+          type: array
+          minItems: 1
+          maxItems: 5
+          description: Zones in vocabulary order, brackets ascending; extra_step is always present.
+          items:
+            $ref: '#/components/schemas/RateZoneRules'
+        created_by:
+          type: string
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
+    RateVersionResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/RateVersion'
+        meta:
+          $ref: '#/components/schemas/Meta'
     RawSourceType:
       type: string
       enum: [CARRIER_STATEMENT, BANK_STATEMENT]
@@ -9125,7 +10027,7 @@ components:
       type: object
       additionalProperties: false
       # prettier-ignore
-      required: [id, event_type, status, attempts, has_error, correlation_id, created_at, scheduled_at]
+      required: [id, event_type, status, attempts, version, has_error, correlation_id, created_at, scheduled_at]
       properties:
         id:
           type: string
@@ -9139,6 +10041,12 @@ components:
         attempts:
           type: integer
           minimum: 0
+          description: Attempts in the current dispatch round as stored; an operator requeue starts a new round at 0, so it is not cumulative.
+        version:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+          description: Row version. Every change to the event (dispatcher, worker or operator command) increases it by one; requeue and discard take it as expected_version.
         has_error:
           type: boolean
           description: True when a delivery error was recorded; its text is withheld.
@@ -9190,6 +10098,51 @@ components:
                 FAILED:
                   type: integer
                   minimum: 0
+    OutboxEventCommandRequest:
+      type: object
+      additionalProperties: false
+      required: [expected_version]
+      properties:
+        expected_version:
+          type: integer
+          minimum: 0
+          maximum: 999999999999999
+          description: The version the operator saw on the dead letter (OutboxEventSummary.version).
+    OutboxEventCommandResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [id, status, attempts, version, scheduled_at]
+          properties:
+            id:
+              type: string
+              format: uuid
+            status:
+              type: string
+              enum: [PENDING, DISCARDED]
+            attempts:
+              type: integer
+              minimum: 0
+              description: Attempts in the current dispatch round after the command; 0 after a requeue.
+            version:
+              type: integer
+              minimum: 0
+              maximum: 9007199254740991
+              description: The event's version after the command.
+            scheduled_at:
+              type: string
+              format: date-time
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id]
+          properties:
+            correlation_id:
+              type: string
     ShipmentStatus:
       type: string
       enum:
@@ -9288,6 +10241,70 @@ components:
             evaluated_at:
               type: string
               format: date-time
+    ShipmentCancelInput:
+      type: object
+      additionalProperties: false
+      required: [confirm, reason_code]
+      properties:
+        confirm:
+          type: boolean
+          const: true
+          description: Explicit confirmation by the operator; anything but true is refused.
+        reason_code:
+          type: string
+          enum: [CUSTOMER_REQUEST, WRONG_INFORMATION, OUT_OF_STOCK, DUPLICATE, OTHER]
+    ShipmentCancelRequest:
+      type: object
+      additionalProperties: false
+      required:
+        [cancel_request_id, shipment_id, status, failure_code, reason_code, attempt, shipment_status, next_action, created_at, updated_at]
+      properties:
+        cancel_request_id:
+          type: string
+          format: uuid
+        shipment_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [PENDING, CANCELLED, REJECTED, OUTCOME_UNKNOWN, MANUAL_REQUIRED]
+        failure_code:
+          type: ['string', 'null']
+          enum:
+            [CARRIER_REJECTED, CARRIER_UNSUPPORTED, CARRIER_PARTNER_CONFIRMATION_REQUIRED, CARRIER_UNAVAILABLE, null]
+        reason_code:
+          type: string
+          enum: [CUSTOMER_REQUEST, WRONG_INFORMATION, OUT_OF_STOCK, DUPLICATE, OTHER]
+        attempt:
+          type: integer
+          minimum: 1
+          maximum: 1000
+        shipment_status:
+          type: string
+          enum: [DRAFT, PICKING, IN_TRANSIT, OUT_FOR_DELIVERY, DELIVERED, RETURNING, RETURNED, CANCELLED, LOST, DAMAGED]
+        next_action:
+          type: string
+          enum: [RETRY_SAME_KEY_LATER, NONE, RETRY_SAME_KEY, CANCEL_ON_CARRIER_PORTAL]
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    ShipmentCancelResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/ShipmentCancelRequest'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id]
+          properties:
+            correlation_id:
+              type: string
     ShipmentLabel:
       type: object
       additionalProperties: false
