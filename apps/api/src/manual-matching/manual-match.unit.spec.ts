@@ -35,6 +35,9 @@ test('AC-MAT-03-03 link and unlink bodies are strict and never echo submitted va
     }
   );
   assert.equal(unlinkInput({ reason: 'Khớp nhầm\ndòng' }).reason, 'Khớp nhầm\ndòng');
+  // D5: CR and CRLF line breaks and tab are allowed.
+  assert.equal(unlinkInput({ reason: 'Khớp nhầm\r\ndòng' }).reason, 'Khớp nhầm\r\ndòng');
+  assert.equal(unlinkInput({ reason: 'Khớp\rnhầm\tdòng' }).reason, 'Khớp\rnhầm\tdòng');
   // NFC: a decomposed "ế" is stored composed.
   assert.equal(unlinkInput({ reason: 'hết hạn' }).reason, 'hết hạn');
   const cases: Array<[unknown, string, string]> = [
@@ -42,6 +45,14 @@ test('AC-MAT-03-03 link and unlink bodies are strict and never echo submitted va
     [{ shipment_id: SHIPMENT, reason: '  ab  ' }, 'reason', 'INVALID_LENGTH'],
     [{ shipment_id: SHIPMENT, reason: 'x'.repeat(501) }, 'reason', 'INVALID_LENGTH'],
     [{ shipment_id: SHIPMENT, reason: `ok\u0000${SECRET}` }, 'reason', 'INVALID_CONTENT'],
+    // Every other \p{Cc} control is refused: C0, DEL and C1 (U+0080–U+009F, NEL U+0085 included).
+    ...['\u0007', '\u000b', '\u007f', '\u0080', '\u0085', '\u0090', '\u009b', '\u009f'].map(
+      (c): [unknown, string, string] => [
+        { shipment_id: SHIPMENT, reason: `ok${c}${SECRET}` },
+        'reason',
+        'INVALID_CONTENT',
+      ]
+    ),
     [{ shipment_id: SHIPMENT, reason: `ok \uD800${SECRET}` }, 'reason', 'INVALID_CONTENT'],
     [{ shipment_id: SECRET, reason: SECRET }, 'shipment_id', 'INVALID_FORMAT'],
     [{ shipment_id: SHIPMENT, reason: SECRET, merchant_id: SHIPMENT }, 'body', 'UNKNOWN_FIELD'],

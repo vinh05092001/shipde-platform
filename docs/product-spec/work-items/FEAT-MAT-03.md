@@ -46,7 +46,7 @@ All decisions were taken by the author (Claude) on 2026-12-03 under the Operator
 2. **D2 — Permission.** `reconciliation:run_review_audit` (no new permission). `SessionGuard` and `PermissionsGuard` run first; a session without its own shop gets 403 before the path or body is read; then the path id, then the body is validated.
 3. **D3 — Scope.** The line must belong to the session shop and its import's carrier account must pass the carrier-account read rule (`accountScope`). The shipment must belong to the shop and the same carrier account, and pass the order write rule: the system Owner is unscoped; anyone else needs the shipment's branch and warehouse in their grants, and tenant-wide search does not grant a write. A missing, foreign or out-of-scope line or match is the same 404 `RESOURCE_NOT_FOUND`; a missing, foreign, other-account or out-of-scope shipment is the same 400 `shipment_id NOT_FOUND`. Unlink applies the same line and shipment checks.
 4. **D4 — Matchable lines.** Only lines of a STAGED import that are not ERROR (VALID or WARNING) can be linked; otherwise 409 `LINE_NOT_MATCHABLE`. A BLOCKED import is never evidence.
-5. **D5 — Reason.** Required on both writes: a string, NFC-normalized and trimmed, 3–500 code points, no control characters other than tab and line breaks, no lone surrogates. Field errors name the field and a code, never the value. The reason is stored on the match row, never in the audit row or a log.
+5. **D5 — Reason.** Required on both writes: a string, NFC-normalized and trimmed, 3–500 code points, no control characters other than tab and line breaks, no lone surrogates. "Control character" is every `\p{Cc}` (C0, DEL and C1 U+0080–U+009F, the repo convention); tab, LF and CR are the only exceptions, so CRLF text is accepted and NEL (U+0085) is refused as a C1 control. Field errors name the field and a code, never the value. The reason is stored on the match row, never in the audit row or a log.
 6. **D6 — One active link per line.** A partial unique index allows one LINKED row per line. Linking the shipment the line is already linked to returns the stored link with 200 (replay); another shipment is 409 `LINE_ALREADY_LINKED` until the line is unlinked. Unlinking keeps the row as UNLINKED history; unlinking it again returns the stored unlink with 200. Relinking creates a new row.
 7. **D7 — Transaction.** Each attempt is one RepeatableRead transaction: `lockAndAuthorizeActor` (user, role, role permissions `FOR UPDATE`), then the line row `FOR UPDATE`, then the active match row `FOR UPDATE`, in that order for both writes. A concurrent change aborts with a serialization error and a concurrent insert with a unique violation; both retry with a fresh snapshot, up to three attempts, then 409 `CONFLICT` (retryable). Canonical errors are never retried.
 8. **D8 — HTTP.** A route-scoped reader registered in `applyBodyParsers` before the global JSON parser accepts only `application/json` (optional `charset=utf-8`), valid UTF-8, no duplicate top-level key and at most 16 KiB (decimal `Content-Length`), and answers anything else with the canonical 400/413. It also replaces an undecodable path id (`%FF`) with a fixed unknown value so the request gets the canonical 404 after the guards, not Express's 400. Errors go through the merged FEAT-IMP-04 catch-all filter; answers are written with `res.end` and `Cache-Control: private, no-store` (no ETag).
@@ -122,6 +122,7 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/m
 |---|---|---|
 | AC-MAT-03-04 | `apps/api/src/manual-matching/manual-match.unit.spec.ts` | RED with `tenantWide: false` removed from `shipmentWritable`: a tenant-wide reader could link a shipment of an ungranted warehouse. GREEN: pass. |
 | AC-MAT-03-02 | `apps/api/src/manual-matching/manual-match.unit.spec.ts` | RED with the shipment comparison removed from `linkDecision`: a linked line accepted another shipment as a replay. GREEN: pass. |
+| AC-MAT-03-03 | `apps/api/src/manual-matching/manual-match.unit.spec.ts` | Round 1 fix (D5). RED on the old `[\u0000-\u0008\u000b-\u001f\u007f]` rule: a CRLF reason got 400 `INVALID_CONTENT`, and C1 controls U+0080/0085/0090/009B/009F were accepted. GREEN with `(?![\t\n\r])\p{Cc}`: CR, CRLF and tab pass; C0, DEL and C1 are refused. |
 | AC-MAT-03-02…06 | `apps/api/src/manual-matching/manual-match.unit.spec.ts` | GREEN: 6 of 6 pass. |
 | AC-MAT-03-01…06 | `apps/api/src/manual-matching/manual-match.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/1320-manual-line-match.txt` for the isolated gate. |
 
@@ -144,6 +145,11 @@ git diff --check
 - [ ] Attach AC-to-test mapping, the isolated gate result for the HTTP suite and the `pnpm ai:check` summary.
 - [ ] Codex records an independent exact-head verdict. This document carries no approval.
 - [ ] Record READY-to-merge time, repair rounds, gate time and cleanup in the PR receipt.
+
+Review record:
+
+- Round 1 (claude-hunter, head `84537b9d`): CHANGES_REQUIRED. P1: the reason rule accepted C1 controls and refused CR/CRLF. Fixed: every `\p{Cc}` except tab, LF and CR is refused (D5). P2: `unlinked_at` used the app clock against the DB-default `linked_at`. Fixed: the unlink sets `unlinked_at = GREATEST(clock_timestamp(), linked_at)` in the same UPDATE, so the CHECK cannot fail on clock skew.
+- Round 2: pending.
 
 ## Residual limitations
 

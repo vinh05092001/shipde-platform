@@ -4,7 +4,11 @@ export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 /** D5: a reason is 3 to 500 code points after trimming. */
 export const REASON_MIN = 3;
 export const REASON_MAX = 500;
-const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f]/;
+/**
+ * D5: every Unicode control character (\p{Cc}: C0, DEL and C1 U+0080–U+009F, NEL included) except
+ * tab and the LF/CR line breaks, so CRLF text is accepted.
+ */
+const CONTROL = /(?![\t\n\r])\p{Cc}/u;
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 
 type Field = { field: string; code: string; message: string };
@@ -52,7 +56,7 @@ function record(body: unknown, keys: readonly string[], fields: Field[]) {
 }
 
 /**
- * D5: NFC, trimmed, 3–500 code points; control characters (tab and line breaks allowed) and lone
+ * D5: NFC, trimmed, 3–500 code points; control characters (tab, LF and CR allowed) and lone
  * surrogates are checked on the raw value. The value is never echoed in an error.
  */
 function reason(value: unknown, fields: Field[]): string {

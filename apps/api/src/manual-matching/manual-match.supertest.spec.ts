@@ -146,6 +146,7 @@ test('AC-MAT-03-02 another shipment needs an unlink first; unlink keeps who, whe
   assert.equal(res.body.data.status, 'UNLINKED');
   assert.equal(res.body.data.unlink_reason, 'Khớp nhầm');
   assert.equal(typeof res.body.data.unlinked_at, 'string');
+  assert.ok(Date.parse(res.body.data.unlinked_at) >= Date.parse(res.body.data.linked_at));
   const again = await unlink(owner, id, { reason: 'Lần hai' });
   assert.equal(again.status, 200);
   assert.equal(again.body.data.unlink_reason, 'Khớp nhầm', 'replay returns the stored unlink');

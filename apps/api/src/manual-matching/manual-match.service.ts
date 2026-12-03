@@ -93,15 +93,15 @@ export class ManualMatchService {
       if (!shipment || !(await this.writable(tx, auth, shipment))) notFound();
       // D7: unlinking an unlinked match replays the stored unlink.
       if (match.status === 'UNLINKED') return { created: false, data: toMatch(match, line) };
-      const row = await tx.carrierStatementLineMatch.update({
-        where: { id: match.id, merchant_id: actor.merchantId },
-        data: {
-          status: 'UNLINKED',
-          unlink_reason: input.reason,
-          unlinked_by: actor.userId,
-          unlinked_at: new Date(),
-        },
-      });
+      // unlinked_at comes from the DB clock like linked_at (never the app clock), floored at
+      // linked_at, so the CHECK unlinked_at >= linked_at cannot fail on clock skew.
+      await tx.$executeRaw`
+        UPDATE carrier_statement_line_matches
+        SET status = 'UNLINKED', unlink_reason = ${input.reason},
+            unlinked_by = ${actor.userId}::uuid,
+            unlinked_at = GREATEST(clock_timestamp(), linked_at)
+        WHERE id = ${match.id}::uuid AND merchant_id = ${actor.merchantId}::uuid`;
+      const row = await tx.carrierStatementLineMatch.findFirstOrThrow({ where });
       await this.audit(tx, actor, 'unlinked', row.id, line, row.shipment_id, correlationId);
       return { created: false, data: toMatch(row, line) };
     });
