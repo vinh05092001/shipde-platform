@@ -1294,11 +1294,17 @@ export type CarrierStatementImportInput = components['schemas']['CarrierStatemen
 export type CarrierStatementImport = components['schemas']['CarrierStatementImport'];
 export type CarrierStatementImportResponse =
   components['schemas']['CarrierStatementImportResponse'];
+export type ExceptionWorkItem = components['schemas']['ExceptionWorkItem'];
+export type ExceptionWorkboxResponse = components['schemas']['ExceptionWorkboxResponse'];
 export type ShipmentTracking = components['schemas']['ShipmentTracking'];
 export type ShipmentTrackingResponse = components['schemas']['ShipmentTrackingResponse'];
 export type ExceptionOutcomeCounts = components['schemas']['ExceptionOutcomeCounts'];
 export type ExceptionOutcomeMetrics = components['schemas']['ExceptionOutcomeMetrics'];
 export type ExceptionOutcomesResponse = components['schemas']['ExceptionOutcomesResponse'];
+export type CodLedgerState = components['schemas']['CodLedgerState'];
+export type CodLedgerEntry = components['schemas']['CodLedgerEntry'];
+export type CodLedgerStatementReport = components['schemas']['CodLedgerStatementReport'];
+export type CodLedgerListResponse = components['schemas']['CodLedgerListResponse'];
 
 // FEAT-ADR-02: carrier address mapping resolution.
 export type CarrierAddressLevelMapping = components['schemas']['CarrierAddressLevelMapping'];
