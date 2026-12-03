@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common';
-import { PrismaService } from '../prisma/prisma.service';
+import { PrismaModule } from '../prisma/prisma.module';
 import { RbacModule } from '../rbac/rbac.module';
 import { SessionModule } from '../session/session.module';
 import { LabelPrintController } from './label-print.controller';
@@ -8,8 +8,8 @@ import { LabelController } from './label.controller';
 import { LabelService } from './label.service';
 
 @Module({
-  imports: [RbacModule, SessionModule],
+  imports: [PrismaModule, RbacModule, SessionModule],
   controllers: [LabelController, LabelPrintController],
-  providers: [PrismaService, LabelService, LabelPrintService],
+  providers: [LabelService, LabelPrintService],
 })
 export class LabelsModule {}

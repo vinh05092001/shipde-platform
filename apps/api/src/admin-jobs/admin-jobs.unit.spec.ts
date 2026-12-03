@@ -12,6 +12,7 @@ function row(patch: Partial<OutboxRow> = {}): OutboxRow {
     event_type: 'notification.dispatch',
     status: 'FAILED',
     attempts: 3,
+    version: 7n,
     last_error: `provider said ${MARKER}`,
     correlation_id: 'A1B2C3D4-E5F6-4A7B-8C9D-0E1F2A3B4C5D',
     created_at: new Date('2026-12-01T01:02:03.004Z'),
@@ -27,6 +28,7 @@ test('AC-ADM-02-05 closed projection withholds error text, odd event types and n
     event_type: 'notification.dispatch',
     status: 'FAILED',
     attempts: 3,
+    version: 7,
     has_error: true,
     correlation_id: 'a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d',
     created_at: '2026-12-01T01:02:03.004Z',
@@ -38,6 +40,14 @@ test('AC-ADM-02-05 closed projection withholds error text, odd event types and n
   assert.equal(odd.event_type, null);
   assert.equal(odd.correlation_id, null);
   assert.equal(odd.has_error, false);
+  // D8: attempts is the stored count of the current round; the version is what a command matches.
+  assert.deepEqual(
+    [outboxView(row({ attempts: 1, version: 12n })).attempts, outboxView(row()).version],
+    [1, 7]
+  );
+  // A version outside the safe integer range is a data fault: the request fails closed.
+  assert.throws(() => outboxView(row({ version: 2n ** 53n })));
+  assert.throws(() => outboxView(row({ version: -1n })));
   assert.ok(!JSON.stringify([view, odd]).includes(MARKER));
   assert.ok(!JSON.stringify([view, odd]).includes('0912345678'));
 });
