@@ -1626,6 +1626,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/raw-imports/{id}/content': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-IMP-01 Slice A2. The exact stored bytes of a raw statement file, sent only after they re-hash to the recorded SHA-256 and size (D11). Requires reconciliation:import_settlement_bank; every download writes one RAW_IMPORT_DOWNLOADED audit row. A changed, truncated or missing object answers 500 RAW_IMPORT_INTEGRITY_FAILED (not retryable) and writes a RAW_IMPORT_INTEGRITY_FAILED audit row; an unreachable store answers 503 STORAGE_UNAVAILABLE. A foreign, missing, malformed or undecodable ID returns the same 404 RAW_IMPORT_NOT_FOUND. No ETag is sent, so no 304 is reachable; a request body is ignored. */
+    get: operations['downloadRawImport'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/carrier-isolation/circuits': {
     parameters: {
       query?: never;
@@ -8464,6 +8481,42 @@ export interface operations {
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
       404: components['responses']['Error'];
+    };
+  };
+  downloadRawImport: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Attachment with the exact uploaded bytes; Content-Type is the stored one. */
+      200: {
+        headers: {
+          /** @description RFC 6266 attachment with an ASCII fallback and the UTF-8 name (RFC 8187). */
+          'Content-Disposition'?: string;
+          'Content-Length'?: number;
+          'Cache-Control'?: 'private, no-store';
+          'X-Content-Type-Options'?: 'nosniff';
+          /** @description RFC 9530 SHA-256 of the body. */
+          'Repr-Digest'?: string;
+          'X-Raw-Import-SHA256'?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          'text/csv': string;
+          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': string;
+        };
+      };
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   listCarrierCircuits: {
