@@ -178,6 +178,7 @@ model Merchant {
   bulk_action_batches BulkActionBatch[]
   notifications     Notification[]
   export_jobs       ExportJob[]
+  raw_source_files  RawSourceFile[]
 
   @@index([tax_code])
   @@map("merchants")
@@ -716,6 +717,27 @@ model Import {
   @@index([merchant_id, file_hash])
   @@index([merchant_id, status])
   @@map("imports")
+}
+
+// FEAT-IMP-01: immutable raw statement file (SourceFile). A trigger rejects content updates and
+// deletes outside the approved purge path (shipde.raw_import_purge).
+model RawSourceFile {
+  id                  String   @id @default(uuid()) @db.Uuid
+  merchant_id         String   @db.Uuid
+  source_type         String   @db.VarChar(32)
+  file_name           String   @db.VarChar(255)
+  content_type        String   @db.VarChar(128)
+  size_bytes          Int
+  sha256              String   @db.Char(64)
+  storage_path        String   @db.VarChar(512)
+  uploaded_by_user_id String   @db.Uuid
+  created_at          DateTime @default(now()) @db.Timestamptz
+
+  merchant            Merchant @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+
+  @@unique([merchant_id, source_type, sha256])
+  @@index([merchant_id, created_at(sort: Desc), id(sort: Desc)])
+  @@map("raw_source_files")
 }
 
 // A later idempotency key bound to an import by an identical-checksum replay.
