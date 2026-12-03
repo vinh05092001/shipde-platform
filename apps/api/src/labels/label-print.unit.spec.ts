@@ -21,7 +21,8 @@ const NOW = new Date('2026-12-03T10:00:00Z');
 
 type Row = { shipment_id: string; print_number: number; paper_size: string };
 type Audit = { action: string; entity_id: string; new_value: Record<string, unknown> };
-type Opts = { permissions?: string[]; paper?: string; taken?: number };
+/** `abort`: every snapshot attempt fails with this serialization error (P2034 or 40001). */
+type Opts = { permissions?: string[]; paper?: string; taken?: number; abort?: Error };
 
 /** One shop: a WAREHOUSE user granted WH_A; S1, S2 and VOID (cancelled) there, HIDDEN at WH_B. */
 function fixture(opts: Opts = {}) {
@@ -114,8 +115,15 @@ function fixture(opts: Opts = {}) {
     },
     auditLog: { createMany: async ({ data }: { data: Audit[] }) => void audits.push(...data) },
   };
+  let attempts = 0;
   const db = {
-    extended: { $transaction: async (run: (t: unknown) => unknown) => run(tx) },
+    extended: {
+      $transaction: async (run: (t: unknown) => unknown) => {
+        attempts++;
+        if (opts.abort) throw opts.abort;
+        return run(tx);
+      },
+    },
     auditLog: { create: async ({ data }: { data: Audit }) => void denials.push(data) },
   };
   const rbac = {
@@ -127,7 +135,7 @@ function fixture(opts: Opts = {}) {
   const service = new LabelPrintService(db as never, rbac as never);
   const actor = { userId: USER, merchantId: SHOP, role: 'WAREHOUSE' as const, sessionId: 's1' };
   const print = (body: unknown, cid = CID) => service.print(actor as never, body, cid);
-  return { print, prints, audits, denials, reads };
+  return { print, prints, audits, denials, reads, attempts: () => attempts };
 }
 
 async function failure(run: Promise<unknown>) {
@@ -263,6 +271,22 @@ test('AC-LBL-02-05 a number taken by a concurrent print is retried, then refused
   const busy = await failure(always.print({ shipment_ids: [S1] }));
   assert.deepEqual([busy.status, busy.code, busy.retryable], [409, 'PRINT_IN_PROGRESS', true]);
   assert.deepEqual(always.prints, []);
+});
+
+test('AC-LBL-02-05 a snapshot that keeps aborting on serialization is refused as retryable', async () => {
+  const p2034 = new Prisma.PrismaClientKnownRequestError('conflict', {
+    code: 'P2034',
+    clientVersion: 'x',
+  });
+  const pg40001 = Object.assign(new Error('could not serialize access'), { code: '40001' });
+  for (const abort of [p2034, pg40001]) {
+    const f = fixture({ abort });
+    const busy = await failure(f.print({ shipment_ids: [S1] }));
+    assert.deepEqual([busy.status, busy.code, busy.retryable], [409, 'PRINT_IN_PROGRESS', true]);
+    // inScopeSnapshot spends its own retry budget once; the print loop does not multiply it.
+    assert.equal(f.attempts(), 3);
+    assert.deepEqual([f.prints, f.audits, f.denials], [[], [], []]);
+  }
 });
 
 /**

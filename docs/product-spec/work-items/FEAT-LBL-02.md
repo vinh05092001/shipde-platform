@@ -117,7 +117,8 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/l
 | AC-LBL-02-05 | `apps/api/src/labels/label-print.unit.spec.ts` | RED with the unique-violation retry removed: the concurrent case failed with P2002. GREEN: pass. |
 | AC-LBL-02-05 | `apps/api/src/labels/label-print.unit.spec.ts` | RED with the in-snapshot permission check removed: shipments were read and printed. GREEN: pass. |
 | AC-LBL-02-04/05 | `apps/api/src/labels/label-print.unit.spec.ts` | Round 1 fix (body judged before 401/403). RED with the reader still answering itself: it answered `[400, not passed, nothing recorded]` instead of `[0, passed, 400]`, and the controller row wrote nothing after the shop check. GREEN: pass. |
-| AC-LBL-02-01…05 | `apps/api/src/labels/label-print.unit.spec.ts` | GREEN: 8 of 8; the FEAT-LBL-01 unit suite still passes 9 of 9. |
+| AC-LBL-02-05 | `apps/api/src/labels/label-print.unit.spec.ts` | Round 2 fix (serialization aborts after the snapshot retries). RED with only P2002 mapped: a transaction stub throwing P2034 (and PostgreSQL 40001) on every attempt let the raw error out (not a canonical exception, so 500). GREEN: 409 `PRINT_IN_PROGRESS`, retryable, after exactly 3 attempts, nothing printed or audited. |
+| AC-LBL-02-01…05 | `apps/api/src/labels/label-print.unit.spec.ts` | GREEN: 9 of 9. |
 | AC-LBL-02-01…05 | `apps/api/src/labels/label-print.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/1070-shipment-label-print.txt` for the isolated gate. |
 
 ## Verification commands
@@ -139,7 +140,8 @@ git diff --check
 - [ ] Attach AC-to-test mapping, the isolated gate result for the HTTP suite and the `pnpm ai:check` summary.
 - [ ] Codex records an independent exact-head verdict. This document carries no approval.
 - Review round 1: CHANGES_REQUIRED. P1: the pre-routing body reader answered 400/413 before the session (401), permission and shop (403) checks, against D1 and AC-LBL-02-05. Fix: the reader records the refusal on the request and passes on; the controller answers the same envelope after the shop check; supertest rows added for no session / no permission with malformed, duplicate-key and oversized bodies (401/403).
-- Review round 2: pending.
+- Review round 2: CHANGES_REQUIRED. P1: only Prisma P2002 mapped to 409 `PRINT_IN_PROGRESS`; when every RepeatableRead attempt aborted with 40001/P2034, `inScopeSnapshot` rethrew the last error and the print reached 500, against D4. Fix: the print loop maps a deadlock/serialization abort that outlived `inScopeSnapshot`'s 3 attempts to the same retryable 409 (no extra retry multiplication); canonical errors still pass through unchanged. Unit row added (P2034 and 40001 on every attempt).
+- Review round 3: pending.
 - Round 1: pending.
 - [ ] Record READY-to-merge time, repair rounds, gate time and cleanup in the PR receipt.
 

@@ -6,7 +6,7 @@ import { inScopeSnapshot, orderScopes, type OrderScopes } from '../orders/order-
 import { PII_UNMASK } from '../orders/order-view';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
-import { RbacService } from '../rbac/rbac.service';
+import { isDeadlockOrSerializationError, RbacService } from '../rbac/rbac.service';
 import { assertLiveSession } from '../tracking/tracking-actor';
 import { printInput, printSettings, type PrintInput } from './label-print-input';
 import { dbNow, LABEL_PERMISSION, loadLabel } from './label.service';
@@ -95,14 +95,20 @@ export class LabelPrintService {
     );
   }
 
-  /** D4: retries when a concurrent print committed the same print number first. */
+  /**
+   * D4: retries when a concurrent print committed the same print number first. A snapshot that still
+   * aborts (40001/40P01/P2034) after inScopeSnapshot spent its own retries is the same contention, so
+   * it is refused as the retryable 409 too, never a 500.
+   */
   private async numbered(actor: ActorContext, input: PrintInput, cid: string): Promise<Outcome> {
     for (let attempt = 1; ; attempt++) {
       try {
         return await inScopeSnapshot(this.db, (tx) => this.snapshot(tx, actor, input, cid));
       } catch (err) {
-        if (!isUniqueViolation(err)) throw err;
-        if (attempt >= NUMBER_ATTEMPTS)
+        if (err instanceof CanonicalApiException) throw err;
+        const aborted = isDeadlockOrSerializationError(err);
+        if (!aborted && !isUniqueViolation(err)) throw err;
+        if (aborted || attempt >= NUMBER_ATTEMPTS)
           throw new CanonicalApiException(
             409,
             'PRINT_IN_PROGRESS',
