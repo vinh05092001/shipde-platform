@@ -40,12 +40,14 @@ import { CodLedgerModule } from './cod-ledger/cod-ledger.module';
 import { CodDashboardModule } from './cod-dashboard/cod-dashboard.module';
 import { CarrierIsolationModule } from './carrier-isolation/carrier-isolation.module';
 import { ClaimPoliciesModule } from './claim-policies/claim-policies.module';
+import { RateVersionsModule } from './rate-versions/rate-versions.module';
 import { AdminJobsModule } from './admin-jobs/admin-jobs.module';
 import { CarrierStatementsModule } from './carrier-statements/carrier-statements.module';
 import { AddressesModule } from './addresses/addresses.module';
 import { AuditLogModule } from './audit-log/audit-log.module';
 import { ShipmentCreateModule } from './shipment-create/shipment-create.module';
 import { ShipmentDraftsModule } from './shipment-drafts/shipment-drafts.module';
+import { ShipmentCancelModule } from './shipment-cancel/shipment-cancel.module';
 import { ShippingRecoveryModule } from './shipping-recovery/shipping-recovery.module';
 import { WaybillLinkModule } from './shipment-waybill-link/waybill-link.module';
 import { ExceptionsModule } from './exceptions/exceptions.module';
@@ -82,6 +84,7 @@ import { TrackingPollModule } from './tracking-poll/tracking-poll.module';
     CarrierIsolationModule,
     CarrierCapabilitiesModule,
     ClaimPoliciesModule,
+    RateVersionsModule,
     AdminJobsModule,
     CarrierStatementsModule,
     OrdersModule,
@@ -90,6 +93,7 @@ import { TrackingPollModule } from './tracking-poll/tracking-poll.module';
     AuditLogModule,
     ShipmentDraftsModule,
     SettlementPoliciesModule,
+    ShipmentCancelModule,
     ShipmentCreateModule,
     ShippingRecoveryModule,
     WaybillLinkModule,
