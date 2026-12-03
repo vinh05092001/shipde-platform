@@ -32,7 +32,9 @@ function fieldOf(body: unknown): string | undefined {
 
 test('AC-SET-01-02 rejects each invalid create body by field name without echoing values', () => {
   const cases: [Record<string, unknown>, string][] = [
-    [{ ...valid, merchant_id: 'SECRET-MARKER' }, 'merchant_id'],
+    // An unknown key is reported as `body`: a key can itself carry PII.
+    [{ ...valid, merchant_id: 'SECRET-MARKER' }, 'body'],
+    [{ ...valid, 'customer@example.com': true }, 'body'],
     [{ ...valid, carrier_account_id: 'SECRET-MARKER' }, 'carrier_account_id'],
     [{ ...valid, eligibility_days_after_delivery: -1 }, 'eligibility_days_after_delivery'],
     [{ ...valid, eligibility_days_after_delivery: 1.5 }, 'eligibility_days_after_delivery'],

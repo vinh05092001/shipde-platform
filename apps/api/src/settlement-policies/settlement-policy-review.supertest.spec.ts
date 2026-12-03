@@ -19,10 +19,9 @@ const account = randomUUID();
 const secondAccount = randomUUID();
 const foreignAccount = randomUUID();
 const previousUrl = process.env.DATABASE_URL;
-let app: NestExpressApplication;
-let db: PrismaService;
-let author: Actor, approver: Actor, scopedApprover: Actor, owner: Actor, accountant: Actor;
-let otherOwner: Actor;
+let app: NestExpressApplication, db: PrismaService;
+let author: Actor, approver: Actor, scopedApprover: Actor, owner: Actor;
+let accountant: Actor, otherOwner: Actor;
 
 const base = {
   carrier_account_id: account,
@@ -207,7 +206,7 @@ test('AC-SET-01-08 a reviewer rejects with a reason kept out of the audit; bad b
   }
   const unknown = await act(approver, p.id, 'reject', { reason: 'ok', status: 'APPROVED' });
   fail(unknown, 400, 'VALIDATION_ERROR');
-  assert.equal(unknown.body.error.fields[0].field, 'status');
+  assert.equal(unknown.body.error.fields[0].field, 'body');
   fail(await act(approver, p.id, 'reject'), 400, 'VALIDATION_ERROR');
   fail(await act(approver, p.id, 'reject', '{bad'), 400, 'VALIDATION_ERROR');
   fail(await act(approver, p.id, 'approve', { note: 'x' }), 400, 'VALIDATION_ERROR');
@@ -288,9 +287,10 @@ test('AC-SET-01-12 sessions, grants, other shops and malformed ids on every revi
     const foreign = await act(otherOwner, id, verb, body);
     const missing = await act(otherOwner, randomUUID(), verb, body);
     const malformed = await act(otherOwner, 'not-a-uuid', verb, body);
-    for (const res of [foreign, missing, malformed]) fail(res, 404, 'NOT_FOUND');
-    assert.deepEqual(missing.body.error, foreign.body.error);
-    assert.deepEqual(malformed.body.error, foreign.body.error);
+    const undecodable = await act(otherOwner, '%FF', verb, body);
+    for (const res of [foreign, missing, malformed, undecodable]) fail(res, 404, 'NOT_FOUND');
+    for (const res of [missing, malformed, undecodable])
+      assert.deepEqual(res.body.error, foreign.body.error);
   }
   // D6: a version of a carrier account outside the reviewer's grants looks missing.
   fail(await act(scopedApprover, p.id, 'approve'), 404, 'NOT_FOUND');

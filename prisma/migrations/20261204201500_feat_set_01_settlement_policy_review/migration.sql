@@ -27,7 +27,8 @@ ALTER TABLE "settlement_policy_versions" ADD CONSTRAINT "settlement_policy_versi
 );
 
 -- Review metadata matches the status (FEAT-SET-01 D10): who submitted, who reviewed, and a
--- non-blank note only on a rejection.
+-- non-blank note only on a rejection. Every required value is IS NOT NULL: a NULL comparison or
+-- regex result would make its branch NULL, and a NULL CHECK passes.
 ALTER TABLE "settlement_policy_versions" ADD CONSTRAINT "settlement_policy_versions_review_check" CHECK (
   ("status" = 'DRAFT'
     AND "submitted_by" IS NULL AND "submitted_at" IS NULL
@@ -43,5 +44,5 @@ ALTER TABLE "settlement_policy_versions" ADD CONSTRAINT "settlement_policy_versi
     AND "submitted_by" IS NOT NULL AND "submitted_at" IS NOT NULL
     AND "reviewed_by" IS NOT NULL AND "reviewed_at" IS NOT NULL
     AND "reviewed_by" <> "created_by" AND "reviewed_by" <> "submitted_by"
-    AND "review_note" ~ '[^[:space:]]')
+    AND "review_note" IS NOT NULL AND "review_note" ~ '[^[:space:]]')
 );

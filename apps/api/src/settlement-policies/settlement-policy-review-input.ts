@@ -4,7 +4,8 @@ import { isUuid } from './settlement-policy-input';
 /** D12: the stored review note is at most 500 code points after NFC. */
 export const REASON_MAX_CODE_POINTS = 500;
 
-// Field names only: submitted values never enter an error body.
+// Field names only: submitted values never enter an error body. An unknown key is reported as
+// `body`, since a property name can itself carry PII (an e-mail address as a key).
 function invalid(field: string, code = 'INVALID_VALUE'): never {
   throw new CanonicalApiException(
     400,
@@ -20,7 +21,7 @@ function closedObject(body: unknown, allowed: readonly string[]): Record<string,
   if (!body || typeof body !== 'object' || Array.isArray(body)) invalid('body');
   const record = body as Record<string, unknown>;
   for (const key of Object.keys(record)) {
-    if (!allowed.includes(key)) invalid(key === '' ? 'body' : key, 'UNKNOWN_FIELD');
+    if (!allowed.includes(key)) invalid('body', 'UNKNOWN_FIELD');
   }
   return record;
 }

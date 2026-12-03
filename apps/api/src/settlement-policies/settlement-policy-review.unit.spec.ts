@@ -2,10 +2,14 @@ import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { CanonicalApiException } from '../auth/auth.service';
+import { applyBodyParsers } from '../body-parsers';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { emptyReviewInput, rejectInput } from './settlement-policy-review-input';
 import { SettlementPolicyReviewService } from './settlement-policy-review.service';
+import { rewriteSettlementPolicyPath } from './settlement-policy-path-guard';
 
 const merchantId = randomUUID();
 const author = randomUUID();
@@ -210,9 +214,14 @@ test('AC-SET-01-08 review bodies are closed and the reason is validated without 
     }
     assert.fail('expected a validation error');
   };
+  // Unknown property names can carry PII (an e-mail as a key): only the fixed label is returned.
   assert.equal(
     field(() => emptyReviewInput({ status: 'APPROVED' })),
-    'status'
+    'body'
+  );
+  assert.equal(
+    field(() => rejectInput({ reason: 'Missing attachment', 'customer@example.com': true })),
+    'body'
   );
   assert.equal(
     field(() => emptyReviewInput(null)),
@@ -224,7 +233,7 @@ test('AC-SET-01-08 review bodies are closed and the reason is validated without 
   );
   assert.equal(
     field(() => rejectInput({ reason: 'ok', merchant_id: merchantId })),
-    'merchant_id'
+    'body'
   );
   assert.equal(
     field(() => rejectInput(Object.create({ reason: 'inherited' }))),
@@ -239,4 +248,46 @@ test('AC-SET-01-08 review bodies are closed and the reason is validated without 
   const nfd = '  Lý do  ';
   assert.equal(rejectInput({ reason: nfd }).reason, nfd.normalize('NFC'));
   assert.equal([...rejectInput({ reason: 'é'.repeat(500) }).reason].length, 500);
+});
+
+test('AC-SET-01-12 an undecodable policy id reaches the guards as a fixed unknown id', () => {
+  const id = randomUUID();
+  for (const [url, out] of [
+    ['/api/v1/policies/settlement/%FF', '/api/v1/policies/settlement/invalid'],
+    ['/api/v1/policies/settlement/%FF/approve', '/api/v1/policies/settlement/invalid/approve'],
+    [
+      '/API/V1/Policies/Settlement/%E0%A4%A/Reject/?x=1',
+      '/API/V1/Policies/Settlement/invalid/Reject/?x=1',
+    ],
+    [
+      'http://h/api/v1/policies/settlement/%FF/submit',
+      'http://h/api/v1/policies/settlement/invalid/submit',
+    ],
+    [`/api/v1/policies/settlement/${id}/approve`, `/api/v1/policies/settlement/${id}/approve`],
+    ['/api/v1/policies/settlement?page=%FF', '/api/v1/policies/settlement?page=%FF'],
+  ])
+    assert.equal(rewriteSettlementPolicyPath(url), out);
+  // Wired in production order: the rewrite runs before the settlement reader and the routes.
+  const chain: ((req: any, res: unknown, next: () => void) => void)[] = [];
+  const app = { use: (...a: any[]) => chain.push(a.at(-1)), useBodyParser: () => undefined };
+  applyBodyParsers(app as any, 1024);
+  const names = chain.map((fn) => fn.name);
+  const guard = names.indexOf('settlementPolicyPathGuard');
+  assert.ok(guard >= 0 && guard < names.indexOf('settlementPolicyBodyParser'));
+  const req = { url: '/api/v1/policies/settlement/%FF/approve' };
+  chain[guard](req, {}, () => undefined);
+  assert.equal(req.url, '/api/v1/policies/settlement/invalid/approve');
+});
+
+test('AC-SET-01-08 the database CHECK requires a non-NULL note on every REJECTED row', () => {
+  const sql = readFileSync(
+    resolve(
+      __dirname,
+      '../../../../prisma/migrations/20261204201500_feat_set_01_settlement_policy_review/migration.sql'
+    ),
+    'utf8'
+  );
+  // A NULL regex result passes a CHECK, so the branch must require the note explicitly.
+  const rejected = sql.slice(sql.indexOf(`("status" = 'REJECTED'`));
+  assert.match(rejected, /"review_note" IS NOT NULL/);
 });
