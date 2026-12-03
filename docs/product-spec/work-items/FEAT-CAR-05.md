@@ -15,7 +15,7 @@
 | Risk | `HIGH` — a carrier credential is replaced or destroyed; a wrong outcome leaves a leaked token usable or locks the shop out of its carrier |
 | Allowed paths | Listed under Author boundary. Planning: this Work Item, its register row (34) and its TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family exact-head review |
-| Branch | `feat/feat-car-05-a1` |
+| Branch | `feat/feat-car-05-a1-r2` |
 | Pull Request | Pending. Proposed title `[FEAT-CAR-05] Rotate or revoke a carrier account credential`. |
 
 Authored in `.worktrees/car05-a1` on base `123bd691` (`origin/main`).
