@@ -42,6 +42,8 @@ test('a create outcome never refreshes the list with a token another tab replace
   page,
 }) => {
   allow(page, 503, 401);
+  // Round 4: a replaced answer is decided at its status line and its body read is cancelled.
+  problems.get(page)!.aborts = true;
   let reads = 0;
   await serve(page, async (_url, route) => {
     if (route.request().method() === 'POST') {
@@ -62,11 +64,15 @@ test('a create outcome never refreshes the list with a token another tab replace
 
 test('a list 401 for a token another tab replaced keeps the newer sign-in', async ({ page }) => {
   allow(page, 401);
+  // Round 4: a replaced answer is decided at its status line and its body read is cancelled.
+  problems.get(page)!.aborts = true;
   await serve(page, async () => {
     await swapToken(page);
-    return failure(401, 'SESSION_INVALID');
+    // Round 4: a replaced answer is decided at its status line, so only the header id is kept.
+    return { ...failure(401, 'SESSION_INVALID'), headers: { 'x-correlation-id': 'h-401' } };
   });
-  await expect(page.getByTestId('state-session-replaced')).toContainText('corr-401');
+  await expect(page.getByTestId('state-session-replaced')).toContainText('h-401');
+  await expect(page.getByTestId('state-session-replaced')).not.toContainText('corr-401');
   expect(await stored(page)).toBe('newer-token');
   await expect(page.getByTestId('signed-out')).toHaveCount(0);
 });
@@ -171,3 +177,28 @@ for (const [name, roleAnswer] of [
     await expect(page.getByRole('button', { name: 'Kiểm tra lại quyền' })).toHaveCount(0);
   });
 }
+
+// Round 4 repro: /me drops its connection, another tab replaces the token, then /roles answers
+// 401 headers and keeps its body open. The replaced session is decided at the status line, so
+// the permission check shows the reload hint instead of staying in `checking`.
+test('a /roles 401 whose body stalls after another tab replaced the token shows replaced', async ({
+  page,
+}) => {
+  await page.evaluate(() => {
+    const real = window.fetch.bind(window);
+    window.fetch = (input, init) => {
+      const url = String(input);
+      if (url.endsWith('/api/v1/me')) return Promise.reject(new TypeError('Failed to fetch'));
+      if (!url.endsWith('/api/v1/roles')) return real(input, init);
+      localStorage.setItem('shipde_token', 'newer-token');
+      const body = new ReadableStream<Uint8Array>({ start() {} });
+      const headers = { 'content-type': 'application/json', 'x-correlation-id': 'h-401' };
+      return Promise.resolve(new Response(body, { status: 401, headers }));
+    };
+  });
+  await serve(page, () => list([policy(1)]));
+  await expect(page.getByTestId('draft-session-replaced')).toContainText('lần đăng nhập khác');
+  expect(await stored(page)).toBe('newer-token');
+  await expect(page.getByTestId('signed-out')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Tạo bản nháp' })).toHaveCount(0);
+});

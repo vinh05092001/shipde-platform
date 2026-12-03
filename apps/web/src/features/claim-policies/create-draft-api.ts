@@ -6,7 +6,7 @@ import {
 } from '@/components/shell/navigation';
 import { decodeCreated, isDraftField, type DraftCommand, type DraftField } from './draft-command';
 import { clientRequestId as clientId } from './claim-policies-api';
-import { sessionRequest, type SessionAnswer } from './session-request';
+import { isStoredToken, sessionRequest, type SessionAnswer } from './session-request';
 export const AUTHOR_PERMISSION = 'reconciliation:author_rate_policy';
 
 /**
@@ -143,9 +143,11 @@ function accessOf(me: SessionAnswer, roles: SessionAnswer): AccessAnswer {
  *
  * Each request is judged on its own as it answers, so one that fails or stalls never hides the
  * other's outcome. The first decisive outcome wins, by precedence: a 401 for the stored token
- * (signs out at once, D22) > `replaced` > a 403 (at its status line) > anything else. While a
- * 401 status line waits for its body (the correlation id), lower outcomes wait for it. Only when
- * both requests have settled with nothing decisive is the answer `unknown` or the resolved role.
+ * (signs out at once, D22) > `replaced` > a 403 (at its status line) > anything else. Only a 401
+ * status line for the still-stored token waits for its body (the correlation id), and a 403 waits
+ * for it. `replaced` never waits: once the token is no longer stored, a pending 401 can only end
+ * as `replaced` too (sessionRequest's table), so it is decided at once. Only when both requests
+ * have settled with nothing decisive is the answer `unknown` or the resolved role.
  */
 export function loadAuthorAccess(token: string, signal: AbortSignal): Promise<AccessAnswer> {
   if (signal.aborted) return Promise.reject(new DOMException('Aborted', 'AbortError'));
@@ -171,9 +173,8 @@ export function loadAuthorAccess(token: string, signal: AbortSignal): Promise<Ac
       resolve(answer);
     };
     const decide = () => {
-      if (pending401 > 0) return;
-      if (replaced) finish({ access: 'replaced' });
-      else if (forbidden) finish({ access: 'denied' });
+      if (replaced || !isStoredToken(token)) finish({ access: 'replaced' });
+      else if (pending401 === 0 && forbidden) finish({ access: 'denied' });
     };
     const request = (path: string) => {
       let saw401 = false;

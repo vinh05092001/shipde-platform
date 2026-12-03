@@ -6,6 +6,7 @@ import {
   ORIGIN,
   SECRET,
   allow,
+  problems,
   failure,
   list,
   policy,
@@ -197,6 +198,8 @@ test('403 locks creating for the session with no retry', async ({ page }) => {
 
 test('401 logs out only while this tab still holds the stored token', async ({ page }) => {
   allow(page, 401);
+  // Round 4: a replaced answer is decided at its status line and its body read is cancelled.
+  problems.get(page)!.aborts = true;
   const api = await mount(page, [
     async () => {
       await page.evaluate(() => localStorage.setItem('shipde_token', 'newer-token'));
