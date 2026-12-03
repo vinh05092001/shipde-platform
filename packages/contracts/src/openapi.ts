@@ -2135,6 +2135,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/tracking/status-mappings/resolve': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Map one raw carrier tracking status to the canonical shipment status (FEAT-TRK-03)
+     * @description Requires shipment:track_exceptions in the session's shop. Reads platform reference data only; nothing is persisted and no carrier is called. The carrier's mapping version in force at `at` (default: now) is the one with the latest effective_from at or before it. Only an exact key of that version maps; anything else is UNMAPPED with a null canonical_status and the raw status returned unchanged (BR-TRK-03), never guessed or taken from another version or carrier.
+     */
+    get: operations['resolveTrackingStatusMapping'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/policies/settlement': {
     parameters: {
       query?: never;
@@ -2587,6 +2607,24 @@ export interface paths {
     put?: never;
     /** @description FEAT-RATE-03 A1. Rejects a PENDING_REVIEW rate version with a reason (PENDING_REVIEW -> REJECTED). Requires reconciliation:approve_rate_policy held by a reviewer who is neither created_by nor submitted_by, else 403 SELF_REVIEW_FORBIDDEN. The reason is stored as review_note and never written to the audit log. A version outside the session shop or the caller's carrier account grants, or a malformed id, is 404; a version in another status is 409 INVALID_STATE_TRANSITION. */
     post: operations['rejectRateVersion'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/policies/settlement-thresholds': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-SET-02. Minimum remittance threshold versions of the session shop's carrier accounts inside the caller's carrier-account grants, newest version first within each carrier account. Requires reconciliation:view_contract_rates. A request body is 400. */
+    get: operations['listSettlementThresholds'];
+    put?: never;
+    /** @description FEAT-SET-02. Records the next DRAFT minimum remittance threshold version for a carrier account of the session shop. The threshold applies to the account's batch total plus its opening carry-forward, never to one waybill. The account must be inside the caller's carrier-account grants; a foreign, unknown or out-of-grant account is 400. Requires reconciliation:author_rate_policy. Malformed JSON, a repeated key or a number literal with a fraction or exponent is 400, a body over 8 KiB is 413 and another media type, charset or content encoding is 415, each in the canonical envelope. */
+    post: operations['createSettlementThreshold'];
     delete?: never;
     options?: never;
     head?: never;
@@ -3849,6 +3887,47 @@ export interface components {
         /** @description Rows per page, or null when the request did not ask for paging. */
         limit: number | null;
       };
+    };
+    /**
+     * @description Operational canonical status a carrier observation may map to (FEAT-CAR-01); never DRAFT or a command state.
+     * @enum {string}
+     */
+    TrackingCanonicalStatus:
+      | 'READY_TO_PICK'
+      | 'PICKING'
+      | 'PICKED'
+      | 'IN_TRANSIT'
+      | 'OUT_FOR_DELIVERY'
+      | 'DELIVERED'
+      | 'DELIVERY_FAILED'
+      | 'RETURNING'
+      | 'RETURNED'
+      | 'CANCELLED'
+      | 'LOST'
+      | 'DAMAGED';
+    TrackingStatusResolution: {
+      carrier_code: components['schemas']['CarrierCode'];
+      /** @description The raw status exactly as submitted; kept for every disposition. */
+      raw_status: string;
+      /** @enum {string} */
+      disposition: 'MAPPED' | 'UNMAPPED';
+      /** @description Null when UNMAPPED; never a guessed or default status. */
+      canonical_status: components['schemas']['TrackingCanonicalStatus'] | null;
+      /** @enum {string|null} */
+      reason: 'NO_EFFECTIVE_VERSION' | 'RAW_STATUS_NOT_MAPPED' | null;
+      /** @description Null when no version is in force. */
+      mapping_version: string | null;
+      /** Format: date-time */
+      effective_from: string | null;
+      /**
+       * Format: date-time
+       * @description Instant the version was selected for.
+       */
+      resolved_at: string;
+    };
+    TrackingStatusResolutionResponse: {
+      data: components['schemas']['TrackingStatusResolution'];
+      meta: components['schemas']['Meta'];
     };
     CarrierAddressLevelMapping: {
       canonical_code: string;
@@ -5440,6 +5519,48 @@ export interface components {
     RateVersionResponse: {
       data: components['schemas']['RateVersion'];
       meta: components['schemas']['Meta'];
+    };
+    SettlementThresholdInput: {
+      /**
+       * Format: uuid
+       * @description A carrier account of the session shop inside the caller's grants.
+       */
+      carrier_account_id: string;
+      /** @description Whole VND. Below it the carrier remits nothing and the account's due amount carries forward. Written as a plain integer literal (no fraction or exponent). */
+      minimum_remittance_vnd: number;
+      /** @description Contract or carrier document and clause the threshold comes from. Leading and trailing whitespace is removed; at most 512 Unicode code points and no control characters (U+0000-U+001F, U+007F-U+009F) anywhere, with at least one other non-whitespace character. */
+      source_reference: string;
+      /** Format: date */
+      effective_from: string;
+    };
+    SettlementThreshold: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      carrier_account_id: string;
+      version: number;
+      /** @enum {string} */
+      status: 'DRAFT';
+      minimum_remittance_vnd: number;
+      source_reference: string;
+      /** Format: date */
+      effective_from: string;
+      /** Format: uuid */
+      created_by: string;
+      /** Format: date-time */
+      created_at: string;
+    };
+    SettlementThresholdResponse: {
+      data: components['schemas']['SettlementThreshold'];
+      meta: components['schemas']['Meta'];
+    };
+    SettlementThresholdListResponse: {
+      data: components['schemas']['SettlementThreshold'][];
+      meta: {
+        correlation_id: string;
+        page: number;
+        page_size: number;
+      };
     };
     /** @enum {string} */
     RawSourceType: 'CARRIER_STATEMENT' | 'BANK_STATEMENT';
@@ -10677,6 +10798,63 @@ export interface operations {
       503: components['responses']['Error'];
     };
   };
+  resolveTrackingStatusMapping: {
+    parameters: {
+      query: {
+        /** @description Canonical code or boundary alias VTP or JT_EXPRESS. */
+        carrier_code: 'GHN' | 'GHTK' | 'VIETTEL_POST' | 'JT' | 'VTP' | 'JT_EXPRESS';
+        /** @description Raw carrier status exactly as received, 1–100 code points, not blank, without control characters. Matched case-sensitively and never trimmed or normalized. */
+        raw_status: string;
+        /** @description RFC 3339 instant with seconds, at most millisecond precision and an explicit zone (Z or ±hh:mm); impossible calendar values such as 2026-02-30 are rejected. Defaults to the request time. */
+        at?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description MAPPED or UNMAPPED; a valid request that finds no mapping is not an error. Never cached: no ETag is sent and a conditional request never yields 304. */
+      200: {
+        headers: {
+          'Cache-Control'?: 'private, no-store';
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['TrackingStatusResolutionResponse'];
+        };
+      };
+      /** @description VALIDATION_ERROR; fields carry REQUIRED, INVALID_TYPE, INVALID_FORMAT or UNKNOWN_FIELD (one query entry, no names), or body/NOT_ALLOWED before authentication when a request body is sent. Submitted values are never echoed. */
+      400: {
+        headers: {
+          'Cache-Control'?: 'private, no-store';
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      401: components['responses']['SessionInvalid'];
+      /** @description FORBIDDEN without a shop session or without shipment:track_exceptions */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      /** @description Retryable SERVICE_UNAVAILABLE while the permission catalog is initializing or on any unexpected failure, without detail */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+    };
+  };
   listSettlementPolicies: {
     parameters: {
       query?: {
@@ -11803,6 +11981,67 @@ export interface operations {
       404: components['responses']['Error'];
       409: components['responses']['Error'];
       413: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  listSettlementThresholds: {
+    parameters: {
+      query?: {
+        carrier_account_id?: string;
+        page?: number;
+        page_size?: components['parameters']['PageSize'];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Threshold versions in the session shop */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SettlementThresholdListResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  createSettlementThreshold: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SettlementThresholdInput'];
+      };
+    };
+    responses: {
+      /** @description Draft version created */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SettlementThresholdResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      415: components['responses']['Error'];
       500: components['responses']['Error'];
       503: components['responses']['Error'];
     };

@@ -33,6 +33,7 @@
 | FEAT-SHP     | UC-SHIP-03 | BR-IDEM-01 | SCR-SHIP-01  | API-SHIPMENT-CREATE  | ENT-SHIPMENT           | ST-SHIPMENT  | AC-SHP-01  | EPIC-SHIP   |
 | FEAT-LBL     | UC-SHIP-04 | BR-LBL-01  | SCR-LABEL-01 | API-LABEL            | ENT-LABEL              | ST-SHIPMENT  | AC-LBL-01  | EPIC-SHIP   |
 | FEAT-TRK     | UC-TRK-01  | BR-TRK-01  | SCR-TRACK-01 | JOB-TRACK, EVT-TRACK | ENT-TRACK-EVENT        | ST-SHIPMENT  | AC-TRK-01  | EPIC-TRACK  |
+| FEAT-TRK-03  | UC-TRK-01  | BR-TRK-03  | —            | GET /tracking/status-mappings/resolve | ENT-TRACK-EVENT | ST-SHIPMENT | AC-TRK-03-01…08 (Slice A1) | EPIC-TRACK |
 | FEAT-EXC     | UC-EXC-01  | BR-EXC-01  | SCR-EXC-01   | API-REDELIVER        | ENT-EXCEPTION          | ST-EXCEPTION | AC-EXC-01  | EPIC-TRACK  |
 | FEAT-RET     | UC-RET-01  | BR-RET-01  | SCR-RET-01   | API-RETURN-RECEIPT   | ENT-RETURN-RECEIPT     | ST-RETURN    | AC-RET-01  | EPIC-RETURN |
 | FEAT-RATE    | UC-RATE-01 | BR-RATE-01 | SCR-RATE-01  | API-RATE             | ENT-RATE-VERSION       | ST-APPROVAL  | AC-RATE-01 | EPIC-AUDIT  |
@@ -66,6 +67,7 @@
 | FEAT-CAR-07  | —          | D1–D10 (FEAT-CAR-07.md) | SCR-CAR-01 (Slice B) | GET /carrier-health; GET /carrier-accounts health; outage and retention job (EVT-COM-09-04) | ENT-CARRIER-CALL-EVENT; ENT-CARRIER-OUTAGE-INCIDENT | — | AC-CAR-07-01…05 (Slice A1); AC-CAR-07-06…08 (Slice A2) | EPIC-CAR |
 | FEAT-CAR-08  | —          | BR-AVL-02 | — | GET /carrier-isolation/circuits | — | — | AC-CAR-08-01…07 (Slice A1) | EPIC-CAR |
 | FEAT-CAR-09  | —          | BR-AVL-02 | SCR-CAR-01 (Slice B, accounts tab checklist); SCR-SHIP-01 later | GET /carrier-accounts/{id}/fallback | — | ST-CARRIER-ACCOUNT | AC-CAR-09-01…06 (Slice A1), AC-CAR-09-07 (Slice B, unit + HTTP/PostgreSQL), AC-CAR-09-08 (Slice B, stubbed transport) | EPIC-CAR |
+| FEAT-SET-02  | —          | BR-MIS-01, D1–D9 (FEAT-SET-02.md) | SCR-RATE-01 (Slice B) | GET /policies/settlement-thresholds, POST /policies/settlement-thresholds | ENT-SETTLEMENT-THRESHOLD-VERSION | — | AC-SET-02-01…07 (Slice A1) | EPIC-RULE |
 | FEAT-CLP-01  | —          | BR-CLM-01 | SCR-RATE-01 `/reconciliation/rates/claims` (B1 read, B2 create) | GET /policies/claims, POST /policies/claims, GET /policies/claims/{id}, POST /policies/claims/{id}/submit, POST /policies/claims/{id}/approve, POST /policies/claims/{id}/reject | ENT-CLAIM-POLICY-VERSION | — | AC-CLP-01-01…06 (Slice A1), AC-CLP-01-07…09 (Slice B1), AC-CLP-01-10…15 (Slice A2) | EPIC-RULE |
 | FEAT-RATE-02 | UC-RATE-01 | BR-RATE-01, BR-RATE-02, D1–D9 (FEAT-RATE-02.md) | SCR-RATE-01 structured rules (Slice B1) | POST /rates/versions, GET /rates/versions/{id} | ENT-RATE-VERSION (RateContractVersion, RateRule) | ST-APPROVAL (DRAFT only in A1) | AC-RATE-02-01…06 (Slice A1) | EPIC-RULE |
 | FEAT-RATE-03 | UC-RATE-01 | BR-RATE-01, D1–D8 (FEAT-RATE-03.md) | SCR-RATE-01 review actions (Slice B1) | POST /rates/versions/{id}/submit, POST /rates/versions/{id}/approve, POST /rates/versions/{id}/reject | ENT-RATE-VERSION (RateContractVersion review columns) | ST-APPROVAL (DRAFT, PENDING_REVIEW, APPROVED, REJECTED) | AC-RATE-03-01…05 (Slice A1) | EPIC-RULE |
