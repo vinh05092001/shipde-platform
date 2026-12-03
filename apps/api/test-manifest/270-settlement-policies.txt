@@ -1,0 +1,2 @@
+# FEAT-SET-01 Settlement policies
+tsx --tsconfig tsconfig.json --test src/settlement-policies/settlement-policies.unit.spec.ts src/settlement-policies/settlement-policies.supertest.spec.ts
