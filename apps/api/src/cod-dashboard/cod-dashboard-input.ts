@@ -46,7 +46,9 @@ function dayNumber(value: unknown): number | null {
   const m = typeof value === 'string' ? DATE.exec(value) : null;
   if (!m) return null;
   const [year, month, day] = [Number(m[1]), Number(m[2]), Number(m[3])];
-  const back = new Date(Date.UTC(year, month - 1, day));
+  // setUTCFullYear, not Date.UTC: Date.UTC maps years 0-99 to 1900-1999.
+  const back = new Date(0);
+  back.setUTCFullYear(year, month - 1, day);
   if (
     back.getUTCFullYear() !== year ||
     back.getUTCMonth() !== month - 1 ||

@@ -153,6 +153,15 @@ test('AC-DASH-04-03 the window is Vietnam dates, bounded, strict and never echoe
   rejects({ merchant_id: '0901234567' }, 'query', 'UNKNOWN_FIELD');
 });
 
+test('AC-DASH-04-03 every valid YYYY-MM-DD round-trips, including years 0000-0099', () => {
+  const w = dashboardQuery({ from: '0099-06-01', to: '0099-06-02' }, NOW);
+  assert.deepEqual([w.from, w.to], ['0099-06-01', '0099-06-02']);
+  assert.equal(w.end.getTime() - w.start.getTime(), 2 * 24 * 60 * 60 * 1000);
+  assert.equal(dashboardQuery({ from: '0000-01-01', to: '0000-01-01' }, NOW).to, '0000-01-01');
+  assert.equal(dashboardQuery({ from: '0096-02-29', to: '0096-03-01' }, NOW).from, '0096-02-29');
+  rejects({ from: '0099-02-29', to: '0099-03-01' }, 'from', 'INVALID_DATE');
+});
+
 test('AC-DASH-04-04 shipments are read in id chunks inside the same snapshot', async () => {
   const calls: unknown[] = [];
   const first = Array.from({ length: CHUNK }, (_, i) => ship(`s${String(i).padStart(5, '0')}`, 1n));
