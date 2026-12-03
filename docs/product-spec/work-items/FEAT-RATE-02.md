@@ -13,7 +13,7 @@
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. A wrong bracket, rounding or VAT basis later makes an audit call a correct carrier charge wrong (or miss a real overcharge); a leaked rate version exposes another shop's negotiated contract. |
-| Allowed paths | `apps/api/src/rate-versions/**`, one import line each in `apps/api/src/app.module.ts` and `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/720-rate-versions.txt`, `prisma/schema.prisma` (two models, one CarrierAccount relation line), `prisma/migrations/20261203120000_feat_rate_02_rate_versions/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/rate-versions/**`, one import line each in `apps/api/src/app.module.ts` and `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/720-rate-versions.txt`, `prisma/schema.prisma` (two models, one CarrierAccount relation line), `prisma/migrations/20261203121000_feat_rate_02_rate_versions/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | `Codex — fresh independent task` |
 | Branch | `feat/feat-rate-02-a1` |
 | Pull Request | pending, proposed title `[FEAT-RATE-02] Plan + Slice A1: record a draft structured rate version per carrier account and service` |
@@ -163,7 +163,7 @@ git diff --check
 - `apps/api/src/rate-versions/rate-version-input.ts:118` — strict body validation; `:179` structured contract field path for repeated keys.
 - `apps/api/src/rate-versions/rate-version-body-parser.ts:24` — integer-literal check; `:61` repeated-key scan on structured segments.
 - `apps/api/src/rate-versions/rate-versions.filter.ts:56` — canonical error envelope.
-- `prisma/migrations/20261203120000_feat_rate_02_rate_versions/migration.sql:1` — tables, FKs and CHECK constraints.
+- `prisma/migrations/20261203121000_feat_rate_02_rate_versions/migration.sql:1` — tables, FKs and CHECK constraints.
 
 ## Verify & RED
 
