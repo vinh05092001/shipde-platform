@@ -10,6 +10,7 @@ const { candidateKey } = require('../candidates');
 const { progressFromWorkerRoot } = require('../supervisor');
 const { captureFailBefore } = require('../isolation-launcher');
 const { launchFailureText } = require('./decisions-log');
+const { toBunCommand } = require('../verification-split');
 const { SHA_40 } = require('./shared');
 
 function resolveLauncher(o, isolatedLauncher) {
@@ -353,6 +354,9 @@ function runVerificationCommand(item, options) {
       deferredToCi = split.deferred;
     }
   }
+  // TASK-AI-270: workers are Bun-only; a pnpm command from an older work item runs
+  // as its Bun equivalent rather than failing on a missing pnpm binary.
+  command = toBunCommand(command);
   const env = { ...process.env, ...(o.env || {}) };
   const res = (o.spawnSync || spawnSync)(command, {
     cwd,
@@ -576,6 +580,7 @@ function measureFailBefore(workerRoot, baseSha, headSha, command, options) {
     return null;
   }
 
+  command = toBunCommand(command);
   const o = options || {};
   const check = o.spawnSync || spawnSync;
   const timeout = o.timeoutMs || 120000;

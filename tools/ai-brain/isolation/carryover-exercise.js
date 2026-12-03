@@ -5,6 +5,7 @@ const path = require('path');
 const os = require('os');
 const cp = require('child_process');
 const { parseCsvRecords } = require('../reconcile');
+const { toBunCommand } = require('../verification-split');
 const {
   WORKER_USERNAME,
   WORKER_ROOT,
@@ -375,10 +376,12 @@ function captureFailBefore(workerRoot, options) {
   const execPath = o.nodePath || process.execPath;
   const onBun = /^bun(?:\.exe)?$/i.test(path.basename(String(execPath)));
   const runnerArgs = onBun ? ['test', './' + runnerPosix] : ['--test', runnerPosix];
-  const command =
+  // TASK-AI-270: a pnpm verification command runs as its Bun equivalent.
+  const command = toBunCommand(
     (o.verification && o.verification.command) ||
-    o.exerciseCommand ||
-    (onBun ? 'bun test ./' : 'node --test ') + runnerPosix;
+      o.exerciseCommand ||
+      (onBun ? 'bun test ./' : 'node --test ') + runnerPosix
+  );
 
   const childEnv = Object.assign({}, process.env, o.env || {});
   delete childEnv.NODE_TEST_CONTEXT;

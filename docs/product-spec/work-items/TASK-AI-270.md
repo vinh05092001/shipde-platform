@@ -13,7 +13,7 @@
 | Reuse Decision | APPROVED_DEP: Bun `1.4.5` (MIT, https://github.com/oven-sh/bun pin:bun-v1.4.5 SPDX:MIT) as package manager, script runner, test runner and runtime; `oven-sh/setup-bun@v2` in CI; `@playwright/test` `1.65.1` (Apache-2.0, first release that supports the Bun runtime). `bun.lock` was produced by Bun's pnpm-lock migration, so resolved versions match the pnpm lockfile. `tsx` is removed. |
 | Assigned author | Claude |
 | Reviewer | Codex, independent, exact head |
-| Branch | `chore/toolchain-bun` |
+| Branch | `feat/task-ai-270-toolchain-bun` |
 | Allowed paths | root `package.json`, `bun.lock`, `bunfig.toml` (root and per workspace), deleted `pnpm-lock.yaml`/`pnpm-workspace.yaml`/`.npmrc`, workspace `package.json` scripts, `apps/api/test-manifest/*.txt`, `.github/workflows/*`, `lefthook.yml`, `scripts/**`, `tools/**`, `tests/holdout/carrier-focus.test.mjs`, `apps/web` Playwright/Lighthouse configs and e2e fixtures, test files that spawned `pnpm`/`tsx`/`node`, import statements that Bun's decorator metadata needs as `import type`, README/DESIGN/sgconfig/repo-integration docs text, this Work Item and its register row |
 
 ## Outcome
@@ -117,6 +117,32 @@ build/start/dev, Playwright, Lighthouse CI, promptfoo and the TypeScript CLIs (`
   workflow also runs `test:guard`, so `tools/ai-guard/**` and the Bun test config are in the filter too. The
   hardcode guard moved out of it into the new `hardcode-guard.yml`, which still runs
   `bun scripts/ai/check-no-hardcode.mjs` on every PR and every main push.
+- Review round mq1 (head `75c2d347`, Codex and Claude): CHANGES_REQUIRED, three P1 findings, all fixed.
+  - P1 path filter: `ai-brain-tests.yml` skipped gate inputs the suites pin (a PR that removes `staged-secret-scan`
+    from `lefthook.yml` skipped the suite that asserts it). Fix: both filters also cover `.github/workflows/**`,
+    `lefthook.yml`, `.gitleaks.toml`, `docs/product-spec/scripts/**`, `docs/product-spec/docs/10-ai-collaboration/**`,
+    `tools/ecosystem-*.json`, `scripts/verify-*.ts`, `apps/web/.oxlintrc.json` and every other repository file a test
+    reads by path (grep of the ai-brain, ai-guard, factory and scripts/ai tests): `.gitignore`, `.trivyignore`,
+    `.serena/**`, `eslint.config.mjs` and `.prettierrc` (asserted absent), `apps/*/package.json`, `apps/*/Dockerfile`,
+    `packages/*/package.json`, `packages/testkit/src/**`, `packages/contracts/src/openapi.ts`, the source files the
+    tool-usage audit cites, `docs/product-spec/contracts/openapi.yaml`, the TASK-AI-133 and TASK-AI-187 Work Items,
+    `docs/ai-audit/**`, `tools/ai-dashboard/**`, `tools/openspec-check/**` and `tools/controller-eval/**`. The one
+    whole-repository assertion (the `secret-surface` scan is clean) also runs on every PR and main push in
+    `hardcode-guard.yml` (`bun tools/ai-guard/cli.js secret-surface`, under 1 s). `docs/product-spec/**` as a whole is
+    not in the filter: the goal-row docs test copies it and runs `validate_docs.py`, which
+    `product-spec-validation.yml` already runs on every change there.
+  - P1 worker verification: `deriveInfraFreeCommand` kept `pnpm lint` and the writer loop executed it, so a Bun-only
+    worker failed before lint. Fix: `toBunCommand` in `tools/ai-brain/verification-split.js` rewrites every pnpm form
+    (`pnpm x`, `run`, `exec`, `--filter`/`-F`, `-r`, `-C`, `install`/`i`, `add`/`remove`, `dlx`) to Bun, per
+    `&&`/`||`/`;`/`|` segment. The splitter, `runVerificationCommand` (isolated or not), `measureFailBefore` and the
+    carry-over `captureFailBefore` all execute the Bun form. No other executed pnpm command string is left under
+    `tools/` or `scripts/` (the rest are lockfile names and accepted-prefix patterns).
+    RED: `bun test ./tools/ai-brain/test/ci-final-verification.test.js` on the old code, 8 pass / 4 fail (splitter
+    returned `pnpm lint && bun run contract:check`, `toBunCommand` missing, the writer loop ran
+    `pnpm lint && pnpm run typecheck`, fail-before ran `pnpm test`). GREEN: 12/12.
+  - P1 branch routing: a Tier B Work Item needs `feat/<id>-<slug>`. The branch is now `feat/task-ai-270-toolchain-bun`
+    (Control table and register row); `chore/toolchain-bun` is kept unchanged.
+  - Next review round: pending.
 - Merge guide for open feature branches: delete `pnpm-lock.yaml`, take main's `bun.lock`, run `bun install`,
   write new manifest lines as `bun test ./src/<file>.spec.ts`.
 

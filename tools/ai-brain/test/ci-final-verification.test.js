@@ -6,7 +6,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const { deriveInfraFreeCommand } = require('../verification-split');
+const { deriveInfraFreeCommand, toBunCommand } = require('../verification-split');
+const { runVerificationCommand, measureFailBefore } = require('../orchestrate/writer-loop');
 const ci = require('../ci-gate');
 
 const SHA = 'a'.repeat(40);
@@ -29,14 +30,84 @@ test('infra-dependent scripts are deferred, free ones kept, supplements only if 
   assert.deepEqual(r.added, ['contract:check']);
 });
 
-test('work items written with pnpm script calls are still split the same way', () => {
+test('work items written with pnpm script calls are split the same way and run on Bun', () => {
   const r = deriveInfraFreeCommand('pnpm lint && pnpm run test && pnpm test:e2e', {
     config: cfg,
     scripts,
   });
-  assert.equal(r.command, 'pnpm lint && bun run contract:check');
+  // TASK-AI-270 review mq1: a Bun-only worker has no pnpm, so a kept pnpm segment
+  // would fail before lint runs.
+  assert.equal(r.command, 'bun run lint && bun run contract:check');
   assert.deepEqual(r.deferred, ['test', 'test:e2e']);
   assert.deepEqual(r.added, ['contract:check']);
+});
+
+test('TASK-AI-270: every pnpm form a work item uses becomes its Bun equivalent', () => {
+  const cases = [
+    ['pnpm lint', 'bun run lint'],
+    ['pnpm run typecheck', 'bun run typecheck'],
+    ['pnpm test', 'bun run test'],
+    ['pnpm test:e2e --workers=1', 'bun run test:e2e --workers=1'],
+    ['pnpm --filter @shipde/api typecheck', 'bun run --filter @shipde/api typecheck'],
+    ['pnpm -F @shipde/web run lint', 'bun run --filter @shipde/web lint'],
+    ['pnpm --filter=@shipde/api test', 'bun run --filter=@shipde/api test'],
+    ['pnpm -r build', "bun run --filter '*' build"],
+    ['pnpm -C apps/web lint', 'bun run --cwd apps/web lint'],
+    ['pnpm install --frozen-lockfile', 'bun install --frozen-lockfile'],
+    ['pnpm i', 'bun install'],
+    ['pnpm add -D x', 'bun add -D x'],
+    ['pnpm exec oxlint src', 'bun run oxlint src'],
+    ['pnpm dlx tsx x.ts', 'bunx tsx x.ts'],
+    ['pnpm vitest run a.test.ts', 'bun run vitest run a.test.ts'],
+    ['bun run lint', 'bun run lint'],
+    ['bun test ./x.test.js', 'bun test ./x.test.js'],
+    ['python3 scripts/validate_docs.py', 'python3 scripts/validate_docs.py'],
+  ];
+  for (const [from, to] of cases) assert.equal(toBunCommand(from), to, from);
+  assert.equal(
+    toBunCommand('pnpm lint && pnpm typecheck || pnpm test; pnpm run format:check'),
+    'bun run lint && bun run typecheck || bun run test; bun run format:check'
+  );
+});
+
+function spawnRecorder(calls) {
+  return (command, opts) => {
+    calls.push(typeof command === 'string' ? command : String(command));
+    return { status: 1, stdout: '', stderr: 'stop' };
+  };
+}
+
+test('TASK-AI-270: the writer loop executes Bun, never pnpm, for a pnpm work item', () => {
+  for (const extra of [{ workerRoot: os.tmpdir() }, { cwd: os.tmpdir() }]) {
+    const calls = [];
+    runVerificationCommand(
+      { id: 'X-1', verification: { command: 'pnpm lint && pnpm run typecheck' } },
+      { ...extra, spawnSync: spawnRecorder(calls) }
+    );
+    assert.equal(calls.length, 1);
+    assert.doesNotMatch(calls[0], /\bpnpm\b/);
+    assert.match(calls[0], /^bun run lint && bun run typecheck/);
+  }
+});
+
+test('TASK-AI-270: the fail-before measurement runs the Bun form of the command', () => {
+  const calls = [];
+  const check = (command, args) => {
+    calls.push([command, args]);
+    if (command === 'git' && args.includes('archive')) {
+      fs.writeFileSync(args[args.indexOf('--output') + 1], '');
+      return { status: 0, stdout: '' };
+    }
+    if (command === 'git' && args.includes('diff')) return { status: 0, stdout: 'a.test.js\0' };
+    if (command === 'git' && args.includes('show')) return { status: 0, stdout: Buffer.from('x') };
+    return { status: 0, stdout: '' };
+  };
+  measureFailBefore(os.tmpdir(), 'a'.repeat(40), 'b'.repeat(40), 'pnpm test', { spawnSync: check });
+  const ran = calls.filter(
+    ([c, a]) => c !== 'git' && c !== 'tar' && Array.isArray(a) && a.length === 0
+  );
+  assert.equal(ran.length, 1, JSON.stringify(calls.map((c) => c[0])));
+  assert.equal(ran[0][0], 'bun run test');
 });
 
 test("bare `bun test` is Bun's own test runner, not the test script, and is kept", () => {

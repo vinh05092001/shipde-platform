@@ -31,3 +31,7 @@ jobs:
       # TASK-AI-142: compare against the PR base branch.
       - name: Check no hardcode guard
         run: bun scripts/ai/check-no-hardcode.mjs
+      # The AI Brain suite is path-filtered (ai-brain-tests.yml), but its whole-repository
+      # secret-surface assertion must keep guarding every PR, so it runs here too.
+      - name: Secret surface scan
+        run: bun tools/ai-guard/cli.js secret-surface
