@@ -1,7 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { execFileSync } from 'child_process';
-import * as prettier from 'prettier';
+import { execFileSync, spawnSync } from 'child_process';
 
 export interface FormatCheckResult {
   filePath: string;
@@ -22,6 +21,7 @@ const SUPPORTED_EXTENSIONS = new Set([
   '.yaml',
   '.css',
   '.html',
+  '.grit',
 ]);
 
 const EXCLUDED_PATTERNS = [
@@ -44,7 +44,7 @@ const EXCLUDED_PATTERNS = [
   /\.toml$/,
 ];
 
-export function isPrettierSupported(filePath: string): boolean {
+export function isFormatterSupported(filePath: string): boolean {
   const normalized = filePath.replace(/\\/g, '/');
 
   for (const pattern of EXCLUDED_PATTERNS) {
@@ -206,6 +206,94 @@ export function getChangedFiles(baseRef?: string, rootDir: string = process.cwd(
   return Array.from(changedFiles);
 }
 
+// Biome is the repository formatter (TASK-AI-269). Its configuration and the
+// ignore list that `.prettierignore` used to hold live in biome.json.
+// The CLI emits one JSON report line; it is parsed rather than trusted by exit code alone.
+const BIOME_BIN = (() => {
+  try {
+    return require.resolve('@biomejs/biome/bin/biome');
+  } catch {
+    return '';
+  }
+})();
+
+interface BiomeVerdict {
+  checked: Set<string>;
+  failures: Map<string, string | undefined>;
+}
+
+function normalizeRel(rootDir: string, filePath: string): string {
+  const full = path.isAbsolute(filePath) ? filePath : path.join(rootDir, filePath);
+  return path.relative(rootDir, full).replace(/\\/g, '/');
+}
+
+function spawnBiome(args: string[], rootDir: string) {
+  const result = spawnSync(process.execPath, [BIOME_BIN, 'format', ...args], {
+    cwd: rootDir,
+    encoding: 'utf-8',
+    maxBuffer: 256 * 1024 * 1024,
+    windowsHide: true,
+  });
+  if (result.error) throw result.error;
+  return result;
+}
+
+// Runs `biome format` (check mode, never --write) over the files and returns
+// which of them Biome processed and which it rejected. A file Biome cannot read
+// or parse counts as unformatted, as a Prettier parse failure did. Anything
+// unexpected throws, so the caller fails closed with exit code 2.
+//
+// Two batch runs: the JSON reporter gives the per-file verdicts, and the
+// verbose default reporter lists the files Biome processed, which tells an
+// ignored path (not processed) from a checked one.
+function runBiome(files: string[], rootDir: string): BiomeVerdict {
+  if (!BIOME_BIN) throw new Error('@biomejs/biome is not installed; run pnpm install');
+  const rel = files.map((f) => normalizeRel(rootDir, f));
+  const common = ['--no-errors-on-unmatched', '--max-diagnostics=none', '--colors=off', ...rel];
+
+  const json = spawnBiome(['--reporter=json', ...common], rootDir);
+  const out = json.stdout || '';
+  const jsonStart = out.indexOf('{"summary"');
+  if (jsonStart < 0) {
+    throw new Error(`biome format produced no report (exit ${json.status}): ${json.stderr}`);
+  }
+  const report = JSON.parse(out.slice(jsonStart).split(/\r?\n/)[0]);
+  const failures = new Map<string, string | undefined>();
+  for (const d of report.diagnostics || []) {
+    if (d.severity !== 'error' && d.severity !== 'fatal') continue;
+    const where = d.location?.path ? String(d.location.path) : '';
+    if (!where) throw new Error(`biome format error without a file: ${d.category} ${d.message}`);
+    const key = normalizeRel(rootDir, where);
+    const reason = d.category === 'format' ? undefined : `${d.category}: ${d.message}`;
+    if (!failures.has(key) || reason) failures.set(key, reason);
+  }
+  if (json.status !== 0 && failures.size === 0) {
+    throw new Error(`biome format exited ${json.status} without a file diagnostic`);
+  }
+
+  const verbose = spawnBiome(['--verbose', ...common], rootDir);
+  const text = `${verbose.stdout || ''}\n${verbose.stderr || ''}`;
+  const checked = new Set<string>();
+  const marker = text.indexOf('Files processed:');
+  if (marker >= 0) {
+    for (const line of text.slice(marker).split(/\r?\n/).slice(1)) {
+      const m = line.match(/^\s*- (.+?)\s*$/);
+      if (m) checked.add(normalizeRel(rootDir, m[1]));
+      else if (/VERBOSE|Files fixed|Checked \d+ file/.test(line)) break;
+    }
+  }
+  const processed = (report.summary?.changed ?? 0) + (report.summary?.unchanged ?? 0);
+  if (checked.size !== processed) {
+    throw new Error(
+      `biome format processed ${processed} files but listed ${checked.size}; refusing to guess`
+    );
+  }
+  for (const key of failures.keys()) {
+    if (!checked.has(key)) throw new Error(`biome format failed on unlisted file ${key}`);
+  }
+  return { checked, failures };
+}
+
 export async function checkFileFormatting(
   filePath: string,
   rootDir: string = process.cwd()
@@ -214,26 +302,15 @@ export async function checkFileFormatting(
   if (!fs.existsSync(fullPath)) {
     return { filePath, isFormatted: true };
   }
-
   try {
-    const content = fs.readFileSync(fullPath, 'utf-8');
-    const options = (await prettier.resolveConfig(fullPath)) || {};
-    const isFormatted = await prettier.check(content, {
-      ...options,
-      filepath: fullPath,
-      endOfLine: 'auto',
-    });
-
-    return {
-      filePath,
-      isFormatted,
-    };
+    const { failures } = runBiome([fullPath], rootDir);
+    const key = normalizeRel(rootDir, fullPath);
+    if (failures.has(key)) {
+      return { filePath, isFormatted: false, error: failures.get(key) };
+    }
+    return { filePath, isFormatted: true };
   } catch (err: any) {
-    return {
-      filePath,
-      isFormatted: false,
-      error: err.message,
-    };
+    return { filePath, isFormatted: false, error: err.message };
   }
 }
 
@@ -247,39 +324,35 @@ export async function verifyFormatting(
   checkedFiles: string[];
 }> {
   const candidates = (targetFiles || getChangedFiles(baseRef, rootDir)).filter(
-    (f) => isPrettierSupported(f) && fs.existsSync(path.isAbsolute(f) ? f : path.join(rootDir, f))
+    (f) => isFormatterSupported(f) && fs.existsSync(path.isAbsolute(f) ? f : path.join(rootDir, f))
   );
+  if (candidates.length === 0) {
+    return { totalFiles: 0, unformattedFiles: [], checkedFiles: [] };
+  }
 
-  // .prettierignore is honoured, and it has to be.
+  // The biome.json ignore list is honoured, and it has to be.
   //
   // It excludes docs/ and scripts/ai/ on the stated grounds that those are
-  // governed by the Python and JSON-schema validators instead. `prettier
+  // governed by the Python and JSON-schema validators instead. `biome format
   // --write` obeys that exclusion and will not reformat them. A check that
-  // ignored the file would therefore demand a shape the project's own
-  // formatter refuses to produce — an unsatisfiable gate, which is what it had
-  // become: a Pull Request touching a Work Item document failed here with no
-  // command available to fix it.
-  const ignorePath = path.join(rootDir, '.prettierignore');
-  const filesToCheck: string[] = [];
-  for (const f of candidates) {
-    const fullPath = path.isAbsolute(f) ? f : path.join(rootDir, f);
-    try {
-      const info = await prettier.getFileInfo(fullPath, { ignorePath });
-      if (info.ignored) continue;
-    } catch {
-      // If the ignore file cannot be read, check the file rather than skip it.
-    }
-    filesToCheck.push(f);
+  // ignored the list would therefore demand a shape the project's own
+  // formatter refuses to produce — an unsatisfiable gate.
+  // Batches keep each command line well under the Windows 32K limit.
+  const checked = new Set<string>();
+  const failures = new Map<string, string | undefined>();
+  for (let i = 0; i < candidates.length; i += 200) {
+    const batch = runBiome(candidates.slice(i, i + 200), rootDir);
+    for (const f of batch.checked) checked.add(f);
+    for (const [f, reason] of batch.failures) failures.set(f, reason);
   }
-
-  const unformattedFiles: FormatCheckResult[] = [];
-
-  for (const file of filesToCheck) {
-    const result = await checkFileFormatting(file, rootDir);
-    if (!result.isFormatted) {
-      unformattedFiles.push(result);
-    }
-  }
+  const filesToCheck = candidates.filter((f) => checked.has(normalizeRel(rootDir, f)));
+  const unformattedFiles: FormatCheckResult[] = filesToCheck
+    .filter((f) => failures.has(normalizeRel(rootDir, f)))
+    .map((f) => ({
+      filePath: f,
+      isFormatted: false,
+      error: failures.get(normalizeRel(rootDir, f)),
+    }));
 
   return {
     totalFiles: filesToCheck.length,
@@ -295,7 +368,7 @@ if (require.main === module) {
     const isNegativeTest = args.includes('--test-negative');
 
     console.log('================================================================');
-    console.log('✨ SHIP DỄ — BỘ KIỂM TOÁN ĐỊNH DẠNG TĂNG TRƯỞNG (INCREMENTAL PRETTIER CHECK)');
+    console.log('✨ SHIP DỄ — BỘ KIỂM TOÁN ĐỊNH DẠNG TĂNG TRƯỞNG (INCREMENTAL BIOME CHECK)');
     console.log('================================================================\n');
 
     if (isNegativeTest) {
@@ -371,7 +444,7 @@ if (require.main === module) {
       const { totalFiles, unformattedFiles, checkedFiles } = await verifyFormatting();
 
       console.log(
-        `Đã phát hiện và quét ${totalFiles} tệp tin được Prettier hỗ trợ trong phạm vi thay đổi:`
+        `Đã phát hiện và quét ${totalFiles} tệp tin được Biome hỗ trợ trong phạm vi thay đổi:`
       );
       for (const f of checkedFiles) {
         console.log(` - ${f}`);
@@ -380,17 +453,19 @@ if (require.main === module) {
 
       if (unformattedFiles.length > 0) {
         console.error(
-          `❌ PHÁT HIỆN ${unformattedFiles.length} TỆP TIN CHƯA ĐẠT CHUẨN ĐỊNH DẠNG PRETTIER:`
+          `❌ PHÁT HIỆN ${unformattedFiles.length} TỆP TIN CHƯA ĐẠT CHUẨN ĐỊNH DẠNG BIOME:`
         );
         for (const u of unformattedFiles) {
           console.error(` - ${u.filePath}${u.error ? ` (Lỗi: ${u.error})` : ''}`);
         }
-        console.error('\nChạy "npx prettier --write <file>" để sửa định dạng các tệp trên.');
+        console.error(
+          '\nChạy "pnpm exec biome format --write <file>" để sửa định dạng các tệp trên.'
+        );
         process.exit(1);
       }
 
       console.log(
-        `✅ Hoàn tất: Tất cả ${totalFiles} tệp tin thay đổi tuân thủ 100% chuẩn định dạng Prettier (tôn trọng .prettierignore).\n`
+        `✅ Hoàn tất: Tất cả ${totalFiles} tệp tin thay đổi tuân thủ 100% chuẩn định dạng Biome (tôn trọng danh sách bỏ qua trong biome.json).\n`
       );
       process.exit(0);
     } catch (err: any) {
