@@ -119,5 +119,13 @@ export function isUuid(value: string): boolean {
   return UUID.test(value);
 }
 
+/**
+ * The correlation id an audit row may keep: a UUID (the form the server generates), else `null`,
+ * so a client-chosen X-Correlation-Id such as a phone number never reaches `new_value` or `reason`.
+ */
+export function auditCorrelationId(correlationId: string): string | null {
+  return isUuid(correlationId) ? correlationId : null;
+}
+
 export type PolicyInput = ReturnType<typeof policyInput>;
 export type ListInput = ReturnType<typeof listInput>;
