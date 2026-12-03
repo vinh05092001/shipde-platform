@@ -50,6 +50,7 @@ function sending(): EditorState {
     reloadOnly: false,
     unsure: true,
     locked: false,
+    stranded: false,
     notice: null,
     revision: 1,
   };

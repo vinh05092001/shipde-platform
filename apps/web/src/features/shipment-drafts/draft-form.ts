@@ -21,6 +21,12 @@ export const PAYER_LABEL: Record<DraftContent['fee_payer'], string> = {
   OTHER: 'Bên khác trả',
 };
 export const NOTE_MAX = 500;
+/**
+ * The note's length as the API counts it: Unicode code points after NFC (shipment-draft-input.ts),
+ * never UTF-16 units, so an emoji counts once. The textarea has no maxLength: the browser would cut
+ * by UTF-16 units, silently; a note over the limit is a field error instead.
+ */
+export const noteLength = (text: string) => Array.from(text.normalize('NFC')).length;
 const DIMENSIONS = ['length_cm', 'width_cm', 'height_cm'] as const;
 
 export function valuesOf(content: DraftContent): DraftValues {
@@ -77,7 +83,7 @@ export function parseValues(values: DraftValues): {
   else next.fee_payer = payer;
   const note = values.note;
   if (note.trim() === '') next.note = null;
-  else if ([...note].length > NOTE_MAX) problems.note = `Ghi chú tối đa ${NOTE_MAX} ký tự`;
+  else if (noteLength(note) > NOTE_MAX) problems.note = `Ghi chú tối đa ${NOTE_MAX} ký tự`;
   else next.note = note;
   if (Object.keys(problems).length > 0) return { problems, content: null };
   return { problems, content: next as DraftContent };

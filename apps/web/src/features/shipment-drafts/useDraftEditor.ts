@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   DraftError,
   fetchDraft,
@@ -9,7 +9,14 @@ import {
   type ShipmentDraft,
 } from './draft-api';
 import { buildPatch, type DraftValues, type Problems } from './draft-form';
-import { dropOtherSessions, readSaved, storedOf, writeSaved } from './frozen-store';
+import {
+  dropOtherSessions,
+  persist,
+  readSaved,
+  storedOf,
+  writeSaved,
+  type StoredSave,
+} from './frozen-store';
 import { afterRead, afterSave, type ReadMode } from './save-outcome';
 
 export interface EditorState {
@@ -36,6 +43,11 @@ export interface EditorState {
   /** A 403 on any call locks editing for this session (the editor is remounted per token). */
   locked: boolean;
   /**
+   * The settled frozen PATCH could not be removed from this tab's storage (D12e), so a reload here
+   * would offer it again: everything locks, no retry, and the operator is sent to a new tab.
+   */
+  stranded: boolean;
+  /**
    * `unprepared`: the save could not be kept for a page reload in this tab (storage full or
    * blocked), so no request left and the form stays as it was (D12e, fail closed).
    */
@@ -60,6 +72,7 @@ const initial: EditorState = {
   reloadOnly: false,
   unsure: false,
   locked: false,
+  stranded: false,
   notice: null,
   revision: 0,
 };
@@ -98,10 +111,15 @@ export function useDraftEditor(token: string, id: string, onExpired: () => void)
 
   // D12(e): the frozen PATCH and "outcome unknown" outlive a page reload in this tab and session,
   // and end only where they end in memory (a save, a settled answer, or a successful read).
+  // A settling write runs before the settled state is painted; if it fails toward nothing usable
+  // the editor strands itself (see `persist`).
   useEffect(() => dropOtherSessions(token), [token]);
+  const frozenKept = useRef(state.frozen !== null);
   const stored = JSON.stringify(storedOf(state));
-  useEffect(() => {
-    writeSaved(token, id, JSON.parse(stored));
+  useLayoutEffect(() => {
+    const out = persist(token, id, JSON.parse(stored) as StoredSave | null, frozenKept.current);
+    frozenKept.current = out.frozenKept;
+    if (out.stranded) setState((s) => ({ ...s, stranded: true }));
   }, [token, id, stored]);
 
   const onStatus = useCallback((status: number) => {
@@ -134,7 +152,7 @@ export function useDraftEditor(token: string, id: string, onExpired: () => void)
   );
 
   const load = (mode: ReadMode) => {
-    if (busy.current) return;
+    if (busy.current || state.stranded) return;
     const controller = new AbortController();
     setState((s) => ({ ...s, loading: true, loadError: null }));
     applyRead(fetchDraft(token, id, controller.signal, onStatus), controller, mode);
@@ -155,6 +173,7 @@ export function useDraftEditor(token: string, id: string, onExpired: () => void)
       setState((s) => ({ ...s, notice: { kind: 'unprepared' } }));
       return;
     }
+    frozenKept.current = true;
     const controller = new AbortController();
     busy.current = controller;
     setState((s) => ({ ...s, saving: true, saveError: null, frozen: patch, notice: null }));
@@ -174,8 +193,8 @@ export function useDraftEditor(token: string, id: string, onExpired: () => void)
 
   /** Submit and Enter both land here; the ref rejects a second press before React re-renders. */
   const save = () => {
-    const { draft, values, locked, frozen, reloadOnly } = state;
-    if (busy.current || locked || reloadOnly || !draft || !values) return;
+    const { draft, values, locked, frozen, reloadOnly, stranded } = state;
+    if (busy.current || locked || reloadOnly || stranded || !draft || !values) return;
     // The frozen PATCH is resent unchanged whatever the last read showed; the API decides.
     if (frozen) return void send(frozen, true);
     if (draft.status !== 'DRAFT') return;
@@ -189,7 +208,7 @@ export function useDraftEditor(token: string, id: string, onExpired: () => void)
   };
 
   const edit = (field: keyof DraftValues, value: string) => {
-    if (state.saving || state.frozen || state.reloadOnly || state.locked) return;
+    if (state.saving || state.frozen || state.reloadOnly || state.locked || state.stranded) return;
     setState((s) => {
       if (!s.values) return s;
       const problems = { ...s.problems, [field]: undefined };

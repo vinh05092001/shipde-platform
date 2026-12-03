@@ -3,7 +3,7 @@
 import React from 'react';
 import { FEE_PAYERS } from './draft-api';
 import { Lookup, OK, RISK, SaveOutcome, UNSURE, WARN } from './DraftOutcome';
-import { LABEL, NOTE_MAX, PAYER_LABEL, type FieldName } from './draft-form';
+import { LABEL, NOTE_MAX, noteLength, PAYER_LABEL, type FieldName } from './draft-form';
 import { DraftVersions } from './DraftVersions';
 import { useDraftEditor } from './useDraftEditor';
 
@@ -36,6 +36,19 @@ export function DraftSection({
     onExpired
   );
   const { draft, values, problems } = state;
+
+  // D12(e): the settled frozen PATCH is still in this tab's storage, so a reload here would offer
+  // it again. Nothing is offered, no retry; a new tab starts with empty session storage.
+  if (state.stranded)
+    return (
+      <div role="alert" className={RISK} data-testid="draft-stranded">
+        <p>
+          Trình duyệt không cho xoá lần lưu cũ khỏi bộ nhớ phiên của thẻ này, nên thẻ này không thể
+          tiếp tục sửa bản nháp an toàn. Đừng tải lại trang trong thẻ này: hãy đóng thẻ và mở lại
+          trang bản nháp trong một thẻ mới để xem phiên bản mới nhất.
+        </p>
+      </div>
+    );
 
   if (!draft || !values) {
     if (state.loadError)
@@ -183,15 +196,25 @@ export function DraftSection({
           <label htmlFor="draft-note" className="block text-sm font-medium">
             {LABEL.note}
           </label>
+          {/* No maxLength: the browser counts UTF-16 units and would cut the note silently. */}
           <textarea
             id="draft-note"
             className="modern-input"
             rows={3}
-            maxLength={NOTE_MAX}
             value={values.note}
             readOnly={frozen}
+            aria-invalid={Boolean(problems.note)}
+            aria-describedby={`draft-note-count${problems.note ? ' draft-note-error' : ''}`}
             onChange={(e) => edit('note', e.target.value)}
           />
+          <p id="draft-note-count" className="text-xs tabular-nums text-[var(--text-muted)]">
+            {noteLength(values.note)}/{NOTE_MAX} ký tự
+          </p>
+          {problems.note && (
+            <p id="draft-note-error" className="text-sm text-[var(--status-risk-text)]">
+              {problems.note}
+            </p>
+          )}
         </div>
         {state.notice?.kind === 'saved' && (
           <p role="status" className={OK} data-testid="draft-saved">

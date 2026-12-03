@@ -103,6 +103,31 @@ export function writeSaved(
 }
 
 /**
+ * Keeps the stored save in step with the editor (D12e) and fails toward the safer state:
+ * - `frozen` (restored, or already written by the preflight in `send`): written again; a refusal
+ *   changes nothing, because the same entry is already there.
+ * - `unsure` or nothing, which SETTLE a frozen PATCH: written; if storage refuses (quota), the key is
+ *   removed instead (removal needs no quota), so a reload finds no PATCH to resend. That reload may
+ *   lose only "outcome unknown", never offer a settled PATCH again.
+ * - If the removal is refused too and a frozen entry may still be stored (`frozenKept`), the tab is
+ *   `stranded`: the editor locks with no retry, because a reload here would re-offer that PATCH.
+ *   A refused removal of only `unsure` is safe: a reload still says the outcome is unknown.
+ */
+export function persist(
+  token: string,
+  id: string,
+  next: StoredSave | null,
+  frozenKept: boolean,
+  store = storage()
+): { frozenKept: boolean; stranded: boolean } {
+  if (next?.kind === 'frozen')
+    return { frozenKept: writeSaved(token, id, next, store) || frozenKept, stranded: false };
+  if (writeSaved(token, id, next, store) || (next && writeSaved(token, id, null, store)))
+    return { frozenKept: false, stranded: false };
+  return { frozenKept, stranded: frozenKept };
+}
+
+/**
  * Removes every stored save that belongs to another session (another sign-in), or with `token`
  * null (signed out) every stored save in this tab.
  */

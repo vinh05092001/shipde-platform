@@ -125,3 +125,23 @@ test('every invalid field is reported at once and nothing is sent', () => {
   ]);
   assert.ok(buildPatch({ ...values, cod_vnd: '9007199254740992' }, draft).problems.cod_vnd);
 });
+
+// Review round 5: the note limit is 500 Unicode code points after NFC, exactly as the API counts
+// (shipment-draft-input.ts), never 500 UTF-16 units; over the limit is a field error, not a cut.
+test('the note is counted in NFC code points, as the API counts it', () => {
+  const values = valuesOf(draft);
+  const emoji = '😀'.repeat(300); // 600 UTF-16 units, 300 code points: valid
+  assert.deepEqual(buildPatch({ ...values, note: emoji }, draft).patch, {
+    version: 3,
+    note: emoji,
+  });
+  const decomposed = 'é'.repeat(300); // 600 code points, 300 after NFC: valid
+  assert.deepEqual(buildPatch({ ...values, note: decomposed }, draft).patch, {
+    version: 3,
+    note: decomposed,
+  });
+  const over = buildPatch({ ...values, note: '😀'.repeat(501) }, draft);
+  assert.equal(over.patch, null);
+  assert.match(over.problems.note ?? '', /500/);
+  assert.equal(buildPatch({ ...values, note: 'x'.repeat(501) }, draft).patch, null);
+});

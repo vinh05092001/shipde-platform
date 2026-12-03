@@ -4,10 +4,13 @@ import type { DraftPatch } from '@/features/shipment-drafts/draft-api';
 import { valuesOf } from '@/features/shipment-drafts/draft-form';
 import {
   dropOtherSessions,
+  persist,
   readSaved,
   sessionKey,
+  type StoredSave,
   writeSaved,
 } from '@/features/shipment-drafts/frozen-store';
+import { restored } from '@/features/shipment-drafts/useDraftEditor';
 
 // FEAT-SHP-01 Slice B (D12e, review round 3): a frozen PATCH survives a page reload in the same tab
 // and session, never under another session, and a malformed entry is dropped.
@@ -131,4 +134,51 @@ test('a write that storage refuses reports failure, so the PATCH is not sent', (
   assert.equal(writeSaved('tok-1', ID, frozen, full), false);
   assert.equal(writeSaved('tok-1', ID, frozen, null), false);
   assert.equal(writeSaved('tok-1', ID, frozen, memory()), true);
+});
+
+// Review round 5 (D12e): every write that settles a frozen PATCH fails toward the safer state. For
+// each transition and each way storage can refuse, a reload of this tab never finds a PATCH that
+// memory already settled; when the key cannot be cleared at all the editor is stranded (locked).
+test('write failure x transition: a reload never re-offers a settled PATCH', () => {
+  const unsure: StoredSave = { kind: 'unsure' };
+  const transitions: { name: string; from: StoredSave | null; to: StoredSave | null }[] = [
+    { name: 'frozen -> unsure (retry answered 409)', from: frozen, to: unsure },
+    { name: 'frozen -> none (saved, 400, discard)', from: frozen, to: null },
+    { name: 'unsure -> none (successful read)', from: unsure, to: null },
+    { name: 'none -> frozen (preflight)', from: null, to: frozen },
+  ];
+  const failures = ['none', 'setItem', 'removeItem', 'both'] as const;
+  for (const t of transitions)
+    for (const fail of failures) {
+      const store = memory();
+      if (t.from) writeSaved('tok-1', ID, t.from, store);
+      if (fail === 'setItem' || fail === 'both')
+        store.setItem = () => {
+          throw new DOMException('full', 'QuotaExceededError');
+        };
+      if (fail === 'removeItem' || fail === 'both')
+        store.removeItem = () => {
+          throw new DOMException('blocked', 'SecurityError');
+        };
+      const out = persist('tok-1', ID, t.to, t.from?.kind === 'frozen', store);
+      const reload = restored('tok-1', ID, store);
+      const label = `${t.name}, ${fail} fails`;
+      if (t.to?.kind === 'frozen') {
+        // A refused preflight is handled by send(): nothing leaves.
+        assert.equal(out.stranded, false, label);
+        continue;
+      }
+      // Never a settled PATCH on reload, unless the tab is stranded (locked, no retry offered).
+      if (reload.frozen) assert.equal(out.stranded, true, label);
+      else assert.equal(out.stranded, false, label);
+      assert.equal(out.frozenKept, reload.frozen !== null, label);
+      // Stranded only when the frozen entry truly could not be made unusable.
+      const stuck =
+        t.from?.kind === 'frozen' &&
+        (t.to ? fail === 'both' : fail !== 'none' && fail !== 'setItem');
+      assert.equal(out.stranded, stuck, label);
+      // An "unsure" that a failed removal left behind is the safer state: kept, not stranded.
+      if (t.from?.kind === 'unsure' && fail !== 'none' && fail !== 'setItem')
+        assert.equal(reload.unsure, true, label);
+    }
 });
