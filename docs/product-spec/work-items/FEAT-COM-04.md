@@ -7,15 +7,15 @@
 | Work Item ID | `FEAT-COM-04` |
 | Feature ID | `FEAT-COM-04` |
 | Status | `IN_PROGRESS` |
-| Assigned author | `CODEX` |
+| Assigned author | `GEMINI` (Slice B1a, trimmed for reviewability by `CLAUDE`; A1a by `CODEX`) |
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
-| Branch | `feat/feat-com-04-a1a-branch-import` |
-| Reviewer | Claude, independent review after author handoff |
+| Branch | `feat/feat-com-04-b1` |
+| Reviewer | `CODEX`, cross-family independent review (Gemini wrote and Claude trimmed Slice B1a) |
 | Delivery order | 23 |
-| Starting head | `5d024b3d2eac1ea303e9d83bb71640a5c452af42` |
-| Local origin/main | `f159a85711f88cab151883619a49f2f28d8ee0b4` |
-| Allowed paths | `apps/api/src/imports/`, `apps/api/src/storage/storage.service.ts`, `apps/api/src/app.module.ts`, `apps/api/src/main.ts` (upload-route body parser registration only), `apps/api/package.json`, `packages/config/src/`, `packages/contracts/src/`, `packages/testkit/src/index.ts`, `prisma/schema.prisma`, `prisma/migrations/20261201120000_feat_com_04_imports/`, the superseded `prisma/migrations/20261029010000_feat_com_04_imports/` and `prisma/migrations/20261030120000_feat_com_04_header_mapping/` (removed), `docs/product-spec/contracts/openapi.yaml`, this Work Item and its delivery register row |
+| Starting head | `ab248e6e` (Slice B1a; A1a from `5d024b3d2eac1ea303e9d83bb71640a5c452af42`) |
+| Local origin/main | `2c1042bb` |
+| Allowed paths | Slice B1a: `apps/web/src/app/settings/imports/`, `apps/web/src/features/imports/`, `apps/web/e2e/imports-support.ts`, `apps/web/e2e/imports-upload.interactions.spec.ts`, `apps/web/e2e/imports-session.interactions.spec.ts`, `apps/web/playwright.interactions.config.ts`, `apps/web/src/tests/import-state.test.ts`, `apps/web/src/tests/import-upload-store.test.ts`, `apps/web/package.json` (test script only), this Work Item, its register row and one `TRACEABILITY.md` row. Slice A1a (merged): `apps/api/src/imports/`, `apps/api/src/storage/storage.service.ts`, `apps/api/src/app.module.ts`, `apps/api/src/main.ts` (upload-route body parser registration only), `apps/api/package.json`, `packages/config/src/`, `packages/contracts/src/`, `packages/testkit/src/index.ts`, `prisma/schema.prisma`, `prisma/migrations/20261201120000_feat_com_04_imports/`, the superseded `prisma/migrations/20261029010000_feat_com_04_imports/` and `prisma/migrations/20261030120000_feat_com_04_header_mapping/` (removed), `docs/product-spec/contracts/openapi.yaml`, this Work Item and its delivery register row |
 
 ## Slice A (API)
 
@@ -73,7 +73,12 @@ HUMAN DECISION (operator delegated product decisions to the coordinator on 2026-
 | COM-04-07 | User lacks permission or row scope, or accesses another tenant | Server denies access (403/404); promotion strictly verifies FEAT-RBAC-02 scope for every affected row; missing or unscoped row blocks promotion | Permission and per-row scope tests | Pending |
 | COM-04-08 | Revision is promoted or superseded | Explicit promotion applies all-or-nothing mutations to domain entities (branches/warehouses); marks revision PROMOTED and prior revisions SUPERSEDED | Promotion and state transition tests | Pending |
 | COM-04-09 | Import action audited | Audit log records IMPORT_PROMOTED with masked PII and actor context; canonical errors include correlation ID | Audit and error tests | Pending |
-| COM-04-10 | SCR-IMPORT-01 UI presentation | Web UI states show truthful results and usable recovery | UI acceptance tests | Pending |
+| COM-04-10 | SCR-IMPORT-01 UI presentation | Web UI states show truthful results and usable recovery | UI acceptance tests | In Progress (B1a; B1b pending) |
+| AC-COM-04-10a | Open SCR-IMPORT-01 with imports, with none, with 500/503, with 403, with 401. | List with status labels and totals; empty state with next actions; error with retry and correlation id; dedicated forbidden state resolved from `GET /me` + `GET /roles`; session-expired guidance. | interactions spec | Pending (Slice B1b) |
+| AC-COM-04-10b | Download the branch template; the download fails. | Authenticated download of `branches-template.csv`; failure shows error + correlation id, no success text. | interactions spec | Pending (Slice B1b) |
+| AC-COM-04-10c | Upload a branch CSV: 202, the same file again (200), 400, 409, 503/404/off-contract 2xx then retry, page remount, 403 with an unreadable body, 401, double submit / Enter while pending. | 202/200 show the validation-result summary (status label, total/valid/blocking/warning counts, truthful note, no promote action); only 400/409 settle, with safe client text; every other outcome keeps the frozen command and retry resends the identical Idempotency-Key and body, also after a remount; one request per submit; 403 locks the form on the status line; 401 shows session-expired guidance; correlation id shown, server text never. | unit + interactions spec | Implemented (Slice B1a) |
+| AC-COM-04-10d | Detail of a VALIDATING import refreshed to BLOCKED; STAGED import. | Status label, counts, hash and revisions shown; manual refresh updates; BLOCKED explains blocking rows; no promote button. | interactions spec | Pending (Slice B1b) |
+| AC-COM-04-10e | Row results filtered by ERROR, paged, with a slow stale response arriving after a faster one. | Only the latest request's rows are shown; issues show severity, field, code and message; raw data never rendered. | interactions spec + unit | Pending (Slice B1b) |
 
 ## WHERE (key files)
 
@@ -87,6 +92,7 @@ HUMAN DECISION (operator delegated product decisions to the coordinator on 2026-
 - `apps/api/src/imports/branch-row.ts` validates one branch row.
 - `apps/api/src/imports/import-audit.ts:22` writes masked audit entries with the correlation ID.
 - `prisma/migrations/20261201120000_feat_com_04_imports/migration.sql` and the `Import`, `ImportRow` and `ImportReplayKey` models in `prisma/schema.prisma`.
+- Slice B1a web: `apps/web/src/features/imports/api.ts:75` reports the status line before any body read, `:88` decodes `ImportSummary` strictly (RFC 3339 `created_at`/`updated_at` with a real calendar date, hours 00-23, minutes and seconds 00-59 (a leap second `:60` is rejected) and an in-range offset), `:124` requires `meta.correlation_id`, `:138` posts the frozen command with its own owner's token; `apps/web/src/features/imports/import-state.ts:69` mints the Idempotency-Key, `:94` lets only 400/409 settle; `apps/web/src/features/imports/upload-store.ts:66` keys the module store (command, pending request, result, lock) to the signed-in token and merchant, `:102` keeps the sticky 403 lock, `:110` submits and `:115` discards a command whose owner is no longer signed in; `apps/web/src/features/imports/ImportsScreen.tsx:43` signs out before the 401 sign-in link; `apps/web/e2e/imports-upload.interactions.spec.ts:1`, `apps/web/e2e/imports-session.interactions.spec.ts:1`.
 
 ## Verify & RED
 
@@ -127,3 +133,58 @@ pnpm exec tsx --tsconfig tsconfig.json --test src/imports/imports-upload.superte
 ```
 
 From the repository root run `pnpm contract:generate`, `pnpm contract:check`, `python docs/product-spec/scripts/validate_docs.py` and `node tools/ai-brain/validate-work-item.js --wi FEAT-COM-04 --file docs/product-spec/work-items/FEAT-COM-04.md --register docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv --strict`.
+
+## Slice B1a (web)
+
+Slice B1a delivers the upload part of `SCR-IMPORT-01` at `apps/web/src/app/settings/imports/page.tsx` for `template_type=branches` (CSV only), consuming the merged A1a endpoint `POST /api/v1/imports/upload`. The operator chooses a `.csv`, uploads it with one frozen command and Idempotency-Key, and sees the validation-result summary from the 202/200 answer.
+
+Slice split (2026-12-03): Gemini wrote Slice B1 as one 1,900-line screen; Claude trimmed it to this reviewable slice (about 770 production lines) and deleted the code for the deferred ACs. Slice B1b (pending) delivers AC-COM-04-10a (import history list, empty/error states and a permission pre-gate from `GET /me` + `GET /roles` via `resolveRolePermissions`), AC-COM-04-10b (template download), AC-COM-04-10d (detail with manual refresh, hash and revisions) and AC-COM-04-10e (row results with stale-response guard). Out of scope for both: issues CSV export, promotion and supersede history (requires A1b), warehouse template, XLSX upload and navigation menu changes.
+
+### Design Plan (5 lines)
+
+1. **Primary task:** A shop operator uploads a branch `.csv` on `SCR-IMPORT-01` and reads the validation result of that upload.
+2. **Layout:** One surface separated by `1px` hairlines (`--border-subtle`) and an 8px rhythm: title, file picker with the primary upload action, alerts, then the result summary (status badge, four tabular counts, one truthful note).
+3. **Reused tokens:** `apps/web/src/app/globals.css` variables (`--bg-app`, `--bg-card`, `--border-subtle`, `--border-focus`, `--text-primary`, `--text-secondary`, `--text-muted`, `--status-risk-*`), `.btn-primary`, `.btn-secondary`, `.modern-input`, `.badge-*`, `.tabular-nums`, `.font-mono`.
+4. **UI states:** Empty (no file chosen, upload disabled), reading, pending (input, upload and Enter locked, also after a remount), success (202) and duplicate (200) summaries, safe-text errors with correlation id and a retry that resends the same command, a notice when a command was discarded because another account signed in, dedicated 403 forbidden lock, 401 session-expired guidance.
+5. **Safety & privacy:** Status line before body, strict decoding of the 2xx answer, only code/field codes/correlation id kept from errors, no row data rendered, no promote action.
+
+### Decisions (Slice B1a)
+
+Recorded on 2026-12-02 by the author (Gemini) and revised on 2026-12-03 by Claude when trimming, under the Operator's standing authorization; local to Slice B1a.
+
+- **D-B1-1 — Manual refresh instead of background polling (moved to B1b):** B1a shows the summary of the upload answer only; the refresh button belongs with the detail view in B1b. The UPLOADED/VALIDATING note says the detail view arrives later.
+- **D-B1-2 — Row payloads never rendered:** B1a decodes only `ImportSummary` counts and labels; `preview_rows` is checked to be an array and never read, so `raw_data` and `normalized_data` never enter UI state.
+- **D-B1-3 — Promotion deferred with plain note and no fake CTA:** The STAGED note states that applying arrives in a later release; the summary renders no button. The FAILED note tells the operator to correct the file first, because identical bytes replay the same failed import.
+- **D-B1-4 — Frozen upload command:** Choosing a `.csv` reads its bytes and freezes `{ idempotencyKey, body }` with one key from `newIdempotencyKey()` (`crypto.randomUUID()`, else RFC 4122 v4 from `crypto.getRandomValues` on plain HTTP). Only a 400 or 409 settles the command; any other answer (401, 403, 404, 413, 5xx, network, off-contract 2xx) keeps it and retry resends the identical key and body. The command, the pending request, its answer (summary or error) and the 403 lock live in a module store (`upload-store.ts`, never browser storage), so an AppShell remount keeps them: a form remounted while a request is pending shows it pending and then the summary, and cannot double-submit. The command is bound to the token and merchant id captured when the file was chosen, before its bytes are read; the read sequence and the in-progress read live in the store too, so a read that is no longer current (a newer file was chosen, or the session changed, also when its form has since unmounted) is a pure no-op: its bytes are dropped and the current owner's command, Idempotency-Key, error, result and notice stay untouched. A session change during a read shows the owner-changed notice once, when the store resets for the new owner. The command is sent only with its own token; if another session has since signed in (for example in a second tab), the store drops everything for the old owner and the command is discarded without being sent. One module-level storage listener detects the owner change, resets the store and notifies every subscriber, so no part of the screen keeps the previous account's result or lock. A cancelled file chooser keeps the command; a new file mints a new key.
+- **D-B1-5 — Status line first, strict decoding, no server text:** The client reports the HTTP status before reading any body, so a 403 locks the form even when its body never arrives or is unreadable; the lock is sticky for the signed-in owner, also across remounts. 2xx answers other than 200/202, `success !== true`, a missing `meta.correlation_id`, a missing `mapping`/`preview_rows`/`revisions` array or any off-contract `ImportSummary` field (UUIDs, `template_type=branches`, status enum, non-negative integer counts, revision at least 1, RFC 3339 `created_at`/`updated_at` with a real calendar date, hours 00-23, minutes and seconds 00-59 (a leap second `:60` is rejected) and an in-range offset) are errors. Errors keep only a well-formed `code`, field `code`s and a safe correlation id; server `message` text and echoed values are never rendered.
+- **D-B1-6 — Thin Server Component page:** `apps/web/src/app/settings/imports/page.tsx` renders the client `ImportsScreen`. The stale-response guard for row queries moves to B1b with the rows table.
+- **D-B1-7 — No client permission pre-gate in B1a:** The server enforces `iam:shop_config` on upload and the client locks on its 403. The pre-gate from `GET /me` + `GET /roles` (as AppShell resolves it, never `user.permissions` from login) ships in B1b with the history list. The 401 guidance link first calls `logout()` (clearing the stored token, user and merchant) and then loads `/` in full, so the revoked session cannot be restored and signing in starts clean.
+
+### Allowed paths (Slice B1a)
+
+- `apps/web/src/app/settings/imports/`
+- `apps/web/src/features/imports/`
+- `apps/web/e2e/imports-support.ts`
+- `apps/web/e2e/imports-upload.interactions.spec.ts`
+- `apps/web/e2e/imports-session.interactions.spec.ts`
+- `apps/web/playwright.interactions.config.ts`
+- `apps/web/src/tests/import-state.test.ts`
+- `apps/web/src/tests/import-upload-store.test.ts`
+- `apps/web/package.json` (`test` script only)
+- `docs/product-spec/work-items/FEAT-COM-04.md`
+- `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`
+- `docs/product-spec/docs/00-control/TRACEABILITY.md`
+
+### Verify & RED (Slice B1a)
+
+| AC | Test location | Observed evidence |
+| --- | --- | --- |
+| AC-COM-04-10c | `apps/web/src/tests/import-state.test.ts` | `9 pass, 0 fail` via `pnpm --filter @shipde/web exec tsx src/tests/import-state.test.ts`: status labels, safe error projection, only 400/409 settle, frozen command with frozen owner and v4 fallback, strict `ImportSummary` decoding (including non-RFC 3339 `created_at`/`updated_at` with a real calendar date, hours 00-23, minutes and seconds 00-59 (a leap second `:60` is rejected) and an in-range offset), 202/200/off-contract upload answers (including `meta: {}`), the request carries the command's own token, 403 status reported before a never-arriving body, summary markup without a button, FAILED note asks for a corrected file. RED: letting 404 settle fails 1 test; at `a84c2f41` the date-time, `meta.correlation_id` and FAILED-note checks fail 3 tests. |
+| AC-COM-04-10c | `apps/web/src/tests/import-upload-store.test.ts` | `5 pass, 0 fail`: a retry after a different token or merchant signed in is discarded and never sent, no request without a session, the pending request and its answer live in the store, a late answer for a previous owner is dropped, the 403 lock stays for its owner and clears for the next. |
+| AC-COM-04-10c | `apps/web/e2e/imports-upload.interactions.spec.ts`, `apps/web/e2e/imports-session.interactions.spec.ts` | `pnpm --filter @shipde/web test:interactions --workers=1`: 34 passed, 0 failed, 0 skipped (8 import tests). RED at `a84c2f41`: the off-contract 202 retry test (`created_at: "yesterday"`, `meta: {}`), the remount-while-pending test, the cross-merchant retry test, the 403-after-remount test, the 401 session-clearing test and the remount-keeps-error test fail (6 of 7). Round 2 repair: the read-time session-switch test (merchant B signs in while A's file is read) fails when the owner is captured after `file.arrayBuffer()` and passes once it is captured before the read. |
+
+### Residual limitations (Slice B1a)
+
+- Proven against stubbed HTTP through the Playwright interaction harness (`page.route` + real esbuild-bundled `ImportsScreen`); no live API/database journey runs in this slice.
+- The interaction harness cannot hold a response body open, so the status-line 403 lock is proven at the client level by the unit test; the interaction test proves the lock with an unreadable body.
+- The page is reachable by URL only until B1b adds the navigation entry together with the permission pre-gate.
