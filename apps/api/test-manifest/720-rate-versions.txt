@@ -1,0 +1,2 @@
+# Structured rate versions (FEAT-RATE-02)
+tsx --tsconfig tsconfig.json --test src/rate-versions/rate-versions.unit.spec.ts src/rate-versions/rate-versions.supertest.spec.ts

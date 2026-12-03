@@ -56,8 +56,6 @@ allowBuilds:
   prisma: true
   # 5. Native image processing library required for Next.js image optimization
   sharp: true
-  # 6. Native resolver binary required for ESLint/TypeScript module resolution during linting
-  unrs-resolver: true
 
 # GOAL-AUTOCLAW-REPOS-7: transitive versions raised to the first release that
 # fixes the HIGH/CRITICAL advisories Trivy reports (pnpm security:trivy).

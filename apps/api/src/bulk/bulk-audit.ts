@@ -3,7 +3,7 @@ import { redactSensitiveData } from '@shipde/config';
 import { maskIdentifier } from '../invitations/invitations.service';
 import type { BulkActor } from './bulk-user.executor';
 
-function maskedContact(value: string | null) {
+export function maskedContact(value: string | null) {
   return maskIdentifier(redactSensitiveData(maskIdentifier(value)) as string);
 }
 

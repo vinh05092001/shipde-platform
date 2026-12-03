@@ -13,7 +13,7 @@
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. If one status could set or overwrite the other, a batch the carrier calls transferred would look paid while the bank has nothing, hiding missing COD money; a foreign batch write would leak or corrupt another shop's settlement. |
-| Allowed paths | `apps/api/src/settlement-batches/**`, `apps/api/src/settlement-periods/{period-body-parser,period-error.filter,settlement-periods.controller}.ts` (number-literal and path checks, deferred body problems, fail-closed 500), one import and one module line in `apps/api/src/app.module.ts`, `apps/api/test-manifest/1430-settlement-batch-status.txt`, `prisma/schema.prisma` (one model, one relation and one unique on `AuditPeriod`), `prisma/migrations/20261205090000_feat_bat_02_settlement_batches/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/settlement-batches/**`, `apps/api/src/settlement-periods/{period-body-parser,period-error.filter,settlement-periods.controller}.ts` (number-literal and path checks, deferred body problems, fail-closed 500), one import and one module line in `apps/api/src/app.module.ts`, `apps/api/test-manifest/1430-settlement-batch-status.txt`, `prisma/schema.prisma` (one model, one relation and one unique on `AuditPeriod`), `prisma/migrations/20261205090200_feat_bat_02_settlement_batches/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
 | Branch | `feat/feat-bat-02-a1` |
 | Implementation checkout | `.worktrees/bat02` from `feat/feat-bat-01-a1` `ac73010e` |
@@ -76,7 +76,7 @@ New table `settlement_batches` (additive; composite FK `(merchant_id, period_id,
 - `apps/api/src/settlement-batches/batch-input.ts:87` — `bankStatusFor`, strict bodies, `toVnd`.
 - `apps/api/src/settlement-batches/settlement-batches.service.ts:67` — period FOR SHARE, batch FOR UPDATE, per-dimension updates, masked audit.
 - `apps/api/src/settlement-periods/period-body-parser.ts` — rounded number literals, `%FF` path rewrite, deferred body problems (`periodBody`).
-- `prisma/migrations/20261205090000_feat_bat_02_settlement_batches/migration.sql:1` — table, FK and CHECK.
+- `prisma/migrations/20261205090200_feat_bat_02_settlement_batches/migration.sql:1` — table, FK and CHECK.
 
 ## Acceptance matrix
 
