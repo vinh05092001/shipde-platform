@@ -25,6 +25,7 @@ interface Fixture {
   server: Parameters<typeof request>[0];
   origin: string;
   secondToken: string;
+  token: string;
 }
 
 async function session(db: PrismaService, merchant_id: string) {
@@ -186,6 +187,7 @@ async function runFixture(databaseUrl: string, run: (fixture: Fixture) => Promis
       server: app.getHttpServer(),
       origin: new URL(defaults.FRONTEND_URL).origin,
       secondToken: outsider.token,
+      token: owner.token,
     });
   } finally {
     try {
