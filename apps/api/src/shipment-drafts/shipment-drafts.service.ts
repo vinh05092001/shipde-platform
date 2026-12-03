@@ -26,6 +26,7 @@ import {
   noChanges,
   updateDraftInput,
 } from './shipment-draft-input';
+import { auditCorrelationId } from '../audit/audit-correlation';
 
 type Tx = Prisma.TransactionClient;
 type Keyed = { merchant_id: string; create_idempotency_key: string; create_request_hash: string };
@@ -135,7 +136,7 @@ export class ShipmentDraftsService {
         select: { id: true },
       });
       await this.audit(tx, actor, 'SHIPMENT_DRAFT_CREATE', draft.id, {
-        correlation_id: cid,
+        correlation_id: auditCorrelationId(cid),
         source_order_id: order.id,
         version: 1,
         overridden_fields: Object.keys(input.overrides),
@@ -200,7 +201,7 @@ export class ShipmentDraftsService {
         },
       });
       await this.audit(tx, actor, 'SHIPMENT_DRAFT_UPDATE', draft.id, {
-        correlation_id: cid,
+        correlation_id: auditCorrelationId(cid),
         source_order_id: draft.order_id,
         version,
         changed_fields,
