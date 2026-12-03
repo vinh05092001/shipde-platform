@@ -1,13 +1,13 @@
 import { Module } from '@nestjs/common';
-import { PrismaService } from '../prisma/prisma.service';
+import { PrismaModule } from '../prisma/prisma.module';
 import { RbacModule } from '../rbac/rbac.module';
 import { SessionModule } from '../session/session.module';
 import { RecommendationWeightsController } from './recommendation-weights.controller';
 import { RecommendationWeightsService } from './recommendation-weights.service';
 
 @Module({
-  imports: [RbacModule, SessionModule],
+  imports: [PrismaModule, RbacModule, SessionModule],
   controllers: [RecommendationWeightsController],
-  providers: [PrismaService, RecommendationWeightsService],
+  providers: [RecommendationWeightsService],
 })
 export class RecommendationWeightsModule {}
