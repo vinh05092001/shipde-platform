@@ -2,14 +2,14 @@ import { Module } from '@nestjs/common';
 import { ExportsController } from './exports.controller';
 import { ExportMaintenance } from './export-maintenance';
 import { ExportsService } from './exports.service';
-import { PrismaService } from '../prisma/prisma.service';
+import { PrismaModule } from '../prisma/prisma.module';
 import { SessionModule } from '../session/session.module';
 import { RbacModule } from '../rbac/rbac.module';
 
 @Module({
-  imports: [SessionModule, RbacModule],
+  imports: [PrismaModule, SessionModule, RbacModule],
   controllers: [ExportsController],
-  providers: [ExportMaintenance, ExportsService, PrismaService],
+  providers: [ExportMaintenance, ExportsService],
   exports: [ExportsService],
 })
 export class ExportsModule {}
