@@ -3027,6 +3027,51 @@ paths:
           $ref: '#/components/responses/Error'
         '404':
           $ref: '#/components/responses/Error'
+  /raw-imports/{id}/content:
+    get:
+      tags: [Imports]
+      operationId: downloadRawImport
+      description: >-
+        FEAT-IMP-01 Slice A2. The exact stored bytes of a raw statement file, sent only after they
+        re-hash to the recorded SHA-256 and size (D11). Requires reconciliation:import_settlement_bank;
+        every download writes one RAW_IMPORT_DOWNLOADED audit row. A changed, truncated or missing
+        object answers 500 RAW_IMPORT_INTEGRITY_FAILED (not retryable) and writes a
+        RAW_IMPORT_INTEGRITY_FAILED audit row; an unreachable store (any error other than NoSuchKey or
+        an empty body) answers 503 STORAGE_UNAVAILABLE. If the required audit row cannot be written
+        the answer is a retryable 503 SERVICE_UNAVAILABLE and no byte is sent.
+        A foreign, missing, malformed or undecodable ID returns the same 404 RAW_IMPORT_NOT_FOUND.
+        No ETag is sent, so no 304 is reachable; a request body is ignored.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Attachment with the exact uploaded bytes; Content-Type is the stored one.
+          headers:
+            Content-Disposition:
+              description: RFC 6266 attachment with an ASCII fallback and the UTF-8 name (RFC 8187).
+              schema: { type: string }
+            Content-Length: { schema: { type: integer, minimum: 1 } }
+            Cache-Control: { schema: { type: string, const: 'private, no-store' } }
+            X-Content-Type-Options: { schema: { type: string, const: nosniff } }
+            Repr-Digest:
+              description: RFC 9530 SHA-256 of the body.
+              schema: { type: string, pattern: '^sha-256=:[A-Za-z0-9+/]{43}=:$' }
+            X-Raw-Import-SHA256: { schema: { type: string, pattern: '^[0-9a-f]{64}$' } }
+          content:
+            text/csv:
+              schema: { type: string, format: binary }
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema: { type: string, format: binary }
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /carrier-isolation/circuits:
     get:
       tags: [Carriers]
