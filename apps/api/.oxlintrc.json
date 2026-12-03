@@ -1,0 +1,32 @@
+{
+  "$schema": "../../node_modules/oxlint/configuration_schema.json",
+  "extends": ["../../packages/config/oxlint.base.json"],
+  "options": {
+    "typeAware": true,
+    "reportUnusedDisableDirectives": "error"
+  },
+  "overrides": [
+    {
+      "files": ["src/**/*.controller.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "@prisma/client",
+                "message": "Controllers must not use Prisma; call a service."
+              }
+            ],
+            "patterns": [
+              {
+                "group": ["**/prisma/prisma.service", "**/prisma/prisma.service.*"],
+                "message": "Controllers must not inject PrismaService; call a service."
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -20,6 +20,7 @@ import {
   warehouseScopeMatch,
   type WarehouseListQuery,
 } from './warehouse-list.policy';
+import { auditCorrelationReason } from '../audit/audit-correlation';
 
 export const SENSITIVE_WAREHOUSE_AUDIT_FIELDS = new Set([
   'contact_phone',
@@ -412,7 +413,7 @@ export class WarehousesService {
             entity_id: record.id,
             old_value: Prisma.JsonNull,
             new_value: auditPayload as unknown as Prisma.InputJsonValue,
-            reason: correlationId ? `correlation_id:${correlationId}` : null,
+            reason: auditCorrelationReason(correlationId),
             ip_address: this.hashIp(clientIp),
           },
         });
@@ -676,7 +677,7 @@ export class WarehousesService {
             entity_id: id,
             old_value: beforeDiff as unknown as Prisma.InputJsonValue,
             new_value: afterDiff as unknown as Prisma.InputJsonValue,
-            reason: correlationId ? `correlation_id:${correlationId}` : null,
+            reason: auditCorrelationReason(correlationId),
             ip_address: this.hashIp(clientIp),
           },
         });
@@ -770,7 +771,7 @@ export class WarehousesService {
             entity_id: id,
             old_value: { is_default: existing.is_default } as unknown as Prisma.InputJsonValue,
             new_value: { is_default: true } as unknown as Prisma.InputJsonValue,
-            reason: correlationId ? `correlation_id:${correlationId}` : null,
+            reason: auditCorrelationReason(correlationId),
             ip_address: this.hashIp(clientIp),
           },
         });
@@ -846,7 +847,7 @@ export class WarehousesService {
           entity_id: id,
           old_value: { status: existing.status } as unknown as Prisma.InputJsonValue,
           new_value: { status: 'inactive' } as unknown as Prisma.InputJsonValue,
-          reason: correlationId ? `correlation_id:${correlationId}` : null,
+          reason: auditCorrelationReason(correlationId),
           ip_address: this.hashIp(clientIp),
         },
       });

@@ -14,6 +14,22 @@ export const CATEGORY_LABEL: Record<ClaimPolicy['claim_category'], string> = {
   COD: 'Sai COD',
 };
 
+/** Status text and DESIGN.md badge; only APPROVED versions count toward claim deadlines. */
+export const STATUS_BADGE: Record<ClaimPolicy['status'], { label: string; className: string }> = {
+  DRAFT: { label: 'Bản nháp', className: 'badge-warn' },
+  PENDING_REVIEW: { label: 'Chờ duyệt', className: 'badge-info' },
+  APPROVED: { label: 'Đã duyệt', className: 'badge-ok' },
+  REJECTED: { label: 'Bị từ chối', className: 'badge-risk' },
+};
+
+/** Shown in place of a reviewer while a version has none. */
+export const NO_REVIEWER: Record<ClaimPolicy['status'], string> = {
+  DRAFT: 'Chưa có. Bản nháp chưa được duyệt nên không dùng để tính hạn khiếu nại.',
+  PENDING_REVIEW: 'Chưa có. Bản chờ duyệt chưa dùng để tính hạn khiếu nại.',
+  APPROVED: 'Chưa có.',
+  REJECTED: 'Chưa có.',
+};
+
 export const TRIGGER_LABEL: Record<ClaimPolicy['trigger_event'], string> = {
   PICKED_UP: 'lấy hàng',
   DELIVERED: 'giao thành công',
