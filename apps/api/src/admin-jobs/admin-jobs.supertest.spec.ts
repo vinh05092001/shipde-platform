@@ -150,6 +150,7 @@ test('AC-ADM-02-01 operator lists dead-letter events oldest first with counts an
     'id',
     'scheduled_at',
     'status',
+    'version',
   ]);
   assert.equal(mine.correlation_id, null);
   assert.equal(mine.has_error, true);
