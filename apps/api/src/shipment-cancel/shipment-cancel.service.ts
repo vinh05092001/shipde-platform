@@ -51,8 +51,6 @@ type Plan =
       id: string;
       request: ShipmentCancelRequest;
       target: CarrierCancelRequest;
-      /** RECONCILE: what a live carrier state records when no cancel may be sent now. */
-      blocked?: CancelOutcome | null;
     };
 
 const UNKNOWN: CancelOutcome = Object.freeze({ kind: 'OUTCOME_UNKNOWN' });
@@ -75,7 +73,8 @@ function isUniqueViolation(error: unknown) {
  * checks state and capability and claims the request; (2) the carrier phase, aborted at its limit;
  * (3) a second snapshot records its outcome when it settles. The caller waits at most the deadline;
  * until the outcome is recorded the request stays PENDING, so nothing is sent for it again. A crash
- * leaves a PENDING request that a same-key retry reconciles against the carrier's state (D6).
+ * leaves a PENDING request that a same-key retry reconciles against the carrier's state, never
+ * sending the cancel again (D6).
  */
 @Injectable()
 export class ShipmentCancelService {
@@ -104,17 +103,18 @@ export class ShipmentCancelService {
   /**
    * D6: runs the carrier phase and records its outcome on the row still PENDING at this attempt. At
    * the limit the call is aborted and OUTCOME_UNKNOWN recorded; a confirmation that still arrives
-   * afterwards (an adapter ignoring the abort) is applied to that unknown row, not discarded.
+   * afterwards (an adapter ignoring the abort) is applied to the shipment, and to the request while it
+   * is still open, even when a same-key retry has claimed it for a later attempt meanwhile.
    */
   private async dispatch(actor: ActorContext, plan: Live, cid: string): Promise<void> {
     const abort = new AbortController();
-    const record = (outcome: CancelOutcome, from?: 'OUTCOME_UNKNOWN') =>
-      inScopeSnapshot(this.db, (tx) => recordOutcome(tx, actor, plan.request, outcome, cid, from));
+    const record = (outcome: CancelOutcome) =>
+      inScopeSnapshot(this.db, (tx) => recordOutcome(tx, actor, plan.request, outcome, cid));
     const phase = Promise.resolve()
       .then(() =>
         plan.kind === 'SEND'
           ? this.send(plan.target, abort.signal)
-          : this.reconcile(plan.target, plan.blocked ?? null, abort.signal)
+          : this.reconcile(plan.target, abort.signal)
       )
       .catch(() => UNKNOWN);
     const outcome = await within(phase, CARRIER_CALL_LIMIT_MS);
@@ -122,7 +122,7 @@ export class ShipmentCancelService {
     if (outcome !== EXPIRED) return record(outcome);
     await record(UNKNOWN);
     phase
-      .then((late) => (late.kind === 'SUCCEEDED' ? record(late, 'OUTCOME_UNKNOWN') : undefined))
+      .then((late) => (late.kind === 'SUCCEEDED' ? record(late) : undefined))
       .catch(() => undefined);
   }
 
@@ -203,7 +203,7 @@ export class ShipmentCancelService {
   /**
    * D4/D6: the key names one command. Another body is IDEMPOTENCY_CONFLICT; a settled request is
    * returned as recorded; an unknown outcome (or a PENDING one whose process died) is claimed for one
-   * reconciliation; a live PENDING one is still in flight.
+   * reconciliation (a carrier state read, never a resend); a live PENDING one is still in flight.
    */
   private async replay(
     tx: Tx,
@@ -232,15 +232,17 @@ export class ShipmentCancelService {
     if (claimed.count !== 1) throw inProgress('RETRY_SAME_KEY_LATER');
     const request = { ...prior, status: 'PENDING', attempt };
     await audit(tx, actor, 'SHIPMENT_CANCEL_RECONCILE', request, cid);
-    // A resend needs the same checks as a first send: before pickup, and the capability still allowed.
-    const { environment, refusal } = await this.decide(tx, shipment);
-    const blocked: CancelOutcome | null = !CANCELLABLE.includes(shipment.current_status)
-      ? { kind: 'REJECTED', failure_code: 'CARRIER_REJECTED' }
-      : refusal
-        ? { kind: 'NOT_SENT', failure_code: refusal }
-        : null;
-    const reconcile = target(shipment, environment, request);
-    return { kind: 'RECONCILE', id: prior.id, request, target: reconcile, blocked };
+    // Reconciliation only reads the carrier's state (it never resends), so no capability gates it.
+    const reconcile = target(shipment, await this.environment(tx, shipment), request);
+    return { kind: 'RECONCILE', id: prior.id, request, target: reconcile };
+  }
+
+  private async environment(tx: Tx, shipment: Shipment): Promise<string> {
+    const account = await tx.carrierAccount.findFirst({
+      where: { id: shipment.carrier_account_id, merchant_id: shipment.merchant_id },
+      select: { environment: true },
+    });
+    return account?.environment ?? '';
   }
 
   /**
@@ -250,11 +252,7 @@ export class ShipmentCancelService {
    */
   private async decide(tx: Tx, shipment: Shipment) {
     const merchant_id = shipment.merchant_id;
-    const account = await tx.carrierAccount.findFirst({
-      where: { id: shipment.carrier_account_id, merchant_id },
-      select: { environment: true },
-    });
-    const environment = account?.environment ?? '';
+    const environment = await this.environment(tx, shipment);
     if (!environment || !this.gateway.supportsCancel(shipment.carrier_code))
       return { environment, refusal: 'CARRIER_UNSUPPORTED' as FailureCode };
     const decision = await this.registry.check(tx, {
@@ -273,14 +271,14 @@ export class ShipmentCancelService {
   }
 
   /**
-   * D6: never a blind resend. The carrier's state decides: cancelled there confirms the cancel,
-   * still live there proves the earlier call did not apply (so one cancel is sent, unless `blocked`:
-   * the shipment is past pickup or the capability is no longer allowed), anything else stays
-   * OUTCOME_UNKNOWN.
+   * D6: reconciliation never sends the cancel again. A cancel of this request may have reached the
+   * carrier, and CARRIER-ADAPTER permits a new attempt only after a known-safe rejection or a
+   * verified not-found; a waybill still live now does not prove the earlier command failed (it may
+   * yet apply). Cancelled at the carrier confirms the cancel; anything else stays OUTCOME_UNKNOWN
+   * (retry the same key later, or cancel on the carrier portal and retry to record it).
    */
   private async reconcile(
     request: CarrierCancelRequest,
-    blocked: CancelOutcome | null,
     signal: AbortSignal
   ): Promise<CancelOutcome> {
     if (!request.environment || !this.gateway.supportsLookup(request.carrier_code)) return UNKNOWN;
@@ -289,8 +287,6 @@ export class ShipmentCancelService {
       normalizeState,
       normalizeState(null)
     );
-    if (state.kind === 'CANCELLED') return { kind: 'SUCCEEDED' };
-    if (state.kind === 'ACTIVE') return blocked ?? this.send(request, signal);
-    return UNKNOWN;
+    return state.kind === 'CANCELLED' ? { kind: 'SUCCEEDED' } : UNKNOWN;
   }
 }

@@ -267,9 +267,18 @@ test('FEAT-SHP-06 shipment cancel over HTTP + PostgreSQL', async (t) => {
     const blocked = await ownerA(id, confirmed).expect(409);
     assert.equal(blocked.body.error.code, 'CANCEL_IN_PROGRESS');
     const calls = carrier.calls;
+    // A live waybill does not prove the first cancel failed: no resend, the request stays unknown.
+    carrier.state = { kind: 'ACTIVE' };
+    const live = await ownerA(id, confirmed, key).expect(200);
+    assert.deepEqual(
+      [live.body.data.status, live.body.data.attempt, live.body.data.next_action],
+      ['OUTCOME_UNKNOWN', 2, 'RETRY_SAME_KEY']
+    );
+    assert.equal(carrier.calls, calls, 'no resend on a live carrier state');
+    assert.equal(await status(id), 'PICKING');
     carrier.state = { kind: 'CANCELLED' };
     const settled = await ownerA(id, confirmed, key).expect(200);
-    assert.deepEqual([settled.body.data.status, settled.body.data.attempt], ['CANCELLED', 2]);
+    assert.deepEqual([settled.body.data.status, settled.body.data.attempt], ['CANCELLED', 3]);
     assert.equal(carrier.calls, calls, 'no blind resend');
     assert.equal(await status(id), 'CANCELLED');
   });

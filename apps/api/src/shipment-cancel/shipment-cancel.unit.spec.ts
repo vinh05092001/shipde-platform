@@ -80,7 +80,7 @@ test('AC-SHP-06-04: a carrier call that hangs or throws resolves to the unknown 
   assert.equal(thrown, fallback);
 });
 
-test('AC-SHP-06-04: reconciliation reads the carrier state before any resend', async () => {
+test('AC-SHP-06-04: reconciliation reads the carrier state and never resends', async () => {
   const calls: string[] = [];
   const gateway = (state: unknown, lookup = true): CarrierCancelGateway => ({
     supportsCancel: () => true,
@@ -96,28 +96,21 @@ test('AC-SHP-06-04: reconciliation reads the carrier state before any resend', a
     tracking_code: 'T',
     client_reference: 'r',
   });
-  const run = (g: CarrierCancelGateway, blocked: object | null = null) =>
+  const run = (g: CarrierCancelGateway) =>
     (
       new ShipmentCancelService({} as never, {} as never, {} as never, g) as unknown as {
-        reconcile(
-          r: CarrierCancelRequest,
-          b: object | null,
-          s: AbortSignal
-        ): Promise<{ kind: string }>;
+        reconcile(r: CarrierCancelRequest, s: AbortSignal): Promise<{ kind: string }>;
       }
-    ).reconcile(request, blocked, new AbortController().signal);
+    ).reconcile(request, new AbortController().signal);
   assert.equal((await run(gateway({ kind: 'CANCELLED' }))).kind, 'SUCCEEDED');
   assert.deepEqual(calls.splice(0), ['lookup']);
-  assert.equal((await run(gateway({ kind: 'ACTIVE' }))).kind, 'SUCCEEDED');
-  assert.deepEqual(calls.splice(0), ['lookup', 'cancel']);
+  // A live state does not prove the earlier cancel failed (CARRIER-ADAPTER): no resend, still unknown.
+  assert.equal((await run(gateway({ kind: 'ACTIVE' }))).kind, 'OUTCOME_UNKNOWN');
+  assert.deepEqual(calls.splice(0), ['lookup']);
   assert.equal((await run(gateway({ kind: 'weird' }))).kind, 'OUTCOME_UNKNOWN');
   assert.deepEqual(calls.splice(0), ['lookup']);
   assert.equal((await run(gateway({ kind: 'CANCELLED' }, false))).kind, 'OUTCOME_UNKNOWN');
   assert.deepEqual(calls.splice(0), []);
-  // Past pickup (or capability withdrawn) a live carrier state closes the request without a resend.
-  const past = { kind: 'REJECTED', failure_code: 'CARRIER_REJECTED' };
-  assert.equal(await run(gateway({ kind: 'ACTIVE' }), past), past);
-  assert.deepEqual(calls.splice(0), ['lookup']);
 });
 
 test('the migration CHECK lists equal the TypeScript unions', () => {

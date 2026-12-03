@@ -81,20 +81,22 @@ const plan = {
 };
 
 /** Records the statuses written to the request row (`from→to`) and answers its current view. */
-function recorder(log: string[]) {
-  const row = { ...request };
+function recorder(log: string[], row = { ...request }) {
   const answers: Answers = {
     lock: () => [{ current_status: 'PICKING' }],
     'shipmentCancelRequest.updateMany': ((args: {
-      where: { status: string };
+      where: { status: string | { in: string[] }; attempt?: number };
       data: { status: string };
     }) => {
-      if (args.where.status !== row.status) return { count: 0 };
-      log.push(`${args.where.status}->${args.data.status}`);
+      const { status, attempt } = args.where;
+      const matches =
+        typeof status === 'string' ? status === row.status : status.in.includes(row.status);
+      if (!matches || (attempt !== undefined && attempt !== row.attempt)) return { count: 0 };
+      log.push(`${row.status}->${args.data.status}`);
       row.status = args.data.status;
       return { count: 1 };
     }) as never,
-    'shipment.updateMany': () => ({ count: 1 }),
+    'shipment.updateMany': () => (log.push('shipment->CANCELLED'), { count: 1 }),
     'shipmentCancelRequest.findFirstOrThrow': () => ({
       ...row,
       failure_code: null,
@@ -123,7 +125,7 @@ test('D6: past the 20 s wait the call stays in flight and its late result is rec
   assert.deepEqual(writes, []);
   carrier.resolve({ kind: 'SUCCEEDED' });
   for (let i = 0; i < 5; i++) await flush();
-  assert.deepEqual(writes, ['PENDING->CANCELLED']);
+  assert.deepEqual(writes, ['PENDING->CANCELLED', 'shipment->CANCELLED']);
   assert.equal(sent, 1);
 });
 
@@ -147,7 +149,53 @@ test('D6: at the call limit the call is aborted; a later confirmation is still a
   assert.deepEqual(writes, ['PENDING->OUTCOME_UNKNOWN']);
   carrier.resolve({ kind: 'SUCCEEDED' });
   for (let i = 0; i < 5; i++) await flush();
-  assert.deepEqual(writes, ['PENDING->OUTCOME_UNKNOWN', 'OUTCOME_UNKNOWN->CANCELLED']);
+  assert.deepEqual(writes, [
+    'PENDING->OUTCOME_UNKNOWN',
+    'OUTCOME_UNKNOWN->CANCELLED',
+    'shipment->CANCELLED',
+  ]);
+});
+
+test('D6: a late confirmation reaches the shipment even after a retry claimed the request', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const writes: string[] = [];
+  const row = { ...request };
+  const carrier = deferred<unknown>();
+  const svc = service(fakeDb([], recorder(writes, row)), { cancel: () => carrier.promise });
+  (svc as unknown as { begin: () => unknown }).begin = async () => plan;
+  const answered = svc.cancel(actor, S, body, key, R);
+  await flush();
+  t.mock.timers.tick(20_000);
+  await answered;
+  await flush();
+  t.mock.timers.tick(10_000);
+  for (let i = 0; i < 5; i++) await flush();
+  // A same-key retry claimed the unknown row for attempt 2 (its reconciliation is in flight).
+  Object.assign(row, { status: 'PENDING', attempt: 2 });
+  carrier.resolve({ kind: 'SUCCEEDED' });
+  for (let i = 0; i < 5; i++) await flush();
+  assert.deepEqual(writes, [
+    'PENDING->OUTCOME_UNKNOWN',
+    'PENDING->CANCELLED',
+    'shipment->CANCELLED',
+  ]);
+});
+
+test('D6: reconciling an unknown outcome never resends the cancel on a live carrier state', async () => {
+  const writes: string[] = [];
+  const row = { ...request, status: 'PENDING', attempt: 2 };
+  const cancel = mock.fn(async () => ({ kind: 'SUCCEEDED' }));
+  const lookup = mock.fn(async () => ({ kind: 'ACTIVE' }));
+  const svc = service(fakeDb([], recorder(writes, row)), { cancel, lookup });
+  const reconcile = { ...plan, kind: 'RECONCILE', request: row };
+  (svc as unknown as { begin: () => unknown }).begin = async () => reconcile;
+  const answered = await svc.cancel(actor, S, body, key, R);
+  // ACTIVE now does not prove the first cancel failed (CARRIER-ADAPTER): it stays unknown.
+  assert.equal(lookup.mock.callCount(), 1);
+  assert.equal(cancel.mock.callCount(), 0);
+  assert.deepEqual(writes, ['PENDING->OUTCOME_UNKNOWN']);
+  assert.equal(answered.data.status, 'OUTCOME_UNKNOWN');
+  assert.equal(answered.data.next_action, 'RETRY_SAME_KEY');
 });
 
 test('D6: a same-key retry while the first call is in flight sends nothing', async () => {

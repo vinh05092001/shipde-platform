@@ -12,7 +12,7 @@ import {
   type CarrierCancelRequest,
   type FailureCode,
 } from './cancel-gateway';
-import { CANCEL_PERMISSION, NEXT_ACTION, type CancelStatus } from './cancel-input';
+import { CANCEL_PERMISSION, NEXT_ACTION, OPEN_STATUSES, type CancelStatus } from './cancel-input';
 
 type Tx = Prisma.TransactionClient;
 
@@ -110,28 +110,32 @@ export function outcomeStatus(outcome: CancelOutcome): {
 }
 
 /**
- * Records the carrier outcome of attempt `attempt` (D6). Only the request still in `from` (PENDING,
- * or OUTCOME_UNKNOWN for a confirmation that came after the call limit) at that attempt moves, so a
- * later reconciliation that claimed the row is never overwritten. A confirmed cancel moves the
- * shipment to CANCELLED and adds the cancel event to its timeline (D7).
+ * Records the carrier outcome of attempt `attempt` (D6). Any other outcome moves only the request
+ * still PENDING at that attempt, so a later reconciliation that claimed the row is never overwritten.
+ * A carrier confirmation is a fact about the waybill whatever attempt sent it (a late answer after
+ * the call limit included): it settles the request while it is still open (PENDING or
+ * OUTCOME_UNKNOWN, at any attempt) and always moves the shipment to CANCELLED with the cancel event
+ * on its timeline (D7).
  */
 export async function recordOutcome(
   tx: Tx,
   actor: ActorContext,
   request: ShipmentCancelRequest,
   outcome: CancelOutcome,
-  cid: string,
-  from: 'PENDING' | 'OUTCOME_UNKNOWN' = 'PENDING'
+  cid: string
 ) {
   const { status, failure_code } = outcomeStatus(outcome);
+  const confirmed = status === 'CANCELLED';
   const now = new Date();
   await lockShipment(tx, request.merchant_id, request.shipment_id);
   const claimed = await tx.shipmentCancelRequest.updateMany({
-    where: { id: request.id, status: from, attempt: request.attempt },
+    where: confirmed
+      ? { id: request.id, status: { in: OPEN_STATUSES } }
+      : { id: request.id, status: 'PENDING', attempt: request.attempt },
     data: { status, failure_code, updated_at: now },
   });
-  if (claimed.count !== 1) return;
-  if (status === 'CANCELLED') {
+  let applied = claimed.count === 1;
+  if (confirmed) {
     const moved = await tx.shipment.updateMany({
       where: {
         id: request.shipment_id,
@@ -144,7 +148,8 @@ export async function recordOutcome(
         last_modified_by: actor.userId,
       },
     });
-    if (moved.count === 1)
+    if (moved.count === 1) {
+      applied = true;
       await tx.shipmentEvent.create({
         data: {
           shipment_id: request.shipment_id,
@@ -154,8 +159,9 @@ export async function recordOutcome(
           source: 'CANCEL_COMMAND',
         },
       });
+    }
   }
-  await audit(tx, actor, `SHIPMENT_CANCEL_${status}`, request, cid, { failure_code });
+  if (applied) await audit(tx, actor, `SHIPMENT_CANCEL_${status}`, request, cid, { failure_code });
 }
 
 /**

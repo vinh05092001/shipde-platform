@@ -3587,8 +3587,9 @@ paths:
         Only a carrier-confirmed cancel moves the shipment to CANCELLED. A carrier call still running
         after 20 s is answered PENDING and is never sent again while it runs (the same key is 409
         CANCEL_IN_PROGRESS); its outcome is recorded when it settles. A call aborted at 30 s records
-        OUTCOME_UNKNOWN; repeating the same key reconciles against the carrier's state before anything
-        is sent again. One Idempotency-Key names one cancel request of this shop: the same key and body
+        OUTCOME_UNKNOWN; repeating the same key reads the carrier's state and never sends the cancel
+        again: cancelled there records CANCELLED, anything else stays OUTCOME_UNKNOWN (retry the same
+        key, or cancel on the carrier portal and retry to record it). One Idempotency-Key names one cancel request of this shop: the same key and body
         return the recorded request, another body is 409 IDEMPOTENCY_CONFLICT. A shipment has at most
         one request in flight (409 CANCEL_IN_PROGRESS). The body is read strictly (duplicate keys,
         malformed JSON and non-JSON are 400; over 4 KiB is 413). Responses are Cache-Control private,
