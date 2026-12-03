@@ -4710,9 +4710,12 @@ paths:
       description: >-
         Requires a live session and audit:view, re-checked with the session, user, role and grants in
         one snapshot on every page. Readers other than the owner also need the `*` store scope. Only
-        rows of the session merchant are listed. Entity and actor IDs are disclosed only as UUIDs;
-        snapshots, reasons, IP addresses and actor labels are never returned. Any request body is
-        ignored. Responses are sent with `Cache-Control: private, no-store` and no ETag.
+        rows of the session merchant are listed. Entity and actor IDs are disclosed only as UUIDs.
+        Recorded before/after values are disclosed only for a per-resource-type allowlist of state
+        fields (status, flags, roles, permission codes and the shop's own UUID scopes); every other
+        field is withheld and flagged. Reasons, IP addresses and actor labels are never returned. Any
+        request body is ignored. Responses are sent with `Cache-Control: private, no-store` and no
+        ETag.
       security:
         - bearerAuth: []
       parameters:
@@ -4731,6 +4734,17 @@ paths:
           in: query
           description: Exact recorded action, for example `BRANCH_DEACTIVATED` or `carrier.connect.accepted`.
           schema: { type: string, maxLength: 128, pattern: '^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)*$' }
+        - name: from
+          in: query
+          description: >-
+            Inclusive lower bound on the recorded time. RFC 3339 date-time with a four-digit year
+            (0000-9999), `Z` or a numeric offset up to ±23:59 and at most six fraction digits, for
+            example `2026-12-01T00:00:00+07:00`.
+          schema: { type: string, format: date-time, maxLength: 32 }
+        - name: to
+          in: query
+          description: Exclusive upper bound on the recorded time, same format as `from`; must be later than `from`.
+          schema: { type: string, format: date-time, maxLength: 32 }
       responses:
         '200':
           description: Page of committed audit events with the current request correlation in metadata.
@@ -4738,7 +4752,9 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/AuditLogListResponse' }
         '400':
-          description: Unknown parameter, invalid filter, limit or continuation. Restart at the first page.
+          description: >-
+            Unknown parameter, invalid filter, limit, date-time (`INVALID_DATE_TIME`), an empty or
+            reversed range (`INVALID_RANGE` on `to`) or continuation. Restart at the first page.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
@@ -5837,7 +5853,7 @@ components:
     AuditLogItem:
       type: object
       additionalProperties: false
-      required: [id, occurred_at, action, entity_type, entity_id, actor_user_id]
+      required: [id, occurred_at, action, entity_type, entity_id, actor_user_id, before, after, protected_changes]
       properties:
         id: { type: string, format: uuid }
         occurred_at:
@@ -5853,6 +5869,34 @@ components:
           type: [string, 'null']
           format: uuid
           description: Null for a system action or an actor not recorded as a user UUID.
+        before:
+          oneOf:
+            - $ref: '#/components/schemas/AuditChangeSnapshot'
+            - type: 'null'
+          description: Allowlisted recorded values before the change; null when none can be disclosed.
+        after:
+          oneOf:
+            - $ref: '#/components/schemas/AuditChangeSnapshot'
+            - type: 'null'
+          description: Allowlisted recorded values after the change; null when none can be disclosed.
+        protected_changes:
+          type: boolean
+          description: True when the row recorded at least one field that is withheld.
+    AuditChangeSnapshot:
+      type: object
+      minProperties: 1
+      description: >-
+        Field name to recorded value, for the resource type's allowlisted fields only: a state name,
+        a flag, a UUID (or null for a cleared reference), or a list of UUID scopes, `*` or
+        permission codes.
+      additionalProperties:
+        oneOf:
+          - type: string
+          - type: boolean
+          - type: 'null'
+          - type: array
+            maxItems: 100
+            items: { type: string }
     AuditLogListResponse:
       type: object
       additionalProperties: false
