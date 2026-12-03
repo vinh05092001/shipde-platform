@@ -3584,7 +3584,9 @@ paths:
         SHIPMENT_ALREADY_CANCELLED, any other status 409 SHIPMENT_NOT_CANCELLABLE. The carrier CANCEL
         capability decides before any call; when it is not confirmed for the account, or no carrier
         adapter is wired, the request is recorded MANUAL_REQUIRED and the shipment is left unchanged.
-        Only a carrier-confirmed cancel moves the shipment to CANCELLED. A carrier timeout records
+        Only a carrier-confirmed cancel moves the shipment to CANCELLED. A carrier call still running
+        after 20 s is answered PENDING and is never sent again while it runs (the same key is 409
+        CANCEL_IN_PROGRESS); its outcome is recorded when it settles. A call aborted at 30 s records
         OUTCOME_UNKNOWN; repeating the same key reconciles against the carrier's state before anything
         is sent again. One Idempotency-Key names one cancel request of this shop: the same key and body
         return the recorded request, another body is 409 IDEMPOTENCY_CONFLICT. A shipment has at most

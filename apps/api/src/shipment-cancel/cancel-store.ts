@@ -6,13 +6,21 @@ import { orderScopes } from '../orders/order-scope';
 import type { ActorContext } from '../rbac/rbac.dto';
 import type { RbacService } from '../rbac/rbac.service';
 import { orderAccess } from '../shipment-drafts/shipment-draft-access';
-import { CARRIER_DEADLINE_MS, type CancelOutcome, type FailureCode } from './cancel-gateway';
+import {
+  CARRIER_CALL_LIMIT_MS,
+  type CancelOutcome,
+  type CarrierCancelRequest,
+  type FailureCode,
+} from './cancel-gateway';
 import { CANCEL_PERMISSION, NEXT_ACTION, type CancelStatus } from './cancel-input';
 
 type Tx = Prisma.TransactionClient;
 
-/** A PENDING request untouched this long lost its process (twice the carrier deadline, D6). */
-export const STALE_PENDING_MS = CARRIER_DEADLINE_MS * 2;
+/**
+ * A PENDING request untouched this long lost its process: twice the carrier phase limit, so a live
+ * process has always settled (or aborted) its carrier call before the row can be reclaimed (D6).
+ */
+export const STALE_PENDING_MS = CARRIER_CALL_LIMIT_MS * 2;
 /** Same bound as the migration CHECK on `attempt`. */
 export const MAX_ATTEMPTS = 1000;
 /** Raw status of the event written when the carrier confirmed the cancel (D7). */
@@ -75,6 +83,19 @@ export async function authorizedShipment(
   return shipment;
 }
 
+/**
+ * D4: serialises every cancel step of one shipment on its row. Taken before the open-request check
+ * and the claim insert, and before an outcome is recorded, so a concurrent request with another key
+ * waits for the first; under repeatable read a shipment changed since its snapshot (a cancel
+ * confirmed meanwhile) fails with 40001 and `inScopeSnapshot` re-reads it in a fresh snapshot.
+ */
+export async function lockShipment(tx: Tx, merchant_id: string, id: string): Promise<string> {
+  const rows = await tx.$queryRaw<{ current_status: string }[]>`
+    SELECT current_status::text AS current_status FROM shipments
+    WHERE id = ${id}::uuid AND merchant_id = ${merchant_id}::uuid FOR UPDATE`;
+  return rows[0]?.current_status ?? notFound();
+}
+
 /** The status an outcome records; a carrier SUCCEEDED is the only path to CANCELLED. */
 export function outcomeStatus(outcome: CancelOutcome): {
   status: CancelStatus;
@@ -89,21 +110,24 @@ export function outcomeStatus(outcome: CancelOutcome): {
 }
 
 /**
- * Records the carrier outcome of attempt `attempt` (D6). Only the request still PENDING at that
- * attempt moves, so a later reconciliation that claimed the row is never overwritten. A confirmed
- * cancel moves the shipment to CANCELLED and adds the cancel event to its timeline (D7).
+ * Records the carrier outcome of attempt `attempt` (D6). Only the request still in `from` (PENDING,
+ * or OUTCOME_UNKNOWN for a confirmation that came after the call limit) at that attempt moves, so a
+ * later reconciliation that claimed the row is never overwritten. A confirmed cancel moves the
+ * shipment to CANCELLED and adds the cancel event to its timeline (D7).
  */
 export async function recordOutcome(
   tx: Tx,
   actor: ActorContext,
   request: ShipmentCancelRequest,
   outcome: CancelOutcome,
-  cid: string
+  cid: string,
+  from: 'PENDING' | 'OUTCOME_UNKNOWN' = 'PENDING'
 ) {
   const { status, failure_code } = outcomeStatus(outcome);
   const now = new Date();
+  await lockShipment(tx, request.merchant_id, request.shipment_id);
   const claimed = await tx.shipmentCancelRequest.updateMany({
-    where: { id: request.id, status: 'PENDING', attempt: request.attempt },
+    where: { id: request.id, status: from, attempt: request.attempt },
     data: { status, failure_code, updated_at: now },
   });
   if (claimed.count !== 1) return;
@@ -187,4 +211,20 @@ export async function requestView(tx: Tx, merchant_id: string, id: string) {
     created_at: row.created_at.toISOString(),
     updated_at: row.updated_at.toISOString(),
   };
+}
+
+/** Plain frozen data for the adapter; it never sees a Prisma row. */
+export function carrierTarget(
+  shipment: Awaited<ReturnType<typeof authorizedShipment>>,
+  environment: string,
+  request: Pick<ShipmentCancelRequest, 'id'>
+): CarrierCancelRequest {
+  return Object.freeze({
+    merchant_id: shipment.merchant_id,
+    carrier_account_id: shipment.carrier_account_id,
+    carrier_code: shipment.carrier_code,
+    environment,
+    tracking_code: shipment.tracking_code,
+    client_reference: request.id,
+  });
 }
