@@ -24,6 +24,7 @@ import { registerImportUploadParser } from './imports/import-body-parser';
 import { registerRateVersionBodyParser } from './rate-versions/rate-version-body-parser';
 import { registerSettlementPolicyBodyParser } from './settlement-policies/settlement-policy-body-parser';
 import { registerSettlementPolicyPathGuard } from './settlement-policies/settlement-policy-path-guard';
+import { registerSettlementThresholdBodyParser } from './settlement-thresholds/settlement-threshold-body-parser';
 import { registerShipmentCancelBodyParser } from './shipment-cancel/cancel-body-parser';
 import { registerShipmentDraftBodyParser } from './shipment-drafts/shipment-draft-body-parser';
 import { registerReturnIssueBodyParser } from './return-issues/return-issue-body-parser';
@@ -86,6 +87,8 @@ export function applyBodyParsers(
   registerExceptionsBodyGuard(app);
   registerRawImportUploadParser(app, { MAX_IMPORT_FILE_SIZE_BYTES: importFileBytes });
   registerTrackingBodyGuard(app);
+  // FEAT-SET-02 D8: settlement threshold create and list.
+  registerSettlementThresholdBodyParser(app);
   // FEAT-IMP-05 bank statement import: the body is set aside, unread, before the global JSON
   // parser; the controller reads it after the guards and the shop check (D2).
   registerBankStatementBodyParser(app, maxImportFileBytes ?? 10 * 1024 * 1024);

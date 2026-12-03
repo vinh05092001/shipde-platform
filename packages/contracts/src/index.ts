@@ -1342,6 +1342,11 @@ export type RateVersionInput = components['schemas']['RateVersionInput'];
 export type RateVersionResponse = components['schemas']['RateVersionResponse'];
 export type RateVersionEmptyActionInput = components['schemas']['RateVersionEmptyActionInput'];
 export type RateVersionRejectInput = components['schemas']['RateVersionRejectInput'];
+export type SettlementThreshold = components['schemas']['SettlementThreshold'];
+export type SettlementThresholdInput = components['schemas']['SettlementThresholdInput'];
+export type SettlementThresholdResponse = components['schemas']['SettlementThresholdResponse'];
+export type SettlementThresholdListResponse =
+  components['schemas']['SettlementThresholdListResponse'];
 export type CarrierStatementImportInput = components['schemas']['CarrierStatementImportInput'];
 export type CarrierStatementImport = components['schemas']['CarrierStatementImport'];
 export type CarrierStatementImportResponse =
