@@ -84,12 +84,14 @@ export class ReturnEvidenceService {
     const link = async (tx: Prisma.TransactionClient, created: Attachment) => {
       captured = await this.link(tx, actor, dto, created, correlationId);
     };
+    // AC-RET-04-06: every row this capture persists (the COM-06 upload reservation and audit
+    // included) keeps the correlation id only when it is a UUID; '' is stored as null there.
     const attachment = await this.attachments.uploadAttachment(
       actor,
       dto,
       buffer,
       ipAddress,
-      correlationId,
+      auditCorrelationId(correlationId) ?? '',
       key,
       link,
       { exactId: true }

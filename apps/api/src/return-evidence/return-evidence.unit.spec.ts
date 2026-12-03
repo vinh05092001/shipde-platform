@@ -185,6 +185,21 @@ test('AC-RET-04-06 audit keeps a correlation id only when it is a UUID', async (
   assert.equal(audit.new_value.correlation_id, null);
   assert.equal(audit.reason, `Captured return evidence ${data.id}`);
   assert.ok(!JSON.stringify(s.audits).includes('0912345678'));
+  // The upload reservation (attachment_orphan_cleanups) follows the same UUID-only rule (P1 r5).
+  assert.equal(s.intents.length, 1);
+  assert.equal(s.intents[0].correlation_id, null);
+  assert.ok(!JSON.stringify(s.intents).includes('0912345678'));
+  // A UUID correlation is kept on the reservation.
+  const kept = setup();
+  await kept.capture();
+  assert.equal(kept.intents[0].correlation_id, UPLOAD_CORRELATION);
+});
+
+test('COM-06 uploads keep their own correlation handling for the reservation', async () => {
+  const s = setup();
+  const dto = { ...media, entity_type: 'RETURN', entity_id: s.returnId };
+  await s.attachments.uploadAttachment(s.actor, dto, png, '127.0.0.1', 'req-abc12345');
+  assert.equal(s.intents[0].correlation_id, 'req-abc12345');
 });
 
 /** Return A (the path ID) plus return B whose tracking code may collide with A's UUID. */
