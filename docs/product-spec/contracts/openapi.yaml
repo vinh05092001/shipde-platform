@@ -3651,11 +3651,45 @@ paths:
     get:
       tags: [Shipping]
       operationId: getShipmentLabel
+      summary: Read one shipment's approved normalized label
+      description: >-
+        FEAT-LBL-01 A1, read-only. Requires shipment:print_handover; the session, permission and
+        branch/warehouse grants are re-read in one snapshot. Visibility follows the getTracking
+        rule; foreign, missing, out-of-scope and malformed ids return the same 404. The status
+        is the getTracking current_status (the latest event's canonical status, else the stored
+        one). A DRAFT shipment (no waybill yet) or a CANCELLED one (BR-LBL-01), by that status or
+        by the stored one, returns 409 LABEL_NOT_AVAILABLE with field status (NOT_CREATED or
+        CANCELLED) before any recipient data is read; a shipment whose warehouse resolves to no
+        row of the shop returns 409 LABEL_NOT_AVAILABLE with field warehouse_id (MISSING_SENDER).
+        The label is rendered by Ship Dễ from stored data (source SHIPDE_NORMALIZED); the sender
+        is the shipment's pickup warehouse; the barcode encodes the tracking code in CODE128; the
+        recipient address is complete and the recipient phone is masked unless the reader holds
+        pii:unmask. cod_amount is integer VND; a stored amount that is not a safe integer returns a
+        non-retryable 500. Responses are Cache-Control private, no-store and carry no ETag. A
+        request with a body gets 400 VALIDATION_ERROR.
       parameters:
         - $ref: '#/components/parameters/Id'
       responses:
         '200':
-          description: Private label download reference or bytes
+          description: Approved normalized label
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShipmentLabelResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /shipments/{id}/redelivery:
     post:
       tags: [Shipping]
@@ -9083,6 +9117,87 @@ components:
             evaluated_at:
               type: string
               format: date-time
+    ShipmentLabel:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          shipment_id,
+          order_id,
+          order_code,
+          carrier_code,
+          tracking_code,
+          status,
+          source,
+          barcode,
+          sender,
+          recipient,
+          cod_amount,
+          declared_weight_g,
+          shipment_created_at,
+        ]
+      properties:
+        shipment_id: { type: string, format: uuid }
+        order_id: { type: string, format: uuid }
+        order_code: { type: string }
+        carrier_code:
+          $ref: '#/components/schemas/CarrierCode'
+        tracking_code: { type: string }
+        status:
+          $ref: '#/components/schemas/ShipmentStatus'
+          description: Current status as getTracking reports it (latest event, else stored).
+        source:
+          type: string
+          enum: [SHIPDE_NORMALIZED]
+          description: Rendered by Ship Dễ from stored shipment, order and warehouse data.
+        barcode:
+          type: object
+          additionalProperties: false
+          required: [symbology, value]
+          properties:
+            symbology: { type: string, enum: [CODE128] }
+            value: { type: string }
+        sender:
+          type: object
+          additionalProperties: false
+          required: [name, contact_name, phone, address_line, ward, district, province]
+          properties:
+            name: { type: string, description: Warehouse name }
+            contact_name: { type: string }
+            phone: { type: string }
+            address_line: { type: string }
+            ward: { type: [string, 'null'] }
+            district: { type: string }
+            province: { type: string }
+        recipient:
+          type: object
+          additionalProperties: false
+          required: [name, phone, phone_masked, address_line, ward, district, province]
+          properties:
+            name: { type: string }
+            phone: { type: string, description: Masked unless the reader holds pii:unmask }
+            phone_masked: { type: boolean }
+            address_line: { type: string }
+            ward: { type: [string, 'null'] }
+            district: { type: [string, 'null'] }
+            province: { type: string }
+        cod_amount: { type: integer, minimum: 0, description: Integer VND }
+        declared_weight_g: { type: integer }
+        shipment_created_at: { type: string, format: date-time }
+    ShipmentLabelResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/ShipmentLabel'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id, generated_at]
+          properties:
+            correlation_id: { type: string }
+            generated_at: { type: string, format: date-time }
     LivenessResponse:
       type: object
       required: [status, service, timestamp, correlationId]
