@@ -2997,6 +2997,46 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /orders/validate:
+    post:
+      tags: [Orders]
+      operationId: validateOrder
+      summary: Check a source order body without saving it (FEAT-SRC-03)
+      description: >-
+        Requires order:view_create, as createOrder does, and no order or audit data is written. Reports required and
+        invalid values, the prohibited-goods acknowledgement and a source_order_code already used in
+        the shop as blocking issues, and missing parcel dimensions as a warning. An issue names the
+        field and a code, never the submitted value. Permission, scope, sender origin and the duplicate
+        lookup are read from one consistent snapshot. A sender warehouse or branch outside the caller's
+        write scope returns 403 SCOPE_FORBIDDEN as createOrder does; the duplicate lookup runs only for
+        an origin the caller may write to. Malformed JSON returns 400, an oversized body 413 and an
+        unsupported charset 415, all in the canonical envelope.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrderValidationInput'
+      responses:
+        '200':
+          description: Validation result; valid is false when any blocking issue exists
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrderValidationEnvelope' }
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '415':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /orders/ingestions:
     post:
       tags: [Orders]
@@ -3287,11 +3327,40 @@ paths:
     get:
       tags: [Tracking]
       operationId: getTracking
+      summary: Read one shipment's event timeline, derived current state and freshness
+      description: >-
+        FEAT-TRK-04 A1, read-only. Requires shipment:track_exceptions; the session, permission and
+        branch/warehouse grants are re-read in one snapshot. A shipment is visible tenant-wide
+        (Owner or search:tenant_wide) or when every branch or warehouse it names is granted; one
+        naming neither is visible tenant-wide only. Foreign, missing, out-of-scope and malformed ids
+        return the same 404. Events are newest first by occurred_at (then received_at, then id), at
+        most 200; raw payloads are never returned. current_status is the canonical status of the
+        event that occurred last, or the stored shipment status when there is no event. Freshness
+        is NO_EVENTS without events, FINAL for DELIVERED, RETURNED, CANCELLED, LOST and DAMAGED,
+        STALE when the last event was received more than 24 hours before meta.evaluated_at, else
+        FRESH. Responses are Cache-Control private, no-store and carry no ETag. A request with a
+        body gets 400 VALIDATION_ERROR.
       parameters:
         - $ref: '#/components/parameters/Id'
       responses:
         '200':
           description: Canonical and raw-safe timeline
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShipmentTrackingResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /audit-periods:
     post:
       tags: [Reconciliation]
@@ -6132,6 +6201,55 @@ components:
         declared_value_vnd:
           type: integer
           minimum: 0
+    OrderValidationInput:
+      type: object
+      additionalProperties: true
+      description: >-
+        The SourceOrderInput fields plus the acknowledgement. The shape is not refused with a 400: a
+        missing, invalid or unsupported field comes back as a blocking issue instead.
+      properties:
+        prohibited_goods_acknowledged:
+          description: >-
+            Any JSON value is accepted. Only the JSON value true acknowledges that the items are not
+            prohibited goods; absent, false, "true", 1 or any other value returns HTTP 200 with a
+            blocking PROHIBITED_GOODS_ACK_REQUIRED issue.
+    OrderValidationIssue:
+      type: object
+      required: [field, code, message]
+      properties:
+        field:
+          type: string
+          description: Field path such as recipient.phone or parcels[0]. Never the submitted value.
+        code:
+          type: string
+          description: >-
+            REQUIRED, INVALID, NOT_FOUND, PROHIBITED_GOODS_ACK_REQUIRED or DUPLICATE_ORDER_CODE when
+            blocking; DIMENSIONS_MISSING as a warning.
+        message:
+          type: string
+    OrderValidation:
+      type: object
+      required: [valid, blocking, warnings]
+      properties:
+        valid:
+          type: boolean
+          description: True when blocking is empty. Warnings never block.
+        blocking:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrderValidationIssue'
+        warnings:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrderValidationIssue'
+    OrderValidationEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/OrderValidation'
+        meta:
+          $ref: '#/components/schemas/Meta'
     SourceOrderEnvelope:
       type: object
       required: [data, meta]
@@ -6963,6 +7081,104 @@ components:
               type: integer
             window_minutes:
               type: integer
+            evaluated_at:
+              type: string
+              format: date-time
+    ShipmentStatus:
+      type: string
+      enum:
+        [
+          DRAFT,
+          PICKING,
+          IN_TRANSIT,
+          OUT_FOR_DELIVERY,
+          DELIVERED,
+          RETURNING,
+          RETURNED,
+          CANCELLED,
+          LOST,
+          DAMAGED,
+        ]
+    ShipmentTrackingEvent:
+      type: object
+      additionalProperties: false
+      required: [id, raw_status, normalized_status, occurred_at, received_at, source]
+      properties:
+        id: { type: string, format: uuid }
+        raw_status:
+          type: string
+          description: The carrier's own status text, kept as received.
+        normalized_status:
+          $ref: '#/components/schemas/ShipmentStatus'
+        occurred_at: { type: string, format: date-time }
+        received_at: { type: string, format: date-time }
+        source:
+          type: string
+          description: How the event arrived, for example WEBHOOK or POLLING.
+    ShipmentTracking:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          shipment_id,
+          order_id,
+          carrier_code,
+          tracking_code,
+          current_status,
+          current_status_source,
+          current_status_at,
+          recorded_status,
+          freshness,
+          events,
+          events_total,
+          events_truncated,
+        ]
+      properties:
+        shipment_id: { type: string, format: uuid }
+        order_id: { type: string, format: uuid }
+        carrier_code:
+          $ref: '#/components/schemas/CarrierCode'
+        tracking_code: { type: string }
+        current_status:
+          $ref: '#/components/schemas/ShipmentStatus'
+        current_status_source:
+          type: string
+          enum: [EVENT, SHIPMENT_RECORD]
+        current_status_at:
+          type: [string, 'null']
+          format: date-time
+          description: occurred_at of the event that set current_status; null without events.
+        recorded_status:
+          $ref: '#/components/schemas/ShipmentStatus'
+        freshness:
+          type: object
+          additionalProperties: false
+          required: [state, last_received_at, stale_after_hours]
+          properties:
+            state: { type: string, enum: [NO_EVENTS, FRESH, STALE, FINAL] }
+            last_received_at:
+              type: [string, 'null']
+              format: date-time
+            stale_after_hours: { type: integer }
+        events:
+          type: array
+          maxItems: 200
+          items:
+            $ref: '#/components/schemas/ShipmentTrackingEvent'
+        events_total: { type: integer, minimum: 0 }
+        events_truncated: { type: boolean }
+    ShipmentTrackingResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/ShipmentTracking'
+        meta:
+          type: object
+          required: [correlation_id, evaluated_at]
+          properties:
+            correlation_id:
+              type: string
             evaluated_at:
               type: string
               format: date-time
