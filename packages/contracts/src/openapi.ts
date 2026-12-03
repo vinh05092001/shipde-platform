@@ -1902,6 +1902,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/reports/carrier-performance': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Compare carriers by volume, delivery outcome, exceptions, returns and cost
+     * @description FEAT-DASH-02 A1, read-only. Requires shipment:track_exceptions; the session, permission and branch/warehouse grants are re-read in one snapshot before the parameters are checked. Counts the session shop's non-draft shipments created between 00:00 of `from` and 24:00 of `to` (Asia/Ho_Chi_Minh calendar dates, inclusive; `to` defaults to today, `from` to 29 days before `to`; at most 92 days; `from` not after today). Only shipments the caller may read count: every shipment for a tenant-wide reader (Owner or search:tenant_wide, scope SHOP), otherwise those whose every named branch or warehouse is granted (scope GRANTED); one naming neither counts for tenant-wide readers only. One row per carrier with at least one counted shipment, in the order GHN, GHTK, VIETTEL_POST, JT. Each shipment counts in one outcome by its current status; settled = delivered + returned + lost_or_damaged; rates are basis points rounded half up, null when their base is zero. Money is integer VND. Responses are Cache-Control private, no-store and carry no ETag. A request with a body, an unknown or repeated parameter or an invalid date gets 400 VALIDATION_ERROR.
+     */
+    get: operations['getCarrierPerformance'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/audit-periods': {
     parameters: {
       query?: never;
@@ -3930,6 +3950,57 @@ export interface components {
     };
     ShipmentTrackingResponse: {
       data: components['schemas']['ShipmentTracking'];
+      meta: {
+        correlation_id: string;
+        /** Format: date-time */
+        evaluated_at: string;
+      };
+    };
+    CarrierPerformanceRow: {
+      carrier_code: components['schemas']['CarrierCode'];
+      shipments: number;
+      /** @description By current status: PICKING, IN_TRANSIT and OUT_FOR_DELIVERY are in_progress; RETURNING and RETURNED are returned; LOST and DAMAGED are lost_or_damaged. */
+      outcomes: {
+        in_progress: number;
+        delivered: number;
+        returned: number;
+        cancelled: number;
+        lost_or_damaged: number;
+      };
+      settled: number;
+      /** @description delivered / settled in basis points. */
+      delivery_success_bps: number | null;
+      /** @description returned / settled in basis points. */
+      return_bps: number | null;
+      /** @description Shipments with at least one exception case. */
+      with_exception: number;
+      /** @description with_exception / shipments in basis points. */
+      exception_bps: number | null;
+      cost: {
+        /** @description Shipments with a carrier-charged fee. */
+        charged_shipments: number;
+        charged_fee_total: number;
+        /** @description charged_fee_total / charged_shipments, rounded down; null without charges. */
+        average_charged_fee: number | null;
+        /** @description Quoted fees of the same charged shipments. */
+        quoted_fee_of_charged: number;
+        /** @description charged_fee_total minus quoted_fee_of_charged (negative when charged less). */
+        fee_variance_total: number;
+      };
+    };
+    CarrierPerformance: {
+      /** Format: date */
+      from: string;
+      /** Format: date */
+      to: string;
+      /** @enum {string} */
+      time_zone: 'Asia/Ho_Chi_Minh';
+      /** @enum {string} */
+      scope: 'SHOP' | 'GRANTED';
+      carriers: components['schemas']['CarrierPerformanceRow'][];
+    };
+    CarrierPerformanceResponse: {
+      data: components['schemas']['CarrierPerformance'];
       meta: {
         correlation_id: string;
         /** Format: date-time */
@@ -8143,6 +8214,34 @@ export interface operations {
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
       404: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getCarrierPerformance: {
+    parameters: {
+      query?: {
+        from?: string;
+        to?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Per-carrier performance inside the caller's scope */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CarrierPerformanceResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
       500: components['responses']['Error'];
       503: components['responses']['Error'];
     };

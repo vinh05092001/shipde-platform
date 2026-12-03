@@ -25,6 +25,7 @@ tags:
   - name: Imports
   - name: Attachments
   - name: Drafts
+  - name: Reports
   - name: Admin
 paths:
   /exports:
@@ -3458,6 +3459,51 @@ paths:
         '403':
           $ref: '#/components/responses/Error'
         '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /reports/carrier-performance:
+    get:
+      tags: [Reports]
+      operationId: getCarrierPerformance
+      summary: Compare carriers by volume, delivery outcome, exceptions, returns and cost
+      description: >-
+        FEAT-DASH-02 A1, read-only. Requires shipment:track_exceptions; the session, permission and
+        branch/warehouse grants are re-read in one snapshot before the parameters are checked.
+        Counts the session shop's non-draft shipments created between 00:00 of `from` and 24:00 of
+        `to` (Asia/Ho_Chi_Minh calendar dates, inclusive; `to` defaults to today, `from` to 29 days
+        before `to`; at most 92 days; `from` not after today). Only shipments the caller may read
+        count: every shipment for a tenant-wide reader (Owner or search:tenant_wide, scope SHOP),
+        otherwise those whose every named branch or warehouse is granted (scope GRANTED); one naming
+        neither counts for tenant-wide readers only. One row per carrier with at least one counted
+        shipment, in the order GHN, GHTK, VIETTEL_POST, JT. Each shipment counts in one outcome by
+        its current status; settled = delivered + returned + lost_or_damaged; rates are basis
+        points rounded half up, null when their base is zero. Money is integer VND. Responses are
+        Cache-Control private, no-store and carry no ETag. A request with a body, an unknown or
+        repeated parameter or an invalid date gets 400 VALIDATION_ERROR.
+      parameters:
+        - name: from
+          in: query
+          required: false
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          required: false
+          schema: { type: string, format: date }
+      responses:
+        '200':
+          description: Per-carrier performance inside the caller's scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CarrierPerformanceResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
           $ref: '#/components/responses/Error'
         '500':
           $ref: '#/components/responses/Error'
@@ -7321,6 +7367,97 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/ShipmentTracking'
+        meta:
+          type: object
+          required: [correlation_id, evaluated_at]
+          properties:
+            correlation_id:
+              type: string
+            evaluated_at:
+              type: string
+              format: date-time
+    CarrierPerformanceRow:
+      type: object
+      additionalProperties: false
+      required: [carrier_code, shipments, outcomes, settled, delivery_success_bps, return_bps, with_exception, exception_bps, cost]
+      properties:
+        carrier_code:
+          $ref: '#/components/schemas/CarrierCode'
+        shipments: { type: integer, minimum: 0 }
+        outcomes:
+          type: object
+          additionalProperties: false
+          required: [in_progress, delivered, returned, cancelled, lost_or_damaged]
+          description: >-
+            By current status: PICKING, IN_TRANSIT and OUT_FOR_DELIVERY are in_progress; RETURNING
+            and RETURNED are returned; LOST and DAMAGED are lost_or_damaged.
+          properties:
+            in_progress: { type: integer, minimum: 0 }
+            delivered: { type: integer, minimum: 0 }
+            returned: { type: integer, minimum: 0 }
+            cancelled: { type: integer, minimum: 0 }
+            lost_or_damaged: { type: integer, minimum: 0 }
+        settled: { type: integer, minimum: 0 }
+        delivery_success_bps:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 10000
+          description: delivered / settled in basis points.
+        return_bps:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 10000
+          description: returned / settled in basis points.
+        with_exception:
+          type: integer
+          minimum: 0
+          description: Shipments with at least one exception case.
+        exception_bps:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 10000
+          description: with_exception / shipments in basis points.
+        cost:
+          type: object
+          additionalProperties: false
+          required: [charged_shipments, charged_fee_total, average_charged_fee, quoted_fee_of_charged, fee_variance_total]
+          properties:
+            charged_shipments:
+              type: integer
+              minimum: 0
+              description: Shipments with a carrier-charged fee.
+            charged_fee_total: { type: integer, minimum: 0 }
+            average_charged_fee:
+              type: [integer, 'null']
+              minimum: 0
+              description: charged_fee_total / charged_shipments, rounded down; null without charges.
+            quoted_fee_of_charged:
+              type: integer
+              minimum: 0
+              description: Quoted fees of the same charged shipments.
+            fee_variance_total:
+              type: integer
+              description: charged_fee_total minus quoted_fee_of_charged (negative when charged less).
+    CarrierPerformance:
+      type: object
+      additionalProperties: false
+      required: [from, to, time_zone, scope, carriers]
+      properties:
+        from: { type: string, format: date }
+        to: { type: string, format: date }
+        time_zone: { type: string, enum: [Asia/Ho_Chi_Minh] }
+        scope: { type: string, enum: [SHOP, GRANTED] }
+        carriers:
+          type: array
+          maxItems: 4
+          items:
+            $ref: '#/components/schemas/CarrierPerformanceRow'
+    CarrierPerformanceResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/CarrierPerformance'
         meta:
           type: object
           required: [correlation_id, evaluated_at]
