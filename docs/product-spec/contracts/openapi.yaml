@@ -3883,6 +3883,55 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /carrier-statements/imports/{id}/weight-findings:
+    post:
+      tags: [Reconciliation]
+      operationId: checkCarrierStatementWeight
+      description: >-
+        FEAT-AUD-04 A1. Compares the weight the carrier charged on every line of a STAGED statement
+        import with the weight the shop declared on the shipment matched on the import's carrier
+        account and waybill. Carrier weight above the declared weight is a suspected weight finding
+        (WEIGHT_SUSPECTED, BR-AUD-04) that carries no money: the fee check prices the line at the
+        carrier weight on its own. A missing carrier weight or declared weight makes the line
+        UNVERIFIABLE. Each line gets one stored, immutable result; the first request runs the check
+        (201) and later requests return the stored results (200). Requires
+        reconciliation:run_review_audit and the order read scope over every matched shipment (403
+        otherwise). Foreign, missing, malformed and out-of-account-scope ids return the same 404; a
+        BLOCKED import returns 409 IMPORT_NOT_STAGED. The request takes no body (400). Responses are
+        Cache-Control private, no-store and carry no ETag.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The check had already run; the stored results
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WeightCheckResponse'
+        '201':
+          description: The check ran and its results were stored
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WeightCheckResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /policies/claims:
     get:
       tags: [Claims]
@@ -7945,6 +7994,91 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/CarrierStatementImport'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    WeightFinding:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [row_number, waybill, shipment_id, outcome, carrier_weight_g, declared_weight_g, excess_weight_g]
+      properties:
+        row_number:
+          type: integer
+          minimum: 1
+        waybill:
+          type: string
+        shipment_id:
+          type: string
+          format: uuid
+        outcome:
+          type: string
+          enum: [WEIGHT_SUSPECTED]
+        carrier_weight_g:
+          type: integer
+          minimum: 0
+          description: The weight the carrier charged, in grams.
+        declared_weight_g:
+          type: integer
+          minimum: 1
+          description: The weight the shop declared on the shipment, in grams.
+        excess_weight_g:
+          type: integer
+          minimum: 1
+          description: Carrier weight minus declared weight, in grams; a suspicion only, no money.
+    WeightCheckCounts:
+      type: object
+      additionalProperties: false
+      required: [WITHIN_DECLARED, WEIGHT_SUSPECTED, NO_SHIPMENT, UNVERIFIABLE]
+      properties:
+        WITHIN_DECLARED:
+          type: integer
+          minimum: 0
+        WEIGHT_SUSPECTED:
+          type: integer
+          minimum: 0
+        NO_SHIPMENT:
+          type: integer
+          minimum: 0
+        UNVERIFIABLE:
+          type: integer
+          minimum: 0
+    WeightCheck:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [import_id, carrier_account_id, line_count, counts, findings, findings_truncated, checked_by, checked_at]
+      properties:
+        import_id:
+          type: string
+          format: uuid
+        carrier_account_id:
+          type: string
+          format: uuid
+        line_count:
+          type: integer
+          minimum: 1
+        counts:
+          $ref: '#/components/schemas/WeightCheckCounts'
+        findings:
+          type: array
+          description: The first 100 WEIGHT_SUSPECTED results, in row order.
+          items:
+            $ref: '#/components/schemas/WeightFinding'
+        findings_truncated:
+          type: boolean
+        checked_by:
+          type: string
+          format: uuid
+        checked_at:
+          type: string
+          format: date-time
+    WeightCheckResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/WeightCheck'
         meta:
           $ref: '#/components/schemas/Meta'
     ClaimPolicy:
