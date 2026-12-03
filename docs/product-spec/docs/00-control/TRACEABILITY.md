@@ -65,6 +65,7 @@
 | FEAT-TRK-02  | —          | BR-TRK-01, BR-TRK-02, BR-TRK-03, D1–D8 (FEAT-TRK-02.md) | — | — (scheduled job; no route in A1) | ENT-TRACK-EVENT, ENT-SHIPMENT | ST-SHIPMENT | AC-TRK-02-01…07 (Slice A1) | EPIC-TRACK |
 | FEAT-IMP-04  | —          | BR-AUD-01, BR-AUD-02, D1–D13 (FEAT-IMP-04.md) | SCR-IMPORT-01 (Slice B) | POST /carrier-statements/imports | ENT-CARRIER-STATEMENT-IMPORT, ENT-CARRIER-STATEMENT-IMPORT-LINE | Import and audit run (STAGED, BLOCKED) | AC-IMP-04-01…06 (Slice A1) | EPIC-IMPORT |
 | FEAT-TRK-04  | —          | BR-TRK-01, BR-TRK-03, D1–D7 (FEAT-TRK-04.md) | SCR-TRACK-01, SCR-SHIP-01 (Slice B) | GET /shipments/{id}/tracking | ENT-TRACK-EVENT, ENT-SHIPMENT | ST-SHIPMENT | AC-TRK-04-01…05 (Slice A1) | EPIC-TRACK |
+| FEAT-COD-01  | —          | DEC-009 | Ledger screen (Slice B) | GET /cod-ledger | ENT-SHIPMENT, ENT-CARRIER-STATEMENT | — | AC-COD-01-01…06 (Slice A1) | EPIC-MONEY |
 | FEAT-QTE-02  | UC-SHIP-01 | BR-QTE-01, BR-QTE-03, BR-SEL-01, D1–D7 (FEAT-QTE-02.md) | SCR-QUOTE-01 (Slice B) | — (A1 is a domain module; live-quote options in Slice A2) | ENT-QUOTE, ENT-FEE-COMPONENT | ST-QUOTE | AC-QTE-02-01…05 (Slice A1) | EPIC-QUOTE |
 | FEAT-BAT-01  | UC-AUD-01  | BR-BAT-01, D1–D9 (FEAT-BAT-01.md) | SCR-BATCH-01 (later slice) | GET /audit-periods, POST /audit-periods | ENT-AUDIT-PERIOD | — | AC-BAT-01-01…06 (Slice A1) | EPIC-MONEY |
 | FEAT-ADM-02  | —          | D1–D6 (FEAT-ADM-02.md) | Job/queue (Slice B) | GET /admin/jobs/outbox-events | ENT-OUTBOX-EVENT | — | AC-ADM-02-01…06 (Slice A1) | EPIC-REPORT |

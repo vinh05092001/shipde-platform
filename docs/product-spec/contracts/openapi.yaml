@@ -3727,6 +3727,73 @@ paths:
           description: Case transition recorded
         '409':
           $ref: '#/components/responses/Error'
+  /cod-ledger:
+    get:
+      tags: [Reconciliation]
+      operationId: listCodLedger
+      description: >-
+        FEAT-COD-01 A1. COD ledger of the session shop: one line per DELIVERED shipment carrying COD,
+        comparing the expected COD with the COD the carrier reported on exact-matched statement rows.
+        Newest delivery first. Requires reconciliation:run_review_audit; branch and warehouse scopes
+        apply as for orders. Read-only; never cached (no ETag, never 304). A request body is ignored.
+      parameters:
+        - name: carrier_code
+          in: query
+          description: >-
+            Carrier filter: a canonical CarrierCode or a legacy alias (VTP for VIETTEL_POST,
+            JT_EXPRESS for JT), normalized before filtering; matching is case-sensitive.
+          schema:
+            type: string
+            enum: [GHN, GHTK, VIETTEL_POST, JT, VTP, JT_EXPRESS]
+        - name: page
+          in: query
+          description: Page number, 1-based.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100000
+            default: 1
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: COD ledger lines in the session shop
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: 'private, no-store'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CodLedgerListResponse'
+        '400':
+          description: >-
+            VALIDATION_ERROR naming the field (carrier_code, page, page_size, or query for an
+            unknown parameter); submitted values are never echoed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          description: FORBIDDEN without a shop session or without reconciliation:run_review_audit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: INTERNAL_ERROR on an unexpected failure, without detail
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Retryable SERVICE_UNAVAILABLE while the permission catalog is initializing or a permission read fails
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /carrier-statements/imports:
     post:
       tags: [Reconciliation]
@@ -7789,6 +7856,89 @@ components:
           $ref: '#/components/schemas/ClaimPolicy'
         meta:
           $ref: '#/components/schemas/Meta'
+    CodLedgerState:
+      type: string
+      enum: [AWAITING_CARRIER_REPORT, MATCHED, SHORT, OVER, MULTIPLE_STATEMENTS]
+      description: >-
+        AWAITING_CARRIER_REPORT when no exact-matched statement row holds the shipment;
+        MULTIPLE_STATEMENTS when rows come from more than one statement (needs review);
+        otherwise the reported amount compared with the expected amount.
+    CodLedgerEntry:
+      type: object
+      additionalProperties: false
+      required: [shipment_id, tracking_code, order_code, carrier_code, delivered_at, expected_cod_vnd, carrier_reported_cod_vnd, difference_vnd, statement_count, statement_reports, state]
+      properties:
+        shipment_id:
+          type: string
+          format: uuid
+        tracking_code:
+          type: string
+        order_code:
+          type: string
+        carrier_code:
+          $ref: '#/components/schemas/CarrierCode'
+        delivered_at:
+          type: [string, 'null']
+          format: date-time
+        expected_cod_vnd:
+          type: integer
+          minimum: 1
+          description: COD amount the shipment carries from its source order, integer VND.
+        carrier_reported_cod_vnd:
+          type: [integer, 'null']
+          description: >-
+            Sum of COD on the exact-matched rows of the one statement that reports the shipment,
+            integer VND; null when no statement or more than one statement reports it (amounts
+            from distinct statements are never summed; see statement_reports).
+        difference_vnd:
+          type: [integer, 'null']
+          description: >-
+            Reported minus expected, integer VND; null whenever carrier_reported_cod_vnd is null.
+        statement_count:
+          type: integer
+          minimum: 0
+        statement_reports:
+          type: array
+          description: >-
+            One entry per statement with exact-matched rows for the shipment, ordered by
+            statement_id; empty when none. Each amount is that statement's own sum.
+          items:
+            $ref: '#/components/schemas/CodLedgerStatementReport'
+        state:
+          $ref: '#/components/schemas/CodLedgerState'
+    CodLedgerStatementReport:
+      type: object
+      additionalProperties: false
+      required: [statement_id, carrier_reported_cod_vnd]
+      properties:
+        statement_id:
+          type: string
+          format: uuid
+        carrier_reported_cod_vnd:
+          type: integer
+          description: Sum of COD on this statement's exact-matched rows for the shipment, integer VND.
+    CodLedgerListResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/CodLedgerEntry'
+        meta:
+          type: object
+          required: [correlation_id, page, page_size]
+          properties:
+            correlation_id:
+              type: string
+            page:
+              type: integer
+              minimum: 1
+              maximum: 100000
+            page_size:
+              type: integer
+              minimum: 1
+              maximum: 200
     ClaimPolicyListResponse:
       type: object
       required: [data, meta]
