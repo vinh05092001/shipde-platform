@@ -180,3 +180,52 @@ test('AC-RET-04-06 audit keeps a correlation id only when it is a UUID', async (
   assert.equal(audit.reason, `Captured return evidence ${data.id}`);
   assert.ok(!JSON.stringify(s.audits).includes('0912345678'));
 });
+
+/** Return A (the path ID) plus return B whose tracking code may collide with A's UUID. */
+function collision(
+  s: ReturnType<typeof setup>,
+  a: { warehouse: string },
+  b: { tracking: string; warehouse: string }
+) {
+  const rows = () => [
+    { id: 'b-return', tracking_code: b.tracking, return_warehouse_id: b.warehouse },
+    { id: s.returnId, tracking_code: WAYBILL, return_warehouse_id: a.warehouse },
+  ];
+  (s.prisma as any).returnRecord.findFirst = async ({ where }: any) => {
+    if (where.merchant_id !== s.actor.merchantId) return null;
+    const row = rows().find(
+      (r) =>
+        where.id === r.id ||
+        where.OR?.some((o: any) => o.id === r.id || o.tracking_code === r.tracking_code)
+    );
+    return row ? { ...row, shipment: { branch_id: 'branch' } } : null;
+  };
+}
+
+test('AC-RET-04-03 a tracking code equal to the path ID cannot authorize another return', async () => {
+  const s = setup();
+  s.state.scopes = ['in-scope'];
+  // B is in scope and its tracking code is A's UUID; A itself is outside the actor's scope.
+  collision(s, { warehouse: 'out-of-scope' }, { tracking: s.returnId, warehouse: 'in-scope' });
+  await assert.rejects(s.capture(), rejects(403, 'SCOPE_FORBIDDEN'));
+  assert.equal(s.evidence.length, 0);
+  assert.deepEqual(s.counts(), [0, 0, 0, 0]);
+});
+
+test('AC-RET-04-04 the commit re-check authorizes the exact return it writes', async () => {
+  const s = setup();
+  s.state.scopes = ['in-scope'];
+  const a = { warehouse: 'in-scope' };
+  const b = { tracking: 'GHN-OTHER', warehouse: 'elsewhere' };
+  collision(s, a, b);
+  s.storage.putObject = async (key: string, bytes: Buffer) => {
+    s.objects.set(key, bytes);
+    // During the upload A leaves the scope and B takes A's UUID as its tracking code.
+    a.warehouse = 'out-of-scope';
+    b.tracking = s.returnId;
+    b.warehouse = 'in-scope';
+  };
+  await assert.rejects(s.capture(), rejects(403, 'SCOPE_FORBIDDEN'));
+  assert.equal(s.evidence.length, 0);
+  assert.equal(s.objects.size, 0);
+});

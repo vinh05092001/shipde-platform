@@ -77,7 +77,7 @@ export class ReturnEvidenceService {
     });
     if (!found) throw returnNotFound();
     const probe = { entity_id: returnId } as Parameters<typeof resolveReturnScope>[2];
-    await resolveReturnScope(this.prisma, actor, probe, scopes);
+    await resolveReturnScope(this.prisma, actor, probe, scopes, { exactId: true });
     const { dto, buffer } = evidenceUpload(returnId, body, this.config.MAX_ATTACHMENT_SIZE_BYTES);
 
     let captured: EvidenceRow | undefined;
@@ -134,15 +134,22 @@ export class ReturnEvidenceService {
       where: { id: actor.userId, merchant_id: actor.merchantId },
       select: { warehouse_scopes: true, store_scopes: true },
     });
-    const scope = await resolveReturnScope(tx as unknown as PrismaService, actor, dto, {
-      permissions: permSet,
-      warehouseScopes: user?.warehouse_scopes ?? [],
-      storeScopes: user?.store_scopes ?? [],
-    });
+    const scope = await resolveReturnScope(
+      tx as unknown as PrismaService,
+      actor,
+      dto,
+      {
+        permissions: permSet,
+        warehouseScopes: user?.warehouse_scopes ?? [],
+        storeScopes: user?.store_scopes ?? [],
+      },
+      { exactId: true }
+    );
     if (scope.warehouse_id !== created.warehouse_id || scope.branch_id !== created.branch_id)
       throw scopeChanged();
     const record = await tx.returnRecord.findFirst({
-      where: { id: dto.entity_id, merchant_id: actor.merchantId },
+      // The exact return the scope check authorized: never a tracking-code collision (P1 r3).
+      where: { id: scope.return_id, merchant_id: actor.merchantId },
       select: { id: true, tracking_code: true },
     });
     if (!record) throw returnNotFound();
