@@ -3643,7 +3643,7 @@ This is a low-risk, mechanical 9Router task strictly bounded to updating docs/pr
 Allowed files: ONLY docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv.
 Do NOT touch scripts/ai/control.ps1, architecture, controller scripts, or any application/source code.
 Ensure the delivery register row for $($Item.WorkItemId) accurately reflects the merged PR and commit.
-Verify with python docs/product-spec/scripts/validate_docs.py and pnpm format:check.
+Verify with python docs/product-spec/scripts/validate_docs.py and bun run format:check.
 Commit, push to $($Item.Branch), and stop before merge. Do not start another Work Item.
 "@
     }

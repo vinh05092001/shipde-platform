@@ -1,2 +1,2 @@
 # FEAT-ADM-02 A2 outbox requeue and discard commands
-tsx --tsconfig tsconfig.json --test src/admin-jobs/outbox-command.unit.spec.ts src/admin-jobs/outbox-command.supertest.spec.ts
+bun test ./src/admin-jobs/outbox-command.unit.spec.ts && bun test ./src/admin-jobs/outbox-command.supertest.spec.ts

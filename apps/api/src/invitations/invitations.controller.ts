@@ -19,7 +19,7 @@ import { SessionGuard } from '../session/session.guard';
 import { CanonicalExceptionFilter } from '../auth/canonical-exception.filter';
 import { normalizeCorrelationId } from '@shipde/config';
 import { extractClientIp } from '../utils/ip.util';
-import { SendInvitationRequest, AcceptInvitationRequest } from '@shipde/contracts';
+import { type SendInvitationRequest, type AcceptInvitationRequest } from '@shipde/contracts';
 import { resolveFrontendBaseUrl, sanitizeCorrelationId } from './invitation-url.util';
 
 export { resolveFrontendBaseUrl, sanitizeCorrelationId };

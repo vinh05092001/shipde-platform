@@ -1,42 +1,35 @@
 {
-  "description": "Verify steps a work item may name, and the steps each risk level must include. Commands live here, in a protected path, never in the work item. kind node-test needs a node:test summary and playwright-json a Playwright JSON report, each with every test passing and none skipped.",
+  "description": "Verify steps a work item may name, and the steps each risk level must include. Commands live here, in a protected path, never in the work item. kind node-test needs a node:test or bun test summary and playwright-json a Playwright JSON report, each with every test passing and none skipped.",
   "steps": {
     "lint": {
-      "command": "pnpm",
-      "args": ["lint"],
+      "command": "bun",
+      "args": ["run", "lint"],
       "kind": "exit"
     },
     "typecheck": {
-      "command": "pnpm",
-      "args": ["typecheck"],
+      "command": "bun",
+      "args": ["run", "typecheck"],
       "kind": "exit"
     },
     "format-check": {
-      "command": "pnpm",
-      "args": ["format:check"],
+      "command": "bun",
+      "args": ["run", "format:check"],
       "kind": "exit"
     },
     "factory-tests": {
-      "command": "pnpm",
-      "args": ["test:factory"],
+      "command": "bun",
+      "args": ["run", "test:factory"],
       "kind": "node-test"
     },
     "api-branches-unit": {
-      "command": "pnpm",
-      "args": [
-        "exec",
-        "tsx",
-        "--tsconfig",
-        "tsconfig.json",
-        "--test",
-        "src/branches/branches.unit.spec.ts"
-      ],
+      "command": "bun",
+      "args": ["test", "./src/branches/branches.unit.spec.ts"],
       "cwd": "apps/api",
       "kind": "node-test",
       "productTest": true
     },
     "web-carrier-catalog-interactions": {
-      "command": "node",
+      "command": "bun",
       "args": [
         "node_modules/@playwright/test/cli.js",
         "test",
@@ -56,7 +49,7 @@
     "carrier-focus-return": {
       "acId": "AC-CAR-01-11",
       "testFile": "tests/holdout/carrier-focus.test.mjs",
-      "testBlob": "950536f9fe90404c5340b68403b49f22297adc75",
+      "testBlob": "8044d2d1f403ca2e6e89d8b8b5b86303e047b931",
       "testName": "carrier dialog returns focus to its connected opener after Escape",
       "assertion": "carrier dialog did not restore opener focus"
     }
