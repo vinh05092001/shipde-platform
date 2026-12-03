@@ -8,7 +8,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 const TRACKING_DENIED = 'Bạn không có quyền xem hành trình vận đơn';
 
-function forbidden(message = TRACKING_DENIED): never {
+function forbidden(message: string): never {
   throw new CanonicalApiException(403, 'FORBIDDEN', message);
 }
 
