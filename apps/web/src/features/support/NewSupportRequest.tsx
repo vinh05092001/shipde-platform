@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useEffect } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import { useAuth } from '@/context/AuthContext';
+import { discardSubmittedDraft } from './draft-store';
 import { SupportRequestDetail } from './SupportRequestDetail';
 import { SupportRequestForm } from './SupportRequestForm';
 import { SignedOutNotice } from './SignedOutNotice';
@@ -12,14 +13,25 @@ import { useSupportCreate } from './useSupportCreate';
  * `/support/{id}`, so a reload reads it back from the API. Success is shown only after the 201.
  */
 export function NewSupportRequest() {
-  const { token, isHydrating, logout } = useAuth();
+  const { token, user, merchant, isHydrating, logout } = useAuth();
   const create = useSupportCreate(token, logout);
   const created = create.created;
+  const userId = user?.id;
+  const merchantId = merchant?.id;
+  const owner = useMemo(
+    () => (token && userId && merchantId ? { token, merchantId, userId } : null),
+    [token, userId, merchantId]
+  );
+  const discarded = useRef<string | null>(null);
 
   useEffect(() => {
-    if (created)
-      window.history.replaceState(null, '', `/support/${encodeURIComponent(created.id)}`);
-  }, [created]);
+    if (!created || discarded.current === created.id) return;
+    discarded.current = created.id;
+    // The request exists now: this session's draft is discarded (AC-COM-08-10). `created` belongs
+    // to the current token only (useSupportCreate drops it on any token change).
+    if (owner) discardSubmittedDraft(owner);
+    window.history.replaceState(null, '', `/support/${encodeURIComponent(created.id)}`);
+  }, [created, owner]);
 
   if (isHydrating) return null;
   return (
@@ -45,7 +57,7 @@ export function NewSupportRequest() {
           <SupportRequestDetail id={created.id} token={token} onSignedOut={logout} focusHeading />
         </>
       ) : (
-        <SupportRequestForm create={create} disabled={!token} />
+        <SupportRequestForm create={create} owner={owner} onSignedOut={logout} />
       )}
     </div>
   );

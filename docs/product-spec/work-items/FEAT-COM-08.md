@@ -13,10 +13,10 @@
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. Drafts hold free text that can include recipient addresses or phone numbers. A leak across users or shops, or an overwrite from another tab, loses or exposes input. |
-| Allowed paths | `apps/api/src/drafts/**`, `packages/config/src/drafts.ts` and `packages/config/src/index.ts` (A2 lifetime setting), `.env.example` (A2), `apps/api/src/app.module.ts`, `apps/api/src/main.ts` (draft body parser registration), `apps/api/package.json`, `prisma/schema.prisma`, `prisma/migrations/20261202160000_feat_com_08_form_drafts/**`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and its traceability row. |
+| Allowed paths | `apps/api/src/drafts/**`, `packages/config/src/drafts.ts` and `packages/config/src/index.ts` (A2 lifetime setting), `.env.example` (A2), `apps/api/src/app.module.ts`, `apps/api/src/main.ts` (draft body parser registration), `apps/api/package.json`, `prisma/schema.prisma`, `prisma/migrations/20261202160000_feat_com_08_form_drafts/**`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, `apps/web/src/features/support/**` and `apps/web/e2e/support-*` (B), `apps/web/playwright.interactions.config.ts` (B), this Work Item, its register row and its traceability row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-com-08-a2` |
-| Pull Request | A1 #716 merged from `feat/feat-com-08-a1`. A2 pending, proposed title `[FEAT-COM-08] Slice A2: configured draft lifetime and audited purge`. |
+| Branch | `feat/feat-com-08-b` |
+| Pull Request | A1 #716 and A2 #736 merged. B pending, proposed title `[FEAT-COM-08] Slice B: autosave the support request and offer it back after signing in again`. |
 
 ## Business outcome
 
@@ -48,10 +48,12 @@ Decided by Claude on 2026-12-02 under the Operator's standing authorization. The
 5. **D5 — Audit.** Autosave can fire every few seconds, so each save is not audited. Starting a draft and discarding it are audited with form key, version (the started or discarded one) and correlation ID only. Field values never enter the audit log, errors or logs.
 6. **D6 — Error envelope.** Draft routes read every request body with their own parser, registered before the global JSON and urlencoded parsers, so a `null` body reaches validation as 400 `VALIDATION_ERROR` on `body`. Like the global parser it decodes `gzip`, `deflate` and `br` and applies the 64 KiB limit to the decoded body. Only `application/json` with at most a `charset=utf-8` parameter counts as JSON. An empty save body, another media type, an unknown or corrupt encoding (even with an empty body), unparsable input or invalid UTF-8 (never replaced with U+FFFD), or a read or discard that carries a body or a non-identity `Content-Encoding` gets 400 and an over-64 KiB decoded body 413, all in the canonical envelope (no 415 code exists in the catalogue). `Content-Length` is checked early against 64 KiB only for identity encoding; compressed input is capped at 128 KiB on the wire. The controller filter turns any non-HTTP failure into 500 `INTERNAL_ERROR` without detail. Every error carries `meta.correlation_id`.
 7. **D7 — Purge (A2).** Every API instance runs the purge every 10 minutes. It clears the fields of drafts whose lifetime has ended and ends them at the epoch, keeping row and version (D4), rather than deleting rows. Rows are claimed with `FOR UPDATE SKIP LOCKED` and the update re-checks the claim, so concurrent runs clear disjoint rows, never block each other and never clear a row twice or one re-saved meanwhile. A run handles at most 10 batches of 500 rows in one transaction with its audit row, so the recorded counts always match the committed purge; a larger backlog drains over later runs. Each run that clears at least one draft writes one platform audit row `FORM_DRAFTS_PURGED` (`merchant_id` null, actor `SYSTEM`) with the fixed reason `Draft lifetime elapsed` and run ID, cleared count, batches and batch size only: no shop, user, form values or draft keys. A run that clears nothing writes no row, so idle instances do not flood the audit log (the retention rule audits deletion). Rejected alternatives: deleting rows (breaks D4 version continuity) and `@nestjs/schedule` (new dependency; the repo runs maintenance with unref'd intervals, as `ExportMaintenance` does).
+8. **D8 — Web copy and owner binding (B).** The typed text and its draft version live in module memory only (`draft-store.ts`), never in browser storage, so a shared terminal keeps nothing after a reload and the AppShell remount on sign-out keeps the text. The text belongs to the shop and user who typed it (`merchant:user`): after a 401, a sign-in by the same user in the same shop sends it with the version it was based on; another user or shop finds an empty form and the text is dropped unsent. Every draft request and answer is bound to the session's token and shop and checked against the stored session before it is sent and when it returns, so another tab's sign-in never receives it; a 401 signs out only if the token that got it is still the stored one. Draft requests run one at a time, so the discard after a created ticket always follows the last save. Rejected alternative: sessionStorage or localStorage copies, which a later user of the same browser could read.
+9. **D9 — Choices (B).** After sign-in, a saved draft and an empty form show "Khôi phục bản nháp" with the saved time: restore, or discard (DELETE). A 409 reads the newer draft and shows it: use it, or keep the typed text (saved over it with the newer version). While either choice is open, the fields and submit are locked so neither text is overwritten unseen. A 409 with `current_version: null` starts a new draft once. "Đã lưu bản nháp" appears only after a 200 for exactly the text on screen. Autosave waits 1 s after typing stops and flushes on leaving the form or hiding the page; it pauses while a create is pending or uncertain.
 
 ## Author boundary and scope
 
-In scope for A2: the `FORM_DRAFT_TTL_DAYS` setting, the scheduled purge with its audit row, a unit spec and a job + PostgreSQL Supertest for AC-11. In scope for A1: `GET`, `PUT` and `DELETE /api/v1/drafts/{form_key}`, the `form_drafts` table, OpenAPI and generated contract types, and tests for AC-01 to AC-08. Out of scope: web autosave and recovery prompt (B), further forms, configurable lifetime and purge (A2), drafts for shipment or order commands that have their own `DRAFT` domain state (FEAT-SHP-01), and any submit behaviour.
+In scope for A2: the `FORM_DRAFT_TTL_DAYS` setting, the scheduled purge with its audit row, a unit spec and a job + PostgreSQL Supertest for AC-11. In scope for A1: `GET`, `PUT` and `DELETE /api/v1/drafts/{form_key}`, the `form_drafts` table, OpenAPI and generated contract types, and tests for AC-01 to AC-08. In scope for B: autosave, the recovery and conflict prompts and the discard after a created ticket on `/support/new`, with stubbed-transport interaction specs for AC-09 and AC-10. Out of scope: further forms, configurable lifetime and purge (A2), drafts for shipment or order commands that have their own `DRAFT` domain state (FEAT-SHP-01), and any submit behaviour.
 
 ## Business rules and edge cases
 
@@ -90,8 +92,8 @@ B only. Autosave after typing pauses and before navigation. On 401 keep the loca
 | Slice | Deliverable and evidence |
 |---|---|
 | A1 — merged #716 | Draft API for `support_request`, table, contract and AC-01 to AC-08. About 410 hand-written production lines including OpenAPI and schema. |
-| B — Connected support form | Autosave and recovery on the support request form. AC-09 and AC-10 with browser evidence. |
-| A2 — this branch | Configured lifetime, scheduled purge with an audited outcome, AC-11. About 175 production lines. |
+| B — this branch | Autosave and recovery on the support request form. AC-09 and AC-10 with browser evidence (stubbed transport). About 430 production lines. |
+| A2 — merged #736 | Configured lifetime, scheduled purge with an audited outcome, AC-11. About 175 production lines. |
 | Later forms | Each further form adds a registry entry with its capability and field limits, plus its own AC rows. |
 
 - [x] T01 — Record D1 to D5 and the matrix.
@@ -100,6 +102,7 @@ B only. Autosave after typing pauses and before navigation. On 401 keep the loca
 - [ ] T04 — Run the Supertests against an isolated database in the controller gate.
 - [x] T05 — A2: move the lifetime to configuration, add the purge, write the AC-11 unit spec and Supertest.
 - [ ] T06 — A2: run the purge Supertest in the controller gate.
+- [x] T07 — B: autosave, recovery and conflict prompts, discard on create; AC-09 and AC-10 interaction specs.
 
 ## Constitution check
 
@@ -117,6 +120,7 @@ B only. Autosave after typing pauses and before navigation. On 401 keep the loca
 - `apps/api/src/drafts/drafts.controller.ts:30` — guarded routes. `drafts-exception.filter.ts` — catch-all canonical filter. `drafts-body-parser.ts` — draft body reader (any content type, decoded) registered in `apps/api/src/main.ts`.
 - `prisma/schema.prisma:342` and `prisma/migrations/20261202160000_feat_com_08_form_drafts/migration.sql` — table.
 - `docs/product-spec/contracts/openapi.yaml:111` — paths and schemas.
+- `apps/web/src/features/support/draft-store.ts` — B: memory-only text, owner binding, serial autosave queue, 409 and 401 handling. `draft-api.ts` — closed-schema decoding. `DraftPrompt.tsx` — recovery and conflict choices, saved-state line. `useSupportDraft.ts` — attach, pause and flush. `NewSupportRequest.tsx` — discard after a created ticket.
 
 ## Verify & RED
 
@@ -137,6 +141,12 @@ A2, AC-COM-08-11. RED: with the audit written for runs that clear nothing (`clea
 ```sh
 pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/drafts/drafts-purge.unit.spec.ts
 pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/drafts/drafts-purge.supertest.spec.ts
+```
+
+B, AC-COM-08-09 and AC-COM-08-10 (stubbed transport, 6 tests; the existing support-request spec still passes, 15 passed in total). RED: with the discard bound to the store's session instead of the creating owner, the submit test failed (`Expected: "DELETE"`, `Received: "GET"`), because the form's leave ran first. With the identity reset removed, the other-user test failed (`Expected: ""`, `Received: "Không in được nhãn GHN"`). GREEN after each fix. The live-API browser run named in AC-09 is not part of this slice's local evidence.
+
+```sh
+pnpm --filter @shipde/web exec playwright test -c playwright.interactions.config.ts support-draft support-request --workers=1
 ```
 
 ## Verification commands
@@ -161,4 +171,4 @@ git diff --check
 
 ## Residual limitations
 
-A1 supports one form and has no UI, so a user does not yet see recovery. Expired drafts keep their text for up to one purge interval (10 minutes) plus any backlog beyond 5,000 rows per run, although they are never returned. Purge audit rows are platform-level, so a shop's own audit view does not list them. Discarded rows remain as empty tombstones, one per user and form, to keep versions unique.
+Only the support request form autosaves (B). A full page reload while signed out loses text typed after the last autosave (at most about one second of typing), by design (D8). Expired drafts keep their text for up to one purge interval (10 minutes) plus any backlog beyond 5,000 rows per run, although they are never returned. Purge audit rows are platform-level, so a shop's own audit view does not list them. Discarded rows remain as empty tombstones, one per user and form, to keep versions unique.
