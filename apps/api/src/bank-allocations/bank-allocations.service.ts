@@ -31,10 +31,15 @@ interface BatchRow {
   net_vnd: bigint | null;
 }
 
-function notFound(field: string): never {
+function notFound(field: 'bank_line_id' | 'carrier_account_id'): never {
   throw new CanonicalApiException(404, 'RESOURCE_NOT_FOUND', 'Không tìm thấy', false, undefined, [
     { field, code: 'NOT_FOUND', message: 'Không tìm thấy' },
   ]);
+}
+
+/** D4: every way the batch is not found (account or reference) is this one identical 404. */
+function batchNotFound(): never {
+  return notFound('carrier_account_id');
 }
 
 /** FEAT-BNK-03 A1: confirm the allocation of part of an inbound bank line to a carrier batch. */
@@ -68,11 +73,14 @@ export class BankAllocationsService {
             const message = 'Chỉ phân bổ giao dịch nhận tiền hợp lệ, không trùng lặp';
             throw new CanonicalApiException(409, 'LINE_NOT_ELIGIBLE', message, false);
           }
-          const batch = await this.batch(tx, actor, input);
+          await this.assertAccount(tx, actor, input);
           // D5: then the batch lock serializes every allocation to this batch. Locks are always
           // taken line first, then batch, and each request takes one of each, so no cycle forms.
           const key = `bnk03:${merchantId}:${input.carrier_account_id}:${input.batch_ref}`;
           await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
+          // Read after the lock: READ COMMITTED gives this statement a fresh snapshot, so a
+          // request that waited checks against the revision committed meanwhile, not a stale net.
+          const batch = await this.latestBatch(tx, merchantId, input);
           const totals = await this.totals(tx, merchantId, input, line.amount_vnd, batch.net_vnd);
           const link = {
             merchant_id: merchantId,
@@ -167,11 +175,10 @@ export class BankAllocationsService {
   }
 
   /**
-   * D4: the batch is (carrier account, batch reference) of the account's latest STAGED carrier
-   * statement revision that carries it, read only when the account is inside the caller's grants.
-   * A foreign, out-of-scope or unknown account and an unknown reference are the same 404.
+   * D4: the batch is read only when the account is inside the caller's grants. A foreign,
+   * out-of-scope or unknown account and an unknown reference are the same 404.
    */
-  private async batch(tx: Tx, actor: AllocationActor, input: AllocationInput): Promise<BatchRow> {
+  private async assertAccount(tx: Tx, actor: AllocationActor, input: AllocationInput) {
     const user = await tx.user.findFirst({
       where: { id: actor.userId, merchant_id: actor.merchantId },
       select: {
@@ -182,28 +189,35 @@ export class BankAllocationsService {
         carrier_account_scopes: true,
       },
     });
-    if (!user || user.role === 'PLATFORM_ADMIN') notFound('carrier_account_id');
+    if (!user || user.role === 'PLATFORM_ADMIN') batchNotFound();
     const { role, custom_role_id, ...scopes } = user;
     const scope = accountScope({ owner: role === 'OWNER' && !custom_role_id, ...scopes });
     const account = await tx.carrierAccount.findFirst({
       where: { AND: [{ id: input.carrier_account_id, merchant_id: actor.merchantId }, scope] },
       select: { id: true },
     });
-    if (!account) notFound('carrier_account_id');
+    if (!account) batchNotFound();
+  }
+
+  /**
+   * D4: (carrier account, batch reference) of the account's latest STAGED carrier statement
+   * revision that carries it. Called only after the batch lock (D5).
+   */
+  private async latestBatch(tx: Tx, merchantId: string, input: AllocationInput): Promise<BatchRow> {
     const [batch] = await tx.$queryRaw<BatchRow[]>`
       SELECT i.id::text AS carrier_statement_import_id,
              (SUM(l.cod_vnd) - SUM(l.fee_total_vnd))::bigint AS net_vnd
       FROM carrier_statement_imports i
       JOIN carrier_statement_import_lines l ON l.import_id = i.id AND l.merchant_id = i.merchant_id
-      WHERE i.merchant_id = ${actor.merchantId}::uuid
-        AND i.carrier_account_id = ${account.id}::uuid
+      WHERE i.merchant_id = ${merchantId}::uuid
+        AND i.carrier_account_id = ${input.carrier_account_id}::uuid
         AND i.status = 'STAGED'
         AND l.status <> 'ERROR'
         AND l.batch_ref = ${input.batch_ref}
       GROUP BY i.id, i.revision
       ORDER BY i.revision DESC
       LIMIT 1`;
-    if (!batch) notFound('batch_ref');
+    if (!batch) batchNotFound();
     return batch;
   }
 

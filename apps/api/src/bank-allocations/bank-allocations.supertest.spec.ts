@@ -271,6 +271,10 @@ test('AC-BNK-03-05 denials, other shops, scope, eligibility and session', async 
     denied(await allocate(token, body), status, code);
   const outside = await allocate(scopedAccountant, link(2, accountA, REF_A2, 1_000));
   denied(outside, 404, 'RESOURCE_NOT_FOUND');
+  // D4: an out-of-scope account and an unknown reference of an in-scope account are one body.
+  const unknownRef = await allocate(owner, link(2, accountB, `ALC-${run}-Y`, 1_000));
+  denied(unknownRef, 404, 'RESOURCE_NOT_FOUND');
+  assert.deepEqual(outside.body.error, unknownRef.body.error);
   assert.equal(outside.body.error.fields[0].field, 'carrier_account_id');
   const expired = await session(shop, 'ACCOUNTANT');
   await db.deviceSession.updateMany({

@@ -31,6 +31,7 @@ function fakeDb(opts: {
   session?: object | null;
   line?: object | null;
   account?: boolean;
+  user?: object;
   batch?: object | null;
   same?: object | null;
   sums?: { line: bigint; batch: bigint };
@@ -56,6 +57,7 @@ function fakeDb(opts: {
         store_scopes: [],
         warehouse_scopes: ['*'],
         carrier_account_scopes: [ACC],
+        ...opts.user,
       }),
     },
     carrierAccount: {
@@ -160,6 +162,8 @@ test('AC-BNK-03-01 a confirmed link keeps its amount and both sides totals, audi
   const at = (needle: string) => db.calls.sql.findIndex((s) => s.includes(needle));
   assert.ok(at('l.transaction_id') < at('pg_advisory'), order.join(' | '));
   assert.ok(at('pg_advisory') < at('COALESCE'), order.join(' | '));
+  // A request that waited for the batch lock checks against the net committed meanwhile.
+  assert.ok(at('pg_advisory') < at('SELECT i.id::text'), order.join(' | '));
 });
 
 test('AC-BNK-03-02 a line is never allocated beyond its amount, across batches', async () => {
@@ -243,10 +247,21 @@ test('AC-BNK-03-05 denials, scope, eligibility and fail-closed amounts', async (
   await rejectsWith(run(outside), 404, 'RESOURCE_NOT_FOUND');
   assert.ok(outside.calls.sql.some((s) => s.startsWith('account-scope:{"id":{"in":[')));
   assert.equal(
-    outside.calls.sql.some((s) => s.includes('carrier_statement_imports')),
+    outside.calls.sql.some((s) => s.includes('SELECT i.id::text')),
     false
   );
   await rejectsWith(run(fakeDb({ batch: null })), 404, 'RESOURCE_NOT_FOUND');
+  // D4: an inaccessible account and an unknown reference give the very same 404 body.
+  const body404 = async (db: ReturnType<typeof fakeDb>) => {
+    const err = await run(db).then(
+      () => assert.fail('expected 404'),
+      (e: unknown) => e as CanonicalApiException
+    );
+    return JSON.stringify({ status: err.getStatus(), body: err.getResponse(), fields: err.fields });
+  };
+  const unknownRef = await body404(fakeDb({ batch: null }));
+  assert.equal(await body404(fakeDb({ account: false })), unknownRef);
+  assert.equal(await body404(fakeDb({ user: { role: 'PLATFORM_ADMIN' } })), unknownRef);
   await rejectsWith(run(fakeDb({ line: { amount_vnd: 2n ** 53n } })), 500, 'INTERNAL_ERROR');
   assert.equal(safeVnd(-5n, true), -5);
   assert.throws(() => safeVnd(-1n), CanonicalApiException);
