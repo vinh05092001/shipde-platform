@@ -1,5 +1,6 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { registerAddressBodyParser } from './addresses/address-body-parser';
+import { registerOutboxCommandBodyReader } from './admin-jobs/outbox-command-body';
 import { uploadBodyLimit } from './attachments/attachments.dto';
 import { registerAuditLogBodySkip } from './audit-log/audit-log-body';
 import { registerCarrierProfileBodyParser } from './carrier-accounts/carrier-profile-body-parser';
@@ -7,6 +8,7 @@ import { registerStatementBodyParser } from './carrier-statements/statement-body
 import { registerStatementReadGuard } from './carrier-statements/statement-read-guard';
 import { registerWeightCheckGuard } from './carrier-statements/weight-check-guard';
 import { registerRawImportUploadParser } from './raw-imports/raw-import-body-parser';
+import { registerRawImportPathGuard } from './raw-imports/raw-import-path-guard';
 import {
   registerClaimPolicyBodyParser,
   registerClaimPolicyReviewBodyParser,
@@ -15,26 +17,32 @@ import { registerCodLedgerBodyDrain } from './cod-ledger/cod-ledger-body-drain';
 import { registerDraftBodyParser } from './drafts/drafts-body-parser';
 import { registerExceptionsBodyGuard } from './exceptions/exceptions-body-guard';
 import { registerImportUploadParser } from './imports/import-body-parser';
+import { registerSettlementPolicyBodyParser } from './settlement-policies/settlement-policy-body-parser';
+import { registerShipmentCancelBodyParser } from './shipment-cancel/cancel-body-parser';
 import { registerShipmentDraftBodyParser } from './shipment-drafts/shipment-draft-body-parser';
 import { registerShipmentDraftPathGuard } from './shipment-drafts/shipment-draft-path-guard';
 import { registerRecoveryPathGuard } from './shipping-recovery/recovery-path-guard';
+import { registerWaybillLinkPathGuard } from './shipment-waybill-link/waybill-link-transport';
 import { registerTrackingBodyGuard } from './tracking/tracking-body-guard';
 import { registerTrackingPathGuard } from './tracking/tracking-path-guard';
 
 /**
  * Production body-parser order, shared by main.ts and HTTP specs: the tracking path guard first
  * (an undecodable shipment id becomes a fixed unknown id, FEAT-TRK-04 D6), the shipment draft path
- * guard (the same for a draft id, FEAT-SHP-01 D11), the same guard for the shipment draft recovery
- * read (FEAT-AVL-02 D7) and the body-free carrier statement validation read (FEAT-IMP-02 D5), then
- * every route-scoped reader
+ * guard (the same for a draft id, FEAT-SHP-01 D11) and the same guard for the shipment draft
+ * recovery read (FEAT-AVL-02 D7), waybill link (FEAT-SHP-04 D7), the raw import id (FEAT-IMP-01
+ * D13) and the body-free carrier statement validation read (FEAT-IMP-02 D5), then every
+ * route-scoped reader
  * (import upload FEAT-IMP, drafts, address preview FEAT-ADR-01, claim policy create FEAT-CLP-01,
- * carrier permission profile FEAT-CAR-03, shipment drafts FEAT-SHP-01, raw import upload FEAT-IMP-01
- * D2, the body-free shipment tracking read FEAT-TRK-04, carrier statement import FEAT-IMP-04, the
- * body-free exception workbox read FEAT-EXC-02), each answering malformed or oversized JSON with its
- * canonical envelope, and the body-free weight check (FEAT-AUD-04 D9, which also rewrites an
- * undecodable import id), then the global JSON parser. Nest's 100 KB default would answer 413 before
- * the attachment size check (FEAT-COM-06). An unset import limit falls back to the config default.
- * The audit log list (FEAT-ADM-03) reads none.
+ * carrier permission profile FEAT-CAR-03, shipment drafts FEAT-SHP-01, settlement policy routes
+ * FEAT-SET-01, raw import upload FEAT-IMP-01 D2, the body-free shipment tracking read FEAT-TRK-04,
+ * carrier statement import FEAT-IMP-04, the body-free exception workbox read FEAT-EXC-02, shipment
+ * cancel FEAT-SHP-06), each answering malformed or oversized JSON with its canonical envelope, and
+ * the body-free weight check (FEAT-AUD-04 D9, which also rewrites an undecodable import id), then
+ * the global JSON parser.
+ * Nest's 100 KB default would answer 413 before the attachment size check (FEAT-COM-06). An unset
+ * import limit falls back to the config default. The audit log list (FEAT-ADM-03) reads none. The
+ * outbox requeue/discard reader (FEAT-ADM-02 D9) also rewrites an undecodable event id.
  */
 export function applyBodyParsers(
   app: NestExpressApplication,
@@ -45,6 +53,9 @@ export function applyBodyParsers(
   registerTrackingPathGuard(app);
   registerShipmentDraftPathGuard(app);
   registerRecoveryPathGuard(app);
+  registerOutboxCommandBodyReader(app);
+  registerWaybillLinkPathGuard(app);
+  registerRawImportPathGuard(app);
   registerStatementReadGuard(app);
   registerImportUploadParser(app, { MAX_IMPORT_FILE_SIZE_BYTES: importFileBytes });
   registerStatementBodyParser(app, importFileBytes);
@@ -56,6 +67,8 @@ export function applyBodyParsers(
   registerAuditLogBodySkip(app);
   registerCarrierProfileBodyParser(app);
   registerShipmentDraftBodyParser(app);
+  registerSettlementPolicyBodyParser(app);
+  registerShipmentCancelBodyParser(app);
   registerExceptionsBodyGuard(app);
   registerRawImportUploadParser(app, { MAX_IMPORT_FILE_SIZE_BYTES: importFileBytes });
   registerTrackingBodyGuard(app);
