@@ -72,7 +72,12 @@ async function claim(
   opts: { deadline?: Date; amount?: bigint } = {}
 ) {
   const account = await db.carrierAccount.create({
-    data: { merchant_id: merchant, carrier_code: 'GHN', label: runKey, encrypted_credentials: 'x' },
+    data: {
+      merchant_id: merchant,
+      carrier_code: 'GHN',
+      label: `${runKey}-${randomUUID()}`,
+      encrypted_credentials: 'x',
+    },
   });
   const order = await db.order.create({
     data: {
