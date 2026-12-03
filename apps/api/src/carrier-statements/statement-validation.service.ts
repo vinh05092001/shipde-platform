@@ -85,8 +85,10 @@ export class StatementValidationService {
   /**
    * D3: line counts by status, by issue severity and the lowest and highest row number, in one
    * pass. D6: a line whose status is not VALID, WARNING or ERROR is counted in `unknown_status` (it
-   * never falls out of the status counts), and a stored `issues` value that is not a JSON array is
-   * counted, not read; either makes the report fail closed.
+   * never falls out of the status counts), a stored `issues` value that is not a JSON array is
+   * counted, not read, and a VALID or WARNING line without a batch reference (FEAT-IMP-04 makes a
+   * missing reference a blocking ERROR) is counted in `missing_batch_ref`, since the per-batch read
+   * leaves NULL references out; any of them makes the report fail closed.
    */
   private tally(tx: Tx, importId: string, merchantId: string) {
     return tx.$queryRaw<LineTally[]>`
@@ -104,7 +106,9 @@ export class StatementValidationService {
         COALESCE(MIN(l.row_number), 1)::int AS min_row,
         COALESCE(MAX(l.row_number), 0)::int AS max_row,
         COUNT(*) FILTER (WHERE l.issues IS NOT NULL AND jsonb_typeof(l.issues) <> 'array')::int
-          AS malformed_issues
+          AS malformed_issues,
+        COUNT(*) FILTER (WHERE l.status IN ('VALID', 'WARNING') AND (l.batch_ref IS NULL OR l.batch_ref = ''))::int
+          AS missing_batch_ref
       FROM carrier_statement_import_lines l
       CROSS JOIN LATERAL (
         SELECT COALESCE(bool_or(i->>'severity' = 'BLOCKING'), false) AS blocking,
@@ -137,7 +141,10 @@ export class StatementValidationService {
       GROUP BY 1, 2, 3`;
   }
 
-  /** D3: the stored line count of every batch reference, checked against the batch records. */
+  /**
+   * D3: the stored line count of every batch reference, checked against the batch records. Only
+   * ERROR lines may lack a reference (the tally fails closed on any other), so NULL is left out.
+   */
   private lineBatches(tx: Tx, importId: string, merchantId: string) {
     return tx.$queryRaw<BatchLineRow[]>`
       SELECT l.batch_ref, COUNT(*)::int AS line_count

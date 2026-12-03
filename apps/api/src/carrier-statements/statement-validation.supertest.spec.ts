@@ -229,10 +229,7 @@ test('AC-IMP-02-04 a stored issue field that is not a JSON string fails closed w
     where: { import_id: id, merchant_id: shop },
     data: { issues: [{ severity: 'WARNING', field: 123, code: true }] },
   });
-  const res = await read(owner, id);
-  assert.equal(res.status, 500);
-  assert.equal(res.body.error.code, 'INTERNAL_ERROR');
-  assert.equal(res.body.data, undefined);
+  denied(await read(owner, id), 500, 'INTERNAL_ERROR');
 });
 
 test('AC-IMP-02-04 a batch record missing its totals or issues that are not an array fail closed with 500', async () => {
@@ -242,10 +239,7 @@ test('AC-IMP-02-04 a batch record missing its totals or issues that are not an a
     where: { id },
     data: { batches: [{ batch_ref: 'B1', line_count: 1, control_status: 'MATCHED' }] },
   });
-  const res = await read(owner, id);
-  assert.equal(res.status, 500);
-  assert.equal(res.body.error.code, 'INTERNAL_ERROR');
-  assert.equal(res.body.data, undefined);
+  denied(await read(owner, id), 500, 'INTERNAL_ERROR');
 
   const warned = await upload(
     [HEADER, one.replace('GH904', 'GH905').replace(',500,', ',,')].join('\r\n')
@@ -254,9 +248,7 @@ test('AC-IMP-02-04 a batch record missing its totals or issues that are not an a
     where: { import_id: warned, merchant_id: shop },
     data: { issues: { severity: 'WARNING', field: 'charged_weight_g', code: 'DATA_INCOMPLETE' } },
   });
-  const notArray = await read(owner, warned);
-  assert.equal(notArray.status, 500, 'stored issues that are not a JSON array fail closed');
-  assert.equal(notArray.body.error.code, 'INTERNAL_ERROR');
+  denied(await read(owner, warned), 500, 'INTERNAL_ERROR');
 });
 
 test('AC-IMP-02-04 an unknown stored line status or an invalid header count fails closed', async () => {
@@ -266,14 +258,28 @@ test('AC-IMP-02-04 an unknown stored line status or an invalid header count fail
     where: { import_id: bogus, merchant_id: shop },
     data: { status: 'BOGUS' },
   });
-  const a = await read(owner, bogus);
-  assert.equal(a.status, 500, 'a line of an unknown status is never counted as unaccounted only');
-  assert.equal(a.body.error.code, 'INTERNAL_ERROR');
+  denied(await read(owner, bogus), 500, 'INTERNAL_ERROR');
   const negative = await upload([HEADER, one.replace('GH906', 'GH907')].join('\r\n'));
   await db.carrierStatementImport.update({ where: { id: negative }, data: { line_count: -1 } });
-  const b = await read(owner, negative);
-  assert.equal(b.status, 500, 'a negative stored line count is never echoed');
-  assert.equal(b.body.error.code, 'INTERNAL_ERROR');
+  denied(await read(owner, negative), 500, 'INTERNAL_ERROR');
+});
+
+test('AC-IMP-02-04 an empty reference with a lost line, or a VALID line without one, fails closed', async () => {
+  const two = [L1.replace('GH123', 'GH908'), L2.replace('GH124', 'GH909')];
+  const emptied = await upload([HEADER, ...two].join('\r\n'));
+  const lines = { import_id: emptied, merchant_id: shop };
+  const [first] = await db.carrierStatementImportLine.findMany({ where: lines, take: 1 });
+  await db.carrierStatementImportLine.delete({ where: { id: first.id } });
+  await db.carrierStatementImportLine.updateMany({ where: lines, data: { batch_ref: '' } });
+  denied(await read(owner, emptied), 500, 'INTERNAL_ERROR');
+  const one = L1.replace('GH123', 'GH910').replace('150000,48950', '150000,28600');
+  const noRef = await upload([HEADER, one].join('\r\n'));
+  await db.carrierStatementImportLine.updateMany({
+    where: { import_id: noRef, merchant_id: shop },
+    data: { batch_ref: null },
+  });
+  await db.carrierStatementImport.update({ where: { id: noRef }, data: { batches: [] } });
+  denied(await read(owner, noRef), 500, 'INTERNAL_ERROR');
 });
 
 test('AC-IMP-02-05 sessions, grants, shops and malformed requests get canonical errors', async () => {

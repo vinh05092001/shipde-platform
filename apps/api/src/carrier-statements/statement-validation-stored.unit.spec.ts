@@ -14,13 +14,43 @@ import {
   stage,
 } from './statement-validation-fixture.test';
 
-/** Every case must end as StoredValidationError (500 INTERNAL_ERROR through the filter, D6). */
+/**
+ * In-domain disagreements between the header and the stored lines: on their own each reads as 200
+ * LINES_UNACCOUNTED (D3). Paired with a broken stored value, the broken value must still win.
+ */
+const MISMATCHES: Record<string, (x: Staged) => void> = {
+  'a declared line that is not stored': (x) => {
+    x.header.line_count += 1;
+  },
+  'a stored batch reference without a record': (x) => {
+    x.lineBatches.push({ batch_ref: 'B9', line_count: 1 });
+  },
+};
+
+/**
+ * Every case must end as StoredValidationError (500 INTERNAL_ERROR through the filter, D6), alone
+ * and together with each accounting mismatch: no domain check may sit behind an accounting result.
+ */
 function failsClosed(base: Staged, cases: Record<string, (x: Staged) => void>) {
   assert.doesNotThrow(() => report(base), 'the stored data as written reads');
-  for (const [name, breakIt] of Object.entries(cases)) {
-    const copy = structuredClone(base);
-    breakIt(copy);
-    assert.throws(() => report(copy), StoredValidationError, name);
+  const variants: Array<[string, (x: Staged) => void]> = [
+    ['alone', () => {}],
+    ...Object.entries(MISMATCHES),
+  ];
+  for (const [variant, mismatch] of variants) {
+    const unaccounted = structuredClone(base);
+    mismatch(unaccounted);
+    if (variant !== 'alone') {
+      const r = report(unaccounted);
+      assert.equal(r.lines.accounted, false, variant);
+      assert.ok(r.blocking_reasons.includes('LINES_UNACCOUNTED'), variant);
+    }
+    for (const [name, breakIt] of Object.entries(cases)) {
+      const copy = structuredClone(base);
+      mismatch(copy);
+      breakIt(copy);
+      assert.throws(() => report(copy), StoredValidationError, `${name} (${variant})`);
+    }
   }
 }
 
@@ -57,6 +87,30 @@ test('AC-IMP-02-04 the tally SQL counts unknown line statuses explicitly', async
     'a line of an unknown status must be counted, not fall out of the status counts'
   );
   assert.ok(text.includes('COALESCE(MIN(l.row_number), 1)::int AS min_row'));
+  assert.ok(
+    text.includes(
+      "COUNT(*) FILTER (WHERE l.status IN ('VALID', 'WARNING') AND (l.batch_ref IS NULL OR l.batch_ref = ''))::int AS missing_batch_ref"
+    ),
+    'a VALID or WARNING line without a batch reference must be counted, not left out of the batches'
+  );
+});
+
+test('AC-IMP-02-04 a VALID or WARNING line without a batch reference fails closed (round 4 finding 2)', () => {
+  // FEAT-IMP-04 makes a missing batch reference a blocking line error, so a non-ERROR line without
+  // one was never written: with `batches: []` it would otherwise read as accounted and promotable.
+  const one = stage([HEADER, ONE].join('\r\n'));
+  failsClosed(one, {
+    'VALID line with a NULL batch_ref and no batch record': (x) => {
+      x.header.batches = [];
+      x.lineBatches = [];
+      x.tally.missing_batch_ref = 1;
+    },
+    'missing_batch_ref not a count': (x) => (x.tally.missing_batch_ref = null),
+  });
+  // An ERROR line without a batch reference is what the importer writes: it still reads.
+  const r = report(stage([HEADER, L1.replace(',B1,', ',,')].join('\r\n')));
+  assert.equal(r.status, 'BLOCKED');
+  assert.equal(r.lines.accounted, true);
 });
 
 test('AC-IMP-02-04 an invalid stored header count fails closed (round 3 finding 2)', () => {
@@ -72,7 +126,7 @@ test('AC-IMP-02-04 an invalid stored header count fails closed (round 3 finding 
     'warning_line_count string': (x) => (x.header.warning_line_count = '0' as unknown as number),
     'error + warning above line_count': (x) => {
       x.header.status = 'BLOCKED';
-      x.header.error_line_count = 2;
+      x.header.error_line_count = x.header.line_count;
       x.header.warning_line_count = 1;
     },
     'revision 0': (x) => (x.header.revision = 0),
@@ -81,7 +135,7 @@ test('AC-IMP-02-04 an invalid stored header count fails closed (round 3 finding 
     'carrier_account_id not a uuid': (x) => (x.header.carrier_account_id = 'acct'),
     'batches not an array': (x) => (x.header.batches = { B1: 1 }),
     'batch records hold more lines than the import': (x) => {
-      (x.header.batches as Array<{ line_count: number }>)[0].line_count = 3;
+      (x.header.batches as Array<{ line_count: number }>)[0].line_count = x.header.line_count + 1;
     },
   });
 });
@@ -109,7 +163,9 @@ test('AC-IMP-02-04 an impossible stored line aggregate fails closed', () => {
   failsClosed(s, {
     'tally row missing': (x) => (x.tally = undefined as unknown as Staged['tally']),
     'row number below 1': (x) => (x.tally.min_row = 0),
-    'highest row below the stored line count': (x) => (x.tally.max_row = 1),
+    'highest row below the stored line count': (x) => {
+      x.tally.max_row = (x.tally.stored as number) - 1;
+    },
     'valid string': (x) => (x.tally.valid = '2'),
     'error_with_blocking above error': (x) => (x.tally.error_with_blocking = 1),
     'warning_with_warning_only above warning': (x) => (x.tally.warning_with_warning_only = 1),

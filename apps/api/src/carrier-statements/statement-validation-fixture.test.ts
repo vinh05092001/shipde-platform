@@ -47,6 +47,7 @@ export function stage(csv: string, keep = (_l: StatementLine) => true) {
     min_row: rowNumbers.length ? Math.min(...rowNumbers) : 1,
     max_row: Math.max(0, ...rowNumbers),
     malformed_issues: 0,
+    missing_batch_ref: lines.filter((l) => l.status !== 'ERROR' && !l.batch_ref).length,
   };
   const groups = new Map<string, IssueGroupRow & { rows: Set<number> }>();
   for (const l of lines) {
