@@ -1,0 +1,121 @@
+import { test, expect } from '@playwright/test';
+import {
+  SECRET,
+  allow,
+  entry,
+  failure,
+  list,
+  problems,
+  registerLedgerHarness,
+  serve,
+} from './cod-ledger-harness';
+
+registerLedgerHarness();
+
+test('403 is decided by its status alone and never shows server text', async ({ page }) => {
+  allow(page, 403);
+  // An unreadable body still locks the screen; the header carries the support id.
+  await serve(page, () => ({
+    status: 403,
+    headers: { 'x-correlation-id': 'corr-403-header' },
+    contentType: 'application/json',
+    body: `{"error":{"message":"${SECRET}"`,
+  }));
+  const forbidden = page.getByTestId('state-forbidden');
+  await expect(forbidden).toContainText('chưa được cấp quyền xem và kiểm tra đối soát COD');
+  await expect(forbidden).toContainText('corr-403-header');
+  await expect(page.getByTestId('ledger-table')).toHaveCount(0);
+  await expect(page.getByText(SECRET)).toHaveCount(0);
+  await expect(forbidden.getByRole('link', { name: 'Về bảng điều khiển' })).toHaveAttribute(
+    'href',
+    '/'
+  );
+});
+
+test('an empty ledger explains what a line is', async ({ page }) => {
+  await serve(page, () => list([]));
+  await expect(page.getByTestId('state-empty')).toContainText('Chưa có vận đơn COD nào đã giao');
+  await expect(page.getByRole('button', { name: 'Trang sau' })).toBeDisabled();
+});
+
+test('401 for the current session signs out and keeps the correlation id', async ({ page }) => {
+  allow(page, 401);
+  await serve(page, () => failure(401, 'SESSION_INVALID'));
+  const signedOut = page.getByTestId('signed-out');
+  await expect(signedOut.getByTestId('state-unauthenticated')).toBeVisible();
+  await expect(signedOut).toContainText('corr-401');
+  expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBeNull();
+  await expect(page.getByText(SECRET)).toHaveCount(0);
+  await expect(signedOut.getByRole('link', { name: 'Đăng nhập' })).toHaveAttribute('href', '/');
+});
+
+test('a stale tab 401 does not sign out the newer session', async ({ page }) => {
+  allow(page, 401);
+  await serve(page, async () => {
+    // Another tab signed in again while this request was in flight.
+    await page.evaluate(() => localStorage.setItem('shipde_token', 'newer-token'));
+    return failure(401, 'SESSION_INVALID');
+  });
+  const stale = page.getByTestId('state-stale-session');
+  await expect(stale).toContainText('một tab khác đã đăng nhập lại');
+  await expect(stale).toContainText('corr-401');
+  expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBe('newer-token');
+  await expect(stale.getByRole('button', { name: 'Tải lại trang' })).toBeEnabled();
+});
+
+test('400 offers to clear the filter and reloads without it', async ({ page }) => {
+  allow(page, 400);
+  const seen = await serve(page, (url) =>
+    url.searchParams.has('carrier_code') ? failure(400, 'VALIDATION_ERROR') : list([entry(1)])
+  );
+  await expect(page.getByTestId(`ledger-row-${entry(1).shipment_id}`)).toBeVisible();
+  await page.getByLabel('Hãng vận chuyển').selectOption('GHN');
+  const invalid = page.getByTestId('state-validation');
+  await expect(invalid).toContainText('Bộ lọc không hợp lệ');
+  await expect(invalid).toContainText('corr-400');
+  await invalid.getByRole('button', { name: 'Xoá bộ lọc và tải lại' }).click();
+  await expect(page.getByTestId(`ledger-row-${entry(1).shipment_id}`)).toBeVisible();
+  expect(seen.at(-1)!.searchParams.has('carrier_code')).toBe(false);
+});
+
+test('503 and an off-contract line show an error with retry, never partial data', async ({
+  page,
+}) => {
+  allow(page, 503);
+  // A MATCHED line whose difference contradicts its amounts must not be shown as a figure.
+  const contradictory = entry(9, { difference_vnd: 10000 });
+  let calls = 0;
+  await serve(page, () => {
+    calls += 1;
+    if (calls === 1) return failure(503, 'SERVICE_UNAVAILABLE');
+    if (calls === 2) return list([entry(1), contradictory], 1, 'corr-bad');
+    return list([entry(1)]);
+  });
+  const error = page.getByTestId('state-error');
+  await expect(error).toContainText('Chưa tải được sổ COD. Dữ liệu không thay đổi.');
+  await expect(error).toContainText('corr-503');
+  await expect(page.getByText(SECRET)).toHaveCount(0);
+  await error.getByRole('button', { name: 'Thử lại' }).click();
+  await expect(error).toContainText('corr-bad');
+  await expect(page.getByTestId('ledger-table')).toHaveCount(0);
+  await error.getByRole('button', { name: 'Thử lại' }).click();
+  await expect(page.getByTestId(`ledger-row-${entry(1).shipment_id}`)).toBeVisible();
+});
+
+test('an older answer never replaces the newest filter', async ({ page }) => {
+  problems.get(page)!.aborts = true;
+  let releaseFirst!: () => void;
+  const first = new Promise<void>((done) => (releaseFirst = done));
+  await serve(page, async (url) => {
+    if (url.searchParams.get('carrier_code') === 'GHTK') return list([]);
+    await first;
+    return list([entry(1)]);
+  });
+  await page.getByLabel('Hãng vận chuyển').selectOption('GHTK');
+  await expect(page.getByTestId('state-empty')).toContainText(
+    'Không có vận đơn COD nào của hãng này'
+  );
+  releaseFirst();
+  await page.waitForTimeout(100);
+  await expect(page.getByTestId(`ledger-row-${entry(1).shipment_id}`)).toHaveCount(0);
+});

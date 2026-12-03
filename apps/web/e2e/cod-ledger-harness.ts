@@ -1,0 +1,161 @@
+import { createRequire } from 'node:module';
+import { resolve } from 'node:path';
+import { test, expect, type Page, type Route } from '@playwright/test';
+import type { CodLedgerEntry } from '@shipde/contracts';
+
+// FEAT-COD-01 Slice B: the real page, AuthProvider and fetch decoding run in Chromium; only the
+// HTTP answers are stubbed through page.route, so no app server or database is needed.
+export const ORIGIN = 'http://cod-ledger.test';
+export const LIST = '/api/v1/cod-ledger';
+export const SECRET = 'internal detail: relation statement_rows on db-host-7';
+export const STATEMENT_A = 'aaaaaaaa-0000-4000-8000-000000000001';
+export const STATEMENT_B = 'bbbbbbbb-0000-4000-8000-000000000002';
+
+/** A MATCHED line by default; overrides must keep amounts consistent with the state. */
+export function entry(n: number, over: Partial<CodLedgerEntry> = {}): CodLedgerEntry {
+  return {
+    shipment_id: `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`,
+    tracking_code: `GHN${String(n).padStart(6, '0')}`,
+    order_code: `DH-${n}`,
+    carrier_code: 'GHN',
+    delivered_at: '2026-12-02T03:00:00.000Z',
+    expected_cod_vnd: 250000,
+    carrier_reported_cod_vnd: 250000,
+    difference_vnd: 0,
+    statement_count: 1,
+    statement_reports: [{ statement_id: STATEMENT_A, carrier_reported_cod_vnd: 250000 }],
+    state: 'MATCHED',
+    ...over,
+  };
+}
+
+export const short = (n: number) =>
+  entry(n, {
+    carrier_reported_cod_vnd: 200000,
+    difference_vnd: -50000,
+    statement_reports: [{ statement_id: STATEMENT_A, carrier_reported_cod_vnd: 200000 }],
+    state: 'SHORT',
+  });
+export const awaiting = (n: number) =>
+  entry(n, {
+    carrier_code: 'JT',
+    delivered_at: null,
+    carrier_reported_cod_vnd: null,
+    difference_vnd: null,
+    statement_count: 0,
+    statement_reports: [],
+    state: 'AWAITING_CARRIER_REPORT',
+  });
+export const multiple = (n: number) =>
+  entry(n, {
+    carrier_reported_cod_vnd: null,
+    difference_vnd: null,
+    statement_count: 2,
+    statement_reports: [
+      { statement_id: STATEMENT_A, carrier_reported_cod_vnd: 250000 },
+      { statement_id: STATEMENT_B, carrier_reported_cod_vnd: 120000 },
+    ],
+    state: 'MULTIPLE_STATEMENTS',
+  });
+
+export const list = (data: CodLedgerEntry[], page = 1, correlation = 'corr-list') => ({
+  json: { data, meta: { correlation_id: correlation, page, page_size: 50 } },
+});
+export const failure = (status: number, code: string) => ({
+  status,
+  json: {
+    error: { code, message: SECRET, retryable: status >= 500, next_action: 'LOGIN' },
+    meta: { correlation_id: `corr-${status}` },
+  },
+});
+
+let script: string;
+
+// Fails a test on a page error, console error, foreign request, undeclared 4xx/5xx or a failed
+// request other than an abort the test expects.
+export const problems = new WeakMap<Page, { list: string[]; allowed: number[]; aborts: boolean }>();
+export function allow(page: Page, ...statuses: number[]) {
+  problems.get(page)!.allowed.push(...statuses);
+}
+
+/** Registers the bundle, runtime guard and session for the calling spec file. */
+export function registerLedgerHarness() {
+  test.beforeAll(async () => {
+    const require = createRequire(resolve('package.json'));
+    const { build } = require(createRequire(require.resolve('tsx')).resolve('esbuild'));
+    const bundle = await build({
+      stdin: {
+        contents: `import React from 'react';
+        import { createRoot } from 'react-dom/client';
+        import Page from './src/app/reconciliation/cod-ledger/page';
+        import { AuthProvider } from './src/context/AuthContext';
+        window.mountLedger = () => createRoot(document.getElementById('root')).render(
+          <AuthProvider><Page /></AuthProvider>);`,
+        resolveDir: resolve(process.cwd()),
+        loader: 'tsx',
+      },
+      bundle: true,
+      write: false,
+      platform: 'browser',
+      define: {
+        'process.env': '{}',
+        'process.env.NODE_ENV': '"test"',
+        'process.env.NEXT_PUBLIC_API_URL': `"${ORIGIN}"`,
+      },
+      tsconfig: resolve('tsconfig.json'),
+    });
+    script = bundle.outputFiles[0].text;
+  });
+
+  test.beforeEach(async ({ page }) => {
+    const state = { list: [] as string[], allowed: [] as number[], aborts: false };
+    problems.set(page, state);
+    page.on('pageerror', (e) => state.list.push(`pageerror: ${e.message}`));
+    page.on('console', (m) => {
+      if (m.type() === 'error' && !m.text().startsWith('Failed to load resource'))
+        state.list.push(`console: ${m.text()}`);
+    });
+    page.on('request', (r) => {
+      if (new URL(r.url()).origin !== ORIGIN) state.list.push(`foreign: ${r.url()}`);
+    });
+    page.on('requestfailed', (r) => {
+      if (!(state.aborts && r.failure()?.errorText === 'net::ERR_ABORTED'))
+        state.list.push(`failed: ${r.url()}`);
+    });
+    page.on('response', (r) => {
+      if (r.status() >= 400 && !state.allowed.includes(r.status()))
+        state.list.push(`HTTP ${r.status()}: ${r.url()}`);
+    });
+    await page.route(`${ORIGIN}/`, (route) =>
+      route.fulfill({
+        contentType: 'text/html',
+        body: '<!doctype html><html lang="vi"><head><title>Sổ COD</title></head><body><div id="root"></div></body></html>',
+      })
+    );
+    await page.goto(`${ORIGIN}/`);
+    await page.evaluate(() => {
+      localStorage.setItem('shipde_user', JSON.stringify({ id: 'u1', full_name: 'Kế toán' }));
+      localStorage.setItem('shipde_merchant', JSON.stringify({ id: 'm1', name: 'Shop' }));
+      localStorage.setItem('shipde_token', 'session-token');
+    });
+  });
+
+  test.afterEach(async ({ page }) => {
+    expect(problems.get(page)!.list).toEqual([]);
+  });
+}
+
+/** Routes the ledger endpoint, mounts the page and records every query string it receives. */
+export async function serve(page: Page, answer: (url: URL, route: Route) => unknown) {
+  const seen: URL[] = [];
+  await page.route(`${ORIGIN}${LIST}*`, async (route) => {
+    const url = new URL(route.request().url());
+    seen.push(url);
+    expect(route.request().headers().authorization).toBe('Bearer session-token');
+    const reply = await answer(url, route);
+    if (reply) await route.fulfill(reply as Parameters<Route['fulfill']>[0]).catch(() => {});
+  });
+  await page.addScriptTag({ content: script });
+  await page.evaluate(() => (window as unknown as { mountLedger: () => void }).mountLedger());
+  return seen;
+}
