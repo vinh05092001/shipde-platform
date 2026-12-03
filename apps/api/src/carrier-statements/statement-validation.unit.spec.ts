@@ -48,6 +48,7 @@ function stage(csv: string, keep = (_l: StatementLine) => true) {
     blocking_lines: lines.filter((l) => has(l, 'BLOCKING')).length,
     warning_lines: lines.filter((l) => has(l, 'WARNING')).length,
     max_row: Math.max(0, ...lines.map((l) => l.row_number)),
+    malformed_issues: 0,
   };
   const groups = new Map<string, IssueGroupRow & { rows: Set<number> }>();
   for (const l of lines) {
@@ -258,6 +259,51 @@ test('AC-IMP-02-04 stored data of an unknown shape fails closed instead of being
     breakIt(copy);
     assert.throws(() => report(copy), StoredValidationError);
   }
+});
+
+test('AC-IMP-02-04 a batch record missing or mistyping any stored field fails closed (D6)', () => {
+  const s = stage([HEADER, ONE].join('\r\n'));
+  assert.equal(report(s).promotable, true, 'the stored record as written is complete');
+  const record = (s.header.batches as Record<string, unknown>[])[0];
+  const broken: Array<Record<string, unknown> | null | string> = [
+    // The round 2 finding: the four batch totals are missing, the rest still reads MATCHED.
+    { batch_ref: 'B1', line_count: 1, control_status: 'MATCHED' },
+    null,
+    'B1',
+  ];
+  const fields = [
+    'cod_total_vnd',
+    'fee_total_vnd',
+    'declared_cod_total_vnd',
+    'declared_fee_total_vnd',
+  ] as const;
+  for (const f of fields) {
+    const { [f]: _gone, ...rest } = record;
+    broken.push(rest);
+    for (const bad of ['150000', -1, 1.5, true, 2 ** 53]) broken.push({ ...record, [f]: bad });
+  }
+  broken.push({ ...record, cod_total_vnd: null }, { ...record, fee_total_vnd: null });
+  broken.push({ ...record, line_count: 0 });
+  // MATCHED is a control result: the stored totals must equal the declared ones.
+  broken.push({ ...record, declared_fee_total_vnd: null });
+  broken.push({ ...record, declared_cod_total_vnd: 1 });
+  for (const b of broken) {
+    const copy = structuredClone(s);
+    copy.header.batches = [b];
+    assert.throws(() => report(copy), StoredValidationError, JSON.stringify(b));
+  }
+  // A declared total the carrier left blank is stored as null; that record is a valid MISMATCH.
+  const blank = structuredClone(s);
+  blank.header.status = 'BLOCKED';
+  blank.header.batches = [{ ...record, declared_cod_total_vnd: null, control_status: 'MISMATCH' }];
+  assert.equal(report(blank).batches.mismatch, 1);
+});
+
+test('AC-IMP-02-04 a stored line whose issues are not a JSON array fails closed (D6)', () => {
+  const s = stage([HEADER, L1, L2].join('\r\n'));
+  assert.doesNotThrow(() => report(s));
+  s.tally.malformed_issues = 1;
+  assert.throws(() => report(s), StoredValidationError);
 });
 
 test('AC-IMP-02-05 an undecodable id is rewritten to a fixed unknown id; a GET body is refused', () => {

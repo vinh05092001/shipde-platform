@@ -32,6 +32,7 @@ export interface LineTally {
   blocking_lines: unknown;
   warning_lines: unknown;
   max_row: unknown;
+  malformed_issues: unknown;
 }
 
 /** The stored lines of one batch reference (lines without a batch reference are not listed). */
@@ -68,6 +69,49 @@ function oneOf<T extends string>(value: unknown, allowed: readonly T[]): T {
   return value as T;
 }
 
+function nullableCount(value: unknown): number | null {
+  return value === null ? null : count(value);
+}
+
+/**
+ * One stored batch record exactly as FEAT-IMP-04 writes it (`BatchTotals`): every field present
+ * with its stored type (amounts as non-negative safe-integer JSON numbers, declared totals null
+ * when the carrier left them blank), at least one line, and a MATCHED result only when both
+ * stored totals equal the declared ones. Anything else is not guessed (D6).
+ */
+function batchRecord(value: unknown) {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new StoredValidationError();
+  }
+  const r = value as Record<string, unknown>;
+  const fields = [
+    'batch_ref',
+    'line_count',
+    'cod_total_vnd',
+    'fee_total_vnd',
+    'declared_cod_total_vnd',
+    'declared_fee_total_vnd',
+    'control_status',
+  ];
+  if (fields.some((f) => !Object.hasOwn(r, f))) throw new StoredValidationError();
+  const record = {
+    batch_ref: text(r.batch_ref),
+    line_count: count(r.line_count),
+    cod_total_vnd: count(r.cod_total_vnd),
+    fee_total_vnd: count(r.fee_total_vnd),
+    declared_cod_total_vnd: nullableCount(r.declared_cod_total_vnd),
+    declared_fee_total_vnd: nullableCount(r.declared_fee_total_vnd),
+    control_status: oneOf(r.control_status, CONTROL),
+  };
+  const matched =
+    record.cod_total_vnd === record.declared_cod_total_vnd &&
+    record.fee_total_vnd === record.declared_fee_total_vnd;
+  if (record.line_count < 1 || (record.control_status === 'MATCHED' && !matched)) {
+    throw new StoredValidationError();
+  }
+  return record;
+}
+
 function issueGroup(row: IssueGroupRow) {
   const rows = row.first_rows;
   if (!Array.isArray(rows) || !rows.length) throw new StoredValidationError();
@@ -86,22 +130,17 @@ function issueGroup(row: IssueGroupRow) {
 
 /**
  * Every batch reference on a stored line has exactly one batch record (its control result) with
- * the same line count, and every batch record has its lines. A record of an unknown shape fails
- * closed; a missing or extra record is a line that is not accounted for.
+ * the same line count, and every batch record has its lines. A record of an incomplete or unknown
+ * shape fails closed; a missing or extra record is a line that is not accounted for.
  */
 function batchControl(records: unknown, lineBatches: BatchLineRow[]) {
   if (!Array.isArray(records)) throw new StoredValidationError();
   const byRef = new Map<string, number>();
   const control = records.map((b: unknown) => {
-    const record = (b ?? {}) as {
-      batch_ref?: unknown;
-      line_count?: unknown;
-      control_status?: unknown;
-    };
-    const ref = text(record.batch_ref);
-    if (byRef.has(ref)) throw new StoredValidationError();
-    byRef.set(ref, count(record.line_count));
-    return oneOf(record.control_status, CONTROL);
+    const record = batchRecord(b);
+    if (byRef.has(record.batch_ref)) throw new StoredValidationError();
+    byRef.set(record.batch_ref, record.line_count);
+    return record.control_status;
   });
   const accounted =
     lineBatches.length === byRef.size &&
@@ -122,6 +161,8 @@ export function buildValidationReport(
   lineBatches: BatchLineRow[]
 ): CarrierStatementValidation {
   const status = oneOf(header.status, ['STAGED', 'BLOCKED'] as const);
+  // D6: a stored line whose issues are not a JSON array has no shape the import wrote.
+  if (count(tally.malformed_issues) !== 0) throw new StoredValidationError();
   const { control, accounted: batchesAccounted } = batchControl(header.batches, lineBatches);
   const batchCount = (s: ControlStatus) => control.filter((c) => c === s).length;
   const stored = count(tally.stored);

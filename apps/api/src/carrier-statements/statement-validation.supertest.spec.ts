@@ -235,6 +235,30 @@ test('AC-IMP-02-04 a stored issue field that is not a JSON string fails closed w
   assert.equal(res.body.data, undefined);
 });
 
+test('AC-IMP-02-04 a batch record missing its totals or issues that are not an array fail closed with 500', async () => {
+  const one = L1.replace('GH123', 'GH904').replace('150000,48950', '150000,28600');
+  const id = await upload([HEADER, one].join('\r\n'));
+  await db.carrierStatementImport.update({
+    where: { id },
+    data: { batches: [{ batch_ref: 'B1', line_count: 1, control_status: 'MATCHED' }] },
+  });
+  const res = await read(owner, id);
+  assert.equal(res.status, 500);
+  assert.equal(res.body.error.code, 'INTERNAL_ERROR');
+  assert.equal(res.body.data, undefined);
+
+  const warned = await upload(
+    [HEADER, one.replace('GH904', 'GH905').replace(',500,', ',,')].join('\r\n')
+  );
+  await db.carrierStatementImportLine.updateMany({
+    where: { import_id: warned, merchant_id: shop },
+    data: { issues: { severity: 'WARNING', field: 'charged_weight_g', code: 'DATA_INCOMPLETE' } },
+  });
+  const notArray = await read(owner, warned);
+  assert.equal(notArray.status, 500, 'stored issues that are not a JSON array fail closed');
+  assert.equal(notArray.body.error.code, 'INTERNAL_ERROR');
+});
+
 test('AC-IMP-02-05 sessions, grants, shops and malformed requests get canonical errors', async () => {
   const id = await upload([HEADER, L1.replace('GH123', 'GH555')].join('\r\n'));
   denied(await read(null, id), 401, 'UNAUTHENTICATED');

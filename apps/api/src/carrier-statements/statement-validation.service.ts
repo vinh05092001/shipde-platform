@@ -82,7 +82,10 @@ export class StatementValidationService {
     return accountScope({ owner: role === 'OWNER' && !custom_role_id, ...scopes });
   }
 
-  /** D3: line counts by status, by issue severity and the highest row number, in one pass. */
+  /**
+   * D3: line counts by status, by issue severity and the highest row number, in one pass. D6: a
+   * stored `issues` value that is not a JSON array is counted, not read, so the report fails closed.
+   */
   private tally(tx: Tx, importId: string, merchantId: string) {
     return tx.$queryRaw<LineTally[]>`
       SELECT COUNT(*)::int AS stored,
@@ -94,12 +97,16 @@ export class StatementValidationService {
           AS warning_with_warning_only,
         COUNT(*) FILTER (WHERE b.blocking)::int AS blocking_lines,
         COUNT(*) FILTER (WHERE b.warning)::int AS warning_lines,
-        COALESCE(MAX(l.row_number), 0)::int AS max_row
+        COALESCE(MAX(l.row_number), 0)::int AS max_row,
+        COUNT(*) FILTER (WHERE l.issues IS NOT NULL AND jsonb_typeof(l.issues) <> 'array')::int
+          AS malformed_issues
       FROM carrier_statement_import_lines l
       CROSS JOIN LATERAL (
         SELECT COALESCE(bool_or(i->>'severity' = 'BLOCKING'), false) AS blocking,
           COALESCE(bool_or(i->>'severity' = 'WARNING'), false) AS warning
-        FROM jsonb_array_elements(COALESCE(l.issues, '[]'::jsonb)) AS i
+        FROM jsonb_array_elements(
+          CASE WHEN jsonb_typeof(l.issues) = 'array' THEN l.issues ELSE '[]'::jsonb END
+        ) AS i
       ) b
       WHERE l.import_id = ${importId}::uuid AND l.merchant_id = ${merchantId}::uuid`;
   }
@@ -121,7 +128,7 @@ export class StatementValidationService {
       FROM carrier_statement_import_lines l
       CROSS JOIN LATERAL jsonb_array_elements(l.issues) AS i
       WHERE l.import_id = ${importId}::uuid AND l.merchant_id = ${merchantId}::uuid
-        AND l.issues IS NOT NULL
+        AND jsonb_typeof(l.issues) = 'array'
       GROUP BY 1, 2, 3`;
   }
 
