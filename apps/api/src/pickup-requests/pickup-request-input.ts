@@ -41,20 +41,36 @@ function calendarDate(value: unknown): string | null {
   return date.toISOString().slice(0, 10) === value ? value : null;
 }
 
+export type PickupDraft = {
+  idempotency_key: string;
+  shipment_ids: string[];
+  pickup_date: string | null;
+  shift: Shift | null;
+  errors: CanonicalFieldError[];
+};
+
 /**
- * Parses POST /pickup-requests. Every invalid field is reported together. Shipment ids keep the
- * submitted order (field errors name their index) and are lower-cased; a repeated id is an error.
+ * Parses POST /pickup-requests and its Idempotency-Key without throwing: every structural error is
+ * collected, and the caller adds the clock rule before refusing, so one 400 lists every field. Ids
+ * keep the submitted order (field errors name their index) and are lower-cased; a repeat is an error.
  */
-export function pickupInput(raw: unknown): PickupInput {
+export function pickupDraft(raw: unknown, key: unknown): PickupDraft {
   const errors: CanonicalFieldError[] = [];
   const fail = (field: string, message: string, code = 'INVALID') =>
     errors.push({ field, code, message });
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw))
-    invalid([{ field: 'body', code: 'INVALID', message: 'Phải là một đối tượng JSON' }]);
+  const idempotency_key = typeof key === 'string' ? key : '';
+  const length = [...idempotency_key].length;
+  if (!idempotency_key.trim() || length < 16 || length > 128)
+    fail('Idempotency-Key', 'Cần khóa từ 16 đến 128 ký tự');
+  const draft = { idempotency_key, shipment_ids: [] as string[], errors };
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    fail('body', 'Phải là một đối tượng JSON');
+    return { ...draft, pickup_date: null, shift: null };
+  }
   const body = raw as Record<string, unknown>;
-  for (const key of Object.keys(body).filter((k) => !KEYS.has(k)))
-    fail(key, 'Trường không được hỗ trợ', 'UNKNOWN_FIELD');
-  const shipment_ids: string[] = [];
+  // The unknown key is never echoed: a client may have mapped personal data into a property name.
+  if (Object.keys(body).some((k) => !KEYS.has(k)))
+    fail('body', 'Có trường không được hỗ trợ', 'UNKNOWN_FIELD');
   const list = body.shipment_ids;
   if (!Array.isArray(list) || list.length < 1 || list.length > MAX_SHIPMENTS) {
     fail('shipment_ids', `Chọn từ 1 đến ${MAX_SHIPMENTS} vận đơn`);
@@ -62,9 +78,9 @@ export function pickupInput(raw: unknown): PickupInput {
     list.forEach((id: unknown, i) => {
       if (!isUuid(id)) return void fail(`shipment_ids[${i}]`, 'Phải là UUID');
       const lower = id.toLowerCase();
-      if (shipment_ids.includes(lower))
+      if (draft.shipment_ids.includes(lower))
         return void fail(`shipment_ids[${i}]`, 'Vận đơn bị lặp', 'DUPLICATE');
-      shipment_ids.push(lower);
+      draft.shipment_ids.push(lower);
     });
   }
   const pickup_date = calendarDate(body.pickup_date);
@@ -74,20 +90,21 @@ export function pickupInput(raw: unknown): PickupInput {
       ? (body.shift as Shift)
       : null;
   if (!shift) fail('shift', 'Chọn MORNING, AFTERNOON hoặc EVENING');
-  if (errors.length || !pickup_date || !shift) invalid(errors);
-  return { shipment_ids, pickup_date, shift };
+  return { ...draft, pickup_date, shift };
+}
+
+/** A draft without errors as the validated command; with errors, null. */
+export function draftInput(draft: PickupDraft): PickupInput | null {
+  const { shipment_ids, pickup_date, shift } = draft;
+  return draft.errors.length || !pickup_date || !shift
+    ? null
+    : { shipment_ids, pickup_date, shift };
 }
 
 /** The identity of a request for the Idempotency-Key: the shipment set, date and shift. */
 export function requestIdentity(input: PickupInput): string {
   const { pickup_date, shift } = input;
   return JSON.stringify({ shipment_ids: [...input.shipment_ids].sort(), pickup_date, shift });
-}
-
-export function pickupKey(key: unknown): string {
-  if (typeof key === 'string' && key.trim() && [...key].length >= 16 && [...key].length <= 128)
-    return key;
-  invalid([{ field: 'Idempotency-Key', code: 'INVALID', message: 'Cần khóa từ 16 đến 128 ký tự' }]);
 }
 
 /** The shift's window as instants: local hours on the pickup date, shifted to UTC. */
@@ -102,20 +119,21 @@ export function pickupWindow(pickup_date: string, shift: Shift) {
 
 /**
  * D3: the date lies between today and today + 6 in Vietnam, and the shift has not ended yet. `now`
- * is the database clock, read in the same snapshot as the shipments.
+ * is the database clock. Returns the refused fields, so they join any other field errors.
  */
-export function assertBookable(input: PickupInput, now: Date) {
+export function bookableErrors(
+  pickup_date: string,
+  shift: Shift,
+  now: Date
+): CanonicalFieldError[] {
   const local = (ms: number) => new Date(ms + VN_OFFSET_MS).toISOString().slice(0, 10);
   const today = local(now.getTime());
   const last = local(now.getTime() + (BOOKING_DAYS - 1) * DAY_MS);
-  if (input.pickup_date < today || input.pickup_date > last)
-    invalid([
-      {
-        field: 'pickup_date',
-        code: 'OUT_OF_RANGE',
-        message: `Chọn ngày từ ${today} đến ${last}`,
-      },
-    ]);
-  if (pickupWindow(input.pickup_date, input.shift).window_end.getTime() <= now.getTime())
-    invalid([{ field: 'shift', code: 'WINDOW_PASSED', message: 'Ca lấy hàng này đã kết thúc' }]);
+  if (pickup_date < today || pickup_date > last)
+    return [
+      { field: 'pickup_date', code: 'OUT_OF_RANGE', message: `Chọn ngày từ ${today} đến ${last}` },
+    ];
+  if (pickupWindow(pickup_date, shift).window_end.getTime() <= now.getTime())
+    return [{ field: 'shift', code: 'WINDOW_PASSED', message: 'Ca lấy hàng này đã kết thúc' }];
+  return [];
 }

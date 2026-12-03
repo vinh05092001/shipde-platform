@@ -30,13 +30,10 @@ test('FEAT-PUP-01 pickup requests over HTTP + PostgreSQL', async (t) => {
   process.env.DATABASE_URL = url;
   process.env.AUTH_TOKEN_SECRET = signingKey;
   t.after(() => {
-    for (const [name, value] of [
-      ['DATABASE_URL', inherited.url],
-      ['AUTH_TOKEN_SECRET', inherited.key],
-    ] as const) {
-      if (value === undefined) delete process.env[name];
-      else process.env[name] = value;
-    }
+    const restore = (name: string, value?: string) =>
+      value === undefined ? delete process.env[name] : (process.env[name] = value);
+    restore('DATABASE_URL', inherited.url);
+    restore('AUTH_TOKEN_SECRET', inherited.key);
   });
 
   const { Test } = await import('@nestjs/testing');
@@ -147,32 +144,30 @@ test('FEAT-PUP-01 pickup requests over HTTP + PostgreSQL', async (t) => {
     return row.id;
   }
 
-  async function member(
-    merchantId: string,
-    role: RoleEnum = 'OWNER',
-    warehouse_scopes: string[] = []
-  ) {
+  /** A member of the shop; the warehouse and carrier-account grants matter only below Owner. */
+  async function member(mid: string, role: RoleEnum = 'OWNER', wh: string[] = [], acc = ['*']) {
     const [userId, sessionId] = [randomUUID(), randomUUID()];
     await db.user.create({
       data: {
         id: userId,
-        merchant_id: merchantId,
+        merchant_id: mid,
         role,
         status: 'active',
         full_name: 'Test user',
         password_hash: randomUUID(),
-        warehouse_scopes,
+        warehouse_scopes: wh,
+        carrier_account_scopes: acc,
       },
     });
     const { token } = signAccessToken(
-      { sub: userId, sid: sessionId, mid: merchantId, role, st: 'ACTIVE' },
+      { sub: userId, sid: sessionId, mid, role, st: 'ACTIVE' },
       signingKey,
       300
     );
     await db.deviceSession.create({
       data: {
         id: sessionId,
-        merchant_id: merchantId,
+        merchant_id: mid,
         user_id: userId,
         device_id: randomUUID(),
         status: 'ACTIVE',
@@ -278,9 +273,15 @@ test('FEAT-PUP-01 pickup requests over HTTP + PostgreSQL', async (t) => {
       await keeper
         .post(batch([await shipment(A.merchantId, A.w1.code, A.acc1)]), key())
         .expect(404);
-      await keeper
+      const own = await keeper
         .post(batch([await shipment(A.merchantId, A.w2.code, A.acc1)]), key())
         .expect(201);
+      // A keeper granted W2 and carrier account acc2 only reaches no acc1 shipment or request.
+      const narrow = await member(A.merchantId, 'WAREHOUSE', [A.w2.code], [A.acc2]);
+      await narrow.get(own.body.data.id).expect(404);
+      await narrow
+        .post(batch([await shipment(A.merchantId, A.w2.code, A.acc1)]), key())
+        .expect(404);
     }
   );
 

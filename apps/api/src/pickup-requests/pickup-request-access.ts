@@ -2,10 +2,12 @@ import type { Prisma } from '@prisma/client';
 import { CanonicalPermissionCode, type PickupRequest } from '@shipde/contracts';
 import { CanonicalApiException } from '../auth/auth.service';
 import {
+  orderInScope,
   orderOrigin,
   orderScopes,
   type OrderOrigin,
   type OrderScopes,
+  type ScopeGrant,
 } from '../orders/order-scope';
 import type { ActorContext } from '../rbac/rbac.dto';
 import type { RbacService } from '../rbac/rbac.service';
@@ -24,12 +26,51 @@ export type ShipmentRow = {
   warehouse_id: string | null;
 };
 
+/** Order scopes plus the FEAT-RBAC-02 carrier-account grant (D6). */
+export type PickupScopes = OrderScopes & { accounts: ScopeGrant };
+const UUID = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
+
+/**
+ * Branch, warehouse and carrier-account scopes read in the caller's snapshot. The system Owner holds
+ * every account, as in `accountScope`; anyone else holds `*` or the listed account ids. Empty denies.
+ */
+export async function pickupScopes(
+  tx: Tx,
+  actor: ActorContext,
+  permissions: Set<string>
+): Promise<PickupScopes> {
+  const scopes = await orderScopes(tx, actor, permissions);
+  if (actor.role === 'OWNER' && !actor.customRoleId)
+    return { ...scopes, accounts: { all: true, ids: [] } };
+  const user = await tx.user.findFirst({
+    where: { id: actor.userId, merchant_id: actor.merchantId },
+    select: { carrier_account_scopes: true },
+  });
+  const grants = user?.carrier_account_scopes ?? [];
+  const ids = grants.filter((g) => UUID.test(g)).map((g) => g.toLowerCase());
+  return { ...scopes, accounts: { all: grants.includes('*'), ids } };
+}
+
+const accountAllowed = (scopes: PickupScopes, account: string) =>
+  scopes.accounts.all || scopes.accounts.ids.includes(account.toLowerCase());
+
+/** Read rule: the order read rule plus the carrier account; tenant-wide search widens reads only. */
+export function pickupReadable(scopes: PickupScopes, origin: OrderOrigin, account: string) {
+  return orderInScope(scopes, origin) && (scopes.tenantWide || accountAllowed(scopes, account));
+}
+
+/** Write rule: a resolved warehouse inside warehouse/branch grants and a granted carrier account. */
+export function pickupWritable(scopes: PickupScopes, origin: OrderOrigin, account: string) {
+  const own = { ...scopes, tenantWide: false };
+  return !!origin.warehouse_id && orderInScope(own, origin) && accountAllowed(scopes, account);
+}
+
 /** Locks the actor and reads permissions and scopes in the caller's snapshot (write route, D6). */
 export async function authorize(
   rbac: RbacService,
   tx: Tx,
   actor: ActorContext
-): Promise<OrderScopes> {
+): Promise<PickupScopes> {
   const { actorSnapshot, permSet } = await rbac.lockAndAuthorizeActor(tx, actor, []);
   if (actorSnapshot.role === 'PLATFORM_ADMIN' || !permSet.has(PICKUP_PERMISSION))
     throw new CanonicalApiException(
@@ -37,7 +78,7 @@ export async function authorize(
       'FORBIDDEN_PERMISSION_REQUIRED',
       'Bạn không có quyền yêu cầu lấy hàng'
     );
-  return orderScopes(tx, actorSnapshot, permSet);
+  return pickupScopes(tx, actorSnapshot, permSet);
 }
 
 /** Resolves each shipment's stored branch and warehouse to shop rows, once per distinct pair. */

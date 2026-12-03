@@ -3355,8 +3355,10 @@ paths:
       operationId: createPickupRequest
       summary: Request a pickup for a batch of shipments (FEAT-PUP-01)
       description: >-
-        Requires shipment:print_handover and a warehouse (and branch) grant over every shipment;
-        tenant-wide search does not grant a write. All shipments share one carrier account and one
+        Requires shipment:print_handover, a warehouse (and branch) grant and a carrier-account grant
+        over every shipment; tenant-wide search does not grant a write. A replay is refused unless
+        the stored request's warehouse and carrier account are in scope too. One 400 lists every
+        invalid field; an unknown property is reported against body without its name. All shipments share one carrier account and one
         pickup warehouse, await pickup and are in no open pickup request. The date lies between today
         and today + 6 in Vietnam and the shift has not ended. One Idempotency-Key names one request of
         this shop; repeating it with the same shipments, date and shift returns that request, with
@@ -3405,7 +3407,8 @@ paths:
       operationId: getPickupRequest
       summary: Read one pickup request with its shipments, window and status
       description: >-
-        Requires shipment:print_handover and read scope over the pickup warehouse. Foreign, missing,
+        Requires shipment:print_handover and read scope over the pickup warehouse and its carrier
+        account (tenant-wide search widens reads). Foreign, missing,
         malformed and out-of-scope ids return the same 404. A request body is refused with 400.
       parameters:
         - $ref: '#/components/parameters/Id'

@@ -3,21 +3,16 @@ import { Inject, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { CanonicalApiException, type CanonicalFieldError } from '../auth/auth.service';
 import { isUuid } from '../orders/order-input';
-import {
-  inScopeSnapshot,
-  orderInScope,
-  orderScopes,
-  type OrderOrigin,
-} from '../orders/order-scope';
+import { inScopeSnapshot } from '../orders/order-scope';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
 import { readTrackingActor } from '../tracking/tracking-actor';
 import {
-  assertBookable,
+  bookableErrors,
+  draftInput,
   invalid,
-  pickupInput,
-  pickupKey,
+  pickupDraft,
   pickupWindow,
   requestIdentity,
   type PickupInput,
@@ -25,8 +20,12 @@ import {
 import {
   authorize,
   PICKUP_PERMISSION,
+  pickupReadable,
+  pickupScopes,
   pickupView,
+  pickupWritable,
   resolveOrigins,
+  type PickupScopes,
   type ShipmentRow,
 } from './pickup-request-access';
 
@@ -42,6 +41,20 @@ function notFound(): never {
   throw new CanonicalApiException(404, 'RESOURCE_NOT_FOUND', 'Không tìm thấy vận đơn hoặc yêu cầu');
 }
 
+function scopeForbidden(): never {
+  throw new CanonicalApiException(
+    403,
+    'SCOPE_FORBIDDEN',
+    'Bạn không được yêu cầu lấy hàng cho kho, chi nhánh hoặc tài khoản hãng này'
+  );
+}
+
+/** The database clock, so the date rule never depends on the API host's clock. */
+async function dbNow(tx: Tx) {
+  const [{ now }] = await tx.$queryRaw<{ now: Date }[]>`SELECT now() AS now`;
+  return now;
+}
+
 function conflict(
   code: string,
   message: string,
@@ -55,6 +68,16 @@ function isUniqueViolation(error: unknown) {
   return error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
 }
 
+/** The stored request must be readable (else 404) and writable (else 403) for a replay. */
+function assertStoredInScope(
+  scopes: PickupScopes,
+  stored: { warehouse_id: string; carrier_account_id: string }
+) {
+  const origin = { branch_id: null, warehouse_id: stored.warehouse_id };
+  if (!pickupReadable(scopes, origin, stored.carrier_account_id)) notFound();
+  if (!pickupWritable(scopes, origin, stored.carrier_account_id)) scopeForbidden();
+}
+
 /** FEAT-PUP-01 A1: record a pickup request for a batch of shipments, and read it back. */
 @Injectable()
 export class PickupRequestsService {
@@ -65,8 +88,16 @@ export class PickupRequestsService {
 
   /** Creates the request, or replays the one this key already names (D7). */
   async create(actor: ActorContext, body: unknown, key: unknown, cid: string) {
-    const idempotency_key = pickupKey(key);
-    const input = pickupInput(body);
+    const draft = pickupDraft(body, key);
+    const input = draftInput(draft);
+    if (!input) {
+      // AC-PUP-01-04: the clock rule joins the structural errors, so one 400 lists every field.
+      const { pickup_date, shift } = draft;
+      if (pickup_date && shift)
+        draft.errors.push(...bookableErrors(pickup_date, shift, await this.clock()));
+      invalid(draft.errors);
+    }
+    const { idempotency_key } = draft;
     const request_hash = createHash('sha256').update(requestIdentity(input)).digest('hex');
     const keyed: Keyed = { merchant_id: actor.merchantId, idempotency_key, request_hash };
     for (let attempt = 1; ; attempt++) {
@@ -85,9 +116,14 @@ export class PickupRequestsService {
     }
   }
 
+  private clock() {
+    return inScopeSnapshot(this.db, dbNow);
+  }
+
   /**
    * One RepeatableRead snapshot decides the create: permission, scope over every shipment, then the
-   * key, then grouping, date and eligibility. A replay is authorised exactly like a first create.
+   * key, then grouping, date and eligibility. A replay is authorised like a first create, and the
+   * stored request it returns is checked against the same scopes.
    */
   private async insert(tx: Tx, actor: ActorContext, input: PickupInput, keyed: Keyed, cid: string) {
     const { merchant_id } = keyed;
@@ -105,20 +141,18 @@ export class PickupRequestsService {
     });
     if (rows.length !== input.shipment_ids.length) notFound();
     const origins = await resolveOrigins(tx, merchant_id, rows);
-    // Read scope first for the whole batch (404 names no shipment), then write scope (D6).
-    if (origins.some((origin) => !orderInScope(scopes, origin))) notFound();
-    const writable = (o: OrderOrigin) =>
-      !!o.warehouse_id && orderInScope({ ...scopes, tenantWide: false }, o);
-    if (!origins.every(writable))
-      throw new CanonicalApiException(
-        403,
-        'SCOPE_FORBIDDEN',
-        'Bạn không được yêu cầu lấy hàng cho kho hoặc chi nhánh này'
-      );
+    // Read scope first for the whole batch (404 names no shipment), then write scope (D6). Both
+    // include the shipment's carrier account (FEAT-RBAC-02 carrier-account grants).
+    const accounts = rows.map((row) => row.carrier_account_id);
+    if (origins.some((o, i) => !pickupReadable(scopes, o, accounts[i]))) notFound();
+    if (!origins.every((o, i) => pickupWritable(scopes, o, accounts[i]))) scopeForbidden();
     const prior = await tx.pickupRequest.findFirst({
       where: { merchant_id, idempotency_key: keyed.idempotency_key },
-      select: { id: true, request_hash: true },
+      select: { id: true, request_hash: true, warehouse_id: true, carrier_account_id: true },
     });
+    // A replay discloses the stored request, so the stored warehouse and account are authorised
+    // too: a renamed warehouse code can move the shipments' origin away from the stored one.
+    if (prior) assertStoredInScope(scopes, prior);
     if (prior && prior.request_hash !== keyed.request_hash)
       conflict(
         'IDEMPOTENCY_CONFLICT',
@@ -131,15 +165,16 @@ export class PickupRequestsService {
     const ordered = input.shipment_ids.map((id) => byId.get(id)!);
     const first = ordered[0];
     const warehouse_id = first.origin.warehouse_id!;
-    // D4: one carrier account and one pickup warehouse per request.
+    // D4: one carrier account and one pickup warehouse per request; with the date rule, one 400.
+    const errors: CanonicalFieldError[] = [];
     const mixed = (code: string, message: string) =>
-      invalid([{ field: 'shipment_ids', code, message }]);
+      errors.push({ field: 'shipment_ids', code, message });
     if (ordered.some(({ row }) => row.carrier_account_id !== first.row.carrier_account_id))
       mixed('MIXED_CARRIER_ACCOUNT', 'Các vận đơn phải cùng một tài khoản hãng');
     if (ordered.some(({ origin }) => origin.warehouse_id !== warehouse_id))
       mixed('MIXED_WAREHOUSE', 'Các vận đơn phải cùng một kho lấy hàng');
-    const [{ now }] = await tx.$queryRaw<{ now: Date }[]>`SELECT now() AS now`;
-    assertBookable(input, now);
+    errors.push(...bookableErrors(input.pickup_date, input.shift, await dbNow(tx)));
+    if (errors.length) invalid(errors);
     const shipments = ordered.map(({ row }) => row);
     await this.assertEligible(tx, merchant_id, input.shipment_ids, shipments);
     const { carrier_account_id, carrier_code } = first.row;
@@ -216,12 +251,12 @@ export class PickupRequestsService {
         isUuid(id) &&
         (await tx.pickupRequest.findFirst({
           where: { id: id.toLowerCase(), merchant_id },
-          select: { id: true, warehouse_id: true },
+          select: { id: true, warehouse_id: true, carrier_account_id: true },
         }));
       if (!request) return null;
-      const scopes = await orderScopes(tx, read.actor, read.permissions);
-      if (!orderInScope(scopes, { branch_id: null, warehouse_id: request.warehouse_id }))
-        return null;
+      const scopes = await pickupScopes(tx, read.actor, read.permissions);
+      const origin = { branch_id: null, warehouse_id: request.warehouse_id };
+      if (!pickupReadable(scopes, origin, request.carrier_account_id)) return null;
       return pickupView(tx, merchant_id, request.id);
     });
     if (!view) notFound();

@@ -1,11 +1,18 @@
 import { strict as assert } from 'node:assert';
+import { createHash } from 'node:crypto';
 import { describe, it } from 'node:test';
 import { CanonicalApiException } from '../auth/auth.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import type { RbacService } from '../rbac/rbac.service';
 import { parsePickupBody, rewritePickupPath } from './pickup-request-http';
-import { assertBookable, pickupInput, pickupWindow } from './pickup-request-input';
+import {
+  bookableErrors,
+  pickupDraft,
+  pickupWindow,
+  requestIdentity,
+  type Shift,
+} from './pickup-request-input';
 import { PickupRequestsService } from './pickup-requests.service';
 
 const W1 = '6f1c2a5e-0b1d-4c55-9a4f-2d7e8b9c0a11';
@@ -43,11 +50,19 @@ const fieldsOf = (e: CanonicalApiException) => (e.fields ?? []).map((f) => `${f.
 
 type Shipment = { id: string; account: string; warehouse: string; status?: string };
 
-/** A shop where the actor holds warehouse W1 only and the given shipments exist. */
-function serviceWith(shipments: Shipment[], open: string[] = [], tenantWide = false) {
+type Prior = { warehouse_id: string; carrier_account_id: string; request_hash: string };
+
+/** A shop where the actor holds warehouse W1 and `accounts` only, and the shipments exist. */
+function serviceWith(
+  shipments: Shipment[],
+  open: string[] = [],
+  tenantWide = false,
+  { accounts = ['*'], prior }: { accounts?: string[]; prior?: Prior } = {}
+) {
   const created: unknown[] = [];
+  const grants = { store_scopes: [], warehouse_scopes: [W1], carrier_account_scopes: accounts };
   const tx = {
-    user: { findFirst: async () => ({ store_scopes: [], warehouse_scopes: [W1] }) },
+    user: { findFirst: async () => grants },
     warehouse: {
       findMany: async () => [
         { id: W1, code: 'WH-1' },
@@ -69,8 +84,9 @@ function serviceWith(shipments: Shipment[], open: string[] = [], tenantWide = fa
           })),
     },
     pickupRequest: {
-      // The key lookup finds nothing; the read-back returns the row just created.
+      // The key lookup finds `prior`; the read-back returns the row just created.
       findFirst: async ({ where }: { where: { id?: string } }) => {
+        if (!where.id) return prior ? { id: 'p0', ...prior } : null;
         const data = (created[0] as { data?: Record<string, unknown> } | undefined)?.data;
         if (where.id !== 'p1' || !data) return null;
         const items = shipments.map((s) => ({ shipment_id: s.id }));
@@ -105,31 +121,43 @@ const body = (ids: string[]) => ({
 
 describe('FEAT-PUP-01 pickup request', () => {
   it('AC-PUP-01-04: every invalid field is reported together; ids are lower-cased', () => {
-    const ok = pickupInput({
-      shipment_ids: [S1.toUpperCase()],
-      pickup_date: '2026-12-04',
-      shift: 'MORNING',
-    });
-    assert.deepEqual(ok.shipment_ids, [S1]);
-    const e = failure(() =>
-      pickupInput({
+    const ok = pickupDraft(
+      { shipment_ids: [S1.toUpperCase()], pickup_date: '2026-12-04', shift: 'MORNING' },
+      KEY
+    );
+    assert.deepEqual([ok.shipment_ids, ok.errors], [[S1], []]);
+    const bad = pickupDraft(
+      {
         shipment_ids: [S1, 'x', S1.toUpperCase()],
         pickup_date: '2026-02-30',
         shift: 'toString',
-        note: 'gọi trước',
-      })
+        'an@example.com': 'gọi trước',
+      },
+      'short'
     );
-    assert.equal(e.code, 'VALIDATION_ERROR');
-    assert.deepEqual(fieldsOf(e).sort(), [
-      'note:UNKNOWN_FIELD',
+    // The unknown property is reported against the body and its name is never echoed.
+    assert.deepEqual(bad.errors.map((f) => `${f.field}:${f.code}`).sort(), [
+      'Idempotency-Key:INVALID',
+      'body:UNKNOWN_FIELD',
       'pickup_date:INVALID',
       'shift:INVALID',
       'shipment_ids[1]:INVALID',
       'shipment_ids[2]:DUPLICATE',
     ]);
-    assert.deepEqual(fieldsOf(failure(() => pickupInput({ ...body([]) }))), [
-      'shipment_ids:INVALID',
-    ]);
+    assert.ok(!JSON.stringify(bad.errors).includes('example.com'));
+    const empty = pickupDraft({ ...body([]) }, KEY).errors;
+    assert.deepEqual(
+      empty.map((f) => `${f.field}:${f.code}`),
+      ['shipment_ids:INVALID']
+    );
+  });
+
+  it('AC-PUP-01-04: an unknown field and a past date are refused together', async () => {
+    const { service, created } = serviceWith([{ id: S1, account: ACC1, warehouse: W1 }]);
+    const late = { ...body([S1]), pickup_date: '2026-12-02', extra: 1 };
+    const e = await rejection(() => service.create(actor, late, KEY, CID));
+    assert.deepEqual(fieldsOf(e), ['body:UNKNOWN_FIELD', 'pickup_date:OUT_OF_RANGE']);
+    assert.equal(created.length, 0);
   });
 
   it('AC-PUP-01-01: the shift window is the Vietnam-local hours of the pickup date', () => {
@@ -139,25 +167,14 @@ describe('FEAT-PUP-01 pickup request', () => {
   });
 
   it('AC-PUP-01-04: dates outside today..today+6 and ended shifts are refused', () => {
-    const at = (pickup_date: string, shift: 'MORNING' | 'AFTERNOON' | 'EVENING') =>
-      assertBookable({ shipment_ids: [S1], pickup_date, shift }, NOW);
-    at('2026-12-03', 'MORNING'); // 12:00 has not passed at 09:30
-    at('2026-12-09', 'EVENING');
-    assert.deepEqual(fieldsOf(failure(() => at('2026-12-02', 'EVENING'))), [
-      'pickup_date:OUT_OF_RANGE',
-    ]);
-    assert.deepEqual(fieldsOf(failure(() => at('2026-12-10', 'MORNING'))), [
-      'pickup_date:OUT_OF_RANGE',
-    ]);
-    const late = new Date('2026-12-03T05:00:00Z'); // 12:00 in Vietnam
-    assert.deepEqual(
-      fieldsOf(
-        failure(() =>
-          assertBookable({ shipment_ids: [S1], pickup_date: '2026-12-03', shift: 'MORNING' }, late)
-        )
-      ),
-      ['shift:WINDOW_PASSED']
-    );
+    const at = (pickup_date: string, shift: Shift, now = NOW) =>
+      bookableErrors(pickup_date, shift, now).map((f) => `${f.field}:${f.code}`);
+    assert.deepEqual(at('2026-12-03', 'MORNING'), []); // 12:00 has not passed at 09:30
+    assert.deepEqual(at('2026-12-09', 'EVENING'), []);
+    assert.deepEqual(at('2026-12-02', 'EVENING'), ['pickup_date:OUT_OF_RANGE']);
+    assert.deepEqual(at('2026-12-10', 'MORNING'), ['pickup_date:OUT_OF_RANGE']);
+    const noon = new Date('2026-12-03T05:00:00Z'); // 12:00 in Vietnam
+    assert.deepEqual(at('2026-12-03', 'MORNING', noon), ['shift:WINDOW_PASSED']);
   });
 
   it('AC-PUP-01-07: duplicate JSON keys and undecodable ids are refused', () => {
@@ -178,8 +195,12 @@ describe('FEAT-PUP-01 pickup request', () => {
       { id: S1, account: ACC1, warehouse: W1 },
       { id: S2, account: ACC2, warehouse: W1 },
     ]);
-    const e = await rejection(() => mixed.service.create(actor, body([S1, S2]), KEY, CID));
-    assert.deepEqual(fieldsOf(e), ['shipment_ids:MIXED_CARRIER_ACCOUNT']);
+    const past = { ...body([S1, S2]), pickup_date: '2026-12-02' };
+    const e = await rejection(() => mixed.service.create(actor, past, KEY, CID));
+    assert.deepEqual(fieldsOf(e), [
+      'shipment_ids:MIXED_CARRIER_ACCOUNT',
+      'pickup_date:OUT_OF_RANGE',
+    ]);
     assert.equal(mixed.created.length, 0);
   });
 
@@ -216,6 +237,23 @@ describe('FEAT-PUP-01 pickup request', () => {
       (await rejection(() => readOnly.service.create(actor, body([S1]), KEY, CID))).code,
       'SCOPE_FORBIDDEN'
     );
+  });
+
+  it('AC-PUP-01-06: carrier-account grants and the stored request gate create and replay', async () => {
+    const shipments = [{ id: S1, account: ACC1, warehouse: W1 }];
+    const narrow = serviceWith(shipments, [], false, { accounts: [ACC2] });
+    const denied = await rejection(() => narrow.service.create(actor, body([S1]), KEY, CID));
+    assert.equal(denied.code, 'RESOURCE_NOT_FOUND');
+    // The key names a request stored at W2 (out of scope): the replay must not disclose it.
+    const request_hash = createHash('sha256')
+      .update(
+        requestIdentity({ shipment_ids: [S1], pickup_date: '2026-12-03', shift: 'AFTERNOON' })
+      )
+      .digest('hex');
+    const prior = { warehouse_id: W2, carrier_account_id: ACC1, request_hash };
+    const moved = serviceWith(shipments, [], false, { prior });
+    const replay = await rejection(() => moved.service.create(actor, body([S1]), KEY, CID));
+    assert.equal(replay.code, 'RESOURCE_NOT_FOUND');
   });
 
   it('AC-PUP-01-01: a valid batch is recorded with its window and the derived account', async () => {
