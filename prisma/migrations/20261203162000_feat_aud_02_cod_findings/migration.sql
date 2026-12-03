@@ -34,6 +34,7 @@ ALTER TABLE "cod_findings" ADD CONSTRAINT "cod_findings_import_id_row_number_fke
 
 -- Closed outcome vocabulary and the arithmetic of each outcome (FEAT-AUD-02 D3, D4). A NULL inside
 -- `=` or sign() would make a CHECK pass, so each column a compared outcome needs is named NOT NULL.
+-- Only a final status is compared (D2): DELIVERED expects the shipment COD, RETURNED and CANCELLED zero.
 ALTER TABLE "cod_findings"
     ADD CONSTRAINT "cod_findings_outcome_check" CHECK (
         "outcome" IN ('MATCHED', 'COD_SHORT', 'COD_OVER', 'NO_SHIPMENT', 'UNVERIFIABLE')
@@ -57,7 +58,9 @@ ALTER TABLE "cod_findings"
             WHEN "outcome" IN ('MATCHED', 'COD_SHORT', 'COD_OVER') THEN
                 "shipment_id" IS NOT NULL
                 AND "shipment_status" IS NOT NULL
+                AND "shipment_status" IN ('DELIVERED', 'RETURNED', 'CANCELLED')
                 AND "expected_cod_vnd" IS NOT NULL
+                AND ("shipment_status" = 'DELIVERED' OR "expected_cod_vnd" = 0)
                 AND "difference_vnd" IS NOT NULL
                 AND "difference_vnd" = "carrier_cod_vnd" - "expected_cod_vnd"
                 AND "suspected_amount_vnd" = abs("difference_vnd")

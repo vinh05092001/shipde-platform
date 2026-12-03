@@ -149,6 +149,42 @@ test('AC-AUD-02-02 a stored finding with broken arithmetic is never shown as a C
   assert.equal(view.findings_truncated, false);
 });
 
+test('AC-AUD-02-02 a stored compared row with a non-final status is never shown (review mq2)', () => {
+  const at = new Date('2026-12-03T09:00:00.000Z');
+  const row = (n: number, shipment_status: string, expected = 0n): StoredFinding => ({
+    row_number: n,
+    waybill: `GH${n}`,
+    shipment_id: SHIP(n),
+    shipment_status,
+    outcome: 'COD_OVER',
+    carrier_cod_vnd: 10000n,
+    expected_cod_vnd: expected,
+    difference_vnd: 10000n - expected,
+    suspected_amount_vnd: 10000n - expected,
+    created_by: USER,
+    created_at: at,
+  });
+  const rows = [
+    row(1, 'DELIVERED'),
+    row(2, 'RETURNED'),
+    row(3, 'CANCELLED'),
+    row(4, 'IN_TRANSIT'),
+    row(5, 'LOST'),
+    row(6, 'RETURNED', 5000n),
+  ];
+  const view = codCheckView({ id: IMPORT, carrier_account_id: ACCOUNT }, rows);
+  assert.equal(view.counts.COD_OVER, 3);
+  assert.equal(view.counts.UNVERIFIABLE, 3);
+  assert.deepEqual(
+    view.findings.map((f) => [f.row_number, f.shipment_status]),
+    [
+      [1, 'DELIVERED'],
+      [2, 'RETURNED'],
+      [3, 'CANCELLED'],
+    ]
+  );
+});
+
 test('AC-AUD-02-05 the path guard rewrites an undecodable id and refuses any body', () => {
   assert.equal(
     rewriteCodCheckPath('/api/v1/carrier-statements/imports/%FF/cod-findings'),

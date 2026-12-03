@@ -47,4 +47,7 @@ test('AC-AUD-02-02 the arithmetic CHECK names every column a compared outcome ne
   for (const column of ['shipment_id', 'shipment_status', 'expected_cod_vnd', 'difference_vnd']) {
     assert.match(m[1], new RegExp(`"${column}" IS NOT NULL`), column);
   }
+  // Review mq2: only a final status is compared, and a return or cancellation expects zero.
+  assert.ok(m[1].includes(`"shipment_status" IN ('DELIVERED', 'RETURNED', 'CANCELLED')`));
+  assert.ok(m[1].includes(`("shipment_status" = 'DELIVERED' OR "expected_cod_vnd" = 0)`));
 });

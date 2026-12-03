@@ -260,6 +260,12 @@ test('AC-AUD-02-03 an accountant checks a staged statement once; the results are
       WHERE "import_id" = ${id}::uuid AND "merchant_id" = ${shop}::uuid AND "row_number" = 2`,
     /cod_findings_compared_check/
   );
+  // Review mq2: a compared result for a non-final shipment is refused too.
+  await assert.rejects(
+    db.$executeRaw`UPDATE "cod_findings" SET "shipment_status" = 'IN_TRANSIT'
+      WHERE "import_id" = ${id}::uuid AND "merchant_id" = ${shop}::uuid AND "row_number" = 2`,
+    /cod_findings_compared_check/
+  );
 });
 
 test('AC-AUD-02-04 BLOCKED, foreign, unknown and malformed imports are refused', async () => {

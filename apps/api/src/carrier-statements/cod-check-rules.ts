@@ -96,14 +96,18 @@ type ComparedFinding = StoredFinding & {
 const SIGN: Record<string, bigint> = { MATCHED: 0n, COD_SHORT: -1n, COD_OVER: 1n };
 
 /**
- * D4: a stored compared row is trusted only when its arithmetic holds (the CHECK enforces it; this
- * guards rows written before it). A broken row fails closed: it is counted UNVERIFIABLE and never
- * shown as a COD amount, instead of failing the whole response.
+ * D2, D4: a stored compared row is trusted only when its status is final and its arithmetic holds
+ * (the CHECK enforces both; this guards rows written before it). A broken row fails closed: it is
+ * counted UNVERIFIABLE and never shown as a COD amount, instead of failing the whole response.
  */
 function isCompared(f: StoredFinding): f is ComparedFinding {
   const sign = SIGN[f.outcome];
   if (sign === undefined || f.shipment_id === null || f.shipment_status === null) return false;
   if (f.expected_cod_vnd === null || f.difference_vnd === null) return false;
+  // D2: only a final status is compared; RETURNED and CANCELLED expect zero.
+  const status = f.shipment_status;
+  if (status !== COLLECTED && !(NO_COLLECTION.has(status) && f.expected_cod_vnd === 0n))
+    return false;
   const d = f.difference_vnd;
   return (
     f.expected_cod_vnd >= 0n &&
