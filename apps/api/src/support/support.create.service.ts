@@ -7,6 +7,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { RbacService } from '../rbac/rbac.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { ticketInput, createKey } from './support.create.dto';
+import { auditCorrelationId } from '../audit/audit-correlation';
 
 type Ticket = ReturnType<typeof ticketInput>;
 async function checkContext(tx: Prisma.TransactionClient, merchant_id: string, ticket: Ticket) {
@@ -82,7 +83,7 @@ export class SupportCreateService {
             entity_type: 'SupportRequest',
             entity_id: data.id,
             new_value: redactSensitiveData({
-              correlation_id: correlationId,
+              correlation_id: auditCorrelationId(correlationId),
               status: 'OPEN',
               context_type: ticket.context_type,
             }) as Prisma.InputJsonObject,
