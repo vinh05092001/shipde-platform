@@ -1165,6 +1165,10 @@ export type ShipmentDraftUpdateInput = components['schemas']['ShipmentDraftUpdat
 export type ShipmentDraftExistsError = components['schemas']['ShipmentDraftExistsError'];
 export type ShipmentDraftVersionConflictError =
   components['schemas']['ShipmentDraftVersionConflictError'];
+export type ShipmentRecoveryEnvelope = components['schemas']['ShipmentRecoveryEnvelope'];
+export type ShipmentRecoveryPlan = components['schemas']['ShipmentRecoveryPlan'];
+export type ShipmentRecoveryIssue = components['schemas']['ShipmentRecoveryIssue'];
+export type ShipmentRecoveryAccount = components['schemas']['ShipmentRecoveryAccount'];
 export type OrderIngestionInput = components['schemas']['OrderIngestionInput'];
 export type OrderIngestionResult = components['schemas']['OrderIngestionResult'];
 export type OrderIngestionRow = components['schemas']['OrderIngestionRow'];
@@ -1276,10 +1280,19 @@ export type SearchResponseData = components['schemas']['SearchResponseData'];
 export type SearchResponse = components['schemas']['SearchResponse'];
 export type CarrierHealth = components['schemas']['CarrierHealth'];
 export type CarrierHealthListResponse = components['schemas']['CarrierHealthListResponse'];
+export type OutboxEventSummary = components['schemas']['OutboxEventSummary'];
+export type OutboxEventListResponse = components['schemas']['OutboxEventListResponse'];
 export type ClaimPolicy = components['schemas']['ClaimPolicy'];
+export type ClaimPolicyStatus = components['schemas']['ClaimPolicyStatus'];
 export type ClaimPolicyInput = components['schemas']['ClaimPolicyInput'];
+export type ClaimPolicyEmptyActionInput = components['schemas']['ClaimPolicyEmptyActionInput'];
+export type ClaimPolicyRejectInput = components['schemas']['ClaimPolicyRejectInput'];
 export type ClaimPolicyResponse = components['schemas']['ClaimPolicyResponse'];
 export type ClaimPolicyListResponse = components['schemas']['ClaimPolicyListResponse'];
+export type CarrierStatementImportInput = components['schemas']['CarrierStatementImportInput'];
+export type CarrierStatementImport = components['schemas']['CarrierStatementImport'];
+export type CarrierStatementImportResponse =
+  components['schemas']['CarrierStatementImportResponse'];
 export type ShipmentTracking = components['schemas']['ShipmentTracking'];
 export type ShipmentTrackingResponse = components['schemas']['ShipmentTrackingResponse'];
 
