@@ -1294,6 +1294,9 @@ export type CarrierStatementImportInput = components['schemas']['CarrierStatemen
 export type CarrierStatementImport = components['schemas']['CarrierStatementImport'];
 export type CarrierStatementImportResponse =
   components['schemas']['CarrierStatementImportResponse'];
+export type LateDeliveryFinding = components['schemas']['LateDeliveryFinding'];
+export type LateDeliveryCheck = components['schemas']['LateDeliveryCheck'];
+export type LateDeliveryCheckResponse = components['schemas']['LateDeliveryCheckResponse'];
 export type ExceptionWorkItem = components['schemas']['ExceptionWorkItem'];
 export type ExceptionWorkboxResponse = components['schemas']['ExceptionWorkboxResponse'];
 export type ShipmentTracking = components['schemas']['ShipmentTracking'];
