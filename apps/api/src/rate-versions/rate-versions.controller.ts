@@ -5,6 +5,7 @@ import {
   Inject,
   Param,
   Post,
+  Query,
   Req,
   Res,
   UseFilters,
@@ -16,6 +17,7 @@ import { PermissionsGuard, RbacSeedGuard, RequirePermissions } from '../rbac/rba
 import type { ActorContext } from '../rbac/rbac.dto';
 import { SessionGuard } from '../session/session.guard';
 import { correlationOf, sendJson } from '../shipment-drafts/shipment-draft-http';
+import { RateEffectiveService } from './rate-effective.service';
 import { rateVersionInput } from './rate-version-input';
 import { RateVersionsExceptionFilter } from './rate-versions.filter';
 import {
@@ -35,7 +37,10 @@ type RateRequest = IncomingMessage & { correlationId?: string; actorContext?: Ac
 @UseGuards(RbacSeedGuard, SessionGuard, PermissionsGuard)
 @UseFilters(RateVersionsExceptionFilter)
 export class RateVersionsController {
-  constructor(@Inject(RateVersionsService) private readonly rates: RateVersionsService) {}
+  constructor(
+    @Inject(RateVersionsService) private readonly rates: RateVersionsService,
+    @Inject(RateEffectiveService) private readonly effective: RateEffectiveService
+  ) {}
 
   /** The tenant comes only from the session; a session without a shop is 403 before any read. */
   private actor(req: RateRequest): RateActor {
@@ -53,6 +58,22 @@ export class RateVersionsController {
     const correlation_id = correlationOf(req, res);
     const data = await this.rates.create(actor, rateVersionInput(body), correlation_id);
     sendJson(res, 201, { data, meta: { correlation_id } });
+  }
+
+  /**
+   * FEAT-RATE-04 A1: the approved version effective on a date. Declared before `:id`, so
+   * `/versions/effective` never reaches the id route.
+   */
+  @Get('effective')
+  @RequirePermissions(VIEW_PERMISSION)
+  async selectEffective(
+    @Req() req: RateRequest,
+    @Res() res: ServerResponse,
+    @Query() query: unknown
+  ) {
+    const actor = this.actor(req);
+    const data = await this.effective.select(actor, query);
+    sendJson(res, 200, { data, meta: { correlation_id: correlationOf(req, res) } });
   }
 
   @Get(':id')

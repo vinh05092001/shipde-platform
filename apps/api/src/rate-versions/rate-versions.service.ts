@@ -77,7 +77,7 @@ export function toRateVersion(row: RateContractVersion & { rules: RateRule[] }):
 }
 
 /** D2: owners and `*` grants see every carrier account; others only their listed accounts. */
-async function accountFilter(tx: Prisma.TransactionClient, actor: RateActor) {
+export async function accountFilter(tx: Prisma.TransactionClient, actor: RateActor) {
   const user = await tx.user.findFirst({
     where: { id: actor.userId, merchant_id: actor.merchantId },
     select: { role: true, custom_role_id: true, carrier_account_scopes: true },

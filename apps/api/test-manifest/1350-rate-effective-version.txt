@@ -1,0 +1,2 @@
+# Effective rate version selection (FEAT-RATE-04)
+tsx --tsconfig tsconfig.json --test src/rate-versions/rate-effective.unit.spec.ts src/rate-versions/rate-effective.supertest.spec.ts
