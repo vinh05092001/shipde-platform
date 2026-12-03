@@ -4,14 +4,14 @@
 /**
  * Ship Dễ — Writer claim CLI.
  *
- *   node tools/ai-guard/cli.js install   [--strict]  Install the hook via Lefthook (delegates to `lefthook install`)
- *   node tools/ai-guard/cli.js uninstall [--strict]  Retire a bespoke core.hooksPath override
- *   node tools/ai-guard/cli.js claim     [--owner X] [--ttl 120] [--note "..."]
- *   node tools/ai-guard/cli.js release   [--branch X]
- *   node tools/ai-guard/cli.js status
- *   node tools/ai-guard/cli.js check     # exit 1 when blocked (git hook)
- *   node tools/ai-guard/cli.js secret-surface [--root <dir>]
- *   node tools/ai-guard/cli.js staged-secrets [--root <dir>]
+ *   bun tools/ai-guard/cli.js install   [--strict]  Install the hook via Lefthook (delegates to `lefthook install`)
+ *   bun tools/ai-guard/cli.js uninstall [--strict]  Retire a bespoke core.hooksPath override
+ *   bun tools/ai-guard/cli.js claim     [--owner X] [--ttl 120] [--note "..."]
+ *   bun tools/ai-guard/cli.js release   [--branch X]
+ *   bun tools/ai-guard/cli.js status
+ *   bun tools/ai-guard/cli.js check     # exit 1 when blocked (git hook)
+ *   bun tools/ai-guard/cli.js secret-surface [--root <dir>]
+ *   bun tools/ai-guard/cli.js staged-secrets [--root <dir>]
  *
  * `check` also runs the secret-surface scan, so the installed pre-commit hook
  * refuses a forbidden credential read with the same command that refuses a
@@ -245,7 +245,7 @@ async function main() {
       );
     }
     console.error('');
-    console.error('  Nếu đây là nhầm lẫn: node tools/ai-guard/cli.js release --branch ' + branch);
+    console.error('  Nếu đây là nhầm lẫn: bun tools/ai-guard/cli.js release --branch ' + branch);
     console.error('  Bỏ qua một lần: git commit --no-verify');
     console.error('');
     process.exit(1);

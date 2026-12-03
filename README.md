@@ -24,7 +24,7 @@ scripts/                # Tập lệnh kiểm tra tự động, bảo mật & đ
 ## 2. Yêu cầu Môi trường (Prerequisites)
 
 - **Node.js**: `>=24.0.0` (khuyến nghị `v24.15.0`, quản lý qua `.nvmrc` và `.node-version`)
-- **Bun**: `1.3.12` (được ghim chính xác trong trường `packageManager` tại `package.json`; chỉ dùng làm package manager/script runner, ứng dụng vẫn chạy trên Node)
+- **Bun**: `1.4.5` (được ghim chính xác trong trường `packageManager` tại `package.json`; chỉ dùng làm package manager/script runner, ứng dụng vẫn chạy trên Node)
 - **Docker & Docker Compose**: Docker 29+ và Docker Compose v5+ (dùng cho hạ tầng PostgreSQL, Redis, MinIO)
 - **Git**: Hỗ trợ Windows & Linux line endings chuẩn hóa
 

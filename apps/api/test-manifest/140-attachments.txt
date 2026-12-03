@@ -1,6 +1,6 @@
 # Attachments and uploads
 bun test ./src/attachments/upload.unit.spec.ts
 bun test ./src/attachments/png-validation.unit.spec.ts
-tsx --tsconfig tsconfig.json --test src/attachments/upload-idempotency.unit.spec.ts
+bun test ./src/attachments/upload-idempotency.unit.spec.ts
 bun test ./src/attachments/return-upload.supertest.spec.ts
-tsx --tsconfig tsconfig.json --test src/attachments/upload-errors.supertest.spec.ts
+bun test ./src/attachments/upload-errors.supertest.spec.ts

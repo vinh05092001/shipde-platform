@@ -17,6 +17,11 @@ const PROTECTED = JSON.parse(
   fs.readFileSync(path.join(HERE, 'protected-paths.json'), 'utf8')
 ).protected;
 
+// Run the fixture test file with the test runner of the runtime under test.
+const TEST_RUN = process.versions.bun
+  ? ['test', './src/ok.test.mjs']
+  : ['--test', 'src/ok.test.mjs'];
+
 const ANSWER_OK =
   "process.exit(require('fs').readFileSync('src/answer.txt','utf8').trim()==='ok'?0:1)";
 const CATALOG = {
@@ -30,7 +35,7 @@ const CATALOG = {
     'no-summary-tests': { command: process.execPath, args: ['-e', '0'], kind: 'node-test' },
     'real-node-tests': {
       command: process.execPath,
-      args: ['--test', 'src/ok.test.mjs'],
+      args: TEST_RUN,
       kind: 'node-test',
       productTest: true,
     },
@@ -499,7 +504,7 @@ test('L3 and L4 require a catalogued product behavior test before launch', async
       {
         ...step,
         command: process.execPath,
-        args: step.kind === 'node-test' ? ['--test', 'src/ok.test.mjs'] : ['-e', '0'],
+        args: step.kind === 'node-test' ? TEST_RUN : ['-e', '0'],
         cwd: '.',
       },
     ])

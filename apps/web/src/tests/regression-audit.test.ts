@@ -914,7 +914,7 @@ async function runRegressionSuite() {
       'Root package.json must expose verify:inventory and test:audit scripts'
     );
     assert(
-      rootPkg.scripts?.['db:generate'] === 'prisma generate --schema=prisma/schema.prisma' &&
+      rootPkg.scripts?.['db:generate'] === 'bun --bun prisma generate --schema=prisma/schema.prisma' &&
         rootPkg.scripts?.['build'] ===
           'bun run db:generate && turbo build --cache-dir=.turbo/cache',
       'Root package.json must expose canonical db:generate and run it explicitly before Turbo build'

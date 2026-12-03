@@ -2,8 +2,11 @@
 # directory only; the root bunfig.toml documents the policy).
 # Scripts never load .env implicitly.
 env = false
-# No `[run] bun = true` here: Playwright (test:a11y, test:interactions) and
-# Lighthouse CI must stay on Node; see the root bunfig.toml.
+
+[run]
+# Run node-shebang CLIs on Bun too: next (build/start/dev), playwright
+# (Playwright >= 1.65 supports the Bun runtime), lhci, tsc, eslint.
+bun = true
 
 [test]
 # Same per-test timeout policy as node --test (see scripts/bun-test-setup.mjs).

@@ -1,3 +1,4 @@
 # Imports
-tsx --tsconfig tsconfig.json --test src/imports/*.unit.spec.ts
+# Every src/imports/*.unit.spec.ts is listed here (bun test does not expand globs); add new import unit specs to this line.
+bun test ./src/imports/import-body-parser.unit.spec.ts && bun test ./src/imports/import-boundary.unit.spec.ts && bun test ./src/imports/import-contracts.unit.spec.ts && bun test ./src/imports/import-failure.unit.spec.ts && bun test ./src/imports/import-replay.unit.spec.ts && bun test ./src/imports/import-rows.unit.spec.ts && bun test ./src/imports/import-storage.unit.spec.ts && bun test ./src/imports/import-tenancy.unit.spec.ts && bun test ./src/imports/import-upload.unit.spec.ts && bun test ./src/imports/import-validation.unit.spec.ts && bun test ./src/imports/import-worker.unit.spec.ts
 bun test ./src/imports/imports-upload.supertest.spec.ts

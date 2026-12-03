@@ -1,8 +1,7 @@
 import { mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { createRequire } from 'node:module';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const api = join(root, 'apps/api');
@@ -27,18 +26,11 @@ function discover(directory) {
     .sort();
 }
 
-// Same runtime choice as apps/api/test-manifest: Bun runs a plain suite with
-// `bun <file>` and a node:test suite with `bun test <file>`. Suites that use the
-// node:test mock API or nested t.test() stay on Node + tsx, because Bun's
-// node:test layer does not implement them (oven-sh/bun#5090).
-const tsx = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href;
-const NODE_ONLY =
-  /import\s*\{[^}]*\bmock\b[^}]*\}\s*from\s*'node:test'|\b(t|ctx|context)\.(mock\.|test\()|\bmock\.(method|fn|timers|getter|setter|module)\(/;
+// Same runtime choice as apps/api/test-manifest: a node:test suite runs with
+// `bun test <file>`, a plain suite with `bun <file>`.
 function command(file) {
   const source = readFileSync(file, 'utf8');
-  if (!source.includes("from 'node:test'")) return [process.execPath, [file]];
-  if (NODE_ONLY.test(source)) return ['node', ['--import', tsx, '--test', file]];
-  return [process.execPath, ['test', file]];
+  return source.includes("from 'node:test'") ? ['test', file] : [file];
 }
 
 const files = discover(join(api, 'src'));
@@ -49,8 +41,7 @@ const skips = [];
 for (const file of files) {
   const name = relative(api, file).replaceAll('\\', '/');
   console.log(`RUN ${name} (TEST_DB=local)`);
-  const [executable, args] = command(file);
-  const result = spawnSync(executable, args, {
+  const result = spawnSync(process.execPath, command(file), {
     cwd: api,
     env: {
       ...process.env,
@@ -59,7 +50,6 @@ for (const file of files) {
       TEMP: temporaryDirectory,
       TMP: temporaryDirectory,
       TMPDIR: temporaryDirectory,
-      TSX_TSCONFIG_PATH: join(api, 'tsconfig.json'),
       NODE_COMPILE_CACHE: join(temporaryDirectory, 'node-compile-cache'),
       DATABASE_URL: 'postgresql://local-test.invalid/offline',
       REDIS_HOST: 'local-test.invalid',

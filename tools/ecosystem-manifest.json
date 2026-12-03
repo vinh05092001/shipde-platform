@@ -944,9 +944,9 @@
       "repository": "oven-sh/bun",
       "owner": "oven-sh",
       "kind": "runtime",
-      "role": "Monorepo package manager and script runner (bun.lock workspaces, isolated linker); Node.js 24 stays the runtime for apps, tests and tools.",
+      "role": "Monorepo package manager, script runner and runtime (bun.lock workspaces, isolated linker; scripts, API, worker and tests run on Bun).",
       "install_method": "system",
-      "pinned_version_or_commit": "1.3.12",
+      "pinned_version_or_commit": "1.4.5",
       "lifecycle_state": "INSTALLED",
       "foundation_item": "TASK-FOUND-02"
     },

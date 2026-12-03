@@ -8,17 +8,26 @@
 // their `todo` options after those fixes land. The pending gate deliberately
 // fails CI: node:test otherwise exits zero for expected TODO failures.
 const { test } = require('node:test');
+const { mockTmpdir } = require('./helpers/mock-tmpdir');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const cp = require('node:child_process');
 
+// The gate suite runs on the current runtime: `node --test <file>` or `bun test ./<file>`.
+const onBun = Boolean(process.versions.bun);
+function gateArgs(file, cwd) {
+  return onBun
+    ? ['test', './' + path.relative(cwd, file).split(path.sep).join('/')]
+    : ['--test', file];
+}
+
 test('Controller offline end-to-end canary', { timeout: 170000 }, async (t) => {
   const started = Date.now();
   const fixtureRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'controller-canary-'));
   let root = fixtureRoot;
-  t.mock.method(os, 'tmpdir', () => fixtureRoot);
+  mockTmpdir(t, () => fixtureRoot);
   const source = path.resolve(__dirname, '../../..');
   const realSpawnSync = cp.spawnSync;
   const env = Object.fromEntries(
@@ -63,7 +72,7 @@ test('Controller offline end-to-end canary', { timeout: 170000 }, async (t) => {
       options = args || {};
       assert.equal(command, 'node --test canary-gate.test.js');
       command = process.execPath;
-      args = ['--test', gateFile];
+      args = gateArgs(gateFile, path.resolve(options.cwd || root));
       options = { ...options, shell: false };
     }
     const cwd = path.resolve(options.cwd || root);
@@ -117,7 +126,9 @@ test('Controller offline end-to-end canary', { timeout: 170000 }, async (t) => {
             args[verbIndex + 1] === 'add' &&
             path.resolve(args[verbIndex + 2]).startsWith(root + path.sep))
         : command === process.execPath
-          ? args[0] === '--test' && args.length === 2 && path.resolve(cwd, args[1]) === gateFile
+          ? args[0] === (onBun ? 'test' : '--test') &&
+            args.length === 2 &&
+            path.resolve(cwd, args[1]) === gateFile
           : ['python', 'python3'].includes(command) &&
             (args[0] === '--version' || args[0] === validator);
     assert.ok(allowed, 'unexpected subprocess: ' + command + ' ' + args.join(' '));
@@ -292,7 +303,7 @@ test('Controller offline end-to-end canary', { timeout: 170000 }, async (t) => {
         ciPollIntervalMs: 1,
         ciTimeoutMs: 1000,
         run: (job) => {
-          const before = cp.spawnSync(process.execPath, ['--test', gateFile], {
+          const before = cp.spawnSync(process.execPath, gateArgs(gateFile, root), {
             cwd: root,
             encoding: 'utf8',
           });

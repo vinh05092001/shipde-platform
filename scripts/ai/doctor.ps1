@@ -724,16 +724,16 @@ if ($lefthookBinaryOk) {
 $stagedScannerPath = Join-Path $currentRepoRoot "tools\ai-guard\cli.js"
 $stagedScannerOk = $false
 if (Test-Path -LiteralPath $stagedScannerPath) {
-    $stagedScannerProbe = Invoke-ShipDeBoundedProbe -CommandText ("& node '{0}' staged-secrets --root '{1}'" -f $stagedScannerPath, $currentRepoRoot) -TimeoutSeconds 60
+    $stagedScannerProbe = Invoke-ShipDeBoundedProbe -CommandText ("& bun '{0}' staged-secrets --root '{1}'" -f $stagedScannerPath, $currentRepoRoot) -TimeoutSeconds 60
     if ((-not $stagedScannerProbe.TimedOut) -and ($stagedScannerProbe.ExitCode -eq 0 -or $stagedScannerProbe.ExitCode -eq 1)) {
         $stagedScannerOk = $true
     }
 }
 if ($stagedScannerOk) {
-    Write-Host "PASS lefthook: staged secret scanner is ready (node tools/ai-guard/cli.js staged-secrets)"
+    Write-Host "PASS lefthook: staged secret scanner is ready (bun tools/ai-guard/cli.js staged-secrets)"
 } else {
     Write-Host "FAIL lefthook: staged secret scanner did not answer"
-    Write-Host "  Remediation: node tools/ai-guard/cli.js staged-secrets --root <repo>"
+    Write-Host "  Remediation: bun tools/ai-guard/cli.js staged-secrets --root <repo>"
     $failures.Add("Staged secret scanner is not ready; the pre-commit secret gate cannot answer")
 }
 

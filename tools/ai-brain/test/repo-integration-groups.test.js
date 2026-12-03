@@ -506,7 +506,7 @@ test('group 5: testing inventory preserves all nine capabilities and migration c
   assert.ok(kit.dependencies.msw && kit.dependencies.supertest);
   assert.ok(json('apps/api/package.json').devDependencies.supertest);
   assert.match(kit.scripts.test, /src\/msw\/msw.test.ts/);
-  assert.match(json('apps/web/package.json').scripts['test:e2e'], /tsx/);
+  assert.match(json('apps/web/package.json').scripts['test:e2e'], /^bun /);
   assert.match(read('scripts/verify-contracts.ts'), /openapi-typescript/);
   assert.match(pkg.scripts['contract:check'], /verify-contracts/);
   assert.ok(pkg.scripts.typecheck);
@@ -529,7 +529,7 @@ test('group 5: testing inventory preserves all nine capabilities and migration c
 });
 
 // Group 6 unique behavior tests (Trivy + Gitleaks)
-require('tsx/cjs');
+// Bun and Node 24 load these TypeScript modules natively (type stripping); no tsx loader.
 const trivy = require('../../../scripts/verify-trivy.ts');
 const secrets = require('../../../scripts/verify-secrets.ts');
 

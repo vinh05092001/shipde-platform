@@ -23,7 +23,7 @@ When `git commit` is executed:
 
 1. The hook executes:
    ```sh
-   node tools/ai-guard/cli.js check
+   bun tools/ai-guard/cli.js check
    ```
 2. `ai-guard` checks:
    - Does the commit target `main` or `master`? (Refused outright: work must occur on dedicated branches).
@@ -76,7 +76,7 @@ To install or verify:
 
 ```bash
 bun run lefthook install    # canonical way — runs the pinned Lefthook
-node tools/ai-guard/cli.js install    # retires any core.hooksPath override, delegates
+bun tools/ai-guard/cli.js install    # retires any core.hooksPath override, delegates
                                       # to lefthook install, then VERIFIES the result
 ```
 
@@ -88,7 +88,7 @@ declares the `writer-claim` guard command.
 To verify installation:
 
 ```bash
-node tools/ai-guard/cli.js status
+bun tools/ai-guard/cli.js status
 ```
 
 Output includes:
@@ -103,7 +103,7 @@ and when the guard is absent it prints remediation commands
 To uninstall:
 
 ```bash
-node tools/ai-guard/cli.js uninstall
+bun tools/ai-guard/cli.js uninstall
 ```
 
 This only retires a bespoke `core.hooksPath` override; it intentionally does not
@@ -112,14 +112,14 @@ remove the Lefthook delegate from the common hooks directory (use
 
 ## CLI Reference
 
-| Command                                                                                | Purpose                                                                                                 |
-| -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `node tools/ai-guard/cli.js install [--strict]`                                        | Retires any `core.hooksPath` override, runs pinned `lefthook install`, and verifies the resulting hook. |
-| `node tools/ai-guard/cli.js uninstall [--strict]`                                      | Unsets a bespoke `core.hooksPath` override; leaves the Lefthook delegate in place.                      |
-| `node tools/ai-guard/cli.js status`                                                    | Shows current branch, resolved identity, hook manager/state, live AO sessions, and direct claims.       |
-| `node tools/ai-guard/cli.js claim [--branch X] [--owner X] [--ttl 120] [--note "..."]` | Claims a branch for direct work with an expiration TTL (default: 120 minutes).                          |
-| `node tools/ai-guard/cli.js release [--branch X]`                                      | Releases a direct claim on a branch.                                                                    |
-| `node tools/ai-guard/cli.js check`                                                     | Evaluates single-writer safety for current branch. Exits 0 if allowed, 1 if blocked.                    |
+| Command                                                                               | Purpose                                                                                                 |
+| ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `bun tools/ai-guard/cli.js install [--strict]`                                        | Retires any `core.hooksPath` override, runs pinned `lefthook install`, and verifies the resulting hook. |
+| `bun tools/ai-guard/cli.js uninstall [--strict]`                                      | Unsets a bespoke `core.hooksPath` override; leaves the Lefthook delegate in place.                      |
+| `bun tools/ai-guard/cli.js status`                                                    | Shows current branch, resolved identity, hook manager/state, live AO sessions, and direct claims.       |
+| `bun tools/ai-guard/cli.js claim [--branch X] [--owner X] [--ttl 120] [--note "..."]` | Claims a branch for direct work with an expiration TTL (default: 120 minutes).                          |
+| `bun tools/ai-guard/cli.js release [--branch X]`                                      | Releases a direct claim on a branch.                                                                    |
+| `bun tools/ai-guard/cli.js check`                                                     | Evaluates single-writer safety for current branch. Exits 0 if allowed, 1 if blocked.                    |
 
 ## Verification Suite
 

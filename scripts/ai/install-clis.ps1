@@ -41,8 +41,8 @@ $npmTools = @(
         Name = "Bun"
         Command = "bun"
         Package = "bun"
-        InstallSpec = "bun@1.3.12"
-        RequiredVersion = "^1\.3\."
+        InstallSpec = "bun@1.4.5"
+        RequiredVersion = "^1\.4\.([5-9]|[1-9][0-9])"
         VersionArgs = @("--version")
     },
     [ordered]@{

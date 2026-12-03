@@ -1,6 +1,26 @@
 import assert from 'node:assert/strict';
-import { registerHooks } from 'node:module';
 import test from 'node:test';
+
+// Replace `react` for the hook under test with the two hooks it uses. Bun has no
+// node:module registerHooks; it swaps a module with bun:test mock.module instead.
+async function mockReact(hooks) {
+  if (process.versions.bun) {
+    const { mock } = await import('bun:test');
+    mock.module('react', () => hooks);
+    return () => {};
+  }
+  const { registerHooks } = await import('node:module');
+  const url = `data:text/javascript,${encodeURIComponent(
+    'export const useRef = globalThis.factoryHoldoutHooks.useRef; ' +
+      'export const useEffect = globalThis.factoryHoldoutHooks.useEffect;'
+  )}`;
+  const registered = registerHooks({
+    resolve(specifier, context, nextResolve) {
+      return specifier === 'react' ? { url, shortCircuit: true } : nextResolve(specifier, context);
+    },
+  });
+  return () => registered.deregister();
+}
 
 test('carrier dialog returns focus to its connected opener after Escape', async () => {
   const cleanups = [];
@@ -28,20 +48,10 @@ test('carrier dialog returns focus to its connected opener after Escape', async 
     disconnect() {}
   };
   globalThis.factoryHoldoutHooks = {
-    ref: (value) => ({ current: value === null ? dialog : value }),
-    effect: (fn) => cleanups.push(fn()),
+    useRef: (value) => ({ current: value === null ? dialog : value }),
+    useEffect: (fn) => cleanups.push(fn()),
   };
-  const react = `data:text/javascript,${encodeURIComponent(
-    'export const useRef = globalThis.factoryHoldoutHooks.ref; ' +
-      'export const useEffect = globalThis.factoryHoldoutHooks.effect;'
-  )}`;
-  const hooks = registerHooks({
-    resolve(specifier, context, nextResolve) {
-      return specifier === 'react'
-        ? { url: react, shortCircuit: true }
-        : nextResolve(specifier, context);
-    },
-  });
+  const restoreReact = await mockReact(globalThis.factoryHoldoutHooks);
   try {
     const { useDialogFocus } =
       await import('../../apps/web/src/features/carriers/catalog/useDialogFocus.ts');
@@ -50,6 +60,6 @@ test('carrier dialog returns focus to its connected opener after Escape', async 
     listeners.get('keydown')({ key: 'Escape', preventDefault() {} });
     assert.ok(document.activeElement === opener, 'carrier dialog did not restore opener focus');
   } finally {
-    hooks.deregister();
+    restoreReact();
   }
 });

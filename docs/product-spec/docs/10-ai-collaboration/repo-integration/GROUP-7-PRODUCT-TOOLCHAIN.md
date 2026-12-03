@@ -34,7 +34,7 @@ Work Item: `GOAL-AUTOCLAW-REPOS-8`. Uses [the existing five-state contract](../R
     "verifiedBy": "codex",
     "versionRef": {
       "node": ">=24.0.0",
-      "bun": ">=1.3.12"
+      "bun": ">=1.4.5"
     },
     "capability": "runtime",
     "registrationPending": false
@@ -50,7 +50,7 @@ Work Item: `GOAL-AUTOCLAW-REPOS-8`. Uses [the existing five-state contract](../R
     "blockedReason": "Execution not verified; await requirement or comparative measurement.",
     "verifiedAt": "2026-10-17T00:00:00.000Z",
     "verifiedBy": "codex",
-    "versionRef": "bun@1.3.12",
+    "versionRef": "bun@1.4.5",
     "capability": "dependencies/workspaces/scripts",
     "registrationPending": false
   },
@@ -92,6 +92,7 @@ Work Item: `GOAL-AUTOCLAW-REPOS-8`. Uses [the existing five-state contract](../R
       "@prisma/client": "^6.19.2",
       "@shipde/config": "workspace:*",
       "@shipde/contracts": "workspace:*",
+      "express": "^5.2.1",
       "ioredis": "^5.6.1",
       "reflect-metadata": "^0.2.2",
       "rxjs": "^7.8.2"
@@ -117,11 +118,11 @@ Work Item: `GOAL-AUTOCLAW-REPOS-8`. Uses [the existing five-state contract](../R
       "@types/node": "^20",
       "@typescript-eslint/parser": "^8.68.0",
       "eslint": "^9.39.5",
+      "js-yaml": "^4.3.2",
       "lefthook": "1.11.3",
       "openapi-typescript": "^7.13.0",
       "prettier": "^3.9.6",
       "prisma": "^6.19.2",
-      "tsx": "^4.21.0",
       "turbo": "^2.4.4",
       "typescript": "^5"
     },
@@ -161,11 +162,11 @@ Work Item: `GOAL-AUTOCLAW-REPOS-8`. Uses [the existing five-state contract](../R
       "@types/node": "^20",
       "@typescript-eslint/parser": "^8.68.0",
       "eslint": "^9.39.5",
+      "js-yaml": "^4.3.2",
       "lefthook": "1.11.3",
       "openapi-typescript": "^7.13.0",
       "prettier": "^3.9.6",
       "prisma": "^6.19.2",
-      "tsx": "^4.21.0",
       "turbo": "^2.4.4",
       "typescript": "^5"
     },
@@ -190,11 +191,11 @@ Work Item: `GOAL-AUTOCLAW-REPOS-8`. Uses [the existing five-state contract](../R
       "@types/node": "^20",
       "@typescript-eslint/parser": "^8.68.0",
       "eslint": "^9.39.5",
+      "js-yaml": "^4.3.2",
       "lefthook": "1.11.3",
       "openapi-typescript": "^7.13.0",
       "prettier": "^3.9.6",
       "prisma": "^6.19.2",
-      "tsx": "^4.21.0",
       "turbo": "^2.4.4",
       "typescript": "^5"
     },
@@ -224,6 +225,7 @@ Work Item: `GOAL-AUTOCLAW-REPOS-8`. Uses [the existing five-state contract](../R
       "@prisma/client": "^6.19.2",
       "@shipde/config": "workspace:*",
       "@shipde/contracts": "workspace:*",
+      "express": "^5.2.1",
       "ioredis": "^5.6.1",
       "reflect-metadata": "^0.2.2",
       "rxjs": "^7.8.2"

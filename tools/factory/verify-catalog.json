@@ -1,5 +1,5 @@
 {
-  "description": "Verify steps a work item may name, and the steps each risk level must include. Commands live here, in a protected path, never in the work item. kind node-test needs a node:test summary and playwright-json a Playwright JSON report, each with every test passing and none skipped.",
+  "description": "Verify steps a work item may name, and the steps each risk level must include. Commands live here, in a protected path, never in the work item. kind node-test needs a node:test or bun test summary and playwright-json a Playwright JSON report, each with every test passing and none skipped.",
   "steps": {
     "lint": {
       "command": "bun",
@@ -23,20 +23,13 @@
     },
     "api-branches-unit": {
       "command": "bun",
-      "args": [
-        "run",
-        "tsx",
-        "--tsconfig",
-        "tsconfig.json",
-        "--test",
-        "src/branches/branches.unit.spec.ts"
-      ],
+      "args": ["test", "./src/branches/branches.unit.spec.ts"],
       "cwd": "apps/api",
       "kind": "node-test",
       "productTest": true
     },
     "web-carrier-catalog-interactions": {
-      "command": "node",
+      "command": "bun",
       "args": [
         "node_modules/@playwright/test/cli.js",
         "test",
@@ -56,7 +49,7 @@
     "carrier-focus-return": {
       "acId": "AC-CAR-01-11",
       "testFile": "tests/holdout/carrier-focus.test.mjs",
-      "testBlob": "950536f9fe90404c5340b68403b49f22297adc75",
+      "testBlob": "810b86ebe010e7817017a9cec7e3627233f9dd68",
       "testName": "carrier dialog returns focus to its connected opener after Escape",
       "assertion": "carrier dialog did not restore opener focus"
     }

@@ -1,6 +1,7 @@
 'use strict';
 
 const test = require('node:test');
+const { mockTmpdir } = require('./helpers/mock-tmpdir');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -46,7 +47,7 @@ function snapshot(root) {
 function fixture(t) {
   const area = fs.mkdtempSync(path.join(os.tmpdir(), 'worker-local-deps-'));
   t.after(() => fs.rmSync(area, { recursive: true, force: true }));
-  t.mock.method(os, 'tmpdir', () => area);
+  mockTmpdir(t, () => area);
   const localAppData = process.env.LOCALAPPDATA;
   process.env.LOCALAPPDATA = area;
   t.after(() => {

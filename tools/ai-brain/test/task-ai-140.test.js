@@ -62,8 +62,13 @@ function setupPrettier(dir) {
     'prettier'
   );
   if (process.platform === 'win32') {
-    fs.copyFileSync(launcher + '.CMD', path.join(binDir, 'prettier.CMD'));
-    fs.copyFileSync(launcher + '.ps1', path.join(binDir, 'prettier.ps1'));
+    // pnpm/npm write prettier.CMD + prettier.ps1; Bun writes prettier.exe + prettier.bunx.
+    const copied = ['.CMD', '.ps1', '.exe', '.bunx'].filter((ext) => {
+      if (!fs.existsSync(launcher + ext)) return false;
+      fs.copyFileSync(launcher + ext, path.join(binDir, 'prettier' + ext));
+      return true;
+    });
+    assert.ok(copied.length > 0, 'no prettier launcher in the repository node_modules/.bin');
   } else {
     fs.symlinkSync(launcher, path.join(binDir, 'prettier'));
   }

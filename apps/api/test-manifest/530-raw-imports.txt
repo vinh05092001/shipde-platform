@@ -1,2 +1,2 @@
 # FEAT-IMP-01 Raw import intake (Slice A1)
-bun test ./src/raw-imports/raw-imports.unit.spec.ts && tsx --tsconfig tsconfig.json --test src/raw-imports/raw-imports.supertest.spec.ts
+bun test ./src/raw-imports/raw-imports.unit.spec.ts && bun test ./src/raw-imports/raw-imports.supertest.spec.ts

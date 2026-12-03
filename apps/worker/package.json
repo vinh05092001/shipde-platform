@@ -10,7 +10,7 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "bun src/worker.test.ts && bun src/worker.supertest.spec.ts && bun test ./src/notifications/notifications.unit.spec.ts",
-    "test:notifications-integration": "bun test ./src/notifications/notifications.recipients.integration.spec.ts && bun test ./src/notifications/notifications.dispatch.integration.spec.ts && tsx --tsconfig tsconfig.json --test src/notifications/notifications.audit.integration.spec.ts && bun test ./src/notifications/notifications.http-paths.integration.spec.ts && bun test ./src/notifications/notifications.email-attempts.integration.spec.ts && bun test ./src/notifications/notifications.email-recovery.integration.spec.ts && bun test ./src/notifications/notifications.enqueue.integration.spec.ts && bun test ./src/notifications/notifications.retention.integration.spec.ts && bun test ./src/notifications/notifications.retention-holds.integration.spec.ts && bun test ./src/notifications/notifications.digest.integration.spec.ts && bun test ./src/notifications/notifications.schedule.integration.spec.ts"
+    "test:notifications-integration": "bun test ./src/notifications/notifications.recipients.integration.spec.ts && bun test ./src/notifications/notifications.dispatch.integration.spec.ts && bun test ./src/notifications/notifications.audit.integration.spec.ts && bun test ./src/notifications/notifications.http-paths.integration.spec.ts && bun test ./src/notifications/notifications.email-attempts.integration.spec.ts && bun test ./src/notifications/notifications.email-recovery.integration.spec.ts && bun test ./src/notifications/notifications.enqueue.integration.spec.ts && bun test ./src/notifications/notifications.retention.integration.spec.ts && bun test ./src/notifications/notifications.retention-holds.integration.spec.ts && bun test ./src/notifications/notifications.digest.integration.spec.ts && bun test ./src/notifications/notifications.schedule.integration.spec.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.758.0",
@@ -39,7 +39,6 @@
     "@typescript-eslint/parser": "^8.68.0",
     "eslint": "^9.39.5",
     "supertest": "^7.2.2",
-    "tsx": "^4.21.0",
     "typescript": "^5"
   }
 }

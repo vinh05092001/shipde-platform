@@ -370,8 +370,15 @@ function captureFailBefore(workerRoot, options) {
     }
   }
 
+  // The default runner is the runtime running this module: `bun test ./file` under Bun
+  // (bun has no --test flag), `node --test file` under Node.
+  const execPath = o.nodePath || process.execPath;
+  const onBun = /^bun(?:\.exe)?$/i.test(path.basename(String(execPath)));
+  const runnerArgs = onBun ? ['test', './' + runnerPosix] : ['--test', runnerPosix];
   const command =
-    (o.verification && o.verification.command) || o.exerciseCommand || `node --test ${runnerPosix}`;
+    (o.verification && o.verification.command) ||
+    o.exerciseCommand ||
+    (onBun ? 'bun test ./' : 'node --test ') + runnerPosix;
 
   const childEnv = Object.assign({}, process.env, o.env || {});
   delete childEnv.NODE_TEST_CONTEXT;
@@ -379,8 +386,7 @@ function captureFailBefore(workerRoot, options) {
 
   let res;
   if (!o.verification && !o.exerciseCommand) {
-    const execPath = o.nodePath || process.execPath;
-    res = spawn(execPath, ['--test', runnerPosix], {
+    res = spawn(execPath, runnerArgs, {
       cwd: workerRoot,
       env: childEnv,
       encoding: 'utf8',

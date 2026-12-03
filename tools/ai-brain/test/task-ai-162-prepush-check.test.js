@@ -385,7 +385,7 @@ test('a Turbo test failure remains a failure without rerunning full or filtered 
 
 test('the hook invokes ai:check and its skip command requires the exact explicit variable', () => {
   const hook = readFileSync(join(__dirname, '../../../lefthook.yml'), 'utf8');
-  const command = hook.match(/- run: node -e "([^"]+)"/)[1];
+  const command = hook.match(/- run: bun -e "([^"]+)"/)[1];
   assert.match(hook, /run: bun run ai:check/);
   for (const value of [undefined, '', '0', 'true', '1']) {
     const env = { ...process.env };

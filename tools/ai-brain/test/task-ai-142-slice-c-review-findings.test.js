@@ -1248,7 +1248,8 @@ test('Round 4 Finding 5: runHostBrainGate runs the test suite and does not retur
     const baseSha = '3'.repeat(40);
     let suiteExecuted = false;
     cp.spawnSync = (cmd, args, opts) => {
-      if (args && args.includes('--test')) {
+      // node runs the suite with --test, bun with `bun test ./file ...`
+      if (args && (args.includes('--test') || args[0] === 'test')) {
         suiteExecuted = true;
         return { status: 0, stdout: 'ℹ pass 1\nℹ fail 0\n', stderr: '' };
       }

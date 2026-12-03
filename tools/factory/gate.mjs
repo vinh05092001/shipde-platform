@@ -98,14 +98,18 @@ export function outOfScope(paths, allowedPaths) {
   return paths.filter((p) => !allowed.some((re) => re.test(p)));
 }
 
-/** Node test runner summary lines; null when the output has none. */
+/**
+ * Test runner summary; null when the output has none. Reads `node --test`
+ * (`ℹ tests N`) and `bun test` (` N pass`, ` N fail`, `Ran N tests across M files.`).
+ * Bun prints ` N error(s)` for errors outside a test; they count as failures.
+ */
 export function parseTestCounts(text) {
   const read = (name) => {
     const m = text.match(new RegExp(`^ℹ ${name} (\\d+)$`, 'm'));
     return m ? Number(m[1]) : null;
   };
   const tests = read('tests');
-  if (tests === null) return null;
+  if (tests === null) return parseBunTestCounts(text);
   return {
     tests,
     pass: read('pass'),
@@ -113,6 +117,24 @@ export function parseTestCounts(text) {
     skipped: read('skipped'),
     todo: read('todo'),
     cancelled: read('cancelled'),
+  };
+}
+
+function parseBunTestCounts(text) {
+  const ran = text.match(/^Ran (\d+) tests? across \d+ files?\./m);
+  if (!ran) return null;
+  const read = (pattern) => {
+    const m = text.match(new RegExp(`^\\s*(\\d+) ${pattern}$`, 'm'));
+    return m ? Number(m[1]) : 0;
+  };
+  const pass = text.match(/^\s*(\d+) pass$/m);
+  return {
+    tests: Number(ran[1]),
+    pass: pass ? Number(pass[1]) : null,
+    fail: read('fail') + read('errors?'),
+    skipped: read('skip'),
+    todo: read('todo'),
+    cancelled: 0,
   };
 }
 
