@@ -7,6 +7,7 @@ import { SessionModule } from '../session/session.module';
 import { StorageService } from '../storage/storage.service';
 import { CarrierStatementsController } from './carrier-statements.controller';
 import { CarrierStatementsService } from './carrier-statements.service';
+import { DuplicateDeductionsService } from './duplicate-deductions.service';
 
 @Module({
   imports: [RbacModule, SessionModule],
@@ -15,6 +16,7 @@ import { CarrierStatementsService } from './carrier-statements.service';
     PrismaService,
     StorageService,
     CarrierStatementsService,
+    DuplicateDeductionsService,
     { provide: APP_CONFIG, useFactory: () => validateConfig() },
   ],
 })

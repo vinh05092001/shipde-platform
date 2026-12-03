@@ -1291,6 +1291,14 @@ export type CarrierStatementImportInput = components['schemas']['CarrierStatemen
 export type CarrierStatementImport = components['schemas']['CarrierStatementImport'];
 export type CarrierStatementImportResponse =
   components['schemas']['CarrierStatementImportResponse'];
+export type CarrierStatementDeductionEntry =
+  components['schemas']['CarrierStatementDeductionEntry'];
+export type CarrierStatementDeductionFinding =
+  components['schemas']['CarrierStatementDeductionFinding'];
+export type CarrierStatementDuplicateDeductions =
+  components['schemas']['CarrierStatementDuplicateDeductions'];
+export type CarrierStatementDuplicateDeductionsResponse =
+  components['schemas']['CarrierStatementDuplicateDeductionsResponse'];
 export type ShipmentTracking = components['schemas']['ShipmentTracking'];
 export type ShipmentTrackingResponse = components['schemas']['ShipmentTrackingResponse'];
 

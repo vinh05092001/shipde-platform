@@ -1,0 +1,2 @@
+# FEAT-AUD-05 Duplicate deductions
+tsx --tsconfig tsconfig.json --test src/carrier-statements/duplicate-deductions.unit.spec.ts src/carrier-statements/duplicate-deductions.supertest.spec.ts
