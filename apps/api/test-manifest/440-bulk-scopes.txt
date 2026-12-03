@@ -1,3 +1,3 @@
 # FEAT-COM-03 Permission-aware bulk action scopes
-tsx --tsconfig tsconfig.json --test src/bulk/bulk-scopes.unit.spec.ts
-tsx --tsconfig tsconfig.json --test --test-concurrency=1 src/bulk/bulk-scopes.supertest.spec.ts
+bun test ./src/bulk/bulk-scopes.unit.spec.ts
+bun test ./src/bulk/bulk-scopes.supertest.spec.ts

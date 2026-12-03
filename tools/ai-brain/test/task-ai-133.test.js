@@ -1029,7 +1029,7 @@ test('GM-R01: cli.js merge command handles missing args and executes merge', asy
   const prevExitCode = process.exitCode;
   const resMissing = await cli.mergeCommand({});
   assert.strictEqual(resMissing.exitCode, 2);
-  process.exitCode = prevExitCode;
+  process.exitCode = prevExitCode ?? 0; // Bun keeps a set exitCode when assigned undefined
 });
 
 test('GM-R01: refusal REVIEWER_NOT_RECORDED when reviewer was not recorded in the decision log for that item and exact SHA', async () => {
