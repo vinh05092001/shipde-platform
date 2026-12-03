@@ -95,7 +95,7 @@ export function ExceptionWorkbox({
   onSessionInvalid,
 }: {
   token: string;
-  onSessionInvalid: (token: string, correlationId: string) => void;
+  onSessionInvalid: (token: string, correlationId: string | null) => void;
 }) {
   const { access, locked, filters, setFilters, page, setPage, retry, loading, data, error } =
     useExceptionWorkbox(token, onSessionInvalid);
@@ -191,6 +191,16 @@ export function ExceptionWorkbox({
             <button type="button" className="btn-secondary" onClick={clearFilters}>
               Xoá bộ lọc
             </button>
+          )}
+          {page === 1 && !filtered && (
+            <>
+              <p className="text-sm text-(--text-secondary)">
+                Hiện chưa cần xử lý gì. Tải lại sau để xem ngoại lệ mới phát sinh.
+              </p>
+              <button type="button" className="btn-secondary" onClick={retry}>
+                Tải lại hộp việc
+              </button>
+            </>
           )}
         </section>
       ) : (

@@ -138,24 +138,30 @@ export function kindForStatus(status: number): FailureKind {
   return 'unavailable';
 }
 
+/** The correlation id the status line carries, if any (readable before the body). */
+export function headerCorrelation(response: Response): string | null {
+  const header = response.headers.get('x-correlation-id');
+  return header && SAFE_ID.test(header) ? header : null;
+}
+
 function correlationOf(body: unknown, response: Response): string {
   const meta = isRecord(body) && isRecord(body.meta) ? body.meta : null;
   if (typeof meta?.correlation_id === 'string' && SAFE_ID.test(meta.correlation_id))
     return meta.correlation_id;
-  const header = response.headers.get('x-correlation-id');
-  return header && SAFE_ID.test(header) ? header : clientRequestId();
+  return headerCorrelation(response) ?? clientRequestId();
 }
 
 /**
  * GET /api/v1/exceptions. `onStatus` runs as soon as the status line arrives, before the body is
- * read and before any abort check, so a 403 locks the screen even for a superseded request.
+ * read and before any abort check, so a 403 locks the screen and a 401 ends the session even for
+ * a superseded request or one whose body never arrives.
  */
 export async function fetchWorkbox(
   token: string,
   filters: WorkboxFilters,
   page: number,
   signal: AbortSignal,
-  onStatus: (status: number) => void
+  onStatus: (status: number, correlationId: string | null) => void
 ): Promise<WorkboxPage> {
   const query = new URLSearchParams({ page: String(page), page_size: String(PAGE_SIZE) });
   if (filters.type) query.set('type', filters.type);
@@ -171,7 +177,7 @@ export async function fetchWorkbox(
     if (signal.aborted) throw error;
     throw new WorkboxError('unavailable', clientRequestId());
   }
-  onStatus(response.status);
+  onStatus(response.status, headerCorrelation(response));
   const body: unknown = await response.json().catch(() => null);
   const correlationId = correlationOf(body, response);
   if (response.status !== 200) {

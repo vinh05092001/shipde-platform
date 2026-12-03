@@ -1,30 +1,24 @@
 'use client';
 
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect } from 'react';
 import { CorrelationId, SignInPanel } from '@/components/notifications/StatePanels';
 import { useAuth } from '@/context/AuthContext';
 import { ExceptionWorkbox } from '@/features/exceptions/ExceptionWorkbox';
-
-const storedToken = () => {
-  try {
-    return localStorage.getItem('shipde_token');
-  } catch {
-    return null;
-  }
-};
+import {
+  forgetOtherSessionEnd,
+  reportSessionEnd,
+  useSessionEnd,
+} from '@/features/exceptions/session-end';
 
 /** SCR-EXC-01 exception workbox (FEAT-EXC-02 Slice B). */
 export default function ExceptionsPage() {
   const { token, isHydrating, logout } = useAuth();
-  const [ended, setEnded] = useState<{ correlationId: string; stale: boolean } | null>(null);
-  // A 401 signs out only when it answered the session still stored; a stale tab must not wipe a
-  // newer sign-in from another tab, so it offers a reload instead (D10).
+  // Kept in module memory: signing out makes AppShell remount this page, which would reset any
+  // page state and lose the 401's correlation id (D10).
+  const ended = useSessionEnd(token);
+  useEffect(() => forgetOtherSessionEnd(token), [token]);
   const onSessionInvalid = useCallback(
-    (used: string, correlationId: string) => {
-      const stale = storedToken() !== used;
-      setEnded({ correlationId, stale });
-      if (!stale) logout();
-    },
+    (used: string, correlationId: string | null) => reportSessionEnd(used, correlationId, logout),
     [logout]
   );
   if (isHydrating) return null;

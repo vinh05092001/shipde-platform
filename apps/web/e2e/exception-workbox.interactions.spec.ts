@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { test, expect } from '@playwright/test';
 import {
+  ORIGIN,
   SECRET,
   allow,
   failure,
@@ -102,6 +103,47 @@ test('401 signs out the session it answered and keeps the correlation id', async
   await expect(page.getByRole('link', { name: 'Đăng nhập' })).toHaveAttribute('href', '/');
 });
 
+test('inside the real AppShell a 401 signs out at its status line and keeps the body correlation id', async ({
+  page,
+}) => {
+  // The 401 status line arrives at once; its body is held until the test releases it.
+  await page.evaluate((origin) => {
+    const real = window.fetch.bind(window);
+    const w = window as unknown as { releaseBody: (text: string) => void; listCalls: number };
+    w.listCalls = 0;
+    window.fetch = (input, init) => {
+      if (!String(input).startsWith(`${origin}/api/v1/exceptions`)) return real(input, init);
+      w.listCalls += 1;
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          w.releaseBody = (text) => {
+            controller.enqueue(new TextEncoder().encode(text));
+            controller.close();
+          };
+        },
+      });
+      return Promise.resolve(
+        new Response(body, { status: 401, headers: { 'content-type': 'application/json' } })
+      );
+    };
+  }, ORIGIN);
+  await serve(page, { list: () => list([]) }, true);
+  // Signed out before the body was read: the shell is gone and the token is cleared.
+  await expect(page.getByTestId('state-unauthenticated')).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBeNull();
+  await expect(page.getByTestId('signed-out')).not.toContainText('Mã tra cứu');
+  await page.evaluate(
+    (json) => {
+      (window as unknown as { releaseBody: (text: string) => void }).releaseBody(json);
+    },
+    JSON.stringify(failure(401, 'SESSION_INVALID').json)
+  );
+  // The page was remounted by AppShell's sign-out swap and still shows the 401's correlation id.
+  await expect(page.getByTestId('signed-out')).toContainText('corr-401');
+  await expect(page.getByText(SECRET)).toHaveCount(0);
+  expect(await page.evaluate(() => (window as unknown as { listCalls: number }).listCalls)).toBe(1);
+});
+
 test('a stale tab 401 keeps the newer stored session and offers a reload', async ({ page }) => {
   allow(page, 401);
   await serve(page, {
@@ -151,7 +193,11 @@ test('400 offers clearing the filters; empty state names the next step', async (
   const seen = await serve(page, {
     list: (url) => (url.searchParams.has('type') ? failure(400, 'VALIDATION_ERROR') : list([])),
   });
-  await expect(page.getByTestId('state-empty')).toContainText('Không có ngoại lệ nào đang mở');
+  const empty = page.getByTestId('state-empty');
+  await expect(empty).toContainText('Không có ngoại lệ nào đang mở');
+  await empty.getByRole('button', { name: 'Tải lại hộp việc' }).click();
+  await expect.poll(() => seen.length).toBe(2);
+  await expect(page.getByTestId('state-empty')).toBeVisible();
   await page.getByLabel('Loại ngoại lệ').selectOption('STATUS_MISMATCH');
   const panel = page.getByTestId('state-validation');
   await expect(panel).toContainText('corr-400');

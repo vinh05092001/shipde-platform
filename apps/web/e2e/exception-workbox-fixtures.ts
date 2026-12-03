@@ -60,6 +60,11 @@ export const roles = (codes: string[]) => ({
   },
 });
 
+// Next's router hooks read the browser address, so the real AppShell runs outside Next.
+const navigationStub = `export const usePathname = () => window.location.pathname;
+  export const useSearchParams = () => new URLSearchParams(window.location.search);
+  export const useRouter = () => ({ push() {}, replace() {}, prefetch() {} });`;
+
 let script: string;
 const problems = new WeakMap<Page, { list: string[]; allowed: number[] }>();
 export const allow = (page: Page, ...statuses: number[]) =>
@@ -76,11 +81,30 @@ export function registerWorkboxHarness() {
         import { createRoot } from 'react-dom/client';
         import Page from './src/app/exceptions/page';
         import { AuthProvider } from './src/context/AuthContext';
-        window.mountWorkbox = () => createRoot(document.getElementById('root')).render(
-          <AuthProvider><Page /></AuthProvider>);`,
+        import { AppShell } from './src/components/shell/AppShell';
+        window.mountWorkbox = (shell) => {
+          window.history.replaceState(null, '', '/exceptions');
+          createRoot(document.getElementById('root')).render(<AuthProvider>
+            {shell ? <AppShell defaultOpen><Page /></AppShell> : <Page />}</AuthProvider>);
+        };`,
         resolveDir: resolve(process.cwd()),
         loader: 'tsx',
       },
+      plugins: [
+        {
+          name: 'next-navigation-stub',
+          setup(stub: {
+            onResolve: (o: object, f: () => object) => void;
+            onLoad: (o: object, f: () => object) => void;
+          }) {
+            stub.onResolve({ filter: /^next\/navigation$/ }, () => ({
+              path: 'nav',
+              namespace: 'stub',
+            }));
+            stub.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: navigationStub }));
+          },
+        },
+      ],
       bundle: true,
       write: false,
       platform: 'browser',
@@ -135,8 +159,11 @@ interface Stubs {
   roles?: () => Reply;
   list: (url: URL) => Reply | Promise<Reply>;
 }
-/** Routes the three endpoints, mounts the page and records every list query. */
-export async function serve(page: Page, stubs: Stubs) {
+/**
+ * Routes the three endpoints, mounts the page and records every list query. With `shell` the page
+ * runs inside the real AppShell, which swaps to bare content (remounting the page) on sign-out.
+ */
+export async function serve(page: Page, stubs: Stubs, shell = false) {
   const seen: URL[] = [];
   const auth = (route: Route) =>
     expect(route.request().headers().authorization).toBe(`Bearer ${TOKEN}`);
@@ -156,6 +183,10 @@ export async function serve(page: Page, stubs: Stubs) {
     if (reply) await route.fulfill(reply);
   });
   await page.addScriptTag({ content: script });
-  await page.evaluate(() => (window as unknown as { mountWorkbox: () => void }).mountWorkbox());
+  await page.evaluate(
+    (inShell) =>
+      (window as unknown as { mountWorkbox: (shell: boolean) => void }).mountWorkbox(inShell),
+    shell
+  );
   return seen;
 }

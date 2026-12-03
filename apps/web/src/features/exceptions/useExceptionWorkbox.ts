@@ -22,12 +22,14 @@ type Result = { query: Query; page: WorkboxPage | null; error: WorkboxError | nu
 /**
  * Server state for the workbox (D9). Access is resolved first from /me and /roles; only an allowed
  * session lists. Each filter, page or retry is a new query object; the previous request is aborted
- * and its answer dropped. A 403 locks the screen from its status line on, even when it answered a
- * superseded request. Mount with `key={token}`: nothing outlives the session it was loaded for.
+ * and its answer dropped. A 403 locks the screen and a 401 ends the session from the status line
+ * on, even when it answered a superseded request. A 401's body is still read (never aborted) only to
+ * report its correlation id. Mount with `key={token}`: nothing outlives the session it was loaded
+ * for.
  */
 export function useExceptionWorkbox(
   token: string,
-  onSessionInvalid: (token: string, correlationId: string) => void
+  onSessionInvalid: (token: string, correlationId: string | null) => void
 ) {
   const [accessAttempt, setAccessAttempt] = useState(0);
   const [checked, setChecked] = useState<{ attempt: number; answer: Access } | null>(null);
@@ -63,12 +65,19 @@ export function useExceptionWorkbox(
   useEffect(() => {
     if (access !== 'allowed' || lockedRef.current) return;
     const abort = new AbortController();
+    // Once a 401 status line arrived the request is no longer cancelled: its body carries the
+    // correlation id the sign-in panel shows after the session ends.
+    let sessionEnded = false;
     const lock = (error: WorkboxError) => {
       lockedRef.current = true;
       setLocked((held) => (held?.correlationId ? held : error));
     };
-    fetchWorkbox(token, query.filters, query.page, abort.signal, (status) => {
+    fetchWorkbox(token, query.filters, query.page, abort.signal, (status, correlationId) => {
       if (status === 403) lock(new WorkboxError('forbidden', ''));
+      if (status === 401) {
+        sessionEnded = true;
+        sessionInvalid.current(token, correlationId);
+      }
     }).then(
       (page) => {
         if (!abort.signal.aborted) setResult({ query, page, error: null });
@@ -78,16 +87,21 @@ export function useExceptionWorkbox(
           lock(caught);
           return;
         }
+        if (caught instanceof WorkboxError && caught.kind === 'session') {
+          sessionInvalid.current(token, caught.correlationId);
+          return;
+        }
         if (abort.signal.aborted) return;
         const error =
           caught instanceof WorkboxError
             ? caught
             : new WorkboxError('unavailable', clientRequestId());
         setResult({ query, page: null, error });
-        if (error.kind === 'session') sessionInvalid.current(token, error.correlationId);
       }
     );
-    return () => abort.abort();
+    return () => {
+      if (!sessionEnded) abort.abort();
+    };
   }, [token, access, query]);
 
   const current = result?.query === query ? result : null;

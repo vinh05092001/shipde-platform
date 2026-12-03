@@ -51,7 +51,7 @@ All decisions were taken by the author (Claude) on 2026-12-02 under the Operator
 7. **D7 — Errors and caching.** A catch-all module filter rebuilds canonical errors (string code and message, boolean retryable, well-formed next_action, `fields` from string members only), maps other HTTP errors by status (5xx to 503) and anything else to 500 with one structured log line naming only the error class (a non-UUID client correlation id is withheld). Every response, success or error, is written with `res.end` and `Cache-Control: private, no-store`, so no ETag or 304 exists. A GET carrying a body is answered 400 `VALIDATION_ERROR` by a route-scoped guard registered in `applyBodyParsers` before the global JSON parser, without reading it.
 8. **D8 — Slice B is the list part of SCR-EXC-01.** A new `/exceptions` route (nav target "Ngoại lệ giao hàng", `shipment:track_exceptions`) reads `listExceptionWorkbox` with the two filters A1 serves (type, status) and page paging (50 per page). Columns: urgency (due badge with label plus deadline), waybill and carrier, type, case and shipment status, age at `meta.evaluated_at`, COD in integer VND and owner. Attempts, recommended action, the remaining filters and the detail drawer wait for A2, FEAT-TRK-03 and FEAT-EXC-03; the legacy `/?view=exceptions` prototype tab is left untouched.
 9. **D9 — Access and 403.** Access is resolved the way the app shell does (GET `/me` and `/roles`, `resolveRolePermissions`), never from the login payload; without the permission the forbidden state shows and the list is never requested. A list 403 locks the screen from its status line on, before the body, also when it answered a superseded request, and nothing more is requested. Answers to superseded queries are dropped.
-10. **D10 — 401.** The status decides before the body is read. The screen signs out only when the token that got the 401 is still the stored one; a stale tab (another tab stored a newer session) keeps that session and offers a reload. No state is kept in module memory: the list is mounted with `key={token}`.
+10. **D10 — 401.** The status line decides, before the body is read: a list 401 ends the session at header arrival, also for a superseded request, and from then on that request is no longer aborted so its body can still supply `meta.correlation_id` (shown when it arrives; the `x-correlation-id` header, if any, until then). The screen signs out only when the token that got the 401 is still the stored one; a stale tab (another tab stored a newer session) keeps that session and offers a reload. The sign-in-again state and correlation id live in module memory (`session-end.ts`), bound to the exact token that got the 401 and discarded when the page sees any other token, because signing out makes AppShell remount the page (review round 1). Nothing else outlives the session: the list is mounted with `key={token}`.
 11. **D11 — Strict decoding.** The 200 envelope and each `ExceptionWorkItem` must have exactly the published keys and values: UUIDs, enums, non-negative safe-integer COD, safe-integer score, RFC 3339 date-times on a real calendar day with seconds below 60, `meta.correlation_id` matching the safe id pattern, the requested page and page size, and items matching the requested filters (no finished case without `status`). Anything else is an error with retry, never partial data; server text is never shown.
 
 ## Author boundary and scope
@@ -100,7 +100,7 @@ New operation `listExceptionWorkbox` and schemas `ExceptionType`, `ExceptionCase
 
 ## UI states
 
-No UI in A1. Slice B adds SCR-EXC-01's list at `/exceptions`: loading (skeleton), empty (with clear-filters or previous-page action), data, validation (400: clear filters), error with correlation id and retry, forbidden (no permission or 403) and signed out (401) or stale-tab reload (D8–D11).
+No UI in A1. Slice B adds SCR-EXC-01's list at `/exceptions`: loading (skeleton), empty (with reload, clear-filters or previous-page action), data, validation (400: clear filters), error with correlation id and retry, forbidden (no permission or 403) and signed out (401) or stale-tab reload (D8–D11).
 
 ## Slice plan and task breakdown
 
@@ -135,6 +135,7 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/e
 | AC-EXC-02-01, 04, 05 | `apps/api/src/exceptions/exceptions.unit.spec.ts` | GREEN: 7 of 7 pass. |
 | AC-EXC-02-01…05 | `apps/api/src/exceptions/exceptions.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/650-exception-workbox.txt` for the isolated gate. |
 | AC-EXC-02-06…08 | `apps/web/e2e/exception-workbox.interactions.spec.ts` | RED with three mutations (permission check always allowed, finished-case check removed, stale-token check removed): 3 of 13 fail (forbidden before list, finished case in default list, stale-tab 401). GREEN: 13 of 13 pass with `--workers=1`. |
+| AC-EXC-02-06, 08 (review round 1) | `apps/web/e2e/exception-workbox.interactions.spec.ts` | New test mounts the page inside the real AppShell; a 401 status line arrives with its body held back. RED on 223a2681: the sign-in panel never appears before the body (401 handled only after the body), and the unfiltered empty state has no "Tải lại hộp việc" action (2 of 2 fail). GREEN: sign-out and token cleared before the body, `corr-401` shown after AppShell's remount, one list request; empty state reloads; 14 of 14 pass with `--workers=1`. |
 
 ## Verification commands
 
@@ -155,7 +156,9 @@ git diff --check
 - [ ] Attach AC-to-test mapping, the isolated gate result for the HTTP suite and the `pnpm ai:check` summary.
 - [ ] Codex records an independent exact-head verdict. This document carries no approval.
 - [ ] Record READY-to-merge time, repair rounds, gate time and cleanup in the PR receipt.
+- Slice B review round 1 (Codex, 223a2681): CHANGES_REQUIRED. P1 401 handled only after the body: fixed, decided at the status line and never aborted afterwards (D10). P1 correlation id lost on AppShell remount: fixed, module-memory record bound to the 401's token. P1 unfiltered empty state had no next step: fixed, "Tải lại hộp việc" action and guidance.
+- Slice B review round 2: pending.
 
 ## Residual limitations
 
-The workbox stays empty in production until FEAT-EXC-01 creates cases. Attempts and return risk do not yet affect the order (D2). The HTTP + PostgreSQL suite was not executed locally. Slice B is proven against stubbed routes only; Playwright cannot deliver a status line before its body, so the lock-from-status-line path is covered by review, not by a separate test.
+The workbox stays empty in production until FEAT-EXC-01 creates cases. Attempts and return risk do not yet affect the order (D2). The HTTP + PostgreSQL suite was not executed locally. Slice B is proven against stubbed routes only; the 401 status-line path is driven by an in-page fetch stub that holds the body back, while the 403 lock-from-status-line path is covered by review, not by a separate test.
