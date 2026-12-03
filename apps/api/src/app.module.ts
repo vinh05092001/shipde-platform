@@ -30,24 +30,32 @@ import { SupportModule } from './support/support.module';
 import { OrdersModule } from './orders/orders.module';
 import { SourceOrderImportsModule } from './source-order-imports/source-order-imports.module';
 import { DraftsModule } from './drafts/drafts.module';
+import { SettlementPoliciesModule } from './settlement-policies/settlement-policies.module';
 import { CarrierCatalogModule } from './carrier-catalog/carrier-catalog.module';
+import { AdminCatalogModule } from './admin-catalog/admin-catalog.module';
 import { CarrierAccountsModule } from './carrier-accounts/carrier-accounts.module';
 import { CarrierAddressMappingModule } from './carrier-address-mapping/carrier-address-mapping.module';
 import { CarrierFallbackModule } from './carrier-fallback/carrier-fallback.module';
 import { CarrierHealthModule } from './carrier-health/carrier-health.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { CodLedgerModule } from './cod-ledger/cod-ledger.module';
+import { ReturnCustodyModule } from './return-custody/custody.module';
+import { CodDashboardModule } from './cod-dashboard/cod-dashboard.module';
 import { CarrierIsolationModule } from './carrier-isolation/carrier-isolation.module';
 import { ClaimPoliciesModule } from './claim-policies/claim-policies.module';
+import { RateVersionsModule } from './rate-versions/rate-versions.module';
 import { AdminJobsModule } from './admin-jobs/admin-jobs.module';
 import { CarrierStatementsModule } from './carrier-statements/carrier-statements.module';
 import { AddressesModule } from './addresses/addresses.module';
 import { AuditLogModule } from './audit-log/audit-log.module';
 import { ShipmentCreateModule } from './shipment-create/shipment-create.module';
 import { ShipmentDraftsModule } from './shipment-drafts/shipment-drafts.module';
+import { ShipmentCancelModule } from './shipment-cancel/shipment-cancel.module';
 import { ShippingRecoveryModule } from './shipping-recovery/shipping-recovery.module';
+import { WaybillLinkModule } from './shipment-waybill-link/waybill-link.module';
 import { ExceptionsModule } from './exceptions/exceptions.module';
 import { TrackingModule } from './tracking/tracking.module';
+import { LabelsModule } from './labels/labels.module';
 import { TrackingPollModule } from './tracking-poll/tracking-poll.module';
 
 @Module({
@@ -68,16 +76,20 @@ import { TrackingPollModule } from './tracking-poll/tracking-poll.module';
     OnboardingModule,
     SearchModule,
     CarrierCatalogModule,
+    AdminCatalogModule,
     CarrierAccountsModule,
     CarrierAddressMappingModule,
     CarrierFallbackModule,
     CarrierHealthModule,
     NotificationsModule,
     CodLedgerModule,
+    ReturnCustodyModule,
+    CodDashboardModule,
     SupportModule,
     CarrierIsolationModule,
     CarrierCapabilitiesModule,
     ClaimPoliciesModule,
+    RateVersionsModule,
     AdminJobsModule,
     CarrierStatementsModule,
     OrdersModule,
@@ -86,10 +98,14 @@ import { TrackingPollModule } from './tracking-poll/tracking-poll.module';
     AddressesModule,
     AuditLogModule,
     ShipmentDraftsModule,
+    SettlementPoliciesModule,
+    ShipmentCancelModule,
     ShipmentCreateModule,
     ShippingRecoveryModule,
+    WaybillLinkModule,
     ExceptionsModule,
     TrackingModule,
+    LabelsModule,
     TrackingPollModule,
   ],
   controllers: [HealthController],
