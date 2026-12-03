@@ -1,2 +1,3 @@
 # FEAT-DASH-02 Carrier performance Slice A1
-tsx --tsconfig tsconfig.json --test src/carrier-performance/carrier-performance.unit.spec.ts src/carrier-performance/carrier-performance.supertest.spec.ts
+bun test ./src/carrier-performance/carrier-performance.unit.spec.ts
+bun test ./src/carrier-performance/carrier-performance.supertest.spec.ts
