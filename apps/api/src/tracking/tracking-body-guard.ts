@@ -1,8 +1,12 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { CORRELATION_ID_HEADER, normalizeCorrelationId } from '@shipde/config';
 
-/** The tracking and label (FEAT-LBL-01) routes as Express matches them: any case, optional `/`. */
-const TRACKING_PATH = /^\/api\/v1\/shipments\/[^/]+\/(?:tracking|label)\/?$/i;
+/**
+ * The tracking routes (A1 timeline, A2 events page and waybill lookup) and the label (FEAT-LBL-01)
+ * route as Express matches them: any case, optional `/`.
+ */
+const TRACKING_PATH =
+  /^\/api\/v1\/(?:shipments\/[^/]+\/(?:tracking(?:\/events)?|label)|tracking\/waybills\/[^/]+)\/?$/i;
 
 type BodyRequest = IncomingMessage & { path?: string };
 

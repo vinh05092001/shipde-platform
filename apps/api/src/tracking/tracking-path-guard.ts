@@ -1,15 +1,27 @@
 /**
- * The tracking and label routes (FEAT-LBL-01), the FEAT-SHP-06 cancel route, the expected-fee
- * (FEAT-AUD-01) and audit run (FEAT-AUD-08) routes as Express matches them: optional absolute-form
- * origin, case-insensitive, optional trailing slash. Groups: prefix, the shipment or run id, then the
- * rest of the target.
+ * The tracking, label (FEAT-LBL-01) and FEAT-SHP-06 cancel routes, the expected-fee (FEAT-AUD-01)
+ * and audit run (FEAT-AUD-08) routes as Express matches them: optional absolute-form origin,
+ * case-insensitive, optional trailing slash. Groups: prefix, the shipment id, run id or waybill
+ * segment, the rest of the target. Covers `shipments/{id}/tracking`, `shipments/{id}/tracking/events`
+ * (A2), `shipments/{id}/label`, `shipments/{id}/cancel`, `shipments/{id}/expected-fee`,
+ * `shipments/{id}/audit-runs`, `audit-runs/{id}` and `tracking/waybills/{waybill}` (A2). Each
+ * replacement decodes cleanly and is neither a UUID nor a stored waybill form (`~` is never part of
+ * one), so the service answers its audited 404.
  */
-const TARGETS = [
-  /^((?:[a-z][a-z\d+.-]*:\/\/[^/?#]*)?\/api\/v1\/shipments\/)([^/?#]+)(\/(?:tracking|label|cancel|expected-fee|audit-runs)\/?(?:[?#].*)?)$/is,
-  /^((?:[a-z][a-z\d+.-]*:\/\/[^/?#]*)?\/api\/v1\/audit-runs\/)([^/?#]+)(\/?(?:[?#].*)?)$/is,
+const TRACKING_TARGETS: Array<[RegExp, string]> = [
+  [
+    /^((?:[a-z][a-z\d+.-]*:\/\/[^/?#]*)?\/api\/v1\/shipments\/)([^/?#]+)(\/(?:tracking(?:\/events)?|label|cancel|expected-fee|audit-runs)\/?(?:[?#].*)?)$/is,
+    'invalid',
+  ],
+  [
+    /^((?:[a-z][a-z\d+.-]*:\/\/[^/?#]*)?\/api\/v1\/audit-runs\/)([^/?#]+)(\/?(?:[?#].*)?)$/is,
+    'invalid',
+  ],
+  [
+    /^((?:[a-z][a-z\d+.-]*:\/\/[^/?#]*)?\/api\/v1\/tracking\/waybills\/)([^/?#]+)(\/?(?:[?#].*)?)$/is,
+    '~invalid',
+  ],
 ];
-/** Decodes cleanly and is not a UUID, so the service answers its audited 404. */
-const UNKNOWN = 'invalid';
 
 type UrlRequest = { url?: string };
 
@@ -29,9 +41,9 @@ function decodable(segment: string): boolean {
  * canonical audited 404 RESOURCE_NOT_FOUND from the service. The raw value is never kept.
  */
 export function rewriteTrackingPath(url: string): string {
-  for (const target of TARGETS) {
+  for (const [target, unknown] of TRACKING_TARGETS) {
     const m = target.exec(url);
-    if (m) return decodable(m[2]) ? url : `${m[1]}${UNKNOWN}${m[3]}`;
+    if (m) return decodable(m[2]) ? url : `${m[1]}${unknown}${m[3]}`;
   }
   return url;
 }
