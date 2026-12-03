@@ -46,7 +46,7 @@ No open `[NEEDS CLARIFICATION]` marker. Decisions taken by the author (Claude) o
 3. **D3 — Strict query.** Keys `carrier_account_id`, `service_code`, `date`, `at` only; an unknown key is 400 `UNKNOWN_FIELD` on `query` (its name is never echoed); a repeated or bracketed key is 400 on that field, both as the array/object an extended parser builds and as the literal key (`date[]`, `at[0]`) Express's default simple parser keeps (round-1 review); both bases is 400 `CONFLICTING_DATE_BASIS` on `at`; none is 400 `REQUIRED` on `date`.
 4. **D4 — Non-overlapping approved coverage in the database.** An exclusion constraint (`btree_gist`) forbids two `APPROVED` rows of one `(merchant, account, service)` whose `daterange(from, to, '[]')` overlap. It holds under every isolation level and against concurrent approvals (the later commit fails with SQLSTATE 23P01). If two covering rows were ever read, the read fails closed with a non-retryable 500 instead of picking one.
 5. **D5 — Order of checks and reads.** Shop session (403 before any read), then in one RepeatableRead transaction with plain reads (read-only, no locks): session validity with SessionService's rule (401 `SESSION_INVALID`, `next_action: LOGIN`), view grant (403), query validation (400), carrier account grant and tenant (404, the FEAT-RATE-02 D9 rule: foreign, out-of-grant and unknown accounts are the same 404), then the coverage read.
-6. **D6 — Status vocabulary.** The migration recreates the FEAT-RATE-02 value CHECK with the four FEAT-RATE-03 statuses and exactly FEAT-RATE-03's body, so either migration order ends with the same constraint. FEAT-RATE-03's review CHECK still governs review columns once merged.
+6. **D6 — Status vocabulary.** The migration recreates the FEAT-RATE-02 value CHECK with the four FEAT-RATE-03 statuses and exactly FEAT-RATE-03's body, so either migration order ends with the same constraint (including its trim()-equivalent `source_reference` test and `NOT VALID`, round-2 review). FEAT-RATE-03's review CHECK still governs review columns once merged.
 7. **D7 — Route and response.** `GET /api/v1/rates/versions/effective`, declared before `/{id}`; the FEAT-RATE-02 reader drains any body. Answer 200 `{carrier_account_id, service_code, date, basis, coverage: COVERED|UNCOVERED, version: {id, version, effective_from, effective_to} | null}`; the rules themselves come from `GET /rates/versions/{id}`. Uncovered is not an error (data-incomplete, BR-RATE-02). `res.end` with `Cache-Control: private, no-store` (no ETag, no 304).
 
 ## Author boundary
@@ -151,7 +151,8 @@ From `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/rate-version
 | Review round | Commit | Verdict | Findings resolved |
 |---|---|---|---|
 | 1 | `9c42972e` | CHANGES_REQUIRED (Codex) | P1 year-10000 `at` gave `+010000-01` → Vietnam date limited to 1970..9999; P1 literal bracketed key reported on `query` → reported on its field. |
-| 2 | pending | pending | — |
+| 2 | `68f8c672` / merge `3b5a3ad0` | CHANGES_REQUIRED (Codex mq2) | P1 the recreated value CHECK used `btrim` while FEAT-RATE-03 uses a trim()-equivalent bracket and `NOT VALID`, so applying this migration after RATE-03 let a U+00A0-only source reference in → the CHECK now copies RATE-03's predicate and `NOT VALID` exactly (D6). |
+| 3 | pending | pending | — |
 
 ## PR receipt metrics
 
