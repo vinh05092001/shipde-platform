@@ -62,7 +62,7 @@ All decisions were taken by Claude on 2026-12-02 under the Operator's standing a
 Claude authors Plan + A1; Codex reviews the exact head. Allowed paths for A1:
 
 - API: `apps/api/src/carrier-credentials/**`, one import line and one module entry in `apps/api/src/app.module.ts`, the body reader registration in `apps/api/src/body-parsers.ts` (`applyBodyParsers`, shared by `main.ts` and the HTTP spec; D8), test registration in `apps/api/package.json`.
-- Storage: `prisma/schema.prisma` (CarrierCredentialVersion only) and `prisma/migrations/20261202180000_feat_car_05_credential_lifecycle/`.
+- Storage: `prisma/schema.prisma` (CarrierCredentialVersion only) and `prisma/migrations/20261203130500_feat_car_05_credential_lifecycle/`.
 - Contracts: `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts` (generated).
 - Docs: this Work Item, register row 34, TRACEABILITY row.
 
@@ -91,7 +91,7 @@ Two operations, `rotateCarrierCredential` and `revokeCarrierCredential`, return 
 - `apps/api/src/carrier-credentials/credential-input.ts:26` — rotation input; field names only in errors.
 - `apps/api/src/carrier-credentials/credential-error.filter.ts:30` — canonical envelope for every exception; non-HTTP errors logged by class name only.
 - `apps/api/src/carrier-credentials/credential-body-parser.ts` — route-scoped JSON reader (D8).
-- `prisma/migrations/20261202180000_feat_car_05_credential_lifecycle/migration.sql` — additive columns, index and checks.
+- `prisma/migrations/20261203130500_feat_car_05_credential_lifecycle/migration.sql` — additive columns, index and checks.
 
 ## Acceptance matrix
 
