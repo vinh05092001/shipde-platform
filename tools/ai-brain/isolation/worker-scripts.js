@@ -242,7 +242,6 @@ if (-not (Test-Path \`$workerCodexHome)) { New-Item -ItemType Directory -Path \`
     'CommonProgramFiles(x86)',
     'PUBLIC',
     'PATHEXT',
-    'pnpm_config_verify_deps_before_run',
   ];
   // DS-R04: add only the selected source's credential env to the allowlist
   if (options.adapterId === 'opencode-direct') {
@@ -281,7 +280,6 @@ $wrapperStartTime = Get-Date
 \`$env:TEMP = "${workerRoot}\\temp"
 \`$env:TMP = "${workerRoot}\\temp"
 if (-not \`$env:OPENCODE_EXPERIMENTAL_OUTPUT_TOKEN_MAX) { \`$env:OPENCODE_EXPERIMENTAL_OUTPUT_TOKEN_MAX = "4096" }
-\`$env:pnpm_config_verify_deps_before_run = "warn"
 ${workerNpmSnippet}
 ${codexHomeSnippet}
 if (-not (Test-Path "${workerRoot}\\temp")) { New-Item -ItemType Directory -Path "${workerRoot}\\temp" | Out-Null }

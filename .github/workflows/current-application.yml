@@ -68,13 +68,17 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: pnpm/action-setup@v4
+      # Bun is the package manager, script runner and runtime; no Node setup.
+      - uses: oven-sh/setup-bun@v2
         with:
-          version: 11.23.0
-      - uses: actions/setup-node@v4
+          bun-version: 1.4.5
+      - name: Cache Bun install cache
+        uses: actions/cache@v4
         with:
-          node-version: '24'
-          cache: pnpm
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-
       - name: Cache Turborepo
         uses: actions/cache@v4
         with:
@@ -83,56 +87,56 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-turbo-
       - name: Verify clean production-only install
-        run: pnpm install --prod --frozen-lockfile
+        run: bun install --production --frozen-lockfile
       - name: Install full development dependencies
-        run: pnpm install --frozen-lockfile
+        run: bun install --frozen-lockfile
       - name: Generate Prisma Client from canonical schema
-        run: pnpm db:generate
+        run: bun run db:generate
       - name: Configure Local Environment
         run: cp .env.example .env
       - name: Validate Docker Compose Configuration
         run: docker compose -f infra/docker/compose.yml config --quiet
       - name: Start Local Infrastructure
-        run: pnpm infra:up
+        run: bun run infra:up
       - name: Wait for Infrastructure Health
-        run: pnpm infra:wait
+        run: bun run infra:wait
       - name: Deploy Database Migrations
-        run: pnpm db:migrate
+        run: bun run db:migrate
       - name: Verify Migration Status
-        run: pnpm db:migrate:status
+        run: bun run db:migrate:status
       - name: Run lint, typecheck, test, build (affected on pull_request, full on push/merge_group)
         run: |
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             echo "Running affected tasks against PR base: ${{ github.event.pull_request.base.sha }}"
-            pnpm typecheck:scripts
-            TURBO_SCM_BASE="${{ github.event.pull_request.base.sha }}" pnpm exec turbo run lint typecheck test build --affected
-            pnpm exec oxlint scripts
+            bun run typecheck:scripts
+            TURBO_SCM_BASE="${{ github.event.pull_request.base.sha }}" bun x turbo run lint typecheck test build --affected
+            bun x oxlint scripts
           else
             echo "Running full tasks on ${{ github.event_name }}"
-            pnpm lint
-            pnpm typecheck
-            pnpm test
-            pnpm build
+            bun run lint
+            bun run typecheck
+            bun run test
+            bun run build
           fi
       - name: ast-grep structural rules
-        run: pnpm lint:ast
+        run: bun run lint:ast
       - name: Check Tailwind token debt and fractional VND writes
-        run: pnpm lint:style-money
+        run: bun run lint:style-money
       - name: Controller prompt contract (promptfoo, offline echo provider)
-        run: pnpm test:prompts
+        run: bun run test:prompts
       - name: Work Item acceptance matrices (OpenSpec strict validate)
-        run: pnpm test:specs
+        run: bun run test:specs
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || 'origin/main' }}
-      - run: pnpm format:check
+      - run: bun run format:check
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.base_ref || 'origin/main' }}
       - name: Verify Formatting Invalid BASE_SHA Fail-Closed Proof
         run: |
           set +e
-          BASE_SHA="invalid-sha-deadbeef-00000000000000000000" pnpm format:check
+          BASE_SHA="invalid-sha-deadbeef-00000000000000000000" bun run format:check
           NORMAL_EXIT_CODE=$?
-          BASE_SHA="invalid-sha-deadbeef-00000000000000000000" pnpm format:check -- --test-negative
+          BASE_SHA="invalid-sha-deadbeef-00000000000000000000" bun run format:check --test-negative
           NEGATIVE_EXIT_CODE=$?
           set -e
           echo "Invalid BASE_SHA normal check returned exit code: $NORMAL_EXIT_CODE"
@@ -146,7 +150,7 @@ jobs:
       - name: Verify Formatting Negative Proof
         run: |
           set +e
-          pnpm format:check -- --test-negative
+          bun run format:check --test-negative
           EXIT_CODE=$?
           set -e
           echo "Formatting negative proof returned exit code: $EXIT_CODE"
@@ -166,15 +170,15 @@ jobs:
           curl -sSL --fail --retry 5 --retry-all-errors --retry-delay 5 -o gitleaks.tar.gz "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
           sudo tar -xzf gitleaks.tar.gz -C /usr/local/bin gitleaks
           gitleaks version
-      - run: pnpm build
+      - run: bun run build
       - name: Run Foundation Integration Tests
-        run: pnpm test:integration
-      - run: pnpm test:e2e
-      - run: pnpm test:baseline
+        run: bun run test:integration
+      - run: bun run test:e2e
+      - run: bun run test:baseline
       - name: Verify Preservation Baseline Negative Proof
         run: |
           set +e
-          pnpm test:baseline -- --test-negative
+          bun run test:baseline --test-negative
           EXIT_CODE=$?
           set -e
           echo "Preservation baseline negative proof returned exit code: $EXIT_CODE"
@@ -185,11 +189,11 @@ jobs:
             exit 1
           fi
       - name: Install Playwright Chromium for accessibility gate
-        run: pnpm --filter @shipde/web exec playwright install --with-deps chromium
+        run: bun run --cwd apps/web playwright install --with-deps chromium
       - name: Accessibility gate (axe-core, WCAG 2.1 A/AA)
-        run: pnpm --filter @shipde/web test:a11y
+        run: bun run --cwd apps/web test:a11y
       - name: Lighthouse CI budgets
-        run: pnpm --filter @shipde/web test:lighthouse
+        run: bun run --cwd apps/web test:lighthouse
       - name: Upload Lighthouse report
         if: always()
         uses: actions/upload-artifact@v4
@@ -199,7 +203,7 @@ jobs:
           if-no-files-found: ignore
       - name: Install pinned k6
         run: |
-          K6_VERSION="$(node -e "console.log(require('./tools/ecosystem-manifest.json').adopted.find(e=>e.id==='k6').pinned_version_or_commit)")"
+          K6_VERSION="$(bun -e "console.log(require('./tools/ecosystem-manifest.json').adopted.find(e=>e.id==='k6').pinned_version_or_commit)")"
           ASSET="k6-v${K6_VERSION}-linux-amd64.tar.gz"
           BASE="https://github.com/grafana/k6/releases/download/v${K6_VERSION}"
           curl -sSLO --fail --retry 5 --retry-all-errors --retry-delay 5 "${BASE}/${ASSET}"
@@ -208,7 +212,7 @@ jobs:
           sudo mv "k6-v${K6_VERSION}-linux-amd64/k6" /usr/local/bin/k6
           k6 version
       - name: k6 API load thresholds
-        run: pnpm test:load
+        run: bun run test:load
       - name: Upload k6 summary
         if: always()
         uses: actions/upload-artifact@v4
@@ -225,7 +229,7 @@ jobs:
           name: a11y-report
           path: apps/web/test-results/
           if-no-files-found: ignore
-      - run: pnpm security:secrets
+      - run: bun run security:secrets
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.base_ref || 'origin/main' }}
       - name: Verify Build Output Preserved After Secret Scan
@@ -244,7 +248,7 @@ jobs:
         run: docker compose -f infra/docker/compose.yml logs --no-color minio minio-init
       - name: Teardown Local Infrastructure
         if: always()
-        run: pnpm infra:down
+        run: bun run infra:down
 
   application-gate:
     needs: [detect-application-scope, current-application]

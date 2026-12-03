@@ -1,4 +1,4 @@
 # FEAT-SHP-01 Slice A2b shipment draft discard and per-order draft list
-tsx --tsconfig tsconfig.json --test src/shipment-drafts/shipment-draft-lifecycle.unit.spec.ts
-tsx --tsconfig tsconfig.json --test --test-concurrency=1 src/shipment-drafts/shipment-draft-lifecycle.supertest.spec.ts
-tsx --tsconfig tsconfig.json --test src/shipment-drafts/shipment-draft-body-parser.unit.spec.ts
+bun test ./src/shipment-drafts/shipment-draft-lifecycle.unit.spec.ts
+bun test ./src/shipment-drafts/shipment-draft-lifecycle.supertest.spec.ts
+bun test ./src/shipment-drafts/shipment-draft-body-parser.unit.spec.ts

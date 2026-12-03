@@ -1,2 +1,2 @@
 # FEAT-RATE-01 Rate contract upload and validation
-tsx --tsconfig tsconfig.json --test src/rate-contracts/rate-contracts.unit.spec.ts src/rate-contracts/rate-contracts.supertest.spec.ts
+bun test ./src/rate-contracts/rate-contracts.unit.spec.ts && bun test ./src/rate-contracts/rate-contracts.supertest.spec.ts
