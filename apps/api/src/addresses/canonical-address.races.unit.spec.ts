@@ -70,7 +70,11 @@ function onePool() {
   const created: Record<string, unknown>[] = [];
   const tx = {
     ...reference(false),
-    $queryRaw: async () => [],
+    // The reference hold (D15.3) locks VERSION by id; no other raw query returns rows here.
+    $queryRaw: async (sql: TemplateStringsArray) =>
+      sql.join('?').includes('address_reference_versions')
+        ? [{ ...VERSION, status: 'ACTIVE' }]
+        : [],
     warehouse: { findFirst: async () => ({ id: W1 }), findMany: async () => [] },
     branch: { findFirst: async () => null, findMany: async () => [] },
     user: { findFirst: async () => ({ store_scopes: [], warehouse_scopes: [] }) },
@@ -149,7 +153,10 @@ function racedWarehouse() {
   const tx = {
     addressReferenceVersion: { findFirst: async () => VERSION },
     addressReferenceUnit: { findMany: async () => UNITS },
-    $queryRaw: async () => [{ city: current.city, district: current.district, ward: current.ward }],
+    $queryRaw: async (sql: TemplateStringsArray) =>
+      sql.join('?').includes('address_reference_versions')
+        ? [{ ...VERSION, status: 'ACTIVE' }]
+        : [{ city: current.city, district: current.district, ward: current.ward }],
     warehouse: {
       update: async ({ data }: { data: Record<string, unknown> }) => {
         updates.push(data);

@@ -147,9 +147,9 @@ test('D12.1: a choice is a closed object of codes, never echoed', () => {
 
 test('AC-ADR-01-10: stored warehouse codes survive a version change until the text changes', async () => {
   let active = V1;
-  const store = { active: async () => active };
-  // The writing transaction: the reference hold is its only query here.
-  const tx = { $queryRaw: async () => [] } as never;
+  const store = { held: async () => active };
+  // The writing transaction: the stub store holds the version itself.
+  const tx = {} as never;
   const created = await warehouseCodesOnCreate(
     store,
     { city: 'HCM', district: 'Quận 1', ward: 'Bến Nghé' },
@@ -181,12 +181,7 @@ test('AC-ADR-01-10: stored warehouse codes survive a version change until the te
     ward_code: null,
   });
   await assert.rejects(
-    warehouseCodesOnCreate(
-      { active: () => Promise.reject(new Error('db down')) },
-      stored,
-      null,
-      tx
-    ),
+    warehouseCodesOnCreate({ held: () => Promise.reject(new Error('db down')) }, stored, null, tx),
     (error: CanonicalApiException) => error.getStatus() === 503
   );
 });

@@ -7,12 +7,12 @@ import {
   type CanonicalCodes,
 } from '../addresses/canonical-address';
 import type { Prisma } from '@prisma/client';
-import type { ReferenceReader, ReferenceSet, ReferenceWriter } from '../addresses/reference-store';
+import type { ReferenceHolder, ReferenceWriter } from '../addresses/reference-store';
 
 /** Request and response field of the confirmed pickup address (FEAT-ADR-01 D12.2). */
 export const WAREHOUSE_CANONICAL_FIELD = 'canonical_address';
 
-type Store = { active(db?: ReferenceReader): Promise<ReferenceSet> };
+type Store = ReferenceHolder;
 type PickupText = { city?: unknown; district?: unknown; ward?: unknown };
 export type StoredPickup = { city: string; district: string; ward: string | null };
 type StoredCodes = {

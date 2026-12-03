@@ -4,3 +4,5 @@ tsx --tsconfig tsconfig.json --test --test-concurrency=1 src/addresses/canonical
 tsx --tsconfig tsconfig.json --test src/addresses/canonical-address.races.unit.spec.ts
 tsx --tsconfig tsconfig.json --test src/warehouses/warehouse-default-lock.unit.spec.ts
 tsx --tsconfig tsconfig.json --test src/addresses/canonical-address.lock-order.unit.spec.ts
+tsx --tsconfig tsconfig.json --test --test-concurrency=1 src/addresses/reference-hold.integration.spec.ts
+tsx --tsconfig tsconfig.json --test src/addresses/reference-hold.unit.spec.ts

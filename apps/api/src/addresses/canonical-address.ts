@@ -1,12 +1,7 @@
 import { CanonicalApiException, type CanonicalFieldError } from '../auth/auth.service';
 import { normalizeAddress, type AddressCandidate } from './normalize';
 import { isDeadlockOrSerializationError } from '../rbac/rbac.service';
-import {
-  holdActiveReference,
-  type ReferenceReader,
-  type ReferenceSet,
-  type ReferenceWriter,
-} from './reference-store';
+import type { ReferenceHolder, ReferenceSet, ReferenceWriter } from './reference-store';
 import { REFERENCE_VERSION } from './reference-units';
 
 /** The candidate a user confirmed in the picker (FEAT-ADR-01 D12.1), as sent on save. */
@@ -168,19 +163,16 @@ export function resolveCanonical(
 }
 
 /**
- * The active reference set for a write, or the declared retryable 503 when it cannot be read.
- * `tx` is the writing transaction: call this after the write has taken all its other locks, so the
- * version is held (see holdActiveReference) and read on the transaction that stores the codes, and
- * a version activated while the write waited is the one checked (D12.2 REFERENCE_CHANGED). A
- * serialization failure is passed on unchanged, so a snapshot transaction retries.
+ * The reference set a write matches against, or the declared retryable 503 when it cannot be read
+ * or kept changing (D15.3). `tx` is the writing transaction: call this after the write has taken
+ * all its other locks, so that exact version is held to commit (AddressReferenceStore.held) and
+ * read on the transaction that stores the codes, and a version activated while the write waited is
+ * the one checked (D12.2 REFERENCE_CHANGED). A serialization failure is passed on unchanged, so a
+ * snapshot transaction retries.
  */
-export async function activeReference(
-  store: { active(db?: ReferenceReader): Promise<ReferenceSet> },
-  tx: ReferenceWriter
-) {
+export async function activeReference(store: ReferenceHolder, tx: ReferenceWriter) {
   try {
-    await holdActiveReference(tx);
-    return await store.active(tx);
+    return await store.held(tx);
   } catch (error) {
     if (isDeadlockOrSerializationError(error)) throw error;
     throw new CanonicalApiException(

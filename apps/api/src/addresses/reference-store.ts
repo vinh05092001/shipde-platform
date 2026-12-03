@@ -20,19 +20,15 @@ export type ReferenceReader = Pick<
 /** The open transaction of a write that stores canonical codes. */
 export type ReferenceWriter = ReferenceReader & Pick<Prisma.TransactionClient, '$queryRaw'>;
 
-/**
- * Holds the active reference version for the rest of the writing transaction (FEAT-ADR-01 D12.2).
- * Activation updates this row's status, so it waits for every writer holding the share lock; a
- * writer that comes after an activation sees the new version. Under READ COMMITTED the next
- * statement sees the activation that committed while this one waited. Under REPEATABLE READ an
- * activation committed after the snapshot makes this statement fail with a serialization error
- * (40001), and the snapshot transaction retries on a fresh snapshot. Call it after every other
- * lock of the write and read the version right after, on the same transaction.
- */
-export async function holdActiveReference(tx: Pick<Prisma.TransactionClient, '$queryRaw'>) {
-  await tx.$queryRaw`
-    SELECT id FROM address_reference_versions WHERE status = 'ACTIVE' FOR SHARE`;
+/** How often a write re-reads the active version that changed while it waited (D15.3). */
+export const HOLD_ATTEMPTS = 3;
+
+/** A store that holds and returns the version a write matches against (D15.3). */
+export interface ReferenceHolder {
+  held(tx: ReferenceWriter): Promise<ReferenceSet>;
 }
+
+type VersionRow = { id: string; label: string; status: string };
 
 /**
  * Supplies the matcher with the active reference version (FEAT-ADR-01 Slice A3). Versions are
@@ -51,7 +47,40 @@ export class AddressReferenceStore {
       where: { status: 'ACTIVE' },
       select: { id: true, label: true },
     });
-    if (!version) return SEED_REFERENCE;
+    return version ? this.load(db, version) : SEED_REFERENCE;
+  }
+
+  /**
+   * The active version for a write that stores or reports canonical codes, held to the end of its
+   * transaction `tx` (FEAT-ADR-01 D12.2, D15.3). The id is read first, then that exact row is
+   * locked FOR SHARE by id: a locking read returns the row's latest committed version, so an
+   * activation that committed while this one waited shows as a status that is no longer ACTIVE,
+   * and the write reads the new id and locks it instead (a status filter would skip the row and
+   * leave the newer version unlocked). Activation updates the old ACTIVE row, so it waits for this
+   * commit. Under REPEATABLE READ an activation committed after the snapshot fails the locking read
+   * with 40001, which the caller's snapshot retry handles. Call it after every other lock of the
+   * write; the units are those of the locked id. With no active version the seed answers and
+   * nothing is locked; seed codes are never stored (D11.7).
+   */
+  async held(tx: ReferenceWriter): Promise<ReferenceSet> {
+    for (let attempt = 0; attempt < HOLD_ATTEMPTS; attempt++) {
+      const head = await tx.addressReferenceVersion.findFirst({
+        where: { status: 'ACTIVE' },
+        select: { id: true },
+      });
+      if (!head) return SEED_REFERENCE;
+      const [row] = await tx.$queryRaw<VersionRow[]>`
+        SELECT id::text AS id, label, status FROM address_reference_versions
+        WHERE id = ${head.id}::uuid FOR SHARE`;
+      if (row?.id === head.id && row.status === 'ACTIVE') return this.load(tx, row);
+    }
+    throw new Error('the active address reference version kept changing');
+  }
+
+  private async load(
+    db: ReferenceReader,
+    version: { id: string; label: string }
+  ): Promise<ReferenceSet> {
     if (this.cached?.id === version.id) return this.cached.set;
     // Bounded by the importer's MAX_DATASET_UNITS cap on every version.
     const rows = await db.addressReferenceUnit.findMany({

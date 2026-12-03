@@ -123,11 +123,6 @@ test('every other warehouse write takes the merchant lock before any row', async
     'c5',
     '127.0.0.1'
   );
-  assert.deepEqual(created.log, [
-    MOVE_DEFAULT[0],
-    'reference-hold',
-    'count',
-    'clear-defaults-except:-',
-    'create',
-  ]);
+  // No version is active here, so the seed answers and no reference row is held (D15.3).
+  assert.deepEqual(created.log, [MOVE_DEFAULT[0], 'count', 'clear-defaults-except:-', 'create']);
 });

@@ -68,7 +68,7 @@ function database(activateOn?: string, serializeOnce = false) {
     };
   const tx = {
     ...reference('tx'),
-    $queryRaw: async (sql: TemplateStringsArray) => {
+    $queryRaw: async (sql: TemplateStringsArray, ...values: unknown[]) => {
       const text = sql.join('?');
       if (text.includes('pg_advisory_xact_lock')) lock('merchant-lock');
       else if (text.includes('onboarding_states')) lock('onboarding-lock');
@@ -84,6 +84,8 @@ function database(activateOn?: string, serializeOnce = false) {
             code: '40001',
           });
         }
+        const held = [V1, V2].find((version) => version.id === values[0]); // by id (D15.3)
+        return held ? [{ ...held, status: held === active ? 'ACTIVE' : 'INACTIVE' }] : [];
       } else log.push('tx:other-query');
       return [];
     },
@@ -157,16 +159,13 @@ const orderBody = (canonical: unknown) => ({
 });
 const reads = { detail: async () => ({ data: { id: 'o1' } }) } as unknown as OrdersReadService;
 
-/** The reference is held, then read, on the transaction, after `locks` and before any write. */
+/** The active id is read, then that row held, on the transaction, after `locks`, before any write. */
 function assertOrder(log: Log, locks: string[], write = true) {
   assert.deepEqual(
     log.filter((entry) => entry !== 'tx:other-query'),
-    [
-      ...locks.map((name) => `tx:${name}`),
-      'tx:reference-hold',
-      'tx:reference-read',
-      ...(write ? ['tx:write'] : []),
-    ]
+    [...locks.map((n) => `tx:${n}`), 'tx:reference-read', 'tx:reference-hold'].concat(
+      write ? ['tx:write'] : []
+    )
   );
 }
 
@@ -232,7 +231,7 @@ test('onboarding warehouse create on the onboarding tx: merchant lock, then refe
     warehouses.createWarehouse(warehouseDto(V1_CHOICE), M, owner, 'c5', '::1'),
     WAREHOUSE_CHANGED
   );
-  assert.deepEqual(db.log, ['tx:merchant-lock', 'tx:reference-hold', 'tx:reference-read']);
+  assert.deepEqual(db.log, ['tx:merchant-lock', 'tx:reference-read', 'tx:reference-hold']);
 });
 
 test('order create: actor lock, then reference on tx; a wait-time activation refuses', async () => {
@@ -274,10 +273,11 @@ test('order create: a serialization failure on the hold retries on a fresh snaps
     db.log.filter((entry) => entry !== 'tx:other-query'),
     [
       'tx:actor-lock',
+      'tx:reference-read',
       'tx:reference-hold',
       'tx:actor-lock',
-      'tx:reference-hold',
       'tx:reference-read',
+      'tx:reference-hold',
     ]
   );
   assert.equal(db.created.length, 0);

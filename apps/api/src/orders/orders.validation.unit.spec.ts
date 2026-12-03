@@ -55,7 +55,7 @@ function service(taken: string[], perms = ['order:view_create']) {
     lockAndAuthorizeActor: async () => ({ actorSnapshot: owner, permSet: new Set(perms) }),
   } as unknown as RbacService;
   // FEAT-ADR-01 A2: the address check runs against the A1 seed here.
-  const reference = { active: async () => SEED_REFERENCE } as AddressReferenceStore;
+  const reference = { held: async () => SEED_REFERENCE } as unknown as AddressReferenceStore;
   return { svc: new OrdersValidateService(db, rbac, reference), owner, reads };
 }
 

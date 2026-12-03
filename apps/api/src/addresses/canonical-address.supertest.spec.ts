@@ -77,7 +77,7 @@ describe('FEAT-ADR-01 A2 confirmed canonical address on save', () => {
       .overrideProvider(PrismaService)
       .useValue(db)
       .overrideProvider(AddressReferenceStore)
-      .useValue({ active: async () => active })
+      .useValue({ active: async () => active, held: async () => active })
       .compile();
     app = module.createNestApplication();
     await app.init();
