@@ -13,7 +13,7 @@ import {
   UseFilters,
 } from '@nestjs/common';
 import { normalizeCorrelationId } from '@shipde/config';
-import { RedeliverNotificationDeliveryRequest } from '@shipde/contracts';
+import { type RedeliverNotificationDeliveryRequest } from '@shipde/contracts';
 import { SessionGuard } from '../session/session.guard';
 import { CanonicalExceptionFilter } from '../auth/canonical-exception.filter';
 import { extractClientIp } from '../utils/ip.util';
