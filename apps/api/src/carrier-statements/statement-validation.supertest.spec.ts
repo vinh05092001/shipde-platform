@@ -200,14 +200,12 @@ test('AC-IMP-02-03 a stored line that disappears is reported, never hidden', asy
   assert.equal(data.promotable, false);
 });
 
-test('AC-IMP-02-03 a missing batch record blocks promotion; an emptied WARNING line fails closed', async () => {
+test('AC-IMP-02-03 a missing batch record or an emptied WARNING line fails closed', async () => {
   const one = L1.replace('GH123', 'GH901').replace('150000,48950', '150000,28600');
   const noBatch = await upload([HEADER, one].join('\r\n'));
   await db.carrierStatementImport.update({ where: { id: noBatch }, data: { batches: [] } });
-  const a = ((await read(owner, noBatch)).body as CarrierStatementValidationResponse).data;
-  assert.equal(a.status, 'STAGED');
-  assert.deepEqual(a.blocking_reasons, ['LINES_UNACCOUNTED']);
-  assert.equal(a.promotable, false);
+  // Round 8: losing lines cannot remove the record of a stored reference: no D3, 500.
+  denied(await read(owner, noBatch), 500, 'INTERNAL_ERROR');
 
   const warned = await upload(
     [HEADER, one.replace('GH901', 'GH902').replace(',500,', ',,')].join('\n')
@@ -240,6 +238,14 @@ test('AC-IMP-02-04 derived stored values other than the writer derives fail clos
   const counts = { error_line_count: 0, warning_line_count: 1 };
   await db.carrierStatementImport.update({ where: { id: err }, data: counts });
   denied(await read(owner, err), 500, 'INTERNAL_ERROR');
+  // Round 7 repro: an UNVERIFIABLE batch whose only issue is REQUIRED on waybill gets a null
+  // declared COD total without the first line's REQUIRED on batch_total_cod_vnd (round 8).
+  const r7 = await upload([HEADER, one.replace('GH910,SO-1', ',SO-R7')].join('\r\n'));
+  const stored = await db.carrierStatementImport.findUniqueOrThrow({ where: { id: r7 } });
+  const [rec] = stored.batches as Array<Record<string, unknown>>;
+  const nulledCod = [{ ...rec, declared_cod_total_vnd: null }];
+  await db.carrierStatementImport.update({ where: { id: r7 }, data: { batches: nulledCod } });
+  denied(await read(owner, r7), 500, 'INTERNAL_ERROR');
 });
 
 test('AC-IMP-02-04 a stored issue field that is not a JSON string fails closed with 500', async () => {

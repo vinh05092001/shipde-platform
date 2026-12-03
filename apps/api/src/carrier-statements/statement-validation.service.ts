@@ -13,6 +13,7 @@ import {
   type IssueGroupRow,
   type LineShapeRow,
   type LineTally,
+  type StoredLineRow,
 } from './statement-validation';
 
 type Tx = Prisma.TransactionClient;
@@ -77,7 +78,8 @@ export class StatementValidationService {
         const groups = await this.issueGroups(tx, header.id, actor.merchantId);
         const lineBatches = await this.lineBatches(tx, header.id, actor.merchantId);
         const shapes = await this.lineShapes(tx, header.id, actor.merchantId);
-        return buildValidationReport(header, tally, groups, lineBatches, shapes);
+        const lines = await this.lines(tx, header.id, actor.merchantId);
+        return buildValidationReport(header, tally, groups, lineBatches, shapes, lines);
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead }
     );
@@ -187,6 +189,29 @@ export class StatementValidationService {
       WHERE l.import_id = ${importId}::uuid AND l.merchant_id = ${merchantId}::uuid
         AND l.batch_ref IS NOT NULL
       GROUP BY l.batch_ref`;
+  }
+
+  /**
+   * D6 round 8: every stored line with every column the writer derives (not the raw payload), so
+   * the import is replayed through the writer and every value-issue coupling is checked both ways.
+   * Amounts are read as decimal text (exact), the date as YYYY-MM-DD; a date the writer cannot
+   * store (infinite, before year 1) reads as `!`, which the writer refuses, so it fails closed.
+   */
+  private lines(tx: Tx, importId: string, merchantId: string) {
+    return tx.$queryRaw<StoredLineRow[]>`
+      SELECT l.row_number, l.status, l.waybill, l.source_order_id, l.batch_ref,
+        CASE WHEN l.reported_on IS NULL THEN NULL
+          WHEN isfinite(l.reported_on) AND l.reported_on >= DATE '0001-01-01'
+            THEN to_char(l.reported_on, 'YYYY-MM-DD')
+          ELSE '!' END AS reported_on,
+        l.cod_vnd::text AS cod_vnd, l.fee_base_vnd::text AS fee_base_vnd,
+        l.fee_surcharge_vnd::text AS fee_surcharge_vnd, l.fee_cod_vnd::text AS fee_cod_vnd,
+        l.fee_insurance_vnd::text AS fee_insurance_vnd, l.fee_return_vnd::text AS fee_return_vnd,
+        l.fee_vat_vnd::text AS fee_vat_vnd, l.fee_total_vnd::text AS fee_total_vnd,
+        l.charged_weight_g, l.issues
+      FROM carrier_statement_import_lines l
+      WHERE l.import_id = ${importId}::uuid AND l.merchant_id = ${merchantId}::uuid
+      ORDER BY l.row_number`;
   }
 
   /** D6 round 7: the stored lines by (status, blocking, any issue), so each status is re-derived. */

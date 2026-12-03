@@ -7,6 +7,7 @@ import {
   type LineShapeRow,
   type LineTally,
   type Severity,
+  type StoredLineRow,
   type ValidationHeader,
   validateStored,
 } from './statement-validation-stored';
@@ -17,6 +18,7 @@ export {
   type IssueGroupRow,
   type LineShapeRow,
   type LineTally,
+  type StoredLineRow,
   StoredValidationError,
   type ValidationHeader,
   validateStored,
@@ -49,14 +51,15 @@ export function buildValidationReport(
   tally: LineTally,
   groups: IssueGroupRow[],
   lineBatches: BatchLineRow[],
-  lineShapes: LineShapeRow[]
+  lineShapes: LineShapeRow[],
+  storedLines: StoredLineRow[]
 ): CarrierStatementValidation {
   const {
     h,
     t,
     lines,
     issues: checked,
-  } = validateStored(header, tally, groups, lineBatches, lineShapes);
+  } = validateStored(header, tally, groups, lineBatches, lineShapes, storedLines);
   const control = h.records.map((r) => r.control_status);
   const batchCount = (s: ControlStatus) => control.filter((c) => c === s).length;
   // Every declared line is stored with the recorded status and every batch reference has its

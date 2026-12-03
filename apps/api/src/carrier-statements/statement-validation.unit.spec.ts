@@ -91,18 +91,17 @@ test('AC-IMP-02-03 a line missing from storage or a demoted error is never silen
 test('AC-IMP-02-03 a line whose batch record is missing blocks promotion', () => {
   const s = stage([HEADER, ONE].join('\r\n'));
   assert.equal(report(s).promotable, true);
+  // Round 8: the writer always records the batch of a stored reference and losing lines cannot
+  // remove a record, so none of these is a writer output with lines lost: 500, not D3.
   const noRecord = structuredClone(s);
   noRecord.header.batches = [];
-  const r = report(noRecord);
-  assert.equal(r.lines.accounted, false);
-  assert.deepEqual(r.blocking_reasons, ['LINES_UNACCOUNTED']);
-  assert.equal(r.promotable, false, 'a line without its batch control result cannot be promoted');
+  assert.throws(() => report(noRecord), StoredValidationError, 'a line without its batch record');
   const short = structuredClone(s);
   short.lineBatches[0].line_count = 2;
-  assert.equal(report(short).promotable, false, 'batch line counts must agree');
+  assert.throws(() => report(short), StoredValidationError, 'batch line counts must agree');
   const extra = structuredClone(s);
   extra.lineBatches = [];
-  assert.equal(report(extra).promotable, false, 'a batch record without lines is unaccounted');
+  assert.throws(() => report(extra), StoredValidationError, 'a batch record without lines');
 });
 
 test('AC-IMP-02-03 a WARNING line with no warning issue is never silent', () => {

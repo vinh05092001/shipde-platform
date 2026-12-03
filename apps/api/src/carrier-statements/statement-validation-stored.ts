@@ -19,6 +19,8 @@ import {
   writerControlStatus,
   writerImportStatus,
 } from './statement-validation-derive';
+import { lostLines, pinAggregates } from './statement-validation-lines';
+import { replayedLines, replayStored, type StoredLineRow } from './statement-validation-replay';
 
 export { StoredValidationError } from './statement-validation-checks';
 
@@ -92,6 +94,7 @@ export interface LineTally {
 }
 
 export type { LineShapeRow } from './statement-validation-derive';
+export type { StoredLineRow } from './statement-validation-replay';
 
 /**
  * The stored lines of one batch reference (ERROR lines without a batch reference are not listed):
@@ -197,11 +200,12 @@ function storedTally(tally: LineTally | undefined) {
     blockingLines: count(tally.blocking_lines),
     warningLines: count(tally.warning_lines),
     maxRow: bounded(tally.max_row, MAX_INT4),
+    minRow: count(tally.min_row),
   };
   check(count(tally.unknown_status) === 0 && count(tally.malformed_issues) === 0);
   check(count(tally.missing_batch_ref) === 0 && count(tally.amount_out_of_domain) === 0);
   check(count(tally.fee_total_not_derived) === 0 && count(tally.amount_null_unflagged) === 0);
-  check(count(tally.min_row) >= 1 && t.maxRow >= t.stored);
+  check(t.minRow >= 1 && t.maxRow >= t.stored);
   check(t.blockingLines <= t.stored && t.warningLines <= t.stored);
   return t;
 }
@@ -261,17 +265,22 @@ export const groupKey = (i: { severity: Severity; field: string; code: string })
 
 /**
  * D6 in one pass: every stored value the report reads (header, batch records, tally, per-batch
- * line rows, line shapes, issue groups) is checked against its domain, every derived value is
- * re-derived with the writer's rules (`statement-validation-derive.ts`), and the first broken one throws
- * `StoredValidationError`. It runs in full before any accounting is computed, so no domain check
- * can be skipped because the header and the lines already disagree.
+ * line rows, line shapes, issue groups, the stored lines) is checked against its domain, every
+ * derived value is re-derived with the writer's rules (`statement-validation-derive.ts`), the
+ * stored lines and batch records are replayed through the writer itself and must equal its output
+ * (round 8, `statement-validation-replay.ts`: every value-issue coupling, both directions), every
+ * aggregate must equal the one computed from the stored lines, and a lost line must be explained
+ * by loss (`statement-validation-lines.ts`). The first broken one throws `StoredValidationError`.
+ * It runs in full before any accounting is computed, so no domain check can be skipped because
+ * the header and the lines already disagree.
  */
 export function validateStored(
   header: ValidationHeader,
   tally: LineTally | undefined,
   groups: IssueGroupRow[],
   lineBatches: BatchLineRow[],
-  lineShapes: LineShapeRow[]
+  lineShapes: LineShapeRow[],
+  storedLines: StoredLineRow[]
 ) {
   const h = storedHeader(header);
   const t = storedTally(tally);
@@ -280,5 +289,9 @@ export function validateStored(
   derivedBatches(h.records, lines);
   const issues = groups.map((g) => issueGroup(g, t));
   check(new Set(issues.map(groupKey)).size === issues.length);
+  const replayed = replayedLines(storedLines);
+  const anchored = replayStored(h, header.batches as unknown[], replayed);
+  pinAggregates(replayed, t, lines, lineShapes, issues);
+  if (replayed.length < h.declared) lostLines(h, replayed, anchored);
   return { h, t, lines, issues };
 }

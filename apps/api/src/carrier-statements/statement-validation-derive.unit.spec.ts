@@ -13,7 +13,9 @@ import {
   L1,
   L2,
   ONE,
+  randomFile,
   report,
+  rng,
   type Staged,
   stage,
   stageOutput,
@@ -138,69 +140,6 @@ test('AC-IMP-02-04 an import status other than the one its lines and batches der
     'BLOCKED (MISMATCH) stored as STAGED': (x) => (x.header.status = 'STAGED'),
   });
 });
-
-/** Deterministic PRNG (mulberry32) so a failing input can be replayed. */
-function rng(seed: number) {
-  let a = seed;
-  return () => {
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-const COLUMNS = HEADER.split(',');
-const FEES = COLUMNS.filter((c) => c.startsWith('fee_'));
-
-/** A varied template v1 file: several batches, matched or not, and every kind of line issue. */
-function randomFile(next: () => number, seed: number) {
-  const pick = <T>(xs: readonly T[]) => xs[Math.floor(next() * xs.length)];
-  const amount = () => String(pick([0, 1, 500, 22000, 9_999_999_999, Math.floor(next() * 1e6)]));
-  const out: string[] = [HEADER];
-  const batches = 1 + Math.floor(next() * 3);
-  for (let b = 0; b < batches; b++) {
-    const ref = pick(['B1', 'B2', `R-${seed}.${b}/x`, 'Z']);
-    const cells = Array.from({ length: 1 + Math.floor(next() * 6) }, (_, i) => {
-      const c: Record<string, string> = {
-        waybill: `W${seed}-${b}-${i}`,
-        source_order_id: pick(['', 'SO-1']),
-        batch_ref: ref,
-        reported_on: '2026-11-30',
-        cod_vnd: amount(),
-        charged_weight_g: String(1 + Math.floor(next() * 9000)),
-      };
-      for (const f of FEES) c[f] = amount();
-      return c;
-    });
-    const cod = cells.reduce((s, c) => s + Number(c.cod_vnd), 0);
-    const fee = cells.reduce((s, c) => s + FEES.reduce((t, f) => t + Number(c[f]), 0), 0);
-    const matched = next() < 0.6;
-    for (const c of cells) {
-      c.batch_total_cod_vnd = String(matched ? cod : cod + 1);
-      c.batch_total_fee_vnd = String(fee);
-    }
-    const mutations: Array<(c: Record<string, string>) => void> = [
-      (c) => (c.charged_weight_g = ''),
-      (c) => (c.charged_weight_g = '5kg'),
-      (c) => (c.cod_vnd = pick(['', 'x', '1.5'])),
-      (c) => (c[pick(FEES)] = pick(['', '-1'])),
-      (c) => (c.batch_total_cod_vnd = ''),
-      (c) => (c.batch_total_fee_vnd = '1'),
-      (c) => (c.waybill = pick(['', 'G H'])),
-      (c) => (c.batch_ref = pick(['', 'b r'])),
-      (c) => (c.reported_on = '2026-02-30'),
-      (c) => (c.source_order_id = 'x'.repeat(129)),
-      (c) => (c.waybill = cells[0].waybill),
-    ];
-    for (const c of cells) {
-      if (next() < 0.3) pick(mutations)(c);
-      out.push(COLUMNS.map((k) => c[k]).join(',') + (next() < 0.03 ? ',extra' : ''));
-      if (next() < 0.05) out.push('');
-    }
-  }
-  return out.join(next() < 0.5 ? '\r\n' : '\n');
-}
 
 test('AC-IMP-02-04 every output of the real writer reads, and the derivations equal its own (property)', () => {
   const seen = { STAGED: 0, BLOCKED: 0, MATCHED: 0, MISMATCH: 0, UNVERIFIABLE: 0, lost: 0 };
