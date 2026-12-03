@@ -13,30 +13,53 @@ export const flush = () => new Promise((resolve) => setImmediate(resolve));
 
 export type Answers = Record<string, (args: never) => unknown>;
 
-/** A client whose transactions log `model.method` calls and answer from `answers`. */
-export function fakeDb(log: string[], answers: Answers) {
+/**
+ * A client whose transactions log `model.method` calls and answer from `answers`. A raw query on
+ * `shipments` logs `lock`, any other raw query `shopLock`. Each transaction's options are pushed to
+ * `options`; a root-client call made while a transaction is open logs `ROOT_IN_TX:` first.
+ */
+export function fakeDb(log: string[], answers: Answers, options: unknown[] = []) {
+  let open = 0;
   const call = (name: string) => async (args: never) => {
     log.push(name);
     const answer = answers[name];
     return answer ? answer(args) : null;
   };
+  const raw = (sql: TemplateStringsArray, ...values: unknown[]) =>
+    call(/\bFROM shipments\b/.test(sql.join('?')) ? 'lock' : 'shopLock')(values as never);
   const tx = new Proxy(
     {},
     {
       get: (_, model: string) =>
         model === '$queryRaw'
-          ? call('lock')
+          ? raw
           : new Proxy({}, { get: (__, method: string) => call(`${model}.${method}`) }),
     }
   );
-  const run = (fn: (t: unknown) => unknown) => fn(tx);
-  // The root client (outside any snapshot) logs and answers as `db.model.method`.
+  const run = async (fn: (t: unknown) => unknown, opts?: unknown) => {
+    options.push(opts);
+    open++;
+    try {
+      return await fn(tx);
+    } finally {
+      open--;
+    }
+  };
+  // The root client logs and answers as `db.model.method`.
   const root: Record<string, unknown> = { extended: { $transaction: run }, $transaction: run };
   return new Proxy(root, {
     get: (target, model: string) =>
       model in target
         ? target[model]
-        : new Proxy({}, { get: (__, method: string) => call(`db.${model}.${method}`) }),
+        : new Proxy(
+            {},
+            {
+              get: (__, method: string) => {
+                if (open > 0) log.push(`ROOT_IN_TX:db.${model}.${method}`);
+                return call(`db.${model}.${method}`);
+              },
+            }
+          ),
   });
 }
 
@@ -66,6 +89,18 @@ export function service(db: unknown, gateway: object) {
     } as never
   );
 }
+
+/** The shipment row the lock returns (PICKING, in the owner's wildcard scope). */
+export const shipmentRow = () => ({
+  id: S,
+  merchant_id: M,
+  branch_id: null,
+  warehouse_id: 'W1',
+  carrier_code: 'GHN',
+  carrier_account_id: M,
+  tracking_code: 'T1',
+  current_status: 'PICKING',
+});
 
 export const request = {
   id: R,

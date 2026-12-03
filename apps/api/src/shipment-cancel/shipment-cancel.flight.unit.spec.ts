@@ -3,7 +3,6 @@ import { strict as assert } from 'node:assert';
 import { mock, test } from 'node:test';
 import { requestHash } from './cancel-input';
 import {
-  M,
   R,
   S,
   actor,
@@ -16,9 +15,10 @@ import {
   recorder,
   request,
   service,
+  shipmentRow,
 } from './shipment-cancel.unit-support';
 
-/** FEAT-SHP-06 D4/D6: one carrier call in flight per request, one cancel step per shipment. */
+/** FEAT-SHP-06 D6: one carrier call in flight per request. */
 
 test('D6: past the 20 s wait the call stays in flight and its late result is recorded', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
@@ -133,22 +133,13 @@ test('AC-SHP-06-04: a same-key retry past the attempt cap still reads the carrie
     idempotency_key: key,
     request_hash: requestHash(S, { reason_code: 'OTHER' } as never),
   };
-  const shipment = {
-    id: S,
-    merchant_id: M,
-    branch_id: null,
-    warehouse_id: 'W1',
-    carrier_code: 'GHN',
-    carrier_account_id: M,
-    tracking_code: 'T1',
-    current_status: 'PICKING',
-  };
+  const shipment = shipmentRow();
   const answers = recorder(writes, row);
   const claim = answers['shipmentCancelRequest.updateMany'];
   const attempts: number[] = [];
   Object.assign(answers, {
     'user.findFirst': () => ({ store_scopes: ['*'], warehouse_scopes: ['*'] }),
-    'shipment.findFirst': () => shipment,
+    lock: () => [shipment],
     'warehouse.findMany': () => [{ id: 'w-1', code: 'W1' }],
     'carrierAccount.findFirst': () => ({ environment: 'sandbox' }),
     'shipmentCancelRequest.findFirst': () => ({ ...row }),
@@ -200,99 +191,4 @@ test('D6: a same-key retry while the first call is in flight sends nothing', asy
     return response.error.code === 'CANCEL_IN_PROGRESS';
   });
   assert.deepEqual(log, []);
-});
-
-test('D4: a cancel confirmed by another key meanwhile is seen under the shipment lock', async () => {
-  const log: string[] = [];
-  let locks = 0;
-  const shipment = {
-    id: S,
-    merchant_id: M,
-    branch_id: null,
-    warehouse_id: 'W1',
-    carrier_code: 'GHN',
-    carrier_account_id: M,
-    tracking_code: 'T1',
-    current_status: 'PICKING',
-  };
-  const db = fakeDb(log, {
-    'user.findFirst': () => ({ store_scopes: ['*'], warehouse_scopes: ['*'] }),
-    'shipment.findFirst': () => shipment,
-    'warehouse.findMany': () => [{ id: 'w-1', code: 'W1' }],
-    // Request A committed CANCELLED after this snapshot: PostgreSQL fails the lock with 40001,
-    // and the fresh snapshot then holds the cancelled shipment.
-    lock: () => {
-      if (++locks === 1)
-        throw Object.assign(new Error('could not serialize access'), { code: '40001' });
-      shipment.current_status = 'CANCELLED';
-      return [{ current_status: 'CANCELLED' }];
-    },
-    'carrierAccount.findFirst': () => ({ environment: 'sandbox' }),
-    'shipmentCancelRequest.create': ((args: { data: object }) => ({
-      ...request,
-      ...args.data,
-    })) as never,
-  });
-  const cancel = mock.fn(async () => ({ kind: 'SUCCEEDED' }));
-  const svc = service(db, { cancel });
-  await assert.rejects(svc.cancel(actor, S, body, key, R), (error: never) => {
-    const response = (error as { getResponse(): { error: { code: string } } }).getResponse();
-    return response.error.code === 'SHIPMENT_ALREADY_CANCELLED';
-  });
-  assert.equal(cancel.mock.callCount(), 0);
-  assert.ok(!log.includes('shipmentCancelRequest.create'));
-  // The lock precedes the request reads of every attempt.
-  assert.ok(log.indexOf('lock') < log.indexOf('shipmentCancelRequest.findFirst'));
-});
-
-test('D7/AC-SHP-06-05: a pickup committed after the snapshot but before the lock blocks the cancel', async () => {
-  const log: string[] = [];
-  const shipment = {
-    id: S,
-    merchant_id: M,
-    branch_id: null,
-    warehouse_id: 'W1',
-    carrier_code: 'GHN',
-    carrier_account_id: M,
-    tracking_code: 'T1',
-    current_status: 'PICKING',
-  };
-  const inTransit = {
-    normalized_status: 'IN_TRANSIT',
-    occurred_at: new Date(),
-    received_at: new Date(),
-  };
-  // Ordering: the repeatable-read snapshot is taken at authorization (no event yet); the poller
-  // then commits IN_TRANSIT without touching the shipment row (stored status stays PICKING, no
-  // 40001); the cancel's row lock is granted after that commit.
-  let committed = false;
-  let eventWhere: unknown;
-  const db = fakeDb(log, {
-    'user.findFirst': () => ({ store_scopes: ['*'], warehouse_scopes: ['*'] }),
-    'shipment.findFirst': () => shipment,
-    'warehouse.findMany': () => [{ id: 'w-1', code: 'W1' }],
-    lock: () => ((committed = true), [{ current_status: 'PICKING' }]),
-    // The snapshot never sees the event: it was committed after the snapshot was taken.
-    'shipmentEvent.findFirst': () => null,
-    // A fresh read (outside the snapshot) sees every committed event.
-    'db.shipmentEvent.findFirst': ((args: { where: unknown }) => (
-      (eventWhere = args.where), committed ? inTransit : null
-    )) as never,
-    'carrierAccount.findFirst': () => ({ environment: 'sandbox' }),
-    'shipmentCancelRequest.create': ((args: { data: object }) => ({
-      ...request,
-      ...args.data,
-    })) as never,
-  });
-  const cancel = mock.fn(async () => ({ kind: 'SUCCEEDED' }));
-  const svc = service(db, { cancel });
-  await assert.rejects(svc.cancel(actor, S, body, key, R), (error: never) => {
-    const response = (error as { getResponse?(): { error: { code: string } } }).getResponse?.();
-    return response?.error.code === 'SHIPMENT_NOT_CANCELLABLE';
-  });
-  assert.equal(cancel.mock.callCount(), 0);
-  assert.ok(!log.includes('shipmentCancelRequest.create'));
-  // Read fresh after the lock is held, scoped to this merchant's shipment.
-  assert.ok(log.indexOf('lock') < log.indexOf('db.shipmentEvent.findFirst'));
-  assert.deepEqual(eventWhere, { shipment_id: S, shipment: { merchant_id: M } });
 });

@@ -29,7 +29,7 @@ type ShopRequest = Request & {
 /**
  * FEAT-SHP-06 A1: confirmed cancel of one shipment. A shop session and shipment:cancel_redeliver come
  * first (guards, then the shop-session 403), before the path id, key or body is looked at; the
- * service re-checks permission and scope in its own snapshot (D2).
+ * service re-checks permission and scope in its own transaction (D2).
  */
 @Controller('api/v1/shipments')
 @UseGuards(RbacSeedGuard, SessionGuard, PermissionsGuard)

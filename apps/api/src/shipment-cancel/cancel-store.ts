@@ -1,4 +1,9 @@
-import type { Prisma, ShipmentCancelRequest, ShipmentStatusEnum } from '@prisma/client';
+import type {
+  CarrierCodeEnum,
+  Prisma,
+  ShipmentCancelRequest,
+  ShipmentStatusEnum,
+} from '@prisma/client';
 import { redactSensitiveData } from '@shipde/config';
 import { CanonicalApiException } from '../auth/auth.service';
 import { isUuid } from '../orders/order-input';
@@ -33,17 +38,6 @@ export const MAX_ATTEMPTS = 1000;
 /** Raw status of the event written when the carrier confirmed the cancel (D7). */
 export const CANCEL_EVENT = 'SHIPDE_CANCEL_CONFIRMED';
 
-export const SHIPMENT_SELECT = {
-  id: true,
-  merchant_id: true,
-  branch_id: true,
-  warehouse_id: true,
-  carrier_code: true,
-  carrier_account_id: true,
-  tracking_code: true,
-  current_status: true,
-} as const;
-
 export function notFound(): never {
   throw new CanonicalApiException(404, 'RESOURCE_NOT_FOUND', 'Không tìm thấy vận đơn');
 }
@@ -53,9 +47,15 @@ export function conflict(code: string, message: string, next_action: string, ret
 }
 
 /**
- * D2: locks the actor and reads its permission and scopes in the caller's repeatable-read snapshot,
- * then the shipment. Foreign, missing, malformed and out-of-read-scope ids are one 404; a shipment the
- * actor may read but not write (the order write rule, or no sender warehouse) is 403 SCOPE_FORBIDDEN.
+ * D2/D4: authorisation and the shipment lock in the caller's READ COMMITTED transaction. The actor
+ * row is locked and its permission read first (403 before any shipment read); then the shipment row
+ * is locked (`lockShipment`), so every later read sees all data committed before the lock is held.
+ * The shop's warehouse and branch rows are then share-locked before the scopes and the shipment's
+ * origin are resolved by code: no rename or delete can land between those reads, so they decide on
+ * one consistent set of shop rows (the reason `inScopeSnapshot` uses repeatable read). A shop row
+ * inserted meanwhile has a new id and an unused code, so it can only turn an allow into a denial.
+ * Foreign, missing, malformed and out-of-read-scope ids are one 404; a shipment the actor may read
+ * but not write (the order write rule, or no sender warehouse) is 403 SCOPE_FORBIDDEN.
  */
 export async function authorizedShipment(
   rbac: RbacService,
@@ -70,15 +70,12 @@ export async function authorizedShipment(
       'FORBIDDEN_PERMISSION_REQUIRED',
       'Bạn không có quyền hủy vận đơn'
     );
-  const scopes = await orderScopes(tx, actorSnapshot, permSet);
   const merchant_id = actor.merchantId;
-  const shipment =
-    isUuid(id) &&
-    (await tx.shipment.findFirst({
-      where: { id: id.toLowerCase(), merchant_id },
-      select: SHIPMENT_SELECT,
-    }));
-  if (!shipment) return notFound();
+  if (!isUuid(id)) return notFound();
+  const shipment = await lockShipment(tx, merchant_id, id.toLowerCase());
+  await tx.$queryRaw`SELECT 1 FROM warehouses WHERE merchant_id = ${merchant_id}::uuid FOR SHARE`;
+  await tx.$queryRaw`SELECT 1 FROM branches WHERE merchant_id = ${merchant_id}::uuid FOR SHARE`;
+  const scopes = await orderScopes(tx, actorSnapshot, permSet);
   const access = await orderAccess(tx, merchant_id, scopes, shipment);
   if (access === 'none') return notFound();
   if (access !== 'write')
@@ -90,41 +87,50 @@ export async function authorizedShipment(
   return shipment;
 }
 
-/**
- * D4: serialises every cancel step of one shipment on its row. Taken before the open-request check
- * and the claim insert, and before an outcome is recorded, so a concurrent request with another key
- * waits for the first; under repeatable read a shipment changed since its snapshot (a cancel
- * confirmed meanwhile) fails with 40001 and `inScopeSnapshot` re-reads it in a fresh snapshot.
- */
-export async function lockShipment(tx: Tx, merchant_id: string, id: string): Promise<string> {
-  const rows = await tx.$queryRaw<{ current_status: string }[]>`
-    SELECT current_status::text AS current_status FROM shipments
-    WHERE id = ${id}::uuid AND merchant_id = ${merchant_id}::uuid FOR UPDATE`;
-  return rows[0]?.current_status ?? notFound();
-}
+export type LockedShipment = {
+  id: string;
+  merchant_id: string;
+  branch_id: string | null;
+  warehouse_id: string | null;
+  carrier_code: CarrierCodeEnum;
+  carrier_account_id: string;
+  tracking_code: string;
+  current_status: ShipmentStatusEnum;
+};
 
-/** Reads events outside the caller's snapshot: the root client, never the transaction. */
-export type EventReader = Pick<Prisma.TransactionClient, 'shipmentEvent'>;
+/**
+ * D4: serialises every cancel step of one shipment on its row (merchant-scoped), always after the
+ * actor lock and before the shop rows: the planning transaction takes it before the open-request
+ * check, the event read and the claim insert, and `recordOutcome` before it writes. Under READ
+ * COMMITTED a request with another key waits here for the first one to commit and then reads its
+ * committed state (an open request or a CANCELLED shipment). An event insert takes FOR KEY SHARE on
+ * this row, so one in flight when the lock is requested has committed before the lock is granted.
+ */
+export async function lockShipment(tx: Tx, merchant_id: string, id: string) {
+  const rows = await tx.$queryRaw<LockedShipment[]>`
+    SELECT id::text AS id, merchant_id::text AS merchant_id, branch_id, warehouse_id,
+      carrier_code::text AS carrier_code, carrier_account_id::text AS carrier_account_id,
+      tracking_code, current_status::text AS current_status
+    FROM shipments
+    WHERE id = ${id}::uuid AND merchant_id = ${merchant_id}::uuid FOR UPDATE`;
+  return rows[0] ?? notFound();
+}
 
 /**
  * D7: a shipment is cancellable only while both its stored status and the status tracking shows
  * (the latest event in EVENT_ORDER, derived by tracking's own `currentState`) are DRAFT/PICKING. The
  * poller can append a pickup or transit event without moving `current_status`, and the merchant
- * sees the event status. Called after the shipment row lock is held, with `fresh` the root client:
- * a READ COMMITTED read on its own connection, outside the repeatable-read snapshot taken at
- * authorization. An event insert takes FOR KEY SHARE on the shipment, so an insert in flight when
- * the lock was requested has committed before the lock is granted and a later one waits for the
- * cancel to commit; the fresh read therefore sees every event committed before the cancel holds the
- * lock (the snapshot does not: the insert never touches the shipment row, so no 40001 is raised).
- * The event table has no tenant column; the join scopes it.
+ * sees the event status. Read in the planning transaction after the shipment lock is held: at READ
+ * COMMITTED the read takes a new snapshot, so it sees every event committed before the lock was
+ * granted (no second connection). The event table has no tenant column; the join scopes it.
  */
 export async function assertCancellable(
-  fresh: EventReader,
+  tx: Tx,
   merchant_id: string,
   shipment_id: string,
   recorded: ShipmentStatusEnum
 ) {
-  const latest = await fresh.shipmentEvent.findFirst({
+  const latest = await tx.shipmentEvent.findFirst({
     where: { shipment_id, shipment: { merchant_id } },
     orderBy: EVENT_ORDER,
     select: {

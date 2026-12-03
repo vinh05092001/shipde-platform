@@ -3,7 +3,6 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { Prisma, type ShipmentCancelRequest } from '@prisma/client';
 import { CapabilityRegistry } from '../carrier-capabilities/capability-registry';
 import type { CapabilityRefusal } from '../carrier-capabilities/capability-check';
-import { inScopeSnapshot } from '../orders/order-scope';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
@@ -28,6 +27,7 @@ import {
   requestHash,
   type CancelInput,
 } from './cancel-input';
+import { locked } from './cancel-lock';
 import {
   MAX_ATTEMPTS,
   STALE_PENDING_MS,
@@ -35,14 +35,14 @@ import {
   audit,
   authorizedShipment,
   carrierTarget as target,
+  type LockedShipment,
   conflict,
-  lockShipment,
   recordOutcome,
   requestView,
 } from './cancel-store';
 
 type Tx = Prisma.TransactionClient;
-type Shipment = Awaited<ReturnType<typeof authorizedShipment>>;
+type Shipment = LockedShipment;
 type Live = Exclude<Plan, { kind: 'DONE' }>;
 type Plan =
   | { kind: 'DONE'; id: string }
@@ -69,9 +69,9 @@ function isUniqueViolation(error: unknown) {
 
 /**
  * FEAT-SHP-06 A1: a confirmed cancel of one shipment (D1). Three steps, so no transaction is held
- * open across the carrier call: (1) one repeatable-read snapshot authorises, locks the shipment,
- * checks state and capability and claims the request; (2) the carrier phase, aborted at its limit;
- * (3) a second snapshot records its outcome when it settles. The caller waits at most the deadline;
+ * open across the carrier call: (1) one transaction locks the shipment, authorises, checks state
+ * and capability and claims the request; (2) the carrier phase, aborted at its limit; (3) a second
+ * one records its outcome under the lock when it settles. The caller waits at most the deadline;
  * until the outcome is recorded the request stays PENDING, so nothing is sent for it again. A crash
  * leaves a PENDING request that a same-key retry reconciles against the carrier's state, never
  * sending the cancel again (D6).
@@ -111,7 +111,7 @@ export class ShipmentCancelService {
   private async dispatch(actor: ActorContext, plan: Live, cid: string): Promise<void> {
     const abort = new AbortController();
     const record = (outcome: CancelOutcome) =>
-      inScopeSnapshot(this.db, (tx) => recordOutcome(tx, actor, plan.request, outcome, cid));
+      locked(this.db, (tx) => recordOutcome(tx, actor, plan.request, outcome, cid));
     const phase = Promise.resolve()
       .then(() =>
         plan.kind === 'SEND'
@@ -134,7 +134,7 @@ export class ShipmentCancelService {
     this.logger.warn(`cancel request ${plan.id}: recording ${what} failed (${name})`);
   }
 
-  /** A concurrent first cancel of the same shipment or key surfaces as P2002: run once more. */
+  /** A concurrent first use of the key on another shipment surfaces as P2002: run once more. */
   private async begin(
     actor: ActorContext,
     id: string,
@@ -144,7 +144,7 @@ export class ShipmentCancelService {
   ): Promise<Plan> {
     for (let attempt = 1; ; attempt++) {
       try {
-        return await inScopeSnapshot(this.db, (tx) => this.plan(tx, actor, id, key, input, cid));
+        return await locked(this.db, (tx) => this.plan(tx, actor, id, key, input, cid));
       } catch (error) {
         if (!isUniqueViolation(error)) throw error;
         if (attempt >= 2) throw inProgress('RETRY_LATER');
@@ -160,11 +160,9 @@ export class ShipmentCancelService {
     input: CancelInput,
     cid: string
   ): Promise<Plan> {
-    const authorized = await authorizedShipment(this.rbac, tx, actor, id);
+    // D4: one cancel step per shipment at a time; everything below is read under the row lock.
+    const shipment = await authorizedShipment(this.rbac, tx, actor, id);
     const merchant_id = actor.merchantId;
-    // D4: one cancel step per shipment at a time; the state below is read under the row lock.
-    const current_status = await lockShipment(tx, merchant_id, authorized.id);
-    const shipment = { ...authorized, current_status } as Shipment;
     const request_hash = requestHash(shipment.id, input);
     const prior = await tx.shipmentCancelRequest.findFirst({
       where: { merchant_id, idempotency_key: key },
@@ -175,10 +173,9 @@ export class ShipmentCancelService {
       select: { id: true },
     });
     if (open) throw inProgress('RELOAD_SHIPMENT');
-    // D7: the stored status and the status tracking shows must both still allow a cancel. The
-    // events are read fresh (root client), not in this snapshot: one committed after the snapshot
-    // but before the lock is granted must still block the cancel.
-    await assertCancellable(this.db, merchant_id, shipment.id, shipment.current_status);
+    // D7: the stored status and the status tracking shows must both still allow a cancel; read in
+    // this transaction after the lock, so an event committed before the lock was granted counts.
+    await assertCancellable(tx, merchant_id, shipment.id, shipment.current_status);
     const { environment, refusal } = await this.decide(tx, shipment);
     const request = await tx.shipmentCancelRequest.create({
       data: {
