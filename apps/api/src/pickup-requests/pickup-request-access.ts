@@ -1,0 +1,83 @@
+import type { Prisma } from '@prisma/client';
+import { CanonicalPermissionCode, type PickupRequest } from '@shipde/contracts';
+import { CanonicalApiException } from '../auth/auth.service';
+import {
+  orderOrigin,
+  orderScopes,
+  type OrderOrigin,
+  type OrderScopes,
+} from '../orders/order-scope';
+import type { ActorContext } from '../rbac/rbac.dto';
+import type { RbacService } from '../rbac/rbac.service';
+import type { Shift } from './pickup-request-input';
+
+/** RBAC matrix "Print/hand over" (D6): owner, ops manager, order operator, warehouse. */
+export const PICKUP_PERMISSION = CanonicalPermissionCode.SHIPMENT_PRINT_HANDOVER;
+
+type Tx = Prisma.TransactionClient;
+export type ShipmentRow = {
+  id: string;
+  carrier_account_id: string;
+  carrier_code: PickupRequest['carrier_code'];
+  current_status: string;
+  branch_id: string | null;
+  warehouse_id: string | null;
+};
+
+/** Locks the actor and reads permissions and scopes in the caller's snapshot (write route, D6). */
+export async function authorize(
+  rbac: RbacService,
+  tx: Tx,
+  actor: ActorContext
+): Promise<OrderScopes> {
+  const { actorSnapshot, permSet } = await rbac.lockAndAuthorizeActor(tx, actor, []);
+  if (actorSnapshot.role === 'PLATFORM_ADMIN' || !permSet.has(PICKUP_PERMISSION))
+    throw new CanonicalApiException(
+      403,
+      'FORBIDDEN_PERMISSION_REQUIRED',
+      'Bạn không có quyền yêu cầu lấy hàng'
+    );
+  return orderScopes(tx, actorSnapshot, permSet);
+}
+
+/** Resolves each shipment's stored branch and warehouse to shop rows, once per distinct pair. */
+export async function resolveOrigins(tx: Tx, merchant_id: string, rows: ShipmentRow[]) {
+  const seen = new Map<string, OrderOrigin>();
+  const out: OrderOrigin[] = [];
+  for (const { branch_id, warehouse_id } of rows) {
+    const key = JSON.stringify([branch_id, warehouse_id]);
+    if (!seen.has(key))
+      seen.set(key, await orderOrigin(tx, merchant_id, { branch_id, warehouse_id }));
+    out.push(seen.get(key)!);
+  }
+  return out;
+}
+
+/** The stored request with its shipments, as the contract types it. */
+export async function pickupView(tx: Tx, merchant_id: string, id: string): Promise<PickupRequest> {
+  const row = await tx.pickupRequest.findFirst({
+    where: { id, merchant_id },
+    include: {
+      items: {
+        where: { merchant_id },
+        select: { shipment_id: true },
+        orderBy: { shipment_id: 'asc' },
+      },
+    },
+  });
+  if (!row) throw new Error('pickup request missing');
+  return {
+    id: row.id,
+    status: 'REQUESTED',
+    carrier_account_id: row.carrier_account_id,
+    carrier_code: row.carrier_code,
+    warehouse_id: row.warehouse_id,
+    pickup_date: row.pickup_date.toISOString().slice(0, 10),
+    shift: row.shift as Shift,
+    window_start: row.window_start.toISOString(),
+    window_end: row.window_end.toISOString(),
+    shipment_ids: row.items.map((item) => item.shipment_id),
+    created_by: row.created_by,
+    created_at: row.created_at.toISOString(),
+  };
+}
