@@ -20,6 +20,7 @@ import { BulkModule } from './bulk/bulk.module';
 import { BranchesModule } from './branches/branches.module';
 import { WarehousesModule } from './warehouses/warehouses.module';
 import { ImportsModule } from './imports/imports.module';
+import { RawImportsModule } from './raw-imports/raw-imports.module';
 import { ExportsModule } from './exports/exports.module';
 import { AttachmentsModule } from './attachments/attachments.module';
 import { OnboardingModule } from './onboarding/onboarding.module';
@@ -53,6 +54,7 @@ import { DetectionModule } from './exception-detection/detection.module';
     BranchesModule,
     WarehousesModule,
     ImportsModule,
+    RawImportsModule,
     ExportsModule,
     AttachmentsModule,
     OnboardingModule,
