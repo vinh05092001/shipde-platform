@@ -166,6 +166,7 @@ model Merchant {
   discrepancies     Discrepancy[]
   claims            Claim[]
   claim_policy_versions ClaimPolicyVersion[]
+  claim_tracking_events ClaimTrackingEvent[]
   audit_logs        AuditLog[]
   device_sessions   DeviceSession[]
   mfa_factors       MfaFactor[]
@@ -1656,9 +1657,34 @@ model Claim {
   merchant             Merchant          @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
   shipment             Shipment          @relation(fields: [shipment_id], references: [id], onDelete: Cascade)
   discrepancy          Discrepancy?      @relation(fields: [discrepancy_id], references: [id])
+  tracking_events      ClaimTrackingEvent[]
 
   @@index([merchant_id, status, deadline_at])
   @@map("claims")
+}
+
+// FEAT-CLM-04 A1: one follow-up step on a claim (carrier reference, carrier response, supplement),
+// append-only; the row is also the step's idempotency record. Closed values are CHECKed in SQL.
+model ClaimTrackingEvent {
+  id                String   @id @default(uuid()) @db.Uuid
+  merchant_id       String   @db.Uuid
+  claim_id          String   @db.Uuid
+  kind              String   @db.VarChar(24)
+  carrier_reference String?  @db.VarChar(64)
+  outcome           String?  @db.VarChar(24)
+  accepted_amount   BigInt?
+  status_after      String   @db.VarChar(16)
+  idempotency_key   String   @db.VarChar(128)
+  request_hash      String   @db.Char(64)
+  recorded_by       String   @db.Uuid
+  recorded_at       DateTime @db.Timestamptz
+
+  merchant          Merchant @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  claim             Claim    @relation(fields: [claim_id], references: [id], onDelete: Cascade)
+
+  @@unique([merchant_id, idempotency_key])
+  @@index([merchant_id, claim_id, recorded_at])
+  @@map("claim_tracking_events")
 }
 
 // FEAT-CLP-01: versioned, sourced claim policy per carrier and claim category (BR-CLM-01).

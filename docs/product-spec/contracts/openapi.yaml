@@ -4681,6 +4681,56 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /claims/{id}/tracking-events:
+    post:
+      tags: [Claims]
+      operationId: recordClaimTrackingEvent
+      description: >-
+        FEAT-CLM-04 A1. Records one follow-up step on a submitted claim. CARRIER_REFERENCE stores
+        the carrier's ticket on a SUBMITTED claim without one (SUBMITTED -> IN_REVIEW).
+        CARRIER_RESPONSE records the carrier's outcome on a SUBMITTED or IN_REVIEW claim that has a
+        ticket: ACCEPTED_FULL (accepted total = requested amount) or ACCEPTED_PARTIAL with
+        accepted_amount, an integer VND total below the requested amount (-> ACCEPTED), or REJECTED
+        (-> REJECTED). SUPPLEMENT re-files a REJECTED claim or one accepted below its requested
+        amount (-> SUBMITTED). The carrier-accepted total never decreases (409
+        CLAIM_ACCEPTANCE_DECREASE). Requires claim:verify_submit and a warehouse or branch grant on
+        the claim's shipment and on any branch or warehouse the claim names. The same
+        Idempotency-Key with the same command on the same claim replays the recorded step
+        (meta.replayed true); with anything else it is 409 IDEMPOTENCY_CONFLICT. Other 409 codes:
+        INVALID_STATE_TRANSITION, CLAIM_REFERENCE_ALREADY_SET, CLAIM_REFERENCE_REQUIRED,
+        CLAIM_INCOMPLETE and CONFLICT (retryable). Nothing is sent to a carrier.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClaimTrackingInput'
+      responses:
+        '200':
+          description: Step recorded, or the recorded step replayed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClaimTrackingEventResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /carrier-statements/imports/{id}/weight-findings:
     post:
       tags: [Reconciliation]
@@ -9276,6 +9326,79 @@ components:
               type: string
         meta:
           $ref: '#/components/schemas/Meta'
+    ClaimTrackingInput:
+      oneOf:
+        - $ref: '#/components/schemas/ClaimTrackingReferenceInput'
+        - $ref: '#/components/schemas/ClaimTrackingOutcomeInput'
+        - $ref: '#/components/schemas/ClaimTrackingPartialInput'
+        - $ref: '#/components/schemas/ClaimTrackingSupplementInput'
+    ClaimTrackingReferenceInput:
+      type: object
+      additionalProperties: false
+      required: [kind, carrier_reference]
+      properties:
+        kind: { type: string, const: CARRIER_REFERENCE }
+        carrier_reference:
+          type: string
+          pattern: '^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}$'
+    ClaimTrackingOutcomeInput:
+      type: object
+      additionalProperties: false
+      required: [kind, outcome]
+      properties:
+        kind: { type: string, const: CARRIER_RESPONSE }
+        outcome: { type: string, enum: [ACCEPTED_FULL, REJECTED] }
+    ClaimTrackingPartialInput:
+      type: object
+      additionalProperties: false
+      required: [kind, outcome, accepted_amount]
+      properties:
+        kind: { type: string, const: CARRIER_RESPONSE }
+        outcome: { type: string, const: ACCEPTED_PARTIAL }
+        accepted_amount: { type: integer, minimum: 1, maximum: 9007199254740991 }
+    ClaimTrackingSupplementInput:
+      type: object
+      additionalProperties: false
+      required: [kind]
+      properties:
+        kind: { type: string, const: SUPPLEMENT }
+    ClaimTrackingEvent:
+      type: object
+      additionalProperties: false
+      required:
+        - event_id
+        - claim_id
+        - kind
+        - carrier_reference
+        - outcome
+        - accepted_amount
+        - claim_status
+        - recorded_by
+        - recorded_at
+      properties:
+        event_id: { type: string, format: uuid }
+        claim_id: { type: string, format: uuid }
+        kind: { type: string, enum: [CARRIER_REFERENCE, CARRIER_RESPONSE, SUPPLEMENT] }
+        carrier_reference: { type: [string, 'null'] }
+        outcome: { type: [string, 'null'], enum: [ACCEPTED_FULL, ACCEPTED_PARTIAL, REJECTED, null] }
+        accepted_amount: { type: [integer, 'null'], minimum: 0, maximum: 9007199254740991 }
+        claim_status: { type: string, enum: [SUBMITTED, IN_REVIEW, ACCEPTED, REJECTED] }
+        recorded_by: { type: string, format: uuid }
+        recorded_at: { type: string, format: date-time }
+    ClaimTrackingEventResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/ClaimTrackingEvent'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id, replayed]
+          properties:
+            correlation_id: { type: string }
+            replayed: { type: boolean }
     ClaimPolicyCarrier:
       type: string
       enum: [GHN, GHTK, VIETTEL_POST, JT]
