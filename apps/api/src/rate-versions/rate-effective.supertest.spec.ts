@@ -247,6 +247,23 @@ test('AC-RATE-04-05 grants, tenants and carrier account scope decide before any 
   assert.deepEqual(bad.body.error.fields, [
     { field: 'date', code: 'INVALID_VALUE', message: 'Kiểm tra trường này' },
   ]);
+  // Round-1 review P1s through the real query parser: a bracketed key is 400 on its field, and a
+  // valid instant whose Vietnam date is year 10000 is 400 on `at`, never a `+010000-01` date.
+  const { date: _date, ...noDate } = query;
+  const bracketed = await request(server())
+    .get(`/api/v1/rates/versions/effective?${new URLSearchParams(noDate)}&date%5B%5D=2027-01-01`)
+    .set('Authorization', `Bearer ${owner}`);
+  denied(bracketed, 400, 'VALIDATION_ERROR');
+  assert.deepEqual(
+    bracketed.body.error.fields.map((f: { field: string }) => f.field),
+    ['date']
+  );
+  const farAt = await effective(owner, { ...noDate, at: '9999-12-31T17:00:00Z' });
+  denied(farAt, 400, 'VALIDATION_ERROR');
+  assert.deepEqual(
+    farAt.body.error.fields.map((f: { field: string }) => f.field),
+    ['at']
+  );
   // A body sent with the read is drained by the FEAT-RATE-02 reader, never parsed.
   const withBody = await effective(owner, query)
     .set('Content-Type', 'application/json')

@@ -62,8 +62,25 @@ test('AC-RATE-04-02 impossible dates and instants are rejected, never normalized
     '2027-01-01T10:00:00+24:00',
     '2027-01-01 10:00:00Z',
     '2027-01-01t10:00:00z',
+    // Valid instants whose Vietnam date leaves 1970..9999 (round-1 review P1): never `+010000-01`.
+    '9999-12-31T17:00:00Z',
+    '9999-12-31T23:59:59-05:00',
+    '1970-01-01T00:00:00+14:00',
   ])
     assert.equal(vietnamDateOf(bad), null, bad);
+  // The edges of the range stay accepted.
+  assert.equal(vietnamDateOf('9999-12-31T16:59:59Z'), '9999-12-31');
+  assert.equal(vietnamDateOf('1970-01-01T00:00:00+07:00'), '1970-01-01');
+  assert.equal(parseDate('9999-12-31'), '9999-12-31');
+  assert.equal(parseDate('1970-01-01'), '1970-01-01');
+  assert.deepEqual(
+    rejection(() => effectiveQuery({ ...base, at: '9999-12-31T17:00:00Z' })),
+    {
+      status: 400,
+      field: 'at',
+      code: 'INVALID_VALUE',
+    }
+  );
 });
 
 test('AC-RATE-04-03 the query is closed and strict, reported by field without echoing values', () => {
@@ -93,6 +110,18 @@ test('AC-RATE-04-03 the query is closed and strict, reported by field without ec
     [{ ...base, date: '2027-02-30' }, 'date', 'INVALID_VALUE'],
     [{ ...base, date: ['2027-01-01', '2027-06-01'] }, 'date', 'INVALID_VALUE'],
     [{ ...base, at: 'SECRET-MARKER' }, 'at', 'INVALID_VALUE'],
+    // Express's simple query parser keeps brackets literally (round-1 review P1): 400 on that field.
+    [{ ...base, 'date[]': '2027-01-01' }, 'date', 'INVALID_VALUE'],
+    [{ ...base, date: '2027-01-01', 'date[]': '2027-06-01' }, 'date', 'INVALID_VALUE'],
+    [{ ...base, 'at[0]': '2027-01-01T00:00:00Z' }, 'at', 'INVALID_VALUE'],
+    [{ ...base, date: '2027-01-01', 'service_code[x]': 'A' }, 'service_code', 'INVALID_VALUE'],
+    [
+      { ...base, 'carrier_account_id[]': ACCOUNT, date: '2027-01-01' },
+      'carrier_account_id',
+      'INVALID_VALUE',
+    ],
+    [{ ...base, date: '2027-01-01', 'SECRET-MARKER[]': '1' }, 'query', 'UNKNOWN_FIELD'],
+    [{ ...base, date: '2027-01-01', '[date]': '1' }, 'query', 'UNKNOWN_FIELD'],
   ];
   for (const [query, field, code] of cases) {
     const got = rejection(() => effectiveQuery(query));

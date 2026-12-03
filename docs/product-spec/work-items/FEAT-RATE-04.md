@@ -42,8 +42,8 @@ Base: local `feat/feat-rate-02-a1` at `03822186` (origin/main has no rate versio
 No open `[NEEDS CLARIFICATION]` marker. Decisions taken by the author (Claude) on 2026-12-03 under the Operator's standing authorization; the reviewer may challenge any of them.
 
 1. **D1 — Only APPROVED is effective.** Draft, pending and rejected versions are never selected, whatever their range.
-2. **D2 — Date basis.** Coverage is decided on one calendar date: either `date` (`YYYY-MM-DD`, the caller's business date such as the handover date) or `at` (strict RFC 3339 instant with offset), whose calendar date in Vietnam (fixed UTC+07:00, no daylight saving) is used, so `2027-06-30T17:00:00Z` is 2027-07-01. Exactly one is required. Ranges are inclusive at both ends; a null `effective_to` is open-ended (FEAT-RATE-02). Impossible dates, hour 24, second 60 and years before 1970 are rejected, never normalized.
-3. **D3 — Strict query.** Keys `carrier_account_id`, `service_code`, `date`, `at` only; an unknown key is 400 `UNKNOWN_FIELD` on `query` (its name is never echoed); a repeated or bracketed key is 400 on that field; both bases is 400 `CONFLICTING_DATE_BASIS` on `at`; none is 400 `REQUIRED` on `date`.
+2. **D2 — Date basis.** Coverage is decided on one calendar date: either `date` (`YYYY-MM-DD`, the caller's business date such as the handover date) or `at` (strict RFC 3339 instant with offset), whose calendar date in Vietnam (fixed UTC+07:00, no daylight saving) is used, so `2027-06-30T17:00:00Z` is 2027-07-01. Exactly one is required. Ranges are inclusive at both ends; a null `effective_to` is open-ended (FEAT-RATE-02). Impossible dates, hour 24, second 60 and years before 1970 are rejected, never normalized; so is a valid `at` whose Vietnam date falls outside 1970-01-01..9999-12-31 (`9999-12-31T17:00:00Z` would be year 10000), so `date` is always `YYYY-MM-DD` (round-1 review).
+3. **D3 — Strict query.** Keys `carrier_account_id`, `service_code`, `date`, `at` only; an unknown key is 400 `UNKNOWN_FIELD` on `query` (its name is never echoed); a repeated or bracketed key is 400 on that field, both as the array/object an extended parser builds and as the literal key (`date[]`, `at[0]`) Express's default simple parser keeps (round-1 review); both bases is 400 `CONFLICTING_DATE_BASIS` on `at`; none is 400 `REQUIRED` on `date`.
 4. **D4 — Non-overlapping approved coverage in the database.** An exclusion constraint (`btree_gist`) forbids two `APPROVED` rows of one `(merchant, account, service)` whose `daterange(from, to, '[]')` overlap. It holds under every isolation level and against concurrent approvals (the later commit fails with SQLSTATE 23P01). If two covering rows were ever read, the read fails closed with a non-retryable 500 instead of picking one.
 5. **D5 — Order of checks and reads.** Shop session (403 before any read), then in one RepeatableRead transaction with plain reads (read-only, no locks): session validity with SessionService's rule (401 `SESSION_INVALID`, `next_action: LOGIN`), view grant (403), query validation (400), carrier account grant and tenant (404, the FEAT-RATE-02 D9 rule: foreign, out-of-grant and unknown accounts are the same 404), then the coverage read.
 6. **D6 — Status vocabulary.** The migration recreates the FEAT-RATE-02 value CHECK with the four FEAT-RATE-03 statuses and exactly FEAT-RATE-03's body, so either migration order ends with the same constraint. FEAT-RATE-03's review CHECK still governs review columns once merged.
@@ -142,13 +142,16 @@ From `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/rate-version
 | AC-RATE-04-02 | `rate-effective.unit.spec.ts` date-basis test | RED with the +07:00 shift removed (17:00 UTC stays on the UTC date). GREEN: pass. |
 | AC-RATE-04-04 | `rate-effective.unit.spec.ts` fail-closed test | RED with the two-row check removed. GREEN: pass. |
 | AC-RATE-04-05 | `rate-effective.unit.spec.ts` order test | RED with query validation moved before the grant check (400 instead of 403). GREEN: pass. |
+| AC-RATE-04-02 (round 1) | `rate-effective.unit.spec.ts` impossible-instants test | RED on the pre-fix head: `vietnamDateOf('9999-12-31T17:00:00Z')` returned `+010000-01`. GREEN after the 1970..9999 range check on the Vietnam date. |
+| AC-RATE-04-03 (round 1) | `rate-effective.unit.spec.ts` strict-query table | RED on the pre-fix head: `{'date[]': '2027-01-01'}` gave `UNKNOWN_FIELD` on `query`. GREEN: 400 `INVALID_VALUE` on `date`. Supertest adds `date%5B%5D=` and the year-10000 `at` through the real parser (Express 5.2.1, `query parser` = `simple`). |
 | AC-RATE-04-01…05 | `rate-effective.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule); runs in the isolated gate via `apps/api/test-manifest/1350-rate-effective-version.txt`. |
 
 ## Codex review record
 
 | Review round | Commit | Verdict | Findings resolved |
 |---|---|---|---|
-| 1 | pending | pending | — |
+| 1 | `9c42972e` | CHANGES_REQUIRED (Codex) | P1 year-10000 `at` gave `+010000-01` → Vietnam date limited to 1970..9999; P1 literal bracketed key reported on `query` → reported on its field. |
+| 2 | pending | pending | — |
 
 ## PR receipt metrics
 

@@ -43,7 +43,19 @@ function calendarDay(y: string, m: string, d: string): number | null {
   return back.getUTCMonth() === month - 1 && back.getUTCDate() === day ? ms : null;
 }
 
-const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+/** First and last UTC-midnight of the supported range, 1970-01-01 and 9999-12-31. */
+const MIN_DAY_MS = Date.UTC(1970, 0, 1);
+const MAX_DAY_MS = Date.UTC(9999, 11, 31);
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * `YYYY-MM-DD` of a timestamp, or null outside 1970..9999: `toISOString` would otherwise give an
+ * expanded year (`+010000-01-01`) whose first ten characters are not a date.
+ */
+function isoDay(ms: number): string | null {
+  const day = Math.floor(ms / DAY_MS) * DAY_MS;
+  return day < MIN_DAY_MS || day > MAX_DAY_MS ? null : new Date(day).toISOString().slice(0, 10);
+}
 
 /** `date`: the calendar date itself; strict `YYYY-MM-DD`. */
 export function parseDate(value: string): string | null {
@@ -54,7 +66,8 @@ export function parseDate(value: string): string | null {
 
 /**
  * `at`: an instant (strict RFC 3339 with offset, real date, hour < 24, minute and second < 60) and
- * the Vietnam calendar date it falls on, so `2027-01-31T17:30:00Z` is 2027-02-01 (D2).
+ * the Vietnam calendar date it falls on, so `2027-01-31T17:30:00Z` is 2027-02-01 (D2). A Vietnam
+ * date outside 1970..9999 (`9999-12-31T17:00:00Z`, `1970-01-01T00:00:00+14:00`) is rejected.
  */
 export function vietnamDateOf(value: string): string | null {
   const m = INSTANT.exec(value);
@@ -78,8 +91,15 @@ export function vietnamDateOf(value: string): string | null {
  */
 export function effectiveQuery(query: unknown): EffectiveQuery {
   const q = (query && typeof query === 'object' ? query : {}) as Record<string, unknown>;
+  const unknown = Object.keys(q).filter((key) => !KEYS.has(key));
+  // Express's simple query parser keeps `date[]=x` as the literal key `date[]`: a bracketed known
+  // key is a 400 on that field (D3), like the array or object an extended parser would build.
+  for (const key of unknown) {
+    const name = key.slice(0, key.indexOf('['));
+    if (key.indexOf('[') > 0 && KEYS.has(name)) invalid(name);
+  }
   // Reported on `query`: a client-chosen parameter name is never echoed.
-  if (Object.keys(q).some((key) => !KEYS.has(key))) invalid('query', 'UNKNOWN_FIELD');
+  if (unknown.length > 0) invalid('query', 'UNKNOWN_FIELD');
   const text = (key: string) => {
     const v = Object.hasOwn(q, key) ? q[key] : undefined;
     // A repeated or bracketed parameter arrives as an array or object, never as one string.
