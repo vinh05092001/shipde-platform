@@ -3469,6 +3469,68 @@ paths:
           description: Routing decision persisted
         '409':
           $ref: '#/components/responses/Error'
+  /shipping-options/live-quotes:
+    post:
+      tags: [Shipping]
+      operationId: getLiveQuotes
+      description: >-
+        FEAT-QTE-01. Asks every ACTIVE connected carrier account in the caller's live account scope
+        for a quote at once, each with its own timeout, so one slow carrier never delays the others'
+        answers. A timeout or provider failure is UNKNOWN_ERROR, never UNSUPPORTED (BR-AVL-02). A
+        read: no Idempotency-Key and nothing is persisted (snapshots belong to FEAT-QTE-03). Accounts
+        outside the caller's tenant or scope, including any named in account_ids, are silently
+        absent. The body must be uncompressed application/json of at most 16 KiB: a malformed,
+        empty, non-JSON or compressed body is 400 VALIDATION_ERROR and an oversized one 413
+        PAYLOAD_TOO_LARGE, both checked before authentication. Errors raised before the controller
+        runs (body reader, session and permission guards) keep their own status and code
+        regardless of elapsed time; QUOTE_BUDGET_EXHAUSTED is only produced by the quote handler.
+        The quote budget (default 8 s) is measured from request receipt, before the body is read,
+        and bounds the eligibility transaction and the carrier fan-out; body reading and the guards
+        count against it but cannot be interrupted. When the guards allow the request, the handler
+        validates the body first (400 VALIDATION_ERROR whatever the time left); if the budget is
+        then spent (nothing left), it answers 503 QUOTE_BUDGET_EXHAUSTED with no carrier call. A
+        non-4xx failure of the eligibility transaction is the same 503 once that transaction's own
+        timeout or the receipt deadline has passed, or when it stems from an expired transaction;
+        any earlier failure is 503 SERVICE_UNAVAILABLE. A budget that runs out after the
+        transaction marks each unanswered account UNKNOWN_ERROR TIMEOUT.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LiveQuoteRequest'
+      responses:
+        '200':
+          description: One result per eligible account, in account creation order
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LiveQuoteResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          description: >-
+            Errors raised before the controller runs (body reader, session and permission guards)
+            keep their own status and code regardless of elapsed time; QUOTE_BUDGET_EXHAUSTED is
+            only produced by the quote handler. SERVICE_UNAVAILABLE: the permission catalog is
+            initializing, or a guard's permission read failed (at any elapsed time), or the
+            eligibility transaction failed with a non-4xx error (database or driver error included)
+            before its own timeout and the receipt deadline. QUOTE_BUDGET_EXHAUSTED (retryable):
+            the guards allowed the request and the body was valid but the budget, measured from
+            receipt before the body is read, was spent (nothing left); or the eligibility
+            transaction failed with a non-4xx error once its timeout or the receipt deadline had
+            passed, or because it expired. No carrier is called in either case.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
   /shipment-drafts:
     get:
       tags: [Shipping]
@@ -4323,6 +4385,61 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
+  /billing/usage-statement:
+    get:
+      tags: [Billing]
+      operationId: getUsageStatement
+      summary: Read the shop's usage statement for one month, one explained line per ledger entry
+      description: >-
+        FEAT-BIL-02 A1. Requires reconciliation:run_review_audit and a shop-wide reader (the system
+        Owner, search:tenant_wide, or grants on every branch and every warehouse); anyone else gets
+        403. The session, permission and grants are re-read in the same snapshot as the ledger.
+        `period` is a calendar month in Vietnam time (UTC+07:00). The ledger holds every billable
+        event recorded in the period (kind CHARGE, +1 unit, reason FIRST_CONCLUSIVE_AUDIT) and every
+        adjustment made in it (WAIVER -1 or REINSTATEMENT +1 unit, with its reason), ordered by
+        occurred_at then id; each line repeats the charge's evidence (statement, row, line number
+        while the row exists, shipment and billing time). Totals cover the whole period; lines are
+        paged. No body is accepted (400). Responses are Cache-Control private, no-store and carry
+        no ETag.
+      parameters:
+        - name: period
+          in: query
+          required: true
+          schema:
+            type: string
+            pattern: '^[2-9][0-9]{3}-(0[1-9]|1[0-2])$'
+            example: '2026-12'
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100000
+            default: 1
+        - name: page_size
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+      responses:
+        '200':
+          description: The usage statement of the period
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UsageStatementResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /policies/settlement:
     get:
       tags: [Reconciliation]
@@ -4823,6 +4940,84 @@ paths:
         '413':
           $ref: '#/components/responses/Error'
         '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /audit-periods/{id}/close:
+    post:
+      tags: [Reconciliation]
+      operationId: closeAuditPeriod
+      description: >-
+        FEAT-BAT-03. Closes an OPEN settlement period of the session shop (409 PERIOD_CLOSED when it
+        is already closed). The same Idempotency-Key with the same command returns the first answer;
+        with another command it is 409 IDEMPOTENCY_CONFLICT. A foreign, unknown or malformed id is
+        404. Requires reconciliation:run_review_audit. The body is absent or an empty object.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+      responses:
+        '200':
+          description: Period closed, or the stored answer to the same command
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettlementPeriodResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /audit-periods/{id}/reopen:
+    post:
+      tags: [Reconciliation]
+      operationId: reopenAuditPeriod
+      description: >-
+        FEAT-BAT-03. Reopens a CLOSED settlement period of the session shop with a reason code and a
+        note (409 PERIOD_NOT_CLOSED when it is open). Idempotency and 404 as for close. Requires the
+        finance approver grant reconciliation:approve_rate_policy.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuditPeriodReopenInput'
+      responses:
+        '200':
+          description: Period reopened, or the stored answer to the same command
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettlementPeriodResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
@@ -8950,6 +9145,94 @@ components:
             $ref: '#/components/schemas/CarrierAccountSummary'
         meta:
           $ref: '#/components/schemas/Meta'
+    AdministrativeCodes:
+      type: object
+      additionalProperties: false
+      required: [province_code, district_code, ward_code]
+      properties:
+        province_code: { type: string, pattern: '^[A-Za-z0-9_-]{1,32}$' }
+        district_code: { type: string, pattern: '^[A-Za-z0-9_-]{1,32}$' }
+        ward_code: { type: string, pattern: '^[A-Za-z0-9_-]{1,32}$' }
+    LiveQuoteRequest:
+      type: object
+      additionalProperties: false
+      required: [origin, destination, parcel, cod_amount_vnd]
+      properties:
+        origin: { $ref: '#/components/schemas/AdministrativeCodes' }
+        destination: { $ref: '#/components/schemas/AdministrativeCodes' }
+        parcel:
+          type: object
+          additionalProperties: false
+          required: [weight_gram, declared_value_vnd]
+          description: Dimensions are optional but must be given together.
+          dependentRequired:
+            length_cm: [width_cm, height_cm]
+            width_cm: [length_cm, height_cm]
+            height_cm: [length_cm, width_cm]
+          properties:
+            weight_gram: { type: integer, minimum: 1, maximum: 1000000 }
+            length_cm: { type: integer, minimum: 1, maximum: 1000 }
+            width_cm: { type: integer, minimum: 1, maximum: 1000 }
+            height_cm: { type: integer, minimum: 1, maximum: 1000 }
+            declared_value_vnd: { type: integer, minimum: 0, maximum: 1000000000000 }
+        cod_amount_vnd: { type: integer, minimum: 0, maximum: 1000000000000 }
+        service_codes:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items: { type: string, pattern: '^[A-Za-z0-9_-]{1,32}$' }
+        account_ids:
+          type: array
+          minItems: 1
+          maxItems: 25
+          items: { type: string, format: uuid }
+    LiveQuoteOption:
+      type: object
+      additionalProperties: false
+      required: [service_code, total_fee_vnd, expires_at]
+      properties:
+        service_code: { type: string }
+        total_fee_vnd: { type: integer, minimum: 0 }
+        expires_at: { type: [string, 'null'], format: date-time }
+    LiveQuoteResult:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [carrier_account_id, carrier_code, availability, reason_code, latency_ms, options]
+      properties:
+        carrier_account_id: { type: string, format: uuid }
+        carrier_code: { type: string, enum: [GHN, GHTK, VIETTEL_POST, JT] }
+        availability:
+          type: string
+          enum: [AVAILABLE, UNSUPPORTED, UNKNOWN_ERROR, ACCOUNT_ACTION_REQUIRED]
+        reason_code:
+          type: [string, 'null']
+          pattern: '^[A-Za-z0-9_-]{1,32}$'
+          description: >-
+            Null when AVAILABLE. TIMEOUT, PROVIDER_ERROR, INVALID_RESPONSE or ADAPTER_UNAVAILABLE
+            for UNKNOWN_ERROR; NO_MATCHING_SERVICE or the carrier reason otherwise.
+        latency_ms: { type: integer, minimum: 0 }
+        options:
+          type: array
+          items: { $ref: '#/components/schemas/LiveQuoteOption' }
+    LiveQuoteResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [results, truncated]
+          properties:
+            results:
+              type: array
+              maxItems: 25
+              items: { $ref: '#/components/schemas/LiveQuoteResult' }
+            truncated:
+              type: boolean
+              description: True when more than 25 accounts were eligible and only the first 25 were asked.
+        meta:
+          $ref: '#/components/schemas/Meta'
     CarrierCircuitState:
       type: string
       enum: [CLOSED, OPEN, HALF_OPEN]
@@ -10116,7 +10399,7 @@ components:
       type: object
       additionalProperties: false
       # prettier-ignore
-      required: [id, carrier_account_id, period_start, period_end, status, created_by, created_at]
+      required: [id, carrier_account_id, period_start, period_end, status, closed_at, closed_by, created_by, created_at]
       properties:
         id:
           type: string
@@ -10132,13 +10415,33 @@ components:
           format: date
         status:
           type: string
-          enum: [OPEN]
+          enum: [OPEN, CLOSED]
+        closed_at:
+          type: [string, 'null']
+          format: date-time
+          description: Set while CLOSED; null while OPEN (a reopen clears it).
+        closed_by:
+          type: [string, 'null']
+          format: uuid
         created_by:
           type: string
           format: uuid
         created_at:
           type: string
           format: date-time
+    AuditPeriodReopenInput:
+      type: object
+      additionalProperties: false
+      required: [reason_code, note]
+      properties:
+        reason_code:
+          type: string
+          enum: [LATE_CARRIER_DATA, BANK_CORRECTION, AUDIT_CORRECTION, OTHER]
+        note:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: Not blank, no control characters; at most 500 code points after NFC.
     SettlementPeriodResponse:
       type: object
       additionalProperties: false
@@ -12503,6 +12806,130 @@ components:
           properties:
             correlation_id:
               type: string
+    UsageStatementLine:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          kind,
+          id,
+          occurred_at,
+          units,
+          reason_code,
+          waybill,
+          carrier_account_id,
+          billable_event_id,
+          evidence,
+        ]
+      properties:
+        kind:
+          type: string
+          enum: [CHARGE, WAIVER, REINSTATEMENT]
+        id:
+          type: string
+          format: uuid
+          description: The billable event id for a CHARGE, the adjustment id otherwise
+        occurred_at:
+          type: string
+          format: date-time
+        units:
+          type: integer
+          enum: [-1, 1]
+        reason_code:
+          type: string
+          enum: [FIRST_CONCLUSIVE_AUDIT, AUDIT_REVERSED, DUPLICATE_WAYBILL, GOODWILL, CORRECTION]
+        waybill:
+          type: string
+        carrier_account_id:
+          type: string
+          format: uuid
+        billable_event_id:
+          type: string
+          format: uuid
+          description: The charge this line is or adjusts
+        evidence:
+          type: object
+          additionalProperties: false
+          required: [statement_id, statement_row_id, line_number, shipment_id, billed_at]
+          properties:
+            statement_id:
+              type: string
+              format: uuid
+            statement_row_id:
+              type: string
+              format: uuid
+            line_number:
+              type: [integer, 'null']
+              description: Null once the evidence row no longer exists
+            shipment_id:
+              type: string
+              format: uuid
+            billed_at:
+              type: string
+              format: date-time
+              description: When the charge was recorded, possibly in an earlier period
+    UsageStatement:
+      type: object
+      additionalProperties: false
+      required: [period, timezone, period_start, period_end, totals, lines]
+      properties:
+        period:
+          type: string
+        timezone:
+          type: string
+          enum: [Asia/Ho_Chi_Minh]
+        period_start:
+          type: string
+          format: date-time
+        period_end:
+          type: string
+          format: date-time
+          description: Exclusive
+        totals:
+          type: object
+          additionalProperties: false
+          required: [charged_waybills, waived, reinstated, net_units]
+          properties:
+            charged_waybills:
+              type: integer
+              minimum: 0
+            waived:
+              type: integer
+              minimum: 0
+            reinstated:
+              type: integer
+              minimum: 0
+            net_units:
+              type: integer
+              description: charged_waybills - waived + reinstated; negative when older charges are waived
+        lines:
+          type: array
+          items:
+            $ref: '#/components/schemas/UsageStatementLine'
+    UsageStatementResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/UsageStatement'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id, page, page_size, total]
+          properties:
+            correlation_id:
+              type: string
+            page:
+              type: integer
+              minimum: 1
+            page_size:
+              type: integer
+              minimum: 1
+            total:
+              type: integer
+              minimum: 0
+              description: Ledger lines in the period across all pages
     ShipmentCancelInput:
       type: object
       additionalProperties: false

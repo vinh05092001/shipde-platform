@@ -47,7 +47,8 @@ export function parsePeriodBody(raw: Buffer): { body: unknown } | Problem {
 
 /**
  * FEAT-BAT-02 D7: an undecodable path segment (`%FF`) would become Express's own 400. Replace it
- * with a fixed non-UUID, so the guards run first and the handler answers the canonical 404.
+ * with a fixed non-UUID, so the guards run first and the handler answers the canonical 404. The
+ * close and reopen commands (FEAT-BAT-03 D7) rely on the same rewrite.
  */
 export function rewritePeriodPath(url: string): string {
   const cut = url.search(/[?#]/);
@@ -151,9 +152,9 @@ export function periodBody(req: unknown): unknown {
  * Route-scoped body reader for /audit-periods (FEAT-BAT-01 D7). Registered in `applyBodyParsers`
  * before the global JSON parser, it consumes every body sent on the path, so that parser never sees
  * one. A malformed, duplicate-key, non-JSON, compressed or oversized body is only recorded: the
- * guards answer 401/403 first and the controller raises the canonical 400/413 after them. A body
- * sent with a read is drained unparsed. Requests without a body continue untouched; the create
- * validator turns a missing body into a field error.
+ * guards answer 401/403 first and the controller raises the canonical 400/413 after them (close and
+ * reopen bodies too, FEAT-BAT-03). A body sent with a read is drained unparsed. Requests without a
+ * body continue untouched; the create validator turns a missing body into a field error.
  */
 export function registerPeriodBodyParser(app: { use: (...args: any[]) => unknown }): void {
   app.use(
