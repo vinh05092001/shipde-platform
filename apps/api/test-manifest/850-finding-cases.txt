@@ -1,2 +1,2 @@
 # Finding case open and read (FEAT-CAS-01)
-tsx --tsconfig tsconfig.json --test src/finding-cases/finding-cases.unit.spec.ts src/finding-cases/finding-cases.supertest.spec.ts
+tsx --tsconfig tsconfig.json --test src/finding-cases/finding-cases.unit.spec.ts src/finding-cases/finding-case-guard.unit.spec.ts src/finding-cases/finding-cases.supertest.spec.ts

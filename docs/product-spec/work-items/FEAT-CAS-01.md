@@ -46,7 +46,7 @@ All decisions were taken by the author (Claude) on 2026-12-03 under the Operator
 3. **D3 — State.** The case opens in `SUSPECTED`, the initial state of the discrepancy-case machine. A DB CHECK lists every state of that machine (explicit IN list); transitions are FEAT-CAS-03.
 4. **D4 — Permission and session.** `reconciliation:run_review_audit` for both operations (no new permission). SessionGuard and PermissionsGuard on the routes; the service then re-reads, in one RepeatableRead snapshot (`inScopeSnapshot`), the session (ACTIVE, not revoked, absolute expiry and SessionService's own `isSessionExpired` inactivity rule), the user pinned to the session shop, and the live permissions. The open first takes `lockAndAuthorizeActor`'s actor row locks; the read takes none, so it never queues behind role administration. A session that ended in between is 401 `SESSION_INVALID` with `next_action: LOGIN`. A session without a shop is 403 before any read. Permission is decided before the id is looked at.
 5. **D5 — Money.** `suspected_vnd` is the finding amount in integer VND, copied when the case opens. A value outside 0..9007199254740991 cannot be returned exactly in JSON: the open fails closed (non-retryable 500, one structured log line without values) before writing, and a DB CHECK holds the same range.
-6. **D6 — Scope.** The merged order read rule on the finding's own branch and warehouse (`orderScopes`, `orderOrigin`, `orderInScope`). Opening is a write, so the read-only `search:tenant_wide` grant does not widen it: only an actor granted every branch and warehouse (the Owner included) may open a finding that names neither. Foreign, missing, out-of-scope and malformed ids are the same 404 `RESOURCE_NOT_FOUND`; a visible finding without a case is 404 `CASE_NOT_OPENED`. The case row carries a composite foreign key `(discrepancy_id, merchant_id)` to the finding, so a case can never belong to another shop than its finding.
+6. **D6 — Scope.** The merged order read rule on the finding's own branch and warehouse (`orderScopes`, `orderOrigin`, `orderInScope`). Opening is a write that also returns an existing case, so it needs both the read rule and the write rule, in which the read-only `search:tenant_wide` grant widens nothing: a finding that names neither origin opens only for an actor who can read it tenant-wide and is granted every branch and warehouse (the Owner included). Foreign, missing, out-of-scope and malformed ids are the same 404 `RESOURCE_NOT_FOUND`; a visible finding without a case is 404 `CASE_NOT_OPENED`. The case row carries a composite foreign key `(discrepancy_id, merchant_id)` to the finding, so a case can never belong to another shop than its finding.
 7. **D7 — Audit and privacy.** One `finding_case.opened` audit row per created case holding only the finding id and the state; no correlation id, no client text. Responses return ids, codes, the state and the amount only.
 8. **D8 — Errors, caching and bodies.** Errors use the merged catch-all `/orders` filter (`OrderErrorFilter`). Every response is written with `res.end` and `Cache-Control: private, no-store`, so no ETag or 304 exists. Neither operation takes a body: a guard registered in `applyBodyParsers` before the global JSON parser answers any body (decimal Content-Length other than zero, or any transfer coding) with 400 `VALIDATION_ERROR` without reading it, and rewrites an undecodable finding id (`%FF`) to a fixed unknown id so it gets the canonical 404 after the session guards instead of Express's 400.
 
@@ -59,7 +59,7 @@ Out of scope: assignment (owner), notes, evidence, the case timeline, case lists
 ## Business rules and edge cases
 
 - The tenant comes only from the session. A finding of another shop is indistinguishable from a missing one.
-- A finding naming neither branch nor warehouse is readable tenant-wide only and openable only by an actor granted every branch and warehouse.
+- A finding naming neither branch nor warehouse is readable tenant-wide only and openable only by a tenant-wide reader granted every branch and warehouse; repeating an open never returns a case the caller cannot read.
 - Deleting the finding row cascades to its case (the case has no life without its finding).
 
 ## API, event and data impact
@@ -71,7 +71,7 @@ New operations `openFindingCase` and `getFindingCase` with schemas `FindingCase`
 - `apps/api/src/finding-cases/finding-cases.controller.ts:55` — routes, guards, shop-session check and no-ETag response.
 - `apps/api/src/finding-cases/finding-cases.service.ts:36` — idempotent open with one retry after a lost unique race.
 - `apps/api/src/finding-cases/finding-cases.service.ts:63` — open in one snapshot: locks, scope, existing case, insert and audit row.
-- `apps/api/src/finding-cases/finding-cases.service.ts:104` — finding lookup and the read/write scope rule.
+- `apps/api/src/finding-cases/finding-cases.service.ts:105` — finding lookup and the read/write scope rule.
 - `apps/api/src/finding-cases/case-actor.ts:31` — in-snapshot session, user and permission re-read; row locks for the open.
 - `apps/api/src/finding-cases/case-view.ts:53` — the response view and the safe-integer money conversion.
 - `apps/api/src/finding-cases/finding-case-guard.ts:74` — body refusal and undecodable-id rewrite before routing.
@@ -82,9 +82,9 @@ New operations `openFindingCase` and `getFindingCase` with schemas `FindingCase`
 | AC/Test ID | Scenario | Expected result | Evidence required |
 |---|---|---|---|
 | AC-CAS-01-01 | A1. A finance user opens a finding in scope. | 201; SUSPECTED case with suspected_vnd equal to the finding amount and the finding summary; one audit row holding only the finding id and state; no-store, no ETag. | unit + integration, HTTP + PostgreSQL |
-| AC-CAS-01-02 | A1. The finding is opened again, or twice at once. | The same case with 200; one case row only; a lost race retried once, a second loss 409 CONFLICT retryable. | unit + integration |
+| AC-CAS-01-02 | A1. The finding is opened again, or twice at once. | The same case with 200; two concurrent opens give one 201 and one 200 with the same case id; one case row only; a lost race retried once, a second loss 409 CONFLICT retryable. | unit + integration |
 | AC-CAS-01-03 | A1. The case is read; a finding without a case is read. | 200 with the same case; 404 CASE_NOT_OPENED. | unit + integration |
-| AC-CAS-01-04 | A1. Other warehouse, other shop, unknown, malformed ids; a tenant-wide reader. | All 404 RESOURCE_NOT_FOUND on both operations; search:tenant_wide reads but cannot open an out-of-scope finding. | unit + integration |
+| AC-CAS-01-04 | A1. Other warehouse, other shop, unknown, malformed ids; a tenant-wide reader. | All 404 RESOURCE_NOT_FOUND on both operations; search:tenant_wide reads but cannot open an out-of-scope finding; an actor granted every warehouse without search:tenant_wide neither reads nor re-opens a finding naming neither origin. | unit + integration |
 | AC-CAS-01-05 | A1. No session, no permission, a body, a revoked or inactive session, `%FF`. | 401 UNAUTHENTICATED, 403 FORBIDDEN, 400 VALIDATION_ERROR, 401 SESSION_INVALID with LOGIN, canonical 404; all with meta.correlation_id. | unit + integration |
 | AC-CAS-01-06 | A1. The finding amount is outside the safe integer range. | Non-retryable 500 and no case or audit row is written. | unit + integration |
 
@@ -123,8 +123,9 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/f
 | AC-CAS-01-06 | `apps/api/src/finding-cases/finding-cases.unit.spec.ts` | RED with the pre-write amount check removed: the case row was written before the view failed. GREEN: nothing written. |
 | AC-CAS-01-02 | `apps/api/src/finding-cases/finding-cases.unit.spec.ts` | RED with no retry after P2002: the first lost race was a 409. GREEN: the winner's case with 200. |
 | AC-CAS-01-01 | `apps/api/src/finding-cases/finding-cases.unit.spec.ts` | RED with the open taking no actor row locks. GREEN: one `lockAndAuthorizeActor` call. |
-| AC-CAS-01-01…06 | `apps/api/src/finding-cases/finding-cases.unit.spec.ts` | GREEN: 11 of 11 pass. |
-| AC-CAS-01-01…06 | `apps/api/src/finding-cases/finding-cases.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/850-finding-cases.txt` for the isolated gate. |
+| AC-CAS-01-04 | `apps/api/src/finding-cases/finding-cases.unit.spec.ts` | Round 1 fix. RED at `cd8fb7a8`: an ACCOUNTANT granted every branch and warehouse, without `search:tenant_wide`, re-opened a finding naming neither origin and got its existing case although the read was 404. GREEN: 404 on both operations, nothing written; a tenant-wide reader of every scope still opens and re-opens it. |
+| AC-CAS-01-01…06 | `apps/api/src/finding-cases/finding-cases.unit.spec.ts`, `apps/api/src/finding-cases/finding-case-guard.unit.spec.ts` | GREEN: 12 of 12 pass (the body and path guard rows moved to their own file to keep each file under 300 lines). |
+| AC-CAS-01-01…06 | `apps/api/src/finding-cases/finding-cases.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Round 1: the concurrent-open row now requires exactly one 201 and one 200 with the same case id (it accepted a 409 before), and a wildcard ACCOUNTANT without `search:tenant_wide` gets 404 on both operations for an opened finding naming neither origin. Listed in `apps/api/test-manifest/850-finding-cases.txt` for the isolated gate. |
 
 ## Verification commands
 
@@ -135,7 +136,7 @@ pnpm contract:check
 pnpm format:check
 pnpm lint
 pnpm typecheck
-pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/finding-cases/finding-cases.unit.spec.ts src/finding-cases/finding-cases.supertest.spec.ts
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/finding-cases/finding-cases.unit.spec.ts src/finding-cases/finding-case-guard.unit.spec.ts src/finding-cases/finding-cases.supertest.spec.ts
 pnpm ai:check
 git diff --check
 ```
@@ -145,6 +146,11 @@ git diff --check
 - [ ] Attach AC-to-test mapping, the isolated gate result for the HTTP suite and the `pnpm ai:check` summary.
 - [ ] Codex records an independent exact-head verdict. This document carries no approval.
 - [ ] Record READY-to-merge time, repair rounds, gate time and cleanup in the PR receipt.
+
+| Round | Head | Verdict | Findings and fixes |
+|---|---|---|---|
+| 1 | `cd8fb7a8` | CHANGES_REQUIRED | P1: a repeated open returned an existing case to a wildcard actor without `search:tenant_wide` whose read was 404 → the open now applies the read rule as well as the write rule (D6). P1: the concurrent-open integration row accepted 409 → it now requires one 201 and one 200 with the same case id. |
+| 2 | pending | pending | — |
 
 ## Residual limitations
 

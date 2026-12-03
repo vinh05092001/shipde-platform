@@ -17,6 +17,7 @@ let app: NestExpressApplication;
 let db: PrismaService;
 let owner: string;
 let scoped: string;
+let wildcard: string;
 let warehouseRole: string;
 let otherOwner: string;
 const findings: Record<string, string> = {};
@@ -166,6 +167,8 @@ before(async () => {
   owner = (await session(shop, 'OWNER')).token;
   // ACCOUNTANT holds reconciliation:run_review_audit; this one is granted the first warehouse only.
   scoped = (await session(shop, 'ACCOUNTANT', [granted])).token;
+  // Every branch and warehouse granted, but no search:tenant_wide.
+  wildcard = (await session(shop, 'ACCOUNTANT', ['*'])).token;
   // WAREHOUSE does not hold reconciliation:run_review_audit.
   warehouseRole = (await session(shop, 'WAREHOUSE')).token;
   otherOwner = (await session(other, 'OWNER')).token;
@@ -173,6 +176,7 @@ before(async () => {
   await finding(shop, 'raced', granted);
   await finding(shop, 'unopened', granted);
   await finding(shop, 'elsewhere', hidden);
+  await finding(shop, 'unassigned', null);
   await finding(shop, 'huge', granted, BigInt(Number.MAX_SAFE_INTEGER) + 1n);
   await finding(other, 'foreign', null);
 });
@@ -213,10 +217,11 @@ test('AC-CAS-01-02 opening again returns the same case; concurrent opens make on
   assert.equal(again.status, 200);
   assert.equal((again.body as FindingCaseResponse).data.id, first.data.id);
   assert.equal(await cases('first'), 1);
+  // Two opens of a fresh finding: only one insert can lose, and its retry must see the winner.
   const raced = await Promise.all([open(owner, findings.raced), open(scoped, findings.raced)]);
-  const statuses = raced.map((r) => r.status).sort();
-  assert.equal(statuses.filter((s) => s === 201).length, 1, `statuses ${statuses.join(',')}`);
-  for (const s of statuses) assert.ok([200, 201, 409].includes(s), `status ${s}`);
+  assert.deepEqual(raced.map((r) => r.status).sort(), [200, 201]);
+  const [a, b] = raced.map((r) => (r.body as FindingCaseResponse).data.id);
+  assert.equal(a, b);
   assert.equal(await cases('raced'), 1);
 });
 
@@ -243,6 +248,12 @@ test('AC-CAS-01-04 scope and tenant: out-of-scope, foreign and unknown ids are t
     denied(await call(null, '%FF'), 401, 'UNAUTHENTICATED');
   }
   assert.equal((await read(owner, findings.elsewhere)).status, 200);
+  // A finding naming neither origin: a reader without search:tenant_wide cannot see its case,
+  // even when granted every warehouse, so repeating the open must not return it either.
+  assert.equal((await open(owner, findings.unassigned)).status, 201);
+  for (const call of [open, read])
+    denied(await call(wildcard, findings.unassigned), 404, 'RESOURCE_NOT_FOUND');
+  assert.equal(await cases('unassigned'), 1);
   assert.equal(
     await db.findingCase.count({ where: { merchant_id: other, discrepancy_id: findings.first } }),
     0

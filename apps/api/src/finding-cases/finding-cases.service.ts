@@ -97,8 +97,9 @@ export class FindingCasesService {
 
   /**
    * D6: the finding of the session shop, within the merged order read rule on its own branch and
-   * warehouse. Opening is a write: the read-only `search:tenant_wide` grant does not widen it, so
-   * only an actor granted every branch and warehouse may open a finding that names neither.
+   * warehouse. Opening is a write and also returns an existing case, so it needs both rules: the
+   * read rule, and the write rule in which `search:tenant_wide` does not widen anything. A finding
+   * that names neither origin opens only for a tenant-wide reader granted every branch and warehouse.
    * Foreign, missing, out-of-scope and malformed ids are the same 404.
    */
   private async visibleFinding(
@@ -116,11 +117,11 @@ export class FindingCasesService {
       }));
     if (!finding) return findingNotFound();
     const scopes = await orderScopes(tx, live.actor, live.permissions);
-    const effective = write
-      ? { ...scopes, tenantWide: scopes.branches.all && scopes.warehouses.all }
-      : scopes;
-    if (!orderInScope(effective, await orderOrigin(tx, merchant_id, finding)))
-      return findingNotFound();
+    const origin = await orderOrigin(tx, merchant_id, finding);
+    // Opening also returns an existing case, so it needs the read rule as well as the write rule.
+    if (!orderInScope(scopes, origin)) return findingNotFound();
+    const all = scopes.branches.all && scopes.warehouses.all;
+    if (write && !orderInScope({ ...scopes, tenantWide: all }, origin)) return findingNotFound();
     return finding;
   }
 }

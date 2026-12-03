@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Prisma } from '@prisma/client';
 import { CanonicalApiException } from '../auth/auth.service';
-import { hasBody, registerFindingCaseGuard, rewriteCasePath } from './finding-case-guard';
 import { FindingCasesService } from './finding-cases.service';
 
 const SHOP = '0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a';
@@ -18,6 +17,8 @@ const DAY = 24 * 3600 * 1000;
 type Options = {
   wh?: string | null;
   permissions?: string[];
+  /** The ACCOUNTANT's warehouse grants (default WH_A only). */
+  warehouses?: string[];
   amount?: bigint;
   session?: Record<string, unknown>;
   existing?: boolean;
@@ -50,7 +51,7 @@ function fixture(o: Options = {}) {
     custom_role_id: null,
     status: 'active',
     store_scopes: ['*'],
-    warehouse_scopes: [WH_A],
+    warehouse_scopes: o.warehouses ?? [WH_A],
   };
   const rows = [
     { id: WH_A, code: 'HN-01' },
@@ -214,6 +215,25 @@ test('AC-CAS-01-04 search:tenant_wide widens the read but never the open', async
   assert.equal(opener.created.length, 0);
 });
 
+test('AC-CAS-01-04 a finding naming neither origin opens only for a tenant-wide reader of every scope', async () => {
+  const everywhere = { wh: null, warehouses: ['*'] };
+  for (const existing of [true, false]) {
+    const f = fixture({ ...everywhere, existing });
+    for (const op of ['open', 'read'] as const) {
+      const err = await failure(f.service[op](f.actor, FINDING));
+      assert.deepEqual([err.status, err.code], [404, 'RESOURCE_NOT_FOUND'], `${op} ${existing}`);
+    }
+    assert.equal(f.created.length + f.audits.length, 0);
+  }
+  const permissions = [PERM, 'search:tenant_wide'];
+  const narrow = fixture({ wh: null, permissions });
+  assert.equal((await failure(narrow.service.open(narrow.actor, FINDING))).status, 404);
+  const full = fixture({ ...everywhere, permissions });
+  assert.equal((await full.service.open(full.actor, FINDING)).created, true);
+  const reopen = fixture({ ...everywhere, permissions, existing: true });
+  assert.equal((await reopen.service.open(reopen.actor, FINDING)).view.id, 'case-1');
+});
+
 test('AC-CAS-01-05 no permission is 403 before the finding is looked up', async () => {
   for (const op of ['open', 'read'] as const) {
     const f = fixture({ permissions: ['order:view'] });
@@ -247,51 +267,4 @@ test('AC-CAS-01-06 an amount outside 0..MAX_SAFE_INTEGER fails closed before any
   }
   const max = fixture({ amount: BigInt(Number.MAX_SAFE_INTEGER) });
   assert.equal((await max.service.open(max.actor, FINDING)).view.suspected_vnd, 2 ** 53 - 1);
-});
-
-test('AC-CAS-01-05 an undecodable id is rewritten; other targets are untouched', () => {
-  for (const raw of ['%FF', '%E0%A4%A', 'ab%ZZ'])
-    assert.equal(
-      rewriteCasePath(`/api/v1/findings/${raw}/case?x=1`),
-      '/api/v1/findings/invalid/case?x=1'
-    );
-  assert.equal(
-    rewriteCasePath('http://h/API/V1/Findings/%FF/Case/'),
-    'http://h/API/V1/Findings/invalid/Case/'
-  );
-  for (const url of [
-    `/api/v1/findings/${FINDING}/case`,
-    '/api/v1/orders/%FF',
-    '/api/v1/findings/%FF',
-  ])
-    assert.equal(rewriteCasePath(url), url);
-});
-
-type Middleware = (req: unknown, res: unknown, next: () => void) => void;
-
-test('AC-CAS-01-05 a body on either case route is refused; a decimal zero length is no body', () => {
-  assert.equal(hasBody({}), false);
-  for (const length of ['0', '00', '000'])
-    assert.equal(hasBody({ 'content-length': length }), false);
-  for (const length of ['1', '01', '-0', '+0', '0x0', 'abc'])
-    assert.equal(hasBody({ 'content-length': length }), true, length);
-  assert.equal(hasBody({ 'transfer-encoding': 'chunked' }), true);
-  const run = (method: string, url: string, headers: Record<string, string>) => {
-    let status = 0;
-    let passed = false;
-    const req = { method, url, headers, resume: () => undefined };
-    const res = { writeHead: (s: number) => (status = s), end: () => undefined };
-    registerFindingCaseGuard({ use: (fn: Middleware) => fn(req, res, () => (passed = true)) });
-    return { status, passed, url: req.url };
-  };
-  const path = `/api/v1/findings/${FINDING}/case`;
-  assert.deepEqual(run('POST', path, { 'content-length': '2' }), {
-    status: 400,
-    passed: false,
-    url: path,
-  });
-  assert.equal(run('GET', path, { 'transfer-encoding': 'chunked' }).status, 400);
-  assert.equal(run('POST', path, { 'content-length': '00' }).passed, true);
-  assert.equal(run('PUT', path, { 'content-length': '2' }).passed, true);
-  assert.equal(run('GET', '/api/v1/findings/%FF/case', {}).url, '/api/v1/findings/invalid/case');
 });
