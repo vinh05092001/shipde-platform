@@ -1,4 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { test, expect, type Page, type Route } from '@playwright/test';
@@ -7,38 +8,14 @@ import { test, expect, type Page, type Route } from '@playwright/test';
 // accounts tab wires it, against stubbed getCarrierAccountFallback answers. Fails on page errors,
 // console errors, foreign or failed requests and any HTTP error the test did not declare.
 const ORIGIN = 'http://carrier-fallback.test';
-const ACCOUNT = '00000000-0000-4000-8000-000000000001';
-const row = (capability: string, state: string, channel: string, reason: string | null) => ({
-  capability,
-  evidence: state === 'UNSUPPORTED' ? (reason ?? 'UNVERIFIED') : 'VERIFIED_OFFICIAL',
-  state,
-  channel,
-  reason,
-});
-const PLAN = {
-  success: true,
-  data: {
-    account_id: ACCOUNT,
-    carrier_code: 'GHN',
-    account_status: 'ACTIVE',
-    evidence_date: '2026-08-24',
-    capabilities: [
-      row('CREATE_SHIPMENT', 'UNAVAILABLE', 'MANUAL', 'TEMPORARILY_UNAVAILABLE'),
-      row('TRACKING_POLLING', 'API_READY', 'API', null),
-      row('SETTLEMENT', 'UNSUPPORTED', 'FILE', 'UNVERIFIED'),
-      row('CLAIM_TICKET', 'UNSUPPORTED', 'MANUAL', 'PARTNER_CONFIRMATION_REQUIRED'),
-    ],
-  },
-  meta: { correlation_id: 'corr-200' },
-};
+// The stubbed answers are the contract-checked fixtures: carrier-fallback-contract.unit.spec.ts
+// validates them against the OpenAPI schemas, and the live supertest gets the same plan from the
+// real endpoint (AC-CAR-09-08 evidence, Work Item D10).
+const FIXTURES = JSON.parse(readFileSync(resolve('e2e/carrier-fallback-fixtures.json'), 'utf8'));
+const ACCOUNT: string = FIXTURES.account_id;
+const PLAN = FIXTURES.plan;
 const ok = (body: object = PLAN) => ({ status: 200, json: body });
-const failure = (status: number) => ({
-  status,
-  json: {
-    error: { code: 'X', message: 'backend diagnostic secret', retryable: status >= 500 },
-    meta: { correlation_id: `corr-${status}` },
-  },
-});
+const failure = (status: number) => ({ status, json: FIXTURES.errors[status] });
 
 let script: string;
 test.beforeAll(async () => {
@@ -202,6 +179,8 @@ test('403 locks the sheet for this session without another read', async ({ page 
   await page.keyboard.press('Escape');
   await openButton(page).click();
   await expect(dialog(page).getByRole('alert')).toContainText('không có quyền');
+  // The lock keeps the correlation of the 403 it came from across close and reopen.
+  await expect(dialog(page).getByRole('alert')).toContainText('corr-403');
   await expect(dialog(page).getByRole('button', { name: 'Thử lại' })).toHaveCount(0);
   expect(reads(page)).toBe(1);
 });

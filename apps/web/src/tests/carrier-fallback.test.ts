@@ -74,3 +74,25 @@ test('unsupported and unavailable read differently; the checklist never offers a
   assert.match(file[0], /file đối soát.*J&T Express/);
   assert.ok(!file.some((s) => /API/.test(s)));
 });
+
+test('no step sends the operator to a Ship Dễ screen that cannot take the work', () => {
+  // SCR-IMPORT-01 (Nhập dữ liệu) accepts only the branches template, and no screen records a
+  // waybill made on a carrier portal, so the steps hand the file or code to a person instead.
+  const all = ['GHN', 'GHTK', 'VIETTEL_POST', 'JT'].flatMap((carrier) =>
+    [
+      item(),
+      item({ reason: 'ACCOUNT_NOT_VERIFIED' }),
+      item({ capability: 'SETTLEMENT', channel: 'FILE', reason: 'UNVERIFIED' }),
+      item({ capability: 'SETTLEMENT', channel: 'FILE', reason: 'TEMPORARILY_UNAVAILABLE' }),
+    ].flatMap((i) => checklistSteps(i as never, carrier))
+  );
+  assert.ok(!all.some((s) => /Nhập dữ liệu|mục .* của Ship Dễ|vào đơn trên Ship Dễ/.test(s)));
+  const file = checklistSteps(
+    item({ capability: 'SETTLEMENT', channel: 'FILE', reason: 'UNVERIFIED' }) as never,
+    'GHN'
+  );
+  assert.ok(file.some((s) => s.includes('không sửa nội dung')));
+  assert.ok(file.some((s) => s.includes('người phụ trách đối soát')));
+  const portal = checklistSteps(item() as never, 'GHN');
+  assert.ok(portal.some((s) => s.includes('người phụ trách đơn')));
+});

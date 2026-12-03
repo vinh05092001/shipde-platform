@@ -1,6 +1,8 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { after, before, test } from 'node:test';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
@@ -147,6 +149,18 @@ test('AC-CAR-09-07 an open breaker or degraded health shows only that capability
       occurred_at: new Date(Date.now() - (i + 1) * 1000),
     });
   }
+
+  // AC-CAR-09-08 (D10): the browser spec stubs exactly this live answer.
+  const fixtures = JSON.parse(
+    readFileSync(resolve(__dirname, '../../../web/e2e/carrier-fallback-fixtures.json'), 'utf8')
+  );
+  const live = await request(app.getHttpServer())
+    .get(`/api/v1/carrier-accounts/${tripped}/fallback`)
+    .set('Authorization', 'Bearer ' + s.token)
+    .expect(200);
+  assert.deepEqual(Object.keys(live.body).sort(), ['data', 'meta', 'success']);
+  assert.deepEqual(Object.keys(live.body.meta), ['correlation_id']);
+  assert.deepEqual(live.body.data, { ...fixtures.plan.data, account_id: tripped });
 
   const t = await plan(tripped, s.token);
   assert.deepEqual(t('CREATE_SHIPMENT'), TEMPORARY);

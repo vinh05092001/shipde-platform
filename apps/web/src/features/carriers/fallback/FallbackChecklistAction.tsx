@@ -34,6 +34,11 @@ type State =
   | { phase: 'ready'; owner: string | null; plan: CarrierFallbackPlan; correlationId: string }
   | { phase: 'failed'; owner: string | null; failure: FallbackFailure };
 
+interface Lock {
+  token: string | null;
+  correlationId: string | null;
+}
+
 const TONE: Record<Tone, string> = {
   ok: 'border-(--status-ok-border) bg-(--status-ok-bg) text-(--status-ok-text)',
   warn: 'border-(--status-warn-border) bg-(--status-warn-bg) text-(--status-warn-text)',
@@ -55,14 +60,15 @@ export function FallbackChecklistAction({ account, token, onSignIn }: Props) {
   const [open, setOpen] = useState(false);
   const [state, setState] = useState<State>({ phase: 'idle' });
   const [selected, setSelected] = useState<CarrierFallbackItem['capability'] | null>(null);
-  // The token whose read answered 403; the sheet stays locked for that token only.
-  const [lockedFor, setLockedFor] = useState<string | null | undefined>(undefined);
+  // The token whose read answered 403 and that answer's correlation. It is keyed to the token,
+  // not to the open sheet, so closing and reopening keeps the lock and its lookup code.
+  const [lock, setLock] = useState<Lock | null>(null);
   const live = useRef({ request: 0, token, abort: null as AbortController | null });
   const stepsHeading = useRef<HTMLHeadingElement>(null);
   const id = UUID.test(account.id) ? account.id : null;
   const carrier = typeof account.carrier_code === 'string' ? account.carrier_code : '';
   const alias = typeof account.alias === 'string' ? account.alias : '';
-  const locked = lockedFor !== undefined && lockedFor === token;
+  const locked = lock !== null && lock.token === token;
 
   const load = useCallback(async () => {
     if (!id) return;
@@ -76,8 +82,13 @@ export function FallbackChecklistAction({ account, token, onSignIn }: Props) {
     setState({ phase: 'loading', owner });
     const result = await getFallback(owner, id, abort.signal, (status) => {
       // A 403 locks as soon as its status arrives, even for a superseded request.
-      if (status === 403) setLockedFor(owner);
+      if (status === 403)
+        setLock((held) => (held?.token === owner ? held : { token: owner, correlationId: null }));
     });
+    if (result && !result.ok && result.kind === 'forbidden' && result.correlationId) {
+      const correlationId = result.correlationId;
+      setLock((held) => (held?.token === owner ? { ...held, correlationId } : held));
+    }
     if (!result || request !== ref.request || ref.token !== owner) return;
     setState(
       result.ok
@@ -114,10 +125,7 @@ export function FallbackChecklistAction({ account, token, onSignIn }: Props) {
   const current = state.phase !== 'idle' && state.owner === token ? state : null;
   const stale = state.phase !== 'idle' && !current && !locked;
   const failure: FallbackFailure | null = locked
-    ? {
-        kind: 'forbidden',
-        correlationId: current?.phase === 'failed' ? current.failure.correlationId : null,
-      }
+    ? { kind: 'forbidden', correlationId: lock.correlationId }
     : current?.phase === 'failed'
       ? current.failure
       : null;

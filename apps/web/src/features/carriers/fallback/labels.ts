@@ -68,14 +68,21 @@ export function checklistSteps(item: CarrierFallbackItem, carrier: string): stri
       `Kiểm tra trên ${portal} xem yêu cầu ${action} trước đó đã được hãng ghi nhận chưa, để không làm trùng.`
     );
   if (item.channel === 'FILE') {
+    // Ship Dễ has no screen that takes a carrier statement yet (FEAT-IMP-04 B), so the file goes
+    // to a person, unchanged.
     steps.push(`Tải file đối soát của kỳ cần đối chiếu từ ${portal}.`);
-    steps.push('Nhập file đó trong mục Nhập dữ liệu của Ship Dễ, không sửa nội dung file.');
-    steps.push('Đối chiếu kết quả nhập với số liệu của hãng và ghi chú chênh lệch nếu có.');
+    steps.push('Lưu nguyên file đã tải, không sửa nội dung file.');
+    steps.push(
+      'Gửi file cho người phụ trách đối soát của cửa hàng; Ship Dễ chưa nhận file đối soát của hãng.'
+    );
+    steps.push(
+      'Người phụ trách đối chiếu số liệu trong file với đơn và ghi chú chênh lệch nếu có.'
+    );
     return steps;
   }
   steps.push(`Đăng nhập ${portal} bằng tài khoản của cửa hàng.`);
   steps.push(`Thực hiện ${action} trực tiếp trên ${portal}.`);
   steps.push('Ghi lại mã vận đơn hoặc mã yêu cầu mà hãng trả về.');
-  steps.push('Cập nhật kết quả vào đơn trên Ship Dễ; không gửi lại yêu cầu qua API.');
+  steps.push('Gửi mã đó cho người phụ trách đơn; không gửi lại yêu cầu qua API.');
   return steps;
 }
