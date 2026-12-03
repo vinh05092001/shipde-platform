@@ -3939,8 +3939,8 @@ paths:
         returned (RETURNING, RETURNED) and unresolved (UNRESOLVED). rescue_rate_bps is rescued per
         resolved case in whole basis points, rounded down; avg_seconds_to_outcome averages updated_at
         minus created_at over resolved cases; both are null with no resolved case.
-        prevented_returns counts rescued DELIVERY_FAIL cases. Bounds are exact to the microsecond;
-        digits past the sixth round the bound up. Defaults to the 30 days before meta.evaluated_at;
+        prevented_returns counts rescued DELIVERY_FAIL cases. Bounds are exact with every fractional
+        digit, and window restates the requested instants in UTC. Defaults to the 30 days before meta.evaluated_at;
         at most 92 days; UTC instants must fall in years 0000-9999. Unknown, repeated or non-RFC 3339 parameters and a body
         get 400 VALIDATION_ERROR. Responses are Cache-Control private, no-store, without ETag.
       parameters:

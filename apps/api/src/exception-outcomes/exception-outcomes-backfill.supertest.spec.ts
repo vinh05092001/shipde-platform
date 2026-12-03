@@ -13,20 +13,22 @@ const migration = readFileSync(join(__dirname, MIGRATION), 'utf8')
   .split(/;\s*$/m)
   .map((statement) => statement.replace(/^\s*--.*$/gm, '').trim())
   .filter(Boolean);
-/** The Finance template before FEAT-EXC-05, as the backfill states it. */
-const previousTemplate = [...(migration[0] ?? '').matchAll(/\('([a-z_:]+)'\)/g)].map((m) => m[1]);
+/** The Finance template before FEAT-EXC-05 (the current one without the view). */
+const previousTemplate = (SYSTEM_ROLES.find((r) => r.code === 'FINANCE')?.permissions ?? []).filter(
+  (code) => code !== OUTCOME_PERMISSION
+);
 
-test('AC-EXC-05-04 the backfill matches the Finance template before this feature', () => {
+test('AC-EXC-05-04 the backfill is one statement and names only the FINANCE system role', () => {
   assert.equal(migration.length, 1, 'one statement, so it applies atomically');
-  const current = SYSTEM_ROLES.find((r) => r.code === 'FINANCE')?.permissions ?? [];
-  assert.ok(current.includes(OUTCOME_PERMISSION));
-  assert.deepEqual(
-    [...previousTemplate].sort(),
-    current.filter((code) => code !== OUTCOME_PERMISSION).sort()
+  assert.ok(
+    SYSTEM_ROLES.find((r) => r.code === 'FINANCE')?.permissions.includes(OUTCOME_PERMISSION)
   );
+  assert.match(migration[0], /r\.is_system = true/);
+  assert.match(migration[0], /r\.code = 'FINANCE'/);
+  assert.doesNotMatch(migration[0], /is_system = false/);
 });
 
-test('AC-EXC-05-04 a shop Finance role provisioned from the old template gains the view', async (t) => {
+test('AC-EXC-05-04 the FINANCE system role gains the view; no shop role is widened', async (t) => {
   // DATABASE_URL first; the CI runner's own database only when GITHUB_ACTIONS is 'true'.
   const url =
     process.env.DATABASE_URL?.trim() ||
@@ -40,7 +42,7 @@ test('AC-EXC-05-04 a shop Finance role provisioned from the old template gains t
   t.after(() => db.$disconnect());
   const shop = randomUUID();
   const rollback = new Error('rollback');
-  // Everything, including the backfill's effect on other roles, is rolled back at the end.
+  // Everything, including the backfill's effect on the system role, is rolled back at the end.
   const outcome = await db
     .$transaction(
       async (tx) => {
@@ -51,6 +53,20 @@ test('AC-EXC-05-04 a shop Finance role provisioned from the old template gains t
           const row = await tx.permission.upsert({ where: { code }, update: {}, create });
           ids.set(code, row.id);
         }
+        const perms = (codes: string[]) => ({
+          create: codes.map((code) => ({ permission_id: ids.get(code)! })),
+        });
+        // The FINANCE system role as an earlier deployment left it: the old template, no view.
+        const system = await tx.role.upsert({
+          where: { code: 'FINANCE' },
+          update: {},
+          create: { code: 'FINANCE', name: 'Finance', name_lower: 'finance', is_system: true },
+        });
+        await tx.rolePermission.deleteMany({ where: { role_id: system.id } });
+        await tx.role.update({
+          where: { id: system.id },
+          data: { permissions: perms(previousTemplate) },
+        });
         const role = (name: string, codes: string[]) =>
           tx.role.create({
             data: {
@@ -58,27 +74,35 @@ test('AC-EXC-05-04 a shop Finance role provisioned from the old template gains t
               name,
               name_lower: name,
               is_system: false,
-              permissions: { create: codes.map((code) => ({ permission_id: ids.get(code)! })) },
+              permissions: perms(codes),
             },
           });
-        const old = await role('finance old', previousTemplate);
-        const partial = await role('finance partial', previousTemplate.slice(1));
+        // A shop role holding exactly the old template, and one holding it plus another permission
+        // while deliberately leaving the view out: neither proves template origin.
+        const copy = await role('finance copy', previousTemplate);
+        const custom = await role('finance custom', [...previousTemplate, 'audit:view']);
         const held = (role_id: string) =>
           tx.rolePermission.count({ where: { role_id, permission: { code: OUTCOME_PERMISSION } } });
         const audits = () =>
           tx.auditLog.findMany({
-            where: { merchant_id: shop },
-            select: { action: true, entity_id: true },
+            where: {
+              action: 'ROLE_PERMISSIONS_BACKFILLED',
+              OR: [{ merchant_id: shop }, { entity_id: system.id }],
+            },
+            select: { merchant_id: true, entity_id: true },
           });
+        const before = (await audits()).length;
         await tx.$executeRaw(Prisma.raw(migration[0]));
-        assert.equal(await held(old.id), 1, 'the old-template role views exceptions');
-        assert.equal(await held(partial.id), 0, 'a role without the whole template is untouched');
-        assert.deepEqual(await audits(), [
-          { action: 'ROLE_PERMISSIONS_BACKFILLED', entity_id: old.id },
-        ]);
+        assert.equal(await held(system.id), 1, 'the FINANCE system role views exceptions');
+        assert.equal(await held(copy.id), 0, 'a shop role is never widened');
+        assert.equal(await held(custom.id), 0, 'a custom role that left the view out keeps it out');
+        const after = await audits();
+        assert.equal(after.length, before + 1);
+        assert.ok(after.some((a) => a.entity_id === system.id && a.merchant_id === null));
+        assert.ok(!after.some((a) => a.merchant_id === shop));
         // Re-applying grants and audits nothing new.
         await tx.$executeRaw(Prisma.raw(migration[0]));
-        assert.equal((await audits()).length, 1);
+        assert.equal((await audits()).length, before + 1);
         throw rollback;
       },
       { timeout: 30_000 }

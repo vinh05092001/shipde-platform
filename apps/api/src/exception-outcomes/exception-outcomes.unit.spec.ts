@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { Prisma } from '@prisma/client';
 import { CanonicalApiException } from '../auth/auth.service';
 import { registerExceptionOutcomesBodyGuard } from './exception-outcomes-body-guard';
 import { outcomeMetrics, safeCount, type OutcomeGroup } from './exception-outcomes-metrics';
@@ -213,9 +214,11 @@ function fixture(
     warehouse: { findMany },
     branch: { findMany: async () => [] },
     $queryRaw: async (strings: TemplateStringsArray, ...values: unknown[]) => {
-      const text = strings.join('?');
+      // Nested Prisma.sql fragments flatten into one text and one parameter list, as Prisma does.
+      const query = Prisma.sql(strings, ...(values as Prisma.Sql[]));
+      const text = query.sql;
       sql.push(text);
-      params.push(values);
+      params.push(query.values);
       return text.includes('exception_cases') ? groups : [{ now: NOW_US }];
     },
   };
@@ -258,12 +261,13 @@ test('AC-EXC-05-02 the grouped read is pinned to the session shop and the defaul
   const bounded = `${PATH}?from=2026-12-01T00:00:00.0005Z&to=2026-12-02T00:00:00Z`;
   await sub.service.read(sub.actor, bounded);
   const read = sub.params[sub.sql.findIndex((t) => t.includes('exception_cases'))];
-  // [merchant, from seconds, from micros, to seconds, to micros]: no millisecond truncation.
+  // [merchant, from seconds, from micros, last seconds, last micros]: no millisecond truncation;
+  // the upper bound is the last microsecond counted (`<=`), one before the exclusive `to`.
   assert.deepEqual(read.slice(1, 5), [
     Date.parse('2026-12-01T00:00:00Z') / 1000,
     500,
-    Date.parse('2026-12-02T00:00:00Z') / 1000,
-    0,
+    Date.parse('2026-12-02T00:00:00Z') / 1000 - 1,
+    999_999,
   ]);
   assert.deepEqual(data.window, { from: '2026-11-03T10:00:00.000Z', to: NOW.toISOString() });
   assert.equal(data.totals.cases, 0);
@@ -297,4 +301,54 @@ test('AC-EXC-05-05 a GET body is refused; a decimal zero length is no body', () 
   assert.equal(passes({ 'content-length': '1' }), false);
   assert.equal(passes({ 'transfer-encoding': 'chunked' }, `${PATH}/?to=x`), false);
   assert.equal(passes({ 'content-length': '1' }, '/api/v1/orders'), true);
+});
+
+test('AC-EXC-05-04 scope is applied in the grouped read, before the group limit', async () => {
+  const grouped = (f: ReturnType<typeof fixture>) => {
+    const i = f.sql.findIndex((t) => t.includes('exception_cases'));
+    return { text: f.sql[i], values: f.params[i] };
+  };
+  // A reader granted WH_A: the grant reaches the query that counts and limits the groups.
+  const f = fixture([]);
+  await f.service.read(f.actor, PATH);
+  const scoped = grouped(f);
+  assert.ok(scoped.text.indexOf('ANY(') < scoped.text.lastIndexOf('LIMIT'), scoped.text);
+  assert.match(scoped.text, /FROM warehouses r WHERE r\.merchant_id = \?::uuid AND r\.id::text = /);
+  assert.match(scoped.text, /exception_cases\.branch_id IS NULL\s/);
+  assert.ok(scoped.values.some((v) => Array.isArray(v) && v.length === 1 && v[0] === WH_A));
+  // No grant at all: only cases naming no warehouse could pass, and none names neither.
+  const none = fixture([], { scopes: [] });
+  await none.service.read(none.actor, PATH);
+  assert.doesNotMatch(grouped(none).text, /ANY\(/);
+  assert.match(grouped(none).text, /exception_cases\.warehouse_id IS NULL/);
+  // The unscoped Owner reads every case of the shop.
+  const owner = fixture([], { owner: true });
+  await owner.service.read(owner.actor, PATH);
+  assert.doesNotMatch(grouped(owner).text, /ANY\(|IS NULL/);
+});
+
+test('AC-EXC-05-03 the year range is checked on the requested instants, before rounding', async () => {
+  const win = (q: string) => resolveWindow(parseWindowQuery(`${PATH}?${q}`), NOW_US);
+  const END = BigInt(Date.UTC(10000, 0, 1)) * 1000n;
+  // 0.9999999 s before 10000-01-01: inside year 9999, though its rounded bound is 10000-01-01.
+  const last = win('from=9999-12-31T23:59:59Z&to=9999-12-31T23:59:59.9999999Z');
+  assert.equal(last.to, END);
+  assert.equal(last.last, END - 1n);
+  assert.deepEqual(last.window, {
+    from: '9999-12-31T23:59:59.000Z',
+    to: '9999-12-31T23:59:59.9999999Z',
+  });
+  // Instants that are themselves outside 0000-9999 UTC stay refused.
+  for (const q of [
+    'from=9999-12-31T23:00:00Z&to=9999-12-31T23:30:00-01:00',
+    'from=0000-01-01T00:00:00+00:01&to=0000-01-02T00:00:00Z',
+  ])
+    assert.equal(await status(() => win(q)), 400, q);
+  // Whole-microsecond windows read as before: `to` exclusive, `last` one microsecond earlier.
+  const plain = win('from=2026-12-01T00:00:00Z&to=2026-12-02T00:00:00.5Z');
+  assert.equal(plain.last, us('2026-12-02T00:00:00.5Z') - 1n);
+  assert.deepEqual(plain.window, {
+    from: '2026-12-01T00:00:00.000Z',
+    to: '2026-12-02T00:00:00.500Z',
+  });
 });

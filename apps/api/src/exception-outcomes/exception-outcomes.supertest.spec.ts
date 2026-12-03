@@ -9,9 +9,12 @@ import type { ExceptionOutcomesResponse } from '@shipde/contracts';
 import request from 'supertest';
 import { resolveAccessTokenSecret, signAccessToken } from '../auth/token.util';
 import type { PrismaService } from '../prisma/prisma.service';
+import { MAX_GROUPS } from './exception-outcomes.service';
 
 const shop = randomUUID();
 const other = randomUUID();
+/** A shop whose exception cases all sit outside one reader's grant (round 3 finding 1). */
+const crowded = randomUUID();
 const previousUrl = process.env.DATABASE_URL;
 const HOUR = 3600 * 1000;
 const PATH = '/api/v1/reports/exception-outcomes';
@@ -202,7 +205,7 @@ before(async () => {
 
 after(async () => {
   try {
-    if (db) await db.merchant.deleteMany({ where: { id: { in: [shop, other] } } });
+    if (db) await db.merchant.deleteMany({ where: { id: { in: [shop, other, crowded] } } });
   } finally {
     await app?.close();
     if (previousUrl === undefined) delete process.env.DATABASE_URL;
@@ -279,6 +282,66 @@ test('AC-EXC-05-04 scope and tenant: grants narrow the counts; other shops never
   const foreign = totals(await read(otherOwner));
   assert.equal(foreign.cases, 1);
   assert.equal(foreign.prevented_returns, 1);
+});
+
+test('AC-EXC-05-04 cases outside the caller scope never reach the group limit', async () => {
+  await db.merchant.create({ data: { id: crowded, code: crowded, name: 'Outcome shop' } });
+  const own = await warehouse(crowded, `WH-C-${crowded.slice(0, 8)}`);
+  const reader = (await session(crowded, 'WAREHOUSE', [own])).token;
+  const shopOwner = (await session(crowded, 'OWNER')).token;
+  const account = await db.carrierAccount.create({
+    data: {
+      merchant_id: crowded,
+      carrier_code: 'GHN',
+      label: 'crowded',
+      encrypted_credentials: 'x',
+    },
+  });
+  const types = ['PICKUP_DELAY', 'STUCK_IN_TRANSIT', 'DELIVERY_FAIL', 'STATUS_MISMATCH'] as const;
+  const n = Math.ceil((MAX_GROUPS + 1) / types.length);
+  const orders = Array.from({ length: n }, (_, i) => ({
+    id: randomUUID(),
+    merchant_id: crowded,
+    order_code: `CRW-${i}`,
+    recipient_name: 'Fixture',
+    recipient_phone: '0000000000',
+    recipient_province: 'Fixture',
+    recipient_address: 'Fixture',
+  }));
+  await db.order.createMany({ data: orders });
+  const shipments = orders.map((o, i) => ({
+    id: randomUUID(),
+    merchant_id: crowded,
+    order_id: o.id,
+    order_code: o.order_code,
+    carrier_code: 'GHN' as const,
+    carrier_account_id: account.id,
+    tracking_code: `CRW${i}`,
+    current_status: 'IN_TRANSIT' as const,
+  }));
+  await db.shipment.createMany({ data: shipments });
+  // More than MAX_GROUPS groups, each at a warehouse reference the reader is not granted.
+  await db.exceptionCase.createMany({
+    data: shipments.flatMap((s, i) =>
+      types.map((exception_type, j) => ({
+        merchant_id: crowded,
+        shipment_id: s.id,
+        tracking_code: s.tracking_code,
+        warehouse_id: `HIDDEN-${i}-${j}`,
+        exception_type,
+        status: 'OPEN' as const,
+        deadline_at: new Date(Date.now() + HOUR),
+      }))
+    ),
+  });
+  // The reader's own warehouse has no case: hidden groups cannot turn its zero answer into a 400.
+  const res = await read(reader);
+  assert.equal(res.status, 200);
+  assert.equal(totals(res).cases, 0);
+  // The limit still holds for a reader who may see every group.
+  const broad = await read(shopOwner);
+  assert.equal(broad.status, 400);
+  assert.equal(broad.body.error.fields[0].code, 'WINDOW_TOO_BROAD');
 });
 
 test('AC-EXC-05-05 no session, no permission, a body or a revoked session are refused', async () => {

@@ -96,6 +96,17 @@ export function formatMicros(at: Micros): string {
   return subMs === 0n ? iso : `${iso.slice(0, -1)}${subMs.toString().padStart(3, '0')}Z`;
 }
 
+/**
+ * A requested instant in UTC RFC 3339, exactly: as `formatMicros`, plus every fractional digit past
+ * the sixth when the instant has them. Instants in years 0000-9999 only (`resolveWindow` checks).
+ */
+export function formatInstant(at: Instant): string {
+  if (!at.sub) return formatMicros(at.micros);
+  const subSecond = ((at.micros % SECOND_US) + SECOND_US) % SECOND_US;
+  const iso = new Date(Number((at.micros - subSecond) / 1000n)).toISOString();
+  return `${iso.slice(0, 19)}.${subSecond.toString().padStart(6, '0')}${at.sub}Z`;
+}
+
 /** Whole seconds and the microsecond remainder (0…999999), for exact SQL arithmetic. */
 export function splitMicros(at: Micros): { seconds: number; micros: number } {
   const micros = ((at % SECOND_US) + SECOND_US) % SECOND_US;
@@ -132,8 +143,13 @@ export function parseWindowQuery(url: string): WindowQuery {
 }
 
 /**
- * Fills the defaults from the database clock, checks order and width on the requested instants
- * exactly (D5), then returns the microsecond SQL bounds (each rounded up).
+ * Fills the defaults from the database clock and checks range, order and width on the requested
+ * instants exactly (D5). Returns the microsecond bounds (each rounded up), the last microsecond the
+ * window counts, and the window as the answer states it (the requested instants in UTC).
+ *
+ * The range is checked before rounding: a `to` inside 9999-12-31 with digits past the sixth rounds
+ * up to 10000-01-01, which is still a valid exclusive SQL bound. The SQL upper predicate is
+ * `<= last` (`last` = rounded `to` minus 1 µs, always a 0000-9999 instant), never the rounded value.
  */
 export function resolveWindow(query: WindowQuery, now: Micros) {
   const to = query.to ?? { micros: now, sub: '' };
@@ -141,9 +157,9 @@ export function resolveWindow(query: WindowQuery, now: Micros) {
     micros: to.micros - BigInt(DEFAULT_WINDOW_DAYS) * DAY_US,
     sub: to.sub,
   };
-  const lo = ceilMicros(from);
-  const hi = ceilMicros(to);
-  if (lo < FIRST_US || hi >= END_US)
+  // Requested instants, before rounding: `micros` is the floor, so `to.micros < END_US` means the
+  // instant itself is before 10000-01-01 whatever its digits past the sixth.
+  if (from.micros < FIRST_US || to.micros >= END_US)
     invalid([{ field: 'from', code: 'OUT_OF_RANGE', message: 'Ngoài khoảng năm 0000–9999 (UTC)' }]);
   const digits = Math.max(from.sub.length, to.sub.length);
   const width = scaled(to, digits) - scaled(from, digits);
@@ -151,5 +167,12 @@ export function resolveWindow(query: WindowQuery, now: Micros) {
     invalid([{ field: 'from', code: 'NOT_BEFORE_TO', message: 'Thời điểm bắt đầu phải trước to' }]);
   if (width > BigInt(MAX_WINDOW_DAYS) * DAY_US * 10n ** BigInt(digits))
     invalid([{ field: 'from', code: 'WINDOW_TOO_LONG', message: 'Tối đa 92 ngày' }]);
-  return { from: lo, to: hi };
+  const lo = ceilMicros(from);
+  const hi = ceilMicros(to);
+  return {
+    from: lo,
+    to: hi,
+    last: hi - 1n,
+    window: { from: formatInstant(from), to: formatInstant(to) },
+  };
 }
