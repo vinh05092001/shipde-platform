@@ -1,0 +1,223 @@
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { resolve } from 'node:path';
+import { expect, test, type Page, type Route } from '@playwright/test';
+import type { ImportSummary } from '@shipde/contracts';
+
+// Harness for FEAT-COM-04 Slice B1a (AC-COM-04-10c): real esbuild-bundled
+// ImportsScreen against stubbed /api/v1/imports/upload responses. Fails on page errors,
+// console errors, foreign/failed requests, and undeclared HTTP 4xx/5xx responses.
+export const ORIGIN = 'http://imports.test';
+export const API_PREFIX = `${ORIGIN}/api/v1/imports`;
+const FULL_HASH = 'a1b2c3d4e5f60718293a4b5c6d7e8f90123456789abcdef0123456789abcdef0';
+
+export function makeSummary(overrides: Partial<ImportSummary> = {}): ImportSummary {
+  return {
+    id: '11111111-1111-4111-8111-111111111111',
+    merchant_id: '22222222-2222-4222-8222-222222222222',
+    template_type: 'branches',
+    file_name: 'chi-nhanh-thang-12.csv',
+    file_size: 2048,
+    file_hash: FULL_HASH,
+    mime_type: 'text/csv',
+    status: 'STAGED',
+    revision: 2,
+    total_rows: 10,
+    valid_rows: 9,
+    error_rows: 0,
+    warning_rows: 1,
+    created_at: '2026-12-02T09:30:00.000Z',
+    updated_at: '2026-12-02T09:31:00.000Z',
+    ...overrides,
+  };
+}
+
+export const errorEnvelope = (
+  status: number,
+  code: string,
+  correlationId: string,
+  extra: Record<string, unknown> = {}
+) => ({
+  status,
+  json: {
+    error: {
+      code,
+      message: 'BACKEND_DIAGNOSTIC_SECRET_TEXT',
+      ...extra,
+    },
+    meta: { correlation_id: correlationId },
+  },
+});
+
+export const detailEnvelope = (
+  imp: ImportSummary,
+  revisions: ImportSummary[] = [imp],
+  status = 200,
+  correlationId = 'corr-detail'
+) => ({
+  status,
+  json: {
+    success: true,
+    data: {
+      import: imp,
+      mapping: [],
+      preview_rows: [],
+      revisions,
+    },
+    meta: { correlation_id: correlationId },
+  },
+});
+
+let bundleScript: string | null = null;
+let tokenCss: string | null = null;
+
+async function ensureBundle(): Promise<{ bundleScript: string; tokenCss: string }> {
+  if (bundleScript !== null && tokenCss !== null) {
+    return { bundleScript, tokenCss };
+  }
+  const globalsRaw = readFileSync(resolve('src/app/globals.css'), 'utf8');
+  const css = globalsRaw.replace(/@import[^;]+;/g, '');
+  const require = createRequire(resolve('package.json'));
+  const { build } = require(createRequire(require.resolve('tsx')).resolve('esbuild'));
+  const bundle = await build({
+    stdin: {
+      contents: `import React from 'react';
+        import { createRoot } from 'react-dom/client';
+        import { AuthProvider } from './src/context/AuthContext';
+        import { ImportsScreen } from './src/features/imports';
+        const screen = <AuthProvider><ImportsScreen /></AuthProvider>;
+        let root = createRoot(document.getElementById('root'));
+        root.render(screen);
+        // Simulates AppShell remounting the page (same module instance, fresh React tree).
+        window.__remountImports = () => {
+          root.unmount();
+          root = createRoot(document.getElementById('root'));
+          root.render(screen);
+        };`,
+      resolveDir: resolve(process.cwd()),
+      loader: 'tsx',
+    },
+    bundle: true,
+    write: false,
+    platform: 'browser',
+    define: {
+      'process.env': '{}',
+      'process.env.NODE_ENV': '"test"',
+      'process.env.NEXT_PUBLIC_API_URL': `"${ORIGIN}"`,
+    },
+    tsconfig: resolve('tsconfig.json'),
+  });
+  const script: string = bundle.outputFiles[0].text;
+  bundleScript = script;
+  tokenCss = css;
+  return { bundleScript: script, tokenCss: css };
+}
+
+interface PageTracker {
+  problems: string[];
+  allowedStatuses: number[];
+}
+
+const trackers = new WeakMap<Page, PageTracker>();
+
+export function allowStatuses(page: Page, ...statuses: number[]): void {
+  trackers.get(page)!.allowedStatuses.push(...statuses);
+}
+
+/** Stores a signed-in session the way AuthContext does (another tab may call this too). */
+export async function signIn(page: Page, token: string, merchantId: string): Promise<void> {
+  await page.evaluate(
+    ([t, m]) => {
+      localStorage.setItem('shipde_token', t);
+      localStorage.setItem('shipde_merchant', JSON.stringify({ id: m, name: 'Shop' }));
+      localStorage.setItem('shipde_user', JSON.stringify({ id: 'u-1', full_name: 'Operator' }));
+    },
+    [token, merchantId]
+  );
+}
+
+export async function mountScreen(page: Page, token = 'test-token'): Promise<void> {
+  const { bundleScript: script } = await ensureBundle();
+  await page.goto(`${ORIGIN}/`);
+  await signIn(page, token, 'merchant-a');
+  await page.addScriptTag({ content: script });
+}
+
+export type Upload = {
+  key: string | undefined;
+  auth: string | undefined;
+  body: Record<string, unknown>;
+};
+export type Reply = (route: Route) => Promise<void> | void;
+
+/** Routes POST /upload to `reply.current`, recording every Idempotency-Key, token and body. */
+export async function stubUpload(page: Page, reply: { current: Reply }): Promise<Upload[]> {
+  const uploads: Upload[] = [];
+  await page.route(`${API_PREFIX}/upload`, async (route) => {
+    const headers = route.request().headers();
+    uploads.push({
+      key: headers['idempotency-key'],
+      auth: headers.authorization,
+      body: route.request().postDataJSON() as Record<string, unknown>,
+    });
+    await reply.current(route);
+  });
+  return uploads;
+}
+
+export async function choose(page: Page, name: string): Promise<void> {
+  await page.getByLabel('Chọn tệp CSV chi nhánh').setInputFiles({
+    name,
+    mimeType: 'text/csv',
+    buffer: Buffer.from(`branch_code,branch_name\n${name},Chi nhanh\n`, 'utf8'),
+  });
+  await expect(page.getByTestId('upload-selected')).toContainText(name);
+}
+
+export function registerImportsHarness(): void {
+  test.beforeAll(async () => {
+    await ensureBundle();
+  });
+
+  test.beforeEach(async ({ page }) => {
+    const { tokenCss: css } = await ensureBundle();
+    const tracker: PageTracker = { problems: [], allowedStatuses: [] };
+    trackers.set(page, tracker);
+
+    page.on('pageerror', (err) => tracker.problems.push(`pageerror: ${err.message}`));
+    page.on('console', (msg) => {
+      if (msg.type() === 'error' && !msg.text().startsWith('Failed to load resource')) {
+        tracker.problems.push(`console: ${msg.text()}`);
+      }
+    });
+    page.on('request', (req) => {
+      const url = req.url();
+      if (new URL(url).origin !== ORIGIN) {
+        tracker.problems.push(`foreign: ${url}`);
+      }
+    });
+    page.on('requestfailed', (req) => tracker.problems.push(`failed: ${req.url()}`));
+    page.on('response', (res) => {
+      if (res.status() >= 400 && !tracker.allowedStatuses.includes(res.status())) {
+        tracker.problems.push(`HTTP ${res.status()}: ${res.url()}`);
+      }
+    });
+
+    await page.route(`${ORIGIN}/`, (route) =>
+      route.fulfill({
+        contentType: 'text/html; charset=utf-8',
+        body: `<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>SCR-IMPORT-01</title><style>${css}</style></head><body><main id="root"></main></body></html>`,
+      })
+    );
+  });
+
+  test.afterEach(async ({ page }) => {
+    expect(trackers.get(page)?.problems).toEqual([]);
+  });
+}
+
+export async function remountScreen(page: Page): Promise<void> {
+  await page.evaluate(() =>
+    (window as unknown as { __remountImports: () => void }).__remountImports()
+  );
+}
