@@ -164,6 +164,7 @@ model Merchant {
   return_records    ReturnRecord[]
   statements        CarrierStatement[]
   bank_statement_imports BankStatementImport[]
+  bank_reference_matches BankReferenceMatch[]
   discrepancies     Discrepancy[]
   claims            Claim[]
   claim_policy_versions ClaimPolicyVersion[]
@@ -787,6 +788,7 @@ model CarrierStatementImport {
   merchant              Merchant        @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
   carrier_account       CarrierAccount  @relation(fields: [merchant_id, carrier_account_id], references: [merchant_id, id], onDelete: NoAction)
   lines                 CarrierStatementImportLine[]
+  bank_reference_matches BankReferenceMatch[]
   weight_findings       WeightFinding[]
 
   @@unique([id, merchant_id])
@@ -886,6 +888,7 @@ model CarrierAccount {
   capability_evidence  CarrierCapabilityEvidence[]
   rate_contract_versions RateContractVersion[]
   statement_imports    CarrierStatementImport[]
+  bank_reference_matches BankReferenceMatch[]
   quote_snapshots      QuoteSnapshot[]
 
   @@unique([merchant_id, id])
@@ -1832,11 +1835,38 @@ model BankStatementImportLine {
   is_duplicate             Boolean
   issues                   Json?     @db.JsonB
 
-  import BankStatementImport @relation(fields: [import_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
+  import          BankStatementImport @relation(fields: [import_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
+  reference_match BankReferenceMatch?
 
+  @@unique([id, merchant_id])
   @@unique([import_id, row_number])
   @@index([merchant_id, transaction_id])
   @@map("bank_statement_import_lines")
+}
+
+// FEAT-BNK-01: an inbound bank transaction linked to the one carrier settlement batch whose
+// reference it carries exactly (BR-BNK-01). A link, not an allocation: amounts are FEAT-BNK-03.
+model BankReferenceMatch {
+  id                          String   @id @default(uuid()) @db.Uuid
+  merchant_id                 String   @db.Uuid
+  bank_line_id                String   @db.Uuid
+  transaction_id              String   @db.VarChar(128)
+  carrier_account_id          String   @db.Uuid
+  carrier_statement_import_id String   @db.Uuid
+  batch_ref                   String   @db.VarChar(64)
+  match_kind                  String   @db.VarChar(24)
+  matched_by                  String   @db.Uuid
+  created_at                  DateTime @default(now()) @db.Timestamptz
+
+  merchant                 Merchant                @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  bank_line                BankStatementImportLine @relation(fields: [bank_line_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
+  carrier_account          CarrierAccount          @relation(fields: [merchant_id, carrier_account_id], references: [merchant_id, id], onDelete: NoAction)
+  carrier_statement_import CarrierStatementImport  @relation(fields: [carrier_statement_import_id, merchant_id], references: [id, merchant_id], onDelete: NoAction)
+
+  @@unique([bank_line_id, merchant_id])
+  @@unique([merchant_id, transaction_id])
+  @@index([merchant_id, carrier_account_id, batch_ref])
+  @@map("bank_reference_matches")
 }
 
 model AuditLog {
