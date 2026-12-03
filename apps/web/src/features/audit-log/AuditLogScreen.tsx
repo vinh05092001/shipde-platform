@@ -3,10 +3,10 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { AlertTriangle, Lock, RefreshCw } from 'lucide-react';
-import type { AuditLogItem } from '@shipde/contracts';
 import { CorrelationId } from '@/components/notifications/StatePanels';
+import { AuditChanges, hasChanges } from './AuditChanges';
 import { AuditFilterForm } from './AuditFilterForm';
-import type { AuditFilters, AuditLogError } from './api';
+import type { AuditEntry, AuditFilters, AuditLogError } from './api';
 import { useAuditLog } from './useAuditLog';
 import { formatOccurredAt } from '@/features/branch-activity/format';
 
@@ -18,21 +18,31 @@ const Missing = ({ children }: { children: React.ReactNode }) => (
   <span className="italic text-(--text-muted)">{children}</span>
 );
 
-function Row({ item }: { item: AuditLogItem }) {
+function Row({ item }: { item: AuditEntry }) {
+  const changes = hasChanges(item);
   return (
-    <tr data-testid={`audit-row-${item.id}`} className="border-t border-(--border-subtle)">
-      <td className="whitespace-nowrap px-3 py-2 tabular-nums">
-        <time dateTime={item.occurred_at}>{formatOccurredAt(item.occurred_at)}</time>
-      </td>
-      <td className="px-3 py-2 font-mono text-xs break-all">{item.action}</td>
-      <td className="px-3 py-2 font-mono text-xs break-all">{item.entity_type}</td>
-      <td className="px-3 py-2 font-mono text-xs break-all">
-        {item.entity_id ?? <Missing>Không hiển thị (mã không chuẩn)</Missing>}
-      </td>
-      <td className="px-3 py-2 font-mono text-xs break-all">
-        {item.actor_user_id ?? <Missing>Hệ thống hoặc không xác định</Missing>}
-      </td>
-    </tr>
+    <>
+      <tr data-testid={`audit-row-${item.id}`} className="border-t border-(--border-subtle)">
+        <td className="whitespace-nowrap px-3 py-2 tabular-nums">
+          <time dateTime={item.occurred_at}>{formatOccurredAt(item.occurred_at)}</time>
+        </td>
+        <td className="px-3 py-2 font-mono text-xs break-all">{item.action}</td>
+        <td className="px-3 py-2 font-mono text-xs break-all">{item.entity_type}</td>
+        <td className="px-3 py-2 font-mono text-xs break-all">
+          {item.entity_id ?? <Missing>Không hiển thị (mã không chuẩn)</Missing>}
+        </td>
+        <td className="px-3 py-2 font-mono text-xs break-all">
+          {item.actor_user_id ?? <Missing>Hệ thống hoặc không xác định</Missing>}
+        </td>
+      </tr>
+      {changes && (
+        <tr>
+          <td colSpan={COLUMNS.length} className="px-3 pb-2">
+            <AuditChanges item={item} />
+          </td>
+        </tr>
+      )}
+    </>
   );
 }
 

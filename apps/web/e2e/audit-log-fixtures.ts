@@ -1,7 +1,7 @@
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { test, expect, type Page, type Route } from '@playwright/test';
-import type { AuditLogItem } from '@shipde/contracts';
+import type { AuditEntry } from '../src/features/audit-log/api';
 
 // FEAT-ADM-03 Slice B harness. The real /admin/audit page runs in the browser with its auth
 // provider; the API answers through page.route, so no app server or shared service is used.
@@ -13,7 +13,7 @@ export const ACTOR = '7a2d2c2f-1111-4222-8333-955555555555';
 export const SERVER_TEXT = 'unsafe backend diagnostic';
 
 export const id = (n: number) => `6f1c1b1e-1111-4222-8333-${String(n).padStart(12, '0')}`;
-export const event = (n: number, over: Partial<AuditLogItem> = {}): AuditLogItem => ({
+export const event = (n: number, over: Partial<AuditEntry> = {}): AuditEntry => ({
   id: id(n),
   occurred_at: '2026-12-02T08:15:30.123456Z',
   action: 'BRANCH_DEACTIVATED',

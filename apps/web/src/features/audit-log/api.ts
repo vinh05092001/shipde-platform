@@ -30,8 +30,27 @@ export class AuditLogError extends Error {
   }
 }
 
+/** A2 masked value: a state name, a flag, a UUID or null, or a list of scopes or permission codes. */
+export type AuditChangeValue = string | boolean | null | string[];
+/** A2 `AuditChangeSnapshot`: allowlisted field name to recorded value, at least one field. */
+export type AuditChangeSnapshot = Record<string, AuditChangeValue>;
+export interface AuditChanges {
+  before: AuditChangeSnapshot | null;
+  after: AuditChangeSnapshot | null;
+  protected_changes: boolean;
+}
+/**
+ * One event as decoded: the A1 item, or the A2 item that adds all three change fields. Declared
+ * locally so the screen accepts both contract versions while A2 rolls out.
+ */
+export type AuditEntry = Pick<
+  AuditLogItem,
+  'id' | 'occurred_at' | 'action' | 'entity_type' | 'entity_id' | 'actor_user_id'
+> &
+  Partial<AuditChanges>;
+
 export interface AuditPage {
-  items: AuditLogItem[];
+  items: AuditEntry[];
   nextCursor: string | null;
   correlationId: string;
 }
@@ -52,6 +71,9 @@ export const ENTITY_TYPE = {
 };
 export const ACTION = { shape: /^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)*$/, max: 128 };
 const ITEM_KEYS = ['id', 'occurred_at', 'action', 'entity_type', 'entity_id', 'actor_user_id'];
+const A2_ITEM_KEYS = [...ITEM_KEYS, 'before', 'after', 'protected_changes'];
+/** AuditChangeSnapshot array values hold at most 100 entries (A2 OpenAPI). */
+const MAX_CHANGE_ITEMS = 100;
 
 const isUuid = (v: unknown): v is string => typeof v === 'string' && UUID.test(v);
 const fits = (v: unknown, rule: { shape: RegExp; max: number }): v is string =>
@@ -74,9 +96,29 @@ export function validFilter(value: string, field: 'entity_type' | 'action'): boo
   return fits(value, field === 'entity_type' ? ENTITY_TYPE : ACTION);
 }
 
-function isItem(v: unknown): v is AuditLogItem {
+const isChangeValue = (v: unknown): v is AuditChangeValue =>
+  typeof v === 'string' ||
+  typeof v === 'boolean' ||
+  v === null ||
+  (Array.isArray(v) &&
+    v.length <= MAX_CHANGE_ITEMS &&
+    v.every((entry) => typeof entry === 'string'));
+
+/** `AuditChangeSnapshot | null`: an object with at least one field of an allowed value type. */
+const isSnapshot = (v: unknown): v is AuditChangeSnapshot | null =>
+  v === null || (isRecord(v) && Object.keys(v).length > 0 && Object.values(v).every(isChangeValue));
+
+/** Which closed item shape `v` matches, if any: A1, or A2 with all three change fields. */
+function itemShape(v: unknown): 'a1' | 'a2' | null {
+  if (hasExactly(v, ITEM_KEYS)) return hasItemFields(v) ? 'a1' : null;
+  if (!hasExactly(v, A2_ITEM_KEYS) || !hasItemFields(v)) return null;
+  return isSnapshot(v.before) && isSnapshot(v.after) && typeof v.protected_changes === 'boolean'
+    ? 'a2'
+    : null;
+}
+
+function hasItemFields(v: Json): boolean {
   return (
-    hasExactly(v, ITEM_KEYS) &&
     isUuid(v.id) &&
     isDateTime(v.occurred_at) &&
     fits(v.action, ACTION) &&
@@ -86,19 +128,28 @@ function isItem(v: unknown): v is AuditLogItem {
   );
 }
 
-/** Decodes a 200 against the closed A1 AuditLogListResponse; anything else is null. */
+/**
+ * Decodes a 200 against the closed AuditLogListResponse, A1 or A2 (one shape for every item of the
+ * answer); anything else is null.
+ */
 export function decodePage(body: unknown): AuditPage | null {
   if (!hasExactly(body, ['success', 'data', 'meta']) || body.success !== true) return null;
   const { data, meta } = body;
   if (!hasExactly(data, ['items', 'next_cursor']) || !hasExactly(meta, ['correlation_id']))
     return null;
   if (typeof meta.correlation_id !== 'string' || !SAFE_ID.test(meta.correlation_id)) return null;
-  if (!Array.isArray(data.items) || !data.items.every(isItem)) return null;
+  if (!Array.isArray(data.items)) return null;
+  const shapes = new Set(data.items.map(itemShape));
+  if (shapes.has(null) || shapes.size > 1) return null;
   const next = data.next_cursor;
   if (next !== null && (typeof next !== 'string' || !next.length || next.length > 512)) return null;
   // An empty or final page never continues; a full page may.
   if (next !== null && data.items.length === 0) return null;
-  return { items: data.items, nextCursor: next, correlationId: meta.correlation_id };
+  return {
+    items: data.items as AuditEntry[],
+    nextCursor: next,
+    correlationId: meta.correlation_id,
+  };
 }
 
 function correlationOf(response: Response, body: unknown): string | null {

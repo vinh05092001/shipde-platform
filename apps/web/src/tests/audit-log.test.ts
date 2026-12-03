@@ -1,7 +1,7 @@
 import * as assert from 'node:assert';
-import type { AuditLogItem } from '@shipde/contracts';
 import {
   AuditLogError,
+  type AuditEntry,
   auditQuery,
   decodePage,
   fetchAuditLogs,
@@ -10,8 +10,8 @@ import {
 } from '@/features/audit-log/api';
 import { mergeUnique } from '@/features/audit-log/useAuditLog';
 
-// FEAT-ADM-03 Slice B: closed decoding of the A1 list, failure mapping and filter shapes.
-const item: AuditLogItem = {
+// FEAT-ADM-03 Slice B: closed decoding of the A1 and A2 lists, failure mapping and filter shapes.
+const item: AuditEntry = {
   id: '6f1c1b1e-1111-4222-8333-944444444444',
   occurred_at: '2026-12-02T08:15:30.123456Z',
   action: 'BRANCH_DEACTIVATED',
@@ -36,7 +36,7 @@ assert.deepEqual(decodePage(ok([item], 'c1')), {
   correlationId: 'g',
 });
 for (const bad of [
-  ok([{ ...item, before: { status: 'ACTIVE' } }]), // A2 field: not part of A1
+  ok([{ ...item, before: { status: 'ACTIVE' } }]), // part of the A2 fields: neither shape
   ok([{ ...item, entity_id: 'free text 0901234567' }]),
   ok([{ ...item, actor_user_id: 'system' }]),
   ok([{ ...item, occurred_at: '2026-02-30T00:00:00.000000Z' }]),
@@ -50,6 +50,48 @@ for (const bad of [
 ]) {
   assert.equal(decodePage(bad), null, JSON.stringify(bad));
 }
+
+// A2 shape (masked before/after + protected_changes) decodes exactly as A2's OpenAPI defines it.
+const a2: AuditEntry = {
+  ...item,
+  entity_type: 'User',
+  before: { status: 'ACTIVE', store_scopes: ['*'], custom_role_id: null, is_default: true },
+  after: { status: 'DISABLED', store_scopes: [], custom_role_id: null, is_default: false },
+  protected_changes: true,
+};
+const a2Empty: AuditEntry = {
+  ...item,
+  id: '6f1c1b1e-1111-4222-8333-944444444445',
+  before: null,
+  after: null,
+  protected_changes: false,
+};
+assert.deepEqual(decodePage(ok([a2, a2Empty], 'c2')), {
+  items: [a2, a2Empty],
+  nextCursor: 'c2',
+  correlationId: 'g',
+});
+const hundred = Array.from({ length: 100 }, () => '*');
+assert.ok(decodePage(ok([{ ...a2, after: { store_scopes: hundred } }])));
+for (const bad of [
+  ok([{ ...a2, extra: 1 }]), // still closed
+  ok([{ ...a2, protected_changes: undefined }]), // all three A2 fields or none
+  ok([{ ...a2, after: undefined }]),
+  ok([{ ...a2, protected_changes: 'true' }]),
+  ok([{ ...a2, protected_changes: null }]),
+  ok([{ ...a2, before: {} }]), // minProperties 1
+  ok([{ ...a2, before: [] }]),
+  ok([{ ...a2, before: 'ACTIVE' }]),
+  ok([{ ...a2, after: { status: 1 } }]),
+  ok([{ ...a2, after: { status: { nested: true } } }]),
+  ok([{ ...a2, after: { store_scopes: [1] } }]),
+  ok([{ ...a2, after: { store_scopes: [null] } }]),
+  ok([{ ...a2, after: { store_scopes: [...hundred, '*'] } }]), // maxItems 100
+  ok([item, a2]), // one contract per answer
+]) {
+  assert.equal(decodePage(bad), null, JSON.stringify(bad));
+}
+
 assert.equal(isDateTime('2026-12-02T23:59:60Z'), false);
 assert.equal(isDateTime('2024-02-29T00:00:00Z'), true);
 
@@ -128,6 +170,11 @@ void (async () => {
     assert.equal((await failure('c1')).kind, 'invalid_page');
     respond(200, ok([{ ...item, extra: 1 }]));
     assert.equal((await failure(null)).kind, 'unavailable');
+    respond(200, ok([a2]));
+    assert.deepEqual(
+      (await fetchAuditLogs('t', { entityType: null, action: null }, null, () => {})).items,
+      [a2]
+    );
     respond(502, null);
     assert.equal((await failure(null)).kind, 'unavailable');
 

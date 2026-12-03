@@ -198,3 +198,52 @@ test('signed out: nothing is requested and the sign-in link is offered', async (
   await page.getByRole('link', { name: 'Đăng nhập' }).click();
   await expect(page).toHaveURL(`${ORIGIN}/`);
 });
+
+test('A2 entries show masked before → after and flag withheld changes', async ({ page }) => {
+  const a2 = { before: null, after: null, protected_changes: false };
+  h.handler = (route) =>
+    route.fulfill(
+      list(
+        [
+          event(1, {
+            ...a2,
+            entity_type: 'User',
+            before: { status: 'ACTIVE', store_scopes: ['*'], custom_role_id: null },
+            after: { status: 'DISABLED', store_scopes: [], is_default: false },
+            protected_changes: true,
+          }),
+          event(2, a2),
+          event(3, { ...a2, protected_changes: true }),
+        ],
+        null
+      )
+    );
+  await h.open(page);
+  const changes = page.getByTestId(`audit-changes-${id(1)}`);
+  await expect(changes).toContainText('statusACTIVE →thành DISABLED');
+  await expect(changes).toContainText('store_scopes* →thành (danh sách trống)');
+  await expect(changes).toContainText('custom_role_id(trống) →thành —');
+  await expect(changes).toContainText('is_default— →thành false');
+  await expect(page.getByTestId(`audit-protected-${id(1)}`)).toHaveText('Một số thay đổi được ẩn');
+  // Nothing disclosed and nothing withheld: no change block at all.
+  await expect(row(page, 2)).toBeVisible();
+  await expect(page.getByTestId(`audit-changes-${id(2)}`)).toHaveCount(0);
+  // Only withheld fields: the note alone.
+  await expect(page.getByTestId(`audit-protected-${id(3)}`)).toBeVisible();
+  await expect(page.getByTestId(`audit-changes-${id(3)}`).locator('dl')).toHaveCount(0);
+  const axe = await new AxeBuilder({ page }).include('main').analyze();
+  expect(axe.violations).toEqual([]);
+});
+
+test('an A2 entry with an off-contract value is no answer', async ({ page }) => {
+  h.handler = (route) =>
+    route.fulfill(
+      list(
+        [event(1, { before: { status: 1 } as never, after: null, protected_changes: false })],
+        null
+      )
+    );
+  await h.open(page);
+  await expect(page.getByTestId('audit-error')).toBeVisible();
+  await expect(row(page, 1)).toHaveCount(0);
+});

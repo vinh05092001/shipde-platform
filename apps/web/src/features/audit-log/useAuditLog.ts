@@ -1,13 +1,12 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { AuditLogItem } from '@shipde/contracts';
 import { storedSessionToken } from '@/features/branch-activity/api';
-import { AuditLogError, fetchAuditLogs, type AuditFilters } from './api';
+import { AuditLogError, fetchAuditLogs, type AuditEntry, type AuditFilters } from './api';
 
 export interface AuditView {
   /** null until the first page of the current load arrives. */
-  items: AuditLogItem[] | null;
+  items: AuditEntry[] | null;
   nextCursor: string | null;
   /** Correlation ID of the latest successful read, for support. */
   correlationId: string | null;
@@ -34,7 +33,7 @@ const toError = (error: unknown) =>
   error instanceof AuditLogError ? error : new AuditLogError('unavailable');
 
 /** Append entries in order, keeping the first copy of every event ID. */
-export function mergeUnique(shown: AuditLogItem[], incoming: AuditLogItem[]): AuditLogItem[] {
+export function mergeUnique(shown: AuditEntry[], incoming: AuditEntry[]): AuditEntry[] {
   const known = new Set(shown.map((item) => item.id));
   const merged = [...shown];
   for (const item of incoming) {
