@@ -2154,7 +2154,7 @@ export interface paths {
     put?: never;
     /**
      * Open a return issue case (FEAT-RET-06)
-     * @description Records missing, wrong or damaged goods found on a received return. The case opens one discrepancy (type R1_RETURN_GOODS, amount 0) and snapshots the ids of the return's stored evidence attachments; the server fixes the waybill, actor, time and evidence. One case per return and issue type: a repeat returns the stored case with 200. Requires shipment:receive_return or iam:shop_config and the return's warehouse or branch scope. Unknown, malformed or other-shop return ids give 404 RETURN_NOT_FOUND. 409 codes are RETURN_NOT_RECEIVED, WAYBILL_MISSING, EVIDENCE_REQUIRED and ISSUE_CASE_CONFLICT.
+     * @description Records missing, wrong or damaged goods found on a received return. The case opens one discrepancy (type R1_RETURN_GOODS, amount 0) and snapshots the ids of the return's stored evidence attachments; the server fixes the waybill, actor, time and evidence. One case per return and issue type: a repeat returns the stored case with 200, showing only the evidence ids inside the caller's scope (possibly none). Requires shipment:receive_return or iam:shop_config and the return's warehouse or branch scope. Unknown, malformed or other-shop return ids give 404 RETURN_NOT_FOUND. 409 codes are RETURN_NOT_RECEIVED, WAYBILL_MISSING, EVIDENCE_REQUIRED and ISSUE_CASE_CONFLICT.
      */
     post: operations['openReturnIssueCase'];
     delete?: never;
@@ -5151,6 +5151,35 @@ export interface components {
       /** @constant */
       success: true;
       data: components['schemas']['ReturnIssueCase'];
+      meta: {
+        correlation_id: string;
+      };
+    };
+    ReturnIssueCaseReplay: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      return_id: string;
+      /**
+       * Format: uuid
+       * @description The R1_RETURN_GOODS discrepancy this case opened
+       */
+      discrepancy_id: string;
+      /** @enum {string} */
+      issue_type: 'MISSING_ITEM' | 'WRONG_ITEM' | 'DAMAGED';
+      /** @description The return's tracking code when the case opened */
+      waybill: string;
+      /** @description The case's stored evidence ids, oldest first, that lie inside the replaying actor's warehouse and branch scope (BR-COM06-05); empty when none does */
+      evidence_attachment_ids: string[];
+      /** Format: uuid */
+      opened_by: string;
+      /** Format: date-time */
+      opened_at: string;
+    };
+    ReturnIssueCaseReplayResponse: {
+      /** @constant */
+      success: true;
+      data: components['schemas']['ReturnIssueCaseReplay'];
       meta: {
         correlation_id: string;
       };
@@ -9186,13 +9215,13 @@ export interface operations {
       };
     };
     responses: {
-      /** @description The stored case for this return and issue type */
+      /** @description The stored case for this return and issue type. Its evidence ids are only those inside the replaying actor's warehouse and branch scope, so the list may be empty. */
       200: {
         headers: {
           [name: string]: unknown;
         };
         content: {
-          'application/json': components['schemas']['ReturnIssueCaseResponse'];
+          'application/json': components['schemas']['ReturnIssueCaseReplayResponse'];
         };
       };
       /** @description Case and discrepancy opened */

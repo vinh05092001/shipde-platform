@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { test } from 'node:test';
 import express from 'express';
 import request from 'supertest';
@@ -90,4 +92,23 @@ test('AC-RET-06-08 the filter keeps a canonical envelope and never echoes or log
   } finally {
     console.error = original;
   }
+});
+
+test('AC-RET-06-04 the 200 replay contract allows an empty scoped evidence list; 201 needs one', () => {
+  const yaml = readFileSync(
+    resolve(__dirname, '../../../../docs/product-spec/contracts/openapi.yaml'),
+    'utf8'
+  );
+  const op = yaml.slice(yaml.indexOf('operationId: openReturnIssueCase'));
+  const ok = op.slice(op.indexOf("'200':"), op.indexOf("'201':"));
+  const created = op.slice(op.indexOf("'201':"), op.indexOf("'400':"));
+  assert.match(ok, /schemas\/ReturnIssueCaseReplayResponse'/);
+  assert.match(created, /schemas\/ReturnIssueCaseResponse'/);
+  const schema = (name: string) => {
+    const block = yaml.slice(yaml.indexOf(`\n    ${name}:\n`) + 1);
+    return block.slice(0, block.slice(1).search(/\n {4}\w/) + 1);
+  };
+  assert.match(schema('ReturnIssueCase'), /minItems: 1/);
+  assert.doesNotMatch(schema('ReturnIssueCaseReplay'), /minItems/);
+  assert.match(schema('ReturnIssueCaseReplayResponse'), /schemas\/ReturnIssueCaseReplay'/);
 });

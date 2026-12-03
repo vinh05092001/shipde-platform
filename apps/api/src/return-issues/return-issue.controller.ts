@@ -11,7 +11,7 @@ import {
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { normalizeCorrelationId } from '@shipde/config';
-import type { ReturnIssueCaseResponse } from '@shipde/contracts';
+import type { ReturnIssueCaseReplayResponse, ReturnIssueCaseResponse } from '@shipde/contracts';
 import { CanonicalApiException } from '../auth/auth.service';
 import { PermissionsGuard, RbacSeedGuard } from '../rbac/rbac.guard';
 import type { ActorContext } from '../rbac/rbac.dto';
@@ -49,7 +49,12 @@ export class ReturnIssueController {
       throw new CanonicalApiException(403, 'FORBIDDEN', 'Cần phiên làm việc của cửa hàng');
     const correlation_id = req.correlationId || normalizeCorrelationId();
     const { created, data } = await this.issues.open(actor, returnId, body, correlation_id);
-    const payload: ReturnIssueCaseResponse = { success: true, data, meta: { correlation_id } };
+    // 201 always holds at least one evidence id; a 200 replay may hold none in scope (D4).
+    const payload: ReturnIssueCaseResponse | ReturnIssueCaseReplayResponse = {
+      success: true,
+      data,
+      meta: { correlation_id },
+    };
     // Written with res.end so Express adds no ETag (no 304) on a private, no-store answer.
     res
       .status(created ? 201 : 200)

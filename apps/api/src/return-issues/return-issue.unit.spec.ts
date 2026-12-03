@@ -283,6 +283,11 @@ test('AC-RET-06-05 a replayed case shows only the stored evidence inside the act
   assert.equal(again.created, false);
   assert.equal(again.data.id, first.data.id);
   assert.deepEqual(again.data.evidence_attachment_ids, [visible]);
+  // D4: with every stored id outside the scope the replay is still the stored case, evidence [].
+  s.state.placement[visible] = { branch_id: 'restricted-branch' };
+  const empty = await s.open({ issue_type: 'DAMAGED' });
+  assert.equal(empty.created, false);
+  assert.deepEqual(empty.data.evidence_attachment_ids, []);
   // The stored snapshot itself is unchanged.
   assert.deepEqual(s.cases[0].evidence_attachment_ids, s.evidence);
   assert.equal(s.cases.length, 1);
