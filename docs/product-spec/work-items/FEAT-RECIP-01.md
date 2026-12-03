@@ -13,7 +13,7 @@
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. The read is public: a leaked or guessable link, or a view carrying too much, exposes a parcel and its recipient to anyone. Issuing is a write that must respect shop and warehouse scope. No carrier call, no money. |
-| Allowed paths | `apps/api/src/recipient/**`, one import and one module line in `apps/api/src/app.module.ts`, the guard registration in `apps/api/src/body-parsers.ts`, the `assertLiveSession` export in `apps/api/src/tracking/tracking-actor.ts`, `prisma/schema.prisma` (one model, two back-relations), `prisma/migrations/20261203120000_feat_recip_01_tracking_links/**`, one rate-limit method in `apps/api/src/auth/rate-limit.service.ts`, `apps/api/test-manifest/780-recipient-tracking-link.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/recipient/**`, one import and one module line in `apps/api/src/app.module.ts`, the guard registration in `apps/api/src/body-parsers.ts`, the `assertLiveSession` export in `apps/api/src/tracking/tracking-actor.ts`, `prisma/schema.prisma` (one model, two back-relations), `prisma/migrations/20261203130000_feat_recip_01_tracking_links/**`, one rate-limit method in `apps/api/src/auth/rate-limit.service.ts`, `apps/api/test-manifest/780-recipient-tracking-link.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
 | Branch | `feat/feat-recip-01-a1` |
 | Implementation checkout | `.worktrees/recip01` from main `2aaac0b7`. |
@@ -77,7 +77,7 @@ New operations `createRecipientTrackingLink` and `getRecipientTracking` (the lat
 - `apps/api/src/recipient/recipient-view.ts:58` — the minimum-data view and waybill masking.
 - `apps/api/src/recipient/recipient-guards.ts:38` — undecodable path rewrite; `:59` body-free guard (GET and HEAD).
 - `apps/api/src/auth/rate-limit.service.ts` — `checkRecipientTrackingLimit`, the per-IP consume (D8).
-- `prisma/migrations/20261203120000_feat_recip_01_tracking_links/migration.sql` — table, CHECKs, indexes, FKs.
+- `prisma/migrations/20261203130000_feat_recip_01_tracking_links/migration.sql` — table, CHECKs, indexes, FKs.
 
 ## Acceptance matrix
 
