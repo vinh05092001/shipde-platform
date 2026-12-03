@@ -1,0 +1,212 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { test } from 'node:test';
+import { CanonicalApiException } from '../auth/auth.service';
+import { ReturnIssueService } from './return-issue.service';
+
+const WAYBILL = 'GHN-RET-0006';
+const CORRELATION = '6f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f';
+
+function setup(perms = ['shipment:receive_return']) {
+  const merchantId = randomUUID();
+  const actor = { merchantId, userId: randomUUID(), sessionId: randomUUID() } as never;
+  const returnId = randomUUID();
+  const shipmentId = randomUUID();
+  const evidence = [randomUUID(), randomUUID()];
+  const state = {
+    lockedPerms: perms,
+    scopes: ['*'],
+    receivedAt: new Date() as Date | null,
+    evidence: evidence as string[],
+    /** Scopes the user holds once the commit transaction starts (a grant removed meanwhile). */
+    commitScopes: undefined as string[] | undefined,
+  };
+  const cases: any[] = [];
+  const discrepancies: any[] = [];
+  const audits: any[] = [];
+  const own = (where: any) =>
+    where.merchant_id === merchantId &&
+    (where.id === returnId || where.OR?.some((o: any) => o.id === returnId));
+  const db: any = {
+    returnRecord: {
+      findFirst: async ({ where }: any) =>
+        own(where)
+          ? {
+              id: returnId,
+              tracking_code: WAYBILL,
+              received_at: state.receivedAt,
+              shipment_id: shipmentId,
+              return_warehouse_id: 'warehouse',
+              shipment: { branch_id: 'branch', warehouse_id: 'other-warehouse' },
+            }
+          : null,
+    },
+    user: {
+      findFirst: async () => ({
+        status: 'active',
+        warehouse_scopes: state.scopes,
+        store_scopes: ['*'],
+      }),
+    },
+    warehouse: { findFirst: async () => null },
+    branch: { findFirst: async () => null },
+    $queryRaw: async (_sql: TemplateStringsArray, id: string, merchant: string) =>
+      id === returnId && merchant === merchantId ? [{ id }] : [],
+    returnIssueCase: {
+      findFirst: async ({ where }: any) =>
+        cases.find((c) => Object.entries(where).every(([k, v]) => c[k] === v)) ?? null,
+      create: async ({ data }: any) => {
+        const row = { id: randomUUID(), opened_at: new Date(), ...data };
+        cases.push(row);
+        return row;
+      },
+    },
+    attachment: {
+      findMany: async ({ where }: any) =>
+        where.merchant_id === merchantId && where.status === 'ACTIVE' && where.deleted_at === null
+          ? state.evidence.map((id) => ({ id }))
+          : [],
+    },
+    discrepancy: {
+      create: async ({ data }: any) => {
+        const row = { id: randomUUID(), ...data };
+        discrepancies.push(row);
+        return { id: row.id };
+      },
+    },
+    auditLog: { create: async ({ data }: any) => audits.push(data) },
+  };
+  db.$transaction = async (fn: (tx: unknown) => unknown) => {
+    if (state.commitScopes) state.scopes = state.commitScopes;
+    return fn(db);
+  };
+  const rbac = {
+    getActorPermissions: async () => perms,
+    lockAndAuthorizeActor: async () => ({ permSet: new Set(state.lockedPerms) }),
+  };
+  const service = new ReturnIssueService(db, rbac as never);
+  const open = (
+    body: unknown = { issue_type: 'DAMAGED' },
+    id: string = returnId,
+    corr = CORRELATION
+  ) => service.open(actor, id, body, corr);
+  const written = () => cases.length + discrepancies.length + audits.length;
+  return {
+    actor,
+    returnId,
+    shipmentId,
+    evidence,
+    state,
+    cases,
+    discrepancies,
+    audits,
+    open,
+    written,
+  };
+}
+
+const rejects = (status: number, code: string) => (e: unknown) =>
+  e instanceof CanonicalApiException && e.getStatus() === status && e.code === code;
+
+test('AC-RET-06-01 opens a case with a discrepancy, the evidence snapshot and one audit row', async () => {
+  const s = setup();
+  const { created, data } = await s.open({ issue_type: 'MISSING_ITEM' });
+  assert.equal(created, true);
+  assert.equal(data.return_id, s.returnId);
+  assert.equal(data.issue_type, 'MISSING_ITEM');
+  assert.equal(data.waybill, WAYBILL);
+  assert.deepEqual(data.evidence_attachment_ids, s.evidence);
+  assert.equal(data.opened_by, (s.actor as any).userId);
+  assert.ok(!Number.isNaN(Date.parse(data.opened_at)));
+  assert.equal(s.discrepancies.length, 1);
+  const d = s.discrepancies[0];
+  assert.equal(data.discrepancy_id, d.id);
+  assert.equal(d.type, 'R1_RETURN_GOODS');
+  assert.equal(d.amount, 0n);
+  assert.equal(d.status, 'OPEN');
+  assert.equal(d.shipment_id, s.shipmentId);
+  assert.equal(d.tracking_code, WAYBILL);
+  assert.equal(d.warehouse_id, 'warehouse');
+  assert.equal(d.branch_id, 'branch');
+  assert.deepEqual(d.evidence_files, s.evidence);
+  assert.equal(s.audits.length, 1);
+  assert.equal(s.audits[0].action, 'RETURN_ISSUE_OPENED');
+  assert.equal(s.audits[0].new_value.correlation_id, CORRELATION);
+  assert.equal(s.audits[0].new_value.evidence_count, 2);
+  assert.ok(!JSON.stringify(s.audits[0]).includes(WAYBILL));
+});
+
+test('AC-RET-06-02 a closed body: unknown, missing or invalid issue types store nothing', async () => {
+  const s = setup();
+  const fieldCodes = async (body: unknown) => {
+    const err = await s.open(body).then(
+      () => assert.fail('accepted'),
+      (e: CanonicalApiException) => e
+    );
+    assert.ok(rejects(400, 'VALIDATION_ERROR')(err));
+    return (err.fields ?? []).map((f) => `${f.field}:${f.code}`);
+  };
+  assert.deepEqual(await fieldCodes({ issue_type: 'DAMAGED', waybill: 'X', amount: 5 }), [
+    'waybill:UNKNOWN_FIELD',
+    'amount:UNKNOWN_FIELD',
+  ]);
+  assert.deepEqual(await fieldCodes({}), ['issue_type:REQUIRED']);
+  assert.deepEqual(await fieldCodes([]), ['body:INVALID_TYPE']);
+  for (const issue_type of ['LOST-0912345678', 'damaged', 3, null]) {
+    assert.deepEqual(await fieldCodes({ issue_type }), ['issue_type:INVALID_VALUE']);
+  }
+  const err = await s.open({ issue_type: 'LOST-0912345678' }).catch((e) => e);
+  assert.ok(!JSON.stringify(err.getResponse()).includes('0912345678'));
+  assert.equal(s.written(), 0);
+});
+
+test('AC-RET-06-03 permission before the return; one 404; scope enforced; nothing written', async () => {
+  const denied = setup([]);
+  await assert.rejects(denied.open({ issue_type: 'DAMAGED' }, '%FF'), rejects(403, 'FORBIDDEN'));
+  const s = setup();
+  for (const id of ['invalid', ` ${s.returnId}`, randomUUID()])
+    await assert.rejects(s.open({ issue_type: 'DAMAGED' }, id), rejects(404, 'RETURN_NOT_FOUND'));
+  // The body is read only after the return and scope checks.
+  await assert.rejects(s.open({ bad: 1 }, randomUUID()), rejects(404, 'RETURN_NOT_FOUND'));
+  s.state.scopes = ['another-warehouse'];
+  await assert.rejects(s.open(), rejects(403, 'SCOPE_FORBIDDEN'));
+  assert.equal(s.written(), 0);
+});
+
+test('AC-RET-06-04 one case per return and issue type; a repeat returns the stored case', async () => {
+  const s = setup();
+  const first = await s.open({ issue_type: 'DAMAGED' });
+  const again = await s.open({ issue_type: 'DAMAGED' });
+  assert.equal(again.created, false);
+  assert.deepEqual(again.data, first.data);
+  const wrong = await s.open({ issue_type: 'WRONG_ITEM' });
+  assert.equal(wrong.created, true);
+  assert.notEqual(wrong.data.discrepancy_id, first.data.discrepancy_id);
+  assert.equal(s.cases.length, 2);
+  assert.equal(s.discrepancies.length, 2);
+  assert.equal(s.audits.length, 2);
+});
+
+test('AC-RET-06-05 not received, no evidence or a grant revoked at commit opens nothing', async () => {
+  const s = setup();
+  s.state.receivedAt = null;
+  await assert.rejects(s.open(), rejects(409, 'RETURN_NOT_RECEIVED'));
+  s.state.receivedAt = new Date();
+  s.state.evidence = [];
+  await assert.rejects(s.open(), rejects(409, 'EVIDENCE_REQUIRED'));
+  s.state.evidence = s.evidence;
+  s.state.lockedPerms = [];
+  await assert.rejects(s.open(), rejects(403, 'FORBIDDEN'));
+  s.state.lockedPerms = ['iam:shop_config'];
+  s.state.commitScopes = [];
+  await assert.rejects(s.open(), rejects(403, 'SCOPE_FORBIDDEN'));
+  assert.equal(s.written(), 0);
+});
+
+test('AC-RET-06-06 a non-UUID correlation id never reaches the audit row', async () => {
+  const s = setup();
+  await s.open({ issue_type: 'DAMAGED' }, s.returnId, 'phone-0912345678');
+  assert.equal(s.audits[0].new_value.correlation_id, null);
+  assert.ok(s.audits[0].reason.startsWith('Opened return issue case '));
+  assert.ok(!JSON.stringify(s.audits[0]).includes('0912345678'));
+});

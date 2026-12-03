@@ -986,6 +986,8 @@ export interface CreateExportJobResponse {
 
 export type ExportJobResponse = CreateExportJobResponse;
 export type FormattedAttachment = components['schemas']['FormattedAttachment'];
+export type ReturnIssueCase = components['schemas']['ReturnIssueCase'];
+export type ReturnIssueCaseResponse = components['schemas']['ReturnIssueCaseResponse'];
 
 // --- Draft recovery (FEAT-COM-08 Slice A1) ---
 export type FormDraft = components['schemas']['FormDraft'];

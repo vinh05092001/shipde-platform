@@ -82,6 +82,7 @@ enum DiscrepancyTypeEnum {
   D5_COD_MISMATCH
   D6_OVERDUE_COD
   D7_MISSING
+  R1_RETURN_GOODS // FEAT-RET-06: missing, wrong or damaged goods found on a return
 }
 
 enum DiscrepancyStatusEnum {
@@ -174,6 +175,7 @@ model Merchant {
   warehouses        Warehouse[]
   imports           Import[]
   attachments       Attachment[]
+  return_issue_cases ReturnIssueCase[]
   attachment_orphan_cleanups AttachmentOrphanCleanup[]
   bulk_action_batches BulkActionBatch[]
   notifications     Notification[]
@@ -1264,6 +1266,7 @@ model ReturnRecord {
   expected_return_at   DateTime?         @db.Timestamptz
   received_at          DateTime?         @db.Timestamptz
   condition            String?           @db.VarChar(32) // INTACT, DAMAGED, MISSING_ITEM
+  issue_cases          ReturnIssueCase[]
   evidence_urls        String[]          @default([])
   evidence_checksum    String?           @db.VarChar(64)
   received_by          String?           @db.VarChar(255)
@@ -1274,6 +1277,28 @@ model ReturnRecord {
 
   @@index([merchant_id, expected_return_at])
   @@map("return_records")
+}
+
+// FEAT-RET-06: one issue case per return and issue type; it opens one discrepancy and snapshots
+// the return's evidence attachment ids. Append-only (an UPDATE trigger refuses changes).
+model ReturnIssueCase {
+  id                      String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  merchant_id             String       @db.Uuid
+  return_record_id        String       @db.Uuid
+  discrepancy_id          String       @unique @db.Uuid
+  issue_type              String       @db.VarChar(16) // MISSING_ITEM, WRONG_ITEM, DAMAGED
+  waybill                 String       @db.VarChar(128)
+  evidence_attachment_ids String[]     @db.Uuid
+  opened_by               String       @db.Uuid
+  opened_at               DateTime     @default(dbgenerated("CURRENT_TIMESTAMP")) @db.Timestamptz
+
+  merchant                Merchant     @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  return_record           ReturnRecord @relation(fields: [return_record_id], references: [id], onDelete: Cascade)
+  discrepancy             Discrepancy  @relation(fields: [discrepancy_id], references: [id], onDelete: Cascade)
+
+  @@unique([return_record_id, issue_type])
+  @@index([merchant_id, opened_at])
+  @@map("return_issue_cases")
 }
 
 // ----------------------------------------------------------------------------
@@ -1351,6 +1376,7 @@ model Discrepancy {
   statement_row        StatementRow?         @relation(fields: [statement_row_id], references: [id])
   shipment             Shipment              @relation(fields: [shipment_id], references: [id], onDelete: Cascade)
   claims               Claim[]
+  return_issue_case    ReturnIssueCase?
 
   @@index([merchant_id, status, type])
   @@map("discrepancies")

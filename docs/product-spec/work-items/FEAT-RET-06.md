@@ -1,0 +1,146 @@
+# FEAT-RET-06 — Warehouse staff open a return issue case for missing, wrong or damaged goods
+
+## Control
+
+| Field | Value |
+|---|---|
+| Work Item ID | `FEAT-RET-06` |
+| Feature ID | `FEAT-RET-06` |
+| Status | `IN_PROGRESS` |
+| Delivery order | 80, S06, Returns |
+| Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Reuses the foundation `return_records` and `discrepancies` tables, the merged `FEAT-COM-06` return attachments and return scope rule (`apps/api/src/attachments/return-scope.ts`), sessions, RBAC (`FEAT-RBAC-01`, `FEAT-RBAC-02` scopes), `lockAndAuthorizeActor` and the audit correlation rule (#787). Does not need the unmerged FEAT-RET-01…05 branches: branched from `origin/main` `68f2e76d`. |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03, under the Operator's standing authorization) |
+| Difficulty | `L2` |
+| Reuse Decision | `IN_REPO` |
+| Risk | MEDIUM. The case and its discrepancy back a carrier claim (FEAT-CLM). A case on another shop's or warehouse's return, a case that names the wrong waybill or evidence, a duplicate case or one that can be altered later weakens or corrupts a claim. No money moves (the discrepancy amount stays 0) and no carrier is called. |
+| Allowed paths | `apps/api/src/return-issues/**`, `apps/api/src/attachments/upload.supertest-support.ts` (exposes the owner token), `apps/api/src/app.module.ts` and `apps/api/src/body-parsers.ts` (registration only), `apps/api/test-manifest/1280-return-issue-case.txt`, `prisma/schema.prisma` (`ReturnIssueCase`, its back-relations and the `R1_RETURN_GOODS` discrepancy type), `prisma/migrations/20261204180000_feat_ret_06_return_issue_cases/**`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Reviewer | Codex, fresh cross-family review of the exact implementation head |
+| Branch | `feat/feat-ret-06-a1` |
+| Implementation checkout | `.worktrees/ret06`, from `origin/main` `68f2e76d`. |
+| Pull Request | Pending. Proposed title `[FEAT-RET-06] Slice A1: open a return issue case that records a discrepancy with the return's evidence`. |
+
+## Business outcome
+
+When a received return is missing an item, holds the wrong item or arrives damaged, the warehouse operator opens an issue case for it. Ship Dễ opens one discrepancy for the parcel's shipment and freezes, in the case, the waybill and the evidence already stored for the return, so reconciliation and the carrier claim start from the same facts. [Feature catalog](../docs/01-product/MASTER-FEATURE-CATALOG.md) · [SCR-RET-01 Return receiving](../docs/03-ux/SCREEN-SPECIFICATIONS.md)
+
+## Source references
+
+| Authority | Applies here |
+|---|---|
+| [Feature catalog](../docs/01-product/MASTER-FEATURE-CATALOG.md) | FEAT-RET-06 Return issue case: missing/wrong/damaged goods create discrepancy evidence. |
+| [Use cases](../docs/02-business/USE-CASES.md) | UC-RET-01: scan → validate → checklist → direct evidence → issue case if necessary → confirm. |
+| [End-to-end processes](../docs/02-business/END-TO-END-PROCESSES.md) | Returns step 6: create issue case if missing/wrong/damaged. |
+| [Acceptance](../docs/08-testing/ACCEPTANCE-AND-E2E.md) | E2E-06 Return issue: returning → expected queue → scan → damage evidence → case → claim package. |
+| [RBAC matrix](../docs/02-business/RBAC-APPROVAL-MATRIX.md) | Receive return/evidence (Owner A, Warehouse A). |
+| [ADR](../docs/06-architecture/ADR.md) | ADR-007 immutable evidence. |
+| [FEAT-COM-06](FEAT-COM-06.md) | Return attachments (private storage, server SHA-256) and the return scope rule reused unchanged. |
+
+## Preconditions and dependencies
+
+A return is a `return_records` row of the shop; its `tracking_code` is the waybill and `received_at` marks it received. Evidence is the shop's active `RETURN` attachments whose entity is the return id or its waybill (FEAT-COM-06 accepts both).
+
+## Decisions and clarification markers
+
+All decisions were taken by the author (Claude) on 2026-12-03 under the Operator's standing authorization; the reviewer may challenge any of them. No `[NEEDS CLARIFICATION]` marker remains.
+
+1. **D1 — A1 is the open command.** `POST /api/v1/returns/{return_id}/issue-cases` (operation `openReturnIssueCase`), `return_id` being the return record UUID. Listing, closing and SCR-RET-01 are later slices.
+2. **D2 — The client names the issue only.** The body is exactly `{ "issue_type": "MISSING_ITEM" | "WRONG_ITEM" | "DAMAGED" }`. Any other key (waybill, shipment, evidence, actor, time, amount, scope) is 400 `UNKNOWN_FIELD`; a missing type is `REQUIRED`; any other value is `INVALID_VALUE` and is never quoted back. No free text in A1, so nothing personal reaches the case or its audit.
+3. **D3 — Discrepancy evidence.** A new case opens one `discrepancies` row of the new type `R1_RETURN_GOODS` (added to `DiscrepancyTypeEnum`; D1–D7 stay statement-only) with `amount` 0 and status `OPEN`, the shipment and waybill of the return, the return's warehouse (else the shipment's) and the shipment's branch, and `evidence_files` set to the evidence attachment ids. The case row snapshots the same ids, oldest first. The server reads the waybill, evidence, actor and time; none comes from the client. The return must be received (409 `RETURN_NOT_RECEIVED`), have a waybill (409 `WAYBILL_MISSING`) and at least one active evidence attachment (409 `EVIDENCE_REQUIRED`): a case without evidence cannot back a claim.
+4. **D4 — One case per return and issue type.** `return_issue_cases` has a unique (`return_record_id`, `issue_type`). A repeat of the same type returns the stored case with 200 and writes nothing; a different type opens its own case and discrepancy (201). Opens on one return are serialized by a `FOR UPDATE` lock on the return row; the unique key is a backstop that answers 409 `ISSUE_CASE_CONFLICT` (retryable). Case rows are append-only: a BEFORE UPDATE trigger refuses any change; deletes follow the merchant, return or discrepancy only. CHECKs: `issue_type IN ('MISSING_ITEM','WRONG_ITEM','DAMAGED')`, non-blank waybill, at least one evidence id and no null id.
+5. **D5 — Order and tenancy.** Guards first; a session without its own shop is 403 before the path or body is read. Then permission (`shipment:receive_return` or `iam:shop_config`, 403), then the return: a malformed, unknown or other-shop id is one 404 `RETURN_NOT_FOUND`; then scope (the COM-06 return scope rule, 403 `SCOPE_FORBIDDEN`); then the body (400). Every query filters by the session `merchant_id`.
+6. **D6 — Authorize again at commit.** The write runs in one READ COMMITTED transaction: `lockAndAuthorizeActor` locks the user, role and grants FOR UPDATE (so it sees grants committed while it waited), the permission and the scope are checked again, then the return row is locked. A grant or scope removed meanwhile is 403 and nothing is written. Lock order is user, role, grants, then return.
+7. **D7 — Transport, filter and audit.** A route-scoped reader registered in `applyBodyParsers` reads the body strictly (JSON media type, UTF-8, no duplicate key, 4 KiB; 400/413 canonical) and rewrites an undecodable id (`%FF`) to a fixed unknown id, so it gets the canonical 404 after the guards. A catch-all filter returns the canonical envelope with `meta.correlation_id`, rebuilds `fields` from string field, code and message only, adds `next_action: LOGIN` to `SESSION_INVALID`, maps other HTTP errors by status (5xx to 503) and writes one structured line with the class name for any 5xx or non-HTTP error; a non-UUID correlation id is logged as `withheld:<uuid>`. Responses are written with `res.end` and `private, no-store` (no ETag). One `RETURN_ISSUE_OPENED` audit row per new case holds the case and discrepancy ids, the issue type, the evidence count and the correlation id only when it is a UUID; no waybill.
+
+## Author boundary and scope
+
+In scope: `openReturnIssueCase`; the `return_issue_cases` table and the `R1_RETURN_GOODS` discrepancy type; OpenAPI and generated types; unit and HTTP + PostgreSQL tests.
+
+Out of scope: listing, closing or resolving cases; valuing the discrepancy; building the claim package (FEAT-CLM); a free-text note; the receipt flow and checklist (FEAT-RET-02/03); SCR-RET-01.
+
+## Business rules and edge cases
+
+- The tenant comes only from the session; another shop's return is the same 404 as an unknown one.
+- The evidence snapshot is taken when the case opens; evidence added later does not change it.
+- A repeat of the same issue type never opens a second discrepancy.
+
+## API, event and data impact
+
+New operation `openReturnIssueCase` with schemas `OpenReturnIssueCaseRequest`, `ReturnIssueCase` and `ReturnIssueCaseResponse`; generated types exported from `@shipde/contracts`. Migration `20261204180000_feat_ret_06_return_issue_cases` adds `R1_RETURN_GOODS` to `DiscrepancyTypeEnum` (added only, unused in the migration) and creates `return_issue_cases` (FKs to `merchants`, `return_records` and `discrepancies` with cascade, CHECKs, unique discrepancy and unique return + type, index on merchant and time, update trigger). No event or job.
+
+## WHERE (key files)
+
+- `apps/api/src/return-issues/return-issue.service.ts:56` — order of checks and the transaction.
+- `apps/api/src/return-issues/return-issue.service.ts:91` — commit-time authorization, return lock, evidence snapshot, discrepancy, case and audit.
+- `apps/api/src/return-issues/return-issue-input.ts:29` — closed body.
+- `apps/api/src/return-issues/return-issue-body-parser.ts:53` — strict reader and undecodable id.
+- `prisma/migrations/20261204180000_feat_ret_06_return_issue_cases/migration.sql:6` — enum value, table, CHECKs, trigger.
+
+## Acceptance matrix
+
+| AC/Test ID | Scenario | Expected result | Evidence required |
+|---|---|---|---|
+| AC-RET-06-01 | A1. The owner opens a DAMAGED case on a received return with evidence. | 201; case with the waybill, the session user, server time and the evidence ids; one `R1_RETURN_GOODS` discrepancy with amount 0 on the shipment; one audit row without waybill. | unit + integration, HTTP + PostgreSQL |
+| AC-RET-06-02 | A1. Body with waybill or amount; no type; another type; a non-object body. | 400 `UNKNOWN_FIELD`, `REQUIRED`, `INVALID_VALUE` (value not quoted), `INVALID_TYPE`; nothing written. | unit |
+| AC-RET-06-03 | A1. No permission; malformed, unknown or other-shop return; ungranted scope; no session. | 403 before 404; one 404 `RETURN_NOT_FOUND`; 403 `SCOPE_FORBIDDEN`; 401; nothing written. | unit + integration |
+| AC-RET-06-04 | A1. Same type again; another type; an UPDATE of a case row. | 200 with the same case and no new row; a second case and discrepancy (201); the database refuses the update. | unit + integration |
+| AC-RET-06-05 | A1. Return not received; no evidence; grant or scope removed before commit. | 409 `RETURN_NOT_RECEIVED`, 409 `EVIDENCE_REQUIRED`, 403 at commit; nothing written. | unit + integration |
+| AC-RET-06-06 | A1. Non-UUID correlation id. | Audit stores null and a fixed reason; the value appears nowhere. | unit |
+| AC-RET-06-07 | A1. Duplicate key, malformed, empty or non-JSON body, oversized body, `%FF` id. | 400/413 canonical with the correlation id; the id becomes the fixed unknown id. | unit |
+| AC-RET-06-08 | A1. Session invalid without next_action; fields with extra values; an unexpected error. | `LOGIN` added; fields rebuilt; 500 `INTERNAL_ERROR` and one log line with the class name only. | unit |
+
+## UI states
+
+No UI in A1. SCR-RET-01 consumes this operation later: 201/200 show the case and its evidence count; 400 settles; 403/404 show the ownership banner; 409 explains what is missing (receipt, waybill, evidence); 5xx keeps the command for a resend, which is safe because a repeat returns the stored case.
+
+## Slice plan and task breakdown
+
+| Slice | Deliverable |
+|---|---|
+| A1 — Open (this branch) | Open command, case table and discrepancy type, commit-time authorization, contract, AC-01…08. About 600 hand-written production lines (module 521, migration and schema 76, wiring 6) plus 93 OpenAPI and generated contract lines. |
+| A2 — Read | List and show a return's cases with their discrepancy and evidence. |
+| B — Screen | Issue step on SCR-RET-01. |
+
+- [x] T01 — Record D1–D7 and the A1 matrix.
+- [x] T02 — Write the A1 tests; implement the module, migration and contract; unit rows GREEN with causal RED.
+- [ ] T03 — Run the HTTP + PostgreSQL suite in the isolated gate.
+
+## Constitution check
+
+- [x] Every query filters by the session `merchant_id`; the client cannot supply a tenant, waybill, evidence, actor or time.
+- [x] Session, RBAC and permission guards on the route; cross-tenant negative test.
+- [x] Audit row holds ids, type and count only; nothing sensitive is logged or returned.
+- [x] No money moves: the discrepancy amount is 0; no external call.
+
+## Verify & RED
+
+Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/return-issues/return-issue.unit.spec.ts src/return-issues/return-issue-http.unit.spec.ts`.
+
+| AC | Test location | Observed evidence |
+|---|---|---|
+| AC-RET-06-04 | `return-issue.unit.spec.ts` | RED with the existing-case lookup removed: a repeat opened a second discrepancy. GREEN: pass. |
+| AC-RET-06-05 | `return-issue.unit.spec.ts` | RED with the commit-time permission and scope checks removed: the case opened after the grant was revoked. GREEN: pass. |
+| AC-RET-06-01…08 | both unit files | GREEN: 8 of 8 pass. |
+| AC-RET-06-01, 03, 04, 05 | `return-issue.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/1280-return-issue-case.txt` for the isolated gate. |
+
+## Verification commands
+
+```sh
+python docs/product-spec/scripts/validate_docs.py
+node tools/ai-brain/validate-work-item.js --wi FEAT-RET-06 --file docs/product-spec/work-items/FEAT-RET-06.md --register docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv --strict
+pnpm contract:check
+pnpm format:check
+pnpm lint
+pnpm --filter @shipde/api typecheck
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/return-issues/return-issue.unit.spec.ts src/return-issues/return-issue-http.unit.spec.ts src/return-issues/return-issue.supertest.spec.ts
+git diff --check
+```
+
+## Author checklist, review record and receipt
+
+- [ ] Attach AC-to-test mapping, the isolated gate result for the HTTP suite and the `pnpm ai:check` summary.
+- [ ] Codex records an independent exact-head verdict. This document carries no approval.
+- [ ] Record READY-to-merge time, repair rounds, gate time and cleanup in the PR receipt.
+
+## Residual limitations
+
+Cases cannot be listed, closed or valued in A1. The evidence snapshot is attachment ids; their bytes and hashes stay in FEAT-COM-06. The HTTP + PostgreSQL suite was not executed locally.
