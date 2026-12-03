@@ -2,7 +2,8 @@ import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
-import { ghnAnswer, rfc3339 } from './ghn-tracking-answer';
+import { ghnAnswer } from './ghn-tracking-answer';
+import { rfc3339 } from './rfc3339';
 import { fakeDb, poller, shipment, source } from './tracking-poll.support.spec';
 
 /** FEAT-TRK-02 A2: GHN scan times (D10) against the D7 year-2000 cutoff. No network, no database. */
@@ -18,7 +19,6 @@ test('AC-TRK-02-10 RFC 3339 instants are strict', () => {
     '2026-02-29T00:00:00Z',
     '0100-02-29T00:00:00Z',
     '2026-12-01T24:00:00Z',
-    '2026-12-01T00:00:60Z',
     '2026-12-01 00:00:00Z',
     '2026-12-01T00:00:00+24:00',
     '2026-12-01T00:00:00',
@@ -51,4 +51,29 @@ test('AC-TRK-02-10 years 0000-0099 stay exact; GHN scans before 2000 store nothi
     assert.deepEqual(outcomes, kept ? { SUCCEEDED: 1 } : { INVALID_RESPONSE: 1 }, when);
     assert.equal(fake.inserts.length, kept ? 1 : 0, when);
   }
+});
+
+test('AC-TRK-02-10 review round 3 repro: lowercase t/z (RFC 3339 §5.6) stores the GHN scan', async () => {
+  const body = {
+    code: 200,
+    data: {
+      order_code: 'LBK7XQ',
+      log: [{ status: 'delivered', updated_date: '2026-12-01t01:02:03z' }],
+    },
+  };
+  assert.deepEqual(ghnAnswer(body, 'LBK7XQ'), {
+    kind: 'EVENTS',
+    events: [
+      {
+        raw_status: 'delivered',
+        status: 'DELIVERED',
+        occurred_at: new Date('2026-12-01T01:02:03Z'),
+      },
+    ],
+  });
+  const fake = fakeDb([shipment(randomUUID(), 'LBK7XQ')]);
+  const src = source((target) => Promise.resolve(ghnAnswer(body, target.tracking_code)));
+  const { outcomes } = await poller(src, fake.db).poller.run();
+  assert.deepEqual(outcomes, { SUCCEEDED: 1 });
+  assert.equal(fake.inserts.length, 1);
 });
