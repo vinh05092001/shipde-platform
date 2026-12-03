@@ -1,6 +1,6 @@
 import type { CarrierStatementValidation } from '@shipde/contracts';
 import { UUID } from './statement-input';
-import { FEE_COLUMNS } from './statement-lines';
+import { type BatchTotals, FEE_COLUMNS } from './statement-lines';
 import {
   bounded,
   check,
@@ -124,8 +124,20 @@ function batchRef(value: unknown): string {
   return value as string;
 }
 
+/** The seven fields FEAT-IMP-04 writes per batch record (`BatchTotals`), no more and no fewer. */
+const BATCH_RECORD_KEYS: readonly string[] = Object.keys({
+  batch_ref: 0,
+  line_count: 0,
+  cod_total_vnd: 0,
+  fee_total_vnd: 0,
+  declared_cod_total_vnd: 0,
+  declared_fee_total_vnd: 0,
+  control_status: 0,
+} satisfies Record<keyof BatchTotals, 0>);
+
 /**
- * One stored batch record exactly as FEAT-IMP-04 writes it (`BatchTotals`): every field present
+ * One stored batch record exactly as FEAT-IMP-04 writes it (`BatchTotals`): exactly its seven keys
+ * (an extra key fails closed whether or not a line is lost, round 11), every field present
  * with its stored type, a reference in the writer's format, 1 to MAX_LINES lines, totals no larger
  * than that many line amounts (six per fee total), declared totals a safe integer or null (blank),
  * and a MATCHED or MISMATCH status exactly the one the writer derives from the record alone
@@ -138,6 +150,9 @@ function batchRecord(value: unknown) {
     throw new StoredValidationError();
   }
   const r = value as Record<string, unknown>;
+  // Exactly the writer's seven fields, on every path: a lost line cannot add a key (round 11).
+  check(Object.keys(r).length === BATCH_RECORD_KEYS.length);
+  check(Object.keys(r).every((k) => BATCH_RECORD_KEYS.includes(k)));
   // A missing field reads as undefined, which every reader below rejects (only null is nullable).
   const record = {
     batch_ref: batchRef(r.batch_ref),

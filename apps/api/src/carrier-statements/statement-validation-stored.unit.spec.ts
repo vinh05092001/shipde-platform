@@ -187,3 +187,19 @@ test('AC-IMP-02-04 every issue the importer writes still reads (no false 500)', 
   }
   assert.equal(r.lines.accounted, true);
 });
+
+test('AC-IMP-02-04 a batch record with an extra key fails closed even with a line lost (round 11)', () => {
+  // The writer emits exactly seven batch fields; losing a line cannot add one to the record (D6).
+  const csv = [HEADER, L1, L2].join('\r\n');
+  const last = Math.max(...stage(csv).lines.map((l) => l.row_number as number));
+  const base = stage(csv, (l) => l.row_number !== last);
+  assert.ok(report(base).blocking_reasons.includes('LINES_UNACCOUNTED'));
+  const extra = (k: string) => (x: Staged) => {
+    (x.header.batches as Array<Record<string, unknown>>)[0][k] = 1;
+  };
+  failsClosed(base, {
+    'unexpected_count with a line lost': extra('unexpected_count'),
+    'blocking_lines with a line lost': extra('blocking_lines'),
+  });
+  failsClosed(stage(csv), { 'unexpected_count, every line stored': extra('unexpected_count') });
+});
