@@ -79,3 +79,45 @@ test('COM-04-08: stale revisions and inconsistent durable row totals cannot be a
   });
   assert.equal(f.branches.rows.length, 0);
 });
+
+test('COM-04-09: audits record the locked actor role, not the role on the request', async () => {
+  const f = importsFixture();
+  const { record } = await f.upload(csv(row('BR-A')));
+  // An administrator changed the caller's role after authentication; the new role still grants.
+  Object.assign(f.user, { role: 'MANAGER', store_scopes: ['*'] });
+  await f.service.promoteImport(record.id, f.actor, 'corr-role');
+  const promotion = f.audits.filter((e) =>
+    ['BRANCH_CREATED', 'IMPORT_PROMOTED'].includes(e.action)
+  );
+  assert.equal(promotion.length, 2);
+  assert.deepEqual(
+    promotion.map((e) => e.actor),
+    ['MANAGER', 'MANAGER']
+  );
+});
+
+test('COM-04-08: a deadlock victim is retried in a fresh transaction, never a 500', async () => {
+  const f = importsFixture();
+  const { record } = await f.upload(csv(row('BR-A')));
+  const run = f.db.$transaction;
+  let aborts = 1;
+  f.db.$transaction = (work: (tx: unknown) => unknown) => {
+    if (aborts-- > 0)
+      return Promise.reject(
+        Object.assign(new Error('deadlock detected'), { code: 'P2010', meta: { code: '40P01' } })
+      );
+    return run(work);
+  };
+  const result = await f.service.promoteImport(record.id, f.actor, 'corr-deadlock');
+  assert.equal(result.data.status, 'PROMOTED');
+  assert.equal(f.audits.filter((e) => e.action === 'IMPORT_PROMOTED').length, 1);
+
+  const next = (await f.upload(csv(row('BR-B')))).record;
+  f.db.$transaction = () =>
+    Promise.reject(Object.assign(new Error('deadlock detected'), { code: 'P2010' }));
+  await assert.rejects(f.service.promoteImport(next.id, f.actor, 'corr-stuck'), {
+    status: 409,
+    code: 'CONFLICT',
+  });
+  assert.equal(next.status, 'STAGED');
+});

@@ -1318,7 +1318,7 @@ export interface paths {
     put?: never;
     /**
      * Promote the latest staged branch import (FEAT-COM-04 Slice A1b)
-     * @description All-or-nothing. Requires iam:shop_config and store scope for every row and for any displaced default branch. Marks the revision PROMOTED and earlier promoted revisions SUPERSEDED, and writes an IMPORT_PROMOTED audit entry.
+     * @description All-or-nothing. Requires iam:shop_config and store scope for every row and for any displaced default branch. Marks the revision PROMOTED and earlier promoted revisions SUPERSEDED, and writes an IMPORT_PROMOTED audit entry. A transaction that keeps losing a lock conflict (for example with a concurrent role deletion) after retries answers a retryable 409 CONFLICT.
      */
     post: operations['promoteImport'];
     delete?: never;
@@ -8211,6 +8211,7 @@ export interface operations {
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
       404: components['responses']['Error'];
+      409: components['responses']['Error'];
       500: components['responses']['Error'];
     };
   };

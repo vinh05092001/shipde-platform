@@ -3,7 +3,11 @@ import { ImportAuditEvent, ImportStatus, type PromoteImportResponse } from '@shi
 import { CanonicalApiException } from '../auth/auth.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
-import type { RbacService } from '../rbac/rbac.service';
+import {
+  createConcurrencyConflictException,
+  isDeadlockOrSerializationError,
+  type RbacService,
+} from '../rbac/rbac.service';
 import { blocked, planBranches } from './branch-promotion-plan';
 import { auditImport } from './import-audit';
 import { findImport } from './import-detail';
@@ -43,8 +47,9 @@ export async function promoteImport(
       throw new CanonicalApiException(400, 'REVISION_NOT_LATEST', 'Đã có phiên bản mới hơn.');
 
     // A permission or scope revocation must serialize with writes authorized by the previous grant:
-    // re-read the effective permissions and the grants from the same locked user row.
-    const { permSet } = await rbac.lockAndAuthorizeActor(tx, actor, []);
+    // re-read the effective permissions and the grants from the same locked user row. Every audit
+    // below records this locked snapshot, not the request actor (COM-04-09).
+    const { actorSnapshot, permSet } = await rbac.lockAndAuthorizeActor(tx, actor, []);
     if (!permSet.has('iam:shop_config'))
       throw new CanonicalApiException(
         403,
@@ -68,7 +73,7 @@ export async function promoteImport(
       auditImport(
         tx,
         merchantId,
-        actor,
+        actorSnapshot,
         correlationId,
         clientIp,
         action,
@@ -113,7 +118,7 @@ export async function promoteImport(
       data: {
         status: ImportStatus.PROMOTED,
         promoted_at: promotedAt,
-        promoted_by_user_id: actor.userId,
+        promoted_by_user_id: actorSnapshot.userId,
       },
     });
     const superseded = await tx.import.updateMany({
@@ -130,7 +135,7 @@ export async function promoteImport(
     await auditImport(
       tx,
       merchantId,
-      actor,
+      actorSnapshot,
       correlationId,
       clientIp,
       ImportAuditEvent.IMPORT_PROMOTED,
@@ -145,14 +150,26 @@ export async function promoteImport(
     );
     return { success: true, data, meta: { correlation_id: correlationId } };
   }
-  try {
-    return await db.$transaction(apply, { timeout: 120_000 });
-  } catch (error) {
-    if (error instanceof CanonicalApiException) throw error;
-    throw new CanonicalApiException(
-      500,
-      'INTERNAL_ERROR',
-      'Không thể hoàn tất việc áp dụng phiên bản.'
-    );
+  // The actor lock takes the user row and then its role, while role deletion locks the role and then
+  // its assignees, so PostgreSQL may abort this transaction as a deadlock victim. Nothing was
+  // written, so it is retried in a fresh transaction; only a persistent conflict answers 409.
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await db.$transaction(apply, { timeout: 120_000 });
+    } catch (error) {
+      if (error instanceof CanonicalApiException) throw error;
+      if (!isDeadlockOrSerializationError(error)) throw promotionFailed();
+      if (attempt >= PROMOTION_ATTEMPTS) throw createConcurrencyConflictException();
+    }
   }
+}
+
+const PROMOTION_ATTEMPTS = 3;
+
+function promotionFailed(): CanonicalApiException {
+  return new CanonicalApiException(
+    500,
+    'INTERNAL_ERROR',
+    'Không thể hoàn tất việc áp dụng phiên bản.'
+  );
 }

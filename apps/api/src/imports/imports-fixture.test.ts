@@ -140,7 +140,10 @@ export function importsFixture(overrides: Partial<AppConfig> = {}) {
   } as AppConfig;
   // Stands in for the locked in-transaction permission read.
   const rbac = {
-    lockAndAuthorizeActor: async () => ({ permSet: new Set(user.permissions) }),
+    lockAndAuthorizeActor: async (_tx: unknown, current: ActorContext) => ({
+      actorSnapshot: { ...current, role: user.role },
+      permSet: new Set(user.permissions),
+    }),
   } as unknown as RbacService;
   const service = new ImportsService(
     db as unknown as PrismaService,
