@@ -288,7 +288,8 @@ function hookedControllerGit(options) {
   return controllerGit(options, true);
 }
 
-/** Materialise the dependency graph locally, including pnpm's virtual store.
+/** Materialise the dependency graph locally, including Bun's isolated package store
+ * (node_modules/.bun).
  * Linking a package directory to the cache would make Node resolve its peers
  * and workspace dependencies there, bypassing worker-local @shipde links.
  * Only symlinks are recreated; ordinary files are copied, never hard-linked.
@@ -337,7 +338,7 @@ function retargetSharedDepsWorkspaceLinks(depsDir, workerRoot) {
       try {
         targetStat = fs.statSync(src);
       } catch (err) {
-        // pnpm can leave absolute workspace junctions to the now-renamed
+        // Bun can leave absolute workspace junctions to the now-renamed
         // staging directory. The worker checkout supplies their target type.
         if (err.code !== 'ENOENT') throw err;
         try {
