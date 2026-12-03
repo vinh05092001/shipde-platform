@@ -54,7 +54,10 @@ export function registerExactMatchRouteGuard(app: { use: (...args: any[]) => unk
   app.use(function exactMatchRouteGuard(req: GuardRequest, res: ServerResponse, next: () => void) {
     if (req.url) req.url = rewriteExactMatchPath(req.url);
     const pathname = (req.url ?? '').split('?')[0].replace(/^[a-z][a-z\d+.-]*:\/\/[^/]*/i, '');
-    if (req.method !== 'POST' || !MATCH_PATH.test(pathname) || !hasBody(req.headers)) {
+    if (req.method !== 'POST' || !MATCH_PATH.test(pathname)) return next();
+    if (!hasBody(req.headers)) {
+      // A decimal-zero length (`00`) is body-free (D10): drop it so no later parser reads a body.
+      delete req.headers['content-length'];
       return next();
     }
     req.resume();

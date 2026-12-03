@@ -262,6 +262,11 @@ test('AC-BNK-01-05 denials, foreign and malformed ids, blocked imports and bodie
     .set('Content-Type', 'application/json')
     .send('{"x":1}');
   denied(withBody, 400, 'VALIDATION_ERROR');
+  // A decimal-zero length with a charset the JSON parser refuses is body-free: it reaches the route.
+  const zero = match(warehouse, statement.id)
+    .set('Content-Length', '00')
+    .set('Content-Type', 'application/json; charset=iso-8859-1');
+  denied(await zero, 403, 'FORBIDDEN');
   const blocked = await bankStatement([`FT${run}8,2026-12-01T09:00:00+07:00,1.5,CREDIT,${REF_A}`]);
   assert.equal(blocked.status, 'BLOCKED');
   denied(await match(owner, blocked.id), 409, 'IMPORT_NOT_STAGED');
