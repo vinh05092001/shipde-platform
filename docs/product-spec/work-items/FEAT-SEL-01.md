@@ -43,10 +43,10 @@ No `[NEEDS CLARIFICATION]` marker remains. The author recorded these decisions u
 
 1. **D1 — Route.** `POST /api/v1/shipping-options/comparison` (`compareQuotes`), synchronous 200, same body, body reader, guards, permission `shipment:quote_carrier`, account scope, budget and errors as `getLiveQuotes`. A read: nothing is chosen, routed or stored. The response repeats the per-account `results` so unavailable carriers stay explained, and adds `compared_at`, `options` and `history`.
 2. **D2 — Comparable options.** Every option of an AVAILABLE account whose `expires_at` is null or later than `compared_at` (taken once, after the last carrier answered). A leap-second expiry ends one second after `:59`; an unparseable expiry is treated as expired.
-3. **D3 — Badges.** CHEAPEST: lowest `total_fee_vnd`, the carrier's total payable (BR-SEL-01). FASTEST: lowest guaranteed `sla_days.max_days`, then `min_days`. BALANCED: highest `balanced_score`. Ties fall to the lower fee, then the shorter SLA, then account creation and carrier order. An option without an SLA can be CHEAPEST but not FASTEST or BALANCED, and its score is null. One option can hold several badges.
+3. **D3 — Badges.** CHEAPEST: lowest `total_fee_vnd`, the carrier's total payable (BR-SEL-01). FASTEST: lowest guaranteed `sla_days.max_days`, then `min_days`. BALANCED: highest `balanced_score`. Ties, per badge: CHEAPEST by the lower `max_days` (an option without an SLA last), then input order; FASTEST by the lower fee, then input order; BALANCED by the lower fee, then the lower `max_days`, then input order. Input order is account creation, then carrier answer order; `min_days` breaks ties for FASTEST only. An option without an SLA can be CHEAPEST but not FASTEST or BALANCED, and its score is null. One option can hold several badges.
 4. **D4 — Balanced score.** Integer 0..100 over options that state an SLA: `round(50 × price + 50 × speed)`, where each part scales linearly from 1 (lowest fee or `max_days`) to 0 (highest); one distinct value scores 1. Fixed equal weights until SEL-02 shop weights land.
 5. **D5 — Historical performance.** FEAT-DASH-02 is not on main, so `history` is `{ available: false, reason_code: PERFORMANCE_SOURCE_UNAVAILABLE }` and every option's `historical_performance` is null. No second branch is stacked for it. History never changes a badge in A1 (BR-SEL-03 sample rule belongs with the source).
-6. **D6 — SLA in the fan-out.** The adapter option gains optional `sla_days { min_days, max_days }` in the QTE-02 wire shape: whole days 0..60 (`MAX_SLA_DAYS`, now exported), `min_days <= max_days`, no other key. Absent or null is "no SLA"; anything malformed makes the account UNKNOWN_ERROR INVALID_RESPONSE like any other malformed field. Live-quote options now always carry `sla_days` (nullable), so `LiveQuoteOption` lists it.
+6. **D6 — SLA in the fan-out.** The adapter option gains optional `sla_days { min_days, max_days }` in the QTE-02 wire shape: whole days 0..60 (`MAX_SLA_DAYS`, now exported), `min_days <= max_days`, no other key. Absent or null is "no SLA"; anything malformed makes the account UNKNOWN_ERROR INVALID_RESPONSE like any other malformed field. Every adapter field (outcome kind, reason, options, each option field including `sla_days`) is read exactly once inside a per-account error boundary and the checked copy is what passes through: a field that throws or changes between reads fails only its own account with UNKNOWN_ERROR INVALID_RESPONSE, and a final catch on each account keeps the fan-out `Promise.all` from ever rejecting (round 1 fix). Live-quote options now always carry `sla_days` (nullable), so `LiveQuoteOption` lists it.
 
 ## Author boundary and scope
 
@@ -68,7 +68,7 @@ Out of scope: shop weights and reason text (SEL-02), auto-routing, selection and
 
 - `apps/api/src/quotes/quote-comparison.ts:67` — comparable options, score and badges (D2–D5).
 - `apps/api/src/quotes/quote-comparison.controller.ts:52` — route (D1).
-- `apps/api/src/quotes/quote-fanout.ts:87` — `slaDays` validation and pass-through (D6).
+- `apps/api/src/quotes/quote-fanout.ts:87` — `slaDays`, `readOption` and the per-account `classify` boundary: one read per adapter field, validation and pass-through (D6).
 - `apps/api/src/quotes/quote-body-parser.ts:8`, `quotes.module.ts` — body reader and receipt stamp cover the new route.
 - `docs/product-spec/contracts/openapi.yaml:3353` — `compareQuotes`, `QuoteComparisonResponse`, `ComparedQuoteOption`, `QuoteSlaDays`.
 
@@ -124,6 +124,7 @@ pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/quotes/qu
 |---|---|---|
 | AC-SEL-01-01–03 | `apps/api/src/quotes/quote-comparison.unit.spec.ts` | RED by mutation: dropping the expiry filter, the SLA validation and the price weight failed 4 of 5 tests. GREEN restored. |
 | AC-SEL-01-01–04 and AC-QTE-01-01–05 | same file and `quotes.unit.spec.ts` | GREEN: 10 passed, 0 failed. |
+| AC-SEL-01-03 (round 1 fix) | `quote-comparison.unit.spec.ts` "a throwing or shifting adapter field fails only its own account" | RED on `e134aa3a`: a throwing `sla_days` getter rejected the fan-out (`Error: getter` at `quote-fanout.ts:103`). GREEN after the fix: 11 passed, 0 failed with `quotes.unit.spec.ts`. |
 | AC-SEL-01-05–07 | `apps/api/src/quotes/quote-comparison.supertest.spec.ts` | Written and type-checked, not run locally: needs the isolated PostgreSQL gate. |
 
 ## Verification commands
@@ -142,6 +143,13 @@ git diff --check
 - [ ] Attach the AC-to-test mapping, isolated supertest result and the `pnpm ai:check` summary.
 - [ ] Codex records an independent exact-head verdict. This document carries no approval.
 - [ ] Record READY-to-merge time, repair rounds, gate time and cleanup in the PR receipt.
+
+Review rounds:
+
+| Round | Head | Reviewer | Verdict | Findings and fixes |
+|---|---|---|---|---|
+| 1 | `e134aa3a` (merge `018c9327`) | Codex | CHANGES_REQUIRED | P1: `sla_days` was read before the validator's error boundary, so a throwing getter rejected `Promise.all` and both quote routes answered 500. Fix: one read per field inside a per-account boundary plus a final per-account catch (D6). Non-blocking: per-badge tie-breaks now spelled out in the contract, D3 and the code comment; ranking unchanged. |
+| 2 | pending | Codex | pending | — |
 
 ## Residual limitations
 

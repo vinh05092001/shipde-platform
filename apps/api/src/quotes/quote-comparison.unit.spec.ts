@@ -108,6 +108,62 @@ test('AC-SEL-01-03 the fan-out keeps a valid SLA and rejects a malformed one', a
   }
 });
 
+test('AC-SEL-01-03 a throwing or shifting adapter field fails only its own account', async () => {
+  const request = liveQuoteInput({
+    origin: { province_code: '79', district_code: '760', ward_code: '26734' },
+    destination: { province_code: '01', district_code: '001', ward_code: '00001' },
+    parcel: { weight_gram: 500, declared_value_vnd: 0 },
+    cod_amount_vnd: 0,
+  });
+  const boom = () => {
+    throw new Error('getter');
+  };
+  const base = { service_code: 'STD', total_fee_vnd: 1, expires_at: null, sla_days: null };
+  let reads = 0;
+  const hostile: unknown[] = [
+    ...['sla_days', 'service_code', 'total_fee_vnd', 'expires_at'].map((key) => ({
+      kind: 'QUOTED',
+      options: [Object.defineProperty({ ...base }, key, { get: boom, enumerable: true })],
+    })),
+    { kind: 'QUOTED', options: Object.defineProperty([], 0, { get: boom, enumerable: true }) },
+    Object.defineProperty({}, 'kind', { get: boom }),
+    Object.defineProperty({ kind: 'QUOTED' }, 'options', { get: boom }),
+    // Valid when validated, malformed if read a second time: the first read must be the one kept.
+    {
+      kind: 'QUOTED',
+      options: [
+        Object.defineProperty({ ...base }, 'sla_days', {
+          get: () => (reads++ === 0 ? sla(1, 2) : sla(5, 1)),
+          enumerable: true,
+        }),
+      ],
+    },
+  ];
+  for (const outcome of hostile) {
+    reads = 0;
+    const good = { id: randomUUID(), merchant_id: 'm', carrier_code: 'GHN', environment: 'x' };
+    const bad = { id: randomUUID(), merchant_id: 'm', carrier_code: 'GHTK', environment: 'x' };
+    const client: CarrierQuoteClient = {
+      quote: async (a) =>
+        a.id === bad.id
+          ? (outcome as never)
+          : { kind: 'QUOTED', options: [{ ...base, sla_days: sla(1, 3) }] },
+    };
+    const limits = { accountTimeoutMs: 50, budgetMs: 80 };
+    const results = await fanOutQuotes(client, [good, bad] as never, request, limits, Date.now());
+    const [ok, hit] = results;
+    assert.equal(ok.availability, 'AVAILABLE');
+    assert.deepEqual(ok.options[0].sla_days, sla(1, 3));
+    if (reads) {
+      assert.equal(reads, 1, 'sla_days is read once');
+      assert.deepEqual(hit.options[0].sla_days, sla(1, 2));
+      continue;
+    }
+    assert.deepEqual([hit.availability, hit.reason_code], ['UNKNOWN_ERROR', 'INVALID_RESPONSE']);
+    assert.deepEqual(hit.options, []);
+  }
+});
+
 test('AC-SEL-01-04 history is reported unavailable and never changes a badge', () => {
   const c = compareQuotes([result([option('STD', 30000, sla(1, 2))])], NOW);
   assert.deepEqual(c.history, { available: false, reason_code: 'PERFORMANCE_SOURCE_UNAVAILABLE' });

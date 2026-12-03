@@ -3360,8 +3360,11 @@ paths:
         option that has not expired when the last carrier answered. CHEAPEST is the lowest total
         payable fee (BR-SEL-01); FASTEST the lowest guaranteed sla_days.max_days, then min_days;
         BALANCED the highest balanced_score, an integer 0..100 weighing price and speed equally
-        across the options that state an SLA. Ties fall to the lower fee, then the shorter SLA,
-        then account creation and carrier order. An option without an SLA can be CHEAPEST but
+        across the options that state an SLA. Ties: CHEAPEST falls to the lower
+        sla_days.max_days (an option without an SLA last), then input order; FASTEST to the lower
+        fee, then input order; BALANCED to the lower fee, then the lower sla_days.max_days, then
+        input order. Input order is account creation, then carrier answer order. min_days breaks
+        ties for FASTEST only. An option without an SLA can be CHEAPEST but
         never FASTEST or BALANCED. Historical carrier performance is not yet connected, so history
         is unavailable and never changes a badge. A read: nothing is chosen, routed or stored.
       requestBody:

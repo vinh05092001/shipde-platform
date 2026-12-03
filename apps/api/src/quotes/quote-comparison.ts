@@ -60,9 +60,11 @@ const noSlaLast = (o: Candidate) => o.sla_days?.max_days ?? Number.POSITIVE_INFI
 /**
  * FEAT-SEL-01 A1: flattens every AVAILABLE option that has not expired at `nowMs` and marks the
  * cheapest (lowest total payable fee, BR-SEL-01), the fastest (lowest guaranteed `max_days`, then
- * `min_days`) and the balanced option (highest score over price and speed). Ties fall to the lower
- * fee, then the shorter SLA, then account creation and carrier order, so the answer is
- * deterministic. Options without an SLA can be cheapest but never fastest or balanced.
+ * `min_days`) and the balanced option (highest score over price and speed). Ties, per badge:
+ * CHEAPEST by lower `max_days` (no SLA last) then input order; FASTEST by lower fee then input
+ * order; BALANCED by lower fee, then lower `max_days`, then input order (account creation, then
+ * carrier answer order), so the answer is deterministic. Options without an SLA can be cheapest
+ * but never fastest or balanced.
  */
 export function compareQuotes(results: AccountQuoteResult[], nowMs: number): QuoteComparison {
   const candidates: Candidate[] = [];
