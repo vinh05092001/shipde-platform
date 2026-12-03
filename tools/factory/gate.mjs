@@ -120,20 +120,24 @@ export function parseTestCounts(text) {
   };
 }
 
+// A step may chain several `bun test` runs (test:factory runs one per file), each with
+// its own summary block, so every count is summed over all blocks: a skip or failure
+// in any file is seen, not only the first file's.
 function parseBunTestCounts(text) {
-  const ran = text.match(/^Ran (\d+) tests? across \d+ files?\./m);
-  if (!ran) return null;
-  const read = (pattern) => {
-    const m = text.match(new RegExp(`^\\s*(\\d+) ${pattern}$`, 'm'));
-    return m ? Number(m[1]) : 0;
-  };
-  const pass = text.match(/^\s*(\d+) pass$/m);
+  const ran = [...text.matchAll(/^Ran (\d+) tests? across \d+ files?\./gm)];
+  if (ran.length === 0) return null;
+  const sum = (pattern) =>
+    [...text.matchAll(new RegExp(`^\\s*(\\d+) ${pattern}$`, 'gm'))].reduce(
+      (total, m) => total + Number(m[1]),
+      0
+    );
+  const passLines = [...text.matchAll(/^\s*\d+ pass$/gm)].length;
   return {
-    tests: Number(ran[1]),
-    pass: pass ? Number(pass[1]) : null,
-    fail: read('fail') + read('errors?'),
-    skipped: read('skip'),
-    todo: read('todo'),
+    tests: ran.reduce((total, m) => total + Number(m[1]), 0),
+    pass: passLines ? sum('pass') : null,
+    fail: sum('fail') + sum('errors?'),
+    skipped: sum('skip'),
+    todo: sum('todo'),
     cancelled: 0,
   };
 }

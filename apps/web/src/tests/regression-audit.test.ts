@@ -1044,7 +1044,6 @@ async function runRegressionSuite() {
       'esbuild',
       'prisma',
       'sharp',
-      'unrs-resolver',
     ]);
     for (const pkg of rootPkg.trustedDependencies) {
       assert(

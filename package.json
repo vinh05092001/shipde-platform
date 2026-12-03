@@ -56,7 +56,7 @@
     "guard:install": "bun tools/ai-guard/cli.js install",
     "guard:status": "bun tools/ai-guard/cli.js status",
     "factory:dash": "bun tools/factory/dashboard.mjs",
-    "test:factory": "bun test ./tools/factory/protected-paths.test.mjs && bun test ./tools/factory/logs.test.mjs && bun test ./tools/factory/proc.test.mjs && bun test ./tools/factory/runner.test.mjs && bun test ./tools/factory/hooks/scope-guard.test.mjs && bun test ./tools/factory/adapters/contract.test.mjs && bun test ./tools/factory/staged-publication.test.mjs && bun test ./tools/factory/report.test.mjs && bun test ./tools/factory/style-money-guard.test.mjs && bun test ./tools/factory/old-harness-callers.test.mjs && bun test ./tools/factory/model-choice.test.mjs && bun test ./tools/factory/usage-summary.test.mjs && bun test ./tools/factory/adapters/agy-pool.test.mjs && bun test ./tools/factory/adapters/agy-launcher.test.mjs && bun test ./tools/factory/adapters/agy-writer.test.mjs && bun test ./tools/factory/dashboard.test.mjs && bun test ./tools/factory/codex-pool-acl.test.mjs"
+    "test:factory": "bun test ./tools/factory/gate.test.mjs && bun test ./tools/factory/protected-paths.test.mjs && bun test ./tools/factory/logs.test.mjs && bun test ./tools/factory/proc.test.mjs && bun test ./tools/factory/runner.test.mjs && bun test ./tools/factory/hooks/scope-guard.test.mjs && bun test ./tools/factory/adapters/contract.test.mjs && bun test ./tools/factory/staged-publication.test.mjs && bun test ./tools/factory/report.test.mjs && bun test ./tools/factory/style-money-guard.test.mjs && bun test ./tools/factory/old-harness-callers.test.mjs && bun test ./tools/factory/model-choice.test.mjs && bun test ./tools/factory/usage-summary.test.mjs && bun test ./tools/factory/adapters/agy-pool.test.mjs && bun test ./tools/factory/adapters/agy-launcher.test.mjs && bun test ./tools/factory/adapters/agy-writer.test.mjs && bun test ./tools/factory/dashboard.test.mjs && bun test ./tools/factory/codex-pool-acl.test.mjs"
   },
   "devDependencies": {
     "@ast-grep/cli": "0.51.0",
@@ -91,7 +91,6 @@
     "@prisma/engines",
     "esbuild",
     "prisma",
-    "sharp",
-    "unrs-resolver"
+    "sharp"
   ]
 }

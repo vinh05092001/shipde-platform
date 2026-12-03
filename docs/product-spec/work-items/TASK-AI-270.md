@@ -29,7 +29,7 @@ build/start/dev, Playwright, Lighthouse CI, promptfoo and the TypeScript CLIs (`
 
 | ID | Criterion | Evidence |
 | --- | --- | --- |
-| AC1 | `bun install --frozen-lockfile` installs every workspace; only the six reviewed packages may run install scripts (`trustedDependencies`), lefthook/msw/ast-grep postinstalls stay denied. | Install log; regression-audit 6e checks `trustedDependencies` against the same allowlist |
+| AC1 | `bun install --frozen-lockfile` installs every workspace; only the five reviewed packages may run install scripts (`trustedDependencies`), lefthook/msw/ast-grep postinstalls stay denied. | Install log; regression-audit 6e checks `trustedDependencies` against the same allowlist |
 | AC2 | No runtime path calls `pnpm` or `tsx`: package scripts, workflows, lefthook, prepush-check, factory verify catalog, ai-guard, ai-brain launcher/gates, ps1 tooling, Playwright/Lighthouse web servers and test helpers use `bun`. | `git grep pnpm` / `git grep tsx` over code paths; tests updated |
 | AC3 | node:test files run with `bun test <file>` (one process per file, like `node --test`), with the same pass counts as on Node, including files that use `mock` and nested `t.test()`. | API unit specs, factory 204/204, ai-guard, ai-brain, holdout: Node vs Bun counts in the PR |
 | AC4 | The Nest API and worker boot and pass their supertests on Bun with decorator metadata. | `bun scripts/test-local-db.mjs` |
@@ -62,7 +62,18 @@ build/start/dev, Playwright, Lighthouse CI, promptfoo and the TypeScript CLIs (`
   `@nestjs/platform-express`); `js-yaml` is declared at the root (contract:check used it as a phantom dependency);
   `esbuild` is declared in `apps/web` (the e2e fixtures found it through tsx).
 - The factory gate (`tools/factory/gate.mjs`) reads both `node --test` and `bun test` summaries and still fails
-  closed with `VERIFY_NO_COUNTS` when neither is present.
+  closed with `VERIFY_NO_COUNTS` when neither is present. A step that chains several `bun test` runs
+  (`test:factory`) is summed over every summary block, so a skip or failure in any file is flagged
+  (`tools/factory/gate.test.mjs`).
+- The ai-brain host gate reruns a new failure alone to tell a race from a real failure. Bun reports a
+  `describe` test as `outer > inner` but filters on `outer inner`, so the rerun filter is rewritten for Bun, and a
+  rerun that ran fewer tests than there are candidates (a filter that matched nothing) keeps every candidate
+  confirmed (fail closed).
+- `unrs-resolver` left `trustedDependencies` (and the regression-audit allowlist): it was ESLint's resolver and
+  is no longer in `bun.lock` after TASK-AI-269.
+- API and worker `start`/`dev` keep `--env-file=../../.env --env-file=.env`: Bun 1.4.5 skips a missing env file
+  and exits 0 (checked), which is what `--env-file-if-exists` did on Node. Bun accepts
+  `--env-file-if-exists` but does not load the file, so it is not used.
 - The holdout `tests/holdout/carrier-focus.test.mjs` swaps `react` with `bun:test` `mock.module` under Bun and
   `node:module` `registerHooks` under Node; its `testBlob` in `verify-catalog.json` is updated.
 - Merge guide for open feature branches: delete `pnpm-lock.yaml`, take main's `bun.lock`, run `bun install`,
@@ -90,7 +101,8 @@ build/start/dev, Playwright, Lighthouse CI, promptfoo and the TypeScript CLIs (`
   `security-baseline.yml`, `factory-protected-paths.yml`).
 - `scripts/ai/prepush-check.mjs:96` affected workspaces via turbo.
 - `tools/ai-brain/isolation-launcher.js:746` worker dependency cache keyed on `bun.lock`.
-- `tools/factory/gate.mjs:102` node:test and bun test summary parser.
+- `tools/factory/gate.mjs:102` node:test and bun test summary parser (summed over chained runs).
+- `tools/ai-brain/orchestrate/host-gate.js:133` Bun rerun filter; `host-gate.js:154` fail-closed rerun count.
 - `scripts/test-local-db.mjs:29` node:test suites run with `bun test`, others with `bun <file>`.
 - `scripts/bun-test-setup.mjs:7` per-test timeout for every `bun test`.
 - `apps/api/test-manifest/*.txt`, `apps/*/package.json`, `packages/testkit/package.json` test commands.

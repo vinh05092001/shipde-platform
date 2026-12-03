@@ -127,15 +127,35 @@ function hostGateEnv(nodePaths) {
   });
 }
 
+// Name filter for one failed test. Bun reports a test inside describe() as
+// "outer > inner" but matches its -t filter against "outer inner", so the separator is
+// rewritten for Bun; node --test reports and matches the plain test name.
+function rerunNamePattern(executable, name) {
+  const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const parts = isBunRuntime(executable) ? String(name).split(' > ') : [String(name)];
+  return '^' + parts.map(escape).join(' ') + '$';
+}
+
+// Number of tests a run executed: bun's "Ran N tests across M files." or node's
+// "ℹ tests N"; null when the output has neither (bun prints "matched 0 tests" instead).
+function rerunTestCount(output) {
+  const text = String(output || '');
+  const bun = text.match(/^Ran (\d+) tests? across \d+ files?\./m);
+  if (bun) return Number(bun[1]);
+  const node = text.match(/^ℹ tests (\d+)$/m);
+  return node ? Number(node[1]) : null;
+}
+
 // A test that fails on the worker commit but not on the base may be a parallel-file race
 // (several files share one data directory). Re-run only those tests alone on the same clean
 // checkout; a failure that repeats is confirmed, one that passes is recorded as flaky. Any
-// rerun that cannot be read confirms every candidate (fail closed).
+// rerun that cannot be read, or that ran fewer tests than there are candidates (a filter
+// that matched nothing proves nothing), confirms every candidate (fail closed).
 function confirmNewFailures(candidates, ctx) {
   const unconfirmed = { confirmed: [...candidates], flaky: [] };
   if (!ctx.cwd || candidates.length === 0) return unconfirmed;
-  const escape = (name) => '^' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$';
-  const args = suiteArgs(ctx.node, ctx.suiteFiles, { namePatterns: candidates.map(escape) });
+  const patterns = candidates.map((name) => rerunNamePattern(ctx.node, name));
+  const args = suiteArgs(ctx.node, ctx.suiteFiles, { namePatterns: patterns });
   let res;
   try {
     res = ctx.run(ctx.node, args, {
@@ -149,8 +169,11 @@ function confirmNewFailures(candidates, ctx) {
     return unconfirmed;
   }
   if (!res || res.error || typeof res.status !== 'number') return unconfirmed;
-  const again = parseFailedTestNames(String(res.stdout || '') + '\n' + String(res.stderr || ''));
+  const output = String(res.stdout || '') + '\n' + String(res.stderr || '');
+  const again = parseFailedTestNames(output);
   if (res.status !== 0 && again.length === 0) return unconfirmed;
+  const ran = rerunTestCount(output);
+  if (ran === null || ran < candidates.length) return unconfirmed;
   const againSet = new Set(again);
   return {
     confirmed: candidates.filter((name) => againSet.has(name)),
@@ -499,6 +522,8 @@ module.exports = {
   checkoutCleanCommit,
   hostGateEnv,
   confirmNewFailures,
+  rerunNamePattern,
+  rerunTestCount,
   runHostBrainGate,
   formatHostGateDiagnostics,
 };

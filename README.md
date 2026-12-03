@@ -95,10 +95,9 @@ Nhằm đảm bảo an toàn chuỗi cung ứng (supply chain security), toàn b
 | ----------------- | ----------------------------------------- | --------------------------------------- | ------------------------------------ | -------------------------------------- |
 | `@prisma/client`  | Sinh TypeScript client bindings từ schema | `apps/web/src/server/db.ts` & 17 models | Sinh mã local trong `.prisma/client` | Bắt buộc cho type-safe ORM             |
 | `@prisma/engines` | Tải pre-compiled query engine binaries    | CLI validation & client execution       | Binaries xác thực checksum           | Cần thiết cho Prisma query engine      |
-| `esbuild`         | Cài đặt native binary cho host OS         | `tsx` chạy root scripts & Turbo build   | Native binary đóng gói sẵn           | Bundler chuẩn cho TypeScript scripts   |
+| `esbuild`         | Cài đặt native binary cho host OS         | Bundle fixture cho e2e `apps/web`      | Native binary đóng gói sẵn           | Bundler chuẩn cho TypeScript scripts   |
 | `prisma`          | Thiết lập Prisma CLI command              | Schema generation & validation          | Local CLI wrapper                    | Tooling quản trị schema                |
 | `sharp`           | Cài đặt native libvips image processor    | Next.js Image optimization              | Xử lý ảnh pod/logo local             | Tối ưu hóa ảnh trong `apps/web`        |
-| `unrs-resolver`   | Native Rust module resolution             | ESLint / TypeScript linting resolver    | Phân giải import path static         | Cần thiết cho `bun run lint` workspace |
 
 ## 6. Nguyên tắc Vận hành & Đóng góp
 
