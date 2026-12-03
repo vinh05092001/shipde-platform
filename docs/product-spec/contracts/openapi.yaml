@@ -3451,6 +3451,46 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /shipment-drafts/{id}/versions:
+    get:
+      tags: [Shipping]
+      operationId: listShipmentDraftVersions
+      summary: List the saved versions of a shipment draft, newest first (FEAT-SHP-01 Slice A2a)
+      description: >-
+        Requires shipment:create_update and read scope over the source order, as getShipmentDraft.
+        Each saved version is returned once with its full content, author and time; versions are
+        never changed after they are saved. Permission is checked before the paging parameters;
+        foreign, missing, malformed and out-of-scope drafts return the same 404. A request body is
+        drained unread; one over 16 KiB is 413, and a body stream that fails while being drained is
+        400. Responses are private, no-store and carry no ETag.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100000
+            default: 1
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: One page of the draft's versions, newest first
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShipmentDraftVersionListResponse' }
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /shipment-drafts/{id}/create:
     post:
       tags: [Shipping]
@@ -3825,6 +3865,55 @@ paths:
         '409':
           $ref: '#/components/responses/Error'
         '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /carrier-statements/imports/{id}/weight-findings:
+    post:
+      tags: [Reconciliation]
+      operationId: checkCarrierStatementWeight
+      description: >-
+        FEAT-AUD-04 A1. Compares the weight the carrier charged on every line of a STAGED statement
+        import with the weight the shop declared on the shipment matched on the import's carrier
+        account and waybill. Carrier weight above the declared weight is a suspected weight finding
+        (WEIGHT_SUSPECTED, BR-AUD-04) that carries no money: the fee check prices the line at the
+        carrier weight on its own. A missing carrier weight or declared weight makes the line
+        UNVERIFIABLE. Each line gets one stored, immutable result; the first request runs the check
+        (201) and later requests return the stored results (200). Requires
+        reconciliation:run_review_audit and the order read scope over every matched shipment (403
+        otherwise). Foreign, missing, malformed and out-of-account-scope ids return the same 404; a
+        BLOCKED import returns 409 IMPORT_NOT_STAGED. The request takes no body (400). Responses are
+        Cache-Control private, no-store and carry no ETag.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The check had already run; the stored results
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WeightCheckResponse'
+        '201':
+          description: The check ran and its results were stored
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WeightCheckResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
           $ref: '#/components/responses/Error'
         '500':
           $ref: '#/components/responses/Error'
@@ -4354,6 +4443,79 @@ paths:
           $ref: '#/components/responses/Error'
         '409':
           $ref: '#/components/responses/Error'
+  /audit-logs:
+    get:
+      tags: [Organization]
+      operationId: listAuditLogs
+      summary: List the shop's immutable audit log, newest first (FEAT-ADM-03)
+      description: >-
+        Requires a live session and audit:view, re-checked with the session, user, role and grants in
+        one snapshot on every page. Readers other than the owner also need the `*` store scope. Only
+        rows of the session merchant are listed. Entity and actor IDs are disclosed only as UUIDs;
+        snapshots, reasons, IP addresses and actor labels are never returned. Any request body is
+        ignored. Responses are sent with `Cache-Control: private, no-store` and no ETag.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
+        - name: cursor
+          in: query
+          description: Exclusive continuation for the same merchant and filters, ordered by recorded time and ID descending.
+          schema: { type: string, minLength: 1, maxLength: 512 }
+        - name: entity_type
+          in: query
+          description: Exact recorded resource type, for example `branch`, `Role` or `auth/login`.
+          schema: { type: string, maxLength: 64, pattern: '^[A-Za-z][A-Za-z0-9_]*(?:/[A-Za-z][A-Za-z0-9_]*)*$' }
+        - name: action
+          in: query
+          description: Exact recorded action, for example `BRANCH_DEACTIVATED` or `carrier.connect.accepted`.
+          schema: { type: string, maxLength: 128, pattern: '^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)*$' }
+      responses:
+        '200':
+          description: Page of committed audit events with the current request correlation in metadata.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuditLogListResponse' }
+        '400':
+          description: Unknown parameter, invalid filter, limit or continuation. Restart at the first page.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example:
+                error:
+                  code: VALIDATION_ERROR
+                  message: Tham số tra cứu nhật ký không hợp lệ
+                  retryable: false
+                  fields: [{ field: cursor, code: INVALID_CURSOR, message: 'Giá trị không hợp lệ, vui lòng tải lại trang đầu' }]
+                meta: { correlation_id: 123e4567-e89b-12d3-a456-426614174000 }
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          description: Missing audit:view, a narrower store scope, an inactive user or a user outside the session merchant.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example:
+                error: { code: FORBIDDEN, message: Bạn không có quyền xem nhật ký kiểm toán, retryable: false }
+                meta: { correlation_id: 123e4567-e89b-12d3-a456-426614174000 }
+        '500':
+          description: Unexpected read failure. Safe to retry.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example:
+                error: { code: INTERNAL_ERROR, message: Không thể tải nhật ký kiểm toán lúc này, retryable: true }
+                meta: { correlation_id: 123e4567-e89b-12d3-a456-426614174000 }
+        '503':
+          description: RBAC seed or permission store temporarily unavailable. Safe to retry.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example:
+                error: { code: SERVICE_UNAVAILABLE, message: Yêu cầu không được xử lý, retryable: true }
+                meta: { correlation_id: 123e4567-e89b-12d3-a456-426614174000 }
   /admin/jobs/outbox-events:
     get:
       tags: [Admin]
@@ -5413,6 +5575,48 @@ components:
       properties:
         status: { type: string, enum: [ACTIVE, INACTIVE] }
         is_default: { type: boolean }
+    AuditLogItem:
+      type: object
+      additionalProperties: false
+      required: [id, occurred_at, action, entity_type, entity_id, actor_user_id]
+      properties:
+        id: { type: string, format: uuid }
+        occurred_at:
+          type: string
+          description: Recorded UTC time with microseconds, for example 2026-12-02T08:15:30.123456Z.
+        action: { type: string, maxLength: 128 }
+        entity_type: { type: string, maxLength: 64 }
+        entity_id:
+          type: [string, 'null']
+          format: uuid
+          description: Null when the recorded resource ID is not a UUID (it may be free text).
+        actor_user_id:
+          type: [string, 'null']
+          format: uuid
+          description: Null for a system action or an actor not recorded as a user UUID.
+    AuditLogListResponse:
+      type: object
+      additionalProperties: false
+      required: [success, data, meta]
+      properties:
+        success: { type: boolean, const: true }
+        data:
+          type: object
+          additionalProperties: false
+          required: [items, next_cursor]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/AuditLogItem' }
+            next_cursor:
+              type: [string, 'null']
+              description: Null on the final or empty page.
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id]
+          properties:
+            correlation_id: { type: string, description: Correlation ID of this GET. }
     BranchActivityItem:
       type: object
       additionalProperties: false
@@ -7221,6 +7425,72 @@ components:
         updated_at:
           type: string
           format: date-time
+    ShipmentDraftVersion:
+      type: object
+      description: One saved version of a draft with its full content, author and time.
+      # prettier-ignore
+      required: [version, weight_gram, length_cm, width_cm, height_cm, declared_value_vnd, cod_vnd, fee_payer, note, created_by, created_at]
+      properties:
+        version:
+          type: integer
+          minimum: 1
+        weight_gram:
+          type: integer
+        length_cm:
+          type: [integer, 'null']
+        width_cm:
+          type: [integer, 'null']
+        height_cm:
+          type: [integer, 'null']
+        declared_value_vnd:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        cod_vnd:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        fee_payer:
+          type: string
+          enum: [SHOP, RECIPIENT, OTHER]
+        note:
+          type: [string, 'null']
+        created_by:
+          type: string
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
+    ShipmentDraftVersionListResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/ShipmentDraftVersion'
+        meta:
+          type: object
+          required: [correlation_id, page, page_size, total, current_version]
+          properties:
+            correlation_id:
+              type: string
+            page:
+              type: integer
+              minimum: 1
+              maximum: 100000
+            page_size:
+              type: integer
+              minimum: 1
+              maximum: 200
+            total:
+              type: integer
+              minimum: 1
+              description: Number of saved versions of the draft.
+            current_version:
+              type: integer
+              minimum: 1
+              description: The version the draft currently points to (the newest).
     ShipmentRecoveryEnvelope:
       type: object
       additionalProperties: false
@@ -7773,6 +8043,91 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/CarrierStatementImport'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    WeightFinding:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [row_number, waybill, shipment_id, outcome, carrier_weight_g, declared_weight_g, excess_weight_g]
+      properties:
+        row_number:
+          type: integer
+          minimum: 1
+        waybill:
+          type: string
+        shipment_id:
+          type: string
+          format: uuid
+        outcome:
+          type: string
+          enum: [WEIGHT_SUSPECTED]
+        carrier_weight_g:
+          type: integer
+          minimum: 0
+          description: The weight the carrier charged, in grams.
+        declared_weight_g:
+          type: integer
+          minimum: 1
+          description: The weight the shop declared on the shipment, in grams.
+        excess_weight_g:
+          type: integer
+          minimum: 1
+          description: Carrier weight minus declared weight, in grams; a suspicion only, no money.
+    WeightCheckCounts:
+      type: object
+      additionalProperties: false
+      required: [WITHIN_DECLARED, WEIGHT_SUSPECTED, NO_SHIPMENT, UNVERIFIABLE]
+      properties:
+        WITHIN_DECLARED:
+          type: integer
+          minimum: 0
+        WEIGHT_SUSPECTED:
+          type: integer
+          minimum: 0
+        NO_SHIPMENT:
+          type: integer
+          minimum: 0
+        UNVERIFIABLE:
+          type: integer
+          minimum: 0
+    WeightCheck:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [import_id, carrier_account_id, line_count, counts, findings, findings_truncated, checked_by, checked_at]
+      properties:
+        import_id:
+          type: string
+          format: uuid
+        carrier_account_id:
+          type: string
+          format: uuid
+        line_count:
+          type: integer
+          minimum: 1
+        counts:
+          $ref: '#/components/schemas/WeightCheckCounts'
+        findings:
+          type: array
+          description: The first 100 WEIGHT_SUSPECTED results, in row order.
+          items:
+            $ref: '#/components/schemas/WeightFinding'
+        findings_truncated:
+          type: boolean
+        checked_by:
+          type: string
+          format: uuid
+        checked_at:
+          type: string
+          format: date-time
+    WeightCheckResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/WeightCheck'
         meta:
           $ref: '#/components/schemas/Meta'
     ClaimPolicy:
