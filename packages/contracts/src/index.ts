@@ -1307,10 +1307,17 @@ export type SearchErrorCode = (typeof SearchErrorCode)[keyof typeof SearchErrorC
 export type SearchResultItem = components['schemas']['SearchResultItem'];
 export type SearchResponseData = components['schemas']['SearchResponseData'];
 export type SearchResponse = components['schemas']['SearchResponse'];
+export type BankStatementImportInput = components['schemas']['BankStatementImportInput'];
+export type BankStatementImport = components['schemas']['BankStatementImport'];
+export type BankStatementImportResponse = components['schemas']['BankStatementImportResponse'];
+export type BankStatementIssue = components['schemas']['BankStatementIssue'];
 export type SettlementPolicy = components['schemas']['SettlementPolicy'];
 export type SettlementPolicyInput = components['schemas']['SettlementPolicyInput'];
 export type SettlementPolicyResponse = components['schemas']['SettlementPolicyResponse'];
 export type SettlementPolicyListResponse = components['schemas']['SettlementPolicyListResponse'];
+export type SettlementPolicyEmptyActionInput =
+  components['schemas']['SettlementPolicyEmptyActionInput'];
+export type SettlementPolicyRejectInput = components['schemas']['SettlementPolicyRejectInput'];
 export type CarrierHealth = components['schemas']['CarrierHealth'];
 export type CarrierHealthListResponse = components['schemas']['CarrierHealthListResponse'];
 export type CarrierCatalogRevisionSummary = components['schemas']['CarrierCatalogRevisionSummary'];
