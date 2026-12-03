@@ -104,86 +104,92 @@ export class RateVersionsService {
   async create(actor: RateActor, input: RateVersionInput, correlationId: string) {
     const { merchantId, userId } = actor;
     try {
-      return await this.db.$transaction(async (tx) => {
-        const { permSet } = await this.rbac.lockAndAuthorizeActor(tx, actor, []);
-        if (!permSet.has(AUTHOR_PERMISSION)) forbidden();
-        // The locked recheck above skips the inactivity limit; SessionService's own rule decides.
-        if (!actor.sessionId) throw sessionInvalid();
-        const session = await tx.deviceSession.findFirst({
-          where: { id: actor.sessionId, user_id: userId },
-          select: { status: true, expires_at: true, last_active_at: true },
-        });
-        if (!session || session.status !== 'ACTIVE' || isSessionExpired(session, new Date()))
-          throw sessionInvalid();
-        const scope = await accountFilter(tx, actor);
-        const allowed = scope.carrier_account_id?.in;
-        if (allowed && !allowed.includes(input.carrier_account_id)) notFound();
-        const locked = await tx.$queryRaw<{ id: string }[]>`
+      return await this.db.$transaction(
+        async (tx) => {
+          const { permSet } = await this.rbac.lockAndAuthorizeActor(tx, actor, []);
+          if (!permSet.has(AUTHOR_PERMISSION)) forbidden();
+          // The locked recheck above skips the inactivity limit; SessionService's own rule decides.
+          if (!actor.sessionId) throw sessionInvalid();
+          const session = await tx.deviceSession.findFirst({
+            where: { id: actor.sessionId, user_id: userId },
+            select: { status: true, expires_at: true, last_active_at: true },
+          });
+          if (!session || session.status !== 'ACTIVE' || isSessionExpired(session, new Date()))
+            throw sessionInvalid();
+          const scope = await accountFilter(tx, actor);
+          const allowed = scope.carrier_account_id?.in;
+          if (allowed && !allowed.includes(input.carrier_account_id)) notFound();
+          const locked = await tx.$queryRaw<{ id: string }[]>`
           SELECT id FROM carrier_accounts
           WHERE id = ${input.carrier_account_id}::uuid AND merchant_id = ${merchantId}::uuid
           FOR NO KEY UPDATE`;
-        if (!locked.length) notFound();
-        const { zones, ...header } = input;
-        const last = await tx.rateContractVersion.findFirst({
-          where: {
-            merchant_id: merchantId,
-            carrier_account_id: input.carrier_account_id,
-            service_code: input.service_code,
-          },
-          orderBy: { version: 'desc' },
-          select: { version: true },
-        });
-        const row = await tx.rateContractVersion.create({
-          data: {
-            ...header,
-            merchant_id: merchantId,
-            version: (last?.version ?? 0) + 1,
-            status: 'DRAFT',
-            created_by: userId,
-          },
-        });
-        const rules = zones.flatMap((z) =>
-          z.brackets.map((b, i) => {
-            const isLast = i === z.brackets.length - 1;
-            return {
+          if (!locked.length) notFound();
+          const { zones, ...header } = input;
+          const last = await tx.rateContractVersion.findFirst({
+            where: {
               merchant_id: merchantId,
-              version_id: row.id,
-              zone: z.zone,
-              weight_from_g: i === 0 ? 0 : z.brackets[i - 1].up_to_g,
-              weight_to_g: b.up_to_g,
-              fee_vnd: BigInt(b.fee_vnd),
-              step_g: isLast && z.extra_step ? z.extra_step.step_g : null,
-              step_fee_vnd: isLast && z.extra_step ? BigInt(z.extra_step.fee_vnd) : null,
-            };
-          })
-        );
-        await tx.rateRule.createMany({ data: rules });
-        // D6: structured fields only; free text and non-UUID correlation ids stay out of audit.
-        const correlation = UUID_ONLY.test(correlationId) ? correlationId : undefined;
-        const metadata = {
-          ...(correlation && { correlation_id: correlation }),
-          carrier_account_id: row.carrier_account_id,
-          service_code: row.service_code,
-          version: row.version,
-          status: row.status,
-          zones: zones.map((z) => z.zone),
-          bracket_count: rules.length,
-        };
-        await tx.auditLog.create({
-          data: {
-            merchant_id: merchantId,
-            user_id: userId,
-            actor: userId,
-            action: 'rate_version.draft_created',
-            entity_type: 'rate_contract_version',
-            entity_id: row.id,
-            new_value: redactSensitiveData(metadata) as Prisma.InputJsonObject,
-            reason: correlation ? `correlation_id:${correlation}` : null,
-          },
-        });
-        const stored = await tx.rateRule.findMany({ where: { version_id: row.id } });
-        return toRateVersion({ ...row, rules: stored });
-      });
+              carrier_account_id: input.carrier_account_id,
+              service_code: input.service_code,
+            },
+            orderBy: { version: 'desc' },
+            select: { version: true },
+          });
+          const row = await tx.rateContractVersion.create({
+            data: {
+              ...header,
+              merchant_id: merchantId,
+              version: (last?.version ?? 0) + 1,
+              status: 'DRAFT',
+              created_by: userId,
+            },
+          });
+          const rules = zones.flatMap((z) =>
+            z.brackets.map((b, i) => {
+              const isLast = i === z.brackets.length - 1;
+              return {
+                merchant_id: merchantId,
+                version_id: row.id,
+                zone: z.zone,
+                weight_from_g: i === 0 ? 0 : z.brackets[i - 1].up_to_g,
+                weight_to_g: b.up_to_g,
+                fee_vnd: BigInt(b.fee_vnd),
+                step_g: isLast && z.extra_step ? z.extra_step.step_g : null,
+                step_fee_vnd: isLast && z.extra_step ? BigInt(z.extra_step.fee_vnd) : null,
+              };
+            })
+          );
+          await tx.rateRule.createMany({ data: rules });
+          // D6: structured fields only; free text and non-UUID correlation ids stay out of audit.
+          const correlation = UUID_ONLY.test(correlationId) ? correlationId : undefined;
+          const metadata = {
+            ...(correlation && { correlation_id: correlation }),
+            carrier_account_id: row.carrier_account_id,
+            service_code: row.service_code,
+            version: row.version,
+            status: row.status,
+            zones: zones.map((z) => z.zone),
+            bracket_count: rules.length,
+          };
+          await tx.auditLog.create({
+            data: {
+              merchant_id: merchantId,
+              user_id: userId,
+              actor: userId,
+              action: 'rate_version.draft_created',
+              entity_type: 'rate_contract_version',
+              entity_id: row.id,
+              new_value: redactSensitiveData(metadata) as Prisma.InputJsonObject,
+              reason: correlation ? `correlation_id:${correlation}` : null,
+            },
+          });
+          const stored = await tx.rateRule.findMany({
+            where: { merchant_id: merchantId, version_id: row.id },
+          });
+          return toRateVersion({ ...row, rules: stored });
+          // Explicit: a REPEATABLE READ database default would keep the pre-lock snapshot (D2).
+        },
+        { isolationLevel: 'ReadCommitted' }
+      );
     } catch (err) {
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
         throw new CanonicalApiException(

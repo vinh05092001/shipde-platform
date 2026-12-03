@@ -1,5 +1,4 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { hasDuplicateKey } from '../carrier-address-mapping/mapping-snapshot';
 import { isJsonMediaType } from '../shipment-drafts/shipment-draft-body-parser';
 import { sendError } from '../shipment-drafts/shipment-draft-http';
 
@@ -26,23 +25,87 @@ function integerTokens(_key: string, value: unknown, context?: { source?: string
   return context?.source !== undefined && INTEGER_TOKEN.test(context.source) ? value : Number.NaN;
 }
 
+const JSON_SPACE = new Set([' ', '\t', '\n', '\r']);
+/** Only contract-shaped key names may appear in an error field path; anything else is `body`. */
+const KEY_NAME = /^[a-z_]{1,64}$/;
+
+/** A repeated key, reported with the field path the validator would use (D4, AC-RATE-02-02). */
+export class DuplicateKeyError extends Error {
+  constructor(readonly field: string) {
+    super('duplicate key');
+  }
+}
+
+type Frame = { keys: Set<string>; key: string | null } | { index: number };
+
+function pathOf(stack: Frame[]): string | null {
+  let path = '';
+  for (const frame of stack) {
+    if ('index' in frame) path += `[${frame.index}]`;
+    else if (frame.key === null || !KEY_NAME.test(frame.key)) return null;
+    else path += path ? `.${frame.key}` : frame.key;
+  }
+  return path;
+}
+
+/**
+ * JSON.parse keeps only the last of a repeated key, so a hidden first value would never be
+ * validated. Scans text JSON.parse already accepted, tracking the object key and array index of
+ * every enclosing container, and returns the path of the first repeated key (decoded comparison).
+ */
+export function duplicateKeyPath(text: string): string | null {
+  const stack: Frame[] = [];
+  for (let i = 0; i < text.length; i += 1) {
+    const char = text[i];
+    const top = stack[stack.length - 1];
+    if (char === '{') stack.push({ keys: new Set(), key: null });
+    else if (char === '[') stack.push({ index: 0 });
+    else if (char === '}' || char === ']') stack.pop();
+    else if (char === ',' && top && 'index' in top) top.index += 1;
+    else if (char === '"') {
+      let end = i + 1;
+      while (text[end] !== '"') end += text[end] === '\\' ? 2 : 1;
+      let next = end + 1;
+      while (JSON_SPACE.has(text[next])) next += 1;
+      if (top && 'keys' in top && text[next] === ':') {
+        const key = JSON.parse(text.slice(i, end + 1)) as string;
+        top.key = key;
+        if (top.keys.has(key)) return pathOf(stack) ?? 'body';
+        top.keys.add(key);
+      }
+      i = end;
+    }
+  }
+  return null;
+}
+
 /** Strict reading: UTF-8 JSON, no repeated key at any level (JSON.parse would keep the last). */
 export function parseRateVersionBody(raw: Buffer): unknown {
   const text = UTF8.decode(raw);
   const body: unknown = JSON.parse(text, integerTokens);
-  if (hasDuplicateKey(text)) throw new Error('duplicate key');
+  const repeated = duplicateKeyPath(text);
+  if (repeated !== null) throw new DuplicateKeyError(repeated);
   return body;
 }
 
-function reject(req: BodyRequest, res: ServerResponse, problem: Problem) {
+function reject(req: BodyRequest, res: ServerResponse, problem: Problem, field = 'body') {
   req.resume();
   // The submitted text is never echoed: the parser's own message can quote it.
+  const code = field === 'body' ? problem.toUpperCase() : 'DUPLICATE_KEY';
   sendError(req, res, problem === 'too_large' ? 413 : 400, {
     code: problem === 'too_large' ? 'PAYLOAD_TOO_LARGE' : 'VALIDATION_ERROR',
     message: 'Nội dung yêu cầu không hợp lệ',
     retryable: false,
-    fields: [{ field: 'body', code: problem.toUpperCase(), message: 'Kiểm tra nội dung gửi lên' }],
+    fields: [{ field, code, message: 'Kiểm tra nội dung gửi lên' }],
   });
+}
+
+/** The pathname Express routes on, also for an absolute-form target (`POST http://host/...`). */
+export function isCreateTarget(req: BodyRequest & { originalUrl?: string }): boolean {
+  if (req.method !== 'POST') return false;
+  const target = req.originalUrl ?? req.url ?? '';
+  const pathname = URL.canParse(target) ? new URL(target).pathname : target.split(/[?#]/)[0];
+  return /^\/api\/v1\/rates\/versions\/?$/i.test(pathname);
 }
 
 /**
@@ -80,18 +143,18 @@ export function registerRateVersionBodyParser(app: { use: (...args: any[]) => un
       const chunked = req.headers['transfer-encoding'] !== undefined;
       if (!chunked && !(length > 0)) return next();
       if (length > RATE_VERSION_BODY_LIMIT) return reject(req, res, 'too_large');
-      const create = req.method === 'POST' && /^\/?(?:[?#]|$)/.test(req.url ?? '');
+      const create = isCreateTarget(req);
       const encoding = String(req.headers['content-encoding'] ?? 'identity').toLowerCase();
       if (create && (encoding !== 'identity' || !isJsonMediaType(req.headers['content-type'])))
         return reject(req, res, 'not_json');
       const chunks: Buffer[] = [];
       let size = 0;
       let done = false;
-      const fail = (problem: Problem) => {
+      const fail = (problem: Problem, field?: string) => {
         if (done) return;
         done = true;
         chunks.length = 0;
-        reject(req, res, problem);
+        reject(req, res, problem, field);
       };
       req.on('data', (chunk: Buffer) => {
         if (done) return;
@@ -104,8 +167,8 @@ export function registerRateVersionBodyParser(app: { use: (...args: any[]) => un
         if (create) {
           try {
             req.body = parseRateVersionBody(Buffer.concat(chunks));
-          } catch {
-            return fail('invalid_json');
+          } catch (err) {
+            return fail('invalid_json', err instanceof DuplicateKeyError ? err.field : undefined);
           }
         }
         done = true;

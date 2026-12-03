@@ -1,6 +1,8 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { after, before, test } from 'node:test';
 import { Test } from '@nestjs/testing';
 import type { NestExpressApplication } from '@nestjs/platform-express';
@@ -216,9 +218,52 @@ test('AC-RATE-02-02 an invalid body is rejected over HTTP and creates nothing', 
     text.replace('{"carrier_account_id"', '{"vat_rate_bps":0,"carrier_account_id"')
   );
   denied(repeated, 400, 'VALIDATION_ERROR');
+  assert.deepEqual(repeated.body.error.fields[0].field, 'vat_rate_bps');
+  const repeatedFee = await post(
+    owner,
+    text.replace('"fee_vnd":15000', '"fee_vnd":1,"fee_vnd":15000')
+  );
+  denied(repeatedFee, 400, 'VALIDATION_ERROR');
+  assert.equal(repeatedFee.body.error.fields[0].field, 'zones[0].brackets[0].fee_vnd');
   denied(await post(owner, `{"pad":"${'x'.repeat(40 * 1024)}"}`), 413, 'PAYLOAD_TOO_LARGE');
   assert.equal(await countRows(shop), before);
   assert.equal(await countRows(other), 0);
+});
+
+test('AC-RATE-02-01 an absolute-form create target keeps its body', async () => {
+  // supertest always sends origin-form, so the request line is written with node:http.
+  const listener = http.createServer(server());
+  await new Promise<void>((done) => listener.listen(0, '127.0.0.1', done));
+  try {
+    const { port } = listener.address() as AddressInfo;
+    const payload = JSON.stringify({ ...body, service_code: 'ABSOLUTE' });
+    const answer = await new Promise<{ status: number; text: string }>((done, fail) => {
+      const req = http.request(
+        {
+          host: '127.0.0.1',
+          port,
+          method: 'POST',
+          path: 'http://shipde.test/api/v1/rates/versions',
+          headers: {
+            Authorization: `Bearer ${owner}`,
+            'Content-Type': 'application/json',
+            'Content-Length': Buffer.byteLength(payload),
+          },
+        },
+        (res) => {
+          let text = '';
+          res.on('data', (chunk) => (text += chunk));
+          res.on('end', () => done({ status: res.statusCode ?? 0, text }));
+        }
+      );
+      req.on('error', fail);
+      req.end(payload);
+    });
+    assert.equal(answer.status, 201);
+    assert.equal(JSON.parse(answer.text).data.service_code, 'ABSOLUTE');
+  } finally {
+    await new Promise((done) => listener.close(done));
+  }
 });
 
 test('AC-RATE-02-03 sessions and grants are enforced on every route', async () => {

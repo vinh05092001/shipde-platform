@@ -4,7 +4,12 @@ import { test } from 'node:test';
 import type { ArgumentsHost } from '@nestjs/common';
 import type { RateContractVersion, RateRule } from '@prisma/client';
 import { CanonicalApiException } from '../auth/auth.service';
-import { parseRateVersionBody, rewriteRateVersionPath } from './rate-version-body-parser';
+import {
+  DuplicateKeyError,
+  isCreateTarget,
+  parseRateVersionBody,
+  rewriteRateVersionPath,
+} from './rate-version-body-parser';
 import { rateVersionInput } from './rate-version-input';
 import { RateVersionsExceptionFilter } from './rate-versions.filter';
 import { toRateVersion } from './rate-versions.service';
@@ -110,11 +115,39 @@ test('AC-RATE-02-02 the body reader rejects non-integer literals and repeated ke
     const parsed = body(golden.replace('"fee_vnd":15000', `"fee_vnd":${literal}`));
     assert.equal(fieldOf(parsed), 'zones[0].brackets[0].fee_vnd', literal);
   }
-  assert.throws(() =>
-    body(golden.replace('{"carrier_account_id"', '{"vat_rate_bps":0,"carrier_account_id"'))
+  // A repeated key names the field path the validator would use.
+  const repeatedAt = (text: string) => {
+    try {
+      body(text);
+    } catch (err) {
+      return err instanceof DuplicateKeyError ? err.field : 'not-a-duplicate';
+    }
+    return 'accepted';
+  };
+  const top = golden.replace('{"carrier_account_id"', '{"vat_rate_bps":0,"carrier_account_id"');
+  assert.equal(repeatedAt(top), 'vat_rate_bps');
+  const fee = golden.replace('"fee_vnd":15000', '"fee_vnd":1,"fee_vnd":15000');
+  assert.equal(repeatedAt(fee), 'zones[0].brackets[0].fee_vnd');
+  const step = golden.replace('"step_g":500', '"step_g":500,"step_g":500');
+  assert.equal(repeatedAt(step), 'zones[0].extra_step.step_g');
+  const later = golden.replace('"fee_vnd":35000', '"fee_vnd":35000,"fee_vnd":1');
+  assert.equal(repeatedAt(later), 'zones[1].brackets[1].fee_vnd');
+  assert.equal(repeatedAt('{"x\u00e9":{"a":1,"a":2}}'), 'body');
+  assert.equal(repeatedAt('{"a":'), 'not-a-duplicate');
+});
+
+test('AC-RATE-02-01 an absolute-form create target is still read as the create body', () => {
+  const post = (originalUrl: string) =>
+    isCreateTarget(Object.assign({ method: 'POST', originalUrl }) as never);
+  assert.equal(post('http://shipde.test/api/v1/rates/versions'), true);
+  assert.equal(post('/API/v1/Rates/Versions/?x=1'), true);
+  assert.equal(post('/api/v1/rates/versions/abc'), false);
+  assert.equal(
+    isCreateTarget(
+      Object.assign({ method: 'GET', originalUrl: '/api/v1/rates/versions' }) as never
+    ),
+    false
   );
-  assert.throws(() => body('{"zones":[{"zone":"SPECIAL","zone":"SPECIAL"}]}'));
-  assert.throws(() => body('{"a":'));
 });
 
 test('AC-RATE-02-04 an undecodable id segment becomes the canonical unknown id', () => {

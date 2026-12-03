@@ -72,5 +72,6 @@ ALTER TABLE "rate_rules" ADD CONSTRAINT "rate_rules_values_check" CHECK (
   AND "weight_to_g" <= 1000000
   AND "fee_vnd" BETWEEN 0 AND 1000000000
   AND (("step_g" IS NULL AND "step_fee_vnd" IS NULL)
-    OR ("step_g" BETWEEN 1 AND 1000000 AND "step_fee_vnd" BETWEEN 0 AND 1000000000))
+    OR ("step_g" IS NOT NULL AND "step_fee_vnd" IS NOT NULL
+      AND "step_g" BETWEEN 1 AND 1000000 AND "step_fee_vnd" BETWEEN 0 AND 1000000000))
 );
