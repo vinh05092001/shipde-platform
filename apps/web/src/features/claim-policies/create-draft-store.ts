@@ -11,6 +11,8 @@ export interface CreateState {
   /** A 403 or a session another tab replaced locks creating for this session. */
   locked: CreateDraftError | null;
   created: { policy: ClaimPolicy; correlationId: string } | null;
+  /** The stored session the held command was created under; a retry is sent only for it. */
+  owner: DraftOwner | null;
 }
 
 export const FRESH: CreateState = Object.freeze({
@@ -20,6 +22,7 @@ export const FRESH: CreateState = Object.freeze({
   error: null,
   locked: null,
   created: null,
+  owner: null,
 });
 
 /** The signed-in session a held command belongs to: AuthContext's stored token and shop. */
@@ -65,13 +68,31 @@ export function storedOwner(): DraftOwner | null {
 const sameOwner = (a: DraftOwner | null, b: DraftOwner | null) =>
   a !== null && b !== null && a.token === b.token && a.merchantId === b.merchantId;
 
+/** True while `owner` (a held command's) is exactly the stored token and shop. */
+export const ownsStoredSession = (owner: DraftOwner | null) => sameOwner(owner, storedOwner());
+
+/** The state a screen shows for a command whose owner is no longer the stored session. */
+function replacedView(view: CreateState, command: DraftCommand): CreateState {
+  const error = new CreateDraftError('replaced', command.requestId);
+  return { ...view, sending: false, error, locked: view.locked ?? error };
+}
+
 /** Drops the slot once the stored session is not its owner (any sign-in, sign-out or shop). */
 function syncOwner(): boolean {
   if (!slot || sameOwner(slot.owner, storedOwner())) return false;
+  const dropped = slot;
   slot = null;
   generation += 1;
-  // A request still pending for the old session never blocks the new one; its answer is stale.
+  // A request still pending for the old session never blocks the new one; its answer is stale
+  // and its sending screen reports it. A held command is shown by its screens as replaced, never
+  // kept and never sent (D22); deferred because this may run during a render.
   busy = null;
+  const { command, sending } = dropped.state;
+  if (command && !sending) {
+    const shown = replacedView(dropped.state, command);
+    const list = screens.get(dropped.owner.token) ?? [];
+    queueMicrotask(() => list.forEach((h) => h.onDetached(shown)));
+  }
   return true;
 }
 
@@ -110,35 +131,58 @@ export function registerDraftScreen(token: string, handlers: DraftHandlers): () 
   };
 }
 
-/**
- * Sends `command` for `token`, or resends the held one. Nothing is sent unless `token` is the
- * stored session; the answer lands in the slot even if the screen that sent it unmounted.
- * `view` is what the calling screen shows now (its detached state, if any).
- */
-export async function sendDraft(
+/** Sends a new command under the stored session, which must be `token` (the screen's). */
+export function submitDraft(
   token: string,
   command: DraftCommand,
   view: CreateState,
   initiator: DraftHandlers
 ): Promise<void> {
-  syncOwner();
-  const handlers = () => screens.get(token)?.at(-1) ?? initiator;
   const owner = storedOwner();
   if (!owner || owner.token !== token) {
     // Another tab signed in: never send under it; this screen alone shows the lock.
-    const error = new CreateDraftError('replaced', command.requestId);
-    initiator.onDetached({ ...view, sending: false, error, locked: view.locked ?? error });
+    initiator.onDetached(replacedView(view, command));
+    return Promise.resolve();
+  }
+  return send(owner, command, view, initiator, false);
+}
+
+/**
+ * Resends the command `view` holds, only under the exact token AND shop recorded with it, compared
+ * with the stored session at the moment of sending (never after the slot was dropped).
+ */
+export function retryDraft(view: CreateState, initiator: DraftHandlers): Promise<void> {
+  if (!view.command) return Promise.resolve();
+  return send(view.owner, view.command, view, initiator, true);
+}
+
+/** The answer lands in the slot even if the screen that sent it unmounted. */
+async function send(
+  owner: DraftOwner | null,
+  command: DraftCommand,
+  view: CreateState,
+  initiator: DraftHandlers,
+  retry: boolean
+): Promise<void> {
+  if (!owner || !ownsStoredSession(owner)) {
+    initiator.onDetached(replacedView(view, command));
     return;
   }
+  syncOwner();
+  const handlers = () => screens.get(owner.token)?.at(-1) ?? initiator;
   const current = slot && sameOwner(slot.owner, owner) ? slot.state : FRESH;
   // The module flag, not rendered state, refuses a second submit (Enter) before React re-renders.
   if (busy || current.locked) return;
-  if (current.command && current.command !== command) return;
+  // A retry resends only the command the store holds; a new command only when none is held.
+  if (retry ? current.command !== command : current.command !== null) return;
   const wasUncertain = current.uncertain;
   const mine = generation;
   const controller = new AbortController();
   busy = controller;
-  slot = { owner, state: { ...current, command, sending: true, error: null, created: null } };
+  slot = {
+    owner,
+    state: { ...current, command, owner, sending: true, error: null, created: null },
+  };
   let last = slot.state;
   emit();
   /** Updates the slot while its owner is still stored; otherwise only the sending screen. */
@@ -161,7 +205,7 @@ export async function sendDraft(
         apply((s) => ({ ...s, locked: s.locked ?? error }));
       }
     };
-    const created = await postClaimPolicy(token, command, controller.signal, onStatus);
+    const created = await postClaimPolicy(owner.token, command, controller.signal, onStatus);
     apply(() => ({ ...FRESH, created }));
     handlers().onWritten(true);
   } catch (caught) {

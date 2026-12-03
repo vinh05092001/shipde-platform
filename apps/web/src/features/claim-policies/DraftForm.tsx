@@ -3,9 +3,7 @@
 import React, { useRef, useState } from 'react';
 import { CorrelationId } from '@/components/notifications/StatePanels';
 import { CARRIERS, CATEGORIES, EVIDENCE, TRIGGERS } from './claim-policies-api';
-import type { CreateDraftError } from './create-draft-api';
 import {
-  EMPTY_DRAFT,
   FIELD_MESSAGE,
   FIELD_ORDER,
   SOURCE_MAX,
@@ -16,6 +14,7 @@ import {
   type FieldProblems,
 } from './draft-command';
 import { CARRIER_LABEL, CATEGORY_LABEL, EVIDENCE_LABEL, TRIGGER_LABEL } from './labels';
+import type { DraftView } from './draft-view';
 import type { useCreateDraft } from './useCreateDraft';
 
 const LABEL: Record<DraftField, string> = {
@@ -29,40 +28,25 @@ const LABEL: Record<DraftField, string> = {
   effective_to: 'Hiệu lực đến ngày',
 };
 
-/** Fixed text per failure; the server message is never shown (D13, D22). */
-function outcomeText(error: CreateDraftError, uncertain: boolean): string {
-  if (error.kind === 'forbidden')
-    return 'Vai trò của bạn chưa được cấp quyền soạn biểu giá và chính sách hợp đồng.';
-  if (error.kind === 'replaced')
-    return uncertain
-      ? 'Phiên này đã được thay bằng một lần đăng nhập khác. Bản nháp có thể đã được tạo: tải lại trang rồi xem danh sách trước khi tạo lại.'
-      : 'Phiên này đã được thay bằng một lần đăng nhập khác. Tải lại trang để tiếp tục.';
-  if (error.kind === 'session') return 'Phiên đăng nhập không còn hiệu lực.';
-  if (error.kind === 'conflict')
-    return 'Một phiên bản khác của hãng và loại khiếu nại này vừa được tạo, nên bản nháp chưa được lưu. Danh sách đã được tải lại; bấm Lưu bản nháp để tạo phiên bản tiếp theo.';
-  if (error.kind === 'rejected')
-    return 'Máy chủ không nhận bản nháp này và chưa lưu gì. Kiểm tra các trường được đánh dấu rồi lưu lại.';
-  return uncertain
-    ? 'Chưa xác nhận được kết quả: bản nháp có thể đã được tạo, hãy xem danh sách. Thử lại sẽ gửi đúng nội dung này và có thể tạo thêm một phiên bản nháp.'
-    : 'Chưa lưu được bản nháp.';
-}
-
 export function DraftForm({
   create,
+  view,
+  onDiscard,
   values,
   setValues,
 }: {
   create: ReturnType<typeof useCreateDraft>;
+  /** Every enabled action and message comes from `deriveDraftView` (D22). */
+  view: DraftView;
+  onDiscard: () => void;
   values: DraftValues;
   setValues: React.Dispatch<React.SetStateAction<DraftValues>>;
 }) {
   const [local, setLocal] = useState<FieldProblems>({});
   const inputs = useRef<Partial<Record<DraftField, HTMLElement | null>>>({});
-  const frozen = create.sending || create.uncertain || create.locked !== null;
+  const frozen = !view.editable;
   const { error } = create;
-  // A lock (403 status line, replaced session) shows at once, even while its body is pending.
-  const saving = create.sending && !create.locked;
-  const outcome = create.locked ?? (create.sending ? null : error);
+  const { saving, outcome } = view;
   const problems: FieldProblems = { ...local };
   if (error?.kind === 'rejected')
     for (const field of error.fields) problems[field] = FIELD_MESSAGE[field];
@@ -252,23 +236,17 @@ export function DraftForm({
           data-testid="draft-outcome"
           className="space-y-2 rounded-lg border border-(--status-risk-border) bg-(--status-risk-bg) p-3 text-sm text-(--status-risk-text)"
         >
-          <p>{outcomeText(outcome, create.uncertain)}</p>
-          <CorrelationId value={outcome.correlationId} />
-          {create.uncertain && !create.locked && (
+          {outcome.lines.map((line) => (
+            <p key={line}>{line}</p>
+          ))}
+          {outcome.correlationId && <CorrelationId value={outcome.correlationId} />}
+          {view.canRetry && (
             <button type="button" className="btn-secondary" onClick={create.retry}>
               Thử lại
             </button>
           )}
-          {create.uncertain && !create.sending && create.locked?.kind !== 'replaced' && (
-            <button
-              type="button"
-              className="btn-secondary"
-              onClick={() => {
-                // Only after checking the list: the held command is dropped unsent.
-                create.discard();
-                setValues(EMPTY_DRAFT);
-              }}
-            >
+          {view.canDiscard && (
+            <button type="button" className="btn-secondary" onClick={onDiscard}>
               Bỏ qua, soạn bản nháp mới
             </button>
           )}

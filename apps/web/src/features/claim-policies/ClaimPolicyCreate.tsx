@@ -6,6 +6,7 @@ import { Sheet } from '@/components/ui/sheet';
 import { loadAuthorAccess, type AuthorAccess } from './create-draft-api';
 import { EMPTY_DRAFT, commandValues, type DraftValues } from './draft-command';
 import { DraftForm } from './DraftForm';
+import { deriveDraftView, type DraftPermission } from './draft-view';
 import { CARRIER_LABEL, CATEGORY_LABEL } from './labels';
 import { useCreateDraft } from './useCreateDraft';
 
@@ -62,18 +63,26 @@ export function ClaimPolicyCreate({
     setOpen(true);
   };
 
-  // A held or sending command stays on screen whatever the permission check or the list says
-  // (D22): its outcome may be unknown and only a retry or the user's discard ends it.
-  const held = create.command !== null || create.sending;
-  const offer = held || (offerNew && access !== 'checking' && access !== 'denied');
-  if (!offer && !open && !created) return null;
+  // Every action and message below derives from one pure function of the store state, the
+  // permission and the owner match (D22, review round 6 state audit).
+  const permission: DraftPermission = !offerNew ? 'list-403' : access;
+  const view = deriveDraftView({ state: create, permission, ownerMatch: create.ownerMatch, open });
+  const discard = () => {
+    // Only after checking the list: the held command is dropped unsent. Without the author
+    // grant the sheet closes and no new form is offered.
+    const stayOpen = view.openAfterDiscard;
+    create.discard();
+    setValues(EMPTY_DRAFT);
+    if (!stayOpen) setOpen(false);
+  };
+  if (!view.visible) return null;
   return (
     <section aria-label="Tạo bản nháp" className="space-y-2">
-      {!offer ? null : access === 'replaced' ? (
+      {view.entry === 'replaced' ? (
         <p data-testid="draft-session-replaced" className="text-sm text-(--text-secondary)">
           Phiên này đã được thay bằng một lần đăng nhập khác. Tải lại trang để tiếp tục.
         </p>
-      ) : access === 'unknown' && !held ? (
+      ) : view.entry === 'recheck' ? (
         <div className="flex flex-wrap items-center gap-3 text-sm text-(--text-secondary)">
           <p>Chưa kiểm tra được quyền tạo bản nháp.</p>
           <button
@@ -87,23 +96,26 @@ export function ClaimPolicyCreate({
             Kiểm tra lại quyền
           </button>
         </div>
-      ) : create.locked && !open && !held ? (
+      ) : view.entry === 'locked' ? (
         <div data-testid="draft-locked" className="text-sm text-(--text-secondary)">
           <p>Không thể tạo bản nháp trong phiên đăng nhập này.</p>
-          <CorrelationId value={create.locked.correlationId} />
+          {view.lockId && <CorrelationId value={view.lockId} />}
         </div>
-      ) : (
-        <button type="button" className="btn-primary" onClick={start}>
-          {create.command ? 'Xem bản nháp đang chờ kết quả' : 'Tạo bản nháp'}
+      ) : view.entry === 'view-held' ? (
+        <button type="button" className="btn-primary" onClick={() => setOpen(true)}>
+          Xem bản nháp đang chờ kết quả
         </button>
-      )}
-      {create.uncertain && !open && (
+      ) : view.entry === 'create' ? (
+        <button type="button" className="btn-primary" onClick={start}>
+          Tạo bản nháp
+        </button>
+      ) : null}
+      {view.pending && (
         <p role="status" data-testid="draft-pending" className="text-sm text-(--status-warn-text)">
-          Bản nháp đã gửi chưa xác nhận được kết quả và có thể đã được tạo. Mở bản nháp đang chờ để
-          thử lại hoặc bỏ qua.
+          {view.pending}
         </p>
       )}
-      {created && !open && (
+      {view.created && created && (
         <div
           role="status"
           data-testid="draft-created"
@@ -118,9 +130,11 @@ export function ClaimPolicyCreate({
           <CorrelationId value={created.correlationId} />
         </div>
       )}
-      <Sheet open={open} onOpenChange={setOpen} title={TITLE}>
+      <Sheet open={view.sheetOpen} onOpenChange={setOpen} title={TITLE}>
         <DraftForm
           create={create}
+          view={view}
+          onDiscard={discard}
           values={create.command ? commandValues(create.command) : values}
           setValues={setValues}
         />

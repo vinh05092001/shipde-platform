@@ -6,8 +6,10 @@ import {
   discardDraft,
   dismissDraft,
   draftSnapshot,
+  ownsStoredSession,
   registerDraftScreen,
-  sendDraft,
+  retryDraft,
+  submitDraft,
   subscribeDraft,
   type CreateState,
   type DraftHandlers,
@@ -48,10 +50,11 @@ export function useCreateDraft(
   const state = detached ?? held;
   return {
     ...state,
-    submit: (command: DraftCommand) => void sendDraft(token, command, state, handlers),
-    retry: () => {
-      if (state.command) void sendDraft(token, state.command, state, handlers);
-    },
+    /** False once a held command's token or shop is no longer the stored session. */
+    ownerMatch: state.command === null || ownsStoredSession(state.owner),
+    submit: (command: DraftCommand) => void submitDraft(token, command, state, handlers),
+    /** Resends the held command only under the token and shop recorded with it. */
+    retry: () => void retryDraft(state, handlers),
     /** Clears a finished outcome before a new draft; a held command is never dropped. */
     dismiss: () => {
       if (!detached) dismissDraft(token);
