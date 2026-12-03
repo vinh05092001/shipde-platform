@@ -1,7 +1,7 @@
 import { Module, MiddlewareConsumer, NestModule } from '@nestjs/common';
 import { HealthController } from './health/health.controller';
 import { HealthService } from './health/health.service';
-import { PrismaService } from './prisma/prisma.service';
+import { PrismaModule } from './prisma/prisma.module';
 import { RedisService } from './redis/redis.service';
 import { StorageService } from './storage/storage.service';
 import { OutboxService } from './outbox/outbox.service';
@@ -62,6 +62,7 @@ import { TrackingPollModule } from './tracking-poll/tracking-poll.module';
 
 @Module({
   imports: [
+    PrismaModule,
     AuthModule,
     SessionModule,
     RbacModule,
@@ -118,13 +119,12 @@ import { TrackingPollModule } from './tracking-poll/tracking-poll.module';
       provide: APP_CONFIG,
       useFactory: (): AppConfig => validateConfig(),
     },
-    PrismaService,
     RedisService,
     StorageService,
     HealthService,
     OutboxService,
   ],
-  exports: [PrismaService, RedisService, StorageService, OutboxService],
+  exports: [PrismaModule, RedisService, StorageService, OutboxService],
 })
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer): void {
