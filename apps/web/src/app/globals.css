@@ -90,7 +90,6 @@ th {
 .modern-card {
   background: #ffffff;
   border: 1px solid var(--border-subtle);
-  border-radius: 12px;
   box-shadow:
     0 1px 3px 0 rgba(12, 20, 33, 0.03),
     0 1px 2px -1px rgba(12, 20, 33, 0.03);
@@ -108,13 +107,7 @@ th {
   color: #ffffff;
   font-weight: 600;
   font-size: 14px;
-  min-height: 40px;
-  padding: 8px 16px;
-  border-radius: 10px;
   border: 1px solid transparent;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
   transition: all 0.15s ease-in-out;
   cursor: pointer;
   box-shadow: 0 1px 2px rgba(194, 56, 7, 0.15);
@@ -133,13 +126,7 @@ th {
   color: var(--text-primary);
   font-weight: 600;
   font-size: 14px;
-  min-height: 40px;
-  padding: 8px 16px;
-  border-radius: 10px;
   border: 1px solid var(--border-subtle);
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
   transition: all 0.15s ease-in-out;
   cursor: pointer;
 }
@@ -157,13 +144,7 @@ th {
   color: var(--status-risk-text);
   font-weight: 600;
   font-size: 14px;
-  min-height: 40px;
-  padding: 8px 16px;
-  border-radius: 10px;
   border: 1px solid var(--status-risk-border);
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
   transition: all 0.15s ease-in-out;
   cursor: pointer;
 }
@@ -175,12 +156,9 @@ th {
 .modern-input {
   background-color: #ffffff;
   border: 1px solid var(--border-subtle);
-  border-radius: 10px;
-  padding: 9px 14px;
   font-size: 14px;
   color: var(--text-primary);
   transition: all 0.15s ease;
-  width: 100%;
 }
 .modern-input:focus {
   outline: none;
@@ -190,11 +168,6 @@ th {
 
 /* Semantic Badges */
 .badge-ok {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 3px 9px;
-  border-radius: 6px;
   font-size: 12px;
   font-weight: 600;
   background-color: var(--status-ok-bg);
@@ -203,11 +176,6 @@ th {
 }
 
 .badge-warn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 3px 9px;
-  border-radius: 6px;
   font-size: 12px;
   font-weight: 600;
   background-color: var(--status-warn-bg);
@@ -216,11 +184,6 @@ th {
 }
 
 .badge-risk {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 3px 9px;
-  border-radius: 6px;
   font-size: 12px;
   font-weight: 600;
   background-color: var(--status-risk-bg);
@@ -229,11 +192,6 @@ th {
 }
 
 .badge-info {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 3px 9px;
-  border-radius: 6px;
   font-size: 12px;
   font-weight: 600;
   background-color: var(--status-info-bg);
@@ -255,11 +213,9 @@ th {
   font-size: 12px;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  padding: 12px 16px;
   border-bottom: 1px solid var(--border-subtle);
 }
 .modern-table td {
-  padding: 14px 16px;
   border-bottom: 1px solid var(--border-subtle);
   color: var(--text-primary);
   vertical-align: middle;
@@ -269,6 +225,47 @@ th {
 }
 .modern-table tbody tr:hover {
   background-color: #faf9f7;
+}
+
+/* Geometry of the shared controls sits in the components layer, so a screen's spacing and
+   size utilities (pl-10, pr-10, py-3, w-40, rounded-lg) override it; unlayered rules would beat
+   every Tailwind utility (TASK-AI-271). Colours, borders, shadows and the 14px control text
+   above stay unlayered: they carry the DESIGN.md tokens and keep winning over utilities. */
+@layer components {
+  .modern-card {
+    border-radius: 12px;
+  }
+  .btn-primary,
+  .btn-secondary,
+  .btn-danger {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 40px;
+    padding: 8px 16px;
+    border-radius: 10px;
+  }
+  .modern-input {
+    width: 100%;
+    padding: 9px 14px;
+    border-radius: 10px;
+  }
+  .badge-ok,
+  .badge-warn,
+  .badge-risk,
+  .badge-info {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 9px;
+    border-radius: 6px;
+  }
+  .modern-table th {
+    padding: 12px 16px;
+  }
+  .modern-table td {
+    padding: 14px 16px;
+  }
 }
 
 /* Operational Badges & Code Blocks */
