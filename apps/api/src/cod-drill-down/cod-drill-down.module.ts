@@ -1,13 +1,13 @@
 import { Module } from '@nestjs/common';
-import { PrismaService } from '../prisma/prisma.service';
+import { PrismaModule } from '../prisma/prisma.module';
 import { RbacModule } from '../rbac/rbac.module';
 import { SessionModule } from '../session/session.module';
 import { CodDrillDownController } from './cod-drill-down.controller';
 import { CodDrillDownService } from './cod-drill-down.service';
 
 @Module({
-  imports: [RbacModule, SessionModule],
+  imports: [PrismaModule, RbacModule, SessionModule],
   controllers: [CodDrillDownController],
-  providers: [CodDrillDownService, PrismaService],
+  providers: [CodDrillDownService],
 })
 export class CodDrillDownModule {}
