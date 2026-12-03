@@ -4,11 +4,11 @@
   "description": "Ship Dễ — NestJS Modular Monolith API Foundation",
   "private": true,
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "tsgo -p tsconfig.json",
     "start": "node --env-file-if-exists=../../.env --env-file-if-exists=.env dist/main.js",
     "dev": "tsx watch --env-file-if-exists=../../.env --env-file-if-exists=.env src/main.ts",
-    "lint": "eslint .",
-    "typecheck": "tsc --noEmit",
+    "lint": "oxlint",
+    "typecheck": "tsgo --noEmit",
     "address-reference": "tsx --env-file-if-exists=../../.env --env-file-if-exists=.env src/addresses/reference-cli.ts",
     "test": "node scripts/run-test-manifest.mjs"
   },
@@ -34,8 +34,9 @@
     "@types/express": "^5.0.0",
     "@types/node": "^20",
     "@types/supertest": "^6.0.3",
-    "@typescript-eslint/parser": "^8.68.0",
-    "eslint": "^9.39.5",
+    "@typescript/native-preview": "7.0.0-dev.20260707.2",
+    "oxlint": "1.96.0",
+    "oxlint-tsgolint": "7.0.2009",
     "supertest": "^7.2.2",
     "tsx": "^4.21.0",
     "typescript": "^5"

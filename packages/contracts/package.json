@@ -15,15 +15,16 @@
     }
   },
   "scripts": {
-    "build": "tsc",
-    "lint": "eslint .",
-    "typecheck": "tsc --noEmit"
+    "build": "tsgo",
+    "lint": "oxlint",
+    "typecheck": "tsgo --noEmit"
   },
   "devDependencies": {
     "@shipde/config": "workspace:*",
-    "@typescript-eslint/parser": "^8.68.0",
-    "eslint": "^9.39.5",
+    "@typescript/native-preview": "7.0.0-dev.20260707.2",
     "openapi-typescript": "^7.13.0",
+    "oxlint": "1.96.0",
+    "oxlint-tsgolint": "7.0.2009",
     "typescript": "^5"
   }
 }

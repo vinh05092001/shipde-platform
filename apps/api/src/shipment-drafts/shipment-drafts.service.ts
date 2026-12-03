@@ -1,9 +1,7 @@
 import { createHash } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { redactSensitiveData } from '@shipde/config';
 import { CanonicalApiException } from '../auth/auth.service';
-import { isUuid } from '../orders/order-input';
 import { inScopeSnapshot } from '../orders/order-scope';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
@@ -26,6 +24,14 @@ import {
   noChanges,
   updateDraftInput,
 } from './shipment-draft-input';
+import { auditCorrelationId } from '../audit/audit-correlation';
+import {
+  currentVersion,
+  draftAudit,
+  draftViewById,
+  findDraft,
+  RELEASED_STATUSES,
+} from './shipment-draft-store';
 
 type Tx = Prisma.TransactionClient;
 type Keyed = { merchant_id: string; create_idempotency_key: string; create_request_hash: string };
@@ -111,9 +117,10 @@ export class ShipmentDraftsService {
           'USE_NEW_IDEMPOTENCY_KEY'
         );
       // The hash covers source_order_id, so a replayed draft belongs to the order just authorised.
-      if (prior) return this.view(tx, merchant_id, prior.id);
+      if (prior) return draftViewById(tx, merchant_id, prior.id);
       const open = await tx.shipmentDraft.findFirst({
-        where: { merchant_id, order_id: order.id, status: 'DRAFT' },
+        // A draft being created or created still holds the order; a failed or discarded one frees it.
+        where: { merchant_id, order_id: order.id, status: { notIn: [...RELEASED_STATUSES] } },
         select: { id: true },
       });
       if (open)
@@ -134,20 +141,14 @@ export class ShipmentDraftsService {
         },
         select: { id: true },
       });
-      await this.audit(tx, actor, 'SHIPMENT_DRAFT_CREATE', draft.id, {
-        correlation_id: cid,
+      await draftAudit(tx, actor, 'SHIPMENT_DRAFT_CREATE', draft.id, {
+        correlation_id: auditCorrelationId(cid),
         source_order_id: order.id,
         version: 1,
         overridden_fields: Object.keys(input.overrides),
       });
-      return this.view(tx, merchant_id, draft.id);
+      return draftViewById(tx, merchant_id, draft.id);
     });
-  }
-
-  private async view(tx: Tx, merchant_id: string, id: string) {
-    const draft = await this.findDraft(tx, merchant_id, id);
-    if (!draft) throw new Error('shipment draft missing');
-    return draftView(draft, await this.currentVersion(tx, draft));
   }
 
   /** Reads one draft with its current version. Foreign, missing and out-of-scope ids are one 404. */
@@ -155,10 +156,10 @@ export class ShipmentDraftsService {
     const merchant_id = actor.merchantId;
     const view = await inScopeSnapshot(this.db, async (tx: Tx) => {
       const scopes = await authorize(this.rbac, tx, actor);
-      const draft = await this.findDraft(tx, merchant_id, id);
+      const draft = await findDraft(tx, merchant_id, id);
       if (!draft || (await orderAccess(tx, merchant_id, scopes, draft.order)) === 'none')
         return null;
-      return draftView(draft, await this.currentVersion(tx, draft));
+      return draftView(draft, await currentVersion(tx, draft));
     });
     if (!view) notFound();
     return { data: view, meta: { correlation_id: cid } };
@@ -170,15 +171,22 @@ export class ShipmentDraftsService {
     const merchant_id = actor.merchantId;
     const view = await inScopeSnapshot(this.db, async (tx: Tx) => {
       const scopes = await authorize(this.rbac, tx, actor);
-      const draft = await this.findDraft(tx, merchant_id, id);
+      const draft = await findDraft(tx, merchant_id, id);
       const access = draft ? await orderAccess(tx, merchant_id, scopes, draft.order) : 'none';
       if (!draft || access === 'none') notFound();
       if (access !== 'write') scopeForbidden();
+      // BR-SHP-01: once the create command claimed the draft, its content is the booked parcel.
+      if (draft.status !== 'DRAFT')
+        conflict(
+          'SHIPMENT_NOT_EDITABLE',
+          'Bản nháp đã được gửi tạo hoặc đã hủy, không sửa được',
+          'RELOAD_DRAFT'
+        );
       if (draft.version !== input.version)
         conflict('VERSION_CONFLICT', 'Bản nháp đã được người khác lưu', 'RELOAD_DRAFT', {
           current_version: draft.version,
         });
-      const before = versionContent(await this.currentVersion(tx, draft));
+      const before = versionContent(await currentVersion(tx, draft));
       const after = mergeContent(before, input.changes);
       const changed_fields = changedFields(before, after);
       if (!changed_fields.length) noChanges();
@@ -199,49 +207,14 @@ export class ShipmentDraftsService {
           ...versionData(after),
         },
       });
-      await this.audit(tx, actor, 'SHIPMENT_DRAFT_UPDATE', draft.id, {
-        correlation_id: cid,
+      await draftAudit(tx, actor, 'SHIPMENT_DRAFT_UPDATE', draft.id, {
+        correlation_id: auditCorrelationId(cid),
         source_order_id: draft.order_id,
         version,
         changed_fields,
       });
-      return this.view(tx, merchant_id, draft.id);
+      return draftViewById(tx, merchant_id, draft.id);
     });
     return { data: view, meta: { correlation_id: cid } };
-  }
-
-  private findDraft(tx: Tx, merchant_id: string, id: string) {
-    if (!isUuid(id)) return null;
-    return tx.shipmentDraft.findFirst({
-      where: { id: id.toLowerCase(), merchant_id },
-      include: { order: { select: { branch_id: true, warehouse_id: true } } },
-    });
-  }
-
-  private async currentVersion(
-    tx: Tx,
-    draft: { id: string; merchant_id: string; version: number }
-  ) {
-    const row = await tx.shipmentDraftVersion.findFirst({
-      where: { draft_id: draft.id, merchant_id: draft.merchant_id, version: draft.version },
-    });
-    // The version row is written in the same transaction as the pointer; a gap is a data fault.
-    if (!row) throw new Error('shipment draft version missing');
-    return row;
-  }
-
-  /** Audit holds ids, version and field names only; the note text never leaves the draft. */
-  private audit(tx: Tx, actor: ActorContext, action: string, id: string, facts: object) {
-    return tx.auditLog.create({
-      data: {
-        merchant_id: actor.merchantId,
-        user_id: actor.userId,
-        actor: actor.userId,
-        action,
-        entity_type: 'ShipmentDraft',
-        entity_id: id,
-        new_value: redactSensitiveData(facts) as Prisma.InputJsonObject,
-      },
-    });
   }
 }
