@@ -177,6 +177,7 @@ model Merchant {
   bulk_action_batches BulkActionBatch[]
   notifications     Notification[]
   export_jobs       ExportJob[]
+  raw_source_files  RawSourceFile[]
 
   @@index([tax_code])
   @@map("merchants")
@@ -698,6 +699,27 @@ model Import {
   @@map("imports")
 }
 
+// FEAT-IMP-01: immutable raw statement file (SourceFile). A trigger rejects content updates and
+// deletes outside the approved purge path (shipde.raw_import_purge).
+model RawSourceFile {
+  id                  String   @id @default(uuid()) @db.Uuid
+  merchant_id         String   @db.Uuid
+  source_type         String   @db.VarChar(32)
+  file_name           String   @db.VarChar(255)
+  content_type        String   @db.VarChar(128)
+  size_bytes          Int
+  sha256              String   @db.Char(64)
+  storage_path        String   @db.VarChar(512)
+  uploaded_by_user_id String   @db.Uuid
+  created_at          DateTime @default(now()) @db.Timestamptz
+
+  merchant            Merchant @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+
+  @@unique([merchant_id, source_type, sha256])
+  @@index([merchant_id, created_at(sort: Desc), id(sort: Desc)])
+  @@map("raw_source_files")
+}
+
 // A later idempotency key bound to an import by an identical-checksum replay.
 model ImportReplayKey {
   merchant_id                 String    @db.Uuid
@@ -750,6 +772,7 @@ model CarrierAccount {
   shipments         Shipment[]
   statements        CarrierStatement[]
   call_events       CarrierCallEvent[]
+  outage_incidents  CarrierOutageIncident[]
 
   // FEAT-CAR-02: connected accounts keep only a vault version id in encrypted_credentials.
   environment          String?    @db.VarChar(16)
@@ -822,7 +845,22 @@ model CarrierCallEvent {
   account CarrierAccount @relation(fields: [merchant_id, account_id], references: [merchant_id, id], onDelete: Cascade)
 
   @@index([merchant_id, account_id, occurred_at])
+  @@index([occurred_at])
   @@map("carrier_call_events")
+}
+
+/// FEAT-CAR-07 A2: one row per outage; a partial unique index (SQL only) keeps one open per account.
+model CarrierOutageIncident {
+  id          String    @id @default(uuid()) @db.Uuid
+  merchant_id String    @db.Uuid
+  account_id  String    @db.Uuid
+  opened_at   DateTime  @default(now()) @db.Timestamptz
+  resolved_at DateTime? @db.Timestamptz
+
+  account CarrierAccount @relation(fields: [merchant_id, account_id], references: [merchant_id, id], onDelete: Cascade)
+
+  @@index([merchant_id, account_id, opened_at])
+  @@map("carrier_outage_incidents")
 }
 
 model RateCard {
@@ -1609,6 +1647,44 @@ model CatalogCompatibilityMapping {
   @@unique([catalogRevision, carrierCode, domain, rawKey])
   @@index([catalogRevision, domain])
   @@map("catalog_compatibility_mappings")
+}
+
+// FEAT-ADR-01 Slice A3: versioned administrative reference data. Global, not tenant-owned.
+// CHECKs and the single-active partial index live in the migration.
+model AddressReferenceVersion {
+  id              String    @id @db.Uuid
+  label           String    @unique @db.VarChar(64)
+  source          String    @db.VarChar(128)
+  dataset_version String    @db.VarChar(32)
+  sha256          String    @unique @db.Char(64)
+  province_count  Int
+  district_count  Int
+  ward_count      Int
+  status          String    @db.VarChar(16)
+  imported_at     DateTime  @default(now()) @db.Timestamptz
+  imported_by     String    @db.VarChar(64)
+  activated_at    DateTime? @db.Timestamptz
+
+  units AddressReferenceUnit[]
+
+  @@map("address_reference_versions")
+}
+
+model AddressReferenceUnit {
+  version_id  String   @db.Uuid
+  code        String   @db.VarChar(8)
+  level       String   @db.VarChar(8)
+  unit_type   String   @db.VarChar(16)
+  name        String   @db.VarChar(128)
+  parent_code String?  @db.VarChar(8)
+  aliases     String[] @db.VarChar(32)
+
+  version  AddressReferenceVersion @relation(fields: [version_id], references: [id], onDelete: Cascade)
+  parent   AddressReferenceUnit?   @relation("AddressUnitParent", fields: [version_id, parent_code], references: [version_id, code], onDelete: NoAction, onUpdate: NoAction)
+  children AddressReferenceUnit[]  @relation("AddressUnitParent")
+
+  @@id([version_id, code])
+  @@map("address_reference_units")
 }
 
 // ============================================================================
