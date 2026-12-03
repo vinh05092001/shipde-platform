@@ -77,29 +77,14 @@ export function CodLedgerRow({ entry }: { entry: CodLedgerEntry }) {
               {entry.statement_reports.length === 0 ? (
                 <p className="text-(--text-secondary)">Chưa có bảng kê nào báo vận đơn này.</p>
               ) : (
-                <table className="mt-1 w-full">
-                  <caption className="sr-only">Số COD từng bảng kê báo cho vận đơn</caption>
-                  <thead>
-                    <tr className="text-left text-(--text-secondary)">
-                      <th scope="col">Bảng kê</th>
-                      <th scope="col" className="text-right">
-                        COD hãng báo
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {entry.statement_reports.map((report) => (
-                      <tr key={report.statement_id}>
-                        <td>
-                          <code className="font-mono break-all">{report.statement_id}</code>
-                        </td>
-                        <td className="text-right">
-                          <Money amount={report.carrier_reported_cod_vnd} />
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                <ul className="mt-1 space-y-1">
+                  {entry.statement_reports.map((report) => (
+                    <li key={report.statement_id} className="flex flex-wrap justify-between gap-2">
+                      <code className="font-mono break-all">{report.statement_id}</code>
+                      <Money amount={report.carrier_reported_cod_vnd} />
+                    </li>
+                  ))}
+                </ul>
               )}
             </div>
           </div>

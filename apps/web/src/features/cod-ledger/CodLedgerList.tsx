@@ -105,30 +105,33 @@ export function CodLedgerList({
 
       {loading ? (
         <LoadingPanel label="Đang tải sổ COD" />
-      ) : error?.kind === 'validation' ? (
-        <section role="alert" data-testid="state-validation" className="modern-card space-y-3 p-6">
+      ) : error?.kind === 'validation' || error?.kind === 'stale-session' ? (
+        <section
+          role="alert"
+          data-testid={`state-${error.kind}`}
+          className="modern-card space-y-3 p-6"
+        >
           <h2 className="flex items-center gap-2 font-semibold">
             <AlertTriangle aria-hidden="true" className="h-5 w-5 text-(--status-warn-text)" />
-            Không áp dụng được bộ lọc
+            {error.kind === 'validation'
+              ? 'Không áp dụng được bộ lọc'
+              : 'Phiên đăng nhập đã thay đổi'}
           </h2>
           <p className="text-sm text-(--text-secondary)">{error.message}</p>
           <CorrelationId value={failure?.correlationId ?? null} />
-          <button type="button" className="btn-secondary" onClick={() => changeCarrier('')}>
-            Xoá bộ lọc và tải lại
-          </button>
-        </section>
-      ) : error?.kind === 'stale-session' ? (
-        <section
-          role="alert"
-          data-testid="state-stale-session"
-          className="modern-card space-y-3 p-6"
-        >
-          <h2 className="font-semibold">Phiên đăng nhập đã thay đổi</h2>
-          <p className="text-sm text-(--text-secondary)">{error.message}</p>
-          <CorrelationId value={failure?.correlationId ?? null} />
-          <button type="button" className="btn-secondary" onClick={() => window.location.reload()}>
-            Tải lại trang
-          </button>
+          {error.kind === 'validation' ? (
+            <button type="button" className="btn-secondary" onClick={() => changeCarrier('')}>
+              Xoá bộ lọc và tải lại
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => window.location.reload()}
+            >
+              Tải lại trang
+            </button>
+          )}
         </section>
       ) : error ? (
         <ErrorPanel

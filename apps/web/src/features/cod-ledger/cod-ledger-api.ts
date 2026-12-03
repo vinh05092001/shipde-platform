@@ -1,21 +1,20 @@
-import type { CodLedgerEntry } from '@shipde/contracts';
+import type { CodLedgerEntry, CodLedgerState } from '@shipde/contracts';
+import { storedSessionToken } from '@/features/branch-activity/api';
+import { clientRequestId } from '@/features/claim-policies/claim-policies-api';
+import { STATE_BADGE } from './labels';
+
+export { clientRequestId };
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 
 export const CARRIERS = ['GHN', 'GHTK', 'VIETTEL_POST', 'JT'] as const;
-export const STATES = [
-  'AWAITING_CARRIER_REPORT',
-  'MATCHED',
-  'SHORT',
-  'OVER',
-  'MULTIPLE_STATEMENTS',
-] as const;
+export const STATES = Object.keys(STATE_BADGE) as CodLedgerState[];
 export const PAGE_SIZE = 50;
 
 export type CarrierFilter = '' | CodLedgerEntry['carrier_code'];
 export type FailureKind = 'session' | 'stale-session' | 'forbidden' | 'validation' | 'unavailable';
 
-/** Fixed Vietnamese text per kind: server messages are never shown (D3). */
+/** Fixed Vietnamese text per kind: server messages are never shown (D14). */
 const MESSAGES: Record<FailureKind, string> = {
   session: 'Phiên đăng nhập không còn hiệu lực.',
   'stale-session': 'Tab này đang dùng phiên cũ; một tab khác đã đăng nhập lại.',
@@ -36,24 +35,6 @@ export class CodLedgerApiError extends Error {
   }
 }
 
-/** A client request id for support when neither the body nor the header carries one. */
-export function clientRequestId(): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
-  bytes[6] = (bytes[6] & 0x0f) | 0x40;
-  bytes[8] = (bytes[8] & 0x3f) | 0x80;
-  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-}
-
-/** The session token stored for this origin now (another tab may have replaced it). */
-export function storedSessionToken(): string | null {
-  try {
-    return typeof window === 'undefined' ? null : localStorage.getItem('shipde_token');
-  } catch {
-    return null;
-  }
-}
-
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 const oneOf = (list: readonly string[], v: unknown) => typeof v === 'string' && list.includes(v);
@@ -71,19 +52,10 @@ function isTimestamp(v: unknown) {
   day.setUTCFullYear(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
   return day.getUTCMonth() === Number(m[2]) - 1 && day.getUTCDate() === Number(m[3]);
 }
-const ENTRY_KEYS = [
-  'shipment_id',
-  'tracking_code',
-  'order_code',
-  'carrier_code',
-  'delivered_at',
-  'expected_cod_vnd',
-  'carrier_reported_cod_vnd',
-  'difference_vnd',
-  'statement_count',
-  'statement_reports',
-  'state',
-];
+const ENTRY_KEYS =
+  'shipment_id tracking_code order_code carrier_code delivered_at expected_cod_vnd carrier_reported_cod_vnd difference_vnd statement_count statement_reports state'.split(
+    ' '
+  );
 const closed = (v: Record<string, unknown>, keys: string[]) =>
   Object.keys(v).length === keys.length && keys.every((k) => Object.hasOwn(v, k));
 
@@ -141,27 +113,10 @@ export function decodeLedger(body: unknown, page: number): CodLedgerEntry[] | nu
   return body.data.every(isLedgerEntry) ? (body.data as CodLedgerEntry[]) : null;
 }
 
-const ERROR_BODY_MS = 2000;
-
-/** The error body's correlation id, waited for at most ERROR_BODY_MS. */
-async function bodyCorrelation(response: Response, fallback: string): Promise<string> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<null>((done) => {
-    timer = setTimeout(() => done(null), ERROR_BODY_MS);
-  });
-  const read = response.json().then(
-    (body: unknown) =>
-      isObject(body) && isObject(body.meta) && typeof body.meta.correlation_id === 'string'
-        ? body.meta.correlation_id || null
-        : null,
-    () => null
-  );
-  try {
-    return (await Promise.race([read, timeout])) ?? fallback;
-  } finally {
-    clearTimeout(timer);
-  }
-}
+const metaId = (body: unknown) =>
+  isObject(body) && isObject(body.meta) && typeof body.meta.correlation_id === 'string'
+    ? body.meta.correlation_id || null
+    : null;
 
 export interface LedgerPage {
   items: CodLedgerEntry[];
@@ -198,15 +153,17 @@ export async function fetchCodLedger(
       kind = storedSessionToken() === token ? 'session' : 'stale-session';
     else if (response.status === 403) kind = 'forbidden';
     else if (response.status === 400) kind = 'validation';
+    // The screen already shows the state; the body's id replaces the first one when it arrives.
     const fallback = header || clientRequestId();
-    throw new CodLedgerApiError(kind, header, bodyCorrelation(response, fallback));
+    const details = response.json().then(metaId, () => null);
+    throw new CodLedgerApiError(
+      kind,
+      header,
+      details.then((id) => id ?? fallback)
+    );
   }
   const body: unknown = await response.json().catch(() => null);
-  const fromMeta =
-    isObject(body) && isObject(body.meta) && typeof body.meta.correlation_id === 'string'
-      ? body.meta.correlation_id
-      : null;
-  const correlationId = fromMeta || header || clientRequestId();
+  const correlationId = metaId(body) || header || clientRequestId();
   const items = decodeLedger(body, page);
   if (!items) throw new CodLedgerApiError('unavailable', correlationId);
   return { items, correlationId };
