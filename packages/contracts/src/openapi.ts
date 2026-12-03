@@ -1880,6 +1880,10 @@ export interface paths {
     };
     get?: never;
     put?: never;
+    /**
+     * Cancel one shipment after explicit confirmation (FEAT-SHP-06 A1)
+     * @description Requires shipment:cancel_redeliver and the order write rule over the shipment's branch and warehouse (tenant-wide search never grants it); a shipment the caller may read but not write is 403 SCOPE_FORBIDDEN. Foreign, missing, out-of-scope and malformed ids return the same 404. Only a DRAFT or PICKING shipment (before pickup) can be cancelled: CANCELLED is 409 SHIPMENT_ALREADY_CANCELLED, any other status 409 SHIPMENT_NOT_CANCELLABLE. The carrier CANCEL capability decides before any call; when it is not confirmed for the account, or no carrier adapter is wired, the request is recorded MANUAL_REQUIRED and the shipment is left unchanged. Only a carrier-confirmed cancel moves the shipment to CANCELLED. A carrier timeout records OUTCOME_UNKNOWN; repeating the same key reconciles against the carrier's state before anything is sent again. One Idempotency-Key names one cancel request of this shop: the same key and body return the recorded request, another body is 409 IDEMPOTENCY_CONFLICT. A shipment has at most one request in flight (409 CANCEL_IN_PROGRESS). The body is read strictly (duplicate keys, malformed JSON and non-JSON are 400; over 4 KiB is 413). Responses are Cache-Control private, no-store and carry no ETag. Source sync is a later slice.
+     */
     post: operations['cancelShipment'];
     delete?: never;
     options?: never;
@@ -4189,6 +4193,67 @@ export interface components {
         correlation_id: string;
         /** Format: date-time */
         evaluated_at: string;
+      };
+    };
+    ShipmentCancelInput: {
+      /**
+       * @description Explicit confirmation by the operator; anything but true is refused.
+       * @constant
+       */
+      confirm: true;
+      /** @enum {string} */
+      reason_code:
+        | 'CUSTOMER_REQUEST'
+        | 'WRONG_INFORMATION'
+        | 'OUT_OF_STOCK'
+        | 'DUPLICATE'
+        | 'OTHER';
+    };
+    ShipmentCancelRequest: {
+      /** Format: uuid */
+      cancel_request_id: string;
+      /** Format: uuid */
+      shipment_id: string;
+      /** @enum {string} */
+      status: 'PENDING' | 'CANCELLED' | 'REJECTED' | 'OUTCOME_UNKNOWN' | 'MANUAL_REQUIRED';
+      /** @enum {string|null} */
+      failure_code:
+        | 'CARRIER_REJECTED'
+        | 'CARRIER_UNSUPPORTED'
+        | 'CARRIER_PARTNER_CONFIRMATION_REQUIRED'
+        | 'CARRIER_UNAVAILABLE'
+        | null;
+      /** @enum {string} */
+      reason_code:
+        | 'CUSTOMER_REQUEST'
+        | 'WRONG_INFORMATION'
+        | 'OUT_OF_STOCK'
+        | 'DUPLICATE'
+        | 'OTHER';
+      attempt: number;
+      /** @enum {string} */
+      shipment_status:
+        | 'DRAFT'
+        | 'PICKING'
+        | 'IN_TRANSIT'
+        | 'OUT_FOR_DELIVERY'
+        | 'DELIVERED'
+        | 'RETURNING'
+        | 'RETURNED'
+        | 'CANCELLED'
+        | 'LOST'
+        | 'DAMAGED';
+      /** @enum {string} */
+      next_action: 'RETRY_SAME_KEY_LATER' | 'NONE' | 'RETRY_SAME_KEY' | 'CANCEL_ON_CARRIER_PORTAL';
+      /** Format: date-time */
+      created_at: string;
+      /** Format: date-time */
+      updated_at: string;
+    };
+    ShipmentCancelResponse: {
+      data: components['schemas']['ShipmentCancelRequest'];
+      meta: {
+        correlation_id: string;
       };
     };
     LivenessResponse: {
@@ -8396,13 +8461,27 @@ export interface operations {
     };
     requestBody: {
       content: {
-        'application/json': {
-          reason: string;
-        };
+        'application/json': components['schemas']['ShipmentCancelInput'];
       };
     };
     responses: {
-      202: components['responses']['CommandAccepted'];
+      /** @description The recorded cancel request, created or replayed */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShipmentCancelResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   getShipmentLabel: {

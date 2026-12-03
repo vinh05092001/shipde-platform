@@ -1,0 +1,141 @@
+# FEAT-SHP-06 — An operator cancels a shipment before pickup, confirmed against the carrier
+
+## Control
+
+| Field | Value |
+|---|---|
+| Work Item ID | `FEAT-SHP-06` |
+| Feature ID | `FEAT-SHP-06` |
+| Status | `IN_PROGRESS` |
+| Delivery order | 57, S04, Shipment, pickup and labels |
+| Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses merged `shipments`/`shipment_events`, `order-scope.ts` (`FEAT-SRC-01`), `orderAccess` (`FEAT-SHP-01`), the `FEAT-CAR-06` capability check (`CapabilityRegistry.check`), the `FEAT-TRK-04` path guard and `FEAT-RBAC-01`/`FEAT-RBAC-02` permissions and scopes. Does not depend on the unmerged `FEAT-SHP-02` branch. |
+| Assigned author | `CLAUDE` |
+| Difficulty | `L3` |
+| Reuse Decision | `IN_REPO` |
+| Risk | HIGH. A cancel recorded locally that the carrier never applied lets a parcel ship and collect COD against a shipment the shop believes is cancelled; a blind resend after a timeout can act on a state nobody checked. |
+| Allowed paths | `apps/api/src/shipment-cancel/**`, `apps/api/src/app.module.ts`, `apps/api/src/body-parsers.ts`, `apps/api/src/tracking/tracking-path-guard.ts`, `apps/api/test-manifest/1120-shipment-cancel.txt`, `prisma/schema.prisma`, `prisma/migrations/20261204021500_feat_shp_06_shipment_cancel_requests/**`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and its TRACEABILITY row. |
+| Reviewer | Codex, fresh cross-family review of the exact implementation head |
+| Branch | `feat/feat-shp-06-a1` |
+| Pull Request | Pending. Proposed title `[FEAT-SHP-06] Slice A1: cancel a shipment before pickup only after confirmation, carrier capability and carrier state agree`. |
+
+## Business outcome
+
+An operator who must stop a shipment confirms the cancel and picks a reason. The shipment is marked cancelled only when the carrier confirms it; when the carrier cannot be asked (no verified capability or adapter), the request is recorded as needing a manual cancel on the carrier portal and the shipment is left as it is, so the shop never believes a parcel is stopped when it is not. A double click or retry never sends a second cancel, and a timeout is resolved by asking the carrier what happened. [Catalog](../docs/01-product/MASTER-FEATURE-CATALOG.md) · [SCR-SHIP-01](../docs/03-ux/SCREEN-SPECIFICATIONS.md#scr-ship-01-shipment-detail)
+
+## Source references
+
+| Authority | Applies here |
+|---|---|
+| [Feature catalog](../docs/01-product/MASTER-FEATURE-CATALOG.md) | FEAT-SHP-06: confirmation, carrier state reconciliation and source sync. |
+| [State machines](../docs/02-business/STATE-MACHINES.md#shipment) | `READY_TO_PICK → CANCELLED`; nothing after pickup. |
+| [Business rules](../docs/02-business/BUSINESS-RULES-DECISION-TABLES.md#shipment-commands) | BR-SHP-01 (cancel constrained by canonical and carrier status), BR-IDEM-01. BR-LBL-01 label invalidation belongs to FEAT-LBL-03. |
+| [Carrier adapter](../docs/05-api-integrations/CARRIER-ADAPTER.md) | `cancelShipment`, `getShipment`; capability checks precede commands; SUCCEEDED, REJECTED, OUTCOME_UNKNOWN, UNSUPPORTED, TEMPORARILY_UNAVAILABLE. |
+| [Error and idempotency](../docs/05-api-integrations/ERROR-IDEMPOTENCY-RETRY.md) | Idempotency-Key required for cancel; never blind-retry a cancel whose remote state is unknown. |
+| [RBAC matrix](../docs/02-business/RBAC-APPROVAL-MATRIX.md) | "Cancel/redeliver" (seeded `shipment:cancel_redeliver`); cancel after pickup normally prohibited. |
+| [Capability matrix](../docs/05-api-integrations/CARRIER-CAPABILITY-MATRIX.md) | CANCEL row (`FEAT-CAR-06` catalog). |
+
+## Preconditions and dependencies
+
+`shipments` holds created shipments with a carrier account, tracking code and the canonical `ShipmentStatusEnum`; in it `DRAFT` and `PICKING` ("Đang lấy", GHN `picking`, GHTK `2`) are before pickup. No carrier cancel adapter exists on main; `FEAT-CAR-06` provides the capability decision (`decideCapability`): production needs account-verified evidence, sandbox an official or partner level.
+
+## Decisions and clarification markers
+
+Decided by Claude under the Operator's standing authorization (2026-12-01); the Operator may override.
+
+1. **D1 — Command shape.** `POST /api/v1/shipments/{id}/cancel` with `Idempotency-Key` and `{ "confirm": true, "reason_code": ... }`. Three steps, so no transaction is held across the carrier call: a repeatable-read snapshot authorises, checks state and capability and records the request; the carrier call runs under a 20 s deadline; a second snapshot records the outcome. The answer is always 200 with the recorded request (status, failure code, attempt, shipment status, next action).
+2. **D2 — Access.** Guard `shipment:cancel_redeliver`, then `lockAndAuthorizeActor` in the first snapshot (write route). Read scope is the order read rule on the shipment's own branch and warehouse; the cancel needs the order write rule (`orderAccess` from FEAT-SHP-01: warehouse and branch grants, never `search:tenant_wide`, and a sender warehouse). Foreign, missing, malformed (including `%FF`, rewritten by the extended FEAT-TRK-04 path guard) and out-of-read-scope ids are one 404; readable but not writable is 403 `SCOPE_FORBIDDEN`. PLATFORM_ADMIN is refused.
+3. **D3 — Confirmation.** `confirm` must be the literal `true` (else 400 `CONFIRMATION_REQUIRED`); `reason_code` is one of `CUSTOMER_REQUEST`, `WRONG_INFORMATION`, `OUT_OF_STOCK`, `DUPLICATE`, `OTHER`; unknown fields are rejected. No free text is accepted or stored.
+4. **D4 — Idempotency and one in flight.** Table `shipment_cancel_requests`, unique `(merchant_id, idempotency_key)`, hash over shipment id and reason. Same key and body return the recorded request; another body is 409 `IDEMPOTENCY_CONFLICT` (after the 404/403 checks for the requested shipment). A partial unique index allows one `PENDING` or `OUTCOME_UNKNOWN` request per shipment; another key meanwhile gets 409 `CANCEL_IN_PROGRESS`. A P2002 race is retried once, then 409.
+5. **D5 — Capability and safe fallback.** Before any call: the account must have an environment, a cancel adapter must be wired, and `CapabilityRegistry.check(CANCEL)` must allow it. Otherwise the request is recorded `MANUAL_REQUIRED` with `CARRIER_UNSUPPORTED`, `CARRIER_PARTNER_CONFIRMATION_REQUIRED` or `CARRIER_UNAVAILABLE`, next action `CANCEL_ON_CARRIER_PORTAL`, and the shipment is unchanged. The production binding is `UnconfirmedCancelGateway` (no adapter wired), so today every cancel takes this path; adapters plug in behind `CARRIER_CANCEL_GATEWAY` and their answers are normalised into frozen outcomes (own properties only; anything unrecognised is unknown).
+6. **D6 — Reconciliation.** A carrier timeout, throw or malformed answer records `OUTCOME_UNKNOWN` (next action `RETRY_SAME_KEY`). A same-key retry of an unknown request, or of a `PENDING` one untouched for 40 s (its process died), claims it with a conditional update on `(status, attempt)` and first reads the carrier's state: cancelled there confirms the cancel; still live there proves the earlier call did not apply, so one cancel is sent if the shipment is still before pickup and the capability still allows it (otherwise the request closes as REJECTED `CARRIER_REJECTED` past pickup, or MANUAL_REQUIRED with the refusal); anything else stays unknown. A live `PENDING` retry is 409 `CANCEL_IN_PROGRESS` (retryable). An outcome is recorded only on the row still `PENDING` at that attempt.
+7. **D7 — State transition.** Only a carrier `SUCCEEDED` (or a lookup showing it cancelled) records `CANCELLED`: the shipment moves to `CANCELLED`, `version` increments and one `shipment_events` row (`SHIPDE_CANCEL_CONFIRMED`, source `CANCEL_COMMAND`) puts it on the tracking timeline. Explicit rejection records `REJECTED` and leaves the shipment. Shipments not in `DRAFT`/`PICKING` are 409 `SHIPMENT_NOT_CANCELLABLE`; a cancelled one is 409 `SHIPMENT_ALREADY_CANCELLED`.
+8. **D8 — Audit.** `SHIPMENT_CANCEL_REQUESTED`, `_MANUAL_REQUIRED`, `_RECONCILE`, `_CANCELLED`, `_REJECTED`, `_OUTCOME_UNKNOWN` rows hold the request id, reason code, attempt, failure code and the correlation id only when it is a UUID. No tracking code or recipient data.
+9. **D9 — Transport.** A route-scoped reader (registered in `applyBodyParsers` before the global JSON parser) reads the cancel body strictly (JSON media type, UTF-8, no duplicate keys, identity encoding, 4 KiB → 413) in the canonical envelope; a request without a body passes to the controller, which answers after the session and permission checks. Errors use the `OrderErrorFilter` envelope; responses are `private, no-store` with no ETag.
+10. **D10 — Source sync deferred.** Syncing the cancel back to the source order/OMS is Slice A2 (it needs the order status update and an outbox event); A1 records the confirmed cancel that A2 will publish.
+
+## Author boundary and scope
+
+In scope (A1): `cancelShipment`, the migration, OpenAPI and generated contracts, unit and HTTP + PostgreSQL tests. Out of scope: source sync (A2), label invalidation (FEAT-LBL-03), cancel after pickup with an approved exception, real carrier adapters, a background reconciler, and the web screen (B).
+
+## Business rules and edge cases
+
+- Tenant comes from the session only; every query is pinned to the session merchant.
+- No local CANCELLED without a carrier confirmation; no carrier resend without a carrier state read.
+- Invalid fields are reported together in one 400 and nothing is stored.
+
+## API, event and data impact
+
+`cancelShipment` replaces the placeholder 202 contract with a 200 `ShipmentCancelResponse` and declares 400/401/403/404/409/413/500/503. Migration `20261204021500_feat_shp_06_shipment_cancel_requests` adds one table with explicit CHECK lists (equal to the TypeScript unions, asserted by the unit spec), a partial unique index and FKs; existing tables are untouched. No outbox event in A1.
+
+## WHERE (key files)
+
+- `apps/api/src/shipment-cancel/shipment-cancel.controller.ts:40` — route, guards, shop-session 403.
+- `apps/api/src/shipment-cancel/shipment-cancel.service.ts:81` — the three steps; `:114` plan (state, open request, capability); `:172` replay and reconciliation claim; `:215` capability decision; `:244` carrier state read before any resend.
+- `apps/api/src/shipment-cancel/cancel-store.ts:45` — locked authorisation and scope; `:96` outcome recording and the CANCELLED transition; `:141` audit.
+- `apps/api/src/shipment-cancel/cancel-gateway.ts:48` — unconfirmed default binding; `:74` answer normalisation.
+- `apps/api/src/shipment-cancel/cancel-input.ts:68` — closed body with the confirmation.
+- `apps/api/src/shipment-cancel/cancel-body-parser.ts:57` — strict route-scoped reader.
+- `prisma/migrations/20261204021500_feat_shp_06_shipment_cancel_requests/migration.sql:24` — one request in flight per shipment; CHECK lists below it.
+
+## Acceptance matrix
+
+| AC/Test ID | Scenario | Expected result | Evidence required |
+|---|---|---|---|
+| AC-SHP-06-01 | A1. An owner confirms a cancel on a PICKING shipment whose carrier cancel is not confirmed (no adapter); repeats it; reuses the key with another reason. | 200 MANUAL_REQUIRED, CARRIER_UNSUPPORTED, CANCEL_ON_CARRIER_PORTAL; the shipment stays PICKING and no carrier call is made; the repeat returns the same request; the other reason gets 409 IDEMPOTENCY_CONFLICT; one audit row. | integration, HTTP + PostgreSQL |
+| AC-SHP-06-02 | A1. The body lacks confirm, the key is missing, the JSON has a duplicate key or is malformed. | 400 VALIDATION_ERROR (CONFIRMATION_REQUIRED for confirm) and no request is stored. | unit + integration |
+| AC-SHP-06-03 | A1. The carrier confirms the cancel; a second cancel follows; another carrier rejects. | The shipment becomes CANCELLED with one CANCEL_COMMAND event; the second is 409 SHIPMENT_ALREADY_CANCELLED; the rejection records REJECTED and leaves the shipment. Malformed answers are unknown. | unit + integration |
+| AC-SHP-06-04 | A1. The carrier call times out; another key tries; the same key is retried and the carrier shows the waybill cancelled. | OUTCOME_UNKNOWN and the shipment unchanged; the other key gets 409 CANCEL_IN_PROGRESS; the retry reads the carrier state, records CANCELLED at attempt 2 and sends no second cancel. A live carrier state sends exactly one cancel. | unit + integration |
+| AC-SHP-06-05 | A1. Cancel of IN_TRANSIT and DELIVERED shipments. | 409 SHIPMENT_NOT_CANCELLABLE. | integration, HTTP + PostgreSQL |
+| AC-SHP-06-06 | A1. No session; another shop; a `%FF` id; a role without shipment:cancel_redeliver; a user scoped to W2 on a W1 shipment. | 401; 404 with correlation id; 404; 403; 404 and nothing stored; the scoped user succeeds on a W2 shipment. | integration, HTTP + PostgreSQL |
+| AC-SHP-06-07 | A2. A confirmed cancel is synced back to the source order. | The source order shows cancelled and an outbox event is published once. | integration, HTTP + PostgreSQL |
+| AC-SHP-06-08 | B. An operator cancels from SCR-SHIP-01. | A confirmation sheet names the reason; MANUAL_REQUIRED and OUTCOME_UNKNOWN are shown with their next action. | e2e, browser + live API |
+
+## Slice plan and task breakdown
+
+| Slice | Deliverable |
+|---|---|
+| A1 (this branch) | Confirmed cancel with state check, capability fallback, idempotency, reconciliation and audit. AC-01 to AC-06. |
+| A2 | Source sync (order status and outbox). AC-07. |
+| B | SCR-SHIP-01 cancel action. AC-08. |
+
+- [x] T01 Plan, decisions D1–D10, register and traceability rows.
+- [x] T02 A1 tests per AC; causal RED on the unit tests.
+- [x] T03 A1 implementation, migration and contracts.
+- [ ] T04 Isolated PostgreSQL run of the supertest (controller gate), cross-family review.
+
+## Constitution check
+
+- [x] Tenant from session on every query; empty scope denies; cross-tenant negative test.
+- [x] No PII or free text in the request or its audit.
+- [x] Additive migration; existing rows and consumers unchanged.
+- [x] No local cancel without carrier confirmation.
+
+## Verify & RED
+
+```sh
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/shipment-cancel/shipment-cancel.unit.spec.ts
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test --test-concurrency=1 src/shipment-cancel/shipment-cancel.supertest.spec.ts
+```
+
+| AC | Test | Observed |
+|---|---|---|
+| AC-SHP-06-02, 03, 04 | `apps/api/src/shipment-cancel/shipment-cancel.unit.spec.ts` | RED (Claude, 2026-12-03): with `confirm` accepting any non-false value, inherited properties read from carrier answers and reconciliation resending without a state read, 2 pass / 3 fail. GREEN: 5 pass / 0 fail. |
+| AC-SHP-06-01 to 06 | `apps/api/src/shipment-cancel/shipment-cancel.supertest.spec.ts` | Written and type-checked, not run by the author (no local database by rule). Run in the isolated gate with an injected `DATABASE_URL`. |
+
+## Verification commands
+
+```sh
+pnpm.cmd exec prisma generate
+pnpm.cmd contract:generate
+pnpm.cmd contract:check
+pnpm.cmd format:check
+pnpm.cmd lint
+pnpm.cmd --filter @shipde/api typecheck
+python docs/product-spec/scripts/validate_docs.py
+node tools/ai-brain/validate-work-item.js --wi FEAT-SHP-06 --file docs/product-spec/work-items/FEAT-SHP-06.md --register docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv --strict
+git diff --check origin/main...HEAD
+```
+
+## Residual limitations
+
+No carrier cancel adapter is wired, so in production every cancel is MANUAL_REQUIRED until adapters ship. A stuck PENDING or OUTCOME_UNKNOWN request is reconciled only when the operator retries with the same key (no background reconciler). Source sync, label invalidation and the web action are later slices. The concurrency guarantees rely on repeatable-read snapshots (serialization failures are retried by `inScopeSnapshot`) plus the unique indexes.
