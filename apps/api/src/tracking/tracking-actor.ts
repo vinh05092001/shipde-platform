@@ -6,8 +6,10 @@ import { INACTIVITY_DAYS } from '../session/session.service';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-function forbidden(): never {
-  throw new CanonicalApiException(403, 'FORBIDDEN', 'Bạn không có quyền xem hành trình vận đơn');
+const TRACKING_DENIED = 'Bạn không có quyền xem hành trình vận đơn';
+
+function forbidden(message: string): never {
+  throw new CanonicalApiException(403, 'FORBIDDEN', message);
 }
 
 /**
@@ -50,7 +52,8 @@ export async function readTrackingActor(
   tx: Prisma.TransactionClient,
   rbac: RbacService,
   actor: ActorContext,
-  permission: string
+  permission: string,
+  deniedMessage = TRACKING_DENIED
 ) {
   await assertLiveSession(tx, actor);
   // Pinned to the session tenant: a user id never resolves to a row of another shop.
@@ -65,9 +68,9 @@ export async function readTrackingActor(
     !actor.merchantId ||
     user.merchant_id !== actor.merchantId
   )
-    return forbidden();
+    return forbidden(deniedMessage);
   const live = { ...actor, role: user.role, customRoleId: user.custom_role_id ?? undefined };
   const permissions = new Set(await rbac.getActorPermissions(live, tx));
-  if (!permissions.has(permission)) return forbidden();
+  if (!permissions.has(permission)) return forbidden(deniedMessage);
   return { actor: live, permissions };
 }
