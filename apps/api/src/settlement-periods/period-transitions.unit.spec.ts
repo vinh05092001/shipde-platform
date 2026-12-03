@@ -68,7 +68,10 @@ test('AC-BAT-03-04 close and reopen commands are strict and never echo values', 
     ''
   );
   // 500 code points (1000 UTF-16 units) is the limit, not 500 units.
-  assert.equal(reopenCommand(id, command, { ...reopen, note: '😀'.repeat(500) }).note?.length, 1000);
+  assert.equal(
+    reopenCommand(id, command, { ...reopen, note: '😀'.repeat(500) }).note?.length,
+    1000
+  );
   // A malformed id is the canonical 404 before the key or body is looked at.
   assert.deepEqual(
     failure(() => reopenCommand('invalid', undefined, null)),
