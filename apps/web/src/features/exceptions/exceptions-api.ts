@@ -151,33 +151,56 @@ function correlationOf(body: unknown, response: Response): string {
   return headerCorrelation(response) ?? clientRequestId();
 }
 
+type OnStatus = (status: number, correlationId: string | null) => void;
+
 /**
- * GET /api/v1/exceptions. `onStatus` runs as soon as the status line arrives, before the body is
- * read and before any abort check, so a 403 locks the screen and a 401 ends the session even for
- * a superseded request or one whose body never arrives.
+ * Never cancels before the status line (D9, D10). `onStatus` runs as soon as it arrives, before
+ * the body and whether or not the caller has moved on (`stale` aborted). A 401 or 403 is then
+ * read to the end like a current answer (its body names the lookup code); any other answer to a
+ * stale request has its body read cancelled.
  */
+async function fetchStatusFirst(
+  url: string,
+  token: string,
+  stale: AbortSignal,
+  onStatus: OnStatus
+): Promise<Response> {
+  const own = new AbortController();
+  const response = await fetch(url, {
+    cache: 'no-store',
+    signal: own.signal,
+    headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+  });
+  onStatus(response.status, headerCorrelation(response));
+  if (response.status !== 401 && response.status !== 403) {
+    if (stale.aborted) own.abort();
+    else stale.addEventListener('abort', () => own.abort(), { once: true });
+  }
+  return response;
+}
+
+/** GET /api/v1/exceptions; `stale` never cancels it before its status line (fetchStatusFirst). */
 export async function fetchWorkbox(
   token: string,
   filters: WorkboxFilters,
   page: number,
-  signal: AbortSignal,
-  onStatus: (status: number, correlationId: string | null) => void
+  stale: AbortSignal,
+  onStatus: OnStatus
 ): Promise<WorkboxPage> {
   const query = new URLSearchParams({ page: String(page), page_size: String(PAGE_SIZE) });
   if (filters.type) query.set('type', filters.type);
   if (filters.status) query.set('status', filters.status);
   let response: Response;
   try {
-    response = await fetch(`${API_BASE}/api/v1/exceptions?${query}`, {
-      cache: 'no-store',
-      signal,
-      headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
-    });
-  } catch (error) {
-    if (signal.aborted) throw error;
+    response = await fetchStatusFirst(
+      `${API_BASE}/api/v1/exceptions?${query}`,
+      token,
+      stale,
+      onStatus
+    );
+  } catch {
     throw new WorkboxError('unavailable', clientRequestId());
   }
-  onStatus(response.status, headerCorrelation(response));
   const body: unknown = await response.json().catch(() => null);
   const correlationId = correlationOf(body, response);
   if (response.status !== 200) {
@@ -205,17 +228,20 @@ const isRoleList = (list: unknown): list is RoleConfiguration[] =>
       role.permissions.every((p: unknown) => isRecord(p) && typeof p.code === 'string')
   );
 
-/** Permissions resolved the way the app shell does: GET /me and /roles, then the role's codes. */
-export async function loadAccess(token: string, signal: AbortSignal): Promise<Access> {
+/**
+ * Permissions resolved the way the app shell does: GET /me and /roles, then the role's codes. Each
+ * request reports its own status line through `onStatus` and is never cancelled before it
+ * (fetchStatusFirst), so a 401 or 403 takes effect even when the check was superseded.
+ */
+export async function loadAccess(
+  token: string,
+  stale: AbortSignal,
+  onStatus: OnStatus
+): Promise<Access> {
   try {
-    const init: RequestInit = {
-      headers: { Authorization: `Bearer ${token}` },
-      cache: 'no-store',
-      signal,
-    };
     const [me, roles] = await Promise.all([
-      fetch(`${API_BASE}/api/v1/me`, init),
-      fetch(`${API_BASE}/api/v1/roles`, init),
+      fetchStatusFirst(`${API_BASE}/api/v1/me`, token, stale, onStatus),
+      fetchStatusFirst(`${API_BASE}/api/v1/roles`, token, stale, onStatus),
     ]);
     if (me.status === 401 || roles.status === 401) return 'session';
     if (me.status === 403 || roles.status === 403) return 'forbidden';
@@ -228,8 +254,7 @@ export async function loadAccess(token: string, signal: AbortSignal): Promise<Ac
     if (custom !== undefined && custom !== null && typeof custom !== 'string') return 'unavailable';
     const granted = resolveRolePermissions(profile as unknown as ShellProfile, list);
     return granted.includes(PERMISSION) ? 'allowed' : 'forbidden';
-  } catch (error) {
-    if (signal.aborted) throw error;
+  } catch {
     return 'unavailable';
   }
 }
