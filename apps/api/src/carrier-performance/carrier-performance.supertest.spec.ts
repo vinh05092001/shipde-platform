@@ -78,8 +78,10 @@ type Shape = {
 
 async function shipment(merchant: string, s: Shape) {
   const carrier_code = s.carrier ?? 'GHN';
+  // carrier_accounts is unique on (merchant_id, label): every fixture account gets its own label.
+  const label = `perf-${randomUUID()}`;
   const account = await db.carrierAccount.create({
-    data: { merchant_id: merchant, carrier_code, label: 'perf', encrypted_credentials: 'x' },
+    data: { merchant_id: merchant, carrier_code, label, encrypted_credentials: 'x' },
   });
   const order = await db.order.create({
     data: {

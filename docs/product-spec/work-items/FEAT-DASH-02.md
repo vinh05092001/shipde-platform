@@ -49,6 +49,7 @@ All decisions were taken by the author (Claude) on 2026-12-03 under the Operator
 5. **D5 — Money.** Integer VND. Cost counts only shipments with a carrier-charged fee: their total, the average (rounded down), the quoted fees of the same shipments and the variance (charged minus quoted, may be negative). Sums are computed in PostgreSQL and read as decimal text into BigInt. A negative stored fee, a total outside the safe integer range, or a status or carrier outside the contract fails closed with a non-retryable 500 and one class-only log line.
 6. **D6 — Scope and snapshot.** One RepeatableRead snapshot (`inScopeSnapshot`) holds the actor read, the database clock, grants, shop rows and the aggregate. The aggregate groups by carrier, status and stored origin (branch, warehouse); a tenant-wide reader (Owner or `search:tenant_wide`) keeps all groups (`scope: SHOP`), anyone else keeps the groups whose stored origin the merged order read rule (`orderOrigin` + `orderInScope`) allows (`scope: GRANTED`). An origin with neither branch nor warehouse is tenant-wide only. Every query is pinned to the session `merchant_id`; exception cases count only through the shop's own shipment.
 7. **D7 — Errors and caching.** The merged `/orders` catch-all filter (`OrderErrorFilter`) writes every error. Responses use `res.end` with `Cache-Control: private, no-store`, so no ETag or 304 exists. A GET carrying a body is answered 400 `VALIDATION_ERROR` by a route-scoped guard registered in `applyBodyParsers` before the global JSON parser, without reading it.
+8. **D8 — Test fixtures respect stored constraints (review round 1).** `carrier_accounts` is unique on `(merchant_id, label)`, so every fixture carrier account in the HTTP suite carries its own `perf-<uuid>` label. No other fixture row in the suite repeats a unique key (warehouse codes, order codes and tracking codes are distinct; one exception case per shipment).
 
 ## Author boundary and scope
 
@@ -121,6 +122,7 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/c
 | AC-DASH-02-04 | `apps/api/src/carrier-performance/carrier-performance.unit.spec.ts` | RED with the negative-fee check removed: a negative stored fee produced figures instead of 500. GREEN: pass. |
 | AC-DASH-02-01, 02, 04, 05 | `apps/api/src/carrier-performance/carrier-performance.unit.spec.ts` | GREEN: 7 of 7 pass. |
 | AC-DASH-02-01…03, 05 | `apps/api/src/carrier-performance/carrier-performance.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/910-carrier-performance.txt` for the isolated gate. |
+| AC-DASH-02-01…03, 05 (round 1) | `apps/api/src/carrier-performance/carrier-performance.supertest.spec.ts` | RED (by the schema, not executed locally): `before()` created six GHN/GHTK accounts for the same shop with the constant label `perf`, so the second insert breaks `carrier_accounts_merchant_id_label_key` (P2002) and no HTTP row runs. GREEN: each account gets `perf-<uuid>`; specs `tsc --noEmit`, eslint and prettier pass; the PostgreSQL run is the isolated gate. |
 
 ## Verification commands
 
@@ -141,6 +143,8 @@ git diff --check
 - [ ] Attach AC-to-test mapping, the isolated gate result for the HTTP suite and the `pnpm ai:check` summary.
 - [ ] Codex records an independent exact-head verdict. This document carries no approval.
 - [ ] Record READY-to-merge time, repair rounds, gate time and cleanup in the PR receipt.
+- Review round 1 (Codex CHANGES_REQUIRED on `3313aeff`). P1: the HTTP suite's `before()` reused the label `perf` for every fixture carrier account of one shop, breaking the `(merchant_id, label)` unique index, so the suite aborted before any row. Fix: unique `perf-<uuid>` label per fixture account (D8); production code unchanged.
+- Review round 2: pending.
 
 ## Residual limitations
 
