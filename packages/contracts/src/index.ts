@@ -1163,6 +1163,10 @@ export type ShipmentDraftUpdateInput = components['schemas']['ShipmentDraftUpdat
 export type ShipmentDraftExistsError = components['schemas']['ShipmentDraftExistsError'];
 export type ShipmentDraftVersionConflictError =
   components['schemas']['ShipmentDraftVersionConflictError'];
+export type ShipmentRecoveryEnvelope = components['schemas']['ShipmentRecoveryEnvelope'];
+export type ShipmentRecoveryPlan = components['schemas']['ShipmentRecoveryPlan'];
+export type ShipmentRecoveryIssue = components['schemas']['ShipmentRecoveryIssue'];
+export type ShipmentRecoveryAccount = components['schemas']['ShipmentRecoveryAccount'];
 export type OrderIngestionInput = components['schemas']['OrderIngestionInput'];
 export type OrderIngestionResult = components['schemas']['OrderIngestionResult'];
 export type OrderIngestionRow = components['schemas']['OrderIngestionRow'];
