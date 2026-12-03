@@ -27,7 +27,10 @@ export async function withImportJson<T extends { id: string; batches: unknown }>
   });
 }
 
-/** The same for the lines of one import: `issues` (NULL on a VALID line) and `raw_payload`. */
+/**
+ * The same for the lines of one import: `issues` (SQL NULL on a VALID line) and `raw_payload`.
+ * `issues::text` keeps SQL NULL apart from a stored JSONB `null` (text "null"), which is corrupt.
+ */
 export async function withLineJson<T extends { row_number: number; issues: unknown }>(
   tx: Tx,
   merchantId: string,
@@ -46,7 +49,8 @@ export async function withLineJson<T extends { row_number: number; issues: unkno
   const byRow = new Map(texts.map((t) => [t.row_number, t]));
   return lines.map((l) => {
     const text = byRow.get(l.row_number) ?? corrupt();
-    const issues = text.issues === null ? null : storedJson(text.issues);
+    // SQL NULL (no text) is the writer's VALID state; a stored JSONB `null` is text and is corrupt.
+    const issues = text.issues === null ? null : (storedJson(text.issues) ?? corrupt());
     if (!('raw_payload' in l)) return { ...l, issues } as T;
     return { ...l, issues, raw_payload: storedJson(text.raw_payload) } as T;
   });

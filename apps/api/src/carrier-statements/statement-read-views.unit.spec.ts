@@ -274,3 +274,23 @@ test('AC-IMP-04-12 the JSONB text reads bind the merchant next to the entity id'
   const other = withLineJson(tenantTx(lineRows, []), OTHER, IMPORT, [warn]);
   await assert.rejects(other, isInternal);
 });
+
+test('AC-IMP-04-12 round 6: a stored JSONB null fails closed; SQL NULL on VALID reads []', async () => {
+  const { row, lines } = base();
+  const valid = lines.find((l) => l.status === 'VALID')!;
+  const raw = JSON.stringify(valid.raw_payload);
+  const show = async (issues: string | null, raw_payload: string) => {
+    const tx = fakeTx([{ row_number: valid.row_number, issues, raw_payload }]);
+    return (await withLineJson(tx, SHOP, IMPORT, [valid])).map(lineView);
+  };
+  // Given SQL NULL (what the A1 writer stores on a VALID line), the line shows no issues.
+  assert.deepEqual((await show(null, raw))[0].issues, []);
+  // Given 'null'::jsonb (::text gives the string "null"), the stored value is corrupt: 500.
+  await assert.rejects(show('null', raw), isInternal, 'JSONB null issues');
+  await assert.rejects(show(' null', raw), isInternal, 'JSONB null issues, spaced');
+  // The same class: a JSONB null in raw_payload or batches is corrupt too, never an empty value.
+  await assert.rejects(show(null, 'null'), isInternal, 'JSONB null raw_payload');
+  const nullBatches = fakeTx([{ id: IMPORT, batches: 'null' }]);
+  const summary = async () => (await withImportJson(nullBatches, SHOP, [row])).map(importSummary);
+  await assert.rejects(summary, isInternal, 'JSONB null batches');
+});
