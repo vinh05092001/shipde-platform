@@ -1563,6 +1563,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/carrier-accounts/{id}/permission-profile': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** @description Set the shop's requested profile for this connected account. Requires a built-in owner with grant-action permission and fresh MFA. Repeating the current profile has no effect. Carrier verification and command authorization are independent. */
+    put: operations['setCarrierPermissionProfile'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/carrier-accounts/{id}/test': {
     parameters: {
       query?: never;
@@ -3309,6 +3326,11 @@ export interface components {
        * @description Null for an explicit whole-shop account (D4).
        */
       warehouse_id: string | null;
+    };
+    /** @enum {string} */
+    CarrierPermissionProfile: 'OBSERVE' | 'ACTION';
+    CarrierPermissionProfileInput: {
+      permission_profile: components['schemas']['CarrierPermissionProfile'];
     };
     CarrierAccountSummary: {
       /** Format: uuid */
@@ -7564,6 +7586,45 @@ export interface operations {
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
       409: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  setCarrierPermissionProfile: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CarrierPermissionProfileInput'];
+      };
+    };
+    responses: {
+      /** @description Committed carrier account permission profile */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            data: {
+              /** Format: uuid */
+              id: string;
+              permission_profile: components['schemas']['CarrierPermissionProfile'];
+            };
+            meta: components['schemas']['Meta'];
+          };
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      413: components['responses']['Error'];
       503: components['responses']['Error'];
     };
   };
