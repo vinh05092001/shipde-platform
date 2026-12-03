@@ -116,9 +116,12 @@ export class ClaimEvidenceService {
   }
 
   /**
-   * D3: active, unexpired return evidence uploads (FEAT-COM-06 stores the return id or tracking
-   * code as entity_id). The tracking code counts only when no other return of the shop shares it
-   * or has it as its id, so one upload never matches two returns. Scope is in the query (D5).
+   * D3: active, unexpired return evidence uploads (FEAT-COM-06 stores the free-text reference the
+   * uploader typed, a return id or a tracking code, as entity_id). The id counts only exactly (the
+   * stored lowercase UUID, no case folding) and only when no other return of the shop has it as
+   * its tracking code; the tracking code counts only when no other return of the shop shares it
+   * or has it as its id. An ambiguous reference counts for neither return, so one upload never
+   * matches two returns. Scope is in the query (D5).
    */
   private async attachments(
     tx: Prisma.TransactionClient,
@@ -128,13 +131,14 @@ export class ClaimEvidenceService {
     scope: RecordScope
   ) {
     const code = ret.tracking_code;
-    const clash = await tx.returnRecord.count({
-      where: {
-        merchant_id,
-        NOT: { id: ret.id },
-        OR: [{ tracking_code: code }, ...(isUuid(code) ? [{ id: code.toLowerCase() }] : [])],
-      },
+    const others = (where: Prisma.ReturnRecordWhereInput) =>
+      tx.returnRecord.count({ where: { merchant_id, NOT: { id: ret.id }, ...where } });
+    const codeClash = await others({
+      OR: [{ tracking_code: code }, ...(isUuid(code) ? [{ id: code.toLowerCase() }] : [])],
     });
+    const idClash = await others({ tracking_code: ret.id });
+    const refs = [...(idClash > 0 ? [] : [ret.id]), ...(codeClash > 0 ? [] : [code])];
+    if (refs.length === 0) return [];
     return tx.attachment.findMany({
       where: {
         merchant_id,
@@ -144,12 +148,7 @@ export class ClaimEvidenceService {
         AND: [
           scope,
           { OR: [{ expires_at: null }, { expires_at: { gt: now } }] },
-          {
-            OR: [
-              { entity_id: { equals: ret.id, mode: 'insensitive' } },
-              ...(clash > 0 ? [] : [{ entity_id: code }]),
-            ],
-          },
+          { entity_id: { in: refs } },
         ],
       },
       orderBy: [{ created_at: 'desc' }, { id: 'asc' }],

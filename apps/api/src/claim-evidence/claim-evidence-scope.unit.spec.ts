@@ -120,6 +120,29 @@ test('AC-CLM-02-01 a tracking code that is another return id matches no upload b
   assert.equal(read.view.items[RECEIPT].sources[0].ref_id, uuid(70));
 });
 
+test('AC-CLM-02-01 an upload whose reference is ambiguous between a code and an id counts for neither return', async () => {
+  const B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  const A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const other = (code: string) => ({ ...returnRow(A, code), shipment_id: uuid(60) });
+  const read = async (code: string, entity_id: string) => {
+    const f = fixture({
+      returns: [returnRow(B, 'TRK-B'), other(code)],
+      attachments: [upload(uuid(70), entity_id, 1)],
+    });
+    return (await f.service.read(f.actor, CLAIM)).view.items[RECEIPT];
+  };
+  // A's tracking code is B's id in upper case; the upload stored under it belongs to A, never to B.
+  assert.equal(
+    (await read(B.toUpperCase(), B.toUpperCase())).available,
+    false,
+    'upper-case id is not B'
+  );
+  // A's tracking code is B's id exactly: the reference names both returns, so neither gets it.
+  assert.equal((await read(B, B)).available, false, 'ambiguous reference');
+  // The exact, unambiguous id still matches.
+  assert.equal((await read('TRK-A', B)).sources[0].ref_id, uuid(70));
+});
+
 test('AC-CLM-02-05 a role without claim:verify_submit is refused before the claim is read', async () => {
   const f = fixture({}, ['order:view', 'shipment:track_exceptions']);
   assert.equal(await status(f.service.read(f.actor, CLAIM)), 403);
