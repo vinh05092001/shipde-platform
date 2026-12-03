@@ -60,6 +60,30 @@ export function classify(outcome: ProbeOutcome, shopId: string): TestResult {
   return { status: 'FAILED', error_code: FAILURE[outcome.kind], capabilities: [], next };
 }
 
+/** A classified test; `ran` is false when the provider was never asked (credential not opened). */
+export type ProbeRun = { result: TestResult; ran: boolean };
+
+/**
+ * Opens the credential and probes once. A credential this instance cannot open (vault key mismatch)
+ * or a probe that throws records CARRIER_UNAVAILABLE with `ran: false`, so no capability evidence is
+ * written from it (CAR-04 D9.4, CAR-06 D8): only a provider answer can change what is verified.
+ */
+export async function probeOnce(
+  probe: CarrierProbe,
+  open: () => string,
+  input: Omit<ProbeInput, 'token'>,
+  declaredShop: string,
+  timeoutMs: number
+): Promise<ProbeRun> {
+  try {
+    const token = open();
+    const outcome = await probe.probe({ ...input, token }, AbortSignal.timeout(timeoutMs));
+    return { result: classify(outcome, declaredShop), ran: true };
+  } catch {
+    return { result: classify({ kind: 'UNAVAILABLE' }, ''), ran: false };
+  }
+}
+
 type Fetch = (url: string, init: RequestInit) => Promise<Response>;
 
 export const SHOP_PAGE_SIZE = 200;
