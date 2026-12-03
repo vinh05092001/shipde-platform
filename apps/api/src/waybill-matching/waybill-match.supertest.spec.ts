@@ -263,6 +263,8 @@ test('AC-MAT-01-04 bad, repeated or unknown parameters and any body are a 400 ec
     `${q('main', 'A1')}&phone=0901234567`,
     q('main', 'GHN 0901234567'),
     q('main', '%FF'),
+    // Express's query parser stops at 1000 pairs; the key after them must still be refused.
+    `${q('main', 'ABC')}${'&'.repeat(1000)}unknown=1`,
   ]) {
     const res = await match(owner, query);
     denied(res, 400, 'VALIDATION_ERROR');

@@ -7,6 +7,7 @@ import {
   decideExactMatch,
   matchQuery,
   normalizeWaybill,
+  rawQuery,
 } from './waybill-match';
 import { registerWaybillMatchBodyGuard } from './waybill-match-body-guard';
 import { CANDIDATE_LIMIT, WaybillMatchService } from './waybill-match.service';
@@ -84,6 +85,22 @@ test('AC-MAT-01-04 the query takes one account UUID and one waybill and echoes n
     }
   })();
   assert.doesNotMatch(JSON.stringify(err?.getResponse()), /0901234567|SECRET/);
+});
+
+test('AC-MAT-01-04 a key past the 1000th pair is still refused; a repeated key stays an array', () => {
+  const flood = `/api/v1/waybill-matches?carrier_account_id=${ACCOUNT}&waybill=ABC${'&'.repeat(1000)}unknown=1`;
+  assert.deepEqual(
+    fieldCodes(() => matchQuery(rawQuery(flood))),
+    ['query:UNKNOWN_FIELD']
+  );
+  assert.deepEqual(
+    fieldCodes(() => matchQuery(rawQuery(`/x?carrier_account_id=${ACCOUNT}&waybill=A&waybill=B`))),
+    ['waybill:INVALID_FORMAT']
+  );
+  assert.deepEqual(matchQuery(rawQuery(`/x?carrier_account_id=${ACCOUNT}&waybill=+ghn1+`)), {
+    carrierAccountId: ACCOUNT,
+    waybill: 'GHN1',
+  });
 });
 
 test('AC-MAT-01-02 one exact candidate matches; none is NO_MATCH; two or a capped read is AMBIGUOUS', () => {

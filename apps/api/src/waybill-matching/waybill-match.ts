@@ -25,6 +25,22 @@ export function normalizeWaybill(raw: unknown): string | null {
   return WAYBILL.test(trimmed) ? trimmed.toUpperCase() : null;
 }
 
+/**
+ * D3: the query pairs read from the raw request target, not from Express's parsed `req.query`: that
+ * parser stops at 1000 parameters, so a key past the limit would silently vanish instead of being
+ * refused. A repeated key becomes an array; nothing is dropped, nested or merged.
+ */
+export function rawQuery(url: string): Record<string, unknown> {
+  const query: Record<string, unknown> = Object.create(null);
+  const at = url.indexOf('?');
+  if (at < 0) return query;
+  for (const [key, value] of new URLSearchParams(url.slice(at + 1))) {
+    const seen = query[key];
+    query[key] = seen === undefined ? value : [...(Array.isArray(seen) ? seen : [seen]), value];
+  }
+  return query;
+}
+
 export type MatchQuery = { carrierAccountId: string; waybill: string };
 
 function invalid(fields: { field: string; code: string; message: string }[]) {

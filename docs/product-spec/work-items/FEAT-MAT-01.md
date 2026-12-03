@@ -46,7 +46,7 @@ All decisions were taken by the author (Claude) on 2026-12-03 under the Operator
 
 1. **D1 — A1 is the rule as a read.** `GET /api/v1/waybill-matches?carrier_account_id=…&waybill=…` decides one waybill against the shipments of one carrier account. Running the rule over staged statement lines and storing results needs FEAT-IMP-04 and is Slice A2.
 2. **D2 — Normalization version 1.** Drop surrounding whitespace (every character `String.prototype.trim` drops: tab, line feed, vertical tab, form feed, carriage return, space, no-break space, the Unicode space separators, line and paragraph separators, BOM), upper-case ASCII letters; nothing inside the code is removed or rewritten. A waybill is 1–64 characters of `A–Z a–z 0–9 . _ / -` starting with a letter or digit after trimming (the OpenAPI parameter therefore carries no `maxLength` on the submitted value), the same shape and rule FEAT-IMP-04 applies to statement waybills. The response states `normalization_version: 1`.
-3. **D3 — Input.** Exactly one `carrier_account_id` (UUID) and one `waybill`. Missing, malformed, repeated (array) or unknown parameters give 400 `VALIDATION_ERROR` whose field errors name only the field and a code, never the submitted value.
+3. **D3 — Input.** Exactly one `carrier_account_id` (UUID) and one `waybill`. Missing, malformed, repeated (array) or unknown parameters give 400 `VALIDATION_ERROR` whose field errors name only the field and a code, never the submitted value. The pairs are read from the raw request target (`URLSearchParams` over `req.originalUrl`), not from Express's parsed `req.query`, whose parser stops at 1000 parameters and would silently drop a later unknown or repeated key.
 4. **D4 — Decision.** Candidates are the shop's shipments of that account whose stored code, trimmed by the database of the same character set as D2 (`btrim(tracking_code, WAYBILL_TRIM_CHARS)`) and upper-cased under the C collation (ASCII letters only), equals the normalized waybill, so the read is a superset of v1 and never hides a twin; each candidate is re-checked with the same normalizer in code, so database case rules can never widen a match. One exact candidate is MATCHED; none is NO_MATCH; two or more is AMBIGUOUS with no shipment. At most 20 candidates are read; a 21st makes the answer AMBIGUOUS. No fuzzy, prefix, cross-account or cross-carrier fallback exists.
 5. **D5 — Permission and session.** `reconciliation:run_review_audit` (no new permission). `SessionGuard` and `PermissionsGuard` run first, then a shop session is required before any parameter is read. The service re-reads session validity, user, role and permissions with ordinary reads (`readTrackingActor`) in one RepeatableRead snapshot (`inScopeSnapshot`, retried on serialization failure); a session that ended in between gets 401 `SESSION_INVALID` with `next_action: LOGIN`. No `FOR UPDATE` on a read.
 6. **D6 — Scope.** The account must pass the merged carrier-account read rule (`accountScope`: Owner unscoped; others need the account and its warehouse in their grants). Foreign, missing and out-of-scope accounts give the same 404 `RESOURCE_NOT_FOUND`. A MATCHED shipment must also pass the merged order read rule on its own branch and warehouse (`orderScopes`, `orderOrigin`, `orderInScope`), else the same 404. AMBIGUOUS and NO_MATCH name no shipment. No audit row is written for this read: it returns no Restricted data and has no write path.
@@ -71,8 +71,8 @@ New operation `matchWaybill` with schemas `WaybillMatch` and `WaybillMatchRespon
 ## WHERE (key files)
 
 - `apps/api/src/waybill-matching/waybill-match.ts:14` — D2 trim set shared with the SQL; `:22` normalizer v1 (D2).
-- `apps/api/src/waybill-matching/waybill-match.ts:45` — query validation (D3).
-- `apps/api/src/waybill-matching/waybill-match.ts:73` — exact decision (D4).
+- `apps/api/src/waybill-matching/waybill-match.ts:33` — raw query pairs (no 1000-parameter cut); `:61` query validation (D3).
+- `apps/api/src/waybill-matching/waybill-match.ts:89` — exact decision (D4).
 - `apps/api/src/waybill-matching/waybill-match.service.ts:55` — snapshot, live actor and account scope (D5, D6).
 - `apps/api/src/waybill-matching/waybill-match.service.ts:84` — candidate read for one shop and account (D2 trim set, C-collation upper).
 - `apps/api/src/waybill-matching/waybill-match.service.ts:97` — order read scope on the matched shipment.
@@ -127,6 +127,7 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/w
 | AC-MAT-01-01 (round 1 P1) | same harness; new unit test `the SQL trim set is exactly what normalization v1 strips` | RED: `WAYBILL_TRIM_CHARS` did not exist. GREEN: the set equals every code point `String.prototype.trim` strips (scan of U+0000–U+10FFFF). |
 | AC-MAT-01-04 (round 1 P1) | same harness reading `openapi.yaml` | RED: the `waybill` parameter schema had `maxLength: 64` on the raw value. GREEN: no raw `maxLength`; the description states the limit applies after trimming. |
 | AC-MAT-01-02 (round 1 P1) | `apps/api/src/waybill-matching/waybill-match.supertest.spec.ts` | Adds a tab/newline-wrapped twin that must be AMBIGUOUS; runs in CI with PostgreSQL. |
+| AC-MAT-01-04 (round 2 P1) | temporary `bun:test` harness outside the repo (qs 6.17 parse vs `rawQuery`); new unit test `a key past the 1000th pair is still refused`; supertest row `waybill=ABC` + 1000 `&` + `unknown=1` (CI) | RED at `0a6fbf9b`: the Express-parsed query of that URL has no `unknown` key and `matchQuery` accepts it (200). GREEN: `rawQuery` keeps `unknown=1` and `matchQuery` refuses it with `query:UNKNOWN_FIELD`; a repeated `waybill` stays an array (INVALID_FORMAT); `+` still decodes to a space. |
 | AC-MAT-01-01…06 | `apps/api/src/waybill-matching/waybill-match.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/890-waybill-matching.txt` for the isolated gate. |
 
 ## Verification commands
@@ -148,7 +149,8 @@ git diff --check
 - [ ] Attach AC-to-test mapping, the isolated gate result for the HTTP suite and the `pnpm ai:check` summary.
 - [ ] Codex records an independent exact-head verdict. This document carries no approval.
 - Round 1 (Codex, head `7a647788`): CHANGES_REQUIRED. P1 candidate SQL used a bare `btrim` (spaces only) so a tab-wrapped twin was hidden and AMBIGUOUS became MATCHED — fixed by trimming the D2 set (`WAYBILL_TRIM_CHARS`) in SQL with `upper(... COLLATE "C")`, app-side re-check unchanged. P1 OpenAPI `maxLength: 64` on the raw query value rejected a valid padded waybill — removed; the description states the post-trim limit; `openapi.ts` regenerated.
-- Round 2: pending.
+- Round 2 (Codex, head `0a6fbf9b`): CHANGES_REQUIRED. P1 the controller validated Express's parsed `req.query`, whose parser stops at 1000 parameters, so `waybill=ABC` + 1000 `&` + `unknown=1` dropped `unknown=1` and returned 200 — fixed: the controller validates `rawQuery(req.originalUrl)` (`URLSearchParams`, no key limit, repeated keys kept as arrays) instead of `@Query()`; unit and supertest cases added.
+- Round 3: pending.
 - [ ] Record READY-to-merge time, repair rounds, gate time and cleanup in the PR receipt.
 
 ## Residual limitations
