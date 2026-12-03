@@ -1,7 +1,8 @@
 'use client';
 
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useSyncExternalStore } from 'react';
 import { User, Merchant, Role } from '@/types/domain';
+import { emitAuthTokenChange } from './auth-events';
 
 export interface FieldError {
   field: string;
@@ -269,6 +270,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [merchant, setMerchant] = useState<Merchant | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [isHydrating, setIsHydrating] = useState(true);
+
+  // Every token change (restore, sign-in, sign-out) reaches module-memory stores even when the
+  // screen that owns them is not mounted (FEAT-COD-01 D14).
+  useEffect(() => emitAuthTokenChange(token), [token]);
 
   // Restore a persisted session when present. No fabricated default session:
   // FEAT-AUTH-03 (CD-10) removes the prototype's mock auto-login.
@@ -991,10 +996,29 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 };
 
-export const useAuth = () => {
+// What the server rendered: no session yet, still restoring.
+const SERVER_VIEW = {
+  user: null,
+  merchant: null,
+  token: null,
+  isAuthenticated: false,
+  isHydrating: true,
+} as const;
+const subscribeToNothing = () => () => {};
+
+export const useAuth = (): AuthContextType => {
   const context = useContext(AuthContext);
+  // A Suspense boundary (the root layout wraps AppShell in one) can hydrate after AuthProvider
+  // has already restored the session. React reads the server snapshot while it hydrates the
+  // calling component, so it renders the server's view and matches the server HTML, then
+  // re-renders with the restored session. Client-only renders get the real value at once.
+  const hydrated = useSyncExternalStore(
+    subscribeToNothing,
+    () => true,
+    () => false
+  );
   if (!context) {
     throw new Error('useAuth must be used within an AuthProvider');
   }
-  return context;
+  return hydrated ? context : { ...context, ...SERVER_VIEW };
 };
