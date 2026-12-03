@@ -74,7 +74,7 @@
 | FEAT-QTE-02  | UC-SHIP-01 | BR-QTE-01, BR-QTE-03, BR-SEL-01, D1–D7 (FEAT-QTE-02.md) | SCR-QUOTE-01 (Slice B) | — (A1 is a domain module; live-quote options in Slice A2) | ENT-QUOTE, ENT-FEE-COMPONENT | ST-QUOTE | AC-QTE-02-01…05 (Slice A1) | EPIC-QUOTE |
 | FEAT-QTE-03  | UC-SHIP-01 | BR-QTE-01, BR-QTE-03, D1–D9 (FEAT-QTE-03.md) | — (A1 has no screen) | — (A1 is a persistence module; selection route in Slice A2) | ENT-QUOTE | ST-QUOTE | AC-QTE-03-01…07 (Slice A1) | EPIC-QUOTE |
 | FEAT-ADM-02  | —          | D1–D6 (FEAT-ADM-02.md) | Job/queue (Slice B) | GET /admin/jobs/outbox-events | ENT-OUTBOX-EVENT | — | AC-ADM-02-01…06 (Slice A1) | EPIC-REPORT |
-| FEAT-ADM-03  | —          | D1–D7 (FEAT-ADM-03.md) | SCR-AUDIT-01 (Slice B) | GET /audit-logs | ENT-AUDIT-EVENT | — | AC-ADM-03-01…09 (Slice A1) | EPIC-REPORT |
+| FEAT-ADM-03  | —          | D1–D9 (FEAT-ADM-03.md) | SCR-AUDIT-01 (Slice B) | GET /audit-logs | ENT-AUDIT-EVENT | — | AC-ADM-03-01…09 (Slice A1), AC-ADM-03-10…15 (Slice A2) | EPIC-REPORT |
 | FEAT-AVL-02  | UC-SHIP-01 | BR-AVL-02, D1–D8 (FEAT-AVL-02.md) | SCR-QUOTE-01 (Slice B) | GET /shipment-drafts/{id}/recovery | ENT-SHIPMENT-DRAFT | ST-QUOTE | AC-AVL-02-01…06 (Slice A1) | EPIC-QUOTE |
 | FEAT-SHP-04  | UC-SHIP-03 | BR-SHP-01, D1–D9 (FEAT-SHP-04.md) | SCR-SHIP-01 (Slice B) | POST /shipment-drafts/{id}/waybill-link | ENT-SHIPMENT-DRAFT, ENT-SHIPMENT, ENT-SHIPMENT-WAYBILL-LINK, AuditLog | ST-SHIPMENT | AC-SHP-04-01…05 (Slice A1) | EPIC-SHIP |
 | FEAT-EXC-02  | —          | BR-EXC-01, D1–D7 (FEAT-EXC-02.md) | SCR-EXC-01 (Slice B) | GET /exceptions | ENT-OPERATIONAL-EXCEPTION | — | AC-EXC-02-01…05 (Slice A1) | EPIC-TRACK |
