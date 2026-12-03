@@ -14,7 +14,7 @@
 | Assigned author | Claude |
 | Reviewer | Codex or Claude, independent, exact head |
 | Branch | `fix/api-query-parser-no-key-cap` |
-| Allowed paths | `apps/api/src/query-parser.ts`, `apps/api/src/query-parser.unit.spec.ts`, `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/015-query-parser.txt`, this Work Item and its register row |
+| Allowed paths | `apps/api/src/query-parser.ts`, `apps/api/src/query-parser.unit.spec.ts`, `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/015-query-parser.txt`, `apps/api/src/tracking/tracking.unit.spec.ts` (fake-app fixture only), this Work Item and its register row |
 
 ## Outcome
 
@@ -46,6 +46,11 @@ same way.
 - Decision: the 'extended' (`qs`) parser is not used: it changes semantics (nested objects, array indices) for every
   existing route.
 - Routes that read the raw URL themselves are unaffected and keep their own checks.
+- Decision (round 1 fix): `applyQueryParser` stays strict (it requires `app.set`). The only fake app that runs
+  `applyBodyParsers` (`apps/api/src/tracking/tracking.unit.spec.ts` `firstMiddleware`) now implements `set` as a
+  recorder and asserts the 'query parser' setting was installed. Every other caller of `applyBodyParsers` builds a
+  real Nest Express app (supertest specs, `raw-imports.supertest-support.ts`, `shipment-create-fixture.test.ts`), and
+  specs that call a `register*` function directly never reach `applyQueryParser`.
 
 ## WHERE (key files and lines)
 
@@ -71,5 +76,23 @@ node tools/ai-brain/validate-work-item.js --wi TASK-AI-274 --file docs/product-s
 pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/query-parser.unit.spec.ts
 ```
 
+Round 1 fixture fix:
+
+```sh
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/tracking/tracking.unit.spec.ts
+```
+
+| Step | Evidence |
+| --- | --- |
+| RED (head `45e901f3`) | 10/11; AC-TRK-04-04 "an undecodable id is rewritten" throws `TypeError: app.set is not a function` at `applyQueryParser`. |
+| GREEN (fixture implements `set`) | 11/11, and the fixture asserts the 'query parser' setting is a function. |
+
 RED: the AC3 test asserts the default Express parser yields `period: 'a'` for the padded query (the bug, observed on
 `origin/main`'s Express 5.2.1). GREEN: 4/4 pass, and the installed parser yields `['a', 'b']`.
+
+## Review history
+
+| Round | Head | Verdict | Findings and fixes |
+| --- | --- | --- | --- |
+| 1 | `45e901f3` | CHANGES_REQUIRED (Codex) | P1: `applyBodyParsers` now needs `app.set`; the fake app in `tracking.unit.spec.ts` lacked it, so AC-TRK-04-04 threw. Fixed by adding a `set` recorder to the fixture (production unchanged and strict) plus an assertion that the query parser is installed. Grep found no other fake app reaching `applyBodyParsers`. |
+| 2 | pending | pending | |
