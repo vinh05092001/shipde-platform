@@ -3686,6 +3686,63 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /findings/{id}/case/transitions:
+    post:
+      tags: [Reconciliation]
+      operationId: transitionFindingCase
+      summary: Move the case of a finding along one decided edge of the discrepancy-case machine
+      description: >-
+        FEAT-CAS-03 A1. Requires reconciliation:run_review_audit and claim:verify_submit; the
+        session, user, permissions and branch/warehouse grants are re-read in one RepeatableRead
+        snapshot after the actor rows are locked, and the finding must be in the caller's write
+        scope (search:tenant_wide does not widen it). The body names the state the caller saw
+        (from) and the decided state (to). Accepted edges are SUSPECTED to NEEDS_DATA,
+        INTERNALLY_VERIFIED or DISMISSED; NEEDS_DATA to SUSPECTED; INTERNALLY_VERIFIED to
+        READY_TO_SUBMIT; READY_TO_SUBMIT to SUBMITTED; SUBMITTED to CARRIER_ACCEPTED_FULL,
+        CARRIER_ACCEPTED_PARTIAL or CARRIER_REJECTED; CARRIER_ACCEPTED_FULL to ACCEPTED_UNPAID;
+        CARRIER_ACCEPTED_PARTIAL to SUPPLEMENTING or ACCEPTED_UNPAID; CARRIER_REJECTED to
+        SUPPLEMENTING or CLOSED_UNRECOVERED; SUPPLEMENTING to SUBMITTED. Any other pair returns 409
+        TRANSITION_NOT_ALLOWED (the recovery edges follow recorded installments in a later slice).
+        A case already in the decided state returns 200 and writes nothing; a case no longer in
+        from returns 409 CASE_STATE_CHANGED (non-retryable: read the case again). Foreign, missing,
+        out-of-scope and malformed ids return 404 RESOURCE_NOT_FOUND; a finding without a case 404
+        CASE_NOT_OPENED. Bodies over 1 KiB return 413; a body that is not uncompressed
+        application/json returns 415; malformed JSON, a repeated key, a missing or unknown field or
+        an unknown state returns 400 VALIDATION_ERROR. Responses are Cache-Control private,
+        no-store and carry no ETag.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FindingCaseTransitionRequest'
+      responses:
+        '200':
+          description: The case in the decided state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FindingCaseResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '415':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /audit-periods:
     post:
       tags: [Reconciliation]
@@ -8078,6 +8135,19 @@ components:
             shipment_id:
               type: string
               format: uuid
+    FindingCaseTransitionRequest:
+      type: object
+      additionalProperties: false
+      required: [from, to]
+      properties:
+        from:
+          type: string
+          description: The case state the caller saw; a case no longer in it is not moved.
+          enum: [SUSPECTED, NEEDS_DATA, INTERNALLY_VERIFIED, DISMISSED, READY_TO_SUBMIT, SUBMITTED, CARRIER_ACCEPTED_FULL, CARRIER_ACCEPTED_PARTIAL, CARRIER_REJECTED, SUPPLEMENTING, ACCEPTED_UNPAID, PARTIALLY_RECOVERED, RECOVERED_FULL, CLOSED_RECOVERED, CLOSED_UNRECOVERED]
+        to:
+          type: string
+          description: The decided state.
+          enum: [SUSPECTED, NEEDS_DATA, INTERNALLY_VERIFIED, DISMISSED, READY_TO_SUBMIT, SUBMITTED, CARRIER_ACCEPTED_FULL, CARRIER_ACCEPTED_PARTIAL, CARRIER_REJECTED, SUPPLEMENTING, ACCEPTED_UNPAID, PARTIALLY_RECOVERED, RECOVERED_FULL, CLOSED_RECOVERED, CLOSED_UNRECOVERED]
     FindingCaseResponse:
       type: object
       additionalProperties: false

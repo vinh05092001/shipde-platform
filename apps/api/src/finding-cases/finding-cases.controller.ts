@@ -18,9 +18,11 @@ import { PermissionsGuard, RbacSeedGuard, RequirePermissions } from '../rbac/rba
 import type { ActorContext } from '../rbac/rbac.dto';
 import { SessionGuard } from '../session/session.guard';
 import { CASE_PERMISSION } from './case-actor';
+import { TRANSITION_PERMISSION, transitionInput } from './case-transitions';
 import { FindingCasesService } from './finding-cases.service';
 
 type ShopRequest = Request & {
+  body?: unknown;
   merchantId?: string;
   correlationId?: string;
   actorContext?: ActorContext;
@@ -44,7 +46,10 @@ function send(res: Response, status: number, data: FindingCase, correlation_id: 
     .end(JSON.stringify(body));
 }
 
-/** FEAT-CAS-01 A1: openFindingCase and getFindingCase. The canonical /orders filter is reused. */
+/**
+ * FEAT-CAS-01 A1: openFindingCase and getFindingCase; FEAT-CAS-03 A1: transitionFindingCase.
+ * The canonical /orders filter is reused.
+ */
 @Controller('api/v1/findings')
 @UseGuards(RbacSeedGuard, SessionGuard, PermissionsGuard)
 @UseFilters(OrderErrorFilter)
@@ -67,5 +72,15 @@ export class FindingCasesController {
     const actor = shopActor(req);
     const correlation_id = req.correlationId || normalizeCorrelationId();
     send(res, 200, await this.cases.read(actor, id), correlation_id);
+  }
+
+  /** FEAT-CAS-03: the body (read by the transition body parser) is validated after the guards. */
+  @Post(':id/case/transitions')
+  @RequirePermissions(CASE_PERMISSION, TRANSITION_PERMISSION)
+  async transition(@Req() req: ShopRequest, @Res() res: Response, @Param('id') id: string) {
+    const actor = shopActor(req);
+    const correlation_id = req.correlationId || normalizeCorrelationId();
+    const { from, to } = transitionInput(req.body);
+    send(res, 200, await this.cases.transition(actor, id, from, to), correlation_id);
   }
 }

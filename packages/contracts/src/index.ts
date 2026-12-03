@@ -1298,6 +1298,7 @@ export type ShipmentTracking = components['schemas']['ShipmentTracking'];
 export type ShipmentTrackingResponse = components['schemas']['ShipmentTrackingResponse'];
 export type FindingCase = components['schemas']['FindingCase'];
 export type FindingCaseResponse = components['schemas']['FindingCaseResponse'];
+export type FindingCaseTransitionRequest = components['schemas']['FindingCaseTransitionRequest'];
 
 // FEAT-ADR-02: carrier address mapping resolution.
 export type CarrierAddressLevelMapping = components['schemas']['CarrierAddressLevelMapping'];
