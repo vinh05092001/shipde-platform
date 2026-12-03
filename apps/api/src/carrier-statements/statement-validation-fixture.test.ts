@@ -1,9 +1,11 @@
+import assert from 'node:assert/strict';
 import { type StatementLine, validateStatement } from './statement-lines';
 import {
   type BatchLineRow,
   buildValidationReport,
   type IssueGroupRow,
   type LineTally,
+  StoredValidationError,
 } from './statement-validation';
 
 export const HEADER =
@@ -84,3 +86,51 @@ export type Staged = ReturnType<typeof stage>;
 
 export const report = (s: Staged) =>
   buildValidationReport(s.header, s.tally, s.groups, s.lineBatches);
+
+/**
+ * In-domain disagreements between the header and the stored lines: on their own each reads as 200
+ * LINES_UNACCOUNTED (D3). Paired with a broken stored value, the broken value must still win.
+ */
+const MISMATCHES: Record<string, (x: Staged) => void> = {
+  'a declared line that is not stored': (x) => {
+    x.header.line_count += 1;
+  },
+  'a stored batch reference without a record': (x) => {
+    x.lineBatches.push({ batch_ref: 'B9', line_count: 1 });
+  },
+};
+
+/**
+ * Every case must end as StoredValidationError (500 INTERNAL_ERROR through the filter, D6), alone
+ * and together with each accounting mismatch: no domain check may sit behind an accounting result.
+ */
+export function failsClosed(base: Staged, cases: Record<string, (x: Staged) => void>) {
+  assert.doesNotThrow(() => report(base), 'the stored data as written reads');
+  const variants: Array<[string, (x: Staged) => void]> = [
+    ['alone', () => {}],
+    ...Object.entries(MISMATCHES),
+  ];
+  const missed: string[] = [];
+  for (const [variant, mismatch] of variants) {
+    const unaccounted = structuredClone(base);
+    mismatch(unaccounted);
+    if (variant !== 'alone') {
+      const r = report(unaccounted);
+      assert.equal(r.lines.accounted, false, variant);
+      assert.ok(r.blocking_reasons.includes('LINES_UNACCOUNTED'), variant);
+    }
+    for (const [name, breakIt] of Object.entries(cases)) {
+      const copy = structuredClone(base);
+      mismatch(copy);
+      breakIt(copy);
+      try {
+        report(copy);
+        missed.push(`${name} (${variant})`);
+      } catch (e) {
+        assert.ok(e instanceof StoredValidationError, `${name} (${variant}): ${e}`);
+      }
+    }
+  }
+  // Every case is tried, so a RED run lists each broken value that did not fail closed.
+  assert.deepEqual(missed, [], 'stored values read without failing closed');
+}

@@ -12,30 +12,33 @@ export type ControlStatus = 'MATCHED' | 'MISMATCH' | 'UNVERIFIABLE';
 export const SEVERITIES: readonly Severity[] = ['BLOCKING', 'WARNING'];
 const CONTROL: readonly ControlStatus[] = ['MATCHED', 'MISMATCH', 'UNVERIFIABLE'];
 const STATUSES = ['STAGED', 'BLOCKED'] as const;
-/** FEAT-IMP-04 D6: the columns an issue can name and the codes each severity can carry. */
-const FIELDS: readonly string[] = [
-  'row_structure',
-  'waybill',
-  'batch_ref',
-  'reported_on',
-  'cod_vnd',
-  ...FEE_COLUMNS,
-  'batch_total_cod_vnd',
-  'batch_total_fee_vnd',
-  'charged_weight_g',
-  'source_order_id',
-];
-const CODES: Record<Severity, readonly string[]> = {
-  BLOCKING: [
-    'REQUIRED',
-    'INVALID_FORMAT',
-    'INVALID_DATE',
-    'INVALID_AMOUNT',
-    'INVALID_WEIGHT',
-    'EXTRA_COLUMNS',
-    'BATCH_TOTAL_INCONSISTENT',
-  ],
-  WARNING: ['DATA_INCOMPLETE', 'DUPLICATE_WAYBILL'],
+
+// The writer's exact domains (FEAT-IMP-04 `statement-lines.ts` does not export them, so they are
+// copied with their source line and pinned by the boundary tests in statement-validation-domain).
+/** statement-lines.ts:33 — the batch reference format; the writer stores anything else as NULL. */
+const BATCH_REF = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}$/;
+/** statement-lines.ts:29 — a line amount is 1 to 10 digits. */
+const MAX_LINE_VND = 9_999_999_999;
+/** imports.parser.ts:3 — at most 50 000 CSV records including the header row. */
+const MAX_LINES = 49_999;
+/** schema.prisma — `revision` and `row_number` are INT4 columns. */
+const MAX_INT4 = 2 ** 31 - 1;
+const DECLARED = ['batch_total_cod_vnd', 'batch_total_fee_vnd'];
+const AMOUNTS = ['cod_vnd', ...FEE_COLUMNS, ...DECLARED];
+/**
+ * statement-lines.ts:82-141, 186, 199 — every (code, field) pair the writer emits, with the one
+ * severity of each code. `charged_weight_g` is read only when present, so it is never REQUIRED.
+ */
+const ISSUES: Record<string, { severity: Severity; fields: readonly string[] }> = {
+  REQUIRED: { severity: 'BLOCKING', fields: ['waybill', 'batch_ref', 'reported_on', ...AMOUNTS] },
+  INVALID_FORMAT: { severity: 'BLOCKING', fields: ['waybill', 'batch_ref', 'source_order_id'] },
+  INVALID_DATE: { severity: 'BLOCKING', fields: ['reported_on'] },
+  INVALID_AMOUNT: { severity: 'BLOCKING', fields: AMOUNTS },
+  INVALID_WEIGHT: { severity: 'BLOCKING', fields: ['charged_weight_g'] },
+  EXTRA_COLUMNS: { severity: 'BLOCKING', fields: ['row_structure'] },
+  BATCH_TOTAL_INCONSISTENT: { severity: 'BLOCKING', fields: DECLARED },
+  DATA_INCOMPLETE: { severity: 'WARNING', fields: ['charged_weight_g'] },
+  DUPLICATE_WAYBILL: { severity: 'WARNING', fields: ['waybill'] },
 };
 
 /** The stored import header the report is built from. */
@@ -96,6 +99,18 @@ function text(value: unknown): string {
   return value;
 }
 
+/** A stored batch reference: exactly what statement-lines.ts:33 lets through. */
+function batchRef(value: unknown): string {
+  if (!BATCH_REF.test(text(value))) throw new StoredValidationError();
+  return value as string;
+}
+
+/** A count no larger than `max` (a writer bound). */
+function bounded(value: unknown, max: number): number {
+  if (count(value) > max) throw new StoredValidationError();
+  return value as number;
+}
+
 function oneOf<T extends string>(value: unknown, allowed: readonly T[]): T {
   if (!allowed.includes(value as T)) throw new StoredValidationError();
   return value as T;
@@ -107,9 +122,10 @@ function nullableCount(value: unknown): number | null {
 
 /**
  * One stored batch record exactly as FEAT-IMP-04 writes it (`BatchTotals`): every field present
- * with its stored type (amounts as non-negative safe-integer JSON numbers, declared totals null
- * when the carrier left them blank), at least one line, and a MATCHED result only when both
- * stored totals equal the declared ones. Anything else is not guessed (D6).
+ * with its stored type, a reference in the writer's format, 1 to MAX_LINES lines, totals no larger
+ * than that many line amounts (six per fee total), declared totals a safe integer or null (blank),
+ * MATCHED only when both totals equal the declared ones and MISMATCH only when they do not
+ * (statement-lines.ts:211). Anything else is not guessed (D6).
  */
 function batchRecord(value: unknown) {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
@@ -118,8 +134,8 @@ function batchRecord(value: unknown) {
   const r = value as Record<string, unknown>;
   // A missing field reads as undefined, which every reader below rejects (only null is nullable).
   const record = {
-    batch_ref: text(r.batch_ref),
-    line_count: count(r.line_count),
+    batch_ref: batchRef(r.batch_ref),
+    line_count: bounded(r.line_count, MAX_LINES),
     cod_total_vnd: count(r.cod_total_vnd),
     fee_total_vnd: count(r.fee_total_vnd),
     declared_cod_total_vnd: nullableCount(r.declared_cod_total_vnd),
@@ -129,9 +145,10 @@ function batchRecord(value: unknown) {
   const matched =
     record.cod_total_vnd === record.declared_cod_total_vnd &&
     record.fee_total_vnd === record.declared_fee_total_vnd;
-  if (record.line_count < 1 || (record.control_status === 'MATCHED' && !matched)) {
-    throw new StoredValidationError();
-  }
+  check(record.line_count >= 1 && record.cod_total_vnd <= record.line_count * MAX_LINE_VND);
+  check(record.fee_total_vnd <= record.line_count * FEE_COLUMNS.length * MAX_LINE_VND);
+  check(record.control_status !== 'MATCHED' || matched);
+  check(record.control_status !== 'MISMATCH' || !matched);
   return record;
 }
 
@@ -148,11 +165,13 @@ function check(ok: boolean): void {
  */
 function storedHeader(h: ValidationHeader) {
   const status = oneOf(h.status, STATUSES);
-  const declared = count(h.line_count);
+  const declared = bounded(h.line_count, MAX_LINES);
   const errorLines = count(h.error_line_count);
   const warningLines = count(h.warning_line_count);
   check(UUID.test(text(h.id)) && UUID.test(text(h.carrier_account_id)));
-  check(count(h.revision) >= 1 && declared >= 1 && errorLines + warningLines <= declared);
+  check(
+    bounded(h.revision, MAX_INT4) >= 1 && declared >= 1 && errorLines + warningLines <= declared
+  );
   if (!Array.isArray(h.batches)) throw new StoredValidationError();
   const records = h.batches.map(batchRecord);
   check(new Set(records.map((r) => r.batch_ref)).size === records.length);
@@ -172,7 +191,7 @@ function storedHeader(h: ValidationHeader) {
 function storedTally(tally: LineTally | undefined) {
   if (!tally) throw new StoredValidationError();
   const t = {
-    stored: count(tally.stored),
+    stored: bounded(tally.stored, MAX_LINES),
     valid: count(tally.valid),
     warning: count(tally.warning),
     error: count(tally.error),
@@ -180,7 +199,7 @@ function storedTally(tally: LineTally | undefined) {
     warningOnly: count(tally.warning_with_warning_only),
     blockingLines: count(tally.blocking_lines),
     warningLines: count(tally.warning_lines),
-    maxRow: count(tally.max_row),
+    maxRow: bounded(tally.max_row, MAX_INT4),
   };
   check(count(tally.unknown_status) === 0 && count(tally.malformed_issues) === 0);
   check(count(tally.missing_batch_ref) === 0);
@@ -190,32 +209,43 @@ function storedTally(tally: LineTally | undefined) {
   return t;
 }
 
+type TallyBounds = { maxRow: number; blockingLines: number; warningLines: number };
+
 /**
- * One issue group (D4, D6): a severity, field and code FEAT-IMP-04 writes (the code belongs to the
- * severity), at least one line and as many issues, and its first rows ascending, distinct, within
+ * One issue group (D4, D6): a (code, field) pair FEAT-IMP-04 writes, with that code's severity, at
+ * least one line and exactly one issue per line (the writer reads each column once per line), no
+ * more lines than carry an issue of that severity, and its first rows ascending, distinct, within
  * the stored rows and exactly min(line_count, FIRST_ROWS) of them.
  */
-function issueGroup(row: IssueGroupRow, maxRow: number) {
+function issueGroup(row: IssueGroupRow, t: TallyBounds) {
   const severity = oneOf(row.severity, SEVERITIES);
+  const code = text(row.code);
+  const domain = Object.hasOwn(ISSUES, code) ? ISSUES[code] : undefined;
+  check(domain?.severity === severity);
   const rows = row.first_rows;
   if (!Array.isArray(rows)) throw new StoredValidationError();
   const group = {
     severity,
-    field: oneOf(text(row.field), FIELDS),
-    code: oneOf(text(row.code), CODES[severity]),
+    field: oneOf(text(row.field), domain?.fields ?? []),
+    code,
     issue_count: count(row.issue_count),
     line_count: count(row.line_count),
     first_rows: rows.map((r) => count(r)),
   };
-  check(group.line_count >= 1 && group.issue_count >= group.line_count);
+  const lines = severity === 'BLOCKING' ? t.blockingLines : t.warningLines;
+  check(group.line_count >= 1 && group.line_count <= lines);
+  check(group.issue_count === group.line_count);
   check(rows.length === Math.min(group.line_count, FIRST_ROWS));
-  group.first_rows.forEach((r, i, all) => check(r >= 1 && r <= maxRow && (!i || r > all[i - 1])));
+  group.first_rows.forEach((r, i, all) => check(r >= 1 && r <= t.maxRow && (!i || r > all[i - 1])));
   return group;
 }
 
-/** The per-batch line rows (D6): each a non-empty reference, distinct, with at least one line. */
+/** The per-batch line rows (D6): each a reference in the writer's format, distinct, 1 to MAX_LINES lines. */
 function storedLineBatches(rows: BatchLineRow[]) {
-  const lines = rows.map((row) => ({ ref: text(row.batch_ref), n: count(row.line_count) }));
+  const lines = rows.map((row) => ({
+    ref: batchRef(row.batch_ref),
+    n: bounded(row.line_count, MAX_LINES),
+  }));
   check(lines.every((l) => l.n >= 1) && new Set(lines.map((l) => l.ref)).size === lines.length);
   return lines;
 }
@@ -238,7 +268,7 @@ export function validateStored(
   const h = storedHeader(header);
   const t = storedTally(tally);
   const lines = storedLineBatches(lineBatches);
-  const issues = groups.map((g) => issueGroup(g, t.maxRow));
+  const issues = groups.map((g) => issueGroup(g, t));
   check(new Set(issues.map(groupKey)).size === issues.length);
   return { h, t, lines, issues };
 }

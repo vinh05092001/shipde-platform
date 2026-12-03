@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Prisma } from '@prisma/client';
-import { StoredValidationError } from './statement-validation';
 import {
   ACCOUNT,
+  failsClosed,
   HEADER,
   ID,
   L1,
@@ -13,46 +13,6 @@ import {
   type Staged,
   stage,
 } from './statement-validation-fixture.test';
-
-/**
- * In-domain disagreements between the header and the stored lines: on their own each reads as 200
- * LINES_UNACCOUNTED (D3). Paired with a broken stored value, the broken value must still win.
- */
-const MISMATCHES: Record<string, (x: Staged) => void> = {
-  'a declared line that is not stored': (x) => {
-    x.header.line_count += 1;
-  },
-  'a stored batch reference without a record': (x) => {
-    x.lineBatches.push({ batch_ref: 'B9', line_count: 1 });
-  },
-};
-
-/**
- * Every case must end as StoredValidationError (500 INTERNAL_ERROR through the filter, D6), alone
- * and together with each accounting mismatch: no domain check may sit behind an accounting result.
- */
-function failsClosed(base: Staged, cases: Record<string, (x: Staged) => void>) {
-  assert.doesNotThrow(() => report(base), 'the stored data as written reads');
-  const variants: Array<[string, (x: Staged) => void]> = [
-    ['alone', () => {}],
-    ...Object.entries(MISMATCHES),
-  ];
-  for (const [variant, mismatch] of variants) {
-    const unaccounted = structuredClone(base);
-    mismatch(unaccounted);
-    if (variant !== 'alone') {
-      const r = report(unaccounted);
-      assert.equal(r.lines.accounted, false, variant);
-      assert.ok(r.blocking_reasons.includes('LINES_UNACCOUNTED'), variant);
-    }
-    for (const [name, breakIt] of Object.entries(cases)) {
-      const copy = structuredClone(base);
-      mismatch(copy);
-      breakIt(copy);
-      assert.throws(() => report(copy), StoredValidationError, `${name} (${variant})`);
-    }
-  }
-}
 
 test('AC-IMP-02-04 a stored line with an unknown status fails closed (round 3 finding 1)', () => {
   // The SQL tally counts a line whose status is BOGUS in `unknown_status`, outside VALID/WARNING/ERROR.

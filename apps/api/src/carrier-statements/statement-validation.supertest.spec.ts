@@ -251,35 +251,35 @@ test('AC-IMP-02-04 a batch record missing its totals or issues that are not an a
   denied(await read(owner, warned), 500, 'INTERNAL_ERROR');
 });
 
-test('AC-IMP-02-04 an unknown stored line status or an invalid header count fails closed', async () => {
+// FEAT-IMP-04 CHECKs refuse an unknown status, a negative count and an empty or (VALID) NULL
+// reference (unit cases only); these values the database accepts must still end as 500 (D6).
+test('AC-IMP-02-04 stored values the database allows but the importer never writes fail closed', async () => {
   const one = L1.replace('GH123', 'GH906').replace('150000,48950', '150000,28600');
-  const bogus = await upload([HEADER, one].join('\r\n'));
+  const huge = await upload([HEADER, one].join('\r\n'));
+  await db.carrierStatementImport.update({ where: { id: huge }, data: { line_count: 50_000 } });
+  denied(await read(owner, huge), 500, 'INTERNAL_ERROR');
+  // Round 5: `bad ref` on the line and the batch record of a STAGED import.
+  const bad = await upload([HEADER, one.replace('GH906', 'GH907')].join('\r\n'));
+  const stored = await db.carrierStatementImport.findUniqueOrThrow({ where: { id: bad } });
+  const batches = (stored.batches as Array<Record<string, unknown>>).map((b) => ({
+    ...b,
+    batch_ref: 'bad ref',
+  }));
+  await db.carrierStatementImport.update({ where: { id: bad }, data: { batches } });
+  const badLines = { import_id: bad, merchant_id: shop };
   await db.carrierStatementImportLine.updateMany({
-    where: { import_id: bogus, merchant_id: shop },
-    data: { status: 'BOGUS' },
+    where: badLines,
+    data: { batch_ref: 'bad ref' },
   });
-  denied(await read(owner, bogus), 500, 'INTERNAL_ERROR');
-  const negative = await upload([HEADER, one.replace('GH906', 'GH907')].join('\r\n'));
-  await db.carrierStatementImport.update({ where: { id: negative }, data: { line_count: -1 } });
-  denied(await read(owner, negative), 500, 'INTERNAL_ERROR');
-});
-
-test('AC-IMP-02-04 an empty reference with a lost line, or a VALID line without one, fails closed', async () => {
+  denied(await read(owner, bad), 500, 'INTERNAL_ERROR');
+  // Round 4 shape: a malformed reference together with a lost line still fails closed.
   const two = [L1.replace('GH123', 'GH908'), L2.replace('GH124', 'GH909')];
-  const emptied = await upload([HEADER, ...two].join('\r\n'));
-  const lines = { import_id: emptied, merchant_id: shop };
+  const lost = await upload([HEADER, ...two].join('\r\n'));
+  const lines = { import_id: lost, merchant_id: shop };
   const [first] = await db.carrierStatementImportLine.findMany({ where: lines, take: 1 });
   await db.carrierStatementImportLine.delete({ where: { id: first.id } });
-  await db.carrierStatementImportLine.updateMany({ where: lines, data: { batch_ref: '' } });
-  denied(await read(owner, emptied), 500, 'INTERNAL_ERROR');
-  const one = L1.replace('GH123', 'GH910').replace('150000,48950', '150000,28600');
-  const noRef = await upload([HEADER, one].join('\r\n'));
-  await db.carrierStatementImportLine.updateMany({
-    where: { import_id: noRef, merchant_id: shop },
-    data: { batch_ref: null },
-  });
-  await db.carrierStatementImport.update({ where: { id: noRef }, data: { batches: [] } });
-  denied(await read(owner, noRef), 500, 'INTERNAL_ERROR');
+  await db.carrierStatementImportLine.updateMany({ where: lines, data: { batch_ref: 'bad ref' } });
+  denied(await read(owner, lost), 500, 'INTERNAL_ERROR');
 });
 
 test('AC-IMP-02-05 sessions, grants, shops and malformed requests get canonical errors', async () => {
