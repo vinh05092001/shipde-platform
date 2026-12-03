@@ -35,7 +35,7 @@ ALTER TABLE "cod_findings" ADD CONSTRAINT "cod_findings_import_id_row_number_fke
 -- Closed outcome vocabulary and the arithmetic of each outcome (FEAT-AUD-02 D3, D4).
 ALTER TABLE "cod_findings"
     ADD CONSTRAINT "cod_findings_outcome_check" CHECK (
-        "outcome" IN ('MATCHED', 'COD_SHORT', 'COD_OVER', 'NO_SHIPMENT', 'NOT_FINAL')
+        "outcome" IN ('MATCHED', 'COD_SHORT', 'COD_OVER', 'NO_SHIPMENT', 'UNVERIFIABLE')
     ),
     ADD CONSTRAINT "cod_findings_shipment_status_check" CHECK (
         "shipment_status" IN (

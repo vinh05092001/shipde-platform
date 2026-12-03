@@ -71,7 +71,7 @@ New operation `checkCarrierStatementCod` with schemas `CodCheck`, `CodCheckCount
 - `apps/api/src/carrier-statements/cod-check.controller.ts:22` — route, guards and no-ETag response.
 - `apps/api/src/carrier-statements/cod-check.service.ts:52` — transaction and retries (D6).
 - `apps/api/src/carrier-statements/cod-check.service.ts:71` — scope, matching, storage and audit.
-- `apps/api/src/carrier-statements/cod-check.service.ts:202` — order read rule over matched shipments (D1).
+- `apps/api/src/carrier-statements/cod-check.service.ts:206` — order read rule over matched shipments (D1).
 - `apps/api/src/carrier-statements/cod-check-rules.ts:29` — expected COD and outcome (D2–D4).
 - `apps/api/src/carrier-statements/cod-check-rules.ts:105` — counts and findings response (D7).
 - `apps/api/src/carrier-statements/cod-check-guard.ts:45` — body-free route and path rewrite (D8).
@@ -112,14 +112,16 @@ No UI in A1. SCR-AUD-01 shows the results in a later slice (loading, not staged,
 
 ## Verify & RED
 
-Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/carrier-statements/cod-check.unit.spec.ts`.
+Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/carrier-statements/cod-check.unit.spec.ts src/carrier-statements/cod-check-schema.unit.spec.ts`.
 
 | AC | Test location | Observed evidence |
 |---|---|---|
 | AC-AUD-02-05 | `apps/api/src/carrier-statements/cod-check.unit.spec.ts` | RED with the shipment scope check of the first run removed: a WH-A shipment was stored for a WH-B accountant. GREEN: 403, nothing stored. |
 | AC-AUD-02-01 | same | RED with RETURNED/CANCELLED no longer expecting zero COD: the returned parcel was not compared. GREEN: pass. |
 | AC-AUD-02-03 | same | RED with the carrier account filter removed from the shipment match: the match query assertion failed. GREEN: pass. |
-| AC-AUD-02-01…05 | same | GREEN: 7 of 7 pass. |
+| AC-AUD-02-02 | `apps/api/src/carrier-statements/cod-check-schema.unit.spec.ts` | Review round 1: RED at `99941a2d`: the migration's outcome CHECK listed `NOT_FINAL` while the code writes `UNVERIFIABLE` (any not-final shipment would hit 23514). GREEN: the CHECK lists equal `COD_OUTCOMES` and the Prisma shipment statuses. |
+| AC-AUD-02-04 | same | Review round 1: RED at `99941a2d`: `codCheckView` with no stored row threw a TypeError on `rows[0]`. GREEN: non-retryable 500; the service also refuses a staged import without lines before writing. |
+| AC-AUD-02-01…05 | both unit specs | GREEN: 9 of 9 pass. |
 | AC-AUD-02-03…05 | `apps/api/src/carrier-statements/cod-check.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/1020-cod-findings.txt` for the isolated gate. |
 
 ## Verification commands
@@ -131,7 +133,7 @@ pnpm contract:check
 pnpm format:check
 pnpm lint
 pnpm typecheck
-pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/carrier-statements/cod-check.unit.spec.ts src/carrier-statements/cod-check.supertest.spec.ts
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/carrier-statements/cod-check.unit.spec.ts src/carrier-statements/cod-check-schema.unit.spec.ts src/carrier-statements/cod-check.supertest.spec.ts
 pnpm ai:check
 git diff --check
 ```
@@ -140,7 +142,8 @@ git diff --check
 
 - [ ] Attach AC-to-test mapping, the isolated gate result for the HTTP suite and the `pnpm ai:check` summary.
 - [ ] Codex records an independent exact-head verdict. This document carries no approval.
-- Review round 1: pending.
+- Review round 1 at `99941a2d`: FAIL (one P1): the outcome CHECK allowed `NOT_FINAL` but the code writes `UNVERIFIABLE`. Fixed in the migration, with a spec pinning both CHECK lists to the code's vocabularies; the non-blocking empty-result guard in `codCheckView` was added too.
+- Review round 2: pending.
 - [ ] Record READY-to-merge time, repair rounds, gate time and cleanup in the PR receipt.
 
 ## Residual limitations

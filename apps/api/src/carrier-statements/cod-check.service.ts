@@ -98,6 +98,10 @@ export class CodCheckService {
       orderBy: { row_number: 'asc' },
       select: { row_number: true, waybill: true, cod_vnd: true },
     });
+    // A staged import has at least one line (IMP-04 CHECK): none means corrupt input, never stored.
+    if (!lines.length) {
+      throw new CanonicalApiException(500, 'INTERNAL_ERROR', 'Bảng kê không có dòng', false);
+    }
     const waybills = [...new Set(lines.map((l) => l.waybill ?? ''))];
     const found = await this.shipments(tx, merchantId, {
       tracking_code: waybills,

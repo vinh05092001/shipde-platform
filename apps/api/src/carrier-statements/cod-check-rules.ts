@@ -106,6 +106,10 @@ export function codCheckView(
   statement: { id: string; carrier_account_id: string },
   rows: StoredFinding[]
 ): CodCheck {
+  // A staged import has at least one line (IMP-04 CHECK); no stored row means corrupt input.
+  if (!rows.length) {
+    throw new CanonicalApiException(500, 'INTERNAL_ERROR', 'Kết quả kiểm tra COD hỏng', false);
+  }
   const counts = Object.fromEntries(COD_OUTCOMES.map((o) => [o, 0])) as CodCheck['counts'];
   for (const r of rows) {
     if (!Object.hasOwn(counts, r.outcome)) {
