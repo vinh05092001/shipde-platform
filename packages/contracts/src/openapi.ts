@@ -1819,6 +1819,26 @@ export interface paths {
     patch: operations['updateShipmentDraft'];
     trace?: never;
   };
+  '/shipment-drafts/{id}/create': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Send the carrier create command for a shipment draft (FEAT-SHP-02)
+     * @description Requires shipment:create_update, write scope over the source order and use of the carrier account (the Owner, or the account in the user's carrier account grants; an account bound to a warehouse ships only from it). `version` must be the draft's current version. One Idempotency-Key names one command of this shop: the same key and body return the command's current state, another body IDEMPOTENCY_CONFLICT. Repeating the request for a command whose outcome is unknown first looks the order up at the carrier by client_reference; create is sent again only after a verified not-found once the reconciliation window has passed, never blindly. Every recorded command state, unknown included, is a 200 with the state in the body. A body with a repeated key or a non-integer number literal is 400. Responses are not cacheable.
+     */
+    post: operations['createShipmentFromDraft'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/shipment-drafts/{id}/recovery': {
     parameters: {
       query?: never;
@@ -2007,6 +2027,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/cod-ledger': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-COD-01 A1. COD ledger of the session shop: one line per DELIVERED shipment carrying COD, comparing the expected COD with the COD the carrier reported on exact-matched statement rows. Newest delivery first. Requires reconciliation:run_review_audit; branch and warehouse scopes apply as for orders. Read-only; never cached (no ETag, never 304). A request body is ignored. */
+    get: operations['listCodLedger'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/carrier-statements/imports': {
     parameters: {
       query?: never;
@@ -2139,6 +2176,23 @@ export interface paths {
     };
     /** @description FEAT-CAR-07. Read-only connector health per connected carrier account, for the same audience and account scope as listCarrierAccounts. Error rate and latency cover the last window_minutes; last success/failure and freshness look back at most seven days. Status is UNKNOWN before any call is recorded, DOWN at an error rate of at least 50 % over 5 or more calls, STALE without a successful call in the last 60 minutes, DEGRADED at an error rate of at least 5 % or p95 latency of at least 5000 ms over 5 or more calls, and HEALTHY otherwise. No carrier is called to answer this request. */
     get: operations['listCarrierHealth'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/exceptions': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-EXC-02 A1. The prioritized exception workbox (SCR-EXC-01) for the caller's shop, read-only. Requires shipment:track_exceptions; the session, permission and branch/warehouse grants are re-read in one snapshot. A case is visible tenant-wide (Owner or search:tenant_wide) or when every branch or warehouse it names is granted; a case naming neither is visible tenant-wide only. Without status, finished cases (RESCUED, RETURNED, UNRESOLVED) are left out. Order is earliest deadline first, then higher COD, then older case, then id. due_state is OVERDUE once deadline_at has passed, DUE_SOON within 4 hours, else ON_TRACK, at meta.evaluated_at. Responses are Cache-Control private, no-store and carry no ETag. A request with a body gets 400 VALIDATION_ERROR. */
+    get: operations['listExceptionWorkbox'];
     put?: never;
     post?: never;
     delete?: never;
@@ -3654,6 +3708,53 @@ export interface components {
         current_version?: number;
       };
     };
+    ShipmentCreateInput: {
+      /** @description The draft version being booked; it must be the current one. */
+      version: number;
+      /** Format: uuid */
+      carrier_account_id: string;
+    };
+    ShipmentCreateCommandEnvelope: {
+      data: components['schemas']['ShipmentCreateCommand'];
+      meta: components['schemas']['Meta'];
+    };
+    ShipmentCreateCommand: {
+      /** Format: uuid */
+      command_id: string;
+      /** Format: uuid */
+      draft_id: string;
+      draft_version: number;
+      /** Format: uuid */
+      carrier_account_id: string;
+      /** @description Sent to the carrier on every attempt; the key for lookup by client reference. */
+      client_reference: string;
+      /** @enum {string} */
+      status: 'CREATING' | 'CREATED' | 'CREATE_FAILED' | 'CREATE_OUTCOME_UNKNOWN';
+      attempt: number;
+      /** @description The carrier waybill; set exactly when status is CREATED. */
+      waybill_code: string | null;
+      /** @enum {string|null} */
+      failure_code:
+        | 'CARRIER_REJECTED'
+        | 'CARRIER_AUTH_REQUIRED'
+        | 'CARRIER_UNSUPPORTED'
+        | 'CARRIER_UNAVAILABLE'
+        | null;
+      /**
+       * @description WAIT_FOR_RESULT while an attempt runs; REMOTE_RECONCILIATION when the outcome is unknown and repeating the request (same key and body) reconciles it; MANUAL_RECONCILIATION when only a person can settle it; CREATE_NEW_DRAFT after a failure; null when created.
+       * @enum {string|null}
+       */
+      next_action:
+        | 'WAIT_FOR_RESULT'
+        | 'REMOTE_RECONCILIATION'
+        | 'MANUAL_RECONCILIATION'
+        | 'CREATE_NEW_DRAFT'
+        | null;
+      /** Format: date-time */
+      created_at: string;
+      /** Format: date-time */
+      updated_at: string;
+    };
     ShipmentDraftEnvelope: {
       data: components['schemas']['ShipmentDraft'];
       meta: components['schemas']['Meta'];
@@ -3663,8 +3764,11 @@ export interface components {
       id: string;
       /** Format: uuid */
       source_order_id: string;
-      /** @enum {string} */
-      status: 'DRAFT';
+      /**
+       * @description ST-SHIPMENT state; the draft is editable only in DRAFT.
+       * @enum {string}
+       */
+      status: 'DRAFT' | 'CREATING' | 'CREATED' | 'CREATE_FAILED' | 'CREATE_OUTCOME_UNKNOWN';
       version: number;
       weight_gram: number;
       length_cm: number | null;
@@ -3998,6 +4102,49 @@ export interface components {
       data: components['schemas']['ClaimPolicy'];
       meta: components['schemas']['Meta'];
     };
+    /**
+     * @description AWAITING_CARRIER_REPORT when no exact-matched statement row holds the shipment; MULTIPLE_STATEMENTS when rows come from more than one statement (needs review); otherwise the reported amount compared with the expected amount.
+     * @enum {string}
+     */
+    CodLedgerState:
+      | 'AWAITING_CARRIER_REPORT'
+      | 'MATCHED'
+      | 'SHORT'
+      | 'OVER'
+      | 'MULTIPLE_STATEMENTS';
+    CodLedgerEntry: {
+      /** Format: uuid */
+      shipment_id: string;
+      tracking_code: string;
+      order_code: string;
+      carrier_code: components['schemas']['CarrierCode'];
+      /** Format: date-time */
+      delivered_at: string | null;
+      /** @description COD amount the shipment carries from its source order, integer VND. */
+      expected_cod_vnd: number;
+      /** @description Sum of COD on the exact-matched rows of the one statement that reports the shipment, integer VND; null when no statement or more than one statement reports it (amounts from distinct statements are never summed; see statement_reports). */
+      carrier_reported_cod_vnd: number | null;
+      /** @description Reported minus expected, integer VND; null whenever carrier_reported_cod_vnd is null. */
+      difference_vnd: number | null;
+      statement_count: number;
+      /** @description One entry per statement with exact-matched rows for the shipment, ordered by statement_id; empty when none. Each amount is that statement's own sum. */
+      statement_reports: components['schemas']['CodLedgerStatementReport'][];
+      state: components['schemas']['CodLedgerState'];
+    };
+    CodLedgerStatementReport: {
+      /** Format: uuid */
+      statement_id: string;
+      /** @description Sum of COD on this statement's exact-matched rows for the shipment, integer VND. */
+      carrier_reported_cod_vnd: number;
+    };
+    CodLedgerListResponse: {
+      data: components['schemas']['CodLedgerEntry'][];
+      meta: {
+        correlation_id: string;
+        page: number;
+        page_size: number;
+      };
+    };
     ClaimPolicyListResponse: {
       data: components['schemas']['ClaimPolicy'][];
       meta: {
@@ -4094,6 +4241,69 @@ export interface components {
         page: number;
         page_size: number;
         window_minutes: number;
+        /** Format: date-time */
+        evaluated_at: string;
+      };
+    };
+    /** @enum {string} */
+    ExceptionType: 'PICKUP_DELAY' | 'STUCK_IN_TRANSIT' | 'DELIVERY_FAIL' | 'STATUS_MISMATCH';
+    /** @enum {string} */
+    ExceptionCaseStatus:
+      | 'OPEN'
+      | 'ASSIGNED'
+      | 'CONTACTING'
+      | 'WAITING_CUSTOMER'
+      | 'REATTEMPT_REQUESTED'
+      | 'WAITING_REATTEMPT'
+      | 'RESCUED'
+      | 'RETURNING'
+      | 'RETURNED'
+      | 'UNRESOLVED';
+    ExceptionWorkItem: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      shipment_id: string;
+      tracking_code: string;
+      /** @enum {string} */
+      carrier_code: 'GHN' | 'GHTK' | 'VIETTEL_POST' | 'JT';
+      /** @enum {string} */
+      shipment_status:
+        | 'DRAFT'
+        | 'PICKING'
+        | 'IN_TRANSIT'
+        | 'OUT_FOR_DELIVERY'
+        | 'DELIVERED'
+        | 'RETURNING'
+        | 'RETURNED'
+        | 'CANCELLED'
+        | 'LOST'
+        | 'DAMAGED';
+      exception_type: components['schemas']['ExceptionType'];
+      status: components['schemas']['ExceptionCaseStatus'];
+      /** @description Shipment COD in integer VND. */
+      cod_amount: number;
+      /** Format: uuid */
+      assigned_to: string | null;
+      /** @description The warehouse reference stored on the case (row id or code). */
+      warehouse_id: string | null;
+      /** @description The branch reference stored on the case (row id or code). */
+      branch_id: string | null;
+      /** @description Score stored by exception detection; shown, not used for ordering in A1. */
+      priority_score: number;
+      /** Format: date-time */
+      deadline_at: string;
+      /** @enum {string} */
+      due_state: 'OVERDUE' | 'DUE_SOON' | 'ON_TRACK';
+      /** Format: date-time */
+      created_at: string;
+    };
+    ExceptionWorkboxResponse: {
+      data: components['schemas']['ExceptionWorkItem'][];
+      meta: {
+        correlation_id: string;
+        page: number;
+        page_size: number;
         /** Format: date-time */
         evaluated_at: string;
       };
@@ -8362,7 +8572,7 @@ export interface operations {
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
       404: components['responses']['Error'];
-      /** @description VERSION_CONFLICT with current_version when the draft was saved since `version` */
+      /** @description VERSION_CONFLICT with current_version when the draft was saved since `version`; SHIPMENT_NOT_EDITABLE once the draft was sent to the carrier */
       409: {
         headers: {
           [name: string]: unknown;
@@ -8372,6 +8582,58 @@ export interface operations {
         };
       };
       413: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  createShipmentFromDraft: {
+    parameters: {
+      query?: never;
+      header: {
+        'Idempotency-Key': components['parameters']['IdempotencyKey'];
+      };
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ShipmentCreateInput'];
+      };
+    };
+    responses: {
+      /** @description The create command in its current state */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShipmentCreateCommandEnvelope'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      /** @description VERSION_CONFLICT (with current_version when it was read) for a stale version; IDEMPOTENCY_CONFLICT for a reused key with another body; SHIPMENT_CREATE_EXISTS when the draft already has a create command */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShipmentDraftVersionConflictError'];
+        };
+      };
+      413: components['responses']['Error'];
+      /** @description CARRIER_UNSUPPORTED when no confirmed create capability exists for the account (partner confirmation required), CARRIER_UNAVAILABLE (retryable) when the carrier is temporarily unavailable. Nothing was sent and the draft is unchanged. */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
       503: components['responses']['Error'];
     };
   };
@@ -8638,6 +8900,70 @@ export interface operations {
         content?: never;
       };
       409: components['responses']['Error'];
+    };
+  };
+  listCodLedger: {
+    parameters: {
+      query?: {
+        /** @description Carrier filter: a canonical CarrierCode or a legacy alias (VTP for VIETTEL_POST, JT_EXPRESS for JT), normalized before filtering; matching is case-sensitive. */
+        carrier_code?: 'GHN' | 'GHTK' | 'VIETTEL_POST' | 'JT' | 'VTP' | 'JT_EXPRESS';
+        /** @description Page number, 1-based. */
+        page?: number;
+        page_size?: components['parameters']['PageSize'];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description COD ledger lines in the session shop */
+      200: {
+        headers: {
+          'Cache-Control'?: 'private, no-store';
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CodLedgerListResponse'];
+        };
+      };
+      /** @description VALIDATION_ERROR naming the field (carrier_code, page, page_size, or query for an unknown parameter); submitted values are never echoed. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      401: components['responses']['SessionInvalid'];
+      /** @description FORBIDDEN without a shop session or without reconciliation:run_review_audit */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      /** @description INTERNAL_ERROR on an unexpected failure, without detail */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      /** @description Retryable SERVICE_UNAVAILABLE while the permission catalog is initializing or a permission read fails */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
     };
   };
   importCarrierStatement: {
@@ -8928,6 +9254,37 @@ export interface operations {
       400: components['responses']['Error'];
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  listExceptionWorkbox: {
+    parameters: {
+      query?: {
+        /** @description Page number, at most 100000. */
+        page?: number;
+        page_size?: components['parameters']['PageSize'];
+        type?: components['schemas']['ExceptionType'];
+        status?: components['schemas']['ExceptionCaseStatus'];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page of the exception workbox in the caller's scope */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ExceptionWorkboxResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      500: components['responses']['Error'];
       503: components['responses']['Error'];
     };
   };
