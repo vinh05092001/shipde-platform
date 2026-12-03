@@ -7,6 +7,7 @@
 const UNIT_PREFIXES: readonly (readonly [string, string])[] = [
   ['thanh pho', 'Thành phố'],
   ['thi tran', 'Thị trấn'],
+  ['dac khu', 'Đặc khu'],
   ['thi xa', 'Thị xã'],
   ['phuong', 'Phường'],
   ['huyen', 'Huyện'],
