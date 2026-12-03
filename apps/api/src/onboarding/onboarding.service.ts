@@ -18,6 +18,7 @@ import {
 } from './onboarding.dto';
 import { WarehousesService } from '../warehouses/warehouses.service';
 import { maskIdentifier } from '../invitations/invitations.service';
+import { auditCorrelationReason } from '../audit/audit-correlation';
 
 export const SENSITIVE_ONBOARDING_FIELDS = new Set([
   'phone',
@@ -114,7 +115,7 @@ export class OnboardingService {
               action: 'ONBOARDING_INITIALIZED',
               entity_type: 'onboarding',
               entity_id: state.id,
-              reason: `correlation_id:${correlationId}`,
+              reason: auditCorrelationReason(correlationId),
               ip_address: clientIp ? this.hashIp(clientIp) : null,
             },
           });
@@ -560,7 +561,7 @@ export class OnboardingService {
                 ? { warehouse_id: persistedData?.warehouse_id }
                 : maskAuditPayload(normalizedData),
           },
-          reason: correlationId ? `correlation_id:${correlationId}` : null,
+          reason: auditCorrelationReason(correlationId),
           ip_address: this.hashIp(clientIp),
         },
       });
@@ -659,7 +660,7 @@ export class OnboardingService {
           entity_type: 'onboarding',
           entity_id: currentState.id,
           new_value: { step_id: stepDef.id },
-          reason: correlationId ? `correlation_id:${correlationId}` : null,
+          reason: auditCorrelationReason(correlationId),
           ip_address: this.hashIp(clientIp),
         },
       });
@@ -736,7 +737,7 @@ export class OnboardingService {
           action: 'ONBOARDING_RESET',
           entity_type: 'onboarding',
           entity_id: currentState.id,
-          reason: correlationId ? `correlation_id:${correlationId}` : null,
+          reason: auditCorrelationReason(correlationId),
           ip_address: this.hashIp(clientIp),
         },
       });
@@ -827,7 +828,7 @@ export class OnboardingService {
           action: 'ONBOARDING_DISMISSED',
           entity_type: 'onboarding',
           entity_id: currentState.id,
-          reason: correlationId ? `correlation_id:${correlationId}` : null,
+          reason: auditCorrelationReason(correlationId),
           ip_address: this.hashIp(clientIp),
         },
       });

@@ -3,6 +3,7 @@ import { CanonicalApiException } from '../auth/auth.service';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { type SupportListQuery, isUuid } from './support.query';
+import { auditCorrelationId } from '../audit/audit-correlation';
 
 const summary = {
   id: true,
@@ -51,7 +52,7 @@ export class SupportReadService {
         action: 'SUPPORT_REQUEST_READ_DENIED',
         entity_type: 'SupportRequest',
         entity_id: isUuid(id) ? id : 'invalid-id',
-        new_value: { correlation_id: correlationId },
+        new_value: { correlation_id: auditCorrelationId(correlationId) },
       },
     });
     throw new CanonicalApiException(
