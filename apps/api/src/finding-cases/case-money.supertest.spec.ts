@@ -257,6 +257,17 @@ test('AC-CAS-02-03 closed, unopened, out of scope, foreign, no session and no pe
   assert.doesNotMatch(malformed.text, /%FF|\\xff/i);
   denied(await money(null, findings.first, one), 401, 'UNAUTHENTICATED');
   denied(await money(warehouseRole, findings.first, one), 403, 'FORBIDDEN');
+  // D4: the body is validated after the route guards, so a refused body still gets 401/403 first.
+  const big = `{"verified_vnd":1${' '.repeat(2000)}}`;
+  for (const [body, type] of [
+    ['{"verified_vnd":', 'application/json'],
+    ['{"verified_vnd":1,"verified_vnd":2}', 'application/json'],
+    ['{"verified_vnd":1}', 'text/plain'],
+    [big, 'application/json'],
+  ]) {
+    denied(await money(null, findings.first, body, type), 401, 'UNAUTHENTICATED');
+    denied(await money(warehouseRole, findings.first, body, type), 403, 'FORBIDDEN');
+  }
   assert.deepEqual(await levels('foreign', other), [null, null, null]);
   assert.deepEqual(await levels('closed'), [null, null, null]);
   assert.deepEqual(await levels('elsewhere'), [null, null, null]);

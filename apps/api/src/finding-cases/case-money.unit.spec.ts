@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { CanonicalApiException } from '../auth/auth.service';
 import { moneyLevelsInput, parseCaseMoneyBody } from './case-money';
+import { FindingCasesController } from './finding-cases.controller';
 import { FindingCasesService } from './finding-cases.service';
 
 const SHOP = '0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a';
@@ -198,4 +199,33 @@ test('AC-CAS-02-04 only the three recordable levels; unknown keys are not echoed
     { field: 'body', code: 'NOT_ALLOWED', message: 'Có trường không được ghi' },
   ]);
   assert.doesNotMatch(JSON.stringify(err), /0912345678|suspected/);
+});
+
+test('AC-CAS-02-03 D4 a refused body is raised only after the shop check: 403 before 400/413', async () => {
+  let calls = 0;
+  const cases = { recordMoney: async () => void calls++ };
+  const controller = new FindingCasesController(cases as never);
+  const res = {} as never;
+  const actor = { userId: USER, merchantId: SHOP, role: 'ACCOUNTANT', sessionId: 's1' };
+  for (const reason of ['INVALID_JSON', 'TOO_LONG'] as const) {
+    // A session without a shop (or another shop) gets 403 even though its body was refused.
+    for (const req of [
+      { caseMoneyBodyError: reason, actorContext: { ...actor, merchantId: undefined } },
+      { caseMoneyBodyError: reason, actorContext: actor, merchantId: WH_A },
+    ])
+      assert.equal((await failure(controller.money(req as never, res, FINDING))).status, 403);
+    const err = await failure(
+      controller.money(
+        { caseMoneyBodyError: reason, actorContext: actor, merchantId: SHOP } as never,
+        res,
+        FINDING
+      )
+    );
+    assert.equal(err.status, reason === 'TOO_LONG' ? 413 : 400);
+    assert.deepEqual(
+      (err.fields as Row[]).map((f) => f.code),
+      [reason]
+    );
+  }
+  assert.equal(calls, 0);
 });

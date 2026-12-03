@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { CORRELATION_ID_HEADER, normalizeCorrelationId } from '@shipde/config';
+import { CanonicalApiException } from '../auth/auth.service';
 import { parseCaseMoneyBody } from './case-money';
 
 /**
@@ -84,40 +85,65 @@ function refuseBody(req: GuardRequest, res: ServerResponse, reason: keyof typeof
   );
 }
 
+/** Why the money body was refused; kept on the request until the route guards have run. */
+export type MoneyBodyError = 'INVALID_JSON' | 'TOO_LONG';
+type MoneyRequest = GuardRequest & { caseMoneyBodyError?: MoneyBodyError };
+
+/**
+ * FEAT-CAS-02 D4: "the body is validated after the route guards, so 401/403 come first". The
+ * guard only records why a body was refused; the controller raises it after authorization with
+ * the same canonical 400/413 envelope. The submitted text is never echoed.
+ */
+export function raiseMoneyBodyError(req: { caseMoneyBodyError?: MoneyBodyError }): void {
+  const reason = req.caseMoneyBodyError;
+  if (!reason) return;
+  const [status, code, message, hint] = BODY_ERRORS[reason];
+  throw new CanonicalApiException(status, code, message, false, undefined, [
+    { field: 'body', code: reason, message: hint },
+  ]);
+}
+
 /**
  * FEAT-CAS-02 D4: reads the money body (at most CASE_MONEY_BODY_LIMIT bytes) and parses it
- * strictly; a malformed or oversized body gets the canonical 400/413 before the global parser.
+ * strictly. A malformed or oversized body is not answered here: the reason is recorded on the
+ * request (an oversized body is drained, never buffered) and the request goes on to the guards.
  */
-function readMoneyBody(req: GuardRequest, res: ServerResponse, next: () => void) {
+function readMoneyBody(req: MoneyRequest, next: () => void) {
+  let done = false;
+  const refuse = (reason: MoneyBodyError) => {
+    done = true;
+    req.caseMoneyBodyError = reason;
+    req._body = true; // the global JSON parser must not read the stream
+    req.resume();
+    next();
+  };
   const declared = req.headers['content-length'];
   if (declared !== undefined && /^\d+$/.test(declared) && Number(declared) > CASE_MONEY_BODY_LIMIT)
-    return refuseBody(req, res, 'TOO_LONG');
+    return refuse('TOO_LONG');
   const chunks: Buffer[] = [];
   let size = 0;
-  let done = false;
   req.on('data', (chunk: Buffer) => {
     if (done) return;
     size += chunk.length;
     if (size <= CASE_MONEY_BODY_LIMIT) return void chunks.push(chunk);
-    done = true;
     chunks.length = 0;
-    refuseBody(req, res, 'TOO_LONG');
+    refuse('TOO_LONG');
   });
   req.on('end', () => {
     if (done) return;
-    done = true;
+    let body: unknown;
     try {
-      req.body = parseCaseMoneyBody(req.headers['content-type'], Buffer.concat(chunks));
-      req._body = true; // the global JSON parser must not read the consumed stream again
+      body = parseCaseMoneyBody(req.headers['content-type'], Buffer.concat(chunks));
     } catch {
-      return refuseBody(req, res, 'INVALID_JSON');
+      return refuse('INVALID_JSON');
     }
+    done = true;
+    req.body = body;
+    req._body = true; // the global JSON parser must not read the consumed stream again
     next();
   });
   req.on('error', () => {
-    if (done) return;
-    done = true;
-    refuseBody(req, res, 'INVALID_JSON');
+    if (!done) refuse('INVALID_JSON');
   });
 }
 
@@ -130,7 +156,7 @@ export function registerFindingCaseGuard(app: { use: (...args: any[]) => unknown
     if (req.url) req.url = rewriteCasePath(req.url);
     const pathname = req.path ?? (req.url ?? '').split('?')[0];
     const method = req.method;
-    if (method === 'PATCH' && MONEY_PATH.test(pathname)) return readMoneyBody(req, res, next);
+    if (method === 'PATCH' && MONEY_PATH.test(pathname)) return readMoneyBody(req, next);
     if ((method !== 'GET' && method !== 'POST') || !CASE_PATH.test(pathname)) return next();
     if (hasBody(req.headers)) return refuseBody(req, res, 'NOT_ALLOWED');
     next();

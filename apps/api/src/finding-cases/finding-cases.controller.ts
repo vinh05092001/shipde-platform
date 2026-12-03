@@ -20,6 +20,7 @@ import type { ActorContext } from '../rbac/rbac.dto';
 import { SessionGuard } from '../session/session.guard';
 import { CASE_PERMISSION } from './case-actor';
 import { MONEY_PERMISSION, moneyLevelsInput } from './case-money';
+import { type MoneyBodyError, raiseMoneyBodyError } from './finding-case-guard';
 import { FindingCasesService } from './finding-cases.service';
 
 type ShopRequest = Request & {
@@ -27,6 +28,7 @@ type ShopRequest = Request & {
   merchantId?: string;
   correlationId?: string;
   actorContext?: ActorContext;
+  caseMoneyBodyError?: MoneyBodyError;
 };
 
 /** A shop session only: a platform session without a shop is refused before any read. */
@@ -75,12 +77,16 @@ export class FindingCasesController {
     send(res, 200, await this.cases.read(actor, id), correlation_id);
   }
 
-  /** FEAT-CAS-02: the body (read by the finding case guard) is validated after authorization. */
+  /**
+   * FEAT-CAS-02 D4: the body (read by the finding case guard) is validated after authorization, so
+   * a refused body (400/413) is raised only once the session, permission and shop checks passed.
+   */
   @Patch(':id/case/money')
   @RequirePermissions(CASE_PERMISSION, MONEY_PERMISSION)
   async money(@Req() req: ShopRequest, @Res() res: Response, @Param('id') id: string) {
     const actor = shopActor(req);
     const correlation_id = req.correlationId || normalizeCorrelationId();
+    raiseMoneyBodyError(req);
     const levels = moneyLevelsInput(req.body);
     send(res, 200, await this.cases.recordMoney(actor, id, levels), correlation_id);
   }
