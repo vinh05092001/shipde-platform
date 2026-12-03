@@ -2,8 +2,9 @@ import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { DraftError, saveDraft, type DraftPatch } from '@/features/shipment-drafts/draft-api';
 import { valuesOf } from '@/features/shipment-drafts/draft-form';
-import { afterSave } from '@/features/shipment-drafts/save-outcome';
-import type { EditorState } from '@/features/shipment-drafts/useDraftEditor';
+import { storedOf, writeSaved } from '@/features/shipment-drafts/frozen-store';
+import { afterRead, afterSave } from '@/features/shipment-drafts/save-outcome';
+import { restored, type EditorState } from '@/features/shipment-drafts/useDraftEditor';
 
 // FEAT-SHP-01 Slice B (D12 c-e): every PATCH answer class, through the real decoder, for a first
 // attempt and for a retried frozen PATCH. A retried PATCH answered with any 409 never unlocks.
@@ -129,4 +130,59 @@ for (const [label, status, body, first, retry] of ROWS) {
   test(`PATCH answered ${label}, retried frozen PATCH: ${retry}`, async () => {
     check(await answer(status, body, true), retry, true, `${label} (retry)`);
   });
+}
+
+/** A Storage over a Map, as sessionStorage behaves in one tab. */
+function memory(): Storage {
+  const map = new Map<string, string>();
+  return {
+    get length() {
+      return map.size;
+    },
+    key: (i) => [...map.keys()][i] ?? null,
+    getItem: (k) => map.get(k) ?? null,
+    setItem: (k, v) => void map.set(k, String(v)),
+    removeItem: (k) => void map.delete(k),
+    clear: () => map.clear(),
+  };
+}
+
+/**
+ * Review round 4 (D12e state audit): what the operator sees and can send after a page reload.
+ * `frozen` with its typed values and `unsure` are restored as they were; nothing else decides
+ * recovery. After the reload's first read succeeds the editor is exactly what the pre-reload editor
+ * allows next: a frozen PATCH stays frozen (retry or discard only); anything else is what a fresh
+ * read gives, which is also the only action a reload-only lock offers.
+ */
+const recovery = (s: EditorState) => ({
+  frozen: s.frozen,
+  frozenValues: s.frozen ? s.values : null,
+  unsure: s.unsure,
+});
+const afterward = (s: EditorState) => ({
+  ...recovery(s),
+  values: s.values,
+  reloadOnly: s.reloadOnly,
+  editable: s.frozen === null && !s.reloadOnly && s.draft !== null,
+});
+
+for (const [label, status, body] of ROWS) {
+  for (const retried of [false, true]) {
+    test(`PATCH answered ${label}, ${retried ? 'retry' : 'first attempt'}: a page reload restores recovery`, async () => {
+      const before = await answer(status, body, retried);
+      const store = memory();
+      // What the editor's storage effect writes for this state.
+      assert.equal(writeSaved('t', ID, storedOf(before), store), true);
+      const after = restored('t', ID, store);
+      // Before any read, and if the first read fails, the same recovery fields hold.
+      assert.deepEqual(recovery(after), recovery(before), label);
+      const current = draftAt(5);
+      const next = before.frozen ? before : afterRead(before, current, 'fresh');
+      assert.deepEqual(
+        afterward(afterRead(after, current, 'open')),
+        afterward({ ...next, draft: current }),
+        label
+      );
+    });
+  }
 }

@@ -203,6 +203,13 @@ export function DraftSection({
             Chưa có thay đổi nào so với phiên bản {draft.version}.
           </p>
         )}
+        {state.notice?.kind === 'unprepared' && (
+          <p role="alert" className={RISK} data-testid="draft-unprepared">
+            Không chuẩn bị được lần lưu an toàn trong thẻ này (bộ nhớ phiên của trình duyệt bị đầy
+            hoặc bị chặn), nên chưa gửi gì đi. Giá trị bạn nhập vẫn còn; giải phóng bộ nhớ hoặc mở
+            lại trang rồi lưu lại.
+          </p>
+        )}
         {state.notice?.kind === 'reloaded' && (
           <p role="status" className={WARN} data-testid="draft-reloaded">
             Đã tải phiên bản {state.notice.version}. Giá trị bạn nhập vẫn giữ nguyên; kiểm tra rồi

@@ -1,5 +1,5 @@
 import { DraftError, type DraftFailure, type DraftPatch, type ShipmentDraft } from './draft-api';
-import { valuesOf } from './draft-form';
+import { changedFields, valuesOf, type DraftValues } from './draft-form';
 import type { EditorState } from './useDraftEditor';
 
 /** What one PATCH answer does to the editor (D12 c-e). */
@@ -85,5 +85,45 @@ export function afterSave(
     reloadOnly: outcome.reloadOnly,
     // A retried PATCH answered 409 may have landed on its first attempt.
     unsure: outcome.keepFrozen || (retried && outcome.reloadOnly),
+  };
+}
+
+/**
+ * 409 recovery: fields whose value the operator changed from the version the edit started from
+ * keep their text; every other field (including `0250000` typed over 250000) takes the new version.
+ */
+function merged(s: EditorState, fresh: ShipmentDraft): DraftValues {
+  const next = valuesOf(fresh);
+  if (!s.values || !s.draft) return next;
+  for (const k of changedFields(s.values, s.draft)) next[k] = s.values[k];
+  return next;
+}
+
+/**
+ * How a read of the current version is applied: `merge` keeps the fields the operator changed (409
+ * recovery, never while a save is frozen); `fresh` replaces everything and ends a frozen save
+ * (discard); `open` is the first read, which keeps a frozen save restored after a page reload.
+ */
+export type ReadMode = 'merge' | 'fresh' | 'open';
+
+/** The editor after a successful read of the current version, applied as `mode` says. */
+export function afterRead(s: EditorState, draft: ShipmentDraft, mode: ReadMode): EditorState {
+  const keepValues = mode === 'merge';
+  // A frozen save is never dropped by a merge reload: only a fresh read discards it.
+  if (keepValues && (s.frozen || s.reloadOnly)) return { ...s, loading: false };
+  // A save restored frozen after a page reload stays frozen with the values it carries.
+  if (mode === 'open' && s.frozen) return { ...s, draft, loading: false, revision: s.revision + 1 };
+  return {
+    ...s,
+    draft,
+    values: keepValues ? merged(s, draft) : valuesOf(draft),
+    loading: false,
+    saveError: null,
+    frozen: null,
+    reloadOnly: false,
+    unsure: false,
+    problems: {},
+    notice: keepValues ? { kind: 'reloaded', version: draft.version } : null,
+    revision: s.revision + 1,
   };
 }

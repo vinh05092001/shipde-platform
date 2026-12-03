@@ -45,14 +45,11 @@ function integer(text: string, min: number, max: number): number | null {
   return Number.isSafeInteger(n) && n >= min && n <= max ? n : null;
 }
 
-/**
- * Checks every field at once and, when all are valid, returns the PATCH that carries only what
- * differs from `base` (dimensions travel as a triple). `patch` is null when nothing changed.
- */
-export function buildPatch(
-  values: DraftValues,
-  base: DraftContent & { version: number }
-): { problems: Problems; patch: DraftPatch | null } {
+/** Checks every field at once; `content` is what the typed values stand for when all are valid. */
+export function parseValues(values: DraftValues): {
+  problems: Problems;
+  content: DraftContent | null;
+} {
   const problems: Problems = {};
   const next: Partial<DraftContent> = {};
   const weight = integer(values.weight_gram, 1, 1_000_000);
@@ -82,11 +79,39 @@ export function buildPatch(
   if (note.trim() === '') next.note = null;
   else if ([...note].length > NOTE_MAX) problems.note = `Ghi chú tối đa ${NOTE_MAX} ký tự`;
   else next.note = note;
-  if (Object.keys(problems).length > 0) return { problems, patch: null };
+  if (Object.keys(problems).length > 0) return { problems, content: null };
+  return { problems, content: next as DraftContent };
+}
 
+/**
+ * Checks every field at once and, when all are valid, returns the PATCH that carries only what
+ * differs from `base` (dimensions travel as a triple). `patch` is null when nothing changed.
+ */
+export function buildPatch(
+  values: DraftValues,
+  base: DraftContent & { version: number }
+): { problems: Problems; patch: DraftPatch | null } {
+  const { problems, content } = parseValues(values);
+  if (!content) return { problems, patch: null };
   const patch: DraftPatch = { version: base.version };
-  for (const k of changedFields(values, base)) Object.assign(patch, { [k]: next[k] ?? null });
+  for (const k of changedFields(values, base)) Object.assign(patch, { [k]: content[k] });
   return { problems, patch: Object.keys(patch).length > 1 ? patch : null };
+}
+
+/**
+ * True only for a PATCH `buildPatch` could have built from exactly these `values` (D12c, e): a
+ * positive safe-integer version, at least one content field and nothing else, the dimensions as a
+ * whole triple, and every field equal to what the values parse to by the builder's own rules.
+ */
+export function isPatchOf(patch: Record<string, unknown>, values: DraftValues): boolean {
+  const { version, ...fields } = patch;
+  if (!Number.isSafeInteger(version) || (version as number) < 1) return false;
+  const keys = Object.keys(fields);
+  if (keys.length === 0 || !keys.every((k) => CONTENT_KEYS.some((c) => c === k))) return false;
+  const dims = DIMENSIONS.filter((k) => k in fields).length;
+  if (dims !== 0 && dims !== DIMENSIONS.length) return false;
+  const { content } = parseValues(values);
+  return content !== null && keys.every((k) => fields[k] === content[k as FieldName]);
 }
 
 /**

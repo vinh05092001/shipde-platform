@@ -1,17 +1,19 @@
-import { CONTENT_KEYS, FEE_PAYERS, type DraftPatch } from './draft-api';
-import type { DraftValues } from './draft-form';
+import { CONTENT_KEYS, type DraftPatch } from './draft-api';
+import { isPatchOf, type DraftValues } from './draft-form';
 
 /**
  * D12(e): a save whose outcome is unknown survives a page reload in the same tab and the same
- * session. The exact PATCH body (its `version` is the optimistic-concurrency token; the PATCH has
- * no other header of its own) and the typed values are kept in sessionStorage under
- * (session identity, draft id). The session identity is a hash of the bearer token, so the token
- * itself is never copied and an entry is never restored under another session.
+ * session. Kept in sessionStorage under (session identity, draft id), one entry per draft:
+ * - `frozen`: the exact PATCH body (its `version` is the optimistic-concurrency token; the PATCH has
+ *   no other header of its own) and the typed values, written before the request leaves;
+ * - `unsure`: no PATCH is frozen any more (a retry was answered 409), but an earlier attempt may
+ *   have been stored, so no message may say the data is unchanged until a successful read.
+ * The session identity is a hash of the bearer token, so the token itself is never copied and an
+ * entry is never restored under another session.
  */
-export interface FrozenSave {
-  patch: DraftPatch;
-  values: DraftValues;
-}
+export type StoredSave =
+  | { kind: 'frozen'; patch: DraftPatch; values: DraftValues }
+  | { kind: 'unsure' };
 
 const PREFIX = 'shipde.draft-frozen.v1:';
 
@@ -33,46 +35,28 @@ const keyOf = (token: string, id: string) => `${PREFIX}${sessionKey(token)}:${id
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
-const int = (v: unknown, min: number, max = Number.MAX_SAFE_INTEGER) =>
-  Number.isSafeInteger(v) && (v as number) >= min && (v as number) <= max;
 
-function validField(k: string, v: unknown): boolean {
-  switch (k) {
-    case 'weight_gram':
-      return int(v, 1, 1_000_000);
-    case 'length_cm':
-    case 'width_cm':
-    case 'height_cm':
-      return v === null || int(v, 1, 1000);
-    case 'declared_value_vnd':
-    case 'cod_vnd':
-      return int(v, 0);
-    case 'fee_payer':
-      return FEE_PAYERS.some((p) => p === v);
-    case 'note':
-      return v === null || (typeof v === 'string' && v.length > 0);
-    default:
-      return false;
-  }
-}
-
-/** A closed decode: anything that is not exactly a stored frozen save is malformed. */
-function decode(raw: string): FrozenSave | null {
+/**
+ * A closed decode: anything that is not exactly a stored entry is malformed. A frozen PATCH must be
+ * one the editor's own builder could have made from the stored values (`isPatchOf`, D12c).
+ */
+function decode(raw: string): StoredSave | null {
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
   } catch {
     return null;
   }
-  if (!isRecord(parsed) || Object.keys(parsed).length !== 2) return null;
+  if (!isRecord(parsed)) return null;
+  const keys = Object.keys(parsed);
+  if (parsed.kind === 'unsure') return keys.length === 1 ? { kind: 'unsure' } : null;
+  if (parsed.kind !== 'frozen' || keys.length !== 3) return null;
   const { patch, values } = parsed;
-  if (!isRecord(patch) || !isRecord(values) || !int(patch.version, 1)) return null;
-  const fields = Object.keys(patch).filter((k) => k !== 'version');
-  if (fields.length === 0 || !fields.every((k) => validField(k, patch[k]))) return null;
-  const valueKeys = Object.keys(values);
-  if (valueKeys.length !== CONTENT_KEYS.length) return null;
+  if (!isRecord(patch) || !isRecord(values)) return null;
+  if (Object.keys(values).length !== CONTENT_KEYS.length) return null;
   if (!CONTENT_KEYS.every((k) => typeof values[k] === 'string')) return null;
-  return { patch: patch as DraftPatch, values: values as DraftValues };
+  if (!isPatchOf(patch, values as DraftValues)) return null;
+  return { kind: 'frozen', patch: patch as DraftPatch, values: values as DraftValues };
 }
 
 function storage(): Storage | null {
@@ -83,8 +67,8 @@ function storage(): Storage | null {
   }
 }
 
-/** The frozen save of this session for this draft; a malformed entry is removed. */
-export function readFrozen(token: string, id: string, store = storage()): FrozenSave | null {
+/** The stored save of this session for this draft; a malformed entry is removed. */
+export function readSaved(token: string, id: string, store = storage()): StoredSave | null {
   if (!store) return null;
   try {
     const raw = store.getItem(keyOf(token, id));
@@ -97,25 +81,30 @@ export function readFrozen(token: string, id: string, store = storage()): Frozen
   }
 }
 
-/** Keeps (or with `saved` null, ends) the frozen save of this session for this draft. */
-export function writeFrozen(
+/**
+ * Keeps (or with `saved` null, ends) the stored save of this session for this draft. Returns false
+ * when it could not be written (no storage, quota exceeded, SecurityError): a PATCH must then not
+ * leave, because its unknown outcome would not survive a reload (D12e, fail closed).
+ */
+export function writeSaved(
   token: string,
   id: string,
-  saved: FrozenSave | null,
+  saved: StoredSave | null,
   store = storage()
-): void {
-  if (!store) return;
+): boolean {
+  if (!store) return false;
   try {
     if (saved) store.setItem(keyOf(token, id), JSON.stringify(saved));
     else store.removeItem(keyOf(token, id));
+    return true;
   } catch {
-    // Storage full or blocked: the save stays frozen in memory for this page.
+    return false;
   }
 }
 
 /**
- * Removes every frozen save that belongs to another session (another sign-in), or with `token`
- * null (signed out) every frozen save in this tab.
+ * Removes every stored save that belongs to another session (another sign-in), or with `token`
+ * null (signed out) every stored save in this tab.
  */
 export function dropOtherSessions(token: string | null, store = storage()): void {
   if (!store) return;
@@ -130,4 +119,18 @@ export function dropOtherSessions(token: string | null, store = storage()): void
   } catch {
     // Nothing else to do: entries of another session are never read under this one.
   }
+}
+
+/**
+ * What a page reload must find for the editor fields that decide recovery (D12e): the frozen PATCH
+ * with its typed values, or only "outcome unknown", or nothing. Every other field is safe to lose
+ * on a reload (see D12e's state audit).
+ */
+export function storedOf(s: {
+  frozen: DraftPatch | null;
+  values: DraftValues | null;
+  unsure: boolean;
+}): StoredSave | null {
+  if (s.frozen && s.values) return { kind: 'frozen', patch: s.frozen, values: s.values };
+  return s.frozen || s.unsure ? { kind: 'unsure' } : null;
 }

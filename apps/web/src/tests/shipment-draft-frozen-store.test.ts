@@ -4,9 +4,9 @@ import type { DraftPatch } from '@/features/shipment-drafts/draft-api';
 import { valuesOf } from '@/features/shipment-drafts/draft-form';
 import {
   dropOtherSessions,
-  readFrozen,
+  readSaved,
   sessionKey,
-  writeFrozen,
+  writeSaved,
 } from '@/features/shipment-drafts/frozen-store';
 
 // FEAT-SHP-01 Slice B (D12e, review round 3): a frozen PATCH survives a page reload in the same tab
@@ -26,6 +26,7 @@ const values = {
   }),
   cod_vnd: '1',
 };
+const frozen = { kind: 'frozen' as const, patch, values };
 
 /** A Storage over a Map, as sessionStorage behaves in one tab. */
 function memory(): Storage & { map: Map<string, string> } {
@@ -45,26 +46,26 @@ function memory(): Storage & { map: Map<string, string> } {
 
 test('a frozen save is read back exactly, for its session and draft only', () => {
   const store = memory();
-  writeFrozen('tok-1', ID, { patch, values }, store);
-  assert.deepEqual(readFrozen('tok-1', ID, store), { patch, values });
-  assert.deepEqual(readFrozen('tok-1', ID.toUpperCase(), store), { patch, values });
-  assert.equal(readFrozen('tok-2', ID, store), null);
-  assert.equal(readFrozen('tok-1', '00000000-0000-4000-8000-000000000000', store), null);
+  writeSaved('tok-1', ID, frozen, store);
+  assert.deepEqual(readSaved('tok-1', ID, store), frozen);
+  assert.deepEqual(readSaved('tok-1', ID.toUpperCase(), store), frozen);
+  assert.equal(readSaved('tok-2', ID, store), null);
+  assert.equal(readSaved('tok-1', '00000000-0000-4000-8000-000000000000', store), null);
   // The token itself is never stored.
   assert.ok([...store.map.keys(), ...store.map.values()].every((t) => !t.includes('tok-1')));
-  writeFrozen('tok-1', ID, null, store);
-  assert.equal(readFrozen('tok-1', ID, store), null);
+  writeSaved('tok-1', ID, null, store);
+  assert.equal(readSaved('tok-1', ID, store), null);
   assert.equal(store.map.size, 0);
 });
 
 test('another sign-in drops the entries of every other session; sign-out drops all', () => {
   const store = memory();
-  writeFrozen('tok-1', ID, { patch, values }, store);
-  writeFrozen('tok-2', ID, { patch, values }, store);
+  writeSaved('tok-1', ID, frozen, store);
+  writeSaved('tok-2', ID, frozen, store);
   store.setItem('unrelated', 'x');
   dropOtherSessions('tok-2', store);
-  assert.equal(readFrozen('tok-1', ID, store), null);
-  assert.deepEqual(readFrozen('tok-2', ID, store), { patch, values });
+  assert.equal(readSaved('tok-1', ID, store), null);
+  assert.deepEqual(readSaved('tok-2', ID, store), frozen);
   dropOtherSessions(null, store);
   assert.deepEqual([...store.map.keys()], ['unrelated']);
   assert.notEqual(sessionKey('tok-1'), sessionKey('tok-2'));
@@ -75,24 +76,59 @@ test('a malformed entry is dropped, never restored', () => {
     'not json',
     null,
     [],
-    { patch },
-    { patch, values, extra: 1 },
-    { patch: { version: 3 }, values },
-    { patch: { version: 0, cod_vnd: 1 }, values },
-    { patch: { version: 3, cod_vnd: 1.5 }, values },
-    { patch: { version: 3, cod_vnd: -1 }, values },
-    { patch: { version: 3, fee_payer: 'NOBODY' }, values },
-    { patch: { version: 3, note: '' }, values },
-    { patch: { version: 3, status: 'DRAFT' }, values },
-    { patch, values: { ...values, cod_vnd: 1 } },
-    { patch, values: { ...values, extra: '' } },
+    { patch, values },
+    { kind: 'frozen', patch },
+    { ...frozen, extra: 1 },
+    { kind: 'other', patch, values },
+    { kind: 'unsure', patch },
+    { ...frozen, patch: { version: 3 } },
+    { ...frozen, patch: { version: 0, cod_vnd: 1 } },
+    { ...frozen, patch: { version: '3', cod_vnd: 1 } },
+    { ...frozen, patch: { version: 3, cod_vnd: 1.5 } },
+    { ...frozen, patch: { version: 3, cod_vnd: -1 } },
+    { ...frozen, patch: { version: 3, fee_payer: 'NOBODY' } },
+    { ...frozen, patch: { version: 3, note: '' } },
+    { ...frozen, patch: { version: 3, status: 'DRAFT' } },
+    { ...frozen, values: { ...values, cod_vnd: 1 } },
+    { ...frozen, values: { ...values, extra: '' } },
+    // Review round 4 (D12c): only a PATCH the editor's builder could have made from the values.
+    { ...frozen, patch: { version: 1, length_cm: 10 } },
+    { ...frozen, patch: { version: 3, length_cm: null, width_cm: null } },
+    { ...frozen, patch: { version: 3, cod_vnd: 2 } },
+    { ...frozen, patch: { version: 3, cod_vnd: 1, weight_gram: 600 } },
+    { ...frozen, values: { ...values, weight_gram: 'abc' } },
+    { ...frozen, values: { ...values, length_cm: '10' } },
   ];
   for (const entry of bad) {
     const store = memory();
-    writeFrozen('tok-1', ID, { patch, values }, store);
+    writeSaved('tok-1', ID, frozen, store);
     const [key] = store.map.keys();
     store.setItem(key, typeof entry === 'string' ? entry : JSON.stringify(entry));
-    assert.equal(readFrozen('tok-1', ID, store), null, JSON.stringify(entry));
+    assert.equal(readSaved('tok-1', ID, store), null, JSON.stringify(entry));
     assert.equal(store.map.size, 0, `dropped: ${JSON.stringify(entry)}`);
   }
+});
+
+test('a dimensions triple built from the values, and "outcome unknown" alone, read back', () => {
+  const store = memory();
+  const sized = { ...values, length_cm: '10', width_cm: '20', height_cm: '30' };
+  const triple = {
+    kind: 'frozen' as const,
+    patch: { version: 3, length_cm: 10, width_cm: 20, height_cm: 30 },
+    values: sized,
+  };
+  assert.equal(writeSaved('tok-1', ID, triple, store), true);
+  assert.deepEqual(readSaved('tok-1', ID, store), triple);
+  assert.equal(writeSaved('tok-1', ID, { kind: 'unsure' }, store), true);
+  assert.deepEqual(readSaved('tok-1', ID, store), { kind: 'unsure' });
+});
+
+test('a write that storage refuses reports failure, so the PATCH is not sent', () => {
+  const full = memory();
+  full.setItem = () => {
+    throw new DOMException('full', 'QuotaExceededError');
+  };
+  assert.equal(writeSaved('tok-1', ID, frozen, full), false);
+  assert.equal(writeSaved('tok-1', ID, frozen, null), false);
+  assert.equal(writeSaved('tok-1', ID, frozen, memory()), true);
 });

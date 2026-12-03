@@ -220,3 +220,53 @@ test('a 403 to a retried unknown save never says the data is unchanged', async (
     { version: 3, cod_vnd: 1 },
   ]);
 });
+
+// Review round 4 (D12e): a save that could not be kept for a reload never leaves, and "outcome
+// unknown" itself survives a reload.
+test('a save that cannot be kept for a page reload is never sent', async ({ page }) => {
+  await open(page, {});
+  await page.evaluate(() => {
+    Storage.prototype.setItem = () => {
+      throw new DOMException('full', 'QuotaExceededError');
+    };
+  });
+  await cod(page).fill('1');
+  await saveButton(page).click();
+  await expect(page.getByTestId('draft-unprepared')).toContainText('chưa gửi gì đi');
+  await expect(page.getByTestId('draft-uncertain')).toHaveCount(0);
+  await expect(cod(page)).not.toHaveAttribute('readonly', '');
+  await expect(cod(page)).toHaveValue('1');
+  await expect(saveButton(page)).toBeEnabled();
+  expect(sent(page)).toEqual([]);
+});
+
+test('a retry answered 409, then a reload whose first read fails, still says the outcome is unknown', async ({
+  page,
+}) => {
+  allow(page, 503, 409);
+  await open(page, {
+    get: [draft(3), failure(503, 'SERVICE_UNAVAILABLE'), draft(5, { cod_vnd: 300000 })],
+    patch: [
+      failure(503, 'SERVICE_UNAVAILABLE'),
+      failure(409, 'VERSION_CONFLICT', { current_version: 5 }),
+    ],
+    list: [versions(3), versions(5)],
+  });
+  await cod(page).fill('1');
+  await saveButton(page).click();
+  await page.getByRole('button', { name: 'Thử lưu lại' }).click();
+  await expect(page.getByTestId('draft-conflict')).toContainText('có thể đã được ghi nhận');
+  await reloadPage(page);
+  const loadError = page.getByTestId('draft-load-error');
+  await expect(loadError).toContainText('Chưa rõ lần lưu trước');
+  await expect(loadError).not.toContainText('Dữ liệu chưa thay đổi');
+  await loadError.getByRole('button', { name: 'Thử lại' }).click();
+  await expect(page.getByTestId('draft-version')).toHaveText('Phiên bản 5');
+  await expect(cod(page)).toHaveValue('300000');
+  await expect(saveButton(page)).toBeEnabled();
+  // A successful read ends "outcome unknown", in memory and in the tab's storage.
+  const kept = () =>
+    page.evaluate(() => Object.keys(sessionStorage).filter((k) => k.startsWith('shipde.draft')));
+  await expect.poll(kept).toEqual([]);
+  expect(sent(page)).toHaveLength(2);
+});

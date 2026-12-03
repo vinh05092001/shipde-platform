@@ -8,9 +8,9 @@ import {
   type DraftPatch,
   type ShipmentDraft,
 } from './draft-api';
-import { buildPatch, changedFields, valuesOf, type DraftValues, type Problems } from './draft-form';
-import { dropOtherSessions, readFrozen, writeFrozen } from './frozen-store';
-import { afterSave } from './save-outcome';
+import { buildPatch, type DraftValues, type Problems } from './draft-form';
+import { dropOtherSessions, readSaved, storedOf, writeSaved } from './frozen-store';
+import { afterRead, afterSave, type ReadMode } from './save-outcome';
 
 export interface EditorState {
   draft: ShipmentDraft | null;
@@ -35,7 +35,15 @@ export interface EditorState {
   unsure: boolean;
   /** A 403 on any call locks editing for this session (the editor is remounted per token). */
   locked: boolean;
-  notice: { kind: 'saved' | 'reloaded'; version: number } | { kind: 'unchanged' } | null;
+  /**
+   * `unprepared`: the save could not be kept for a page reload in this tab (storage full or
+   * blocked), so no request left and the form stays as it was (D12e, fail closed).
+   */
+  notice:
+    | { kind: 'saved' | 'reloaded'; version: number }
+    | { kind: 'unchanged' }
+    | { kind: 'unprepared' }
+    | null;
   /** Bumped after every save or reload so the history re-reads. */
   revision: number;
 }
@@ -57,27 +65,14 @@ const initial: EditorState = {
 };
 
 /**
- * 409 recovery: fields whose value the operator changed from the version the edit started from
- * keep their text; every other field (including `0250000` typed over 250000) takes the new version.
+ * The editor as a page reload finds it: a frozen save of this session and draft stays frozen with
+ * its typed values; an earlier save whose outcome is unknown stays unknown until a successful read.
  */
-function merged(s: EditorState, fresh: ShipmentDraft): DraftValues {
-  const next = valuesOf(fresh);
-  if (!s.values || !s.draft) return next;
-  for (const k of changedFields(s.values, s.draft)) next[k] = s.values[k];
-  return next;
-}
-
-/**
- * How a read of the current version is applied: `merge` keeps the fields the operator changed (409
- * recovery, never while a save is frozen); `fresh` replaces everything and ends a frozen save
- * (discard); `open` is the first read, which keeps a frozen save restored after a page reload.
- */
-type ReadMode = 'merge' | 'fresh' | 'open';
-
-/** The editor as a page reload finds it: a frozen save of this session and draft stays frozen. */
-function restored(token: string, id: string): EditorState {
-  const saved = readFrozen(token, id);
-  return saved ? { ...initial, frozen: saved.patch, values: saved.values, unsure: true } : initial;
+export function restored(token: string, id: string, store?: Storage | null): EditorState {
+  const saved = store === undefined ? readSaved(token, id) : readSaved(token, id, store);
+  if (saved?.kind === 'frozen')
+    return { ...initial, frozen: saved.patch, values: saved.values, unsure: true };
+  return saved?.kind === 'unsure' ? { ...initial, unsure: true } : initial;
 }
 
 /**
@@ -101,17 +96,13 @@ export function useDraftEditor(token: string, id: string, onExpired: () => void)
     };
   }, []);
 
-  // D12(e): the frozen PATCH outlives a page reload in this tab and session, and ends only where it
-  // ends in memory (a save, a settled answer, or a successful fresh read after a discard).
+  // D12(e): the frozen PATCH and "outcome unknown" outlive a page reload in this tab and session,
+  // and end only where they end in memory (a save, a settled answer, or a successful read).
   useEffect(() => dropOtherSessions(token), [token]);
-  const { frozen: frozenPatch, values: frozenValues } = state;
+  const stored = JSON.stringify(storedOf(state));
   useEffect(() => {
-    writeFrozen(
-      token,
-      id,
-      frozenPatch && frozenValues ? { patch: frozenPatch, values: frozenValues } : null
-    );
-  }, [token, id, frozenPatch, frozenValues]);
+    writeSaved(token, id, JSON.parse(stored));
+  }, [token, id, stored]);
 
   const onStatus = useCallback((status: number) => {
     if (status === 403 && mounted.current) setState((s) => ({ ...s, locked: true }));
@@ -121,32 +112,12 @@ export function useDraftEditor(token: string, id: string, onExpired: () => void)
   /** Applies a read of the current version as `mode` says. */
   const applyRead = useCallback(
     (read: Promise<ShipmentDraft>, controller: AbortController, mode: ReadMode) => {
-      const keepValues = mode === 'merge';
       busy.current = controller;
       read
         .then(
           (draft) => {
             if (controller.signal.aborted) return;
-            setState((s) => {
-              // A frozen save is never dropped by a merge reload: only a fresh read discards it.
-              if (keepValues && (s.frozen || s.reloadOnly)) return { ...s, loading: false };
-              // A save restored frozen after a page reload stays frozen with the values it carries.
-              if (mode === 'open' && s.frozen)
-                return { ...s, draft, loading: false, revision: s.revision + 1 };
-              return {
-                ...s,
-                draft,
-                values: keepValues ? merged(s, draft) : valuesOf(draft),
-                loading: false,
-                saveError: null,
-                frozen: null,
-                reloadOnly: false,
-                unsure: false,
-                problems: {},
-                notice: keepValues ? { kind: 'reloaded', version: draft.version } : null,
-                revision: s.revision + 1,
-              };
-            });
+            setState((s) => afterRead(s, draft, mode));
           },
           (caught: unknown) => {
             if (controller.signal.aborted) return;
@@ -177,10 +148,15 @@ export function useDraftEditor(token: string, id: string, onExpired: () => void)
 
   /** `retried` is true when `patch` is the frozen request of an earlier unknown outcome. */
   const send = async (patch: DraftPatch, retried: boolean) => {
+    // Kept before the request leaves, so a reload while it is in flight finds it frozen. If it cannot
+    // be kept, nothing is sent: an unknown outcome that a reload would forget is never created.
+    const values = state.values;
+    if (!values || !writeSaved(token, id, { kind: 'frozen', patch, values })) {
+      setState((s) => ({ ...s, notice: { kind: 'unprepared' } }));
+      return;
+    }
     const controller = new AbortController();
     busy.current = controller;
-    // Kept before the request leaves, so a reload while it is in flight finds it frozen.
-    if (state.values) writeFrozen(token, id, { patch, values: state.values });
     setState((s) => ({ ...s, saving: true, saveError: null, frozen: patch, notice: null }));
     try {
       const draft = await saveDraft(token, id, patch, controller.signal, onStatus);
