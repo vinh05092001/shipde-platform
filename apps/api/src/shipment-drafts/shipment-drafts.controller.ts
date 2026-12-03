@@ -20,8 +20,11 @@ import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
 import { SessionGuard } from '../session/session.guard';
 import { SHIPMENT_DRAFT_PERMISSION } from './shipment-draft-access';
+import { recordedBodyProblem } from './shipment-draft-body-parser';
 import { ShipmentDraftErrorFilter } from './shipment-draft-error.filter';
 import { ShipmentDraftHistoryService, type HistoryQuery } from './shipment-draft-history.service';
+import type { DraftListQuery } from './shipment-draft-lifecycle';
+import { ShipmentDraftLifecycleService } from './shipment-draft-lifecycle.service';
 import { correlationOf, sendJson } from './shipment-draft-http';
 import { ShipmentDraftsService } from './shipment-drafts.service';
 
@@ -41,7 +44,8 @@ export class ShipmentDraftsController {
   constructor(
     @Inject(RbacService) private readonly rbac: RbacService,
     @Inject(ShipmentDraftsService) private readonly drafts: ShipmentDraftsService,
-    @Inject(ShipmentDraftHistoryService) private readonly history: ShipmentDraftHistoryService
+    @Inject(ShipmentDraftHistoryService) private readonly history: ShipmentDraftHistoryService,
+    @Inject(ShipmentDraftLifecycleService) private readonly lifecycle: ShipmentDraftLifecycleService
   ) {}
 
   private async shopActor(req: ShopRequest): Promise<ActorContext> {
@@ -62,6 +66,14 @@ export class ShipmentDraftsController {
     const actor = await this.shopActor(req);
     const cid = correlationOf(req, res);
     sendJson(res, 201, await this.drafts.create(actor, body, key, cid));
+  }
+
+  /** The drafts of one source order, newest first, at their current versions (Slice A2b, D12). */
+  @Get()
+  @RequirePermissions(SHIPMENT_DRAFT_PERMISSION)
+  async list(@Req() req: ShopRequest, @Res() res: ServerResponse, @Query() query: DraftListQuery) {
+    const actor = await this.shopActor(req);
+    sendJson(res, 200, await this.lifecycle.listForOrder(actor, query, correlationOf(req, res)));
   }
 
   @Get(':id')
@@ -95,5 +107,22 @@ export class ShipmentDraftsController {
     const actor = await this.shopActor(req);
     const cid = correlationOf(req, res);
     sendJson(res, 200, await this.drafts.update(actor, id, body, cid));
+  }
+
+  /** DRAFT → DISCARDED; frees the order for a new draft (Slice A2b, D12). */
+  @Post(':id/discard')
+  @RequirePermissions(SHIPMENT_DRAFT_PERMISSION)
+  async discard(
+    @Req() req: ShopRequest,
+    @Res() res: ServerResponse,
+    @Param('id') id: string,
+    @Body() body: unknown
+  ) {
+    const actor = await this.shopActor(req);
+    // D12(a): permission first, then the body; the reader recorded a malformed one instead of answering.
+    const problem = recordedBodyProblem(req);
+    if (problem) throw problem;
+    const cid = correlationOf(req, res);
+    sendJson(res, 200, await this.lifecycle.discard(actor, id, body, cid));
   }
 }

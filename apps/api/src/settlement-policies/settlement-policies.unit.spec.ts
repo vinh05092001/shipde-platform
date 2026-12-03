@@ -1,0 +1,98 @@
+import 'reflect-metadata';
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { ArgumentsHost } from '@nestjs/common';
+import { CanonicalApiException } from '../auth/auth.service';
+import { policyInput } from './settlement-policy-input';
+import { SettlementPoliciesExceptionFilter } from './settlement-policies.filter';
+
+const valid = {
+  carrier_account_id: '0b6f3f0e-6a3c-4c7e-9a52-2f1d7b0c1a11',
+  eligibility_days_after_delivery: 1,
+  batch_weekdays: [5, 2],
+  batch_cutoff_time: '17:00',
+  transfer_lag_business_days: 2,
+  holidays: ['2027-02-08', '2027-01-01'],
+  source_reference: 'Hop dong GHN 2026, phu luc COD',
+  effective_from: '2026-12-01',
+};
+
+function fieldOf(body: unknown): string | undefined {
+  try {
+    policyInput(body);
+  } catch (err) {
+    assert.ok(err instanceof CanonicalApiException);
+    assert.equal(err.getStatus(), 400);
+    assert.equal(err.code, 'VALIDATION_ERROR');
+    assert.doesNotMatch(JSON.stringify(err.getResponse()), /SECRET-MARKER/);
+    return err.fields?.[0]?.field;
+  }
+  return undefined;
+}
+
+test('AC-SET-01-02 rejects each invalid create body by field name without echoing values', () => {
+  const cases: [Record<string, unknown>, string][] = [
+    [{ ...valid, merchant_id: 'SECRET-MARKER' }, 'merchant_id'],
+    [{ ...valid, carrier_account_id: 'SECRET-MARKER' }, 'carrier_account_id'],
+    [{ ...valid, eligibility_days_after_delivery: -1 }, 'eligibility_days_after_delivery'],
+    [{ ...valid, eligibility_days_after_delivery: 1.5 }, 'eligibility_days_after_delivery'],
+    [{ ...valid, batch_weekdays: [] }, 'batch_weekdays'],
+    [{ ...valid, batch_weekdays: [0] }, 'batch_weekdays'],
+    [{ ...valid, batch_weekdays: [2, 2] }, 'batch_weekdays'],
+    [{ ...valid, batch_cutoff_time: '24:00' }, 'batch_cutoff_time'],
+    [{ ...valid, transfer_lag_business_days: 31 }, 'transfer_lag_business_days'],
+    [{ ...valid, holidays: ['2027-01-01', '2027-01-01'] }, 'holidays'],
+    [{ ...valid, holidays: ['SECRET-MARKER'] }, 'holidays'],
+    [{ ...valid, source_reference: '   ' }, 'source_reference'],
+    [{ ...valid, effective_from: '2026-02-30' }, 'effective_from'],
+    [{ ...valid, effective_to: '2026-11-30' }, 'effective_to'],
+  ];
+  for (const [body, field] of cases) assert.equal(fieldOf(body), field, field);
+  assert.equal(fieldOf([]), 'body');
+  const parsed = policyInput({ ...valid, source_reference: '  Phu luc COD ', effective_to: null });
+  assert.equal(parsed.source_reference, 'Phu luc COD');
+  assert.deepEqual(parsed.batch_weekdays, [2, 5]);
+  assert.deepEqual(
+    parsed.holidays.map((d) => d.toISOString().slice(0, 10)),
+    ['2027-01-01', '2027-02-08']
+  );
+  assert.equal(parsed.effective_to, null);
+  const { holidays: _omitted, ...withoutHolidays } = valid;
+  assert.deepEqual(policyInput(withoutHolidays).holidays, []);
+});
+
+function run(exception: unknown) {
+  const sent: { status?: number; body?: Record<string, unknown> } = {};
+  const res = {
+    setHeader: () => res,
+    status(code: number) {
+      sent.status = code;
+      return res;
+    },
+    end(text: string) {
+      sent.body = JSON.parse(text) as Record<string, unknown>;
+      return res;
+    },
+  };
+  const host = {
+    switchToHttp: () => ({
+      getRequest: () => ({ correlationId: 'corr-unit-1' }),
+      getResponse: () => res,
+    }),
+  } as unknown as ArgumentsHost;
+  new SettlementPoliciesExceptionFilter().catch(exception, host);
+  return sent;
+}
+
+test('AC-SET-01-06 every error carries the canonical envelope; non-HTTP errors give no detail', () => {
+  const canonical = run(new CanonicalApiException(404, 'NOT_FOUND', 'x'));
+  assert.equal(canonical.status, 404);
+  assert.deepEqual(canonical.body?.meta, { correlation_id: 'corr-unit-1' });
+  assert.equal((canonical.body?.error as { code: string }).code, 'NOT_FOUND');
+
+  const crash = run(new Error('relation "settlement_policy_versions" SECRET-MARKER'));
+  assert.equal(crash.status, 500);
+  assert.equal((crash.body?.error as { code: string }).code, 'INTERNAL_ERROR');
+  assert.deepEqual(crash.body?.meta, { correlation_id: 'corr-unit-1' });
+  assert.doesNotMatch(JSON.stringify(crash.body), /SECRET-MARKER|settlement_policy_versions|stack/);
+});

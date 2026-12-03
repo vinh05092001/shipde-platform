@@ -13,11 +13,11 @@
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A false "API ready" sends an operator into a failing carrier call. An outage shown as "unsupported" breaks BR-AVL-02. A cross-tenant probe could reveal another shop's account. |
-| Allowed paths | A1 API, tests and contracts listed under Author boundary and scope, this Work Item, its delivery register row and its traceability row. |
+| Allowed paths | A1 and B paths listed under Author boundary and scope, this Work Item, its delivery register row and its traceability row. |
 | Reviewer | Codex, fresh independent review of the exact implementation head |
-| Branch | `feat/feat-car-09-a1` |
-| Implementation checkout | `.worktrees/car09-a1` on main `7beca86c`. |
-| Pull Request | Pending. Proposed title `[FEAT-CAR-09] Show the manual or file fallback for each carrier capability`. |
+| Branch | `feat/feat-car-09-b-live-fallback-checklist` |
+| Implementation checkout | A1 `.worktrees/car09-a1` on main `7beca86c`; B `.worktrees/car09b` on main `3a5a3a11`. |
+| Pull Request | A1 #724 (merged). B pending, proposed title `[FEAT-CAR-09] Slice B: live carrier availability and the manual fallback checklist on the accounts tab`. |
 
 ## Business outcome
 
@@ -53,12 +53,17 @@ Each decision was taken by the author (Claude) under the Operator's standing aut
 5. **D5 — Channel.** `API` only when `API_READY`. Settlement falls back to `FILE` (matrix "file fallback"), every other capability to `MANUAL` (carrier portal). Checklist content belongs to B.
 6. **D6 — Error envelope.** The module's `@Catch()` filter returns `{ error, meta.correlation_id }` for every error, guard failures included, and sets the header when it has to generate the correlation. A non-HTTP exception becomes 500 INTERNAL_ERROR with a fixed message; only the exception class name (`constructor.name`, never the writable `name` property) and correlation are logged, as a structured `console.error(formatStructuredLog(...))` line because production runs Nest with `logger: false`. An `HttpException` body passes through only with string `code`, string `message` and boolean `retryable`; anything else is mapped by status (503 → SERVICE_UNAVAILABLE, other 5xx → INTERNAL_ERROR, unmapped 4xx → HTTP_ERROR). The OpenAPI operation declares the reachable 503 of the RBAC seed guard. Responses are `Cache-Control: private, no-store`.
 7. **D7 — Size and slices.** A1 is about 280 production lines plus contract types. B is a separate review unit.
+8. **D8 — Live inputs (B).** The plan read also takes, in the same RepeatableRead snapshot, the account's FEAT-CAR-07 health status (`accountStatuses`, the health view's own policy) and its FEAT-CAR-06 capability evidence (`CapabilityRegistry.evidenceFor` through `effectiveCapabilities`), and, after the snapshot, the in-process FEAT-CAR-08 circuits of that merchant's account (`CarrierIsolationService.snapshot`). Registry and circuit names map to the A1 vocabulary through one table (CREATE → CREATE_SHIPMENT, TRACKING_POLL → TRACKING_POLLING, SETTLEMENT_API → SETTLEMENT, …). Order: pinned matrix P/U → UNSUPPORTED; registry `PARTNER_CONFIRMATION_REQUIRED` → UNSUPPORTED with that reason, registry `UNSUPPORTED` or no row → UNSUPPORTED/UNVERIFIED; then the A1 account reasons and OBSERVE_ONLY; then, for action capabilities only (the ones command paths gate with `registry.check`), support the registry has not proven for this account and environment (`decideCapability`) → UNAVAILABLE/ACCOUNT_NOT_VERIFIED; then registry `TEMPORARILY_UNAVAILABLE`, health DEGRADED or DOWN, or a circuit of that capability that is OPEN or HALF_OPEN → UNAVAILABLE/TEMPORARILY_UNAVAILABLE. STALE and UNKNOWN health are not outages (no calls is not a failure). Health is per account, so it marks every verified capability of that account; a circuit marks only its own capability. No contract change: every reason already exists in `CarrierFallbackItem`.
+9. **D9 — Checklist UI (B).** SCR-CAR-01 accounts tab: each account row gets "Phương án thủ công", which opens the existing `Sheet` with the plan per capability ("Dùng API", "Làm thủ công trên cổng hãng", "Trao đổi bằng file"; "Chưa hỗ trợ" kept apart from "Tạm thời không dùng được") and, per non-API capability, "Xem các bước": the Vietnamese reason and the portal or file steps. The steps never offer an API resend. Each of the 17 capabilities has its own step set: read-only capabilities (address mapping, serviceability, quote, delivery date, lookup by reference, label, tracking, status webhook) look the answer up on the portal and hand it to the order owner; a status webhook cannot be received on a portal, so its steps read the shipment's current status by waybill code. Every capability that changes something at the carrier (create, update, cancel, pickup, COD, redelivery, return, claim) checks the portal for an earlier result first, stops and records that result if it exists, and acts only when it does not (cancel also stops once the parcel was picked up), for every reason, so a timed-out request that reached the carrier is never done twice. The only retry re-reads the plan (a GET). The decoder is a closed schema that also checks the contract pairing (API only when API_READY, the fallback channel and an allowed reason otherwise), the requested account id and a real calendar `evidence_date`. A 403 locks the sheet for that token as soon as the status line arrives; another token's answer is never shown; 401 offers "Đăng nhập lại", which calls `logout()` first. No permission is read from the login payload: the server answer decides. Shipment detail (SCR-SHIP-01) has no carrier-account context in the web app yet, so its entry point follows with that screen. Steps never name a Ship Dễ screen that cannot take the work: the only import screen on main (SCR-IMPORT-01, "Nhập dữ liệu") accepts the branches template only and no screen accepts a carrier statement (FEAT-IMP-04 B) or records a waybill made on a portal, so the file steps keep the downloaded statement unchanged and hand it to the shop's reconciliation owner, and the portal steps hand the returned code to the order owner. The 403 lock and its correlation ID are kept per token, not per open sheet, so a reopened sheet still shows the lookup code: the lock takes the header `x-correlation-id` at the status line, closing the sheet never aborts the body read of a 403, and the body's correlation ID then fills the same lock. The lock lives in module memory (`fallback/lock-store.ts`), keyed by (token, account id) and read through `useSyncExternalStore`, so it also survives the account row unmounting (switching to the catalog tab and back); every auth change (restore, sign-in, sign-out, announced by `AuthProvider` through `apps/web/src/context/auth-events.ts`, the same listener FEAT-COD-01 B adds) clears all locks, and a late 403 for a token other than the current session never writes one.
+10. **D10 — AC-CAR-09-08 evidence level.** No CI job runs a browser against the real API (the FEAT-COM-09 `e2e/live` suite is manual only). AC-08 evidence is therefore the live API supertest plus contract-checked browser stubs, as FEAT-CAR-06 B (D10.6) did: the browser spec stubs only `apps/web/e2e/carrier-fallback-fixtures.json`; `carrier-fallback-contract.unit.spec.ts` validates every stubbed answer against the `getCarrierAccountFallback` response schemas of `openapi.yaml` and checks the stubbed plan equals what the planner returns for the supertest account; `carrier-fallback-live.supertest.spec.ts` (HTTP + PostgreSQL, CI) asserts the real endpoint returns exactly that plan for the account with an open CREATE circuit.
 
 ## Author boundary and scope
 
 A1 paths: `apps/api/src/carrier-fallback/**`, one import and one module entry in `apps/api/src/app.module.ts`, test registration in `apps/api/package.json`, `docs/product-spec/contracts/openapi.yaml`, generated `packages/contracts/src/openapi.ts`, type aliases in `packages/contracts/src/index.ts`, this Work Item, register row 38 and its traceability row.
 
 In scope for A1: the scoped read, the per-capability decision, canonical errors and contracts. Out of scope: changing account state, executing a carrier call, health probing, the breaker, permission-profile grants, the checklist UI, settlement file import and any write.
+
+B paths: `apps/api/src/carrier-fallback/**`, `apps/api/test-manifest/1700-carrier-fallback-live.txt`, `apps/web/src/features/carriers/fallback/**`, `apps/web/src/context/auth-events.ts` and its one emit effect in `apps/web/src/context/AuthContext.tsx` (identical to FEAT-COD-01 B's), one import and one element in `apps/web/src/app/settings/carriers/page.tsx`, `apps/web/src/tests/carrier-fallback.test.ts` and its entry in `apps/web/package.json`, `apps/web/e2e/carrier-fallback.interactions.spec.ts`, its stub answers `apps/web/e2e/carrier-fallback-fixtures.json` and its `testMatch` entry in `apps/web/playwright.interactions.config.ts`. In scope for B: D8 and D9. Out of scope: any write, the shipment detail entry point, settlement file import itself.
 
 ## Business rules and edge cases
 
@@ -90,7 +95,7 @@ New read `GET /api/v1/carrier-accounts/{id}/fallback` returning `CarrierFallback
 | AC-CAR-09-05 | A1. Another shop's owner, a random ID and an Ops user scoped to a different account probe accounts; a malformed ID is sent. | The three probes return the same 404 RESOURCE_NOT_FOUND without the ID. The scoped user reads its own account. The malformed ID is 400 VALIDATION_ERROR. | integration, HTTP + PostgreSQL |
 | AC-CAR-09-06 | A1. The route's filter receives a non-HTTP error holding a secret, a canonical error and a plain Nest error. | Non-HTTP gives 500 INTERNAL_ERROR with a fixed message. Every response is the canonical envelope with meta.correlation_id. No secret appears. | unit, filter |
 | AC-CAR-09-07 | B. The breaker for one account and capability is open, or health reports the account degraded. | That capability is UNAVAILABLE with TEMPORARILY_UNAVAILABLE and MANUAL. Other accounts and capabilities are unaffected. | integration, HTTP + PostgreSQL |
-| AC-CAR-09-08 | B. An operator opens the manual fallback checklist from shipment detail or the account screen. | The Vietnamese checklist names the reason and the portal or file steps, is keyboard accessible and never offers a blind API retry. | e2e, browser + live API |
+| AC-CAR-09-08 | B. An operator opens the manual fallback checklist from shipment detail or the account screen. | The Vietnamese checklist names the reason and the portal or file steps, is keyboard accessible and never offers a blind API retry. | e2e, browser over contract-checked stubs + live API supertest (D10) |
 
 ## UI states
 
@@ -106,7 +111,7 @@ B. On SCR-CAR-01 and SCR-SHIP-01, show per capability "Dùng API", "Làm thủ c
 - [x] T01 — Record D1–D7 and the acceptance matrix.
 - [x] T02 — Write the A1 tests and observe RED on the decision table and filter.
 - [x] T03 — Implement the route, decision and contract; tests GREEN.
-- [ ] T04 — B tests, implementation and screenshots.
+- [x] T04 — B tests and implementation (D8, D9); RED then GREEN below.
 
 ## Constitution check
 
@@ -129,6 +134,17 @@ npx tsx --tsconfig tsconfig.json --test src/carrier-fallback/carrier-fallback.un
 | AC-CAR-09-02 | `carrier-fallback.unit.spec.ts` | RED with the account state ignored: expected UNAVAILABLE/ACCOUNT_NOT_VERIFIED, got API_READY. GREEN: pass. |
 | AC-CAR-09-06 | `carrier-fallback.unit.spec.ts` | RED with the filter limited to HttpException: the non-HTTP error escaped. GREEN: pass. |
 | AC-CAR-09-03–05 | `carrier-fallback.supertest.spec.ts` | Written, typechecked, not run locally (no private database by rule). The controller runs it in the isolated gate. |
+| AC-CAR-09-07 | `carrier-fallback-live.unit.spec.ts` | B. RED with the live signals ignored: 3 failed (open CREATE circuit read API_READY). GREEN: 3 pass; A1 unit spec still passes. |
+| AC-CAR-09-07 | `carrier-fallback-live.supertest.spec.ts` | B. HTTP + PostgreSQL: an opened CREATE circuit and DEGRADED health on two accounts, a third unaffected. Written and typechecked; runs in the isolated gate. |
+| AC-CAR-09-08 | `apps/web/src/tests/carrier-fallback.test.ts`, `apps/web/e2e/carrier-fallback.interactions.spec.ts` | B. Decoder and checklist unit: 3 pass. Interactions (stubbed transport, axe on the sheet): 4 passed, 0 failed, 0 skipped. RED with the 403 lock removed: the 403 test failed (second open read again and showed a 500). AC-08 names "browser + live API"; see D10. |
+| AC-CAR-09-08 | round 2: `carrier-fallback.test.ts` | RED with the round-1 steps ("Nhập dữ liệu", "Cập nhật kết quả vào đơn trên Ship Dễ"): the new screen test failed. GREEN: 4 pass. |
+| AC-CAR-09-08 | round 2: `carrier-fallback.interactions.spec.ts` | RED with the lock cleared on close: the reopened 403 sheet lacked `corr-403` (1 failed, 3 passed, on the new fixtures). GREEN with the lock keyed to the token: 4 passed, 0 failed, 0 skipped. |
+| AC-CAR-09-08 | round 2: `carrier-fallback-contract.unit.spec.ts` | RED with the round-1 stubs (4 capabilities, error code `X`, an extra meta key): both tests failed (`$.meta.page: not allowed`, plan differs from the planner). GREEN: 2 pass. |
+| AC-CAR-09-08 | round 2: `carrier-fallback-live.supertest.spec.ts` | The live answer for the open-CREATE account equals the fixture plan. Written and typechecked; runs in the isolated gate. |
+| AC-CAR-09-08 | round 3: `carrier-fallback.test.ts` | RED with the round-2 checklist: the per-capability step-set test failed (no `checklist`) and the outage test failed on the unconditional "Thực hiện" step. RED with the round-2 `api.ts`: closing during a 403 body read returned null and the status callback carried no header code (1 failed, 6 passed). GREEN: 7 pass. |
+| AC-CAR-09-08 | round 3: `carrier-fallback.interactions.spec.ts` | Create checklist starts with login, then the portal check, the stop when a waybill exists and the conditional create. GREEN: 4 passed, 0 failed, 0 skipped. |
+| AC-CAR-09-08 | round 4: `carrier-fallback.interactions.spec.ts` | Harness now has the accounts and catalog tabs (the catalog unmounts the row). RED with the round-3 component-state lock: 403, close, catalog, accounts, reopen sent a second GET (undeclared HTTP 500), 1 failed. GREEN with the module-memory lock: 5 passed, 0 failed, 0 skipped. |
+| AC-CAR-09-08 | round 4: `carrier-fallback.test.ts` | Lock store: keyed by token and account, first code kept, a body code never creates a lock, an auth change clears every lock, a late 403 or body for the old token never writes. GREEN: 8 pass. |
 
 ## Verification commands
 
@@ -152,6 +168,16 @@ git diff --check
 - [ ] Codex records an independent exact-head verdict. This document carries no approval.
 - [ ] Record READY-to-merge time, repair rounds, gate time and cleanup in the PR receipt.
 
+B review record:
+
+- Round 1 on `c3dce2ab` (Codex): CHANGES_REQUIRED, three P1. (1) The file steps sent operators to "Nhập dữ liệu", which accepts only the branches template; the portal steps also named an order update screen that does not exist. Fixed: the steps keep the file unchanged and hand it, or the returned code, to a person (D9). (2) `close()` cleared the state holding the 403 correlation ID. Fixed: the lock holds the token and its correlation ID. (3) AC-08 lacked browser-to-live-API evidence. Fixed per D10: shared fixtures, OpenAPI contract test, live supertest equality.
+- Round 2 on `e4fb3258` (Codex): CHANGES_REQUIRED, three P1. (1) Closing the sheet aborted the 403 body read, so a reopened sheet lost the lookup code. Fixed: the lock records the header correlation ID at the status line and `getFallback` never aborts the body read of a 403; the body ID fills the same lock. (2) The outage checklist said to check for the earlier request, then to perform the operation unconditionally (duplicate waybill risk). Fixed: every action step is conditional on the check (stop and record if found, act only if not), for all eight action capabilities. (3) The status-webhook steps told the operator to receive webhooks on the portal. Fixed: read the shipment's current status on the portal by waybill code and tell the order owner; all 17 capability step sets reviewed and pinned by a unit test (D9).
+- Round 3 on `01989594` (Codex): CHANGES_REQUIRED, one P1. Switching carrier tabs unmounted the account rows and dropped the component-state 403 lock, so a reopened sheet read again and lost the lookup code. Fixed: the lock moved to a module-memory store keyed by (token, account id), read with `useSyncExternalStore`, cleared on every auth change and never written for a token other than the current session (D9).
+- Round 4: pending.
+
 ## Residual limitations
+
+B: the checklist opens from the accounts tab only; no browser journey runs against the live API in CI (D10); SCR-SHIP-01 follows when shipment detail has its carrier account. Circuits are per API process (CAR-08), so a plan reflects the circuits of the process that answers.
+
 
 Until CAR-04 moves accounts to ACTIVE, every GHN and GHTK action capability reads "not verified": that is the true state, not a defect. Evidence is the documented matrix, not a per-account registry. Breaker and health inputs and the checklist UI are B.
