@@ -3604,11 +3604,13 @@ paths:
         (rule set and version, rate date, rate cards and tiers) it read, and the expected-fee
         result calculated from that snapshot alone; the stored run is never rewritten. Every run
         with a new Idempotency-Key is a new run: run_number is the shipment's next number and
-        previous_run_id links the latest earlier run. Replaying a key returns its run with 200; a
-        key used for a different shipment the actor can read is 409 IDEMPOTENCY_CONFLICT, while a
-        used key on a foreign, missing, out-of-scope or malformed shipment id gets the same audited
-        404 RESOURCE_NOT_FOUND (the id is checked before the key); losing a concurrent run twice is
-        409 AUDIT_RUN_CONFLICT (retryable). A request with a body gets 400 VALIDATION_ERROR.
+        previous_run_id links the latest earlier run. Replaying a key on its own shipment returns
+        its run with 200. A key already used for a different shipment is 409 IDEMPOTENCY_CONFLICT
+        only when the shipment in this request exists and passes the actor's order read rule; when
+        the requested shipment id is foreign, missing, out-of-scope or malformed the response is
+        the same audited 404 RESOURCE_NOT_FOUND whatever the key (the requested id is checked
+        before the key conflict); losing a concurrent run twice is 409 AUDIT_RUN_CONFLICT
+        (retryable). A request with a body gets 400 VALIDATION_ERROR.
         Responses are Cache-Control private, no-store and carry no ETag.
       parameters:
         - $ref: '#/components/parameters/Id'
@@ -3639,15 +3641,17 @@ paths:
           $ref: '#/components/responses/Error'
         '404':
           description: >-
-            RESOURCE_NOT_FOUND for a foreign, missing, out-of-scope or malformed shipment id, also
-            when the Idempotency-Key was already used; the denial is audited
+            RESOURCE_NOT_FOUND when the shipment id in this request is foreign, missing,
+            out-of-scope or malformed, also when the Idempotency-Key was already used for another
+            shipment; the denial is audited
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
         '409':
           description: >-
-            IDEMPOTENCY_CONFLICT when the key already names a run of a different shipment the actor
-            can read; AUDIT_RUN_CONFLICT (retryable) after losing a concurrent run twice
+            IDEMPOTENCY_CONFLICT when the key was used for a different shipment and the shipment in
+            this request exists and is readable by the actor (otherwise the audited 404);
+            AUDIT_RUN_CONFLICT (retryable) after losing a concurrent run twice
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }

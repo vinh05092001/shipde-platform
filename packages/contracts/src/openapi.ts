@@ -1970,7 +1970,7 @@ export interface paths {
     put?: never;
     /**
      * Run an immutable audit of one shipment's expected fee
-     * @description FEAT-AUD-08 A1. Requires reconciliation:run_review_audit and reconciliation:view_contract_rates, re-read under the actor locks with every session rule in one snapshot; visibility follows the order read rule (as getShipmentExpectedFee). Foreign, missing, out-of-scope and malformed ids return the same 404. The run stores the inputs (shipment weights, dimensions, origin and destination provinces, route) and rules (rule set and version, rate date, rate cards and tiers) it read, and the expected-fee result calculated from that snapshot alone; the stored run is never rewritten. Every run with a new Idempotency-Key is a new run: run_number is the shipment's next number and previous_run_id links the latest earlier run. Replaying a key returns its run with 200; a key used for a different shipment the actor can read is 409 IDEMPOTENCY_CONFLICT, while a used key on a foreign, missing, out-of-scope or malformed shipment id gets the same audited 404 RESOURCE_NOT_FOUND (the id is checked before the key); losing a concurrent run twice is 409 AUDIT_RUN_CONFLICT (retryable). A request with a body gets 400 VALIDATION_ERROR. Responses are Cache-Control private, no-store and carry no ETag.
+     * @description FEAT-AUD-08 A1. Requires reconciliation:run_review_audit and reconciliation:view_contract_rates, re-read under the actor locks with every session rule in one snapshot; visibility follows the order read rule (as getShipmentExpectedFee). Foreign, missing, out-of-scope and malformed ids return the same 404. The run stores the inputs (shipment weights, dimensions, origin and destination provinces, route) and rules (rule set and version, rate date, rate cards and tiers) it read, and the expected-fee result calculated from that snapshot alone; the stored run is never rewritten. Every run with a new Idempotency-Key is a new run: run_number is the shipment's next number and previous_run_id links the latest earlier run. Replaying a key on its own shipment returns its run with 200. A key already used for a different shipment is 409 IDEMPOTENCY_CONFLICT only when the shipment in this request exists and passes the actor's order read rule; when the requested shipment id is foreign, missing, out-of-scope or malformed the response is the same audited 404 RESOURCE_NOT_FOUND whatever the key (the requested id is checked before the key conflict); losing a concurrent run twice is 409 AUDIT_RUN_CONFLICT (retryable). A request with a body gets 400 VALIDATION_ERROR. Responses are Cache-Control private, no-store and carry no ETag.
      */
     post: operations['createShipmentAuditRun'];
     delete?: never;
@@ -8736,7 +8736,7 @@ export interface operations {
       400: components['responses']['Error'];
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
-      /** @description RESOURCE_NOT_FOUND for a foreign, missing, out-of-scope or malformed shipment id, also when the Idempotency-Key was already used; the denial is audited */
+      /** @description RESOURCE_NOT_FOUND when the shipment id in this request is foreign, missing, out-of-scope or malformed, also when the Idempotency-Key was already used for another shipment; the denial is audited */
       404: {
         headers: {
           [name: string]: unknown;
@@ -8745,7 +8745,7 @@ export interface operations {
           'application/json': components['schemas']['ErrorResponse'];
         };
       };
-      /** @description IDEMPOTENCY_CONFLICT when the key already names a run of a different shipment the actor can read; AUDIT_RUN_CONFLICT (retryable) after losing a concurrent run twice */
+      /** @description IDEMPOTENCY_CONFLICT when the key was used for a different shipment and the shipment in this request exists and is readable by the actor (otherwise the audited 404); AUDIT_RUN_CONFLICT (retryable) after losing a concurrent run twice */
       409: {
         headers: {
           [name: string]: unknown;
