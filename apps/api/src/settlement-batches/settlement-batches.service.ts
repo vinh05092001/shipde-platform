@@ -1,0 +1,223 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { Prisma, type SettlementBatch as BatchRow } from '@prisma/client';
+import type { SettlementBatch } from '@shipde/contracts';
+import { CanonicalApiException } from '../auth/auth.service';
+import { readActorPermissions } from '../carrier-address-mapping/read-actor';
+import { PrismaService } from '../prisma/prisma.service';
+import { RbacService } from '../rbac/rbac.service';
+import type { PeriodActor } from '../settlement-periods/settlement-periods.service';
+import { isUuid } from '../settlement-periods/period-input';
+import {
+  bankStatusFor,
+  toVnd,
+  type BankStatus,
+  type BatchInput,
+  type BatchListInput,
+  type CarrierTransferStatus,
+} from './batch-input';
+
+/** D5: carrier data (batch and its transfer report) is "Import settlement/bank". */
+export const BATCH_CARRIER_PERMISSION = 'reconciliation:import_settlement_bank';
+/** D5: the bank dimension is "Allocate bank receipt". */
+export const BATCH_BANK_PERMISSION = 'reconciliation:allocate_bank_receipt';
+/** D5: reading batches is "Run/review audit", like reading periods. */
+export const BATCH_READ_PERMISSION = 'reconciliation:run_review_audit';
+
+type Tx = Prisma.TransactionClient;
+const RC = { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted };
+
+const forbidden = () =>
+  new CanonicalApiException(403, 'FORBIDDEN', 'Bạn không có quyền với lô đối soát');
+const notFound = () =>
+  new CanonicalApiException(404, 'NOT_FOUND', 'Không tìm thấy lô đối soát', false);
+const conflict = (code: string, message: string) =>
+  new CanonicalApiException(409, code, message, false);
+
+export function toBatch(row: BatchRow): SettlementBatch {
+  const received = row.bank_received_amount_vnd;
+  return {
+    id: row.id,
+    period_id: row.period_id,
+    carrier_account_id: row.carrier_account_id,
+    external_batch_ref: row.external_batch_ref,
+    carrier_reported_amount_vnd: toVnd(row.carrier_reported_amount_vnd),
+    carrier_transfer_status: row.carrier_transfer_status as CarrierTransferStatus,
+    carrier_reported_on: row.carrier_reported_on?.toISOString().slice(0, 10) ?? null,
+    bank_status: row.bank_status as BankStatus,
+    bank_received_amount_vnd: received === null ? null : toVnd(received),
+    created_at: row.created_at.toISOString(),
+    updated_at: row.updated_at.toISOString(),
+  };
+}
+
+/** FEAT-BAT-02 A1: settlement batches whose carrier and bank statuses change independently. */
+@Injectable()
+export class SettlementBatchesService {
+  constructor(
+    @Inject(PrismaService) private readonly db: PrismaService,
+    @Inject(RbacService) private readonly rbac: RbacService
+  ) {}
+
+  /**
+   * D6: READ COMMITTED. The grant is re-read under row locks, then the shop's period row is locked
+   * FOR SHARE: batch writes in one period run alongside each other, but a period close
+   * (FEAT-BAT-03, which must lock the period row for update) waits for them, and a closed period
+   * is 409. A foreign or unknown period is the same 404.
+   */
+  private async openPeriod(tx: Tx, actor: PeriodActor, periodId: string, permission: string) {
+    const { permSet } = await this.rbac.lockAndAuthorizeActor(tx, actor, []);
+    if (!permSet.has(permission)) throw forbidden();
+    const [period] = await tx.$queryRaw<{ carrier_account_id: string; status: string }[]>`
+      SELECT carrier_account_id, status FROM audit_periods
+      WHERE id = ${periodId}::uuid AND merchant_id = ${actor.merchantId}::uuid
+      FOR SHARE`;
+    if (!period) throw notFound();
+    if (period.status !== 'OPEN') throw conflict('PERIOD_CLOSED', 'Kỳ đối soát đã đóng');
+    return period;
+  }
+
+  /** Locks one batch of the period FOR UPDATE, so the two dimensions never race each other. */
+  private async lockBatch(tx: Tx, actor: PeriodActor, periodId: string, batchId: string) {
+    const [locked] = await tx.$queryRaw<{ id: string }[]>`
+      SELECT id FROM settlement_batches
+      WHERE id = ${batchId}::uuid AND period_id = ${periodId}::uuid
+        AND merchant_id = ${actor.merchantId}::uuid
+      FOR UPDATE`;
+    if (!locked) throw notFound();
+    return tx.settlementBatch.findFirstOrThrow({
+      where: { id: batchId, merchant_id: actor.merchantId },
+    });
+  }
+
+  // D8: structured fields only; the correlation ID only when it is a UUID; no batch reference.
+  private audit(tx: Tx, actor: PeriodActor, action: string, row: BatchRow, corr: string) {
+    const correlation = isUuid(corr) ? corr : null;
+    return tx.auditLog.create({
+      data: {
+        merchant_id: actor.merchantId,
+        user_id: actor.userId,
+        actor: actor.userId,
+        action: `settlement_batch.${action}`,
+        entity_type: 'settlement_batch',
+        entity_id: row.id,
+        new_value: {
+          correlation_id: correlation,
+          period_id: row.period_id,
+          carrier_transfer_status: row.carrier_transfer_status,
+          bank_status: row.bank_status,
+        },
+        reason: correlation ? `correlation_id:${correlation}` : null,
+      },
+    });
+  }
+
+  /** Registers a carrier batch in an open period: NOT_REPORTED and NO_DATA (D2). */
+  async create(actor: PeriodActor, periodId: string, input: BatchInput, corr: string) {
+    try {
+      return await this.db.$transaction(async (tx) => {
+        const period = await this.openPeriod(tx, actor, periodId, BATCH_CARRIER_PERMISSION);
+        const row = await tx.settlementBatch.create({
+          data: {
+            merchant_id: actor.merchantId,
+            period_id: periodId,
+            carrier_account_id: period.carrier_account_id,
+            external_batch_ref: input.external_batch_ref,
+            carrier_reported_amount_vnd: BigInt(input.carrier_reported_amount_vnd),
+            created_by: actor.userId,
+          },
+        });
+        await this.audit(tx, actor, 'registered', row, corr);
+        return toBatch(row);
+      }, RC);
+    } catch (err) {
+      // D4: one batch reference per carrier account across all its periods.
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002')
+        throw conflict('BATCH_EXISTS', 'Mã lô đã tồn tại cho tài khoản hãng này');
+      throw err;
+    }
+  }
+
+  /**
+   * Carrier dimension (D3): NOT_REPORTED → REPORTED with the report day. The bank columns are not
+   * written. Repeating the same day returns the batch unchanged; another day is 409.
+   */
+  async reportTransfer(
+    actor: PeriodActor,
+    periodId: string,
+    batchId: string,
+    reportedOn: Date,
+    corr: string
+  ) {
+    return this.db.$transaction(async (tx) => {
+      await this.openPeriod(tx, actor, periodId, BATCH_CARRIER_PERMISSION);
+      const row = await this.lockBatch(tx, actor, periodId, batchId);
+      if (row.carrier_transfer_status === 'REPORTED') {
+        if (row.carrier_reported_on?.getTime() === reportedOn.getTime()) return toBatch(row);
+        throw conflict('ALREADY_REPORTED', 'Hãng đã báo chuyển tiền cho lô này');
+      }
+      const updated = await tx.settlementBatch.update({
+        where: { id: row.id, merchant_id: actor.merchantId },
+        data: {
+          carrier_transfer_status: 'REPORTED',
+          carrier_reported_on: reportedOn,
+          updated_at: new Date(),
+        },
+      });
+      await this.audit(tx, actor, 'carrier_transfer_reported', updated, corr);
+      return toBatch(updated);
+    }, RC);
+  }
+
+  /**
+   * Bank dimension (D3): records the bank total for the batch and derives the bank status from it
+   * and the control amount only. The carrier columns are not written. The same total again is a
+   * no-op; a new total replaces the previous observation.
+   */
+  async recordBankMatch(
+    actor: PeriodActor,
+    periodId: string,
+    batchId: string,
+    received: number,
+    corr: string
+  ) {
+    return this.db.$transaction(async (tx) => {
+      await this.openPeriod(tx, actor, periodId, BATCH_BANK_PERMISSION);
+      const row = await this.lockBatch(tx, actor, periodId, batchId);
+      if (row.bank_received_amount_vnd === BigInt(received)) return toBatch(row);
+      const status = bankStatusFor(toVnd(row.carrier_reported_amount_vnd), received);
+      const updated = await tx.settlementBatch.update({
+        where: { id: row.id, merchant_id: actor.merchantId },
+        data: {
+          bank_status: status,
+          bank_received_amount_vnd: BigInt(received),
+          updated_at: new Date(),
+        },
+      });
+      await this.audit(tx, actor, 'bank_match_recorded', updated, corr);
+      return toBatch(updated);
+    }, RC);
+  }
+
+  /** Read-only: grants and rows in one RepeatableRead snapshot with ordinary reads (no locks). */
+  async list(actor: PeriodActor, periodId: string, q: BatchListInput) {
+    return this.db.$transaction(
+      async (tx) => {
+        const permissions = await readActorPermissions(tx, this.rbac, actor);
+        if (!permissions.has(BATCH_READ_PERMISSION)) throw forbidden();
+        const period = await tx.auditPeriod.findFirst({
+          where: { id: periodId, merchant_id: actor.merchantId },
+          select: { id: true },
+        });
+        if (!period) throw notFound();
+        const rows = await tx.settlementBatch.findMany({
+          where: { merchant_id: actor.merchantId, period_id: periodId },
+          orderBy: [{ created_at: 'desc' }, { id: 'asc' }],
+          skip: (q.page - 1) * q.page_size,
+          take: q.page_size,
+        });
+        return rows.map(toBatch);
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead }
+    );
+  }
+}

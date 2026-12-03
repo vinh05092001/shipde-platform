@@ -1,0 +1,2 @@
+# Settlement batch dual status (FEAT-BAT-02)
+tsx --tsconfig tsconfig.json --test src/settlement-batches/settlement-batches.unit.spec.ts src/settlement-batches/settlement-batches.supertest.spec.ts

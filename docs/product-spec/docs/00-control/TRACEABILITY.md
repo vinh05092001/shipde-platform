@@ -68,6 +68,7 @@
 | FEAT-COD-01  | —          | DEC-009 | Ledger screen (Slice B) | GET /cod-ledger | ENT-SHIPMENT, ENT-CARRIER-STATEMENT | — | AC-COD-01-01…06 (Slice A1) | EPIC-MONEY |
 | FEAT-QTE-02  | UC-SHIP-01 | BR-QTE-01, BR-QTE-03, BR-SEL-01, D1–D7 (FEAT-QTE-02.md) | SCR-QUOTE-01 (Slice B) | — (A1 is a domain module; live-quote options in Slice A2) | ENT-QUOTE, ENT-FEE-COMPONENT | ST-QUOTE | AC-QTE-02-01…05 (Slice A1) | EPIC-QUOTE |
 | FEAT-BAT-01  | UC-AUD-01  | BR-BAT-01, D1–D9 (FEAT-BAT-01.md) | SCR-BATCH-01 (later slice) | GET /audit-periods, POST /audit-periods | ENT-AUDIT-PERIOD | — | AC-BAT-01-01…06 (Slice A1) | EPIC-MONEY |
+| FEAT-BAT-02  | UC-AUD-01  | BR-BAT-01, D1–D9 (FEAT-BAT-02.md) | SCR-BATCH-01 (later slice) | GET/POST /audit-periods/{id}/settlement-batches, POST …/{batchId}/carrier-transfer, POST …/{batchId}/bank-match | ENT-SETTLEMENT-BATCH | — | AC-BAT-02-01…06 (Slice A1) | EPIC-MONEY |
 | FEAT-ADM-02  | —          | D1–D6 (FEAT-ADM-02.md) | Job/queue (Slice B) | GET /admin/jobs/outbox-events | ENT-OUTBOX-EVENT | — | AC-ADM-02-01…06 (Slice A1) | EPIC-REPORT |
 | FEAT-AVL-02  | UC-SHIP-01 | BR-AVL-02, D1–D8 (FEAT-AVL-02.md) | SCR-QUOTE-01 (Slice B) | GET /shipment-drafts/{id}/recovery | ENT-SHIPMENT-DRAFT | ST-QUOTE | AC-AVL-02-01…06 (Slice A1) | EPIC-QUOTE |
 | FEAT-EXC-02  | —          | BR-EXC-01, D1–D7 (FEAT-EXC-02.md) | SCR-EXC-01 (Slice B) | GET /exceptions | ENT-OPERATIONAL-EXCEPTION | — | AC-EXC-02-01…05 (Slice A1) | EPIC-TRACK |

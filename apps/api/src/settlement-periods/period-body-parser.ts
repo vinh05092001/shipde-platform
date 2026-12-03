@@ -1,6 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { hasDuplicateKey } from '../carrier-address-mapping/mapping-snapshot';
-import { isJsonMediaType } from '../shipment-drafts/shipment-draft-body-parser';
+import { isJsonMediaType, jsonProblem } from '../shipment-drafts/shipment-draft-body-parser';
 import { sendError } from '../shipment-drafts/shipment-draft-http';
 
 export const PERIOD_PATH = '/api/v1/audit-periods';
@@ -9,13 +8,14 @@ export const PERIOD_BODY_LIMIT = 4 * 1024;
 const UTF8 = new TextDecoder('utf-8', { fatal: true });
 
 type PeriodRequest = IncomingMessage & { body?: unknown };
-type Problem = 'too_large' | 'invalid_json' | 'not_json' | 'duplicate_key';
+type Problem = 'too_large' | 'invalid_json' | 'not_json' | 'duplicate_key' | 'non_integer_number';
 
 const MESSAGES: Record<Problem, string> = {
   too_large: 'Nội dung yêu cầu quá lớn',
   invalid_json: 'Nội dung JSON không hợp lệ',
   not_json: 'Nội dung phải là JSON UTF-8 không nén',
   duplicate_key: 'Nội dung JSON có trường bị lặp',
+  non_integer_number: 'Mọi số phải là số nguyên, không có phần thập phân hoặc số mũ',
 };
 
 function reject(req: PeriodRequest, res: ServerResponse, problem: Problem) {
@@ -68,7 +68,11 @@ function readBody(
   req.on('error', () => fail('invalid_json'));
 }
 
-/** Strict JSON: valid UTF-8, parseable and without a repeated key in any object. */
+/**
+ * Strict JSON: valid UTF-8, parseable, without a repeated key in any object and without a number
+ * literal whose fraction or exponent JSON.parse would round to an integer (`1e3`, `5.0`; the
+ * settlement batch amounts, FEAT-BAT-02 D7).
+ */
 export function parsePeriodBody(raw: Buffer): { body: unknown } | Problem {
   let text: string;
   let body: unknown;
@@ -78,7 +82,7 @@ export function parsePeriodBody(raw: Buffer): { body: unknown } | Problem {
   } catch {
     return 'invalid_json';
   }
-  return hasDuplicateKey(text) ? 'duplicate_key' : { body };
+  return jsonProblem(text) ?? { body };
 }
 
 /**
@@ -88,10 +92,32 @@ export function parsePeriodBody(raw: Buffer): { body: unknown } | Problem {
  * canonical envelope. A body sent with a read is drained unparsed. Requests without a body continue
  * untouched; the create validator turns a missing body into a field error.
  */
+/**
+ * FEAT-BAT-02 D7: an undecodable path segment (`%FF`) would become Express's own 400. Replace it
+ * with a fixed non-UUID, so the guards run first and the handler answers the canonical 404.
+ */
+export function rewritePeriodPath(url: string): string {
+  const cut = url.search(/[?#]/);
+  const path = cut < 0 ? url : url.slice(0, cut);
+  const safe = path
+    .split('/')
+    .map((segment) => {
+      try {
+        decodeURIComponent(segment);
+        return segment;
+      } catch {
+        return 'invalid';
+      }
+    })
+    .join('/');
+  return cut < 0 ? safe : safe + url.slice(cut);
+}
+
 export function registerPeriodBodyParser(app: { use: (...args: any[]) => unknown }): void {
   app.use(
     PERIOD_PATH,
     function periodBodyParser(req: PeriodRequest, res: ServerResponse, next: () => void) {
+      if (req.url) req.url = rewritePeriodPath(req.url);
       const length = contentLength(req.headers['content-length']);
       const chunked = req.headers['transfer-encoding'] !== undefined;
       if (!chunked && length === 0) return next();
