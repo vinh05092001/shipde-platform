@@ -141,7 +141,7 @@ git diff --check
 - [ ] Attach AC-to-test mapping, the isolated gate result for the HTTP suite and the `pnpm ai:check` summary.
 - [ ] Codex records an independent exact-head verdict. This document carries no approval.
 - Review round 1: CHANGES_REQUIRED. P1: a GET body on the status read was answered 400 by the pre-routing guard before the 401/403 checks. Fix: the guard marks and drains the body on this route only; the controller raises the 400 after the session, permission and shop checks; supertest rows added for no session + body (401) and no permission + body (403).
-- Review round 2: pending.
+- Review round 2: PASS at `80b697ba9` (cross-family). Two late FAIL verdicts (Codex cx and the Claude hunter) were taken on the round 1 head `7fefa201b` and repeat the round 1 P1 (body 400 before 401/403); already fixed by `80b697ba9`, no new finding. Round 3: merged origin/main (`396082735`; `WaybillMatchModule` now imports the shared `PrismaModule`), no code change for the findings.
 - [ ] Record READY-to-merge time, repairs, gate time and cleanup in the PR receipt.
 
 ## Residual limitations
