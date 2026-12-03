@@ -13,7 +13,7 @@
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. A pickup request commits a warehouse to hand parcels to a carrier in a time window; a duplicate or misgrouped request sends a courier to the wrong place or twice. |
-| Allowed paths | `apps/api/src/pickup-requests/**`, `apps/api/src/app.module.ts`, `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/860-pickup-requests.txt`, `prisma/schema.prisma`, `prisma/migrations/20261203120000_feat_pup_01_pickup_requests/**`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and its TRACEABILITY row. |
+| Allowed paths | `apps/api/src/pickup-requests/**`, `apps/api/src/app.module.ts`, `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/860-pickup-requests.txt`, `prisma/schema.prisma`, `prisma/migrations/20261203153000_feat_pup_01_pickup_requests/**`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and its TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
 | Branch | `feat/feat-pup-01-a1` |
 | Pull Request | Pending. Proposed title `[FEAT-PUP-01] Slice A1: request one pickup for a batch of shipments in a chosen shift`. |
@@ -63,7 +63,7 @@ In scope (A1): `POST /api/v1/pickup-requests`, `GET /api/v1/pickup-requests/{id}
 
 ## API, event and data impact
 
-New `createPickupRequest` and `getPickupRequest`. Migration `20261203120000_feat_pup_01_pickup_requests` adds two tables with explicit CHECKs, composite tenant foreign keys to carrier accounts and warehouses, and the open-shipment partial unique index; existing tables are untouched. No outbox event in A1.
+New `createPickupRequest` and `getPickupRequest`. Migration `20261203153000_feat_pup_01_pickup_requests` adds two tables with explicit CHECKs, composite tenant foreign keys to carrier accounts and warehouses, and the open-shipment partial unique index; existing tables are untouched. No outbox event in A1.
 
 ## WHERE (key files)
 
@@ -72,7 +72,7 @@ New `createPickupRequest` and `getPickupRequest`. Migration `20261203120000_feat
 - `apps/api/src/pickup-requests/pickup-requests.service.ts:67` — keyed create and one retry; `:92` scope, key, grouping in one snapshot; `:189` eligibility; `:211` read.
 - `apps/api/src/pickup-requests/pickup-request-access.ts:28` — locked permission and scopes; `:44` origin resolution; `:57` contract view.
 - `apps/api/src/pickup-requests/pickup-request-http.ts:59` — `%FF` path rewrite; `:75` route-scoped body reader.
-- `prisma/migrations/20261203120000_feat_pup_01_pickup_requests/migration.sql:3` — tables and CHECKs; `:46` open-shipment index.
+- `prisma/migrations/20261203153000_feat_pup_01_pickup_requests/migration.sql:3` — tables and CHECKs; `:46` open-shipment index.
 - `docs/product-spec/contracts/openapi.yaml:3352` — `/pickup-requests` paths; `:6643` `PickupRequest*` schemas.
 
 ## Acceptance matrix
