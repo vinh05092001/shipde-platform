@@ -52,7 +52,7 @@
 | FEAT-SRC-01  | UC-SHIP-01 | BR-IDEM-01, BR-ADR-01 | SCR-ORD-02 | API-ORDERS-CREATE, API-ORDERS-GET | ENT-SOURCE-ORDER, ENT-ORDER-ITEM, ENT-PARCEL | N/A | AC-SRC-01-01 .. AC-SRC-01-12 | EPIC-ORDER |
 | FEAT-SRC-02  | UC-SHIP-01 | BR-IDEM-01 | N/A | API-ORDERS-INGEST | ENT-SOURCE-ORDER, ENT-ORDER-INGESTION | N/A | AC-SRC-02-01 .. AC-SRC-02-08 | EPIC-ORDER |
 | FEAT-SRC-03  | UC-SHIP-01 | —          | SCR-ORD-02 | API-ORDERS-VALIDATE | ENT-SOURCE-ORDER | N/A | AC-SRC-03-01 .. AC-SRC-03-09 | EPIC-ORDER |
-| FEAT-SHP-01  | UC-SHIP-03 | BR-IDEM-01, BR-SHP-01 | SCR-SHIP-01 | API-SHIPMENT-DRAFT-CREATE, API-SHIPMENT-DRAFT-GET, API-SHIPMENT-DRAFT-UPDATE | ENT-SHIPMENT-DRAFT, ENT-SHIPMENT-DRAFT-VERSION | ST-SHIPMENT | AC-SHP-01-01 .. AC-SHP-01-09 | EPIC-SHIP |
+| FEAT-SHP-01  | UC-SHIP-03 | BR-IDEM-01, BR-SHP-01 | SCR-SHIP-01 | API-SHIPMENT-DRAFT-CREATE, API-SHIPMENT-DRAFT-GET, API-SHIPMENT-DRAFT-UPDATE, API-SHIPMENT-DRAFT-VERSIONS | ENT-SHIPMENT-DRAFT, ENT-SHIPMENT-DRAFT-VERSION | ST-SHIPMENT | AC-SHP-01-01 .. AC-SHP-01-09 | EPIC-SHIP |
 | FEAT-SHP-02  | UC-SHIP-03 | BR-IDEM-01, BR-IDEM-02, BR-SHP-01 | SCR-SHIP-01 | API-SHIPMENT-CREATE-FROM-DRAFT | ENT-SHIPMENT-CREATE-COMMAND, ENT-SHIPMENT-DRAFT | ST-SHIPMENT | AC-SHP-02-01 .. AC-SHP-02-10 | EPIC-SHIP |
 | FEAT-CAR-02  | —          | BR-AUTH-18, BR-AVL-01, BR-AVL-02 | SCR-CAR-01 | GET /carrier-accounts, POST /carrier-accounts | — | ST-CARRIER-ACCOUNT | AC-CAR-02-01…05 (Slice A1) | EPIC-CAR |
 | FEAT-CAR-03 | UC-SHIP-01 (consumer) | BR-AUTH-18, BR-EXC-02 | SCR-CAR-01 | PUT /carrier-accounts/{id}/permission-profile | CarrierAccount, AuditLog | ST-CARRIER-ACCOUNT | AC-CAR-03-01…03 (Slice A1) | EPIC-CAR |
@@ -64,13 +64,16 @@
 | FEAT-CLP-01  | —          | BR-CLM-01 | SCR-RATE-01 `/reconciliation/rates/claims` (B1 read, B2 create) | GET /policies/claims, POST /policies/claims, GET /policies/claims/{id}, POST /policies/claims/{id}/submit, POST /policies/claims/{id}/approve, POST /policies/claims/{id}/reject | ENT-CLAIM-POLICY-VERSION | — | AC-CLP-01-01…06 (Slice A1), AC-CLP-01-07…09 (Slice B1), AC-CLP-01-10…15 (Slice A2) | EPIC-RULE |
 | FEAT-TRK-02  | —          | BR-TRK-01, BR-TRK-02, BR-TRK-03, D1–D8 (FEAT-TRK-02.md) | — | — (scheduled job; no route in A1) | ENT-TRACK-EVENT, ENT-SHIPMENT | ST-SHIPMENT | AC-TRK-02-01…07 (Slice A1) | EPIC-TRACK |
 | FEAT-IMP-04  | —          | BR-AUD-01, BR-AUD-02, D1–D13 (FEAT-IMP-04.md) | SCR-IMPORT-01 (Slice B) | POST /carrier-statements/imports | ENT-CARRIER-STATEMENT-IMPORT, ENT-CARRIER-STATEMENT-IMPORT-LINE | Import and audit run (STAGED, BLOCKED) | AC-IMP-04-01…06 (Slice A1) | EPIC-IMPORT |
+| FEAT-AUD-04  | —          | BR-AUD-02, BR-AUD-04, D1–D9 (FEAT-AUD-04.md) | SCR-AUD-01 (Slice B) | POST /carrier-statements/imports/{id}/weight-findings | ENT-FINDING (weight_findings) | — | AC-AUD-04-01…05 (Slice A1) | EPIC-AUDIT |
 | FEAT-TRK-04  | —          | BR-TRK-01, BR-TRK-03, D1–D7 (FEAT-TRK-04.md) | SCR-TRACK-01, SCR-SHIP-01 (Slice B) | GET /shipments/{id}/tracking | ENT-TRACK-EVENT, ENT-SHIPMENT | ST-SHIPMENT | AC-TRK-04-01…05 (Slice A1) | EPIC-TRACK |
 | FEAT-COD-01  | —          | DEC-009 | Ledger screen (Slice B) | GET /cod-ledger | ENT-SHIPMENT, ENT-CARRIER-STATEMENT | — | AC-COD-01-01…06 (Slice A1) | EPIC-MONEY |
 | FEAT-QTE-02  | UC-SHIP-01 | BR-QTE-01, BR-QTE-03, BR-SEL-01, D1–D7 (FEAT-QTE-02.md) | SCR-QUOTE-01 (Slice B) | — (A1 is a domain module; live-quote options in Slice A2) | ENT-QUOTE, ENT-FEE-COMPONENT | ST-QUOTE | AC-QTE-02-01…05 (Slice A1) | EPIC-QUOTE |
 | FEAT-ADM-02  | —          | D1–D6 (FEAT-ADM-02.md) | Job/queue `/admin/jobs` (Slice B) | GET /admin/jobs/outbox-events | ENT-OUTBOX-EVENT | — | AC-ADM-02-01…06 (Slice A1), AC-ADM-02-08 (Slice B) | EPIC-REPORT |
+| FEAT-ADM-03  | —          | D1–D7 (FEAT-ADM-03.md) | SCR-AUDIT-01 (Slice B) | GET /audit-logs | ENT-AUDIT-EVENT | — | AC-ADM-03-01…09 (Slice A1) | EPIC-REPORT |
 | FEAT-AVL-02  | UC-SHIP-01 | BR-AVL-02, D1–D8 (FEAT-AVL-02.md) | SCR-QUOTE-01 (Slice B) | GET /shipment-drafts/{id}/recovery | ENT-SHIPMENT-DRAFT | ST-QUOTE | AC-AVL-02-01…06 (Slice A1) | EPIC-QUOTE |
 | FEAT-EXC-02  | —          | BR-EXC-01, D1–D7 (FEAT-EXC-02.md) | SCR-EXC-01 (Slice B) | GET /exceptions | ENT-OPERATIONAL-EXCEPTION | — | AC-EXC-02-01…05 (Slice A1) | EPIC-TRACK |
 | FEAT-RBAC-01-F1 | —        | BR-RBAC-01, BR-RBAC-02 | — | Every permission check (getActorPermissions, lockAndAuthorizeActor), POST /carrier-accounts errors | ENT-ROLE, ENT-DEVICE-SESSION | — | AC-RBAC-01-F1-01…04 | EPIC-FND |
 | FEAT-RBAC-01-F2 | —        | BR-RBAC-04 | — | Every shop-scoped route resolving its actor through resolveActorFromSession (PermissionsGuard, controllers) | ENT-USER, ENT-DEVICE-SESSION | — | AC-RBAC-01-F2-01…03 | EPIC-FND |
+| FEAT-MIS-01  | —          | BR-MIS-01, D1–D7 (FEAT-MIS-01.md) | SCR-AUD-01 (Slice B) | — (A1 is a domain module; missing statement list in Slice A2) | ENT-SHIPMENT, ENT-CARRIER-STATEMENT | — | AC-MIS-01-01…05 (Slice A1) | EPIC-MONEY |
 
 The complete matrix is expanded as use cases, APIs and tests are implemented. New CORE feature IDs cannot be merged without a traceability row.
