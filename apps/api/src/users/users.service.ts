@@ -22,6 +22,7 @@ import {
   lockGrantChange,
   lockOwnerChange,
 } from './owner-lock';
+import { auditCorrelationId } from '../audit/audit-correlation';
 
 export { isActiveStatus };
 
@@ -800,7 +801,7 @@ export class UsersService {
                 store_scopes: updated.store_scopes || [],
                 warehouse_scopes: updated.warehouse_scopes || [],
                 carrier_account_scopes: updated.carrier_account_scopes || [],
-                correlation_id: correlationId,
+                correlation_id: auditCorrelationId(correlationId),
               },
             },
           });
@@ -828,7 +829,7 @@ export class UsersService {
               store_scopes: updated.store_scopes,
               warehouse_scopes: updated.warehouse_scopes,
               carrier_account_scopes: updated.carrier_account_scopes,
-              correlation_id: correlationId,
+              correlation_id: auditCorrelationId(correlationId),
             },
           },
         });
@@ -1022,7 +1023,7 @@ export class UsersService {
               store_scopes: newStoreScopes,
               warehouse_scopes: newWarehouseScopes,
               carrier_account_scopes: newCarrierAccountScopes,
-              correlation_id: correlationId,
+              correlation_id: auditCorrelationId(correlationId),
             },
           },
         });
@@ -1190,7 +1191,7 @@ export class UsersService {
               target_user_id: targetUserId,
               actor_user_id: actor.userId,
               revoked_sessions_count: revokedCount,
-              correlation_id: correlationId,
+              correlation_id: auditCorrelationId(correlationId),
             },
           },
         });
@@ -1296,7 +1297,7 @@ export class UsersService {
               status: 'ACTIVE',
               target_user_id: targetUserId,
               actor_user_id: actor.userId,
-              correlation_id: correlationId,
+              correlation_id: auditCorrelationId(correlationId),
             },
           },
         });
@@ -1447,7 +1448,7 @@ export class UsersService {
               target_user_id: targetUserId,
               actor_user_id: actor.userId,
               revoked_sessions_count: revokedCount,
-              correlation_id: correlationId,
+              correlation_id: auditCorrelationId(correlationId),
             },
           },
         });
@@ -1778,7 +1779,7 @@ export class UsersService {
               actor_user_id: actor.userId,
               factors_reset_count: targetFactors.length,
               revoked_sessions_count: revokedCount,
-              correlation_id: correlationId,
+              correlation_id: auditCorrelationId(correlationId),
             },
           },
         });
