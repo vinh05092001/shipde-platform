@@ -20,6 +20,7 @@ import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
 import { SessionGuard } from '../session/session.guard';
 import { SHIPMENT_DRAFT_PERMISSION } from './shipment-draft-access';
+import { recordedBodyProblem } from './shipment-draft-body-parser';
 import { ShipmentDraftErrorFilter } from './shipment-draft-error.filter';
 import { ShipmentDraftHistoryService, type HistoryQuery } from './shipment-draft-history.service';
 import type { DraftListQuery } from './shipment-draft-lifecycle';
@@ -118,6 +119,9 @@ export class ShipmentDraftsController {
     @Body() body: unknown
   ) {
     const actor = await this.shopActor(req);
+    // D12(a): permission first, then the body; the reader recorded a malformed one instead of answering.
+    const problem = recordedBodyProblem(req);
+    if (problem) throw problem;
     const cid = correlationOf(req, res);
     sendJson(res, 200, await this.lifecycle.discard(actor, id, body, cid));
   }

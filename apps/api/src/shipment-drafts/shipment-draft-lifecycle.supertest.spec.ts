@@ -145,6 +145,7 @@ test('FEAT-SHP-01 Slice A2b discard and per-order draft list over HTTP + Postgre
     const http = () => request(app.getHttpServer());
     return {
       userId,
+      auth,
       get: (path: string) => http().get(`${route}${path}`).set('Authorization', auth),
       discard: (id: string, body: object) =>
         http().post(`${route}/${id}/discard`).set('Authorization', auth).send(body),
@@ -254,6 +255,21 @@ test('FEAT-SHP-01 Slice A2b discard and per-order draft list over HTTP + Postgre
     const denied = await warehouseRole.get('?page=0').expect(403);
     assert.ok(denied.body.meta.correlation_id);
     await warehouseRole.discard(draftId, { bad: true }).expect(403);
+    // D12(a): a malformed body is judged after the permission, so this caller still gets 403.
+    const rawDiscard = (authorization: string) =>
+      http()
+        .post(`${route}/${draftId}/discard`)
+        .set('Authorization', authorization)
+        .set('Content-Type', 'application/json')
+        .send('{"version":');
+    const hidden = await rawDiscard(warehouseRole.auth).expect(403);
+    assert.notEqual(hidden.body.error.code, 'VALIDATION_ERROR');
+    const broken = await rawDiscard(owner.auth).expect(400);
+    assert.deepEqual(
+      [broken.body.error.code, broken.body.error.fields[0].code],
+      ['VALIDATION_ERROR', 'INVALID_JSON']
+    );
+    assert.equal(broken.body.meta.correlation_id, broken.headers['x-correlation-id']);
     const malformed = await owner.discard(draftId, { version: 2, extra: 1 }).expect(400);
     assert.deepEqual(
       malformed.body.error.fields.map((f: { field: string }) => f.field),

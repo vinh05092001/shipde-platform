@@ -167,6 +167,12 @@ describe('FEAT-SHP-01 Slice A2b discard and per-order draft list', () => {
       sent.service.discard(actor, DRAFT, { version: 2 }, CID),
       rejected(409, 'SHIPMENT_NOT_EDITABLE')
     );
+    // A draft whose waybill was linked (FEAT-SHP-04, CREATED) is not discarded either.
+    const linked = harness([PERM], W1, 'CREATED');
+    await assert.rejects(
+      linked.service.discard(actor, DRAFT, { version: 2 }, CID),
+      rejected(409, 'SHIPMENT_NOT_EDITABLE')
+    );
     const readOnly = harness([PERM, 'search:tenant_wide'], W2);
     await assert.rejects(
       readOnly.service.discard(actor, DRAFT, { version: 2 }, CID),
