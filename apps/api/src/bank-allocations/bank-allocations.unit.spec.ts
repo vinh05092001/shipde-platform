@@ -1,12 +1,19 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
+import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
 import { CanonicalApiException } from '../auth/auth.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { RbacService } from '../rbac/rbac.service';
-import { parseAllocationBody } from './allocation-body-parser';
+import type { BankBodyRequest } from '../bank-statements/bank-statement-body-parser';
+import {
+  parseAllocationBody,
+  readAllocationBody,
+  registerAllocationBodyParser,
+} from './allocation-body-parser';
 import { allocationInput, type AllocationInput } from './allocation-input';
 import { refuseAllocation, safeVnd } from './allocation-rules';
+import { BankAllocationsController } from './bank-allocations.controller';
 import { ALLOCATE_PERMISSION, BankAllocationsService } from './bank-allocations.service';
 
 const SHOP = '11111111-1111-4111-8111-111111111111';
@@ -301,4 +308,64 @@ test('AC-BNK-03-06 the body is strict: exact integers, closed keys, no echoed va
   assert.throws(() => body(ok.replace('}', ',"amount_vnd":1}')), /duplicate/);
   assert.throws(() => parseAllocationBody('text/plain', Buffer.from(ok)));
   assert.throws(() => body(''));
+});
+
+function pendingRequest(text: string) {
+  const req = Object.assign(new PassThrough(), {
+    method: 'POST',
+    url: '/api/v1/bank-allocations',
+    headers: { 'content-type': 'application/json', 'content-length': String(text.length) },
+  }) as unknown as BankBodyRequest;
+  (req as unknown as PassThrough).end(text);
+  return req;
+}
+
+test('AC-BNK-03-05 review round 3: a shopless session gets 403 before the body is read (D7)', async () => {
+  let reader: (req: unknown, res: unknown, next: () => void) => void = () => undefined;
+  registerAllocationBodyParser({ use: (fn: typeof reader) => (reader = fn) });
+  const controller = new BankAllocationsController({
+    allocate: () => assert.fail('never allocated'),
+  } as never);
+  const status = (code: number) => (e: unknown) =>
+    e instanceof CanonicalApiException && e.getStatus() === code;
+  const malformed = '{not json';
+  const oversized = `{"x":"${'a'.repeat(5_000)}"}`;
+  for (const text of [malformed, oversized]) {
+    const req = pendingRequest(text);
+    let nexted = false;
+    reader(
+      req,
+      { writeHead: () => assert.fail('the reader never answers') },
+      () => (nexted = true)
+    );
+    assert.equal(nexted, true);
+    assert.equal(req.readableFlowing, null, 'the stream is left unread');
+    assert.equal(req.headers['content-length'], undefined, 'the global JSON parser skips it');
+    const shopless = Object.assign(req, { actorContext: { userId: 'u1' } });
+    await assert.rejects(controller.allocate(shopless as never, {} as never), status(403));
+    assert.equal(req.readableFlowing, null, 'still unread after the 403');
+  }
+
+  // With a shop, the body is read after the check: malformed JSON is 400, oversize 413.
+  const shop = { userId: 'u1', merchantId: 'm1' };
+  for (const [text, code, field] of [
+    [malformed, 400, 'INVALID_JSON'],
+    [oversized, 413, 'TOO_LONG'],
+  ] as const) {
+    const pending = pendingRequest(text);
+    reader(pending, {}, () => undefined);
+    await assert.rejects(
+      controller.allocate(Object.assign(pending, { actorContext: shop }) as never, {} as never),
+      (e: unknown) => status(code)(e) && (e as CanonicalApiException).fields?.[0]?.code === field
+    );
+  }
+  // The deferred reader keeps the exact-integer rule: `1.0` becomes NaN, an invalid amount.
+  const exact = pendingRequest('{"amount_vnd":1000}');
+  reader(exact, {}, () => undefined);
+  assert.deepEqual(await readAllocationBody(exact), { amount_vnd: 1000 });
+  const inexact = pendingRequest('{"amount_vnd":1000.0}');
+  reader(inexact, {}, () => undefined);
+  assert.ok(
+    Number.isNaN(((await readAllocationBody(inexact)) as { amount_vnd: number }).amount_vnd)
+  );
 });

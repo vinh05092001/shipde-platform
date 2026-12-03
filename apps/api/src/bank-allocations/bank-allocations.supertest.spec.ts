@@ -298,5 +298,17 @@ test('AC-BNK-03-06 malformed, inexact or oversized bodies get the canonical enve
   assert.equal(twice.body.error.fields[0].code, 'INVALID_JSON');
   const large = await allocate(owner, ok.replace('}', `,"pad":"${'x'.repeat(5000)}"}`));
   denied(large, 413, 'PAYLOAD_TOO_LARGE');
+  assert.equal(large.body.error.fields[0].code, 'TOO_LONG');
+  // D7: the body is read only after the guards and the shop check, so a malformed or oversized
+  // body cannot pre-empt a 401 or 403.
+  const malformed = '{not json';
+  const oversized = ok.replace('}', `,"pad":"${'x'.repeat(5000)}"}`);
+  for (const text of [malformed, oversized]) {
+    denied(await allocate(null, text), 401, 'UNAUTHENTICATED');
+    denied(await allocate(warehouse, text), 403, 'FORBIDDEN');
+  }
+  const bad = await allocate(owner, malformed);
+  denied(bad, 400, 'VALIDATION_ERROR');
+  assert.equal(bad.body.error.fields[0].code, 'INVALID_JSON');
   assert.equal(await allocations(), before);
 });
