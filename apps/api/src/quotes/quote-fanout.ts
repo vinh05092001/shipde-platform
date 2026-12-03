@@ -9,7 +9,10 @@ import type { LiveQuoteRequest } from './quote-input';
 
 /** CarrierQuote.availability (DATA-DICTIONARY Quote); a timeout is never UNSUPPORTED (BR-AVL-02). */
 export type Availability =
-  'AVAILABLE' | 'UNSUPPORTED' | 'UNKNOWN_ERROR' | 'ACCOUNT_ACTION_REQUIRED';
+  | 'AVAILABLE'
+  | 'UNSUPPORTED'
+  | 'UNKNOWN_ERROR'
+  | 'ACCOUNT_ACTION_REQUIRED';
 
 export interface AccountQuoteResult {
   carrier_account_id: string;
