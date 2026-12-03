@@ -69,7 +69,7 @@ New operation `getExceptionOutcomes` with schemas `ExceptionOutcomeCounts`, `Exc
 
 - `apps/api/src/exception-outcomes/exception-outcomes.controller.ts:28` — route, guards, permission and no-ETag response.
 - `apps/api/src/exception-outcomes/exception-outcomes.service.ts:39` — snapshot, grouped read and scope filter.
-- `apps/api/src/exception-outcomes/exception-outcomes-metrics.ts:90` — buckets, rate, time and prevented returns.
+- `apps/api/src/exception-outcomes/exception-outcomes-metrics.ts:88` — buckets, rate, time and prevented returns.
 - `apps/api/src/exception-outcomes/exception-outcomes-window.ts:47` — closed query parsing and window rules.
 - `apps/api/src/exception-outcomes/exception-outcomes-body-guard.ts:21` — GET-with-body guard.
 
