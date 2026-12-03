@@ -8,15 +8,18 @@ import { StorageService } from '../storage/storage.service';
 import { CarrierStatementsController } from './carrier-statements.controller';
 import { CarrierStatementsService } from './carrier-statements.service';
 import { DuplicateDeductionsService } from './duplicate-deductions.service';
+import { WeightCheckController } from './weight-check.controller';
+import { WeightCheckService } from './weight-check.service';
 
 @Module({
   imports: [RbacModule, SessionModule],
-  controllers: [CarrierStatementsController],
+  controllers: [CarrierStatementsController, WeightCheckController],
   providers: [
     PrismaService,
     StorageService,
     CarrierStatementsService,
     DuplicateDeductionsService,
+    WeightCheckService,
     { provide: APP_CONFIG, useFactory: () => validateConfig() },
   ],
 })
