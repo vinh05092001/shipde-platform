@@ -15,9 +15,9 @@
 | Risk | HIGH. History can expose another tenant's operations, an employee's identity or sensitive values that have since been removed from the record. |
 | Allowed paths | A1 API, tests and contracts listed under Author boundary and scope, this Work Item and its delivery register row. |
 | Reviewer | Claude, independent plan review and fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-com-07-a1` |
-| Implementation checkout | `.worktrees/com07-a1` on plan `f118a61a7339390d938bca457a3d380db774ed51`, stacked on main `daf651a95565ec0a0b5dae24e87acc44b42473df`. |
-| Pull Request | Pending. Proposed title `[FEAT-COM-07] Show scoped change history on a business record`. |
+| Branch | `feat/feat-com-07-b` |
+| Implementation checkout | Slice B: `.worktrees/com07-b` on main `8ac82829`. Slice A1: `.worktrees/com07-a1` on plan `f118a61a7339390d938bca457a3d380db774ed51`, stacked on main `daf651a95565ec0a0b5dae24e87acc44b42473df`. |
+| Pull Request | Slice A1 #710 (merged, branch `feat/feat-com-07-a1`). Slice B pending, proposed title `[FEAT-COM-07] Slice B: branch activity history on the branch settings screen`. |
 
 ## Business outcome
 
@@ -51,6 +51,8 @@ D1–D3 were adopted by the controller on 2026-12-02 under the Operator's standi
 3. **D3 — Incomplete historical evidence. DECIDED 2026-12-02 by the controller (Claude) under the Operator's standing authorization: the recommendation below is adopted; the Operator may override.** The catalog requires a correlation ID and DBML requires it on an event. Existing AuditLog permits missing actor and reason and lacks a correlation column. Options are to show legacy entries with explicitly unavailable evidence, or limit the visible window to entries with complete evidence and disclose the coverage limit. Recommend the former. Distinguish create/no prior state, protected changes, and missing evidence. An absent actor alone does not establish a system action. Keep the original events immutable.
 4. **D4 — API and persistence. Controller technical decision, recommended.** Add a read-only nested branch collection with an explicit DTO and a bounded keyset query over `AuditLog`. Existing branch writers store `correlation_id:<id>` as the entire reason. Accept only that exact form with an ID passing the existing validator. D3 governs missing/invalid values. Keep the GET request's correlation in response metadata. This first producer can use existing storage without a second ledger, mass backfill, new dependency or migration. Reassess structured event correlation for each further producer.
 5. **D5 — Routing, sizing and traceability. Controller technical decision, recommended.** The operator assigns CODEX and Claude review for this checkout. This overrides the template's older author list. Use the strongest cross-family L4 pair. A1's requested 400–600 production lines exceed the template's advisory PR size once tests are counted. Treat A1 and B as ordered review units for the branch pilot. If the complete vertical diff requires a split, the controller scopes and registers independent successor items before authoring. Only the terminal delivery can close the agreed product scope. D1–D3 were adopted on 2026-12-02. Claude owns independent review.
+
+6. **D6 — Slice B delivery and evidence. Writer technical decision (Claude), 2026-12-02.** (a) The history opens from a “Lịch sử hoạt động” button on every branch card, shown to read-only readers too, as a panel below the list; focus moves to its heading and returns to the opener on close. (b) Browser evidence uses the stubbed interaction runner (`apps/web/e2e/branch-activity.interactions.spec.ts`, registered in `apps/web/playwright.interactions.config.ts`) instead of `e2e/branch-activity.spec.ts`, because writers may not start the API or shared services. The unit test is `apps/web/src/tests/branch-activity.test.ts` (no JSX). AC-COM-07-10 against the live API with a committed status change remains open for the verification environment. (c) The screen never shows server error text: 400 restarts at the first page, 401 hides history and signs in again after `logout()` clears the stored session, 403 and 404 hide history and return to the list, other failures show a generic message with the correlation ID. A response whose envelope does not match the closed A1 schema is treated as unavailable. (d) The panel is keyed on the session token currently stored for the origin (re-read on every render and on `storage` events from other tabs), the branch, each open and each successful list refresh, so a sign-in elsewhere, a reopen or a committed mutation reads history again. In-flight requests are aborted and any answer is dropped unless its session is still the stored one. (e) Round 1 review (Codex, 2026-12-02): the client now validates the closed A1 schemas exactly (UUID ids and actor, full date-time, no extra properties), acts on 401/403/404 before reading the body (the body's correlation ID follows within 2 s), deduplicates within a page, and shows the restart notice only beside a restarted page that arrived.
 
 ## Author boundary and scope
 
@@ -153,7 +155,17 @@ Reviews: Claude reviewed the Codex (codex-1) implementation and replaced its han
 
 The isolated integration commands are `tsx --tsconfig tsconfig.json --test src/branches/activity/activity.supertest.spec.ts src/branches/activity/activity-paging.supertest.spec.ts` from `apps/api`. Local runs require an injected DATABASE_URL. CI uses the bulk suite's throwaway database fallback.
 
-For B, run `pnpm --filter @shipde/web exec tsx --test src/tests/branch-activity.test.tsx` and `pnpm --filter @shipde/web exec playwright test e2e/branch-activity.spec.ts`. Expect the history control and recovery behavior to be absent before wiring. Use live API and persisted data for AC-10.
+Slice B writer receipt (Claude, 2026-12-02, D6). Run `pnpm --filter @shipde/web exec tsx src/tests/branch-activity.test.ts` and `pnpm --filter @shipde/web test:interactions --workers=1`.
+
+| AC | Test location | Observed evidence |
+|---|---|---|
+| AC-COM-07-10 | `apps/web/e2e/branch-activity.interactions.spec.ts` (read-only reader test) | Stubbed API: actor, Asia/Ho_Chi_Minh time, ACTIVE → INACTIVE, event and request correlation, unavailable/protected labels, axe clean, focus returns to the opener. Live API run pending. |
+| AC-COM-07-11 | same file, loading/empty/failure, malformed envelope and late-answer tests; `apps/web/e2e/branch-activity-session.interactions.spec.ts` (another-tab sign-in and sign-out); `apps/web/src/tests/branch-activity.test.ts` | 13/13 branch-activity interaction tests pass, 0 skipped. Unit closed-schema, stalled-denial and status mapping checks pass. |
+| AC-COM-07-12 | same file, load-more failure (with a duplicated event in the retried page), invalid continuation, 403/404 and SESSION_INVALID tests; session spec reopen/refresh and failed-restart tests | Same cursor retried, entries deduplicated by ID, history cleared on access loss, session cleared before sign-in, history re-read on reopen and list refresh. |
+
+Round 1 RED was not captured as a separate run: every interaction test starts by clicking the history button, which does not exist on `main`. Round 2 RED at `1b1b25f7`: the another-tab, reopen/refresh, failed-restart and duplicate-in-page interaction tests failed (4 failed, 8 passed); the unit test failed with `expected a failure` on an e-mail `actor_id`. GREEN after the fixes: 12/12 and the unit checks pass.
+
+Round 3 RED at `884ae5ae`: the new another-tab sign-out test (`removeItem('shipde_token')`) failed: the panel stayed on `activity-loading` because the panel received `''` while the stored token was `null`, so the 401 was dropped (1 failed). GREEN: the panel and hook now take the stored token as `string | null`; with no stored session the panel shows `activity-session` without sending a request. 13/13 branch-activity interaction tests pass.
 
 ## Verification commands
 
