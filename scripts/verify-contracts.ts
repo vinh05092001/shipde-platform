@@ -82,18 +82,31 @@ export async function validateOpenApiSpec(
 }
 
 import { pathToFileURL } from 'url';
-import * as prettier from 'prettier';
+import { spawnSync } from 'child_process';
+
+// The generated types are formatted with the repository formatter, Biome
+// (TASK-AI-269), reading biome.json exactly as `biome format --write` would.
+function formatWithBiome(source: string, filePath: string): string {
+  const bin = require.resolve('@biomejs/biome/bin/biome');
+  const result = spawnSync(
+    process.execPath,
+    [bin, 'format', '--colors=off', `--stdin-file-path=${path.relative(process.cwd(), filePath)}`],
+    { input: source, encoding: 'utf-8', maxBuffer: 256 * 1024 * 1024, windowsHide: true }
+  );
+  if (result.error) throw result.error;
+  if (result.status !== 0 || !result.stdout) {
+    throw new Error(
+      `biome format failed for ${filePath} (exit ${result.status}): ${result.stderr}`
+    );
+  }
+  return result.stdout;
+}
 
 export async function generateOpenApiTypes(specPath: string = OPENAPI_SPEC_PATH): Promise<string> {
   const fileUrl = pathToFileURL(path.resolve(specPath));
   const ast = await openapiTS(fileUrl);
   const raw = astToString(ast);
-  const prettierConfig = (await prettier.resolveConfig(GENERATED_TYPES_PATH)) || {};
-  return prettier.format(raw, {
-    ...prettierConfig,
-    parser: 'typescript',
-    filepath: GENERATED_TYPES_PATH,
-  });
+  return formatWithBiome(raw, GENERATED_TYPES_PATH);
 }
 
 export async function checkContractDrift(

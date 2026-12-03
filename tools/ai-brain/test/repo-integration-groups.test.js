@@ -434,11 +434,15 @@ for (const g of Object.values(loadedB)) {
 }
 
 // Group 4 unique behavior test
-test('group 4: Biome migration cannot remove legacy gates without per-scope parity', () => {
+// TASK-AI-269: the owner-approved migration replaced ESLint and Prettier with
+// Oxlint and Biome; the old tools must be gone from every gate and manifest.
+test('group 4: Oxlint and Biome replace ESLint and Prettier in every lint and format gate', () => {
   const { doc, records } = loadedB[4];
-  assert.deepEqual(records.map((r) => r.toolId).sort(), ['eslint', 'prettier']);
+  assert.deepEqual(records.map((r) => r.toolId).sort(), ['biome', 'oxlint']);
+  assert.ok(manifest.some((m) => m.repo === 'biomejs/biome' && m.id === 'biome'));
+  assert.ok(manifest.some((m) => m.repo === 'oxc-project/oxc' && m.id === 'oxlint'));
   assert.equal(
-    manifest.some((m) => m.repo === 'biomejs/biome'),
+    manifest.some((m) => m.id === 'eslint' || m.id === 'prettier'),
     false
   );
   for (const file of [
@@ -448,18 +452,23 @@ test('group 4: Biome migration cannot remove legacy gates without per-scope pari
     'packages/testkit/package.json',
   ]) {
     const p = json(file);
-    assert.equal(p.dependencies?.['@biomejs/biome'], undefined);
-    assert.equal(p.devDependencies?.['@biomejs/biome'], undefined);
-    assert.equal(p.devDependencies?.['oxlint'], undefined);
+    for (const dep of ['eslint', 'prettier', 'eslint-config-next', 'typescript-eslint']) {
+      assert.equal(p.dependencies?.[dep], undefined, `${file} ${dep}`);
+      assert.equal(p.devDependencies?.[dep], undefined, `${file} ${dep}`);
+    }
+    assert.doesNotMatch(p.scripts?.lint ?? '', /eslint/);
   }
-  assert.match(pkg.scripts.lint, /eslint/);
+  assert.match(pkg.scripts.lint, /oxlint scripts/);
   assert.match(pkg.scripts['format:check'], /verify-formatting/);
-  assert.ok(pkg.devDependencies.eslint && pkg.devDependencies.prettier);
-  assert.match(read('eslint.config.mjs'), /@typescript-eslint\/parser/);
-  assert.match(read('apps/web/eslint.config.mjs'), /eslint-config-next/);
-  assert.match(read('scripts/verify-contracts.ts'), /prettier\.format/);
+  assert.ok(pkg.devDependencies.oxlint && pkg.devDependencies['@biomejs/biome']);
+  assert.ok(!fs.existsSync(path.join(root, 'eslint.config.mjs')));
+  assert.ok(!fs.existsSync(path.join(root, '.prettierrc')));
+  assert.match(read('apps/web/.oxlintrc.json'), /"nextjs"/);
+  assert.match(read('scripts/verify-contracts.ts'), /biome/);
+  assert.doesNotMatch(read('scripts/verify-contracts.ts'), /prettier/);
   assert.match(read('.github/workflows/current-application.yml'), /bun run lint/);
   assert.match(read('.github/workflows/current-application.yml'), /bun run format:check/);
+  assert.doesNotMatch(read('.github/workflows/current-application.yml'), /eslint/);
   assert.match(read('lefthook.yml'), /staged-secret-scan/);
   for (const scope of [
     'scripts and workspace lint',
@@ -475,11 +484,9 @@ test('group 4: Biome migration cannot remove legacy gates without per-scope pari
       scope
     );
   }
-  assert.match(doc, /No scope has parity/);
-  assert.match(doc, /version\/ref unresolved/);
+  assert.match(doc, /TASK-AI-269/);
 });
 
-// Group 5 unique behavior test
 test('group 5: testing inventory preserves all nine capabilities and migration consumers', () => {
   const { doc, records } = loadedB[5];
   assert.deepEqual(

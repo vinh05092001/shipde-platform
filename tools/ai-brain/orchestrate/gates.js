@@ -19,30 +19,57 @@ const ToolGate = Object.freeze({
   UNAVAILABLE: 'UNAVAILABLE',
 });
 
-/** The file types `prettier --check` can judge. */
-const PRETTIER_FILE = /\.(js|jsx|ts|tsx|json|md|html|css|scss|less|yaml|yml)$/i;
+/**
+ * The file types the repository formatter judges. Biome replaced Prettier in
+ * TASK-AI-269; the extension list is unchanged, and the repository biome.json
+ * (`files.ignoreUnknown`, the ignore list) decides the rest.
+ */
+const FORMAT_FILE = /\.(js|jsx|ts|tsx|json|md|html|css|scss|less|yaml|yml)$/i;
 
 function stripAnsi(text) {
   return String(text || '').replace(/\u001b\[[0-9;]*m/g, '');
 }
 
+const HOST_ROOT = path.resolve(__dirname, '..', '..', '..');
+const BIOME_UNLOADABLE = /Cannot find module|could not find the binary|binary for your platform/i;
+
 /**
- * The repository's own prettier, resolved from this module instead of from the
+ * The repository's own Biome, resolved from this module instead of from the
  * process cwd: DT-R02 is a host-side gate and the worker's files sit in a
  * worker root that carries no node_modules of its own.
  */
-function prettierEntry() {
-  const pkgPath = require.resolve('prettier/package.json');
+function biomeEntry() {
+  const pkgPath = require.resolve('@biomejs/biome/package.json');
   const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
-  const bin = typeof pkg.bin === 'string' ? pkg.bin : pkg.bin && pkg.bin.prettier;
+  const bin = typeof pkg.bin === 'string' ? pkg.bin : pkg.bin && pkg.bin.biome;
   return bin ? path.join(path.dirname(pkgPath), bin) : null;
 }
 
 /**
- * The worker's changed files between the handoff base and the commit under
- * review, filtered to the ones prettier can check and that still exist.
+ * The directory whose biome.json governs this file: the nearest one above it,
+ * as Prettier resolved the nearest .prettierrc. A file with none above it is
+ * judged by the host repository's configuration.
  */
-function changedPrettierFiles(workerRoot, baseSha, targetSha) {
+function biomeConfigRoot(file) {
+  let dir = path.dirname(path.resolve(file));
+  for (;;) {
+    if (
+      fs.existsSync(path.join(dir, 'biome.json')) ||
+      fs.existsSync(path.join(dir, 'biome.jsonc'))
+    ) {
+      return dir;
+    }
+    const parent = path.dirname(dir);
+    if (parent === dir) return null;
+    dir = parent;
+  }
+}
+
+/**
+ * The worker's changed files between the handoff base and the commit under
+ * review, filtered to the ones the formatter can check and that still exist.
+ */
+function changedFormatFiles(workerRoot, baseSha, targetSha) {
   const diff = spawnSync('git', ['diff', '--name-only', baseSha + '..' + targetSha], {
     cwd: workerRoot,
     encoding: 'utf8',
@@ -58,7 +85,7 @@ function changedPrettierFiles(workerRoot, baseSha, targetSha) {
     .map((line) => line.trim().replace(/\\/g, '/'))
     .filter(Boolean);
   const files = names
-    .filter((name) => PRETTIER_FILE.test(name) && fs.existsSync(path.join(workerRoot, name)))
+    .filter((name) => FORMAT_FILE.test(name) && fs.existsSync(path.join(workerRoot, name)))
     .map((name) => path.join(workerRoot, name));
   return { files, detail: null };
 }
@@ -70,20 +97,47 @@ function toRepoRelative(workerRoot, file) {
   return path.relative(workerRoot, abs).replace(/\\/g, '/');
 }
 
-/** `prettier --check` over exactly these files, run from the host repository. */
-function prettierCheck(files, options) {
+/** First meaningful line of Biome's human-readable output. */
+function biomeDetail(text, fallback) {
+  return (
+    stripAnsi(text)
+      .split(/\r?\n/)
+      .map((line) => line.replace(/━+/g, '').trim())
+      .filter((line) => line && !/^[│>]/.test(line))[0] || fallback
+  );
+}
+
+/** Parse `biome format --reporter=json` output; null when it is not there. */
+function parseBiomeReport(stdout) {
+  const text = String(stdout || '');
+  const start = text.indexOf('{"summary"');
+  if (start < 0) return null;
+  try {
+    return JSON.parse(text.slice(start).split(/\r?\n/)[0]);
+  } catch {
+    return null;
+  }
+}
+
+/** `biome format` in check mode over exactly these files, run host-side. */
+function biomeCheck(files, options) {
   let entry = null;
   try {
-    entry = prettierEntry();
+    entry = biomeEntry();
   } catch (err) {
-    return { status: 'UNAVAILABLE', detail: 'prettier is not installed: ' + (err && err.message) };
+    return { status: 'UNAVAILABLE', detail: 'biome is not installed: ' + (err && err.message) };
   }
-  if (!entry) return { status: 'UNAVAILABLE', detail: 'prettier has no executable entry point' };
-  const hostCwd = path.resolve(__dirname, '..', '..', '..');
+  if (!entry) return { status: 'UNAVAILABLE', detail: 'biome has no executable entry point' };
+  if (!fs.existsSync(entry)) {
+    return { status: 'UNAVAILABLE', detail: 'biome entry point is missing: ' + entry };
+  }
 
   // TASK-AI-190: when checking a committed SHA, feed the raw Git blob bytes
-  // (LF as stored in Git and checked by Linux CI) to `prettier --check --stdin-filepath`
-  // so Windows `core.autocrlf=true` CRLF checkouts do not false-fail `endOfLine: "lf"`.
+  // (LF as stored in Git and checked by Linux CI) to `biome format --stdin-file-path`
+  // so Windows `core.autocrlf=true` CRLF checkouts do not false-fail `lineEnding: "lf"`.
+  // Biome prints the formatted text; the blob is formatted when it comes back
+  // byte-identical. An ignored path is echoed back unchanged, as Prettier's
+  // stdin mode did, and a parse error exits non-zero.
   const opts = options || {};
   if (opts.workerRoot && opts.sha && SHA_40.test(String(opts.sha))) {
     const failingFiles = [];
@@ -105,27 +159,24 @@ function prettierCheck(files, options) {
         if (!firstDetail) firstDetail = 'git show failed for ' + relative;
         continue;
       }
-      const res = spawnSync(process.execPath, [entry, '--check', '--stdin-filepath', relative], {
-        cwd: hostCwd,
-        input: blob.stdout,
-        windowsHide: true,
-      });
+      const res = spawnSync(
+        process.execPath,
+        [entry, 'format', '--colors=off', '--stdin-file-path=' + relative],
+        { cwd: HOST_ROOT, input: blob.stdout, windowsHide: true, maxBuffer: 20 * 1024 * 1024 }
+      );
       if (res.error) return { status: 'UNAVAILABLE', detail: String(res.error.message) };
-      const out = stripAnsi(String(res.stderr || '') + String(res.stdout || ''));
-      if (/Cannot find module/.test(out)) {
-        return {
-          status: 'UNAVAILABLE',
-          detail: out.split(/\r?\n/)[0] || 'prettier could not be loaded',
-        };
+      const err = stripAnsi(String(res.stderr || ''));
+      if (BIOME_UNLOADABLE.test(err)) {
+        return { status: 'UNAVAILABLE', detail: biomeDetail(err, 'biome could not be loaded') };
       }
-      if (res.status !== 0 || /^\[error\]/m.test(out)) {
+      const formatted = Buffer.isBuffer(res.stdout) ? res.stdout : Buffer.from(res.stdout || '');
+      if (res.status !== 0 || !formatted.equals(Buffer.from(blob.stdout))) {
         failingFiles.push(file);
         if (!firstDetail) {
           firstDetail =
-            out
-              .split(/\r?\n/)
-              .map((line) => line.trim())
-              .filter(Boolean)[0] || 'prettier --check exited with code ' + res.status;
+            res.status !== 0
+              ? biomeDetail(err, 'biome format exited with code ' + res.status)
+              : 'biome format would change ' + relative;
         }
       }
     }
@@ -133,50 +184,67 @@ function prettierCheck(files, options) {
     return { status: 'FAILED', detail: firstDetail, files: failingFiles };
   }
 
-  const result = spawnSync(
-    process.execPath,
-    [entry, '--check', '--ignore-unknown', '--'].concat(files),
-    { cwd: hostCwd, encoding: 'utf8', windowsHide: true }
-  );
-  if (result.error) return { status: 'UNAVAILABLE', detail: String(result.error.message) };
-  const fullOutput = stripAnsi(String(result.stderr || '') + String(result.stdout || ''));
-  const lines = fullOutput
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .filter((line) => !/^Checking formatting/.test(line));
-  if (/Cannot find module/.test(lines.join('\n'))) {
-    return { status: 'UNAVAILABLE', detail: lines[0] || 'prettier could not be loaded' };
+  // Each file is judged by the biome.json nearest to it (the host's when none).
+  const groups = new Map();
+  for (const file of files) {
+    const root = biomeConfigRoot(file) || '';
+    if (!groups.has(root)) groups.set(root, []);
+    groups.get(root).push(file);
   }
-  if (result.status === 0) return { status: 'PASSED', detail: null, files: [] };
-
   const failingFiles = [];
-  for (const rawLine of fullOutput.split(/\r?\n/)) {
-    const line = rawLine.trim();
-    let m = line.match(/^\[warn\]\s+(.*)$/);
-    if (m) {
-      const candidate = m[1].trim();
-      if (/^Code style issues found/.test(candidate)) continue;
-      const abs = path.resolve(hostCwd, candidate).toLowerCase();
-      const matched = files.find((f) => path.resolve(hostCwd, f).toLowerCase() === abs);
-      if (matched && !failingFiles.includes(matched)) failingFiles.push(matched);
-      continue;
+  let firstDetail = null;
+  for (const [configRoot, group] of groups) {
+    const cwd = configRoot || HOST_ROOT;
+    const args = [
+      entry,
+      'format',
+      '--reporter=json',
+      '--no-errors-on-unmatched',
+      '--max-diagnostics=none',
+      '--colors=off',
+    ];
+    if (!configRoot) args.push('--config-path=' + path.join(HOST_ROOT, 'biome.json'));
+    const result = spawnSync(process.execPath, args.concat(group.map((f) => path.resolve(f))), {
+      cwd,
+      encoding: 'utf8',
+      windowsHide: true,
+      maxBuffer: 64 * 1024 * 1024,
+    });
+    if (result.error) return { status: 'UNAVAILABLE', detail: String(result.error.message) };
+    const err = stripAnsi(String(result.stderr || ''));
+    if (BIOME_UNLOADABLE.test(err)) {
+      return { status: 'UNAVAILABLE', detail: biomeDetail(err, 'biome could not be loaded') };
     }
-    m = line.match(/^\[error\]\s+(.*?)(?::\s+.*)?$/);
-    if (m) {
-      const candidate = m[1].trim();
-      const abs = path.resolve(hostCwd, candidate).toLowerCase();
-      const matched = files.find((f) => path.resolve(hostCwd, f).toLowerCase() === abs);
-      if (matched && !failingFiles.includes(matched)) failingFiles.push(matched);
-      continue;
+    const report = parseBiomeReport(result.stdout);
+    const matchedHere = [];
+    let unattributed = report ? null : biomeDetail(err, 'biome format produced no report');
+    for (const d of (report && report.diagnostics) || []) {
+      if (d.severity !== 'error' && d.severity !== 'fatal') continue;
+      const where = d.location && d.location.path ? String(d.location.path) : '';
+      const abs = where ? path.resolve(cwd, where).toLowerCase() : '';
+      const matched = abs ? group.find((f) => path.resolve(f).toLowerCase() === abs) : null;
+      const detail =
+        d.category === 'format'
+          ? 'biome format would change ' + String(matched || where).replace(/\\/g, '/')
+          : String(d.category) + ': ' + String(d.message || '') + (where ? ' (' + where + ')' : '');
+      if (matched) {
+        if (!matchedHere.includes(matched)) matchedHere.push(matched);
+        if (!firstDetail) firstDetail = detail;
+      } else if (!unattributed) {
+        unattributed = detail;
+      }
+    }
+    if (result.status === 0 && matchedHere.length === 0 && !unattributed) continue;
+    // Fail closed: anything Biome cannot pin to a file fails the whole group.
+    const failed = matchedHere.length > 0 && !unattributed ? matchedHere : group;
+    for (const f of failed) if (!failingFiles.includes(f)) failingFiles.push(f);
+    if (!firstDetail) {
+      firstDetail =
+        unattributed || biomeDetail(err, 'biome format exited with code ' + result.status);
     }
   }
-  const failedSubset = failingFiles.length > 0 ? failingFiles : files;
-  return {
-    status: 'FAILED',
-    detail: lines[0] || 'prettier --check exited with code ' + result.status,
-    files: failedSubset,
-  };
+  if (failingFiles.length === 0) return { status: 'PASSED', detail: null, files: [] };
+  return { status: 'FAILED', detail: firstDetail, files: failingFiles };
 }
 
 /** Apply the repository formatter inside the worker checkout, then commit only its failing paths. */
@@ -198,30 +266,24 @@ function autoFormatWorkerFiles(workerRoot, files, options) {
     return { status: 'REFUSED', reason: 'WORKER_TREE_DIRTY' };
   }
 
-  const bin = path.join(workerRoot, 'node_modules', '.bin', 'prettier');
+  const bin = path.join(workerRoot, 'node_modules', '.bin', 'biome');
   const candidates =
     process.platform === 'win32' ? [bin + '.cmd', bin + '.CMD', bin + '.exe', bin] : [bin];
   const executable = candidates.find((candidate) => fs.existsSync(candidate));
-  if (!executable) return { status: 'FAILED', reason: 'worker prettier executable is unavailable' };
-  const prettierArgs = ['--write'].concat(paths);
+  if (!executable) return { status: 'FAILED', reason: 'worker biome executable is unavailable' };
+  const writeArgs = ['format', '--write', '--no-errors-on-unmatched', '--colors=off'];
   let command = executable;
-  let commandArgs = prettierArgs;
+  let commandArgs = writeArgs.concat(paths);
   if (process.platform === 'win32' && /\.cmd$/i.test(executable)) {
     const ps1 = executable.replace(/\.cmd$/i, '.ps1');
     if (fs.existsSync(ps1)) {
       command = 'powershell.exe';
-      commandArgs = [
-        '-NoProfile',
-        '-NonInteractive',
-        '-ExecutionPolicy',
-        'Bypass',
-        '-File',
-        ps1,
-        '--write',
-      ].concat(paths);
+      commandArgs = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', ps1]
+        .concat(writeArgs)
+        .concat(paths);
     } else {
       command = process.env.ComSpec || 'cmd.exe';
-      commandArgs = ['/d', '/s', '/c', executable, '--write'].concat(paths);
+      commandArgs = ['/d', '/s', '/c', executable].concat(writeArgs).concat(paths);
     }
   }
   const formatted = spawnSync(command, commandArgs, {
@@ -237,7 +299,7 @@ function autoFormatWorkerFiles(workerRoot, files, options) {
       reason: String(
         (formatted && (formatted.stderr || formatted.stdout)) ||
           (formatted && formatted.error && formatted.error.message) ||
-          'prettier --write failed'
+          'biome format --write failed'
       ).trim(),
     };
   }
@@ -251,9 +313,9 @@ function autoFormatWorkerFiles(workerRoot, files, options) {
   if (!SHA_40.test(currentHead))
     return { status: 'FAILED', reason: 'formatter worker HEAD is unavailable' };
 
-  const check = prettierCheck(paths.map((file) => path.join(workerRoot, file)));
+  const check = biomeCheck(paths.map((file) => path.join(workerRoot, file)));
   if (check.status !== 'PASSED')
-    return { status: 'FAILED', reason: check.detail || 'prettier --check failed after write' };
+    return { status: 'FAILED', reason: check.detail || 'biome format check failed after write' };
 
   if (options.expectedHead && currentHead !== options.expectedHead) {
     return { status: 'FAILED', reason: 'formatter worker HEAD does not match the reviewed commit' };
@@ -316,7 +378,7 @@ function autoFormatWorkerFiles(workerRoot, files, options) {
     hardenedGitArgs(workerRoot).concat([
       'commit',
       '-m',
-      '[' + (options.workItemId || 'TASK-AI-140') + '] Apply repo formatter (prettier --write)',
+      '[' + (options.workItemId || 'TASK-AI-140') + '] Apply repo formatter (biome format --write)',
     ]),
     { cwd: workerRoot, encoding: 'utf8', windowsHide: true, env: hardenedGitEnv() }
   );
@@ -342,7 +404,7 @@ function autoFormatWorkerFiles(workerRoot, files, options) {
 /**
  * The worker's changed names between the handoff base and the commit under
  * review — the same host-side `git diff` the format gate judges, without the
- * prettier filter (TM-R03).
+ * formatter filter (TM-R03).
  */
 function changedFileNames(workerRoot, baseSha, targetSha) {
   const diff = spawnSync('git', ['diff', '--name-only', baseSha + '..' + targetSha], {
@@ -364,7 +426,7 @@ function changedFileNames(workerRoot, baseSha, targetSha) {
 
 /**
  * A manifest `command` is the repository's package.json script name (the same
- * convention as the eslint/prettier/prisma entries), so a gate runs as
+ * convention as the oxlint/biome/prisma entries), so a gate runs as
  * `bun run <command>` host-side in the worker root — the tree that carries
  * the reviewed SHA.
  */
@@ -567,7 +629,7 @@ async function runToolGates(params) {
  *
  * Every verdict is written to the run's `formatChecks` list and emitted through
  * `o.log` as FORMAT_CHECK_PASSED / FORMAT_CHECK_FAILED / FORMAT_CHECK_UNAVAILABLE
- * / FORMAT_CHECK_REFUSED, so a missing prettier is a recorded warning rather
+ * / FORMAT_CHECK_REFUSED, so a missing Biome is a recorded warning rather
  * than a silent pass. A failing check gets one bounded repair round through the
  * existing repair path; if the repaired commit still does not format the item
  * is refused — never reviewed, never published.
@@ -594,16 +656,16 @@ async function runFormatGate(params) {
     return value;
   };
 
-  const changed = changedPrettierFiles(workerRoot, baseSha, targetSha);
+  const changed = changedFormatFiles(workerRoot, baseSha, targetSha);
   if (changed.detail) {
     // The changed files cannot be named, so nothing can be verified. That is the
-    // same situation as a missing prettier: recorded, never a silent pass.
+    // same situation as a missing Biome: recorded, never a silent pass.
     record('UNAVAILABLE', { reason: changed.detail });
     return { status: FormatGate.UNAVAILABLE, reason: changed.detail };
   }
   if (changed.files.length === 0) return { status: FormatGate.PASSED, files: [] };
 
-  const first = prettierCheck(changed.files, { workerRoot, sha: targetSha });
+  const first = biomeCheck(changed.files, { workerRoot, sha: targetSha });
   if (first.status === 'UNAVAILABLE') {
     record('UNAVAILABLE', { files: repoNames(changed.files), reason: first.detail });
     return { status: FormatGate.UNAVAILABLE, reason: first.detail };
@@ -633,12 +695,12 @@ async function runFormatGate(params) {
   }
   if (
     formatted.status === 'FAILED' &&
-    formatted.reason === 'worker prettier executable is unavailable'
+    formatted.reason === 'worker biome executable is unavailable'
   ) {
     // Syntax/formatter failures can be handled by the existing repair lane.
   }
   if (formatted.status === 'PASSED') {
-    const verification = prettierCheck(changed.files, { workerRoot, sha: formatted.sha });
+    const verification = biomeCheck(changed.files, { workerRoot, sha: formatted.sha });
     if (verification.status === 'PASSED') {
       const fixedNames = formatted.files ? repoNames(formatted.files) : failingNames;
       decisions.recordDecision(
@@ -649,7 +711,7 @@ async function runFormatGate(params) {
           branch: (params.session && params.session.branch) || null,
           sha: formatted.sha,
           files: fixedNames,
-          detail: 'Repository Prettier applied without a model repair.',
+          detail: 'Repository Biome formatter applied without a model repair.',
         },
         logOpts
       );
@@ -662,12 +724,12 @@ async function runFormatGate(params) {
       id: 'FORMAT_CHECK_FAILED',
       status: 'open',
       summary:
-        'prettier --check failed on ' +
+        'biome format check failed on ' +
         failingFiles.length +
         ' changed file(s): ' +
         failingNames.slice(0, 5).join(', '),
       detail:
-        'Run exactly `./node_modules/.bin/prettier --write ' +
+        'Run exactly `./node_modules/.bin/biome format --write ' +
         failingNames.join(' ') +
         '` in the worker checkout. This is a format-only repair: do not change behavior, logic, or any other content. The diff must contain formatting changes only.',
       formatOnly: true,
@@ -684,7 +746,7 @@ async function runFormatGate(params) {
     return { status: FormatGate.REFUSED, reason, files: failingFiles };
   }
 
-  const again = changedPrettierFiles(workerRoot, baseSha, repairedSha);
+  const again = changedFormatFiles(workerRoot, baseSha, repairedSha);
   if (again.detail) {
     record('UNAVAILABLE', { files: failingNames, reason: again.detail });
     return { status: FormatGate.UNAVAILABLE, reason: again.detail };
@@ -703,9 +765,9 @@ async function runFormatGate(params) {
     if (!before || before.status !== 0) continue;
     const formatResult = spawnSync(
       process.execPath,
-      [prettierEntry(), '--write', '--stdin-filepath', relative],
+      [biomeEntry(), 'format', '--colors=off', '--stdin-file-path=' + relative],
       {
-        cwd: path.resolve(__dirname, '..', '..', '..'),
+        cwd: HOST_ROOT,
         input: before.stdout,
         encoding: 'utf8',
         windowsHide: true,
@@ -725,14 +787,14 @@ async function runFormatGate(params) {
   }
   if (scopeExceeded) {
     const reason =
-      'REPAIR_SCOPE_EXCEEDED: format-only repair differs from the repository Prettier output';
+      'REPAIR_SCOPE_EXCEEDED: format-only repair differs from the repository Biome output';
     record('REFUSED', { files: repoNames(again.files), reason, sha: repairedSha });
     return { status: FormatGate.REFUSED, reason, files: again.files, sha: repairedSha };
   }
   const second =
     again.files.length === 0
       ? { status: 'PASSED', detail: null }
-      : prettierCheck(again.files, { workerRoot, sha: repairedSha });
+      : biomeCheck(again.files, { workerRoot, sha: repairedSha });
   if (second.status === 'UNAVAILABLE') {
     record('UNAVAILABLE', { files: repoNames(again.files), reason: second.detail });
     return { status: FormatGate.UNAVAILABLE, reason: second.detail };
@@ -743,7 +805,7 @@ async function runFormatGate(params) {
   }
   const againNames = repoNames(again.files);
   const reason =
-    'FORMAT_CHECK_FAILED: prettier --check still fails after the repair round: ' +
+    'FORMAT_CHECK_FAILED: biome format check still fails after the repair round: ' +
     againNames.slice(0, 5).join(', ');
   record('REFUSED', { files: againNames, reason });
   return { status: FormatGate.REFUSED, reason, files: again.files, sha: repairedSha };
@@ -776,12 +838,18 @@ async function runFormatGateForTest(params) {
 module.exports = {
   FormatGate,
   ToolGate,
-  PRETTIER_FILE,
+  FORMAT_FILE,
   stripAnsi,
-  prettierEntry,
-  changedPrettierFiles,
+  biomeEntry,
+  biomeConfigRoot,
+  changedFormatFiles,
   toRepoRelative,
-  prettierCheck,
+  biomeCheck,
+  // Pre-TASK-AI-269 names, kept as aliases for existing callers.
+  PRETTIER_FILE: FORMAT_FILE,
+  prettierEntry: biomeEntry,
+  changedPrettierFiles: changedFormatFiles,
+  prettierCheck: biomeCheck,
   autoFormatWorkerFiles,
   changedFileNames,
   runGateCommand,

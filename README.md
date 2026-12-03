@@ -38,8 +38,8 @@ Tất cả các lệnh được điều phối từ thư mục gốc qua `bun ru
 | `bun install --frozen-lockfile`              | Cài đặt chính xác toàn bộ phụ thuộc theo `bun.lock`          |
 | `bun run dev`                                | Khởi chạy máy chủ phát triển ứng dụng (`apps/web`)           |
 | `bun run build`                              | Sinh Prisma Client rồi biên dịch toàn bộ workspace           |
-| `bun run lint`                               | Kiểm tra quy tắc mã nguồn qua ESLint                         |
-| `bun run format:check`                       | Kiểm toán định dạng gia tăng với Prettier (Fail-Closed)      |
+| `bun run lint`                               | Kiểm tra quy tắc mã nguồn qua Oxlint (+ plugin GritQL Biome) |
+| `bun run format:check`                       | Kiểm toán định dạng gia tăng với Biome (Fail-Closed)         |
 | `bun run format:write`                       | Tự động định dạng toàn bộ mã nguồn                           |
 | `bun run typecheck`                          | Kiểm tra kiểu dữ liệu TypeScript trên toàn workspace         |
 | `bun run test`                               | Chạy bộ kiểm toán hồi quy & bất biến nghiệp vụ               |

@@ -30,8 +30,13 @@ function tempRepo() {
   git(['config', 'user.name', 'TASK-AI-140 worker']);
   git(['config', 'user.email', 'task-ai-140@shipde.test']);
   fs.writeFileSync(
-    path.join(dir, '.prettierrc'),
-    '{"singleQuote":true,"semi":true,"printWidth":80}\n'
+    path.join(dir, 'biome.json'),
+    JSON.stringify({
+      formatter: { indentStyle: 'space', indentWidth: 2, lineWidth: 80, lineEnding: 'lf' },
+      javascript: { formatter: { quoteStyle: 'single', semicolons: 'always' } },
+      linter: { enabled: false },
+      assist: { enabled: false },
+    }) + '\n'
   );
   fs.writeFileSync(path.join(dir, '.gitignore'), 'node_modules/\n');
   fs.writeFileSync(path.join(dir, 'README.md'), 'base\n');
@@ -39,7 +44,7 @@ function tempRepo() {
   git(['commit', '-q', '-m', 'base']);
   const baseSha = git(['rev-parse', 'HEAD']);
   const targetSha = commit('src.js', 'const x={a:"one",b:2}\n', 'worker');
-  setupPrettier(dir);
+  setupBiome(dir);
   return { dir, git, baseSha, targetSha };
 
   function commit(file, content, message) {
@@ -50,29 +55,29 @@ function tempRepo() {
   }
 }
 
-function setupPrettier(dir) {
+function setupBiome(dir) {
   const binDir = path.join(dir, 'node_modules', '.bin');
   fs.mkdirSync(binDir, { recursive: true });
-  const entry = require.resolve('prettier/bin/prettier.cjs');
-  const packageDir = path.dirname(path.dirname(entry));
+  const packageDir = path.dirname(require.resolve('@biomejs/biome/package.json'));
   const launcher = path.join(
     path.resolve(__dirname, '..', '..', '..'),
     'node_modules',
     '.bin',
-    'prettier'
+    'biome'
   );
   if (process.platform === 'win32') {
-    // pnpm/npm write prettier.CMD + prettier.ps1; Bun writes prettier.exe + prettier.bunx.
+    // pnpm/npm write biome.CMD + biome.ps1; Bun writes biome.exe + biome.bunx.
     const copied = ['.CMD', '.ps1', '.exe', '.bunx'].filter((ext) => {
       if (!fs.existsSync(launcher + ext)) return false;
-      fs.copyFileSync(launcher + ext, path.join(binDir, 'prettier' + ext));
+      fs.copyFileSync(launcher + ext, path.join(binDir, 'biome' + ext));
       return true;
     });
-    assert.ok(copied.length > 0, 'no prettier launcher in the repository node_modules/.bin');
+    assert.ok(copied.length > 0, 'no biome launcher in the repository node_modules/.bin');
   } else {
-    fs.symlinkSync(launcher, path.join(binDir, 'prettier'));
+    fs.symlinkSync(launcher, path.join(binDir, 'biome'));
   }
-  fs.symlinkSync(packageDir, path.join(dir, 'node_modules', 'prettier'), 'junction');
+  fs.mkdirSync(path.join(dir, 'node_modules', '@biomejs'), { recursive: true });
+  fs.symlinkSync(packageDir, path.join(dir, 'node_modules', '@biomejs', 'biome'), 'junction');
 }
 
 function gate(repo, extra) {
@@ -89,7 +94,7 @@ function gate(repo, extra) {
   return runFormatGateForTest(opts).then((result) => ({ result, log }));
 }
 
-test('AF-R01: repo Prettier fixes exactly failing paths, commits, and skips model repair', async () => {
+test('AF-R01: repo Biome fixes exactly failing paths, commits, and skips model repair', async () => {
   const repo = tempRepo();
   let repairCalls = 0;
   const { result } = await gate(repo, {
@@ -130,7 +135,7 @@ test('AF-R02: syntax error falls back to repair with the exact command and logic
       },
     }
   );
-  assert.match(received.detail, /\.\/node_modules\/\.bin\/prettier --write src\.js/);
+  assert.match(received.detail, /\.\/node_modules\/\.bin\/biome format --write src\.js/);
   assert.match(received.detail, /do not change behavior, logic/);
 });
 
@@ -163,10 +168,10 @@ test('AF-R03: unrelated dirty worker changes refuse the formatter with WORKER_TR
   assert.match(result.reason, /WORKER_TREE_DIRTY/);
 });
 
-test('AF-R01: worker prettier .cmd launches correctly when .ps1 is absent', async () => {
+test('AF-R01: worker biome .cmd launches correctly when .ps1 is absent', async () => {
   if (process.platform !== 'win32') return;
   const repo = tempRepo();
-  const ps1Launcher = path.join(repo.dir, 'node_modules', '.bin', 'prettier.ps1');
+  const ps1Launcher = path.join(repo.dir, 'node_modules', '.bin', 'biome.ps1');
   if (fs.existsSync(ps1Launcher)) {
     fs.unlinkSync(ps1Launcher);
   }
@@ -186,7 +191,7 @@ test('AF-R02: repair logic changes inside failing files are refused with REPAIR_
   const { result } = await gate(
     { ...repo, targetSha: unformattedSha },
     {
-      commitFormatFix: async () => ({ status: 'FAILED', reason: 'prettier failed to auto-fix' }),
+      commitFormatFix: async () => ({ status: 'FAILED', reason: 'biome failed to auto-fix' }),
       repair: async () => {
         fs.writeFileSync(path.join(repo.dir, 'src.js'), 'const val = "tampered";\n');
         repo.git(['add', 'src.js']);
@@ -198,7 +203,7 @@ test('AF-R02: repair logic changes inside failing files are refused with REPAIR_
   assert.equal(result.status, 'REFUSED');
   assert.match(
     result.reason,
-    /REPAIR_SCOPE_EXCEEDED: format-only repair differs from the repository Prettier output/
+    /REPAIR_SCOPE_EXCEEDED: format-only repair differs from the repository Biome output/
   );
 });
 
@@ -302,7 +307,7 @@ test('AF-R02 / FEAT-AUTH-05: repair fallback handles >5 files in nested dirs wit
   const { result } = await gate(
     { ...repo, baseSha, targetSha },
     {
-      commitFormatFix: async () => ({ status: 'FAILED', reason: 'prettier failed' }),
+      commitFormatFix: async () => ({ status: 'FAILED', reason: 'biome failed' }),
       repair: async (findings) => {
         receivedFinding = findings[0];
         for (let i = 0; i < files.length; i++) {

@@ -10,7 +10,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint .",
+    "lint": "oxlint && biome lint --diagnostic-level=error .",
     "typecheck": "tsc --noEmit",
     "test": "bun src/tests/comprehensive-rules.test.ts && bun src/tests/admin-shops.test.ts && bun src/tests/rbac-matrix-live.test.ts && bun src/tests/roles-page-states.test.ts && bun src/tests/profile-page-states.test.ts && bun src/tests/user-scopes-states.test.ts && bun src/app/settings/users/users-page-states.test.ts && bun src/tests/shop-profile.test.ts && bun src/tests/branches-page-states.test.ts && bun src/tests/branch-activity.test.ts && bun src/tests/warehouses-page-states.test.ts && bun src/tests/onboarding-page-states.test.ts && bun src/tests/global-search-states.test.ts && bun src/tests/app-shell.test.tsx && bun test ./src/tests/data-table-dashboard.test.ts && bun src/tests/carrier-catalog.test.ts && bun test ./src/tests/carrier-capabilities.test.ts && bun src/tests/notification-rules.test.ts && bun test ./src/tests/address-normalize.test.tsx",
     "test:audit": "bun src/tests/regression-audit.test.ts",
@@ -39,6 +39,7 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.0",
+    "@biomejs/biome": "2.6.9",
     "@lhci/cli": "^0.15.1",
     "@playwright/test": "1.65.1",
     "@shipde/testkit": "workspace:*",
@@ -48,8 +49,7 @@
     "@types/react-dom": "^19",
     "axe-core": "4.14.0",
     "esbuild": "^0.28.2",
-    "eslint": "^9.39.5",
-    "eslint-config-next": "16.3.8",
+    "oxlint": "1.96.0",
     "prisma": "^6.19.2",
     "tailwindcss": "^4.2.1",
     "typescript": "^5"

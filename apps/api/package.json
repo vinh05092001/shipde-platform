@@ -7,7 +7,7 @@
     "build": "tsc -p tsconfig.json",
     "start": "bun --env-file=../../.env --env-file=.env dist/main.js",
     "dev": "bun --watch --env-file=../../.env --env-file=.env src/main.ts",
-    "lint": "eslint .",
+    "lint": "oxlint",
     "typecheck": "tsc --noEmit",
     "address-reference": "bun --env-file=../../.env --env-file=.env src/addresses/reference-cli.ts",
     "test": "bun scripts/run-test-manifest.mjs"
@@ -35,8 +35,8 @@
     "@types/express": "^5.0.0",
     "@types/node": "^20",
     "@types/supertest": "^6.0.3",
-    "@typescript-eslint/parser": "^8.68.0",
-    "eslint": "^9.39.5",
+    "oxlint": "1.96.0",
+    "oxlint-tsgolint": "7.0.2009",
     "supertest": "^7.2.2",
     "typescript": "^5"
   }

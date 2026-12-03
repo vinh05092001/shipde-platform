@@ -37,7 +37,7 @@ const INSTALLED_EXPECTATIONS = {
     member: '@playwright/test',
   },
   'axe-core': { file: 'apps/web/package.json', section: 'devDependencies', member: 'axe-core' },
-  eslint: { file: 'package.json', section: 'devDependencies', member: 'eslint' },
+  oxlint: { file: 'package.json', section: 'devDependencies', member: 'oxlint' },
   lefthook: { file: 'package.json', section: 'devDependencies', member: 'lefthook' },
   supertest: { file: 'apps/api/package.json', section: 'devDependencies', member: 'supertest' },
   gitleaks: { file: 'package.json', section: 'scripts', member: 'security:secrets' },
@@ -61,7 +61,7 @@ const INSTALLED_EXPECTATIONS = {
     pattern: /^bun@\d+/,
     ref: 'package.json:packageManager',
   },
-  prettier: { file: 'package.json', section: 'devDependencies', member: 'prettier' },
+  biome: { file: 'package.json', section: 'devDependencies', member: '@biomejs/biome' },
   prisma: { file: 'package.json', section: 'devDependencies', member: 'prisma' },
   turbo: { file: 'package.json', section: 'devDependencies', member: 'turbo' },
 };

@@ -7,7 +7,7 @@
     "build": "tsc -p tsconfig.json",
     "start": "bun --env-file=../../.env --env-file=.env dist/main.js",
     "dev": "bun --watch --env-file=../../.env --env-file=.env src/main.ts",
-    "lint": "eslint .",
+    "lint": "oxlint",
     "typecheck": "tsc --noEmit",
     "test": "bun src/worker.test.ts && bun src/worker.supertest.spec.ts && bun test ./src/notifications/notifications.unit.spec.ts",
     "test:notifications-integration": "bun test ./src/notifications/notifications.recipients.integration.spec.ts && bun test ./src/notifications/notifications.dispatch.integration.spec.ts && bun test ./src/notifications/notifications.audit.integration.spec.ts && bun test ./src/notifications/notifications.http-paths.integration.spec.ts && bun test ./src/notifications/notifications.email-attempts.integration.spec.ts && bun test ./src/notifications/notifications.email-recovery.integration.spec.ts && bun test ./src/notifications/notifications.enqueue.integration.spec.ts && bun test ./src/notifications/notifications.retention.integration.spec.ts && bun test ./src/notifications/notifications.retention-holds.integration.spec.ts && bun test ./src/notifications/notifications.digest.integration.spec.ts && bun test ./src/notifications/notifications.schedule.integration.spec.ts"
@@ -36,8 +36,8 @@
     "@types/express": "^5.0.0",
     "@types/node": "^20",
     "@types/supertest": "^6.0.3",
-    "@typescript-eslint/parser": "^8.68.0",
-    "eslint": "^9.39.5",
+    "oxlint": "1.96.0",
+    "oxlint-tsgolint": "7.0.2009",
     "supertest": "^7.2.2",
     "typescript": "^5"
   }

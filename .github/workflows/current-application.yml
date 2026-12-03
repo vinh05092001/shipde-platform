@@ -109,7 +109,7 @@ jobs:
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             echo "Running affected tasks against PR base: ${{ github.event.pull_request.base.sha }}"
             TURBO_SCM_BASE="${{ github.event.pull_request.base.sha }}" bun x turbo run lint typecheck test build --affected
-            bun x eslint scripts
+            bun x oxlint scripts
           else
             echo "Running full tasks on ${{ github.event_name }}"
             bun run lint

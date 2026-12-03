@@ -76,8 +76,8 @@ Unless explicitly observed below, no external executable, service or provider wa
 | `git` | H; T false; E INSTALLED | `tools/ai-brain/isolation-launcher.js:controllerGit` and repository tooling | rev-parse, diff/status read-only | No config mutation/commit/push |
 | `node` | H; R `package.json:engines`; T true | `package.json:scripts.test:brain` | Actual node --test below | No model subprocess |
 | `bun` | H; R `package.json:packageManager`; T true | `tools/ai-brain/orchestrate.js:runGateCommand` | N | Install/build/root gates not run |
-| `eslint` | R `package.json:devDependencies`; T true | `package.json:scripts.lint` | N | Lint not run; dependencies unmaterialized |
-| `prettier` | R `package.json:devDependencies`; T true | `scripts/verify-formatting.ts:checkFileFormatting` | N | Formatter not run; dependencies unmaterialized |
+| `oxlint` | R `package.json:devDependencies`; T true | `package.json:scripts.lint` | N | Replaced ESLint in TASK-AI-269; lint not run in this audit |
+| `biome` | R `package.json:devDependencies`; T true | `scripts/verify-formatting.ts:checkFileFormatting` | N | Replaced Prettier in TASK-AI-269; formatter not run in this audit |
 | `turborepo`, `turbo` | R `package.json:devDependencies`; T true for turbo | `package.json:scripts.build` / lint / test | N | Turbo not run |
 | `nestjs` | R `apps/api/package.json:dependencies`; T true; E DEFERRED | `apps/api/src/main.ts:bootstrap` → NestFactory.create | N | API bootstrap not run |
 | `prisma` | R `package.json:devDependencies`; T true | `package.json:scripts.db:generate` | N | No generate/migrate/database call |

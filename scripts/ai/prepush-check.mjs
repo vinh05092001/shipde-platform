@@ -75,6 +75,8 @@ export function isConfigFile(file) {
     /^tsconfig.*\.json$/.test(name) ||
     /^(\.eslintrc.*|eslint\.config\..*|\.eslintignore)$/.test(name) ||
     /^(\.prettierrc.*|prettier\.config\..*|\.prettierignore)$/.test(name) ||
+    /^(\.oxlintrc.*|oxlint\..*\.json|biome\.jsonc?)$/.test(name) ||
+    name.endsWith('.grit') ||
     file.startsWith('prisma/') ||
     name.endsWith('.prisma')
   );
