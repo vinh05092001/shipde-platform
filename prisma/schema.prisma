@@ -1642,6 +1642,44 @@ model CatalogCompatibilityMapping {
   @@map("catalog_compatibility_mappings")
 }
 
+// FEAT-ADR-01 Slice A3: versioned administrative reference data. Global, not tenant-owned.
+// CHECKs and the single-active partial index live in the migration.
+model AddressReferenceVersion {
+  id              String    @id @db.Uuid
+  label           String    @unique @db.VarChar(64)
+  source          String    @db.VarChar(128)
+  dataset_version String    @db.VarChar(32)
+  sha256          String    @unique @db.Char(64)
+  province_count  Int
+  district_count  Int
+  ward_count      Int
+  status          String    @db.VarChar(16)
+  imported_at     DateTime  @default(now()) @db.Timestamptz
+  imported_by     String    @db.VarChar(64)
+  activated_at    DateTime? @db.Timestamptz
+
+  units AddressReferenceUnit[]
+
+  @@map("address_reference_versions")
+}
+
+model AddressReferenceUnit {
+  version_id  String   @db.Uuid
+  code        String   @db.VarChar(8)
+  level       String   @db.VarChar(8)
+  unit_type   String   @db.VarChar(16)
+  name        String   @db.VarChar(128)
+  parent_code String?  @db.VarChar(8)
+  aliases     String[] @db.VarChar(32)
+
+  version  AddressReferenceVersion @relation(fields: [version_id], references: [id], onDelete: Cascade)
+  parent   AddressReferenceUnit?   @relation("AddressUnitParent", fields: [version_id, parent_code], references: [version_id, code], onDelete: NoAction, onUpdate: NoAction)
+  children AddressReferenceUnit[]  @relation("AddressUnitParent")
+
+  @@id([version_id, code])
+  @@map("address_reference_units")
+}
+
 // ============================================================================
 // 10. Carrier Capability Registry (FEAT-CAR-06)
 // ============================================================================
