@@ -64,6 +64,13 @@ test('AC-RET-01-04 the query takes page and page_size only, each once, strictly 
     invalidField(() => expectedReturnsQuery({ '0912345678': '' })),
     'query'
   );
+  // D6's pattern is lowercase only: an uppercase key is outside it and stays `query`.
+  for (const key of ['STATUS', 'Status', 'sTATUS'])
+    assert.equal(
+      invalidField(() => expectedReturnsQuery({ [key]: '1' })),
+      'query',
+      key
+    );
 });
 
 test('AC-RET-01-03 granted references follow the order rule: ids, and codes no other row shadows', async () => {

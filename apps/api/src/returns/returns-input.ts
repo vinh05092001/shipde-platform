@@ -2,7 +2,7 @@ import { CanonicalApiException } from '../auth/auth.service';
 
 const FIELDS = ['page', 'page_size'];
 /** A key shaped like a field name is reported as itself; any other text could carry data. */
-const KEY_NAME = /^[a-z_][a-z\d_]{0,63}$/i;
+const KEY_NAME = /^[a-z_][a-z\d_]{0,63}$/;
 
 export type ExpectedReturnsQuery = { page: number; page_size: number };
 
