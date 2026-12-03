@@ -4417,6 +4417,51 @@ paths:
       responses:
         '202':
           $ref: '#/components/responses/CommandAccepted'
+  /bank-statements/imports:
+    post:
+      tags: [Reconciliation]
+      operationId: importBankStatement
+      description: >-
+        FEAT-IMP-05. Validates a bank statement CSV (template v1) for the session shop and stages its
+        transactions with line lineage: row number, redacted raw payload and hash per line, amounts in
+        integer VND. A transaction id already staged with the same content is a duplicate (warning);
+        with other content it blocks the import. Outbound counterparty names and free-text
+        descriptions are never stored outside the private raw file; inbound names are masked. Any
+        blocking line issue makes the whole import BLOCKED; nothing is promoted. The same file returns
+        the stored import with 200. Requires reconciliation:import_settlement_bank.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BankStatementImportInput'
+      responses:
+        '200':
+          description: The same file was already imported by this shop
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BankStatementImportResponse'
+        '201':
+          description: Statement validated and staged (STAGED or BLOCKED)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BankStatementImportResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /batches/{id}/bank-allocations:
     post:
       tags: [Reconciliation]
@@ -9291,6 +9336,108 @@ components:
         period_end:
           type: string
           format: date
+    BankStatementImportInput:
+      type: object
+      additionalProperties: false
+      required: [file_name, content_base64]
+      properties:
+        file_name:
+          type: string
+          minLength: 5
+          maxLength: 255
+          description: Ends with .csv; no path separators or control characters.
+        content_base64:
+          type: string
+          minLength: 4
+          contentEncoding: base64
+          description: >-
+            The exact file bytes as canonical base64. UTF-8 CSV with the header row transaction_id,
+            posted_at, amount_vnd, direction and optional transfer_reference, counterparty_name,
+            description. posted_at is RFC 3339 with an offset; amount_vnd is whole VND (1 to 12
+            digits); direction is CREDIT or DEBIT.
+    BankStatementIssue:
+      type: object
+      additionalProperties: false
+      required: [row_number, field, code, severity]
+      properties:
+        row_number:
+          type: integer
+          minimum: 1
+        field:
+          type: string
+        code:
+          type: string
+        severity:
+          type: string
+          enum: [BLOCKING, WARNING]
+    BankStatementImport:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [id, revision, status, file_name, file_size_bytes, file_sha256, mapping_version, normalization_version, line_count, error_line_count, warning_line_count, duplicate_line_count, candidate_line_count, issues, issues_truncated, created_by, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        revision:
+          type: integer
+          minimum: 1
+        status:
+          type: string
+          enum: [STAGED, BLOCKED]
+        file_name:
+          type: string
+        file_size_bytes:
+          type: integer
+          minimum: 1
+        file_sha256:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+        mapping_version:
+          type: integer
+          minimum: 1
+        normalization_version:
+          type: integer
+          minimum: 1
+        line_count:
+          type: integer
+          minimum: 1
+        error_line_count:
+          type: integer
+          minimum: 0
+        warning_line_count:
+          type: integer
+          minimum: 0
+        duplicate_line_count:
+          type: integer
+          minimum: 0
+          description: Lines repeating a transaction already in the file or staged earlier.
+        candidate_line_count:
+          type: integer
+          minimum: 0
+          description: Inbound (CREDIT) lines without a blocking issue that are not duplicates.
+        issues:
+          type: array
+          description: Issues of the first 100 lines that have any, in row order.
+          items:
+            $ref: '#/components/schemas/BankStatementIssue'
+        issues_truncated:
+          type: boolean
+        created_by:
+          type: string
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
+    BankStatementImportResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/BankStatementImport'
+        meta:
+          $ref: '#/components/schemas/Meta'
     BankAllocationInput:
       type: object
       required: [bank_transaction_id, allocated_amount_vnd]

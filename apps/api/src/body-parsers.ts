@@ -3,6 +3,7 @@ import { registerAddressBodyParser } from './addresses/address-body-parser';
 import { registerAdminCatalogBodySkip } from './admin-catalog/admin-catalog-body';
 import { registerOutboxCommandBodyReader } from './admin-jobs/outbox-command-body';
 import { uploadBodyLimit } from './attachments/attachments.dto';
+import { registerBankStatementBodyParser } from './bank-statements/bank-statement-body-parser';
 import { registerAuditLogBodySkip } from './audit-log/audit-log-body';
 import { registerCarrierProfileBodyParser } from './carrier-accounts/carrier-profile-body-parser';
 import { registerStatementBodyParser } from './carrier-statements/statement-body-parser';
@@ -82,6 +83,9 @@ export function applyBodyParsers(
   registerExceptionsBodyGuard(app);
   registerRawImportUploadParser(app, { MAX_IMPORT_FILE_SIZE_BYTES: importFileBytes });
   registerTrackingBodyGuard(app);
+  // FEAT-IMP-05 bank statement import: the body is set aside, unread, before the global JSON
+  // parser; the controller reads it after the guards and the shop check (D2).
+  registerBankStatementBodyParser(app, maxImportFileBytes ?? 10 * 1024 * 1024);
   registerWeightCheckGuard(app);
   app.useBodyParser('json', { limit: uploadBodyLimit(maxAttachmentBytes) });
 }

@@ -163,6 +163,7 @@ model Merchant {
   exception_cases   ExceptionCase[]
   return_records    ReturnRecord[]
   statements        CarrierStatement[]
+  bank_statement_imports BankStatementImport[]
   discrepancies     Discrepancy[]
   claims            Claim[]
   claim_policy_versions ClaimPolicyVersion[]
@@ -1775,6 +1776,63 @@ model AttachmentOrphanCleanup {
 
   @@unique([merchant_id, idempotency_key])
   @@map("attachment_orphan_cleanups")
+}
+
+// ----------------------------------------------------------------------------
+// FEAT-IMP-05: staged bank statement imports with line lineage (integer VND)
+// ----------------------------------------------------------------------------
+
+model BankStatementImport {
+  id                    String   @id @default(uuid()) @db.Uuid
+  merchant_id           String   @db.Uuid
+  revision              Int
+  status                String   @db.VarChar(16)
+  file_name             String   @db.VarChar(255)
+  file_size_bytes       Int
+  file_sha256           String   @db.Char(64)
+  storage_path          String   @db.VarChar(512)
+  mapping_version       Int
+  normalization_version Int
+  line_count            Int
+  error_line_count      Int
+  warning_line_count    Int
+  duplicate_line_count  Int
+  candidate_line_count  Int
+  created_by            String   @db.Uuid
+  created_at            DateTime @default(now()) @db.Timestamptz
+
+  merchant Merchant                  @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  lines    BankStatementImportLine[]
+
+  @@unique([id, merchant_id])
+  @@unique([merchant_id, revision])
+  @@unique([merchant_id, file_sha256])
+  @@map("bank_statement_imports")
+}
+
+model BankStatementImportLine {
+  id                       String    @id @default(uuid()) @db.Uuid
+  import_id                String    @db.Uuid
+  merchant_id              String    @db.Uuid
+  row_number               Int
+  status                   String    @db.VarChar(16)
+  raw_payload              Json      @db.JsonB
+  raw_sha256               String    @db.Char(64)
+  transaction_id           String?   @db.VarChar(128)
+  posted_at                DateTime? @db.Timestamptz
+  amount_vnd               BigInt?
+  direction                String?   @db.VarChar(8)
+  transfer_reference       String?   @db.VarChar(140)
+  counterparty_name_masked String?   @db.VarChar(1024)
+  canonical_sha256         String?   @db.Char(64)
+  is_duplicate             Boolean
+  issues                   Json?     @db.JsonB
+
+  import BankStatementImport @relation(fields: [import_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
+
+  @@unique([import_id, row_number])
+  @@index([merchant_id, transaction_id])
+  @@map("bank_statement_import_lines")
 }
 
 model AuditLog {
