@@ -116,7 +116,7 @@ export function draftView(draft: ShipmentDraft, current: ShipmentDraftVersion): 
   return {
     id: draft.id,
     source_order_id: draft.order_id,
-    status: 'DRAFT',
+    status: draft.status as ShipmentDraftView['status'],
     version: draft.version,
     ...versionContent(current),
     created_by: draft.created_by,
