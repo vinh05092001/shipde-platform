@@ -165,8 +165,9 @@ export function fixtures(app: NestExpressApplication, db: PrismaService) {
         raw_payload: {},
         raw_sha256: '0'.repeat(64),
         // A non-ERROR line carries every reported value (FEAT-IMP-04 complete check).
+        // An ERROR line carries its issues; a VALID line carries none (IMP-04 issues check).
         ...(status === 'ERROR'
-          ? {}
+          ? { issues: [{ field: 'waybill', code: 'REQUIRED', severity: 'ERROR' }] }
           : {
               waybill: `DQ-${i + 1}`,
               batch_ref: 'DQ',
