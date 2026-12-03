@@ -1,0 +1,94 @@
+import * as assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { decodeDraft, decodeVersions, isDateTime } from '@/features/shipment-drafts/draft-api';
+import { buildPatch, valuesOf } from '@/features/shipment-drafts/draft-form';
+
+// FEAT-SHP-01 Slice B (AC-SHP-01-09): closed decoding of the draft and its versions, and the
+// versioned PATCH built from what the operator typed.
+const ID = '7d0c1f8e-2a4b-4c6d-8e9f-0a1b2c3d4e5f';
+const USER = '11111111-2222-4333-8444-555555555555';
+const content = {
+  weight_gram: 500,
+  length_cm: null,
+  width_cm: null,
+  height_cm: null,
+  declared_value_vnd: 300000,
+  cod_vnd: 250000,
+  fee_payer: 'RECIPIENT' as const,
+  note: null,
+};
+const draft = {
+  id: ID,
+  source_order_id: USER,
+  status: 'DRAFT' as const,
+  version: 3,
+  ...content,
+  created_by: USER,
+  created_at: '2026-12-03T02:15:00.000Z',
+  updated_by: USER,
+  updated_at: '2026-12-03T03:15:00.000Z',
+};
+const envelope = (data: object) => ({ data, meta: { correlation_id: 'corr-1' } });
+
+test('a closed draft about the asked id decodes; anything off-contract is rejected', () => {
+  assert.equal(decodeDraft(envelope(draft), ID.toUpperCase())?.version, 3);
+  assert.equal(decodeDraft(envelope({ ...draft, extra: 1 }), ID), null);
+  assert.equal(decodeDraft(envelope(draft), USER), null);
+  assert.equal(decodeDraft(envelope({ ...draft, cod_vnd: 1.5 }), ID), null);
+  assert.equal(decodeDraft(envelope({ ...draft, cod_vnd: 2 ** 53 }), ID), null);
+  assert.equal(decodeDraft(envelope({ ...draft, length_cm: 10 }), ID), null);
+  assert.equal(decodeDraft(envelope({ ...draft, status: 'SENT' }), ID), null);
+  assert.equal(decodeDraft({ data: draft, meta: {} }, ID), null);
+  assert.equal(decodeDraft(envelope({ ...draft, updated_at: '2026-02-30T00:00:00Z' }), ID), null);
+});
+
+test('strict date-times reject impossible dates and leap seconds', () => {
+  assert.ok(isDateTime('2028-02-29T23:59:59+07:00'));
+  assert.ok(!isDateTime('2026-02-29T00:00:00Z'));
+  assert.ok(!isDateTime('2026-12-03T23:59:60Z'));
+  assert.ok(!isDateTime('2026-12-03 10:00:00Z'));
+});
+
+test('versions must come newest first, within the page and the current version', () => {
+  const row = (version: number) => ({
+    version,
+    ...content,
+    created_by: USER,
+    created_at: draft.created_at,
+  });
+  const meta = { correlation_id: 'c', page: 1, page_size: 20, total: 3, current_version: 3 };
+  const ok = decodeVersions({ data: [row(3), row(2), row(1)], meta }, 1, 20);
+  assert.deepEqual(
+    ok?.versions.map((v) => v.version),
+    [3, 2, 1]
+  );
+  assert.equal(decodeVersions({ data: [row(1), row(2)], meta }, 1, 20), null);
+  assert.equal(decodeVersions({ data: [row(4)], meta }, 1, 20), null);
+  assert.equal(decodeVersions({ data: [row(3)], meta: { ...meta, page: 2 } }, 1, 20), null);
+  assert.equal(decodeVersions({ data: [{ ...row(3), merchant_id: USER }], meta }, 1, 20), null);
+});
+
+test('the PATCH carries the start version and only the changed fields', () => {
+  const values = valuesOf(draft);
+  assert.equal(buildPatch(values, draft).patch, null);
+  const changed = buildPatch({ ...values, cod_vnd: '260000', note: '  ' }, draft);
+  assert.deepEqual(changed.patch, { version: 3, cod_vnd: 260000 });
+  const dims = buildPatch({ ...values, length_cm: '10', width_cm: '20', height_cm: '5' }, draft);
+  assert.deepEqual(dims.patch, { version: 3, length_cm: 10, width_cm: 20, height_cm: 5 });
+});
+
+test('every invalid field is reported at once and nothing is sent', () => {
+  const values = valuesOf(draft);
+  const { problems, patch } = buildPatch(
+    { ...values, weight_gram: '1.5', cod_vnd: '-1', declared_value_vnd: '1e5', length_cm: '10' },
+    draft
+  );
+  assert.equal(patch, null);
+  assert.deepEqual(Object.keys(problems).sort(), [
+    'cod_vnd',
+    'declared_value_vnd',
+    'dimensions',
+    'weight_gram',
+  ]);
+  assert.ok(buildPatch({ ...values, cod_vnd: '9007199254740992' }, draft).problems.cod_vnd);
+});

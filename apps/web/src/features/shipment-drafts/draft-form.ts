@@ -1,0 +1,93 @@
+import { CONTENT_KEYS, FEE_PAYERS, type DraftContent, type DraftPatch } from './draft-api';
+
+export type FieldName = (typeof CONTENT_KEYS)[number];
+/** What the operator typed, kept as text so nothing is rounded or lost while editing. */
+export type DraftValues = Record<FieldName, string>;
+export type Problems = Partial<Record<FieldName | 'dimensions', string>>;
+
+export const LABEL: Record<FieldName, string> = {
+  weight_gram: 'Khối lượng (gram)',
+  length_cm: 'Dài (cm)',
+  width_cm: 'Rộng (cm)',
+  height_cm: 'Cao (cm)',
+  declared_value_vnd: 'Giá trị khai báo (VND)',
+  cod_vnd: 'Tiền thu hộ COD (VND)',
+  fee_payer: 'Người trả phí',
+  note: 'Ghi chú cho hãng',
+};
+export const PAYER_LABEL: Record<DraftContent['fee_payer'], string> = {
+  SHOP: 'Shop trả',
+  RECIPIENT: 'Người nhận trả',
+  OTHER: 'Bên khác trả',
+};
+export const NOTE_MAX = 500;
+const DIMENSIONS = ['length_cm', 'width_cm', 'height_cm'] as const;
+
+export function valuesOf(content: DraftContent): DraftValues {
+  const text = (v: number | null) => (v === null ? '' : String(v));
+  return {
+    weight_gram: String(content.weight_gram),
+    length_cm: text(content.length_cm),
+    width_cm: text(content.width_cm),
+    height_cm: text(content.height_cm),
+    declared_value_vnd: String(content.declared_value_vnd),
+    cod_vnd: String(content.cod_vnd),
+    fee_payer: content.fee_payer,
+    note: content.note ?? '',
+  };
+}
+
+/** Whole decimal digits only (no sign, point or exponent), inside the contract's range. */
+function integer(text: string, min: number, max: number): number | null {
+  const trimmed = text.trim();
+  if (!/^\d{1,16}$/.test(trimmed)) return null;
+  const n = Number(trimmed);
+  return Number.isSafeInteger(n) && n >= min && n <= max ? n : null;
+}
+
+/**
+ * Checks every field at once and, when all are valid, returns the PATCH that carries only what
+ * differs from `base` (dimensions travel as a triple). `patch` is null when nothing changed.
+ */
+export function buildPatch(
+  values: DraftValues,
+  base: DraftContent & { version: number }
+): { problems: Problems; patch: DraftPatch | null } {
+  const problems: Problems = {};
+  const next: Partial<DraftContent> = {};
+  const weight = integer(values.weight_gram, 1, 1_000_000);
+  if (weight === null) problems.weight_gram = 'Nhập số gram nguyên từ 1 đến 1.000.000';
+  else next.weight_gram = weight;
+  const filled = DIMENSIONS.filter((k) => values[k].trim() !== '');
+  if (filled.length === 0) {
+    for (const k of DIMENSIONS) next[k] = null;
+  } else if (filled.length < 3) {
+    problems.dimensions = 'Nhập đủ dài, rộng và cao, hoặc để trống cả ba';
+  } else {
+    for (const k of DIMENSIONS) {
+      const n = integer(values[k], 1, 1000);
+      if (n === null) problems[k] = 'Nhập số cm nguyên từ 1 đến 1.000';
+      else next[k] = n;
+    }
+  }
+  for (const k of ['declared_value_vnd', 'cod_vnd'] as const) {
+    const n = integer(values[k], 0, Number.MAX_SAFE_INTEGER);
+    if (n === null) problems[k] = 'Nhập số tiền VND nguyên, không âm';
+    else next[k] = n;
+  }
+  const payer = FEE_PAYERS.find((p) => p === values.fee_payer);
+  if (!payer) problems.fee_payer = 'Chọn người trả phí';
+  else next.fee_payer = payer;
+  const note = values.note;
+  if (note.trim() === '') next.note = null;
+  else if ([...note].length > NOTE_MAX) problems.note = `Ghi chú tối đa ${NOTE_MAX} ký tự`;
+  else next.note = note;
+  if (Object.keys(problems).length > 0) return { problems, patch: null };
+
+  const patch: DraftPatch = { version: base.version };
+  const changed = (k: FieldName) => next[k] !== base[k];
+  if (DIMENSIONS.some(changed)) for (const k of DIMENSIONS) patch[k] = next[k] ?? null;
+  for (const k of ['weight_gram', 'declared_value_vnd', 'cod_vnd', 'fee_payer', 'note'] as const)
+    if (changed(k)) Object.assign(patch, { [k]: next[k] });
+  return { problems, patch: Object.keys(patch).length > 1 ? patch : null };
+}
