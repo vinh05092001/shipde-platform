@@ -1,3 +1,3 @@
 # FEAT-AUD-07 per-waybill audit findings
-tsx --tsconfig tsconfig.json --test src/audit-findings/findings.unit.spec.ts
-tsx --tsconfig tsconfig.json --test --test-concurrency=1 src/audit-findings/findings.supertest.spec.ts
+bun test ./src/audit-findings/findings.unit.spec.ts
+bun test ./src/audit-findings/findings.supertest.spec.ts

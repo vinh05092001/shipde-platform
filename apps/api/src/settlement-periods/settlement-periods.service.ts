@@ -28,7 +28,7 @@ const notFound = () =>
  * D6: the actor's live grants as a carrier account row filter (FEAT-CAR-02 `accountScope`): the
  * owner sees every account, anyone else only accounts inside their account and warehouse scopes.
  */
-async function grantedAccounts(
+export async function grantedAccounts(
   tx: Prisma.TransactionClient,
   actor: PeriodActor
 ): Promise<Prisma.CarrierAccountWhereInput> {
@@ -49,13 +49,20 @@ async function grantedAccounts(
 
 const day = (d: Date) => d.toISOString().slice(0, 10);
 
+/** FEAT-BAT-03 D1: the statuses the CHECK constraint allows; any other value fails closed (503). */
+const STATUSES: readonly SettlementPeriod['status'][] = ['OPEN', 'CLOSED'];
+
 export function toPeriod(row: AuditPeriod): SettlementPeriod {
+  const status = STATUSES.find((s) => s === row.status);
+  if (!status) throw new Error('Unexpected settlement period status');
   return {
     id: row.id,
     carrier_account_id: row.carrier_account_id,
     period_start: day(row.period_start),
     period_end: day(row.period_end),
-    status: 'OPEN',
+    status,
+    closed_at: row.closed_at ? row.closed_at.toISOString() : null,
+    closed_by: row.closed_by,
     created_by: row.created_by,
     created_at: row.created_at.toISOString(),
   };

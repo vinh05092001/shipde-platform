@@ -1,15 +1,12 @@
-import { mkdirSync, readdirSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { createRequire } from 'node:module';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const api = join(root, 'apps/api');
 const temporaryDirectory = join(root, '.oc/tmp');
 mkdirSync(temporaryDirectory, { recursive: true });
-const require = createRequire(import.meta.url);
-const tsx = pathToFileURL(require.resolve('tsx')).href;
 
 if (process.env.NODE_ENV === 'production') {
   console.error('Local test database runner is forbidden in production (NODE_ENV=production)');
@@ -29,6 +26,13 @@ function discover(directory) {
     .sort();
 }
 
+// Same runtime choice as apps/api/test-manifest: a node:test suite runs with
+// `bun test <file>`, a plain suite with `bun <file>`.
+function command(file) {
+  const source = readFileSync(file, 'utf8');
+  return source.includes("from 'node:test'") ? ['test', file] : [file];
+}
+
 const files = discover(join(api, 'src'));
 if (files.length === 0) throw new Error('No API integration suites discovered');
 let pass = 0;
@@ -37,7 +41,7 @@ const skips = [];
 for (const file of files) {
   const name = relative(api, file).replaceAll('\\', '/');
   console.log(`RUN ${name} (TEST_DB=local)`);
-  const result = spawnSync(process.execPath, ['--import', tsx, file], {
+  const result = spawnSync(process.execPath, command(file), {
     cwd: api,
     env: {
       ...process.env,
@@ -47,7 +51,6 @@ for (const file of files) {
       TMP: temporaryDirectory,
       TMPDIR: temporaryDirectory,
       NODE_COMPILE_CACHE: join(temporaryDirectory, 'node-compile-cache'),
-      TSX_TSCONFIG_PATH: join(api, 'tsconfig.json'),
       DATABASE_URL: 'postgresql://local-test.invalid/offline',
       REDIS_HOST: 'local-test.invalid',
       REDIS_PORT: '6379',
@@ -87,7 +90,7 @@ for (const file of files) {
 }
 console.log(`API integration suites: pass=${pass} skip=0 fail=${fail}`);
 console.log(`CI-only scenarios skipped inside API suites: ${skips.length}`);
-console.log('Redis/MinIO and worker/outbox integration: run pnpm test:integration in CI.');
+console.log('Redis/MinIO and worker/outbox integration: run bun run test:integration in CI.');
 console.log(
   `SHIPDE_LOCAL_DB_RESULT ${JSON.stringify({ suites: { pass, skip: 0, fail }, skippedScenarios: skips })}`
 );

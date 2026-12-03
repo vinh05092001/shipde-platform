@@ -191,6 +191,8 @@ model Merchant {
   raw_source_files  RawSourceFile[]
   statement_imports CarrierStatementImport[]
   quote_snapshots   QuoteSnapshot[]
+  billable_events   BillableEvent[]
+  billing_adjustments BillingAdjustment[]
 
   @@index([tax_code])
   @@map("merchants")
@@ -876,6 +878,7 @@ model CarrierAccount {
   shipments         Shipment[]
   statements        CarrierStatement[]
   call_events       CarrierCallEvent[]
+  billable_events   BillableEvent[]
   shipment_create_commands ShipmentCreateCommand[]
   waybill_links     ShipmentWaybillLink[]
   outage_incidents  CarrierOutageIncident[]
@@ -1734,14 +1737,68 @@ model AuditPeriod {
   period_start       DateTime       @db.Date
   period_end         DateTime       @db.Date
   status             String         @default("OPEN") @db.VarChar(16)
+  // FEAT-BAT-03: set while CLOSED, cleared by a reopen; history is in audit_period_transitions.
+  closed_at          DateTime?      @db.Timestamptz
+  closed_by          String?        @db.Uuid
   created_by         String         @db.Uuid
   created_at         DateTime       @default(now()) @db.Timestamptz
 
   merchant           Merchant       @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
   carrier_account    CarrierAccount @relation(fields: [merchant_id, carrier_account_id], references: [merchant_id, id], onDelete: NoAction)
+  settlement_batches SettlementBatch[]
+  transitions        AuditPeriodTransition[]
 
+  @@unique([merchant_id, id])
+  @@unique([merchant_id, id, carrier_account_id])
   @@index([merchant_id, carrier_account_id, period_start])
   @@map("audit_periods")
+}
+
+// FEAT-BAT-02: a carrier settlement batch inside a period with two independent statuses
+// (BR-BAT-01): the carrier's transfer report and the bank match. CHECKs tie each status to its
+// own amount/date only, so neither dimension can imply or overwrite the other.
+model SettlementBatch {
+  id                          String      @id @default(uuid()) @db.Uuid
+  merchant_id                 String      @db.Uuid
+  period_id                   String      @db.Uuid
+  carrier_account_id          String      @db.Uuid
+  external_batch_ref          String      @db.VarChar(64)
+  carrier_reported_amount_vnd BigInt
+  carrier_transfer_status     String      @default("NOT_REPORTED") @db.VarChar(16)
+  carrier_reported_on         DateTime?   @db.Date
+  bank_status                 String      @default("NO_DATA") @db.VarChar(16)
+  bank_received_amount_vnd    BigInt?
+  created_by                  String      @db.Uuid
+  created_at                  DateTime    @default(now()) @db.Timestamptz
+  updated_at                  DateTime    @default(now()) @db.Timestamptz
+
+  period                      AuditPeriod @relation(fields: [merchant_id, period_id, carrier_account_id], references: [merchant_id, id, carrier_account_id], onDelete: Cascade)
+
+  @@unique([merchant_id, carrier_account_id, external_batch_ref])
+  @@index([merchant_id, period_id, created_at])
+  @@map("settlement_batches")
+}
+
+// FEAT-BAT-03: append-only close/reopen history of a settlement period. The row is also the
+// idempotency record: (merchant, key) is unique and result_snapshot is the answer a replay returns.
+model AuditPeriodTransition {
+  id              String      @id @default(uuid()) @db.Uuid
+  merchant_id     String      @db.Uuid
+  audit_period_id String      @db.Uuid
+  action          String      @db.VarChar(16)
+  reason_code     String?     @db.VarChar(32)
+  note            String?
+  idempotency_key String      @db.VarChar(128)
+  request_hash    String      @db.Char(64)
+  result_snapshot Json        @db.JsonB
+  actor_id        String      @db.Uuid
+  created_at      DateTime    @default(now()) @db.Timestamptz
+
+  period          AuditPeriod @relation(fields: [merchant_id, audit_period_id], references: [merchant_id, id], onDelete: Cascade)
+
+  @@unique([merchant_id, idempotency_key])
+  @@index([merchant_id, audit_period_id, created_at])
+  @@map("audit_period_transitions")
 }
 
 // FEAT-CLP-01: versioned, sourced claim policy per carrier and claim category (BR-CLM-01).
@@ -2389,4 +2446,48 @@ model ReturnCustodyEvent {
   @@unique([merchant_id, idempotency_key])
   @@index([return_record_id, event_type, seq])
   @@map("return_custody_events")
+}
+
+// FEAT-BIL-01 A1: one billable event per (shop, carrier account, waybill), recorded at the first
+// conclusive audit (BR-BIL-01, DEC-012). Source ids are evidence references, not foreign keys, so a
+// revised or removed statement never rewrites the ledger. No amount: pricing belongs to FEAT-BIL-02.
+model BillableEvent {
+  id                 String   @id @default(uuid()) @db.Uuid
+  merchant_id        String   @db.Uuid
+  carrier_account_id String   @db.Uuid
+  waybill            String   @db.VarChar(128)
+  shipment_id        String   @db.Uuid
+  statement_id       String   @db.Uuid
+  statement_row_id   String   @db.Uuid
+  recorded_by        String   @db.Uuid
+  recorded_at        DateTime @default(now()) @db.Timestamptz
+
+  merchant        Merchant       @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  carrier_account CarrierAccount @relation(fields: [merchant_id, carrier_account_id], references: [merchant_id, id], onDelete: NoAction)
+  adjustments     BillingAdjustment[]
+
+  @@unique([merchant_id, carrier_account_id, waybill])
+  @@unique([merchant_id, id])
+  @@index([merchant_id, statement_id])
+  @@index([merchant_id, recorded_at])
+  @@map("billable_events")
+}
+
+// FEAT-BIL-02 A1: a WAIVER (-1 unit) or REINSTATEMENT (+1 unit) of one billed waybill. The usage
+// statement reads it in the period of created_at; the command that writes it is Slice A2.
+model BillingAdjustment {
+  id                String   @id @default(uuid()) @db.Uuid
+  merchant_id       String   @db.Uuid
+  billable_event_id String   @db.Uuid
+  kind              String   @db.VarChar(16) // WAIVER, REINSTATEMENT
+  reason_code       String   @db.VarChar(32) // AUDIT_REVERSED, DUPLICATE_WAYBILL, GOODWILL, CORRECTION
+  created_by        String   @db.Uuid
+  created_at        DateTime @default(now()) @db.Timestamptz
+
+  merchant       Merchant      @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  billable_event BillableEvent @relation(fields: [merchant_id, billable_event_id], references: [merchant_id, id], onDelete: NoAction)
+
+  @@index([merchant_id, created_at])
+  @@index([merchant_id, billable_event_id])
+  @@map("billing_adjustments")
 }

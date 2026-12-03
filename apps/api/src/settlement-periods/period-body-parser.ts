@@ -1,14 +1,13 @@
 import type { IncomingMessage } from 'node:http';
 import { CanonicalApiException } from '../auth/auth.service';
-import { hasDuplicateKey } from '../carrier-address-mapping/mapping-snapshot';
-import { isJsonMediaType } from '../shipment-drafts/shipment-draft-body-parser';
+import { isJsonMediaType, jsonProblem } from '../shipment-drafts/shipment-draft-body-parser';
 
 export const PERIOD_PATH = '/api/v1/audit-periods';
 /** A period body is one id and two dates; 4 KiB is many times that. */
 export const PERIOD_BODY_LIMIT = 4 * 1024;
 const UTF8 = new TextDecoder('utf-8', { fatal: true });
 
-type Problem = 'too_large' | 'invalid_json' | 'not_json' | 'duplicate_key';
+type Problem = 'too_large' | 'invalid_json' | 'not_json' | 'duplicate_key' | 'non_integer_number';
 type PeriodRequest = IncomingMessage & {
   body?: unknown;
   /** Set when the body is unusable; the controller raises it after the guards (D7). */
@@ -20,6 +19,7 @@ const MESSAGES: Record<Problem, string> = {
   invalid_json: 'Nội dung JSON không hợp lệ',
   not_json: 'Nội dung phải là JSON UTF-8 không nén',
   duplicate_key: 'Nội dung JSON có trường bị lặp',
+  non_integer_number: 'Mọi số phải là số nguyên, không có phần thập phân hoặc số mũ',
 };
 
 /** Content-Length as a decimal byte count (`00` is empty); anything else is not a length. */
@@ -28,7 +28,11 @@ export function contentLength(raw: string | undefined): number | null {
   return /^[0-9]+$/.test(raw) ? Number(raw) : Number.NaN;
 }
 
-/** Strict JSON: valid UTF-8, parseable and without a repeated key in any object. */
+/**
+ * Strict JSON: valid UTF-8, parseable, without a repeated key in any object and without a number
+ * literal whose fraction or exponent JSON.parse would round to an integer (`1e3`, `5.0`; the
+ * settlement batch amounts, FEAT-BAT-02 D7).
+ */
 export function parsePeriodBody(raw: Buffer): { body: unknown } | Problem {
   let text: string;
   let body: unknown;
@@ -38,7 +42,29 @@ export function parsePeriodBody(raw: Buffer): { body: unknown } | Problem {
   } catch {
     return 'invalid_json';
   }
-  return hasDuplicateKey(text) ? 'duplicate_key' : { body };
+  return jsonProblem(text) ?? { body };
+}
+
+/**
+ * FEAT-BAT-02 D7: an undecodable path segment (`%FF`) would become Express's own 400. Replace it
+ * with a fixed non-UUID, so the guards run first and the handler answers the canonical 404. The
+ * close and reopen commands (FEAT-BAT-03 D7) rely on the same rewrite.
+ */
+export function rewritePeriodPath(url: string): string {
+  const cut = url.search(/[?#]/);
+  const path = cut < 0 ? url : url.slice(0, cut);
+  const safe = path
+    .split('/')
+    .map((segment) => {
+      try {
+        decodeURIComponent(segment);
+        return segment;
+      } catch {
+        return 'invalid';
+      }
+    })
+    .join('/');
+  return cut < 0 ? safe : safe + url.slice(cut);
 }
 
 /**
@@ -113,17 +139,28 @@ export function recordedPeriodBodyProblem(req: unknown): CanonicalApiException |
 }
 
 /**
+ * FEAT-BAT-02 D5: called by a settlement batch handler after its 403 check; raises the body problem
+ * the reader recorded as the canonical 400/413, otherwise returns the parsed body.
+ */
+export function periodBody(req: unknown): unknown {
+  const problem = recordedPeriodBodyProblem(req);
+  if (problem) throw problem;
+  return (req as PeriodRequest | null)?.body;
+}
+
+/**
  * Route-scoped body reader for /audit-periods (FEAT-BAT-01 D7). Registered in `applyBodyParsers`
  * before the global JSON parser, it consumes every body sent on the path, so that parser never sees
  * one. A malformed, duplicate-key, non-JSON, compressed or oversized body is only recorded: the
- * guards answer 401/403 first and the controller raises the canonical 400/413 after them. A body
- * sent with a read is drained unparsed. Requests without a body continue untouched; the create
- * validator turns a missing body into a field error.
+ * guards answer 401/403 first and the controller raises the canonical 400/413 after them (close and
+ * reopen bodies too, FEAT-BAT-03). A body sent with a read is drained unparsed. Requests without a
+ * body continue untouched; the create validator turns a missing body into a field error.
  */
 export function registerPeriodBodyParser(app: { use: (...args: any[]) => unknown }): void {
   app.use(
     PERIOD_PATH,
     function periodBodyParser(req: PeriodRequest, _res: unknown, next: () => void) {
+      if (req.url) req.url = rewritePeriodPath(req.url);
       const length = contentLength(req.headers['content-length']);
       const chunked = req.headers['transfer-encoding'] !== undefined;
       if (!chunked && length === 0) {
