@@ -771,6 +771,7 @@ model CarrierAccount {
   shipments         Shipment[]
   statements        CarrierStatement[]
   call_events       CarrierCallEvent[]
+  outage_incidents  CarrierOutageIncident[]
 
   // FEAT-CAR-02: connected accounts keep only a vault version id in encrypted_credentials.
   environment          String?    @db.VarChar(16)
@@ -843,7 +844,22 @@ model CarrierCallEvent {
   account CarrierAccount @relation(fields: [merchant_id, account_id], references: [merchant_id, id], onDelete: Cascade)
 
   @@index([merchant_id, account_id, occurred_at])
+  @@index([occurred_at])
   @@map("carrier_call_events")
+}
+
+/// FEAT-CAR-07 A2: one row per outage; a partial unique index (SQL only) keeps one open per account.
+model CarrierOutageIncident {
+  id          String    @id @default(uuid()) @db.Uuid
+  merchant_id String    @db.Uuid
+  account_id  String    @db.Uuid
+  opened_at   DateTime  @default(now()) @db.Timestamptz
+  resolved_at DateTime? @db.Timestamptz
+
+  account CarrierAccount @relation(fields: [merchant_id, account_id], references: [merchant_id, id], onDelete: Cascade)
+
+  @@index([merchant_id, account_id, opened_at])
+  @@map("carrier_outage_incidents")
 }
 
 model RateCard {
