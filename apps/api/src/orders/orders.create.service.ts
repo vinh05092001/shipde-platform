@@ -2,11 +2,17 @@ import { createHash } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { redactSensitiveData } from '@shipde/config';
-import { CanonicalApiException } from '../auth/auth.service';
+import { CanonicalApiException, type CanonicalFieldError } from '../auth/auth.service';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
-import { createKey, manualOrderInput, type ManualOrderInput } from './order-input';
+import {
+  ACK_REQUIRED_ERROR,
+  createKey,
+  createOrderInput,
+  orderFieldErrors,
+  type ManualOrderInput,
+} from './order-input';
 import {
   ORDER_CREATE,
   inScopeSnapshot,
@@ -23,35 +29,45 @@ function forbidden(code: string, message: string): never {
   throw new CanonicalApiException(403, code, message);
 }
 
-function invalidField(field: string, message: string): never {
-  throw new CanonicalApiException(400, 'VALIDATION_ERROR', message, false, undefined, [
-    { field, code: 'NOT_FOUND', message },
-  ]);
-}
+const WAREHOUSE_GONE = 'Kho gửi không tồn tại hoặc đã ngừng hoạt động';
+const BRANCH_GONE = 'Chi nhánh không tồn tại hoặc đã ngừng hoạt động';
 
-/** Sender warehouse and optional branch must be active rows of this shop and inside the actor's write scope. */
+/**
+ * Sender warehouse and optional branch must be active rows of this shop and inside the actor's write
+ * scope. Both missing rows are reported together with a missing acknowledgement (FEAT-SRC-03 D10), as
+ * validate reports them; a resolved origin outside the write scope is 403 before anything else.
+ */
 async function checkOrigin(
   tx: Prisma.TransactionClient,
   merchant_id: string,
   input: ManualOrderInput,
-  scopes: OrderScopes
+  scopes: OrderScopes,
+  acknowledged: boolean
 ) {
   const warehouse = await tx.warehouse.findFirst({
     where: { id: input.warehouse_id, merchant_id, status: 'active' },
     select: { id: true },
   });
-  if (!warehouse) invalidField('warehouse_id', 'Kho gửi không tồn tại hoặc đã ngừng hoạt động');
-  let branch: { id: string } | null = null;
-  if (input.branch_id) {
-    branch = await tx.branch.findFirst({
+  const branch =
+    input.branch_id &&
+    (await tx.branch.findFirst({
       where: { id: input.branch_id, merchant_id, status: 'ACTIVE' },
       select: { id: true },
-    });
-    if (!branch) invalidField('branch_id', 'Chi nhánh không tồn tại hoặc đã ngừng hoạt động');
-  }
+    }));
+  const fields: CanonicalFieldError[] = [];
+  if (!warehouse)
+    fields.push({ field: 'warehouse_id', code: 'NOT_FOUND', message: WAREHOUSE_GONE });
+  if (input.branch_id && !branch)
+    fields.push({ field: 'branch_id', code: 'NOT_FOUND', message: BRANCH_GONE });
   // Scope is decided on the resolved rows' ids, never by comparing the request value with grant codes.
-  if (!orderWritable(scopes, { branch_id: branch?.id ?? null, warehouse_id: warehouse.id }))
+  if (
+    warehouse &&
+    !fields.length &&
+    !orderWritable(scopes, { branch_id: branch ? branch.id : null, warehouse_id: warehouse.id })
+  )
     forbidden('SCOPE_FORBIDDEN', 'Bạn không được tạo đơn cho kho hoặc chi nhánh này');
+  if (!acknowledged) fields.push({ ...ACK_REQUIRED_ERROR });
+  if (fields.length) throw orderFieldErrors(fields);
 }
 
 /** The order row for a parsed input. FEAT-SRC-02 ingestion passes its OMS source in lowercase. */
@@ -99,7 +115,7 @@ export class OrdersCreateService {
 
   async create(actor: ActorContext, body: unknown, key: unknown, correlationId: string) {
     const create_idempotency_key = createKey(key);
-    const input = manualOrderInput(body);
+    const { input, acknowledged } = createOrderInput(body);
     // Hash the parsed input, so key order or padding outside the address never makes a conflict.
     const create_request_hash = createHash('sha256').update(JSON.stringify(input)).digest('hex');
     const merchant_id = actor.merchantId;
@@ -110,7 +126,7 @@ export class OrdersCreateService {
     if (earlier) return earlier;
     let id: string;
     try {
-      id = await this.insert(actor, input, keyed, correlationId);
+      id = await this.insert(actor, input, acknowledged, keyed, correlationId);
     } catch (error) {
       if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002')
         throw error;
@@ -147,15 +163,30 @@ export class OrdersCreateService {
     return this.reads.detail(actor, prior.id, correlationId, ORDER_CREATE);
   }
 
-  private insert(actor: ActorContext, input: ManualOrderInput, keyed: Keyed, cid: string) {
+  private insert(
+    actor: ActorContext,
+    input: ManualOrderInput,
+    acknowledged: boolean,
+    keyed: Keyed,
+    cid: string
+  ) {
     const { merchant_id } = keyed;
     return inScopeSnapshot(this.db, async (tx: Prisma.TransactionClient) => {
       const { actorSnapshot, permSet } = await this.rbac.lockAndAuthorizeActor(tx, actor, []);
       if (actorSnapshot.role === 'PLATFORM_ADMIN' || !permSet.has(ORDER_CREATE))
         forbidden('FORBIDDEN_PERMISSION_REQUIRED', 'Bạn không có quyền tạo đơn hàng');
-      await checkOrigin(tx, merchant_id, input, await orderScopes(tx, actorSnapshot, permSet));
+      const scopes = await orderScopes(tx, actorSnapshot, permSet);
+      await checkOrigin(tx, merchant_id, input, scopes, acknowledged);
+      // FEAT-SRC-03 A2: who acknowledged the prohibited-goods declaration, and when, is stored on the
+      // order itself; checkOrigin has already refused a body without the acknowledgement.
+      const acknowledgedAt = new Date();
       const order = await tx.order.create({
-        data: { ...orderData(input, merchant_id, actor), ...keyed },
+        data: {
+          ...orderData(input, merchant_id, actor),
+          ...keyed,
+          prohibited_goods_ack_by: actor.userId,
+          prohibited_goods_ack_at: acknowledgedAt,
+        },
         select: { id: true },
       });
       // Recipient name, phone and address stay out of the audit trail; only order facts are kept.
@@ -177,6 +208,8 @@ export class OrdersCreateService {
             expected_cod_vnd: input.expected_cod_vnd,
             declared_value_vnd: input.parcel.declared_value_vnd,
             fee_payer: input.fee_payer,
+            prohibited_goods_acknowledged: true,
+            prohibited_goods_ack_at: acknowledgedAt.toISOString(),
           }) as Prisma.InputJsonObject,
         },
       });
