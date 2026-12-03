@@ -30,7 +30,7 @@ import { seedDatabase, SEED_MERCHANT_ID } from '../../../../infra/docker/seed';
 
 /**
  * FEAT-AUTH-03 — Login (password or OTP) supertest suite (UC-AUTH-01).
- * Covers AC-AUTH-01-01..15; AC-AUTH-01-16 is covered by `pnpm contract:check` in CI.
+ * Covers AC-AUTH-01-01..15; AC-AUTH-01-16 is covered by `bun run contract:check` in CI.
  */
 const TEST_PASSWORD = 'TestPassword123!'; // Documented test-only seed credential (see work item)
 // FEAT-AUTH-05: OWNER logins now require MFA enrollment (BR-AUTH-18), so the primary-login
@@ -140,7 +140,7 @@ async function runAuthLoginSupertestSuite() {
       );
     }
     console.warn(
-      "⚠️ PostgreSQL is not reachable. Skipping live Login Supertest tests (run 'pnpm infra:up' to enable)."
+      "⚠️ PostgreSQL is not reachable. Skipping live Login Supertest tests (run 'bun run infra:up' to enable)."
     );
     await app.close();
     console.log('🎉 Login supertest suite skipped offline safely!');

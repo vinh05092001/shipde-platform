@@ -55,7 +55,7 @@ export const failure = (status: number, code: string, correlation: string) => ({
 /** Bundle the real branch settings page with its auth provider for the stubbed browser. */
 export async function bundleBranchesPage(): Promise<string> {
   const require = createRequire(resolve('package.json'));
-  const { build } = require(createRequire(require.resolve('tsx')).resolve('esbuild'));
+  const { build } = require('esbuild');
   const bundle = await build({
     stdin: {
       contents: `import React from 'react';

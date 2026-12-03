@@ -14,7 +14,7 @@ import {
   UseFilters,
 } from '@nestjs/common';
 import { RbacService } from './rbac.service';
-import { CreateRoleDto, UpdateRoleDto, ActorContext } from './rbac.dto';
+import { type CreateRoleDto, type UpdateRoleDto, ActorContext } from './rbac.dto';
 import { CreateRolePipe, UpdateRolePipe } from './rbac-validation.pipe';
 import { SessionGuard } from '../session/session.guard';
 import { RbacSeedGuard } from './rbac.guard';
