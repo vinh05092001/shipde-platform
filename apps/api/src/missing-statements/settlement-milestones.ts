@@ -80,22 +80,38 @@ interface ParsedTerms {
   holidays: Set<number>;
 }
 
+/**
+ * Reads every own index 0..length-1 into a dense copy, so a hole becomes `undefined` and fails the
+ * element check (every()/map()/some() skip holes, while new Set() counts them). A hole is never
+ * filled from an inherited index. Null if not a plain array (prototype other than
+ * Array.prototype) or longer than `max`.
+ */
+function denseArray(value: unknown, max: number): unknown[] | null {
+  if (
+    !Array.isArray(value) ||
+    Object.getPrototypeOf(value) !== Array.prototype ||
+    value.length > max
+  )
+    return null;
+  return Array.from({ length: value.length }, (_, i) =>
+    Object.hasOwn(value, i) ? value[i] : undefined
+  );
+}
+
 /** Fails closed: any value outside the FEAT-SET-01 D3 shape makes the policy unusable. */
 function parseTerms(terms: SettlementTerms): ParsedTerms | null {
-  const weekdays = terms.batch_weekdays;
-  const holidays = terms.holidays;
+  const weekdays = denseArray(terms.batch_weekdays, 7);
+  const holidays = denseArray(terms.holidays, MAX_HOLIDAYS);
   if (
     !intIn(terms.eligibility_days_after_delivery, 0, MAX_ELIGIBILITY_DAYS) ||
     !intIn(terms.transfer_lag_business_days, 0, MAX_TRANSFER_LAG_BUSINESS_DAYS) ||
-    !Array.isArray(weekdays) ||
+    weekdays === null ||
     weekdays.length === 0 ||
-    weekdays.length > 7 ||
     !weekdays.every((d) => intIn(d, 1, 7)) ||
     new Set(weekdays).size !== weekdays.length ||
     typeof terms.batch_cutoff_time !== 'string' ||
     !TIME.test(terms.batch_cutoff_time) ||
-    !Array.isArray(holidays) ||
-    holidays.length > MAX_HOLIDAYS
+    holidays === null
   )
     return null;
   const holidayDays = holidays.map(dayOf);
@@ -104,7 +120,7 @@ function parseTerms(terms: SettlementTerms): ParsedTerms | null {
   const [hh, mm] = terms.batch_cutoff_time.split(':').map(Number);
   return {
     eligibilityDays: terms.eligibility_days_after_delivery,
-    weekdays: new Set(weekdays),
+    weekdays: new Set(weekdays as number[]),
     cutoffMinutes: hh * 60 + mm,
     lag: terms.transfer_lag_business_days,
     holidays: new Set(holidayDays as number[]),
