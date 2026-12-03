@@ -1,8 +1,8 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { CORRELATION_ID_HEADER, normalizeCorrelationId } from '@shipde/config';
 
-/** The tracking route as Express matches it: case-insensitive, optional trailing slash. */
-const TRACKING_PATH = /^\/api\/v1\/shipments\/[^/]+\/tracking\/?$/i;
+/** The tracking and label (FEAT-LBL-01) routes as Express matches them: any case, optional `/`. */
+const TRACKING_PATH = /^\/api\/v1\/shipments\/[^/]+\/(?:tracking|label)\/?$/i;
 
 type BodyRequest = IncomingMessage & { path?: string };
 
@@ -18,10 +18,10 @@ function hasBody(headers: IncomingMessage['headers']) {
 }
 
 /**
- * D7: a body-free GET route (the tracking read; FEAT-AUD-01 reuses it for the expected fee).
- * Registered in `applyBodyParsers` before the global JSON parser, it answers any GET body on `path`
- * with the canonical 400 (never read, so no 413/415 and no parser error page) and leaves every other
- * request untouched.
+ * D7: a body-free GET route (the tracking and label reads; FEAT-AUD-01 reuses it for the expected
+ * fee). Registered in `applyBodyParsers` before the global JSON parser, it answers any GET body on
+ * `path` with the canonical 400 (never read, so no 413/415 and no parser error page) and leaves every
+ * other request untouched.
  */
 export function registerBodyFreeGuard(
   app: { use: (...args: any[]) => unknown },
@@ -54,5 +54,5 @@ export function registerBodyFreeGuard(
 }
 
 export function registerTrackingBodyGuard(app: { use: (...args: any[]) => unknown }): void {
-  registerBodyFreeGuard(app, TRACKING_PATH, 'Yêu cầu xem hành trình không nhận nội dung');
+  registerBodyFreeGuard(app, TRACKING_PATH, 'Yêu cầu đọc vận đơn không nhận nội dung');
 }

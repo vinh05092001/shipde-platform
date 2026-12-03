@@ -8,7 +8,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 const TRACKING_DENIED = 'Bạn không có quyền xem hành trình vận đơn';
 
-function forbidden(message = TRACKING_DENIED): never {
+function forbidden(message: string): never {
   throw new CanonicalApiException(403, 'FORBIDDEN', message);
 }
 
@@ -46,8 +46,7 @@ async function assertLiveSession(tx: Prisma.TransactionClient, actor: ActorConte
 /**
  * D5: read-only route, so session, user, role and permissions are ordinary reads in the caller's
  * RepeatableRead snapshot (no FOR UPDATE: a read never queues behind role administration). Returns
- * the actor with its live role and the live permission set. FEAT-AUD-01 reuses it with its own
- * denial message.
+ * the actor with its live role and the live permission set.
  */
 export async function readTrackingActor(
   tx: Prisma.TransactionClient,
