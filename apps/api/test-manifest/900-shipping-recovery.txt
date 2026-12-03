@@ -1,0 +1,3 @@
+# FEAT-AVL-02 No-option recovery
+tsx --tsconfig tsconfig.json --test src/shipping-recovery/shipping-recovery.unit.spec.ts
+tsx --tsconfig tsconfig.json --test --test-concurrency=1 src/shipping-recovery/shipping-recovery.supertest.spec.ts
