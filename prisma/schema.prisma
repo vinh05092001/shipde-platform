@@ -1739,9 +1739,36 @@ model AuditPeriod {
 
   merchant           Merchant       @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
   carrier_account    CarrierAccount @relation(fields: [merchant_id, carrier_account_id], references: [merchant_id, id], onDelete: NoAction)
+  settlement_batches SettlementBatch[]
 
+  @@unique([merchant_id, id, carrier_account_id])
   @@index([merchant_id, carrier_account_id, period_start])
   @@map("audit_periods")
+}
+
+// FEAT-BAT-02: a carrier settlement batch inside a period with two independent statuses
+// (BR-BAT-01): the carrier's transfer report and the bank match. CHECKs tie each status to its
+// own amount/date only, so neither dimension can imply or overwrite the other.
+model SettlementBatch {
+  id                          String      @id @default(uuid()) @db.Uuid
+  merchant_id                 String      @db.Uuid
+  period_id                   String      @db.Uuid
+  carrier_account_id          String      @db.Uuid
+  external_batch_ref          String      @db.VarChar(64)
+  carrier_reported_amount_vnd BigInt
+  carrier_transfer_status     String      @default("NOT_REPORTED") @db.VarChar(16)
+  carrier_reported_on         DateTime?   @db.Date
+  bank_status                 String      @default("NO_DATA") @db.VarChar(16)
+  bank_received_amount_vnd    BigInt?
+  created_by                  String      @db.Uuid
+  created_at                  DateTime    @default(now()) @db.Timestamptz
+  updated_at                  DateTime    @default(now()) @db.Timestamptz
+
+  period                      AuditPeriod @relation(fields: [merchant_id, period_id, carrier_account_id], references: [merchant_id, id, carrier_account_id], onDelete: Cascade)
+
+  @@unique([merchant_id, carrier_account_id, external_batch_ref])
+  @@index([merchant_id, period_id, created_at])
+  @@map("settlement_batches")
 }
 
 // FEAT-CLP-01: versioned, sourced claim policy per carrier and claim category (BR-CLM-01).
