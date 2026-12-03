@@ -57,6 +57,11 @@ test('AC-RET-01-04 the query takes page and page_size only, each once, strictly 
   );
   assert.equal(
     invalidField(() => expectedReturnsQuery({ status: 'RETURNING' })),
+    'status'
+  );
+  // Text that is not shaped like a field name (it could carry data) is reported as `query`.
+  assert.equal(
+    invalidField(() => expectedReturnsQuery({ '0912345678': '' })),
     'query'
   );
 });
@@ -122,7 +127,7 @@ test('AC-RET-01-01 the queue is this shop, RETURNING or RETURNED, and not receiv
   });
 });
 
-function row(record: ExpectedRow['return_record'], since: Date | null): ExpectedRow {
+function row(since: Date | null): ExpectedRow {
   return {
     id: SHIPMENT,
     order_id: USER,
@@ -132,25 +137,18 @@ function row(record: ExpectedRow['return_record'], since: Date | null): Expected
     current_status: 'RETURNING',
     warehouse_id: WH_A,
     branch_id: null,
-    return_record: record,
     events: since ? [{ occurred_at: since }] : [],
   };
 }
 
-test('AC-RET-01-02 a row carries the return start and only this shop record', () => {
+test('AC-RET-01-02 a row carries the return start and the shop record', () => {
   const at = new Date('2026-12-01T08:00:00Z');
   const due = new Date('2026-12-05T00:00:00Z');
-  const own = expectedItem(
-    row({ id: RECORD, merchant_id: SHOP, expected_return_at: due }, at),
-    SHOP
-  );
+  const own = expectedItem(row(at), { id: RECORD, expected_return_at: due });
   assert.equal(own.returning_since, '2026-12-01T08:00:00.000Z');
   assert.equal(own.return_record_id, RECORD);
   assert.equal(own.expected_return_at, '2026-12-05T00:00:00.000Z');
-  const foreign = expectedItem(
-    row({ id: RECORD, merchant_id: OTHER, expected_return_at: due }, null),
-    SHOP
-  );
+  const foreign = expectedItem(row(null), null);
   assert.equal(foreign.return_record_id, null);
   assert.equal(foreign.expected_return_at, null);
   assert.equal(foreign.returning_since, null);
@@ -171,7 +169,9 @@ test('AC-RET-01-02 a row carries the return start and only this shop record', ()
 
 /** A one-shop database: a WAREHOUSE user granted WH_A; records every shipment query. */
 function fixture(permissions = ['shipment:receive_return']) {
-  const queries: { findMany?: unknown; count?: unknown } = {};
+  const queries: { findMany?: unknown; count?: unknown; records?: unknown; grants: number } = {
+    grants: 0,
+  };
   const userRow = {
     role: 'WAREHOUSE',
     custom_role_id: null,
@@ -183,8 +183,10 @@ function fixture(permissions = ['shipment:receive_return']) {
   const userLookup = async ({ where }: { where: { merchant_id?: string } }) =>
     where.merchant_id === SHOP ? userRow : null;
   const rows = [{ id: WH_A, code: 'HN-01' }];
-  const findMany = async ({ where }: { where: { id?: { in: string[] }; OR?: unknown[] } }) =>
-    where.id ? rows.filter((r) => where.id?.in.includes(r.id)) : rows;
+  const findMany = async ({ where }: { where: { id?: { in: string[] }; OR?: unknown[] } }) => {
+    queries.grants++;
+    return where.id ? rows.filter((r) => where.id?.in.includes(r.id)) : rows;
+  };
   const tx = {
     deviceSession: { findFirst: async () => ({ id: 's1' }) },
     user: { findFirst: userLookup },
@@ -193,11 +195,19 @@ function fixture(permissions = ['shipment:receive_return']) {
     shipment: {
       findMany: async (args: unknown) => {
         queries.findMany = args;
-        return [row(null, null)];
+        return [row(null)];
       },
       count: async (args: unknown) => {
         queries.count = args;
         return 7;
+      },
+    },
+    returnRecord: {
+      findMany: async (args: { where: { merchant_id: string } }) => {
+        queries.records = args;
+        return args.where.merchant_id === SHOP
+          ? [{ id: RECORD, shipment_id: SHIPMENT, expected_return_at: null }]
+          : [{ id: OTHER, shipment_id: SHIPMENT, expected_return_at: null }];
       },
     },
   };
@@ -231,6 +241,16 @@ test('AC-RET-01-03 a warehouse-scoped reader queries only its granted warehouse'
   assert.deepEqual(f.queries.count, { where: args.where });
 });
 
+test('AC-RET-01-02 the return record read itself is pinned to the session shop', async () => {
+  const f = fixture();
+  const page = await f.service.list(f.actor, {});
+  assert.equal(page.items[0].return_record_id, RECORD);
+  assert.deepEqual(f.queries.records, {
+    where: { merchant_id: SHOP, shipment_id: { in: [SHIPMENT] }, shipment: { merchant_id: SHOP } },
+    select: { id: true, shipment_id: true, expected_return_at: true },
+  });
+});
+
 test('AC-RET-01-05 permission is decided before the query: 403 wins over a bad key', async () => {
   const f = fixture(['shipment:track_exceptions']);
   assert.equal(await status(f.service.list(f.actor, { bogus: '1' })), 403);
@@ -238,6 +258,8 @@ test('AC-RET-01-05 permission is decided before the query: 403 wins over a bad k
   const g = fixture();
   assert.equal(await status(g.service.list(g.actor, { bogus: '1' })), 400);
   assert.equal(g.queries.findMany, undefined);
+  // D4: the branch/warehouse grants were read before the query was validated.
+  assert.ok(g.queries.grants > 0);
 });
 
 type Middleware = (req: unknown, res: unknown, next: () => void) => void;

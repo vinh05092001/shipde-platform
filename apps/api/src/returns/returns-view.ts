@@ -13,7 +13,6 @@ export const EXPECTED_SELECT = {
   current_status: true,
   warehouse_id: true,
   branch_id: true,
-  return_record: { select: { id: true, merchant_id: true, expected_return_at: true } },
   // D3: the earliest RETURNING scan, read only through this shop's own shipment.
   events: {
     where: { normalized_status: 'RETURNING' },
@@ -46,10 +45,27 @@ export function expectedWhere(
   };
 }
 
+export type ShopReturnRecord = { id: string; expected_return_at: Date | null };
+
+/**
+ * D3: the page's return records, read with this shop's `merchant_id` in the query itself, so a
+ * record another shop linked to one of these shipments is never fetched.
+ */
+export async function shopReturnRecords(
+  tx: Pick<Prisma.TransactionClient, 'returnRecord'>,
+  merchant_id: string,
+  shipmentIds: string[]
+): Promise<Map<string, ShopReturnRecord>> {
+  if (shipmentIds.length === 0) return new Map();
+  const records = await tx.returnRecord.findMany({
+    where: { merchant_id, shipment_id: { in: shipmentIds }, shipment: { merchant_id } },
+    select: { id: true, shipment_id: true, expected_return_at: true },
+  });
+  return new Map(records.map((r) => [r.shipment_id, r]));
+}
+
 /** D3: one queue row. Raw payloads, recipient data and money are never returned. */
-export function expectedItem(row: ExpectedRow, merchant_id: string): ExpectedReturn {
-  // A return record of another shop never describes this shop's parcel.
-  const record = row.return_record?.merchant_id === merchant_id ? row.return_record : null;
+export function expectedItem(row: ExpectedRow, record: ShopReturnRecord | null): ExpectedReturn {
   const since = row.events[0]?.occurred_at ?? null;
   return {
     shipment_id: row.id,

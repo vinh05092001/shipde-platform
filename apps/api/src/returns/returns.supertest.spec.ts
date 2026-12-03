@@ -264,6 +264,8 @@ test('AC-RET-01-04 paging is stable and malformed or unknown keys are refused', 
     denied(res, 400, 'VALIDATION_ERROR');
     assert.doesNotMatch(res.text, /RETURNING/);
   }
+  const unknown = await list(owner, '?status=RETURNING');
+  assert.equal(unknown.body.error.fields[0].field, 'status');
 });
 
 test('AC-RET-01-05 no session, no permission, a body or a revoked session are refused', async () => {

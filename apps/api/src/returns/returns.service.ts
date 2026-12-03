@@ -7,7 +7,13 @@ import { RbacService } from '../rbac/rbac.service';
 import { readTrackingActor } from '../tracking/tracking-actor';
 import { expectedReturnsQuery } from './returns-input';
 import { shipmentScopeWhere } from './returns-scope';
-import { EXPECTED_ORDER, EXPECTED_SELECT, expectedItem, expectedWhere } from './returns-view';
+import {
+  EXPECTED_ORDER,
+  EXPECTED_SELECT,
+  expectedItem,
+  expectedWhere,
+  shopReturnRecords,
+} from './returns-view';
 
 /** RBAC matrix "Receive return/evidence"; no new permission and no role change (D4). */
 export const RETURN_PERMISSION = 'shipment:receive_return';
@@ -26,20 +32,17 @@ export class ReturnsService {
   }
 
   private async read(tx: Prisma.TransactionClient, sessionActor: ActorContext, query: unknown) {
-    // D4: the live session and permission are decided before the query is looked at.
+    // D4: the live session, permission and branch/warehouse grants are read before the query.
     const { actor, permissions } = await readTrackingActor(
       tx,
       this.rbac,
       sessionActor,
       RETURN_PERMISSION
     );
-    const q = expectedReturnsQuery(query);
     const merchant_id = actor.merchantId;
-    const scope = await shipmentScopeWhere(
-      tx,
-      merchant_id,
-      await orderScopes(tx, actor, permissions)
-    );
+    const scopes = await orderScopes(tx, actor, permissions);
+    const q = expectedReturnsQuery(query);
+    const scope = await shipmentScopeWhere(tx, merchant_id, scopes);
     const where = expectedWhere(merchant_id, scope);
     const rows = await tx.shipment.findMany({
       where,
@@ -49,8 +52,13 @@ export class ReturnsService {
       select: EXPECTED_SELECT,
     });
     const total = await tx.shipment.count({ where });
+    const records = await shopReturnRecords(
+      tx,
+      merchant_id,
+      rows.map((row) => row.id)
+    );
     return {
-      items: rows.map((row) => expectedItem(row, merchant_id)),
+      items: rows.map((row) => expectedItem(row, records.get(row.id) ?? null)),
       page: q.page,
       page_size: q.page_size,
       total,

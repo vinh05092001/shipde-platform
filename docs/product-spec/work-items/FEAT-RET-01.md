@@ -2,22 +2,22 @@
 
 ## Control
 
-| Field | Value |
-|---|---|
-| Work Item ID | `FEAT-RET-01` |
-| Feature ID | `FEAT-RET-01` |
-| Status | `IN_PROGRESS` |
-| Delivery order | 75, S06, Returns |
-| Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses merged sessions, RBAC (`FEAT-RBAC-01`, `FEAT-RBAC-02` branch/warehouse grants), the order read scope rule (`FEAT-SRC-01`), the non-locking actor re-read of `FEAT-TRK-04` and the foundation `shipments`, `shipment_events` and `return_records` tables. Does not depend on the open `FEAT-COM-06` return evidence slices. |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03, under the Operator's standing authorization) |
-| Difficulty | `L2` |
-| Reuse Decision | `IN_REPO` |
-| Risk | MEDIUM. A leaked queue exposes another shop's or another warehouse's parcels; a received parcel left in the queue, or an expected one missing, makes the warehouse chase the wrong parcels. Read-only: no write, no carrier call. |
-| Allowed paths | `apps/api/src/returns/**`, one import line in `apps/api/src/app.module.ts`, the body guard registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/760-expected-returns.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
-| Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-ret-01-a1` |
-| Implementation checkout | `.worktrees/ret01` from main `5ef8dff3`. |
-| Pull Request | Pending. Proposed title `[FEAT-RET-01] Slice A1: list the parcels coming back that the warehouse has not received yet`. |
+| Field                   | Value                                                                                                                                                                                                                                                                                                                                                                             |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Work Item ID            | `FEAT-RET-01`                                                                                                                                                                                                                                                                                                                                                                     |
+| Feature ID              | `FEAT-RET-01`                                                                                                                                                                                                                                                                                                                                                                     |
+| Status                  | `IN_PROGRESS`                                                                                                                                                                                                                                                                                                                                                                     |
+| Delivery order          | 75, S06, Returns                                                                                                                                                                                                                                                                                                                                                                  |
+| Dependencies            | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses merged sessions, RBAC (`FEAT-RBAC-01`, `FEAT-RBAC-02` branch/warehouse grants), the order read scope rule (`FEAT-SRC-01`), the non-locking actor re-read of `FEAT-TRK-04` and the foundation `shipments`, `shipment_events` and `return_records` tables. Does not depend on the open `FEAT-COM-06` return evidence slices. |
+| Assigned author         | `CLAUDE` (Plan + Slice A1, 2026-12-03, under the Operator's standing authorization)                                                                                                                                                                                                                                                                                               |
+| Difficulty              | `L2`                                                                                                                                                                                                                                                                                                                                                                              |
+| Reuse Decision          | `IN_REPO`                                                                                                                                                                                                                                                                                                                                                                         |
+| Risk                    | MEDIUM. A leaked queue exposes another shop's or another warehouse's parcels; a received parcel left in the queue, or an expected one missing, makes the warehouse chase the wrong parcels. Read-only: no write, no carrier call.                                                                                                                                                 |
+| Allowed paths           | `apps/api/src/returns/**`, one import line in `apps/api/src/app.module.ts`, the body guard registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/760-expected-returns.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row.                                 |
+| Reviewer                | Codex, fresh cross-family review of the exact implementation head                                                                                                                                                                                                                                                                                                                 |
+| Branch                  | `feat/feat-ret-01-a1`                                                                                                                                                                                                                                                                                                                                                             |
+| Implementation checkout | `.worktrees/ret01` from main `5ef8dff3`.                                                                                                                                                                                                                                                                                                                                          |
+| Pull Request            | Pending. Proposed title `[FEAT-RET-01] Slice A1: list the parcels coming back that the warehouse has not received yet`.                                                                                                                                                                                                                                                           |
 
 ## Business outcome
 
@@ -25,16 +25,16 @@ Warehouse staff and the owner open one queue that lists every parcel the carrier
 
 ## Source references
 
-| Authority | Applies here |
-|---|---|
-| [Feature catalog](../docs/01-product/MASTER-FEATURE-CATALOG.md) | FEAT-RET-01 Expected returns: queue from tracking/canonical status. |
-| [Use cases](../docs/02-business/USE-CASES.md) | UC-RET-01 Receive a returned parcel (actor WAREHOUSE_OPERATOR); A1 supplies the expectation the scan validates against. |
-| [State machines](../docs/02-business/STATE-MACHINES.md) | Shipment `DELIVERY_FAILED → RETURNING → RETURNED`; Return receipt starts at `EXPECTED`. |
-| [RBAC matrix](../docs/02-business/RBAC-APPROVAL-MATRIX.md) | Receive return/evidence (Owner A, Warehouse A). |
-| [API conventions](../docs/05-api-integrations/INTERNAL-API.md) | `/returns` resource: expected returns, scan and evidence. |
-| [Screens](../docs/03-ux/SCREEN-SPECIFICATIONS.md) | SCR-RET-01 Return receiving: shipment/item expectation. |
-| [Reports](../docs/02-business/NOTIFICATIONS-REPORTS.md) | REP-RET-01 Return receiving: expected, received. |
-| [Acceptance](../docs/08-testing/ACCEPTANCE-AND-E2E.md) | AC-RET-01 starts from "an expected return"; the duplicate-scan half is FEAT-RET-02. |
+| Authority                                                       | Applies here                                                                                                            |
+| --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| [Feature catalog](../docs/01-product/MASTER-FEATURE-CATALOG.md) | FEAT-RET-01 Expected returns: queue from tracking/canonical status.                                                     |
+| [Use cases](../docs/02-business/USE-CASES.md)                   | UC-RET-01 Receive a returned parcel (actor WAREHOUSE_OPERATOR); A1 supplies the expectation the scan validates against. |
+| [State machines](../docs/02-business/STATE-MACHINES.md)         | Shipment `DELIVERY_FAILED → RETURNING → RETURNED`; Return receipt starts at `EXPECTED`.                                 |
+| [RBAC matrix](../docs/02-business/RBAC-APPROVAL-MATRIX.md)      | Receive return/evidence (Owner A, Warehouse A).                                                                         |
+| [API conventions](../docs/05-api-integrations/INTERNAL-API.md)  | `/returns` resource: expected returns, scan and evidence.                                                               |
+| [Screens](../docs/03-ux/SCREEN-SPECIFICATIONS.md)               | SCR-RET-01 Return receiving: shipment/item expectation.                                                                 |
+| [Reports](../docs/02-business/NOTIFICATIONS-REPORTS.md)         | REP-RET-01 Return receiving: expected, received.                                                                        |
+| [Acceptance](../docs/08-testing/ACCEPTANCE-AND-E2E.md)          | AC-RET-01 starts from "an expected return"; the duplicate-scan half is FEAT-RET-02.                                     |
 
 ## Preconditions and dependencies
 
@@ -46,10 +46,10 @@ All decisions were taken by the author (Claude) on 2026-12-03 under the Operator
 
 1. **D1 — A1 is the queue read.** `GET /api/v1/returns/expected` (operation `listExpectedReturns`). The scan and receipt (FEAT-RET-02), return evidence (FEAT-COM-06) and SCR-RET-01 are later slices or other items.
 2. **D2 — Which parcels are expected.** A shipment of the session shop whose stored canonical `current_status` is `RETURNING` or `RETURNED`, unless the shop holds a return record for it with `received_at` set. `RETURNED` stays in the queue because the carrier finishing the return is not the warehouse receiving it. Order: oldest shipment (`created_at`) first, then id, so paging is total and stable.
-3. **D3 — Row content.** Shipment, order and carrier identifiers, waybill, status, the stored warehouse and branch references, `returning_since` (the `occurred_at` of the earliest `RETURNING` event, read only through the shop's own shipment; null without one), and the shop's unreceived return record id and `expected_return_at` (null without one; a return record of another shop is ignored). Raw payloads, recipient data and money are never returned, so no BigInt is converted.
-4. **D4 — Permission, session and validation order.** `shipment:receive_return` (no new permission, no role change; the FINANCE "V" column of the matrix is not seeded with this code and is left to a later slice). The route has `SessionGuard` and `PermissionsGuard`; a session without its own shop gets 403 before anything is read. The service then re-reads, with ordinary reads in one RepeatableRead snapshot (`inScopeSnapshot`), the session (ACTIVE, not revoked, absolute expiry and the shared `INACTIVITY_DAYS` limit), the user, role, permissions and grants through `readTrackingActor`; no `FOR UPDATE`, so a read never queues behind role administration. Only then is the query validated. A session that ended in between gets 401 `SESSION_INVALID` with `next_action: LOGIN`.
+3. **D3 — Row content.** Shipment, order and carrier identifiers, waybill, status, the stored warehouse and branch references, `returning_since` (the `occurred_at` of the earliest `RETURNING` event, read only through the shop's own shipment; null without one), and the shop's unreceived return record id and `expected_return_at` (null without one). Return records are read in a separate query that carries the session `merchant_id` (and the shipment's), so a record another shop linked to the parcel is never fetched. Raw payloads, recipient data and money are never returned, so no BigInt is converted.
+4. **D4 — Permission, session and validation order.** `shipment:receive_return` (no new permission, no role change; the FINANCE "V" column of the matrix is not seeded with this code and is left to a later slice). The route has `SessionGuard` and `PermissionsGuard`; a session without its own shop gets 403 before anything is read. The service then re-reads, with ordinary reads in one RepeatableRead snapshot (`inScopeSnapshot`), the session (ACTIVE, not revoked, absolute expiry and the shared `INACTIVITY_DAYS` limit), the user, role, permissions and grants through `readTrackingActor`, then the branch/warehouse grants (`orderScopes`); no `FOR UPDATE`, so a read never queues behind role administration. Only then is the query validated. A session that ended in between gets 401 `SESSION_INVALID` with `next_action: LOGIN`.
 5. **D5 — Scope.** The merged order read rule on the shipment's own branch and warehouse, expressed as a query: tenant-wide readers (Owner or `search:tenant_wide`) see every shipment of the shop; anyone else needs every present dimension granted, an empty grant denies, and a shipment naming neither is visible tenant-wide only. Stored references resolve as `orderOrigin` does: a granted row's id always matches, its code matches unless that code is also the id of another, ungranted row of the shop. The same snapshot holds the grants, the page and its total.
-6. **D6 — Query, errors and caching.** Only `page` (1…100000, default 1) and `page_size` (1…200, default 50), each at most once, as unsigned decimals without leading zero; anything else is 400 `VALIDATION_ERROR` naming the field only. Errors use the merged `/orders` catch-all filter (`OrderErrorFilter`). Every response is written with `res.end` and `Cache-Control: private, no-store`, so no ETag or 304 exists. A GET carrying a body (any transfer coding or a Content-Length that is not a decimal zero) is answered 400 by a route-scoped guard registered in `applyBodyParsers` before the global JSON parser, without reading it.
+6. **D6 — Query, errors and caching.** Only `page` (1…100000, default 1) and `page_size` (1…200, default 50), each at most once, as unsigned decimals without leading zero; anything else is 400 `VALIDATION_ERROR`. `fields[0].field` names the offending key (an unknown key shaped like a field name, `^[a-z_][a-z0-9_]{0,63}$`, is named as itself; any other key text is reported as `query`, since it could carry data); a submitted value is never echoed. Errors use the merged `/orders` catch-all filter (`OrderErrorFilter`). Every response is written with `res.end` and `Cache-Control: private, no-store`, so no ETag or 304 exists. A GET carrying a body (any transfer coding or a Content-Length that is not a decimal zero) is answered 400 by a route-scoped guard registered in `applyBodyParsers` before the global JSON parser, without reading it.
 
 ## Author boundary and scope
 
@@ -70,21 +70,21 @@ New operation `listExpectedReturns` with schemas `ExpectedReturn` and `ExpectedR
 ## WHERE (key files)
 
 - `apps/api/src/returns/returns.controller.ts:28` — route, guards, shopless 403 and no-ETag response.
-- `apps/api/src/returns/returns.service.ts:28` — live actor first, then query, scope, page and total in one snapshot.
-- `apps/api/src/returns/returns-view.ts:35` — queue condition and the raw-safe row.
+- `apps/api/src/returns/returns.service.ts:34` — live actor and grants first, then query, scope, page, total and the shop's return records in one snapshot.
+- `apps/api/src/returns/returns-view.ts:34` — queue condition, the shop-pinned return-record read (`:54`) and the raw-safe row.
 - `apps/api/src/returns/returns-scope.ts:16` — order read rule as a query, with the code-shadowing rule.
-- `apps/api/src/returns/returns-input.ts:31` — strict query.
+- `apps/api/src/returns/returns-input.ts:33` — strict query; an unknown key is named, never its value.
 - `apps/api/src/returns/returns-body-guard.ts:25` — GET-with-body guard.
 
 ## Acceptance matrix
 
-| AC/Test ID | Scenario | Expected result | Evidence required |
-|---|---|---|---|
-| AC-RET-01-01 | A1. The owner reads the queue of a shop with returning, returned, received, in-transit, unplaced and foreign shipments. | 200; returning and returned unreceived shipments of this shop only, oldest first; meta with correlation, page, page_size and total; no raw payload, recipient data or money; no-store, no ETag. | unit + integration, HTTP + PostgreSQL |
-| AC-RET-01-02 | A1. A shipment with RETURNING events; one with a shop return record; one whose record belongs to another shop. | returning_since is the earliest RETURNING occurred_at; return_record_id and expected_return_at come from the shop's own record only. | unit + integration |
-| AC-RET-01-03 | A1. A warehouse-scoped user (warehouse stored by id or code), another shop's owner, a code shadowed by another row's id. | Only granted warehouses' parcels; the other shop sees only its own; a shadowed code is not granted. | unit + integration |
-| AC-RET-01-04 | A1. page/page_size paging; page 0, page_size 201, a repeated or unknown key. | Stable pages with the full total; 400 VALIDATION_ERROR naming the field, echoing no value. | unit + integration |
-| AC-RET-01-05 | A1. No session, a role without the permission (also with a bad key), a body on the GET, a revoked session. | 401 UNAUTHENTICATED, 403 FORBIDDEN (before query validation), 400 VALIDATION_ERROR, 401 SESSION_INVALID with next_action LOGIN; all with meta.correlation_id and no-store. | unit + integration |
+| AC/Test ID   | Scenario                                                                                                                 | Expected result                                                                                                                                                                                 | Evidence required                     |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| AC-RET-01-01 | A1. The owner reads the queue of a shop with returning, returned, received, in-transit, unplaced and foreign shipments.  | 200; returning and returned unreceived shipments of this shop only, oldest first; meta with correlation, page, page_size and total; no raw payload, recipient data or money; no-store, no ETag. | unit + integration, HTTP + PostgreSQL |
+| AC-RET-01-02 | A1. A shipment with RETURNING events; one with a shop return record; one whose record belongs to another shop.           | returning_since is the earliest RETURNING occurred_at; return_record_id and expected_return_at come from the shop's own record only.                                                            | unit + integration                    |
+| AC-RET-01-03 | A1. A warehouse-scoped user (warehouse stored by id or code), another shop's owner, a code shadowed by another row's id. | Only granted warehouses' parcels; the other shop sees only its own; a shadowed code is not granted.                                                                                             | unit + integration                    |
+| AC-RET-01-04 | A1. page/page_size paging; page 0, page_size 201, a repeated or unknown key.                                             | Stable pages with the full total; 400 VALIDATION_ERROR whose fields[0].field names the key (e.g. `status`), echoing no value.                                                                   | unit + integration                    |
+| AC-RET-01-05 | A1. No session, a role without the permission (also with a bad key), a body on the GET, a revoked session.               | 401 UNAUTHENTICATED, 403 FORBIDDEN (before query validation), 400 VALIDATION_ERROR, 401 SESSION_INVALID with next_action LOGIN; all with meta.correlation_id and no-store.                      | unit + integration                    |
 
 ## UI states
 
@@ -92,11 +92,11 @@ No UI in A1. SCR-RET-01 (loading, empty, forbidden and error states) is Slice B 
 
 ## Slice plan and task breakdown
 
-| Slice | Deliverable |
-|---|---|
-| A1 — Expected queue (this branch) | Read-only queue, contract, AC-01…05. About 300 production lines. |
-| A2 — Filters and waybill lookup | Warehouse, carrier and age filters; look up one expected parcel by waybill for the scan screen. |
-| B — Screen | The expected list on SCR-RET-01. |
+| Slice                             | Deliverable                                                                                     |
+| --------------------------------- | ----------------------------------------------------------------------------------------------- |
+| A1 — Expected queue (this branch) | Read-only queue, contract, AC-01…05. About 300 production lines.                                |
+| A2 — Filters and waybill lookup   | Warehouse, carrier and age filters; look up one expected parcel by waybill for the scan screen. |
+| B — Screen                        | The expected list on SCR-RET-01.                                                                |
 
 - [x] T01 — Record D1–D6 and the A1 matrix.
 - [x] T02 — Write the A1 tests and observe RED on unit rows.
@@ -114,14 +114,15 @@ No UI in A1. SCR-RET-01 (loading, empty, forbidden and error states) is Slice B 
 
 Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/returns/returns.unit.spec.ts`.
 
-| AC | Test location | Observed evidence |
-|---|---|---|
-| AC-RET-01-03 | `apps/api/src/returns/returns.unit.spec.ts` | RED with the code-shadowing filter removed: the code naming another row's id was granted. GREEN: pass. |
-| AC-RET-01-05 | `apps/api/src/returns/returns.unit.spec.ts` | RED with the query validated before the actor re-read: a caller without the permission got 400 instead of 403. GREEN: pass. |
-| AC-RET-01-05 | `apps/api/src/returns/returns.unit.spec.ts` | RED with the body guard not registered in `applyBodyParsers`: a GET with a body passed. GREEN: `0`, `00`, `000` pass; `1`, `01`, `-0`, `+0`, `0x0`, non-digits and any transfer coding are refused. |
-| AC-RET-01-02 | `apps/api/src/returns/returns.unit.spec.ts` | RED with the shop check on the return record removed: another shop's record id was returned. GREEN: pass. |
-| AC-RET-01-01…05 | `apps/api/src/returns/returns.unit.spec.ts` | GREEN: 8 of 8 pass. |
-| AC-RET-01-01…05 | `apps/api/src/returns/returns.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/760-expected-returns.txt` for the isolated gate. |
+| AC              | Test location                                    | Observed evidence                                                                                                                                                                                                                    |
+| --------------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| AC-RET-01-03    | `apps/api/src/returns/returns.unit.spec.ts`      | RED with the code-shadowing filter removed: the code naming another row's id was granted. GREEN: pass.                                                                                                                               |
+| AC-RET-01-05    | `apps/api/src/returns/returns.unit.spec.ts`      | RED with the query validated before the actor re-read: a caller without the permission got 400 instead of 403. Review round 1: RED with the query validated before `orderScopes`: no grant row was read before the 400. GREEN: pass. |
+| AC-RET-01-05    | `apps/api/src/returns/returns.unit.spec.ts`      | RED with the body guard not registered in `applyBodyParsers`: a GET with a body passed. GREEN: `0`, `00`, `000` pass; `1`, `01`, `-0`, `+0`, `0x0`, non-digits and any transfer coding are refused.                                  |
+| AC-RET-01-02    | `apps/api/src/returns/returns.unit.spec.ts`      | Review round 1: RED with the shop filter removed from the return-record query: the recorded `where` had no `merchant_id`. GREEN: the read carries `merchant_id` and `shipment.merchant_id`.                                          |
+| AC-RET-01-04    | `apps/api/src/returns/returns.unit.spec.ts`      | Review round 1: RED with every unknown key reported as `query`: `?status=` did not name `status`. GREEN: pass.                                                                                                                       |
+| AC-RET-01-01…05 | `apps/api/src/returns/returns.unit.spec.ts`      | GREEN: 9 of 9 pass.                                                                                                                                                                                                                  |
+| AC-RET-01-01…05 | `apps/api/src/returns/returns.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/760-expected-returns.txt` for the isolated gate.                                                                                  |
 
 ## Verification commands
 

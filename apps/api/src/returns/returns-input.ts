@@ -1,6 +1,8 @@
 import { CanonicalApiException } from '../auth/auth.service';
 
 const FIELDS = ['page', 'page_size'];
+/** A key shaped like a field name is reported as itself; any other text could carry data. */
+const KEY_NAME = /^[a-z_][a-z\d_]{0,63}$/i;
 
 export type ExpectedReturnsQuery = { page: number; page_size: number };
 
@@ -32,7 +34,8 @@ export function expectedReturnsQuery(query: unknown): ExpectedReturnsQuery {
   const q = (query ?? {}) as Record<string, unknown>;
   if (typeof q !== 'object' || Array.isArray(q)) invalid('query');
   const unknown = Object.keys(q).find((key) => !FIELDS.includes(key));
-  if (unknown !== undefined) invalid('query');
+  // D6: an unknown key is named in fields[0].field; its value is never echoed.
+  if (unknown !== undefined) invalid(KEY_NAME.test(unknown) ? unknown : 'query');
   return {
     page: bounded(q.page, 1, 100000, 'page'),
     page_size: bounded(q.page_size, 50, 200, 'page_size'),
