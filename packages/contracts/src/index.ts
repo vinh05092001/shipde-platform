@@ -1277,6 +1277,8 @@ export type CarrierHealthListResponse = components['schemas']['CarrierHealthList
 export type CarrierCatalogRevisionSummary = components['schemas']['CarrierCatalogRevisionSummary'];
 export type CarrierCatalogRevisionListResponse =
   components['schemas']['CarrierCatalogRevisionListResponse'];
+export type OutboxEventSummary = components['schemas']['OutboxEventSummary'];
+export type OutboxEventListResponse = components['schemas']['OutboxEventListResponse'];
 export type ClaimPolicy = components['schemas']['ClaimPolicy'];
 export type ClaimPolicyInput = components['schemas']['ClaimPolicyInput'];
 export type ClaimPolicyResponse = components['schemas']['ClaimPolicyResponse'];
