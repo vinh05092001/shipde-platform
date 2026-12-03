@@ -24,6 +24,11 @@ function terms(patch: Partial<Record<keyof SettlementTerms, unknown>>): Settleme
   return { ...TERMS, ...patch } as SettlementTerms;
 }
 
+/** A sparse array of `length` with only `entries` set (holes elsewhere), as a decoded JSON could never produce. */
+function sparse<T>(length: number, entries: Readonly<Record<number, T>>): T[] {
+  return Object.assign(new Array<T>(length), entries);
+}
+
 function milestones(deliveredAt: Date, t: SettlementTerms) {
   const p = predictMilestones(deliveredAt, t);
   assert.ok(p.ok, 'prediction must succeed');
@@ -155,6 +160,20 @@ test('AC-MIS-01-05 any milestone that cannot be calculated is DATA_INCOMPLETE, n
       'INVALID_SETTLEMENT_POLICY',
     ],
     [{ terms: terms({ policy_version_id: '' }) }, 'INVALID_SETTLEMENT_POLICY'],
+    // Holes are skipped by every()/map()/some() but counted by new Set(): they must fail closed.
+    [{ terms: terms({ holidays: sparse<string>(1, {}) }) }, 'INVALID_SETTLEMENT_POLICY'],
+    [{ terms: terms({ holidays: sparse(2, { 0: '2026-12-04' }) }) }, 'INVALID_SETTLEMENT_POLICY'],
+    [{ terms: terms({ batch_weekdays: sparse(2, { 0: 2 }) }) }, 'INVALID_SETTLEMENT_POLICY'],
+    [{ terms: terms({ batch_weekdays: sparse<number>(1, {}) }) }, 'INVALID_SETTLEMENT_POLICY'],
+    // A hole must not be filled from an inherited index: only own elements count.
+    [
+      { terms: terms({ batch_weekdays: Object.setPrototypeOf(new Array<number>(1), [2]) }) },
+      'INVALID_SETTLEMENT_POLICY',
+    ],
+    [
+      { terms: terms({ holidays: Object.setPrototypeOf(new Array<string>(1), ['2026-12-04']) }) },
+      'INVALID_SETTLEMENT_POLICY',
+    ],
   ];
   for (const [patch, reason] of cases) {
     const result = classifyMissingStatement(input({ now: late, ...patch }));
