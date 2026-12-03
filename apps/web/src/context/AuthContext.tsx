@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useSyncExternalStore } from 'react';
 import { User, Merchant, Role } from '@/types/domain';
 
 export interface FieldError {
@@ -991,10 +991,29 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 };
 
-export const useAuth = () => {
+// What the server rendered: no session yet, still restoring.
+const SERVER_VIEW = {
+  user: null,
+  merchant: null,
+  token: null,
+  isAuthenticated: false,
+  isHydrating: true,
+} as const;
+const subscribeToNothing = () => () => {};
+
+export const useAuth = (): AuthContextType => {
   const context = useContext(AuthContext);
+  // A Suspense boundary (the root layout wraps AppShell in one) can hydrate after AuthProvider
+  // has already restored the session. React reads the server snapshot while it hydrates the
+  // calling component, so it renders the server's view and matches the server HTML, then
+  // re-renders with the restored session. Client-only renders get the real value at once.
+  const hydrated = useSyncExternalStore(
+    subscribeToNothing,
+    () => true,
+    () => false
+  );
   if (!context) {
     throw new Error('useAuth must be used within an AuthProvider');
   }
-  return context;
+  return hydrated ? context : { ...context, ...SERVER_VIEW };
 };
