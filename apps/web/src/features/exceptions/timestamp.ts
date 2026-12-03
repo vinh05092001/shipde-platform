@@ -10,10 +10,20 @@
 const RFC3339 =
   /^(\d{4})-(\d{2})-(\d{2})[Tt](\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(?:[Zz]|([+-])(\d{2}):(\d{2}))$/;
 
-const MINUTE = 60_000;
-const DAY = 86_400_000;
+const MINUTE = 60;
+const DAY = 86_400;
 /** Vietnam time: the screen shows UTC+07:00 (fixed since 1975), whatever the browser's zone. */
 const VIETNAM_OFFSET = 7 * 60 * MINUTE;
+
+/**
+ * An exact instant: whole seconds since 1970-01-01T00:00:00Z (a safe integer for years 0000-9999)
+ * plus the fraction's decimal digits as written. Nothing is rounded, so two instants compare
+ * exactly whatever the number of fraction digits (review round 6).
+ */
+export interface Instant {
+  seconds: number;
+  fraction: string;
+}
 
 export const isLeapYear = (y: number) => y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0);
 
@@ -47,8 +57,8 @@ function civilFromDays(days: number): [number, number, number] {
   return [yoe + era * 400 + (month <= 2 ? 1 : 0), month, day];
 }
 
-/** Milliseconds since 1970-01-01T00:00:00Z, or null when `v` is not a valid date-time. */
-export function parseTimestamp(v: unknown): number | null {
+/** The exact instant `v` names, or null when `v` is not a valid date-time. */
+export function parseTimestamp(v: unknown): Instant | null {
   const m = typeof v === 'string' ? RFC3339.exec(v) : null;
   if (!m) return null;
   const [year, month, day, hour, minute, second] = m.slice(1, 7).map(Number);
@@ -60,10 +70,19 @@ export function parseTimestamp(v: unknown): number | null {
     if (offH > 23 || offM > 59) return null;
     offset = (m[8] === '-' ? -1 : 1) * (offH * 60 + offM) * MINUTE;
   }
-  const millis = m[7] ? Number(m[7].slice(0, 3).padEnd(3, '0')) : 0;
-  const local =
-    daysFromCivil(year, month, day) * DAY + ((hour * 60 + minute) * 60 + second) * 1000 + millis;
-  return local - offset;
+  const local = daysFromCivil(year, month, day) * DAY + (hour * 60 + minute) * 60 + second;
+  return { seconds: local - offset, fraction: m[7] ?? '' };
+}
+
+/**
+ * Whole minutes from `from` to `to`: the floor of the exact difference. The fractions only decide
+ * whether one second is borrowed (`to`'s fraction below `from`'s); equal-length digit strings
+ * compare like the numbers they spell. Negative when `to` is earlier.
+ */
+export function wholeMinutesBetween(from: Instant, to: Instant): number {
+  const width = Math.max(from.fraction.length, to.fraction.length);
+  const borrow = to.fraction.padEnd(width, '0') < from.fraction.padEnd(width, '0') ? 1 : 0;
+  return Math.floor((to.seconds - from.seconds - borrow) / MINUTE);
 }
 
 export const isTimestamp = (v: unknown): v is string => parseTimestamp(v) !== null;
@@ -74,7 +93,7 @@ const pad = (n: number, width = 2) => (n < 0 ? '-' : '') + String(Math.abs(n)).p
 export function formatVietnamTime(iso: unknown): string {
   const at = parseTimestamp(iso);
   if (at === null) return '—';
-  const shifted = at + VIETNAM_OFFSET;
+  const shifted = at.seconds + VIETNAM_OFFSET;
   const days = Math.floor(shifted / DAY);
   const minutes = Math.floor((shifted - days * DAY) / MINUTE);
   const [year, month, day] = civilFromDays(days);

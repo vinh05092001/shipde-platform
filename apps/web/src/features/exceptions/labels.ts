@@ -1,5 +1,5 @@
 import type { ExceptionWorkItem } from '@shipde/contracts';
-import { formatVietnamTime, parseTimestamp } from './timestamp';
+import { formatVietnamTime, parseTimestamp, wholeMinutesBetween } from './timestamp';
 
 /** Left out of the default list by the API (FEAT-EXC-02 D3); shown only when asked for by name. */
 export const FINISHED: readonly string[] = ['RESCUED', 'RETURNED', 'UNRESOLVED'];
@@ -60,11 +60,14 @@ export const formatDateTime = (iso: string) => formatVietnamTime(iso);
 /** Integer VND with Vietnamese digit grouping; the API already guarantees 0..MAX_SAFE_INTEGER. */
 export const formatCod = (amount: number) => `${amount.toLocaleString('vi-VN')} ₫`;
 
-/** Case age at the server's evaluation time, never the browser clock. */
+/**
+ * Case age at the server's evaluation time, never the browser clock: the floor of the exact
+ * difference in whole minutes (no rounding of fractional seconds), 0 when not positive (D8).
+ */
 export function formatAge(createdAt: string, evaluatedAt: string): string {
   const [created, evaluated] = [parseTimestamp(createdAt), parseTimestamp(evaluatedAt)];
   if (created === null || evaluated === null) return '—';
-  const minutes = Math.max(0, Math.floor((evaluated - created) / 60000));
+  const minutes = Math.max(0, wholeMinutesBetween(created, evaluated));
   if (minutes < 60) return `${minutes} phút`;
   const hours = Math.floor(minutes / 60);
   if (hours < 24) return `${hours} giờ`;

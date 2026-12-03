@@ -273,6 +273,8 @@ test('an unreadable /me shows an access error; retry checks again', async ({ pag
   });
   const panel = page.getByTestId('state-error');
   await expect(panel).toContainText('Không kiểm tra được quyền truy cập');
+  // Review round 6: the failed request's lookup code is shown with the retry.
+  await expect(panel).toContainText('corr-503');
   await panel.getByRole('button', { name: 'Thử lại' }).click();
   await expect(page.getByTestId(`exception-row-${item(1).id}`)).toBeVisible();
 });

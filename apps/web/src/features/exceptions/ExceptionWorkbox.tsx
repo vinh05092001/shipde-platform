@@ -101,11 +101,23 @@ export function ExceptionWorkbox({
   token: string;
   onSessionInvalid: (token: string, report: Lookup) => void;
 }) {
-  const { access, locked, filters, setFilters, page, setPage, retry, loading, data, error } =
-    useExceptionWorkbox(token, onSessionInvalid);
+  const {
+    access,
+    accessError,
+    locked,
+    filters,
+    setFilters,
+    page,
+    setPage,
+    retry,
+    loading,
+    data,
+    error,
+  } = useExceptionWorkbox(token, onSessionInvalid);
 
   if (locked || access === 'forbidden') {
-    const shown = locked ?? new WorkboxError('forbidden', '');
+    // A missing permission on two good answers is not an error and has no lookup code.
+    const shown = locked ?? accessError ?? new WorkboxError('forbidden', '');
     return (
       <ForbiddenPanel
         message={shown.message}
@@ -128,7 +140,8 @@ export function ExceptionWorkbox({
     return (
       <ErrorPanel
         title="Không kiểm tra được quyền truy cập"
-        error={new WorkboxError('unavailable', '')}
+        // loadAccess gives every unavailable answer the failed request's lookup code (round 6).
+        error={accessError ?? new WorkboxError('unavailable', '')}
         onRetry={retry}
       />
     );

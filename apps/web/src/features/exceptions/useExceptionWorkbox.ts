@@ -1,12 +1,11 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { loadAccess, type Access } from './access-check';
 import {
   WorkboxError,
   clientRequestId,
   fetchWorkbox,
-  loadAccess,
-  type Access,
   type WorkboxFilters,
   type WorkboxPage,
 } from './exceptions-api';
@@ -34,7 +33,11 @@ export function useExceptionWorkbox(
   onSessionInvalid: (token: string, report: Lookup) => void
 ) {
   const [accessAttempt, setAccessAttempt] = useState(0);
-  const [checked, setChecked] = useState<{ attempt: number; answer: Access } | null>(null);
+  const [checked, setChecked] = useState<{
+    attempt: number;
+    answer: Access;
+    error: WorkboxError | null;
+  } | null>(null);
   const access = checked?.attempt === accessAttempt ? checked.answer : null;
   const [query, setQuery] = useState<Query>({ filters: NO_FILTERS, page: 1 });
   const [result, setResult] = useState<Result | null>(null);
@@ -71,11 +74,17 @@ export function useExceptionWorkbox(
   useEffect(() => {
     const stale = new AbortController();
     // /me and /roles are two requests: loadAccess gives each its own request id and fallback.
-    loadAccess(token, stale.signal, statusFor).then((answer) => {
-      if (!stale.signal.aborted) setChecked({ attempt: accessAttempt, answer });
+    loadAccess(token, stale.signal, statusFor).then(({ answer, error, denials }) => {
+      // Like the list: a 401 or 403 body applies to its own request even when stale (D9, D10).
+      for (const { status, request, error: denial } of denials) {
+        const { correlationId, server } = denial;
+        if (status === 403) lock(request, denial);
+        else sessionInvalid.current(token, { request, correlationId, server });
+      }
+      if (!stale.signal.aborted) setChecked({ attempt: accessAttempt, answer, error });
     });
     return () => stale.abort();
-  }, [token, accessAttempt, statusFor]);
+  }, [token, accessAttempt, statusFor, lock]);
 
   useEffect(() => {
     if (access !== 'allowed' || lockedRef.current) return;
@@ -116,6 +125,8 @@ export function useExceptionWorkbox(
 
   return {
     access,
+    /** The access check's failure with its lookup code (review round 6). */
+    accessError: access !== null ? (checked?.error ?? null) : null,
     locked: locked?.error ?? null,
     filters: query.filters,
     page: query.page,

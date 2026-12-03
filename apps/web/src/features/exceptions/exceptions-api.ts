@@ -1,15 +1,10 @@
 import type { ExceptionWorkItem } from '@shipde/contracts';
-import {
-  resolveRolePermissions,
-  type RoleConfiguration,
-  type ShellProfile,
-} from '@/components/shell/navigation';
 import { CARRIERS, DUE_STATES, FINISHED, SHIPMENT_STATUSES, STATUSES, TYPES } from './labels';
 import { isTimestamp } from './timestamp';
 
 export { isTimestamp };
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
+export const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 
 export const PERMISSION = 'shipment:track_exceptions';
 export const PAGE_SIZE = 50;
@@ -58,7 +53,7 @@ export function clientRequestId(): string {
 }
 
 type Json = Record<string, unknown>;
-const isRecord = (v: unknown): v is Json =>
+export const isRecord = (v: unknown): v is Json =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 const hasKeys = (v: unknown, keys: readonly string[]): v is Json =>
   isRecord(v) && keys.every((k) => Object.hasOwn(v, k));
@@ -154,14 +149,21 @@ export function headerCorrelation(response: Response): string | null {
   return lookupCode(response.headers.get('x-correlation-id'));
 }
 
-/** The server's lookup code (body, then header), or a client fallback marked as such. */
-function correlationOf(body: unknown, response: Response): { id: string; server: boolean } {
+/**
+ * The server's lookup code (body, then header), or the request's client fallback marked as such.
+ * Every error and unavailable state of the workbox gets its code here (review round 6).
+ */
+export function correlationOf(
+  body: unknown,
+  response: Response,
+  fallback: string = clientRequestId()
+): { id: string; server: boolean } {
   const meta = isRecord(body) && isRecord(body.meta) ? body.meta : null;
   const sent = lookupCode(meta?.correlation_id) ?? headerCorrelation(response);
-  return sent ? { id: sent, server: true } : { id: clientRequestId(), server: false };
+  return sent ? { id: sent, server: true } : { id: fallback, server: false };
 }
 
-type OnStatus = (status: number, correlationId: string | null) => void;
+export type OnStatus = (status: number, correlationId: string | null) => void;
 
 /**
  * Never cancels before the status line (D9, D10). `onStatus` runs as soon as it arrives, before
@@ -169,7 +171,7 @@ type OnStatus = (status: number, correlationId: string | null) => void;
  * read to the end like a current answer (its body names the lookup code); any other answer to a
  * stale request has its body read cancelled.
  */
-async function fetchStatusFirst(
+export async function fetchStatusFirst(
   url: string,
   token: string,
   stale: AbortSignal,
@@ -220,58 +222,4 @@ export async function fetchWorkbox(
   const decoded = decodeWorkbox(body, page, filters);
   if (!decoded) throw new WorkboxError('unavailable', lookup.id, lookup.server);
   return { ...decoded, page };
-}
-
-export type Access = 'allowed' | 'forbidden' | 'session' | 'unavailable';
-
-const isRoleList = (list: unknown): list is RoleConfiguration[] =>
-  Array.isArray(list) &&
-  list.every(
-    (role) =>
-      isRecord(role) &&
-      typeof role.id === 'string' &&
-      (role.code === null || typeof role.code === 'string') &&
-      typeof role.is_system === 'boolean' &&
-      Array.isArray(role.permissions) &&
-      role.permissions.every((p: unknown) => isRecord(p) && typeof p.code === 'string')
-  );
-
-/** Builds the status-line handler for one HTTP request: its own request id and client fallback. */
-export type ReportFor = (request: string, fallback: string) => OnStatus;
-
-/**
- * Permissions resolved the way the app shell does: GET /me and /roles, then the role's codes. They
- * are two HTTP requests, so each gets its own request id and fallback code from `reportFor` (D10:
- * a later answer may only fill in its own request's lookup code). Each reports its own status line
- * and is never cancelled before it (fetchStatusFirst), so a 401 or 403 takes effect even when the
- * check was superseded.
- */
-export async function loadAccess(
-  token: string,
-  stale: AbortSignal,
-  reportFor: ReportFor
-): Promise<Access> {
-  const request = (path: string) =>
-    fetchStatusFirst(
-      `${API_BASE}/api/v1/${path}`,
-      token,
-      stale,
-      reportFor(clientRequestId(), clientRequestId())
-    );
-  try {
-    const [me, roles] = await Promise.all([request('me'), request('roles')]);
-    if (me.status === 401 || roles.status === 401) return 'session';
-    if (me.status === 403 || roles.status === 403) return 'forbidden';
-    if (me.status !== 200 || roles.status !== 200) return 'unavailable';
-    const profile: unknown = (await me.json().catch(() => null))?.data;
-    const list: unknown = (await roles.json().catch(() => null))?.data?.roles;
-    if (!isRecord(profile) || typeof profile.role !== 'string' || !isRoleList(list))
-      return 'unavailable';
-    const custom = profile.custom_role_id;
-    if (custom !== undefined && custom !== null && typeof custom !== 'string') return 'unavailable';
-    const granted = resolveRolePermissions(profile as unknown as ShellProfile, list);
-    return granted.includes(PERMISSION) ? 'allowed' : 'forbidden';
-  } catch {
-    return 'unavailable';
-  }
 }

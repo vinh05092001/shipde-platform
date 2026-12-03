@@ -113,3 +113,40 @@ test('case age uses the same parser for both instants', () => {
   assert.equal(formatAge('2026-12-03t10:00:00z', '2026-12-03T10:30:00+00:00'), '30 phút');
   assert.equal(formatAge('2026-02-30T00:00:00Z', '2026-12-03T10:30:00Z'), '—');
 });
+
+// Review round 6: the age is the floor of the exact difference in whole minutes. Truncating each
+// fraction to milliseconds first showed 59.9992 s as "1 phút".
+test('case age compares fractional seconds exactly, never rounded to milliseconds', () => {
+  const table: Array<[string, string, string]> = [
+    ['2026-12-03T00:00:00.0009Z', '2026-12-03T00:01:00.0001Z', '0 phút'], // 59.9992 s
+    ['2026-12-03T00:00:00.0001Z', '2026-12-03T00:01:00.0009Z', '1 phút'], // 60.0008 s
+    ['2026-12-03T00:00:00.5Z', '2026-12-03T00:01:00.5Z', '1 phút'], // exactly 60 s
+    ['2026-12-03T00:00:00.5Z', '2026-12-03T00:01:00.49999999999999999999Z', '0 phút'],
+    [
+      '2026-12-03T00:00:00.123456789012345678901Z',
+      '2026-12-03T00:01:00.123456789012345678900Z',
+      '0 phút',
+    ],
+    [
+      '2026-12-03T00:00:00.123456789012345678901Z',
+      '2026-12-03T00:01:00.123456789012345678901Z',
+      '1 phút',
+    ],
+    ['2026-12-03T00:00:00.1000000000Z', '2026-12-03T00:01:00.1Z', '1 phút'], // trailing zeros
+    ['2026-12-03T00:00:59.9999999Z', '2026-12-03T00:01:59.9999998Z', '0 phút'], // borrow
+    ['2026-12-03T00:00:59.9999999Z', '2026-12-03T00:02:00Z', '1 phút'], // borrow across minute
+    ['2026-12-03T00:00:00.9999Z', '2026-12-03T00:00:00.0001+00:00', '0 phút'], // negative: 0
+    ['2026-12-03T00:00:00Z', '2026-12-03T00:00:00.000Z', '0 phút'], // zero age
+    ['2026-12-03T07:00:00.0009+07:00', '2026-12-03T00:01:00.0001Z', '0 phút'], // offsets
+    ['2026-12-03T00:00:00.0009Z', '2026-12-03T01:00:00.0001Z', '59 phút'],
+    ['2026-12-03T00:00:00.0001Z', '2026-12-03T01:00:00.0001Z', '1 giờ'],
+    ['2026-12-03T00:00:00.0009Z', '2026-12-04T00:00:00.0001Z', '23 giờ'],
+  ];
+  for (const [created, evaluated, age] of table) {
+    assert.equal(formatAge(created, evaluated), age, `${created} -> ${evaluated}`);
+  }
+});
+
+test('the deadline renderer ignores sub-minute fractions of any length', () => {
+  assert.equal(formatDateTime('2026-12-03T02:59:59.99999999999Z'), '09:59 03/12/2026');
+});
