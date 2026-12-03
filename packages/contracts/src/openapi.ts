@@ -1635,6 +1635,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/orders/validate': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Check a source order body without saving it (FEAT-SRC-03)
+     * @description Requires order:view_create, as createOrder does, and no order or audit data is written. Reports required and invalid values, the prohibited-goods acknowledgement and a source_order_code already used in the shop as blocking issues, and missing parcel dimensions as a warning. An issue names the field and a code, never the submitted value. Permission, scope, sender origin and the duplicate lookup are read from one consistent snapshot. A sender warehouse or branch outside the caller's write scope returns 403 SCOPE_FORBIDDEN as createOrder does; the duplicate lookup runs only for an origin the caller may write to. Malformed JSON returns 400, an oversized body 413 and an unsupported charset 415, all in the canonical envelope.
+     */
+    post: operations['validateOrder'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/orders/ingestions': {
     parameters: {
       query?: never;
@@ -3326,6 +3346,30 @@ export interface components {
       width_cm?: number;
       height_cm?: number;
       declared_value_vnd: number;
+    };
+    /** @description The SourceOrderInput fields plus the acknowledgement. The shape is not refused with a 400: a missing, invalid or unsupported field comes back as a blocking issue instead. */
+    OrderValidationInput: {
+      /** @description Any JSON value is accepted. Only the JSON value true acknowledges that the items are not prohibited goods; absent, false, "true", 1 or any other value returns HTTP 200 with a blocking PROHIBITED_GOODS_ACK_REQUIRED issue. */
+      prohibited_goods_acknowledged?: unknown;
+    } & {
+      [key: string]: unknown;
+    };
+    OrderValidationIssue: {
+      /** @description Field path such as recipient.phone or parcels[0]. Never the submitted value. */
+      field: string;
+      /** @description REQUIRED, INVALID, NOT_FOUND, PROHIBITED_GOODS_ACK_REQUIRED or DUPLICATE_ORDER_CODE when blocking; DIMENSIONS_MISSING as a warning. */
+      code: string;
+      message: string;
+    };
+    OrderValidation: {
+      /** @description True when blocking is empty. Warnings never block. */
+      valid: boolean;
+      blocking: components['schemas']['OrderValidationIssue'][];
+      warnings: components['schemas']['OrderValidationIssue'][];
+    };
+    OrderValidationEnvelope: {
+      data: components['schemas']['OrderValidation'];
+      meta: components['schemas']['Meta'];
     };
     SourceOrderEnvelope: {
       data: components['schemas']['SourceOrder'];
@@ -7559,6 +7603,37 @@ export interface operations {
           'application/json': components['schemas']['ErrorResponse'];
         };
       };
+      413: components['responses']['Error'];
+      415: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  validateOrder: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['OrderValidationInput'];
+      };
+    };
+    responses: {
+      /** @description Validation result; valid is false when any blocking issue exists */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['OrderValidationEnvelope'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
       413: components['responses']['Error'];
       415: components['responses']['Error'];
       500: components['responses']['Error'];
