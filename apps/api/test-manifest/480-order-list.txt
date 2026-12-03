@@ -1,0 +1,3 @@
+# FEAT-SRC-01 A2 order list: unit and supertest specs (orders.unit/orders.supertest stay in 220-orders.txt)
+bun test ./src/orders/orders.list.unit.spec.ts
+bun test ./src/orders/orders.list.supertest.spec.ts

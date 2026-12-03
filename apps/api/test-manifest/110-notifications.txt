@@ -1,3 +1,3 @@
 # Notifications
-tsx --test src/notifications/notifications.unit.spec.ts
-tsx --tsconfig tsconfig.json --test --test-concurrency=1 src/notifications/notifications.inbox.supertest.spec.ts src/notifications/notifications.sessions.supertest.spec.ts src/notifications/notifications.recovery.supertest.spec.ts src/notifications/notifications.redeliver.supertest.spec.ts src/notifications/notifications.redeliver-repeat.supertest.spec.ts src/notifications/notifications.center-contract.supertest.spec.ts
+bun test ./src/notifications/notifications.unit.spec.ts
+bun test ./src/notifications/notifications.inbox.supertest.spec.ts && bun test ./src/notifications/notifications.sessions.supertest.spec.ts && bun test ./src/notifications/notifications.recovery.supertest.spec.ts && bun test ./src/notifications/notifications.redeliver.supertest.spec.ts && bun test ./src/notifications/notifications.redeliver-repeat.supertest.spec.ts && bun test ./src/notifications/notifications.center-contract.supertest.spec.ts

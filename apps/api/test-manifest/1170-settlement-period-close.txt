@@ -1,0 +1,2 @@
+# Settlement period close/reopen (FEAT-BAT-03)
+tsx --tsconfig tsconfig.json --test src/settlement-periods/period-transitions.unit.spec.ts src/settlement-periods/period-transitions.supertest.spec.ts

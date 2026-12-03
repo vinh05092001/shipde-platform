@@ -97,7 +97,7 @@ export function useWarehouseList() {
         return;
       }
       if (response.status === 401) {
-        // D13.3: decided on the status line, before any body read and even if this request was
+        // D17.3: decided on the status line, before any body read and even if this request was
         // aborted or superseded. Only the session that got the 401 is signed out: if another tab
         // has since stored a newer login, that login is kept and this tab is told to reload.
         const stale = localStorage.getItem('shipde_token') !== token;
