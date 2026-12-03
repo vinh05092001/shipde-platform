@@ -120,7 +120,19 @@ export class ReturnIssueService {
     const existing = await tx.returnIssueCase.findFirst({
       where: { merchant_id: merchantId, return_record_id: returnId, issue_type: issueType },
     });
-    if (existing) return { created: false, data: formatIssueCase(existing) };
+    if (existing) {
+      // BR-COM06-05 on replay too: the stored snapshot may hold evidence the replaying actor
+      // cannot see (opened by a wider grant), so it passes the same per-attachment filter.
+      const data = formatIssueCase(existing);
+      data.evidence_attachment_ids = await this.visibleEvidence(
+        tx,
+        merchantId,
+        data.evidence_attachment_ids,
+        warehouseScopes,
+        storeScopes
+      );
+      return { created: false, data };
+    }
 
     const record = await tx.returnRecord.findFirst({
       where: { id: returnId, merchant_id: merchantId, shipment: { merchant_id: merchantId } },
@@ -198,5 +210,23 @@ export class ReturnIssueService {
       },
     });
     return { created: true, data: formatIssueCase(row) };
+  }
+
+  /** The stored evidence ids, in stored order, that pass the actor's per-attachment scope. */
+  private async visibleEvidence(
+    tx: Prisma.TransactionClient,
+    merchantId: string,
+    ids: string[],
+    warehouseScopes: string[],
+    storeScopes: string[]
+  ): Promise<string[]> {
+    const scope = await evidenceScopeWhere(tx, merchantId, warehouseScopes, storeScopes);
+    if (!scope.length || !ids.length) return ids;
+    const rows = await tx.attachment.findMany({
+      where: { merchant_id: merchantId, entity_type: 'RETURN', id: { in: ids }, AND: scope },
+      select: { id: true },
+    });
+    const visible = new Set(rows.map((row) => row.id));
+    return ids.filter((id) => visible.has(id));
   }
 }

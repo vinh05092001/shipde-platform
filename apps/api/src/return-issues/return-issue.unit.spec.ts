@@ -77,8 +77,10 @@ function setup(perms = ['shipment:receive_return']) {
     },
     attachment: {
       findMany: async ({ where }: any) =>
-        where.merchant_id === merchantId && where.status === 'ACTIVE' && where.deleted_at === null
-          ? state.evidence
+        where.merchant_id === merchantId &&
+        (where.id?.in || (where.status === 'ACTIVE' && where.deleted_at === null))
+          ? evidence
+              .filter((id) => (where.id?.in ?? state.evidence).includes(id))
               .map((id) => ({ id, warehouse_id: null, branch_id: null, ...state.placement[id] }))
               .filter((row) => matches(row, { AND: where.AND ?? [] }))
               .map(({ id }) => ({ id }))
@@ -265,4 +267,24 @@ test('AC-RET-06-05 evidence outside the actor warehouse or branch scope is neith
   s.state.storeScopes = ['*'];
   const all = await s.open({ issue_type: 'MISSING_ITEM' });
   assert.deepEqual(all.data.evidence_attachment_ids, s.evidence);
+});
+
+test('AC-RET-06-05 a replayed case shows only the stored evidence inside the actor scope', async () => {
+  const s = setup();
+  const [visible, hidden] = s.evidence;
+  s.state.placement[hidden] = { warehouse_id: 'restricted-warehouse' };
+  // A wildcard owner opens the case with both attachments.
+  const first = await s.open({ issue_type: 'DAMAGED' });
+  assert.deepEqual(first.data.evidence_attachment_ids, s.evidence);
+  // A scoped operator replays it: the out-of-scope id must not leak.
+  s.state.scopes = ['warehouse'];
+  s.state.storeScopes = ['branch'];
+  const again = await s.open({ issue_type: 'DAMAGED' });
+  assert.equal(again.created, false);
+  assert.equal(again.data.id, first.data.id);
+  assert.deepEqual(again.data.evidence_attachment_ids, [visible]);
+  // The stored snapshot itself is unchanged.
+  assert.deepEqual(s.cases[0].evidence_attachment_ids, s.evidence);
+  assert.equal(s.cases.length, 1);
+  assert.equal(s.audits.length, 1);
 });
