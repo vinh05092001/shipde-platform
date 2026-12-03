@@ -136,6 +136,8 @@ test('FEAT-SHP-02 create shipment command over HTTP + PostgreSQL', async (t) => 
     assert.deepEqual([dup.status, dup.body.error.fields[0].code], [400, 'DUPLICATE_KEY']);
     const frac = await ownerA.create(draft, `{"version":1.0,"carrier_account_id":"${ghn}"}`, key());
     assert.deepEqual([frac.status, frac.body.error.fields[0].code], [400, 'NON_INTEGER_NUMBER']);
+    const half = await ownerA.create(draft, `{"version":1.5,"carrier_account_id":"${ghn}"}`, key());
+    assert.deepEqual([half.status, half.body.error.fields[0].code], [400, 'NON_INTEGER_NUMBER']);
     const bad = await ownerA
       .create('%FF', { version: 1, carrier_account_id: ghn }, key())
       .expect(404);

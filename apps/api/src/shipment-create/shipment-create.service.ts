@@ -47,7 +47,12 @@ type Tx = Prisma.TransactionClient;
 const UNANSWERED = { kind: 'UNKNOWN' } as const;
 const CREATED = { status: 'CREATED', failure_code: null } as const;
 type Result = { status: CommandStatus; waybill_code: string | null; failure_code: string | null };
-type Claim = { command: ShipmentCreateCommand; request?: CarrierCreateRequest };
+/** A first attempt's request, or a replay's reconcile decision, granted in the claim snapshot (D5). */
+type Claim = {
+  command: ShipmentCreateCommand;
+  request?: CarrierCreateRequest;
+  reconcile?: boolean;
+};
 /** The request driving a step: its correlation id and the acting user, for audit. */
 type Ctx = { cid: string; actor: ActorContext };
 const UNKNOWN: Result = {
@@ -94,7 +99,7 @@ export class ShipmentCreateService {
     let command = claim.command;
     const ctx: Ctx = { cid, actor };
     if (claim.request) command = await this.attempt(command, claim.request, ctx);
-    else if (needsReconcile(command, Date.now())) command = await this.reconcile(command, ctx);
+    else if (claim.reconcile) command = await this.reconcile(command, ctx);
     return { data: commandView(command), meta: { correlation_id: cid } };
   }
 
@@ -135,9 +140,10 @@ export class ShipmentCreateService {
     // The hash covers draft_id, so a replayed command belongs to the draft just authorised. A
     // replay that may reach the carrier again also needs the actor's grant on its account (D5).
     if (prior) {
-      const acts = needsReconcile(prior, Date.now());
-      if (acts && !(await actorGranted(tx, actor, prior.carrier_account_id))) accountNotUsable();
-      return { command: prior };
+      const reconcile = needsReconcile(prior, Date.now());
+      if (reconcile && !(await actorGranted(tx, actor, prior.carrier_account_id)))
+        accountNotUsable();
+      return { command: prior, reconcile };
     }
     const booked = await tx.shipmentCreateCommand.findFirst({
       where: { merchant_id, draft_id: draft.id },

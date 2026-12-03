@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import type { ShipmentCreateCommand } from '@prisma/client';
 import { CanonicalApiException } from '../auth/auth.service';
 import { jsonProblem, rewriteDraftPath } from '../shipment-drafts/shipment-draft-body-parser';
+import { ShipmentCreateService } from './shipment-create.service';
 import { normalizeCreate, normalizeLookup, withDeadline } from './carrier-create-gateway';
 import {
   CLAIM_LEASE_MS,
@@ -68,6 +69,19 @@ describe('FEAT-SHP-02 create command input (AC-SHP-02-02, AC-SHP-02-08)', () => 
       fields(() => createCommandInput([])),
       ['body']
     );
+  });
+
+  it('reports a fractional version as NON_INTEGER_NUMBER (AC-SHP-02-08)', () => {
+    try {
+      createCommandInput({ version: 1.5, carrier_account_id: ACCOUNT });
+      assert.fail('expected VALIDATION_ERROR');
+    } catch (error) {
+      assert.ok(error instanceof CanonicalApiException);
+      assert.deepEqual(
+        (error.fields ?? []).map((f) => [f.field, f.code]),
+        [['version', 'NON_INTEGER_NUMBER']]
+      );
+    }
   });
 
   it('refuses repeated keys and non-integer number literals that JSON.parse would hide', () => {
@@ -160,5 +174,27 @@ describe('FEAT-SHP-02 reconcile before retry (AC-SHP-02-03)', () => {
     assert.equal(commandView(manual).next_action, 'MANUAL_RECONCILIATION');
     assert.equal(needsReconcile(command({ status: 'CREATED', waybill_code: 'W' }), NOW), false);
     assert.match(commandView(command({})).client_reference, /^SD[0-9A-F]{32}$/);
+  });
+});
+
+describe('FEAT-SHP-02 replay dispatch (D5)', () => {
+  // The claim decides, with the account grant, whether a replay reconciles; the lease may expire
+  // between that snapshot and dispatch, and an unauthorised replay must still not reach the carrier.
+  it('reconciles a replay only when its claim authorised it, not on a later clock read', async () => {
+    const db = { extended: { $transaction: (run: (tx: unknown) => unknown) => run({}) } };
+    const svc = new ShipmentCreateService(db as never, {} as never, {} as never, {} as never);
+    const stale = command({ claimed_at: new Date(Date.now() - CLAIM_LEASE_MS - 1_000) });
+    let reconciled = 0;
+    const internals = svc as unknown as Record<string, unknown>;
+    internals.reconcile = async (c: ShipmentCreateCommand) => (reconciled++, c);
+    internals.claim = async () => ({ command: stale, reconcile: false });
+    const actor = { userId: ACCOUNT, merchantId: ACCOUNT } as never;
+    const draft = '0c7e5d4a-3b2c-4d1e-8f9a-1b2c3d4e5f61';
+    const body = { version: 1, carrier_account_id: ACCOUNT };
+    await svc.create(actor, draft, body, 'k'.repeat(16), 'cid');
+    assert.equal(reconciled, 0);
+    internals.claim = async () => ({ command: stale, reconcile: true });
+    await svc.create(actor, draft, body, 'k'.repeat(16), 'cid');
+    assert.equal(reconciled, 1);
   });
 });

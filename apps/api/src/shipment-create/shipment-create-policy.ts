@@ -30,7 +30,15 @@ export function createCommandInput(raw: unknown) {
     Number.isSafeInteger(version) &&
     version >= 1 &&
     version <= 2_147_483_647;
-  if (body && !versionOk) fail('version', 'Phải là số nguyên từ 1 đến 2147483647');
+  // A fraction that JSON.parse kept (1.5) is the AC-SHP-02-08 NON_INTEGER_NUMBER field error.
+  const fractional =
+    typeof version === 'number' && Number.isFinite(version) && !Number.isInteger(version);
+  if (body && !versionOk)
+    fail(
+      'version',
+      'Phải là số nguyên từ 1 đến 2147483647',
+      fractional ? 'NON_INTEGER_NUMBER' : 'INVALID'
+    );
   if (body && !isUuid(carrier_account_id)) fail('carrier_account_id', 'Phải là UUID');
   if (errors.length)
     throw new CanonicalApiException(
