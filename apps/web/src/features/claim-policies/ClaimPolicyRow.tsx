@@ -6,6 +6,8 @@ import {
   CARRIER_LABEL,
   CATEGORY_LABEL,
   EVIDENCE_LABEL,
+  NO_REVIEWER,
+  STATUS_BADGE,
   TRIGGER_LABEL,
   formatDate,
   formatTimestamp,
@@ -15,6 +17,7 @@ import {
 export function ClaimPolicyRow({ policy }: { policy: ClaimPolicy }) {
   const [open, setOpen] = useState(false);
   const detailId = useId();
+  const status = STATUS_BADGE[policy.status];
   const range = `${formatDate(policy.effective_from)} – ${
     policy.effective_to ? formatDate(policy.effective_to) : 'không thời hạn'
   }`;
@@ -25,7 +28,7 @@ export function ClaimPolicyRow({ policy }: { policy: ClaimPolicy }) {
         <td>{CATEGORY_LABEL[policy.claim_category]}</td>
         <td className="tabular-nums">v{policy.version}</td>
         <td>
-          <span className="badge-warn">Bản nháp</span>
+          <span className={status.className}>{status.label}</span>
         </td>
         <td className="tabular-nums">
           {policy.deadline_days} ngày sau khi {TRIGGER_LABEL[policy.trigger_event]}
@@ -71,14 +74,37 @@ export function ClaimPolicyRow({ policy }: { policy: ClaimPolicy }) {
                   {formatTimestamp(policy.created_at)}
                 </span>
               </dd>
+              {policy.submitted_by && (
+                <>
+                  <dt className="mt-2 font-semibold">Người gửi duyệt</dt>
+                  <Actor id={policy.submitted_by} at={policy.submitted_at} />
+                </>
+              )}
               <dt className="mt-2 font-semibold">Người duyệt</dt>
-              <dd className="text-(--text-secondary)">
-                Chưa có. Bản nháp chưa được duyệt nên không dùng để tính hạn khiếu nại.
-              </dd>
+              {policy.reviewed_by ? (
+                <Actor id={policy.reviewed_by} at={policy.reviewed_at} />
+              ) : (
+                <dd className="text-(--text-secondary)">{NO_REVIEWER[policy.status]}</dd>
+              )}
             </div>
+            {policy.review_note !== null && (
+              <div className="sm:col-span-2">
+                <dt className="font-semibold">Lý do từ chối</dt>
+                <dd className="break-words whitespace-pre-wrap">{policy.review_note}</dd>
+              </div>
+            )}
           </dl>
         </td>
       </tr>
     </>
+  );
+}
+
+function Actor({ id, at }: { id: string; at: string | null }) {
+  return (
+    <dd>
+      <code className="font-mono break-all">{id}</code>
+      {at && <span className="block text-(--text-secondary)">{formatTimestamp(at)}</span>}
+    </dd>
   );
 }
