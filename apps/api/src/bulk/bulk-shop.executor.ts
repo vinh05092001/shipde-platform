@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 import {
   BulkActionType,
@@ -16,6 +17,17 @@ export type ShopEntity = typeof BulkEntityType.BRANCHES | typeof BulkEntityType.
 /** The caller and its scope grant for the batch's entity, read under the tenant and actor locks. */
 export type ShopActor = { userId: string; merchantId: string; grant: ScopeGrant };
 type ShopRow = { id: string; status: string; is_default: boolean };
+
+/**
+ * Client IP as the single-row branch and warehouse routes store it (BR-WH-07, FEAT-ORG-02 audit
+ * contract): the first 16 hex characters of its SHA-256, never the address itself.
+ */
+export function hashShopAuditIp(clientIp: string): string {
+  return createHash('sha256')
+    .update(clientIp || '127.0.0.1')
+    .digest('hex')
+    .substring(0, 16);
+}
 
 /** Per-entity names. Status values keep each table's spelling (branches upper, warehouses lower). */
 export const SHOP_KINDS = {
@@ -147,7 +159,7 @@ export async function executeShopItem(
       action: activating ? kind.activated : kind.deactivated,
       entity_type: kind.auditEntity,
       entity_id: id,
-      ip_address: clientIp || '127.0.0.1',
+      ip_address: hashShopAuditIp(clientIp),
       old_value: { status: row.status },
       new_value: { status, source: 'BULK' },
       reason: auditCorrelationReason(correlationId),

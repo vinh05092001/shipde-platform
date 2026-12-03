@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { BulkActionBatch, Prisma } from '@prisma/client';
 import type { BulkActionResponseData } from '@shipde/contracts';
 import { BulkService } from './bulk.service';
@@ -122,11 +122,12 @@ function shopFixture(permission = 'iam:shop_config') {
   const service = new BulkService(prisma, rbac, new SessionService(prisma));
   async function execute(
     dto: Partial<ValidatedBulkActionDto> & Pick<ValidatedBulkActionDto, 'entity_type' | 'ids'>,
-    caller: { id: string; role: string } = owner
+    caller: { id: string; role: string } = owner,
+    clientIp = ''
   ): Promise<BulkActionResponseData> {
     const actor = { userId: caller.id, merchantId, role: caller.role };
     const full = { action: 'activate' as const, ...dto };
-    return (await service.executeBulkAction(merchantId, actor, full, '', 'not-a-uuid')).data;
+    return (await service.executeBulkAction(merchantId, actor, full, clientIp, 'not-a-uuid')).data;
   }
   return { branches, warehouses, owner, staff, users, audits, execute };
 }
@@ -254,4 +255,28 @@ test('AC-COM-03-06 a keyed replay returns the stored outcome rechecked against c
   const replay = await f.execute(dto, f.staff);
   assert.equal(replay.results[0].error?.code, 'SCOPE_FORBIDDEN');
   assert.equal(f.audits.length, 1);
+});
+
+test('BR-WH-07 status and export audits store the client IP hash, never the address', async () => {
+  const f = shopFixture();
+  const ip = '203.0.113.42';
+  const hash = createHash('sha256').update(ip).digest('hex').substring(0, 16);
+  const ids = [f.warehouses[1].id];
+  await f.execute({ entity_type: 'warehouses', ids }, f.owner, ip);
+  await f.execute(
+    { entity_type: 'branches', action: 'deactivate', confirm: true, ids: [f.branches[1].id] },
+    f.owner,
+    ip
+  );
+  await f.execute({ entity_type: 'warehouses', action: 'export_csv', ids }, f.owner, ip);
+  await f.execute(
+    { entity_type: 'branches', action: 'export_csv', ids: [f.branches[0].id] },
+    f.owner,
+    ip
+  );
+  assert.equal(f.audits.length, 4);
+  for (const audit of f.audits) {
+    assert.equal(audit.ip_address, hash, `${audit.action} stores the hash`);
+    assert.ok(!JSON.stringify(audit).includes(ip), `${audit.action} never stores the address`);
+  }
 });

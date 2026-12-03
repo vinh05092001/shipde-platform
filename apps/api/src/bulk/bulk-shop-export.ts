@@ -10,6 +10,7 @@ import { maskedContact } from './bulk-audit';
 import { csvCell, maskedName } from './bulk-export';
 import {
   authorizeShopRow,
+  hashShopAuditIp,
   SHOP_KINDS,
   type ShopActor,
   type ShopEntity,
@@ -167,7 +168,7 @@ export function auditShopExport(
       action: SHOP_KINDS[entity].exported,
       entity_type: 'BulkActionBatch',
       entity_id: data.batch_id,
-      ip_address: clientIp || '127.0.0.1',
+      ip_address: hashShopAuditIp(clientIp),
       new_value: {
         exported_ids: data.succeeded_ids,
         row_count: data.success_count,
