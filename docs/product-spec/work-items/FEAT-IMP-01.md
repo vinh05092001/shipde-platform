@@ -13,10 +13,10 @@
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. Bank and carrier statements are Restricted data. A cross-tenant read, a silently replaced file or an audit row with an account number breaks financial lineage or privacy. |
-| Allowed paths | `apps/api/src/raw-imports/**`, one additive import in `apps/api/src/app.module.ts`, one parser registration in `applyBodyParsers` (`apps/api/src/body-parsers.ts`), its use in the raw-import supertest setup, `prisma/schema.prisma` (new model + Merchant relation), `prisma/migrations/20261202160000_feat_imp_01_raw_source_files/`, test registration in `apps/api/package.json`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts` (generated), `packages/contracts/src/index.ts`, `docs/product-spec/docs/00-control/TRACEABILITY.md`, this Work Item and its register row. Never `apps/api/src/imports/**` (FEAT-COM-04, open follow-up #718). |
+| Allowed paths | `apps/api/src/raw-imports/**`, one additive import in `apps/api/src/app.module.ts`, one parser registration and (A2) one path guard registration in `applyBodyParsers` (`apps/api/src/body-parsers.ts`), test manifests `apps/api/test-manifest/530-raw-imports.txt` and `1690-raw-import-download.txt`, its use in the raw-import supertest setup, `prisma/schema.prisma` (new model + Merchant relation), `prisma/migrations/20261202160000_feat_imp_01_raw_source_files/`, test registration in `apps/api/package.json`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts` (generated), `packages/contracts/src/index.ts`, `docs/product-spec/docs/00-control/TRACEABILITY.md`, this Work Item and its register row. Never `apps/api/src/imports/**` (FEAT-COM-04, open follow-up #718). |
 | Reviewer | `Codex — fresh independent task` |
-| Branch | `feat/feat-imp-01-a1` |
-| Pull Request | Pending. Proposed title `[FEAT-IMP-01] Keep uploaded statement files as immutable checksummed evidence`. |
+| Branch | `feat/feat-imp-01-a2-download-rehash` |
+| Pull Request | A1 #748 (merged, branch `feat/feat-imp-01-a1`). A2 pending, proposed title `[FEAT-IMP-01] Slice A2: download a raw statement file only after it re-hashes to its recorded checksum`. |
 
 ## Business outcome
 
@@ -55,6 +55,9 @@ No `[NEEDS CLARIFICATION]` marker remains. The decisions below were made by the 
 8. **D8 — Database immutability.** A trigger rejects any UPDATE that changes a content column (all columns in A1) and every DELETE unless the transaction sets `shipde.raw_import_purge = 'on'`. The flag is reserved for the approved retention/tenant purge path (DATA-LIFECYCLE Retention) and test cleanup; the API never sets it.
 9. **D9 — Audit.** One `RAW_IMPORT_UPLOADED` audit row per new record in the same transaction, with source type, size, checksum and a masked file name (runs of 4+ decimal digits in any script, Unicode `\p{Nd}` such as full-width digits, and e-mail addresses replaced). Duplicate replays write no audit row. IP is stored only as the existing truncated SHA-256 hash.
 10. **D10 — Error filter.** `RawImportsExceptionFilter` catches everything on this controller: a payload passes through only when `error` is an object with string `code` and `message`; any other `HttpException` (Nest built-ins put a string in `error`) keeps a 4xx status as `HTTP_ERROR` without its free-text message, and a 5xx becomes retryable 503 `SERVICE_UNAVAILABLE` (FEAT-CAR-07 pattern); non-HTTP errors become 500 `INTERNAL_ERROR` without internal detail. Every body has `meta.correlation_id`.
+11. **D11 — Download only after a re-hash (A2).** `GET /api/v1/raw-imports/{id}/content` reads the session, user, permission and tenant row in one RepeatableRead transaction with ordinary reads (no FOR UPDATE on a read; reuses `readActorPermissions`), then fetches the object and recomputes SHA-256 and size against the DB-immutable record. Missing object, other size or other checksum: 500 `RAW_IMPORT_INTEGRITY_FAILED` (not retryable: the evidence is damaged, an incident rather than a client error), one structured log and one `RAW_IMPORT_INTEGRITY_FAILED` audit row with expected and observed checksum; no byte is sent. Any other storage error: retryable 503 `STORAGE_UNAVAILABLE`. A good download writes one `RAW_IMPORT_DOWNLOADED` audit row (Restricted data) before any byte is sent; if that write fails nothing is sent. The object is fetched outside the transaction so no DB snapshot is held during storage I/O; a permission revoked in between only affects the next request.
+12. **D12 — Response shape.** Exact stored bytes with the stored `Content-Type`, `Content-Length`, RFC 6266 `Content-Disposition: attachment` (ASCII fallback plus RFC 8187 UTF-8 name, encoded byte by byte so it never throws), `Cache-Control: private, no-store`, `X-Content-Type-Options: nosniff`, RFC 9530 `Repr-Digest` and hex `X-Raw-Import-SHA256`. Written with `res.end`, so Express adds no ETag and no 304 is reachable. The filter now writes every error with `res.end` too, rebuilds `fields` from string `field/code/message` only, forces `next_action: LOGIN` on 401 `SESSION_INVALID`, and logs unknown errors with `formatStructuredLog` (class name only, correlation id only when it is a UUID).
+13. **D13 — Path and body guard.** `registerRawImportPathGuard` (in `applyBodyParsers`) rewrites an undecodable id segment (`%FF`) on `/raw-imports/{id}` and `/raw-imports/{id}/content` to a fixed unknown value, so 401/403 still come first and then the canonical 404 instead of Express's 400. A body sent with GET/HEAD on the list, record or content read is drained unread and the global JSON parser skips it.
 
 ## Author boundary
 
@@ -62,15 +65,16 @@ Claude authors API, persistence, contract and tests within the allowed paths. Co
 
 ## Slice sizing rule
 
-Plan + Slice A1 is the API vertical (route → validation → private storage → immutable row → audit → contract), about 400 production lines. Slice B (SCR-IMPORT-01 upload card and raw file list) and Slice A2 (download with re-hash integrity check, logical revisions/supersede and lineage hand-off to FEAT-IMP-02) are ordered successors on this Work Item; neither A1 nor B declares the feature complete.
+Plan + Slice A1 is the API vertical (route → validation → private storage → immutable row → audit → contract), about 400 production lines. Slice A2 was cut to the authorized download with the re-hash integrity check (D11 to D13, about 330 production lines). Slice A3 (logical revisions/supersede and lineage links handed to FEAT-IMP-02) needs a new revision table, because the D8 trigger forbids updating a stored row, and is its own slice. Slice B (SCR-IMPORT-01 upload card and raw file list) follows; none of A1, A2 or B declares the feature complete.
 
 ## In scope
 
 - A1: upload, duplicate detection, list and detail of raw file metadata; DB-level immutability; tenant scope; RBAC; masked audit; OpenAPI and generated types.
+- A2: authorized, audited download of the exact stored bytes after a SHA-256 and size re-check; canonical path and body guard for the record routes.
 
 ## Out of scope
 
-- Parsing, staging, validation, promotion (FEAT-IMP-02..05); revisions/supersede and lineage links (A2); download (A2); UI (B); retention purge job; real antivirus engine; changes to `apps/api/src/imports/**`.
+- Parsing, staging, validation, promotion (FEAT-IMP-02..05); revisions/supersede and lineage links (A3); UI (B); retention purge job; real antivirus engine; changes to `apps/api/src/imports/**`.
 
 ## Business rules and edge cases
 
@@ -98,6 +102,7 @@ No UI in A1. Slice B: loading, empty list, validation error per field, 403, 413/
 - `POST /api/v1/raw-imports` (octet-stream, query `source_type`, `file_name`) → 201 `{data:{raw_import, duplicate:false}}` or 200 with `duplicate:true`; 400/401/403/413/415/503.
 - `GET /api/v1/raw-imports?source_type&limit&offset` → `{data:{items, has_more}}`.
 - `GET /api/v1/raw-imports/{id}` → `{data:{raw_import}}`; 404 for foreign/missing.
+- A2: `GET /api/v1/raw-imports/{id}/content` → 200 bytes with D12 headers; 401/403/404; 500 `RAW_IMPORT_INTEGRITY_FAILED`; 503 `STORAGE_UNAVAILABLE`. Audit actions `RAW_IMPORT_DOWNLOADED` and `RAW_IMPORT_INTEGRITY_FAILED`. No migration.
 - `RawImport` fields: `id, source_type, file_name, content_type, size_bytes, sha256, uploaded_by_user_id, created_at`. Storage path is internal.
 - Migration: table `raw_source_files`, CHECKs on type, size and checksum format, unique `(merchant_id, source_type, sha256)`, index `(merchant_id, created_at DESC, id DESC)`, immutability trigger. Additive only. No event, job or worker.
 
@@ -112,6 +117,10 @@ No UI in A1. Slice B: loading, empty list, validation error per field, 403, 413/
 | AC-IMP-01-05 | Bad type, unsafe name, disallowed extension, fake xlsx, empty body, JSON body or a body over the limit. | 400 with field error, 415 or 413 `FILE_TOO_LARGE`; every body has `meta.correlation_id`; no row or object is stored. | integration, table-driven HTTP |
 | AC-IMP-01-06 | A database client updates a content column or deletes a stored record, then deletes with the purge flag set. | UPDATE and DELETE are rejected by the trigger and the row is unchanged; deletion with the purge flag succeeds. | integration, PostgreSQL |
 | AC-IMP-01-07 | Storage write fails during upload. | 503 `STORAGE_UNAVAILABLE`, retryable, no internal detail, no row or audit. | integration, HTTP + PostgreSQL |
+| AC-IMP-01-09 | A finance-capable user downloads a stored statement (A2). | 200 with the exact bytes, stored content type, attachment name, `Repr-Digest` and `X-Raw-Import-SHA256` of the bytes, `no-store`, no ETag; one `RAW_IMPORT_DOWNLOADED` audit row without the file name. | unit + integration, HTTP + PostgreSQL + storage |
+| AC-IMP-01-10 | The stored object was changed, truncated or removed; or storage is unreachable. | 500 `RAW_IMPORT_INTEGRITY_FAILED`, not retryable, no byte sent, one `RAW_IMPORT_INTEGRITY_FAILED` audit row with expected and observed checksum; an outage is a retryable 503 with no audit. | unit + integration |
+| AC-IMP-01-11 | Another tenant, a random, malformed or undecodable (`%FF`) id. | The same canonical 404 `RAW_IMPORT_NOT_FOUND` with `meta.correlation_id`; nothing audited as downloaded. | unit + integration |
+| AC-IMP-01-12 | No session, a role without the permission (also with a `%FF` id), a GET with a malformed JSON body; filter helpers. | 401 and 403 before the id check; the body is drained and ignored; 401 `SESSION_INVALID` says LOGIN; error `fields` never echo values. | unit + integration |
 | AC-IMP-01-08 | Pure helpers: name sanitizer, audit masking, parser on exact route and filter on a non-HTTP error. | Names reduce to the final safe segment; digits and e-mails are masked; other routes pass through; the filter returns 500 `INTERNAL_ERROR` with `meta.correlation_id`. | unit |
 
 ## Task breakdown
@@ -120,7 +129,8 @@ No UI in A1. Slice B: loading, empty list, validation error per field, 403, 413/
 - [x] `T02` [P] Write failing unit tests (AC-08) and HTTP/PostgreSQL tests (AC-01..07).
 - [x] `T03` Implement migration, module, parser, filter, service and controller to pass `T02`.
 - [x] `T04` Update OpenAPI, regenerate contracts, run verification.
-- [ ] `T05` Slice B UI and Slice A2 (successors).
+- [x] `T05` Slice A2: download with re-hash (D11 to D13, AC-09..12).
+- [ ] `T06` Slice A3 revisions/supersede and lineage; Slice B UI (successors).
 
 ## Author checklist
 
@@ -164,6 +174,13 @@ A1 writer receipt, 2026-12-02 (Claude), from `apps/api`:
 
 Local checks passed: `pnpm.cmd format:check`, `pnpm.cmd lint`, `pnpm.cmd typecheck`, `pnpm.cmd contract:generate` then `contract:check` (OpenAPI 3.1.0, 93 paths, no drift), the documentation validator, strict Work Item validation and `git diff --check`. The migration SQL came from `prisma migrate diff` between the base and the new schema plus the hand-written CHECKs and trigger; it has not been applied to a database by the writer.
 
+A2 writer receipt, 2026-12-03 (Claude), from `apps/api`:
+
+| AC | Test location | Observed evidence |
+|---|---|---|
+| AC-IMP-01-09..12 | `apps/api/src/raw-imports/raw-import-download.unit.spec.ts` | RED: `Cannot find module './raw-import-download.service'`. GREEN: 4 passed, 0 failed (with the A1 unit spec, 5 passed). |
+| AC-IMP-01-09..12 | `apps/api/src/raw-imports/raw-import-download.supertest.spec.ts` | Written and type-checked; not run by the writer (HTTP + PostgreSQL + object storage run in the isolated gate). Registered in `apps/api/test-manifest/1690-raw-import-download.txt`. |
+
 ## Codex review record
 
 | Review round | Commit | Verdict | Findings resolved |
@@ -180,6 +197,7 @@ Local checks passed: `pnpm.cmd format:check`, `pnpm.cmd lint`, `pnpm.cmd typeche
 
 ## Residual limitations
 
-- Download with integrity re-check, revisions/supersede and lineage links: Slice A2, owner Claude, next action after A1 merge.
+- Revisions/supersede and lineage links: Slice A3, owner Claude, next action after A2 merge (new revision table; the D8 trigger keeps stored rows immutable).
+- A2 buffers the stored object in memory to re-hash it; uploads are capped at `MAX_IMPORT_FILE_SIZE_BYTES`, but an object enlarged out of band is read whole before the size check fails. A ranged or streaming read with a length pre-check is a later hardening.
 - Upload screen: Slice B.
 - Orphaned objects after a failed commit are not swept yet (D7); owner product/ops, retention slice.
