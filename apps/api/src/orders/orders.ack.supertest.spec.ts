@@ -182,7 +182,8 @@ test('FEAT-SRC-03 A2 create acknowledgement and similar orders over HTTP', async
       assert.ok(refused.body.meta.correlation_id);
       // Reported together with the origin's own errors, as validate reports them.
       const nowhere = await owner.create({ ...without, warehouse_id: randomUUID() }).expect(400);
-      assert.deepEqual(codes(nowhere.body.error.fields), [
+      // Create does not order its field errors (D7 sorts validate's issues only); compare as a set.
+      assert.deepEqual([...codes(nowhere.body.error.fields)].sort(), [
         'prohibited_goods_acknowledged:PROHIBITED_GOODS_ACK_REQUIRED',
         'warehouse_id:NOT_FOUND',
       ]);
