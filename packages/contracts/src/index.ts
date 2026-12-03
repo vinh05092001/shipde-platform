@@ -1283,6 +1283,11 @@ export type BankStatementImportInput = components['schemas']['BankStatementImpor
 export type BankStatementImport = components['schemas']['BankStatementImport'];
 export type BankStatementImportResponse = components['schemas']['BankStatementImportResponse'];
 export type BankStatementIssue = components['schemas']['BankStatementIssue'];
+
+// FEAT-BNK-03: confirmed bank line to carrier batch allocations.
+export type BankLineAllocationInput = components['schemas']['BankLineAllocationInput'];
+export type BankAllocation = components['schemas']['BankAllocation'];
+export type BankAllocationResponse = components['schemas']['BankAllocationResponse'];
 export type CarrierHealth = components['schemas']['CarrierHealth'];
 export type CarrierHealthListResponse = components['schemas']['CarrierHealthListResponse'];
 export type OutboxEventSummary = components['schemas']['OutboxEventSummary'];

@@ -1,6 +1,7 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { registerAddressBodyParser } from './addresses/address-body-parser';
 import { uploadBodyLimit } from './attachments/attachments.dto';
+import { registerAllocationBodyParser } from './bank-allocations/allocation-body-parser';
 import { registerBankStatementBodyParser } from './bank-statements/bank-statement-body-parser';
 import { registerCarrierProfileBodyParser } from './carrier-accounts/carrier-profile-body-parser';
 import { registerStatementBodyParser } from './carrier-statements/statement-body-parser';
@@ -49,5 +50,7 @@ export function applyBodyParsers(
   registerTrackingBodyGuard(app);
   // FEAT-IMP-05 bank statement import: canonical 400/413 before the global JSON parser.
   registerBankStatementBodyParser(app, maxImportFileBytes ?? 10 * 1024 * 1024);
+  // FEAT-BNK-03 bank allocation: canonical 400/413 and exact integer amounts.
+  registerAllocationBodyParser(app);
   app.useBodyParser('json', { limit: uploadBodyLimit(maxAttachmentBytes) });
 }

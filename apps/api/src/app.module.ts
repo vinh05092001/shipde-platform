@@ -22,6 +22,7 @@ import { WarehousesModule } from './warehouses/warehouses.module';
 import { ImportsModule } from './imports/imports.module';
 import { RawImportsModule } from './raw-imports/raw-imports.module';
 import { ExportsModule } from './exports/exports.module';
+import { BankAllocationsModule } from './bank-allocations/bank-allocations.module';
 import { BankStatementsModule } from './bank-statements/bank-statements.module';
 import { AttachmentsModule } from './attachments/attachments.module';
 import { OnboardingModule } from './onboarding/onboarding.module';
@@ -63,6 +64,7 @@ import { TrackingPollModule } from './tracking-poll/tracking-poll.module';
     RawImportsModule,
     ExportsModule,
     BankStatementsModule,
+    BankAllocationsModule,
     AttachmentsModule,
     OnboardingModule,
     SearchModule,
