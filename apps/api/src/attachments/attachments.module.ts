@@ -2,14 +2,14 @@ import { Module } from '@nestjs/common';
 import { AttachmentsController } from './attachments.controller';
 import { AttachmentsService } from './attachments.service';
 import { StorageService } from '../storage/storage.service';
-import { PrismaService } from '../prisma/prisma.service';
+import { PrismaModule } from '../prisma/prisma.module';
 import { SessionModule } from '../session/session.module';
 import { RbacModule } from '../rbac/rbac.module';
 import { validateConfig, AppConfig } from '@shipde/config';
 import { APP_CONFIG } from '../config.token';
 
 @Module({
-  imports: [SessionModule, RbacModule],
+  imports: [PrismaModule, SessionModule, RbacModule],
   controllers: [AttachmentsController],
   providers: [
     {
@@ -18,7 +18,6 @@ import { APP_CONFIG } from '../config.token';
     },
     AttachmentsService,
     StorageService,
-    PrismaService,
   ],
   exports: [AttachmentsService],
 })
