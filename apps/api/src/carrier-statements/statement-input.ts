@@ -41,11 +41,14 @@ export function statementImportInput(body: unknown): StatementImportInput {
   if (typeof account !== 'string' || !UUID.test(account)) {
     fields.push({ field: 'carrier_account_id', code: 'INVALID_FORMAT', message: 'Cần mã UUID' });
   }
-  const trimmed = typeof name === 'string' ? name.trim() : '';
+  // Control characters and lone surrogates are checked on the raw value, before trim can hide them.
+  const raw = typeof name === 'string' ? name : '';
+  const trimmed = raw.trim();
   if (
-    !trimmed ||
+    [...trimmed].length < 5 ||
     [...trimmed].length > 255 ||
-    CONTROL.test(trimmed) ||
+    CONTROL.test(raw) ||
+    LONE_SURROGATE.test(raw) ||
     /[\\/]/.test(trimmed) ||
     !trimmed.toLowerCase().endsWith('.csv')
   ) {

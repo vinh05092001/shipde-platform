@@ -27,6 +27,8 @@ const KNOWN = new Set([...REQUIRED, 'source_order_id']);
 
 /** D4: whole VND without sign, separator or decimals; 10 digits keep every 50 000-line sum exact. */
 const MONEY = /^[0-9]{1,10}$/;
+/** Declared batch totals are sums of line amounts: any whole VND that is still a safe integer. */
+const TOTAL = /^[0-9]{1,16}$/;
 const WEIGHT = /^[0-9]{1,7}$/;
 const CODE = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}$/;
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -95,9 +97,12 @@ function readLine(row: Record<string, string>, headers: string[], rowNumber: num
     block(field, value ? code : 'REQUIRED');
     return null;
   };
-  const money = (field: string) => {
-    const v = read(field, MONEY, 'INVALID_AMOUNT');
-    return v === null ? null : Number(v);
+  const money = (field: string, re = MONEY) => {
+    const v = read(field, re, 'INVALID_AMOUNT');
+    if (v === null) return null;
+    if (Number.isSafeInteger(Number(v))) return Number(v);
+    block(field, 'INVALID_AMOUNT');
+    return null;
   };
   if (extra.length) block('row_structure', 'EXTRA_COLUMNS');
   const waybill = read('waybill', CODE, 'INVALID_FORMAT')?.toUpperCase() ?? null;
@@ -109,7 +114,7 @@ function readLine(row: Record<string, string>, headers: string[], rowNumber: num
   const fees = Object.fromEntries(FEE_COLUMNS.map((f) => [f, money(f)])) as StatementLine['fees'];
   const parts = Object.values(fees);
   const fee_total_vnd = parts.includes(null) ? null : (parts as number[]).reduce((s, p) => s + p);
-  const declared = DECLARED.map(money);
+  const declared = DECLARED.map((f) => money(f, TOTAL));
   // BR-AUD-02: a missing weight only makes the weight checks data-incomplete.
   const weight = cell.charged_weight_g ? read('charged_weight_g', WEIGHT, 'INVALID_WEIGHT') : null;
   if (!cell.charged_weight_g) {
@@ -173,11 +178,16 @@ export function validateStatement(text: string) {
         control_status: 'MATCHED',
       };
       batches.set(line.batch_ref, batch);
-    } else if (cod !== batch.declared_cod_total_vnd || fee !== batch.declared_fee_total_vnd) {
-      line.issues.push({
-        field: DECLARED[0],
-        code: 'BATCH_TOTAL_INCONSISTENT',
-        severity: 'BLOCKING',
+    } else {
+      // Each declared column is compared on its own so the issue names the column that differs.
+      const firstDeclared = [batch.declared_cod_total_vnd, batch.declared_fee_total_vnd];
+      [cod, fee].forEach((value, i) => {
+        if (value === firstDeclared[i]) return;
+        line.issues.push({
+          field: DECLARED[i],
+          code: 'BATCH_TOTAL_INCONSISTENT',
+          severity: 'BLOCKING',
+        });
       });
     }
     batch.line_count += 1;

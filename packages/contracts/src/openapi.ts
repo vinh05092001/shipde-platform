@@ -3682,9 +3682,9 @@ export interface components {
     CarrierStatementImportInput: {
       /** Format: uuid */
       carrier_account_id: string;
-      /** @description Ends with .csv; no path separators or control characters. */
+      /** @description At least one character before .csv (after trimming); no path separators, control characters or lone surrogates. */
       file_name: string;
-      /** @description UTF-8 CSV text with the header row waybill, source_order_id (optional), batch_ref, reported_on, cod_vnd, fee_base_vnd, fee_surcharge_vnd, fee_cod_vnd, fee_insurance_vnd, fee_return_vnd, fee_vat_vnd, charged_weight_g, batch_total_cod_vnd, batch_total_fee_vnd. Amounts are whole VND without separators (at most 10 digits). */
+      /** @description UTF-8 CSV text with the header row waybill, source_order_id (optional), batch_ref, reported_on, cod_vnd, fee_base_vnd, fee_surcharge_vnd, fee_cod_vnd, fee_insurance_vnd, fee_return_vnd, fee_vat_vnd, charged_weight_g, batch_total_cod_vnd, batch_total_fee_vnd. Amounts are whole VND without separators: line amounts at most 10 digits, declared batch totals any non-negative safe integer. */
       content: string;
     };
     CarrierStatementBatch: {

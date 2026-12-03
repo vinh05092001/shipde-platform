@@ -32,7 +32,9 @@ export function hasDuplicateTopLevelKey(text: string): boolean {
     const ch = text[i];
     if (ch === '"') {
       let end = i + 1;
-      while (text[end] !== '"') end += text[end] === '\\' ? 2 : 1;
+      while (end < text.length && text[end] !== '"') end += text[end] === '\\' ? 2 : 1;
+      // Unterminated string: not valid JSON (JSON.parse rejects it); never scan past the end.
+      if (end >= text.length) return false;
       if (depth === 1 && expectKey) {
         const key = JSON.parse(text.slice(i, end + 1)) as string;
         if (keys.has(key)) return true;

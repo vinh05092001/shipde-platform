@@ -199,3 +199,58 @@ test('AC-IMP-04-06 every error carries the canonical envelope; non-HTTP errors g
   assert.equal(errors.length, 1);
   assert.doesNotMatch(errors[0], /SECRET-MARKER|corr-unit-1/, 'non-UUID correlation is withheld');
 });
+
+test('review round 1: inconsistent totals name the differing column; batch totals may exceed 10 digits', () => {
+  const lineIssues = (text: string, row: number) =>
+    validateStatement(text).lines.find((l) => l.row_number === row)?.issues;
+  const blocking = (field: string) => ({
+    field,
+    code: 'BATCH_TOTAL_INCONSISTENT',
+    severity: 'BLOCKING',
+  });
+  assert.deepEqual(lineIssues(csv(L1, L2.replace(/150000,48950$/, '150000,48951')), 2), [
+    blocking('batch_total_fee_vnd'),
+  ]);
+  assert.deepEqual(lineIssues(csv(L1, L2.replace(/150000,48950$/, '1,48950')), 2), [
+    blocking('batch_total_cod_vnd'),
+  ]);
+  assert.deepEqual(lineIssues(csv(L1, L2.replace(/150000,48950$/, '1,2')), 2), [
+    blocking('batch_total_cod_vnd'),
+    blocking('batch_total_fee_vnd'),
+  ]);
+
+  const big = (waybill: string) =>
+    `${waybill},,B9,2026-11-30,6000000000,0,0,0,0,0,0,500,12000000000,0`;
+  const out = validateStatement(csv(big('GH1'), big('GH2')));
+  assert.equal(out.status, 'STAGED');
+  assert.equal(out.batches[0].declared_cod_total_vnd, 12000000000);
+  assert.equal(out.batches[0].control_status, 'MATCHED');
+  // A declared total above MAX_SAFE_INTEGER, or with a sign, stays an invalid amount.
+  const over = big('GH1').replace('12000000000', '90071992547409930');
+  assert.deepEqual(issuesOf(csv(over), 1), ['INVALID_AMOUNT']);
+  assert.deepEqual(issuesOf(csv(big('GH1').replace(',12000000000,', ',-1,')), 1), [
+    'INVALID_AMOUNT',
+  ]);
+});
+
+test('review round 1: a file name needs a name before .csv and no raw control or lone surrogate', () => {
+  const ok = {
+    carrier_account_id: '5f0c3c1e-2a7b-4c11-9d1e-6a7b8c9d0e1f',
+    file_name: 'a.csv',
+    content: 'x',
+  };
+  const rejected = (file_name: string) => {
+    try {
+      statementImportInput({ ...ok, file_name });
+      return false;
+    } catch {
+      return true;
+    }
+  };
+  assert.equal(rejected('a.csv'), false);
+  assert.equal(rejected('.csv'), true);
+  assert.equal(rejected('  .CSV '), true);
+  assert.equal(rejected('\na.csv'), true);
+  assert.equal(rejected('a\ud800.csv'), true);
+  assert.equal(hasDuplicateTopLevelKey('{"a'), false, 'an unterminated string never loops');
+});
