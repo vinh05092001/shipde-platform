@@ -2155,6 +2155,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/billing/carrier-statements/{id}/billable-events': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Record one billable event per waybill from a concluded carrier statement audit
+     * @description FEAT-BIL-01 A1. Requires reconciliation:run_review_audit; the session, permission and branch/warehouse grants are re-checked under row locks. The statement must be RECONCILED or CLOSED (else 409 CONFLICT). Each waybill (the matched shipment's tracking code) with an exactly matched row on a shipment of the same shop and carrier account gets one event, keyed by shop + carrier account + waybill; a waybill already billed from any statement is never billed again. Fuzzy, ambiguous and unmatched rows are not billable. Repeating the command records nothing new and returns the same counts with recorded 0. No body is accepted (400). Foreign, missing, out-of-scope and malformed ids return the same 404. Responses are Cache-Control private, no-store and carry no ETag.
+     */
+    post: operations['recordBillableEvents'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/tracking/status-mappings/resolve': {
     parameters: {
       query?: never;
@@ -2268,9 +2288,63 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** @description FEAT-BAT-01. Settlement periods of the session shop, latest period_start first. Requires reconciliation:run_review_audit. */
+    get: operations['listAuditPeriods'];
+    put?: never;
+    /** @description FEAT-BAT-01. Opens a settlement period (inclusive dates, at most 366 days) for a carrier account of the session shop. Periods of one account never overlap (409 PERIOD_OVERLAP); a foreign or unknown account is 404. Requires reconciliation:run_review_audit. */
+    post: operations['createAuditPeriod'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/audit-periods/{id}/settlement-batches': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-BAT-02. Batches of a period of the session shop, newest first, each with its independent carrier transfer and bank statuses. Requires reconciliation:run_review_audit. */
+    get: operations['listSettlementBatches'];
+    put?: never;
+    /** @description FEAT-BAT-02. Registers a carrier batch with its control amount in an open period: carrier_transfer_status NOT_REPORTED and bank_status NO_DATA. A batch reference is unique per carrier account (409 BATCH_EXISTS); a closed period is 409 PERIOD_CLOSED. Requires reconciliation:import_settlement_bank. */
+    post: operations['createSettlementBatch'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/audit-periods/{id}/settlement-batches/{batchId}/carrier-transfer': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
     get?: never;
     put?: never;
-    post: operations['createAuditPeriod'];
+    /** @description FEAT-BAT-02. Carrier dimension only: NOT_REPORTED to REPORTED with the report day; the bank status is not changed. The same day again returns the batch unchanged; another day is 409 ALREADY_REPORTED. Requires reconciliation:import_settlement_bank. */
+    post: operations['reportSettlementBatchTransfer'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/audit-periods/{id}/settlement-batches/{batchId}/bank-match': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description FEAT-BAT-02. Bank dimension only: records the bank total for the batch. 0 is UNMATCHED; otherwise MATCHED_FULL, RECEIVED_SHORT or RECEIVED_OVER against carrier_reported_amount_vnd, whatever the carrier transfer status. The carrier status is not changed. Requires reconciliation:allocate_bank_receipt. */
+    post: operations['recordSettlementBatchBankMatch'];
     delete?: never;
     options?: never;
     head?: never;
@@ -2434,7 +2508,8 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    get?: never;
+    /** @description FEAT-IMP-04 A2. Statement imports of one carrier account of the session shop, newest revision first, with their batch control totals and line counts. An unknown, foreign or out-of-scope account is 400 carrier_account_id NOT_FOUND. Every query parameter may appear at most once; an unknown or repeated parameter is 400. Requires reconciliation:import_settlement_bank and the carrier account scope. The request takes no body (400). Responses are Cache-Control private, no-store and carry no ETag. */
+    get: operations['listCarrierStatementImports'];
     put?: never;
     /** @description FEAT-IMP-04. Validates a carrier statement CSV (template v1) for one carrier account of the session shop and stages it with line lineage: raw payload, hash and row number per line, fee components and batch control totals in integer VND. Any blocking line issue or unmatched batch total makes the whole import BLOCKED; nothing is promoted to settlement data. The same file for the same account returns the stored import with 200. Requires reconciliation:import_settlement_bank. */
     post: operations['importCarrierStatement'];
@@ -2455,6 +2530,40 @@ export interface paths {
     put?: never;
     /** @description FEAT-CLM-04 A1. Records one follow-up step on a submitted claim. CARRIER_REFERENCE stores the carrier's ticket on a SUBMITTED claim without one (SUBMITTED -> IN_REVIEW). CARRIER_RESPONSE records the carrier's outcome on a SUBMITTED or IN_REVIEW claim that has a ticket: ACCEPTED_FULL (accepted total = requested amount) or ACCEPTED_PARTIAL with accepted_amount, an integer VND total below the requested amount (-> ACCEPTED), or REJECTED (-> REJECTED). SUPPLEMENT re-files a REJECTED claim or one accepted below its requested amount (-> SUBMITTED). The carrier-accepted total never decreases (409 CLAIM_ACCEPTANCE_DECREASE). Requires claim:verify_submit and a warehouse or branch grant on the claim's shipment and on any branch or warehouse the claim names. The same Idempotency-Key with the same command on the same claim replays the recorded step (meta.replayed true); with anything else it is 409 IDEMPOTENCY_CONFLICT. Other 409 codes: INVALID_STATE_TRANSITION, CLAIM_REFERENCE_ALREADY_SET, CLAIM_REFERENCE_REQUIRED, CLAIM_INCOMPLETE and CONFLICT (retryable). Nothing is sent to a carrier. */
     post: operations['recordClaimTrackingEvent'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/carrier-statements/imports/{import_id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-IMP-04 A2. One statement import with its batches and the issues of its first 100 lines that have any, as the upload answered it. Malformed, unknown, foreign and out-of-account-scope ids return the same 404. Takes no query parameter. Every query parameter may appear at most once; an unknown or repeated parameter is 400. Requires reconciliation:import_settlement_bank and the carrier account scope. The request takes no body (400). Responses are Cache-Control private, no-store and carry no ETag. */
+    get: operations['getCarrierStatementImport'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/carrier-statements/imports/{import_id}/lines': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-IMP-04 A2. Stored lines of one statement import in row order, with normalized values in integer VND, the raw cells, the raw hash and every issue of the line. Filters combine with AND: line status, exact batch reference, and an issue code the line carries. Malformed, unknown, foreign and out-of-account-scope ids return the same 404. Every query parameter may appear at most once; an unknown or repeated parameter is 400. Requires reconciliation:import_settlement_bank and the carrier account scope. The request takes no body (400). Responses are Cache-Control private, no-store and carry no ETag. */
+    get: operations['listCarrierStatementImportLines'];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -4787,8 +4896,89 @@ export interface components {
       carrier_account_id: string;
       /** Format: date */
       period_start: string;
+      /**
+       * Format: date
+       * @description Inclusive; not before period_start and at most 365 days after it.
+       */
+      period_end: string;
+    };
+    SettlementPeriod: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      carrier_account_id: string;
+      /** Format: date */
+      period_start: string;
       /** Format: date */
       period_end: string;
+      /** @enum {string} */
+      status: 'OPEN';
+      /** Format: uuid */
+      created_by: string;
+      /** Format: date-time */
+      created_at: string;
+    };
+    SettlementPeriodResponse: {
+      data: components['schemas']['SettlementPeriod'];
+      meta: {
+        correlation_id: string;
+      };
+    };
+    SettlementPeriodListResponse: {
+      data: components['schemas']['SettlementPeriod'][];
+      meta: {
+        correlation_id: string;
+        page: number;
+        page_size: number;
+      };
+    };
+    SettlementBatchInput: {
+      external_batch_ref: string;
+      /** @description Integer VND; a fraction or exponent literal is 400. */
+      carrier_reported_amount_vnd: number;
+    };
+    SettlementBatchTransferInput: {
+      /** Format: date */
+      reported_on: string;
+    };
+    SettlementBatchBankMatchInput: {
+      /** @description Integer VND the bank shows received for the batch; 0 means nothing matched. */
+      received_amount_vnd: number;
+    };
+    SettlementBatch: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      period_id: string;
+      /** Format: uuid */
+      carrier_account_id: string;
+      external_batch_ref: string;
+      carrier_reported_amount_vnd: number;
+      /** @enum {string} */
+      carrier_transfer_status: 'NOT_REPORTED' | 'REPORTED';
+      /** Format: date */
+      carrier_reported_on: string | null;
+      /** @enum {string} */
+      bank_status: 'NO_DATA' | 'UNMATCHED' | 'MATCHED_FULL' | 'RECEIVED_SHORT' | 'RECEIVED_OVER';
+      bank_received_amount_vnd: number | null;
+      /** Format: date-time */
+      created_at: string;
+      /** Format: date-time */
+      updated_at: string;
+    };
+    SettlementBatchResponse: {
+      data: components['schemas']['SettlementBatch'];
+      meta: {
+        correlation_id: string;
+      };
+    };
+    SettlementBatchListResponse: {
+      data: components['schemas']['SettlementBatch'][];
+      meta: {
+        correlation_id: string;
+        page: number;
+        page_size: number;
+      };
     };
     BankStatementImportInput: {
       /** @description Ends with .csv; no path separators or control characters. */
@@ -5084,6 +5274,78 @@ export interface components {
     };
     CarrierStatementImportResponse: {
       data: components['schemas']['CarrierStatementImport'];
+      meta: components['schemas']['Meta'];
+    };
+    CarrierStatementImportSummary: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      carrier_account_id: string;
+      revision: number;
+      /** @enum {string} */
+      status: 'STAGED' | 'BLOCKED';
+      file_name: string;
+      file_size_bytes: number;
+      file_sha256: string;
+      mapping_version: number;
+      normalization_version: number;
+      line_count: number;
+      error_line_count: number;
+      warning_line_count: number;
+      batches: components['schemas']['CarrierStatementBatch'][];
+      /** Format: uuid */
+      created_by: string;
+      /** Format: date-time */
+      created_at: string;
+    };
+    CarrierStatementImportListResponse: {
+      data: {
+        items: components['schemas']['CarrierStatementImportSummary'][];
+        /** @description Null on the final or empty page. */
+        next_cursor: string | null;
+      };
+      meta: components['schemas']['Meta'];
+    };
+    CarrierStatementLineIssue: {
+      field: string;
+      code: string;
+      /** @enum {string} */
+      severity: 'BLOCKING' | 'WARNING';
+    };
+    CarrierStatementLine: {
+      row_number: number;
+      /** @enum {string} */
+      status: 'VALID' | 'WARNING' | 'ERROR';
+      waybill: string | null;
+      source_order_id: string | null;
+      batch_ref: string | null;
+      /** Format: date */
+      reported_on: string | null;
+      cod_vnd: number | null;
+      fee_base_vnd: number | null;
+      fee_surcharge_vnd: number | null;
+      fee_cod_vnd: number | null;
+      fee_insurance_vnd: number | null;
+      fee_return_vnd: number | null;
+      fee_vat_vnd: number | null;
+      fee_total_vnd: number | null;
+      charged_weight_g: number | null;
+      raw_sha256: string;
+      /** @description The line's cells as read from the file, by header name. */
+      raw_payload: {
+        [key: string]: string;
+      };
+      /** @description Every stored issue of the line; empty on a VALID line. */
+      issues: components['schemas']['CarrierStatementLineIssue'][];
+    };
+    CarrierStatementLineListResponse: {
+      data: {
+        /** Format: uuid */
+        import_id: string;
+        items: components['schemas']['CarrierStatementLine'][];
+        /** @description Null on the final or empty page. */
+        next_cursor: string | null;
+      };
       meta: components['schemas']['Meta'];
     };
     WeightFinding: {
@@ -5797,6 +6059,24 @@ export interface components {
       meta: {
         correlation_id: string;
         page_size: number;
+      };
+    };
+    BillableEventsRecordResult: {
+      /** Format: uuid */
+      statement_id: string;
+      /** @description Waybills whose billable event was recorded from this statement */
+      billed_waybills: number;
+      /** @description Billable waybills of this statement already billed from another statement */
+      already_billed_waybills: number;
+      /** @description Statement rows that are not an exact match on a shipment of this account */
+      not_billable_rows: number;
+      /** @description Events recorded by this request; 0 when repeated */
+      recorded: number;
+    };
+    BillableEventsRecordResponse: {
+      data: components['schemas']['BillableEventsRecordResult'];
+      meta: {
+        correlation_id: string;
       };
     };
     ShipmentCancelInput: {
@@ -10772,6 +11052,35 @@ export interface operations {
       503: components['responses']['Error'];
     };
   };
+  recordBillableEvents: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The statement's billing state after the command */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BillableEventsRecordResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
   resolveTrackingStatusMapping: {
     parameters: {
       query: {
@@ -11023,6 +11332,36 @@ export interface operations {
       503: components['responses']['Error'];
     };
   };
+  listAuditPeriods: {
+    parameters: {
+      query?: {
+        carrier_account_id?: string;
+        /** @description Page number, 1-based. */
+        page?: number;
+        page_size?: components['parameters']['PageSize'];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Settlement periods in the session shop */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SettlementPeriodListResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      413: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
   createAuditPeriod: {
     parameters: {
       query?: never;
@@ -11036,13 +11375,165 @@ export interface operations {
       };
     };
     responses: {
-      /** @description Period created */
+      /** @description Period opened */
       201: {
         headers: {
           [name: string]: unknown;
         };
-        content?: never;
+        content: {
+          'application/json': components['schemas']['SettlementPeriodResponse'];
+        };
       };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  listSettlementBatches: {
+    parameters: {
+      query?: {
+        /** @description Page number, 1-based. */
+        page?: number;
+        page_size?: components['parameters']['PageSize'];
+      };
+      header?: never;
+      path: {
+        /** @description Settlement period id; a malformed or foreign id is 404. */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Settlement batches of the period */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SettlementBatchListResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      413: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  createSettlementBatch: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Settlement period id; a malformed or foreign id is 404. */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SettlementBatchInput'];
+      };
+    };
+    responses: {
+      /** @description Batch registered */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SettlementBatchResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  reportSettlementBatchTransfer: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Settlement period id; a malformed or foreign id is 404. */
+        id: string;
+        /** @description Settlement batch id in that period; a malformed or foreign id is 404. */
+        batchId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SettlementBatchTransferInput'];
+      };
+    };
+    responses: {
+      /** @description Carrier transfer recorded */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SettlementBatchResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  recordSettlementBatchBankMatch: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Settlement period id; a malformed or foreign id is 404. */
+        id: string;
+        /** @description Settlement batch id in that period; a malformed or foreign id is 404. */
+        batchId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SettlementBatchBankMatchInput'];
+      };
+    };
+    responses: {
+      /** @description Bank match recorded */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SettlementBatchResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   runAudit: {
@@ -11496,6 +11987,36 @@ export interface operations {
       };
     };
   };
+  listCarrierStatementImports: {
+    parameters: {
+      query: {
+        carrier_account_id: string;
+        limit?: number;
+        /** @description next_cursor of the previous page of the same listing; any other value is 400 INVALID_CURSOR. */
+        cursor?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page of imports */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CarrierStatementImportListResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
   importCarrierStatement: {
     parameters: {
       query?: never;
@@ -11568,6 +12089,69 @@ export interface operations {
       404: components['responses']['Error'];
       409: components['responses']['Error'];
       413: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getCarrierStatementImport: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        import_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The import */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CarrierStatementImportResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  listCarrierStatementImportLines: {
+    parameters: {
+      query?: {
+        status?: 'VALID' | 'WARNING' | 'ERROR';
+        batch_ref?: string;
+        issue_code?: string;
+        limit?: number;
+        /** @description next_cursor of the previous page of the same listing; any other value is 400 INVALID_CURSOR. */
+        cursor?: string;
+      };
+      header?: never;
+      path: {
+        import_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page of lines */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CarrierStatementLineListResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
       500: components['responses']['Error'];
       503: components['responses']['Error'];
     };

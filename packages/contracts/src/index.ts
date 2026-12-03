@@ -1357,11 +1357,25 @@ export type CarrierStatementImportInput = components['schemas']['CarrierStatemen
 export type CarrierStatementImport = components['schemas']['CarrierStatementImport'];
 export type CarrierStatementImportResponse =
   components['schemas']['CarrierStatementImportResponse'];
+export type CarrierStatementImportSummary = components['schemas']['CarrierStatementImportSummary'];
+export type CarrierStatementImportListResponse =
+  components['schemas']['CarrierStatementImportListResponse'];
+export type CarrierStatementLine = components['schemas']['CarrierStatementLine'];
+export type CarrierStatementLineListResponse =
+  components['schemas']['CarrierStatementLineListResponse'];
 export type WeightFinding = components['schemas']['WeightFinding'];
 export type WeightCheck = components['schemas']['WeightCheck'];
 export type WeightCheckResponse = components['schemas']['WeightCheckResponse'];
 export type ExceptionWorkItem = components['schemas']['ExceptionWorkItem'];
 export type ExceptionWorkboxResponse = components['schemas']['ExceptionWorkboxResponse'];
+export type AuditPeriodInput = components['schemas']['AuditPeriodInput'];
+export type SettlementPeriod = components['schemas']['SettlementPeriod'];
+export type SettlementPeriodResponse = components['schemas']['SettlementPeriodResponse'];
+export type SettlementPeriodListResponse = components['schemas']['SettlementPeriodListResponse'];
+export type SettlementBatch = components['schemas']['SettlementBatch'];
+export type SettlementBatchInput = components['schemas']['SettlementBatchInput'];
+export type SettlementBatchResponse = components['schemas']['SettlementBatchResponse'];
+export type SettlementBatchListResponse = components['schemas']['SettlementBatchListResponse'];
 export type ShipmentTracking = components['schemas']['ShipmentTracking'];
 export type ShipmentTrackingResponse = components['schemas']['ShipmentTrackingResponse'];
 export type WaybillMatch = components['schemas']['WaybillMatch'];
@@ -1372,6 +1386,8 @@ export type ShipmentLabel = components['schemas']['ShipmentLabel'];
 export type ShipmentLabelResponse = components['schemas']['ShipmentLabelResponse'];
 export type ShipmentCancelInput = components['schemas']['ShipmentCancelInput'];
 export type ShipmentCancelResponse = components['schemas']['ShipmentCancelResponse'];
+export type BillableEventsRecordResult = components['schemas']['BillableEventsRecordResult'];
+export type BillableEventsRecordResponse = components['schemas']['BillableEventsRecordResponse'];
 export type CodLedgerState = components['schemas']['CodLedgerState'];
 export type CodLedgerEntry = components['schemas']['CodLedgerEntry'];
 export type CodLedgerStatementReport = components['schemas']['CodLedgerStatementReport'];
