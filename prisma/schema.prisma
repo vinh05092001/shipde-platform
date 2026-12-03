@@ -155,7 +155,10 @@ model Merchant {
   orders            Order[]
   shipment_drafts   ShipmentDraft[]
   shipment_create_commands ShipmentCreateCommand[]
+  shipment_waybill_links ShipmentWaybillLink[]
   shipments         Shipment[]
+  shipment_cancel_requests ShipmentCancelRequest[]
+  label_voids       ShipmentLabelVoid[]
   exception_cases   ExceptionCase[]
   return_records    ReturnRecord[]
   statements        CarrierStatement[]
@@ -866,6 +869,7 @@ model CarrierAccount {
   statements        CarrierStatement[]
   call_events       CarrierCallEvent[]
   shipment_create_commands ShipmentCreateCommand[]
+  waybill_links     ShipmentWaybillLink[]
   outage_incidents  CarrierOutageIncident[]
 
   // FEAT-CAR-02: connected accounts keep only a vault version id in encrypted_credentials.
@@ -921,11 +925,17 @@ model CarrierTestRequest {
   capabilities   String[]  @default([]) @db.VarChar(32)
   account_status String?   @db.VarChar(16)
 
+  // FEAT-CAR-04 A2: lease of the connect-queue consumer; a lost worker's claim expires.
+  claim_token String?   @db.Uuid
+  lease_until DateTime? @db.Timestamptz
+  attempts    Int       @default(0)
+
   credential CarrierCredentialVersion @relation(fields: [merchant_id, account_id, version], references: [merchant_id, account_id, version], onDelete: Cascade)
 
   @@unique([merchant_id, key_hash])
   @@index([status, created_at])
   @@index([merchant_id, account_id, operation, created_at], map: "carrier_test_requests_account_operation_idx")
+  @@index([operation, status, lease_until], map: "carrier_test_requests_queue_idx")
   @@map("carrier_test_requests")
 }
 
@@ -1074,6 +1084,7 @@ model ShipmentDraft {
   order    Order                  @relation(fields: [order_id, merchant_id], references: [id, merchant_id], onDelete: NoAction)
   versions ShipmentDraftVersion[]
   create_command ShipmentCreateCommand?
+  waybill_link ShipmentWaybillLink?
 
   @@unique([id, merchant_id])
   @@unique([merchant_id, create_idempotency_key])
@@ -1172,6 +1183,30 @@ model ShipmentCreateCommand {
   @@map("shipment_create_commands")
 }
 
+// FEAT-SHP-04: a waybill made in the carrier portal or by hand, linked to one draft (D1). The draft
+// moves to CREATED and the new shipments row carries the waybill; this row is the link lineage.
+model ShipmentWaybillLink {
+  id                 String   @id @default(uuid()) @db.Uuid
+  merchant_id        String   @db.Uuid
+  draft_id           String   @db.Uuid
+  draft_version      Int
+  shipment_id        String   @unique @db.Uuid
+  carrier_account_id String   @db.Uuid
+  waybill_code       String   @db.VarChar(64)
+  source             String   @db.VarChar(16)
+  linked_by          String   @db.Uuid
+  linked_at          DateTime @default(now()) @db.Timestamptz
+
+  merchant Merchant       @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  draft    ShipmentDraft  @relation(fields: [draft_id, merchant_id], references: [id, merchant_id], onDelete: NoAction)
+  account  CarrierAccount @relation(fields: [merchant_id, carrier_account_id], references: [merchant_id, id], onDelete: NoAction)
+  shipment Shipment       @relation(fields: [shipment_id], references: [id], onDelete: Cascade)
+
+  @@unique([draft_id, merchant_id])
+  @@index([merchant_id, carrier_account_id])
+  @@map("shipment_waybill_links")
+}
+
 /// FEAT-SRC-02 lineage of an order ingested from an OMS/POS: one row per (shop, source, external id).
 model OrderIngestion {
   id                String   @id @default(uuid()) @db.Uuid
@@ -1225,14 +1260,63 @@ model Shipment {
   events               ShipmentEvent[]
   exceptions           ExceptionCase[]
   return_record        ReturnRecord?
+  label_voids          ShipmentLabelVoid[]
   discrepancies        Discrepancy[]
   claims               Claim[]
   poll_state           TrackingPollState?
+  missing_statement_evaluations MissingStatementEvaluation[]
+  waybill_link         ShipmentWaybillLink?
+  cancel_requests      ShipmentCancelRequest[]
 
   @@unique([merchant_id, tracking_code])
+  @@unique([merchant_id, id]) // FEAT-MIS-02: target of tenant-pinned composite foreign keys
   @@index([merchant_id, current_status])
   @@index([merchant_id, delivered_at])
   @@map("shipments")
+}
+
+// FEAT-SHP-06: one confirmed cancel command on a shipment, keyed per shop. Status, reason and failure
+// lists are CHECKs in SQL; at most one PENDING or OUTCOME_UNKNOWN request per shipment (partial index).
+model ShipmentCancelRequest {
+  id              String   @id @default(uuid()) @db.Uuid
+  merchant_id     String   @db.Uuid
+  shipment_id     String   @db.Uuid
+  idempotency_key String   @db.VarChar(128)
+  request_hash    String   @db.Char(64)
+  reason_code     String   @db.VarChar(32)
+  status          String   @db.VarChar(24)
+  failure_code    String?  @db.VarChar(48)
+  attempt         Int      @default(1)
+  requested_by    String   @db.Uuid
+  created_at      DateTime @default(now()) @db.Timestamptz
+  updated_at      DateTime @default(now()) @db.Timestamptz
+
+  merchant Merchant @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  shipment Shipment @relation(fields: [shipment_id], references: [id], onDelete: Cascade)
+
+  @@unique([merchant_id, idempotency_key])
+  @@index([merchant_id, shipment_id])
+  @@map("shipment_cancel_requests")
+}
+
+// FEAT-LBL-03: a waybill (carrier + tracking code) of a shipment whose label is void. Reason list is a
+// CHECK in SQL; one row per waybill.
+model ShipmentLabelVoid {
+  id            String          @id @default(uuid()) @db.Uuid
+  merchant_id   String          @db.Uuid
+  shipment_id   String          @db.Uuid
+  carrier_code  CarrierCodeEnum
+  tracking_code String          @db.VarChar(128)
+  reason        String          @db.VarChar(24)
+  voided_by     String          @db.Uuid
+  voided_at     DateTime        @default(now()) @db.Timestamptz
+
+  merchant Merchant @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  shipment Shipment @relation(fields: [shipment_id], references: [id], onDelete: Cascade)
+
+  @@unique([shipment_id, carrier_code, tracking_code])
+  @@index([merchant_id, shipment_id])
+  @@map("shipment_label_voids")
 }
 
 model ShipmentEvent {
@@ -1250,6 +1334,33 @@ model ShipmentEvent {
   @@unique([shipment_id, raw_status, occurred_at]) // Chống trùng sự kiện (BR-17)
   @@index([shipment_id, occurred_at])
   @@map("shipment_events")
+}
+
+// FEAT-MIS-02 A1: append-only re-evaluation history of one waybill's missing-statement
+// classification. A new row per changed result or input fact; rows are never updated (DB trigger).
+// No money amount, PII or free text: states, reason codes, instants and the policy version id.
+model MissingStatementEvaluation {
+  id                 String    @id @default(uuid()) @db.Uuid
+  merchant_id        String    @db.Uuid
+  shipment_id        String    @db.Uuid
+  sequence           Int
+  evaluated_at       DateTime  @db.Timestamptz
+  outcome            String    @db.VarChar(40)
+  reason_code        String?   @db.VarChar(32)
+  policy_version_id  String?   @db.VarChar(128)
+  milestone_a        DateTime? @db.Timestamptz
+  milestone_b        DateTime? @db.Timestamptz
+  milestone_c        DateTime? @db.Timestamptz
+  delivered_at       DateTime? @db.Timestamptz
+  has_statement_line Boolean
+  valid_exclusion    Boolean
+  causes             String[]
+  created_at         DateTime  @default(now()) @db.Timestamptz
+
+  shipment Shipment @relation(fields: [merchant_id, shipment_id], references: [merchant_id, id], onDelete: Cascade)
+
+  @@unique([merchant_id, shipment_id, sequence])
+  @@map("missing_statement_evaluations")
 }
 
 // FEAT-TRK-02: polling/backfill schedule of one shipment. System job state; the tenant is the
@@ -1597,6 +1708,8 @@ enum OutboxStatusEnum {
   PROCESSING
   PUBLISHED
   FAILED
+  // FEAT-ADM-02 A2: a dead letter an operator discarded; no dispatcher or worker picks it up.
+  DISCARDED
 }
 
 model OutboxEvent {
@@ -1606,6 +1719,8 @@ model OutboxEvent {
   correlation_id  String            @db.VarChar(128)
   status          OutboxStatusEnum  @default(PENDING)
   attempts        Int               @default(0)
+  /// FEAT-ADM-02 D8: row version; a BEFORE UPDATE trigger sets it to the old value + 1 on every update. Never written by code.
+  version         BigInt            @default(0)
   last_error      String?           @db.Text
   idempotency_key String?           @unique @db.VarChar(512)
   created_at      DateTime          @default(now()) @db.Timestamptz
