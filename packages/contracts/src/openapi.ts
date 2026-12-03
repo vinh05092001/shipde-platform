@@ -2001,6 +2001,24 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/policies/settlement-thresholds': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-SET-02. Minimum remittance threshold versions of the session shop's carrier accounts inside the caller's carrier-account grants, newest version first within each carrier account. Requires reconciliation:view_contract_rates. A request body is 400. */
+    get: operations['listSettlementThresholds'];
+    put?: never;
+    /** @description FEAT-SET-02. Records the next DRAFT minimum remittance threshold version for a carrier account of the session shop. The threshold applies to the account's batch total plus its opening carry-forward, never to one waybill. The account must be inside the caller's carrier-account grants; a foreign, unknown or out-of-grant account is 400. Requires reconciliation:author_rate_policy. Malformed JSON, a repeated key or a number literal with a fraction or exponent is 400, a body over 8 KiB is 413 and another media type, charset or content encoding is 415, each in the canonical envelope. */
+    post: operations['createSettlementThreshold'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/attachments/upload': {
     parameters: {
       query?: never;
@@ -3724,6 +3742,48 @@ export interface components {
     };
     ClaimPolicyListResponse: {
       data: components['schemas']['ClaimPolicy'][];
+      meta: {
+        correlation_id: string;
+        page: number;
+        page_size: number;
+      };
+    };
+    SettlementThresholdInput: {
+      /**
+       * Format: uuid
+       * @description A carrier account of the session shop inside the caller's grants.
+       */
+      carrier_account_id: string;
+      /** @description Whole VND. Below it the carrier remits nothing and the account's due amount carries forward. Written as a plain integer literal (no fraction or exponent). */
+      minimum_remittance_vnd: number;
+      /** @description Contract or carrier document and clause the threshold comes from. Leading and trailing whitespace is removed; at most 512 Unicode code points and no control characters. */
+      source_reference: string;
+      /** Format: date */
+      effective_from: string;
+    };
+    SettlementThreshold: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      carrier_account_id: string;
+      version: number;
+      /** @enum {string} */
+      status: 'DRAFT';
+      minimum_remittance_vnd: number;
+      source_reference: string;
+      /** Format: date */
+      effective_from: string;
+      /** Format: uuid */
+      created_by: string;
+      /** Format: date-time */
+      created_at: string;
+    };
+    SettlementThresholdResponse: {
+      data: components['schemas']['SettlementThreshold'];
+      meta: components['schemas']['Meta'];
+    };
+    SettlementThresholdListResponse: {
+      data: components['schemas']['SettlementThreshold'][];
       meta: {
         correlation_id: string;
         page: number;
@@ -8270,6 +8330,67 @@ export interface operations {
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
       404: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  listSettlementThresholds: {
+    parameters: {
+      query?: {
+        carrier_account_id?: string;
+        page?: number;
+        page_size?: components['parameters']['PageSize'];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Threshold versions in the session shop */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SettlementThresholdListResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  createSettlementThreshold: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SettlementThresholdInput'];
+      };
+    };
+    responses: {
+      /** @description Draft version created */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SettlementThresholdResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      415: components['responses']['Error'];
       500: components['responses']['Error'];
       503: components['responses']['Error'];
     };

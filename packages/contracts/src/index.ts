@@ -1278,6 +1278,11 @@ export type ClaimPolicy = components['schemas']['ClaimPolicy'];
 export type ClaimPolicyInput = components['schemas']['ClaimPolicyInput'];
 export type ClaimPolicyResponse = components['schemas']['ClaimPolicyResponse'];
 export type ClaimPolicyListResponse = components['schemas']['ClaimPolicyListResponse'];
+export type SettlementThreshold = components['schemas']['SettlementThreshold'];
+export type SettlementThresholdInput = components['schemas']['SettlementThresholdInput'];
+export type SettlementThresholdResponse = components['schemas']['SettlementThresholdResponse'];
+export type SettlementThresholdListResponse =
+  components['schemas']['SettlementThresholdListResponse'];
 export type ShipmentTracking = components['schemas']['ShipmentTracking'];
 export type ShipmentTrackingResponse = components['schemas']['ShipmentTrackingResponse'];
 

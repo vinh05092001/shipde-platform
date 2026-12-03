@@ -5,6 +5,7 @@ import { registerRawImportUploadParser } from './raw-imports/raw-import-body-par
 import { registerClaimPolicyBodyParser } from './claim-policies/claim-policy-body-parser';
 import { registerDraftBodyParser } from './drafts/drafts-body-parser';
 import { registerImportUploadParser } from './imports/import-body-parser';
+import { registerSettlementThresholdBodyParser } from './settlement-thresholds/settlement-threshold-body-parser';
 import { registerShipmentDraftBodyParser } from './shipment-drafts/shipment-draft-body-parser';
 import { registerTrackingBodyGuard } from './tracking/tracking-body-guard';
 import { registerTrackingPathGuard } from './tracking/tracking-path-guard';
@@ -32,5 +33,7 @@ export function applyBodyParsers(
   registerShipmentDraftBodyParser(app);
   registerRawImportUploadParser(app, { MAX_IMPORT_FILE_SIZE_BYTES: importFileBytes });
   registerTrackingBodyGuard(app);
+  // FEAT-SET-02 D8: settlement threshold create and list.
+  registerSettlementThresholdBodyParser(app);
   app.useBodyParser('json', { limit: uploadBodyLimit(maxAttachmentBytes) });
 }

@@ -38,6 +38,7 @@ import { NotificationsModule } from './notifications/notifications.module';
 import { CarrierIsolationModule } from './carrier-isolation/carrier-isolation.module';
 import { ClaimPoliciesModule } from './claim-policies/claim-policies.module';
 import { AddressesModule } from './addresses/addresses.module';
+import { SettlementThresholdsModule } from './settlement-thresholds/settlement-thresholds.module';
 import { ShipmentDraftsModule } from './shipment-drafts/shipment-drafts.module';
 import { TrackingModule } from './tracking/tracking.module';
 
@@ -71,6 +72,7 @@ import { TrackingModule } from './tracking/tracking.module';
     OrdersModule,
     DraftsModule,
     AddressesModule,
+    SettlementThresholdsModule,
     ShipmentDraftsModule,
     TrackingModule,
   ],

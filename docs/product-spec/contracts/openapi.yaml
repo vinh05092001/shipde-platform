@@ -3621,6 +3621,85 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /policies/settlement-thresholds:
+    get:
+      tags: [Reconciliation]
+      operationId: listSettlementThresholds
+      description: >-
+        FEAT-SET-02. Minimum remittance threshold versions of the session shop's carrier accounts
+        inside the caller's carrier-account grants, newest version first within each carrier
+        account. Requires reconciliation:view_contract_rates. A request body is 400.
+      parameters:
+        - name: carrier_account_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100000
+            default: 1
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Threshold versions in the session shop
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettlementThresholdListResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+    post:
+      tags: [Reconciliation]
+      operationId: createSettlementThreshold
+      description: >-
+        FEAT-SET-02. Records the next DRAFT minimum remittance threshold version for a carrier
+        account of the session shop. The threshold applies to the account's batch total plus its
+        opening carry-forward, never to one waybill. The account must be inside the caller's
+        carrier-account grants; a foreign, unknown or out-of-grant account is 400. Requires
+        reconciliation:author_rate_policy. Malformed JSON, a repeated key or a number literal with
+        a fraction or exponent is 400, a body over 8 KiB is 413 and another media type, charset or
+        content encoding is 415, each in the canonical envelope.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SettlementThresholdInput'
+      responses:
+        '201':
+          description: Draft version created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettlementThresholdResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '415':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /attachments/upload:
     post:
       tags: [Attachments]
@@ -6950,6 +7029,96 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ClaimPolicy'
+        meta:
+          type: object
+          required: [correlation_id, page, page_size]
+          properties:
+            correlation_id:
+              type: string
+            page:
+              type: integer
+              minimum: 1
+              maximum: 100000
+            page_size:
+              type: integer
+              minimum: 1
+              maximum: 200
+    SettlementThresholdInput:
+      type: object
+      additionalProperties: false
+      required: [carrier_account_id, minimum_remittance_vnd, source_reference, effective_from]
+      properties:
+        carrier_account_id:
+          type: string
+          format: uuid
+          description: A carrier account of the session shop inside the caller's grants.
+        minimum_remittance_vnd:
+          type: integer
+          minimum: 0
+          maximum: 1000000000000
+          description: >-
+            Whole VND. Below it the carrier remits nothing and the account's due amount carries
+            forward. Written as a plain integer literal (no fraction or exponent).
+        source_reference:
+          type: string
+          minLength: 1
+          maxLength: 512
+          pattern: '^[^\x00-\x1F\x7F-\x9F]*\S[^\x00-\x1F\x7F-\x9F]*$'
+          description: >-
+            Contract or carrier document and clause the threshold comes from. Leading and trailing
+            whitespace is removed; at most 512 Unicode code points and no control characters.
+        effective_from:
+          type: string
+          format: date
+    SettlementThreshold:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [id, carrier_account_id, version, status, minimum_remittance_vnd, source_reference, effective_from, created_by, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        carrier_account_id:
+          type: string
+          format: uuid
+        version:
+          type: integer
+          minimum: 1
+        status:
+          type: string
+          enum: [DRAFT]
+        minimum_remittance_vnd:
+          type: integer
+          minimum: 0
+          maximum: 1000000000000
+        source_reference:
+          type: string
+        effective_from:
+          type: string
+          format: date
+        created_by:
+          type: string
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
+    SettlementThresholdResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/SettlementThreshold'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    SettlementThresholdListResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/SettlementThreshold'
         meta:
           type: object
           required: [correlation_id, page, page_size]

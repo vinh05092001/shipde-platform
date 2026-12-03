@@ -1,0 +1,2 @@
+# Settlement thresholds and account-level carry-forward (FEAT-SET-02)
+tsx --tsconfig tsconfig.json --test src/settlement-thresholds/settlement-thresholds.unit.spec.ts src/settlement-thresholds/settlement-thresholds.supertest.spec.ts
