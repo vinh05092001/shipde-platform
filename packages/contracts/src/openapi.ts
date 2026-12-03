@@ -1633,7 +1633,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description FEAT-IMP-01 Slice A2. The exact stored bytes of a raw statement file, sent only after they re-hash to the recorded SHA-256 and size (D11). Requires reconciliation:import_settlement_bank; every download writes one RAW_IMPORT_DOWNLOADED audit row. A changed, truncated or missing object answers 500 RAW_IMPORT_INTEGRITY_FAILED (not retryable) and writes a RAW_IMPORT_INTEGRITY_FAILED audit row; an unreachable store answers 503 STORAGE_UNAVAILABLE. A foreign, missing, malformed or undecodable ID returns the same 404 RAW_IMPORT_NOT_FOUND. No ETag is sent, so no 304 is reachable; a request body is ignored. */
+    /** @description FEAT-IMP-01 Slice A2. The exact stored bytes of a raw statement file, sent only after they re-hash to the recorded SHA-256 and size (D11). Requires reconciliation:import_settlement_bank; every download writes one RAW_IMPORT_DOWNLOADED audit row. A changed, truncated or missing object answers 500 RAW_IMPORT_INTEGRITY_FAILED (not retryable) and writes a RAW_IMPORT_INTEGRITY_FAILED audit row; an unreachable store (any error other than NoSuchKey or an empty body) answers 503 STORAGE_UNAVAILABLE. If the required audit row cannot be written the answer is a retryable 503 SERVICE_UNAVAILABLE and no byte is sent. A foreign, missing, malformed or undecodable ID returns the same 404 RAW_IMPORT_NOT_FOUND. No ETag is sent, so no 304 is reachable; a request body is ignored. */
     get: operations['downloadRawImport'];
     put?: never;
     post?: never;

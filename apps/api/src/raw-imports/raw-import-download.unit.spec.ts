@@ -20,7 +20,9 @@ const USER = randomUUID();
 const ID = randomUUID();
 const BYTES = Buffer.from('waybill,cod_vnd\nGHN1,150000\n');
 
-function harness(opts: { permissions?: string[]; object?: () => Promise<Buffer> } = {}) {
+function harness(
+  opts: { permissions?: string[]; object?: () => Promise<Buffer>; auditFails?: () => boolean } = {}
+) {
   const audits: any[] = [];
   const row = {
     id: ID,
@@ -53,7 +55,12 @@ function harness(opts: { permissions?: string[]; object?: () => Promise<Buffer> 
       assert.equal(options.isolationLevel, 'RepeatableRead');
       return fn(tx);
     },
-    auditLog: { create: async ({ data }: any) => audits.push(data) },
+    auditLog: {
+      create: async ({ data }: any) => {
+        if (opts.auditFails?.()) throw new Error('connection terminated');
+        audits.push(data);
+      },
+    },
   };
   const rbac: any = {
     getActorPermissions: async () => opts.permissions ?? ['reconciliation:import_settlement_bank'],
@@ -115,6 +122,45 @@ test('AC-IMP-01-10 a changed, truncated or missing object is refused and audited
   assert.equal(outage.audits.length, 0);
 });
 
+test('AC-IMP-01-10 storage faults other than a missing key are a retryable 503, never audited', async () => {
+  const s3 = (name: string | undefined, status: number) =>
+    Object.assign(new Error('s3'), name ? { name } : {}, { $metadata: { httpStatusCode: status } });
+  for (const err of [
+    s3('NoSuchBucket', 404),
+    s3('AccessDenied', 403),
+    s3(undefined, 404),
+    s3('InternalError', 500),
+  ]) {
+    const { service, ctx, audits } = harness({ object: async () => Promise.reject(err) });
+    await rejectsWith(service.download(ID, ctx), 503, 'STORAGE_UNAVAILABLE');
+    assert.equal(audits.length, 0);
+  }
+});
+
+test('AC-IMP-01-10 an integrity failure answers 500 only once its audit row is written', async () => {
+  let down = true;
+  const tampered = async () => Buffer.from('waybill,cod_vnd\nGHN1,999999\n');
+  const { service, ctx, audits } = harness({ object: tampered, auditFails: () => down });
+  await assert.rejects(service.download(ID, ctx), (err: unknown) => {
+    assert.ok(err instanceof CanonicalApiException);
+    assert.equal(err.getStatus(), 503);
+    assert.equal(err.code, 'SERVICE_UNAVAILABLE');
+    assert.equal(err.retryable, true);
+    return true;
+  });
+  assert.equal(audits.length, 0);
+  down = false;
+  await rejectsWith(service.download(ID, ctx), 500, 'RAW_IMPORT_INTEGRITY_FAILED');
+  assert.equal(audits.length, 1);
+  assert.equal(audits[0].action, 'RAW_IMPORT_INTEGRITY_FAILED');
+});
+
+test('AC-IMP-01-09 no byte is returned when the download audit cannot be written: retryable 503', async () => {
+  const { service, ctx, audits } = harness({ auditFails: () => true });
+  await rejectsWith(service.download(ID, ctx), 503, 'SERVICE_UNAVAILABLE');
+  assert.equal(audits.length, 0);
+});
+
 test('AC-IMP-01-11 permission before id; foreign, malformed and undecodable ids are one 404', async () => {
   const denied = harness({ permissions: ['order:view_create'] });
   await rejectsWith(denied.service.download('%%bad', denied.ctx), 403, 'FORBIDDEN');
@@ -143,7 +189,12 @@ test('AC-IMP-01-12 helpers: integrity verdicts, attachment name, digest and filt
     reprDigest(sha(Buffer.alloc(0))),
     'sha-256=:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=:'
   );
-  assert.equal(isMissingObject({ $metadata: { httpStatusCode: 404 } }), true);
+  assert.equal(isMissingObject({ $metadata: { httpStatusCode: 404 } }), false);
+  assert.equal(
+    isMissingObject({ name: 'NoSuchBucket', $metadata: { httpStatusCode: 404 } }),
+    false
+  );
+  assert.equal(isMissingObject({ name: 'NoSuchKey', $metadata: { httpStatusCode: 404 } }), true);
   assert.equal(isMissingObject(new Error('timeout')), false);
 
   let sent: any;

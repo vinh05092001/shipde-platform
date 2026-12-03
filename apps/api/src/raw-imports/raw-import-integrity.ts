@@ -95,14 +95,26 @@ export function storageUnavailable(): CanonicalApiException {
   );
 }
 
-/** S3 says the key does not exist (or the SDK got no body): the evidence is gone, not busy. */
+/**
+ * Audit row not committed (Restricted data, D11): retryable, so the next attempt writes it. The
+ * request answers neither bytes nor an integrity verdict without its audit row.
+ */
+export function auditUnavailable(): CanonicalApiException {
+  return new CanonicalApiException(
+    HttpStatus.SERVICE_UNAVAILABLE,
+    'SERVICE_UNAVAILABLE',
+    'Không thể ghi nhật ký lúc này, vui lòng thử lại',
+    true
+  );
+}
+
+/**
+ * The evidence is gone only when S3 names the key missing (`NoSuchKey`) or the SDK returned no body
+ * (`EmptyObject`, StorageService). The name alone decides: a bare 404, `NoSuchBucket`,
+ * `AccessDenied` or any other failure is the store being unreachable or misconfigured (D11).
+ */
 export function isMissingObject(err: unknown): boolean {
   if (!err || typeof err !== 'object') return false;
-  const { name, $metadata } = err as { name?: unknown; $metadata?: { httpStatusCode?: unknown } };
-  return (
-    name === 'NoSuchKey' ||
-    name === 'NotFound' ||
-    name === 'EmptyObject' ||
-    $metadata?.httpStatusCode === 404
-  );
+  const { name } = err as { name?: unknown };
+  return name === 'NoSuchKey' || name === 'EmptyObject';
 }

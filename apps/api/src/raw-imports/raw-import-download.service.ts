@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
-import type { RawSourceFile } from '@prisma/client';
+import type { Prisma, RawSourceFile } from '@prisma/client';
 import { formatStructuredLog } from '@shipde/config';
 import { auditCorrelationReason } from '../audit/audit-correlation';
 import { CanonicalApiException } from '../auth/auth.service';
@@ -11,6 +11,7 @@ import { RbacService } from '../rbac/rbac.service';
 import { StorageService } from '../storage/storage.service';
 import { assertRawImportId, notFound } from './raw-import-input';
 import {
+  auditUnavailable,
   integrityFailed,
   isMissingObject,
   storageUnavailable,
@@ -53,19 +54,11 @@ export class RawImportDownloadService {
       await this.recordIntegrityFailure(row, verdict, ctx);
       throw integrityFailed();
     }
-    // Restricted data: no bytes leave without their audit row (fails closed if it cannot be written).
-    await this.prisma.auditLog.create({
-      data: {
-        merchant_id: row.merchant_id,
-        user_id: ctx.actor.userId,
-        actor: ctx.actor.role ?? null,
-        action: 'RAW_IMPORT_DOWNLOADED',
-        entity_type: 'raw_source_file',
-        entity_id: row.id,
-        reason: auditCorrelationReason(ctx.correlationId),
-        ip_address: ipHash(ctx.clientIp),
-        new_value: { source_type: row.source_type, size_bytes: row.size_bytes, sha256: row.sha256 },
-      },
+    // Restricted data: no bytes leave unless their audit row committed (else retryable 503).
+    await this.writeAudit(ctx, {
+      row,
+      action: 'RAW_IMPORT_DOWNLOADED',
+      new_value: { source_type: row.source_type, size_bytes: row.size_bytes, sha256: row.sha256 },
     });
     return { row, bytes };
   }
@@ -97,7 +90,10 @@ export class RawImportDownloadService {
     );
   }
 
-  /** One structured log line always; one audit row when the database accepts it. */
+  /**
+   * One structured log line always. The 500 verdict is answered only after its audit row commits;
+   * otherwise the caller gets a retryable 503 and the next attempt records it (D11).
+   */
   private async recordIntegrityFailure(
     row: RawSourceFile,
     verdict: IntegrityVerdict,
@@ -113,24 +109,36 @@ export class RawImportDownloadService {
         metadata: { raw_import_id: row.id, reason },
       })
     );
+    await this.writeAudit(ctx, {
+      row,
+      action: 'RAW_IMPORT_INTEGRITY_FAILED',
+      new_value: {
+        reason,
+        expected_sha256: row.sha256,
+        expected_size_bytes: row.size_bytes,
+        observed_sha256: verdict.ok ? null : verdict.observed_sha256,
+        observed_size_bytes: verdict.ok ? null : verdict.observed_size_bytes,
+      },
+    });
+  }
+
+  /** Writes one audit row (auto-commit); a failed write is a retryable 503, never a silent loss. */
+  private async writeAudit(
+    ctx: DownloadContext,
+    entry: { row: RawSourceFile; action: string; new_value: Prisma.InputJsonObject }
+  ) {
     try {
       await this.prisma.auditLog.create({
         data: {
-          merchant_id: row.merchant_id,
+          merchant_id: entry.row.merchant_id,
           user_id: ctx.actor.userId,
           actor: ctx.actor.role ?? null,
-          action: 'RAW_IMPORT_INTEGRITY_FAILED',
+          action: entry.action,
           entity_type: 'raw_source_file',
-          entity_id: row.id,
+          entity_id: entry.row.id,
           reason: auditCorrelationReason(ctx.correlationId),
           ip_address: ipHash(ctx.clientIp),
-          new_value: {
-            reason,
-            expected_sha256: row.sha256,
-            expected_size_bytes: row.size_bytes,
-            observed_sha256: verdict.ok ? null : verdict.observed_sha256,
-            observed_size_bytes: verdict.ok ? null : verdict.observed_size_bytes,
-          },
+          new_value: entry.new_value,
         },
       });
     } catch (err) {
@@ -138,11 +146,15 @@ export class RawImportDownloadService {
         formatStructuredLog({
           level: 'error',
           service: 'api',
-          message: 'Raw import integrity audit write failed',
+          message: 'Raw import audit write failed',
           correlationId: logCorrelation(ctx.correlationId),
-          metadata: { error: err instanceof Error ? err.constructor.name : typeof err },
+          metadata: {
+            action: entry.action,
+            error: err instanceof Error ? err.constructor.name : typeof err,
+          },
         })
       );
+      throw auditUnavailable();
     }
   }
 }
