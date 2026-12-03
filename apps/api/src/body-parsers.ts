@@ -1,5 +1,6 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { registerAddressBodyParser } from './addresses/address-body-parser';
+import { registerAdminCatalogBodySkip } from './admin-catalog/admin-catalog-body';
 import { registerOutboxCommandBodyReader } from './admin-jobs/outbox-command-body';
 import { uploadBodyLimit } from './attachments/attachments.dto';
 import { registerAuditLogBodySkip } from './audit-log/audit-log-body';
@@ -14,6 +15,7 @@ import {
   registerClaimPolicyReviewBodyParser,
 } from './claim-policies/claim-policy-body-parser';
 import { registerCodLedgerBodyDrain } from './cod-ledger/cod-ledger-body-drain';
+import { registerReturnCustodyHttp } from './return-custody/custody-http';
 import { registerDraftBodyParser } from './drafts/drafts-body-parser';
 import { registerExceptionsBodyGuard } from './exceptions/exceptions-body-guard';
 import { registerImportUploadParser } from './imports/import-body-parser';
@@ -41,8 +43,9 @@ import { registerTrackingPathGuard } from './tracking/tracking-path-guard';
  * canonical envelope, and the body-free weight check (FEAT-AUD-04 D9, which also rewrites an
  * undecodable import id), then the global JSON parser.
  * Nest's 100 KB default would answer 413 before the attachment size check (FEAT-COM-06). An unset
- * import limit falls back to the config default. The audit log list (FEAT-ADM-03) reads none. The
- * outbox requeue/discard reader (FEAT-ADM-02 D9) also rewrites an undecodable event id.
+ * import limit falls back to the config default. The catalog revision list (FEAT-ADM-01) and the
+ * audit log list (FEAT-ADM-03) read none. The outbox requeue/discard reader (FEAT-ADM-02 D9) also
+ * rewrites an undecodable event id.
  */
 export function applyBodyParsers(
   app: NestExpressApplication,
@@ -64,7 +67,9 @@ export function applyBodyParsers(
   registerClaimPolicyBodyParser(app);
   registerRateVersionBodyParser(app);
   registerCodLedgerBodyDrain(app);
+  registerReturnCustodyHttp(app);
   registerClaimPolicyReviewBodyParser(app);
+  registerAdminCatalogBodySkip(app);
   registerAuditLogBodySkip(app);
   registerCarrierProfileBodyParser(app);
   registerShipmentDraftBodyParser(app);

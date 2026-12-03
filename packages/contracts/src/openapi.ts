@@ -1499,6 +1499,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/admin/carrier-catalog/revisions': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Phiên bản danh mục hãng vận chuyển (quản trị nền tảng)
+     * @description FEAT-ADM-01. Read-only inventory of carrier catalog revisions for Ship Dễ platform operators (an active PLATFORM_ADMIN user without a shop). Lists every revision present in any catalog table, newest identifier first (descending database order), at most 100, with row counts per table and the live revision tenants read. A request body is ignored. Responses carry Cache-Control private, no-store.
+     */
+    get: operations['listAdminCarrierCatalogRevisions'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/carrier-address-mappings/resolve': {
     parameters: {
       query?: never;
@@ -2158,6 +2178,40 @@ export interface paths {
     get: operations['listCodLedger'];
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/returns/{return_id}/custody': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-RET-05 A1. Chain of custody of one return record of the session shop: every handover and every read of this history, newest first, each sealed by a SHA-256 hash linking it to the event before it. Reading it appends the caller's own ACCESS event. Pages count only events with seq up to as_of_seq; without it the anchor is the caller's own new event, so page 1 shows it first. meta.as_of_seq names the anchor used: pass it back for the following pages so they do not shift while reads keep appending. Requires shipment:receive_return or audit:view; branch and warehouse scopes of the return's shipment apply as for orders. Never cached (no ETag, never 304). A request body is rejected with 400, after authorization. */
+    get: operations['getReturnCustody'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/returns/{return_id}/custody/handovers': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description FEAT-RET-05 A1. Records that the return passes from its current holder (null before the first handover) to another staff member of the shop. The receiver must be an active user holding shipment:receive_return whose own scopes allow writing this return. Requires shipment:receive_return and write scope (warehouse and branch grants) on the return. One Idempotency-Key names one handover per shop forever: the same request replays it (200), another request with the key is 409 IDEMPOTENCY_CONFLICT. */
+    post: operations['recordReturnHandover'];
     delete?: never;
     options?: never;
     head?: never;
@@ -3714,6 +3768,30 @@ export interface components {
       catalog_revision: string;
       data: components['schemas']['CompatibilityMappingResponse'][];
     };
+    CarrierCatalogRevisionSummary: {
+      catalog_revision: string;
+      /** @description True for the revision tenant catalog reads currently serve. */
+      live: boolean;
+      counts: {
+        carriers: number;
+        services: number;
+        statuses: number;
+        fee_components: number;
+        mappings: number;
+        /** @description Compatibility rows with disposition UNMAPPED. */
+        unmapped_mappings: number;
+      };
+    };
+    CarrierCatalogRevisionListResponse: {
+      data: components['schemas']['CarrierCatalogRevisionSummary'][];
+      meta: {
+        correlation_id: string;
+        /** @description The revision tenant reads serve; it may be absent from data if no rows exist. */
+        live_revision: string;
+        /** @description True when more than 100 revisions exist and older ones were left out. */
+        truncated: boolean;
+      };
+    };
     CarrierAccountInput: {
       /**
        * @description Canonical carrier code. Legacy aliases VTP and JT_EXPRESS are normalized at API boundaries. Slice A1 accepts GHN only.
@@ -4617,6 +4695,60 @@ export interface components {
         correlation_id: string;
         page: number;
         page_size: number;
+      };
+    };
+    ReturnCustodyEvent: {
+      seq: number;
+      /** @enum {string} */
+      event_type: 'HANDOVER' | 'ACCESS';
+      /** Format: uuid */
+      actor_user_id: string;
+      /**
+       * Format: uuid
+       * @description Holder before a handover (null for the first handover and for ACCESS).
+       */
+      from_user_id: string | null;
+      /**
+       * Format: uuid
+       * @description Receiver of a handover (null for ACCESS).
+       */
+      to_user_id: string | null;
+      /**
+       * Format: date-time
+       * @description Server time, millisecond precision.
+       */
+      occurred_at: string;
+      /** @description event_hash of the previous event; null only for seq 1. */
+      prev_hash: string | null;
+      event_hash: string;
+    };
+    ReturnCustody: {
+      /** Format: uuid */
+      return_id: string;
+      /**
+       * Format: uuid
+       * @description Receiver of the newest handover; null before the first handover.
+       */
+      current_holder_user_id: string | null;
+      /** @description Every event on the page matches its seal, numbers are consecutive and each names the hash of the event before it (including the event just older than the page). */
+      page_chain_intact: boolean;
+      events: components['schemas']['ReturnCustodyEvent'][];
+    };
+    ReturnCustodyResponse: {
+      data: components['schemas']['ReturnCustody'];
+      meta: {
+        correlation_id: string;
+        page: number;
+        page_size: number;
+        /** @description The paging anchor this page was counted under. */
+        as_of_seq: number;
+      };
+    };
+    ReturnCustodyHandoverResponse: {
+      data: components['schemas']['ReturnCustodyEvent'];
+      meta: {
+        correlation_id: string;
+        replayed: boolean;
       };
     };
     /**
@@ -6047,6 +6179,8 @@ export interface components {
     SessionId: string;
     IdempotencyKey: string;
     Page: number;
+    /** @description Return record id (UUID); any other value is RESOURCE_NOT_FOUND. */
+    ReturnId: string;
     PageSize: number;
   };
   requestBodies: never;
@@ -8612,6 +8746,29 @@ export interface operations {
       403: components['responses']['Error'];
     };
   };
+  listAdminCarrierCatalogRevisions: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Catalog revisions with row counts */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CarrierCatalogRevisionListResponse'];
+        };
+      };
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
   resolveCarrierAddressMapping: {
     parameters: {
       query: {
@@ -9987,6 +10144,189 @@ export interface operations {
       401: components['responses']['SessionInvalid'];
       /** @description FORBIDDEN without a shop session or without reconciliation:run_review_audit */
       403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      /** @description INTERNAL_ERROR on an unexpected failure, without detail */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      /** @description Retryable SERVICE_UNAVAILABLE while the permission catalog is initializing or a permission read fails */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+    };
+  };
+  getReturnCustody: {
+    parameters: {
+      query?: {
+        /** @description Page number, 1-based. */
+        page?: number;
+        page_size?: components['parameters']['PageSize'];
+        /** @description Paging anchor: only events with seq up to this value are paged (capped at this read's own event). Pass the meta.as_of_seq of the first page to keep later pages fixed. */
+        as_of_seq?: number;
+      };
+      header?: never;
+      path: {
+        /** @description Return record id (UUID); any other value is RESOURCE_NOT_FOUND. */
+        return_id: components['parameters']['ReturnId'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The custody history page */
+      200: {
+        headers: {
+          'Cache-Control'?: 'private, no-store';
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ReturnCustodyResponse'];
+        };
+      };
+      /** @description VALIDATION_ERROR naming the field (page, page_size, as_of_seq, query for an unknown parameter, or body when a body is sent); submitted values are never echoed. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      401: components['responses']['SessionInvalid'];
+      /** @description FORBIDDEN without a shop session or without a read permission */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      /** @description RESOURCE_NOT_FOUND for an unknown, malformed or out-of-scope return id */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      /** @description INTERNAL_ERROR on an unexpected failure, without detail */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      /** @description Retryable SERVICE_UNAVAILABLE while the permission catalog is initializing or a permission read fails */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+    };
+  };
+  recordReturnHandover: {
+    parameters: {
+      query?: never;
+      header: {
+        'Idempotency-Key': string;
+      };
+      path: {
+        /** @description Return record id (UUID); any other value is RESOURCE_NOT_FOUND. */
+        return_id: components['parameters']['ReturnId'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': {
+          /** Format: uuid */
+          to_user_id: string;
+        };
+      };
+    };
+    responses: {
+      /** @description Replay of the handover this Idempotency-Key already recorded */
+      200: {
+        headers: {
+          'Cache-Control'?: 'private, no-store';
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ReturnCustodyHandoverResponse'];
+        };
+      };
+      /** @description The handover was recorded */
+      201: {
+        headers: {
+          'Cache-Control'?: 'private, no-store';
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ReturnCustodyHandoverResponse'];
+        };
+      };
+      /** @description VALIDATION_ERROR naming the field (body, to_user_id, Idempotency-Key); to_user_id NOT_ELIGIBLE when the receiver cannot hold this return. Values are never echoed. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      401: components['responses']['SessionInvalid'];
+      /** @description FORBIDDEN without a shop session or shipment:receive_return; SCOPE_FORBIDDEN when the caller may read but not write this return. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      /** @description RESOURCE_NOT_FOUND for an unknown, malformed or out-of-scope return id */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      /** @description IDEMPOTENCY_CONFLICT (key reused for another request) or CUSTODY_SAME_HOLDER */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      /** @description PAYLOAD_TOO_LARGE when the body exceeds 1024 bytes (checked after authorization) */
+      413: {
         headers: {
           [name: string]: unknown;
         };
