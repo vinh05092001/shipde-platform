@@ -1304,6 +1304,9 @@ export type CarrierStatementImportInput = components['schemas']['CarrierStatemen
 export type CarrierStatementImport = components['schemas']['CarrierStatementImport'];
 export type CarrierStatementImportResponse =
   components['schemas']['CarrierStatementImportResponse'];
+export type WeightFinding = components['schemas']['WeightFinding'];
+export type WeightCheck = components['schemas']['WeightCheck'];
+export type WeightCheckResponse = components['schemas']['WeightCheckResponse'];
 export type ExceptionWorkItem = components['schemas']['ExceptionWorkItem'];
 export type ExceptionWorkboxResponse = components['schemas']['ExceptionWorkboxResponse'];
 export type ShipmentTracking = components['schemas']['ShipmentTracking'];

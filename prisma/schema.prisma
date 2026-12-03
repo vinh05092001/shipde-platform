@@ -781,6 +781,7 @@ model CarrierStatementImport {
   merchant              Merchant        @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
   carrier_account       CarrierAccount  @relation(fields: [merchant_id, carrier_account_id], references: [merchant_id, id], onDelete: NoAction)
   lines                 CarrierStatementImportLine[]
+  weight_findings       WeightFinding[]
 
   @@unique([id, merchant_id])
   @@unique([merchant_id, carrier_account_id, revision])
@@ -812,10 +813,36 @@ model CarrierStatementImportLine {
   issues            Json?                   @db.JsonB
 
   import            CarrierStatementImport  @relation(fields: [import_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
+  weight_finding    WeightFinding?
 
   @@unique([import_id, row_number])
   @@index([merchant_id, waybill])
   @@map("carrier_statement_import_lines")
+}
+
+// FEAT-AUD-04 A1: one weight check result per staged statement line (carrier vs declared weight).
+// Snapshot values: the shipment id and declared weight are copied, never joined (immutable result).
+// No money: the fee check prices a line at the carrier weight on its own (BR-AUD-04).
+model WeightFinding {
+  id                String                     @id @default(uuid()) @db.Uuid
+  merchant_id       String                     @db.Uuid
+  import_id         String                     @db.Uuid
+  row_number        Int
+  waybill           String                     @db.VarChar(64)
+  shipment_id       String?                    @db.Uuid
+  outcome           String                     @db.VarChar(16)
+  carrier_weight_g  Int?
+  declared_weight_g Int?
+  excess_weight_g   Int?
+  created_by        String                     @db.Uuid
+  created_at        DateTime                   @default(now()) @db.Timestamptz
+
+  import            CarrierStatementImport     @relation(fields: [import_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
+  line              CarrierStatementImportLine @relation(fields: [import_id, row_number], references: [import_id, row_number], onDelete: Cascade)
+
+  @@unique([import_id, row_number])
+  @@index([merchant_id, outcome])
+  @@map("weight_findings")
 }
 
 // ----------------------------------------------------------------------------
