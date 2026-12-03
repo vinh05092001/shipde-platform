@@ -20,6 +20,7 @@ import { BulkModule } from './bulk/bulk.module';
 import { BranchesModule } from './branches/branches.module';
 import { WarehousesModule } from './warehouses/warehouses.module';
 import { ImportsModule } from './imports/imports.module';
+import { RawImportsModule } from './raw-imports/raw-imports.module';
 import { ExportsModule } from './exports/exports.module';
 import { AttachmentsModule } from './attachments/attachments.module';
 import { OnboardingModule } from './onboarding/onboarding.module';
@@ -37,9 +38,12 @@ import { NotificationsModule } from './notifications/notifications.module';
 import { CarrierIsolationModule } from './carrier-isolation/carrier-isolation.module';
 import { ClaimPoliciesModule } from './claim-policies/claim-policies.module';
 import { RateVersionsModule } from './rate-versions/rate-versions.module';
+import { AdminJobsModule } from './admin-jobs/admin-jobs.module';
 import { AddressesModule } from './addresses/addresses.module';
 import { ShipmentDraftsModule } from './shipment-drafts/shipment-drafts.module';
+import { ShippingRecoveryModule } from './shipping-recovery/shipping-recovery.module';
 import { TrackingModule } from './tracking/tracking.module';
+import { TrackingPollModule } from './tracking-poll/tracking-poll.module';
 
 @Module({
   imports: [
@@ -53,6 +57,7 @@ import { TrackingModule } from './tracking/tracking.module';
     BranchesModule,
     WarehousesModule,
     ImportsModule,
+    RawImportsModule,
     ExportsModule,
     AttachmentsModule,
     OnboardingModule,
@@ -68,11 +73,14 @@ import { TrackingModule } from './tracking/tracking.module';
     CarrierCapabilitiesModule,
     ClaimPoliciesModule,
     RateVersionsModule,
+    AdminJobsModule,
     OrdersModule,
     DraftsModule,
     AddressesModule,
     ShipmentDraftsModule,
+    ShippingRecoveryModule,
     TrackingModule,
+    TrackingPollModule,
   ],
   controllers: [HealthController],
   providers: [
