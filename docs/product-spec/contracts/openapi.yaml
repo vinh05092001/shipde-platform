@@ -4149,6 +4149,54 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /waybill-matches:
+    get:
+      tags: [Reconciliation]
+      operationId: matchWaybill
+      summary: Primary exact match of one waybill within one carrier account (FEAT-MAT-01)
+      description: >-
+        FEAT-MAT-01 A1, read-only. Requires reconciliation:run_review_audit; the session,
+        permission, account grants and branch/warehouse grants are re-read in one snapshot. The
+        waybill is normalized (version 1: surrounding whitespace dropped, ASCII letters upper-cased)
+        and compared with the shipments of the given carrier account only, never another account or
+        shop. Exactly one shipment whose stored code normalizes to the same value is MATCHED; none
+        is NO_MATCH; two or more (or more than 20 candidates) is AMBIGUOUS with no shipment. A
+        foreign, missing or out-of-scope account, and a match on a shipment outside the caller's
+        branch/warehouse scope, return the same 404. Responses are Cache-Control private, no-store
+        and carry no ETag. A request with a body, an unknown or repeated parameter, or a malformed
+        value gets 400 VALIDATION_ERROR without echoing the value.
+      parameters:
+        - name: carrier_account_id
+          in: query
+          required: true
+          schema: { type: string, format: uuid }
+        - name: waybill
+          in: query
+          required: true
+          description: >-
+            1-64 characters of letters, digits, '.', '_', '/' or '-', starting with a letter or
+            digit, after trimming surrounding whitespace. The 64-character limit applies to the
+            trimmed value, so the schema sets no maxLength on the submitted value.
+          schema: { type: string, minLength: 1 }
+      responses:
+        '200':
+          description: Match decision for the waybill
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WaybillMatchResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /shipments/{id}/tracking/events:
     get:
       tags: [Tracking]
@@ -12639,6 +12687,55 @@ components:
             evaluated_at:
               type: string
               format: date-time
+    WaybillMatch:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          carrier_account_id,
+          normalized_waybill,
+          normalization_version,
+          rule,
+          status,
+          shipment,
+        ]
+      properties:
+        carrier_account_id: { type: string, format: uuid }
+        normalized_waybill: { type: string }
+        normalization_version: { type: integer, enum: [1] }
+        rule: { type: string, enum: [PRIMARY_EXACT] }
+        status:
+          type: string
+          enum: [MATCHED, NO_MATCH, AMBIGUOUS]
+          description: Only MATCHED carries a shipment.
+        shipment:
+          oneOf:
+            - type: 'null'
+            - type: object
+              additionalProperties: false
+              required: [id, order_id, order_code, carrier_code, tracking_code, current_status]
+              properties:
+                id: { type: string, format: uuid }
+                order_id: { type: string, format: uuid }
+                order_code: { type: string }
+                carrier_code:
+                  $ref: '#/components/schemas/CarrierCode'
+                tracking_code: { type: string, description: The code as stored on the shipment. }
+                current_status:
+                  $ref: '#/components/schemas/ShipmentStatus'
+    WaybillMatchResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/WaybillMatch'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id]
+          properties:
+            correlation_id: { type: string }
     ShipmentTrackingEventPage:
       type: object
       additionalProperties: false
