@@ -73,5 +73,6 @@
 | FEAT-RBAC-01-F1 | —        | BR-RBAC-01, BR-RBAC-02 | — | Every permission check (getActorPermissions, lockAndAuthorizeActor), POST /carrier-accounts errors | ENT-ROLE, ENT-DEVICE-SESSION | — | AC-RBAC-01-F1-01…04 | EPIC-FND |
 | FEAT-RBAC-01-F2 | —        | BR-RBAC-04 | — | Every shop-scoped route resolving its actor through resolveActorFromSession (PermissionsGuard, controllers) | ENT-USER, ENT-DEVICE-SESSION | — | AC-RBAC-01-F2-01…03 | EPIC-FND |
 | FEAT-MIS-01  | —          | BR-MIS-01, D1–D7 (FEAT-MIS-01.md) | SCR-AUD-01 (Slice B) | — (A1 is a domain module; missing statement list in Slice A2) | ENT-SHIPMENT, ENT-CARRIER-STATEMENT | — | AC-MIS-01-01…05 (Slice A1) | EPIC-MONEY |
+| FEAT-MIS-02  | —          | BR-MIS-01, D1–D8 (FEAT-MIS-02.md) | SCR-AUD-01 (Slice B) | — (A1 is the re-evaluation engine and history store; routes in Slice A2) | ENT-SHIPMENT, ENT-CARRIER-STATEMENT | — | AC-MIS-02-01…06 (Slice A1) | EPIC-MONEY |
 
 The complete matrix is expanded as use cases, APIs and tests are implemented. New CORE feature IDs cannot be merged without a traceability row.
