@@ -1537,6 +1537,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/carrier-accounts/{id}/permission-profile': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** @description Set the shop's requested profile for this connected account. Requires a built-in owner with grant-action permission and fresh MFA. Repeating the current profile has no effect. Carrier verification and command authorization are independent. */
+    put: operations['setCarrierPermissionProfile'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/carrier-accounts/{id}/test': {
     parameters: {
       query?: never;
@@ -1800,6 +1817,26 @@ export interface paths {
      * @description Requires shipment:create_update and write scope over the source order. `version` is the version the edit started from; when another save came first the request returns 409 VERSION_CONFLICT and nothing changes. Each save keeps earlier versions unchanged.
      */
     patch: operations['updateShipmentDraft'];
+    trace?: never;
+  };
+  '/shipment-drafts/{id}/recovery': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Explain why a shipment draft has no carrier option yet and list the recovery actions
+     * @description FEAT-AVL-02 A1, read-only. Requires shipment:create_update and read scope over the source order; the session, permission and grants are re-read in one snapshot. Foreign, missing, out-of-scope and malformed ids return the same 404. input_issues names the inputs every serviceability check needs that the draft lacks (sender warehouse, recipient province, district, ward), never their values. accounts lists the carrier accounts the user may use that are bound to no warehouse or to the sender warehouse, oldest first, at most 100: an outage is UNKNOWN_ERROR and never unsupported, an account to repair is ACCOUNT_ACTION_REQUIRED, and a carrier whose serviceability or create API is not verified is MANUAL_ONLY. no_option is true when an input is missing or no account is CHECKABLE; then KEEP_DRAFT and MANUAL_CARRIER are always offered. Responses are Cache-Control private, no-store and carry no ETag. A request body is drained unread; one over 16 KiB is 413.
+     */
+    get: operations['getShipmentDraftRecovery'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
     trace?: never;
   };
   '/shipments': {
@@ -2145,6 +2182,23 @@ export interface paths {
     get?: never;
     put?: never;
     post: operations['redeliverNotificationDelivery'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/admin/jobs/outbox-events': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-ADM-02. Read-only outbox queue inspection for Ship Dễ platform operators (an active PLATFORM_ADMIN user without a shop). Lists events in one inspectable status, oldest scheduled first, with queue counts per status. FAILED events have exhausted their retries (dead letter). Payload and error text are never returned; correlation_id is returned only when it is a UUID. Query parameters are validated after authorization. Responses carry Cache-Control private, no-store. */
+    get: operations['listAdminOutboxEvents'];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -3269,6 +3323,11 @@ export interface components {
        */
       warehouse_id: string | null;
     };
+    /** @enum {string} */
+    CarrierPermissionProfile: 'OBSERVE' | 'ACTION';
+    CarrierPermissionProfileInput: {
+      permission_profile: components['schemas']['CarrierPermissionProfile'];
+    };
     CarrierAccountSummary: {
       /** Format: uuid */
       id: string;
@@ -3554,6 +3613,65 @@ export interface components {
       updated_by: string;
       /** Format: date-time */
       updated_at: string;
+    };
+    ShipmentRecoveryEnvelope: {
+      data: components['schemas']['ShipmentRecoveryPlan'];
+      meta: {
+        correlation_id: string;
+      };
+    };
+    ShipmentRecoveryPlan: {
+      /** Format: uuid */
+      draft_id: string;
+      draft_version: number;
+      /**
+       * Format: date
+       * @description Evidence date of the carrier capability matrix behind MANUAL_ONLY.
+       */
+      evidence_date: string;
+      /** @description True when an input is missing or no account is CHECKABLE. */
+      no_option: boolean;
+      /** @description Recovery actions in this fixed order, each at most once. */
+      actions: (
+        | 'EDIT_INPUT'
+        | 'CONNECT_CARRIER'
+        | 'RETRY'
+        | 'FIX_CONNECTION'
+        | 'CHECK_OPTIONS'
+        | 'KEEP_DRAFT'
+        | 'MANUAL_CARRIER'
+      )[];
+      /** @description Whether the caller has write scope over the source order. */
+      editable: boolean;
+      input_issues: components['schemas']['ShipmentRecoveryIssue'][];
+      accounts: components['schemas']['ShipmentRecoveryAccount'][];
+    };
+    ShipmentRecoveryIssue: {
+      /** @enum {string} */
+      field: 'sender_warehouse' | 'recipient_province' | 'recipient_district' | 'recipient_ward';
+      /** @enum {string} */
+      code: 'REQUIRED';
+    };
+    ShipmentRecoveryAccount: {
+      /** Format: uuid */
+      account_id: string;
+      /** @enum {string} */
+      carrier_code: 'GHN' | 'GHTK' | 'VIETTEL_POST' | 'JT';
+      /**
+       * @description UNKNOWN_ERROR is a temporary outage and is never reported as unsupported.
+       * @enum {string}
+       */
+      outcome: 'CHECKABLE' | 'UNKNOWN_ERROR' | 'ACCOUNT_ACTION_REQUIRED' | 'MANUAL_ONLY';
+      /** @enum {string|null} */
+      reason:
+        | 'TEMPORARILY_UNAVAILABLE'
+        | 'ACCOUNT_NOT_VERIFIED'
+        | 'ACCOUNT_INACTIVE'
+        | 'PARTNER_CONFIRMATION_REQUIRED'
+        | 'UNVERIFIED'
+        | 'OBSERVE_ONLY'
+        | null;
+      actions: ('RETRY' | 'FIX_CONNECTION' | 'MANUAL_CARRIER')[];
     };
     OrderIngestionInput: {
       source_system: components['schemas']['IngestSourceSystem'];
@@ -3876,6 +3994,43 @@ export interface components {
         window_minutes: number;
         /** Format: date-time */
         evaluated_at: string;
+      };
+    };
+    OutboxEventSummary: {
+      /** Format: uuid */
+      id: string;
+      /** @description Null when the stored type is not a plain event name. */
+      event_type: string | null;
+      /** @enum {string} */
+      status: 'PENDING' | 'PROCESSING' | 'FAILED';
+      attempts: number;
+      /** @description True when a delivery error was recorded; its text is withheld. */
+      has_error: boolean;
+      /**
+       * Format: uuid
+       * @description The originating correlation ID in UUID form; null otherwise.
+       */
+      correlation_id: string | null;
+      /** Format: date-time */
+      created_at: string;
+      /** Format: date-time */
+      scheduled_at: string;
+    };
+    OutboxEventListResponse: {
+      data: components['schemas']['OutboxEventSummary'][];
+      meta: {
+        correlation_id: string;
+        /** @enum {string} */
+        status: 'PENDING' | 'PROCESSING' | 'FAILED';
+        page: number;
+        page_size: number;
+        /** @description Events in the requested status. */
+        total: number;
+        counts: {
+          PENDING: number;
+          PROCESSING: number;
+          FAILED: number;
+        };
       };
     };
     /** @enum {string} */
@@ -7437,6 +7592,45 @@ export interface operations {
       503: components['responses']['Error'];
     };
   };
+  setCarrierPermissionProfile: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CarrierPermissionProfileInput'];
+      };
+    };
+    responses: {
+      /** @description Committed carrier account permission profile */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            data: {
+              /** Format: uuid */
+              id: string;
+              permission_profile: components['schemas']['CarrierPermissionProfile'];
+            };
+            meta: components['schemas']['Meta'];
+          };
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      413: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
   testCarrierAccount: {
     parameters: {
       query?: never;
@@ -8014,6 +8208,34 @@ export interface operations {
           'application/json': components['schemas']['ShipmentDraftVersionConflictError'];
         };
       };
+      413: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getShipmentDraftRecovery: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Recovery plan for the draft */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShipmentRecoveryEnvelope'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
       413: components['responses']['Error'];
       503: components['responses']['Error'];
     };
@@ -8625,6 +8847,35 @@ export interface operations {
       403: components['responses']['Error'];
       404: components['responses']['Error'];
       409: components['responses']['Error'];
+    };
+  };
+  listAdminOutboxEvents: {
+    parameters: {
+      query?: {
+        status?: 'PENDING' | 'PROCESSING' | 'FAILED';
+        /** @description Page number, at most 100000. */
+        page?: number;
+        page_size?: components['parameters']['PageSize'];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page of outbox events in the requested status */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['OutboxEventListResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
 }

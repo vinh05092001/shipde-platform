@@ -25,6 +25,7 @@ tags:
   - name: Imports
   - name: Attachments
   - name: Drafts
+  - name: Admin
 paths:
   /exports:
     post:
@@ -2778,6 +2779,55 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /carrier-accounts/{id}/permission-profile:
+    put:
+      tags: [Carriers]
+      operationId: setCarrierPermissionProfile
+      description: >-
+        Set the shop's requested profile for this connected account. Requires a built-in
+        owner with grant-action permission and fresh MFA. Repeating the current profile
+        has no effect. Carrier verification and command authorization are independent.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CarrierPermissionProfileInput'
+      responses:
+        '200':
+          description: Committed carrier account permission profile
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required: [id, permission_profile]
+                    properties:
+                      id:
+                        type: string
+                        format: uuid
+                      permission_profile:
+                        $ref: '#/components/schemas/CarrierPermissionProfile'
+                  meta:
+                    $ref: '#/components/schemas/Meta'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /carrier-accounts/{id}/test:
     post:
       tags: [Carriers]
@@ -3345,6 +3395,43 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ShipmentDraftVersionConflictError' }
+        '413':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /shipment-drafts/{id}/recovery:
+    get:
+      tags: [Shipping]
+      operationId: getShipmentDraftRecovery
+      summary: Explain why a shipment draft has no carrier option yet and list the recovery actions
+      description: >-
+        FEAT-AVL-02 A1, read-only. Requires shipment:create_update and read scope over the source
+        order; the session, permission and grants are re-read in one snapshot. Foreign, missing,
+        out-of-scope and malformed ids return the same 404. input_issues names the inputs every
+        serviceability check needs that the draft lacks (sender warehouse, recipient province,
+        district, ward), never their values. accounts lists the carrier accounts the user may use
+        that are bound to no warehouse or to the sender warehouse, oldest first, at most 100: an
+        outage is UNKNOWN_ERROR and never unsupported, an account to repair is
+        ACCOUNT_ACTION_REQUIRED, and a carrier whose serviceability or create API is not verified
+        is MANUAL_ONLY. no_option is true when an input is missing or no account is CHECKABLE; then
+        KEEP_DRAFT and MANUAL_CARRIER are always offered. Responses are Cache-Control private,
+        no-store and carry no ETag. A request body is drained unread; one over 16 KiB is 413.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Recovery plan for the draft
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShipmentRecoveryEnvelope' }
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
         '413':
           $ref: '#/components/responses/Error'
         '503':
@@ -3945,6 +4032,48 @@ paths:
         '404':
           $ref: '#/components/responses/Error'
         '409':
+          $ref: '#/components/responses/Error'
+  /admin/jobs/outbox-events:
+    get:
+      tags: [Admin]
+      operationId: listAdminOutboxEvents
+      description: >-
+        FEAT-ADM-02. Read-only outbox queue inspection for Ship Dễ platform operators (an active
+        PLATFORM_ADMIN user without a shop). Lists events in one inspectable status, oldest
+        scheduled first, with queue counts per status. FAILED events have exhausted their retries
+        (dead letter). Payload and error text are never returned; correlation_id is returned only
+        when it is a UUID. Query parameters are validated after authorization. Responses carry
+        Cache-Control private, no-store.
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [PENDING, PROCESSING, FAILED]
+            default: FAILED
+        - name: page
+          in: query
+          description: Page number, at most 100000.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100000
+            default: 1
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: One page of outbox events in the requested status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OutboxEventListResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '503':
           $ref: '#/components/responses/Error'
 components:
   securitySchemes:
@@ -6048,6 +6177,16 @@ components:
           format: uuid
           nullable: true
           description: Null for an explicit whole-shop account (D4).
+    CarrierPermissionProfile:
+      type: string
+      enum: [OBSERVE, ACTION]
+    CarrierPermissionProfileInput:
+      type: object
+      additionalProperties: false
+      required: [permission_profile]
+      properties:
+        permission_profile:
+          $ref: '#/components/schemas/CarrierPermissionProfile'
     CarrierAccountSummary:
       type: object
       # prettier-ignore
@@ -6629,6 +6768,81 @@ components:
         updated_at:
           type: string
           format: date-time
+    ShipmentRecoveryEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data: { $ref: '#/components/schemas/ShipmentRecoveryPlan' }
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id]
+          properties:
+            correlation_id: { type: string }
+    ShipmentRecoveryPlan:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [draft_id, draft_version, evidence_date, no_option, actions, editable, input_issues, accounts]
+      properties:
+        draft_id: { type: string, format: uuid }
+        draft_version: { type: integer, minimum: 1 }
+        evidence_date:
+          type: string
+          format: date
+          description: Evidence date of the carrier capability matrix behind MANUAL_ONLY.
+        no_option:
+          type: boolean
+          description: True when an input is missing or no account is CHECKABLE.
+        actions:
+          type: array
+          description: Recovery actions in this fixed order, each at most once.
+          items:
+            type: string
+            enum:
+              [EDIT_INPUT, CONNECT_CARRIER, RETRY, FIX_CONNECTION, CHECK_OPTIONS, KEEP_DRAFT,
+               MANUAL_CARRIER]
+        editable:
+          type: boolean
+          description: Whether the caller has write scope over the source order.
+        input_issues:
+          type: array
+          items: { $ref: '#/components/schemas/ShipmentRecoveryIssue' }
+        accounts:
+          type: array
+          maxItems: 100
+          items: { $ref: '#/components/schemas/ShipmentRecoveryAccount' }
+    ShipmentRecoveryIssue:
+      type: object
+      additionalProperties: false
+      required: [field, code]
+      properties:
+        field:
+          type: string
+          enum: [sender_warehouse, recipient_province, recipient_district, recipient_ward]
+        code: { type: string, enum: [REQUIRED] }
+    ShipmentRecoveryAccount:
+      type: object
+      additionalProperties: false
+      required: [account_id, carrier_code, outcome, reason, actions]
+      properties:
+        account_id: { type: string, format: uuid }
+        carrier_code: { type: string, enum: [GHN, GHTK, VIETTEL_POST, JT] }
+        outcome:
+          type: string
+          enum: [CHECKABLE, UNKNOWN_ERROR, ACCOUNT_ACTION_REQUIRED, MANUAL_ONLY]
+          description: UNKNOWN_ERROR is a temporary outage and is never reported as unsupported.
+        reason:
+          type: [string, 'null']
+          enum:
+            [TEMPORARILY_UNAVAILABLE, ACCOUNT_NOT_VERIFIED, ACCOUNT_INACTIVE,
+             PARTNER_CONFIRMATION_REQUIRED, UNVERIFIED, OBSERVE_ONLY, null]
+        actions:
+          type: array
+          items:
+            type: string
+            enum: [RETRY, FIX_CONNECTION, MANUAL_CARRIER]
     OrderIngestionInput:
       type: object
       additionalProperties: false
@@ -7270,6 +7484,75 @@ components:
             evaluated_at:
               type: string
               format: date-time
+    OutboxEventSummary:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [id, event_type, status, attempts, has_error, correlation_id, created_at, scheduled_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        event_type:
+          type: [string, 'null']
+          description: Null when the stored type is not a plain event name.
+        status:
+          type: string
+          enum: [PENDING, PROCESSING, FAILED]
+        attempts:
+          type: integer
+          minimum: 0
+        has_error:
+          type: boolean
+          description: True when a delivery error was recorded; its text is withheld.
+        correlation_id:
+          type: [string, 'null']
+          format: uuid
+          description: The originating correlation ID in UUID form; null otherwise.
+        created_at:
+          type: string
+          format: date-time
+        scheduled_at:
+          type: string
+          format: date-time
+    OutboxEventListResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/OutboxEventSummary'
+        meta:
+          type: object
+          required: [correlation_id, status, page, page_size, total, counts]
+          properties:
+            correlation_id:
+              type: string
+            status:
+              type: string
+              enum: [PENDING, PROCESSING, FAILED]
+            page:
+              type: integer
+            page_size:
+              type: integer
+            total:
+              type: integer
+              minimum: 0
+              description: Events in the requested status.
+            counts:
+              type: object
+              required: [PENDING, PROCESSING, FAILED]
+              properties:
+                PENDING:
+                  type: integer
+                  minimum: 0
+                PROCESSING:
+                  type: integer
+                  minimum: 0
+                FAILED:
+                  type: integer
+                  minimum: 0
     ShipmentStatus:
       type: string
       enum:
