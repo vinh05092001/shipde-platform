@@ -192,7 +192,8 @@ Persisting addresses before Slice A2, warehouse return-address codes, carrier id
 - [x] T15 — A2 review round 5 (Codex FAIL, 1 finding, CHANGES_REQUIRED) addressed under D15.4; causal RED and GREEN below.
 - [x] T16 — A2 review round 6 (Codex FAIL, 1 finding, CHANGES_REQUIRED) addressed under D15.5; causal RED and GREEN below.
 - [x] T17 — A2 review round 7 (Codex FAIL, 1 finding, CHANGES_REQUIRED) addressed under D15.6; causal RED and GREEN below.
-- [ ] T18 — Isolated gate runs the A2 HTTP and PostgreSQL hold specs and `pnpm ai:check`; cross-family review round 8 of the exact head (pending).
+- [x] T18 — Review round 8 (Codex, 5fde7747): CHANGES_REQUIRED. P1 when the follow-up same-key lookup itself failed (database unreachable) its raw error escaped as 500 and replaced D12.8's retryable 503: fixed, a failing follow-up lookup is ignored and the original canonical refusal answers; `create-replay.unit.spec.ts` RED 5/1 on 5fde7747 -> GREEN 6/6.
+- [ ] T19 — Isolated gate runs the A2 HTTP and PostgreSQL hold specs and `pnpm ai:check`; cross-family review round 9 of the exact head (pending).
 
 ## Verify & RED
 

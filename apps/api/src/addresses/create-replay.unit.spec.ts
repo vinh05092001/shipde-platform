@@ -242,3 +242,27 @@ test('D15.6: a same-key order committed after the last snapshot still beats the 
     ['root:lookup:miss', 'root:lookup:hit']
   );
 });
+
+test('round 8: a failing follow-up key lookup keeps the retryable 503, never a 500', async () => {
+  const fake = database();
+  fake.state.aborts = 3; // every snapshot attempt aborts, so the create refuses with the 503
+  let calls = 0;
+  const service = fake.service() as unknown as {
+    db: { extended: { order: { findFirst: unknown } } };
+  };
+  const lookup = service.db.extended.order.findFirst as (args: unknown) => Promise<unknown>;
+  service.db.extended.order.findFirst = async (args: unknown) => {
+    calls += 1;
+    if (calls > 1) throw Object.assign(new Error("Can't reach database server"), { code: 'P1001' });
+    return lookup(args);
+  };
+  await assert.rejects(
+    (service as unknown as OrdersCreateService).create(owner, body(), KEY, 'cB'),
+    (error: unknown) => {
+      assert.ok(error instanceof CanonicalApiException);
+      assert.equal(error.getStatus(), 503);
+      return true;
+    }
+  );
+  assert.equal(calls, 2);
+});
