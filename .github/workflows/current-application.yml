@@ -104,6 +104,7 @@ jobs:
         run: |
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             echo "Running affected tasks against PR base: ${{ github.event.pull_request.base.sha }}"
+            pnpm typecheck:scripts
             TURBO_SCM_BASE="${{ github.event.pull_request.base.sha }}" pnpm exec turbo run lint typecheck test build --affected
             pnpm exec eslint scripts
           else
