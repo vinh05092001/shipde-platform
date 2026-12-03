@@ -4103,7 +4103,7 @@ paths:
         IN_TRANSIT for at least 48 hours opens STUCK_IN_TRANSIT with deadline occurred_at + 96
         hours; time is the database clock (meta.evaluated_at). One case exists per shipment and
         type: when it already exists, whatever its status, it is returned unchanged with opened
-        false, unless the warehouse stored on that case is outside the caller's grants, which returns
+        false, unless the branch or warehouse stored on that case is outside the caller's grants, which returns
         the same 404 (audited). The request takes no body (400 VALIDATION_ERROR). Responses are Cache-Control
         private, no-store and carry no ETag.
       parameters:
