@@ -3752,6 +3752,123 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /policies/claims/{id}/submit:
+    post:
+      tags: [Claims]
+      operationId: submitClaimPolicy
+      description: >-
+        FEAT-CLP-01 A2. Submits a DRAFT claim policy version for review (DRAFT -> PENDING_REVIEW).
+        Requires reconciliation:author_rate_policy. Accepts an empty body or {}.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClaimPolicyEmptyActionInput'
+      responses:
+        '200':
+          description: Claim policy version submitted for review
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClaimPolicyResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /policies/claims/{id}/approve:
+    post:
+      tags: [Claims]
+      operationId: approveClaimPolicy
+      description: >-
+        FEAT-CLP-01 A2. Approves a PENDING_REVIEW claim policy version (PENDING_REVIEW -> APPROVED).
+        Requires reconciliation:approve_rate_policy by a reviewer different from created_by and
+        submitted_by, with no effective-range overlap against existing APPROVED versions for the
+        same carrier and claim category. Accepts an empty body or {}.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClaimPolicyEmptyActionInput'
+      responses:
+        '200':
+          description: Claim policy version approved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClaimPolicyResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /policies/claims/{id}/reject:
+    post:
+      tags: [Claims]
+      operationId: rejectClaimPolicy
+      description: >-
+        FEAT-CLP-01 A2. Rejects a PENDING_REVIEW claim policy version with a required reason
+        (PENDING_REVIEW -> REJECTED). Requires reconciliation:approve_rate_policy by a reviewer
+        different from created_by and submitted_by.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClaimPolicyRejectInput'
+      responses:
+        '200':
+          description: Claim policy version rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClaimPolicyResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /attachments/upload:
     post:
       tags: [Attachments]
@@ -7112,6 +7229,23 @@ components:
       type: string
       # prettier-ignore
       enum: [PACKING_PHOTO, PACKING_VIDEO, INVOICE, DELIVERY_PROOF, RETURN_RECEIPT_PHOTO, CARRIER_STATEMENT, CORRESPONDENCE]
+    ClaimPolicyStatus:
+      type: string
+      enum: [DRAFT, PENDING_REVIEW, APPROVED, REJECTED]
+    ClaimPolicyEmptyActionInput:
+      type: object
+      additionalProperties: false
+      properties: {}
+    ClaimPolicyRejectInput:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 2000
+          description: Reviewer explanation for rejecting the pending claim policy version. The server normalizes the value to NFC first, then requires 1 to 500 Unicode code points after NFC, no control characters and not only whitespace (VALIDATION_ERROR, field reason, otherwise); the stored review_note is that NFC value, untrimmed. maxLength 2000 is only the wire bound (4 times 500) so decomposed input, such as conjoining Hangul jamo or a base letter plus combining marks, that is 500 code points or fewer after NFC is not refused by schema validation.
     ClaimPolicyInput:
       type: object
       additionalProperties: false
@@ -7286,7 +7420,7 @@ components:
       type: object
       additionalProperties: false
       # prettier-ignore
-      required: [id, carrier_code, claim_category, version, status, trigger_event, deadline_days, evidence_requirements, source_reference, effective_from, effective_to, created_by, created_at]
+      required: [id, carrier_code, claim_category, version, status, trigger_event, deadline_days, evidence_requirements, source_reference, effective_from, effective_to, created_by, created_at, submitted_by, submitted_at, reviewed_by, reviewed_at, review_note]
       properties:
         id:
           type: string
@@ -7299,8 +7433,7 @@ components:
           type: integer
           minimum: 1
         status:
-          type: string
-          enum: [DRAFT]
+          $ref: '#/components/schemas/ClaimPolicyStatus'
         trigger_event:
           $ref: '#/components/schemas/ClaimPolicyTrigger'
         deadline_days:
@@ -7328,6 +7461,21 @@ components:
         created_at:
           type: string
           format: date-time
+        submitted_by:
+          type: [string, 'null']
+          format: uuid
+        submitted_at:
+          type: [string, 'null']
+          format: date-time
+        reviewed_by:
+          type: [string, 'null']
+          format: uuid
+        reviewed_at:
+          type: [string, 'null']
+          format: date-time
+        review_note:
+          type: [string, 'null']
+          maxLength: 500
     ClaimPolicyResponse:
       type: object
       required: [data, meta]

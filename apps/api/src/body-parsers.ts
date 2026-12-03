@@ -4,7 +4,10 @@ import { uploadBodyLimit } from './attachments/attachments.dto';
 import { registerCarrierProfileBodyParser } from './carrier-accounts/carrier-profile-body-parser';
 import { registerStatementBodyParser } from './carrier-statements/statement-body-parser';
 import { registerRawImportUploadParser } from './raw-imports/raw-import-body-parser';
-import { registerClaimPolicyBodyParser } from './claim-policies/claim-policy-body-parser';
+import {
+  registerClaimPolicyBodyParser,
+  registerClaimPolicyReviewBodyParser,
+} from './claim-policies/claim-policy-body-parser';
 import { registerDraftBodyParser } from './drafts/drafts-body-parser';
 import { registerImportUploadParser } from './imports/import-body-parser';
 import { registerShipmentDraftBodyParser } from './shipment-drafts/shipment-draft-body-parser';
@@ -36,6 +39,7 @@ export function applyBodyParsers(
   registerDraftBodyParser(app);
   registerAddressBodyParser(app);
   registerClaimPolicyBodyParser(app);
+  registerClaimPolicyReviewBodyParser(app);
   registerCarrierProfileBodyParser(app);
   registerShipmentDraftBodyParser(app);
   registerRawImportUploadParser(app, { MAX_IMPORT_FILE_SIZE_BYTES: importFileBytes });
