@@ -94,7 +94,7 @@ No UI in A1. SCR-AUD-01 shows the result in a later slice (loading, not authorit
 
 | Slice | Deliverable |
 |---|---|
-| A1 — Expected base freight (this branch) | Read-only calculation from the foundation rate card, contract, AC-01…06. About 390 production lines. |
+| A1 — Expected base freight (this branch) | Read-only calculation from the foundation rate card, contract, AC-01…06. About 535 hand-written production lines plus 269 OpenAPI and generated contract lines. |
 | A2 — Approved versions and components | Calculate from approved FEAT-RATE versions (authoritative), surcharges, COD, insurance, return and VAT. |
 | B — Screen | Expected fee panel in SCR-AUD-01 / shipment detail. |
 
