@@ -86,6 +86,7 @@
 | FEAT-SHP-04  | UC-SHIP-03 | BR-SHP-01, D1–D9 (FEAT-SHP-04.md) | SCR-SHIP-01 (Slice B) | POST /shipment-drafts/{id}/waybill-link | ENT-SHIPMENT-DRAFT, ENT-SHIPMENT, ENT-SHIPMENT-WAYBILL-LINK, AuditLog | ST-SHIPMENT | AC-SHP-04-01…05 (Slice A1) | EPIC-SHIP |
 | FEAT-EXC-02  | —          | BR-EXC-01, D1–D7 (FEAT-EXC-02.md) | SCR-EXC-01 (Slice B) | GET /exceptions | ENT-OPERATIONAL-EXCEPTION | — | AC-EXC-02-01…05 (Slice A1) | EPIC-TRACK |
 | FEAT-CLM-04  | —          | BR-CAS-02, D1–D8 (FEAT-CLM-04.md) | SCR-CASE-01 (Slice B) | POST /claims/{id}/tracking-events | ENT-CLAIM | ST-CASE | AC-CLM-04-01…07 (Slice A1) | EPIC-CLAIM |
+| FEAT-RET-06  | UC-RET-01  | D1–D7 (FEAT-RET-06.md) | SCR-RET-01 (Slice B) | POST /returns/{return_id}/issue-cases | ENT-RETURN-RECEIPT, ENT-DISCREPANCY, ENT-ATTACHMENT | ST-RETURN | AC-RET-06-01…08 (Slice A1) | EPIC-RETURN |
 | FEAT-RBAC-01-F1 | —        | BR-RBAC-01, BR-RBAC-02 | — | Every permission check (getActorPermissions, lockAndAuthorizeActor), POST /carrier-accounts errors | ENT-ROLE, ENT-DEVICE-SESSION | — | AC-RBAC-01-F1-01…04 | EPIC-FND |
 | FEAT-RBAC-01-F2 | —        | BR-RBAC-04 | — | Every shop-scoped route resolving its actor through resolveActorFromSession (PermissionsGuard, controllers) | ENT-USER, ENT-DEVICE-SESSION | — | AC-RBAC-01-F2-01…03 | EPIC-FND |
 | FEAT-MIS-01  | —          | BR-MIS-01, D1–D7 (FEAT-MIS-01.md) | SCR-AUD-01 (Slice B) | — (A1 is a domain module; missing statement list in Slice A2) | ENT-SHIPMENT, ENT-CARRIER-STATEMENT | — | AC-MIS-01-01…05 (Slice A1) | EPIC-MONEY |

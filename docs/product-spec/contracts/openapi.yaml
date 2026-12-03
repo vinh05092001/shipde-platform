@@ -5439,6 +5439,64 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /returns/{return_id}/issue-cases:
+    post:
+      tags: [Attachments]
+      summary: Open a return issue case (FEAT-RET-06)
+      description: >-
+        Records missing, wrong or damaged goods found on a received return. The case opens one
+        discrepancy (type R1_RETURN_GOODS, amount 0) and snapshots the ids of the return's stored
+        evidence attachments; the server fixes the waybill, actor, time and evidence. One case per
+        return and issue type: a repeat returns the stored case with 200, showing only the evidence ids
+        inside the caller's scope (possibly none). Requires
+        shipment:receive_return or iam:shop_config and the return's warehouse or branch scope.
+        Unknown, malformed or other-shop return ids give 404 RETURN_NOT_FOUND. 409 codes are
+        RETURN_NOT_RECEIVED, WAYBILL_MISSING, EVIDENCE_REQUIRED and ISSUE_CASE_CONFLICT.
+      operationId: openReturnIssueCase
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: return_id
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OpenReturnIssueCaseRequest'
+      responses:
+        '200':
+          description: >-
+            The stored case for this return and issue type. Its evidence ids are only those
+            inside the replaying actor's warehouse and branch scope, so the list may be empty.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReturnIssueCaseReplayResponse'
+        '201':
+          description: Case and discrepancy opened
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReturnIssueCaseResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /attachments/upload:
     post:
       tags: [Attachments]
@@ -13053,6 +13111,77 @@ components:
               nullable: true
         meta:
           $ref: '#/components/schemas/Meta'
+    OpenReturnIssueCaseRequest:
+      type: object
+      additionalProperties: false
+      required: [issue_type]
+      properties:
+        issue_type: { type: string, enum: [MISSING_ITEM, WRONG_ITEM, DAMAGED] }
+    ReturnIssueCase:
+      type: object
+      additionalProperties: false
+      required:
+        [id, return_id, discrepancy_id, issue_type, waybill, evidence_attachment_ids, opened_by, opened_at]
+      properties:
+        id: { type: string, format: uuid }
+        return_id: { type: string, format: uuid }
+        discrepancy_id: { type: string, format: uuid, description: The R1_RETURN_GOODS discrepancy this case opened }
+        issue_type: { type: string, enum: [MISSING_ITEM, WRONG_ITEM, DAMAGED] }
+        waybill: { type: string, minLength: 1, maxLength: 128, description: The return's tracking code when the case opened }
+        evidence_attachment_ids:
+          type: array
+          minItems: 1
+          description: FEAT-COM-06 attachments of the return when the case opened, oldest first
+          items: { type: string, format: uuid }
+        opened_by: { type: string, format: uuid }
+        opened_at: { type: string, format: date-time }
+    ReturnIssueCaseResponse:
+      type: object
+      additionalProperties: false
+      required: [success, data, meta]
+      properties:
+        success: { type: boolean, const: true }
+        data:
+          $ref: '#/components/schemas/ReturnIssueCase'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id]
+          properties:
+            correlation_id: { type: string }
+    ReturnIssueCaseReplay:
+      type: object
+      additionalProperties: false
+      required:
+        [id, return_id, discrepancy_id, issue_type, waybill, evidence_attachment_ids, opened_by, opened_at]
+      properties:
+        id: { type: string, format: uuid }
+        return_id: { type: string, format: uuid }
+        discrepancy_id: { type: string, format: uuid, description: The R1_RETURN_GOODS discrepancy this case opened }
+        issue_type: { type: string, enum: [MISSING_ITEM, WRONG_ITEM, DAMAGED] }
+        waybill: { type: string, minLength: 1, maxLength: 128, description: The return's tracking code when the case opened }
+        evidence_attachment_ids:
+          type: array
+          description: >-
+            The case's stored evidence ids, oldest first, that lie inside the replaying actor's
+            warehouse and branch scope (BR-COM06-05); empty when none does
+          items: { type: string, format: uuid }
+        opened_by: { type: string, format: uuid }
+        opened_at: { type: string, format: date-time }
+    ReturnIssueCaseReplayResponse:
+      type: object
+      additionalProperties: false
+      required: [success, data, meta]
+      properties:
+        success: { type: boolean, const: true }
+        data:
+          $ref: '#/components/schemas/ReturnIssueCaseReplay'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id]
+          properties:
+            correlation_id: { type: string }
     FormattedAttachment:
       type: object
       required:
