@@ -142,6 +142,9 @@ test('FEAT-IMP-03 source-order profile over HTTP', async (t) => {
     const json = await owner.post('{"a":1}', 'application/json').expect(415);
     assert.equal(json.body.error.code, 'UNSUPPORTED_MEDIA_TYPE');
     assert.ok(json.body.meta.correlation_id);
+    // Malformed JSON never reaches the global JSON parser's 400 (D7).
+    const broken = await owner.post('{"a":', 'application/json').expect(415);
+    assert.equal(broken.body.error.code, 'UNSUPPORTED_MEDIA_TYPE');
     const latin = await owner.post(Buffer.from([0x41, 0xff, 0x0a])).expect(400);
     assert.equal(latin.body.error.fields[0].code, 'NOT_UTF8');
     const big = await owner.post('x'.repeat(FILE_LIMIT + 1)).expect(413);
@@ -170,6 +173,11 @@ test('FEAT-IMP-03 source-order profile over HTTP', async (t) => {
       .set('Content-Type', 'application/json')
       .send('x'.repeat(FILE_LIMIT + 1));
     assert.equal(anonymousBig.status, 401);
+    const anonymousBroken = await request(app.getHttpServer())
+      .post(route)
+      .set('Content-Type', 'application/json')
+      .send('{"a":');
+    assert.equal(anonymousBroken.status, 401);
     const scoped = await member('WAREHOUSE');
     await scoped.post(file).expect(200);
   });

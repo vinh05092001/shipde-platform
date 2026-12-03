@@ -49,7 +49,7 @@ All decisions were taken by the author (Claude) on 2026-12-03 under the Operator
 4. **D4 — Cell rules.** ERROR: a missing required value; a present value that fails its format — `source_order_id` 1–128 visible ASCII; money 0–9 999 999 999 whole VND without sign, separator, decimal point or leading zero (`1.5`, `1,000` are errors, never rounded); `carrier_code` a catalog code or alias through `normalizeCarrierCode`, then a membership check (the alias map is a plain object); `waybill` 1–64 of letters, digits, `.`, `_`, `-` in any position; `delivery_status` a shipment state after creation; `status_as_of` RFC 3339 with offset (any number of fractional digits, `T`/`Z` in either case), a real calendar date and second < 60; dates `YYYY-MM-DD` that survive a calendar round trip for every four-digit year, 0000–0099 included; weight 1–9 999 999 g; `fee_payer` SHOP/RECIPIENT/OTHER. Dependent ERRORs: once a shipment exists (the row has a waybill, `delivery_status`, `status_as_of` or `delivered_on`), a missing `carrier_code` or `waybill` is `REQUIRED` (DATA-LIFECYCLE-IMPORTS "Carrier/account and waybill if shipment exists", round 1); a status without `status_as_of`. WARNING `DATA_INCOMPLETE` (BR-AUD-02): DELIVERED without `delivered_on`. A repeated `source_order_id`, compared as written whether valid or not, is an ERROR (`DUPLICATE`) on every later row; a populated cell beyond the header is `EXTRA_CELLS`.
 5. **D5 — File errors vs row issues.** An unreadable CSV (bad quoting, more than 50 000 records), an unknown (unnamed included), duplicate (any letter case) or missing required column, or no data row is 400 `VALIDATION_ERROR` with one `content` field code, because no row can be read reliably; unknown columns are refused, not ignored, so a misspelt required column is never silently missing. Column names and cell values are never echoed.
 6. **D6 — Metrics.** Per field: `column_present`, `filled`, `missing`, `invalid`. Rows: total, valid (no issue), warning-only, error. `expected_cod_total_vnd` sums the valid COD cells; 50 000 rows of at most ten digits stay below 2^53, and a total that is not a safe integer fails closed with 500. `blocked` is true when any row has an ERROR. The first 200 issues in row order are listed with `issue_count` and `issues_truncated`; an issue is `{row, field, code, severity}`.
-7. **D7 — Transport.** The body is the CSV itself (`text/csv`, optional `charset=utf-8`), read by a route-scoped reader registered in `applyBodyParsers` before the global JSON parser, so no JSON number or duplicate key question arises. The reader marks the body parsed and records a declared or streamed size above `MAX_IMPORT_FILE_SIZE_BYTES` (413), any other media type or a compressed body (415) and invalid UTF-8 (400); after the access checks the route answers it in the canonical envelope with `meta.correlation_id`. An oversized body is drained without being kept. The response includes the SHA-256 and size of the exact bytes, so a later upload can be matched to its profile.
+7. **D7 — Transport.** The body is the CSV itself (`text/csv`, optional `charset=utf-8`), read by a route-scoped reader registered in `applyBodyParsers` before the global JSON parser, so no JSON number or duplicate key question arises. The reader consumes the whole body before handing over, because body-parser 2 ignores `_body` and skips only a finished request (round 2: the global JSON and urlencoded parsers must never see a body still streaming, so malformed JSON cannot answer 400 before 401/403/415). It records a declared or streamed size above `MAX_IMPORT_FILE_SIZE_BYTES` (413), any other media type or a compressed body (415) and invalid UTF-8 (400); after the access checks the route answers it in the canonical envelope with `meta.correlation_id`. An oversized body is drained without being kept. The response includes the SHA-256 and size of the exact bytes, so a later upload can be matched to its profile.
 8. **D8 — Errors.** The merged `OrderErrorFilter` (catch-all, `res.end`, `Cache-Control: private, no-store`, rebuilt `fields`, 401 `SESSION_INVALID` with `next_action: LOGIN`, class-name-only structured log with a withheld non-UUID correlation id) is reused unchanged. The 200 answer is also `private, no-store`.
 
 ## Author boundary
@@ -134,6 +134,7 @@ pnpm format:check
 pnpm lint
 pnpm typecheck
 pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/source-order-imports/source-order-imports.unit.spec.ts
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/source-order-imports/source-order-body-reader.unit.spec.ts
 git diff --check
 ```
 
@@ -142,24 +143,25 @@ git diff --check
 - `apps/api/src/source-order-imports/source-order-imports.controller.ts:43` — route, guards, permission and the shop-session check before the file.
 - `apps/api/src/source-order-imports/source-order-template.ts:59` — template v1 columns and cell rules.
 - `apps/api/src/source-order-imports/source-order-profile.ts:85` — file checks, duplicates, metrics and issue cap.
-- `apps/api/src/source-order-imports/source-order-body-reader.ts:55` — route-scoped CSV reader that records body problems for the route.
+- `apps/api/src/source-order-imports/source-order-body-reader.ts:56` — route-scoped CSV reader that records body problems for the route and hands over only a fully read request.
 - `docs/product-spec/contracts/openapi.yaml` — `profileSourceOrderImport` and `SourceOrderImport*` schemas.
 
 ## Verify & RED
 
-Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/source-order-imports/source-order-imports.unit.spec.ts`.
+Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/source-order-imports/source-order-imports.unit.spec.ts` and `src/source-order-imports/source-order-body-reader.unit.spec.ts`.
 
 | AC | Test location | Observed evidence |
 |---|---|---|
 | AC-IMP-03-02 | `apps/api/src/source-order-imports/source-order-imports.unit.spec.ts` | RED with the waybill-without-carrier rule removed: row 3 loses its `carrier_code REQUIRED` error. RED with duplicate detection removed: the repeated id is not reported. GREEN: pass. |
 | AC-IMP-03-03 | same | RED with unknown columns ignored: the `phone` column is accepted. GREEN: pass. |
 | AC-IMP-03-01 | same | GREEN: completeness, counts and COD total. |
-| AC-IMP-03-04 (round 1) | same, "the reader defers every file problem…" and "a platform admin or a session without a shop gets 403…" | RED on `c521c4a8`: the reader answered 400 `NOT_UTF8` itself and the controller test could not reach a 403. GREEN: the reader passes `{problem}` on and the route answers 403 before it. |
+| AC-IMP-03-04 (round 1) | `apps/api/src/source-order-imports/source-order-body-reader.unit.spec.ts` "the reader defers every file problem…" and `source-order-imports.unit.spec.ts` "a platform admin or a session without a shop gets 403…" | RED on `c521c4a8`: the reader answered 400 `NOT_UTF8` itself and the controller test could not reach a 403. GREEN: the reader passes `{problem}` on and the route answers 403 before it. |
 | AC-IMP-03-03 (round 1) | same, "an unnamed header column is refused" | RED on `c521c4a8`: `source_order_id,expected_cod_vnd,,` was ACCEPTED. GREEN: `UNKNOWN_COLUMN`. |
 | AC-IMP-03-02 (round 1) | same, "once a shipment exists…" | RED on `c521c4a8`: a CREATED row without carrier and waybill had no issue. GREEN: both `REQUIRED` ERRORs. |
 | AC-IMP-03-02 (round 1) | same, "D4 formats accept…" | RED on `c521c4a8`: `_123`, `.a-b_`, `-`, ten fractional digits, lowercase `t`/`z` and year 0099 were INVALID. GREEN: only the real defects (`.Z`, 0099-02-29) remain. |
 | AC-IMP-03-02 (round 1) | same, "every later occurrence of an id is a duplicate" | RED on `c521c4a8`: repeated `A B` had no `DUPLICATE`. GREEN: rows 2 and 4 report it; `issue_count` 5. |
-| AC-IMP-03-01…04 | `apps/api/src/source-order-imports/source-order-imports.supertest.spec.ts` | Written and type-checked with a temporary tsconfig; not run locally (no database by rule). Run in the isolated gate with an injected `DATABASE_URL`. |
+| AC-IMP-03-04 (round 2) | `apps/api/src/source-order-imports/source-order-body-reader.unit.spec.ts`, "a JSON, form or oversized body never reaches the global parsers…" (reader, then the real body-parser 2.4.0 JSON and urlencoded parsers, body sent in two parts) | RED on `fa369b5b`: malformed `application/json` got the JSON parser's 400 before the route. GREEN: the route runs once the body has ended, the parsers skip it, and the problem is `not_csv` or `too_large`. |
+| AC-IMP-03-01…04 | `apps/api/src/source-order-imports/source-order-imports.supertest.spec.ts` (round 2 adds anonymous malformed JSON → 401 and owner malformed JSON → 415) | Written and type-checked with a temporary tsconfig; not run locally (no database by rule). Run in the isolated gate with an injected `DATABASE_URL`. |
 
 ## Codex review record
 
@@ -171,7 +173,9 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/s
   5. `status_as_of` capped fractional digits at nine and rejected lowercase `t`/`z`: both accepted (D4).
   6. `Date.UTC` mapped years 0000–0099 to 19xx: the year is set with `setUTCFullYear` for every date check (D4).
   7. Duplicates were tracked only for valid ids: every present id is compared as written (D4).
-- Round 2: pending.
+- Round 2 on `fa369b5b`: CHANGES_REQUIRED, one P1. Fixed in this head:
+  1. A body problem known from the headers (non-CSV type, oversized declared length) called `next()` while the body was still streaming; body-parser 2.4.0 ignores `_body`, so malformed JSON got 400 before `SessionGuard` (401) or the route's 415. Every path now drains the body to its end before `next()`, so the JSON and urlencoded parsers skip the finished request (D7).
+- Round 3: pending.
 
 ## PR receipt metrics
 

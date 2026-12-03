@@ -1,15 +1,9 @@
 import 'reflect-metadata';
 import { strict as assert } from 'node:assert';
 import { randomUUID } from 'node:crypto';
-import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { test } from 'node:test';
 import { CanonicalApiException } from '../auth/auth.service';
-import {
-  SOURCE_ORDER_PROFILE_PATH,
-  isCsvMediaType,
-  registerSourceOrderProfileReader,
-} from './source-order-body-reader';
+import { isCsvMediaType } from './source-order-body-reader';
 import { SourceOrderImportsController } from './source-order-imports.controller';
 import { MAX_LISTED_ISSUES, profileSourceOrders } from './source-order-profile';
 
@@ -175,45 +169,6 @@ test('AC-IMP-03-02: every later occurrence of an id is a duplicate, valid or not
     '4:source_order_id:DUPLICATE:ERROR',
   ]);
   assert.equal(p.issue_count, 5);
-});
-
-/** Runs the route-scoped reader on a real HTTP request; `next` reports what the route would see. */
-async function throughReader(body: Buffer, headers: Record<string, string>) {
-  let reader: ((req: IncomingMessage, res: ServerResponse, next: () => void) => void) | undefined;
-  registerSourceOrderProfileReader({ use: (_path: string, fn: typeof reader) => (reader = fn) }, 8);
-  const server = createServer((req, res) =>
-    reader!(req, res, () => {
-      const read = (req as { sourceOrderCsv?: { problem?: string } }).sourceOrderCsv;
-      res.end(JSON.stringify({ routed: true, problem: read?.problem ?? null }));
-    })
-  );
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  try {
-    const { port } = server.address() as AddressInfo;
-    const res = await fetch(`http://127.0.0.1:${port}${SOURCE_ORDER_PROFILE_PATH}`, {
-      method: 'POST',
-      headers,
-      body,
-    });
-    return { status: res.status, body: (await res.json()) as Record<string, unknown> };
-  } finally {
-    server.close();
-  }
-}
-
-test('AC-IMP-03-04: the reader defers every file problem to the route, after the access checks', async () => {
-  const csvType = { 'content-type': 'text/csv' };
-  for (const [body, headers, problem] of [
-    [Buffer.from([0x41, 0xff]), csvType, 'not_utf8'],
-    [Buffer.from('x'.repeat(9)), csvType, 'too_large'],
-    [Buffer.from('{}'), { 'content-type': 'application/json' }, 'not_csv'],
-    [Buffer.from('a,b'), csvType, null],
-  ] as const) {
-    assert.deepEqual(await throughReader(body, headers), {
-      status: 200,
-      body: { routed: true, problem },
-    });
-  }
 });
 
 test('AC-IMP-03-04: a platform admin or a session without a shop gets 403 before the file problem', async () => {

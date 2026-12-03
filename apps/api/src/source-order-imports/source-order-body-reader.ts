@@ -46,11 +46,12 @@ export function isCsvMediaType(contentType: unknown): boolean {
 
 /**
  * Route-scoped reader for the source-order profile (D7). Registered before the global JSON parser,
- * it consumes every body sent on the path and marks it parsed, so that parser never reads one. It
+ * it consumes every body sent on the path and calls the route only once that body has fully arrived,
+ * so the global parsers (which skip only a finished request) never read one. It
  * never answers itself: an oversized, non-CSV, compressed or non-UTF-8 body is recorded as a problem
  * and passed on, so the session, permission and shop checks answer first (D2). The decimal
  * Content-Length is checked before reading; the streamed size is checked again while reading, and an
- * oversized body is drained without being kept.
+ * oversized body is drained without being kept. The route runs only after the whole body has arrived.
  */
 export function registerSourceOrderProfileReader(
   app: { use: (...args: any[]) => unknown },
@@ -63,20 +64,19 @@ export function registerSourceOrderProfileReader(
       if (req.method !== 'POST') return next();
       req._body = true;
       req.body = {};
-      const pass = (problem: Problem) => {
-        req.sourceOrderCsv = { problem };
-        req.resume();
-        next();
-      };
       const declared = req.headers['content-length'];
-      if (declared !== undefined && (!DECIMAL.test(declared) || Number(declared) > maxFileBytes))
-        return pass('too_large');
       const encoding = String(req.headers['content-encoding'] ?? 'identity').toLowerCase();
-      if (encoding !== 'identity' || !isCsvMediaType(req.headers['content-type']))
-        return pass('not_csv');
+      // A problem known from the headers alone: the body is still drained, without being kept.
+      let early: Problem | undefined;
+      if (declared !== undefined && (!DECIMAL.test(declared) || Number(declared) > maxFileBytes))
+        early = 'too_large';
+      else if (encoding !== 'identity' || !isCsvMediaType(req.headers['content-type']))
+        early = 'not_csv';
       const chunks: Buffer[] = [];
       let size = 0;
       let done = false;
+      // `next` runs only once the whole body has arrived: body-parser 2 ignores `_body` and skips
+      // only a finished request, so the global JSON parser must never see one still streaming.
       const finish = (read: CsvBody) => {
         if (done) return;
         done = true;
@@ -85,13 +85,14 @@ export function registerSourceOrderProfileReader(
         next();
       };
       req.on('data', (chunk: Buffer) => {
-        if (done) return;
+        if (done || early) return;
         size += chunk.length;
         // Keep draining so the route can still answer; nothing more is kept.
         if (size > maxFileBytes) chunks.length = 0;
         else chunks.push(chunk);
       });
       req.on('end', () => {
+        if (early) return finish({ problem: early });
         if (size > maxFileBytes) return finish({ problem: 'too_large' });
         const bytes = Buffer.concat(chunks);
         let text: string;
