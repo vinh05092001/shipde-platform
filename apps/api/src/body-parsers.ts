@@ -6,12 +6,14 @@ import { registerClaimPolicyBodyParser } from './claim-policies/claim-policy-bod
 import { registerDraftBodyParser } from './drafts/drafts-body-parser';
 import { registerImportUploadParser } from './imports/import-body-parser';
 import { registerShipmentDraftBodyParser } from './shipment-drafts/shipment-draft-body-parser';
+import { registerRecoveryPathGuard } from './shipping-recovery/recovery-path-guard';
 import { registerTrackingBodyGuard } from './tracking/tracking-body-guard';
 import { registerTrackingPathGuard } from './tracking/tracking-path-guard';
 
 /**
  * Production body-parser order, shared by main.ts and HTTP specs: the tracking path guard first
- * (an undecodable shipment id becomes a fixed unknown id, FEAT-TRK-04 D6), then every route-scoped reader
+ * (an undecodable shipment id becomes a fixed unknown id, FEAT-TRK-04 D6) and the same guard for the
+ * shipment draft recovery read (FEAT-AVL-02 D7), then every route-scoped reader
  * (import upload FEAT-IMP, drafts, address preview FEAT-ADR-01, claim policy create FEAT-CLP-01,
  * shipment drafts FEAT-SHP-01, raw import upload FEAT-IMP-01 D2, the body-free shipment tracking
  * read FEAT-TRK-04), each answering malformed or oversized JSON with its canonical envelope, then
@@ -25,6 +27,7 @@ export function applyBodyParsers(
 ): void {
   const importFileBytes = maxImportFileBytes ?? 10 * 1024 * 1024;
   registerTrackingPathGuard(app);
+  registerRecoveryPathGuard(app);
   registerImportUploadParser(app, { MAX_IMPORT_FILE_SIZE_BYTES: importFileBytes });
   registerDraftBodyParser(app);
   registerAddressBodyParser(app);

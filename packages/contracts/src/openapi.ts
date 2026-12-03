@@ -1802,6 +1802,26 @@ export interface paths {
     patch: operations['updateShipmentDraft'];
     trace?: never;
   };
+  '/shipment-drafts/{id}/recovery': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Explain why a shipment draft has no carrier option yet and list the recovery actions
+     * @description FEAT-AVL-02 A1, read-only. Requires shipment:create_update and read scope over the source order; the session, permission and grants are re-read in one snapshot. Foreign, missing, out-of-scope and malformed ids return the same 404. input_issues names the inputs every serviceability check needs that the draft lacks (sender warehouse, recipient province, district, ward), never their values. accounts lists the carrier accounts the user may use that are bound to no warehouse or to the sender warehouse, oldest first, at most 100: an outage is UNKNOWN_ERROR and never unsupported, an account to repair is ACCOUNT_ACTION_REQUIRED, and a carrier whose serviceability or create API is not verified is MANUAL_ONLY. no_option is true when an input is missing or no account is CHECKABLE; then KEEP_DRAFT and MANUAL_CARRIER are always offered. Responses are Cache-Control private, no-store and carry no ETag. A request body is drained unread; one over 16 KiB is 413.
+     */
+    get: operations['getShipmentDraftRecovery'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/shipments': {
     parameters: {
       query?: never;
@@ -3537,6 +3557,65 @@ export interface components {
       updated_by: string;
       /** Format: date-time */
       updated_at: string;
+    };
+    ShipmentRecoveryEnvelope: {
+      data: components['schemas']['ShipmentRecoveryPlan'];
+      meta: {
+        correlation_id: string;
+      };
+    };
+    ShipmentRecoveryPlan: {
+      /** Format: uuid */
+      draft_id: string;
+      draft_version: number;
+      /**
+       * Format: date
+       * @description Evidence date of the carrier capability matrix behind MANUAL_ONLY.
+       */
+      evidence_date: string;
+      /** @description True when an input is missing or no account is CHECKABLE. */
+      no_option: boolean;
+      /** @description Recovery actions in this fixed order, each at most once. */
+      actions: (
+        | 'EDIT_INPUT'
+        | 'CONNECT_CARRIER'
+        | 'RETRY'
+        | 'FIX_CONNECTION'
+        | 'CHECK_OPTIONS'
+        | 'KEEP_DRAFT'
+        | 'MANUAL_CARRIER'
+      )[];
+      /** @description Whether the caller has write scope over the source order. */
+      editable: boolean;
+      input_issues: components['schemas']['ShipmentRecoveryIssue'][];
+      accounts: components['schemas']['ShipmentRecoveryAccount'][];
+    };
+    ShipmentRecoveryIssue: {
+      /** @enum {string} */
+      field: 'sender_warehouse' | 'recipient_province' | 'recipient_district' | 'recipient_ward';
+      /** @enum {string} */
+      code: 'REQUIRED';
+    };
+    ShipmentRecoveryAccount: {
+      /** Format: uuid */
+      account_id: string;
+      /** @enum {string} */
+      carrier_code: 'GHN' | 'GHTK' | 'VIETTEL_POST' | 'JT';
+      /**
+       * @description UNKNOWN_ERROR is a temporary outage and is never reported as unsupported.
+       * @enum {string}
+       */
+      outcome: 'CHECKABLE' | 'UNKNOWN_ERROR' | 'ACCOUNT_ACTION_REQUIRED' | 'MANUAL_ONLY';
+      /** @enum {string|null} */
+      reason:
+        | 'TEMPORARILY_UNAVAILABLE'
+        | 'ACCOUNT_NOT_VERIFIED'
+        | 'ACCOUNT_INACTIVE'
+        | 'PARTNER_CONFIRMATION_REQUIRED'
+        | 'UNVERIFIED'
+        | 'OBSERVE_ONLY'
+        | null;
+      actions: ('RETRY' | 'FIX_CONNECTION' | 'MANUAL_CARRIER')[];
     };
     OrderIngestionInput: {
       source_system: components['schemas']['IngestSourceSystem'];
@@ -7958,6 +8037,34 @@ export interface operations {
           'application/json': components['schemas']['ShipmentDraftVersionConflictError'];
         };
       };
+      413: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getShipmentDraftRecovery: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Recovery plan for the draft */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShipmentRecoveryEnvelope'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
       413: components['responses']['Error'];
       503: components['responses']['Error'];
     };
