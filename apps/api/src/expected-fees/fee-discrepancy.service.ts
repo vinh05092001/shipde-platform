@@ -28,8 +28,9 @@ const LINE_SELECT = {
 export class FeeDiscrepancyService {
   constructor(@Inject(ExpectedFeeService) private readonly fees: ExpectedFeeService) {}
 
-  read(actor: ActorContext, id: string, correlationId: string) {
-    return this.fees.readShipment(actor, id, correlationId, 'FEE_DISCREPANCY_READ_DENIED', (s) =>
+  /** AC-AUD-03-04: the denial audit holds no correlation value, not even a client UUID. */
+  read(actor: ActorContext, id: string) {
+    return this.fees.readShipment(actor, id, null, 'FEE_DISCREPANCY_READ_DENIED', (s) =>
       this.report(s)
     );
   }

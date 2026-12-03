@@ -246,10 +246,12 @@ test('AC-AUD-03-04 account grant, tenant and unknown ids give the same audited 4
   denied(await read(otherOwner, shipmentId), 404, 'RESOURCE_NOT_FOUND');
   denied(await read(owner, randomUUID()), 404, 'RESOURCE_NOT_FOUND');
   denied(await read(owner, '%FF'), 404, 'RESOURCE_NOT_FOUND');
-  const audits = await db.auditLog.count({
+  const audits = await db.auditLog.findMany({
     where: { merchant_id: shop, action: 'FEE_DISCREPANCY_READ_DENIED', entity_id: shipmentId },
+    select: { new_value: true },
   });
-  assert.equal(audits, 1);
+  // The request carried a client UUID X-Correlation-ID; the audit keeps no correlation value.
+  assert.deepEqual(audits, [{ new_value: { correlation_id: null } }]);
 });
 
 test('AC-AUD-03-05 no session, no permission or a body are refused', async () => {

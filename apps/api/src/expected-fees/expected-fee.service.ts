@@ -75,12 +75,13 @@ export class ExpectedFeeService {
   /**
    * One RepeatableRead snapshot: session, grants, scope, shipment, rate card and tiers agree, and
    * `build` reads anything else in the same snapshot (FEAT-AUD-03 reuses it). A null from `build`
-   * is a denial like a foreign shipment.
+   * is a denial like a foreign shipment. A null `correlationId` keeps the denial audit free of
+   * any correlation value (FEAT-AUD-03 AC-AUD-03-04).
    */
   async readShipment<T>(
     actor: ActorContext,
     id: string,
-    correlationId: string,
+    correlationId: string | null,
     deniedAction: string,
     build: (s: FeeSnapshot) => T | null | Promise<T | null>
   ): Promise<{ view: T; evaluated_at: string }> {
@@ -103,7 +104,9 @@ export class ExpectedFeeService {
         entity_type: 'Shipment',
         entity_id: isUuid(id) ? id.toLowerCase() : 'invalid-id',
         // A client correlation id may hold a phone number: only a UUID is kept (no PII in audit).
-        new_value: { correlation_id: isUuid(correlationId) ? correlationId : null },
+        new_value: {
+          correlation_id: correlationId && isUuid(correlationId) ? correlationId : null,
+        },
       },
     });
     throw new CanonicalApiException(

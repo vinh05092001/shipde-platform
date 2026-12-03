@@ -102,7 +102,7 @@ No UI in A1. SCR-AUD-01 shows the comparison in a later slice.
 
 - [x] Every query filters by the session `merchant_id`; lines also by the import's shop and carrier account.
 - [x] Session, RBAC, permission and carrier account guards; cross-tenant negative test.
-- [x] Denials write one audit row holding only the requested id and a UUID correlation id.
+- [x] Denials write one audit row holding only the requested id; `new_value.correlation_id` is always null on this route (no client correlation value, AC-AUD-03-04).
 - [x] Integer VND; BigInt money fails closed outside the safe range. No external call.
 
 ## Verify & RED
@@ -115,6 +115,7 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/e
 | AC-AUD-03-01 | same | RED with the line weight ignored: freight compared at the shipment weight, test failed. GREEN: pass. |
 | AC-AUD-03-01 | same | RED with the DELIVERED return rule removed: return fee became NO_RULE, test failed. GREEN: pass. |
 | AC-AUD-03-04 | same | RED with the carrier account check disabled: an actor without the account grant got 200. GREEN: audited 404. |
+| AC-AUD-03-04 | same (through `ExpectedFeeController.readDiscrepancies`) | Round 1 fix. RED with the route forwarding the client `X-Correlation-ID` UUID `123e4567-…` to the shared denial handler: the audit row held it in `new_value.correlation_id`, test failed. GREEN: `{ correlation_id: null }` and the UUID nowhere in the row. |
 | AC-AUD-03-01…05 | same, plus `expected-fee.unit.spec.ts`, `expected-fee-edge.unit.spec.ts`, `src/tracking/tracking.unit.spec.ts` | GREEN: 29 of 29 pass. |
 | AC-AUD-03-01…05 | `apps/api/src/expected-fees/fee-discrepancy.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/1130-fee-discrepancy.txt` for the isolated gate. |
 
@@ -135,7 +136,8 @@ git diff --check
 
 - [ ] Attach AC-to-test mapping, the isolated gate result for the HTTP suite and the `pnpm ai:check` summary.
 - [ ] Codex records an independent exact-head verdict. This document carries no approval.
-- Review round 1: pending.
+- Review round 1 (Codex, `ccb20f34`..`85f6276b`): CHANGES_REQUIRED. P1: the `FEE_DISCREPANCY_READ_DENIED` audit kept a client UUID `X-Correlation-ID` in `new_value.correlation_id`, against AC-AUD-03-04. Fix: `readShipment` takes a nullable correlation id and `FeeDiscrepancyService.read` no longer receives one, so this route's only audit write stores `correlation_id: null`; FEAT-AUD-01 keeps its behaviour. Unit test through the controller (causal RED recorded) and the supertest now asserts the stored `new_value`.
+- Review round 2: pending.
 - [ ] Record READY-to-merge time, repair rounds, gate time and cleanup in the PR receipt.
 
 ## Residual limitations

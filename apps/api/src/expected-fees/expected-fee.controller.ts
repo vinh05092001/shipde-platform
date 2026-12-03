@@ -49,7 +49,7 @@ export class ExpectedFeeController {
   async readDiscrepancies(@Req() req: ShopRequest, @Res() res: Response, @Param('id') id: string) {
     const actor = shopActor(req);
     const correlation_id = req.correlationId || normalizeCorrelationId();
-    const { view, evaluated_at } = await this.discrepancies.read(actor, id, correlation_id);
+    const { view, evaluated_at } = await this.discrepancies.read(actor, id);
     const body: FeeDiscrepancyResponse = { data: view, meta: { correlation_id, evaluated_at } };
     send(res, body);
   }

@@ -5,6 +5,7 @@ import { CanonicalApiException } from '../auth/auth.service';
 import { applyBodyParsers } from '../body-parsers';
 import type { TierRow } from './expected-fee-calc';
 import { registerExpectedFeeBodyGuard } from './expected-fee-body-guard';
+import { ExpectedFeeController } from './expected-fee.controller';
 import { ExpectedFeeService } from './expected-fee.service';
 import type { FeeInputs } from './expected-fee-view';
 import { feeDiscrepancyReport, MAX_LINES, type StatementFeeLine } from './fee-discrepancy-rules';
@@ -206,7 +207,7 @@ async function status(run: Promise<unknown>) {
 
 test('AC-AUD-03-03 statement lines are pinned to the shop, the account and STAGED imports', async () => {
   const f = fixture([ACCOUNT]);
-  const { view, evaluated_at } = await f.service.read(f.actor, SHIPMENT, 'c1');
+  const { view, evaluated_at } = await f.service.read(f.actor, SHIPMENT);
   assert.equal(evaluated_at, NOW.toISOString());
   assert.equal(view.shipment_status, 'DELIVERED');
   assert.equal(view.lines.length, 1);
@@ -222,16 +223,28 @@ test('AC-AUD-03-03 statement lines are pinned to the shop, the account and STAGE
 
 test('AC-AUD-03-04 an account outside the grants is the audited 404; a missing permission 403', async () => {
   const f = fixture([]);
-  assert.equal(await status(f.service.read(f.actor, SHIPMENT, '0912345678')), 404);
+  assert.equal(await status(f.service.read(f.actor, SHIPMENT)), 404);
   assert.equal(f.lineQueries.length, 0);
   assert.equal(f.audits.length, 1);
   assert.equal(f.audits[0].data.action, 'FEE_DISCREPANCY_READ_DENIED');
-  // A client correlation id may be a phone number: only a UUID reaches the audit row.
   assert.deepEqual(f.audits[0].data.new_value, { correlation_id: null });
+  // Codex R1 P1: even a well-formed client X-Correlation-ID UUID, taken by the controller from the
+  // request, never reaches this route's denial audit (AC-AUD-03-04: no client correlation value).
+  const uuid = fixture([]);
+  const client = '123e4567-e89b-12d3-a456-426614174000';
+  const controller = new ExpectedFeeController({} as never, uuid.service);
+  const req = { actorContext: uuid.actor, merchantId: SHOP, correlationId: client };
+  assert.equal(
+    await status(controller.readDiscrepancies(req as never, {} as never, SHIPMENT)),
+    404
+  );
+  assert.equal(uuid.audits.length, 1);
+  assert.deepEqual(uuid.audits[0].data.new_value, { correlation_id: null });
+  assert.ok(!JSON.stringify(uuid.audits[0]).includes(client));
   const unknown = fixture([ACCOUNT]);
-  assert.equal(await status(unknown.service.read(unknown.actor, WH_A, 'c1')), 404);
+  assert.equal(await status(unknown.service.read(unknown.actor, WH_A)), 404);
   const noRates = fixture([ACCOUNT], [PERMS[0]]);
-  assert.equal(await status(noRates.service.read(noRates.actor, SHIPMENT, 'c1')), 403);
+  assert.equal(await status(noRates.service.read(noRates.actor, SHIPMENT)), 403);
   assert.equal(noRates.audits.length, 0);
 });
 
