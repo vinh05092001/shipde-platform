@@ -82,11 +82,17 @@ async function shipment(merchant: string, key: string, accountId: string) {
 
 type Line = [string | null, MatchingStatusEnum];
 
-async function statement(merchant: string, key: string, status: string, lines: Line[]) {
+async function statement(
+  merchant: string,
+  key: string,
+  status: string,
+  lines: Line[],
+  accountId = account
+) {
   const row = await db.carrierStatement.create({
     data: {
       merchant_id: merchant,
-      carrier_account_id: merchant === shop ? account : await carrierAccount(merchant, key),
+      carrier_account_id: accountId,
       period_start: new Date('2026-11-01'),
       period_end: new Date('2026-11-30'),
       checksum: randomUUID().replaceAll('-', ''),
@@ -169,7 +175,8 @@ before(async () => {
   await shipment(shop, 'two', account);
   await shipment(shop, 'fuzzy', account);
   await shipment(shop, 'off', offAccount);
-  await shipment(other, 'foreign', await carrierAccount(other, 'billing-foreign'));
+  const foreignAccount = await carrierAccount(other, 'billing-foreign');
+  await shipment(other, 'foreign', foreignAccount);
   await statement(shop, 'audited', 'RECONCILED', [
     ['one', 'MATCHED_EXACT'],
     ['one', 'MATCHED_EXACT'],
@@ -181,7 +188,14 @@ before(async () => {
   ]);
   await statement(shop, 'revision', 'CLOSED', [['one', 'MATCHED_EXACT']]);
   await statement(shop, 'open', 'DRAFT', [['fuzzy', 'MATCHED_EXACT']]);
-  await statement(other, 'foreignStatement', 'RECONCILED', [['foreign', 'MATCHED_EXACT']]);
+  // The other shop's statement is on the account its waybill ships with, so it bills there.
+  await statement(
+    other,
+    'foreignStatement',
+    'RECONCILED',
+    [['foreign', 'MATCHED_EXACT']],
+    foreignAccount
+  );
 });
 
 after(async () => {
