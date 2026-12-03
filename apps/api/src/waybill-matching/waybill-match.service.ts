@@ -8,11 +8,12 @@ import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
 import { readTrackingActor } from '../tracking/tracking-actor';
+import { decideSourceOrderMatch, withSecondary } from './source-order-match';
 import { WAYBILL_NORMALIZATION_VERSION, decideExactMatch, type MatchQuery } from './waybill-match';
 
 /** RBAC matrix "Run/review audit": Owner, Accountant and Finance. No new permission. */
 export const MATCH_PERMISSION = 'reconciliation:run_review_audit';
-/** D4: more candidates than this is reported as AMBIGUOUS, never as a match. */
+/** D4 (and FEAT-MAT-02 D3): more candidates than this is AMBIGUOUS, never a match. */
 export const CANDIDATE_LIMIT = 20;
 
 type CandidateRow = {
@@ -34,7 +35,10 @@ function notFound(): never {
   );
 }
 
-/** FEAT-MAT-01 A1: primary exact match of one waybill within one carrier account of the shop. */
+/**
+ * FEAT-MAT-01 A1: primary exact match of one waybill within one carrier account of the shop.
+ * FEAT-MAT-02 A1: when that finds nothing, the secondary exact match by source order id.
+ */
 @Injectable()
 export class WaybillMatchService {
   constructor(
@@ -83,9 +87,25 @@ export class WaybillMatchService {
       ORDER BY id
       LIMIT ${CANDIDATE_LIMIT + 1}`;
     const truncated = rows.length > CANDIDATE_LIMIT;
-    const decision = decideExactMatch(query.waybill, rows.slice(0, CANDIDATE_LIMIT), truncated);
+    const primary = decideExactMatch(query.waybill, rows.slice(0, CANDIDATE_LIMIT), truncated);
+    // FEAT-MAT-02 D1/D3: only when the primary rule found nothing, the same shop and account's
+    // shipments whose order code is exactly the source order id; one candidate or no match.
+    const decision = await withSecondary(primary, query.sourceOrderId, async (sourceOrderId) => {
+      const byOrder = await tx.$queryRaw<CandidateRow[]>`
+        SELECT id::text, order_id::text, order_code, carrier_code::text, tracking_code,
+               current_status::text, branch_id, warehouse_id
+        FROM shipments
+        WHERE merchant_id = ${merchant_id}::uuid
+          AND carrier_account_id = ${account.id}::uuid
+          AND order_code = ${sourceOrderId}
+        ORDER BY id
+        LIMIT ${CANDIDATE_LIMIT + 1}`;
+      const capped = byOrder.length > CANDIDATE_LIMIT;
+      return decideSourceOrderMatch(sourceOrderId, byOrder.slice(0, CANDIDATE_LIMIT), capped);
+    });
     const shipment = decision.shipment;
-    // D6: a matched shipment outside the caller's branch/warehouse scope is refused like a miss.
+    // D6: a matched shipment outside the caller's branch/warehouse scope is refused like a miss,
+    // whichever rule matched it.
     if (shipment) {
       const scopes = await orderScopes(tx, actor, permissions);
       if (!orderInScope(scopes, await orderOrigin(tx, merchant_id, shipment))) return notFound();
@@ -94,8 +114,10 @@ export class WaybillMatchService {
       carrier_account_id: account.id,
       normalized_waybill: query.waybill,
       normalization_version: WAYBILL_NORMALIZATION_VERSION,
-      rule: 'PRIMARY_EXACT',
+      source_order_id: query.sourceOrderId,
+      rule: decision.rule,
       status: decision.status,
+      reason: decision.reason,
       shipment: shipment && {
         id: shipment.id,
         order_id: shipment.order_id,

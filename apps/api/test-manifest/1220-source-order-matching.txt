@@ -1,0 +1,2 @@
+# FEAT-MAT-02 Secondary exact match by source order id (Slice A1)
+tsx --tsconfig tsconfig.json --test src/waybill-matching/source-order-match.unit.spec.ts src/waybill-matching/source-order-match.supertest.spec.ts
