@@ -1,0 +1,2 @@
+# FEAT-IMP-04 A2 Carrier statement import reads
+bun test ./src/carrier-statements/statement-reads.unit.spec.ts && bun test ./src/carrier-statements/statement-read-actor.unit.spec.ts && bun test ./src/carrier-statements/statement-read-views.unit.spec.ts && bun test ./src/carrier-statements/statement-reads.supertest.spec.ts

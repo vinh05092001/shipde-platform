@@ -10,6 +10,7 @@ import { RbacService } from '../rbac/rbac.service';
 import { readTrackingActor } from '../tracking/tracking-actor';
 import {
   WAYBILL_NORMALIZATION_VERSION,
+  WAYBILL_TRIM_CHARS,
   decideExactMatch,
   type MatchQuery,
   type MatchStatus,
@@ -71,15 +72,18 @@ export async function exactMatchInSnapshot(
     select: { id: true },
   });
   if (!account) return notFound();
-  // Case and surrounding spaces are tolerated in stored codes; decideExactMatch re-checks each
-  // row with the same normalizer, so the database's case rules can never widen a match.
+  // Case and surrounding whitespace are tolerated in stored codes. The predicate is a superset of
+  // v1: btrim strips the same set as String.prototype.trim (a bare btrim strips only spaces and
+  // would hide a tab-wrapped twin, turning AMBIGUOUS into MATCHED), and upper() under the C
+  // collation changes ASCII letters only. decideExactMatch re-checks each row with the same
+  // normalizer, so the database can never widen a match.
   const rows = await tx.$queryRaw<CandidateRow[]>`
     SELECT id::text, order_id::text, order_code, carrier_code::text, tracking_code,
            current_status::text, branch_id, warehouse_id
     FROM shipments
     WHERE merchant_id = ${merchant_id}::uuid
       AND carrier_account_id = ${account.id}::uuid
-      AND upper(btrim(tracking_code)) = ${query.waybill}
+      AND upper(btrim(tracking_code, ${WAYBILL_TRIM_CHARS}::text) COLLATE "C") = ${query.waybill}
     ORDER BY id
     LIMIT ${CANDIDATE_LIMIT + 1}`;
   const truncated = rows.length > CANDIDATE_LIMIT;

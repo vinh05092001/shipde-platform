@@ -1,5 +1,5 @@
 import { Controller, Get, Req, Res, Inject } from '@nestjs/common';
-import { Request, Response } from 'express';
+import { type Request, type Response } from 'express';
 import { HealthService } from './health.service';
 import { LivenessResponse, ReadinessResponse } from '@shipde/contracts';
 import { normalizeCorrelationId, CORRELATION_ID_HEADER } from '@shipde/config';
