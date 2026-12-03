@@ -5,7 +5,14 @@ import { test } from 'node:test';
 import { CanonicalApiException } from '../auth/auth.service';
 import { applyBodyParsers } from '../body-parsers';
 import { registerFindingsPathGuard, rewriteFindingsPath } from './findings-path-guard';
-import { FINDING_RULES, MAX_FINDINGS, type FindingRecord, type FindingRow } from './findings-view';
+import {
+  FINDING_RULES,
+  FINDING_TYPES,
+  type FindingRecord,
+  type FindingRow,
+  type FindingType,
+  MAX_FINDINGS,
+} from './findings-view';
 import { FindingsService } from './findings.service';
 
 const SHOP = '0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a';
@@ -179,7 +186,7 @@ test('AC-AUD-07-01 every finding of the waybill is listed with its rule and evid
   assert.equal(view.finding_count, 5);
   assert.deepEqual(
     view.findings.map((x) => [x.rule.code, x.rule.title]),
-    records.map((r) => [r.type, FINDING_RULES[r.type].title])
+    records.map((r) => [r.type, FINDING_RULES[r.type as FindingType].title])
   );
   const [weight, cod, dup, missing, overdue] = view.findings;
   assert.deepEqual(weight.evidence, {
@@ -227,6 +234,7 @@ test('AC-AUD-07-02 a row of another shop or another waybill is never shown as ev
       merchant_id: SHOP,
       shipment_id: SHIPMENT,
       shipment: { merchant_id: SHOP },
+      type: { in: [...FINDING_TYPES] },
     });
 });
 

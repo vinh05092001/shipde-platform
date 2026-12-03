@@ -8,7 +8,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
 import { readTrackingActor } from '../tracking/tracking-actor';
-import { MAX_FINDINGS, shipmentFindings } from './findings-view';
+import { FINDING_TYPES, MAX_FINDINGS, shipmentFindings } from './findings-view';
 
 /** RBAC matrix "Run/review audit", the permission the COD ledger uses; no new permission (D1). */
 export const FINDINGS_PERMISSION = 'reconciliation:run_review_audit';
@@ -92,8 +92,13 @@ export class FindingsService {
     // D2: the merged order read rule on the shipment's own branch and warehouse (as FEAT-TRK-04).
     const scopes = await orderScopes(tx, actor, permSet);
     if (!orderInScope(scopes, await orderOrigin(tx, merchant_id, shipment))) return null;
-    // Pinned twice to this shop: the finding's own tenant and its shipment's tenant.
-    const where = { merchant_id, shipment_id: shipment.id, shipment: { merchant_id } };
+    // Pinned twice to this shop: the finding's own tenant and its shipment's tenant; audit types only.
+    const where = {
+      merchant_id,
+      shipment_id: shipment.id,
+      shipment: { merchant_id },
+      type: { in: [...FINDING_TYPES] },
+    };
     const records = await tx.discrepancy.findMany({
       where,
       orderBy: [{ created_at: 'asc' }, { id: 'asc' }],

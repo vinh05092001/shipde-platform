@@ -7,11 +7,14 @@ export const MAX_FINDINGS = 200;
 
 type Rule = { title: string; description: string; metric: AuditFindingMetric };
 
+/** The audit rule codes (D1–D7); other discrepancy types (R1_RETURN_GOODS) are not audit findings. */
+export type FindingType = AuditFinding['rule']['code'];
+
 /**
  * D3: what each stored finding type means and which figures explain it. The catalogue is fixed in
  * code (no tenant input), so a finding's explanation never depends on free text.
  */
-export const FINDING_RULES: Readonly<Record<DiscrepancyTypeEnum, Rule>> = Object.freeze({
+export const FINDING_RULES: Readonly<Record<FindingType, Rule>> = Object.freeze({
   D1_WEIGHT: {
     title: 'Chênh lệch khối lượng',
     description: 'Khối lượng nhà vận chuyển tính cước khác khối lượng khai báo của vận đơn.',
@@ -48,6 +51,12 @@ export const FINDING_RULES: Readonly<Record<DiscrepancyTypeEnum, Rule>> = Object
     metric: 'STATEMENT_ROW',
   },
 });
+
+/** D1–D7 only: the findings read is limited to these types, so a return discrepancy is never listed. */
+export const FINDING_TYPES = Object.freeze(Object.keys(FINDING_RULES) as FindingType[]);
+
+const isFindingType = (type: DiscrepancyTypeEnum): type is FindingType =>
+  (FINDING_TYPES as readonly string[]).includes(type);
 
 /** The shipment figures a finding is compared against. */
 export type FindingShipment = {
@@ -146,9 +155,9 @@ export function findingView(
   s: FindingShipment,
   f: FindingRecord
 ): AuditFinding {
-  const rule = FINDING_RULES[f.type];
-  if (!rule)
+  if (!isFindingType(f.type))
     throw new CanonicalApiException(500, 'INTERNAL_ERROR', 'Số liệu đối soát không hợp lệ', false);
+  const rule = FINDING_RULES[f.type];
   const row = citedRow(merchant_id, s, f.statement_row);
   const { expected, observed, source } = figures(f.type, s, row);
   return {
