@@ -116,7 +116,7 @@ describe('FEAT-SRC-03 A2 create acknowledgement and similar orders', () => {
     const { create, actor } = services([], ['order:view_create']);
     const { prohibited_goods_acknowledged: _ack, ...without } = valid();
     const unknown = { ...without, warehouse_id: '1d8f6e5b-4c3d-4e2f-9a0b-2c3d4e5f6071' };
-    const key = 'ack-retry-key-1';
+    const key = 'ack-retry-key-for-test';
     await assert.rejects(create.create(actor, unknown, key, 'c1'), (error) => {
       assert.deepEqual(fieldCodes(error), [
         'prohibited_goods_acknowledged:PROHIBITED_GOODS_ACK_REQUIRED',
