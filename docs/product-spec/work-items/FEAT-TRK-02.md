@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 65, S05, Tracking, recipient and exceptions |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses merged connector isolation (`FEAT-CAR-08`), connector health recording (`FEAT-CAR-07`), the timeline read and its event order (`FEAT-TRK-04` A1) and the foundation `shipments` and `shipment_events` tables. Does not depend on the open FEAT-TRK-01 (webhooks) or FEAT-TRK-03 (status mapping) branches. |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03, under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1 and Slice A2, 2026-12-03, under the Operator's standing authorization) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A runaway poller hammers carriers or blocks healthy ones; a duplicate or malformed scan corrupts the timeline staff act on. No HTTP route, no money, no recipient data stored. |
-| Allowed paths | `apps/api/src/tracking-poll/**`, one import in `apps/api/src/app.module.ts`, the `FINAL` export in `apps/api/src/tracking/tracking-view.ts`, `prisma/schema.prisma` (`TrackingPollState` and the `Shipment.poll_state` back-relation), one migration `prisma/migrations/20261203120000_feat_trk_02_tracking_poll_states`, `apps/api/test-manifest/740-tracking-poll.txt`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/tracking-poll/**`, one import in `apps/api/src/app.module.ts`, the `FINAL` export in `apps/api/src/tracking/tracking-view.ts`, `prisma/schema.prisma` (`TrackingPollState` and the `Shipment.poll_state` back-relation), one migration `prisma/migrations/20261203120000_feat_trk_02_tracking_poll_states`, `apps/api/test-manifest/740-tracking-poll.txt`, this Work Item, its register row and one TRACEABILITY row. Slice A2 adds `apps/api/src/tracking-poll/ghn-tracking-*.ts`, the `prepare` step in `tracking-source.ts`, `tracking-poller.ts` and `tracking-poll.module.ts`, the `configured` getter in `apps/api/src/carrier-accounts/carrier-vault.ts` and `apps/api/test-manifest/1620-tracking-ghn-adapter.txt`. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-trk-02-a1` |
-| Implementation checkout | `.worktrees/trk02` from main `5ef8dff3`. |
-| Pull Request | Pending. Proposed title `[FEAT-TRK-02] Slice A1: poll carriers for missed tracking scans and backfill history, one account never blocking another`. |
+| Branch | `feat/feat-trk-02-a2` |
+| Implementation checkout | A1: `.worktrees/trk02` from main `5ef8dff3`. A2: `.worktrees/trk02a2` from main `7279d0f3`. |
+| Pull Request | A1 `feat/feat-trk-02-a1` #778 (merged). A2 pending, proposed title `[FEAT-TRK-02] Slice A2: poll GHN for tracking scans with vault credentials, only where the account may track`. |
 
 ## Business outcome
 
@@ -53,11 +53,21 @@ All decisions were taken by the author (Claude) on 2026-12-03 under the Operator
 7. **D7 — Untrusted adapter answers.** The adapter gets frozen plain data. Its answer is type-checked field by field and copied: raw status 1–128 code points without control characters or lone surrogates, a real `Date` not before 2000 and at most 10 minutes ahead, a canonical status other than DRAFT or null, at most 500 events. One malformed event makes the whole answer INVALID_RESPONSE and nothing is stored. Logs carry the error class only.
 8. **D8 — Account ownership.** The shipment's foreign key checks the account id only. Seeding and claiming require the carrier account to belong to the shipment's shop and carrier, and the claimed rows are re-checked before dispatch, so another shop's account id never reaches an adapter.
 
+Slice A2 decisions (Claude, 2026-12-03):
+
+9. **D9 — Checks before any call, outside the circuit.** The port gains an optional `prepare` step that runs before the isolated call and makes no network call. The GHN source reads, in one RepeatableRead transaction, the shipment's own account (same shop, carrier GHN, status ACTIVE, environment sandbox or production), the FEAT-CAR-06 `TRACKING_POLL` capability decision and the account's current credential version, then opens the token from the vault. A missing or foreign account, a refused capability, a missing credential, a credential the vault cannot open or a tracking code that is not a 1-64 character GHN order code means no call: the shipment is DEFERRED for 6 hours, the circuit is untouched and no health row is written, because no call started. A database error is logged by class and the lease retries it (A1).
+10. **D10 — GHN order detail.** `POST {base}/v2/shipping-order/detail` with the `Token` header and `{order_code}`; redirects refused. 401/403 REJECTED, 400/404 NOT_FOUND (GHN answers an unknown order code with 400), 429 RATE_LIMITED, 5xx or a transport error UNAVAILABLE, any other status INVALID_RESPONSE. A 200 body is read up to 1 MiB as strict UTF-8 and must be `code: 200` for the requested order code; each `log` entry becomes one scan (raw status, strict RFC 3339 time). One malformed entry makes the whole answer INVALID_RESPONSE. The current status without a log entry has no scan time and is not stored. The token, request and response body never leave the adapter or reach a log.
+11. **D11 — GHN status mapping.** Only raw statuses with exactly one canonical status are mapped (`ready_to_pick`, `picking`, `money_collect_picking` PICKING; `storing`, `sorting`, `transporting` IN_TRANSIT; `delivering`, `money_collect_delivering` OUT_FOR_DELIVERY; `delivered`; `waiting_to_return`, `return` RETURNING; `returned`; `cancel`; `lost`; `damage`). Everything else, such as `picked` or `delivery_fail`, is reported unmapped and handled by D4 until Slice A3.
+12. **D12 — Binding.** The GHN source is bound only when `CARRIER_VAULT_KEY` is valid and at least one of `GHN_SANDBOX_API_URL` / `GHN_PRODUCTION_API_URL` is an https URL without user info (the FEAT-CAR-04 probe variables); otherwise `NoTrackingSource` stays bound and nothing is polled. An account whose environment has no endpoint is deferred (D9).
+13. **D13 — Size split.** The audited operator endpoint that reconciles one shop moves to Slice A2b, so A2 stays one cohesive adapter change.
+
 ## Author boundary and scope
 
 In scope: the scheduled poller, the adapter port, the `tracking_poll_states` table, unit and PostgreSQL tests.
 
-Out of scope: the GHN/GHTK tracking adapters and credential decryption (A2), an operator endpoint to trigger reconciliation for a shop (A2; `run({ merchantId })` exists for it), mapping unknown statuses and the mapping work queue (FEAT-TRK-03), webhook ingestion (FEAT-TRK-01), updating `shipments.current_status`, outbox events to exception detection, any screen.
+Slice A2 scope: the GHN tracking adapter, its pre-call checks (D9-D12) and its unit tests.
+
+Out of scope: the GHTK tracking adapter, an operator endpoint to trigger reconciliation for a shop (A2b; `run({ merchantId })` exists for it), mapping unknown statuses and the mapping work queue (FEAT-TRK-03), webhook ingestion (FEAT-TRK-01), updating `shipments.current_status`, outbox events to exception detection, any screen.
 
 ## Business rules and edge cases
 
@@ -104,19 +114,24 @@ No UI in A1. The FEAT-TRK-04 timeline shows polled events with source POLLING.
 | AC-TRK-02-05 | A1. The newest scan is DELIVERED; no source carrier is configured. | The row is FINAL and never claimed again (re-checked every 6 hours while an unmapped scan remains); with no carrier the run makes no query and no call. | unit + integration |
 | AC-TRK-02-06 | A1. Two runs start together; a run loses its lease; a caller passes wider limits. | A due shipment is polled once; the run that lost the lease writes no event or schedule; batch 50 and lease 15 minutes always apply. | unit + integration |
 | AC-TRK-02-07 | A1. A shipment references another shop's carrier account. | It is never scheduled or dispatched. | unit + integration |
+| AC-TRK-02-08 | A2. A GHN shipment is polled. | The order detail log becomes scans with strict times; mapped statuses are canonical, other raw statuses unmapped; the request carries the vault token and the order code and refuses redirects. | unit |
+| AC-TRK-02-09 | A2. The account is foreign, inactive or not allowed TRACKING_POLL, or its credential cannot be opened. | No carrier call; the shipment is deferred 6 hours with no circuit failure and no health record. | unit |
+| AC-TRK-02-10 | A2. GHN refuses, fails, or answers malformed or for another order. | REJECTED, NOT_FOUND, RATE_LIMITED, UNAVAILABLE or INVALID_RESPONSE as in D10; nothing stored from a malformed answer. | unit |
 
 ## Slice plan and task breakdown
 
 | Slice | Deliverable |
 |---|---|
 | A1 — Poll engine (this branch) | Scheduler, claim/lease, isolation, idempotent ingestion, schedule table, AC-01…07. About 600 production lines including the migration. |
-| A2 — GHN adapter and reconciliation trigger | GHN `trackShipment` with vault credentials and capability check; an audited operator endpoint to reconcile one shop. |
+| A2 — GHN adapter (branch `feat/feat-trk-02-a2`) | GHN `trackShipment` with vault credentials and capability check, AC-08…10 (D9-D12). About 300 production lines. |
+| A2b — Reconciliation trigger | An audited operator endpoint to reconcile one shop through `run({ merchantId })`. |
 | A3 — Unknown statuses | After FEAT-TRK-03 merges: map through versioned mappings and queue unknown raw statuses. |
 
 - [x] T01 — Record D1–D8 and the A1 matrix.
 - [x] T02 — Write unit and PostgreSQL tests; observe RED on unit rows.
 - [x] T03 — Implement the poller, port, policy and migration; unit rows GREEN.
 - [ ] T04 — Run the PostgreSQL suite in the isolated gate.
+- [x] T05 — A2: record D9-D13 and AC-08…10; write the GHN adapter unit spec, implement the adapter, observe RED by mutation.
 
 ## Verify & RED
 
@@ -132,6 +147,9 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/t
 | AC-TRK-02-05 | `apps/api/src/tracking-poll/tracking-poll-guards.unit.spec.ts` | Review round 1: RED with the skip ignoring unmapped scans (the shipment was skipped) and with a failed poll overwriting the unmapped count. GREEN: polled, count kept. |
 | AC-TRK-02-03 | `apps/api/src/tracking-poll/tracking-poll-guards.unit.spec.ts` | Review round 1: RED with busy accounts not excluded from the next claim. GREEN: a tick during a slow account's run polls the other account at once. |
 | AC-TRK-02-01…07 | `tracking-poll.unit.spec.ts` (7) and `tracking-poll-guards.unit.spec.ts` (5), shared doubles in `tracking-poll.support.spec.ts` | GREEN: 12 of 12 pass. |
+| AC-TRK-02-09 | `apps/api/src/tracking-poll/ghn-tracking-source.unit.spec.ts` | RED with the capability refusal ignored: the adapter called GHN. RED with `prepare` ignored by the poller: the refused shipment was tracked. GREEN: no call, DEFERRED, no health record. |
+| AC-TRK-02-10 | `apps/api/src/tracking-poll/ghn-tracking-source.unit.spec.ts` | RED with the order-code check removed: another order's answer was accepted. GREEN: INVALID_RESPONSE. |
+| AC-TRK-02-08…10 | `apps/api/src/tracking-poll/ghn-tracking-source.unit.spec.ts` | GREEN: 5 of 5 pass; listed in `apps/api/test-manifest/1620-tracking-ghn-adapter.txt`. The A1 unit specs still pass. |
 | AC-TRK-02-01…07 | `apps/api/src/tracking-poll/tracking-poll.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/740-tracking-poll.txt` for the isolated gate. |
 
 ## Verification commands
@@ -143,6 +161,7 @@ pnpm format:check
 pnpm lint
 pnpm typecheck
 pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/tracking-poll/tracking-poll.unit.spec.ts src/tracking-poll/tracking-poll-guards.unit.spec.ts src/tracking-poll/tracking-poll.supertest.spec.ts
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/tracking-poll/ghn-tracking-source.unit.spec.ts
 pnpm ai:check
 git diff --check
 ```
@@ -155,4 +174,4 @@ git diff --check
 
 ## Residual limitations
 
-No carrier is polled in production until Slice A2 binds an adapter (D3). Unknown raw statuses are counted, not stored, until FEAT-TRK-03 (D4). The circuit is per process, as in FEAT-CAR-08. The PostgreSQL suite was not executed locally.
+GHN is polled only where the GHN endpoint and vault key are configured (D12) and the account may track (D9); GHTK has no adapter yet. The A2 adapter is verified against GHN answer shapes in unit tests, not a live GHN account. The reconcile endpoint is Slice A2b. Unknown raw statuses are counted, not stored, until FEAT-TRK-03 (D4). The circuit is per process, as in FEAT-CAR-08. The PostgreSQL suite was not executed locally.

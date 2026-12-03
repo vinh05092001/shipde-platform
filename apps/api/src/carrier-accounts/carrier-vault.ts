@@ -13,6 +13,11 @@ export class CarrierVault {
     );
   }
 
+  /** False when no valid CARRIER_VAULT_KEY is configured: nothing can be sealed or opened. */
+  get configured() {
+    return this.key !== undefined;
+  }
+
   private derive(...parts: string[]) {
     if (!this.key) throw new Error('Carrier vault unavailable');
     return createHmac('sha256', this.key).update(JSON.stringify(parts)).digest();
