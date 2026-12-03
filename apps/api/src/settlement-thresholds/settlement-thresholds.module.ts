@@ -1,13 +1,13 @@
 import { Module } from '@nestjs/common';
-import { PrismaService } from '../prisma/prisma.service';
+import { PrismaModule } from '../prisma/prisma.module';
 import { RbacModule } from '../rbac/rbac.module';
 import { SessionModule } from '../session/session.module';
 import { SettlementThresholdsController } from './settlement-thresholds.controller';
 import { SettlementThresholdsService } from './settlement-thresholds.service';
 
 @Module({
-  imports: [RbacModule, SessionModule],
+  imports: [PrismaModule, RbacModule, SessionModule],
   controllers: [SettlementThresholdsController],
-  providers: [PrismaService, SettlementThresholdsService],
+  providers: [SettlementThresholdsService],
 })
 export class SettlementThresholdsModule {}
