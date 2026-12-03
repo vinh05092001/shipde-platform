@@ -81,6 +81,12 @@ export class PeriodErrorFilter implements ExceptionFilter {
       return send(status, payload);
     }
     const name = (exception as { constructor?: { name?: unknown } } | null)?.constructor?.name;
+    // FEAT-BAT-02 D7: a deliberate fail-closed 500 (a stored amount outside the exact VND range)
+    // keeps its non-retryable payload; anything else is the retryable 503 below.
+    const failClosed =
+      status === 500 && exception instanceof HttpException
+        ? canonical(exception.getResponse())
+        : null;
     console.error(
       formatStructuredLog({
         level: 'error',
@@ -90,6 +96,7 @@ export class PeriodErrorFilter implements ExceptionFilter {
         metadata: { error: str(name) ? name : typeof exception },
       })
     );
+    if (failClosed?.retryable === false) return send(500, failClosed);
     return send(503, {
       code: 'SERVICE_UNAVAILABLE',
       message: 'Không thể xử lý kỳ đối soát lúc này, vui lòng thử lại',
