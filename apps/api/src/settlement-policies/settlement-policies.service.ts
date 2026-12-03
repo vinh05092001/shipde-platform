@@ -7,6 +7,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
 import { invalid, isUuid, type ListInput, type PolicyInput } from './settlement-policy-input';
+import { auditCorrelationId } from './settlement-policy-review-input';
 import {
   authorizePolicyReader,
   authorizePolicyWriter,
@@ -27,13 +28,14 @@ function notFound(): never {
 }
 
 const day = (d: Date) => d.toISOString().slice(0, 10);
+const timestamp = (d: Date | null) => (d ? d.toISOString() : null);
 
 export function toPolicy(row: SettlementPolicyVersion): SettlementPolicy {
   return {
     id: row.id,
     carrier_account_id: row.carrier_account_id,
     version: row.version,
-    status: 'DRAFT',
+    status: row.status as SettlementPolicy['status'],
     eligibility_days_after_delivery: row.eligibility_days_after_delivery,
     batch_weekdays: row.batch_weekdays,
     batch_cutoff_time: row.batch_cutoff_time,
@@ -44,10 +46,15 @@ export function toPolicy(row: SettlementPolicyVersion): SettlementPolicy {
     effective_to: row.effective_to ? day(row.effective_to) : null,
     created_by: row.created_by,
     created_at: row.created_at.toISOString(),
+    submitted_by: row.submitted_by,
+    submitted_at: timestamp(row.submitted_at),
+    reviewed_by: row.reviewed_by,
+    reviewed_at: timestamp(row.reviewed_at),
+    review_note: row.review_note,
   };
 }
 
-/** FEAT-SET-01 A1: tenant-owned DRAFT settlement policy versions per carrier account. */
+/** FEAT-SET-01 A1: tenant-owned settlement policy versions per carrier account (A2 reviews them). */
 @Injectable()
 export class SettlementPoliciesService {
   constructor(
@@ -110,6 +117,8 @@ export class SettlementPoliciesService {
     correlationId: string
   ) {
     const { merchantId, userId } = scope;
+    // A2: a client-chosen correlation id (it may be a phone number) never reaches the audit row.
+    const correlation = auditCorrelationId(correlationId);
     // D6: a foreign, missing or out-of-grant account gives the same answer, decided by a plain
     // read before any lock, so an id outside the grants never takes or waits on a row lock.
     const granted = await tx.carrierAccount.findFirst({
@@ -140,7 +149,7 @@ export class SettlementPoliciesService {
     });
     // D7: the free-text source reference stays out of the audit trail.
     const metadata = {
-      correlation_id: correlationId,
+      correlation_id: correlation,
       carrier_account_id: row.carrier_account_id,
       version: row.version,
       status: row.status,
@@ -161,7 +170,7 @@ export class SettlementPoliciesService {
         entity_type: 'settlement_policy',
         entity_id: row.id,
         new_value: redactSensitiveData(metadata) as Prisma.InputJsonObject,
-        reason: `correlation_id:${correlationId}`,
+        reason: correlation && `correlation_id:${correlation}`,
       },
     });
     return toPolicy(row);

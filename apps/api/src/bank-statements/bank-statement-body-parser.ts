@@ -1,12 +1,22 @@
-import type { IncomingMessage, ServerResponse } from 'node:http';
-import { CORRELATION_ID_HEADER, normalizeCorrelationId } from '@shipde/config';
+import type { IncomingMessage } from 'node:http';
 
 /** The upload route as Express matches it: case-insensitive, optional trailing slash. */
 const UPLOAD_PATH = /^\/api\/v1\/bank-statements\/imports\/?$/i;
 const UTF8_CHARSET = /^charset=(?:utf-8|"utf-8")$/i;
 const ENVELOPE_BYTES = 64 * 1024;
 
-type BodyRequest = IncomingMessage & { body?: unknown; path?: string };
+interface PendingBody {
+  contentType: string | undefined;
+  declaredLength: string | undefined;
+  limit: number;
+}
+export type BankBodyRequest = IncomingMessage & {
+  body?: unknown;
+  path?: string;
+  /** Set by the route reader; the body itself is read only after authorization (D2). */
+  bankStatementBody?: PendingBody;
+};
+type BodyRequest = BankBodyRequest;
 
 /** Base64 of the largest accepted file plus the JSON envelope. */
 export function bankBodyLimit(maxFileBytes: number): number {
@@ -62,32 +72,19 @@ export function parseBankStatementBody(contentType: string | undefined, raw: Buf
   return body;
 }
 
-function reject(req: BodyRequest, res: ServerResponse, status: 400 | 413) {
-  const header = req.headers[CORRELATION_ID_HEADER];
-  const correlationId = normalizeCorrelationId(Array.isArray(header) ? header[0] : header);
-  const tooLarge = status === 413;
-  // The submitted text is never echoed: the parser's own message can quote it.
-  const body = JSON.stringify({
-    error: {
-      code: tooLarge ? 'PAYLOAD_TOO_LARGE' : 'VALIDATION_ERROR',
-      message: 'Nội dung yêu cầu không hợp lệ',
-      retryable: false,
-      fields: [{ field: 'body', code: tooLarge ? 'TOO_LONG' : 'INVALID_JSON' }],
-    },
-    meta: { correlation_id: correlationId },
-  });
-  res.writeHead(status, {
-    [CORRELATION_ID_HEADER]: correlationId,
-    'Cache-Control': 'private, no-store',
-    'Content-Type': 'application/json; charset=utf-8',
-  });
-  res.end(body);
+/** A body that cannot be used; the controller answers it as the canonical 400/413 (D4). */
+export class BankBodyError extends Error {
+  constructor(readonly code: 'INVALID_JSON' | 'TOO_LONG') {
+    super(code);
+  }
 }
 
 /**
- * Route-scoped JSON reader for `POST /api/v1/bank-statements/imports` (FEAT-IMP-05 D4), registered
- * in `applyBodyParsers` before the global JSON parser, which it bypasses by consuming the request.
- * Malformed or oversized bodies get the canonical envelope before authentication.
+ * D2: a session without its own shop gets 403 before the body is read, so the route reader only
+ * sets the request aside: it records the content type, declared length and limit, removes the
+ * length headers (body-parser 2 reads any request that declares a length or transfer coding, so
+ * the global JSON parser would answer a malformed body itself) and leaves the stream unread. The
+ * controller reads it with `readBankStatementBody` once the guards and the shop check passed.
  */
 export function registerBankStatementBodyParser(
   app: { use: (...args: any[]) => unknown },
@@ -95,45 +92,61 @@ export function registerBankStatementBodyParser(
 ): void {
   const limit = bankBodyLimit(maxFileBytes);
   // A distinct name keeps Nest from treating its global `jsonParser` as already registered.
-  app.use(function bankStatementJsonParser(
-    req: BodyRequest,
-    res: ServerResponse,
-    next: () => void
-  ) {
+  app.use(function bankStatementJsonParser(req: BodyRequest, _res: unknown, next: () => void) {
     const pathname = req.path ?? (req.url ?? '').split('?')[0];
     if (req.method !== 'POST' || !UPLOAD_PATH.test(pathname)) return next();
-    // Content-Length is a decimal count ("00" is an empty body); Node rejects other forms itself.
-    const declared = req.headers['content-length'];
-    if (declared !== undefined && /^[0-9]+$/.test(declared) && Number(declared) > limit) {
-      req.resume();
-      return reject(req, res, 413);
-    }
+    req.bankStatementBody = {
+      contentType: req.headers['content-type'],
+      declaredLength: req.headers['content-length'],
+      limit,
+    };
+    req.body = undefined;
+    delete req.headers['content-length'];
+    delete req.headers['transfer-encoding'];
+    next();
+  });
+}
+
+/**
+ * Reads the body set aside by the route reader, after authorization: at most the limit, strict
+ * JSON (`parseBankStatementBody`). Rejects with `BankBodyError`; a too large body is drained unread.
+ */
+export function readBankStatementBody(req: BodyRequest): Promise<unknown> {
+  const pending = req.bankStatementBody;
+  req.bankStatementBody = undefined;
+  if (!pending) return Promise.reject(new BankBodyError('INVALID_JSON'));
+  // Content-Length is a decimal count ("00" is an empty body); Node rejects other forms itself.
+  const declared = pending.declaredLength;
+  if (declared !== undefined && /^[0-9]+$/.test(declared) && Number(declared) > pending.limit) {
+    req.resume();
+    return Promise.reject(new BankBodyError('TOO_LONG'));
+  }
+  return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let size = 0;
     let done = false;
+    const fail = (code: BankBodyError['code']) => {
+      if (done) return;
+      done = true;
+      chunks.length = 0;
+      reject(new BankBodyError(code));
+    };
     req.on('data', (chunk: Buffer) => {
       if (done) return;
       size += chunk.length;
-      if (size <= limit) return void chunks.push(chunk);
-      done = true;
-      chunks.length = 0;
-      reject(req, res, 413);
+      if (size <= pending.limit) return void chunks.push(chunk);
+      fail('TOO_LONG');
     });
     req.on('end', () => {
       if (done) return;
-      done = true;
       try {
-        req.body = parseBankStatementBody(req.headers['content-type'], Buffer.concat(chunks));
-      } catch {
-        return reject(req, res, 400);
-      }
-      next();
-    });
-    req.on('error', () => {
-      if (!done) {
+        const body = parseBankStatementBody(pending.contentType, Buffer.concat(chunks));
         done = true;
-        reject(req, res, 400);
+        resolve(body);
+      } catch {
+        fail('INVALID_JSON');
       }
     });
+    req.on('error', () => fail('INVALID_JSON'));
   });
 }
