@@ -183,6 +183,38 @@ export function manualOrderInput(raw: unknown) {
 
 export type ManualOrderInput = ReturnType<typeof manualOrderInput>;
 
+/** FEAT-SRC-03 D2: the prohibited-goods acknowledgement; only the JSON value true satisfies it. */
+export const PROHIBITED_GOODS_ACK = 'prohibited_goods_acknowledged';
+export const ACK_REQUIRED_MESSAGE = 'Xác nhận hàng gửi không thuộc danh mục hàng cấm';
+
+/** Splits the acknowledgement off an order body; the rest parses as a FEAT-SRC-01 order. */
+export function splitAcknowledgement(raw: unknown): { body: unknown; acknowledged: boolean } {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw))
+    return { body: raw, acknowledged: false };
+  const body = new Map(Object.entries(raw));
+  const acknowledged = body.get(PROHIBITED_GOODS_ACK) === true;
+  body.delete(PROHIBITED_GOODS_ACK);
+  return { body: Object.fromEntries(body), acknowledged };
+}
+
+/**
+ * FEAT-SRC-03 A2 (D10): POST /orders runs the same parser plus the acknowledgement. A missing or
+ * non-true acknowledgement is one more field error in the same 400, so every problem arrives at once.
+ * OMS ingestion keeps `manualOrderInput`, because a feed has no operator to acknowledge.
+ */
+export function createOrderInput(raw: unknown): ManualOrderInput {
+  const { body, acknowledged } = splitAcknowledgement(raw);
+  const { input, errors } = parseManualOrder(body);
+  if (!acknowledged)
+    errors.push({
+      field: PROHIBITED_GOODS_ACK,
+      code: 'PROHIBITED_GOODS_ACK_REQUIRED',
+      message: ACK_REQUIRED_MESSAGE,
+    });
+  if (errors.length) throw invalid(errors);
+  return input;
+}
+
 function invalid(fields: CanonicalFieldError[]) {
   return new CanonicalApiException(
     400,

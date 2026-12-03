@@ -1153,6 +1153,7 @@ export const BranchErrorCode = {
 export type BranchErrorCode = (typeof BranchErrorCode)[keyof typeof BranchErrorCode];
 
 export type SourceOrderInput = components['schemas']['SourceOrderInput'];
+export type SourceOrderCreateInput = components['schemas']['SourceOrderCreateInput'];
 export type SourceOrder = components['schemas']['SourceOrder'];
 export type OrderValidationIssue = components['schemas']['OrderValidationIssue'];
 export type OrderValidation = components['schemas']['OrderValidation'];

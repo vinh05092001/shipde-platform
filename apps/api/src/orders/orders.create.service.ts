@@ -6,7 +6,7 @@ import { CanonicalApiException } from '../auth/auth.service';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
-import { createKey, manualOrderInput, type ManualOrderInput } from './order-input';
+import { createKey, createOrderInput, type ManualOrderInput } from './order-input';
 import {
   ORDER_CREATE,
   inScopeSnapshot,
@@ -98,7 +98,7 @@ export class OrdersCreateService {
 
   async create(actor: ActorContext, body: unknown, key: unknown, correlationId: string) {
     const create_idempotency_key = createKey(key);
-    const input = manualOrderInput(body);
+    const input = createOrderInput(body);
     // Hash the parsed input, so key order or padding outside the address never makes a conflict.
     const create_request_hash = createHash('sha256').update(JSON.stringify(input)).digest('hex');
     const merchant_id = actor.merchantId;
@@ -153,8 +153,16 @@ export class OrdersCreateService {
       if (actorSnapshot.role === 'PLATFORM_ADMIN' || !permSet.has(ORDER_CREATE))
         forbidden('FORBIDDEN_PERMISSION_REQUIRED', 'Bạn không có quyền tạo đơn hàng');
       await checkOrigin(tx, merchant_id, input, await orderScopes(tx, actorSnapshot, permSet));
+      // FEAT-SRC-03 A2: who acknowledged the prohibited-goods declaration, and when, is stored on the
+      // order itself; the parser has already refused a body without the acknowledgement.
+      const acknowledgedAt = new Date();
       const order = await tx.order.create({
-        data: { ...orderData(input, merchant_id, actor), ...keyed },
+        data: {
+          ...orderData(input, merchant_id, actor),
+          ...keyed,
+          prohibited_goods_ack_by: actor.userId,
+          prohibited_goods_ack_at: acknowledgedAt,
+        },
         select: { id: true },
       });
       // Recipient name, phone and address stay out of the audit trail; only order facts are kept.
@@ -176,6 +184,8 @@ export class OrdersCreateService {
             expected_cod_vnd: input.expected_cod_vnd,
             declared_value_vnd: input.parcel.declared_value_vnd,
             fee_payer: input.fee_payer,
+            prohibited_goods_acknowledged: true,
+            prohibited_goods_ack_at: acknowledgedAt.toISOString(),
           }) as Prisma.InputJsonObject,
         },
       });
