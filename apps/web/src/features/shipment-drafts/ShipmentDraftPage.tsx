@@ -1,9 +1,10 @@
 'use client';
 
 import Link from 'next/link';
-import React, { useCallback } from 'react';
+import React, { useCallback, useEffect } from 'react';
 import { useAuth } from '@/context/AuthContext';
 import { DraftSection } from './DraftSection';
+import { dropOtherSessions } from './frozen-store';
 
 /** The session the next request in this tab would carry; logout() removes it before re-render. */
 function liveToken(): string | null {
@@ -22,6 +23,10 @@ export function ShipmentDraftPage({ id }: { id: string }) {
   const onExpired = useCallback(() => {
     if (token && liveToken() === token) logout();
   }, [token, logout]);
+  // Signed out: no frozen save of the ended session is kept for a later sign-in (D12e, f).
+  useEffect(() => {
+    if (!isHydrating && !token) dropOtherSessions(null);
+  }, [isHydrating, token]);
   if (isHydrating) return null;
   return (
     <div className="flex flex-col gap-4">

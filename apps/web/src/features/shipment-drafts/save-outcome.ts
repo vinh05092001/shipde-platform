@@ -72,6 +72,7 @@ export function afterSave(
       saveError: null,
       frozen: null,
       reloadOnly: false,
+      unsure: false,
       notice: { kind: 'saved', version: draft.version },
       revision: s.revision + 1,
     };
@@ -82,5 +83,7 @@ export function afterSave(
     saveError: error,
     frozen: outcome.keepFrozen ? patch : null,
     reloadOnly: outcome.reloadOnly,
+    // A retried PATCH answered 409 may have landed on its first attempt.
+    unsure: outcome.keepFrozen || (retried && outcome.reloadOnly),
   };
 }

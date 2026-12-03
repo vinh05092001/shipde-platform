@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { draftHarness } from './shipment-draft-harness';
+import { TIMEOUT, draftHarness } from './shipment-draft-harness';
 import { draft, failure, versions } from './shipment-draft-fixtures';
 
 // FEAT-SHP-01 Slice B (AC-SHP-01-09, D12 d and e): recovery after a 409 or an unknown save never
@@ -120,6 +120,101 @@ test('a retried unknown save answered 409 SHIPMENT_NOT_EDITABLE stays locked, th
   ).toBeVisible();
   await expect(cod(page)).toHaveAttribute('readonly', '');
   await expect(saveButton(page)).toHaveCount(0);
+  expect(sent(page)).toEqual([
+    { version: 3, cod_vnd: 1 },
+    { version: 3, cod_vnd: 1 },
+  ]);
+});
+
+// Review round 3 (D12e): the frozen PATCH outlives a page reload in the same tab and session.
+const reloadPage = async (page: Page) => {
+  await page.reload();
+  await h.mount(page);
+};
+
+test('a timed-out save survives a page reload; the retry resends the identical PATCH', async ({
+  page,
+}) => {
+  await open(page, {
+    get: [draft(3), draft(3), draft(4, { cod_vnd: 1, weight_gram: 600 })],
+    patch: [TIMEOUT, draft(4, { cod_vnd: 1, weight_gram: 600 })],
+    list: [versions(3), versions(3), versions(4), versions(4)],
+  });
+  await cod(page).fill('1');
+  await weight(page).fill('600');
+  await saveButton(page).click();
+  await expect(page.getByTestId('draft-uncertain')).toBeVisible();
+  await reloadPage(page);
+  const uncertain = page.getByTestId('draft-uncertain');
+  await expect(uncertain).toBeVisible();
+  await expect(cod(page)).toHaveValue('1');
+  await expect(weight(page)).toHaveValue('600');
+  await expect(cod(page)).toHaveAttribute('readonly', '');
+  await expect(saveButton(page)).toHaveCount(0);
+  await uncertain.getByRole('button', { name: 'Thử lưu lại' }).click();
+  await expect(page.getByTestId('draft-saved')).toHaveText('Đã lưu phiên bản 4.');
+  const [first, retry] = sent(page);
+  expect(retry).toEqual(first);
+  expect(JSON.stringify(retry)).toBe(JSON.stringify(first));
+  expect(first).toEqual({ version: 3, weight_gram: 600, cod_vnd: 1 });
+  // Saved: nothing frozen is restored by the next reload.
+  await reloadPage(page);
+  await expect(page.getByTestId('draft-version')).toHaveText('Phiên bản 4');
+  await expect(uncertain).toHaveCount(0);
+  await expect(saveButton(page)).toBeEnabled();
+  expect(sent(page)).toHaveLength(2);
+});
+
+test('after a reload a failed first read keeps the save frozen; only a discard ends it', async ({
+  page,
+}) => {
+  allow(page, 503);
+  await open(page, {
+    get: [
+      draft(3),
+      failure(503, 'SERVICE_UNAVAILABLE'),
+      draft(3),
+      draft(5, { cod_vnd: 300000 }),
+      draft(5, { cod_vnd: 300000 }),
+    ],
+    patch: [TIMEOUT],
+    list: [versions(3), versions(3), versions(5), versions(5)],
+  });
+  await cod(page).fill('1');
+  await saveButton(page).click();
+  await expect(page.getByTestId('draft-uncertain')).toBeVisible();
+  await reloadPage(page);
+  const loadError = page.getByTestId('draft-load-error');
+  await expect(loadError).toContainText('Chưa rõ lần lưu trước');
+  await expect(loadError).not.toContainText('Dữ liệu chưa thay đổi');
+  await loadError.getByRole('button', { name: 'Thử lại' }).click();
+  const uncertain = page.getByTestId('draft-uncertain');
+  await expect(uncertain).toBeVisible();
+  await expect(cod(page)).toHaveValue('1');
+  await uncertain.getByRole('button', { name: 'Bỏ lần lưu này' }).click();
+  await expect(page.getByTestId('draft-version')).toHaveText('Phiên bản 5');
+  await expect(cod(page)).toHaveValue('300000');
+  await expect(uncertain).toHaveCount(0);
+  await reloadPage(page);
+  await expect(page.getByTestId('draft-version')).toHaveText('Phiên bản 5');
+  await expect(uncertain).toHaveCount(0);
+  await expect(saveButton(page)).toBeEnabled();
+  expect(sent(page)).toEqual([{ version: 3, cod_vnd: 1 }]);
+});
+
+test('a 403 to a retried unknown save never says the data is unchanged', async ({ page }) => {
+  allow(page, 503, 403);
+  await open(page, {
+    patch: [failure(503, 'SERVICE_UNAVAILABLE'), failure(403, 'PERMISSION_DENIED')],
+  });
+  await cod(page).fill('1');
+  await saveButton(page).click();
+  await page.getByRole('button', { name: 'Thử lưu lại' }).click();
+  const forbidden = page.getByTestId('draft-forbidden');
+  await expect(forbidden).toContainText('Chưa rõ lần lưu trước đã được ghi nhận hay chưa.');
+  await expect(page.getByText('Dữ liệu chưa thay đổi')).toHaveCount(0);
+  await expect(cod(page)).toHaveAttribute('readonly', '');
+  await expect(page.getByTestId('draft-uncertain')).toBeVisible();
   expect(sent(page)).toEqual([
     { version: 3, cod_vnd: 1 },
     { version: 3, cod_vnd: 1 },

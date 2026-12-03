@@ -9,7 +9,9 @@ import { ID, ORIGIN, draft, failure, versions, type Stub } from './shipment-draf
 // checked against the OpenAPI response schema for its operation and status before it is served.
 // A test fails on page errors, console errors, foreign or failed requests and any HTTP error it
 // did not declare.
-export type Queue = (Stub | Promise<Stub>)[];
+// `TIMEOUT` makes the stub drop the request without an answer (`route.abort('timedout')`).
+export const TIMEOUT = 'timeout' as const;
+export type Queue = (Stub | Promise<Stub> | typeof TIMEOUT)[];
 
 export interface DraftHarness {
   gets: Queue;
@@ -26,7 +28,7 @@ export function draftHarness(): DraftHarness {
   let script = '';
   const state = new WeakMap<
     Page,
-    { problems: string[]; allowed: number[]; patches: unknown[]; pages: string[] }
+    { problems: string[]; allowed: number[]; patches: unknown[]; pages: string[]; timeouts: number }
   >();
   const h: DraftHarness = {
     gets: [],
@@ -81,6 +83,7 @@ export function draftHarness(): DraftHarness {
       allowed: [] as number[],
       patches: [] as unknown[],
       pages: [] as string[],
+      timeouts: 0,
     };
     state.set(page, s);
     page.on('pageerror', (e) => s.problems.push(`pageerror: ${e.message}`));
@@ -91,7 +94,10 @@ export function draftHarness(): DraftHarness {
     page.on('request', (r) => {
       if (new URL(r.url()).origin !== ORIGIN) s.problems.push(`foreign: ${r.url()}`);
     });
-    page.on('requestfailed', (r) => s.problems.push(`failed: ${r.url()}`));
+    page.on('requestfailed', (r) => {
+      if (s.timeouts > 0 && r.failure()?.errorText.includes('TIMED_OUT')) s.timeouts--;
+      else s.problems.push(`failed: ${r.url()}`);
+    });
     page.on('response', (r) => {
       if (r.status() >= 400 && !s.allowed.includes(r.status()))
         s.problems.push(`HTTP ${r.status()}: ${r.url()}`);
@@ -103,7 +109,11 @@ export function draftHarness(): DraftHarness {
       const request = route.request();
       const url = new URL(request.url());
       expect(request.headers().authorization).toBe('Bearer tok-1');
-      const serve = async (operation: string, queued: Stub | Promise<Stub> | undefined) => {
+      const serve = async (operation: string, queued: Queue[number] | undefined) => {
+        if (queued === TIMEOUT) {
+          s.timeouts++;
+          return route.abort('timedout');
+        }
         const stub = await (queued ?? failure(503, 'SERVICE_UNAVAILABLE'));
         expect(contractErrors(operation, stub.status, stub.json), operation).toEqual([]);
         return route.fulfill(stub);

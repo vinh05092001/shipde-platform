@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { FEE_PAYERS } from './draft-api';
-import { Lookup, OK, RISK, SaveOutcome, WARN } from './DraftOutcome';
+import { Lookup, OK, RISK, SaveOutcome, UNSURE, WARN } from './DraftOutcome';
 import { LABEL, NOTE_MAX, PAYER_LABEL, type FieldName } from './draft-form';
 import { DraftVersions } from './DraftVersions';
 import { useDraftEditor } from './useDraftEditor';
@@ -30,7 +30,7 @@ export function DraftSection({
   token: string;
   onExpired: () => void;
 }) {
-  const { state, edit, save, retry, reload, reloadFresh, discard } = useDraftEditor(
+  const { state, edit, save, retry, reload, reloadFresh, reopen, discard } = useDraftEditor(
     token,
     id,
     onExpired
@@ -42,14 +42,16 @@ export function DraftSection({
       return (
         <div role="alert" className={RISK} data-testid="draft-load-error">
           <p>
-            {LOAD_TEXT[state.loadError.kind] ?? 'Không tải được bản nháp. Dữ liệu chưa thay đổi.'}
+            {LOAD_TEXT[state.loadError.kind] ??
+              `Không tải được bản nháp.${state.unsure ? '' : ' Dữ liệu chưa thay đổi.'}`}
+            {state.unsure && ` ${UNSURE}`}
           </p>
           <Lookup error={state.loadError} />
           {!['forbidden', 'not_found', 'unauthenticated'].includes(state.loadError.kind) && (
             <button
               type="button"
               className="btn-secondary"
-              onClick={reloadFresh}
+              onClick={reopen}
               disabled={state.loading}
             >
               Thử lại
@@ -118,7 +120,8 @@ export function DraftSection({
       )}
       {state.locked && (
         <p role="alert" className={RISK} data-testid="draft-forbidden">
-          Bạn không có quyền sửa bản nháp này (403). Dữ liệu chưa thay đổi.
+          Bạn không có quyền sửa bản nháp này (403).{' '}
+          {state.unsure ? UNSURE : 'Dữ liệu chưa thay đổi.'}
         </p>
       )}
       <form

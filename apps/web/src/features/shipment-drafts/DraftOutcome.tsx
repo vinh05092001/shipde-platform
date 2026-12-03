@@ -18,6 +18,12 @@ export function Lookup({ error }: { error: DraftError }) {
   ) : null;
 }
 
+/**
+ * Said instead of "Dữ liệu chưa thay đổi" while an earlier save's outcome is unknown (D12e): that
+ * save may already be stored, so nothing may claim the data is unchanged.
+ */
+export const UNSURE = 'Chưa rõ lần lưu trước đã được ghi nhận hay chưa.';
+
 type Actions = Record<'retry' | 'reload' | 'reloadFresh' | 'discard', () => void>;
 
 /**
@@ -30,7 +36,9 @@ export function SaveOutcome({ state, actions }: { state: EditorState; actions: A
     <>
       {state.loadError && (
         <div role="alert" className={RISK} data-testid="draft-reload-error">
-          <p>Không tải được phiên bản mới nhất. Dữ liệu chưa thay đổi.</p>
+          <p>
+            Không tải được phiên bản mới nhất. {state.unsure ? UNSURE : 'Dữ liệu chưa thay đổi.'}
+          </p>
           <Lookup error={state.loadError} />
         </div>
       )}
@@ -56,7 +64,11 @@ export function SaveOutcome({ state, actions }: { state: EditorState; actions: A
       )}
       {err?.kind === 'not_editable' && (
         <div role="alert" className={WARN}>
-          <p>Bản nháp đã được gửi tạo vận đơn, không lưu được thay đổi.</p>
+          <p>
+            {state.unsure
+              ? `Bản nháp đã được gửi tạo vận đơn. ${UNSURE} Tải lại để xem phiên bản hiện tại.`
+              : 'Bản nháp đã được gửi tạo vận đơn, không lưu được thay đổi.'}
+          </p>
           <button
             type="button"
             className="btn-secondary"

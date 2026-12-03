@@ -47,6 +47,7 @@ function sending(): EditorState {
     saveError: null,
     frozen: patch,
     reloadOnly: false,
+    unsure: true,
     locked: false,
     notice: null,
     revision: 1,
@@ -98,7 +99,7 @@ const ROWS: [string, number | null, unknown, Expect, Expect][] = [
   ['no answer', null, null, 'frozen', 'frozen'],
 ];
 
-function check(s: EditorState, expected: Expect, label: string) {
+function check(s: EditorState, expected: Expect, retried: boolean, label: string) {
   assert.equal(s.saving, false, label);
   const shape = {
     version: s.draft?.version,
@@ -115,13 +116,17 @@ function check(s: EditorState, expected: Expect, label: string) {
   }[expected];
   assert.deepEqual(shape, want, label);
   assert.equal(s.saveError === null, expected === 'saved', `${label}: saveError`);
+  // Round 3: while an earlier save may be stored (a frozen PATCH, or a retry answered 409), no
+  // message may say the data is unchanged; a 400 proves neither attempt was stored.
+  const unsure = expected === 'frozen' || (expected === 'reload-only' && retried);
+  assert.equal(s.unsure, unsure, `${label}: unsure`);
 }
 
 for (const [label, status, body, first, retry] of ROWS) {
   test(`PATCH answered ${label}, first attempt: ${first}`, async () => {
-    check(await answer(status, body, false), first, `${label} (first)`);
+    check(await answer(status, body, false), first, false, `${label} (first)`);
   });
   test(`PATCH answered ${label}, retried frozen PATCH: ${retry}`, async () => {
-    check(await answer(status, body, true), retry, `${label} (retry)`);
+    check(await answer(status, body, true), retry, true, `${label} (retry)`);
   });
 }
