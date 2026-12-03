@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common';
-import { PrismaService } from '../prisma/prisma.service';
+import { PrismaModule } from '../prisma/prisma.module';
 import { RbacModule } from '../rbac/rbac.module';
 import { SessionModule } from '../session/session.module';
 import { PeriodTransitionsService } from './period-transitions.service';
@@ -7,8 +7,8 @@ import { SettlementPeriodsController } from './settlement-periods.controller';
 import { SettlementPeriodsService } from './settlement-periods.service';
 
 @Module({
-  imports: [RbacModule, SessionModule],
+  imports: [PrismaModule, RbacModule, SessionModule],
   controllers: [SettlementPeriodsController],
-  providers: [PrismaService, SettlementPeriodsService, PeriodTransitionsService],
+  providers: [SettlementPeriodsService, PeriodTransitionsService],
 })
 export class SettlementPeriodsModule {}
