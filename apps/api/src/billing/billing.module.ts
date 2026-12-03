@@ -4,10 +4,12 @@ import { RbacModule } from '../rbac/rbac.module';
 import { SessionModule } from '../session/session.module';
 import { BillingController } from './billing.controller';
 import { BillingService } from './billing.service';
+import { UsageStatementController } from './usage-statement.controller';
+import { UsageStatementService } from './usage-statement.service';
 
 @Module({
   imports: [RbacModule, SessionModule],
-  controllers: [BillingController],
-  providers: [PrismaService, BillingService],
+  controllers: [BillingController, UsageStatementController],
+  providers: [PrismaService, BillingService, UsageStatementService],
 })
 export class BillingModule {}

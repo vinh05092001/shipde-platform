@@ -181,6 +181,7 @@ model Merchant {
   raw_source_files  RawSourceFile[]
   statement_imports CarrierStatementImport[]
   billable_events   BillableEvent[]
+  billing_adjustments BillingAdjustment[]
 
   @@index([tax_code])
   @@map("merchants")
@@ -1888,8 +1889,30 @@ model BillableEvent {
 
   merchant        Merchant       @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
   carrier_account CarrierAccount @relation(fields: [merchant_id, carrier_account_id], references: [merchant_id, id], onDelete: NoAction)
+  adjustments     BillingAdjustment[]
 
   @@unique([merchant_id, carrier_account_id, waybill])
+  @@unique([merchant_id, id])
   @@index([merchant_id, statement_id])
+  @@index([merchant_id, recorded_at])
   @@map("billable_events")
+}
+
+// FEAT-BIL-02 A1: a WAIVER (-1 unit) or REINSTATEMENT (+1 unit) of one billed waybill. The usage
+// statement reads it in the period of created_at; the command that writes it is Slice A2.
+model BillingAdjustment {
+  id                String   @id @default(uuid()) @db.Uuid
+  merchant_id       String   @db.Uuid
+  billable_event_id String   @db.Uuid
+  kind              String   @db.VarChar(16) // WAIVER, REINSTATEMENT
+  reason_code       String   @db.VarChar(32) // AUDIT_REVERSED, DUPLICATE_WAYBILL, GOODWILL, CORRECTION
+  created_by        String   @db.Uuid
+  created_at        DateTime @default(now()) @db.Timestamptz
+
+  merchant       Merchant      @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  billable_event BillableEvent @relation(fields: [merchant_id, billable_event_id], references: [merchant_id, id], onDelete: NoAction)
+
+  @@index([merchant_id, created_at])
+  @@index([merchant_id, billable_event_id])
+  @@map("billing_adjustments")
 }

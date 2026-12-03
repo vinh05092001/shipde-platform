@@ -1979,6 +1979,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/billing/usage-statement': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Read the shop's usage statement for one month, one explained line per ledger entry
+     * @description FEAT-BIL-02 A1. Requires reconciliation:run_review_audit and a shop-wide reader (the system Owner, search:tenant_wide, or grants on every branch and every warehouse); anyone else gets 403. The session, permission and grants are re-read in the same snapshot as the ledger. `period` is a calendar month in Vietnam time (UTC+07:00). The ledger holds every billable event recorded in the period (kind CHARGE, +1 unit, reason FIRST_CONCLUSIVE_AUDIT) and every adjustment made in it (WAIVER -1 or REINSTATEMENT +1 unit, with its reason), ordered by occurred_at then id; each line repeats the charge's evidence (statement, row, line number while the row exists, shipment and billing time). Totals cover the whole period; lines are paged. No body is accepted (400). Responses are Cache-Control private, no-store and carry no ETag.
+     */
+    get: operations['getUsageStatement'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/audit-periods': {
     parameters: {
       query?: never;
@@ -4297,6 +4317,79 @@ export interface components {
       data: components['schemas']['BillableEventsRecordResult'];
       meta: {
         correlation_id: string;
+      };
+    };
+    UsageStatementLine: {
+      /** @enum {string} */
+      kind: 'CHARGE' | 'WAIVER' | 'REINSTATEMENT';
+      /**
+       * Format: uuid
+       * @description The billable event id for a CHARGE, the adjustment id otherwise
+       */
+      id: string;
+      /** Format: date-time */
+      occurred_at: string;
+      /** @enum {integer} */
+      units: -1 | 1;
+      /** @enum {string} */
+      reason_code:
+        | 'FIRST_CONCLUSIVE_AUDIT'
+        | 'AUDIT_REVERSED'
+        | 'DUPLICATE_WAYBILL'
+        | 'GOODWILL'
+        | 'CORRECTION';
+      waybill: string;
+      /** Format: uuid */
+      carrier_account_id: string;
+      /**
+       * Format: uuid
+       * @description The charge this line is or adjusts
+       */
+      billable_event_id: string;
+      evidence: {
+        /** Format: uuid */
+        statement_id: string;
+        /** Format: uuid */
+        statement_row_id: string;
+        /** @description Null once the evidence row no longer exists */
+        line_number: number | null;
+        /** Format: uuid */
+        shipment_id: string;
+        /**
+         * Format: date-time
+         * @description When the charge was recorded, possibly in an earlier period
+         */
+        billed_at: string;
+      };
+    };
+    UsageStatement: {
+      period: string;
+      /** @enum {string} */
+      timezone: 'Asia/Ho_Chi_Minh';
+      /** Format: date-time */
+      period_start: string;
+      /**
+       * Format: date-time
+       * @description Exclusive
+       */
+      period_end: string;
+      totals: {
+        charged_waybills: number;
+        waived: number;
+        reinstated: number;
+        /** @description charged_waybills - waived + reinstated; negative when older charges are waived */
+        net_units: number;
+      };
+      lines: components['schemas']['UsageStatementLine'][];
+    };
+    UsageStatementResponse: {
+      data: components['schemas']['UsageStatement'];
+      meta: {
+        correlation_id: string;
+        page: number;
+        page_size: number;
+        /** @description Ledger lines in the period across all pages */
+        total: number;
       };
     };
     LivenessResponse: {
@@ -8654,6 +8747,35 @@ export interface operations {
       403: components['responses']['Error'];
       404: components['responses']['Error'];
       409: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getUsageStatement: {
+    parameters: {
+      query: {
+        period: string;
+        page?: number;
+        page_size?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The usage statement of the period */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['UsageStatementResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
       500: components['responses']['Error'];
       503: components['responses']['Error'];
     };
