@@ -1,7 +1,7 @@
 import { Module } from '@nestjs/common';
 import { validateConfig } from '@shipde/config';
 import { APP_CONFIG } from '../config.token';
-import { PrismaService } from '../prisma/prisma.service';
+import { PrismaModule } from '../prisma/prisma.module';
 import { RbacModule } from '../rbac/rbac.module';
 import { SessionModule } from '../session/session.module';
 import { StorageService } from '../storage/storage.service';
@@ -11,10 +11,9 @@ import { WeightCheckController } from './weight-check.controller';
 import { WeightCheckService } from './weight-check.service';
 
 @Module({
-  imports: [RbacModule, SessionModule],
+  imports: [PrismaModule, RbacModule, SessionModule],
   controllers: [CarrierStatementsController, WeightCheckController],
   providers: [
-    PrismaService,
     StorageService,
     CarrierStatementsService,
     WeightCheckService,
