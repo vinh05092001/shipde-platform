@@ -21,10 +21,15 @@ export const INACTIVITY_DAYS = 30;
 /** BR-SESS-03/04: a session is expired past its absolute lifetime or after the inactivity limit. */
 export function isSessionExpired(
   session: { expires_at: Date; last_active_at: Date },
-  now: Date
+  now: Date = new Date()
 ): boolean {
   const inactivityThreshold = new Date(now.getTime() - INACTIVITY_DAYS * 24 * 60 * 60 * 1000);
   return session.expires_at <= now || session.last_active_at <= inactivityThreshold;
+}
+
+/** A session last active at or before this instant has expired (BR-SESS-03), for non-locking readers. */
+export function inactivityThreshold(now: Date): Date {
+  return new Date(now.getTime() - INACTIVITY_DAYS * 24 * 60 * 60 * 1000);
 }
 
 @Injectable()

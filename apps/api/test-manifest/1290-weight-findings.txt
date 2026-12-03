@@ -1,0 +1,2 @@
+# FEAT-AUD-04 weight findings
+tsx --tsconfig tsconfig.json --test src/carrier-statements/weight-check.unit.spec.ts src/carrier-statements/weight-check.supertest.spec.ts
