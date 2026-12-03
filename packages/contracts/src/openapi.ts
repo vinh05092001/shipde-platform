@@ -2203,6 +2203,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/exceptions': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-EXC-02 A1. The prioritized exception workbox (SCR-EXC-01) for the caller's shop, read-only. Requires shipment:track_exceptions; the session, permission and branch/warehouse grants are re-read in one snapshot. A case is visible tenant-wide (Owner or search:tenant_wide) or when every branch or warehouse it names is granted; a case naming neither is visible tenant-wide only. Without status, finished cases (RESCUED, RETURNED, UNRESOLVED) are left out. Order is earliest deadline first, then higher COD, then older case, then id. due_state is OVERDUE once deadline_at has passed, DUE_SOON within 4 hours, else ON_TRACK, at meta.evaluated_at. Responses are Cache-Control private, no-store and carry no ETag. A request with a body gets 400 VALIDATION_ERROR. */
+    get: operations['listExceptionWorkbox'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/notifications': {
     parameters: {
       query?: never;
@@ -4200,6 +4217,69 @@ export interface components {
         page: number;
         page_size: number;
         window_minutes: number;
+        /** Format: date-time */
+        evaluated_at: string;
+      };
+    };
+    /** @enum {string} */
+    ExceptionType: 'PICKUP_DELAY' | 'STUCK_IN_TRANSIT' | 'DELIVERY_FAIL' | 'STATUS_MISMATCH';
+    /** @enum {string} */
+    ExceptionCaseStatus:
+      | 'OPEN'
+      | 'ASSIGNED'
+      | 'CONTACTING'
+      | 'WAITING_CUSTOMER'
+      | 'REATTEMPT_REQUESTED'
+      | 'WAITING_REATTEMPT'
+      | 'RESCUED'
+      | 'RETURNING'
+      | 'RETURNED'
+      | 'UNRESOLVED';
+    ExceptionWorkItem: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      shipment_id: string;
+      tracking_code: string;
+      /** @enum {string} */
+      carrier_code: 'GHN' | 'GHTK' | 'VIETTEL_POST' | 'JT';
+      /** @enum {string} */
+      shipment_status:
+        | 'DRAFT'
+        | 'PICKING'
+        | 'IN_TRANSIT'
+        | 'OUT_FOR_DELIVERY'
+        | 'DELIVERED'
+        | 'RETURNING'
+        | 'RETURNED'
+        | 'CANCELLED'
+        | 'LOST'
+        | 'DAMAGED';
+      exception_type: components['schemas']['ExceptionType'];
+      status: components['schemas']['ExceptionCaseStatus'];
+      /** @description Shipment COD in integer VND. */
+      cod_amount: number;
+      /** Format: uuid */
+      assigned_to: string | null;
+      /** @description The warehouse reference stored on the case (row id or code). */
+      warehouse_id: string | null;
+      /** @description The branch reference stored on the case (row id or code). */
+      branch_id: string | null;
+      /** @description Score stored by exception detection; shown, not used for ordering in A1. */
+      priority_score: number;
+      /** Format: date-time */
+      deadline_at: string;
+      /** @enum {string} */
+      due_state: 'OVERDUE' | 'DUE_SOON' | 'ON_TRACK';
+      /** Format: date-time */
+      created_at: string;
+    };
+    ExceptionWorkboxResponse: {
+      data: components['schemas']['ExceptionWorkItem'][];
+      meta: {
+        correlation_id: string;
+        page: number;
+        page_size: number;
         /** Format: date-time */
         evaluated_at: string;
       };
@@ -9089,6 +9169,37 @@ export interface operations {
       400: components['responses']['Error'];
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  listExceptionWorkbox: {
+    parameters: {
+      query?: {
+        /** @description Page number, at most 100000. */
+        page?: number;
+        page_size?: components['parameters']['PageSize'];
+        type?: components['schemas']['ExceptionType'];
+        status?: components['schemas']['ExceptionCaseStatus'];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page of the exception workbox in the caller's scope */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ExceptionWorkboxResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      500: components['responses']['Error'];
       503: components['responses']['Error'];
     };
   };
