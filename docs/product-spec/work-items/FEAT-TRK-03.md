@@ -1,0 +1,135 @@
+# FEAT-TRK-03 — Map raw carrier tracking statuses to canonical statuses, versioned, never guessed
+
+## Control
+
+| Field | Value |
+|---|---|
+| Work Item ID | `FEAT-TRK-03` |
+| Feature ID | `FEAT-TRK-03` |
+| Status | `IN_PROGRESS` |
+| Delivery order | 66, S05, Tracking, recipient and exceptions |
+| Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). A1 uses merged `FEAT-AUTH-06` sessions, `FEAT-RBAC-01` capabilities and the `FEAT-CAR-01` carrier codes and canonical status taxonomy. It depends on no unmerged branch. `FEAT-TRK-01` (ingestion) and `FEAT-TRK-04` (timeline) consume the resolution later. |
+| Assigned author | `CLAUDE` |
+| Difficulty | `L3` |
+| Reuse Decision | IN_REPO — SessionGuard, RbacSeedGuard, PermissionsGuard, `RbacService.lockAndAuthorizeActor`, CanonicalApiException, CorrelationMiddleware, `applyBodyParsers`, `CarrierCodeEnum` and `CARRIER_BOUNDARY_ALIASES`. No new dependency. |
+| Risk | MEDIUM. A guessed or stale canonical status drives wrong exceptions, COD and claim decisions downstream. |
+| Allowed paths | `apps/api/src/tracking-status-mapping/**`, `apps/api/src/app.module.ts`, `apps/api/src/body-parsers.ts` (D7 parser order), `apps/api/src/session/session.service.ts` (D6: export `isSessionExpired` only), `apps/api/test-manifest/540-tracking-status-mapping.txt`, `prisma/schema.prisma`, `prisma/migrations/20261202190000_feat_trk_03_tracking_status_mappings/**`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and `docs/product-spec/docs/00-control/TRACEABILITY.md`. |
+| Reviewer | Codex, independent cross-family review of the exact head |
+| Branch | `feat/feat-trk-03-a1` |
+| Pull Request | Pending. Proposed title `[FEAT-TRK-03] Plan + Slice A1: versioned carrier status mapping that never guesses`. |
+
+## Business outcome
+
+Each carrier reports progress in its own words ("delivering", "4", "Đang giao hàng"). Ship Dễ turns those raw statuses into one canonical shipment status so shops see one timeline, exceptions and COD follow-up across carriers. The translation comes from a versioned mapping, so a carrier's later wording change does not rewrite how an earlier event was read. A raw status nobody has mapped stays exactly as the carrier sent it and is marked unmapped; Ship Dễ never guesses a status for it. [Catalog](../docs/01-product/MASTER-FEATURE-CATALOG.md)
+
+## Source references
+
+| Authority | Applies here |
+|---|---|
+| [Feature catalog](../docs/01-product/MASTER-FEATURE-CATALOG.md) | FEAT-TRK-03: versioned mapping; unknown raw status preserved. |
+| [BR-TRK-03](../docs/02-business/BUSINESS-RULES-DECISION-TABLES.md) | Unknown carrier status remains raw and enters the mapping work queue. |
+| [UC-TRK-01](../docs/02-business/USE-CASES.md) and [AC-TRK-01](../docs/08-testing/ACCEPTANCE-AND-E2E.md) | Ingest → verify → dedupe → canonicalize; unknown status: preserve raw, mark mapping required, do not guess. |
+| [State machines](../docs/02-business/STATE-MACHINES.md) | Carrier raw states never directly replace canonical history; mapping derives canonical transitions. |
+| [Data dictionary](../docs/04-data/DATA-DICTIONARY.md) and [schema.dbml](../docs/04-data/schema.dbml) | `TrackingEvent.raw_status` is never discarded; `TrackingEvent.canonical_status` is null if unmapped. |
+| [FEAT-CAR-01](FEAT-CAR-01.md) CAR-GAP-05 and CAR-GAP-06 | Operational canonical taxonomy; golden GHN/GHTK crosswalk; unknown raw statuses resolve `UNMAPPED`/null and never default to `IN_TRANSIT`; GHN `delivery_fail` is `DELIVERY_FAILED`; GHTK `13` is unmapped. |
+| [Internal API](../docs/05-api-integrations/INTERNAL-API.md) and [carrier adapter](../docs/05-api-integrations/CARRIER-ADAPTER.md) | `/tracking` resource group, canonical error envelope; adapters own status mapping and unknown-status preservation. |
+| [RBAC matrix](../docs/02-business/RBAC-APPROVAL-MATRIX.md) | "Track/view exceptions" capability (`shipment:track_exceptions`). |
+
+## Decisions
+
+Recorded by the author (Claude) on 2026-12-02 under the Operator's standing authorization. The Operator may override; each choice is local to the slices named.
+
+1. **D1 — Platform reference data, no production rows in A1.** A carrier's status vocabulary is carrier-wide, not per shop, so the tables carry no `merchant_id` and every shop reads the same rows. A1 ships the versioned store and the resolution read; no version is seeded, so production resolves every status `UNMAPPED`/`NO_EFFECTIVE_VERSION` until A2 publishes the FEAT-CAR-01 golden crosswalk as the first evidenced GHN and GHTK versions. Rationale: data and its provenance check are a separable review, and an empty store can only under-map, never guess. The cross-tenant check therefore asserts that two shops get identical results containing no shop data.
+2. **D2 — Unknown means `UNMAPPED`, canonical null, raw kept.** The brief's "UNKNOWN" is expressed with the spec's vocabulary: `disposition: UNMAPPED`, `canonical_status: null` (data dictionary "null if unmapped", CAR-GAP-06) and `raw_status` returned byte-for-byte as submitted, with `reason` `NO_EFFECTIVE_VERSION` or `RAW_STATUS_NOT_MAPPED`. There is no catch-all canonical value. The mappable taxonomy is the twelve operational statuses of FEAT-CAR-01 without `DRAFT` (a carrier never reports a draft) and without command states; a database CHECK holds the explicit list, and the mapper also refuses any stored value outside it.
+3. **D3 — Versions cannot overlap, enforced by the database.** A version has one start, `effective_from`, and is in force until the same carrier's next start. `(carrier_code, effective_from)` and `(carrier_code, version)` are unique, so one carrier's versions partition time and the version for an instant is exactly one row: the latest start at or before it. The boundary instant belongs to the later version. Versions also carry required `source` and `evidence_ref` (CHECK: not blank). "Blank" in every CHECK means made only of the characters JavaScript `trim()` strips (the resolver's rule), listed explicitly in a regular expression, because one-argument `btrim` strips ordinary spaces only. Rationale: no `effective_to` means no range to overlap and no `btree_gist` extension; retiring a mapping is a new version without that key. Versions are append-only: no update or delete API exists.
+4. **D4 — Exact keys only.** A raw status maps only when it equals a key of the version in force, case-sensitively and without trimming or Unicode normalization; nothing falls back to an older version, another carrier, a prefix or a default. Rationale: carrier codes are opaque, and any folding is a guess. Stored keys are never blank (CHECK).
+5. **D5 — API input.** `GET /api/v1/tracking/status-mappings/resolve` with `carrier_code` (canonical, or the documented boundary aliases `VTP`/`JT_EXPRESS` per CAR-GAP-04, looked up as own keys only), `raw_status` (1–100 code points, not blank, no C0/C1 controls or unpaired surrogates; same bound as the column) and optional `at` (RFC 3339 with seconds, an explicit zone and at most millisecond precision; impossible dates fail a round-trip check built with `setUTCFullYear`/`setUTCHours`, since `Date.UTC` reads years 0–99 as 1900–1999; an instant whose UTC form leaves 0000–9999 is `INVALID_FORMAT`; default now). PostgreSQL has no ISO year 0000, so an instant before 0001-01-01Z precedes every version and resolves `NO_EFFECTIVE_VERSION` without a database read. Values are type-checked before any pattern. Unknown parameters give one `query`/`UNKNOWN_FIELD`, repeated ones `INVALID_TYPE`; values and names are never echoed. A status code is not personal data, so a query string is acceptable.
+6. **D6 — Result and access.** A valid request is 200 with `MAPPED` or `UNMAPPED`. Guards: RbacSeedGuard, SessionGuard and PermissionsGuard with `shipment:track_exceptions`; a session without a shop is 403. The read re-authorizes in the same RepeatableRead transaction against the session's shop, so a role or shop change between guard and read cannot use the old grant. The endpoint is read-only, so it uses ordinary reads, not `lockAndAuthorizeActor`'s FOR UPDATE locks (which would contend with role deletion and serialize every shop on the system role rows): the session (ACTIVE, not revoked, not past `expires_at` and not past the inactivity limit, via `isSessionExpired` exported from session.service.ts), the user (active, same shop) and the grant (`RbacService.getActorPermissions` on the transaction). A session that ended after the guard is 401 `SESSION_INVALID` with `next_action: LOGIN`. Responses are `private, no-store` and written with `res.end`, so no ETag is generated and the route never answers 304.
+7. **D7 — Errors and body.** Own catch-all filter: an error passes through only with string `code` and `message`, boolean `retryable`, an absent or string `next_action` (shared guards send `LOGIN` or a Vietnamese sentence, e.g. PermissionsGuard's 403 `FORBIDDEN`; like the carrier-fallback filter, its content is not policed) and absent or well-formed `fields`, and is rebuilt from those members only; a 401 `SESSION_INVALID` without `next_action` gains `LOGIN`; any other 4xx is `HTTP_ERROR`; every 5xx and non-HTTP failure is a retryable 503 `SERVICE_UNAVAILABLE` without detail, logged by class name only with a structured `console.error` (production runs Nest with `logger: false`). Error responses are written with `res.end`, like success, so they carry no ETag. The route takes no body: a route-scoped guard registered in `applyBodyParsers` before the global JSON parser rejects any request body (malformed, oversized or not) unread with the canonical 400 `body`/`NOT_ALLOWED`, before authentication, so the global parser's non-canonical error is unreachable. `Content-Length` is read as a decimal number (`0` and `00` are empty, anything else non-numeric is a body); a chunked body is decided by its bytes: the first byte rejects at once, a zero-byte chunked body passes.
+8. **D8 — HTTP test database and fixtures.** The HTTP + PostgreSQL spec uses the injected `DATABASE_URL`; only when `GITHUB_ACTIONS` is `true` (CI copies `.env.example`, does not export `DATABASE_URL` and starts its own PostgreSQL on localhost:5433) does it fall back to that runner URL. Anywhere else, `CI=1` included, it fails fast with `[FAIL_CLOSED]` when the URL is missing or unparseable. Its synthetic `VIETTEL_POST` versions use one of 5000 disjoint 64-day slots between the years 1001 and 1900 and a per-run tag of a full UUID (32 hex digits) for version labels and cleanup ownership; a concurrent run picking the same slot fails on the unique start and retries elsewhere, and can neither collide on a label nor delete another run's rows. Cleanup deletes by the run's evidence tag.
+
+## Out of scope
+
+Publishing or importing mapping versions and seeding the CAR-01 crosswalk (A2), the unmapped-status work queue (A3), re-deriving canonical history when a version is published and wiring ingestion (A4, with FEAT-TRK-01/04), adapter runtime fixes (FEAT-TRK-01) and UI (B).
+
+## Business rules and edge cases
+
+- Never guess: a raw status absent from the version in force is `UNMAPPED`, even if an older version or another carrier maps it.
+- Case, surrounding spaces and Unicode form are significant: `Delivered`, ` delivered` and `delivered` are three raw statuses.
+- Before a carrier's first version there is no version in force (`NO_EFFECTIVE_VERSION`).
+- The same input and data give the same result; the resolution writes nothing.
+
+## Acceptance matrix
+
+| AC/Test ID | Scenario | Expected result | Evidence required |
+|---|---|---|---|
+| AC-TRK-03-01 | A1. A raw status that the carrier's version in force maps, including the CAR-01 golden cases GHN `delivery_fail` and GHTK `9`, `20`, `-1`. | MAPPED with the canonical status, the version label and its start; GHN `delivery_fail` is DELIVERY_FAILED, never RETURNING. | unit |
+| AC-TRK-03-02 | A1. A raw status the version does not map: unknown text, a case or spacing variant, GHTK `13`, a prototype name, a stored value outside the taxonomy, another carrier's key. | UNMAPPED, canonical status null, reason RAW_STATUS_NOT_MAPPED and the raw status returned exactly as sent; never IN_TRANSIT or another default. | unit |
+| AC-TRK-03-03 | A1. The instant is before the carrier's first version, just before a later version, or exactly at its start, where the later version dropped a key. | The version with the latest start at or before the instant is used; at the boundary the later one, with no fallback; before any version NO_EFFECTIVE_VERSION. | unit |
+| AC-TRK-03-04 | A1. The query misses or repeats a parameter, has an unknown one, an unknown carrier, a blank, control-character or over-100-code-point raw status, an impossible instant, or any request body. | 400 VALIDATION_ERROR with field reasons in the canonical envelope with meta.correlation_id and private no-store, never echoing values or names; a body is refused before authentication. | unit + integration, HTTP + PostgreSQL |
+| AC-TRK-03-05 | A1. A shop user with shipment:track_exceptions resolves a Vietnamese raw status, an unknown one via the VTP alias, a dropped key and one before any version. | 200 with the expected MAPPED or UNMAPPED result, raw status kept, meta.correlation_id equal to the header, private no-store, no ETag, and no other carrier's mapping used. | integration, HTTP + PostgreSQL |
+| AC-TRK-03-06 | A1. Two shops resolve the same status; a request has no session; a user's role lacks shipment:track_exceptions. | Both shops get identical data with no shop identifiers; 401 UNAUTHENTICATED and 403 FORBIDDEN in the canonical envelope without mapping data. | integration, HTTP + PostgreSQL |
+| AC-TRK-03-07 | A1. A second version with the same carrier and start, an entry with a canonical status outside the taxonomy (UNKNOWN, DRAFT, empty), a blank raw key or a version with blank provenance is inserted. | The database rejects each write and the stored versions and entries are unchanged. | integration, PostgreSQL |
+| AC-TRK-03-08 | A1. The read fails unexpectedly, or an error arrives with a malformed payload. | Retryable 503 SERVICE_UNAVAILABLE without detail, logged by class name only; a malformed 4xx payload becomes HTTP_ERROR; envelopes keep meta.correlation_id. | unit + integration, HTTP |
+| AC-TRK-03-09 | A2. A platform operator publishes a carrier version with source and evidence, including the CAR-01 golden crosswalk, or one that repeats a start. | The version is stored immutably with an audit event; a repeated start or an entry outside the taxonomy is refused whole. | integration, HTTP + PostgreSQL |
+| AC-TRK-03-10 | A3. Ingestion meets a raw status the version in force does not map, several times. | One work-queue item per carrier and raw status with first and last seen and a count; the event keeps the raw status and a null canonical status. | integration, PostgreSQL |
+| AC-TRK-03-11 | A4. A new version maps a previously unmapped raw status. | Events recorded under the older version keep their original reading; re-derivation is explicit and audited, and raw statuses are never overwritten. | integration, PostgreSQL |
+| AC-TRK-03-12 | B. A platform operator reviews the unmapped queue and the versions of a carrier. | The screen lists versions, entries and unmapped statuses accessibly, read-only unless the operator holds the publish capability. | e2e, browser + live API |
+
+## WHERE (key files)
+
+- `apps/api/src/tracking-status-mapping/status-mapper.ts:53` — pure mapper: version in force, exact key, UNMAPPED with raw kept (D2–D4); `:35` version selection.
+- `apps/api/src/tracking-status-mapping/resolve-query.ts:79` — query validation (D5).
+- `apps/api/src/tracking-status-mapping/tracking-status-mapping.service.ts:29` — in-transaction non-locking re-authorization and read (D6).
+- `apps/api/src/tracking-status-mapping/tracking-status-mapping.controller.ts:32` — route, shop check, `res.end` without ETag.
+- `apps/api/src/tracking-status-mapping/tracking-status-mapping.filter.ts:80` — catch-all canonical envelope (D7).
+- `apps/api/src/tracking-status-mapping/resolve-body-guard.ts:49` — body refused before the global parser (D7); `apps/api/src/body-parsers.ts:14` order.
+- `prisma/migrations/20261202190000_feat_trk_03_tracking_status_mappings/migration.sql:53` — taxonomy CHECK; `:46`, `:49` blank CHECKs; unique start (D3).
+- `docs/product-spec/contracts/openapi.yaml:2829` — operation; `:4823` schemas.
+
+## Slice plan and task breakdown
+
+| Slice | Deliverable and completion evidence |
+|---|---|
+| A1 — Versioned mapping store and resolve API (this PR) | Two platform tables with DB-enforced non-overlap and taxonomy, a pure mapper, one guarded read-only endpoint, OpenAPI and generated types. About 470 hand-written production TypeScript lines plus a 50-line migration, 30 schema lines, 90 OpenAPI lines and 118 generated; every file under 300. AC-01 to AC-08. |
+| A2 — Publish a version | Platform-admin command with evidence and audit; publishes the CAR-01 golden GHN/GHTK crosswalk as the first versions. AC-09. |
+| A3 — Unmapped status work queue | BR-TRK-03 queue fed by ingestion (with FEAT-TRK-01). AC-10. |
+| A4 — Canonical history under new versions | Explicit, audited re-derivation of canonical history (with FEAT-TRK-04). AC-11. |
+| B — Mapping admin screen | Versions, entries and the unmapped queue. AC-12. |
+
+- [x] T01 — Record decisions D1–D8 and the slice plan.
+- [x] T02 — Write the A1 unit tests and observe RED.
+- [x] T03 — Implement A1 and the contract; unit tests GREEN; write the HTTP spec.
+- [ ] T04 — Cross-family review of the exact head.
+- [ ] T05 — Isolated gate runs the HTTP spec and `pnpm ai:check`.
+
+## Verify & RED
+
+From `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/tracking-status-mapping/status-mapper.unit.spec.ts`.
+
+| AC | Test location | Observed evidence |
+|---|---|---|
+| AC-TRK-03-01–03 | `apps/api/src/tracking-status-mapping/status-mapper.unit.spec.ts` | RED (2026-12-02, Claude): mapper mutated to default an unmatched key to `IN_TRANSIT` (the CAR-GAP-06 defect), AC-02 and AC-03 failed (2 of 5). GREEN: 5 passed, 0 failed. |
+| AC-TRK-03-04, 08 | same file | GREEN; validator, body detection and filter are pure. |
+| AC-TRK-03-06, 08 (review round 2) | `status-mapper.unit.spec.ts` AC-TRK-03-08 test, extended: PermissionsGuard's real 403 `FORBIDDEN` with its sentence `next_action` | RED (2026-12-02, Claude): against the round-2 filter (upper-snake `next_action` only) the case failed (4 passed, 1 failed: `HTTP_ERROR` for `FORBIDDEN`); a scratch probe also showed SessionGuard's 2FA 403 `FORBIDDEN` becoming `HTTP_ERROR`. GREEN after accepting any string `next_action`, as the carrier-fallback filter does: 5 passed, 0 failed; probe: both 403s keep `FORBIDDEN` and `next_action`, 401 `SESSION_INVALID`/`LOGIN` unchanged, RbacSeedGuard's 503 stays a retryable 503 `SERVICE_UNAVAILABLE` (5xx branch). |
+| AC-TRK-03-04–08 | `apps/api/src/tracking-status-mapping/tracking-status-mapping.supertest.spec.ts` | Written, not run locally (needs an injected PostgreSQL). Run by the isolated gate: `tsx --tsconfig tsconfig.json --test src/tracking-status-mapping/tracking-status-mapping.supertest.spec.ts`. |
+
+## Verification
+
+```sh
+python docs/product-spec/scripts/validate_docs.py
+BASE_SHA=$(git merge-base HEAD origin/main) pnpm test:specs
+pnpm format:check
+pnpm lint
+pnpm typecheck
+pnpm contract:generate
+pnpm contract:check
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/tracking-status-mapping/status-mapper.unit.spec.ts
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/tracking-status-mapping/tracking-status-mapping.supertest.spec.ts
+pnpm ai:check
+git diff --check origin/main...HEAD
+```
+
+## Residual limitations
+
+No version is seeded, so production resolves every status `UNMAPPED` until A2 (D1). Exact matching treats a carrier's cosmetic variant as a new raw status by design (D4). The HTTP spec has not run outside the isolated gate.
