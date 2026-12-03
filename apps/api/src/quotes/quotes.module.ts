@@ -1,5 +1,5 @@
 import { type MiddlewareConsumer, Module, type NestModule } from '@nestjs/common';
-import { PrismaService } from '../prisma/prisma.service';
+import { PrismaModule } from '../prisma/prisma.module';
 import { RbacModule } from '../rbac/rbac.module';
 import { SessionModule } from '../session/session.module';
 import { CARRIER_QUOTE_CLIENT, UnconfiguredCarrierQuoteClient } from './carrier-quote-client';
@@ -10,10 +10,9 @@ import { FANOUT_LIMITS, LiveQuotesService } from './live-quotes.service';
 import { DEFAULT_LIMITS } from './quote-fanout';
 
 @Module({
-  imports: [RbacModule, SessionModule],
+  imports: [PrismaModule, RbacModule, SessionModule],
   controllers: [LiveQuotesController, QuoteComparisonController],
   providers: [
-    PrismaService,
     LiveQuotesService,
     // D4: real adapters replace this binding; until then every account answers ADAPTER_UNAVAILABLE.
     { provide: CARRIER_QUOTE_CLIENT, useClass: UnconfiguredCarrierQuoteClient },

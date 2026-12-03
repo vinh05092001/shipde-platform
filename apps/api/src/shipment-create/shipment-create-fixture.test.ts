@@ -91,6 +91,7 @@ export async function createHarness(t: TestContext) {
     try {
       const merchant_id = { in: merchants };
       await db.shipmentCreateCommand.deleteMany({ where: { merchant_id } });
+      await db.shipmentBulkCreateBatch.deleteMany({ where: { merchant_id } });
       await db.shipmentDraft.deleteMany({ where: { merchant_id } });
       await db.carrierAccount.deleteMany({ where: { merchant_id } });
       await db.order.deleteMany({ where: { merchant_id } });
@@ -218,6 +219,14 @@ export async function createHarness(t: TestContext) {
       create: (id: string, body: object | string, k?: string) => {
         const req = http()
           .post(`${route}/${id}/create`)
+          .set('Authorization', auth)
+          .type('application/json');
+        return (k ? req.set('Idempotency-Key', k) : req).send(body);
+      },
+      // FEAT-SHP-03 bulk create; a string body is sent as raw JSON text.
+      bulk: (body: object | string, k?: string) => {
+        const req = http()
+          .post(`${route}/bulk-create`)
           .set('Authorization', auth)
           .type('application/json');
         return (k ? req.set('Idempotency-Key', k) : req).send(body);
