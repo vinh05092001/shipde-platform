@@ -4,7 +4,12 @@ export const MAX_RETURN_REF_CODE_POINTS = 255;
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
 export type EvidenceProblem =
-  'ref_empty' | 'ref_invalid' | 'file_missing' | 'not_png' | 'file_empty' | 'too_large';
+  | 'ref_empty'
+  | 'ref_invalid'
+  | 'file_missing'
+  | 'not_png'
+  | 'file_empty'
+  | 'too_large';
 
 /**
  * One upload request, fixed when the user submits. A retry after a lost answer sends exactly

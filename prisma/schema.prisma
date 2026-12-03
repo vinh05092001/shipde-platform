@@ -178,6 +178,7 @@ model Merchant {
   notifications     Notification[]
   export_jobs       ExportJob[]
   raw_source_files  RawSourceFile[]
+  statement_imports CarrierStatementImport[]
 
   @@index([tax_code])
   @@map("merchants")
@@ -753,6 +754,69 @@ model ImportRow {
 }
 
 // ----------------------------------------------------------------------------
+// FEAT-IMP-04: staged carrier statement imports with line lineage (integer VND)
+// ----------------------------------------------------------------------------
+
+model CarrierStatementImport {
+  id                    String          @id @default(uuid()) @db.Uuid
+  merchant_id           String          @db.Uuid
+  carrier_account_id    String          @db.Uuid
+  revision              Int
+  status                String          @db.VarChar(16)
+  file_name             String          @db.VarChar(255)
+  file_size_bytes       Int
+  file_sha256           String          @db.Char(64)
+  storage_path          String          @db.VarChar(512)
+  mapping_version       Int
+  normalization_version Int
+  line_count            Int
+  error_line_count      Int
+  warning_line_count    Int
+  batches               Json            @db.JsonB
+  created_by            String          @db.Uuid
+  created_at            DateTime        @default(now()) @db.Timestamptz
+
+  merchant              Merchant        @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  carrier_account       CarrierAccount  @relation(fields: [merchant_id, carrier_account_id], references: [merchant_id, id], onDelete: NoAction)
+  lines                 CarrierStatementImportLine[]
+
+  @@unique([id, merchant_id])
+  @@unique([merchant_id, carrier_account_id, revision])
+  @@unique([merchant_id, carrier_account_id, file_sha256])
+  @@map("carrier_statement_imports")
+}
+
+model CarrierStatementImportLine {
+  id                String                  @id @default(uuid()) @db.Uuid
+  import_id         String                  @db.Uuid
+  merchant_id       String                  @db.Uuid
+  row_number        Int
+  status            String                  @db.VarChar(16)
+  raw_payload       Json                    @db.JsonB
+  raw_sha256        String                  @db.Char(64)
+  waybill           String?                 @db.VarChar(64)
+  source_order_id   String?                 @db.VarChar(128)
+  batch_ref         String?                 @db.VarChar(64)
+  reported_on       DateTime?               @db.Date
+  cod_vnd           BigInt?
+  fee_base_vnd      BigInt?
+  fee_surcharge_vnd BigInt?
+  fee_cod_vnd       BigInt?
+  fee_insurance_vnd BigInt?
+  fee_return_vnd    BigInt?
+  fee_vat_vnd       BigInt?
+  fee_total_vnd     BigInt?
+  charged_weight_g  Int?
+  issues            Json?                   @db.JsonB
+
+  import            CarrierStatementImport  @relation(fields: [import_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
+
+  @@unique([import_id, row_number])
+  @@index([merchant_id, waybill])
+  @@map("carrier_statement_import_lines")
+}
+
+// ----------------------------------------------------------------------------
 // 2. Carrier Accounts & Versioned Rate Cards
 // ----------------------------------------------------------------------------
 
@@ -782,6 +846,7 @@ model CarrierAccount {
   warehouse            Warehouse? @relation(fields: [warehouse_id, merchant_id], references: [id, merchant_id], onDelete: NoAction)
   credential_versions  CarrierCredentialVersion[]
   capability_evidence  CarrierCapabilityEvidence[]
+  statement_imports    CarrierStatementImport[]
 
   @@unique([merchant_id, id])
   @@unique([merchant_id, label])
@@ -1296,7 +1361,7 @@ model Claim {
 }
 
 // FEAT-CLP-01: versioned, sourced claim policy per carrier and claim category (BR-CLM-01).
-// A1 stores DRAFT versions only; review, approval and effective selection follow in later slices.
+// A1 stores DRAFT versions; A2 adds submit/approve/reject review lifecycle; A3 adds effective selection.
 model ClaimPolicyVersion {
   id                    String          @id @default(uuid()) @db.Uuid
   merchant_id           String          @db.Uuid
@@ -1312,6 +1377,11 @@ model ClaimPolicyVersion {
   effective_to          DateTime?       @db.Date
   created_by            String          @db.Uuid
   created_at            DateTime        @default(now()) @db.Timestamptz
+  submitted_by          String?         @db.Uuid
+  submitted_at          DateTime?       @db.Timestamptz
+  reviewed_by           String?         @db.Uuid
+  reviewed_at           DateTime?       @db.Timestamptz
+  review_note           String?         @db.VarChar(500)
 
   merchant              Merchant        @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
 

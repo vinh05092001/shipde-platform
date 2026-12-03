@@ -197,7 +197,7 @@ function buildDefaults() {
     review: null,
     outcomes: [],
     // DT-R02: one record per host-side format check the Controller ran, so an
-    // unavailable prettier is a visible warning and not a silent pass.
+    // unavailable Biome is a visible warning and not a silent pass.
     formatChecks: [],
     // TM-R03/TM-R04: one record per tool gate the Controller ran before
     // review, with the tool id and the verdict — never raw tool output.
@@ -1096,9 +1096,9 @@ async function runOrchestration(goal, opts) {
 
     const resumedCompletedLaunch = Boolean(
       recordedLaunch &&
-      resumedWorkerSha &&
-      SHA_40.test(String(resumedWorkerSha).trim()) &&
-      (recordedLaunchExit === 0 || recordedLaunchExit === '0')
+        resumedWorkerSha &&
+        SHA_40.test(String(resumedWorkerSha).trim()) &&
+        (recordedLaunchExit === 0 || recordedLaunchExit === '0')
     );
     if (resumedCompletedLaunch) {
       const workerSha = String(resumedWorkerSha).trim();
@@ -1538,9 +1538,9 @@ async function runOrchestration(goal, opts) {
           // quota events travel — so this is the one classification of record.
           const isLaunchTimedOut = Boolean(
             res &&
-            (res.timedOut === true ||
-              /\[ISOLATION_LAUNCHER\] worker timed out/i.test(res.stderr || '') ||
-              /\[ISOLATION_LAUNCHER\] worker timed out/i.test(res.failureReason || ''))
+              (res.timedOut === true ||
+                /\[ISOLATION_LAUNCHER\] worker timed out/i.test(res.stderr || '') ||
+                /\[ISOLATION_LAUNCHER\] worker timed out/i.test(res.failureReason || ''))
           );
           launchClassification = classifyFailure({
             exitCode: res ? res.exitCode : -1,
@@ -1795,8 +1795,8 @@ async function runOrchestration(goal, opts) {
         }
         const isRepairRequestTooLarge = Boolean(
           gateRepairResult &&
-          (gateRepairResult.reason === 'REQUEST_TOO_LARGE' ||
-            /REQUEST_TOO_LARGE/i.test(gateRepairResult.stderr || ''))
+            (gateRepairResult.reason === 'REQUEST_TOO_LARGE' ||
+              /REQUEST_TOO_LARGE/i.test(gateRepairResult.stderr || ''))
         );
         if (!gateRepairResult || gateRepairResult.exitCode !== 0) {
           item.hostGateFailures = res.hostGateFailures;
@@ -1920,11 +1920,11 @@ async function runOrchestration(goal, opts) {
       const effectiveStallMs = Number(o.stallMs || o.progressTimeoutMs || 0);
       const progressStalled = Boolean(
         progressSnapshot &&
-        effectiveStallMs > 0 &&
-        classifySession(Object.assign({}, res, { progress: progressSnapshot }), {
-          now: Date.now(),
-          stallMs: effectiveStallMs,
-        }) === SessionStatus.STALLED
+          effectiveStallMs > 0 &&
+          classifySession(Object.assign({}, res, { progress: progressSnapshot }), {
+            now: Date.now(),
+            stallMs: effectiveStallMs,
+          }) === SessionStatus.STALLED
       );
       const budgetFailure = Boolean(res && res.failureReason === 'TOKEN_BUDGET_EXCEEDED');
       const launcherStalled = Boolean(res && res.failureReason === 'STALLED_NO_PROGRESS');
@@ -1983,9 +1983,9 @@ async function runOrchestration(goal, opts) {
         // of this loop (AI-64-R11).
         const isLauncherTimedOut = Boolean(
           res &&
-          (res.timedOut === true ||
-            /\[ISOLATION_LAUNCHER\] worker timed out/i.test(res.stderr || '') ||
-            /\[ISOLATION_LAUNCHER\] worker timed out/i.test(res.failureReason || ''))
+            (res.timedOut === true ||
+              /\[ISOLATION_LAUNCHER\] worker timed out/i.test(res.stderr || '') ||
+              /\[ISOLATION_LAUNCHER\] worker timed out/i.test(res.failureReason || ''))
         );
         // TASK-AI-120 RI-R03: never recompute a different classification here —
         // the failure is recorded and blamed (or not) as one thing.

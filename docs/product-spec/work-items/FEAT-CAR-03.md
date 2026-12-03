@@ -1,0 +1,65 @@
+# FEAT-CAR-03 — Manage a connected carrier account's permission profile
+
+## Control
+
+| Field | Value |
+|---|---|
+| Work Item ID | FEAT-CAR-03 |
+| Feature ID | FEAT-CAR-03 |
+| Status | IN_PROGRESS |
+| Delivery order | 32, S02, EPIC-CAR |
+| Dependencies | TASK-FOUND-04, FEAT-AUTH-06, FEAT-RBAC-01/02, merged FEAT-CAR-02 A1 |
+| Assigned author | CODEX, by operator assignment |
+| Difficulty | L4 |
+| Risk | HIGH — granting authority on a private account |
+| Reuse Decision | IN_REPO |
+| Allowed paths | `apps/api/src/carrier-accounts/`, `apps/api/src/body-parsers.ts`, `apps/api/package.json`, `docs/product-spec/contracts/openapi.yaml`, generated `packages/contracts/src/openapi.ts`, this file, the FEAT-CAR-03 register and traceability rows |
+| Reviewer | Independent high-tier Claude review of exact implementation head |
+| Branch | feat/feat-car-03-a1 |
+| Checkout and base | .worktrees/car03-a1 at 8f5c2c93c7f2d87a1552ffe559f4cbd6e4b8a92d |
+| Pull Request | Local writer handoff to controller |
+
+## Business outcome and source references
+
+A shop owner can grant or withdraw action permission on one connected account and see the committed choice in the account list. Carrier commands also require user permission, verified provider capability and the command's own preconditions.
+
+- DEC-002 gives the shop control of its own carrier contracts. The vision requires real evidence of carrier outcomes and tenant isolation. [Baseline](../docs/00-control/BASELINE-AND-DECISIONS.md#product-decisions) · [Vision](../docs/01-product/PRODUCT-VISION-SCOPE.md#boundaries)
+- CAR-02 connects accounts, CAR-03 separates observe and action, CAR-04 verifies the connection and CAR-06 records capabilities. EPIC-CAR follows FND. [Feature catalog §3](../docs/01-product/MASTER-FEATURE-CATALOG.md#3-carrier-accounts-and-configuration) · [Backlog](../docs/09-delivery/BACKLOG-DEPENDENCIES.md#epics)
+- “Grant carrier action permission” requires an owner or explicitly delegated manager. BR-AUTH-18 governs assurance. UC-SHIP-01 and BR-EXC-02 require action permission at execution. [Approval matrix](../docs/02-business/RBAC-APPROVAL-MATRIX.md#approval-rules) · [Rules](../docs/02-business/BUSINESS-RULES-DECISION-TABLES.md) · [Use cases](../docs/02-business/USE-CASES.md)
+- SCR-CAR-01 displays the profile. CarrierAccount.permission_profile takes two values. ST-CARRIER-ACCOUNT tracks verification independently. CAR-02 D7 supplies the initial OBSERVE account. [Screen](../docs/03-ux/SCREEN-SPECIFICATIONS.md#scr-car-01-carrier-accounts) · [Dictionary](../docs/04-data/DATA-DICTIONARY.md#carrier-account) · [States](../docs/02-business/STATE-MACHINES.md#carrier-account) · [CAR-02](FEAT-CAR-02.md#decisions-and-gaps)
+
+## Decisions and slice plan
+
+1. **A1, owner API (AC-01–03).** Use synchronous PUT on `/api/v1/carrier-accounts/{id}/permission-profile` with a single field, `permission_profile`. The existing GET collection supplies readback. Repeating the current value is a no-op. Serialize changes and commit the masked before/after audit with the update. After an ambiguous failure, read the current profile before deciding whether to submit again.
+2. **Authority.** A1 requires the built-in owner, live `iam:grant_action_permission` and fresh server-verified MFA for either direction because this operation changes sensitive configuration. Derive the merchant from the session. Foreign, missing and legacy rows receive identical 404 errors. CAR-02 owns legacy migration and supplies explicit environment and profile on connected accounts.
+3. **Data.** Reuse the constrained CAR-02 column and AuditLog. Return account ID, saved profile and request correlation. A TESTING account may record shop intent while CAR-04 establishes verification evidence. Reusing the existing row needs no migration, credential access, provider call, tier change or verification job.
+4. **A2, delegated manager (AC-04).** Require explicit delegation to an operations manager with the grant and applicable shop, warehouse and carrier-account scopes. A system role name alone is insufficient.
+5. **B, settings (AC-05).** Confirm ACTION on SCR-CAR-01, refetch after commit or ambiguous response, and show verification separately. Cover loading, empty, validation, forbidden/session expiry, partial verification, success and retry. Label controls in Vietnamese and restore keyboard focus.
+6. **Command integration (AC-06).** Enforce the profile ceiling at each real action entry point as its verified capability and adapter ship. Command owners retain authorization, idempotency and timeout reconciliation. A1 only records the shop's decision.
+7. **Error envelope.** A route-scoped reader in `applyBodyParsers` reads the profile body (1 KiB, identity encoding, `application/json` only), so malformed or oversized bodies keep the canonical 400/413 envelope. The shared carrier-accounts filter catches everything, rebuilds only documented error members, maps other 4xx to HTTP_ERROR and 5xx to 503, logs only the class name and adds `next_action: LOGIN` to 401 SESSION_INVALID.
+
+## Acceptance matrix
+
+| AC/Test ID | Scenario | Expected result | Evidence required |
+|---|---|---|---|
+| AC-CAR-03-01 | A1. Freshly MFA-authenticated owner grants ACTION, repeats it, then withdraws it. | The list shows each saved profile. Each transition commits one masked audit with actor, before, after and correlation. Repeating ACTION adds no audit. Tier and verification state are preserved. | integration, HTTP + PostgreSQL |
+| AC-CAR-03-02 | A1. Foreign owner targets an account, or caller lacks session, grant, owner authority or fresh MFA. | Missing, foreign and legacy accounts return the same 404. Invalid sessions return 401. Insufficient authority returns 403. Denials preserve the account and transition history and carry request correlation. | integration, HTTP + PostgreSQL |
+| AC-CAR-03-03 | A1. Submit an invalid ID, unsupported profile, missing field or extra ownership field. | Validation returns canonical 400 before mutation and excludes submitted values. Only OBSERVE and ACTION are accepted. | unit, input boundary |
+| AC-CAR-03-04 | A2. An explicitly delegated manager changes a scoped account, then loses the grant or resource scope. | Only the in-scope operation commits. Empty or revoked grants deny access on the next request. | integration, HTTP + PostgreSQL |
+| AC-CAR-03-05 | B. Owner edits the profile in carrier settings, loses the response and reopens the account. | The screen recovers the committed profile from the list and displays verification separately. A forbidden user cannot change it. | e2e, SCR-CAR-01 |
+| AC-CAR-03-06 | Command integration. Request a carrier action on an OBSERVE account or without verified support. | Execution stops before dispatch. ACTION permits further actor, capability and command checks. | integration, command and adapter spy |
+
+## WHERE
+
+- `prisma/schema.prisma:734` — existing permission_profile.
+- `apps/api/src/carrier-accounts/carrier-accounts.service.ts:58` — scoped list projection.
+- `apps/api/src/rbac/rbac.service.ts:780` — locked actor, role and session.
+- `apps/api/src/carrier-accounts/carrier-accounts.controller.ts:37` — route and error filter.
+
+## Verify & RED
+
+From apps/api run `pnpm.cmd exec tsx --tsconfig tsconfig.json --test src/carrier-accounts/carrier-profile.unit.spec.ts` before and after implementing the input boundary. Equivalent direct runner from apps/api: `node --import tsx --test src/carrier-accounts/carrier-profile.unit.spec.ts`. AC-CAR-03-03 failed with `profileInput is not a function` on RED and passed on GREEN. All five focused CAR-02/CAR-03 unit tests passed. The controller runs the registered HTTP + PostgreSQL cases with isolated services.
+
+## Verification commands
+
+Run `pnpm.cmd contract:generate`, `pnpm.cmd contract:check`, the focused unit specs, `pnpm.cmd format:check`, `pnpm.cmd lint`, `pnpm.cmd typecheck`, `pnpm.cmd security:secrets`, `python docs/product-spec/scripts/validate_docs.py`, strict Work Item validation, `pnpm.cmd test:specs` with merge-base BASE_SHA and `git diff --check`. The controller owns isolated ai:check and independent exact-head review. A2, B and command integration remain pending.
