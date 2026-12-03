@@ -48,7 +48,7 @@ export function historyPage(page: unknown, pageSize: unknown) {
  * 0..MAX_SAFE_INTEGER; a row outside that range is a data fault and fails the request closed
  * (the filter's 503) instead of returning a rounded amount.
  */
-function safeVnd(value: bigint): void {
+export function safeVnd(value: bigint): void {
   if (value < 0n || value > BigInt(Number.MAX_SAFE_INTEGER))
     throw new RangeError('shipment draft amount outside the safe integer range');
 }
