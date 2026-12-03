@@ -9,11 +9,12 @@ import {
   LoadingPanel,
 } from '@/components/notifications/StatePanels';
 import { CARRIERS, CATEGORIES, PAGE_SIZE, type ClaimPolicyFilters } from './claim-policies-api';
+import { ClaimPolicyCreate } from './ClaimPolicyCreate';
 import { CARRIER_LABEL, CATEGORY_LABEL } from './labels';
 import { ClaimPolicyRow } from './ClaimPolicyRow';
 import { NO_FILTERS, useClaimPolicies } from './useClaimPolicies';
 
-/** SCR-RATE-01 claim policy tab, read part (FEAT-CLP-01 Slice B1). */
+/** SCR-RATE-01 claim policy tab: list (FEAT-CLP-01 Slice B1) and create draft (Slice B2). */
 export function ClaimPolicyList({
   token,
   onSessionInvalid,
@@ -48,6 +49,7 @@ export function ClaimPolicyList({
 
   return (
     <div className="space-y-4">
+      <ClaimPolicyCreate token={token} onSessionInvalid={onSessionInvalid} onWritten={retry} />
       <form
         className="flex flex-wrap items-end gap-3"
         aria-label="Lọc chính sách khiếu nại"

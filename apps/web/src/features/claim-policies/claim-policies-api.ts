@@ -5,8 +5,13 @@ const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 export const CARRIERS = ['GHN', 'GHTK', 'VIETTEL_POST', 'JT'] as const;
 export const CATEGORIES = ['LOST', 'DAMAGED', 'FEE', 'COD'] as const;
 const STATUSES = ['DRAFT', 'PENDING_REVIEW', 'APPROVED', 'REJECTED'] as const;
-const TRIGGERS = ['PICKED_UP', 'DELIVERED', 'RETURN_RECEIVED', 'STATEMENT_RECEIVED'] as const;
-const EVIDENCE = [
+export const TRIGGERS = [
+  'PICKED_UP',
+  'DELIVERED',
+  'RETURN_RECEIVED',
+  'STATEMENT_RECEIVED',
+] as const;
+export const EVIDENCE = [
   'PACKING_PHOTO',
   'PACKING_VIDEO',
   'INVOICE',
