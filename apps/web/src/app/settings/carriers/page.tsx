@@ -68,6 +68,8 @@ export default function CarriersSettingsPage({
   // A connect request whose dialog closed may settle after the panel remounted (tab switch).
   const [accountsRevision, setAccountsRevision] = useState(0);
   const refreshAccounts = useCallback(() => setAccountsRevision((r) => r + 1), []);
+  // FEAT-CAR-04 B: the token whose connection test got 403; every row stays locked for it.
+  const [testLockedToken, setTestLockedToken] = useState<string | null>();
 
   return (
     <div className="min-h-screen bg-slate-50 py-8 px-4 sm:px-6 lg:px-8">
@@ -130,6 +132,8 @@ export default function CarriersSettingsPage({
             onSignIn={logout}
             revision={accountsRevision}
             onOutcomeSettled={refreshAccounts}
+            testLocked={testLockedToken === token}
+            onTestForbidden={setTestLockedToken}
           />
         )}
 

@@ -11,7 +11,7 @@ export interface CarrierAccountSummary {
   permission_profile: 'OBSERVE' | 'ACTION';
   scope: { shop_id: string; warehouse_id: string | null };
   status: string;
-  health: 'UNKNOWN';
+  health: 'HEALTHY' | 'DEGRADED' | 'DOWN' | 'STALE' | 'UNKNOWN';
   created_at: string;
 }
 
@@ -104,7 +104,7 @@ const isAccount = (v: unknown) =>
   isUuid(v.scope.shop_id) &&
   (v.scope.warehouse_id === null || isUuid(v.scope.warehouse_id)) &&
   typeof v.status === 'string' &&
-  v.health === 'UNKNOWN' &&
+  oneOf(v.health, ['HEALTHY', 'DEGRADED', 'DOWN', 'STALE', 'UNKNOWN']) &&
   typeof v.created_at === 'string';
 /** A1 accepts a connect with 202 and a PENDING command; nothing else counts as queued. */
 const isAccepted = (v: unknown) =>

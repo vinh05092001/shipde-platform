@@ -2,6 +2,8 @@
 
 import Link from 'next/link';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ConnectionTestAction } from '@/features/carriers/connection-test';
+import { FallbackChecklistAction } from '@/features/carriers/fallback';
 import { listAccounts, type CarrierAccountSummary, type Failure } from './api';
 import { ConnectAccountDialog } from './ConnectAccountDialog';
 import { ENVIRONMENT_LABEL, statusLabel } from './form';
@@ -19,6 +21,9 @@ interface Props {
   onOutcomeSettled: () => void;
   /** Clears the local session before a sign-in link navigates (a revoked session must not stay). */
   onSignIn: () => void;
+  /** FEAT-CAR-04 B: true once a connection test answered 403 for this token (owned by the page). */
+  testLocked: boolean;
+  onTestForbidden: (token: string | null) => void;
 }
 
 type ListState =
@@ -145,6 +150,15 @@ export function CarrierAccountsPanel(props: Props) {
                 <Item label="Trạng thái">{statusLabel(acc.status)}</Item>
                 <Item label="Bằng chứng">Chưa xác minh</Item>
               </dl>
+              <ConnectionTestAction
+                account={acc}
+                token={token}
+                locked={props.testLocked}
+                onForbidden={props.onTestForbidden}
+                onSignIn={onSignIn}
+                onSettled={load}
+              />
+              <FallbackChecklistAction account={acc} token={token} onSignIn={onSignIn} />
             </li>
           ))}
         </ul>
