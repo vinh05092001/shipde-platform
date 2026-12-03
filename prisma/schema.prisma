@@ -881,6 +881,7 @@ model CarrierAccount {
   credential_versions  CarrierCredentialVersion[]
   settlement_policy_versions SettlementPolicyVersion[]
   capability_evidence  CarrierCapabilityEvidence[]
+  rate_contract_versions RateContractVersion[]
   statement_imports    CarrierStatementImport[]
   quote_snapshots      QuoteSnapshot[]
 
@@ -1004,6 +1005,51 @@ model RateTier {
 
   @@index([rate_card_id, route_type, weight_from_g, weight_to_g])
   @@map("rate_tiers")
+}
+
+// FEAT-RATE-02 A1: structured contract rate versions per carrier account and service (DRAFT only).
+model RateContractVersion {
+  id                     String         @id @default(uuid()) @db.Uuid
+  merchant_id            String         @db.Uuid
+  carrier_account_id     String         @db.Uuid
+  service_code           String         @db.VarChar(64)
+  version                Int
+  status                 String         @default("DRAFT") @db.VarChar(16)
+  effective_from         DateTime       @db.Date
+  effective_to           DateTime?      @db.Date
+  source_reference       String         @db.VarChar(512)
+  volumetric_divisor     Int?
+  weight_rounding_step_g Int
+  vat_rate_bps           Int
+  prices_include_vat     Boolean
+  vat_rounding           String         @db.VarChar(16)
+  created_by             String         @db.Uuid
+  created_at             DateTime       @default(now()) @db.Timestamptz
+
+  carrier_account        CarrierAccount @relation(fields: [merchant_id, carrier_account_id], references: [merchant_id, id], onDelete: Cascade)
+  rules                  RateRule[]
+
+  @@unique([merchant_id, id])
+  @@unique([merchant_id, carrier_account_id, service_code, version])
+  @@map("rate_contract_versions")
+}
+
+// One weight bracket of one zone; the zone's last bracket may carry the extra step (FEAT-RATE-02 D4).
+model RateRule {
+  id             String              @id @default(uuid()) @db.Uuid
+  merchant_id    String              @db.Uuid
+  version_id     String              @db.Uuid
+  zone           String              @db.VarChar(32)
+  weight_from_g  Int
+  weight_to_g    Int
+  fee_vnd        BigInt
+  step_g         Int?
+  step_fee_vnd   BigInt?
+
+  rate_version   RateContractVersion @relation(fields: [merchant_id, version_id], references: [merchant_id, id], onDelete: Cascade)
+
+  @@unique([version_id, zone, weight_from_g])
+  @@map("rate_rules")
 }
 
 // ----------------------------------------------------------------------------

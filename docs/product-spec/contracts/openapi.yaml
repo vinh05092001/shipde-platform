@@ -20,6 +20,7 @@ tags:
   - name: Tracking
   - name: Reconciliation
   - name: Claims
+  - name: Rates
   - name: Health
   - name: Search
   - name: Imports
@@ -4453,6 +4454,79 @@ paths:
         '403':
           $ref: '#/components/responses/Error'
         '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /rates/versions:
+    post:
+      tags: [Rates]
+      operationId: createRateVersion
+      description: >-
+        FEAT-RATE-02 A1. Records the next DRAFT rate version for a carrier account and service:
+        zones with ascending weight brackets in whole VND, an optional extra step above the last
+        bracket, weight rounding, volumetric divisor and VAT basis. Every number must be an integer
+        literal and no key may repeat. A draft never decides that a carrier charge is wrong
+        (BR-RATE-01). Requires reconciliation:author_rate_policy; a carrier account outside the
+        session shop or the caller's carrier account grants is 404.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RateVersionInput'
+      responses:
+        '201':
+          description: Draft version created
+          headers:
+            Cache-Control: { schema: { type: string, const: 'private, no-store' } }
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RateVersionResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /rates/versions/{id}:
+    get:
+      tags: [Rates]
+      operationId: getRateVersion
+      description: >-
+        FEAT-RATE-02 A1. One rate version of the session shop inside the caller's carrier account
+        grants; a foreign, out-of-grant, unknown or malformed id is the same 404. Requires
+        reconciliation:view_contract_rates. A body sent with the read is drained, never parsed.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Rate version
+          headers:
+            Cache-Control: { schema: { type: string, const: 'private, no-store' } }
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RateVersionResponse'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '413':
           $ref: '#/components/responses/Error'
         '500':
           $ref: '#/components/responses/Error'
@@ -9185,6 +9259,187 @@ components:
               type: integer
               minimum: 1
               maximum: 200
+    RateZone:
+      type: string
+      enum: [INTRA_PROVINCE, INTRA_REGION, ADJACENT_REGION, INTER_REGION, SPECIAL]
+    RateBracket:
+      type: object
+      additionalProperties: false
+      required: [up_to_g, fee_vnd]
+      properties:
+        up_to_g:
+          type: integer
+          minimum: 1
+          maximum: 1000000
+          description: Inclusive upper weight bound in grams; brackets ascend strictly from 0 g.
+        fee_vnd:
+          type: integer
+          minimum: 0
+          maximum: 1000000000
+    RateExtraStep:
+      type: object
+      additionalProperties: false
+      required: [step_g, fee_vnd]
+      description: Each started step_g above the last bracket adds fee_vnd.
+      properties:
+        step_g:
+          type: integer
+          minimum: 1
+          maximum: 1000000
+        fee_vnd:
+          type: integer
+          minimum: 0
+          maximum: 1000000000
+    RateZoneRulesInput:
+      type: object
+      additionalProperties: false
+      required: [zone, brackets]
+      properties:
+        zone:
+          $ref: '#/components/schemas/RateZone'
+        brackets:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/RateBracket'
+        extra_step:
+          oneOf:
+            - $ref: '#/components/schemas/RateExtraStep'
+            - type: 'null'
+    RateZoneRules:
+      type: object
+      additionalProperties: false
+      required: [zone, brackets, extra_step]
+      properties:
+        zone:
+          $ref: '#/components/schemas/RateZone'
+        brackets:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/RateBracket'
+        extra_step:
+          oneOf:
+            - $ref: '#/components/schemas/RateExtraStep'
+            - type: 'null'
+    RateVersionInput:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [carrier_account_id, service_code, effective_from, source_reference, volumetric_divisor, weight_rounding_step_g, vat_rate_bps, prices_include_vat, vat_rounding, zones]
+      properties:
+        carrier_account_id:
+          type: string
+          format: uuid
+        service_code:
+          type: string
+          pattern: '^[A-Z0-9][A-Z0-9_]{0,63}$'
+        effective_from:
+          type: string
+          format: date
+        effective_to:
+          type: [string, 'null']
+          format: date
+        source_reference:
+          type: string
+          minLength: 1
+          maxLength: 512
+          description: Contract page or clause the rates come from. Never written to the audit log.
+        volumetric_divisor:
+          type: [integer, 'null']
+          minimum: 1000
+          maximum: 20000
+          description: cm3 per kg; null prices on actual weight only.
+        weight_rounding_step_g:
+          type: integer
+          minimum: 1
+          maximum: 10000
+        vat_rate_bps:
+          type: integer
+          minimum: 0
+          maximum: 10000
+          description: VAT in basis points (800 = 8 %).
+        prices_include_vat:
+          type: boolean
+        vat_rounding:
+          $ref: '#/components/schemas/RateVatRounding'
+        zones:
+          type: array
+          minItems: 1
+          maxItems: 5
+          items:
+            $ref: '#/components/schemas/RateZoneRulesInput'
+    RateVatRounding:
+      type: string
+      enum: [HALF_UP, UP, DOWN]
+    RateVersion:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [id, carrier_account_id, service_code, version, status, effective_from, effective_to, source_reference, volumetric_divisor, weight_rounding_step_g, vat_rate_bps, prices_include_vat, vat_rounding, zones, created_by, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        carrier_account_id:
+          type: string
+          format: uuid
+        service_code:
+          type: string
+          pattern: '^[A-Z0-9][A-Z0-9_]{0,63}$'
+        version:
+          type: integer
+          minimum: 1
+        status:
+          type: string
+          enum: [DRAFT]
+        effective_from:
+          type: string
+          format: date
+        effective_to:
+          type: [string, 'null']
+          format: date
+        source_reference:
+          type: string
+        volumetric_divisor:
+          type: [integer, 'null']
+          minimum: 1000
+          maximum: 20000
+        weight_rounding_step_g:
+          type: integer
+          minimum: 1
+          maximum: 10000
+        vat_rate_bps:
+          type: integer
+          minimum: 0
+          maximum: 10000
+        prices_include_vat:
+          type: boolean
+        vat_rounding:
+          $ref: '#/components/schemas/RateVatRounding'
+        zones:
+          type: array
+          minItems: 1
+          maxItems: 5
+          description: Zones in vocabulary order, brackets ascending; extra_step is always present.
+          items:
+            $ref: '#/components/schemas/RateZoneRules'
+        created_by:
+          type: string
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
+    RateVersionResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/RateVersion'
+        meta:
+          $ref: '#/components/schemas/Meta'
     RawSourceType:
       type: string
       enum: [CARRIER_STATEMENT, BANK_STATEMENT]
