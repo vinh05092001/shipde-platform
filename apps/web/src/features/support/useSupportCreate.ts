@@ -20,7 +20,8 @@ export interface CreateState {
   error: SupportRequestError | null;
   /** A 403 locks the form for this session. */
   locked: SupportRequestError | null;
-  created: { id: string; correlationId: string } | null;
+  /** The ticket and the session that created it; shown only while that session is the stored one. */
+  created: { id: string; correlationId: string; by: DraftOwner } | null;
 }
 
 /** Everything belongs to one signed-in session and is dropped when the token changes. */
@@ -122,7 +123,7 @@ export function useSupportCreate(
       // another tab may sign in between the answer and the render.
       update(mine, (s) =>
         isStoredSession(by)
-          ? { ...s, command: null, sending: false, uncertain: false, created }
+          ? { ...s, command: null, sending: false, uncertain: false, created: { ...created, by } }
           : { ...s, command: null, sending: false, uncertain: false }
       );
     } catch (caught) {
