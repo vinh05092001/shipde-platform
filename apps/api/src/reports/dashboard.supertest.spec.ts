@@ -72,7 +72,10 @@ async function warehouse(merchant: string, code: string) {
 /**
  * A source order stored at `ref` (a warehouse id or code, or none), created `daysAgo` days and one
  * minute ago (so app and database clocks agree it is in the past); a negative value is the future.
+ * Never earlier than that business day's 00:00 in Ho Chi Minh City, so a run just after midnight
+ * still puts a "today" order in today (review round 2).
  */
+const VN = 7 * 3600 * 1000;
 async function order(merchant: string, ref: string | null, daysAgo = 0) {
   await db.order.create({
     data: {
@@ -83,7 +86,12 @@ async function order(merchant: string, ref: string | null, daysAgo = 0) {
       recipient_phone: '0000000000',
       recipient_province: 'Fixture',
       recipient_address: 'Fixture',
-      created_at: new Date(Date.now() - daysAgo * DAY - 60_000),
+      created_at: new Date(
+        Math.max(
+          Date.now() - daysAgo * DAY - 60_000,
+          Math.floor((Date.now() + VN) / DAY) * DAY - VN - daysAgo * DAY + 1
+        )
+      ),
     },
   });
 }

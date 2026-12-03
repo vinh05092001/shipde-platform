@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { CanonicalApiException } from '../auth/auth.service';
 import { applyBodyParsers } from '../body-parsers';
+import { GUARDS_METADATA } from '@nestjs/common/constants';
+import { PermissionsGuard } from '../rbac/rbac.guard';
 import { RbacService } from '../rbac/rbac.service';
+import { DashboardController } from './dashboard.controller';
 import { DashboardService, businessWindows } from './dashboard.service';
 
 const SHOP = '0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a';
@@ -44,6 +47,7 @@ function fixture(
 ) {
   const orderWheres: Where[] = [];
   const userWheres: Array<{ merchant_id?: string }> = [];
+  const sessionWheres: Array<{ merchant_id?: string }> = [];
   const userRow = {
     role: opts.role ?? 'WAREHOUSE',
     custom_role_id: null,
@@ -72,7 +76,12 @@ function fixture(
     return where.merchant_id === SHOP ? GROUPS.slice(0, today ? 5 : 6) : [];
   };
   const tx = {
-    deviceSession: { findFirst: async () => (opts.session === false ? null : { id: 's1' }) },
+    deviceSession: {
+      findFirst: async ({ where }: { where: { merchant_id?: string } }) => {
+        sessionWheres.push(where);
+        return opts.session === false ? null : { id: 's1' };
+      },
+    },
     user: {
       findFirst: async ({ where }: { where: { merchant_id?: string } }) => {
         userWheres.push(where);
@@ -107,7 +116,7 @@ function fixture(
   const db = { extended: { $transaction: async (run: (t: unknown) => unknown) => run(tx) } };
   const service = new DashboardService(db as never, new RbacService(db as never));
   const actor = { userId: USER, merchantId: SHOP, role: userRow.role, sessionId: 's1' };
-  return { service, actor, orderWheres, userWheres };
+  return { service, actor, orderWheres, userWheres, sessionWheres };
 }
 
 async function failure(run: Promise<unknown>) {
@@ -172,6 +181,43 @@ test('AC-DASH-01-03 a session that ended after the guard is 401 SESSION_INVALID 
   assert.equal(body.error.code, 'SESSION_INVALID');
   assert.equal(body.error.next_action, 'LOGIN');
   assert.equal(f.orderWheres.length, 0);
+});
+
+/** Runs the controller on a request as SessionGuard leaves it; returns the status and body. */
+async function http(f: ReturnType<typeof fixture>, req: Record<string, unknown>) {
+  const sent: { status?: number; body?: string } = {};
+  const res = {
+    status: (code: number) => ((sent.status = code), res),
+    setHeader: () => res,
+    end: (body: string) => void (sent.body = body),
+  };
+  await new DashboardController(f.service).read(req as never, res as never);
+  return sent;
+}
+
+test('D5 review round 2: the route reads the user and session only inside the session shop', async () => {
+  // The shared PermissionsGuard reads the user and device session by id with no shop predicate.
+  const guards = Reflect.getMetadata(GUARDS_METADATA, DashboardController) as unknown[];
+  assert.ok(!guards.includes(PermissionsGuard), 'no unpinned PermissionsGuard pre-read');
+  const f = fixture();
+  const sent = await http(f, { userId: USER, merchantId: SHOP, sessionId: 's1' });
+  assert.equal(sent.status, 200);
+  assert.deepEqual(JSON.parse(sent.body ?? '{}').data.orders, {
+    created_today: 5,
+    created_last_7_days: 12,
+  });
+  assert.ok(f.userWheres.length >= 2 && f.sessionWheres.length === 1);
+  for (const where of [...f.userWheres, ...f.sessionWheres]) assert.equal(where.merchant_id, SHOP);
+});
+
+test('D5 review round 2: a session without a shop is 403 before any user or session read', async () => {
+  const f = fixture();
+  const { status, body } = await failure(
+    http(f, { userId: USER, merchantId: null, sessionId: 's1' })
+  );
+  assert.equal(status, 403);
+  assert.equal(body.error.code, 'FORBIDDEN');
+  assert.equal(f.userWheres.length + f.sessionWheres.length + f.orderWheres.length, 0);
 });
 
 type Middleware = (req: unknown, res: unknown, next: () => void) => void;
