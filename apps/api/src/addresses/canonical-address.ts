@@ -1,6 +1,6 @@
 import { CanonicalApiException, type CanonicalFieldError } from '../auth/auth.service';
 import { normalizeAddress, type AddressCandidate } from './normalize';
-import type { ReferenceSet } from './reference-store';
+import type { ReferenceReader, ReferenceSet } from './reference-store';
 import { REFERENCE_VERSION } from './reference-units';
 
 /** The candidate a user confirmed in the picker (FEAT-ADR-01 D12.1), as sent on save. */
@@ -161,10 +161,16 @@ export function resolveCanonical(
   };
 }
 
-/** The active reference set, or the declared retryable 503 when it cannot be read. */
-export async function activeReference(store: { active(): Promise<ReferenceSet> }) {
+/**
+ * The active reference set, or the declared retryable 503 when it cannot be read. Inside an
+ * interactive transaction pass it as `db`, so the read never needs a second pool connection.
+ */
+export async function activeReference(
+  store: { active(db?: ReferenceReader): Promise<ReferenceSet> },
+  db?: ReferenceReader
+) {
   try {
-    return await store.active();
+    return await store.active(db);
   } catch {
     throw new CanonicalApiException(
       503,

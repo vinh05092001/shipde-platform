@@ -7030,6 +7030,78 @@ components:
         note:
           type: [string, 'null']
           maxLength: 500
+    IngestedOrderInput:
+      description: >-
+        One order as an OMS sends it (FEAT-SRC-02): the SourceOrderInput fields without
+        address.canonical. No user confirmed a candidate, so a row that carries the field, even as
+        null, is refused (FEAT-ADR-01 D12.5).
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [source_order_code, warehouse_id, recipient, address, items, parcels, expected_cod_vnd, fee_payer]
+      properties:
+        source_order_code:
+          type: string
+          maxLength: 64
+          pattern: '^[A-Za-z0-9][A-Za-z0-9._/-]*$'
+          description: Unique within the shop across all sources.
+        warehouse_id:
+          type: string
+          format: uuid
+          description: Active sender warehouse of the shop.
+        branch_id:
+          type: [string, 'null']
+          format: uuid
+        recipient:
+          type: object
+          additionalProperties: false
+          required: [name, phone]
+          properties:
+            name:
+              type: string
+              maxLength: 255
+            phone:
+              type: string
+              description: Vietnamese number with a 0 or +84 prefix. Spaces, dots and dashes are removed.
+        address:
+          type: object
+          additionalProperties: false
+          required: [line1, province, district, ward]
+          description: Text is stored as entered; an ingested order stores no canonical codes.
+          properties:
+            line1:
+              type: string
+              maxLength: 500
+            province:
+              type: string
+              maxLength: 128
+            district:
+              type: string
+              maxLength: 128
+            ward:
+              type: string
+              maxLength: 128
+        items:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/SourceOrderItemInput'
+        expected_cod_vnd:
+          type: integer
+          minimum: 0
+        fee_payer:
+          $ref: '#/components/schemas/FeePayer'
+        parcels:
+          type: array
+          minItems: 1
+          maxItems: 1
+          description: FEAT-SRC-01 Slice A1 accepts exactly one parcel.
+          items:
+            $ref: '#/components/schemas/ParcelInput'
+        note:
+          type: [string, 'null']
+          maxLength: 500
     FeePayer:
       type: string
       enum: [SHOP, RECIPIENT, OTHER]
@@ -7645,7 +7717,7 @@ components:
           pattern: '^[!-~]+$'
           description: The order's immutable id in the source system; visible ASCII only.
         order:
-          $ref: '#/components/schemas/SourceOrderInput'
+          $ref: '#/components/schemas/IngestedOrderInput'
     OrderIngestionEnvelope:
       type: object
       required: [data, meta]

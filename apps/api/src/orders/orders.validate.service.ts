@@ -55,7 +55,7 @@ export class OrdersValidateService {
           });
           if (taken) blocking.push(issue('source_order_code', 'DUPLICATE_ORDER_CODE'));
         }
-        await this.address(local, blocking);
+        await this.address(tx, local, blocking);
         return validationResult(blocking, local.warnings);
       }
     );
@@ -63,10 +63,15 @@ export class OrdersValidateService {
   }
 
   /** The address check create runs (FEAT-ADR-01 D12.6), reported as a blocking issue. */
-  private async address({ input, failed }: LocalChecks, blocking: LocalChecks['blocking']) {
+  private async address(
+    tx: Prisma.TransactionClient,
+    { input, failed }: LocalChecks,
+    blocking: LocalChecks['blocking']
+  ) {
     if ([...failed].some((field) => field === 'address' || field.startsWith('address.'))) return;
     const { address } = input;
-    const set = await activeReference(this.reference);
+    // Read on the snapshot's own connection: the root client would wait for the one it holds.
+    const set = await activeReference(this.reference, tx);
     try {
       resolveCanonical(address, address.canonical ?? null, set, 'address.canonical');
     } catch (error) {

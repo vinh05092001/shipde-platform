@@ -85,14 +85,16 @@ function parseRow(raw: unknown, i: number): ParsedRow {
     fields.push({ field: `${at}.order`, code: 'INVALID', message: 'Phải là một đối tượng' });
   else
     try {
-      input = manualOrderInput(row.order);
-      // FEAT-ADR-01 D12.5: an OMS row has no user who confirmed a candidate; codes are never taken.
-      if (input.address.canonical)
+      // FEAT-ADR-01 D12.5: an OMS row has no user who confirmed a candidate. The raw row is checked,
+      // because parsing drops a null choice: carrying the key at all, even as null, is refused.
+      const address = row.order.address;
+      if (isObject(address) && Object.hasOwn(address, 'canonical'))
         fields.push({
           field: `${at}.order.address.canonical`,
-          code: 'INVALID',
+          code: 'UNKNOWN_FIELD',
           message: 'Đơn nhập từ OMS không nhận địa chỉ đã xác nhận',
         });
+      input = manualOrderInput(row.order);
     } catch (error) {
       if (!(error instanceof CanonicalApiException)) throw error;
       for (const f of error.fields ?? [])

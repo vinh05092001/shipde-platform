@@ -3696,6 +3696,36 @@ export interface components {
       parcels: components['schemas']['ParcelInput'][];
       note?: string | null;
     };
+    /** @description One order as an OMS sends it (FEAT-SRC-02): the SourceOrderInput fields without address.canonical. No user confirmed a candidate, so a row that carries the field, even as null, is refused (FEAT-ADR-01 D12.5). */
+    IngestedOrderInput: {
+      /** @description Unique within the shop across all sources. */
+      source_order_code: string;
+      /**
+       * Format: uuid
+       * @description Active sender warehouse of the shop.
+       */
+      warehouse_id: string;
+      /** Format: uuid */
+      branch_id?: string | null;
+      recipient: {
+        name: string;
+        /** @description Vietnamese number with a 0 or +84 prefix. Spaces, dots and dashes are removed. */
+        phone: string;
+      };
+      /** @description Text is stored as entered; an ingested order stores no canonical codes. */
+      address: {
+        line1: string;
+        province: string;
+        district: string;
+        ward: string;
+      };
+      items: components['schemas']['SourceOrderItemInput'][];
+      expected_cod_vnd: number;
+      fee_payer: components['schemas']['FeePayer'];
+      /** @description FEAT-SRC-01 Slice A1 accepts exactly one parcel. */
+      parcels: components['schemas']['ParcelInput'][];
+      note?: string | null;
+    };
     /** @enum {string} */
     FeePayer: 'SHOP' | 'RECIPIENT' | 'OTHER';
     SourceOrderItemInput: {
@@ -4020,7 +4050,7 @@ export interface components {
     OrderIngestionRowInput: {
       /** @description The order's immutable id in the source system; visible ASCII only. */
       external_order_id: string;
-      order: components['schemas']['SourceOrderInput'];
+      order: components['schemas']['IngestedOrderInput'];
     };
     OrderIngestionEnvelope: {
       data: components['schemas']['OrderIngestionResult'];

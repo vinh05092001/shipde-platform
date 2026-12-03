@@ -6,14 +6,15 @@ import {
   type CanonicalChoice,
   type CanonicalCodes,
 } from '../addresses/canonical-address';
-import type { ReferenceSet } from '../addresses/reference-store';
+import type { Prisma } from '@prisma/client';
+import type { ReferenceReader, ReferenceSet } from '../addresses/reference-store';
 
 /** Request and response field of the confirmed pickup address (FEAT-ADR-01 D12.2). */
 export const WAREHOUSE_CANONICAL_FIELD = 'canonical_address';
 
-type Store = { active(): Promise<ReferenceSet> };
+type Store = { active(db?: ReferenceReader): Promise<ReferenceSet> };
 type PickupText = { city?: unknown; district?: unknown; ward?: unknown };
-type StoredPickup = { city: string; district: string; ward: string | null };
+export type StoredPickup = { city: string; district: string; ward: string | null };
 type StoredCodes = {
   address_reference: string | null;
   province_code: string | null;
@@ -36,11 +37,16 @@ function columns(codes: CanonicalCodes): StoredCodes {
 
 const text = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
 
-async function resolve(store: Store, pickup: StoredPickup, choice: CanonicalChoice | null) {
+async function resolve(
+  store: Store,
+  pickup: StoredPickup,
+  choice: CanonicalChoice | null,
+  db?: ReferenceReader
+) {
   const codes = resolveCanonical(
     { province: pickup.city, district: pickup.district, ward: pickup.ward },
     choice,
-    await activeReference(store),
+    await activeReference(store, db),
     WAREHOUSE_CANONICAL_FIELD
   );
   return columns(codes);
@@ -64,13 +70,15 @@ export function warehouseCodesOnCreate(
  * Codes after an update, or null to keep the stored ones. The address is matched again only when a
  * choice is sent or the city, district or ward text really changes, so saving other fields never
  * asks to confirm again. Changed text always rewrites all four columns, so old codes never outlive
- * the text they described.
+ * the text they described. `existing` must be the row as locked by `lockPickup` in the writing
+ * transaction `db`, so a concurrent text change can never leave codes for another address.
  */
 export async function warehouseCodesOnUpdate(
   store: Store,
   dto: PickupText,
   existing: StoredPickup,
-  choice: CanonicalChoice | null
+  choice: CanonicalChoice | null,
+  db?: ReferenceReader
 ): Promise<StoredCodes | null> {
   const pickup = {
     city: dto.city === undefined ? existing.city : text(dto.city),
@@ -82,7 +90,25 @@ export async function warehouseCodesOnUpdate(
     pickup.district !== existing.district ||
     pickup.ward !== existing.ward;
   if (!choice && !changed) return null;
-  return resolve(store, pickup, choice);
+  return resolve(store, pickup, choice, db);
+}
+
+/**
+ * Locks the warehouse row for the rest of the transaction and returns its current pickup text
+ * (FEAT-ADR-01 D12.2). Under READ COMMITTED the locking read sees the latest committed text, so
+ * codes resolved from it describe exactly the text the update leaves behind. Null when the row is
+ * gone.
+ */
+export async function lockPickup(
+  tx: Pick<Prisma.TransactionClient, '$queryRaw'>,
+  id: string,
+  merchantId: string
+): Promise<StoredPickup | null> {
+  const rows = await tx.$queryRaw<StoredPickup[]>`
+    SELECT city, district, ward FROM warehouses
+    WHERE id = ${id}::uuid AND merchant_id = ${merchantId}::uuid
+    FOR UPDATE`;
+  return rows[0] ?? null;
 }
 
 export function warehouseCanonicalView(row: Partial<StoredCodes>): CanonicalChoice | null {

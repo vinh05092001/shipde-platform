@@ -4,6 +4,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AddressReferenceStore } from '../addresses/reference-store';
 import {
+  lockPickup,
   warehouseCanonicalChoice,
   warehouseCanonicalView,
   warehouseCodesOnCreate,
@@ -505,8 +506,6 @@ export class WarehousesService {
       );
     }
 
-    const codes = await warehouseCodesOnUpdate(this.reference, dto, existing, canonical.choice);
-
     // Code collision check
     let codeToUpdate: string | undefined = undefined;
     if (dto.code !== undefined && dto.code !== null) {
@@ -611,8 +610,6 @@ export class WarehousesService {
         : Prisma.JsonNull;
     }
 
-    if (codes) Object.assign(dataToUpdate, codes);
-
     // Refresh address_json
     const updatedContactName = dataToUpdate.contact_name ?? existing.contact_name;
     const updatedContactPhone = dataToUpdate.contact_phone ?? existing.contact_phone;
@@ -655,6 +652,32 @@ export class WarehousesService {
 
     try {
       const updated = await this.prisma.$transaction(async (tx) => {
+        // FEAT-ADR-01 D12.2: the pickup text is read again under the row lock and the codes are
+        // resolved from it here, so a concurrent text change never leaves codes for another address.
+        const pickup = await lockPickup(tx, id, merchantId);
+        if (!pickup) {
+          throw new CanonicalApiException(
+            HttpStatus.NOT_FOUND,
+            'WAREHOUSE_NOT_FOUND',
+            'Kho hàng không tồn tại hoặc không thuộc cửa hàng này',
+            false
+          );
+        }
+        const codes = await warehouseCodesOnUpdate(
+          this.reference,
+          dto,
+          pickup,
+          canonical.choice,
+          tx
+        );
+        if (codes) Object.assign(dataToUpdate, codes);
+        dataToUpdate.address_json = {
+          ...dataToUpdate.address_json,
+          ward: dataToUpdate.ward !== undefined ? dataToUpdate.ward : pickup.ward,
+          district: dataToUpdate.district ?? pickup.district,
+          city: dataToUpdate.city ?? pickup.city,
+        };
+
         if (dataToUpdate.is_default === true) {
           await tx.warehouse.updateMany({
             where: { merchant_id: merchantId, is_default: true, id: { not: id } },

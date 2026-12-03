@@ -128,6 +128,12 @@ function createMockPrismaService() {
   const auditLogs: any[] = [];
 
   const mockTx = {
+    // FEAT-ADR-01 A2: update locks the row and reads its pickup text again (lockPickup).
+    $queryRaw: async (_sql: TemplateStringsArray, id: string, merchantId: string) =>
+      warehouses
+        .filter((w) => w.id === id && w.merchant_id === merchantId)
+        .map(({ city, district, ward }) => ({ city, district, ward })),
+    addressReferenceVersion: { findFirst: async () => null },
     warehouse: {
       create: async ({ data }: any) => {
         const record = {
