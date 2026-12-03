@@ -121,3 +121,32 @@ test('a 403 whose body stalls locks the open form at the status line', async ({ 
   await expect(outcome).toContainText('corr-403-body');
   await expect(outcome).not.toContainText('h-403');
 });
+
+test('a permission re-check after another tab replaced the token sends nothing', async ({
+  page,
+}) => {
+  allow(page, 503);
+  const sent: string[] = [];
+  let meCalls = 0;
+  await page.route(`${ORIGIN}/api/v1/me`, (route) => {
+    meCalls += 1;
+    sent.push(`me ${route.request().headers().authorization}`);
+    return meCalls === 1
+      ? route.fulfill({ status: 503, json: { error: { code: 'SERVICE_UNAVAILABLE' } } })
+      : route.fulfill({ json: { data: { role: 'ACCOUNTANT', custom_role_id: null } } });
+  });
+  await page.route(`${ORIGIN}/api/v1/roles`, (route) => {
+    sent.push(`roles ${route.request().headers().authorization}`);
+    return route.fulfill({ json: roles(AUTHOR) });
+  });
+  await serve(page, () => list([policy(1)]));
+  const recheck = page.getByRole('button', { name: 'Kiểm tra lại quyền' });
+  await expect(recheck).toBeVisible();
+  const before = sent.length;
+  await swapToken(page);
+  await recheck.click();
+  await expect(page.getByTestId('draft-session-replaced')).toContainText('lần đăng nhập khác');
+  expect(sent.slice(before)).toEqual([]);
+  expect(await stored(page)).toBe('newer-token');
+  await expect(page.getByRole('button', { name: 'Tạo bản nháp' })).toHaveCount(0);
+});

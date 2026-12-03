@@ -5,22 +5,30 @@ import {
   type ShellProfile,
 } from '@/components/shell/navigation';
 import { decodeCreated, isDraftField, type DraftCommand, type DraftField } from './draft-command';
-
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
+import { clientRequestId as clientId } from './claim-policies-api';
+import { sessionRequest, type SessionAnswer } from './session-request';
 export const AUTHOR_PERMISSION = 'reconciliation:author_rate_policy';
 
 /**
  * `rejected` (400) and `conflict` (409) prove nothing was written and settle the command.
  * `unavailable` covers every other answer: the draft may or may not exist (D22).
  */
-export type CreateFailure = 'rejected' | 'conflict' | 'forbidden' | 'session' | 'unavailable';
+export type CreateFailure =
+  | 'rejected'
+  | 'conflict'
+  | 'forbidden'
+  | 'session'
+  | 'replaced'
+  | 'unavailable';
 
 export class CreateDraftError extends Error {
   constructor(
     readonly kind: CreateFailure,
     readonly correlationId: string,
     /** Field names the API reported on a 400, limited to the form's own fields. */
-    readonly fields: readonly DraftField[] = []
+    readonly fields: readonly DraftField[] = [],
+    /** For `replaced`: the POST went out before the swap was seen, so a draft may exist. */
+    readonly sent = false
   ) {
     super(kind);
     this.name = 'CreateDraftError';
@@ -40,10 +48,11 @@ function failureOf(status: number): CreateFailure | null {
   return 'unavailable';
 }
 
-function correlationOf(body: unknown, response: Response, fallback: string) {
+function correlationOf(answer: SessionAnswer, fallback: string) {
+  const { body } = answer;
   const meta = isRecord(body) && isRecord(body.meta) ? body.meta.correlation_id : null;
   if (typeof meta === 'string' && meta !== '') return meta;
-  return response.headers.get('x-correlation-id') || fallback;
+  return answer.headerCorrelation || fallback;
 }
 
 function fieldsOf(body: unknown): DraftField[] {
@@ -63,35 +72,31 @@ export async function postClaimPolicy(
   /** Gets the status and the header correlation id, if any, before the body is read. */
   onStatus: (status: number, headerCorrelation: string | null) => void
 ): Promise<{ policy: ClaimPolicy; correlationId: string }> {
-  let response: Response;
+  let answer: SessionAnswer;
   try {
-    response = await fetch(`${API_BASE}/api/v1/policies/claims`, {
+    answer = await sessionRequest(token, '/api/v1/policies/claims', {
       method: 'POST',
-      cache: 'no-store',
-      signal,
-      headers: {
-        Authorization: `Bearer ${token}`,
-        Accept: 'application/json',
-        'Content-Type': 'application/json',
-      },
       body: command.json,
+      signal,
+      onStatus,
     });
   } catch (error) {
     if (signal.aborted) throw error;
     throw new CreateDraftError('unavailable', command.requestId);
   }
-  const failure = failureOf(response.status);
-  onStatus(response.status, response.headers.get('x-correlation-id') || null);
-  const body: unknown = await response.json().catch(() => null);
-  if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
-  const correlationId = correlationOf(body, response, command.requestId);
+  const correlationId = correlationOf(answer, command.requestId);
+  if (answer.outcome === 'replaced')
+    throw new CreateDraftError('replaced', correlationId, [], answer.status !== null);
+  if (answer.outcome === 'expired') throw new CreateDraftError('session', correlationId);
+  const failure = failureOf(answer.status ?? 0);
   if (failure) {
     throw new CreateDraftError(
       failure,
       correlationId,
-      failure === 'rejected' ? fieldsOf(body) : []
+      failure === 'rejected' ? fieldsOf(answer.body) : []
     );
   }
+  const { body } = answer;
   const meta = isRecord(body) && isRecord(body.meta) ? body.meta.correlation_id : null;
   const policy = isRecord(body) ? decodeCreated(body.data, command) : null;
   if (typeof meta !== 'string' || meta === '' || !policy) {
@@ -100,7 +105,9 @@ export async function postClaimPolicy(
   return { policy, correlationId };
 }
 
-export type AuthorAccess = 'allowed' | 'denied' | 'unknown';
+/** `replaced`: another tab signed in; `expired`: a 401 for the stored token (D22). */
+export type AuthorAccess = 'allowed' | 'denied' | 'unknown' | 'replaced';
+export type AccessAnswer = { access: AuthorAccess } | { access: 'expired'; correlationId: string };
 
 const isProfile = (v: unknown): v is ShellProfile =>
   isRecord(v) &&
@@ -120,26 +127,31 @@ const isRole = (v: unknown): v is RoleConfiguration =>
  * Whether the create action is offered, resolved the way the app shell does: GET /me and
  * /roles, then the role's permission codes. The API still decides; this only hides the action.
  */
-export async function loadAuthorAccess(token: string, signal: AbortSignal): Promise<AuthorAccess> {
+export async function loadAuthorAccess(token: string, signal: AbortSignal): Promise<AccessAnswer> {
+  let me: SessionAnswer;
+  let roles: SessionAnswer;
   try {
-    const init: RequestInit = {
-      cache: 'no-store',
-      signal,
-      headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
-    };
-    const [me, roles] = await Promise.all([
-      fetch(`${API_BASE}/api/v1/me`, init),
-      fetch(`${API_BASE}/api/v1/roles`, init),
+    [me, roles] = await Promise.all([
+      sessionRequest(token, '/api/v1/me', { signal }),
+      sessionRequest(token, '/api/v1/roles', { signal }),
     ]);
-    if (me.status === 403 || roles.status === 403) return 'denied';
-    if (me.status !== 200 || roles.status !== 200) return 'unknown';
-    const profile: unknown = await me.json().then((b: unknown) => (isRecord(b) ? b.data : null));
-    const data: unknown = await roles.json().then((b: unknown) => (isRecord(b) ? b.data : null));
-    const list = isRecord(data) ? data.roles : null;
-    if (!isProfile(profile) || !Array.isArray(list) || !list.every(isRole)) return 'unknown';
-    return resolveRolePermissions(profile, list).includes(AUTHOR_PERMISSION) ? 'allowed' : 'denied';
   } catch (error) {
     if (signal.aborted) throw error;
-    return 'unknown';
+    return { access: 'unknown' };
   }
+  if (me.outcome === 'replaced' || roles.outcome === 'replaced') return { access: 'replaced' };
+  const expired = [me, roles].find((answer) => answer.outcome === 'expired');
+  if (expired) return { access: 'expired', correlationId: correlationOf(expired, clientId()) };
+  if (me.status === 403 || roles.status === 403) return { access: 'denied' };
+  if (me.status !== 200 || roles.status !== 200) return { access: 'unknown' };
+  const profile = isRecord(me.body) ? me.body.data : null;
+  const data = isRecord(roles.body) ? roles.body.data : null;
+  const list = isRecord(data) ? data.roles : null;
+  if (!isProfile(profile) || !Array.isArray(list) || !list.every(isRole))
+    return { access: 'unknown' };
+  return {
+    access: resolveRolePermissions(profile, list).includes(AUTHOR_PERMISSION)
+      ? 'allowed'
+      : 'denied',
+  };
 }

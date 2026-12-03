@@ -1,6 +1,5 @@
 import type { ClaimPolicy } from '@shipde/contracts';
-
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
+import { sessionRequest } from './session-request';
 
 export const CARRIERS = ['GHN', 'GHTK', 'VIETTEL_POST', 'JT'] as const;
 export const CATEGORIES = ['LOST', 'DAMAGED', 'FEE', 'COD'] as const;
@@ -27,11 +26,13 @@ export interface ClaimPolicyFilters {
   category: '' | ClaimPolicy['claim_category'];
 }
 
-export type FailureKind = 'session' | 'forbidden' | 'validation' | 'unavailable';
+/** `session` is a 401 for the stored token; `replaced` means another tab signed in (D22). */
+export type FailureKind = 'session' | 'replaced' | 'forbidden' | 'validation' | 'unavailable';
 
 /** Fixed Vietnamese text per kind: server messages are never shown (D2). */
 const MESSAGES: Record<FailureKind, string> = {
   session: 'Phiên đăng nhập không còn hiệu lực.',
+  replaced: 'Phiên này đã được thay bằng một lần đăng nhập khác.',
   forbidden: 'Vai trò của bạn chưa được cấp quyền xem biểu giá và chính sách hợp đồng.',
   validation: 'Bộ lọc không hợp lệ. Hãy xoá bộ lọc rồi tải lại.',
   unavailable: 'Chưa tải được chính sách khiếu nại. Dữ liệu không thay đổi.',
@@ -60,14 +61,6 @@ export function clientRequestId(): string {
   bytes[8] = (bytes[8] & 0x3f) | 0x80;
   const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-}
-
-/**
- * Whether `token` is still the stored session. Another tab may have signed in since this screen
- * mounted: a request must not start with a replaced token, and a 401 for one must not log out (D22).
- */
-export function isStoredToken(token: string): boolean {
-  return typeof window !== 'undefined' && window.localStorage.getItem('shipde_token') === token;
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
@@ -181,24 +174,23 @@ export async function fetchClaimPolicies(
   const query = new URLSearchParams({ page: String(page), page_size: String(PAGE_SIZE) });
   if (filters.carrier) query.set('carrier_code', filters.carrier);
   if (filters.category) query.set('claim_category', filters.category);
-  let response: Response;
+  let answer;
   try {
-    response = await fetch(`${API_BASE}/api/v1/policies/claims?${query}`, {
-      cache: 'no-store',
-      signal,
-      headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
-    });
+    answer = await sessionRequest(token, `/api/v1/policies/claims?${query}`, { signal });
   } catch (error) {
     if (signal.aborted) throw error;
     throw new ClaimPolicyApiError('unavailable', clientRequestId());
   }
-  const body: unknown = await response.json().catch(() => null);
+  const { body, status } = answer;
   const fromMeta =
     isObject(body) && isObject(body.meta) && typeof body.meta.correlation_id === 'string'
       ? body.meta.correlation_id
       : null;
-  const correlationId = fromMeta || response.headers.get('x-correlation-id') || clientRequestId();
-  if (!response.ok) throw new ClaimPolicyApiError(kindForStatus(response.status), correlationId);
+  const correlationId = fromMeta || answer.headerCorrelation || clientRequestId();
+  if (answer.outcome === 'replaced') throw new ClaimPolicyApiError('replaced', correlationId);
+  if (answer.outcome === 'expired') throw new ClaimPolicyApiError('session', correlationId);
+  if (status === null || status < 200 || status > 299)
+    throw new ClaimPolicyApiError(kindForStatus(status ?? 0), correlationId);
   const items = decodeListBody(body, page);
   if (!items) throw new ClaimPolicyApiError('unavailable', correlationId);
   return { items, page, correlationId };

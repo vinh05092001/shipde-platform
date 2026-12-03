@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ClaimPolicy } from '@shipde/contracts';
-import { isStoredToken } from './claim-policies-api';
 import { CreateDraftError, postClaimPolicy } from './create-draft-api';
 import type { DraftCommand } from './draft-command';
 
@@ -12,7 +11,7 @@ export interface CreateState {
   sending: boolean;
   uncertain: boolean;
   error: CreateDraftError | null;
-  /** A 403 (or a 401 for a session another tab replaced) locks creating for this session. */
+  /** A 403 or a session another tab replaced locks creating for this session. */
   locked: CreateDraftError | null;
   created: { policy: ClaimPolicy; correlationId: string } | null;
 }
@@ -52,12 +51,6 @@ export function useCreateDraft(
       // The ref, not rendered state, refuses a second submit (Enter) before React re-renders.
       if (busy.current || current.locked) return;
       if (current.command && current.command !== command) return;
-      // Another tab replaced this session: send nothing with the old token (D22).
-      if (!isStoredToken(token)) {
-        const replaced = new CreateDraftError('session', command.requestId);
-        setState((s) => ({ ...s, error: replaced, locked: replaced }));
-        return;
-      }
       const wasUncertain = current.uncertain;
       const controller = new AbortController();
       busy.current = controller;
@@ -81,14 +74,25 @@ export function useCreateDraft(
           caught instanceof CreateDraftError
             ? caught
             : new CreateDraftError('unavailable', command.requestId);
+        // `session` is a 401 for the still-stored token (sessionRequest checked): log out.
         if (error.kind === 'session') {
-          // Log out only if this tab's token is still the stored one; a 401 for a session
-          // another tab already replaced must not drop that newer sign-in.
-          if (isStoredToken(token)) {
-            onSessionInvalid(error.correlationId);
-            return;
-          }
-          setState({ ...FRESH, error, locked: error });
+          onSessionInvalid(error.correlationId);
+          return;
+        }
+        if (error.kind === 'replaced') {
+          // Another tab signed in: lock creating and keep its newer session. If the POST went
+          // out first, the draft may exist, so the command stays held and the list refreshes
+          // (which sessionRequest also refuses to send with the old token).
+          const uncertain = error.sent || wasUncertain;
+          setState((s) => ({
+            ...s,
+            command: uncertain ? command : s.command,
+            sending: false,
+            uncertain,
+            error,
+            locked: error,
+          }));
+          if (error.sent) onWritten(false);
           return;
         }
         // Only 400 and 409 prove nothing was written. A 403 does not settle an earlier

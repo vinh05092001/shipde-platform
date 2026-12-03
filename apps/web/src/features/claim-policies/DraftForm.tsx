@@ -32,8 +32,11 @@ const LABEL: Record<DraftField, string> = {
 function outcomeText(error: CreateDraftError, uncertain: boolean): string {
   if (error.kind === 'forbidden')
     return 'Vai trò của bạn chưa được cấp quyền soạn biểu giá và chính sách hợp đồng.';
-  if (error.kind === 'session')
-    return 'Phiên này đã được thay bằng một lần đăng nhập khác. Tải lại trang để tiếp tục.';
+  if (error.kind === 'replaced')
+    return uncertain
+      ? 'Phiên này đã được thay bằng một lần đăng nhập khác. Bản nháp có thể đã được tạo: tải lại trang rồi xem danh sách trước khi tạo lại.'
+      : 'Phiên này đã được thay bằng một lần đăng nhập khác. Tải lại trang để tiếp tục.';
+  if (error.kind === 'session') return 'Phiên đăng nhập không còn hiệu lực.';
   if (error.kind === 'conflict')
     return 'Một phiên bản khác của hãng và loại khiếu nại này vừa được tạo, nên bản nháp chưa được lưu. Danh sách đã được tải lại; bấm Lưu bản nháp để tạo phiên bản tiếp theo.';
   if (error.kind === 'rejected')

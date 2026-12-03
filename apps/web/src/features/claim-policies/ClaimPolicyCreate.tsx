@@ -44,12 +44,15 @@ export function ClaimPolicyCreate({
     const abort = new AbortController();
     loadAuthorAccess(token, abort.signal).then(
       (answer) => {
-        if (!abort.signal.aborted) setAccess(answer);
+        if (abort.signal.aborted) return;
+        // A 401 for the stored token drops the session; the page then shows sign-in.
+        if (answer.access === 'expired') onSessionInvalid(answer.correlationId);
+        else setAccess(answer.access);
       },
       () => {}
     );
     return () => abort.abort();
-  }, [token, check]);
+  }, [token, check, onSessionInvalid]);
 
   const start = () => {
     create.dismiss();
@@ -59,7 +62,11 @@ export function ClaimPolicyCreate({
   if (access === 'checking' || access === 'denied') return null;
   return (
     <section aria-label="Tạo bản nháp" className="space-y-2">
-      {access === 'unknown' ? (
+      {access === 'replaced' ? (
+        <p data-testid="draft-session-replaced" className="text-sm text-(--text-secondary)">
+          Phiên này đã được thay bằng một lần đăng nhập khác. Tải lại trang để tiếp tục.
+        </p>
+      ) : access === 'unknown' ? (
         <div className="flex flex-wrap items-center gap-3 text-sm text-(--text-secondary)">
           <p>Chưa kiểm tra được quyền tạo bản nháp.</p>
           <button

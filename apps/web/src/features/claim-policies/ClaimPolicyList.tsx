@@ -101,9 +101,8 @@ export function ClaimPolicyList({
 
       {loading ? (
         <LoadingPanel label="Đang tải chính sách khiếu nại" />
-      ) : error?.kind === 'session' ? (
-        // A 401 for the stored token swaps the page to sign-in; this shows only when another tab
-        // replaced the token, whose newer sign-in is kept.
+      ) : error?.kind === 'replaced' ? (
+        // Another tab replaced the token: its newer sign-in is kept and nothing more is sent.
         <section
           role="alert"
           data-testid="state-session-replaced"
