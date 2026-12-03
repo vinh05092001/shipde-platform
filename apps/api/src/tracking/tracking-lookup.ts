@@ -6,7 +6,7 @@ import { MAX_EVENTS } from './tracking-view';
 /** D9: an events page holds this many events unless `limit` asks for fewer (at most MAX_EVENTS). */
 export const DEFAULT_PAGE_SIZE = 50;
 /** `shipments.tracking_code` is VarChar(128), stored upper case without spaces. */
-const WAYBILL = /^[A-Z0-9][A-Z0-9._-]{0,127}$/;
+const WAYBILL = /^[A-Z0-9._-]{1,128}$/;
 const LIMIT = /^[1-9]\d{0,2}$/;
 
 function invalid(field: string, code: string, message: string): never {

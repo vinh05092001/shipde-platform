@@ -101,6 +101,8 @@ async function failure(run: Promise<unknown>) {
 test('AC-TRK-04-06 a typed waybill takes the stored form; impossible codes are unknown', () => {
   assert.equal(normalizeWaybill(' ghn 12\t3 '), 'GHN123');
   assert.equal(normalizeWaybill('vtp.01-a_b'), 'VTP.01-A_B');
+  assert.equal(normalizeWaybill(' _ghn123'), '_GHN123');
+  assert.equal(normalizeWaybill('.-'), '.-');
   for (const raw of ['', '   ', '~invalid', 'a/b', 'GHN%FF', 'Ğ1', 'A'.repeat(129), 7, null])
     assert.equal(normalizeWaybill(raw), null, String(raw));
   assert.equal(normalizeWaybill('A'.repeat(128)), 'A'.repeat(128));

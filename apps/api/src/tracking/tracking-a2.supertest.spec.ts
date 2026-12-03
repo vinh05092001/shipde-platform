@@ -212,7 +212,7 @@ test('AC-TRK-04-07 other carrier, scope, tenant, unknown and malformed codes are
   const malformed = await byWaybill(owner, '%FF');
   denied(malformed, 404, 'RESOURCE_NOT_FOUND');
   assert.doesNotMatch(malformed.text, /%FF|\\xff/i);
-  assert.equal(await waybillDenials(), start + 4);
+  assert.equal(await waybillDenials(), start + 5);
   const rows = await db.auditLog.findMany({
     where: { merchant_id: shop, action: 'TRACKING_READ_DENIED', entity_id: 'waybill' },
   });
