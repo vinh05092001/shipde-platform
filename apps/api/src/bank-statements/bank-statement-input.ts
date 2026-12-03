@@ -50,7 +50,8 @@ export function bankStatementInput(body: unknown): BankStatementInput {
     // OpenAPI minLength 5: at least one character before `.csv`.
     [...trimmed].length < 5 ||
     [...trimmed].length > 255 ||
-    CONTROL.test(trimmed) ||
+    // The control check reads the name as sent: trimming first would hide a tab at either end.
+    (typeof name === 'string' && CONTROL.test(name)) ||
     /[\\/]/.test(trimmed) ||
     !trimmed.toLowerCase().endsWith('.csv')
   ) {

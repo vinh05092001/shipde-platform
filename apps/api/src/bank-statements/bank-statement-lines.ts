@@ -13,9 +13,12 @@ const NEVER_STORED = new Set(['description']);
 const TXN_ID = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/;
 /** D5: whole VND, 1 to 12 digits, never a sign, separator or decimal point. */
 const MONEY = /^[0-9]{1,12}$/;
-/** RFC 3339 with an explicit offset (D5): a time without one is never guessed. */
+/**
+ * RFC 3339 with an explicit offset (D5): a time without one is never guessed. The fraction may
+ * have any number of digits; RFC 3339 sets no precision limit.
+ */
 const INSTANT =
-  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d{1,3})?(Z|([+-])(\d{2}):(\d{2}))$/;
+  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d+)?(Z|([+-])(\d{2}):(\d{2}))$/;
 const CONTROL = /[\u0000-\u001f\u007f]/;
 
 export type Severity = 'BLOCKING' | 'WARNING';
@@ -55,7 +58,9 @@ export function readInstant(value: string): string | null {
   const m = INSTANT.exec(value);
   if (!m) return null;
   const [y, mo, d, h, mi, s] = m.slice(1, 7).map(Number);
-  const day = new Date(Date.UTC(y, mo - 1, d));
+  // setUTCFullYear, not Date.UTC: Date.UTC reads years 0-99 as 1900-1999, so `0099` would fail.
+  const day = new Date(0);
+  day.setUTCFullYear(y, mo - 1, d);
   if (day.getUTCFullYear() !== y || day.getUTCMonth() !== mo - 1 || day.getUTCDate() !== d) {
     return null;
   }
@@ -63,7 +68,19 @@ export function readInstant(value: string): string | null {
   // D5: the offset is at most 14 hours, so +14:00 is the last valid value.
   if (m[9] && Number(m[11]) > 59) return null;
   if (m[9] && Number(m[10]) * 60 + Number(m[11]) > 14 * 60) return null;
-  return new Date(value).toISOString();
+  // The exact instant in UTC: whole seconds from the offset, then the fraction as written
+  // (trailing zeros dropped, at least 3 digits), so sub-millisecond digits are never rounded.
+  const sign = m[9] === '-' ? -1 : 1;
+  const offsetMinutes = m[9] ? sign * (Number(m[10]) * 60 + Number(m[11])) : 0;
+  day.setUTCHours(h, mi, s, 0);
+  const utc = new Date(day.getTime() - offsetMinutes * 60_000);
+  if (utc.getUTCFullYear() < 1 || utc.getUTCFullYear() > 9999) return null;
+  // A linear scan, not /0+$/: that regex rescans a long inner run of zeros quadratically.
+  const digits = (m[7] ?? '').slice(1);
+  let end = digits.length;
+  while (end > 0 && digits[end - 1] === '0') end--;
+  const fraction = digits.slice(0, end).padEnd(3, '0');
+  return `${utc.toISOString().slice(0, 19)}.${fraction}Z`;
 }
 
 /** D6: the first code point of each word, then `***`; nothing else of the name is kept. */
@@ -82,9 +99,12 @@ function readLine(row: Record<string, string>, headers: string[], rowNumber: num
   const add = (field: string, code: string, severity: Severity = 'BLOCKING') =>
     issues.push({ field, code, severity });
   if (Object.keys(row).some((k) => k.startsWith('__extra_'))) add('row_structure', 'EXTRA_COLUMNS');
+  const raw: Record<string, string> = {};
+  for (const h of headers) raw[h.toLowerCase()] = row[h] ?? '';
   const need = (field: string, code: string, ok: (v: string) => boolean): string | null => {
     const value = cell[field];
-    if (value && ok(value)) return value;
+    // A control character anywhere in the cell as written is refused, even where trim() removes it.
+    if (value && ok(value) && !CONTROL.test(raw[field] ?? '')) return value;
     add(field, value ? code : 'REQUIRED');
     return null;
   };
@@ -95,14 +115,19 @@ function readLine(row: Record<string, string>, headers: string[], rowNumber: num
   const amount_vnd = amount === null ? null : Number(amount);
   const dir = need('direction', 'INVALID_VALUE', (v) => /^(credit|debit)$/i.test(v));
   const direction = dir ? (dir.toUpperCase() as 'CREDIT' | 'DEBIT') : null;
-  const reference = cell.transfer_reference ?? '';
+  // BR-BNK-01: the reference is kept exactly as written, surrounding spaces included.
+  const referenceHeader = headers.find((h) => h.toLowerCase() === 'transfer_reference');
+  const reference = referenceHeader ? (row[referenceHeader] ?? '') : '';
   const badReference = [...reference].length > 140 || CONTROL.test(reference);
   if (badReference) add('transfer_reference', 'INVALID_FORMAT');
   const transfer_reference = reference && !badReference ? reference : null;
   // D6: only an inbound counterparty is kept, masked; an outbound one is dropped.
-  const name = cell.counterparty_name ?? '';
-  const badName = [...name].length > 255 || CONTROL.test(name);
-  if (name && badName) add('counterparty_name', 'INVALID_FORMAT', 'WARNING');
+  // The control check reads the cell as written: trimming first would hide a tab at either end.
+  const nameHeader = headers.find((h) => h.toLowerCase() === 'counterparty_name');
+  const rawName = nameHeader ? (row[nameHeader] ?? '') : '';
+  const name = rawName.trim();
+  const badName = [...name].length > 255 || CONTROL.test(rawName);
+  if (rawName && badName) add('counterparty_name', 'INVALID_FORMAT', 'WARNING');
   const masked = name && !badName && direction === 'CREDIT' ? maskName(name) : null;
   const raw_payload: Record<string, string> = {};
   for (const h of headers) {
@@ -140,7 +165,9 @@ function readLine(row: Record<string, string>, headers: string[], rowNumber: num
 export function readBankStatement(text: string): BankLine[] {
   let parsed: ReturnType<typeof parseCsv>;
   try {
-    parsed = parseCsv(text);
+    // Cells exactly as written (the reference is compared byte for byte) and an empty surplus
+    // cell kept, so a row with extra cells is EXTRA_COLUMNS even when they are empty (D5).
+    parsed = parseCsv(text, { keepCellWhitespace: true, keepEmptySurplus: true });
   } catch {
     throw new BankFileError('FILE_PARSE_ERROR');
   }
