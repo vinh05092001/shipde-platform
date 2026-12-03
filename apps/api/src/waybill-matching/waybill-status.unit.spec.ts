@@ -175,9 +175,13 @@ test('AC-MAT-04-05 the refused body is raised only after the shop check', async 
   const shop = { merchantId: SHOP, userId: USER };
   const call = (actor: unknown) =>
     controller.status(
-      { actorContext: actor, merchantId: SHOP, [WAYBILL_BODY_REJECTED]: true } as never,
-      res as never,
-      { carrier_account_id: ACCOUNT, waybill: 'GHN1' }
+      {
+        actorContext: actor,
+        merchantId: SHOP,
+        originalUrl: `/api/v1/waybill-processing-statuses?carrier_account_id=${ACCOUNT}&waybill=GHN1`,
+        [WAYBILL_BODY_REJECTED]: true,
+      } as never,
+      res as never
     );
   assert.equal(await status(call({ merchantId: null, userId: USER })), 403);
   await assert.rejects(call(shop), (e: unknown) => {
@@ -189,5 +193,36 @@ test('AC-MAT-04-05 the refused body is raised only after the shop check', async 
     ]);
     return true;
   });
+  assert.equal(reads, 0);
+});
+
+test('AC-MAT-04-04 a key past the 1000th pair is refused from the raw query before any read', async () => {
+  let reads = 0;
+  const controller = new WaybillStatusController({
+    status: async () => {
+      reads++;
+      return {};
+    },
+  } as never);
+  const res = { status: () => res, setHeader: () => res, end: () => undefined };
+  const flood = `/api/v1/waybill-processing-statuses?carrier_account_id=${ACCOUNT}&waybill=ABC${'&'.repeat(1000)}unknown=1`;
+  await assert.rejects(
+    controller.status(
+      {
+        actorContext: { merchantId: SHOP, userId: USER },
+        merchantId: SHOP,
+        originalUrl: flood,
+        // Express's parser stops at 1000 pairs, so its parsed query never shows the extra key.
+        query: { carrier_account_id: ACCOUNT, waybill: 'ABC' },
+      } as never,
+      res as never
+    ),
+    (e: unknown) => {
+      assert.ok(e instanceof CanonicalApiException);
+      assert.equal(e.getStatus(), 400);
+      assert.ok(e.fields?.some((f) => `${f.field}:${f.code}` === 'query:UNKNOWN_FIELD'));
+      return true;
+    }
+  );
   assert.equal(reads, 0);
 });
