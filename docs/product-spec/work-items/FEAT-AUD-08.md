@@ -47,7 +47,7 @@ All decisions were taken by the author (Claude) on 2026-12-03 under the Operator
 4. **D4 — Concurrency.** One RepeatableRead snapshot with the actor locks. Unique `(shipment_id, run_number)` and unique `previous_run_id` make the chain linear: of two concurrent runs only one insert commits; the other gets a unique violation (raised whatever the snapshot) and is retried once in a fresh snapshot, where it becomes the next run or replays its key. A second loss is 409 `AUDIT_RUN_CONFLICT`, retryable. The composite FK `(previous_run_id, merchant_id, shipment_id)` keeps a link inside one shop and shipment.
 5. **D5 — Rules version.** `rule_set = EXPECTED_BASE_FREIGHT`, `rule_version = 1` (CHECK lists). A change to the calculation bumps the version, so a stored run always names the rule it ran.
 6. **D6 — Snapshot.** `inputs` holds the shipment facts the rule reads (weights, dimensions as three numbers or null, created_at, carrier account), the origin warehouse and province, the destination order and province, and the resolved route; `rules` holds the rate date, the 0–2 cards found and the route's tiers (money as integer VND; a value outside the signed safe-integer range fails closed with a non-retryable 500). The result is calculated from the snapshot itself, not from the live rows, so a stored run always reproduces from what it stores. `input_snapshot_hash` is the SHA-256 of the snapshot JSON as built (fixed key order).
-7. **D7 — Idempotency.** `Idempotency-Key` is required: 16–128 printable ASCII characters (so the code-point length equals the stored length; the DB CHECK uses the same pattern). One key names one run of one shop forever: a replay returns that run with 200; the key on another shipment is 409 `IDEMPOTENCY_CONFLICT`. Permissions are checked before the key.
+7. **D7 — Idempotency.** `Idempotency-Key` is required: 16–128 printable ASCII characters (so the code-point length equals the stored length; the DB CHECK uses the same pattern). One key names one run of one shop forever: a replay returns that run with 200; the key on another shipment is 409 `IDEMPOTENCY_CONFLICT` only when that shipment passes the order read rule (otherwise the D8 404). Permissions are checked before the key; a malformed shipment id is the D8 404 before the key is read.
 8. **D8 — Permission, scope and audit.** `reconciliation:run_review_audit` (route guard) and `reconciliation:view_contract_rates` (re-checked; a run reveals tier prices). Create is a write: `lockAndAuthorizeActor` plus the full session re-read (revocation, expiry, inactivity) in the same transaction. Read is read-only: the FEAT-TRK-04 non-locking reader. Both apply the order read rule to the shipment; foreign, missing, out-of-scope and malformed ids give the same 404 with one `AUDIT_RUN_CREATE_DENIED` / `AUDIT_RUN_READ_DENIED` audit row. A created run writes one `AUDIT_RUN_CREATE` row with ids, numbers, hash and status only (no province, tracking code or client free text; the correlation id only when a UUID).
 9. **D9 — Transport.** Both routes take no body (canonical 400 unread); undecodable ids are rewritten before routing; responses are `Cache-Control: private, no-store` via `res.end` (no ETag); the `/orders` catch-all filter gives the canonical envelope.
 
@@ -121,7 +121,8 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/a
 | AC-AUD-08-03 | same | RED with the key validated before `lockAndAuthorizeActor`: a role without view_contract_rates got 400 instead of 403. GREEN: 403. |
 | AC-AUD-08-04 | same | RED with no retry after a unique violation: one lost insert gave 409. GREEN: the retry became run 1. |
 | AC-AUD-08-01 | same | RED with the raw `dimensions` JSON stored: an extra key reached the snapshot. GREEN: three sides only. |
-| AC-AUD-08-01…06 | both unit specs, plus the FEAT-AUD-01 and `tracking.unit.spec.ts` specs (shared reader and guards) | GREEN: 7 of 7 and 25 of 25 pass. |
+| AC-AUD-08-05 | same | RED (round 1 finding) with the replay check before the id check: a used key on `not-a-uuid`, an unknown UUID or an out-of-scope shipment gave 409 `IDEMPOTENCY_CONFLICT` and no denial row. GREEN: 404 `RESOURCE_NOT_FOUND` with one `AUDIT_RUN_CREATE_DENIED` row each. |
+| AC-AUD-08-01…06 | both unit specs, plus the FEAT-AUD-01 and `tracking.unit.spec.ts` specs (shared reader and guards) | GREEN: 8 of 8 and 25 of 25 pass. |
 | AC-AUD-08-01…06 | `apps/api/src/audit-runs/audit-runs.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/1240-audit-runs.txt` for the isolated gate. |
 
 ## Verification commands
@@ -142,7 +143,8 @@ git diff --check
 
 - [ ] Attach AC-to-test mapping, the isolated gate result for the HTTP suite and the `pnpm ai:check` summary.
 - [ ] Codex records an independent exact-head verdict. This document carries no approval.
-- Review round 1: pending.
+- Review round 1 (Codex, head `6f3ce41e`): CHANGES_REQUIRED. P1: a used Idempotency-Key on a malformed shipment id returned 409 `IDEMPOTENCY_CONFLICT` before the D8 denial. Fix: create() refuses a malformed id (audited 404) right after authorization and before the key; a key reused on another shipment is 409 only when that shipment is in scope, otherwise the audited 404 (same class: unknown and out-of-scope UUIDs).
+- Review round 2: pending.
 - [ ] Record READY-to-merge time, repair rounds, gate time and cleanup in the PR receipt.
 
 ## Residual limitations

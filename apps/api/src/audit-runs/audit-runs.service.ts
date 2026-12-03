@@ -154,6 +154,8 @@ export class AuditRunsService {
     )
       forbidden();
     const merchant_id = actor.merchantId;
+    // D8: a malformed id is the audited 404 whatever key it carries.
+    if (!isUuid(shipmentId)) return null;
     // D7: authorization first, then the key; a key names one run of one shipment forever.
     const idempotency_key = runKey(rawKey);
     const prior = await tx.auditRun.findFirst({
@@ -161,7 +163,9 @@ export class AuditRunsService {
       select: RUN_SELECT,
     });
     if (prior) {
-      if (!isUuid(shipmentId) || prior.shipment_id !== shipmentId.toLowerCase())
+      if (prior.shipment_id !== shipmentId.toLowerCase()) {
+        // D8: the requested shipment passes the order read rule before the key conflict shows.
+        if (!(await shipmentInScope(tx, actor, permSet, shipmentId))) return null;
         throw new CanonicalApiException(
           409,
           'IDEMPOTENCY_CONFLICT',
@@ -169,6 +173,7 @@ export class AuditRunsService {
           false,
           'Tạo khóa mới cho lần chạy mới'
         );
+      }
       const visible = await shipmentInScope(tx, actor, permSet, prior.shipment_id);
       return visible ? { run: prior, created: false } : null;
     }

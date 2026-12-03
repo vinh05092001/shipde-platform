@@ -39,7 +39,7 @@ const dup = () =>
 
 /** One shop, one OWNER-like accountant scoped to WH_A; `state.tiers` is the live rate table. */
 function fixture(opts: { wh?: string; perms?: string[]; collide?: number } = {}) {
-  const state = { tiers: [tier(0, 3000, 22_000n)], collide: opts.collide ?? 0 };
+  const state = { tiers: [tier(0, 3000, 22_000n)], collide: opts.collide ?? 0, hide: '' };
   const runs: Row[] = [];
   const audits: Array<{ data: { action: string; new_value: Record<string, unknown> } }> = [];
   const user = {
@@ -73,7 +73,10 @@ function fixture(opts: { wh?: string; perms?: string[]; collide?: number } = {})
     shipment: {
       findFirst: async ({ where }: { where: Where }) =>
         where.merchant_id === SHOP && [SHIPMENT, OTHER_SHIPMENT].includes(where.id as string)
-          ? ship(where.id as string)
+          ? {
+              ...ship(where.id as string),
+              ...(where.id === state.hide ? { warehouse_id: 'HCM-01' } : {}),
+            }
           : null,
     },
     rateCard: { findMany: async () => [CARD_ROW] },
@@ -236,4 +239,26 @@ test('AC-AUD-08-05 out-of-scope, unknown and malformed ids are the same audited 
     'RESOURCE_NOT_FOUND',
   ]);
   assert.equal(f.audits[0].data.action, 'AUDIT_RUN_READ_DENIED');
+});
+
+test('AC-AUD-08-05 a used key on a malformed, unknown or out-of-scope id is the audited 404', async () => {
+  for (const id of ['not-a-uuid', randomUUID(), OTHER_SHIPMENT]) {
+    const f = fixture();
+    await f.service.create(f.actor, SHIPMENT, KEY, 'c');
+    if (id === OTHER_SHIPMENT) f.state.hide = OTHER_SHIPMENT;
+    assert.deepEqual(await status(f.service.create(f.actor, id, KEY, 'c')), [
+      404,
+      'RESOURCE_NOT_FOUND',
+    ]);
+    assert.equal(f.runs.length, 1);
+    const denied = f.audits.filter((a) => a.data.action === 'AUDIT_RUN_CREATE_DENIED');
+    assert.equal(denied.length, 1, id);
+  }
+  // A malformed id is refused as not found before its key is read.
+  const g = fixture();
+  assert.deepEqual(await status(g.service.create(g.actor, 'not-a-uuid', 'bad', 'c')), [
+    404,
+    'RESOURCE_NOT_FOUND',
+  ]);
+  assert.equal(g.audits[0].data.action, 'AUDIT_RUN_CREATE_DENIED');
 });
