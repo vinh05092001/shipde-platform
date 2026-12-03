@@ -94,3 +94,34 @@ test('a retried unknown save answered 409 offers only a fresh reload, never a me
     { version: 3, cod_vnd: 1 },
   ]);
 });
+
+test('a retried unknown save answered 409 SHIPMENT_NOT_EDITABLE stays locked, then shows read-only', async ({
+  page,
+}) => {
+  allow(page, 503, 409);
+  await open(page, {
+    get: [draft(3), draft(4, { status: 'CREATING', cod_vnd: 1 })],
+    patch: [failure(503, 'SERVICE_UNAVAILABLE'), failure(409, 'SHIPMENT_NOT_EDITABLE')],
+    list: [versions(3), versions(4)],
+  });
+  await cod(page).fill('1');
+  await saveButton(page).click();
+  await page.getByRole('button', { name: 'Thử lưu lại' }).click();
+  // The first PATCH may have landed before the create claimed the draft: no edit, no save, no merge.
+  const reload = page.getByRole('button', { name: 'Tải lại bản nháp' });
+  await expect(reload).toBeVisible();
+  await expect(cod(page)).toHaveAttribute('readonly', '');
+  await expect(saveButton(page)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Thử lưu lại' })).toHaveCount(0);
+  await reload.click();
+  await expect(page.getByTestId('draft-version')).toHaveText('Phiên bản 4');
+  await expect(
+    page.getByText('Bản nháp đã được gửi tạo vận đơn nên không sửa được nữa.')
+  ).toBeVisible();
+  await expect(cod(page)).toHaveAttribute('readonly', '');
+  await expect(saveButton(page)).toHaveCount(0);
+  expect(sent(page)).toEqual([
+    { version: 3, cod_vnd: 1 },
+    { version: 3, cod_vnd: 1 },
+  ]);
+});

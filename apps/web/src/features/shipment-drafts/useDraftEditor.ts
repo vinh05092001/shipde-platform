@@ -9,6 +9,7 @@ import {
   type ShipmentDraft,
 } from './draft-api';
 import { buildPatch, changedFields, valuesOf, type DraftValues, type Problems } from './draft-form';
+import { afterSave } from './save-outcome';
 
 export interface EditorState {
   draft: ShipmentDraft | null;
@@ -21,8 +22,9 @@ export interface EditorState {
   /** A save whose outcome is unknown: editing stays locked and a retry resends exactly this. */
   frozen: DraftPatch | null;
   /**
-   * A retried unknown save answered 409: the first attempt may have landed before another save,
-   * so typed values are not merged; the form stays locked until a fresh reload.
+   * Any 409 to a retried unknown save (the first attempt may have landed before another change), or
+   * SHIPMENT_NOT_EDITABLE at any time: typed values are not merged and the form stays locked until a
+   * fresh reload, which shows a non-DRAFT status read-only.
    */
   reloadOnly: boolean;
   /** A 403 on any call locks editing for this session (the editor is remounted per token). */
@@ -144,29 +146,12 @@ export function useDraftEditor(token: string, id: string, onExpired: () => void)
     try {
       const draft = await saveDraft(token, id, patch, controller.signal, onStatus);
       if (controller.signal.aborted) return;
-      setState((s) => ({
-        ...s,
-        draft,
-        values: valuesOf(draft),
-        saving: false,
-        frozen: null,
-        notice: { kind: 'saved', version: draft.version },
-        revision: s.revision + 1,
-      }));
+      setState((s) => afterSave(s, patch, draft, retried));
     } catch (caught) {
       if (controller.signal.aborted) return;
       const error = caught instanceof DraftError ? caught : new DraftError('unavailable', null);
-      // Only a 400 or 409 proves nothing was saved; anything else keeps the exact request frozen.
-      const settled = ['rejected', 'conflict', 'not_editable'].includes(error.kind);
-      setState((s) => ({
-        ...s,
-        saving: false,
-        saveError: error,
-        frozen: settled ? null : patch,
-        reloadOnly: retried && error.kind === 'conflict',
-        // A 403 after an unknown outcome does not settle it; keep the frozen request.
-        ...(error.kind === 'forbidden' && s.frozen ? { frozen: s.frozen } : {}),
-      }));
+      // Every answer class, first attempt and retry, is decided in one table (SAVE_OUTCOMES).
+      setState((s) => afterSave(s, patch, error, retried));
     } finally {
       if (busy.current === controller) busy.current = null;
     }

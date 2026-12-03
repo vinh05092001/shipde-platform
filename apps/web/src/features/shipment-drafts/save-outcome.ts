@@ -1,0 +1,86 @@
+import { DraftError, type DraftFailure, type DraftPatch, type ShipmentDraft } from './draft-api';
+import { valuesOf } from './draft-form';
+import type { EditorState } from './useDraftEditor';
+
+/** What one PATCH answer does to the editor (D12 c-e). */
+export interface SaveOutcome {
+  /** The answer proves this PATCH was stored. */
+  saved: boolean;
+  /** The outcome is unknown: the exact PATCH stays frozen for an unchanged retry or a discard. */
+  keepFrozen: boolean;
+  /** Editing stays locked; the only action is a fresh reload (typed values replaced, nothing merged). */
+  reloadOnly: boolean;
+}
+
+const SAVED: SaveOutcome = { saved: true, keepFrozen: false, reloadOnly: false };
+const SETTLED: SaveOutcome = { saved: false, keepFrozen: false, reloadOnly: false };
+const UNKNOWN: SaveOutcome = { saved: false, keepFrozen: true, reloadOnly: false };
+const RELOAD_ONLY: SaveOutcome = { saved: false, keepFrozen: false, reloadOnly: true };
+
+/**
+ * Every answer class, for a first attempt and for a retry of a frozen PATCH. The keys are the
+ * decoded kinds, so the compiler rejects a kind without a row:
+ * - `saved`: 2xx that decodes as version + 1 of the same draft.
+ * - `unavailable`: 2xx that does not match, 5xx, no answer, and any status not listed below.
+ * - `rejected`: 400. The API validates the body before anything else and checks NO_CHANGES only
+ *   after the version matched, so a 400 proves neither attempt was stored.
+ * - `conflict` / `not_editable`: any 409 (VERSION_CONFLICT, SHIPMENT_NOT_EDITABLE or another code).
+ *   After a retry the first attempt may have landed before the other change, so no merge is offered.
+ *   A draft that is no longer editable is never edited further; the fresh reload shows its status.
+ * - `unauthenticated` (401), `forbidden` (403, also locks on the status line), `not_found` (404):
+ *   nothing proves the PATCH was or was not stored.
+ */
+export const SAVE_OUTCOMES: Record<
+  'saved' | DraftFailure,
+  { first: SaveOutcome; retry: SaveOutcome }
+> = {
+  saved: { first: SAVED, retry: SAVED },
+  unavailable: { first: UNKNOWN, retry: UNKNOWN },
+  rejected: { first: SETTLED, retry: SETTLED },
+  conflict: { first: SETTLED, retry: RELOAD_ONLY },
+  not_editable: { first: RELOAD_ONLY, retry: RELOAD_ONLY },
+  unauthenticated: { first: UNKNOWN, retry: UNKNOWN },
+  forbidden: { first: UNKNOWN, retry: UNKNOWN },
+  not_found: { first: UNKNOWN, retry: UNKNOWN },
+};
+
+/** `error` is null when the save succeeded; `retried` when the PATCH was a frozen one resent. */
+export function saveOutcome(error: DraftError | null, retried: boolean): SaveOutcome {
+  const row = SAVE_OUTCOMES[error ? error.kind : 'saved'];
+  return retried ? row.retry : row.first;
+}
+
+/**
+ * The editor after a PATCH answer: `result` is the saved draft or the failure. The frozen PATCH is
+ * kept or cleared, and the form locked to a fresh reload, only as `SAVE_OUTCOMES` says.
+ */
+export function afterSave(
+  s: EditorState,
+  patch: DraftPatch,
+  result: ShipmentDraft | DraftError,
+  retried: boolean
+): EditorState {
+  const error = result instanceof DraftError ? result : null;
+  const outcome = saveOutcome(error, retried);
+  if (!error) {
+    const draft = result as ShipmentDraft;
+    return {
+      ...s,
+      draft,
+      values: valuesOf(draft),
+      saving: false,
+      saveError: null,
+      frozen: null,
+      reloadOnly: false,
+      notice: { kind: 'saved', version: draft.version },
+      revision: s.revision + 1,
+    };
+  }
+  return {
+    ...s,
+    saving: false,
+    saveError: error,
+    frozen: outcome.keepFrozen ? patch : null,
+    reloadOnly: outcome.reloadOnly,
+  };
+}
