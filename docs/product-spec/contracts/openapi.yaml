@@ -3974,8 +3974,11 @@ paths:
         - name: waybill
           in: query
           required: true
-          description: 1-64 characters of letters, digits, '.', '_', '/' or '-', starting with a letter or digit, after trimming.
-          schema: { type: string, minLength: 1, maxLength: 64 }
+          description: >-
+            1-64 characters of letters, digits, '.', '_', '/' or '-', starting with a letter or
+            digit, after trimming surrounding whitespace. The 64-character limit applies to the
+            trimmed value, so the schema sets no maxLength on the submitted value.
+          schema: { type: string, minLength: 1 }
       responses:
         '200':
           description: Match decision for the waybill

@@ -9917,7 +9917,7 @@ export interface operations {
     parameters: {
       query: {
         carrier_account_id: string;
-        /** @description 1-64 characters of letters, digits, '.', '_', '/' or '-', starting with a letter or digit, after trimming. */
+        /** @description 1-64 characters of letters, digits, '.', '_', '/' or '-', starting with a letter or digit, after trimming surrounding whitespace. The 64-character limit applies to the trimmed value, so the schema sets no maxLength on the submitted value. */
         waybill: string;
       };
       header?: never;

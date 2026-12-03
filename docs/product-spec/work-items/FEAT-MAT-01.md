@@ -45,9 +45,9 @@ Finance staff reconciling a carrier statement need each carrier line tied to the
 All decisions were taken by the author (Claude) on 2026-12-03 under the Operator's standing authorization; the reviewer may challenge any of them.
 
 1. **D1 — A1 is the rule as a read.** `GET /api/v1/waybill-matches?carrier_account_id=…&waybill=…` decides one waybill against the shipments of one carrier account. Running the rule over staged statement lines and storing results needs FEAT-IMP-04 and is Slice A2.
-2. **D2 — Normalization version 1.** Drop surrounding whitespace, upper-case ASCII letters; nothing inside the code is removed or rewritten. A waybill is 1–64 characters of `A–Z a–z 0–9 . _ / -` starting with a letter or digit, the same shape and rule FEAT-IMP-04 applies to statement waybills. The response states `normalization_version: 1`.
+2. **D2 — Normalization version 1.** Drop surrounding whitespace (every character `String.prototype.trim` drops: tab, line feed, vertical tab, form feed, carriage return, space, no-break space, the Unicode space separators, line and paragraph separators, BOM), upper-case ASCII letters; nothing inside the code is removed or rewritten. A waybill is 1–64 characters of `A–Z a–z 0–9 . _ / -` starting with a letter or digit after trimming (the OpenAPI parameter therefore carries no `maxLength` on the submitted value), the same shape and rule FEAT-IMP-04 applies to statement waybills. The response states `normalization_version: 1`.
 3. **D3 — Input.** Exactly one `carrier_account_id` (UUID) and one `waybill`. Missing, malformed, repeated (array) or unknown parameters give 400 `VALIDATION_ERROR` whose field errors name only the field and a code, never the submitted value.
-4. **D4 — Decision.** Candidates are the shop's shipments of that account whose stored code, trimmed and upper-cased by the database, equals the normalized waybill; each candidate is re-checked with the same normalizer in code, so database case rules can never widen a match. One exact candidate is MATCHED; none is NO_MATCH; two or more is AMBIGUOUS with no shipment. At most 20 candidates are read; a 21st makes the answer AMBIGUOUS. No fuzzy, prefix, cross-account or cross-carrier fallback exists.
+4. **D4 — Decision.** Candidates are the shop's shipments of that account whose stored code, trimmed by the database of the same character set as D2 (`btrim(tracking_code, WAYBILL_TRIM_CHARS)`) and upper-cased under the C collation (ASCII letters only), equals the normalized waybill, so the read is a superset of v1 and never hides a twin; each candidate is re-checked with the same normalizer in code, so database case rules can never widen a match. One exact candidate is MATCHED; none is NO_MATCH; two or more is AMBIGUOUS with no shipment. At most 20 candidates are read; a 21st makes the answer AMBIGUOUS. No fuzzy, prefix, cross-account or cross-carrier fallback exists.
 5. **D5 — Permission and session.** `reconciliation:run_review_audit` (no new permission). `SessionGuard` and `PermissionsGuard` run first, then a shop session is required before any parameter is read. The service re-reads session validity, user, role and permissions with ordinary reads (`readTrackingActor`) in one RepeatableRead snapshot (`inScopeSnapshot`, retried on serialization failure); a session that ended in between gets 401 `SESSION_INVALID` with `next_action: LOGIN`. No `FOR UPDATE` on a read.
 6. **D6 — Scope.** The account must pass the merged carrier-account read rule (`accountScope`: Owner unscoped; others need the account and its warehouse in their grants). Foreign, missing and out-of-scope accounts give the same 404 `RESOURCE_NOT_FOUND`. A MATCHED shipment must also pass the merged order read rule on its own branch and warehouse (`orderScopes`, `orderOrigin`, `orderInScope`), else the same 404. AMBIGUOUS and NO_MATCH name no shipment. No audit row is written for this read: it returns no Restricted data and has no write path.
 7. **D7 — Errors and caching.** The merged `/orders` catch-all filter (`OrderErrorFilter`) rebuilds canonical payloads, maps other errors by status and logs only the error class. Responses are written with `res.end` and `Cache-Control: private, no-store`, so no ETag or 304 exists. A GET carrying a body (any transfer coding or a non-zero decimal Content-Length) is answered 400 by a route-scoped guard in `applyBodyParsers` before the global JSON parser, without reading it.
@@ -62,7 +62,7 @@ Out of scope: matching statement lines and persisting results (A2, after FEAT-IM
 
 - The tenant comes only from the session; the account id is looked up only inside the session shop.
 - The same waybill on another account of the same shop, or in another shop, is never a candidate.
-- A stored code with different case or surrounding spaces still matches; two such codes in one account are AMBIGUOUS.
+- A stored code with different case or surrounding whitespace (spaces, tabs, line breaks, no-break spaces) still matches; two such codes in one account are AMBIGUOUS.
 
 ## API, event and data impact
 
@@ -70,12 +70,12 @@ New operation `matchWaybill` with schemas `WaybillMatch` and `WaybillMatchRespon
 
 ## WHERE (key files)
 
-- `apps/api/src/waybill-matching/waybill-match.ts:15` — normalizer v1 (D2).
-- `apps/api/src/waybill-matching/waybill-match.ts:38` — query validation (D3).
-- `apps/api/src/waybill-matching/waybill-match.ts:66` — exact decision (D4).
-- `apps/api/src/waybill-matching/waybill-match.service.ts:50` — snapshot, live actor and account scope (D5, D6).
-- `apps/api/src/waybill-matching/waybill-match.service.ts:76` — candidate read for one shop and account.
-- `apps/api/src/waybill-matching/waybill-match.service.ts:89` — order read scope on the matched shipment.
+- `apps/api/src/waybill-matching/waybill-match.ts:14` — D2 trim set shared with the SQL; `:22` normalizer v1 (D2).
+- `apps/api/src/waybill-matching/waybill-match.ts:45` — query validation (D3).
+- `apps/api/src/waybill-matching/waybill-match.ts:73` — exact decision (D4).
+- `apps/api/src/waybill-matching/waybill-match.service.ts:55` — snapshot, live actor and account scope (D5, D6).
+- `apps/api/src/waybill-matching/waybill-match.service.ts:84` — candidate read for one shop and account (D2 trim set, C-collation upper).
+- `apps/api/src/waybill-matching/waybill-match.service.ts:97` — order read scope on the matched shipment.
 - `apps/api/src/waybill-matching/waybill-match.controller.ts:27` — route, guards, permission, no-ETag response (D7).
 - `apps/api/src/waybill-matching/waybill-match-body-guard.ts:25` — GET-with-body guard (D7).
 
@@ -123,6 +123,10 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/w
 | AC-MAT-01-02 | `apps/api/src/waybill-matching/waybill-match.unit.spec.ts` | RED with the `exact.length > 1` check removed: two codes normalizing alike returned MATCHED. GREEN: pass. |
 | AC-MAT-01-05 | `apps/api/src/waybill-matching/waybill-match.unit.spec.ts` | RED with the `orderInScope` check disabled: a shipment of an ungranted warehouse was returned instead of 404. GREEN: pass. |
 | AC-MAT-01-01…05 | `apps/api/src/waybill-matching/waybill-match.unit.spec.ts` | GREEN: 6 of 6 pass. |
+| AC-MAT-01-02 (round 1 P1) | temporary `bun:test` harness outside the repo that runs `WaybillMatchService` with a `$queryRaw` stub emulating PostgreSQL `btrim`/`upper` over stored rows (the repo spec does not load under Bun) | RED at `7a647788`: stored `GHN1` wrapped in tabs plus `GHN1` answered MATCHED (bare `btrim` strips spaces only). GREEN after the fix: AMBIGUOUS for tab, LF, CRLF, NBSP, U+3000, BOM and U+2028 padding; a lone padded code is MATCHED. |
+| AC-MAT-01-01 (round 1 P1) | same harness; new unit test `the SQL trim set is exactly what normalization v1 strips` | RED: `WAYBILL_TRIM_CHARS` did not exist. GREEN: the set equals every code point `String.prototype.trim` strips (scan of U+0000–U+10FFFF). |
+| AC-MAT-01-04 (round 1 P1) | same harness reading `openapi.yaml` | RED: the `waybill` parameter schema had `maxLength: 64` on the raw value. GREEN: no raw `maxLength`; the description states the limit applies after trimming. |
+| AC-MAT-01-02 (round 1 P1) | `apps/api/src/waybill-matching/waybill-match.supertest.spec.ts` | Adds a tab/newline-wrapped twin that must be AMBIGUOUS; runs in CI with PostgreSQL. |
 | AC-MAT-01-01…06 | `apps/api/src/waybill-matching/waybill-match.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/890-waybill-matching.txt` for the isolated gate. |
 
 ## Verification commands
@@ -143,8 +147,10 @@ git diff --check
 
 - [ ] Attach AC-to-test mapping, the isolated gate result for the HTTP suite and the `pnpm ai:check` summary.
 - [ ] Codex records an independent exact-head verdict. This document carries no approval.
+- Round 1 (Codex, head `7a647788`): CHANGES_REQUIRED. P1 candidate SQL used a bare `btrim` (spaces only) so a tab-wrapped twin was hidden and AMBIGUOUS became MATCHED — fixed by trimming the D2 set (`WAYBILL_TRIM_CHARS`) in SQL with `upper(... COLLATE "C")`, app-side re-check unchanged. P1 OpenAPI `maxLength: 64` on the raw query value rejected a valid padded waybill — removed; the description states the post-trim limit; `openapi.ts` regenerated.
+- Round 2: pending.
 - [ ] Record READY-to-merge time, repair rounds, gate time and cleanup in the PR receipt.
 
 ## Residual limitations
 
-Candidates are found with an expression over `tracking_code` that no index covers; one lookup scans the account's shipments of the shop. Bulk matching in A2 adds an index. Stored codes with tabs or other non-space padding are not normalized by the database and would not be candidates; shipment writers store codes upper-case without spaces. The HTTP + PostgreSQL suite was not executed locally.
+Candidates are found with an expression over `tracking_code` that no index covers; one lookup scans the account's shipments of the shop. Bulk matching in A2 adds an index. The HTTP + PostgreSQL suite was not executed locally.

@@ -178,6 +178,9 @@ before(async () => {
   await shipment(shop, 'twinAccount', 'second', code('ghna'), granted);
   await shipment(shop, 'ambA', 'main', code('AMB'), granted);
   await shipment(shop, 'ambB', 'main', ` ${code('amb')}`, granted);
+  // A twin stored with tabs and a newline around it: v1 trims those too, so this is AMBIGUOUS.
+  await shipment(shop, 'tabA', 'main', code('TAB'), granted);
+  await shipment(shop, 'tabB', 'main', `\t${code('tab')}\n\t`, granted);
   await shipment(shop, 'hidden', 'main', code('HID'), hidden);
   await shipment(other, 'foreign', 'foreign', code('GHNA'), foreignWh);
 });
@@ -223,6 +226,9 @@ test('AC-MAT-01-02 no candidate is NO_MATCH; two codes normalizing alike are AMB
   const twin = data(await match(owner, q('main', code('AMB'))));
   assert.equal(twin.status, 'AMBIGUOUS');
   assert.equal(twin.shipment, null);
+  const tabbed = data(await match(owner, q('main', code('TAB'))));
+  assert.equal(tabbed.status, 'AMBIGUOUS');
+  assert.equal(tabbed.shipment, null);
 });
 
 test('AC-MAT-01-03 the carrier account bounds the match; another shop is invisible', async () => {

@@ -2,7 +2,12 @@ import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { CanonicalApiException } from '../auth/auth.service';
-import { decideExactMatch, matchQuery, normalizeWaybill } from './waybill-match';
+import {
+  WAYBILL_TRIM_CHARS,
+  decideExactMatch,
+  matchQuery,
+  normalizeWaybill,
+} from './waybill-match';
 import { registerWaybillMatchBodyGuard } from './waybill-match-body-guard';
 import { CANDIDATE_LIMIT, WaybillMatchService } from './waybill-match.service';
 
@@ -40,6 +45,18 @@ test('AC-MAT-01-01 normalization v1 trims and upper-cases, and never rewrites in
   for (const bad of ['', '   ', 'GHN 123', '-GHN', 'GHNı23', 'ＧＨＮ123', 'A'.repeat(65), 7, null])
     assert.equal(normalizeWaybill(bad), null, String(bad));
   assert.equal(normalizeWaybill('A'.repeat(64)), 'A'.repeat(64));
+});
+
+test('AC-MAT-01-01 the SQL trim set is exactly what normalization v1 (String.prototype.trim) strips', () => {
+  const stripped: string[] = [];
+  for (let cp = 0; cp <= 0x10ffff; cp++) {
+    if (cp >= 0xd800 && cp <= 0xdfff) continue;
+    const c = String.fromCodePoint(cp);
+    if (`${c}x`.trim() === 'x') stripped.push(c);
+  }
+  assert.deepEqual(Array.from(WAYBILL_TRIM_CHARS).sort(), stripped.sort());
+  const twins = [row('a', '\tGHN1\n'), row('b', 'GHN1')];
+  assert.equal(decideExactMatch('GHN1', twins, false).status, 'AMBIGUOUS');
 });
 
 test('AC-MAT-01-04 the query takes one account UUID and one waybill and echoes no value', () => {
@@ -139,7 +156,15 @@ test('AC-MAT-01-03 candidates are read for the session shop and the one account 
   assert.equal(result.shipment?.id, 'a');
   assert.equal(f.queries.length, 1);
   assert.match(f.queries[0].sql, /merchant_id = \?::uuid\s+AND carrier_account_id = \?::uuid/);
-  assert.deepEqual(f.queries[0].values, [SHOP, ACCOUNT, 'GHN1', CANDIDATE_LIMIT + 1]);
+  // The stored code is trimmed of the same set v1 trims, so a tab-wrapped twin stays a candidate.
+  assert.match(f.queries[0].sql, /upper\(btrim\(tracking_code, \?::text\) COLLATE "C"\) = \?/);
+  assert.deepEqual(f.queries[0].values, [
+    SHOP,
+    ACCOUNT,
+    WAYBILL_TRIM_CHARS,
+    'GHN1',
+    CANDIDATE_LIMIT + 1,
+  ]);
   assert.match(JSON.stringify(f.accountWheres[0]), new RegExp(`"merchant_id":"${SHOP}"`));
 });
 
