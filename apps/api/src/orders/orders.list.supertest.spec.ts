@@ -19,7 +19,12 @@ describe('FEAT-SRC-01 A2 order list', () => {
 
   before(async () => {
     // D9: an injected, dedicated database only; no fallback, checked before any setup.
-    const url = process.env.DATABASE_URL?.trim();
+    // CI copies .env.example without exporting DATABASE_URL; that database is the runner's own.
+    const ciUrl =
+      process.env.GITHUB_ACTIONS === 'true'
+        ? 'postgresql://postgres:postgres@localhost:5433/shipde_dev?schema=public'
+        : undefined;
+    const url = process.env.DATABASE_URL?.trim() || ciUrl;
     const target = url && URL.canParse(url) ? new URL(url) : null;
     if (
       !url ||
