@@ -396,8 +396,8 @@ function retireHooksPathOverride(cwd) {
  * The runners `install` may use, best evidence first: the repository's own
  * pinned Lefthook, then the pinned copy this tool ships beside (both execute
  * the JS shim that resolves the platform binary from the lockfile — never a
- * bare `npx lefthook`, which could fetch an unpinned version under AI-TOOL-11),
- * then the package-manager paths, with `npx` pinned to the same 1.11.3 the
+ * bare `bunx lefthook`, which could fetch an unpinned version under AI-TOOL-11),
+ * then the package-manager paths, with `bunx` pinned to the same 1.11.3 the
  * workspace declares.
  */
 function lefthookRunners(topLevel) {
@@ -407,7 +407,7 @@ function lefthookRunners(topLevel) {
   for (const shim of [shimFor(topLevel), shimFor(toolCopy)]) {
     if (fs.existsSync(shim)) {
       runners.push({
-        label: 'node ' + shim + ' install',
+        label: path.basename(process.execPath, '.exe') + ' ' + shim + ' install',
         run: () =>
           spawnSync(process.execPath, [shim, 'install'], {
             cwd: topLevel,
@@ -417,7 +417,7 @@ function lefthookRunners(topLevel) {
       });
     }
   }
-  for (const command of ['bun run lefthook install', 'npx --yes lefthook@1.11.3 install']) {
+  for (const command of ['bun run lefthook install', 'bunx lefthook@1.11.3 install']) {
     runners.push({
       label: command,
       run: () =>

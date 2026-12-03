@@ -9,7 +9,7 @@
 | Delivery order | 397 |
 | Base | `aaf4607c` |
 | Difficulty | L3 |
-| Risk | Tier B tooling and gate change, approved by the owner on 2026-12-03 ("đổi hết. lỗi ở đâu fix ở đó", "đổi node qua chạy cái khác", "chuyển hết, không giữ lại chi cho nó nặng, lỗi thì fix"). It changes the package manager, the lockfile, `.github/workflows/*`, `lefthook.yml`, `scripts/ai/prepush-check.mjs`, `tools/factory/*` and the runtime of scripts and tests. No check or test is removed or weakened; Oxlint/Biome config from TASK-AI-269 is untouched and only invoked through Bun. |
+| Risk | Tier B tooling and gate change, approved by the owner on 2026-12-03 ("đổi hết. lỗi ở đâu fix ở đó", "đổi node qua chạy cái khác", "chuyển hết, không giữ lại chi cho nó nặng, lỗi thì fix"). It changes the package manager, the lockfile, `.github/workflows/*`, `lefthook.yml`, `scripts/ai/prepush-check.mjs`, `tools/factory/*`, `tools/ai-guard/*` and the runtime of scripts and tests; it also adds the `ai-brain-tests.yml` path filter and the `hardcode-guard.yml` workflow (from PR #845). No check or test is removed or weakened; Oxlint/Biome config from TASK-AI-269 is untouched and only invoked through Bun. |
 | Reuse Decision | APPROVED_DEP: Bun `1.4.5` (MIT, https://github.com/oven-sh/bun pin:bun-v1.4.5 SPDX:MIT) as package manager, script runner, test runner and runtime; `oven-sh/setup-bun@v2` in CI; `@playwright/test` `1.65.1` (Apache-2.0, first release that supports the Bun runtime). `bun.lock` was produced by Bun's pnpm-lock migration, so resolved versions match the pnpm lockfile. `tsx` is removed. |
 | Assigned author | Claude |
 | Reviewer | Codex, independent, exact head |
@@ -96,6 +96,27 @@ build/start/dev, Playwright, Lighthouse CI, promptfoo and the TypeScript CLIs (`
   `bun test` assertion, and with `rate-versions.unit.spec.ts` on Bun (7/7, including the `15000.0`,
   `15000.0000000000001`, `1.5e4` and `15000E0` rejections). An earlier note that Bun's reviver had no
   `context.source` was wrong. No spec has to stay on Node and no product code changed.
+- Owner follow-up, 2026-12-03 ("no Node process locally"): checked that each item already runs on Bun, and
+  changed what did not.
+  - Git hooks: `lefthook.yml` already runs `bun tools/ai-guard/cli.js check|staged-secrets` and
+    `bun scripts/ai/check-no-hardcode.mjs`, so a commit starts no Node (the merge commit's hooks ran that way).
+  - `contract:check` and `contract:generate` (`bun scripts/verify-contracts.ts [--generate]`) run on Bun with no
+    tsx loader and no `NODE_PATH`, because `js-yaml` is a declared root dependency. `--generate` reproduces
+    `packages/contracts/src/openapi.ts` byte for byte.
+  - `validate-work-item` and the `tools/factory/*.mjs` modules run on Bun (validator `--strict`; the
+    factory test files that import them).
+  - Package scripts contain no `npx` and no plain-TS `tsx`. The last `npx` on a code path was the
+    lefthook install fallback in `tools/ai-guard/writer-claim.js`: it is now `bunx lefthook@1.11.3 install`, still
+    pinned, never bare, and its first runner's label names the running runtime instead of `node`.
+  - The "Still on Node" table gets no new rows. On this branch Next.js build/dev, Playwright, Lighthouse and the API
+    and worker `start` already run on Bun (AC4/AC5). The JSON.parse `context.source` specs need no Node either
+    (decision above).
+- CI path filter, folded in from PR #845 (owner: "ok sửa path"). `ai-brain-tests.yml` runs only for changes under
+  `tools/ai-brain/**`, `tools/factory/**`, `tools/ai-guard/**`, `scripts/ai/**`, `scripts/bun-test-setup.mjs`,
+  `package.json`, `bun.lock`, `bunfig.toml` or the workflow itself, on both `pull_request` and `push`. That
+  workflow also runs `test:guard`, so `tools/ai-guard/**` and the Bun test config are in the filter too. The
+  hardcode guard moved out of it into the new `hardcode-guard.yml`, which still runs
+  `bun scripts/ai/check-no-hardcode.mjs` on every PR and every main push.
 - Merge guide for open feature branches: delete `pnpm-lock.yaml`, take main's `bun.lock`, run `bun install`,
   write new manifest lines as `bun test ./src/<file>.spec.ts`.
 
