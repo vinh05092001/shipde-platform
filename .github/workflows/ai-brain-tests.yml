@@ -1,10 +1,27 @@
 name: AI Brain test suite
 
 on:
+  # The suite only exercises the AI Brain, the factory tooling and the scripts under scripts/ai,
+  # so feature PRs that touch none of them no longer queue 30-40 minute runs ahead of the
+  # required checks. The hardcode guard runs on every PR in hardcode-guard.yml.
   pull_request:
     types: [opened, edited, synchronize, reopened, ready_for_review]
+    paths:
+      - 'tools/ai-brain/**'
+      - 'tools/factory/**'
+      - 'scripts/ai/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/ai-brain-tests.yml'
   push:
     branches: [main]
+    paths:
+      - 'tools/ai-brain/**'
+      - 'tools/factory/**'
+      - 'scripts/ai/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/ai-brain-tests.yml'
 
 permissions:
   contents: read
@@ -24,9 +41,6 @@ jobs:
           node-version: '24'
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      # TASK-AI-142: compare against the PR base branch.
-      - name: Check no hardcode guard
-        run: node scripts/ai/check-no-hardcode.mjs
       - name: Run AI Brain test suite
         run: pnpm test:brain
 
