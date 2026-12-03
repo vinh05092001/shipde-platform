@@ -99,7 +99,7 @@ No UI in A1. SCR-RET-01 (scan input, ownership/duplicate banner, offline queue) 
 
 | Slice | Deliverable |
 |---|---|
-| A1 — Scan receipt (this branch) | Scan command, duplicate prevention, ownership and scope, contract, AC-01…05. About 590 production lines including contract and generated types. |
+| A1 — Scan receipt (this branch) | Scan command, duplicate prevention, ownership and scope, contract, AC-01…05. About 625 hand-written production lines (module 597, migration and schema 21, wiring 7) plus 221 OpenAPI and generated contract lines. |
 | A2 — Device time and lookup | Store the device scan time for offline scans; read one receipt. |
 | B — Screen | Scan input, banners and offline queue on SCR-RET-01. |
 
