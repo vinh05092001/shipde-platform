@@ -1580,6 +1580,11 @@ model SettlementPolicyVersion {
   effective_to                    DateTime?  @db.Date
   created_by                      String     @db.Uuid
   created_at                      DateTime   @default(now()) @db.Timestamptz
+  submitted_by                    String?    @db.Uuid
+  submitted_at                    DateTime?  @db.Timestamptz
+  reviewed_by                     String?    @db.Uuid
+  reviewed_at                     DateTime?  @db.Timestamptz
+  review_note                     String?    @db.VarChar(500)
 
   carrier_account CarrierAccount @relation(fields: [merchant_id, carrier_account_id], references: [merchant_id, id], onDelete: Cascade)
 
