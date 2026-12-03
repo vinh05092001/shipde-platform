@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect } from 'react';
 import Link from 'next/link';
 import { AlertTriangle, Lock, RefreshCw } from 'lucide-react';
 import type { ShipmentTracking } from '@shipde/contracts';
@@ -14,6 +14,13 @@ import {
   freshnessNote,
   STATUS_LABEL,
 } from './labels';
+import {
+  holdSessionEnd,
+  noteAuthToken,
+  reportSessionEnd,
+  useSessionEnd,
+  type TrackingSession,
+} from './session-end';
 import { storedSessionToken, type TrackingError, type TrackingRead } from './tracking-api';
 import { TrackingTimeline } from './TrackingTimeline';
 import { useShipmentTracking } from './useShipmentTracking';
@@ -173,7 +180,7 @@ function TrackingBody({
 }: {
   token: string;
   shipmentId: string;
-  onSessionInvalid: (correlationId: string | null, token: string) => void;
+  onSessionInvalid: (correlationId: string | null, session: TrackingSession) => boolean;
 }) {
   const { pending, read, error, refresh } = useShipmentTracking(
     token,
@@ -218,16 +225,16 @@ function TrackingBody({
 /** SCR-TRACK-01 "Hành trình" for one shipment (FEAT-TRK-04 Slice B), read from getTracking. */
 export function ShipmentTrackingScreen({ shipmentId }: { shipmentId: string }) {
   const { token, isHydrating, logout } = useAuth();
-  // The body unmounts once logout drops the token, so the 401 correlation id and the token that
-  // got the 401 live here.
-  const [invalid, setInvalid] = useState<{ correlationId: string | null; token: string } | null>(
-    null
-  );
+  // Logout makes AppShell remount this screen, so the 401 correlation id and the token that got
+  // the 401 live in module memory (session-end.ts), bound to that sign-in.
+  const ended = useSessionEnd();
+  useEffect(holdSessionEnd, []);
+  useEffect(() => {
+    if (!isHydrating) noteAuthToken(token);
+  }, [isHydrating, token]);
   const onSessionInvalid = useCallback(
-    (correlationId: string | null, invalidToken: string) => {
-      setInvalid({ correlationId, token: invalidToken });
-      logout();
-    },
+    (correlationId: string | null, session: TrackingSession) =>
+      reportSessionEnd(session, correlationId, logout),
     [logout]
   );
   // Another tab may have signed in since the 401: only the session that got the 401 (or none) is
@@ -235,14 +242,14 @@ export function ShipmentTrackingScreen({ shipmentId }: { shipmentId: string }) {
   const onSignIn = useCallback(
     (event: React.MouseEvent<HTMLAnchorElement>) => {
       const stored = storedSessionToken();
-      if (stored === null || stored === invalid?.token) {
+      if (stored === null || stored === ended?.token) {
         logout();
         return;
       }
       event.preventDefault();
       window.location.assign('/');
     },
-    [invalid, logout]
+    [ended, logout]
   );
   if (isHydrating) return null;
   return (
@@ -262,7 +269,7 @@ export function ShipmentTrackingScreen({ shipmentId }: { shipmentId: string }) {
           onSessionInvalid={onSessionInvalid}
         />
       ) : (
-        <SignIn correlationId={invalid?.correlationId ?? null} onSignIn={onSignIn} />
+        <SignIn correlationId={ended?.correlationId ?? null} onSignIn={onSignIn} />
       )}
     </main>
   );

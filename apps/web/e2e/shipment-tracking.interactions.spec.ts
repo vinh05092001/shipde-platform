@@ -140,6 +140,8 @@ test('401 signs out the session that asked and offers sign-in', async ({ page })
   await serve(page, () => failure(401));
   const panel = page.getByTestId('tracking-session');
   await expect(panel).toContainText('Phiên đăng nhập không còn hiệu lực');
+  // Logout remounted the screen outside the shell, as AppShell does; the 401 id survives it.
+  await expect(page.getByTestId('shell-wrapped')).toHaveCount(0);
   await expect(panel).toContainText('corr-401');
   expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBeNull();
   const signIn = panel.getByRole('link', { name: 'Đăng nhập lại' });

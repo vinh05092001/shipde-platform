@@ -7,19 +7,20 @@ import {
   TrackingError,
   type TrackingRead,
 } from './tracking-api';
+import { beginTrackingSession, type TrackingSession } from './session-end';
 
 type Outcome = { request: number; read: TrackingRead | null; error: TrackingError | null };
 
 /**
  * Server state for one shipment's tracking. Mount with `key` = token + shipment id, so another
  * session or shipment starts empty. Each load or refresh aborts the previous request and drops its
- * answer; nothing is kept outside this component. An answer is applied only while the session that
- * asked is still the stored one.
+ * answer. An answer is applied only while the session that asked is still the stored one; a 401 is
+ * handed to `onSessionInvalid` with the sign-in the request started under (see session-end.ts).
  */
 export function useShipmentTracking(
   token: string,
   shipmentId: string,
-  onSessionInvalid: (correlationId: string | null, token: string) => void
+  onSessionInvalid: (correlationId: string | null, session: TrackingSession) => boolean
 ) {
   const [request, setRequest] = useState(0);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
@@ -30,6 +31,7 @@ export function useShipmentTracking(
 
   useEffect(() => {
     const abort = new AbortController();
+    const session = beginTrackingSession(token);
     fetchTracking(token, shipmentId, abort.signal).then(
       (read) => {
         if (abort.signal.aborted) return;
@@ -45,8 +47,12 @@ export function useShipmentTracking(
         if (storedSessionToken() !== token) {
           // Another tab signed in or out: its newer session must not be cleared by this answer.
           error = new TrackingError('session_changed', error.correlationId);
-        } else if (error.kind === 'session') {
-          sessionInvalid.current(error.correlationId, token);
+        } else if (
+          error.kind === 'session' &&
+          !sessionInvalid.current(error.correlationId, session)
+        ) {
+          // A 401 for an earlier sign-in in this tab: the current one is left alone.
+          error = new TrackingError('session_changed', error.correlationId);
         }
         setOutcome({ request, read: null, error });
       }

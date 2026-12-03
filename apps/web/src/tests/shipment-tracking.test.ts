@@ -2,6 +2,14 @@ import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { decodeResponse, isTimestamp } from '@/features/tracking/tracking-api';
 import { ageText } from '@/features/tracking/labels';
+import {
+  beginTrackingSession,
+  holdSessionEnd,
+  noteAuthToken,
+  readSessionEnd,
+  reportSessionEnd,
+  resetSessionEnd,
+} from '@/features/tracking/session-end';
 
 // FEAT-TRK-04 Slice B (AC-TRK-04-06/07): the closed getTracking decoder and the server-clock age.
 const SHIPMENT = '00000000-0000-4000-8000-000000000001';
@@ -102,4 +110,68 @@ test('age is measured against the server read time, not the browser clock', () =
   assert.equal(ageText('2026-11-28T03:00:00Z', '2026-12-03T03:00:00Z'), '5 ngày trước');
   // A receipt after the read time (clock skew) is not an error and never reads as old.
   assert.equal(ageText('2026-12-03T03:05:00Z', '2026-12-03T03:00:00Z'), 'vừa xong');
+});
+
+// D8.3 (review round 3): the 401 correlation id outlives AppShell remounting the screen on logout.
+const storage = new Map<string, string>();
+Object.assign(globalThis, {
+  window: globalThis,
+  localStorage: {
+    getItem: (key: string) => storage.get(key) ?? null,
+    setItem: (key: string, value: string) => void storage.set(key, value),
+    removeItem: (key: string) => void storage.delete(key),
+  },
+});
+const signIn = (token: string | null) => {
+  if (token === null) storage.delete('shipde_token');
+  else storage.set('shipde_token', token);
+  noteAuthToken(token);
+};
+
+test('a 401 for the current sign-in is kept for the remounted screen, then dropped on sign-in', () => {
+  resetSessionEnd();
+  signIn('token-a');
+  const session = beginTrackingSession('token-a');
+  let logouts = 0;
+  const logout = () => {
+    logouts += 1;
+    signIn(null);
+  };
+  assert.equal(reportSessionEnd(session, 'corr-401', logout), true);
+  assert.equal(logouts, 1);
+  assert.deepEqual(readSessionEnd(), { token: 'token-a', correlationId: 'corr-401' });
+  // The next sign-in, even with the same token string, discards it.
+  signIn('token-a');
+  assert.equal(readSessionEnd(), null);
+});
+
+test('a late 401 from an earlier sign-in or a replaced session neither writes nor signs out', () => {
+  resetSessionEnd();
+  signIn('token-a');
+  const earlier = beginTrackingSession('token-a');
+  signIn(null);
+  signIn('token-a');
+  const logout = () => assert.fail('must not sign out');
+  assert.equal(reportSessionEnd(earlier, 'corr-old', logout), false);
+  signIn('token-b');
+  assert.equal(reportSessionEnd(earlier, 'corr-old', logout), false);
+  // Another tab stored a newer session after this request started.
+  const current = beginTrackingSession('token-b');
+  storage.set('shipde_token', 'token-c');
+  assert.equal(reportSessionEnd(current, 'corr-stale', logout), false);
+  assert.equal(readSessionEnd(), null);
+});
+
+test('a remount keeps the record; leaving the page drops it', async () => {
+  resetSessionEnd();
+  signIn('token-a');
+  const release = holdSessionEnd();
+  reportSessionEnd(beginTrackingSession('token-a'), 'corr-401', () => signIn(null));
+  release();
+  const remounted = holdSessionEnd();
+  await new Promise((done) => setTimeout(done, 5));
+  assert.equal(readSessionEnd()?.correlationId, 'corr-401');
+  remounted();
+  await new Promise((done) => setTimeout(done, 5));
+  assert.equal(readSessionEnd(), null);
 });

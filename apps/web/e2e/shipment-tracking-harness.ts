@@ -4,6 +4,7 @@ import { test, expect, type Page, type Route } from '@playwright/test';
 
 // FEAT-TRK-04 Slice B: the real SCR-TRACK-01 screen, AuthProvider and fetch decoding run in
 // Chromium; only getTracking answers are stubbed through page.route (no app server, no database).
+// The screen sits in a shell that swaps wrapped and bare children on the token, as AppShell does.
 export const ORIGIN = 'http://tracking.test';
 export const SHIPMENT = '00000000-0000-4000-8000-000000000001';
 export const PATH = `/api/v1/shipments/${SHIPMENT}/tracking`;
@@ -71,9 +72,14 @@ export function registerTrackingHarness() {
         contents: `import React from 'react';
         import { createRoot } from 'react-dom/client';
         import { ShipmentTrackingScreen } from './src/features/tracking/ShipmentTrackingScreen';
-        import { AuthProvider } from './src/context/AuthContext';
+        import { AuthProvider, useAuth } from './src/context/AuthContext';
+        // As AppShell: a session wraps the page, none leaves it bare, so logout remounts it.
+        function Shell({ children }) {
+          const { token } = useAuth();
+          return token ? <div data-testid="shell-wrapped">{children}</div> : <>{children}</>;
+        }
         window.mountTracking = () => createRoot(document.getElementById('root')).render(
-          <AuthProvider><ShipmentTrackingScreen shipmentId="${SHIPMENT}" /></AuthProvider>);`,
+          <AuthProvider><Shell><ShipmentTrackingScreen shipmentId="${SHIPMENT}" /></Shell></AuthProvider>);`,
         resolveDir: resolve(process.cwd()),
         loader: 'tsx',
       },
