@@ -9,14 +9,14 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 52, S04, Shipment, pickup and labels |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses merged `FEAT-SRC-01` A1 source orders (`orders`, `order-scope.ts`), `FEAT-RBAC-01`/`FEAT-RBAC-02` permissions and scopes, `FEAT-WH-01` warehouses and `FEAT-ORG-02` branches. Does not depend on the unmerged `FEAT-QTE-01`, `FEAT-AVL-01` or `FEAT-ADR-02` branches. |
-| Assigned author | `CLAUDE` |
+| Assigned author | `CLAUDE` (A1, A2a; Slice B 2026-12-03, under the Operator's standing authorization) |
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. A draft carries COD and declared value in VND and becomes the input of the carrier create command; a lost update would book the wrong parcel or COD. |
-| Allowed paths | `apps/api/src/shipment-drafts/**`, `apps/api/src/app.module.ts`, `apps/api/src/body-parsers.ts`, `apps/api/package.json`, `apps/api/test-manifest/435-shipment-draft-versions.txt` (Slice A2a), `prisma/schema.prisma`, `prisma/migrations/20261202180000_feat_shp_01_shipment_drafts/**`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and its TRACEABILITY row. |
+| Allowed paths | `apps/api/src/shipment-drafts/**`, `apps/api/src/app.module.ts`, `apps/api/src/body-parsers.ts`, `apps/api/package.json`, `apps/api/test-manifest/435-shipment-draft-versions.txt` (Slice A2a), Slice B: `apps/web/src/features/shipment-drafts/**`, `apps/web/src/app/shipment-drafts/[id]/page.tsx`, `apps/web/src/tests/shipment-draft.test.ts` with its `apps/web/package.json` test entry, `apps/web/e2e/shipment-draft.interactions.spec.ts` and its `apps/web/playwright.interactions.config.ts` entry, `prisma/schema.prisma`, `prisma/migrations/20261202180000_feat_shp_01_shipment_drafts/**`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and its TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-shp-01-a2` |
-| Pull Request | A1 #749 merged. A2a pending, proposed title `[FEAT-SHP-01] Slice A2a: list a shipment draft's saved versions, newest first, with author and time`. |
+| Branch | `feat/feat-shp-01-b` |
+| Pull Request | A1 #749 and A2a #806 merged. B pending, proposed title `[FEAT-SHP-01] Slice B: edit a shipment draft as numbered versions and recover from a concurrent save`. |
 
 ## Business outcome
 
@@ -54,9 +54,11 @@ Decided by Claude under the Operator's standing authorization (2026-12-01); the 
 10. **D10 — Test database.** The supertest uses `DATABASE_URL`; it falls back to the `.env.example` URL only when `GITHUB_ACTIONS === 'true'`, and otherwise fails fast. Fixture keys are unique per run.
 11. **D11 — Slice A2a: version history (recorded by Claude on 2026-12-03 under the Operator's standing authorization).** A2 is split. A2a adds `GET /api/v1/shipment-drafts/{id}/versions`, read-only, with no migration. Discard and the per-order draft list (A2b) change the draft status lifecycle, which FEAT-SHP-02 is extending at the same time (`CREATING` and later states, a new open-draft index); A2b follows once that lands, so the two do not race on one CHECK and one index. Rules: (a) the same snapshot, permission and order read rule as `getShipmentDraft`: permission and scopes are decided first, so a caller without `shipment:create_update` gets 403 before any input is judged; then `page` (1..100000, default 1) and `page_size` (1..200, default 50) as plain decimals, every bad one in one 400 without echoing values; then foreign, missing, malformed and out-of-read-scope ids are the same 404. (b) Versions come newest first, each with its full content, `created_by` and `created_at`; `meta` carries `page`, `page_size`, `total` and `current_version`. (c) BIGINT money outside 0..MAX_SAFE_INTEGER fails the request closed (503 via the filter) instead of rounding. (d) A path guard, registered after the tracking guard in `applyBodyParsers`, replaces an undecodable draft id (`%FF`) with a fixed unknown value, so detail and versions answer the guarded canonical 404 instead of Express's own 400 page. (e) Reads write no audit row, as in A1. (f) It reuses A1's `authorize` (the actor row lock), the rule `getShipmentDraft` already follows, so both reads of a draft decide access the same way.
 
+12. **D12 — Slice B: SCR-SHIP-01 draft section (recorded by Claude on 2026-12-03 under the Operator's standing authorization).** (a) *Placement.* `/shipment-drafts/{id}` renders the draft section of SCR-SHIP-01 (`apps/web/src/features/shipment-drafts/`); the rest of shipment detail (quote, waybill, label, timeline) arrives with its features. No other page changes, so no existing tab is touched. (b) *Access.* Every draft route requires `shipment:create_update`, including reads, so the screen asks the API and does not pre-gate on the login payload: a 403 on the read is a dedicated forbidden state, and a 403 status line on a save locks editing at once, before the body is read. (c) *Save.* The PATCH carries the version the edit started from and only the changed fields (dimensions as a triple); an unchanged form sends nothing. Inputs are text, parsed as whole decimal digits within the contract's ranges, so VND is never rounded. Submit and Enter share one in-flight guard. (d) *409.* VERSION_CONFLICT keeps the typed values and offers "Tải phiên bản mới nhất"; the reload takes the new version as the base and keeps only the fields the operator changed, so a save after it never silently reverts another person's untouched fields. SHIPMENT_NOT_EDITABLE offers a plain reload into the read-only view. (e) *Unknown outcome.* Only 400 and 409 prove nothing was saved. Any other answer (network, 5xx, an undecodable 200, or a 200 that is not version+1 of the same draft) freezes the exact PATCH and the form; "Thử lưu lại" resends it, which the version check makes safe (a save that did land answers 409, then reload). (f) *Session.* The editor is remounted per token, so typed values, the frozen PATCH and the 403 lock never cross sessions; nothing is kept in module memory. A 401 signs out only if the stored token is still the one that got it, and the sign-in link calls `logout()` before navigating. (g) *Decoding.* The draft and version list are decoded as closed schemas (exact keys, the asked id, safe integers, strict RFC 3339, `meta.correlation_id` required; versions strictly newest first, within the page and not above `current_version`); anything else is `unavailable`. Server messages are never shown, only a lookup code and known field names. (h) *History.* Saved versions show 20 per page, newest first, re-read after every save or reload.
+
 ## Author boundary and scope
 
-In scope (A1): `POST /api/v1/shipment-drafts`, `GET /api/v1/shipment-drafts/{id}` and `PATCH /api/v1/shipment-drafts/{id}`, the migration, OpenAPI and generated contracts, unit and HTTP + PostgreSQL tests. In scope (A2a): `GET /api/v1/shipment-drafts/{id}/versions`, the draft path guard, OpenAPI and generated contracts, unit and HTTP + PostgreSQL tests. Out of scope: discard and the per-order draft list (A2b), carrier/quote selection and requote (BR-SHP-02), the create command (`DRAFT → CREATING`), outbox events and the web screen.
+In scope (A1): `POST /api/v1/shipment-drafts`, `GET /api/v1/shipment-drafts/{id}` and `PATCH /api/v1/shipment-drafts/{id}`, the migration, OpenAPI and generated contracts, unit and HTTP + PostgreSQL tests. In scope (A2a): `GET /api/v1/shipment-drafts/{id}/versions`, the draft path guard, OpenAPI and generated contracts, unit and HTTP + PostgreSQL tests. In scope (B): the SCR-SHIP-01 draft section at `/shipment-drafts/{id}` (D12), decoder and form unit tests and stubbed-transport browser interactions. Out of scope: discard and the per-order draft list (A2b) and their screen controls, carrier/quote selection and requote (BR-SHP-02), the create command (`DRAFT → CREATING`), outbox events, and the remaining SCR-SHIP-01 panels.
 
 ## Business rules and edge cases
 
@@ -79,6 +81,8 @@ New `createShipmentDraft`, `getShipmentDraft`, `updateShipmentDraft` and (A2a) `
 - `prisma/schema.prisma:895` — `ShipmentDraft` and `ShipmentDraftVersion`; `prisma/migrations/20261202180000_feat_shp_01_shipment_drafts/migration.sql:58` open-draft index, `:74` immutability trigger.
 - `docs/product-spec/contracts/openapi.yaml:2793` — `/shipment-drafts` paths; `:5421` `ShipmentDraft*` schemas.
 - A2a: `apps/api/src/shipment-drafts/shipment-drafts.controller.ts:75` — versions route; `apps/api/src/shipment-drafts/shipment-draft-history.service.ts:29` — one snapshot: permission, paging, read scope, page and count; `apps/api/src/shipment-drafts/shipment-draft-history.ts:22` paging, `:57` version view with the money guard; `apps/api/src/shipment-drafts/shipment-draft-path-guard.ts:27` undecodable id rewrite, registered at `apps/api/src/body-parsers.ts:32`; `docs/product-spec/contracts/openapi.yaml:3402` path, `:6707` `ShipmentDraftVersion` and its list response.
+
+- B: `apps/web/src/features/shipment-drafts/draft-api.ts` closed draft and version decoding, status-first `call`; `apps/web/src/features/shipment-drafts/draft-form.ts` validated diff PATCH (`buildPatch`); `apps/web/src/features/shipment-drafts/useDraftEditor.ts` 409 merge of untouched fields (`merged`) and the frozen save (`send`); `apps/web/src/features/shipment-drafts/DraftSection.tsx` screen states; `apps/web/src/features/shipment-drafts/DraftVersions.tsx` history; `apps/web/src/features/shipment-drafts/ShipmentDraftPage.tsx` per-session mount and 401 sign-out.
 
 ## Acceptance matrix
 
@@ -110,6 +114,8 @@ New `createShipmentDraft`, `getShipmentDraft`, `updateShipmentDraft` and (A2a) `
 - [ ] T04 Isolated PostgreSQL run of the supertest (controller gate), cross-family review.
 - [x] T05 A2a: record D11, write the history unit spec (causal RED observed) and the HTTP + PostgreSQL spec, implement the route, service and path guard.
 - [ ] T06 A2a: run the history supertest in CI; cross-family review of the exact head.
+- [x] T07 B: record D12, implement the draft section, decoder/form unit tests and stubbed-transport interactions (causal RED observed).
+- [ ] T08 B: CI on the exact head; cross-family review.
 
 ## Constitution check
 
@@ -134,6 +140,18 @@ pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test --test-concur
 | AC-SHP-01-08 (A2a) | `apps/api/src/shipment-drafts/shipment-draft-history.unit.spec.ts` | RED (Claude, 2026-12-03): with versions sorted oldest first, paging read before permission, the COD range guard removed and the path guard disabled, 1 pass / 4 fail. GREEN: 5 pass / 0 fail. |
 | AC-SHP-01-08 (A2a) | `apps/api/src/shipment-drafts/shipment-draft-history.supertest.spec.ts` | Written and type-checked, not run by the author (no local database by rule); runs in CI from `apps/api/test-manifest/435-shipment-draft-versions.txt`. |
 
+Slice B (AC-SHP-01-09), from `apps/web`:
+
+```text
+pnpm exec tsx src/tests/shipment-draft.test.ts
+pnpm exec playwright test -c playwright.interactions.config.ts e2e/shipment-draft.interactions.spec.ts --workers=1
+```
+
+| AC | Test | Observed |
+|---|---|---|
+| AC-SHP-01-09 | `apps/web/src/tests/shipment-draft.test.ts` | RED (Claude, 2026-12-03): with the newest-first check removed from the version decoder, 4 pass / 1 fail. GREEN: 5 pass / 0 fail. |
+| AC-SHP-01-09 | `apps/web/e2e/shipment-draft.interactions.spec.ts` | RED (Claude, 2026-12-03): with the 409 reload keeping every typed field instead of merging untouched ones, 5 passed / 1 failed. GREEN: 6 passed, 0 failed, 0 skipped (stubbed transport, real component bundle, axe clean). The live-API browser run AC-09 names is not done here (no local stack by rule). |
+
 ## Verification commands
 
 ```sh
@@ -151,4 +169,4 @@ git diff --check origin/main...HEAD
 
 ## Residual limitations
 
-Version history ships in A2a; discard and the per-order draft list wait for A2b (D11), the web screen for B. The history read, like the A1 detail read, takes the actor row lock through `authorize`. A draft does not yet hold a carrier or quote, and edits do not trigger a requote until quotes exist (BR-SHP-02). `shipment_drafts` is merchant-scoped in every query but not yet under the orders RLS policy.
+Version history ships in A2a and its screen in B; discard and the per-order draft list wait for A2b (D11). The B screen is reached by URL only until a shipment or order list links to drafts, and unsaved typed values end with the session (D12f). B evidence uses stubbed transport, not a live API. The history read, like the A1 detail read, takes the actor row lock through `authorize`. A draft does not yet hold a carrier or quote, and edits do not trigger a requote until quotes exist (BR-SHP-02). `shipment_drafts` is merchant-scoped in every query but not yet under the orders RLS policy.
