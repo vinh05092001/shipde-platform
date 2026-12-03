@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { request as httpRequest } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { test } from 'node:test';
 import express from 'express';
 import request from 'supertest';
@@ -33,6 +35,51 @@ test('AC-RET-04-07 the route reader answers bad JSON canonically and maps an und
     assert.equal(res.body.meta.correlation_id, res.headers['x-correlation-id']);
   }
   const large = await post(`/api/v1/returns/${ID}/direct-evidence`, `{"x":"${'a'.repeat(70000)}"}`);
+  assert.equal(large.status, 413);
+  assert.equal(large.body.error.code, 'PAYLOAD_TOO_LARGE');
+});
+
+/** Sends `POST <target>` verbatim, so the request line can carry an absolute-form target. */
+async function rawPost(target: string, body: string) {
+  const server = app().listen(0, '127.0.0.1');
+  await new Promise((resolve) => server.once('listening', resolve));
+  const { port } = server.address() as AddressInfo;
+  try {
+    return await new Promise<{ status: number; body: any }>((resolve, reject) => {
+      const headers = { 'Content-Type': 'application/json' };
+      const options = { host: '127.0.0.1', port, method: 'POST', path: target, headers };
+      const req = httpRequest(options, (res) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (c: Buffer) => chunks.push(c));
+        res.on('end', () => {
+          const text = Buffer.concat(chunks).toString('utf8');
+          let parsed: unknown = text;
+          try {
+            parsed = JSON.parse(text);
+          } catch {}
+          resolve({ status: res.statusCode ?? 0, body: parsed });
+        });
+      });
+      req.on('error', reject);
+      req.end(body);
+    });
+  } finally {
+    server.close();
+  }
+}
+
+test('AC-RET-04-07 an absolute-form target cannot skip the route reader', async () => {
+  const origin = 'http://api.example';
+  const mapped = await rawPost(`${origin}/api/v1/returns/%FF/direct-evidence?x=1`, '{}');
+  assert.equal(mapped.status, 200);
+  assert.equal(mapped.body.id, 'invalid');
+  const target = `${origin}/api/v1/returns/${ID}/direct-evidence`;
+  for (const bad of ['{"file_name":"a.png","file_name":"b.png"}', '{']) {
+    const res = await rawPost(target, bad);
+    assert.equal(res.status, 400);
+    assert.equal(res.body.error.code, 'VALIDATION_ERROR');
+  }
+  const large = await rawPost(target, `{"x":"${'a'.repeat(70000)}"}`);
   assert.equal(large.status, 413);
   assert.equal(large.body.error.code, 'PAYLOAD_TOO_LARGE');
 });
