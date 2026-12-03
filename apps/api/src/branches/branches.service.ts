@@ -19,6 +19,7 @@ import {
   branchScopeMatch,
   type BranchListQuery,
 } from './branch-list.policy';
+import { auditCorrelationReason } from '../audit/audit-correlation';
 
 export const SENSITIVE_AUDIT_FIELDS = ['phone'];
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -415,7 +416,7 @@ export class BranchesService {
               is_default: newBranch.is_default,
               status: newBranch.status,
             },
-            reason: correlationId ? `correlation_id:${correlationId}` : null,
+            reason: auditCorrelationReason(correlationId),
             ip_address: this.hashIp(clientIp),
           },
         });
@@ -638,7 +639,7 @@ export class BranchesService {
             entity_id: branchId.toLowerCase(),
             old_value: beforeDiff,
             new_value: afterDiff,
-            reason: correlationId ? `correlation_id:${correlationId}` : null,
+            reason: auditCorrelationReason(correlationId),
             ip_address: this.hashIp(clientIp),
           },
         });
@@ -730,7 +731,7 @@ export class BranchesService {
           entity_id: branchId.toLowerCase(),
           old_value: { status: existing.status },
           new_value: { status: 'ACTIVE' },
-          reason: correlationId ? `correlation_id:${correlationId}` : null,
+          reason: auditCorrelationReason(correlationId),
           ip_address: this.hashIp(clientIp),
         },
       });
@@ -819,7 +820,7 @@ export class BranchesService {
           entity_id: branchId.toLowerCase(),
           old_value: { status: existing.status },
           new_value: { status: 'INACTIVE' },
-          reason: correlationId ? `correlation_id:${correlationId}` : null,
+          reason: auditCorrelationReason(correlationId),
           ip_address: this.hashIp(clientIp),
         },
       });
@@ -915,7 +916,7 @@ export class BranchesService {
             status: existing.status,
           },
           new_value: Prisma.DbNull,
-          reason: correlationId ? `correlation_id:${correlationId}` : null,
+          reason: auditCorrelationReason(correlationId),
           ip_address: this.hashIp(clientIp),
         },
       });
