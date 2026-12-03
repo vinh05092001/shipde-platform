@@ -171,11 +171,8 @@ test('FEAT-RET-02 return scan receipt over HTTP + PostgreSQL', async (t) => {
       userId,
       sessionId,
       // A string body is sent as raw JSON text, so malformed and duplicate-key bodies reach the reader.
-      scan: (body: object | string, key?: string) => {
-        const req = request(app.getHttpServer())
-          .post(route)
-          .set('Authorization', auth)
-          .type('application/json');
+      scan: (body: object | string, key?: string, type = 'application/json') => {
+        const req = request(app.getHttpServer()).post(route).set('Authorization', auth).type(type);
         return (key ? req.set('Idempotency-Key', key) : req).send(body);
       },
     };
@@ -264,12 +261,7 @@ test('FEAT-RET-02 return scan receipt over HTTP + PostgreSQL', async (t) => {
     await check(await ownerA.scan({ waybill: 'x'.repeat(5000) }, key()), 413, 'PAYLOAD_TOO_LARGE');
     await check(await ownerA.scan({ waybill: 'A B' }, key()), 400, 'VALIDATION_ERROR');
     await check(await ownerA.scan({ waybill: 'ABC' }), 400, 'VALIDATION_ERROR');
-    const text = await request(app.getHttpServer())
-      .post(route)
-      .set('Authorization', 'Bearer x')
-      .type('text/plain')
-      .send('{}');
-    await check(text, 415, 'UNSUPPORTED_MEDIA_TYPE');
+    await check(await ownerA.scan('{}', key(), 'text/plain'), 415, 'UNSUPPORTED_MEDIA_TYPE');
   });
 
   await t.test('AC-RET-02-05: no session, permission or live session is refused', async () => {
@@ -278,6 +270,18 @@ test('FEAT-RET-02 return scan receipt over HTTP + PostgreSQL', async (t) => {
     const finance = await member(A.merchantId, 'ACCOUNTANT');
     const denied = await finance.scan({ waybill: 'NOT-VALIDATED' }, 'short').expect(403);
     assert.equal(denied.body.error.code, 'FORBIDDEN');
+    // D4: authorization comes before any body check, so a malformed, oversized or non-JSON body
+    // tells an anonymous or unpermitted caller nothing beyond 401/403.
+    const anonymous = (body: string, type = 'application/json') =>
+      request(app.getHttpServer()).post(route).type(type).send(body);
+    const bodies: [string, string?][] = [['{"waybill":'], ['x'.repeat(5000)], ['{}', 'text/plain']];
+    for (const [body, type] of bodies) {
+      assert.equal((await anonymous(body, type).expect(401)).body.error.code, 'UNAUTHENTICATED');
+      assert.equal(
+        (await finance.scan(body, key(), type).expect(403)).body.error.code,
+        'FORBIDDEN'
+      );
+    }
     const p = await parcel(A, A.w1, 'RETURNING');
     const revoked = await member(A.merchantId);
     await db.deviceSession.update({

@@ -7,6 +7,7 @@ import {
   declaredLength,
   parseScanJson,
   registerReturnScanBodyParser,
+  throwScanBodyProblem,
 } from './return-scan-body-parser';
 import { ReturnScanErrorFilter } from './return-scan-error.filter';
 
@@ -26,8 +27,10 @@ describe('FEAT-RET-02 return scan HTTP edge', () => {
     });
     assert.deepEqual([declaredLength('00'), declaredLength(undefined)], [0, null]);
     assert.ok(Number.isNaN(declaredLength('0x10')) && Number.isNaN(declaredLength('1e3')));
+    // D4: the reader never answers. It records the problem and continues, so SessionGuard and
+    // PermissionsGuard answer 401/403 first; the controller raises the problem only after them.
     const answer = (headers: Row, chunks: string[] = []) =>
-      new Promise<number>((resolve) => {
+      new Promise<[number, number, string?]>((resolve) => {
         let handler: (req: unknown, res: unknown, next: () => void) => void = () => {};
         registerReturnScanBodyParser({
           use: (_path: string, fn: typeof handler) => (handler = fn),
@@ -37,21 +40,54 @@ describe('FEAT-RET-02 return scan HTTP edge', () => {
           headersSent: false,
           statusCode: 0,
           setHeader() {},
-          end: () => resolve(res.statusCode),
+          end: () => resolve([-1, -1]),
         };
-        handler(req, res, () => resolve(0));
+        handler(req, res, () => {
+          try {
+            throwScanBodyProblem(req as never);
+            resolve([0, 0]);
+          } catch (e) {
+            const error = e as CanonicalApiException;
+            resolve([error.getStatus(), 0, error.code]);
+          }
+        });
         chunks.forEach((c) => req.emit('data', Buffer.from(c)));
         req.emit('end');
       });
     const json = { 'content-type': 'application/json' };
-    assert.equal(await answer({ ...json, 'content-length': '5000' }), 413);
-    assert.equal(
-      await answer({ 'content-type': 'text/plain', 'content-length': '2' }, ['{}']),
-      415
+    assert.deepEqual(await answer({ ...json, 'content-length': '5000' }), [
+      413,
+      0,
+      'PAYLOAD_TOO_LARGE',
+    ]);
+    assert.deepEqual(
+      await answer({ ...json, 'transfer-encoding': 'chunked' }, [
+        'x'.repeat(3000),
+        'x'.repeat(3000),
+      ]),
+      [413, 0, 'PAYLOAD_TOO_LARGE']
     );
-    assert.equal(await answer({ ...json, 'content-length': '0x2' }, ['{}']), 400);
-    assert.equal(await answer({ ...json, 'content-length': '15' }, ['{"a":1,"a":2}']), 400);
-    assert.equal(await answer({ ...json, 'content-length': '00' }), 0);
+    assert.deepEqual(
+      await answer({ 'content-type': 'text/plain', 'content-length': '2' }, ['{}']),
+      [415, 0, 'UNSUPPORTED_MEDIA_TYPE']
+    );
+    assert.deepEqual(await answer({ ...json, 'content-length': '0x2' }, ['{}']), [
+      400,
+      0,
+      'VALIDATION_ERROR',
+    ]);
+    assert.deepEqual(await answer({ ...json, 'content-length': '11' }, ['{"waybill":']), [
+      400,
+      0,
+      'VALIDATION_ERROR',
+    ]);
+    assert.deepEqual(await answer({ ...json, 'content-length': '15' }, ['{"a":1,"a":2}']), [
+      400,
+      0,
+      'VALIDATION_ERROR',
+    ]);
+    assert.deepEqual(await answer({ ...json, 'content-length': '00' }), [0, 0]);
+    assert.deepEqual(await answer({ ...json, 'content-length': '2' }, ['{}']), [0, 0]);
   });
 
   it('AC-RET-02-05: the filter keeps canonical errors, a UUID receipt_id only, and hides the rest', () => {
