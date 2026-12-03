@@ -248,6 +248,19 @@ describe('FEAT-CLM-03 A1 confirmed claim submission', () => {
     ]);
     assert.deepEqual(codes({ confirm: true, mode: 'AUTO' }, KEY), ['mode:UNKNOWN_FIELD']);
     assert.deepEqual(codes([true], KEY), ['body:INVALID_VALUE']);
+    // D2: printable ASCII is 0x20–0x7E, so an inner space is valid; control and non-ASCII are not.
+    assert.deepEqual(codes({ confirm: true }, 'claim submit 1234'), []);
+    assert.deepEqual(codes({ confirm: true }, `${'~'.repeat(127)} `), []);
+    assert.deepEqual(codes({ confirm: true }, 'claim\tsubmit-1234'), [
+      'Idempotency-Key:INVALID_VALUE',
+    ]);
+    assert.deepEqual(codes({ confirm: true }, 'claim\x7fsubmit-1234'), [
+      'Idempotency-Key:INVALID_VALUE',
+    ]);
+    assert.deepEqual(codes({ confirm: true }, 'claim-submit-12é4'), [
+      'Idempotency-Key:INVALID_VALUE',
+    ]);
+    assert.deepEqual(codes({ confirm: true }, 'x'.repeat(129)), ['Idempotency-Key:INVALID_VALUE']);
   });
 
   it('AC-CLM-03-06 strict body reading and the undecodable-id path guard', () => {

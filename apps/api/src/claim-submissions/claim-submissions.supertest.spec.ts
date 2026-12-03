@@ -294,4 +294,10 @@ test('AC-CLM-03-06 the confirmation body and key are strict', async () => {
   const big = JSON.stringify({ confirm: true, pad: 'x'.repeat(CLAIM_SUBMIT_BODY_LIMIT) });
   fail(await submit(owner, id, key(), big), 413, 'PAYLOAD_TOO_LARGE');
   assert.equal(await statusOf(id), 'DRAFT');
+  // D2: printable ASCII includes the space, so a scoped user's spaced key submits.
+  const spaced = `claim submit ${runKey}`;
+  const ok = await submit(scoped, id, spaced);
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  assert.equal((await submit(scoped, id, spaced)).body.meta.replayed, true);
+  assert.equal(await statusOf(id), 'SUBMITTED');
 });

@@ -5,7 +5,8 @@ import { CanonicalApiException } from '../auth/auth.service';
 export type SubmissionMode = 'CONFIRMED';
 export type CarrierSubmissionStatus = 'MANUAL_REQUIRED';
 
-const KEY = /^[\x21-\x7e]{16,128}$/;
+/** D2: printable ASCII is 0x20–0x7E, space included; control characters and non-ASCII are refused. */
+const KEY = /^[\x20-\x7e]{16,128}$/;
 
 function invalid(fields: { field: string; code: string }[]): never {
   throw new CanonicalApiException(
