@@ -5080,6 +5080,55 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
   /carrier-statements/imports:
+    get:
+      tags: [Reconciliation]
+      operationId: listCarrierStatementImports
+      description: >-
+        FEAT-IMP-04 A2. Statement imports of one carrier account of the session shop, newest
+        revision first, with their batch control totals and line counts. An unknown, foreign or
+        out-of-scope account is 400 carrier_account_id NOT_FOUND. Every query parameter may appear
+        at most once; an unknown or repeated parameter is 400. Requires
+        reconciliation:import_settlement_bank and the carrier account scope. The request takes no
+        body (400). Responses are Cache-Control private, no-store and carry no ETag.
+      parameters:
+        - name: carrier_account_id
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+        - name: cursor
+          in: query
+          description: >-
+            next_cursor of the previous page of the same listing; any other value is 400
+            INVALID_CURSOR.
+          schema:
+            type: string
+            pattern: '^[A-Za-z0-9_-]{1,512}$'
+      responses:
+        '200':
+          description: One page of imports
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CarrierStatementImportListResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
     post:
       tags: [Reconciliation]
       operationId: importCarrierStatement
@@ -5168,6 +5217,109 @@ paths:
         '409':
           $ref: '#/components/responses/Error'
         '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /carrier-statements/imports/{import_id}:
+    get:
+      tags: [Reconciliation]
+      operationId: getCarrierStatementImport
+      description: >-
+        FEAT-IMP-04 A2. One statement import with its batches and the issues of its first 100 lines
+        that have any, as the upload answered it. Malformed, unknown, foreign and
+        out-of-account-scope ids return the same 404. Takes no query parameter. Every query
+        parameter may appear at most once; an unknown or repeated parameter is 400. Requires
+        reconciliation:import_settlement_bank and the carrier account scope. The request takes no
+        body (400). Responses are Cache-Control private, no-store and carry no ETag.
+      parameters:
+        - name: import_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The import
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CarrierStatementImportResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /carrier-statements/imports/{import_id}/lines:
+    get:
+      tags: [Reconciliation]
+      operationId: listCarrierStatementImportLines
+      description: >-
+        FEAT-IMP-04 A2. Stored lines of one statement import in row order, with normalized values in
+        integer VND, the raw cells, the raw hash and every issue of the line. Filters combine with
+        AND: line status, exact batch reference, and an issue code the line carries. Malformed,
+        unknown, foreign and out-of-account-scope ids return the same 404. Every query parameter may
+        appear at most once; an unknown or repeated parameter is 400. Requires
+        reconciliation:import_settlement_bank and the carrier account scope. The request takes no
+        body (400). Responses are Cache-Control private, no-store and carry no ETag.
+      parameters:
+        - name: import_id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [VALID, WARNING, ERROR]
+        - name: batch_ref
+          in: query
+          schema:
+            type: string
+            pattern: '^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}$'
+        - name: issue_code
+          in: query
+          schema:
+            type: string
+            pattern: '^[A-Z][A-Z0-9_]{0,63}$'
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+        - name: cursor
+          in: query
+          description: >-
+            next_cursor of the previous page of the same listing; any other value is 400
+            INVALID_CURSOR.
+          schema:
+            type: string
+            pattern: '^[A-Za-z0-9_-]{1,512}$'
+      responses:
+        '200':
+          description: One page of lines
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CarrierStatementLineListResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
           $ref: '#/components/responses/Error'
         '500':
           $ref: '#/components/responses/Error'
@@ -10470,6 +10622,179 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/CarrierStatementImport'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    CarrierStatementImportSummary:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [id, carrier_account_id, revision, status, file_name, file_size_bytes, file_sha256, mapping_version, normalization_version, line_count, error_line_count, warning_line_count, batches, created_by, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        carrier_account_id:
+          type: string
+          format: uuid
+        revision:
+          type: integer
+          minimum: 1
+        status:
+          type: string
+          enum: [STAGED, BLOCKED]
+        file_name:
+          type: string
+        file_size_bytes:
+          type: integer
+          minimum: 1
+        file_sha256:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+        mapping_version:
+          type: integer
+          minimum: 1
+        normalization_version:
+          type: integer
+          minimum: 1
+        line_count:
+          type: integer
+          minimum: 1
+        error_line_count:
+          type: integer
+          minimum: 0
+        warning_line_count:
+          type: integer
+          minimum: 0
+        batches:
+          type: array
+          items:
+            $ref: '#/components/schemas/CarrierStatementBatch'
+        created_by:
+          type: string
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
+    CarrierStatementImportListResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [items, next_cursor]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/CarrierStatementImportSummary'
+            next_cursor:
+              type: [string, 'null']
+              description: Null on the final or empty page.
+        meta:
+          $ref: '#/components/schemas/Meta'
+    CarrierStatementLineIssue:
+      type: object
+      additionalProperties: false
+      required: [field, code, severity]
+      properties:
+        field:
+          type: string
+        code:
+          type: string
+        severity:
+          type: string
+          enum: [BLOCKING, WARNING]
+    CarrierStatementLine:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [row_number, status, waybill, source_order_id, batch_ref, reported_on, cod_vnd, fee_base_vnd, fee_surcharge_vnd, fee_cod_vnd, fee_insurance_vnd, fee_return_vnd, fee_vat_vnd, fee_total_vnd, charged_weight_g, raw_sha256, raw_payload, issues]
+      properties:
+        row_number:
+          type: integer
+          minimum: 1
+        status:
+          type: string
+          enum: [VALID, WARNING, ERROR]
+        waybill:
+          type: [string, 'null']
+        source_order_id:
+          type: [string, 'null']
+        batch_ref:
+          type: [string, 'null']
+        reported_on:
+          type: [string, 'null']
+          format: date
+        cod_vnd:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 9007199254740991
+        fee_base_vnd:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 9007199254740991
+        fee_surcharge_vnd:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 9007199254740991
+        fee_cod_vnd:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 9007199254740991
+        fee_insurance_vnd:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 9007199254740991
+        fee_return_vnd:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 9007199254740991
+        fee_vat_vnd:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 9007199254740991
+        fee_total_vnd:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 9007199254740991
+        charged_weight_g:
+          type: [integer, 'null']
+          minimum: 0
+        raw_sha256:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+        raw_payload:
+          type: object
+          description: The line's cells as read from the file, by header name.
+          additionalProperties:
+            type: string
+        issues:
+          type: array
+          description: Every stored issue of the line; empty on a VALID line.
+          items:
+            $ref: '#/components/schemas/CarrierStatementLineIssue'
+    CarrierStatementLineListResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [import_id, items, next_cursor]
+          properties:
+            import_id:
+              type: string
+              format: uuid
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/CarrierStatementLine'
+            next_cursor:
+              type: [string, 'null']
+              description: Null on the final or empty page.
         meta:
           $ref: '#/components/schemas/Meta'
     WeightFinding:
