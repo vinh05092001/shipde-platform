@@ -1823,6 +1823,26 @@ export interface paths {
     patch: operations['updateShipmentDraft'];
     trace?: never;
   };
+  '/shipment-drafts/{id}/waybill-link': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Link a waybill made in the carrier portal or by hand to a shipment draft (FEAT-SHP-04)
+     * @description Requires shipment:create_update, write scope over the source order and use of the carrier account (in the user's carrier account grants, bound to no warehouse or to the sender warehouse); the account's connection status is not checked because no carrier call is made. `version` must be the draft's current version. The draft moves to CREATED, a shipment is recorded with the waybill (stored upper-case) and the parcel of that version, and an audit entry names the actor, account, waybill and source. Repeating the same link returns it with 200; another link of a linked draft is SHIPMENT_ALREADY_LINKED. Foreign, missing, out-of-scope and malformed ids return the same 404. A body with a repeated key or a non-integer number literal is 400. Responses are Cache-Control private, no-store and carry no ETag.
+     */
+    post: operations['linkShipmentWaybill'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/shipment-drafts/{id}/versions': {
     parameters: {
       query?: never;
@@ -2111,6 +2131,23 @@ export interface paths {
     };
     /** @description FEAT-COD-01 A1. COD ledger of the session shop: one line per DELIVERED shipment carrying COD, comparing the expected COD with the COD the carrier reported on exact-matched statement rows. Newest delivery first. Requires reconciliation:run_review_audit; branch and warehouse scopes apply as for orders. Read-only; never cached (no ETag, never 304). A request body is ignored. */
     get: operations['listCodLedger'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/cod-ledger/dashboard': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-DASH-04 A1. Batch/COD dashboard of the session shop over DELIVERED shipments carrying COD whose delivery falls in the window: expected COD against carrier-reported COD (FEAT-COD-01 ledger states), per carrier and per carrier statement (batch), with the bank leg stated separately. No bank evidence is stored yet, so bank status is NO_EVIDENCE and bank amounts are null: a carrier report alone never counts as money received. Requires reconciliation:run_review_audit; branch and warehouse scopes apply as for orders. Read-only; never cached (no ETag, never 304). A request body is ignored. */
+    get: operations['getCodDashboard'];
     put?: never;
     post?: never;
     delete?: never;
@@ -3851,6 +3888,44 @@ export interface components {
         current_version?: number;
       };
     };
+    ShipmentWaybillLinkInput: {
+      /** @description The draft version the waybill was booked from. */
+      version: number;
+      /** Format: uuid */
+      carrier_account_id: string;
+      /** @description The carrier's waybill code; not trimmed, stored upper-case. */
+      waybill_code: string;
+      /**
+       * @description Booked in the carrier's portal, or by hand (phone, counter, paper).
+       * @enum {string}
+       */
+      source: 'CARRIER_PORTAL' | 'MANUAL';
+    };
+    ShipmentWaybillLinkEnvelope: {
+      data: components['schemas']['ShipmentWaybillLink'];
+      meta: components['schemas']['Meta'];
+    };
+    ShipmentWaybillLink: {
+      /** Format: uuid */
+      shipment_id: string;
+      /** Format: uuid */
+      draft_id: string;
+      /** Format: uuid */
+      source_order_id: string;
+      /** @enum {string} */
+      status: 'CREATED';
+      draft_version: number;
+      /** Format: uuid */
+      carrier_account_id: string;
+      carrier_code: components['schemas']['CarrierCode'];
+      waybill_code: string;
+      /** @enum {string} */
+      source: 'CARRIER_PORTAL' | 'MANUAL';
+      /** Format: uuid */
+      linked_by: string;
+      /** Format: date-time */
+      linked_at: string;
+    };
     ShipmentCreateInput: {
       /** @description The draft version being booked; it must be the current one. */
       version: number;
@@ -4373,6 +4448,85 @@ export interface components {
         correlation_id: string;
         page: number;
         page_size: number;
+      };
+    };
+    /**
+     * @description Bank leg status, independent of the carrier report (BR-BAT-01). NO_EVIDENCE: no bank transaction is allocated, so nothing is shown as received (DEC-009, BR-BNK-04).
+     * @enum {string}
+     */
+    CodBankStatus: 'NO_EVIDENCE';
+    CodDashboardAmounts: {
+      shipment_count: number;
+      /** @description Sum of the shipments' expected COD, integer VND. */
+      expected_cod_vnd: number;
+      /** @description Carrier-reported COD summed over shipments one statement reports (MATCHED, SHORT, OVER), integer VND; MULTIPLE_STATEMENTS shipments are never summed. */
+      carrier_reported_cod_vnd: number;
+      /** @description carrier_reported_cod_vnd minus the expected COD of those same shipments, integer VND. */
+      difference_vnd: number;
+      /** @description Shipments without an exact-matched carrier statement row. */
+      awaiting_report_count: number;
+    };
+    CodDashboardCarrier: {
+      carrier_code: components['schemas']['CarrierCode'];
+      shipment_count: number;
+      /** @description Sum of the shipments' expected COD, integer VND. */
+      expected_cod_vnd: number;
+      /** @description Carrier-reported COD summed over shipments one statement reports (MATCHED, SHORT, OVER), integer VND; MULTIPLE_STATEMENTS shipments are never summed. */
+      carrier_reported_cod_vnd: number;
+      /** @description carrier_reported_cod_vnd minus the expected COD of those same shipments, integer VND. */
+      difference_vnd: number;
+      /** @description Shipments without an exact-matched carrier statement row. */
+      awaiting_report_count: number;
+    };
+    CodDashboardStateCount: {
+      state: components['schemas']['CodLedgerState'];
+      shipment_count: number;
+      expected_cod_vnd: number;
+    };
+    CodDashboardBatch: {
+      /** Format: uuid */
+      statement_id: string;
+      carrier_code: components['schemas']['CarrierCode'];
+      /** Format: date */
+      period_start: string;
+      /** Format: date */
+      period_end: string;
+      /** @description The carrier statement's own processing status as stored (DRAFT, RECONCILED, CLOSED). */
+      statement_status: string;
+      /** @description In-scope window shipments this statement reports on exact-matched rows. */
+      shipment_count: number;
+      /** @description COD this statement reports for those shipments only (never the statement header total, which may cover shipments outside the caller's scope or window), integer VND. */
+      carrier_reported_cod_vnd: number;
+      bank_status: components['schemas']['CodBankStatus'];
+      /** @description Bank-evidenced amount, integer VND; null while bank_status is NO_EVIDENCE. */
+      bank_received_vnd: number | null;
+    };
+    CodDashboard: {
+      /** Format: date */
+      from: string;
+      /** Format: date */
+      to: string;
+      /** @description The normalized carrier filter, or null for all carriers. */
+      carrier_code: components['schemas']['CarrierCode'] | null;
+      totals: components['schemas']['CodDashboardAmounts'];
+      bank: {
+        status: components['schemas']['CodBankStatus'];
+        /** @description Bank-evidenced COD, integer VND; null while status is NO_EVIDENCE. */
+        received_cod_vnd: number | null;
+      };
+      /** @description One entry per CodLedgerState, in the enum's order, zero counts included. */
+      states: components['schemas']['CodDashboardStateCount'][];
+      /** @description One entry per carrier with at least one shipment, ordered by carrier_code. */
+      carriers: components['schemas']['CodDashboardCarrier'][];
+      /** @description Carrier statements reporting at least one shipment of the dashboard. */
+      batch_count: number;
+      /** @description The 100 most recent of those statements, newest period_end first, then statement_id. */
+      batches: components['schemas']['CodDashboardBatch'][];
+    };
+    CodDashboardResponse: {
+      data: components['schemas']['CodDashboard'];
+      meta: {
+        correlation_id: string;
       };
     };
     ClaimPolicyListResponse: {
@@ -8842,6 +8996,56 @@ export interface operations {
       503: components['responses']['Error'];
     };
   };
+  linkShipmentWaybill: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ShipmentWaybillLinkInput'];
+      };
+    };
+    responses: {
+      /** @description The same link was already recorded; it is returned unchanged */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShipmentWaybillLinkEnvelope'];
+        };
+      };
+      /** @description Waybill linked; the draft is CREATED and the shipment recorded */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShipmentWaybillLinkEnvelope'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      /** @description VERSION_CONFLICT (with current_version when it was read) for a stale version; SHIPMENT_NOT_EDITABLE when the draft is no longer a draft; SHIPMENT_ALREADY_LINKED when the draft has another link; WAYBILL_ALREADY_LINKED when the waybill belongs to another shipment of the shop */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShipmentDraftVersionConflictError'];
+        };
+      };
+      413: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
   listShipmentDraftVersions: {
     parameters: {
       query?: {
@@ -9332,6 +9536,71 @@ export interface operations {
         };
       };
       /** @description VALIDATION_ERROR naming the field (carrier_code, page, page_size, or query for an unknown parameter); submitted values are never echoed. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      401: components['responses']['SessionInvalid'];
+      /** @description FORBIDDEN without a shop session or without reconciliation:run_review_audit */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      /** @description INTERNAL_ERROR on an unexpected failure, without detail */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      /** @description Retryable SERVICE_UNAVAILABLE while the permission catalog is initializing or a permission read fails */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+    };
+  };
+  getCodDashboard: {
+    parameters: {
+      query?: {
+        /** @description First Vietnam (UTC+7) delivery date, inclusive. Default 29 days before `to`. */
+        from?: string;
+        /** @description Last Vietnam (UTC+7) delivery date, inclusive. Default today; at most 92 days. */
+        to?: string;
+        /** @description Carrier filter: a canonical CarrierCode or a legacy alias (VTP for VIETTEL_POST, JT_EXPRESS for JT), normalized before filtering; matching is case-sensitive. */
+        carrier_code?: 'GHN' | 'GHTK' | 'VIETTEL_POST' | 'JT' | 'VTP' | 'JT_EXPRESS';
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Batch/COD dashboard of the session shop */
+      200: {
+        headers: {
+          'Cache-Control'?: 'private, no-store';
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CodDashboardResponse'];
+        };
+      };
+      /** @description VALIDATION_ERROR naming the field (from, to, carrier_code, or query for an unknown parameter); submitted values are never echoed. */
       400: {
         headers: {
           [name: string]: unknown;
