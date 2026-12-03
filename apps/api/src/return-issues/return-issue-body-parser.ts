@@ -9,7 +9,7 @@ const UNKNOWN = 'invalid';
 /** `{"issue_type":"MISSING_ITEM"}` with generous whitespace fits many times over. */
 export const ISSUE_BODY_LIMIT = 4 * 1024;
 
-type BodyRequest = IncomingMessage & { body?: unknown };
+type BodyRequest = IncomingMessage & { body?: unknown; path?: string };
 
 function decodable(segment: string): boolean {
   try {
@@ -30,11 +30,15 @@ function decodable(segment: string): boolean {
  */
 export function registerReturnIssueBodyParser(app: { use: (...args: any[]) => unknown }): void {
   app.use(function returnIssueParser(req: BodyRequest, _res: ServerResponse, next: () => void) {
-    const [pathname, ...query] = (req.url ?? '').split('?');
-    const match = OPEN_PATH.exec(pathname);
+    // Match the pathname Express routes on, so an absolute-form target cannot skip this reader.
+    const url = req.url ?? '';
+    const match = OPEN_PATH.exec(req.path ?? url.split('?')[0]);
     if (req.method !== 'POST' || !match) return next();
-    if (!decodable(match[2]))
-      req.url = `${match[1]}${UNKNOWN}${match[3]}${query.length ? `?${query.join('?')}` : ''}`;
+    if (!decodable(match[2])) {
+      // Rebuild the target in origin form, so no scheme://authority prefix can keep the raw id.
+      const queryAt = url.indexOf('?');
+      req.url = `${match[1]}${UNKNOWN}${match[3]}${queryAt < 0 ? '' : url.slice(queryAt)}`;
+    }
     // Content-Length is a decimal count ("00" is an empty body); Node rejects other forms itself.
     const declared = req.headers['content-length'];
     let tooLarge =
