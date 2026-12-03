@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { HttpException, type ArgumentsHost } from '@nestjs/common';
-import type { Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { CanonicalApiException } from '../auth/auth.service';
 import type { RbacService } from '../rbac/rbac.service';
 import { authorizeAuditReader } from './audit-log-actor';
@@ -34,6 +34,7 @@ test('AC-ADM-03-05 projects only UUID references and never stored free text', ()
     user_id: userId,
     reason: marker,
     old_value: { phone: marker },
+    new_value: null,
     ip_address: marker,
     actor: marker,
   };
@@ -44,6 +45,9 @@ test('AC-ADM-03-05 projects only UUID references and never stored free text', ()
     entity_type: 'branch',
     entity_id: shop,
     actor_user_id: userId,
+    before: null,
+    after: null,
+    protected_changes: true,
   });
   const free = projectAuditRow({ ...row, entity_id: marker, user_id: 'system' });
   assert.equal(free.entity_id, null);
@@ -56,6 +60,8 @@ test('AC-ADM-03-06 rejects malformed input and continuations bound to another li
     limit: 25,
     entityType: null,
     action: null,
+    from: null,
+    to: null,
     cursor: null,
   });
   for (const [raw, expected] of [
@@ -84,6 +90,8 @@ test('AC-ADM-03-06 rejects malformed input and continuations bound to another li
       limit: 25,
       entityType: raw.entity_type,
       action: raw.action,
+      from: null,
+      to: null,
       cursor: null,
     });
   const query = parseAuditLogQuery({ limit: '2', entity_type: 'branch' });
@@ -194,4 +202,28 @@ test('AC-ADM-03-08 answers every failure with the canonical envelope and a safe 
   assert.doesNotMatch(lines[0], /0909123456|connect failed/);
   assert.match(lines[0], /withheld:[\da-f-]{36}/);
   assert.match(lines[0], /TypeError/);
+});
+
+test('AC-ADM-03-12 binds date bounds as UTC epoch numbers, never as the request text', async () => {
+  const { readPage } = await import('./audit-log.service');
+  const query = parseAuditLogQuery({
+    from: '2026-12-01T00:00:00+16:00',
+    to: '2027-12-31T23:59:59.999999Z',
+  });
+  let sql: Prisma.Sql | undefined;
+  const tx = {
+    $queryRaw: async (strings: readonly string[], ...values: unknown[]) => {
+      sql = Prisma.sql(strings, ...values);
+      return [];
+    },
+  } as unknown as Prisma.TransactionClient;
+  await readPage(tx, '7f0c1d2e-3b4a-4c5d-8e6f-708192a3b4c5', query);
+  const values = sql?.values ?? [];
+  assert.ok(!values.some((value) => typeof value === 'string' && value.includes('T')));
+  // 2026-11-30T08:00:00Z and 2027-12-31T23:59:59.999999Z as whole seconds plus microseconds.
+  assert.deepEqual(
+    values.filter((value) => typeof value === 'bigint'),
+    [1796025600n, 0n, 1830297599n, 999999n]
+  );
+  assert.match(sql?.sql ?? '', /to_timestamp\(/);
 });
