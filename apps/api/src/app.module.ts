@@ -22,6 +22,7 @@ import { WarehousesModule } from './warehouses/warehouses.module';
 import { ImportsModule } from './imports/imports.module';
 import { RawImportsModule } from './raw-imports/raw-imports.module';
 import { ExportsModule } from './exports/exports.module';
+import { BankStatementsModule } from './bank-statements/bank-statements.module';
 import { AttachmentsModule } from './attachments/attachments.module';
 import { OnboardingModule } from './onboarding/onboarding.module';
 import { SearchModule } from './search/search.module';
@@ -42,6 +43,7 @@ import { ReturnCustodyModule } from './return-custody/custody.module';
 import { CodDashboardModule } from './cod-dashboard/cod-dashboard.module';
 import { CarrierIsolationModule } from './carrier-isolation/carrier-isolation.module';
 import { ClaimPoliciesModule } from './claim-policies/claim-policies.module';
+import { ClaimTrackingModule } from './claim-tracking/claim-tracking.module';
 import { RateVersionsModule } from './rate-versions/rate-versions.module';
 import { AdminJobsModule } from './admin-jobs/admin-jobs.module';
 import { CarrierStatementsModule } from './carrier-statements/carrier-statements.module';
@@ -71,6 +73,7 @@ import { TrackingPollModule } from './tracking-poll/tracking-poll.module';
     ImportsModule,
     RawImportsModule,
     ExportsModule,
+    BankStatementsModule,
     AttachmentsModule,
     OnboardingModule,
     SearchModule,
@@ -88,6 +91,7 @@ import { TrackingPollModule } from './tracking-poll/tracking-poll.module';
     CarrierIsolationModule,
     CarrierCapabilitiesModule,
     ClaimPoliciesModule,
+    ClaimTrackingModule,
     RateVersionsModule,
     AdminJobsModule,
     CarrierStatementsModule,

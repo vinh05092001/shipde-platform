@@ -4,7 +4,6 @@ import {
   Post,
   Patch,
   Param,
-  Query,
   Body,
   Headers,
   Req,
@@ -21,7 +20,6 @@ import {
   type UpdateUserScopesDto,
 } from './users.service';
 import {
-  type ListUsersQueryDto,
   type UpdateUserDto,
   type SuspendUserDto,
   type ActivateUserDto,
@@ -30,6 +28,9 @@ import {
 import { SessionGuard } from '../session/session.guard';
 import { PermissionsGuard, RequirePermissions } from '../rbac/rbac.guard';
 import { CanonicalExceptionFilter } from '../auth/canonical-exception.filter';
+import { CanonicalApiException } from '../auth/auth.service';
+import { ListErrorFilter } from '../lists/list-error.filter';
+import { parseUserListQuery } from './user-list.policy';
 import { normalizeCorrelationId } from '@shipde/config';
 import { extractClientIp } from '../utils/ip.util';
 
@@ -51,14 +52,27 @@ export class UsersController {
 
   /**
    * GET /api/v1/users (and /users)
-   * List users in caller's merchant tenant with scopes (AC-USR-02-01, AC-RBAC-02-01).
+   * List users in caller's merchant tenant with scopes (AC-USR-02-01, AC-RBAC-02-01;
+   * FEAT-COM-02 A3b shared page, filter and sort).
    */
   @Get()
   @RequirePermissions('iam:manage_users')
+  @UseFilters(ListErrorFilter)
   @HttpCode(HttpStatus.OK)
-  async listUsers(@Query() query: ListUsersQueryDto, @Req() req: any) {
+  async listUsers(@Req() req: any) {
+    const merchantId = req.merchantId;
+    // A session without a shop is refused before the query is even looked at.
+    if (typeof merchantId !== 'string' || merchantId.length === 0) {
+      throw new CanonicalApiException(
+        HttpStatus.FORBIDDEN,
+        'FORBIDDEN',
+        'Yêu cầu không xác định được danh tính cửa hàng',
+        false
+      );
+    }
+    // The guards read only the caller's own user row. Validate before any read of the listed users.
+    const query = parseUserListQuery((req.query ?? {}) as Record<string, unknown>);
     const correlationId = this.extractCorrelationId(req);
-    const merchantId = req.merchantId as string;
     return this.usersService.listUsers(merchantId, query, correlationId);
   }
 

@@ -17,7 +17,7 @@
   "scripts": {
     "build": "tsgo",
     "lint": "oxlint",
-    "test": "tsgo && bun src/index.test.ts && bun src/carriers/carrier-mock.test.ts && bun src/msw/msw.test.ts && bun src/quality-gates.test.ts && bun test ./src/database.test.ts && bun test ./src/notifications-migration.test.ts",
+    "test": "tsgo && bun src/index.test.ts && bun src/carriers/carrier-mock.test.ts && bun src/msw/msw.test.ts && bun src/quality-gates.test.ts && bun test ./src/database.test.ts && bun test ./src/notifications-migration.test.ts && bun test ./src/rate-version-review-migration.test.ts",
     "typecheck": "tsgo --noEmit"
   },
   "devDependencies": {
