@@ -1819,6 +1819,26 @@ export interface paths {
     patch: operations['updateShipmentDraft'];
     trace?: never;
   };
+  '/shipment-drafts/{id}/waybill-link': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Link a waybill made in the carrier portal or by hand to a shipment draft (FEAT-SHP-04)
+     * @description Requires shipment:create_update, write scope over the source order and use of the carrier account (in the user's carrier account grants, bound to no warehouse or to the sender warehouse); the account's connection status is not checked because no carrier call is made. `version` must be the draft's current version. The draft moves to CREATED, a shipment is recorded with the waybill (stored upper-case) and the parcel of that version, and an audit entry names the actor, account, waybill and source. Repeating the same link returns it with 200; another link of a linked draft is SHIPMENT_ALREADY_LINKED. Foreign, missing, out-of-scope and malformed ids return the same 404. A body with a repeated key or a non-integer number literal is 400. Responses are Cache-Control private, no-store and carry no ETag.
+     */
+    post: operations['linkShipmentWaybill'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/shipment-drafts/{id}/versions': {
     parameters: {
       query?: never;
@@ -3843,6 +3863,44 @@ export interface components {
       error: {
         current_version?: number;
       };
+    };
+    ShipmentWaybillLinkInput: {
+      /** @description The draft version the waybill was booked from. */
+      version: number;
+      /** Format: uuid */
+      carrier_account_id: string;
+      /** @description The carrier's waybill code; not trimmed, stored upper-case. */
+      waybill_code: string;
+      /**
+       * @description Booked in the carrier's portal, or by hand (phone, counter, paper).
+       * @enum {string}
+       */
+      source: 'CARRIER_PORTAL' | 'MANUAL';
+    };
+    ShipmentWaybillLinkEnvelope: {
+      data: components['schemas']['ShipmentWaybillLink'];
+      meta: components['schemas']['Meta'];
+    };
+    ShipmentWaybillLink: {
+      /** Format: uuid */
+      shipment_id: string;
+      /** Format: uuid */
+      draft_id: string;
+      /** Format: uuid */
+      source_order_id: string;
+      /** @enum {string} */
+      status: 'CREATED';
+      draft_version: number;
+      /** Format: uuid */
+      carrier_account_id: string;
+      carrier_code: components['schemas']['CarrierCode'];
+      waybill_code: string;
+      /** @enum {string} */
+      source: 'CARRIER_PORTAL' | 'MANUAL';
+      /** Format: uuid */
+      linked_by: string;
+      /** Format: date-time */
+      linked_at: string;
     };
     ShipmentCreateInput: {
       /** @description The draft version being booked; it must be the current one. */
@@ -8853,6 +8911,56 @@ export interface operations {
       403: components['responses']['Error'];
       404: components['responses']['Error'];
       /** @description VERSION_CONFLICT with current_version when the draft was saved since `version`; SHIPMENT_NOT_EDITABLE once the draft was sent to the carrier */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShipmentDraftVersionConflictError'];
+        };
+      };
+      413: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  linkShipmentWaybill: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ShipmentWaybillLinkInput'];
+      };
+    };
+    responses: {
+      /** @description The same link was already recorded; it is returned unchanged */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShipmentWaybillLinkEnvelope'];
+        };
+      };
+      /** @description Waybill linked; the draft is CREATED and the shipment recorded */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShipmentWaybillLinkEnvelope'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      /** @description VERSION_CONFLICT (with current_version when it was read) for a stale version; SHIPMENT_NOT_EDITABLE when the draft is no longer a draft; SHIPMENT_ALREADY_LINKED when the draft has another link; WAYBILL_ALREADY_LINKED when the waybill belongs to another shipment of the shop */
       409: {
         headers: {
           [name: string]: unknown;

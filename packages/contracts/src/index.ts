@@ -1166,6 +1166,9 @@ export type ShipmentDraftVersionConflictError =
 export type ShipmentDraftVersion = components['schemas']['ShipmentDraftVersion'];
 export type ShipmentDraftVersionListResponse =
   components['schemas']['ShipmentDraftVersionListResponse'];
+export type ShipmentWaybillLinkInput = components['schemas']['ShipmentWaybillLinkInput'];
+export type ShipmentWaybillLinkEnvelope = components['schemas']['ShipmentWaybillLinkEnvelope'];
+export type ShipmentWaybillLink = components['schemas']['ShipmentWaybillLink'];
 export type ShipmentCreateInput = components['schemas']['ShipmentCreateInput'];
 export type ShipmentCreateCommand = components['schemas']['ShipmentCreateCommand'];
 export type ShipmentCreateCommandEnvelope = components['schemas']['ShipmentCreateCommandEnvelope'];

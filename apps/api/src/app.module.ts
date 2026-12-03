@@ -47,6 +47,7 @@ import { AuditLogModule } from './audit-log/audit-log.module';
 import { ShipmentCreateModule } from './shipment-create/shipment-create.module';
 import { ShipmentDraftsModule } from './shipment-drafts/shipment-drafts.module';
 import { ShippingRecoveryModule } from './shipping-recovery/shipping-recovery.module';
+import { WaybillLinkModule } from './shipment-waybill-link/waybill-link.module';
 import { ExceptionsModule } from './exceptions/exceptions.module';
 import { TrackingModule } from './tracking/tracking.module';
 import { TrackingPollModule } from './tracking-poll/tracking-poll.module';
@@ -90,6 +91,7 @@ import { TrackingPollModule } from './tracking-poll/tracking-poll.module';
     SettlementPoliciesModule,
     ShipmentCreateModule,
     ShippingRecoveryModule,
+    WaybillLinkModule,
     ExceptionsModule,
     TrackingModule,
     TrackingPollModule,
