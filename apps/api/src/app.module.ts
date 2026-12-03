@@ -44,6 +44,7 @@ import { CodLedgerModule } from './cod-ledger/cod-ledger.module';
 import { ReturnCustodyModule } from './return-custody/custody.module';
 import { CodDashboardModule } from './cod-dashboard/cod-dashboard.module';
 import { CarrierIsolationModule } from './carrier-isolation/carrier-isolation.module';
+import { QuotesModule } from './quotes/quotes.module';
 import { ClaimPoliciesModule } from './claim-policies/claim-policies.module';
 import { ClaimTrackingModule } from './claim-tracking/claim-tracking.module';
 import { RateVersionsModule } from './rate-versions/rate-versions.module';
@@ -99,6 +100,7 @@ import { BillingModule } from './billing/billing.module';
     CodDashboardModule,
     SupportModule,
     CarrierIsolationModule,
+    QuotesModule,
     CarrierCapabilitiesModule,
     ClaimPoliciesModule,
     ClaimTrackingModule,

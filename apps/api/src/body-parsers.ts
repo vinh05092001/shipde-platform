@@ -6,6 +6,7 @@ import { uploadBodyLimit } from './attachments/attachments.dto';
 import { registerBankStatementBodyParser } from './bank-statements/bank-statement-body-parser';
 import { registerAuditLogBodySkip } from './audit-log/audit-log-body';
 import { registerBillingRequestGuard } from './billing/billing-request-guard';
+import { registerUsageRequestGuard } from './billing/usage-request-guard';
 import { registerExactMatchRouteGuard } from './bank-matches/exact-match-route-guard';
 import { registerCarrierProfileBodyParser } from './carrier-accounts/carrier-profile-body-parser';
 import { registerStatementBodyParser } from './carrier-statements/statement-body-parser';
@@ -23,6 +24,7 @@ import { registerReturnCustodyHttp } from './return-custody/custody-http';
 import { registerDraftBodyParser } from './drafts/drafts-body-parser';
 import { registerExceptionsBodyGuard } from './exceptions/exceptions-body-guard';
 import { registerImportUploadParser } from './imports/import-body-parser';
+import { registerQuoteBodyParser } from './quotes/quote-body-parser';
 import { registerRateVersionBodyParser } from './rate-versions/rate-version-body-parser';
 import { registerPeriodBodyParser } from './settlement-periods/period-body-parser';
 import { registerSettlementPolicyBodyParser } from './settlement-policies/settlement-policy-body-parser';
@@ -47,13 +49,14 @@ import { registerTrackingPathGuard } from './tracking/tracking-path-guard';
  * (FEAT-SET-01, an undecodable policy id gets the canonical 404), then every route-scoped reader
  * (import upload FEAT-IMP, drafts, address preview FEAT-ADR-01, claim policy create FEAT-CLP-01,
  * rate versions FEAT-RATE-02, carrier permission profile FEAT-CAR-03, shipment drafts FEAT-SHP-01,
- * settlement policy routes FEAT-SET-01, raw import upload FEAT-IMP-01 D2, the body-free shipment
+ * live quotes FEAT-QTE-01, settlement policy routes FEAT-SET-01, raw import upload FEAT-IMP-01 D2, the body-free shipment
  * tracking read FEAT-TRK-04, carrier statement import FEAT-IMP-04, settlement periods FEAT-BAT-01,
  * the body-free billable-event command FEAT-BIL-01, which also replaces an undecodable statement id,
  * the body-free exception workbox read FEAT-EXC-02, shipment cancel FEAT-SHP-06, the claim tracking
  * path guard and reader FEAT-CLM-04 D7), each answering malformed or oversized JSON with its
  * canonical envelope, the body-free weight check (FEAT-AUD-04 D9, which also rewrites an
- * undecodable import id) and the return issue case open (FEAT-RET-06), then the global JSON parser.
+ * undecodable import id), the return issue case open (FEAT-RET-06) and the body-free usage statement
+ * read (FEAT-BIL-02), then the global JSON parser.
  * Nest's 100 KB default would answer 413 before the attachment size check (FEAT-COM-06). An unset
  * import limit falls back to the config default. The catalog revision list (FEAT-ADM-01) and the
  * audit log list (FEAT-ADM-03) read none. The outbox requeue/discard reader (FEAT-ADM-02 D9) also
@@ -90,6 +93,7 @@ export function applyBodyParsers(
   registerAuditLogBodySkip(app);
   registerCarrierProfileBodyParser(app);
   registerShipmentDraftBodyParser(app);
+  registerQuoteBodyParser(app);
   registerSettlementPolicyBodyParser(app);
   registerShipmentCancelBodyParser(app);
   registerExceptionsBodyGuard(app);
@@ -105,5 +109,6 @@ export function applyBodyParsers(
   registerBankStatementBodyParser(app, maxImportFileBytes ?? 10 * 1024 * 1024);
   registerWeightCheckGuard(app);
   registerReturnIssueBodyParser(app);
+  registerUsageRequestGuard(app);
   app.useBodyParser('json', { limit: uploadBodyLimit(maxAttachmentBytes) });
 }
