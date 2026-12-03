@@ -44,9 +44,12 @@ import { CodLedgerModule } from './cod-ledger/cod-ledger.module';
 import { ReturnCustodyModule } from './return-custody/custody.module';
 import { CodDashboardModule } from './cod-dashboard/cod-dashboard.module';
 import { CarrierIsolationModule } from './carrier-isolation/carrier-isolation.module';
+import { QuotesModule } from './quotes/quotes.module';
 import { ClaimPoliciesModule } from './claim-policies/claim-policies.module';
 import { ClaimTrackingModule } from './claim-tracking/claim-tracking.module';
 import { RateVersionsModule } from './rate-versions/rate-versions.module';
+import { SettlementPeriodsModule } from './settlement-periods/settlement-periods.module';
+import { SettlementBatchesModule } from './settlement-batches/settlement-batches.module';
 import { AdminJobsModule } from './admin-jobs/admin-jobs.module';
 import { CarrierStatementsModule } from './carrier-statements/carrier-statements.module';
 import { AddressesModule } from './addresses/addresses.module';
@@ -60,9 +63,11 @@ import { TrackingStatusMappingModule } from './tracking-status-mapping/tracking-
 import { WaybillLinkModule } from './shipment-waybill-link/waybill-link.module';
 import { ExceptionsModule } from './exceptions/exceptions.module';
 import { TrackingModule } from './tracking/tracking.module';
+import { WaybillMatchModule } from './waybill-matching/waybill-match.module';
 import { LabelsModule } from './labels/labels.module';
 import { TrackingPollModule } from './tracking-poll/tracking-poll.module';
 import { ClaimSubmissionsModule } from './claim-submissions/claim-submissions.module';
+import { BillingModule } from './billing/billing.module';
 
 @Module({
   imports: [
@@ -97,10 +102,13 @@ import { ClaimSubmissionsModule } from './claim-submissions/claim-submissions.mo
     CodDashboardModule,
     SupportModule,
     CarrierIsolationModule,
+    QuotesModule,
     CarrierCapabilitiesModule,
     ClaimPoliciesModule,
     ClaimTrackingModule,
     RateVersionsModule,
+    SettlementPeriodsModule,
+    SettlementBatchesModule,
     AdminJobsModule,
     CarrierStatementsModule,
     OrdersModule,
@@ -117,9 +125,11 @@ import { ClaimSubmissionsModule } from './claim-submissions/claim-submissions.mo
     WaybillLinkModule,
     ExceptionsModule,
     TrackingModule,
+    WaybillMatchModule,
     LabelsModule,
     TrackingPollModule,
     ClaimSubmissionsModule,
+    BillingModule,
   ],
   controllers: [HealthController],
   providers: [

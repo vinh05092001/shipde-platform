@@ -1,2 +1,2 @@
 # FEAT-IMP-01 Raw import download with re-hash integrity check (Slice A2)
-tsx --tsconfig tsconfig.json --test src/raw-imports/raw-import-download.unit.spec.ts src/raw-imports/raw-import-download.supertest.spec.ts
+bun test ./src/raw-imports/raw-import-download.unit.spec.ts && bun test ./src/raw-imports/raw-import-download.supertest.spec.ts
