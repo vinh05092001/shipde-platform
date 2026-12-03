@@ -59,7 +59,7 @@
     "@prisma/client": "^6.19.2",
     "@types/js-yaml": "^4.0.9",
     "@types/node": "^20",
-    "@typescript-eslint/parser": "^8.68.0",
+    "@typescript-eslint/typescript-estree": "8.68.0",
     "lefthook": "1.11.3",
     "openapi-typescript": "^7.13.0",
     "oxlint": "1.96.0",
