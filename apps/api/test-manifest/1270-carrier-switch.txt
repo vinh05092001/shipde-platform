@@ -1,0 +1,3 @@
+# FEAT-SHP-07 Carrier switch plan
+tsx --tsconfig tsconfig.json --test src/carrier-switch/carrier-switch.unit.spec.ts
+tsx --tsconfig tsconfig.json --test --test-concurrency=1 src/carrier-switch/carrier-switch.supertest.spec.ts

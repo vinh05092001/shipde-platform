@@ -8,6 +8,7 @@ import {
   registerClaimPolicyBodyParser,
   registerClaimPolicyReviewBodyParser,
 } from './claim-policies/claim-policy-body-parser';
+import { registerCarrierSwitchGuard } from './carrier-switch/carrier-switch-route-guard';
 import { registerCodLedgerBodyDrain } from './cod-ledger/cod-ledger-body-drain';
 import { registerDraftBodyParser } from './drafts/drafts-body-parser';
 import { registerExceptionsBodyGuard } from './exceptions/exceptions-body-guard';
@@ -20,7 +21,8 @@ import { registerTrackingPathGuard } from './tracking/tracking-path-guard';
 /**
  * Production body-parser order, shared by main.ts and HTTP specs: the tracking path guard first
  * (an undecodable shipment id becomes a fixed unknown id, FEAT-TRK-04 D6) and the same guard for the
- * shipment draft recovery read (FEAT-AVL-02 D7), then every route-scoped reader
+ * shipment draft recovery read (FEAT-AVL-02 D7) and the carrier switch plan read, which also
+ * refuses a GET body (FEAT-SHP-07 D7), then every route-scoped reader
  * (import upload FEAT-IMP, drafts, address preview FEAT-ADR-01, claim policy create FEAT-CLP-01,
  * carrier permission profile FEAT-CAR-03, shipment drafts FEAT-SHP-01, raw import upload FEAT-IMP-01
  * D2, the body-free shipment tracking read FEAT-TRK-04, carrier statement import FEAT-IMP-04, the
@@ -36,6 +38,7 @@ export function applyBodyParsers(
   const importFileBytes = maxImportFileBytes ?? 10 * 1024 * 1024;
   registerTrackingPathGuard(app);
   registerRecoveryPathGuard(app);
+  registerCarrierSwitchGuard(app);
   registerImportUploadParser(app, { MAX_IMPORT_FILE_SIZE_BYTES: importFileBytes });
   registerStatementBodyParser(app, importFileBytes);
   registerDraftBodyParser(app);
