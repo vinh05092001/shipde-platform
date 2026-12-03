@@ -36,9 +36,9 @@ function send(res: Response, status: number, body?: object) {
 }
 
 /**
- * FEAT-COM-02 A2 (D12): save, list, apply and delete the caller's own views of a list. The tenant and
- * user come only from the session; the list key resolves through the saved view registry (D13).
- * Every route checks in this order (D15): session/shop binding (403), list key, view id, body (404/400).
+ * FEAT-COM-02 A2 (D13): save, list, apply and delete the caller's own views of a list. The tenant and
+ * user come only from the session; the list key resolves through the saved view registry (D14).
+ * Every route checks in this order (D16): session/shop binding (403), list key, view id, body (404/400).
  */
 @Controller('api/v1/lists/:listKey/views')
 @UseGuards(SessionGuard, RbacSeedGuard)
@@ -55,7 +55,7 @@ export class SavedViewsController {
   }
 
   /**
-   * D15: the session itself must be bound to the actor's shop. `resolveActorFromSession` returns the
+   * D16: the session itself must be bound to the actor's shop. `resolveActorFromSession` returns the
    * user's CURRENT shop and skips the comparison when the session has none, so a shopless session
    * (e.g. a platform session issued before the user joined a shop) is refused here, before any read.
    */

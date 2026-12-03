@@ -1,4 +1,4 @@
--- FEAT-COM-02 A2: saved list views owned per tenant, user and list (D8, D12). Additive only.
+-- FEAT-COM-02 A2: saved list views owned per tenant, user and list (D8, D13). Additive only.
 -- CreateTable
 CREATE TABLE "saved_list_views" (
     "id" UUID NOT NULL,
@@ -27,7 +27,7 @@ ALTER TABLE "saved_list_views" ADD CONSTRAINT "saved_list_views_merchant_id_fkey
 ALTER TABLE "saved_list_views" ADD CONSTRAINT "saved_list_views_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 
--- Closed list keys and value shapes (D13, D14). The API validates contents against the list policy.
+-- Closed list keys and value shapes (D14, D15). The API validates contents against the list policy.
 ALTER TABLE "saved_list_views" ADD CONSTRAINT "saved_list_views_values_check" CHECK (
   "list_key" IN ('warehouses')
   AND char_length("name") BETWEEN 1 AND 80

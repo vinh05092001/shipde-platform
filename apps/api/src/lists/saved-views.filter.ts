@@ -44,7 +44,7 @@ function canonical(payload: unknown): Record<string, unknown> | null {
 }
 
 /**
- * FEAT-COM-02 D18: canonical envelope for every saved view error, written with `end` so no ETag is
+ * FEAT-COM-02 D19: canonical envelope for every saved view error, written with `end` so no ETag is
  * added. 5xx and non-HTTP failures become retryable 503 SERVICE_UNAVAILABLE with one structured
  * log naming only the error class. A 401 SESSION_INVALID always carries next_action LOGIN.
  */

@@ -2,7 +2,7 @@ import { CanonicalApiException, type CanonicalFieldError } from '../auth/auth.se
 import { parseListQuery } from './list-query';
 import type { SavedViewList } from './saved-view.policies';
 
-/** FEAT-COM-02 D14: a view name holds 1-80 Unicode code points, as the database CHECK counts them. */
+/** FEAT-COM-02 D15: a view name holds 1-80 Unicode code points, as the database CHECK counts them. */
 export const MAX_VIEW_NAME = 80;
 const BODY_KEYS = new Set(['name', 'query', 'columns']);
 
@@ -48,7 +48,7 @@ function checkName(raw: unknown, errors: CanonicalFieldError[]): string {
 
 /**
  * Keeps only the list's own parameters as strings, then reuses the list route's parser, so a saved
- * query is accepted or rejected exactly as the list itself would treat it (D14).
+ * query is accepted or rejected exactly as the list itself would treat it (D15).
  */
 function checkQuery(raw: unknown, list: SavedViewList, errors: CanonicalFieldError[]) {
   const query: Record<string, string> = {};
@@ -97,7 +97,7 @@ function checkColumns(raw: unknown, list: SavedViewList, errors: CanonicalFieldE
   return [...seen];
 }
 
-/** Strict create body: exactly name, query and columns, each checked against the list (D14). */
+/** Strict create body: exactly name, query and columns, each checked against the list (D15). */
 export function savedViewInput(body: unknown, list: SavedViewList): SavedViewInput {
   if (!isObject(body))
     rejected('Chế độ xem không hợp lệ', [
