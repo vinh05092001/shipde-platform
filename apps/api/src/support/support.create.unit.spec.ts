@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { RbacService } from '../rbac/rbac.service';
+import type { DraftsService } from '../drafts/drafts.service';
 
 const actor = {
   merchantId: randomUUID(),
@@ -64,11 +65,19 @@ async function fixture() {
       permSet: new Set(['support:request_create']),
     }),
   };
+  // FEAT-COM-08 D8: the draft discard the create runs inside its own transaction.
+  const discards: Array<{ tx: unknown; claim: unknown }> = [];
+  const drafts = {
+    discardSubmitted: async (tx: unknown, _actor: unknown, _form: unknown, claim: unknown) => {
+      discards.push({ tx, claim });
+    },
+  };
   const service = new SupportCreateService(
     prisma as unknown as PrismaService,
-    rbac as unknown as RbacService
+    rbac as unknown as RbacService,
+    drafts as unknown as DraftsService
   );
-  return { service, tickets, replays, order, db, audits };
+  return { service, tickets, replays, order, db, audits, discards };
 }
 
 test('AC-SUP-02: invalid text and a foreign order are rejected before ticket creation', async () => {
@@ -136,4 +145,41 @@ test('AC-SUP-10: ticket creation audits identifiers only and aborts if the audit
   await assert.rejects(f.service.create(actor, sensitive, key, correlation), /audit unavailable/);
   assert.equal(f.tickets.length, 1);
   assert.equal(f.replays.size, 0);
+});
+
+test('AC-COM-08-10: only the create that makes the ticket discards its draft, in its transaction', async () => {
+  const f = await fixture();
+  const writer = randomUUID();
+  const claimed = { ...body, draft_version: 2, draft_writer: writer };
+  await f.service.create(actor, claimed, key, correlation);
+  assert.deepEqual(f.discards, [{ tx: f.db, claim: { version: 2, writer } }]);
+  // A replay of the same key answers the first receipt and discards nothing again.
+  await f.service.create(actor, claimed, key, correlation);
+  assert.equal(f.discards.length, 1);
+  // A body naming no draft touches none; a null version still names the form's own saves.
+  f.replays.clear();
+  await f.service.create(actor, body, key, correlation);
+  assert.equal(f.discards.length, 1);
+  f.replays.clear();
+  await f.service.create(
+    actor,
+    { ...body, draft_version: null, draft_writer: writer },
+    key,
+    correlation
+  );
+  assert.deepEqual(f.discards.at(-1)?.claim, { version: null, writer });
+  for (const bad of [{ draft_version: 0 }, { draft_version: '1' }, { draft_writer: 'tab-a' }]) {
+    f.replays.clear();
+    await assert.rejects(f.service.create(actor, { ...body, ...bad }, key, correlation), {
+      code: 'VALIDATION_ERROR',
+    });
+  }
+  assert.equal(f.discards.length, 2);
+  // A failed audit rolls the whole create back, the discard with it (one transaction).
+  f.db.auditLog.create = async () => {
+    throw new Error('audit unavailable');
+  };
+  f.replays.clear();
+  await assert.rejects(f.service.create(actor, claimed, key, correlation), /audit unavailable/);
+  assert.equal(f.discards.length, 2, 'the discard runs after the ticket and its audit');
 });

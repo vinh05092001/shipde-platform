@@ -4,7 +4,6 @@ import { decodeErrorBody, saveDraft } from '@/features/support/draft-api';
 import {
   attachDraft,
   chooseDraft,
-  discardSubmittedDraft,
   editDraft,
   flushDraft,
   getDraftSnapshot,
@@ -13,6 +12,7 @@ import {
 } from '@/features/support/draft-store';
 
 // FEAT-COM-08 B, review round 1: the four repros against the store with a held transport.
+const WRITER = '0b9c2f4e-7a1d-4c3e-9f5a-2d6b8e1c4a7f';
 const storage = new Map<string, string>();
 Object.assign(globalThis, {
   localStorage: {
@@ -29,7 +29,10 @@ function signIn(token: string) {
   return owner(token);
 }
 
-type Sent = { method: string; body: { version: number | null; fields: unknown } | null };
+type Sent = {
+  method: string;
+  body: { version: number | null; fields: unknown; writer?: string } | null;
+};
 function transport() {
   const sent: Sent[] = [];
   const answers: Array<(res: Response) => void> = [];
@@ -83,7 +86,12 @@ test('repro 1: leaving while a PUT is in flight sends the newer text after it', 
   leaveDraft();
   answer(draft(1, 'A'));
   await settle();
-  assert.deepEqual(sent.at(-1), { method: 'PUT', body: { version: 1, fields: text('AB') } });
+  // Both saves come from this form instance: the same writer id (D8).
+  const writer = sent[1].body?.writer;
+  assert.deepEqual(sent.at(-1), {
+    method: 'PUT',
+    body: { version: 1, fields: text('AB'), writer },
+  });
   assert.equal(getDraftSnapshot().values.subject, 'AB', 'unsent text is never erased');
   answer(draft(2, 'AB'));
   await settle();
@@ -132,29 +140,6 @@ test('repro 3a: a failed keyboard discard keeps the offer and reports it', async
   assert.equal(after.discard, 'failed');
 });
 
-test('repro 3b: a failed post-create discard is retried before the draft is offered again', async () => {
-  const { sent, answer } = transport();
-  const first = signIn('t1');
-  attachDraft(first, () => {});
-  await settle();
-  answer(none());
-  await settle();
-  discardSubmittedDraft(first);
-  await settle();
-  assert.equal(sent.at(-1)?.method, 'DELETE');
-  answer(error(500, 'INTERNAL_ERROR'));
-  await settle();
-  attachDraft(first, () => {});
-  await settle();
-  assert.equal(sent.at(-1)?.method, 'DELETE', 'the discard is retried first');
-  answer(new Response(null, { status: 204 }));
-  await settle();
-  assert.equal(sent.at(-1)?.method, 'GET');
-  answer(none());
-  await settle();
-  assert.equal(getDraftSnapshot().offer, null);
-});
-
 test('repro 4: a 409 without code/message/retryable/correlation_id never triggers a write', async () => {
   const { sent, answer } = transport();
   attachDraft(signIn('t1'), () => {});
@@ -189,7 +174,7 @@ test('error bodies decode strictly against ErrorResponse', async () => {
   }
   const { answer } = transport();
   const conflict = async (body: unknown) => {
-    const pending = saveDraft('t', 1, text('A'), new AbortController().signal);
+    const pending = saveDraft('t', 1, text('A'), WRITER, new AbortController().signal);
     answer(json(409, body));
     return pending;
   };

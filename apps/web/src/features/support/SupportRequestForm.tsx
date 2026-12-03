@@ -11,7 +11,7 @@ import {
   type SupportField,
 } from './support-command';
 import { DraftPrompt, DraftStatus } from './DraftPrompt';
-import { chooseDraft, editDraft, type DraftOwner } from './draft-store';
+import { chooseDraft, draftClaim, editDraft, type DraftOwner } from './draft-store';
 import { SupportProblem } from './SupportProblem';
 import { useSupportDraft } from './useSupportDraft';
 import type { useSupportCreate } from './useSupportCreate';
@@ -52,7 +52,9 @@ export function SupportRequestForm({
       inputs.current[first]?.focus();
       return;
     }
-    const command = createSupportCommand(values.subject, values.description);
+    // The create discards this form's draft on the server (D8); no request follows it here.
+    const claim = owner ? draftClaim(owner) : null;
+    const command = createSupportCommand(values.subject, values.description, claim);
     if (command) create.submit(command);
   };
 

@@ -3,7 +3,7 @@ import { beforeEach, test } from 'node:test';
 import { saveDraft } from '@/features/support/draft-api';
 import {
   attachDraft,
-  discardSubmittedDraft,
+  draftSubmitted,
   editDraft,
   flushDraft,
   getDraftSnapshot,
@@ -12,6 +12,7 @@ import {
 
 // FEAT-COM-08 B, review round 4 (D8): a PUT that lands after the post-create DELETE is refused by
 // the server's tombstone (409 DRAFT_DISCARDED), so the client never deletes a draft it reads.
+const WRITER = '0b9c2f4e-7a1d-4c3e-9f5a-2d6b8e1c4a7f';
 const local = new Map<string, string>();
 Object.assign(globalThis, {
   localStorage: {
@@ -85,11 +86,11 @@ test('DRAFT_DISCARDED decodes strictly: discarded_version, current_version null'
   for (const [res, expected] of cases) {
     globalThis.fetch = (async () => res) as typeof fetch;
     const signal = new AbortController().signal;
-    assert.deepEqual(await saveDraft('t', null, text('x'), signal), expected);
+    assert.deepEqual(await saveDraft('t', null, text('x'), WRITER, signal), expected);
   }
 });
 
-test('repro: after a lost PUT and the post-create DELETE, a fresh tab starts from the tombstone', async () => {
+test('repro: after a lost PUT and the ticket, a fresh tab starts from the tombstone', async () => {
   const net = transport();
   const owner = signIn('t1');
   attachDraft(owner, () => {});
@@ -101,10 +102,7 @@ test('repro: after a lost PUT and the post-create DELETE, a fresh tab starts fro
   await settle();
   net.dropConnection(); // The PUT's answer is lost; the server may still apply it later.
   await settle();
-  discardSubmittedDraft(owner);
-  await settle();
-  assert.equal(net.methods().at(-1), 'DELETE');
-  net.answer(new Response(null, { status: 204 }));
+  draftSubmitted(owner); // round 7: the create discarded the draft server-side, no DELETE
   await settle();
   // The late PUT is refused server-side, so a fresh tab (a new store) reads nothing.
   resetDraftStore();
@@ -155,16 +153,14 @@ test('P0: a draft read after a created ticket is offered, never deleted by the c
   await settle();
   net.dropConnection();
   await settle();
-  discardSubmittedDraft(owner);
-  await settle();
-  net.answer(new Response(null, { status: 204 }));
+  draftSubmitted(owner);
   await settle();
   // Another tab of the same user saved the same text as a new draft after the discard.
   attachDraft(owner, () => {});
   await settle();
   net.answer(draft(4, TICKET));
   await settle();
-  assert.equal(net.methods().filter((m) => m === 'DELETE').length, 1, 'only the post-create one');
+  assert.equal(net.methods().filter((m) => m === 'DELETE').length, 0, 'the client sends none');
   assert.equal(getDraftSnapshot().offer?.kind, 'recover');
 });
 
@@ -180,9 +176,7 @@ test('P1: no write goes out with a token that is no longer the stored session', 
   await settle();
   net.dropConnection();
   await settle();
-  discardSubmittedDraft(owner);
-  await settle();
-  net.answer(new Response(null, { status: 204 }));
+  draftSubmitted(owner);
   await settle();
   attachDraft(owner, () => {});
   await settle();
@@ -190,7 +184,7 @@ test('P1: no write goes out with a token that is no longer the stored session', 
   signIn('t2', 'other');
   net.answer(draft(4, TICKET));
   await settle();
-  assert.deepEqual(net.methods(), ['GET', 'PUT', 'DELETE', 'GET'], 'nothing sent after the read');
+  assert.deepEqual(net.methods(), ['GET', 'PUT', 'GET'], 'nothing sent after the read');
   assert.ok(net.sent.every((s) => s.token === 't1'));
   assert.equal(getDraftSnapshot().offer, null, 'the answer is dropped');
 });

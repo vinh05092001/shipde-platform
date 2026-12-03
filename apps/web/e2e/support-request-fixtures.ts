@@ -160,7 +160,8 @@ export interface SupportHarness {
   detail: Handler;
   /** GET, PUT and DELETE /api/v1/drafts/support_request (FEAT-COM-08). */
   draft: Handler;
-  drafts: { method: string; body: unknown; token: string }[];
+  /** `body` without `writer`; `writer` is the form instance id each PUT sends (D8). */
+  drafts: { method: string; body: unknown; token: string; writer?: unknown }[];
   sent: { key: string; body: unknown }[];
   reads: string[];
   allowed: number[];
@@ -211,9 +212,10 @@ export async function stubSupportPage(page: Page, script: string): Promise<Suppo
       return h.detail(route);
     }
     if (path === DRAFT) {
-      const body = request.method() === 'PUT' ? request.postDataJSON() : null;
+      const raw = request.method() === 'PUT' ? request.postDataJSON() : null;
+      const { writer, ...body } = (raw ?? {}) as Record<string, unknown>;
       const token = (request.headers().authorization ?? '').replace('Bearer ', '');
-      h.drafts.push({ method: request.method(), body, token });
+      h.drafts.push({ method: request.method(), body: raw === null ? null : body, token, writer });
       return h.draft(route);
     }
     if (path === '/api/v1/me') return reply(route, 200, shellProfile);

@@ -6,7 +6,9 @@ import { CanonicalApiException } from '../auth/auth.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { RbacService } from '../rbac/rbac.service';
 import type { ActorContext } from '../rbac/rbac.dto';
-import { ticketInput, createKey } from './support.create.dto';
+import { DraftsService } from '../drafts/drafts.service';
+import { draftForm } from '../drafts/drafts.forms';
+import { ticketInput, createKey, draftClaim } from './support.create.dto';
 import { auditCorrelationId } from '../audit/audit-correlation';
 
 type Ticket = ReturnType<typeof ticketInput>;
@@ -33,12 +35,14 @@ async function checkContext(tx: Prisma.TransactionClient, merchant_id: string, t
 export class SupportCreateService {
   constructor(
     @Inject(PrismaService) private readonly db: PrismaService,
-    @Inject(RbacService) private readonly rbac: RbacService
+    @Inject(RbacService) private readonly rbac: RbacService,
+    @Inject(DraftsService) private readonly drafts: DraftsService
   ) {}
 
   async create(actor: ActorContext, body: unknown, key: unknown, correlationId: string) {
     const idempotency_key = createKey(key);
     const ticket = ticketInput(body);
+    const claim = draftClaim(body);
     const request_hash = createHash('sha256')
       .update(JSON.stringify(body, Object.keys(body as object).sort()))
       .digest('hex');
@@ -99,6 +103,12 @@ export class SupportCreateService {
           create: { merchant_id, idempotency_key, ...replay },
           update: replay,
         });
+        // FEAT-COM-08 D8: only the create that makes the ticket discards its draft; a replay
+        // (answered above) never does, so it cannot erase a draft started after the ticket.
+        if (claim) {
+          const form = draftForm('support_request');
+          await this.drafts.discardSubmitted(tx, actor, form, claim, correlationId);
+        }
         return { data };
       },
       { isolationLevel: 'ReadCommitted' }

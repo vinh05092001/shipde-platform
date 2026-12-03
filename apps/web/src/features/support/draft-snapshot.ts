@@ -1,5 +1,4 @@
 import type { DraftAnswer, DraftFields, ServerDraft } from './draft-api';
-import type { PendingDiscards } from './draft-pending';
 
 // FEAT-COM-08 B: the support draft machine's snapshot, events and effects (draft-machine.ts).
 export interface DraftOffer {
@@ -37,8 +36,6 @@ export interface DraftSnapshot {
   readonly retry: 'ready' | 'used' | 'stopped';
   /** The read in flight was started by a 409. */
   readonly reread: boolean;
-  /** Post-create DELETEs not confirmed yet, per identity; retried before its next read. */
-  readonly pendingDiscard: PendingDiscards;
 }
 
 export type DraftChoice = 'restore' | 'keep' | 'discard';
@@ -46,7 +43,6 @@ export type DraftEvent =
   | { type: 'attach'; identity: string }
   | { type: 'detach' }
   | { type: 'loaded'; answer: DraftAnswer | null }
-  | { type: 'preDiscarded'; sent: number | null | undefined; answer: DraftAnswer | null }
   | { type: 'edit'; values: DraftFields }
   | { type: 'tick' }
   | { type: 'flush'; keepalive: boolean }
@@ -55,14 +51,13 @@ export type DraftEvent =
   | { type: 'discarded'; answer: DraftAnswer | null }
   | { type: 'pause'; frozen: boolean }
   | { type: 'submitted'; identity: string }
-  | { type: 'submitDiscarded'; identity: string; sent: number | null; answer: DraftAnswer | null }
   | { type: 'enter' }
   | { type: 'leave' };
 
 export type DraftEffect =
   | { type: 'schedule'; delay: number }
   | { type: 'cancel' }
-  | { type: 'load'; discardFirst: boolean }
+  | { type: 'load' }
   | { type: 'save'; version: number | null; values: DraftFields; keepalive: boolean }
   | { type: 'discard'; version: number }
   | { type: 'forget' };
@@ -88,5 +83,4 @@ export const EMPTY: DraftSnapshot = Object.freeze({
   left: false,
   retry: 'ready',
   reread: false,
-  pendingDiscard: Object.freeze({}),
 });

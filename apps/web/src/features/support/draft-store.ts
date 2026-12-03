@@ -33,6 +33,8 @@ let generation = 0;
 let chain: Promise<void> = Promise.resolve();
 let timer: ReturnType<typeof setTimeout> | null = null;
 let signOut: (() => void) | null = null;
+/** This form instance's id, sent with every save and with the create (D8); new after a ticket. */
+let writer = newWriter();
 const controllers = new Set<AbortController>();
 const listeners = new Set<() => void>();
 
@@ -41,6 +43,15 @@ export const getServerDraftSnapshot = (): DraftSnapshot => EMPTY;
 export function subscribeDraft(listener: () => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
+}
+
+/** A UUID v4 from getRandomValues (randomUUID exists only on HTTPS and localhost). */
+function newWriter(): string {
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  const hex = Array.from(b, (byte) => byte.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
 const identityOf = (owner: DraftOwner) => `${owner.merchantId}:${owner.userId}`;
@@ -149,27 +160,13 @@ function run(effect: DraftEffect): void {
         dispatch({ type: 'tick' });
       }, effect.delay);
       return;
-    case 'load': {
-      if (effect.discardFirst) {
-        // The post-create DELETE queued before this one may confirm the discard first: then no
-        // second DELETE goes out. One that does go out names the version it discards, so the
-        // server keeps a newer draft another tab or session saved since (409, D8).
-        const identity = state.identity ?? '';
-        let sent: number | null | undefined;
-        const retry = (token: string, signal: AbortSignal): Promise<DraftAnswer> => {
-          const entry = state.pendingDiscard[identity];
-          if (!entry || entry.verify) return Promise.resolve({ kind: 'discarded' });
-          sent = entry.version;
-          return discardDraft(token, entry.version, signal);
-        };
-        return request(retry, (answer) => ({ type: 'preDiscarded', sent, answer }));
-      }
+    case 'load':
       return request(readDraft, (answer) => ({ type: 'loaded', answer }));
-    }
     case 'save': {
       const { version, values, keepalive } = effect;
+      const by = writer;
       return request(
-        (token, signal) => saveDraft(token, version, values, signal, keepalive),
+        (token, signal) => saveDraft(token, version, values, by, signal, keepalive),
         (answer) => ({ type: 'saved', sent: values, answer }),
         false
       );
@@ -213,27 +210,22 @@ export const enterDraft = () => dispatch({ type: 'enter' });
 export const leaveDraft = () => dispatch({ type: 'leave' });
 
 /**
- * The ticket was created by `owner` (AC-COM-08-10): forget the text and discard that session's
- * server draft once the PUT already sent has its answer (unsent saves are dropped). Sent only
- * while `owner` is the stored session, checked right before the DELETE; until a 204 confirms it,
- * the next read for that user first retries the discard (kept per user, draft-pending.ts). A PUT
- * whose connection was lost and that lands after this DELETE is refused by the server's tombstone;
- * one that landed before it makes the DELETE a 409, and the next read discards that version only
- * if it holds the ticket's own text (D8). Its answer counts only while `owner` is still stored.
+ * What the create sends about this form's draft (AC-COM-08-10, D8): the version the text is based
+ * on (null: none, or another identity's form) and this form's writer id. The server discards the
+ * draft in the transaction that creates the ticket; a newer draft another tab saved is kept.
  */
-export function discardSubmittedDraft(owner: DraftOwner): void {
-  const identity = identityOf(owner);
-  dispatch({ type: 'submitted', identity });
-  // The version of the draft holding the ticket's text: a newer draft is kept by the server (D8).
-  const sent = state.pendingDiscard[identity]?.version ?? null;
-  chain = chain.then(async () => {
-    if (!stored(owner)) return;
-    const signal = new AbortController().signal;
-    const answer = await discardDraft(owner.token, sent, signal).catch(() => null);
-    // Another tab's sign-in meanwhile: the answer is dropped and the next read retries (D8).
-    if (!stored(owner)) return;
-    dispatch({ type: 'submitDiscarded', identity, sent, answer });
-  });
+export function draftClaim(owner: DraftOwner): { version: number | null; writer: string } {
+  const own = state.identity === identityOf(owner);
+  return { version: own ? state.version : null, writer };
+}
+
+/**
+ * The ticket was created by `owner` (2xx): its draft is already discarded on the server, so only
+ * the local text is cleared; no request is sent. The next form saves under a new writer id.
+ */
+export function draftSubmitted(owner: DraftOwner): void {
+  writer = newWriter();
+  dispatch({ type: 'submitted', identity: identityOf(owner) });
 }
 
 /** Test seam: a fresh store. */
@@ -242,4 +234,5 @@ export function resetDraftStore(): void {
   chain = Promise.resolve();
   signOut = null;
   state = EMPTY;
+  writer = newWriter();
 }

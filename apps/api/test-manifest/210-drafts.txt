@@ -3,3 +3,5 @@ tsx --tsconfig tsconfig.json --test src/drafts/drafts.forms.unit.spec.ts
 tsx --tsconfig tsconfig.json --test src/drafts/drafts.supertest.spec.ts
 tsx --tsconfig tsconfig.json --test src/drafts/drafts-tombstone.unit.spec.ts
 tsx --tsconfig tsconfig.json --test src/drafts/drafts-tombstone.supertest.spec.ts
+tsx --tsconfig tsconfig.json --test src/drafts/drafts-submit.unit.spec.ts
+tsx --tsconfig tsconfig.json --test src/drafts/drafts-submit.supertest.spec.ts

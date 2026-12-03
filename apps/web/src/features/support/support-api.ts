@@ -100,7 +100,14 @@ export async function postSupportRequest(
         'Content-Type': 'application/json',
         'Idempotency-Key': command.idempotencyKey,
       },
-      body: JSON.stringify({ subject: command.subject, description: command.description }),
+      body: JSON.stringify({
+        subject: command.subject,
+        description: command.description,
+        ...(command.draft && {
+          draft_version: command.draft.version,
+          draft_writer: command.draft.writer,
+        }),
+      }),
     },
     command.requestId
   );

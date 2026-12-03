@@ -7,7 +7,7 @@ import { APP_CONFIG } from '../config.token';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
-import type { DraftForm, DraftSave } from './drafts.forms';
+import type { DraftClaim, DraftForm, DraftSave } from './drafts.forms';
 import { auditCorrelationId } from '../audit/audit-correlation';
 
 type DraftRow = {
@@ -129,6 +129,7 @@ export class DraftsService {
         version: (current?.version ?? 0) + 1,
         expires_at: new Date(now + this.ttlMs),
         discarded_until: null,
+        writer: input.writer,
       };
       const row = await tx.formDraft.upsert({
         where,
@@ -181,6 +182,7 @@ export class DraftsService {
         version: (current?.version ?? 0) + 1,
         expires_at: DISCARDED_AT,
         discarded_until: new Date(now + this.ttlMs),
+        writer: null,
       };
       await tx.formDraft.upsert({
         where,
@@ -190,6 +192,44 @@ export class DraftsService {
       if (live)
         await this.audit(tx, actor, form, 'FORM_DRAFT_DISCARDED', live.version, correlationId);
     });
+  }
+
+  /**
+   * AC-COM-08-10, D8: the create that made a ticket discards the form's draft in its own
+   * transaction, after the caller locked and authorized the actor (the form's own permission), so
+   * it is serialized with this user's saves and discards. A live draft that is newer than
+   * `claim.version` and was not written by `claim.writer` is another tab's or session's work and
+   * is kept untouched. Otherwise the draft ends as a held tombstone at the next version, written
+   * even when no live draft exists: a save the form sent before the create (in flight, or its
+   * answer lost) then lands on it and is refused with DRAFT_DISCARDED instead of reappearing.
+   */
+  async discardSubmitted(
+    tx: Prisma.TransactionClient,
+    actor: ActorContext,
+    form: DraftForm,
+    claim: DraftClaim,
+    correlationId: string
+  ) {
+    const where = { merchant_id_user_id_form_key: this.key(actor, form) };
+    const current = await tx.formDraft.findUnique({ where });
+    const now = Date.now();
+    const live = current && current.expires_at.getTime() > now ? current : null;
+    const ownSave = claim.writer !== null && live?.writer === claim.writer;
+    if (live && live.version > (claim.version ?? 0) && !ownSave) return;
+    const tombstone = {
+      fields: {},
+      version: (current?.version ?? 0) + 1,
+      expires_at: DISCARDED_AT,
+      discarded_until: new Date(now + this.ttlMs),
+      writer: null,
+    };
+    await tx.formDraft.upsert({
+      where,
+      create: { ...this.key(actor, form), ...tombstone },
+      update: tombstone,
+    });
+    if (live)
+      await this.audit(tx, actor, form, 'FORM_DRAFT_DISCARDED', live.version, correlationId);
   }
 
   // Drafts hold free text that can contain addresses or phone numbers: audit facts, never values.

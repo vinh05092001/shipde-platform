@@ -24,7 +24,6 @@ const drafted = (version: number, subject: string): DraftAnswer => ({
 });
 const failed: DraftAnswer = { kind: 'failed' };
 const gone: DraftAnswer = { kind: 'discarded' };
-const due = (v: number) => ({ [ID]: { version: v, values: text('mine'), verify: false } });
 /** Attached, read, typed: the usual state before a save. */
 const typed = (over: Partial<DraftSnapshot> = {}): DraftSnapshot => ({
   ...EMPTY,
@@ -47,15 +46,13 @@ const writes = (fx: DraftEffect[]) => fx.filter((e) => e.type === 'save' || e.ty
 test('attach: another identity starts empty; the same one keeps text and offer; both read', () => {
   const other = run(typed({ identity: 'm:x' }), { type: 'attach', identity: ID });
   assert.equal(other.s.values.subject, '');
-  assert.deepEqual(other.fx.at(-1), { type: 'load', discardFirst: false });
+  assert.deepEqual(other.fx.at(-1), { type: 'load' });
   const offer = { kind: 'conflict' as const, draft: server(2, 'theirs') };
   const kept = run(typed({ attached: false, offer }), { type: 'attach', identity: ID });
   assert.equal(kept.s.values.subject, 'mine');
   assert.equal(kept.s.offer, offer);
   assert.equal(kept.s.version, 1);
   assert.equal(kept.s.known, false);
-  const pending = run(typed({ pendingDiscard: due(1) }), { type: 'attach', identity: ID });
-  assert.deepEqual(pending.fx.at(-1), { type: 'load', discardFirst: true });
 });
 
 test('detach: the text stays, nothing is sent, the timer stops', () => {
@@ -110,17 +107,6 @@ test('loaded 403 blocks; 401 leaves the text for the next sign-in', () => {
   assert.equal(read(reading(), { kind: 'forbidden' }).s.blocked, true);
   const signedOut = read(reading(), { kind: 'unauthenticated' });
   assert.deepEqual([signedOut.s.values.subject, writes(signedOut.fx)], ['mine', []]);
-});
-
-test('preDiscarded: only a confirmed discard lets the read run', () => {
-  const pending = typed({ known: false, loading: true, pendingDiscard: due(1), values: text('') });
-  const ok = run(pending, { type: 'preDiscarded', sent: 1, answer: { kind: 'discarded' } });
-  assert.deepEqual(ok.s.pendingDiscard, {});
-  assert.deepEqual(ok.fx, [{ type: 'load', discardFirst: false }]);
-  const ko = run(pending, { type: 'preDiscarded', sent: 1, answer: failed });
-  assert.deepEqual(ko.s.pendingDiscard, due(1));
-  assert.equal(ko.s.phase, 'failed');
-  assert.deepEqual(ko.fx, []);
 });
 
 test('edit: dirty, debounced, and a failed read is retried', () => {
@@ -203,7 +189,7 @@ test('saved 409: null or DRAFT_DISCARDED starts a new draft once; otherwise a re
     answer: { kind: 'conflict', currentVersion: 3 },
   });
   assert.equal(conflict.s.version, 1, 'the base waits for the user');
-  assert.deepEqual(conflict.fx, [{ type: 'load', discardFirst: false }]);
+  assert.deepEqual(conflict.fx, [{ type: 'load' }]);
   // DRAFT_DISCARDED: no read; the new draft starts from the tombstone's version, once.
   const tmb: DraftAnswer = { kind: 'tombstone', version: 4 };
   const held = run(typed({ inFlight: true }), { type: 'saved', sent, answer: tmb });
@@ -270,15 +256,10 @@ test('pause: frozen text is not saved; release schedules it', () => {
   assert.deepEqual(released.fx, [{ type: 'schedule', delay: AUTOSAVE_DELAY_MS }]);
 });
 
-test('submitted: the text is done with; the discard stays pending until confirmed', () => {
+test('submitted: the text is done with; the server already discarded the draft (D8)', () => {
   const { s, fx } = run(typed(), { type: 'submitted', identity: ID });
-  assert.equal(s.values.subject, '');
-  assert.deepEqual(s.pendingDiscard, due(1));
-  assert.deepEqual(kinds(fx), ['cancel', 'forget']);
-  const kept = run(s, { type: 'submitDiscarded', identity: ID, sent: 1, answer: failed });
-  assert.deepEqual(kept.s.pendingDiscard, due(1));
-  const done = run(s, { type: 'submitDiscarded', identity: ID, sent: 1, answer: gone });
-  assert.deepEqual(done.s.pendingDiscard, {});
+  assert.deepEqual([s.values.subject, s.version, s.identity], ['', null, ID]);
+  assert.deepEqual(kinds(fx), ['cancel', 'forget'], 'no request follows the ticket');
 });
 
 test('leave: clean text is forgotten; unsent text is flushed and kept until its 200', () => {
@@ -297,4 +278,21 @@ test('leave: clean text is forgotten; unsent text is flushed and kept until its 
   assert.equal(back.s.left, false);
   const offer = { kind: 'conflict' as const, draft: server(2, 'theirs') };
   assert.equal(run(typed({ dirty: false, offer }), { type: 'leave' }).s.offer, offer);
+});
+
+// Review round 6 (D8): the recovery prompt's DELETE names the version it discards.
+test('P0: the prompt discards the offered version; a 409 reads the newer draft instead', () => {
+  const offer = {
+    kind: 'recover' as const,
+    draft: { version: 2, fields: { subject: 'old', description: '' }, savedAt: 'x' },
+  };
+  const shown = { ...EMPTY, identity: 'm:u', attached: true, known: true, offer };
+  const [sending, fx] = step(shown, { type: 'choose', choice: 'discard' });
+  assert.deepEqual(fx, [{ type: 'discard', version: 2 }]);
+  const [kept, reread] = step(sending, {
+    type: 'discarded',
+    answer: { kind: 'conflict', currentVersion: 3 },
+  });
+  assert.deepEqual(reread, [{ type: 'load' }]);
+  assert.deepEqual([kept.offer, kept.discard, kept.loading], [offer, 'idle', true]);
 });

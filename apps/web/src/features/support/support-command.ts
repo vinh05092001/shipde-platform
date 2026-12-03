@@ -34,6 +34,11 @@ export interface SupportCreateCommand {
   readonly idempotencyKey: string;
   /** Shown as the lookup code when the API never answered with its own correlation id. */
   readonly requestId: string;
+  /**
+   * FEAT-COM-08 D8: the form's draft, fixed at submit like the text. The API discards it in the
+   * transaction that creates the ticket (a replay discards nothing). Null: no draft is named.
+   */
+  readonly draft: { readonly version: number | null; readonly writer: string } | null;
 }
 
 /** `randomUUID` only exists on HTTPS and localhost; `getRandomValues` works on every origin. */
@@ -45,7 +50,8 @@ function randomHex(): string {
 /** Null while any field breaks its limit. The trimmed text is what the API stores. */
 export function createSupportCommand(
   subject: string,
-  description: string
+  description: string,
+  draft: SupportCreateCommand['draft'] = null
 ): SupportCreateCommand | null {
   if (Object.keys(fieldProblems(subject, description)).length > 0) return null;
   return Object.freeze({
@@ -53,6 +59,7 @@ export function createSupportCommand(
     description: description.trim(),
     idempotencyKey: randomHex(),
     requestId: `web-${randomHex()}`,
+    draft: draft && Object.freeze({ version: draft.version, writer: draft.writer }),
   });
 }
 

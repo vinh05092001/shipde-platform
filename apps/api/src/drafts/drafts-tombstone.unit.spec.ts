@@ -57,7 +57,9 @@ function fixture() {
   const fields = { subject: 'Không in được nhãn GHN' };
   return {
     save: (version: number | null, text = fields) =>
-      service.save(actor, form, { version, fields: text }, 'corr') as Promise<{ version: number }>,
+      service.save(actor, form, { version, fields: text, writer: null }, 'corr') as Promise<{
+        version: number;
+      }>,
     discard: (expected: number | null = null) => service.discard(actor, form, expected, 'corr'),
     row: () => row,
     setRow: (patch: Partial<Row>) => {

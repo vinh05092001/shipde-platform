@@ -72,7 +72,7 @@ export interface paths {
     put?: never;
     /**
      * Submit a support ticket for the authenticated shop
-     * @description Requires support:request_create. Reusing the same shop key and body within 24 hours returns the original ticket ID.
+     * @description Requires support:request_create. Reusing the same shop key and body within 24 hours returns the original ticket ID. With draft_version or draft_writer, the creating transaction also discards the caller's support_request draft (FEAT-COM-08 D8); a replay does not.
      */
     post: operations['createSupportRequest'];
     delete?: never;
@@ -2580,6 +2580,11 @@ export interface components {
       /** @description Version last read, or null for a new draft (the discarded_version of a DRAFT_DISCARDED answer after a discard). Required so every save states what it was based on. */
       version: number | null;
       fields: components['schemas']['SupportRequestDraftFields'];
+      /**
+       * Format: uuid
+       * @description FEAT-COM-08 D8: id of the form instance saving (one per open form). A support request created with the same draft_writer discards the draft this form saved, even a save whose answer was lost.
+       */
+      writer?: string | null;
     };
     /** @description Partial support request input. Values are not validated against submit rules until submission. */
     SupportRequestDraftFields: {
@@ -2618,6 +2623,13 @@ export interface components {
       context_type?: components['schemas']['SupportContext'];
       /** Format: uuid */
       context_id?: string | null;
+      /** @description FEAT-COM-08 D8: the support_request draft version this form last knew (null: none). The transaction that creates the ticket discards the caller's draft (a held tombstone at the next version, as DELETE) unless a live draft is newer than this version and was saved by another writer, which is kept. A replay of the same Idempotency-Key discards nothing. Omit both draft fields to leave drafts untouched. */
+      draft_version?: number | null;
+      /**
+       * Format: uuid
+       * @description FEAT-COM-08 D8: the writer id this form sends with its draft saves; a live draft it wrote is discarded whatever its version.
+       */
+      draft_writer?: string | null;
     } & (
       | {
           /** @constant */

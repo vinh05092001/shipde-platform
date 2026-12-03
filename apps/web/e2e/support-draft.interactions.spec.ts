@@ -174,19 +174,32 @@ test('AC-COM-08-09: a refused discard keeps the offer, says so and can be retrie
   expect(h.drafts.map((entry) => entry.method)).toEqual(['GET', 'DELETE', 'DELETE']);
 });
 
-test('AC-COM-08-10: a successful submit discards the draft after its last save', async ({
+test('AC-COM-08-10: the create names the saved draft; the API discards it, no DELETE follows', async ({
   page,
 }) => {
   await openNew(page);
   await page.getByLabel('Tiêu đề *').fill(SUBJECT);
   await page.getByLabel('Mô tả *').fill(DESCRIPTION);
+  await expect(status(page)).toContainText('Đã lưu bản nháp lúc');
+  const saves = puts().map((entry) => ({ writer: entry.writer as string }));
   h.create = (route) => created(route);
   await page.getByTestId('support-submit').click();
   await expect(page.getByTestId('support-created')).toBeVisible();
-  await expect.poll(() => h.drafts.at(-1)?.method).toBe('DELETE');
+  // D8 round 7: the version last saved (noDraft numbers saves 1, 2, ...) and this form's writer.
+  expect(h.sent[0].body).toMatchObject({
+    subject: SUBJECT,
+    description: DESCRIPTION,
+    draft_version: saves.length,
+    draft_writer: saves[0].writer,
+  });
+  expect(saves.every((save) => save.writer === saves[0].writer)).toBe(true);
+  expect(saves[0].writer).toMatch(
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+  );
   const count = h.drafts.length;
   await page.waitForTimeout(1500);
   expect(h.drafts).toHaveLength(count);
+  expect(h.drafts.map((entry) => entry.method)).not.toContain('DELETE');
 });
 
 test('AC-COM-08-10: a 409 shows the newer draft and lets the user choose', async ({ page }) => {

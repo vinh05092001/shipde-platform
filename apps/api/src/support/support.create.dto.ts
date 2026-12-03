@@ -1,7 +1,15 @@
 import { CanonicalApiException } from '../auth/auth.service';
+import { DRAFT_WRITER, isDraftVersion, type DraftClaim } from '../drafts/drafts.forms';
 import { isUuid, supportContexts } from './support.query';
 
-const fields = new Set(['subject', 'description', 'context_type', 'context_id']);
+const fields = new Set([
+  'subject',
+  'description',
+  'context_type',
+  'context_id',
+  'draft_version',
+  'draft_writer',
+]);
 
 function invalid(): never {
   throw new CanonicalApiException(400, 'VALIDATION_ERROR', 'Nội dung yêu cầu hỗ trợ không hợp lệ');
@@ -45,4 +53,20 @@ export function createKey(key: unknown): string {
   if (typeof key !== 'string' || key.length < 16 || key.length > 128 || !key.trim())
     return invalid();
   return key;
+}
+
+/**
+ * The form draft this create discards (FEAT-COM-08 D8): `draft_version` is the version the form
+ * last knew (null: none), `draft_writer` the form instance id it sends with each save. A body with
+ * neither key names no draft and none is touched. Call after ticketInput (the body is an object).
+ */
+export function draftClaim(raw: unknown): DraftClaim | null {
+  const body = raw as Record<string, unknown>;
+  if (!Object.hasOwn(body, 'draft_version') && !Object.hasOwn(body, 'draft_writer')) return null;
+  const version = body.draft_version ?? null;
+  const writer = body.draft_writer ?? null;
+  if (version !== null && !isDraftVersion(version)) return invalid();
+  if (writer !== null && (typeof writer !== 'string' || !DRAFT_WRITER.test(writer)))
+    return invalid();
+  return { version: version as number | null, writer: writer as string | null };
 }

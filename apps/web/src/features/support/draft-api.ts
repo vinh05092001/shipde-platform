@@ -160,11 +160,15 @@ async function call(token: string, init: RequestInit, query = ''): Promise<Draft
 /** GET: the caller's unexpired draft, or `none`. */
 export const readDraft = (token: string, signal: AbortSignal) => call(token, { signal });
 
-/** PUT with the version the text is based on (null for a new draft). */
+/**
+ * PUT with the version the text is based on (null for a new draft) and this form instance's
+ * `writer` id, so the ticket it creates discards its own saves, even one whose answer was lost (D8).
+ */
 export const saveDraft = (
   token: string,
   version: number | null,
   fields: DraftFields,
+  writer: string,
   signal: AbortSignal,
   keepalive = false
 ) =>
@@ -173,7 +177,7 @@ export const saveDraft = (
     signal,
     keepalive,
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ version, fields }),
+    body: JSON.stringify({ version, fields, writer }),
   });
 
 /**

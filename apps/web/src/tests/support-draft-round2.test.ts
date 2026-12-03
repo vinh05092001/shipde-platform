@@ -10,7 +10,6 @@ import {
 } from '@/features/support/draft-machine';
 import {
   attachDraft,
-  discardSubmittedDraft,
   editDraft,
   flushDraft,
   getDraftSnapshot,
@@ -65,50 +64,6 @@ const typed = (over: Partial<DraftSnapshot> = {}): DraftSnapshot => ({
 beforeEach(() => {
   storage.clear();
   resetDraftStore();
-});
-
-test('repro 1: the post-create DELETE waits for the answer of the PUT already sent', async () => {
-  const sent: string[] = [];
-  const answers: Array<(res: Response) => void> = [];
-  // The transport behaves like fetch: an abort rejects at once, the server still has the PUT.
-  globalThis.fetch = ((_url: unknown, init: RequestInit) => {
-    sent.push(init.method ?? 'GET');
-    return new Promise<Response>((resolve, reject) => {
-      answers.push(resolve);
-      init.signal?.addEventListener('abort', () => reject(new DOMException('x', 'AbortError')));
-    });
-  }) as typeof fetch;
-  const owner = signIn('t1');
-  attachDraft(owner, () => {});
-  await settle();
-  answers.shift()!(
-    json(404, { error: { code: 'RESOURCE_NOT_FOUND', message: 'x', retryable: false }, meta })
-  );
-  await settle();
-  editDraft(text('Không in được nhãn'));
-  flushDraft(false);
-  await settle();
-  assert.deepEqual(sent, ['GET', 'PUT']);
-  discardSubmittedDraft(owner);
-  await settle();
-  assert.deepEqual(sent, ['GET', 'PUT'], 'no DELETE before the PUT is answered');
-  answers.shift()!(
-    json(200, {
-      data: {
-        form_key: 'support_request',
-        version: 1,
-        fields: text('Không in được nhãn'),
-        saved_at: '2026-12-02T03:04:05.000Z',
-        expires_at: '2026-12-09T03:04:05.000Z',
-      },
-      meta,
-    })
-  );
-  await settle();
-  assert.deepEqual(sent, ['GET', 'PUT', 'DELETE']);
-  answers.shift()!(new Response(null, { status: 204 }));
-  await settle();
-  assert.deepEqual(getDraftSnapshot().pendingDiscard, {});
 });
 
 test('repro 2: a 403 on the recovery discard leaves the prompt actionable', () => {

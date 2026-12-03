@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useRef } from 'react';
 import { useAuth } from '@/context/AuthContext';
-import { discardSubmittedDraft } from './draft-store';
+import { draftSubmitted } from './draft-store';
 import { SupportRequestDetail } from './SupportRequestDetail';
 import { SupportRequestForm } from './SupportRequestForm';
 import { SignedOutNotice } from './SignedOutNotice';
@@ -27,9 +27,10 @@ export function NewSupportRequest() {
   useEffect(() => {
     if (!created || discarded.current === created.id) return;
     discarded.current = created.id;
-    // The request exists now: this session's draft is discarded (AC-COM-08-10). `created` belongs
-    // to the current token only (useSupportCreate drops it on any token change).
-    if (owner) discardSubmittedDraft(owner);
+    // The request exists now and the API discarded this form's draft in the same transaction
+    // (AC-COM-08-10, D8): only the local text is cleared. `created` belongs to the current token
+    // only (useSupportCreate drops it on any token change).
+    if (owner) draftSubmitted(owner);
     window.history.replaceState(null, '', `/support/${encodeURIComponent(created.id)}`);
   }, [created, owner]);
 

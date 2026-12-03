@@ -1,9 +1,7 @@
 import type { DraftAnswer, DraftFields } from './draft-api';
-import { same, settleDiscard, verifyDiscard } from './draft-pending';
 import {
   AUTOSAVE_DELAY_MS,
   EMPTY,
-  NO_TEXT,
   type DraftChoice,
   type DraftEffect,
   type DraftEvent,
@@ -11,6 +9,9 @@ import {
 } from './draft-snapshot';
 
 export * from './draft-snapshot';
+
+export const same = (a: DraftFields, b: DraftFields) =>
+  a.subject === b.subject && a.description === b.description;
 
 /**
  * FEAT-COM-08 B: the support draft as an explicit state machine. `step` is pure: it returns the
@@ -60,10 +61,7 @@ function forbid(s: DraftSnapshot, fx: DraftEffect[]): DraftSnapshot {
 }
 
 function loaded(s: DraftSnapshot, answer: DraftAnswer | null, fx: DraftEffect[]): DraftSnapshot {
-  // After a discard's 409: the created ticket's own text is discarded, never offered (D8).
-  const { map: pendingDiscard, again } = verifyDiscard(s.pendingDiscard, s.identity ?? '', answer);
-  if (again) return load({ ...s, pendingDiscard }, fx);
-  const n: DraftSnapshot = { ...s, pendingDiscard, loading: false, phase: 'idle', reread: false };
+  const n: DraftSnapshot = { ...s, loading: false, phase: 'idle', reread: false };
   if (answer?.kind === 'forbidden') return forbid(n, fx);
   if (answer?.kind === 'unauthenticated') return n;
   if (answer?.kind === 'none') {
@@ -104,7 +102,7 @@ function saved(
     // No live draft any more (expired, or discarded: then from the tombstone's version, D8).
     if (answer.kind === 'conflict' && answer.currentVersion !== null) {
       // Another tab or device saved since this text was read: read it and let the user pick.
-      fx.push({ type: 'load', discardFirst: false });
+      fx.push({ type: 'load' });
       return { ...n, known: false, loading: true, reread: true, phase: 'idle' };
     }
     if (n.retry !== 'ready') return { ...n, retry: 'stopped', phase: 'failed', flush: 'none' };
@@ -129,8 +127,7 @@ function flush(s: DraftSnapshot, keepalive: boolean, fx: DraftEffect[]): DraftSn
 }
 
 function load(s: DraftSnapshot, fx: DraftEffect[]): DraftSnapshot {
-  const pending = s.identity === null ? undefined : s.pendingDiscard[s.identity];
-  fx.push({ type: 'load', discardFirst: pending !== undefined && !pending.verify });
+  fx.push({ type: 'load' });
   return { ...s, known: false, loading: true, reread: false };
 }
 
@@ -143,7 +140,7 @@ function transition(s: DraftSnapshot, e: DraftEvent, fx: DraftEffect[]): DraftSn
           ? s
           : { ...EMPTY, identity: e.identity, paused: s.paused, left: s.left };
       fx.push({ type: 'cancel' });
-      const n: DraftSnapshot = { ...base, pendingDiscard: s.pendingDiscard, attached: true };
+      const n: DraftSnapshot = { ...base, attached: true };
       return load({ ...n, ...QUIET, blocked: false, retry: 'ready' }, fx);
     }
     case 'detach':
@@ -151,19 +148,6 @@ function transition(s: DraftSnapshot, e: DraftEvent, fx: DraftEffect[]): DraftSn
       return { ...s, ...QUIET, attached: false, known: false };
     case 'loaded':
       return s.loading ? loaded(s, e.answer, fx) : s;
-    case 'preDiscarded': {
-      if (!s.loading) return s;
-      const kind = e.answer?.kind;
-      if (kind === 'forbidden') return forbid(s, fx);
-      if (kind !== 'discarded' && kind !== 'conflict') {
-        return { ...s, loading: false, phase: kind === 'failed' ? 'failed' : 'idle' };
-      }
-      const id = s.identity ?? '';
-      return load(
-        { ...s, pendingDiscard: settleDiscard(s.pendingDiscard, id, e.sent, e.answer) },
-        fx
-      );
-    }
     case 'edit': {
       fx.push({ type: 'schedule', delay: AUTOSAVE_DELAY_MS });
       const n: DraftSnapshot = { ...s, values: e.values, dirty: true, retry: 'ready' };
@@ -207,18 +191,11 @@ function transition(s: DraftSnapshot, e: DraftEvent, fx: DraftEffect[]): DraftSn
     case 'pause':
       if (!e.frozen && s.dirty) fx.push({ type: 'schedule', delay: AUTOSAVE_DELAY_MS });
       return { ...s, paused: e.frozen };
-    case 'submitted': {
-      // The ticket exists: its text is done with. The DELETE is confirmed by submitDiscarded.
+    case 'submitted':
+      // The ticket exists (2xx): the server discarded its draft in the same transaction (D8).
+      // Only the local text is cleared here; no request follows, and answers in flight drop.
       fx.push({ type: 'cancel' }, { type: 'forget' });
-      const own = s.identity === e.identity;
-      const entry = { version: own ? s.version : null, values: own ? s.values : NO_TEXT };
-      const pendingDiscard = { ...s.pendingDiscard, [e.identity]: { ...entry, verify: false } };
-      return { ...EMPTY, identity: e.identity, paused: s.paused, pendingDiscard };
-    }
-    case 'submitDiscarded': {
-      const { identity, sent, answer } = e;
-      return { ...s, pendingDiscard: settleDiscard(s.pendingDiscard, identity, sent, answer) };
-    }
+      return { ...EMPTY, identity: e.identity, paused: s.paused };
     case 'enter':
       return { ...s, left: false };
     case 'leave':
@@ -233,8 +210,8 @@ export function step(s: DraftSnapshot, e: DraftEvent): [DraftSnapshot, DraftEffe
   const settled = !n.dirty && !n.inFlight && !n.offer && n.discard !== 'sending';
   if (n.left && n.attached && settled) {
     fx.push({ type: 'cancel' }, { type: 'forget' });
-    const { identity, paused, pendingDiscard } = n;
-    return [Object.freeze({ ...EMPTY, identity, paused, pendingDiscard, left: true }), fx];
+    const { identity, paused } = n;
+    return [Object.freeze({ ...EMPTY, identity, paused, left: true }), fx];
   }
   return [Object.freeze(n), fx];
 }
