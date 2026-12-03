@@ -172,7 +172,7 @@ Unit: `pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/ad
 
 Supertest: `pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/admin-jobs/admin-jobs.supertest.spec.ts` with an injected `DATABASE_URL`. Not run by the author (no Docker in the writer environment); the controller runs it in the isolated gate. Expected RED on the base: 404 for every request. The spec type-checks under a temporary tsconfig that includes it.
 
-Slice B, from `apps/web`: `pnpm test:interactions --workers=1` runs `admin-jobs.interactions.spec.ts` and `admin-jobs-access.interactions.spec.ts` (10 tests) with the other stubbed suites. RED/GREEN evidence is recorded in the PR body.
+Slice B, from `apps/web`: `pnpm test:interactions --workers=1` runs `admin-jobs.interactions.spec.ts` and `admin-jobs-access.interactions.spec.ts` (9 tests) with the other stubbed suites. RED (2026-12-03): with the stale-session guards removed from the hook and the page, and the total-versus-count check removed from the decoder, 2 of 9 fail (the newer-login test and the off-contract test); GREEN 9/9, full suite 92 passed, 0 failed, 0 skipped.
 
 ## Codex review record
 
@@ -190,6 +190,7 @@ Slice B, from `apps/web`: `pnpm test:interactions --workers=1` runs `admin-jobs.
 ## Residual limitations
 
 - Inspection only: requeue and dead-letter recovery are A2 (AC-07). Owner: this Work Item.
+- A 403 whose request is superseded after its status arrived is applied by the hook (B2), but `page.route` cannot deliver a status before an abort, so no stubbed test drives that order. Owner: this Work Item.
 - AC-08 is proven against stubbed HTTP answers in Chromium; a browser run against the live API needs the isolated stack. Owner: controller gate.
 - `last_error` text is withheld entirely; a sanitized error class needs the dispatcher to store one. Owner: A2.
 - Offset paging over a large FAILED backlog costs more on deep pages; the bound is 100000 pages. Owner: A2 if dead letters grow.
