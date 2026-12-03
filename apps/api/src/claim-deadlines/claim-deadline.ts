@@ -10,12 +10,13 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const EARLIEST_MS = Date.UTC(2000, 0, 1) - OFFSET_MS;
 
 const RFC3339 =
-  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?(?:(Z)|([+-])(\d{2}):(\d{2}))$/i;
+  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(?:(Z)|([+-])(\d{2}):(\d{2}))$/i;
 
 /**
  * A strict RFC 3339 date-time with an explicit offset, on a real calendar day (2026-02-30 is
  * refused, not rolled over), seconds below 60 and an offset below 24 hours. A fraction finer than
- * a millisecond is cut, never rounded, so an instant never moves to the next local day.
+ * a millisecond is cut, never rounded, so an instant never moves to the next local day; RFC 3339
+ * sets no limit on the fraction's length, so neither does this parser (review mq1).
  */
 export function parseInstant(value: unknown): Date | null {
   const m = typeof value === 'string' ? RFC3339.exec(value) : null;

@@ -94,6 +94,14 @@ const DEADLINE_GOLDEN = [
     last: '2026-12-03',
     deadline_at: '2026-12-03T16:59:59.999Z',
   },
+  {
+    name: 'a fraction longer than nine digits is cut too (review mq1)',
+    at: '2026-11-30T16:59:59.9999999999Z',
+    days: 3,
+    trigger: '2026-11-30',
+    last: '2026-12-03',
+    deadline_at: '2026-12-03T16:59:59.999Z',
+  },
 ] as const;
 
 /** Policy coverage on the local trigger day: both effective bounds are inclusive. */

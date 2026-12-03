@@ -183,7 +183,8 @@ From `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/claim-deadli
 
 | Review round | Commit | Verdict | Findings resolved |
 |---|---|---|---|
-| 1 | pending | pending | — |
+| 1 | `2ff63b68` | CHANGES_REQUIRED (Codex mq1) | P1 `trigger_occurred_at` with a fraction longer than nine digits was 400; RFC 3339 sets no limit → any length is accepted and cut to milliseconds (D4). Golden case added; bun harness RED 0/1 → GREEN 1/1, including a linear-time check on a 100 000-digit fraction. |
+| 2 | pending | pending | — |
 
 ## PR receipt metrics
 
