@@ -18,11 +18,6 @@ const ABSOLUTE_LIFETIME_DAYS = 90;
 /** Idle limit after which a session is no longer valid; reused by in-transaction session rechecks. */
 export const INACTIVITY_DAYS = 30;
 
-/** A session last active at or before this instant is expired by inactivity (BR-SESS-04). */
-export function inactivityThreshold(now: Date): Date {
-  return new Date(now.getTime() - INACTIVITY_DAYS * 24 * 60 * 60 * 1000);
-}
-
 /** BR-SESS-03/04: a session is expired past its absolute lifetime or after the inactivity limit. */
 export function isSessionExpired(
   session: { expires_at: Date; last_active_at: Date },
