@@ -47,11 +47,12 @@ All decisions were taken by the author (Claude) on 2026-12-03 under the Operator
 3. **D3 — Handover.** Body `{ to_user_id }`; the holder before is the receiver of the newest handover (null before the first). The receiver must be an active user of the same shop holding `shipment:receive_return` whose own scopes allow writing the return; every refusal is the same `to_user_id NOT_ELIGIBLE` field error so the answer never tells whether a user exists. Handing to the current holder is 409 `CUSTODY_SAME_HOLDER`. Any authorized actor may record a handover (the actor is stored separately from the holders).
 4. **D4 — Sealed append-only chain.** Table `return_custody_events`: per return, consecutive `seq` from 1, `event_hash` = SHA-256 of a versioned JSON array (shop, return, seq, type, actor, from, to, server time at millisecond precision, `prev_hash`), `prev_hash` = the previous event's hash. DB checks fix the event shapes and the first-event rule; a trigger rejects every UPDATE. Appends lock the return row (`FOR UPDATE`) in a READ COMMITTED transaction, so one chain grows one event at a time and the head read after the lock is the latest committed one; `(return_record_id, seq)` is unique as a backstop. The history reports `page_chain_intact`: every event on the page matches its seal, numbers are consecutive and each links to the event just older (also across the page boundary). Actor and holder ids are not foreign keys, so the trail survives user removal.
 5. **D5 — Scope.** The FEAT-RBAC-02 order rule on the return's shipment `branch_id`/`warehouse_id`, via `orderAccess`: out of read scope (or another shop, or absent) is 404 `RESOURCE_NOT_FOUND`; read but not write scope (tenant-wide search, no warehouse) is 403 `SCOPE_FORBIDDEN` for a handover.
-6. **D6 — Inputs and HTTP edges.** Authorization runs before the path id, query, body or key is validated. The return id must be a UUID (any case); anything else is the canonical 404, and an undecodable segment (`%FF`) is rewritten to a fixed unknown id before Express decodes it. Query keys are closed (`page` 1–100000, `page_size` 1–200). The handover body is read by a route-scoped reader in `applyBodyParsers`: identity UTF-8 `application/json` only, at most 1024 bytes, no repeated keys, closed keys; a body on the GET is 400. `Idempotency-Key` is 16–128 code points, not trimmed, never echoed.
+6. **D6 — Inputs and HTTP edges.** Authorization runs before the path id, query, body or key is validated. The return id must be a UUID (any case); anything else is the canonical 404, and an undecodable segment (`%FF`) is rewritten to a fixed unknown id before Express decodes it. Query keys are closed (`page` 1–100000, `page_size` 1–200). The handover body is read by a route-scoped reader in `applyBodyParsers`: identity UTF-8 `application/json` only, at most 1024 bytes, no repeated keys, closed keys; a body on the GET is 400. The reader never answers: it records the body problem on the request (`custodyBodyProblem`), discards the rest unread and marks the body read, so session and permission guards decide first and the service raises the problem (400, or 413 `PAYLOAD_TOO_LARGE`) right after its authorization (round 2 fix). `Idempotency-Key` is 16–128 code points, not trimmed, never echoed.
 7. **D7 — Fresh authorization.** The read re-checks session (status, absolute expiry, 30-day inactivity through `isSessionExpired`), user and permissions with ordinary reads (no role row locks, which would serialize every shop on the system roles). The handover locks the actor, role and role permissions with `lockAndAuthorizeActor` and also applies the full session rule. Lock order is user, role, role permissions, then the return row; the read locks only the return row, so no cycle.
 8. **D8 — Errors and caching.** A catch-all filter passes canonical errors only (string code/message, boolean retryable), rebuilds `fields` from strings, maps other 4xx by status and 5xx to 503, anything else to 500 with one structured log line (class name only; a non-UUID correlation id is withheld). Responses are `Cache-Control: private, no-store`, written with `res.end`, so no ETag and never a 304.
 9. **D9 — Idempotency.** `(merchant_id, idempotency_key)` is unique. The same key with the same return and receiver replays the stored event (200, `meta.replayed: true`); another request with the key is 409 `IDEMPOTENCY_CONFLICT`. A concurrent first use that loses the unique race is retried once and then resolves as a replay or a conflict.
-10. **D10 — Access is recorded by reading.** Every successful history read appends one ACCESS event before the page is read, so the response already shows the caller's own read. Denied or invalid requests write nothing.
+10. **D10 — Access is recorded by reading.** Every successful history read appends one ACCESS event before the page is read, so the first page already shows the caller's own read. Denied or invalid requests write nothing.
+11. **D11 — Stable paging under appending reads (round 2 fix).** Because every read appends, plain page offsets shift between requests and older events could become unreachable. Pages are therefore counted over the events with `seq <= as_of_seq`. The optional query parameter `as_of_seq` (1–2147483647) sets the anchor; without it the anchor is this read's own ACCESS event, so page 1 shows it. A larger anchor is capped at this read's own event. `meta.as_of_seq` (required) returns the anchor used; a client passes it back for pages 2, 3 … so they stay fixed while other reads append. Contract change: new query parameter and meta field on `getReturnCustody`.
 
 ## Author boundary and scope
 
@@ -83,10 +84,10 @@ New operations `getReturnCustody` and `recordReturnHandover`, schemas `ReturnCus
 
 | AC/Test ID | Scenario | Expected result | Evidence required |
 |---|---|---|---|
-| AC-RET-05-01 | A1. A holder of `audit:view` scoped to the return's warehouse reads the custody. | 200 with its own ACCESS event first (seq, server time, hashes), holder null before any handover, `page_chain_intact` true; no-store, no ETag. | unit + integration, HTTP + PostgreSQL |
+| AC-RET-05-01 | A1. A holder of `audit:view` scoped to the return's warehouse reads the custody, then the next page with the returned `as_of_seq`. | 200 with its own ACCESS event first (seq, server time, hashes), holder null before any handover, `page_chain_intact` true, `meta.as_of_seq` naming the anchor; the next page under that anchor shows the next older event, not a repeat; no-store, no ETag. | unit + integration, HTTP + PostgreSQL |
 | AC-RET-05-02 | A1. Warehouse staff hands the return to a colleague, then back. | 201 events with from/to/actor, consecutive seq, `prev_hash` linking to the head; the history shows the new holder. | unit + integration |
 | AC-RET-05-03 | A1. The same Idempotency-Key is sent again, then with another receiver; handover to the current holder. | 200 replay of the stored event with no new row; 409 IDEMPOTENCY_CONFLICT; 409 CUSTODY_SAME_HOLDER. | unit + integration |
-| AC-RET-05-04 | A1. A caller without a read or handover permission sends a malformed id, query or body. | 403 before any input is validated; with permission, a non-UUID id is 404 and an unknown query key is 400 naming `query`. | unit |
+| AC-RET-05-04 | A1. A caller without a read or handover permission sends a malformed id, query or body (malformed JSON, a body on the GET). | 403 before any input is validated, the body included; with permission, a non-UUID id is 404 and an unknown query key is 400 naming `query`. | unit + integration |
 | AC-RET-05-05 | A1. Another shop's owner, an unscoped warehouse user, a return of another shop, a read-only (tenant-wide) caller. | 404 RESOURCE_NOT_FOUND with nothing written; 403 SCOPE_FORBIDDEN for the read-only handover. | unit + integration |
 | AC-RET-05-06 | A1. Receivers out of scope, without the grant, unknown, or locked. | 400 `to_user_id NOT_ELIGIBLE`, no event. | unit + integration |
 | AC-RET-05-07 | A1. A session past the 30-day inactivity limit. | 401 SESSION_INVALID with `next_action: LOGIN` on both operations. | unit |
@@ -109,6 +110,7 @@ No UI in A1. The custody panel on SCR-RET-01 (holder, handover action, history w
 - [x] T01 — Record D1–D10 and the A1 matrix.
 - [x] T02 — Write the A1 tests and observe RED on the unit rows.
 - [x] T03 — Implement the module, migration and contract; unit rows GREEN.
+- [x] T03b — Round 2 fixes: body problems raised after authorization (D6), anchored paging (D11); RED → GREEN below.
 - [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
 
 ## Constitution check
@@ -119,7 +121,7 @@ No UI in A1. The custody panel on SCR-RET-01 (holder, handover action, history w
 
 ## Verify & RED
 
-Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/return-custody/custody.unit.spec.ts src/return-custody/custody-service.unit.spec.ts` (14 tests).
+Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/return-custody/custody.unit.spec.ts src/return-custody/custody-service.unit.spec.ts` (16 tests).
 
 | AC | Test location | Observed evidence |
 |---|---|---|
@@ -127,6 +129,8 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/r
 | AC-RET-05-04 | `apps/api/src/return-custody/custody-service.unit.spec.ts` | RED with the return id validated before `authorizeRead`: a caller without permission got 404 instead of 403. GREEN: pass. |
 | AC-RET-05-08 | both unit specs | RED with the seal and `prev_hash` checks removed from `pageIntact`: a rewritten event and a broken link still reported intact. GREEN: pass. |
 | AC-RET-05-09 | `apps/api/src/return-custody/custody.unit.spec.ts` | RED with the duplicate-key check removed: `{"to_user_id":…,"to_user_id":…}` passed to the route. GREEN: pass. |
+| AC-RET-05-04 (round 2) | both unit specs | RED on `e4aae234`: malformed JSON, duplicate keys, non-JSON, oversized bodies and a body on the GET were answered 400/413 by the body reader before any guard (the reader wrote the response; `next` never ran). Causal RED with the post-authorization `bodyRejected` removed from `handoverIn`: an authorized caller's malformed body passed on. GREEN: the reader only records the problem; a caller without permission gets 403, an authorized one the canonical 400/413. |
+| AC-RET-05-01 (round 2) | `apps/api/src/return-custody/custody-service.unit.spec.ts` | RED on `e4aae234`: after one handover, pages 1, 2, 3 of size 1 returned seq 2, 2, 2 and the handover (seq 1) was never reached. Causal RED with the `seq <= as_of_seq` filter removed: page 2 under the anchor repeated the newest events. GREEN: page 2 under `as_of_seq` from page 1 shows the handover, chain intact. |
 | AC-RET-05-03, 05, 06, 07, 10 | unit specs | GREEN: pass. |
 | AC-RET-05-01…09 | `apps/api/src/return-custody/custody.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Runs from `apps/api/test-manifest/1400-return-custody.txt` in the isolated gate. |
 
@@ -149,8 +153,14 @@ git diff --check
 
 - [ ] Attach AC-to-test mapping, the isolated gate result for the HTTP suite and the `pnpm ai:check` summary.
 - [ ] Codex records an independent exact-head verdict. This document carries no approval.
+
+| Round | Head | Reviewer | Verdict | Findings and fixes |
+|---|---|---|---|---|
+| 1 | `a5cd1738` | independent cross-family | PASS | none |
+| 2 | `e4aae234` | Codex | CHANGES_REQUIRED | P1 body validated before authorization (malformed JSON 400 before the permission guard's 403, AC-RET-05-04): the reader records the problem and the service raises it after authorization (D6), same fix for a body on the GET. P1 paging made events unreachable because each read appends before the offset: anchored paging `as_of_seq` (D11), OpenAPI and contracts updated. |
+| 3 | pending | Codex | pending | |
 - [ ] Record READY-to-merge time, repair rounds, gate time and cleanup in the PR receipt.
 
 ## Residual limitations
 
-Custody starts with the first recorded handover: receipt scan and evidence capture do not emit custody events until A2. Every history read adds an ACCESS event, so the chain grows with reads; pages keep responses bounded. The page check proves integrity of the page and its link to the older event only; a full-chain verification job is not in A1. The HTTP + PostgreSQL suite was not executed locally.
+Custody starts with the first recorded handover: receipt scan and evidence capture do not emit custody events until A2. Every history read adds an ACCESS event, so the chain grows with reads; pages keep responses bounded, and a client that pages without passing `as_of_seq` back gets shifting pages (the documented way is to pass it back). The page check proves integrity of the page and its link to the older event only; a full-chain verification job is not in A1. The HTTP + PostgreSQL suite was not executed locally.

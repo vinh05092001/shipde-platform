@@ -2067,7 +2067,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description FEAT-RET-05 A1. Chain of custody of one return record of the session shop: every handover and every read of this history, newest first, each sealed by a SHA-256 hash linking it to the event before it. Reading it appends the caller's own ACCESS event first, so the page already shows it. Requires shipment:receive_return or audit:view; branch and warehouse scopes of the return's shipment apply as for orders. Never cached (no ETag, never 304). A request body is rejected with 400. */
+    /** @description FEAT-RET-05 A1. Chain of custody of one return record of the session shop: every handover and every read of this history, newest first, each sealed by a SHA-256 hash linking it to the event before it. Reading it appends the caller's own ACCESS event. Pages count only events with seq up to as_of_seq; without it the anchor is the caller's own new event, so page 1 shows it first. meta.as_of_seq names the anchor used: pass it back for the following pages so they do not shift while reads keep appending. Requires shipment:receive_return or audit:view; branch and warehouse scopes of the return's shipment apply as for orders. Never cached (no ETag, never 304). A request body is rejected with 400, after authorization. */
     get: operations['getReturnCustody'];
     put?: never;
     post?: never;
@@ -4318,6 +4318,8 @@ export interface components {
         correlation_id: string;
         page: number;
         page_size: number;
+        /** @description The paging anchor this page was counted under. */
+        as_of_seq: number;
       };
     };
     ReturnCustodyHandoverResponse: {
@@ -9112,6 +9114,8 @@ export interface operations {
         /** @description Page number, 1-based. */
         page?: number;
         page_size?: components['parameters']['PageSize'];
+        /** @description Paging anchor: only events with seq up to this value are paged (capped at this read's own event). Pass the meta.as_of_seq of the first page to keep later pages fixed. */
+        as_of_seq?: number;
       };
       header?: never;
       path: {
@@ -9132,7 +9136,7 @@ export interface operations {
           'application/json': components['schemas']['ReturnCustodyResponse'];
         };
       };
-      /** @description VALIDATION_ERROR naming the field (page, page_size, query for an unknown parameter, or body when a body is sent); submitted values are never echoed. */
+      /** @description VALIDATION_ERROR naming the field (page, page_size, as_of_seq, query for an unknown parameter, or body when a body is sent); submitted values are never echoed. */
       400: {
         headers: {
           [name: string]: unknown;
@@ -9258,7 +9262,7 @@ export interface operations {
           'application/json': components['schemas']['ErrorResponse'];
         };
       };
-      /** @description PAYLOAD_TOO_LARGE when the body exceeds 1024 bytes */
+      /** @description PAYLOAD_TOO_LARGE when the body exceeds 1024 bytes (checked after authorization) */
       413: {
         headers: {
           [name: string]: unknown;

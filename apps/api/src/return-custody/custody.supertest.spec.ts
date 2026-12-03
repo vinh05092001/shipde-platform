@@ -234,6 +234,14 @@ test('AC-RET-05-09 malformed ids and bodies get the canonical envelope', async (
     .set('Content-Type', 'application/json')
     .send('{"to_user_id":');
   denied(broken, 400, 'VALIDATION_ERROR');
+  // AC-RET-05-04: the permission decides before the body is judged.
+  const forbidden = await request(app.getHttpServer())
+    .post(`/api/v1/returns/${returnId}/custody/handovers`)
+    .set('Authorization', `Bearer ${who.accountant.token}`)
+    .set('Idempotency-Key', `ret05-${randomUUID()}`)
+    .set('Content-Type', 'application/json')
+    .send('{"to_user_id":');
+  denied(forbidden, 403, 'FORBIDDEN');
   denied(await read(who.w1, returnId, '?page_size=0'), 400, 'VALIDATION_ERROR');
 });
 
@@ -242,4 +250,16 @@ test('AC-RET-05-08 stored custody events cannot be rewritten', async () => {
   await assert.rejects(
     db.returnCustodyEvent.update({ where: { id: first.id }, data: { actor_user_id: randomUUID() } })
   );
+});
+
+test('AC-RET-05-01 D11 pages under as_of_seq stay fixed while reads append', async () => {
+  const first = await read(who.accountant, returnId, '?page_size=1');
+  assert.equal(first.status, 200);
+  const anchor = first.body.meta.as_of_seq;
+  assert.equal(first.body.data.events[0].seq, anchor);
+  const second = await read(who.accountant, returnId, `?page=2&page_size=1&as_of_seq=${anchor}`);
+  assert.equal(second.status, 200);
+  assert.equal(second.body.meta.as_of_seq, anchor);
+  assert.equal(second.body.data.events[0].seq, anchor - 1);
+  assert.equal(second.body.data.page_chain_intact, true);
 });

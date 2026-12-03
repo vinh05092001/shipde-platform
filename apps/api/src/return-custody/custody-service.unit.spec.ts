@@ -33,7 +33,11 @@ function world(opts: { sessionIdleDays?: number } = {}) {
   const isolation: unknown[] = [];
   const pick = (where: any) =>
     events
-      .filter((e) => Object.entries(where).every(([k, v]) => e[k] === v))
+      .filter((e) =>
+        Object.entries(where).every(([k, v]: [string, any]) =>
+          v && typeof v === 'object' && 'lte' in v ? e[k] <= v.lte : e[k] === v
+        )
+      )
       .sort((a, b) => b.seq - a.seq);
   const user = (id: string) => {
     const u = USERS[id];
@@ -97,6 +101,7 @@ function world(opts: { sessionIdleDays?: number } = {}) {
 }
 
 const actor = (userId: string): ActorContext => ({ userId, merchantId: M, sessionId: 'sess-1' });
+const seqs = (d: { events: { seq: number }[] }) => d.events.map((e) => e.seq);
 
 async function rejects(p: Promise<unknown>, status: number, code: string, field?: string) {
   await assert.rejects(p, (e: unknown) => {
@@ -112,7 +117,7 @@ async function rejects(p: Promise<unknown>, status: number, code: string, field?
 test('AC-RET-05-01 reading the custody appends a sealed ACCESS event and shows it', async () => {
   const { svc, events, isolation } = world();
   const { data, query } = await svc.history(actor(ACC), RETURN_ID.toUpperCase(), {});
-  assert.deepEqual(query, { page: 1, page_size: 50 });
+  assert.deepEqual(query, { page: 1, page_size: 50, as_of_seq: 1 });
   assert.equal(isolation[0], 'ReadCommitted');
   assert.equal(events.length, 1);
   assert.equal(data.return_id, RETURN_ID);
@@ -139,13 +144,36 @@ test('AC-RET-05-02 a handover passes custody and links to the chain head', async
   assert.equal(back.event.prev_hash, first.event.event_hash);
   const { data } = await svc.history(actor(W1), RETURN_ID, { page_size: '2' });
   assert.equal(data.current_holder_user_id, W1);
-  assert.deepEqual(
-    data.events.map((e) => e.seq),
-    [3, 2]
-  );
+  assert.deepEqual(seqs(data), [3, 2]);
   // The page's oldest event is checked against the event just older than the page.
   assert.equal(data.page_chain_intact, true);
   assert.equal(events.length, 3);
+});
+
+test('AC-RET-05-01 paging under as_of_seq is stable although every read appends', async () => {
+  const { svc } = world();
+  await svc.handover(actor(W1), RETURN_ID, { to_user_id: W2 }, KEY);
+  const first = await svc.history(actor(ACC), RETURN_ID, { page_size: '1' });
+  // Page 1 without an anchor shows the caller's own read and names the anchor it used.
+  assert.deepEqual(seqs(first.data), [2]);
+  assert.equal(first.query.as_of_seq, 2);
+  const second = await svc.history(actor(ACC), RETURN_ID, {
+    page: '2',
+    page_size: '1',
+    as_of_seq: '2',
+  });
+  // Before the fix this read appended seq 3 and page 2 repeated seq 2; the handover was unreachable.
+  assert.deepEqual(
+    second.data.events.map((e) => e.event_type),
+    ['HANDOVER']
+  );
+  assert.equal(second.data.events[0].seq, 1);
+  assert.equal(second.data.page_chain_intact, true);
+  assert.equal(second.query.as_of_seq, 2);
+  // An anchor above the chain head is capped at this read's own event.
+  const capped = await svc.history(actor(ACC), RETURN_ID, { as_of_seq: '999' });
+  assert.equal(capped.query.as_of_seq, 4);
+  assert.deepEqual(seqs(capped.data), [4, 3, 2, 1]);
 });
 
 test('AC-RET-05-03 an Idempotency-Key replays its handover or conflicts', async () => {
@@ -171,6 +199,31 @@ test('AC-RET-05-04 permission is checked before the path id, body or key', async
   const { svc, events } = world();
   await rejects(svc.history(actor(uid(9)), 'not-a-uuid', { bogus: '1' }), 403, 'FORBIDDEN');
   await rejects(svc.handover(actor(ACC), '%', null, undefined), 403, 'FORBIDDEN');
+  // A malformed or forbidden body is decided only after authorization (D6).
+  await rejects(svc.history(actor(uid(9)), RETURN_ID, {}, 'NOT_ALLOWED'), 403, 'FORBIDDEN');
+  await rejects(
+    svc.handover(actor(ACC), RETURN_ID, undefined, KEY, 'INVALID_JSON'),
+    403,
+    'FORBIDDEN'
+  );
+  await rejects(
+    svc.handover(actor(W1), RETURN_ID, undefined, KEY, 'INVALID_JSON'),
+    400,
+    'VALIDATION_ERROR',
+    'body'
+  );
+  await rejects(
+    svc.history(actor(W1), RETURN_ID, {}, 'NOT_ALLOWED'),
+    400,
+    'VALIDATION_ERROR',
+    'body'
+  );
+  await rejects(
+    svc.handover(actor(W1), RETURN_ID, undefined, KEY, 'TOO_LONG'),
+    413,
+    'PAYLOAD_TOO_LARGE',
+    'body'
+  );
   await rejects(svc.history(actor(W1), 'not-a-uuid', {}), 404, 'RESOURCE_NOT_FOUND');
   await rejects(
     svc.history(actor(W1), RETURN_ID, { bogus: '1' }),

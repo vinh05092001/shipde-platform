@@ -6,7 +6,7 @@ import type { ArgumentsHost } from '@nestjs/common';
 import { CanonicalApiException } from '../auth/auth.service';
 import { nextEvent, pageIntact, sealEvent } from './custody-chain';
 import { declaresBody, registerReturnCustodyHttp, rewriteCustodyPath } from './custody-http';
-import { custodyQuery, handoverBody, handoverKey, returnId } from './custody-input';
+import { bodyRejected, custodyQuery, handoverBody, handoverKey, returnId } from './custody-input';
 import { ReturnCustodyFilter } from './custody.filter';
 
 const M = '00000000-0000-4000-8000-00000000000a';
@@ -74,6 +74,13 @@ test('AC-RET-05-04 inputs: UUID path id, closed query, closed body and a bounded
   assert.equal(returnId(R.toUpperCase()), R);
   for (const bad of ['invalid', `${R}x`, ['a'], undefined]) rejectsField(() => returnId(bad), 404);
   assert.deepEqual(custodyQuery({ page: '2', page_size: '200' }), { page: 2, page_size: 200 });
+  assert.deepEqual(custodyQuery({ as_of_seq: '2147483647' }), {
+    page: 1,
+    page_size: 50,
+    as_of_seq: 2147483647,
+  });
+  for (const bad of ['0', '2147483648', '1.5', '01', ['1', '2']])
+    rejectsField(() => custodyQuery({ as_of_seq: bad }), 400, 'as_of_seq');
   rejectsField(() => custodyQuery({ 'secret-value': '1' }), 400, 'query');
   rejectsField(() => custodyQuery({ page: ['1', '2'] }), 400, 'page');
   rejectsField(() => custodyQuery({ page_size: '201' }), 400, 'page_size');
@@ -128,37 +135,43 @@ function run(method: string, url: string, headers: Record<string, string>, chunk
   return { req, res, passed };
 }
 
-test('AC-RET-05-09 D6 bodies: GET read refuses one, handover body is strict JSON', () => {
+test('AC-RET-05-04/09 D6 body problems are recorded for after authorization, never answered early', () => {
   const json = { 'content-type': 'application/json', 'content-length': '40' };
-  const get = run('GET', `/api/v1/returns/${R}/custody`, json, ['{}']);
-  assert.equal(get.passed, false);
-  assert.equal(get.res.status, 400);
-  assert.equal(JSON.parse(get.res.body).error.fields[0].code, 'NOT_ALLOWED');
+  const deferred = (r: ReturnType<typeof run>, problem: string) => {
+    // The permission guard and the service decide first; nothing is written here.
+    assert.equal(r.passed, true);
+    assert.equal(r.res.status, 0);
+    assert.equal(r.req.custodyBodyProblem, problem);
+    assert.equal(r.req._body, true);
+    assert.equal(r.req.body, undefined);
+  };
+  deferred(run('GET', `/api/v1/returns/${R}/custody`, json, ['{}']), 'NOT_ALLOWED');
   const ok = run('POST', `/api/v1/returns/${R}/custody/handovers`, json, [`{"to_user_id":"${U}"}`]);
   assert.equal(ok.passed, true);
+  assert.equal(ok.req.custodyBodyProblem, undefined);
+  assert.equal(ok.req._body, true);
   assert.deepEqual(ok.req.body, { to_user_id: U });
-  const dup = run('POST', `/api/v1/returns/${R}/custody/handovers`, json, [
-    `{"to_user_id":"${U}","to_user_id":"${M}"}`,
-  ]);
-  assert.equal(dup.res.status, 400);
-  assert.equal(JSON.parse(dup.res.body).error.fields[0].code, 'DUPLICATE_KEY');
-  const bad = run('POST', `/api/v1/returns/${R}/custody/handovers`, json, ['{"secret-value']);
-  assert.equal(bad.res.status, 400);
-  assert.ok(!bad.res.body.includes('secret-value'));
-  const text = run(
-    'POST',
-    `/api/v1/returns/${R}/custody/handovers`,
-    {
-      'content-type': 'text/plain',
-      'content-length': '2',
-    },
-    ['{}']
-  );
-  assert.equal(JSON.parse(text.res.body).error.fields[0].code, 'NOT_JSON');
-  const big = run('POST', `/api/v1/returns/${R}/custody/handovers`, json, ['x'.repeat(1025)]);
-  assert.equal(big.res.status, 413);
-  const none = run('POST', `/api/v1/returns/${R}/custody/handovers`, { 'content-length': '0' }, []);
+  const post = (headers: Record<string, string>, chunks: string[]) =>
+    run('POST', `/api/v1/returns/${R}/custody/handovers`, headers, chunks);
+  deferred(post(json, [`{"to_user_id":"${U}","to_user_id":"${M}"}`]), 'DUPLICATE_KEY');
+  const bad = post(json, ['{"secret-value']);
+  deferred(bad, 'INVALID_JSON');
+  deferred(post({ 'content-type': 'text/plain', 'content-length': '2' }, ['{}']), 'NOT_JSON');
+  deferred(post(json, ['x'.repeat(1025)]), 'TOO_LONG');
+  deferred(post({ ...json, 'content-length': '1025' }, []), 'TOO_LONG');
+  const none = post({ 'content-length': '0' }, []);
   assert.equal(none.passed, true);
+  assert.equal(none.req.custodyBodyProblem, undefined);
+});
+
+test('AC-RET-05-09 a recorded body problem becomes the canonical 400/413 without echo', () => {
+  rejectsField(() => bodyRejected('INVALID_JSON'), 400, 'body');
+  rejectsField(() => bodyRejected('NOT_ALLOWED'), 400, 'body');
+  rejectsField(() => bodyRejected('TOO_LONG'), 413, 'body');
+  assert.throws(
+    () => bodyRejected('DUPLICATE_KEY'),
+    (e: any) => e.getResponse().error.fields[0].code === 'DUPLICATE_KEY'
+  );
 });
 
 function filtered(exception: unknown) {

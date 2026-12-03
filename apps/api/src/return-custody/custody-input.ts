@@ -5,10 +5,20 @@ const UUID = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/;
 const QUERY_KEYS = new Map([
   ['page', true],
   ['page_size', true],
+  ['as_of_seq', true],
 ]);
+/** Largest `seq` the INTEGER column holds. */
+const MAX_SEQ = 2147483647;
 const BODY_KEYS = new Map([['to_user_id', true]]);
 
-export type CustodyQuery = { page: number; page_size: number };
+export type CustodyQuery = { page: number; page_size: number; as_of_seq?: number };
+/** What the route-scoped body reader found wrong; raised only after authorization (D6). */
+export type BodyProblem =
+  | 'TOO_LONG'
+  | 'INVALID_JSON'
+  | 'NOT_JSON'
+  | 'NOT_ALLOWED'
+  | 'DUPLICATE_KEY';
 
 export function returnNotFound(): never {
   throw new CanonicalApiException(404, 'RESOURCE_NOT_FOUND', 'Không tìm thấy hồ sơ hàng hoàn');
@@ -41,13 +51,37 @@ function positive(raw: unknown, fallback: number, max: number, field: string) {
   return n;
 }
 
-/** Closed key set; page 1–100000 (default 1), page_size 1–200 (default 50). */
+/**
+ * Closed key set; page 1–100000 (default 1), page_size 1–200 (default 50) and the optional paging
+ * anchor `as_of_seq` 1–2147483647 (D11).
+ */
 export function custodyQuery(query: Record<string, unknown>): CustodyQuery {
   if (Object.keys(query).some((key) => !QUERY_KEYS.has(key))) invalid('query', 'UNKNOWN_FIELD');
-  return {
+  const out: CustodyQuery = {
     page: positive(query.page, 1, 100000, 'page'),
     page_size: positive(query.page_size, 50, 200, 'page_size'),
   };
+  const raw = query.as_of_seq;
+  if (raw !== undefined) {
+    const n = typeof raw === 'string' && /^[1-9][0-9]{0,9}$/.test(raw) ? Number(raw) : 0;
+    if (n < 1 || n > MAX_SEQ) invalid('as_of_seq');
+    out.as_of_seq = n;
+  }
+  return out;
+}
+
+/** The canonical 400 (413 when too long) for a body problem; the submitted text is never echoed. */
+export function bodyRejected(problem: BodyProblem): never {
+  const tooLong = problem === 'TOO_LONG';
+  const message = 'Nội dung yêu cầu không hợp lệ';
+  throw new CanonicalApiException(
+    tooLong ? 413 : 400,
+    tooLong ? 'PAYLOAD_TOO_LARGE' : 'VALIDATION_ERROR',
+    message,
+    false,
+    undefined,
+    [{ field: 'body', code: problem, message }]
+  );
 }
 
 /** Closed body `{ to_user_id }`: the staff member who takes the return over (D3). */

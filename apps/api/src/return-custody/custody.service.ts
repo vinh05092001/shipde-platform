@@ -15,7 +15,14 @@ import {
   requireAccess,
 } from './custody-access';
 import { eventView, nextEvent, pageIntact } from './custody-chain';
-import { custodyQuery, handoverBody, handoverKey, returnId } from './custody-input';
+import {
+  type BodyProblem,
+  bodyRejected,
+  custodyQuery,
+  handoverBody,
+  handoverKey,
+  returnId,
+} from './custody-input';
 
 type Tx = Prisma.TransactionClient;
 export type HandoverResult = { event: ReturnCustodyEvent; replayed: boolean };
@@ -35,26 +42,39 @@ export class ReturnCustodyService {
   ) {}
 
   /**
-   * D1/D7: the custody history of one return, newest first. Reading it is itself custody evidence,
-   * so the read appends its ACCESS event (sealed into the chain) in the same transaction and the page
-   * already shows it. READ COMMITTED: the return-row lock serializes appends, and every read after
+   * D1/D7/D11: the custody history of one return, newest first. Reading it is itself custody
+   * evidence, so the read appends its ACCESS event (sealed into the chain) in the same transaction.
+   * Pages are counted over the events with `seq <= as_of_seq`: without an anchor that is this read's
+   * own event, so page 1 shows it; the anchor used is returned so later pages stay fixed although
+   * every read appends. READ COMMITTED: the return-row lock serializes appends, and every read after
    * it must see the head committed by whoever held the lock before.
    */
-  async history(actor: ActorContext, rawId: unknown, rawQuery: Record<string, unknown>) {
+  async history(
+    actor: ActorContext,
+    rawId: unknown,
+    rawQuery: Record<string, unknown>,
+    bodyProblem?: BodyProblem
+  ) {
     return this.db.$transaction(
       async (tx) => {
         const scopes = await authorizeRead(tx, this.rbac, actor);
+        if (bodyProblem) bodyRejected(bodyProblem);
         const id = returnId(rawId);
-        const query = custodyQuery(rawQuery);
+        const parsed = custodyQuery(rawQuery);
         const origin = await lockReturn(tx, actor.merchantId, id);
         requireAccess(await orderAccess(tx, actor.merchantId, scopes, origin), 'read');
-        await this.append(tx, actor, id, {
+        const own = await this.append(tx, actor, id, {
           event_type: 'ACCESS',
           from_user_id: null,
           to_user_id: null,
         });
+        const query = { ...parsed, as_of_seq: Math.min(parsed.as_of_seq ?? own.seq, own.seq) };
         const rows = await tx.returnCustodyEvent.findMany({
-          where: { return_record_id: id, merchant_id: actor.merchantId },
+          where: {
+            return_record_id: id,
+            merchant_id: actor.merchantId,
+            seq: { lte: query.as_of_seq },
+          },
           orderBy: { seq: 'desc' },
           skip: (query.page - 1) * query.page_size,
           // One extra (older) event links the page's oldest event to its predecessor.
@@ -82,13 +102,15 @@ export class ReturnCustodyService {
     actor: ActorContext,
     rawId: unknown,
     body: unknown,
-    key: unknown
+    key: unknown,
+    bodyProblem?: BodyProblem
   ): Promise<HandoverResult> {
     for (let attempt = 1; ; attempt++) {
       try {
-        return await this.db.$transaction((tx) => this.handoverIn(tx, actor, rawId, body, key), {
-          isolationLevel: 'ReadCommitted',
-        });
+        return await this.db.$transaction(
+          (tx) => this.handoverIn(tx, actor, rawId, body, key, bodyProblem),
+          { isolationLevel: 'ReadCommitted' }
+        );
       } catch (error) {
         if (attempt >= 2 || !isUniqueViolation(error)) throw error;
       }
@@ -100,10 +122,12 @@ export class ReturnCustodyService {
     actor: ActorContext,
     rawId: unknown,
     body: unknown,
-    key: unknown
+    key: unknown,
+    bodyProblem?: BodyProblem
   ): Promise<HandoverResult> {
     const merchant_id = actor.merchantId;
     const scopes = await authorizeWrite(tx, this.rbac, actor);
+    if (bodyProblem) bodyRejected(bodyProblem);
     const id = returnId(rawId);
     const { to_user_id } = handoverBody(body);
     const idempotency_key = handoverKey(key);

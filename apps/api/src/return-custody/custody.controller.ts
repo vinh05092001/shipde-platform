@@ -21,12 +21,15 @@ import { PermissionsGuard, RbacSeedGuard, RequirePermissions } from '../rbac/rba
 import { RbacService } from '../rbac/rbac.service';
 import { SessionGuard } from '../session/session.guard';
 import { CUSTODY_HOLD } from './custody-access';
+import type { BodyProblem } from './custody-input';
 import { ReturnCustodyFilter } from './custody.filter';
 import { ReturnCustodyService } from './custody.service';
 
 type CustodyRequest = Parameters<RbacService['resolveActorFromSession']>[0] & {
   correlationId?: string;
   actorContext?: ActorContext;
+  /** Recorded by the route-scoped body reader; raised by the service after authorization (D6). */
+  custodyBodyProblem?: BodyProblem;
 };
 
 function send(res: Response, status: number, body: unknown) {
@@ -65,13 +68,14 @@ export class ReturnCustodyController {
     @Query() raw: Record<string, unknown>
   ): Promise<void> {
     const actor = await this.shopActor(req);
-    const { data, query } = await this.custody.history(actor, id, raw);
+    const { data, query } = await this.custody.history(actor, id, raw, req.custodyBodyProblem);
     const body: ReturnCustodyResponse = {
       data,
       meta: {
         correlation_id: normalizeCorrelationId(req.correlationId),
         page: query.page,
         page_size: query.page_size,
+        as_of_seq: query.as_of_seq,
       },
     };
     send(res, 200, body);
@@ -87,7 +91,13 @@ export class ReturnCustodyController {
     @Headers('idempotency-key') key: unknown
   ): Promise<void> {
     const actor = await this.shopActor(req);
-    const { event, replayed } = await this.custody.handover(actor, id, payload, key);
+    const { event, replayed } = await this.custody.handover(
+      actor,
+      id,
+      payload,
+      key,
+      req.custodyBodyProblem
+    );
     const body: ReturnCustodyHandoverResponse = {
       data: event,
       meta: { correlation_id: normalizeCorrelationId(req.correlationId), replayed },

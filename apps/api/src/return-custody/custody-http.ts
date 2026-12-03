@@ -1,6 +1,6 @@
-import type { IncomingMessage, ServerResponse } from 'node:http';
-import { CORRELATION_ID_HEADER, normalizeCorrelationId } from '@shipde/config';
+import type { IncomingMessage } from 'node:http';
 import { isJsonMediaType, jsonProblem } from '../shipment-drafts/shipment-draft-body-parser';
+import type { BodyProblem } from './custody-input';
 
 /** The custody routes as Express matches them; groups: prefix, return id, the rest of the target. */
 const CUSTODY_TARGET =
@@ -11,8 +11,14 @@ const HANDOVER_PATH = /^\/api\/v1\/returns\/[^/]+\/custody\/handovers\/?$/i;
 export const HANDOVER_BODY_LIMIT = 1024;
 const UTF8 = new TextDecoder('utf-8', { fatal: true });
 
-type BodyRequest = IncomingMessage & { body?: unknown; path?: string };
-type Problem = 'TOO_LONG' | 'INVALID_JSON' | 'NOT_JSON' | 'NOT_ALLOWED' | 'DUPLICATE_KEY';
+export type CustodyBodyRequest = IncomingMessage & {
+  body?: unknown;
+  path?: string;
+  /** Marks the body as read, so the global JSON parser skips the request. */
+  _body?: boolean;
+  /** Set when the body is unusable; the service raises it after authorization (D6). */
+  custodyBodyProblem?: BodyProblem;
+};
 
 /**
  * D6: Express decodes `:return_id` before Nest runs, and an undecodable segment (`%FF`) would become
@@ -38,47 +44,34 @@ export function declaresBody(headers: IncomingMessage['headers']): boolean {
   return !/^\d+$/.test(length) || Number(length) !== 0;
 }
 
-function reject(req: BodyRequest, res: ServerResponse, problem: Problem) {
+/**
+ * D6: authorization decides before any input is judged, so a body problem is never answered here.
+ * It is recorded on the request, the rest of the body is discarded unread, and routing continues to
+ * the guards; the service raises it as the canonical 400/413 once the caller is authorized.
+ */
+function defer(req: CustodyBodyRequest, next: () => void, problem: BodyProblem) {
+  req.custodyBodyProblem = problem;
+  req.body = undefined;
   req.resume();
-  const raw = req.headers[CORRELATION_ID_HEADER];
-  const correlationId = normalizeCorrelationId(Array.isArray(raw) ? raw[0] : raw);
-  const status = problem === 'TOO_LONG' ? 413 : 400;
-  const message = 'Nội dung yêu cầu không hợp lệ';
-  res.writeHead(status, {
-    [CORRELATION_ID_HEADER]: correlationId,
-    'Cache-Control': 'private, no-store',
-    'Content-Type': 'application/json; charset=utf-8',
-  });
-  // The submitted text is never echoed.
-  res.end(
-    JSON.stringify({
-      error: {
-        code: status === 413 ? 'PAYLOAD_TOO_LARGE' : 'VALIDATION_ERROR',
-        message,
-        retryable: false,
-        fields: [{ field: 'body', code: problem, message }],
-      },
-      meta: { correlation_id: correlationId },
-    })
-  );
+  next();
 }
 
 /** Reads a handover body strictly: identity-encoded UTF-8 JSON, no repeated keys, bounded. */
-function readHandover(req: BodyRequest, res: ServerResponse, next: () => void) {
+function readHandover(req: CustodyBodyRequest, next: () => void) {
   const length = req.headers['content-length'];
   if (length !== undefined && /^\d+$/.test(length) && Number(length) > HANDOVER_BODY_LIMIT)
-    return reject(req, res, 'TOO_LONG');
+    return defer(req, next, 'TOO_LONG');
   const encoding = String(req.headers['content-encoding'] ?? 'identity').toLowerCase();
   if (encoding !== 'identity' || !isJsonMediaType(req.headers['content-type']))
-    return reject(req, res, 'NOT_JSON');
+    return defer(req, next, 'NOT_JSON');
   const chunks: Buffer[] = [];
   let size = 0;
   let done = false;
-  const fail = (problem: Problem) => {
+  const fail = (problem: BodyProblem) => {
     if (done) return;
     done = true;
     chunks.length = 0;
-    reject(req, res, problem);
+    defer(req, next, problem);
   };
   req.on('data', (chunk: Buffer) => {
     if (done) return;
@@ -89,14 +82,16 @@ function readHandover(req: BodyRequest, res: ServerResponse, next: () => void) {
   req.on('end', () => {
     if (done) return;
     let text: string;
+    let body: unknown;
     try {
       text = UTF8.decode(Buffer.concat(chunks));
-      req.body = JSON.parse(text);
+      body = JSON.parse(text);
     } catch {
       return fail('INVALID_JSON');
     }
     if (jsonProblem(text) === 'duplicate_key') return fail('DUPLICATE_KEY');
     done = true;
+    req.body = body;
     next();
   });
   req.on('error', () => fail('INVALID_JSON'));
@@ -104,17 +99,21 @@ function readHandover(req: BodyRequest, res: ServerResponse, next: () => void) {
 
 /**
  * Registered in `applyBodyParsers` before the global JSON parser (D6): rewrites an undecodable return
- * id, answers any body sent with the custody read with the canonical 400 (never read), and reads the
- * handover body itself, so the global parser never answers these routes with a non-canonical
- * 400/413/415. A request without a body continues; the service turns that into a field error.
+ * id, records (never reads) any body sent with the custody read as NOT_ALLOWED, and reads the
+ * handover body itself, marking the body read so the global parser never answers these routes with a
+ * non-canonical 400/413/415. No problem is answered here: session and permission decide first and
+ * the service raises it afterwards. A request without a body continues; the service turns that into
+ * a field error.
  */
 export function registerReturnCustodyHttp(app: { use: (...args: any[]) => unknown }): void {
-  app.use(function returnCustodyHttp(req: BodyRequest, res: ServerResponse, next: () => void) {
+  app.use(function returnCustodyHttp(req: CustodyBodyRequest, _res: unknown, next: () => void) {
     if (req.url) req.url = rewriteCustodyPath(req.url);
     const pathname = req.path ?? (req.url ?? '').split('?')[0];
     if (!declaresBody(req.headers) || req.readableEnded) return next();
-    if (req.method === 'GET' && READ_PATH.test(pathname)) return reject(req, res, 'NOT_ALLOWED');
-    if (req.method === 'POST' && HANDOVER_PATH.test(pathname)) return readHandover(req, res, next);
-    next();
+    const read = req.method === 'GET' && READ_PATH.test(pathname);
+    if (!read && !(req.method === 'POST' && HANDOVER_PATH.test(pathname))) return next();
+    req._body = true;
+    if (read) return defer(req, next, 'NOT_ALLOWED');
+    readHandover(req, next);
   });
 }
