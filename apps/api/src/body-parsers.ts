@@ -11,6 +11,7 @@ import {
 import { registerDraftBodyParser } from './drafts/drafts-body-parser';
 import { registerImportUploadParser } from './imports/import-body-parser';
 import { registerShipmentDraftBodyParser } from './shipment-drafts/shipment-draft-body-parser';
+import { registerReturnEvidenceBodyParser } from './return-evidence/return-evidence-body-parser';
 import { registerRecoveryPathGuard } from './shipping-recovery/recovery-path-guard';
 import { registerTrackingBodyGuard } from './tracking/tracking-body-guard';
 import { registerTrackingPathGuard } from './tracking/tracking-path-guard';
@@ -44,5 +45,6 @@ export function applyBodyParsers(
   registerShipmentDraftBodyParser(app);
   registerRawImportUploadParser(app, { MAX_IMPORT_FILE_SIZE_BYTES: importFileBytes });
   registerTrackingBodyGuard(app);
+  registerReturnEvidenceBodyParser(app, maxAttachmentBytes);
   app.useBodyParser('json', { limit: uploadBodyLimit(maxAttachmentBytes) });
 }

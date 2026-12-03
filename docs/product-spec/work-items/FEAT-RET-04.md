@@ -1,0 +1,147 @@
+# FEAT-RET-04 — Warehouse staff capture direct evidence of a returned parcel
+
+## Control
+
+| Field | Value |
+|---|---|
+| Work Item ID | `FEAT-RET-04` |
+| Feature ID | `FEAT-RET-04` |
+| Status | `IN_PROGRESS` |
+| Delivery order | 78, S06, Returns |
+| Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Reuses the merged `FEAT-COM-06` Slice A1 return upload (#708: private object storage, server SHA-256, idempotency, rollback), sessions, RBAC (`FEAT-RBAC-01`, `FEAT-RBAC-02` scopes), `lockAndAuthorizeActor`, the audit correlation rule (#787) and the foundation `return_records` table. Does not need the unmerged FEAT-RET-01/02 branches: branched from `origin/main` `5a152e47`. |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03, under the Operator's standing authorization) |
+| Difficulty | `L2` |
+| Reuse Decision | `IN_REPO` |
+| Risk | MEDIUM. Direct evidence backs the return issue case and the carrier claim (FEAT-RET-06, FEAT-CLM). Evidence that names the wrong waybill, actor or time, that can be altered after capture, or that is linked to another shop's or warehouse's return weakens or corrupts a claim. No money moves and no carrier is called. |
+| Allowed paths | `apps/api/src/return-evidence/**`, `apps/api/src/attachments/attachments.service.ts` (optional in-transaction `link` hook only), `apps/api/src/attachments/upload.supertest-support.ts` (exposes the owner token), `apps/api/src/app.module.ts` and `apps/api/src/body-parsers.ts` (registration only), `apps/api/test-manifest/1190-return-direct-evidence.txt`, `prisma/schema.prisma` (`ReturnDirectEvidence` and its back-relations), `prisma/migrations/20261204091500_feat_ret_04_direct_evidence/**`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Reviewer | Codex, fresh cross-family review of the exact implementation head |
+| Branch | `feat/feat-ret-04-a1` |
+| Implementation checkout | `.worktrees/ret04`, from `origin/main` `5a152e47`. |
+| Pull Request | Pending. Proposed title `[FEAT-RET-04] Slice A1: capture direct return evidence with server waybill, actor, time and SHA-256`. |
+
+## Business outcome
+
+While receiving a returned parcel, the warehouse operator photographs it and sends the photo. Ship Dễ keeps the original bytes privately and records, for that return, the waybill, who captured it, when the server received it and the SHA-256 of the stored bytes. None of these four facts comes from the device, so the evidence holds up in an issue case or a carrier claim. A resend from a flaky connection returns the same evidence instead of a second copy. [Feature catalog](../docs/01-product/MASTER-FEATURE-CATALOG.md) · [SCR-RET-01 Return receiving](../docs/03-ux/SCREEN-SPECIFICATIONS.md)
+
+## Source references
+
+| Authority | Applies here |
+|---|---|
+| [Feature catalog](../docs/01-product/MASTER-FEATURE-CATALOG.md) | FEAT-RET-04 Direct evidence capture: original media, server time, actor, waybill and checksum. |
+| [Use cases](../docs/02-business/USE-CASES.md) | UC-RET-01: scan → validate → checklist → direct evidence → issue case → confirm; evidence metadata immutable. |
+| [Acceptance](../docs/08-testing/ACCEPTANCE-AND-E2E.md) | Return scenario: direct evidence is linked to actor, server time, waybill and original hash. |
+| [Data dictionary](../docs/04-data/DATA-DICTIONARY.md) | `Evidence.sha256` (integrity after ingestion), `Evidence.server_captured_at` (direct capture evidence); evidence media is Restricted. |
+| [ADR](../docs/06-architecture/ADR.md) | ADR-005 private object storage for evidence; ADR-007 immutable evidence, raw evidence never overwritten. |
+| [RBAC matrix](../docs/02-business/RBAC-APPROVAL-MATRIX.md) | Receive return/evidence (Owner A, Warehouse A). |
+| [Business rules](../docs/02-business/BUSINESS-RULES-DECISION-TABLES.md) | BR-IDEM-02 replay and conflict (as applied by FEAT-COM-06). |
+| [FEAT-COM-06](FEAT-COM-06.md) | BR-COM06-02 server SHA-256 and client checksum match; Slice A1 upload pipeline reused unchanged. |
+
+## Preconditions and dependencies
+
+A return is a `return_records` row of the shop; its `tracking_code` is the waybill. The upload path, PNG content gate, size limit, storage, key reservation, rollback and the return scope rule (`apps/api/src/attachments/return-scope.ts`) come from FEAT-COM-06 A1 on main.
+
+## Decisions and clarification markers
+
+All decisions were taken by the author (Claude) on 2026-12-03 under the Operator's standing authorization; the reviewer may challenge any of them. No `[NEEDS CLARIFICATION]` marker remains.
+
+1. **D1 — A1 is the capture command, on the COM-06 upload.** `POST /api/v1/returns/{return_id}/direct-evidence` (operation `captureReturnDirectEvidence`), `return_id` being the return record UUID. The bytes go through `AttachmentsService.uploadAttachment` unchanged; the only change to COM-06 is an optional `link` callback that runs inside its commit transaction, after its own audit. The evidence row and its audit therefore commit or roll back with the attachment, and a failed link deletes the stored object through the COM-06 rollback. Reading, listing and SCR-RET-01 are later slices.
+2. **D2 — The client sends media only.** The body is exactly `file_name`, `mime_type` (`image/png`), `content_base64` and optional `checksum_sha256`. Any other key (waybill, time, actor, entity, retention, metadata, scope) is 400 `VALIDATION_ERROR` with `UNKNOWN_FIELD`, never ignored. Another media type is 400 `INVALID_FILE_TYPE` without quoting the submitted value. The server fixes the waybill (the return's `tracking_code`, read inside the commit transaction), the actor (session user), `server_captured_at` (the database clock, `DEFAULT CURRENT_TIMESTAMP`; Prisma sends no value) and the SHA-256 of the stored bytes; a client checksum must match it (COM-06 400 `CHECKSUM_MISMATCH`). The object is the submitted bytes, never re-encoded.
+3. **D3 — Authorize again at commit.** The upload checks permission and scope before storage. Inside the commit transaction (READ COMMITTED, as COM-06 runs it) the link re-runs `lockAndAuthorizeActor` (FOR UPDATE on session, user, role and grants, so it sees grants committed while it waited), requires `shipment:receive_return` or `iam:shop_config`, and re-derives the return scope with the COM-06 rule. A revoked grant is 403 `FORBIDDEN`; a scope that no longer matches the stored attachment is 403 `SCOPE_FORBIDDEN`. Both roll back the attachment and remove its object. A return without a waybill is 409 `WAYBILL_MISSING`.
+4. **D4 — Order and tenancy.** Guards first; a session without its own shop is 403 before the path or body is read. Then permission (403), then the return: a malformed, unknown or other-shop id is one 404 `RETURN_NOT_FOUND`; then scope (403 `SCOPE_FORBIDDEN`); then the body (400). Every query filters by the session `merchant_id`.
+5. **D5 — Idempotency and immutability.** The optional `Idempotency-Key` is the COM-06 key. A matching replay returns the stored evidence (201) without a second row. A key whose stored attachment has no evidence row for this return (for example a key first used on `/attachments/upload`) is 409 `IDEMPOTENCY_CONFLICT`. `return_direct_evidence` has a unique `attachment_id`, explicit CHECKs (`mime_type IN ('image/png')`, lowercase hex SHA-256, positive size, non-empty waybill) and a BEFORE UPDATE trigger that refuses any change; deletes follow the merchant or return only.
+6. **D6 — Transport, filter and audit.** A route-scoped reader registered in `applyBodyParsers` reads the body strictly (JSON media type, UTF-8, no duplicate key, the COM-06 size limit; 400/413 canonical) and rewrites an undecodable id (`%FF`) to a fixed unknown id, so it gets the canonical 404 after the guards. A catch-all filter returns the canonical envelope with `meta.correlation_id`, rebuilds `fields` from string field, code and message only, adds `next_action: LOGIN` to `SESSION_INVALID`, maps other HTTP errors by status (5xx to 503) and writes one structured line with the class name for any 5xx or non-HTTP error; a non-UUID correlation id is logged as `withheld:<uuid>`. Responses are `private, no-store`. One `RETURN_EVIDENCE_CAPTURED` audit row per capture holds the evidence and attachment ids, SHA-256, size and the correlation id only when it is a UUID (`auditCorrelationId`, `auditCorrelationReason`); no waybill or file name.
+
+## Author boundary and scope
+
+In scope: `captureReturnDirectEvidence`; the `return_direct_evidence` table; the COM-06 `link` hook; OpenAPI and generated types; unit and HTTP + PostgreSQL tests.
+
+Out of scope: listing or downloading evidence (COM-06 A3 reads), other media types or video, device capture time, chain of custody (FEAT-RET-05), issue cases (FEAT-RET-06), the receipt's final state and SCR-RET-01.
+
+## Business rules and edge cases
+
+- The tenant comes only from the session; another shop's return is the same 404 as an unknown one.
+- Evidence facts are server-owned and append-only; a correction is a new capture.
+- A grant or scope removed while the bytes upload stops the capture at commit and leaves no object.
+
+## API, event and data impact
+
+New operation `captureReturnDirectEvidence` with schemas `CaptureReturnEvidenceRequest`, `ReturnDirectEvidence` and `ReturnDirectEvidenceResponse`; generated types exported from `@shipde/contracts`. Migration `20261204091500_feat_ret_04_direct_evidence` creates `return_direct_evidence` (FKs to `merchants`, `return_records` and `attachments` with cascade, CHECKs, unique `attachment_id`, index on merchant and return, update trigger). `uploadAttachment` gains an optional last parameter; its contract and behaviour without it are unchanged. No event or job.
+
+## WHERE (key files)
+
+- `apps/api/src/return-evidence/return-evidence.service.ts:63` — order of checks, upload with link, replay lookup.
+- `apps/api/src/return-evidence/return-evidence.service.ts:119` — commit-time authorization, waybill snapshot, evidence and audit.
+- `apps/api/src/return-evidence/return-evidence-input.ts:33` — closed body and the COM-06 upload command.
+- `apps/api/src/return-evidence/return-evidence-body-parser.ts:54` — strict reader and undecodable id.
+- `apps/api/src/attachments/attachments.service.ts:145` — the in-transaction link hook.
+- `prisma/migrations/20261204091500_feat_ret_04_direct_evidence/migration.sql:5` — table, CHECKs, trigger.
+
+## Acceptance matrix
+
+| AC/Test ID | Scenario | Expected result | Evidence required |
+|---|---|---|---|
+| AC-RET-04-01 | A1. The owner sends a PNG with its checksum for a return. | 201; evidence with the return's waybill, the session user, database time, the server SHA-256 and size; the stored object equals the sent bytes; one audit row without waybill. | unit + integration, HTTP + PostgreSQL |
+| AC-RET-04-02 | A1. Body with waybill, time or entity; another media type; a non-string field; a wrong checksum. | 400 `UNKNOWN_FIELD`, `INVALID_FILE_TYPE` (value not quoted), `VALIDATION_ERROR`, `CHECKSUM_MISMATCH`; nothing stored. | unit |
+| AC-RET-04-03 | A1. No permission; malformed, unknown or other-shop return; ungranted scope; no session. | 403 before 404; one 404 `RETURN_NOT_FOUND`; 403 `SCOPE_FORBIDDEN`; 401; nothing stored. | unit + integration |
+| AC-RET-04-04 | A1. Grant or scope removed while the bytes upload. | 403 at commit; object removed; no evidence row. | unit |
+| AC-RET-04-05 | A1. Same key resent; key reused with another file; key from a plain upload; an UPDATE of a row. | Same evidence, one row; 409 `IDEMPOTENCY_CONFLICT` twice; the database refuses the update. | unit + integration |
+| AC-RET-04-06 | A1. Non-UUID correlation id. | Audit stores null and a fixed reason; the value appears nowhere. | unit |
+| AC-RET-04-07 | A1. Duplicate key, malformed or empty JSON, oversized body, `%FF` id. | 400/413 canonical with the correlation id; the id becomes the fixed unknown id. | unit |
+| AC-RET-04-08 | A1. Session invalid without next_action; fields with extra values; an unexpected error. | `LOGIN` added; fields rebuilt; 500 `INTERNAL_ERROR` and one log line with the class name only. | unit |
+
+## UI states
+
+No UI in A1. SCR-RET-01 consumes this operation later: 201 shows waybill, time and hash; 400 settles; 403/404 show the ownership banner; 5xx keeps the capture with its key for a resend.
+
+## Slice plan and task breakdown
+
+| Slice | Deliverable |
+|---|---|
+| A1 — Capture (this branch) | Capture command, evidence table, commit-time authorization, contract, AC-01…08. About 630 hand-written production lines (module 548, migration and schema 68, wiring 13) plus 93 OpenAPI and 97 generated contract lines. |
+| A2 — Read | List a return's evidence with access audit, on the COM-06 A3 reads. |
+| B — Screen | Evidence step on SCR-RET-01. |
+
+- [x] T01 — Record D1–D6 and the A1 matrix.
+- [x] T02 — Write the A1 tests; implement the module, migration and contract; unit rows GREEN with causal RED.
+- [ ] T03 — Run the HTTP + PostgreSQL suite in the isolated gate.
+
+## Constitution check
+
+- [x] Every query filters by the session `merchant_id`; the client cannot supply a tenant, waybill, actor or time.
+- [x] Session, RBAC and permission guards on the route; cross-tenant negative test.
+- [x] Audit row holds ids, hash and size only; nothing sensitive is logged or returned.
+- [x] No money field; no external call.
+
+## Verify & RED
+
+Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/return-evidence/return-evidence.unit.spec.ts src/return-evidence/return-evidence-http.unit.spec.ts`.
+
+| AC | Test location | Observed evidence |
+|---|---|---|
+| AC-RET-04-01, 05, 06 | `return-evidence.unit.spec.ts` | RED with the `link` call removed from `uploadAttachment`: 4 of 6 failed (no evidence row). GREEN: pass. |
+| AC-RET-04-04 | `return-evidence.unit.spec.ts` | RED with the commit-time permission and scope checks disabled: the capture committed after the grant was revoked. GREEN: pass. |
+| AC-RET-04-01…08 | both unit files | GREEN: 8 of 8 pass; the COM-06 upload unit files stay green (9 of 9). |
+| AC-RET-04-01, 03, 05 | `return-evidence.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/1190-return-direct-evidence.txt` for the isolated gate. |
+
+## Verification commands
+
+```sh
+python docs/product-spec/scripts/validate_docs.py
+node tools/ai-brain/validate-work-item.js --wi FEAT-RET-04 --file docs/product-spec/work-items/FEAT-RET-04.md --register docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv --strict
+pnpm contract:check
+pnpm format:check
+pnpm lint
+pnpm --filter @shipde/api typecheck
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/return-evidence/return-evidence.unit.spec.ts src/return-evidence/return-evidence.supertest.spec.ts
+git diff --check
+```
+
+## Author checklist, review record and receipt
+
+- [ ] Attach AC-to-test mapping, the isolated gate result for the HTTP suite and the `pnpm ai:check` summary.
+- [ ] Codex records an independent exact-head verdict. This document carries no approval.
+- [ ] Record READY-to-merge time, repair rounds, gate time and cleanup in the PR receipt.
+
+## Residual limitations
+
+PNG only, as in COM-06 A1. Evidence cannot be listed or downloaded through this route in A1. The capture time is the server's; a device time is not recorded. The HTTP + PostgreSQL suite was not executed locally.

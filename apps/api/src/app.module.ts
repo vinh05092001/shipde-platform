@@ -23,6 +23,7 @@ import { ImportsModule } from './imports/imports.module';
 import { RawImportsModule } from './raw-imports/raw-imports.module';
 import { ExportsModule } from './exports/exports.module';
 import { AttachmentsModule } from './attachments/attachments.module';
+import { ReturnEvidenceModule } from './return-evidence/return-evidence.module';
 import { OnboardingModule } from './onboarding/onboarding.module';
 import { SearchModule } from './search/search.module';
 import { CarrierCapabilitiesModule } from './carrier-capabilities/carrier-capabilities.module';
@@ -60,6 +61,7 @@ import { TrackingPollModule } from './tracking-poll/tracking-poll.module';
     RawImportsModule,
     ExportsModule,
     AttachmentsModule,
+    ReturnEvidenceModule,
     OnboardingModule,
     SearchModule,
     CarrierCatalogModule,

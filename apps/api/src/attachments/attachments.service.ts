@@ -1,6 +1,6 @@
 import { Injectable, Inject, HttpStatus } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
-import type { Prisma } from '@prisma/client';
+import type { Attachment, Prisma } from '@prisma/client';
 import type { AppConfig } from '@shipde/config';
 import type { FormattedAttachment } from '@shipde/contracts';
 import { PrismaService } from '../prisma/prisma.service';
@@ -39,7 +39,9 @@ export class AttachmentsService {
     buffer: Buffer,
     ipAddress: string,
     correlationId: string,
-    key?: string
+    key?: string,
+    // Runs inside the commit transaction, so a caller's linked rows commit or roll back with it.
+    link?: (tx: Prisma.TransactionClient, created: Attachment) => Promise<void>
   ): Promise<FormattedAttachment> {
     const scopes = await returnScopes(this.prisma, this.rbacService, actor);
     const identity = requestIdentity(dto, key);
@@ -140,6 +142,7 @@ export class AttachmentsService {
         });
 
         await writeUploadAudit(tx, actor, created, ipAddress, correlationId);
+        if (link) await link(tx, created);
 
         const finalized = await tx.attachmentOrphanCleanup.updateMany({
           where: { id: intent.id, merchant_id: actor.merchantId, status: 'PENDING' },

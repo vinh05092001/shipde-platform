@@ -1,0 +1,182 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { test } from 'node:test';
+import { AttachmentsService } from '../attachments/attachments.service';
+import { checksum, fixture, png, UPLOAD_CORRELATION } from '../attachments/upload.unit-support';
+import { CanonicalApiException } from '../auth/auth.service';
+import { ReturnEvidenceService } from './return-evidence.service';
+
+const WAYBILL = 'GHN-RET-0001';
+const media = {
+  file_name: 'damage.png',
+  mime_type: 'image/png',
+  content_base64: png.toString('base64'),
+};
+
+function setup(perms = ['shipment:receive_return']) {
+  const f = fixture();
+  const returnId = randomUUID();
+  const evidence: any[] = [];
+  const state = { lockedPerms: perms, scopes: ['*'] };
+  const prisma = f.prisma as any;
+  prisma.returnRecord.findFirst = async ({ where }: any) =>
+    where.merchant_id === f.actor.merchantId &&
+    (where.id === returnId || where.OR?.some((o: any) => o.id === returnId))
+      ? {
+          id: returnId,
+          tracking_code: WAYBILL,
+          return_warehouse_id: 'warehouse',
+          shipment: { branch_id: 'branch' },
+        }
+      : null;
+  prisma.user.findFirst = async () => ({
+    status: 'active',
+    warehouse_scopes: state.scopes,
+    store_scopes: ['*'],
+  });
+  prisma.returnDirectEvidence = {
+    create: async ({ data }: any) => {
+      const row = { id: randomUUID(), server_captured_at: new Date(), ...data };
+      evidence.push(row);
+      return row;
+    },
+    findFirst: async ({ where }: any) =>
+      evidence.find((r) => Object.entries(where).every(([k, v]) => r[k] === v)) ?? null,
+  };
+  const rbac = {
+    getActorPermissions: async () => perms,
+    lockAndAuthorizeActor: async () => ({ permSet: new Set(state.lockedPerms) }),
+  };
+  const config = { S3_BUCKET: 'test', ATTACHMENT_DEFAULT_RETENTION_DAYS: 90 };
+  const attachments = new AttachmentsService(
+    prisma,
+    f.storage as never,
+    config as never,
+    rbac as never
+  );
+  const service = new ReturnEvidenceService(prisma, rbac as never, attachments, {
+    MAX_ATTACHMENT_SIZE_BYTES: 1024 * 1024,
+  } as never);
+  const capture = (
+    body: unknown = media,
+    key?: string,
+    id: string = returnId,
+    corr = UPLOAD_CORRELATION
+  ) => service.capture(f.actor, id, body, '127.0.0.1', corr, key);
+  return { ...f, returnId, evidence, state, capture, attachments };
+}
+
+const rejects = (status: number, code: string) => (e: unknown) =>
+  e instanceof CanonicalApiException && e.getStatus() === status && e.code === code;
+
+test('AC-RET-04-01 captures the original PNG with server waybill, actor, time and SHA-256', async () => {
+  const s = setup();
+  const before = Date.now();
+  const data = await s.capture({ ...media, checksum_sha256: checksum });
+  assert.equal(data.return_id, s.returnId);
+  assert.equal(data.waybill, WAYBILL);
+  assert.equal(data.actor_user_id, s.actor.userId);
+  assert.equal(data.checksum_sha256, checksum);
+  assert.equal(data.file_size, png.length);
+  assert.equal(data.mime_type, 'image/png');
+  assert.ok(Date.parse(data.server_captured_at) >= before - 1000);
+  // The stored object is the submitted bytes, unchanged, under the linked attachment.
+  const [key] = [...s.objects.keys()];
+  assert.ok(key.includes(`/attachments/${data.attachment_id}/`));
+  assert.deepEqual(s.objects.get(key), png);
+  assert.equal(s.evidence.length, 1);
+  const audit = s.audits.find((a) => a.action === 'RETURN_EVIDENCE_CAPTURED');
+  assert.equal(audit.entity_id, s.returnId);
+  assert.equal(audit.new_value.evidence_id, data.id);
+  assert.equal(audit.new_value.correlation_id, UPLOAD_CORRELATION);
+  assert.ok(!JSON.stringify(audit).includes(WAYBILL));
+});
+
+test('AC-RET-04-02 refuses server-owned fields, other media and a wrong checksum before storing', async () => {
+  const s = setup();
+  for (const extra of [
+    { waybill: 'X' },
+    { server_captured_at: '2026-01-01T00:00:00Z' },
+    { entity_id: 'x' },
+  ]) {
+    await assert.rejects(s.capture({ ...media, ...extra }), (e) => {
+      assert.ok(rejects(400, 'VALIDATION_ERROR')(e));
+      assert.equal((e as CanonicalApiException).fields?.[0]?.code, 'UNKNOWN_FIELD');
+      return true;
+    });
+  }
+  await assert.rejects(s.capture({ ...media, mime_type: '0912345678' }), (e) => {
+    assert.ok(rejects(400, 'INVALID_FILE_TYPE')(e));
+    assert.ok(!JSON.stringify((e as CanonicalApiException).getResponse()).includes('0912345678'));
+    return true;
+  });
+  await assert.rejects(s.capture({ ...media, file_name: 1 }), rejects(400, 'VALIDATION_ERROR'));
+  await assert.rejects(
+    s.capture({ ...media, checksum_sha256: '0'.repeat(64) }),
+    rejects(400, 'CHECKSUM_MISMATCH')
+  );
+  assert.deepEqual(s.counts(), [0, 0, 0, 0]);
+  assert.equal(s.evidence.length, 0);
+});
+
+test('AC-RET-04-03 denies before lookup, then hides unknown, malformed and foreign returns', async () => {
+  const none = setup([]);
+  await assert.rejects(none.capture(media, undefined, '%FF'), rejects(403, 'FORBIDDEN'));
+  const s = setup();
+  for (const id of ['invalid', randomUUID()])
+    await assert.rejects(s.capture(media, undefined, id), rejects(404, 'RETURN_NOT_FOUND'));
+  // Unknown return beats a bad body: nothing about the body is reported.
+  await assert.rejects(s.capture({}, undefined, randomUUID()), rejects(404, 'RETURN_NOT_FOUND'));
+  s.state.scopes = [];
+  await assert.rejects(s.capture(), rejects(403, 'SCOPE_FORBIDDEN'));
+  assert.deepEqual(s.counts(), [0, 0, 0, 0]);
+});
+
+test('AC-RET-04-04 re-authorizes at commit: a revoked grant or scope rolls back the stored object', async () => {
+  for (const change of ['grant', 'scope'] as const) {
+    const s = setup();
+    s.storage.putObject = async (key: string, bytes: Buffer) => {
+      s.objects.set(key, bytes);
+      if (change === 'grant') s.state.lockedPerms = [];
+      else s.state.scopes = ['another-warehouse'];
+    };
+    await assert.rejects(
+      s.capture(),
+      rejects(403, change === 'grant' ? 'FORBIDDEN' : 'SCOPE_FORBIDDEN')
+    );
+    assert.equal(s.objects.size, 0);
+    assert.equal(s.evidence.length, 0);
+    assert.equal(s.intents[0].status, 'DONE');
+  }
+});
+
+test('AC-RET-04-05 a keyed replay returns the same evidence; a key from a plain upload conflicts', async () => {
+  const s = setup();
+  const first = await s.capture(media, 'evidence-key');
+  assert.deepEqual(await s.capture(media, 'evidence-key'), first);
+  assert.equal(s.evidence.length, 1);
+  await assert.rejects(
+    s.capture({ ...media, file_name: 'other.png' }, 'evidence-key'),
+    rejects(409, 'IDEMPOTENCY_CONFLICT')
+  );
+  const dto = { ...media, entity_type: 'RETURN', entity_id: s.returnId };
+  await s.attachments.uploadAttachment(
+    s.actor,
+    dto,
+    png,
+    '127.0.0.1',
+    UPLOAD_CORRELATION,
+    'plain-key'
+  );
+  await assert.rejects(s.capture(media, 'plain-key'), rejects(409, 'IDEMPOTENCY_CONFLICT'));
+  assert.equal(s.evidence.length, 1);
+});
+
+test('AC-RET-04-06 audit keeps a correlation id only when it is a UUID', async () => {
+  const s = setup();
+  const data = await s.capture(media, undefined, undefined, 'phone-0912345678');
+  const audit = s.audits.find((a) => a.action === 'RETURN_EVIDENCE_CAPTURED');
+  assert.equal(audit.new_value.correlation_id, null);
+  assert.equal(audit.reason, `Captured return evidence ${data.id}`);
+  assert.ok(!JSON.stringify(s.audits).includes('0912345678'));
+});
