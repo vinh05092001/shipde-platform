@@ -25,7 +25,7 @@ tags:
   - name: Imports
   - name: Attachments
   - name: Drafts
-  - name: Reports
+  - name: Admin
 paths:
   /exports:
     post:
@@ -2779,6 +2779,55 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /carrier-accounts/{id}/permission-profile:
+    put:
+      tags: [Carriers]
+      operationId: setCarrierPermissionProfile
+      description: >-
+        Set the shop's requested profile for this connected account. Requires a built-in
+        owner with grant-action permission and fresh MFA. Repeating the current profile
+        has no effect. Carrier verification and command authorization are independent.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CarrierPermissionProfileInput'
+      responses:
+        '200':
+          description: Committed carrier account permission profile
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required: [id, permission_profile]
+                    properties:
+                      id:
+                        type: string
+                        format: uuid
+                      permission_profile:
+                        $ref: '#/components/schemas/CarrierPermissionProfile'
+                  meta:
+                    $ref: '#/components/schemas/Meta'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /carrier-accounts/{id}/test:
     post:
       tags: [Carriers]
@@ -2860,6 +2909,107 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
+  /raw-imports:
+    get:
+      tags: [Imports]
+      operationId: listRawImports
+      description: >-
+        FEAT-IMP-01. Raw statement file metadata of the session tenant, newest first. Requires
+        reconciliation:import_settlement_bank. The storage location is never returned.
+      parameters:
+        - name: source_type
+          in: query
+          schema:
+            $ref: '#/components/schemas/RawSourceType'
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
+        - name: offset
+          in: query
+          schema: { type: integer, minimum: 0, maximum: 10000, default: 0 }
+      responses:
+        '200':
+          description: Raw files in this tenant
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RawImportListResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+    post:
+      tags: [Imports]
+      operationId: uploadRawImport
+      description: >-
+        FEAT-IMP-01. Stores the exact request bytes privately with a SHA-256 checksum. The record and
+        its object are immutable. The same bytes for the same tenant and source type return the held
+        record with 200 and duplicate true (D6). A .xlsx must carry the ZIP signature. Bodies over
+        MAX_IMPORT_FILE_SIZE_BYTES get 413 FILE_TOO_LARGE; a body that is not
+        application/octet-stream gets 415.
+      parameters:
+        - name: source_type
+          in: query
+          required: true
+          schema:
+            $ref: '#/components/schemas/RawSourceType'
+        - name: file_name
+          in: query
+          required: true
+          description: Original name; only the final path segment is kept, sanitized, ending .csv or .xlsx.
+          schema: { type: string, minLength: 1, maxLength: 1024 }
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary }
+      responses:
+        '200':
+          description: Duplicate of a held record
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RawImportUploadResponse'
+        '201':
+          description: Stored
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RawImportUploadResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '415':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /raw-imports/{id}:
+    get:
+      tags: [Imports]
+      operationId: getRawImport
+      description: FEAT-IMP-01. A foreign, missing or malformed ID returns the same 404 RAW_IMPORT_NOT_FOUND.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Raw file metadata
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RawImportDetailResponse'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
   /carrier-isolation/circuits:
     get:
       tags: [Carriers]
@@ -3810,6 +3960,48 @@ paths:
         '404':
           $ref: '#/components/responses/Error'
         '409':
+          $ref: '#/components/responses/Error'
+  /admin/jobs/outbox-events:
+    get:
+      tags: [Admin]
+      operationId: listAdminOutboxEvents
+      description: >-
+        FEAT-ADM-02. Read-only outbox queue inspection for Ship Dễ platform operators (an active
+        PLATFORM_ADMIN user without a shop). Lists events in one inspectable status, oldest
+        scheduled first, with queue counts per status. FAILED events have exhausted their retries
+        (dead letter). Payload and error text are never returned; correlation_id is returned only
+        when it is a UUID. Query parameters are validated after authorization. Responses carry
+        Cache-Control private, no-store.
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [PENDING, PROCESSING, FAILED]
+            default: FAILED
+        - name: page
+          in: query
+          description: Page number, at most 100000.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100000
+            default: 1
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: One page of outbox events in the requested status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OutboxEventListResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '503':
           $ref: '#/components/responses/Error'
 components:
   securitySchemes:
@@ -5913,6 +6105,16 @@ components:
           format: uuid
           nullable: true
           description: Null for an explicit whole-shop account (D4).
+    CarrierPermissionProfile:
+      type: string
+      enum: [OBSERVE, ACTION]
+    CarrierPermissionProfileInput:
+      type: object
+      additionalProperties: false
+      required: [permission_profile]
+      properties:
+        permission_profile:
+          $ref: '#/components/schemas/CarrierPermissionProfile'
     CarrierAccountSummary:
       type: object
       # prettier-ignore
@@ -6896,6 +7098,57 @@ components:
               type: integer
               minimum: 1
               maximum: 200
+    RawSourceType:
+      type: string
+      enum: [CARRIER_STATEMENT, BANK_STATEMENT]
+    RawImport:
+      type: object
+      additionalProperties: false
+      required:
+        [id, source_type, file_name, content_type, size_bytes, sha256, uploaded_by_user_id, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        source_type: { $ref: '#/components/schemas/RawSourceType' }
+        file_name: { type: string, maxLength: 255 }
+        content_type: { type: string }
+        size_bytes: { type: integer, minimum: 1 }
+        sha256: { type: string, pattern: '^[0-9a-f]{64}$' }
+        uploaded_by_user_id: { type: string, format: uuid }
+        created_at: { type: string, format: date-time }
+    RawImportUploadResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          required: [raw_import, duplicate]
+          properties:
+            raw_import: { $ref: '#/components/schemas/RawImport' }
+            duplicate: { type: boolean }
+        meta: { $ref: '#/components/schemas/Meta' }
+    RawImportDetailResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          required: [raw_import]
+          properties:
+            raw_import: { $ref: '#/components/schemas/RawImport' }
+        meta: { $ref: '#/components/schemas/Meta' }
+    RawImportListResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          required: [items, has_more]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/RawImport' }
+            has_more: { type: boolean }
+        meta: { $ref: '#/components/schemas/Meta' }
     ErrorResponse:
       type: object
       required: [error, meta]
@@ -7001,6 +7254,75 @@ components:
             evaluated_at:
               type: string
               format: date-time
+    OutboxEventSummary:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [id, event_type, status, attempts, has_error, correlation_id, created_at, scheduled_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        event_type:
+          type: [string, 'null']
+          description: Null when the stored type is not a plain event name.
+        status:
+          type: string
+          enum: [PENDING, PROCESSING, FAILED]
+        attempts:
+          type: integer
+          minimum: 0
+        has_error:
+          type: boolean
+          description: True when a delivery error was recorded; its text is withheld.
+        correlation_id:
+          type: [string, 'null']
+          format: uuid
+          description: The originating correlation ID in UUID form; null otherwise.
+        created_at:
+          type: string
+          format: date-time
+        scheduled_at:
+          type: string
+          format: date-time
+    OutboxEventListResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/OutboxEventSummary'
+        meta:
+          type: object
+          required: [correlation_id, status, page, page_size, total, counts]
+          properties:
+            correlation_id:
+              type: string
+            status:
+              type: string
+              enum: [PENDING, PROCESSING, FAILED]
+            page:
+              type: integer
+            page_size:
+              type: integer
+            total:
+              type: integer
+              minimum: 0
+              description: Events in the requested status.
+            counts:
+              type: object
+              required: [PENDING, PROCESSING, FAILED]
+              properties:
+                PENDING:
+                  type: integer
+                  minimum: 0
+                PROCESSING:
+                  type: integer
+                  minimum: 0
+                FAILED:
+                  type: integer
+                  minimum: 0
     ShipmentStatus:
       type: string
       enum:
