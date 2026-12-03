@@ -162,6 +162,7 @@ model Merchant {
   claims            Claim[]
   claim_policy_versions ClaimPolicyVersion[]
   audit_logs        AuditLog[]
+  audit_runs        AuditRun[]
   device_sessions   DeviceSession[]
   mfa_factors       MfaFactor[]
   mfa_challenges    MfaChallenge[]
@@ -1127,6 +1128,7 @@ model Shipment {
   discrepancies        Discrepancy[]
   claims               Claim[]
   poll_state           TrackingPollState?
+  audit_runs           AuditRun[]
 
   @@unique([merchant_id, tracking_code])
   @@index([merchant_id, current_status])
@@ -1436,6 +1438,37 @@ model AttachmentOrphanCleanup {
 
   @@unique([merchant_id, idempotency_key])
   @@map("attachment_orphan_cleanups")
+}
+
+// FEAT-AUD-08 A1: one immutable audit run of a shipment's expected fee. Its inputs, rules and result
+// are snapshotted when it runs and never rewritten (DB trigger); a rerun is a new row linked to the
+// run it follows.
+model AuditRun {
+  id                  String   @id @default(uuid()) @db.Uuid
+  merchant_id         String   @db.Uuid
+  shipment_id         String   @db.Uuid
+  run_number          Int
+  previous_run_id     String?  @db.Uuid
+  rule_set            String   @db.VarChar(32)
+  rule_version        Int
+  input_snapshot_hash String   @db.Char(64)
+  inputs              Json
+  rules               Json
+  result              Json
+  idempotency_key     String   @db.VarChar(128)
+  created_by          String   @db.Uuid
+  created_at          DateTime @default(now()) @db.Timestamptz
+
+  merchant Merchant   @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  shipment Shipment   @relation(fields: [shipment_id], references: [id], onDelete: Cascade)
+  previous AuditRun?  @relation("AuditRunChain", fields: [previous_run_id, merchant_id, shipment_id], references: [id, merchant_id, shipment_id], onDelete: NoAction, onUpdate: NoAction)
+  reruns   AuditRun[] @relation("AuditRunChain")
+
+  @@unique([id, merchant_id, shipment_id])
+  @@unique([merchant_id, idempotency_key])
+  @@unique([shipment_id, run_number])
+  @@unique([previous_run_id])
+  @@map("audit_runs")
 }
 
 model AuditLog {

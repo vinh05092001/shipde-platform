@@ -1,10 +1,12 @@
 /**
- * The tracking and expected-fee (FEAT-AUD-01) routes as Express matches them: optional
- * absolute-form origin, case-insensitive, optional trailing slash. Groups: prefix, shipment id,
- * `/tracking` or `/expected-fee` plus the rest of the target.
+ * The tracking, expected-fee (FEAT-AUD-01) and audit run (FEAT-AUD-08) routes as Express matches
+ * them: optional absolute-form origin, case-insensitive, optional trailing slash. Groups: prefix,
+ * the shipment or run id, then the rest of the target.
  */
-const TRACKING_TARGET =
-  /^((?:[a-z][a-z\d+.-]*:\/\/[^/?#]*)?\/api\/v1\/shipments\/)([^/?#]+)(\/(?:tracking|expected-fee)\/?(?:[?#].*)?)$/is;
+const TARGETS = [
+  /^((?:[a-z][a-z\d+.-]*:\/\/[^/?#]*)?\/api\/v1\/shipments\/)([^/?#]+)(\/(?:tracking|expected-fee|audit-runs)\/?(?:[?#].*)?)$/is,
+  /^((?:[a-z][a-z\d+.-]*:\/\/[^/?#]*)?\/api\/v1\/audit-runs\/)([^/?#]+)(\/?(?:[?#].*)?)$/is,
+];
 /** Decodes cleanly and is not a UUID, so the service answers its audited 404. */
 const UNKNOWN = 'invalid';
 
@@ -26,9 +28,11 @@ function decodable(segment: string): boolean {
  * canonical audited 404 RESOURCE_NOT_FOUND from the service. The raw value is never kept.
  */
 export function rewriteTrackingPath(url: string): string {
-  const m = TRACKING_TARGET.exec(url);
-  if (!m || decodable(m[2])) return url;
-  return `${m[1]}${UNKNOWN}${m[3]}`;
+  for (const target of TARGETS) {
+    const m = target.exec(url);
+    if (m) return decodable(m[2]) ? url : `${m[1]}${UNKNOWN}${m[3]}`;
+  }
+  return url;
 }
 
 /** Registered first in `applyBodyParsers`, before any route-scoped reader and the routes. */

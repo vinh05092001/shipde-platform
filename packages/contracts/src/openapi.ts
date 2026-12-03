@@ -1959,6 +1959,46 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/shipments/{id}/audit-runs': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Run an immutable audit of one shipment's expected fee
+     * @description FEAT-AUD-08 A1. Requires reconciliation:run_review_audit and reconciliation:view_contract_rates, re-read under the actor locks with every session rule in one snapshot; visibility follows the order read rule (as getShipmentExpectedFee). Foreign, missing, out-of-scope and malformed ids return the same 404. The run stores the inputs (shipment weights, dimensions, origin and destination provinces, route) and rules (rule set and version, rate date, rate cards and tiers) it read, and the expected-fee result calculated from that snapshot alone; the stored run is never rewritten. Every run with a new Idempotency-Key is a new run: run_number is the shipment's next number and previous_run_id links the latest earlier run. Replaying a key returns its run with 200; a key used for another shipment is 409 IDEMPOTENCY_CONFLICT; losing a concurrent run twice is 409 AUDIT_RUN_CONFLICT (retryable). A request with a body gets 400 VALIDATION_ERROR. Responses are Cache-Control private, no-store and carry no ETag.
+     */
+    post: operations['createShipmentAuditRun'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/audit-runs/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Read one stored audit run exactly as it ran
+     * @description FEAT-AUD-08 A1, read-only. Same permissions as createShipmentAuditRun, re-read with the session and grants in one snapshot; the run is visible only while its shipment is in the actor's order read scope. Foreign, missing, out-of-scope and malformed ids return the same 404. A request with a body gets 400 VALIDATION_ERROR. Responses are Cache-Control private, no-store and carry no ETag.
+     */
+    get: operations['getAuditRun'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/audit-periods': {
     parameters: {
       query?: never;
@@ -4274,6 +4314,86 @@ export interface components {
         correlation_id: string;
         /** Format: date-time */
         evaluated_at: string;
+      };
+    };
+    AuditRun: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      shipment_id: string;
+      run_number: number;
+      /** Format: uuid */
+      previous_run_id: string | null;
+      /** @enum {string} */
+      rule_set: 'EXPECTED_BASE_FREIGHT';
+      /** @enum {integer} */
+      rule_version: 1;
+      input_snapshot_hash: string;
+      /** Format: uuid */
+      created_by: string;
+      /** Format: date-time */
+      created_at: string;
+      inputs: {
+        shipment: {
+          /** Format: uuid */
+          id: string;
+          tracking_code: string;
+          carrier_code: components['schemas']['CarrierCode'];
+          /** Format: uuid */
+          carrier_account_id: string;
+          /** Format: date-time */
+          created_at: string;
+          declared_weight_g: number;
+          charged_weight_g: number | null;
+          dimensions: null | {
+            length: number | null;
+            width: number | null;
+            height: number | null;
+          };
+        };
+        origin: {
+          warehouse_id: string | null;
+          province: string | null;
+        };
+        destination: {
+          /** Format: uuid */
+          order_id: string;
+          province: string | null;
+        };
+        /** @enum {string|null} */
+        route_type: 'INTRA_PROVINCE' | 'INTER_PROVINCE' | null;
+      };
+      rules: {
+        /** @enum {string} */
+        rule_set: 'EXPECTED_BASE_FREIGHT';
+        /** @enum {integer} */
+        rule_version: 1;
+        /** Format: date */
+        rate_date: string;
+        rate_cards: {
+          /** Format: uuid */
+          id: string;
+          version: number;
+          /** Format: date */
+          effective_from: string;
+          /** Format: date */
+          effective_to: string | null;
+          volumetric_divisor: number;
+        }[];
+        tiers: {
+          weight_from_g: number;
+          weight_to_g: number;
+          base_fee: number;
+          step_fee: number;
+          step_weight_g: number;
+        }[];
+      };
+      result: components['schemas']['ShipmentExpectedFee'];
+    };
+    AuditRunResponse: {
+      data: components['schemas']['AuditRun'];
+      meta: {
+        correlation_id: string;
       };
     };
     LivenessResponse: {
@@ -8572,6 +8692,74 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['ShipmentExpectedFeeResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  createShipmentAuditRun: {
+    parameters: {
+      query?: never;
+      header: {
+        'Idempotency-Key': string;
+      };
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The run this Idempotency-Key already created */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AuditRunResponse'];
+        };
+      };
+      /** @description A new run */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AuditRunResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getAuditRun: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The stored run */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AuditRunResponse'];
         };
       };
       400: components['responses']['Error'];

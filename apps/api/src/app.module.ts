@@ -44,6 +44,7 @@ import { ShipmentDraftsModule } from './shipment-drafts/shipment-drafts.module';
 import { ShippingRecoveryModule } from './shipping-recovery/shipping-recovery.module';
 import { TrackingModule } from './tracking/tracking.module';
 import { ExpectedFeeModule } from './expected-fees/expected-fee.module';
+import { AuditRunsModule } from './audit-runs/audit-runs.module';
 import { TrackingPollModule } from './tracking-poll/tracking-poll.module';
 
 @Module({
@@ -82,6 +83,7 @@ import { TrackingPollModule } from './tracking-poll/tracking-poll.module';
     ShippingRecoveryModule,
     TrackingModule,
     ExpectedFeeModule,
+    AuditRunsModule,
     TrackingPollModule,
   ],
   controllers: [HealthController],
