@@ -20,10 +20,20 @@ export default function AdminJobsPage() {
   const endSession = useCallback(() => {
     if (token !== null && storedToken() === token) logout();
   }, [token, logout]);
-  const signIn = useCallback(() => {
-    const now = storedToken();
-    if (now === null || now === token) logout();
-  }, [token, logout]);
+  const signIn = useCallback(
+    (event?: React.MouseEvent) => {
+      const now = storedToken();
+      if (now === null || now === token) {
+        logout();
+        return;
+      }
+      // Another tab signed in: AuthProvider still holds this tab's old session and reads storage
+      // only on mount, so a client-side link would reopen the old account. Load the page afresh.
+      event?.preventDefault();
+      window.location.assign('/');
+    },
+    [token, logout]
+  );
   if (isHydrating) return null;
   const active = token !== null && stored === token ? token : null;
   return (

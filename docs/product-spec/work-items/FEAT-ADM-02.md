@@ -99,10 +99,11 @@ Slice B at `/admin/jobs`: loading, empty queue, counts per status, dead-letter l
 Base `ac11a2e6` (origin/main, A1 merged in #738). Read only: no button changes an event.
 
 - **B1 Access.** The screen does not guess access from the login profile: a PLATFORM_ADMIN has no shop permission for the shell to resolve, so the API (D1) decides and the screen shows its answer. 403 shows the forbidden panel with the correlation ID and a "Kiểm tra lại quyền" re-read. No navigation entry is added: `getNavigation` hides every target from a session without shop permissions, so the existing "Job/queue" link stays as it is and the page links to the notification recovery screen.
-- **B2 Status first.** 401 and 403 are decided on the status line, without reading the body (the exposed `x-correlation-id` header gives the ID). They apply even when the request was superseded or aborted after its status arrived, clear the list and the counts at once, and lock until a re-read.
-- **B3 Session.** A 401 logs out only when the stored token is still the one that asked; a stale tab's 401 never wipes a newer login. The list is keyed to the stored token (re-read on `storage` events), so a sign-in elsewhere drops the previous answers. Nothing about the 401 is kept in memory, so an AppShell remount loses nothing. The sign-in link calls `logout()` (when no newer token is stored) before navigating.
-- **B4 Strict decode.** Items and `meta` are closed; `meta.status`, `page` and `page_size` must echo the request, `total` must equal the count for the status, every item status must match, date-times are RFC 3339 on a real calendar day with seconds below 60, `correlation_id` is a UUID or null. Anything else is the 503-style error, never partial data.
+- **B2 Status first.** 401 and 403 are decided on the status line, without reading the body (the exposed `x-correlation-id` header gives the ID). They apply even when the request was superseded or aborted after its status arrived, clear the list and the counts at once, and lock until a re-read. The lock is set synchronously with the denial and every denial or "Kiểm tra lại quyền" starts a new epoch: a 200 still in flight from before (even for a newer query) is dropped, so no count or row reappears until the recheck's own read answers.
+- **B3 Session.** A 401 logs out only when the stored token is still the one that asked; a stale tab's 401 never wipes a newer login. The list is keyed to the stored token (re-read on `storage` events), so a sign-in elsewhere drops the previous answers. Nothing about the 401 is kept in memory, so an AppShell remount loses nothing. The sign-in link calls `logout()` (when no newer token is stored) before navigating. When another tab has stored a newer token, the link makes a full page load of `/` instead of a client-side navigation, because `AuthProvider` reads storage only on mount and would otherwise reopen the old account.
+- **B4 Strict decode.** Items and `meta` are closed; `meta.status`, `page` and `page_size` must echo the request, `total` must equal the count for the status, every item status must match, the page holds exactly `min(50, max(0, total − (page − 1) × 50))` rows (D2: one snapshot), `event_type` is null or a plain name matching the API's own pattern (D4), date-times are RFC 3339 on a real calendar day with seconds below 60 and any four-digit year (0000–9999), `correlation_id` is a UUID or null. Anything else is the 503-style error, never partial data.
 - **B5 Display.** Counts per status as toggle buttons (`aria-pressed`), FAILED first and default. Times in Asia/Ho_Chi_Minh. A null `event_type` or `correlation_id` shows a plain "not shown"/"no valid ID" text. `has_error` shows "Có lỗi (ẩn nội dung)"; error text never reaches the browser. Paging by `total`; a page past the end offers "Về trang đầu". A 400 offers "Về danh sách mặc định".
+- **B6 AC-08 evidence (round 1, 2026-12-03).** AC-08 requires a browser journey against the live API. This slice proves the screen in Chromium with stubbed HTTP answers (the route path, query and bearer header are asserted by the stub) and the live route by the A1 HTTP + PostgreSQL Supertests (AC-01 to AC-03). The browser + live API journey is not part of this slice: GitHub CI does not run the `e2e/live` suite (no workflow invokes `test:live`) and it needs its own PostgreSQL, Redis and built apps, so it is tracked as `T05` and AC-08 stays open until it runs.
 
 ## API, event and data impact
 
@@ -127,7 +128,8 @@ Base `ac11a2e6` (origin/main, A1 merged in #738). Read only: no button changes a
 - [x] `T01` [P] Write the A1 unit tests (AC-04 to AC-06) and Supertests (AC-01 to AC-04).
 - [x] `T02` Implement module, service, filter and contract to pass `T01`.
 - [ ] `T03` A2: failing test for AC-07, then the requeue command and audit.
-- [x] `T04` B: failing journey for AC-08, then the Job/queue screen (stubbed interaction suites; the live-API journey runs in the isolated gate).
+- [x] `T04` B: failing journey for AC-08, then the Job/queue screen (stubbed browser answers plus web unit decode tests; not the live-API journey, see B6).
+- [ ] `T05` AC-08 live journey: a `*.live.ts` spec on `e2e/live/live-stack.ts` (operator with seeded dead letters, then a suspended operator) once a CI stage runs `test:live`.
 
 ## Author checklist
 
@@ -142,6 +144,7 @@ pnpm contract:generate
 pnpm contract:check
 pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/admin-jobs/admin-jobs.unit.spec.ts
 pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/admin-jobs/admin-jobs.supertest.spec.ts
+pnpm --filter @shipde/web exec tsx src/tests/admin-jobs-outbox-decode.test.ts
 pnpm lint
 pnpm format:check
 pnpm typecheck
@@ -174,11 +177,22 @@ Supertest: `pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test s
 
 Slice B, from `apps/web`: `pnpm test:interactions --workers=1` runs `admin-jobs.interactions.spec.ts` and `admin-jobs-access.interactions.spec.ts` (9 tests) with the other stubbed suites. RED (2026-12-03): with the stale-session guards removed from the hook and the page, and the total-versus-count check removed from the decoder, 2 of 9 fail (the newer-login test and the off-contract test); GREEN 9/9, full suite 92 passed, 0 failed, 0 skipped.
 
+Round 1 fixes, from `apps/web`: `tsx src/tests/admin-jobs-outbox-decode.test.ts` (B4 decode, also in `pnpm test`).
+
+| Fix | RED (fix reverted alone) | GREEN |
+|---|---|---|
+| `event_type` limited to the API's plain-name pattern | `AssertionError: recipient: Jane Doe` | all assertions pass |
+| Row count must match `total` and `page` | `AssertionError: count 1 with an empty first page` | all assertions pass |
+| Year set with `setUTCFullYear` | `AssertionError: 0099-12-02T03:05:00Z` | all assertions pass |
+
+The hook lock/epoch (B2) and the full-load sign-in (B3) depend on React effect timing and on `AuthProvider` state across a Next client navigation, which the stubbed harness (no Next router, abort before any stubbed status) cannot order; they are covered by web typecheck and review.
+
 ## Codex review record
 
 | Review round | Commit | Verdict | Findings resolved |
 |---|---|---|---|
-| 1 | pending | pending | pending |
+| 1 | `9503b255` | CHANGES_REQUIRED (6 P1) | Late 200 after a denial (lock + epoch, B2); stale-tab sign-in reopened the old account (full page load, B3); `event_type` plain name, row count versus total, years below 100 (B4, unit RED/GREEN); AC-08 live coverage claim corrected (B6, `T05`). |
+| 2 | pending | pending | pending |
 
 ## PR receipt metrics
 
@@ -191,7 +205,7 @@ Slice B, from `apps/web`: `pnpm test:interactions --workers=1` runs `admin-jobs.
 
 - Inspection only: requeue and dead-letter recovery are A2 (AC-07). Owner: this Work Item.
 - A 403 whose request is superseded after its status arrived is applied by the hook (B2), but `page.route` cannot deliver a status before an abort, so no stubbed test drives that order. Owner: this Work Item.
-- AC-08 is proven against stubbed HTTP answers in Chromium; a browser run against the live API needs the isolated stack. Owner: controller gate.
+- AC-08 is proven against stubbed HTTP answers in Chromium plus the A1 live-route Supertests; the browser + live API journey (`T05`) is not written or run, because no CI stage runs `test:live`. AC-08 stays open until it does. Owner: this Work Item.
 - `last_error` text is withheld entirely; a sanitized error class needs the dispatcher to store one. Owner: A2.
 - Offset paging over a large FAILED backlog costs more on deep pages; the bound is 100000 pages. Owner: A2 if dead letters grow.
 - Supertests were written but not executed by the author; the isolated gate result is pending.

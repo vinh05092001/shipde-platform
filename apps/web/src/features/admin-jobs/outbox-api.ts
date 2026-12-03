@@ -50,12 +50,16 @@ const isUuid = (v: unknown) => typeof v === 'string' && UUID.test(v);
 const DATE_TIME =
   /^(\d{4})-(\d{2})-(\d{2})T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/i;
 
-/** A real calendar day: 2026-02-30 fails because Date.UTC would roll it into March. */
+/**
+ * A real calendar day: 2026-02-30 fails because the date would roll into March. The year is set
+ * with setUTCFullYear because Date.UTC maps years 0-99 to 1900-1999.
+ */
 export function isDateTime(v: unknown): v is string {
   const m = typeof v === 'string' ? DATE_TIME.exec(v) : null;
   if (!m) return false;
   const [year, month, day] = [Number(m[1]), Number(m[2]), Number(m[3])];
-  const date = new Date(Date.UTC(year, month - 1, day));
+  const date = new Date(0);
+  date.setUTCFullYear(year, month - 1, day);
   return (
     date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
   );
@@ -72,13 +76,16 @@ const ITEM_KEYS = [
   'scheduled_at',
 ] as const;
 const META_KEYS = ['correlation_id', 'status', 'page', 'page_size', 'total', 'counts'] as const;
+/** D4: the API returns `event_type` only when it is a plain name (its own pattern), else null. */
+const EVENT_TYPE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 
 function isItem(v: unknown, status: OutboxStatus): v is OutboxEventSummary {
   return (
     isRecord(v) &&
     hasKeys(v, ITEM_KEYS) &&
     isUuid(v.id) &&
-    (v.event_type === null || (typeof v.event_type === 'string' && v.event_type !== '')) &&
+    (v.event_type === null ||
+      (typeof v.event_type === 'string' && EVENT_TYPE.test(v.event_type))) &&
     v.status === status &&
     isCount(v.attempts) &&
     typeof v.has_error === 'boolean' &&
@@ -107,7 +114,13 @@ export function decodeOutboxPage(
   if (!isCorrelation(meta.correlation_id) || meta.status !== status || meta.page !== page)
     return null;
   if (meta.page_size !== OUTBOX_PAGE_SIZE || !isCount(meta.total)) return null;
-  if (meta.total !== counts[status] || data.length > OUTBOX_PAGE_SIZE) return null;
+  if (meta.total !== counts[status]) return null;
+  // D2: counts and page are one snapshot, so the page holds exactly the rows the total leaves.
+  const expected = Math.min(
+    OUTBOX_PAGE_SIZE,
+    Math.max(0, meta.total - (page - 1) * OUTBOX_PAGE_SIZE)
+  );
+  if (data.length !== expected) return null;
   if (!data.every((item) => isItem(item, status))) return null;
   return {
     items: data as OutboxEventSummary[],
