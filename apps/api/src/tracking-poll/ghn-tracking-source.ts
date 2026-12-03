@@ -8,7 +8,7 @@ import type { PollResult, PollTarget, PreparedTrack, TrackingSource } from './tr
 
 type Fetch = (url: string, init: RequestInit) => Promise<Response>;
 type Registry = Pick<CapabilityRegistry, 'check'>;
-type Vault = Pick<CarrierVault, 'configured' | 'open'>;
+type Vault = Pick<CarrierVault, 'ready' | 'open'>;
 type Db = Pick<PrismaService, '$transaction'>;
 
 /** Capability checked for every poll call (CARRIER-CAPABILITY-MATRIX "Tracking polling"). */
@@ -56,7 +56,7 @@ export class GhnTrackingSource implements TrackingSource {
       if (url) this.urls.set(env, url);
     }
     // D12: without an endpoint or a vault key no GHN shipment is scheduled at all.
-    this.carriers = this.urls.size > 0 && vault.configured ? ['GHN'] : [];
+    this.carriers = this.urls.size > 0 && vault.ready ? ['GHN'] : [];
   }
 
   static fromEnvironment(db: Db, registry: Registry, vault: Vault) {

@@ -1169,6 +1169,8 @@ export type ShipmentDraftVersionConflictError =
 export type ShipmentDraftVersion = components['schemas']['ShipmentDraftVersion'];
 export type ShipmentDraftVersionListResponse =
   components['schemas']['ShipmentDraftVersionListResponse'];
+export type ShipmentDraftDiscardInput = components['schemas']['ShipmentDraftDiscardInput'];
+export type ShipmentDraftListResponse = components['schemas']['ShipmentDraftListResponse'];
 export type ShipmentWaybillLinkInput = components['schemas']['ShipmentWaybillLinkInput'];
 export type ShipmentWaybillLinkEnvelope = components['schemas']['ShipmentWaybillLinkEnvelope'];
 export type ShipmentWaybillLink = components['schemas']['ShipmentWaybillLink'];
@@ -1318,6 +1320,8 @@ export type ShipmentTracking = components['schemas']['ShipmentTracking'];
 export type ShipmentTrackingResponse = components['schemas']['ShipmentTrackingResponse'];
 export type ShipmentLabel = components['schemas']['ShipmentLabel'];
 export type ShipmentLabelResponse = components['schemas']['ShipmentLabelResponse'];
+export type ShipmentCancelInput = components['schemas']['ShipmentCancelInput'];
+export type ShipmentCancelResponse = components['schemas']['ShipmentCancelResponse'];
 export type CodLedgerState = components['schemas']['CodLedgerState'];
 export type CodLedgerEntry = components['schemas']['CodLedgerEntry'];
 export type CodLedgerStatementReport = components['schemas']['CodLedgerStatementReport'];

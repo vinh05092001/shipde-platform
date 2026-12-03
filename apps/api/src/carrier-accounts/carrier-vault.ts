@@ -13,8 +13,8 @@ export class CarrierVault {
     );
   }
 
-  /** False when no valid CARRIER_VAULT_KEY is configured: nothing can be sealed or opened. */
-  get configured() {
+  /** False without a configured key: nothing can be sealed or opened (CAR-04 A2 D9). */
+  get ready() {
     return this.key !== undefined;
   }
 

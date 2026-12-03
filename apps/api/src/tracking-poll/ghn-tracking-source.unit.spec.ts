@@ -76,7 +76,7 @@ function setup(options: Setup = {}) {
     },
   };
   const vault = {
-    configured: true,
+    ready: true,
     open: (address: { version_id: string }) => {
       if (options.openThrows) throw new Error('secret-bearing message');
       return `token-${address.version_id}`;
@@ -171,11 +171,11 @@ test('AC-TRK-02-09 no call without the shop own active account, capability and c
   assert.equal(reads[0].status, 'ACTIVE');
   assert.equal(await src.prepare({ ...target, carrier_code: 'GHTK' }), null);
   assert.equal(await src.prepare({ ...target, tracking_code: 'bad code' }), null);
-  const unset = new GhnTrackingSource({} as never, {} as never, { configured: false } as never, {
+  const unset = new GhnTrackingSource({} as never, {} as never, { ready: false } as never, {
     sandbox: BASE,
   });
   assert.deepEqual(unset.carriers, [], 'no vault key: GHN is never scheduled');
-  const insecure = new GhnTrackingSource({} as never, {} as never, { configured: true } as never, {
+  const insecure = new GhnTrackingSource({} as never, {} as never, { ready: true } as never, {
     sandbox: 'http://ghn.test',
   });
   assert.deepEqual(insecure.carriers, [], 'only an https endpoint is used');
