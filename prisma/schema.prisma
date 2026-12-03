@@ -169,6 +169,7 @@ model Merchant {
   discrepancies     Discrepancy[]
   claims            Claim[]
   claim_policy_versions ClaimPolicyVersion[]
+  audit_periods     AuditPeriod[]
   claim_tracking_events ClaimTrackingEvent[]
   audit_logs        AuditLog[]
   device_sessions   DeviceSession[]
@@ -189,9 +190,9 @@ model Merchant {
   export_jobs       ExportJob[]
   raw_source_files  RawSourceFile[]
   statement_imports CarrierStatementImport[]
+  quote_snapshots   QuoteSnapshot[]
   billable_events   BillableEvent[]
   billing_adjustments BillingAdjustment[]
-  quote_snapshots   QuoteSnapshot[]
 
   @@index([tax_code])
   @@map("merchants")
@@ -894,6 +895,7 @@ model CarrierAccount {
   capability_evidence  CarrierCapabilityEvidence[]
   rate_contract_versions RateContractVersion[]
   statement_imports    CarrierStatementImport[]
+  audit_periods        AuditPeriod[]
   bank_reference_matches BankReferenceMatch[]
   quote_snapshots      QuoteSnapshot[]
 
@@ -1726,6 +1728,52 @@ model ClaimTrackingEvent {
   @@map("claim_tracking_events")
 }
 
+// FEAT-BAT-01: a shop's settlement period per carrier account, the scope batches and audit runs
+// attach to (schema.dbml audit_periods). A1 opens periods; close/reopen is FEAT-BAT-03.
+model AuditPeriod {
+  id                 String         @id @default(uuid()) @db.Uuid
+  merchant_id        String         @db.Uuid
+  carrier_account_id String         @db.Uuid
+  period_start       DateTime       @db.Date
+  period_end         DateTime       @db.Date
+  status             String         @default("OPEN") @db.VarChar(16)
+  created_by         String         @db.Uuid
+  created_at         DateTime       @default(now()) @db.Timestamptz
+
+  merchant           Merchant       @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  carrier_account    CarrierAccount @relation(fields: [merchant_id, carrier_account_id], references: [merchant_id, id], onDelete: NoAction)
+  settlement_batches SettlementBatch[]
+
+  @@unique([merchant_id, id, carrier_account_id])
+  @@index([merchant_id, carrier_account_id, period_start])
+  @@map("audit_periods")
+}
+
+// FEAT-BAT-02: a carrier settlement batch inside a period with two independent statuses
+// (BR-BAT-01): the carrier's transfer report and the bank match. CHECKs tie each status to its
+// own amount/date only, so neither dimension can imply or overwrite the other.
+model SettlementBatch {
+  id                          String      @id @default(uuid()) @db.Uuid
+  merchant_id                 String      @db.Uuid
+  period_id                   String      @db.Uuid
+  carrier_account_id          String      @db.Uuid
+  external_batch_ref          String      @db.VarChar(64)
+  carrier_reported_amount_vnd BigInt
+  carrier_transfer_status     String      @default("NOT_REPORTED") @db.VarChar(16)
+  carrier_reported_on         DateTime?   @db.Date
+  bank_status                 String      @default("NO_DATA") @db.VarChar(16)
+  bank_received_amount_vnd    BigInt?
+  created_by                  String      @db.Uuid
+  created_at                  DateTime    @default(now()) @db.Timestamptz
+  updated_at                  DateTime    @default(now()) @db.Timestamptz
+
+  period                      AuditPeriod @relation(fields: [merchant_id, period_id, carrier_account_id], references: [merchant_id, id, carrier_account_id], onDelete: Cascade)
+
+  @@unique([merchant_id, carrier_account_id, external_batch_ref])
+  @@index([merchant_id, period_id, created_at])
+  @@map("settlement_batches")
+}
+
 // FEAT-CLP-01: versioned, sourced claim policy per carrier and claim category (BR-CLM-01).
 // A1 stores DRAFT versions; A2 adds submit/approve/reject review lifecycle; A3 adds effective selection.
 model ClaimPolicyVersion {
@@ -2348,6 +2396,31 @@ model CarrierAddressMapping {
   @@map("carrier_address_mappings")
 }
 
+// FEAT-RET-05: append-only chain of custody of a return record (handovers and custody reads), each
+// event sealed by a SHA-256 hash over its predecessor. Foreign keys to merchants and, as a composite
+// (merchant_id, return_record_id), to return_records live in the migration; no relation fields, so
+// the shared models only gain ReturnRecord's @@unique([merchant_id, id]).
+model ReturnCustodyEvent {
+  id               String   @id @default(uuid()) @db.Uuid
+  merchant_id      String   @db.Uuid
+  return_record_id String   @db.Uuid
+  seq              Int
+  event_type       String   @db.VarChar(16) // HANDOVER, ACCESS
+  actor_user_id    String   @db.Uuid
+  from_user_id     String?  @db.Uuid
+  to_user_id       String?  @db.Uuid
+  occurred_at      DateTime @db.Timestamptz(3)
+  prev_hash        String?  @db.Char(64)
+  event_hash       String   @db.Char(64)
+  idempotency_key  String?  @db.VarChar(128)
+  request_hash     String?  @db.Char(64)
+
+  @@unique([return_record_id, seq])
+  @@unique([merchant_id, idempotency_key])
+  @@index([return_record_id, event_type, seq])
+  @@map("return_custody_events")
+}
+
 // FEAT-BIL-01 A1: one billable event per (shop, carrier account, waybill), recorded at the first
 // conclusive audit (BR-BIL-01, DEC-012). Source ids are evidence references, not foreign keys, so a
 // revised or removed statement never rewrites the ledger. No amount: pricing belongs to FEAT-BIL-02.
@@ -2390,29 +2463,4 @@ model BillingAdjustment {
   @@index([merchant_id, created_at])
   @@index([merchant_id, billable_event_id])
   @@map("billing_adjustments")
-}
-
-// FEAT-RET-05: append-only chain of custody of a return record (handovers and custody reads), each
-// event sealed by a SHA-256 hash over its predecessor. Foreign keys to merchants and, as a composite
-// (merchant_id, return_record_id), to return_records live in the migration; no relation fields, so
-// the shared models only gain ReturnRecord's @@unique([merchant_id, id]).
-model ReturnCustodyEvent {
-  id               String   @id @default(uuid()) @db.Uuid
-  merchant_id      String   @db.Uuid
-  return_record_id String   @db.Uuid
-  seq              Int
-  event_type       String   @db.VarChar(16) // HANDOVER, ACCESS
-  actor_user_id    String   @db.Uuid
-  from_user_id     String?  @db.Uuid
-  to_user_id       String?  @db.Uuid
-  occurred_at      DateTime @db.Timestamptz(3)
-  prev_hash        String?  @db.Char(64)
-  event_hash       String   @db.Char(64)
-  idempotency_key  String?  @db.VarChar(128)
-  request_hash     String?  @db.Char(64)
-
-  @@unique([return_record_id, seq])
-  @@unique([merchant_id, idempotency_key])
-  @@index([return_record_id, event_type, seq])
-  @@map("return_custody_events")
 }
