@@ -7,6 +7,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
   Req,
   Res,
   UseFilters,
@@ -20,6 +21,7 @@ import { RbacService } from '../rbac/rbac.service';
 import { SessionGuard } from '../session/session.guard';
 import { SHIPMENT_DRAFT_PERMISSION } from './shipment-draft-access';
 import { ShipmentDraftErrorFilter } from './shipment-draft-error.filter';
+import { ShipmentDraftHistoryService, type HistoryQuery } from './shipment-draft-history.service';
 import { correlationOf, sendJson } from './shipment-draft-http';
 import { ShipmentDraftsService } from './shipment-drafts.service';
 
@@ -38,7 +40,8 @@ type ShopRequest = IncomingMessage & {
 export class ShipmentDraftsController {
   constructor(
     @Inject(RbacService) private readonly rbac: RbacService,
-    @Inject(ShipmentDraftsService) private readonly drafts: ShipmentDraftsService
+    @Inject(ShipmentDraftsService) private readonly drafts: ShipmentDraftsService,
+    @Inject(ShipmentDraftHistoryService) private readonly history: ShipmentDraftHistoryService
   ) {}
 
   private async shopActor(req: ShopRequest): Promise<ActorContext> {
@@ -66,6 +69,19 @@ export class ShipmentDraftsController {
   async detail(@Req() req: ShopRequest, @Res() res: ServerResponse, @Param('id') id: string) {
     const actor = await this.shopActor(req);
     sendJson(res, 200, await this.drafts.detail(actor, id, correlationOf(req, res)));
+  }
+
+  /** Saved versions, newest first, with author and time (Slice A2a, D11). */
+  @Get(':id/versions')
+  @RequirePermissions(SHIPMENT_DRAFT_PERMISSION)
+  async versions(
+    @Req() req: ShopRequest,
+    @Res() res: ServerResponse,
+    @Param('id') id: string,
+    @Query() query: HistoryQuery
+  ) {
+    const actor = await this.shopActor(req);
+    sendJson(res, 200, await this.history.versions(actor, id, query, correlationOf(req, res)));
   }
 
   @Patch(':id')
