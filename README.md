@@ -91,13 +91,13 @@ Repository không khai báo `preinstall`, `install`, `postinstall` hoặc `prepa
 
 Nhằm đảm bảo an toàn chuỗi cung ứng (supply chain security), toàn bộ dependency lifecycle scripts bị từ chối mặc định (`deny by default`). Chỉ có 5 gói phụ thuộc sau được phê duyệt rõ ràng trong `trustedDependencies` của `package.json` (Bun chỉ chạy install script cho các gói này; lefthook, msw, @ast-grep/cli... vẫn bị từ chối):
 
-| Gói phụ thuộc     | Lý do cụ thể                              | Tính năng yêu cầu                       | Kết quả thẩm định                    | Tính chấp nhận được                    |
-| ----------------- | ----------------------------------------- | --------------------------------------- | ------------------------------------ | -------------------------------------- |
-| `@prisma/client`  | Sinh TypeScript client bindings từ schema | `apps/web/src/server/db.ts` & 17 models | Sinh mã local trong `.prisma/client` | Bắt buộc cho type-safe ORM             |
-| `@prisma/engines` | Tải pre-compiled query engine binaries    | CLI validation & client execution       | Binaries xác thực checksum           | Cần thiết cho Prisma query engine      |
-| `esbuild`         | Cài đặt native binary cho host OS         | Bundle fixture cho e2e `apps/web`      | Native binary đóng gói sẵn           | Bundler chuẩn cho TypeScript scripts   |
-| `prisma`          | Thiết lập Prisma CLI command              | Schema generation & validation          | Local CLI wrapper                    | Tooling quản trị schema                |
-| `sharp`           | Cài đặt native libvips image processor    | Next.js Image optimization              | Xử lý ảnh pod/logo local             | Tối ưu hóa ảnh trong `apps/web`        |
+| Gói phụ thuộc     | Lý do cụ thể                              | Tính năng yêu cầu                       | Kết quả thẩm định                    | Tính chấp nhận được                  |
+| ----------------- | ----------------------------------------- | --------------------------------------- | ------------------------------------ | ------------------------------------ |
+| `@prisma/client`  | Sinh TypeScript client bindings từ schema | `apps/web/src/server/db.ts` & 17 models | Sinh mã local trong `.prisma/client` | Bắt buộc cho type-safe ORM           |
+| `@prisma/engines` | Tải pre-compiled query engine binaries    | CLI validation & client execution       | Binaries xác thực checksum           | Cần thiết cho Prisma query engine    |
+| `esbuild`         | Cài đặt native binary cho host OS         | Bundle fixture cho e2e `apps/web`       | Native binary đóng gói sẵn           | Bundler chuẩn cho TypeScript scripts |
+| `prisma`          | Thiết lập Prisma CLI command              | Schema generation & validation          | Local CLI wrapper                    | Tooling quản trị schema              |
+| `sharp`           | Cài đặt native libvips image processor    | Next.js Image optimization              | Xử lý ảnh pod/logo local             | Tối ưu hóa ảnh trong `apps/web`      |
 
 ## 6. Nguyên tắc Vận hành & Đóng góp
 
