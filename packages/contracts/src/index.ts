@@ -1282,6 +1282,11 @@ export type ClaimPolicyResponse = components['schemas']['ClaimPolicyResponse'];
 export type ClaimPolicyListResponse = components['schemas']['ClaimPolicyListResponse'];
 export type ShipmentTracking = components['schemas']['ShipmentTracking'];
 export type ShipmentTrackingResponse = components['schemas']['ShipmentTrackingResponse'];
+export type ClaimEvidenceSource = components['schemas']['ClaimEvidenceSource'];
+export type ClaimEvidenceItem = components['schemas']['ClaimEvidenceItem'];
+export type ClaimEvidenceChecklist = components['schemas']['ClaimEvidenceChecklist'];
+export type ClaimEvidenceChecklistResponse =
+  components['schemas']['ClaimEvidenceChecklistResponse'];
 
 // FEAT-ADR-02: carrier address mapping resolution.
 export type CarrierAddressLevelMapping = components['schemas']['CarrierAddressLevelMapping'];
