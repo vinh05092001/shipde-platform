@@ -64,6 +64,7 @@ import { ExceptionsModule } from './exceptions/exceptions.module';
 import { TrackingModule } from './tracking/tracking.module';
 import { LabelsModule } from './labels/labels.module';
 import { TrackingPollModule } from './tracking-poll/tracking-poll.module';
+import { BillingModule } from './billing/billing.module';
 
 @Module({
   imports: [
@@ -122,6 +123,7 @@ import { TrackingPollModule } from './tracking-poll/tracking-poll.module';
     TrackingModule,
     LabelsModule,
     TrackingPollModule,
+    BillingModule,
   ],
   controllers: [HealthController],
   providers: [
