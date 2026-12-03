@@ -34,6 +34,9 @@ export function parseCsv(csvText: string, options: CsvParseOptions = {}) {
   let currentField = '';
   let insideQuotes = false;
   let rowOverflowed = false;
+  // Any character (a quote or delimiter included) starts a record; with countBlankRecords a
+  // final `""` without a trailing newline is a record too.
+  let recordStarted = false;
 
   const pushField = (value: string): void => {
     if (currentRow.length < MAX_CSV_FIELDS_PER_ROW) {
@@ -57,11 +60,13 @@ export function parseCsv(csvText: string, options: CsvParseOptions = {}) {
     currentRow = [];
     currentField = '';
     rowOverflowed = false;
+    recordStarted = false;
   };
 
   for (let i = 0; i < text.length; i++) {
     const char = text[i];
     const nextChar = text[i + 1];
+    recordStarted = true;
 
     if (insideQuotes) {
       if (char === '"') {
@@ -110,7 +115,11 @@ export function parseCsv(csvText: string, options: CsvParseOptions = {}) {
   if (insideQuotes) {
     throw new Error('CSV contains an unterminated quoted field');
   }
-  if (currentField.length > 0 || currentRow.length > 0) {
+  if (
+    currentField.length > 0 ||
+    currentRow.length > 0 ||
+    (options.countBlankRecords && recordStarted)
+  ) {
     finishRow();
   }
 

@@ -115,6 +115,8 @@ test('AC-IMP-03-03: a file that is not template v1 is refused whole', () => {
   const header = 'source_order_id,expected_cod_vnd\n';
   assert.equal(fileErrorCode(`${header}${'\n'.repeat(50_001)}A,1`), 'INVALID_CSV');
   assert.equal(profileSourceOrders(`${header}${'\n'.repeat(49_998)}A,1`).row_count, 1);
+  // A quoted-empty final record without a trailing newline is a record too (50 001 here).
+  assert.equal(fileErrorCode(`${header}A,1\n${'\n'.repeat(49_998)}""`), 'INVALID_CSV');
 });
 
 test('AC-IMP-03-02: only populated cells past the field limit are EXTRA_CELLS', () => {
