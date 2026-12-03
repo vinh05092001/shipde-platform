@@ -1,0 +1,2 @@
+# Exception outcome metrics (FEAT-EXC-05)
+tsx --tsconfig tsconfig.json --test src/exception-outcomes/exception-outcomes.unit.spec.ts src/exception-outcomes/exception-outcomes.supertest.spec.ts

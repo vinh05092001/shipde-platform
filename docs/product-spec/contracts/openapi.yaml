@@ -3463,6 +3463,56 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /reports/exception-outcomes:
+    get:
+      tags: [Tracking]
+      operationId: getExceptionOutcomes
+      summary: Rescue success, time to outcome and prevented returns of delivery exceptions
+      description: >-
+        FEAT-EXC-05 A1, read-only. Requires shipment:track_exceptions; the session, permission and
+        branch/warehouse grants are re-read in one snapshot before the query string is read. Counts
+        the shop's exception cases created in [from, to) that the caller may read: tenant-wide
+        (Owner or search:tenant_wide), or every branch or warehouse a case names is granted; a case
+        naming neither counts for tenant-wide readers only. Statuses fold into open (OPEN, ASSIGNED,
+        CONTACTING, WAITING_CUSTOMER, REATTEMPT_REQUESTED, WAITING_REATTEMPT), rescued (RESCUED),
+        returned (RETURNING, RETURNED) and unresolved (UNRESOLVED). rescue_rate_bps is rescued per
+        resolved case in whole basis points, rounded down; avg_seconds_to_outcome averages updated_at
+        minus created_at over resolved cases; both are null with no resolved case.
+        prevented_returns counts rescued DELIVERY_FAIL cases. Defaults to the 30 days before
+        meta.evaluated_at; at most 92 days. Unknown, repeated or non-RFC 3339 parameters and a body
+        get 400 VALIDATION_ERROR. Responses are Cache-Control private, no-store, without ETag.
+      parameters:
+        - name: from
+          in: query
+          required: false
+          description: Inclusive start, RFC 3339 date-time with offset.
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          required: false
+          description: Exclusive end, RFC 3339 date-time with offset.
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: Outcome metrics over the caller's scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExceptionOutcomesResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /audit-periods:
     post:
       tags: [Reconciliation]
@@ -7321,6 +7371,94 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/ShipmentTracking'
+        meta:
+          type: object
+          required: [correlation_id, evaluated_at]
+          properties:
+            correlation_id:
+              type: string
+            evaluated_at:
+              type: string
+              format: date-time
+    ExceptionOutcomeCounts:
+      type: object
+      required:
+        - cases
+        - open
+        - rescued
+        - returned
+        - unresolved
+        - resolved
+        - rescue_rate_bps
+        - avg_seconds_to_outcome
+      properties:
+        cases:
+          type: integer
+          minimum: 0
+        open:
+          type: integer
+          minimum: 0
+        rescued:
+          type: integer
+          minimum: 0
+        returned:
+          type: integer
+          minimum: 0
+        unresolved:
+          type: integer
+          minimum: 0
+        resolved:
+          type: integer
+          minimum: 0
+        rescue_rate_bps:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 10000
+        avg_seconds_to_outcome:
+          type: [integer, 'null']
+          minimum: 0
+    ExceptionOutcomeMetrics:
+      type: object
+      required: [window, totals, by_type]
+      properties:
+        window:
+          type: object
+          required: [from, to]
+          properties:
+            from:
+              type: string
+              format: date-time
+            to:
+              type: string
+              format: date-time
+        totals:
+          allOf:
+            - $ref: '#/components/schemas/ExceptionOutcomeCounts'
+            - type: object
+              required: [prevented_returns]
+              properties:
+                prevented_returns:
+                  type: integer
+                  minimum: 0
+        by_type:
+          type: array
+          minItems: 4
+          maxItems: 4
+          items:
+            allOf:
+              - type: object
+                required: [exception_type]
+                properties:
+                  exception_type:
+                    type: string
+                    enum: [PICKUP_DELAY, STUCK_IN_TRANSIT, DELIVERY_FAIL, STATUS_MISMATCH]
+              - $ref: '#/components/schemas/ExceptionOutcomeCounts'
+    ExceptionOutcomesResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/ExceptionOutcomeMetrics'
         meta:
           type: object
           required: [correlation_id, evaluated_at]
