@@ -20,7 +20,7 @@ export default defineConfig({
     storageState: process.env.SHIPDE_VISUAL_STORAGE_STATE,
   },
   webServer: {
-    command: 'pnpm exec next start -H 127.0.0.1 -p 3110',
+    command: 'bun run next start -H 127.0.0.1 -p 3110',
     url: origin,
     reuseExistingServer: false,
     timeout: 120_000,

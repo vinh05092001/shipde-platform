@@ -5,7 +5,7 @@
  *
  * The authoritative secret gate is Gitleaks 8.24.0, and it runs in CI. It does
  * not run on a developer workstation, because on a clean Windows checkout there
- * is no Gitleaks binary on PATH and `pnpm security:secrets` answers with the
+ * is no Gitleaks binary on PATH and `bun run security:secrets` answers with the
  * operational exit code 2 — an answer a pre-commit hook cannot act on, since it
  * distinguishes neither "clean" nor "leaked". A hook wired to that command
  * either blocks every commit on every clean workstation or is ignored.

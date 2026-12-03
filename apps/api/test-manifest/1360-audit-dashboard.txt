@@ -1,3 +1,3 @@
 # FEAT-DASH-03 Audit dashboard
-tsx --tsconfig tsconfig.json --test src/audit-dashboard/audit-dashboard.unit.spec.ts
-tsx --tsconfig tsconfig.json --test --test-concurrency=1 src/audit-dashboard/audit-dashboard.supertest.spec.ts
+bun test ./src/audit-dashboard/audit-dashboard.unit.spec.ts
+bun test ./src/audit-dashboard/audit-dashboard.supertest.spec.ts
