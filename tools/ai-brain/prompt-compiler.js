@@ -31,7 +31,7 @@ const TOKEN_DISCIPLINE =
 // resumePrompt (cli dispatch) — so the sentence cannot drift or be dropped
 // at one call site again.
 const ISOLATED_WORKER_VERIFICATION_NOTE =
-  'You can now run pnpm lint, pnpm typecheck, pnpm format:check, prettier --write on your own files, and the focused tests. API supertests skip without a database (CI is the evidence).';
+  'You can now run pnpm lint, pnpm typecheck, pnpm format:check, pnpm exec biome format --write on your own files, and the focused tests. API supertests skip without a database (CI is the evidence).';
 
 const ISOLATED_WORKER_ENV_AND_SKILL_NOTE =
   'Worker shell: Windows PowerShell (do not run bash-only commands like ls -la or grep; use PowerShell cmdlets or the built-in read/grep/edit/write tools). ' +

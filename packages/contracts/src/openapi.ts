@@ -2917,7 +2917,13 @@ export interface components {
       storage_path?: string | null;
       /** @enum {string} */
       status:
-        'UPLOADED' | 'VALIDATING' | 'STAGED' | 'BLOCKED' | 'PROMOTED' | 'SUPERSEDED' | 'FAILED';
+        | 'UPLOADED'
+        | 'VALIDATING'
+        | 'STAGED'
+        | 'BLOCKED'
+        | 'PROMOTED'
+        | 'SUPERSEDED'
+        | 'FAILED';
       revision: number;
       idempotency_key?: string | null;
       total_rows: number;
@@ -3171,10 +3177,16 @@ export interface components {
       capability: string;
       /** @enum {string} */
       support:
-        'SUPPORTED' | 'UNSUPPORTED' | 'PARTNER_CONFIRMATION_REQUIRED' | 'TEMPORARILY_UNAVAILABLE';
+        | 'SUPPORTED'
+        | 'UNSUPPORTED'
+        | 'PARTNER_CONFIRMATION_REQUIRED'
+        | 'TEMPORARILY_UNAVAILABLE';
       /** @enum {string} */
       evidence_level:
-        'VERIFIED_OFFICIAL' | 'VERIFIED_PARTNER' | 'COMMUNITY_INDICATION' | 'UNVERIFIED';
+        | 'VERIFIED_OFFICIAL'
+        | 'VERIFIED_PARTNER'
+        | 'COMMUNITY_INDICATION'
+        | 'UNVERIFIED';
       /** @enum {string} */
       source:
         | 'CATALOG_DEFAULT'
@@ -3252,7 +3264,10 @@ export interface components {
       code: string;
       /** @enum {string} */
       category:
-        'COMMAND' | 'OPERATIONAL_PRE_TRANSIT' | 'OPERATIONAL_IN_TRANSIT' | 'OPERATIONAL_TERMINAL';
+        | 'COMMAND'
+        | 'OPERATIONAL_PRE_TRANSIT'
+        | 'OPERATIONAL_IN_TRANSIT'
+        | 'OPERATIONAL_TERMINAL';
       label: string;
       description: string;
       stage_order: number;
