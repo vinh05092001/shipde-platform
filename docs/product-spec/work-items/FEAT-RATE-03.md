@@ -1,0 +1,177 @@
+# FEAT-RATE-03 — Maker-checker approval of rate versions
+
+## Control
+
+| Field | Value |
+|---|---|
+| Work Item ID | `FEAT-RATE-03` |
+| Feature ID | `FEAT-RATE-03` |
+| Status | `IN_PROGRESS` |
+| Delivery order | 83, S07, Rate, policy and import governance |
+| Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Builds on `FEAT-RATE-02` A1 (rate versions, branch `feat/feat-rate-02-a1`, PASSed, not yet merged; this branch is stacked on `feat/feat-rate-02-a1`) and follows the merged `FEAT-CLP-01` A2 review pattern. |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03, under the Operator's standing authorization) |
+| Difficulty | `L3` |
+| Reuse Decision | `IN_REPO` |
+| Risk | HIGH. An approved rate version later decides that a carrier charge is wrong (BR-RATE-01); if its author could approve it, one person could make the audit call a correct charge wrong, or hide a real overcharge. |
+| Allowed paths | `apps/api/src/rate-versions/**`, `apps/api/test-manifest/1030-rate-version-review.txt`, `prisma/schema.prisma` (five RateContractVersion columns), `prisma/migrations/20261203170000_feat_rate_03_rate_version_review/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Reviewer | `Codex — fresh independent task` |
+| Branch | `feat/feat-rate-03-a1` |
+| Pull Request | pending, proposed title `[FEAT-RATE-03] Plan + Slice A1: submit, approve or reject a rate version by a reviewer who is not its author` |
+
+## Business outcome
+
+A rate version typed by one person only becomes approved when a second person with the approve grant checks it. The author (and whoever submitted it) can never approve or reject it, so no single person can make Ship Dễ treat their own numbers as the contract. [Feature catalog](../docs/01-product/MASTER-FEATURE-CATALOG.md) · [UC-RATE-01](../docs/02-business/USE-CASES.md) · [SCR-RATE-01](../docs/03-ux/SCREEN-SPECIFICATIONS.md)
+
+## Source references
+
+| Authority | Applies here |
+|---|---|
+| [Feature catalog](../docs/01-product/MASTER-FEATURE-CATALOG.md) | FEAT-RATE-03: maker-checker approval; author cannot approve own version. |
+| [UC-RATE-01](../docs/02-business/USE-CASES.md) | Approved version is immutable; ambiguity stays explicit. |
+| [BR-RATE-01/02](../docs/02-business/BUSINESS-RULES-DECISION-TABLES.md) | Only approved effective rules can declare a charge wrong. |
+| [RBAC matrix](../docs/02-business/RBAC-APPROVAL-MATRIX.md) | Author rate/policy; approve by a reviewer different from the author. |
+| [FEAT-RATE-02](FEAT-RATE-02.md) | The rate version aggregate, its scope rule (D2), errors and transport (D7, D9). |
+| [FEAT-CLP-01](FEAT-CLP-01.md) | Merged A2: submit, approve or reject by a different reviewer. |
+
+## Preconditions and dependencies
+
+`rate_contract_versions` and its create/get API come from FEAT-RATE-02 A1 (stacked base). The permissions `reconciliation:author_rate_policy` and `reconciliation:approve_rate_policy` are already in the RBAC seed (FINANCE holds approve, OWNER holds both). No new permission or role change.
+
+## Ambiguity and clarification markers
+
+No open `[NEEDS CLARIFICATION]` marker. Decisions taken by the author (Claude) on 2026-12-03 under the Operator's standing authorization; the reviewer may challenge any of them.
+
+1. **D1 — Lifecycle and grants.** `DRAFT -> PENDING_REVIEW` (submit, author grant) `-> APPROVED | REJECTED` (approve or reject, approve grant). No edit, withdraw or re-open route: a rejected version stays rejected and the author records a new version.
+2. **D2 — Maker-checker.** The approver or rejecter must be neither `created_by` nor `submitted_by` (compared case-insensitively); otherwise 403 `SELF_REVIEW_FORBIDDEN` and nothing is written. An owner holds both grants but still cannot review a version they authored or submitted, so a one-person shop cannot approve its own rates. A CHECK constraint repeats the rule in the database as a backstop.
+3. **D3 — Review columns.** `submitted_by/at`, `reviewed_by/at`, `review_note` on `rate_contract_versions`, with a CHECK fixing which are set per status (`review_note` only on REJECTED, not blank). The A1 value CHECK is recreated with the four statuses and every other A1 bound unchanged. "Blank" in the database means what it means in the API: the value holds only characters JavaScript's `String.prototype.trim()` removes (tab, line feed, vertical tab, form feed, carriage return, space, U+00A0, U+1680, U+2000–U+200A, U+2028, U+2029, U+202F, U+205F, U+3000, U+FEFF). Both CHECKs (`review_note` and `source_reference`) require at least one character outside that explicit list, so the rule does not depend on the database locale; `btrim` alone strips spaces only and let a tab-only note through (review round 2). Upgrade safety (review round 3): the recreated value CHECK is added `NOT VALID`, so a FEAT-RATE-02 row whose source reference passed `btrim` but is blank under `trim()` (for example a lone U+00A0, only possible through direct SQL because the API stores the trimmed value) does not fail the migration and is not rewritten. PostgreSQL still checks every insert and every update against it. Such a grandfathered row stays readable (GET and list are unchanged); submitting it is refused with 409 `INVALID_STATE_TRANSITION` before any write, so it stays DRAFT and the author records a new version. The review CHECK is a new constraint, not a replacement: every existing row is DRAFT with all review columns NULL, so it validates normally.
+4. **D4 — Concurrency.** Each transition runs in READ COMMITTED (set explicitly): the actor grant is re-read under row locks (`lockAndAuthorizeActor`), then the version row is locked `FOR UPDATE`; a second transition on the same version waits and then reads the committed status, so it gets 409 `INVALID_STATE_TRANSITION`. The conditional update on the expected status is the backstop. A deadlock or serialization failure is 409 `CONFLICT` (retryable).
+5. **D5 — Order of checks.** Shop session (403 before any read), grant (403), session validity with SessionService's inactivity rule (401 `SESSION_INVALID`, `next_action: LOGIN`), carrier-account grant and id (404, FEAT-RATE-02 D9: foreign, out-of-grant, unknown, malformed and `%FF` ids are the same 404), state (409), maker-checker (403).
+6. **D6 — Bodies.** Submit and approve accept no body or `{}`; reject takes `{ reason }` only: NFC-normalised, 1–500 code points, not blank, no control characters, stored untrimmed as `review_note`. The route-scoped reader of FEAT-RATE-02 D7 now also reads the three action bodies strictly (identity-encoded UTF-8 JSON, repeated key rejected on `body`, 32 KiB); unknown keys are reported on `body`, never by name. Zero received body bytes means no body whatever the framing headers say (an empty `Transfer-Encoding: chunked` body is only the terminating chunk, review round 3), so it reaches the route's own validator; the JSON media and encoding check then applies only once a byte arrives. The same reader serves create, where an empty body is the validator's 400 on `body`.
+7. **D7 — Masked audit.** One audit row per transition (`rate_version.submitted|approved|rejected`) in the same transaction: account, service, version, from/to status, `reason_present` on reject, the correlation id only when it is a UUID. The reject reason and the source reference never enter the audit.
+8. **D8 — Not in A1.** Effective-range coverage between approved versions belongs to effective selection (FEAT-RATE-04, "non-overlapping approved coverage"); checking the service code against the carrier service catalog (FEAT-RATE-02 D3) is Slice A2 here, because catalog codes are per catalog revision and carrier code and need a mapping decision.
+
+## Author boundary
+
+Claude authors API, data and contract within the allowed paths. No consequential product decision needs human approval beyond D1–D8, which follow the merged FEAT-CLP-01 A2 pattern.
+
+## Slice sizing rule
+
+| Slice | Deliverable |
+|---|---|
+| A1 — Submit, approve, reject (this branch) | Review columns, three transitions, contract, AC-01…05. |
+| A2 — Service catalog check | Approval refuses a service code missing from the carrier's catalog. |
+| B1 — Review actions on SCR-RATE-01 | Submit, approve and reject buttons with the self-review lock. |
+
+## In scope
+
+`POST /api/v1/rates/versions/{id}/submit`, `/approve`, `/reject`; five review columns and CHECKs; review fields in `RateVersion`; OpenAPI and generated types; unit and HTTP + PostgreSQL tests.
+
+## Out of scope
+
+Effective selection and overlap, the rate calculation, service catalog check, editing, withdrawing or re-opening a version, notifications, and the screen.
+
+## Business rules and edge cases
+
+- Tenant from the session only; a platform session or one without a shop is 403 before any read.
+- The approved rules are exactly the drafted rules: no route changes rules or header of any version.
+- A reviewer limited to carrier account B gets 404 on account A's versions.
+- Errors never echo submitted values or client key names.
+
+## Constitution check
+
+- [x] **Tenant scope**: the locked read and the update filter by session `merchant_id`; carrier-account grant applied.
+- [x] **RBAC & permissions**: guards plus in-transaction recheck; maker-checker in code and in a CHECK.
+- [x] **Audit & sensitive data**: structured masked audit; no reason, source text or non-UUID correlation id.
+- [x] **VND integer arithmetic**: no money changes; amounts read through the FEAT-RATE-02 safe-integer reader.
+- [x] **Carrier reconciliation**: not applicable, no carrier call.
+- [x] **Tests at the lowest useful level, test-first where executable**: see the matrix.
+
+## UI states
+
+No UI in A1 (Slice B1).
+
+## API, event and data impact
+
+Additive columns and CHECKs on `rate_contract_versions`; new operations `submitRateVersion`, `approveRateVersion`, `rejectRateVersion`; `RateVersion` gains `submitted_by`, `submitted_at`, `reviewed_by`, `reviewed_at`, `review_note` and the four statuses; new schemas `RateVersionEmptyActionInput`, `RateVersionRejectInput`. No outbox event or job.
+
+## Acceptance matrix
+
+| AC/Test ID | Scenario | Expected result | Evidence required |
+|---|---|---|---|
+| AC-RATE-03-01 | The author submits; a different reviewer with the approve grant approves; another rejects with a reason. | 200 PENDING_REVIEW then APPROVED with `reviewed_by`; REJECTED with `review_note`; rules unchanged; one masked audit row per step without reason or source text; `private, no-store`, no ETag. | unit + integration, HTTP + PostgreSQL |
+| AC-RATE-03-02 | The author, or the submitter who did not author it, approves or rejects. | 403 SELF_REVIEW_FORBIDDEN, status unchanged; an owner who is neither may approve. | unit + integration |
+| AC-RATE-03-03 | No session; approve without the approve grant; submit without the author grant; approve a DRAFT or an already reviewed version. | 401, 403 FORBIDDEN, 409 INVALID_STATE_TRANSITION; nothing written. | unit + integration |
+| AC-RATE-03-04 | Another shop, a reviewer granted only another carrier account, a malformed or `%FF` id. | The same canonical 404; nothing written. | unit (path rewrite, scope) + integration |
+| AC-RATE-03-05 | Unknown keys, a repeated key, a blank, control-character, non-string or over-500-code-point reason. | 400 VALIDATION_ERROR on `body` or `reason` without echoing values. | unit + integration |
+
+## Task breakdown
+
+- [x] `T01` Record D1–D8 and the matrix.
+- [x] `T02` Write unit rows and observe RED per key behaviour.
+- [x] `T03` Implement migration, service, routes and contract; unit rows GREEN.
+- [x] `T04` [P] Write the HTTP + PostgreSQL suite (AC-01…05).
+- [ ] `T05` Run the HTTP + PostgreSQL suite in the isolated gate.
+
+## Author checklist
+
+- [ ] Run pnpm ai:check (isolated gate) and paste its summary in the PR.
+
+## Verification commands
+
+```sh
+python docs/product-spec/scripts/validate_docs.py
+node tools/ai-brain/validate-work-item.js --wi FEAT-RATE-03 --file docs/product-spec/work-items/FEAT-RATE-03.md --register docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv --strict
+pnpm contract:check
+pnpm format:check
+pnpm --filter @shipde/api lint
+pnpm --filter @shipde/api typecheck
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/rate-versions/rate-version-review.unit.spec.ts src/rate-versions/rate-version-body-parser.unit.spec.ts src/rate-versions/rate-version-review.supertest.spec.ts
+pnpm --filter @shipde/testkit exec tsx --test src/rate-version-review-migration.test.ts
+git diff --check
+```
+
+## WHERE (key files and lines)
+
+- `apps/api/src/rate-versions/rate-version-review.service.ts:117` — locked transition, maker-checker, conditional update and masked audit.
+- `apps/api/src/rate-versions/rate-version-review-input.ts:32` — closed review bodies and reason bounds.
+- `apps/api/src/rate-versions/rate-version-body-parser.ts:18` — `%FF` rewrite for action paths; `:137` review targets read strictly; `:206` zero received bytes is no body.
+- `prisma/migrations/20261203170000_feat_rate_03_rate_version_review/migration.sql:1` — columns and CHECKs; `:15` NOT VALID upgrade note, `:23` and `:47` the trim()-aligned blank tests.
+- `packages/testkit/src/rate-version-review-migration.test.ts:1` — PGlite migration test for the blank-note and blank-source CHECKs, including the upgrade over a RATE-02 row.
+- `apps/api/src/rate-versions/rate-version-body-parser.unit.spec.ts:1` — raw-socket tests of the reader's framing (empty chunked body).
+
+## Verify & RED
+
+From `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/rate-versions/rate-version-review.unit.spec.ts`.
+
+| AC | Test location | Observed evidence |
+|---|---|---|
+| AC-RATE-03-02 | `rate-version-review.unit.spec.ts` self-review test | RED with the maker-checker condition disabled (approval by the author passed). GREEN: pass. |
+| AC-RATE-03-04 | `rate-version-review.unit.spec.ts` path test | RED with the action suffix removed from the `%FF` rewrite pattern. GREEN: pass. |
+| AC-RATE-03-01/03/05 | `rate-version-review.unit.spec.ts` | GREEN: 6 of 6 pass; FEAT-RATE-02 unit rows still 7 of 7. |
+| D3, AC-RATE-03-05 | `packages/testkit/src/rate-version-review-migration.test.ts` (PGlite, all migrations) | RED on the round-1 migration: a tab-only `review_note` and a tab-only `source_reference` both passed their CHECKs. GREEN after the trim()-aligned tests: 3 of 3 pass (15 blank variants rejected for each CHECK; visible notes kept untrimmed). |
+| D3 upgrade | `rate-version-review-migration.test.ts` TEST-RATE-03-MIG-04 (migrations up to RATE-02, a DRAFT with source `U&'\00A0'`, then RATE-03) | RED on round-2 head `7efb53eb`: applying RATE-03 failed with 23514 (`rate_contract_versions_values_check ... is violated by some row`). GREEN with `NOT VALID`: 4 of 4 pass; the row reads back unchanged; updating it to PENDING_REVIEW and a new blank insert are both still rejected by the CHECK. |
+| D3 grandfathered submit | `rate-version-review.unit.spec.ts` grandfathered-DRAFT test | RED: submit of a DRAFT with source U+00A0 was accepted and written. GREEN: 409 INVALID_STATE_TRANSITION, nothing written; 7 of 7 pass. |
+| D6 empty chunked body | `rate-version-body-parser.unit.spec.ts` | RED on `7efb53eb`: an empty chunked submit/approve got 400 (INVALID_JSON). GREEN: reaches the route with no body for JSON and non-JSON content types; a chunked `{}` still parses, a chunked non-JSON or broken body is still 400; an empty chunked create reaches the validator. 3 of 3 pass. |
+| AC-RATE-03-01…05 | `rate-version-review.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule); runs in the isolated gate via `apps/api/test-manifest/1030-rate-version-review.txt`. |
+
+## Codex review record
+
+| Review round | Commit | Verdict | Findings resolved |
+|---|---|---|---|
+| 1 | `5d13a7f2` | PASS (Claude) | — |
+| 2 | `5d13a7f2` | CHANGES_REQUIRED (Codex) | P1: the review CHECK used `btrim`, which strips spaces only, so a tab-only reject note passed. Fixed: both blank tests (`review_note`, `source_reference`) now require a character outside the exact `String.prototype.trim()` set; PGlite migration test added. |
+| 3 | `7efb53eb` | CHANGES_REQUIRED (Codex) | P1: the recreated value CHECK was validated on upgrade, so a RATE-02 DRAFT with source U+00A0 made the migration fail (23514). Fixed: `NOT VALID` (new writes and updates still checked, old rows readable), submit refuses such a row with 409, upgrade-path PGlite test. P1: an empty chunked submit/approve body reached `JSON.parse` and got 400 INVALID_JSON. Fixed: zero received bytes is no body for every route of the reader. |
+| 4 | pending | pending | — |
+
+## PR receipt metrics
+
+- `elapsed READY->merge`: pending
+- `repair rounds`: pending
+- `gate time`: pending
+- `cleanup disposition`: PENDING
+
+## Residual limitations
+
+- Approved versions may overlap in effective dates until FEAT-RATE-04 selects coverage; owner: FEAT-RATE-04; risk LOW because nothing computes from approved versions yet.
+- The service code is not checked against the carrier catalog on approval; owner: FEAT-RATE-03 A2.
+- The HTTP + PostgreSQL suite was not executed locally; the isolated gate runs it. The migration CHECKs were executed locally in PGlite.

@@ -13,6 +13,7 @@ import {
   registerClaimPolicyBodyParser,
   registerClaimPolicyReviewBodyParser,
 } from './claim-policies/claim-policy-body-parser';
+import { registerClaimTrackingHttp } from './claim-tracking/claim-tracking-http';
 import { registerCodLedgerBodyDrain } from './cod-ledger/cod-ledger-body-drain';
 import { registerReturnCustodyHttp } from './return-custody/custody-http';
 import { registerDraftBodyParser } from './drafts/drafts-body-parser';
@@ -38,9 +39,10 @@ import { registerTrackingPathGuard } from './tracking/tracking-path-guard';
  * rate versions FEAT-RATE-02, carrier permission profile FEAT-CAR-03, shipment drafts FEAT-SHP-01,
  * settlement policy routes FEAT-SET-01, raw import upload FEAT-IMP-01 D2, the body-free shipment
  * tracking read FEAT-TRK-04, carrier statement import FEAT-IMP-04, the body-free exception workbox
- * read FEAT-EXC-02, shipment cancel FEAT-SHP-06), each answering malformed or oversized JSON with its
- * canonical envelope, and the body-free weight check (FEAT-AUD-04 D9, which also rewrites an
- * undecodable import id), then the global JSON parser.
+ * read FEAT-EXC-02, shipment cancel FEAT-SHP-06, the claim tracking path guard and reader FEAT-CLM-04
+ * D7), each answering malformed or oversized JSON with its canonical envelope, and the body-free
+ * weight check (FEAT-AUD-04 D9, which also rewrites an undecodable import id), then the global JSON
+ * parser.
  * Nest's 100 KB default would answer 413 before the attachment size check (FEAT-COM-06). An unset
  * import limit falls back to the config default. The catalog revision list (FEAT-ADM-01) and the
  * audit log list (FEAT-ADM-03) read none. The outbox requeue/discard reader (FEAT-ADM-02 D9) also
@@ -67,6 +69,7 @@ export function applyBodyParsers(
   registerCodLedgerBodyDrain(app);
   registerReturnCustodyHttp(app);
   registerClaimPolicyReviewBodyParser(app);
+  registerClaimTrackingHttp(app);
   registerAdminCatalogBodySkip(app);
   registerAuditLogBodySkip(app);
   registerCarrierProfileBodyParser(app);
