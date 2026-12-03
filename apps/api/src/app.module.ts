@@ -1,7 +1,7 @@
 import { Module, MiddlewareConsumer, NestModule } from '@nestjs/common';
 import { HealthController } from './health/health.controller';
 import { HealthService } from './health/health.service';
-import { PrismaService } from './prisma/prisma.service';
+import { PrismaModule } from './prisma/prisma.module';
 import { RedisService } from './redis/redis.service';
 import { StorageService } from './storage/storage.service';
 import { OutboxService } from './outbox/outbox.service';
@@ -22,6 +22,7 @@ import { WarehousesModule } from './warehouses/warehouses.module';
 import { ImportsModule } from './imports/imports.module';
 import { RawImportsModule } from './raw-imports/raw-imports.module';
 import { ExportsModule } from './exports/exports.module';
+import { BankStatementsModule } from './bank-statements/bank-statements.module';
 import { AttachmentsModule } from './attachments/attachments.module';
 import { OnboardingModule } from './onboarding/onboarding.module';
 import { SearchModule } from './search/search.module';
@@ -31,15 +32,19 @@ import { OrdersModule } from './orders/orders.module';
 import { DraftsModule } from './drafts/drafts.module';
 import { SettlementPoliciesModule } from './settlement-policies/settlement-policies.module';
 import { CarrierCatalogModule } from './carrier-catalog/carrier-catalog.module';
+import { AdminCatalogModule } from './admin-catalog/admin-catalog.module';
 import { CarrierAccountsModule } from './carrier-accounts/carrier-accounts.module';
 import { CarrierAddressMappingModule } from './carrier-address-mapping/carrier-address-mapping.module';
 import { CarrierFallbackModule } from './carrier-fallback/carrier-fallback.module';
 import { CarrierHealthModule } from './carrier-health/carrier-health.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { CodLedgerModule } from './cod-ledger/cod-ledger.module';
+import { ReturnCustodyModule } from './return-custody/custody.module';
 import { CodDashboardModule } from './cod-dashboard/cod-dashboard.module';
 import { CarrierIsolationModule } from './carrier-isolation/carrier-isolation.module';
 import { ClaimPoliciesModule } from './claim-policies/claim-policies.module';
+import { ClaimTrackingModule } from './claim-tracking/claim-tracking.module';
+import { RateVersionsModule } from './rate-versions/rate-versions.module';
 import { AdminJobsModule } from './admin-jobs/admin-jobs.module';
 import { CarrierStatementsModule } from './carrier-statements/carrier-statements.module';
 import { AddressesModule } from './addresses/addresses.module';
@@ -57,6 +62,7 @@ import { ReportsModule } from './reports/reports.module';
 
 @Module({
   imports: [
+    PrismaModule,
     AuthModule,
     SessionModule,
     RbacModule,
@@ -69,21 +75,26 @@ import { ReportsModule } from './reports/reports.module';
     ImportsModule,
     RawImportsModule,
     ExportsModule,
+    BankStatementsModule,
     AttachmentsModule,
     OnboardingModule,
     SearchModule,
     CarrierCatalogModule,
+    AdminCatalogModule,
     CarrierAccountsModule,
     CarrierAddressMappingModule,
     CarrierFallbackModule,
     CarrierHealthModule,
     NotificationsModule,
     CodLedgerModule,
+    ReturnCustodyModule,
     CodDashboardModule,
     SupportModule,
     CarrierIsolationModule,
     CarrierCapabilitiesModule,
     ClaimPoliciesModule,
+    ClaimTrackingModule,
+    RateVersionsModule,
     AdminJobsModule,
     CarrierStatementsModule,
     OrdersModule,
@@ -108,13 +119,12 @@ import { ReportsModule } from './reports/reports.module';
       provide: APP_CONFIG,
       useFactory: (): AppConfig => validateConfig(),
     },
-    PrismaService,
     RedisService,
     StorageService,
     HealthService,
     OutboxService,
   ],
-  exports: [PrismaService, RedisService, StorageService, OutboxService],
+  exports: [PrismaModule, RedisService, StorageService, OutboxService],
 })
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer): void {

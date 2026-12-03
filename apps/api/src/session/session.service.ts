@@ -182,6 +182,7 @@ export class SessionService implements OnApplicationBootstrap {
       return null;
     }
 
+    // Clock read before the lookup, as before: a slow lookup must not expire a session at the boundary.
     const now = new Date();
 
     const where: {
