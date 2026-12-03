@@ -158,6 +158,7 @@ model Merchant {
   shipment_waybill_links ShipmentWaybillLink[]
   shipments         Shipment[]
   shipment_cancel_requests ShipmentCancelRequest[]
+  label_voids       ShipmentLabelVoid[]
   exception_cases   ExceptionCase[]
   return_records    ReturnRecord[]
   statements        CarrierStatement[]
@@ -1259,6 +1260,7 @@ model Shipment {
   events               ShipmentEvent[]
   exceptions           ExceptionCase[]
   return_record        ReturnRecord?
+  label_voids          ShipmentLabelVoid[]
   discrepancies        Discrepancy[]
   claims               Claim[]
   poll_state           TrackingPollState?
@@ -1293,6 +1295,26 @@ model ShipmentCancelRequest {
   @@unique([merchant_id, idempotency_key])
   @@index([merchant_id, shipment_id])
   @@map("shipment_cancel_requests")
+}
+
+// FEAT-LBL-03: a waybill (carrier + tracking code) of a shipment whose label is void. Reason list is a
+// CHECK in SQL; one row per waybill.
+model ShipmentLabelVoid {
+  id            String          @id @default(uuid()) @db.Uuid
+  merchant_id   String          @db.Uuid
+  shipment_id   String          @db.Uuid
+  carrier_code  CarrierCodeEnum
+  tracking_code String          @db.VarChar(128)
+  reason        String          @db.VarChar(24)
+  voided_by     String          @db.Uuid
+  voided_at     DateTime        @default(now()) @db.Timestamptz
+
+  merchant Merchant @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  shipment Shipment @relation(fields: [shipment_id], references: [id], onDelete: Cascade)
+
+  @@unique([shipment_id, carrier_code, tracking_code])
+  @@index([merchant_id, shipment_id])
+  @@map("shipment_label_voids")
 }
 
 model ShipmentEvent {
