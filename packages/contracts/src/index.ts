@@ -1297,8 +1297,14 @@ export type CarrierStatementImportResponse =
 export type CodFinding = components['schemas']['CodFinding'];
 export type CodCheck = components['schemas']['CodCheck'];
 export type CodCheckResponse = components['schemas']['CodCheckResponse'];
+export type ExceptionWorkItem = components['schemas']['ExceptionWorkItem'];
+export type ExceptionWorkboxResponse = components['schemas']['ExceptionWorkboxResponse'];
 export type ShipmentTracking = components['schemas']['ShipmentTracking'];
 export type ShipmentTrackingResponse = components['schemas']['ShipmentTrackingResponse'];
+export type CodLedgerState = components['schemas']['CodLedgerState'];
+export type CodLedgerEntry = components['schemas']['CodLedgerEntry'];
+export type CodLedgerStatementReport = components['schemas']['CodLedgerStatementReport'];
+export type CodLedgerListResponse = components['schemas']['CodLedgerListResponse'];
 
 // FEAT-ADR-02: carrier address mapping resolution.
 export type CarrierAddressLevelMapping = components['schemas']['CarrierAddressLevelMapping'];
