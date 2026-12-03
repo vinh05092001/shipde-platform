@@ -45,7 +45,13 @@ function view(draft_id: string, status: ShipmentCreateCommand['status']): Shipme
 function harness(answers: Record<string, () => unknown>) {
   const batches: { id: string; idempotency_key: string; request_hash: string }[] = [];
   const keys: string[] = [];
+  /** Idempotency keys that already name a FEAT-SHP-02 command (an earlier run sent them). */
+  const commandKeys = new Set<string>();
   const tx = {
+    shipmentCreateCommand: {
+      findFirst: async ({ where }: { where: { merchant_id: string; idempotency_key: string } }) =>
+        where.merchant_id === SHOP && commandKeys.has(where.idempotency_key) ? { id: SHOP } : null,
+    },
     user: { findFirst: async () => null },
     auditLog: { create: async () => ({}) },
     shipmentBulkCreateBatch: {
@@ -68,7 +74,7 @@ function harness(answers: Record<string, () => unknown>) {
     },
   } as unknown as ShipmentCreateService;
   const service = new ShipmentBulkCreateService(db as never, rbac as never, commands);
-  return { service, batches, keys };
+  return { service, batches, keys, commandKeys };
 }
 
 const row = (n: number, version = 1) => ({
@@ -179,5 +185,41 @@ describe('FEAT-SHP-03 per-row outcome (AC-SHP-03-01, AC-SHP-03-02)', () => {
     );
     assert.equal(keys.length, 4);
     assert.equal(summarize(again.data.rows).creating, 1);
+  });
+
+  it('a refusal on a replay of a row that already has a command is never REJECTED', async () => {
+    let lostAccess = false;
+    const { service, keys, commandKeys } = harness({
+      [draft(1)]: () => {
+        if (!lostAccess) return view(draft(1), 'CREATE_OUTCOME_UNKNOWN');
+        // FEAT-SHP-02 replay: the actor lost the account grant before reconcile (its D5).
+        throw new CanonicalApiException(
+          400,
+          'VALIDATION_ERROR',
+          'm',
+          false,
+          'CHOOSE_ANOTHER_ACCOUNT',
+          [{ field: 'carrier_account_id', code: 'ACCOUNT_NOT_USABLE', message: 'm' }]
+        );
+      },
+      [draft(2)]: () => {
+        throw new CanonicalApiException(409, 'VERSION_CONFLICT', 'm', false, 'RELOAD_DRAFT');
+      },
+    });
+    const body = { rows: [row(1), row(2)] };
+    const first = await service.create(actor, body, KEY, 'cid');
+    commandKeys.add(keys[0]);
+    lostAccess = true;
+    const { data } = await service.create(actor, body, KEY, 'cid');
+    assert.equal(data.batch_id, first.data.batch_id);
+    assert.deepEqual(
+      data.rows.map((r) => [r.outcome, r.error?.code, r.error?.fields[0]?.code]),
+      [
+        ['NOT_CONFIRMED', 'VALIDATION_ERROR', 'ACCOUNT_NOT_USABLE'],
+        ['REJECTED', 'VERSION_CONFLICT', undefined],
+      ]
+    );
+    assert.equal(data.summary.rejected, 1);
+    assert.equal(data.summary.not_confirmed, 1);
   });
 });

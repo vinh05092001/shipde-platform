@@ -7277,8 +7277,11 @@ components:
         - type: object
           additionalProperties: false
           description: >-
-            REJECTED: the row was refused before anything was sent for it. NOT_CONFIRMED: the server
-            could not confirm the row; repeat the request with the same key and rows to learn it.
+            REJECTED: the row was refused and no create command exists under its key, so nothing
+            was sent for it. NOT_CONFIRMED: the server could not confirm the row; error is
+            ROW_NOT_CONFIRMED (repeat the request with the same key and rows to learn it), or the
+            refusal of a replayed row whose command was already sent (e.g. ACCOUNT_NOT_USABLE after
+            the grant was lost), whose carrier outcome may be booked.
           required: [index, draft_id, outcome, command, error]
           properties:
             index: { type: integer, minimum: 0, maximum: 19 }

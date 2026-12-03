@@ -139,14 +139,27 @@ export function commandRow(index: number, draft_id: string, command: CommandView
   return { index, draft_id, outcome: 'COMMAND', command, error: null } as ShipmentBulkCreateRow;
 }
 
-export function failedRow(index: number, draft_id: string, error: unknown): ShipmentBulkCreateRow {
+/**
+ * A row whose create threw. `sent` says whether the row's key already names a FEAT-SHP-02 command
+ * (null: the lookup itself failed). REJECTED promises nothing was sent (D4), so a refusal is
+ * REJECTED only when no command exists under the row's key; a refusal on a replay of a sent row
+ * (e.g. the account grant was lost before reconcile) is NOT_CONFIRMED and keeps the refusal so
+ * the operator sees why the row cannot be followed up. Anything else is ROW_NOT_CONFIRMED.
+ */
+export function failedRow(
+  index: number,
+  draft_id: string,
+  error: unknown,
+  sent: boolean | null
+): ShipmentBulkCreateRow {
   const refusal = rowError(error);
+  const rejected = refusal !== null && sent === false;
   return {
     index,
     draft_id,
-    outcome: refusal ? 'REJECTED' : 'NOT_CONFIRMED',
+    outcome: rejected ? 'REJECTED' : 'NOT_CONFIRMED',
     command: null,
-    error: refusal ?? NOT_CONFIRMED,
+    error: (sent === null ? null : refusal) ?? NOT_CONFIRMED,
   };
 }
 

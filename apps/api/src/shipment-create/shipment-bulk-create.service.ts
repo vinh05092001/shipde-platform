@@ -125,14 +125,34 @@ export class ShipmentBulkCreateService {
     cid: string
   ) {
     const { draft_id, version, carrier_account_id } = row;
+    const key = rowKey(batch_id, i);
     try {
       const body = { version, carrier_account_id };
-      const result = await this.commands.create(actor, draft_id, body, rowKey(batch_id, i), cid);
+      const result = await this.commands.create(actor, draft_id, body, key, cid);
       return commandRow(i, draft_id, result.data);
     } catch (error) {
-      if (!rowError(error)) this.log(error, cid);
-      return failedRow(i, draft_id, error);
+      if (!rowError(error)) {
+        this.log(error, cid);
+        return failedRow(i, draft_id, error, null);
+      }
+      // A refusal is REJECTED only if nothing was ever sent under this row's key (D4).
+      const sent = await this.sent(actor.merchantId, key).catch((e: unknown) => {
+        this.log(e, cid);
+        return null;
+      });
+      return failedRow(i, draft_id, error, sent);
     }
+  }
+
+  /** Whether a FEAT-SHP-02 command already exists under the row's key in the session shop. */
+  private async sent(merchant_id: string, idempotency_key: string) {
+    const prior = await inScopeSnapshot(this.db, (tx) =>
+      tx.shipmentCreateCommand.findFirst({
+        where: { merchant_id, idempotency_key },
+        select: { id: true },
+      })
+    );
+    return prior !== null;
   }
 
   /** Only the exception class is logged; a correlation id that is not a UUID is withheld. */
