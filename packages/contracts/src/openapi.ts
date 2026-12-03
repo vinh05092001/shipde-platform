@@ -1899,6 +1899,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/bank-statements/imports': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description FEAT-IMP-05. Validates a bank statement CSV (template v1) for the session shop and stages its transactions with line lineage: row number, redacted raw payload and hash per line, amounts in integer VND. A transaction id already staged with the same content is a duplicate (warning); with other content it blocks the import. Outbound counterparty names and free-text descriptions are never stored outside the private raw file; inbound names are masked. Any blocking line issue makes the whole import BLOCKED; nothing is promoted. The same file returns the stored import with 200. Requires reconciliation:import_settlement_bank. */
+    post: operations['importBankStatement'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/batches/{id}/bank-allocations': {
     parameters: {
       query?: never;
@@ -3561,6 +3578,49 @@ export interface components {
       period_start: string;
       /** Format: date */
       period_end: string;
+    };
+    BankStatementImportInput: {
+      /** @description Ends with .csv; no path separators or control characters. */
+      file_name: string;
+      /** @description The exact file bytes as canonical base64. UTF-8 CSV with the header row transaction_id, posted_at, amount_vnd, direction and optional transfer_reference, counterparty_name, description. posted_at is RFC 3339 with an offset; amount_vnd is whole VND (1 to 12 digits); direction is CREDIT or DEBIT. */
+      content_base64: string;
+    };
+    BankStatementIssue: {
+      row_number: number;
+      field: string;
+      code: string;
+      /** @enum {string} */
+      severity: 'BLOCKING' | 'WARNING';
+    };
+    BankStatementImport: {
+      /** Format: uuid */
+      id: string;
+      revision: number;
+      /** @enum {string} */
+      status: 'STAGED' | 'BLOCKED';
+      file_name: string;
+      file_size_bytes: number;
+      file_sha256: string;
+      mapping_version: number;
+      normalization_version: number;
+      line_count: number;
+      error_line_count: number;
+      warning_line_count: number;
+      /** @description Lines repeating a transaction already in the file or staged earlier. */
+      duplicate_line_count: number;
+      /** @description Inbound (CREDIT) lines without a blocking issue that are not duplicates. */
+      candidate_line_count: number;
+      /** @description Issues of the first 100 lines that have any, in row order. */
+      issues: components['schemas']['BankStatementIssue'][];
+      issues_truncated: boolean;
+      /** Format: uuid */
+      created_by: string;
+      /** Format: date-time */
+      created_at: string;
+    };
+    BankStatementImportResponse: {
+      data: components['schemas']['BankStatementImport'];
+      meta: components['schemas']['Meta'];
     };
     BankAllocationInput: {
       /** Format: uuid */
@@ -7964,6 +8024,46 @@ export interface operations {
     requestBody?: never;
     responses: {
       202: components['responses']['CommandAccepted'];
+    };
+  };
+  importBankStatement: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['BankStatementImportInput'];
+      };
+    };
+    responses: {
+      /** @description The same file was already imported by this shop */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BankStatementImportResponse'];
+        };
+      };
+      /** @description Statement validated and staged (STAGED or BLOCKED) */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BankStatementImportResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   allocateBankTransaction: {

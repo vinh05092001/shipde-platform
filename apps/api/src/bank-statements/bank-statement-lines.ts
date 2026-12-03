@@ -1,0 +1,209 @@
+import { createHash } from 'node:crypto';
+import { parseCsv } from '../imports/imports.parser';
+
+/** D3: template v1. Mapping and normalization versions are stored on every import (lineage). */
+export const BANK_RULE_VERSIONS = { mapping_version: 1, normalization_version: 1 } as const;
+
+const REQUIRED = ['transaction_id', 'posted_at', 'amount_vnd', 'direction'];
+const OPTIONAL = ['transfer_reference', 'counterparty_name', 'description'];
+const KNOWN = new Set([...REQUIRED, ...OPTIONAL]);
+/** D6: free text that never leaves the private raw file. */
+const NEVER_STORED = new Set(['description']);
+
+const TXN_ID = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/;
+/** D5: whole VND, 1 to 12 digits, never a sign, separator or decimal point. */
+const MONEY = /^[0-9]{1,12}$/;
+/** RFC 3339 with an explicit offset (D5): a time without one is never guessed. */
+const INSTANT =
+  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d{1,3})?(Z|([+-])(\d{2}):(\d{2}))$/;
+const CONTROL = /[\u0000-\u001f\u007f]/;
+
+export type Severity = 'BLOCKING' | 'WARNING';
+export interface LineIssue {
+  field: string;
+  code: string;
+  severity: Severity;
+}
+export interface BankLine {
+  row_number: number;
+  status: 'VALID' | 'WARNING' | 'ERROR';
+  raw_payload: Record<string, string>;
+  raw_sha256: string;
+  transaction_id: string | null;
+  posted_at: string | null;
+  amount_vnd: number | null;
+  direction: 'CREDIT' | 'DEBIT' | null;
+  transfer_reference: string | null;
+  counterparty_name_masked: string | null;
+  /** SHA-256 of the canonical transaction (id, instant, amount, direction, reference); D7. */
+  canonical_sha256: string | null;
+  duplicate: boolean;
+  issues: LineIssue[];
+}
+
+/** A file that cannot be read as template v1 at all: rejected with 400 and nothing stored. */
+export class BankFileError extends Error {
+  constructor(readonly code: string) {
+    super(code);
+  }
+}
+
+const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
+
+/** A real calendar instant with a valid offset, as ISO 8601 UTC; otherwise null. */
+export function readInstant(value: string): string | null {
+  const m = INSTANT.exec(value);
+  if (!m) return null;
+  const [y, mo, d, h, mi, s] = m.slice(1, 7).map(Number);
+  const day = new Date(Date.UTC(y, mo - 1, d));
+  if (day.getUTCFullYear() !== y || day.getUTCMonth() !== mo - 1 || day.getUTCDate() !== d) {
+    return null;
+  }
+  if (h > 23 || mi > 59 || s > 59) return null;
+  if (m[9] && (Number(m[10]) > 14 || Number(m[11]) > 59)) return null;
+  return new Date(value).toISOString();
+}
+
+/** D6: the first code point of each word, then `***`; nothing else of the name is kept. */
+export function maskName(name: string): string {
+  return name
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((word) => `${[...word][0]}***`)
+    .join(' ');
+}
+
+function readLine(row: Record<string, string>, headers: string[], rowNumber: number): BankLine {
+  const cell: Record<string, string> = {};
+  for (const h of headers) cell[h.toLowerCase()] = (row[h] ?? '').trim();
+  const issues: LineIssue[] = [];
+  const add = (field: string, code: string, severity: Severity = 'BLOCKING') =>
+    issues.push({ field, code, severity });
+  if (Object.keys(row).some((k) => k.startsWith('__extra_'))) add('row_structure', 'EXTRA_COLUMNS');
+  const need = (field: string, code: string, ok: (v: string) => boolean): string | null => {
+    const value = cell[field];
+    if (value && ok(value)) return value;
+    add(field, value ? code : 'REQUIRED');
+    return null;
+  };
+  const transaction_id = need('transaction_id', 'INVALID_FORMAT', (v) => TXN_ID.test(v));
+  const posted = need('posted_at', 'INVALID_DATE', (v) => readInstant(v) !== null);
+  const posted_at = posted ? readInstant(posted) : null;
+  const amount = need('amount_vnd', 'INVALID_AMOUNT', (v) => MONEY.test(v) && Number(v) >= 1);
+  const amount_vnd = amount === null ? null : Number(amount);
+  const dir = need('direction', 'INVALID_VALUE', (v) => /^(credit|debit)$/i.test(v));
+  const direction = dir ? (dir.toUpperCase() as 'CREDIT' | 'DEBIT') : null;
+  const reference = cell.transfer_reference ?? '';
+  const badReference = [...reference].length > 140 || CONTROL.test(reference);
+  if (badReference) add('transfer_reference', 'INVALID_FORMAT');
+  const transfer_reference = reference && !badReference ? reference : null;
+  // D6: only an inbound counterparty is kept, masked; an outbound one is dropped.
+  const name = cell.counterparty_name ?? '';
+  const badName = [...name].length > 255 || CONTROL.test(name);
+  if (name && badName) add('counterparty_name', 'INVALID_FORMAT', 'WARNING');
+  const masked = name && !badName && direction === 'CREDIT' ? maskName(name) : null;
+  const raw_payload: Record<string, string> = {};
+  for (const h of headers) {
+    const key = h.toLowerCase();
+    if (NEVER_STORED.has(key)) continue;
+    raw_payload[key] = key === 'counterparty_name' ? (masked ?? '') : (row[h] ?? '');
+  }
+  const complete = transaction_id && posted_at && amount_vnd !== null && direction;
+  return {
+    row_number: rowNumber,
+    status: 'VALID',
+    raw_payload,
+    raw_sha256: sha256(JSON.stringify(raw_payload)),
+    transaction_id,
+    posted_at,
+    amount_vnd,
+    direction,
+    transfer_reference,
+    counterparty_name_masked: masked,
+    canonical_sha256: complete
+      ? sha256(
+          JSON.stringify([transaction_id, posted_at, amount_vnd, direction, transfer_reference])
+        )
+      : null,
+    duplicate: false,
+    issues,
+  };
+}
+
+/**
+ * Parses template v1 and validates every line (pure). D7: a transaction id repeated in the file
+ * with the same canonical content is a DUPLICATE_TRANSACTION warning; with other content it is a
+ * blocking CONFLICTING_TRANSACTION on the later line.
+ */
+export function readBankStatement(text: string): BankLine[] {
+  let parsed: ReturnType<typeof parseCsv>;
+  try {
+    parsed = parseCsv(text);
+  } catch {
+    throw new BankFileError('FILE_PARSE_ERROR');
+  }
+  const keys = parsed.headers.map((h) => h.toLowerCase());
+  // An unknown column may hold data the template cannot classify for privacy: never guess.
+  if (keys.some((k) => !KNOWN.has(k)) || new Set(keys).size !== keys.length) {
+    throw new BankFileError('UNKNOWN_COLUMN');
+  }
+  if (REQUIRED.some((k) => !keys.includes(k))) throw new BankFileError('MISSING_COLUMN');
+  if (!parsed.rows.length) throw new BankFileError('EMPTY_FILE');
+  const lines = parsed.rows.map((row, i) => readLine(row, parsed.headers, parsed.rowNumbers[i]));
+  const seen = new Map<string, Set<string>>();
+  for (const line of lines) {
+    if (!line.transaction_id || !line.canonical_sha256) continue;
+    const known = seen.get(line.transaction_id);
+    if (known) markRepeat(line, known);
+    else seen.set(line.transaction_id, new Set([line.canonical_sha256]));
+  }
+  return lines;
+}
+
+function markRepeat(line: BankLine, known: Set<string>) {
+  if (known.has(line.canonical_sha256!)) {
+    line.duplicate = true;
+    line.issues.push({
+      field: 'transaction_id',
+      code: 'DUPLICATE_TRANSACTION',
+      severity: 'WARNING',
+    });
+  } else {
+    line.issues.push({
+      field: 'transaction_id',
+      code: 'CONFLICTING_TRANSACTION',
+      severity: 'BLOCKING',
+    });
+  }
+}
+
+/**
+ * D7: checks lines against transactions already staged by earlier imports of the shop
+ * (transaction id → canonical hashes), then sets each line status and the import status. No
+ * silent partial import: one ERROR line blocks the whole file, and every line is kept.
+ */
+export function settleBankStatement(lines: BankLine[], earlier: Map<string, Set<string>>) {
+  for (const line of lines) {
+    if (line.duplicate || !line.transaction_id || !line.canonical_sha256) continue;
+    const known = earlier.get(line.transaction_id);
+    if (known) markRepeat(line, known);
+  }
+  for (const l of lines) {
+    const blocking = l.issues.some((x) => x.severity === 'BLOCKING');
+    l.status = blocking ? 'ERROR' : l.issues.length ? 'WARNING' : 'VALID';
+    // An ERROR line is never a usable transaction, so it is not counted as a duplicate either.
+    if (blocking) l.duplicate = false;
+  }
+  const count = (f: (l: BankLine) => boolean) => lines.filter(f).length;
+  const error_line_count = count((l) => l.status === 'ERROR');
+  return {
+    status: error_line_count ? ('BLOCKED' as const) : ('STAGED' as const),
+    line_count: lines.length,
+    error_line_count,
+    warning_line_count: count((l) => l.status === 'WARNING'),
+    duplicate_line_count: count((l) => l.duplicate),
+    candidate_line_count: count(
+      (l) => l.status !== 'ERROR' && !l.duplicate && l.direction === 'CREDIT'
+    ),
+  };
+}
