@@ -7,7 +7,7 @@ import {
   DeleteObjectCommand,
   HeadObjectCommand,
 } from '@aws-sdk/client-s3';
-import { AppConfig } from '@shipde/config';
+import { type AppConfig } from '@shipde/config';
 import { APP_CONFIG } from '../config.token';
 
 @Injectable()

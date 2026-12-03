@@ -11,7 +11,7 @@ import { OutboxDispatcher } from '../dispatcher/outbox.dispatcher';
 import { OutboxStatusEnum } from '@prisma/client';
 
 /**
- * FEAT-COM-09 Slice A — Worker Unit Tests (runs under Turbo strict `pnpm test`, zero external DB/Redis).
+ * FEAT-COM-09 Slice A — Worker Unit Tests (runs under Turbo strict `bun run test`, zero external DB/Redis).
  */
 describe('FEAT-COM-09 Worker Unit Suite', () => {
   const baseConfig: AppConfig = {

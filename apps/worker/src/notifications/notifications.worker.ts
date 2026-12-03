@@ -3,7 +3,7 @@ import { Worker, Job } from 'bullmq';
 import { OutboxStatusEnum } from '@prisma/client';
 import { NOTIFICATION_EVENT, NOTIFICATION_QUEUE_NAME } from '@shipde/contracts';
 import {
-  AppConfig,
+  type AppConfig,
   formatStructuredLog,
   normalizeCorrelationId,
   sanitizeErrorMessage,

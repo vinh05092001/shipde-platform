@@ -78,7 +78,7 @@ async function ensureBundle(): Promise<{ bundleScript: string; tokenCss: string 
   const globalsRaw = readFileSync(resolve('src/app/globals.css'), 'utf8');
   const css = globalsRaw.replace(/@import[^;]+;/g, '');
   const require = createRequire(resolve('package.json'));
-  const { build } = require(createRequire(require.resolve('tsx')).resolve('esbuild'));
+  const { build } = require('esbuild');
   const bundle = await build({
     stdin: {
       contents: `import React from 'react';
