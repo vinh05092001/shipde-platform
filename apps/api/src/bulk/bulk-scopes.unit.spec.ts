@@ -68,7 +68,8 @@ test('AC-COM-03-13 one masked audit per changed user and none for an unchanged o
   assert.deepEqual(audits[0].new_value, {
     store_scopes: [branch, '[REDACTED]'],
     warehouse_scopes: ['[REDACTED]'],
-    correlation_id: 'test-correlation',
+    // TASK-AI-268: a non-UUID correlation id is not kept in the audit row.
+    correlation_id: null,
   });
   assert.doesNotMatch(JSON.stringify(audits), /north|warehouse"|0901234567|example\.invalid/);
 
