@@ -9,10 +9,11 @@ import { storedSessionToken } from '@/features/branch-activity/api';
  * AppShell remounting the page when the token clears. Bound to the exact token that got the 401
  * and to the sign-in generation it was created in: the page shows it only while signed out right
  * after that session, or (stale tab) while that token is still the page's own. Every new sign-in in
- * this tab discards it, whichever page is mounted: AuthProvider announces each token change through
- * the auth-events bus, which this module subscribes to at load. Never persisted. Every write is
- * token-checked: a report applies only for the current session token, and never replaces a record
- * bound to another token, so a late callback from an older session is a no-op.
+ * this tab, even with the same token string, starts a new generation and discards it, whichever
+ * page is mounted: AuthProvider announces each token change through the auth-events bus, which this
+ * module subscribes to at load. Never persisted. Every write is generation-checked: a request
+ * captures its {@link LedgerSession} when it starts, and a report applies only while that is still
+ * the current generation, so any late callback from an older sign-in is a no-op.
  */
 export interface SessionEnd {
   token: string;
@@ -21,6 +22,12 @@ export interface SessionEnd {
 }
 
 interface EndRecord extends SessionEnd {
+  generation: number;
+}
+
+/** The sign-in a request was started under: its token and this tab's sign-in generation. */
+export interface LedgerSession {
+  token: string;
   generation: number;
 }
 
@@ -39,23 +46,42 @@ function set(next: EndRecord | null) {
 }
 
 /**
- * Records a 401 for `token`. The first report (the status line, with the header id) decides: it
- * signs out only when `token` is still the stored session, so a stale tab's 401 cannot wipe a
- * newer sign-in from another tab. A later report for the same token (the body arrived) only fills
- * in the correlation id. A report for any other token is dropped: it neither signs out nor
- * touches the record.
+ * Records a 401 for the request started under `session`. A report from any generation but the
+ * current one is dropped (it neither signs out nor touches the record), so a delayed body from
+ * before a re-sign-in, even with the same token, cannot act on the new sign-in. The first report
+ * (the status line, with the header id) decides: it signs out only when the token is still the
+ * stored session, so a stale tab's 401 cannot wipe a newer sign-in from another tab. A later report
+ * in the same generation (the body arrived) only fills in the correlation id.
  */
-export function reportSessionEnd(token: string, correlationId: string | null, logout: () => void) {
-  if (current !== null && token !== current) return;
+export function reportSessionEnd(
+  session: LedgerSession,
+  correlationId: string | null,
+  logout: () => void
+) {
+  if (session.generation !== generation || session.token !== current) return;
   if (ended) {
-    if (ended.token !== token || ended.generation !== generation) return;
+    if (ended.token !== session.token || ended.generation !== generation) return;
     if (correlationId && ended.correlationId !== correlationId) set({ ...ended, correlationId });
     return;
   }
-  const stale = storedSessionToken() !== token;
-  set({ token, correlationId, stale, generation });
+  const stale = storedSessionToken() !== session.token;
+  set({ token: session.token, correlationId, stale, generation });
   if (!stale) logout();
 }
+
+/**
+ * The sign-in a request for `token` starts under. Announces `token` first (a no-op repeat when
+ * AuthProvider already did): a child's effect runs before AuthProvider's, so the first request
+ * after a sign-in must not capture the previous generation.
+ */
+export function beginLedgerSession(token: string): LedgerSession {
+  noteAuthToken(token);
+  return { token, generation };
+}
+
+/** Whether `session` is still this tab's current sign-in. */
+export const isCurrentSession = (session: LedgerSession): boolean =>
+  session.generation === generation && session.token === current;
 
 /**
  * Called on every auth token change in this tab (AuthProvider, and the page as a fallback; repeats

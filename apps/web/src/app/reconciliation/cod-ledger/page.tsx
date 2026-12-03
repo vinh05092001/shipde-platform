@@ -5,7 +5,12 @@ import { AlertTriangle } from 'lucide-react';
 import { CorrelationId, SignInPanel } from '@/components/notifications/StatePanels';
 import { useAuth } from '@/context/AuthContext';
 import { CodLedgerList } from '@/features/cod-ledger/CodLedgerList';
-import { noteAuthToken, reportSessionEnd, useSessionEnd } from '@/features/cod-ledger/session-end';
+import {
+  type LedgerSession,
+  noteAuthToken,
+  reportSessionEnd,
+  useSessionEnd,
+} from '@/features/cod-ledger/session-end';
 
 export default function CodLedgerPage() {
   const { token, isHydrating, logout } = useAuth();
@@ -15,7 +20,8 @@ export default function CodLedgerPage() {
   // AuthProvider already announces every token change; this repeat is a no-op fallback.
   useEffect(() => noteAuthToken(token), [token]);
   const onSessionInvalid = useCallback(
-    (used: string, correlationId: string | null) => reportSessionEnd(used, correlationId, logout),
+    (session: LedgerSession, correlationId: string | null) =>
+      reportSessionEnd(session, correlationId, logout),
     [logout]
   );
   if (isHydrating) return null;

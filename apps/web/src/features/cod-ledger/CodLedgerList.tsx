@@ -12,6 +12,7 @@ import {
 import { CARRIERS, PAGE_SIZE, STATES, type CarrierFilter } from './cod-ledger-api';
 import { CodLedgerRow, LEDGER_COLUMNS } from './CodLedgerRow';
 import { CARRIER_LABEL, STATE_BADGE } from './labels';
+import type { LedgerSession } from './session-end';
 import { useCodLedger } from './useCodLedger';
 
 /** FEAT-COD-01 Slice B: the COD ledger screen over listCodLedger. */
@@ -21,7 +22,7 @@ export function CodLedgerList({
 }: {
   token: string;
   /** Receives each 401 report (status line, then body id), which the page keeps beside its sign-in panel. */
-  onSessionInvalid: (token: string, correlationId: string | null) => void;
+  onSessionInvalid: (session: LedgerSession, correlationId: string | null) => void;
 }) {
   const { carrier, setCarrier, page, setPage, retry, loading, data, failure } = useCodLedger(
     token,

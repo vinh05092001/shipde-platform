@@ -8,6 +8,7 @@ import {
   type CarrierFilter,
   type LedgerPage,
 } from './cod-ledger-api';
+import { beginLedgerSession, isCurrentSession, type LedgerSession } from './session-end';
 
 interface Query {
   carrier: CarrierFilter;
@@ -19,13 +20,16 @@ type Result = { query: Query; page: LedgerPage | null; failure: Failure | null }
 /**
  * Server state for the COD ledger. Each carrier, page or retry is a new query object; the previous
  * request is aborted and its answer dropped, so only the newest query renders. Mount with
- * `key={token}` so a new session starts empty. A 401 is reported at its status line with the header
- * id (the page signs out at once), and again with the body's id once read: a request that got a 401
- * is never aborted, so unmounting on logout cannot cut off the body that names the lookup code.
+ * `key={token}` so a new session starts empty. Each request captures the sign-in it started under
+ * (token and generation); every callback (answer, status, body) is dropped once that is no longer
+ * the current sign-in, even after a same-token re-sign-in. A 401 is reported at its status line
+ * with the header id (the page signs out at once), and again with the body's id once read: a
+ * request that got a 401 is never aborted, so unmounting on logout cannot cut off the body that
+ * names the lookup code.
  */
 export function useCodLedger(
   token: string,
-  onSessionInvalid: (token: string, correlationId: string | null) => void
+  onSessionInvalid: (session: LedgerSession, correlationId: string | null) => void
 ) {
   const [query, setQuery] = useState<Query>({ carrier: '', page: 1 });
   const [result, setResult] = useState<Result | null>(null);
@@ -35,21 +39,26 @@ export function useCodLedger(
   }, [onSessionInvalid]);
 
   useEffect(() => {
+    const session = beginLedgerSession(token);
     const abort = new AbortController();
+    const live = () => !abort.signal.aborted && isCurrentSession(session);
     let sessionEnded = false;
     fetchCodLedger(token, query.carrier, query.page, abort.signal).then(
       (page) => {
-        if (!abort.signal.aborted) setResult({ query, page, failure: null });
+        if (live()) setResult({ query, page, failure: null });
       },
       (caught: unknown) => {
+        if (!isCurrentSession(session)) return;
         if (
           caught instanceof CodLedgerApiError &&
           (caught.kind === 'session' || caught.kind === 'stale-session')
         ) {
           // A 401 ends the session even when it answered a superseded request.
           sessionEnded = true;
-          sessionInvalid.current(token, caught.correlationId);
-          void caught.details.then((correlationId) => sessionInvalid.current(token, correlationId));
+          sessionInvalid.current(session, caught.correlationId);
+          void caught.details.then((correlationId) => {
+            if (isCurrentSession(session)) sessionInvalid.current(session, correlationId);
+          });
           return;
         }
         if (abort.signal.aborted) return;
@@ -60,7 +69,7 @@ export function useCodLedger(
         // The status decides the state at once (a 403 locks before its body arrives).
         setResult({ query, page: null, failure: { error, correlationId: error.correlationId } });
         void error.details.then((correlationId) => {
-          if (abort.signal.aborted) return;
+          if (!live()) return;
           setResult((now) =>
             now?.failure?.error === error ? { ...now, failure: { error, correlationId } } : now
           );
