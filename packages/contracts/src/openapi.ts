@@ -2411,7 +2411,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description FEAT-ADM-02 A2. Returns a dead-lettered outbox event to PENDING, due now, keeping its attempt count, so the dispatcher tries it once more. Only event types whose worker is safe to run again are requeueable (409 OUTBOX_EVENT_NOT_REQUEUEABLE otherwise; notification email recovery is FEAT-COM-09). Only an active PLATFORM_ADMIN user without a shop. The event must still be FAILED with expected_attempts attempts; otherwise 409 STALE_OUTBOX_EVENT, so a repeated command changes nothing. One audit row per command. The body is exactly {"expected_attempts": integer} and is validated after authorization; an id that is not a known event gets 404. Responses carry Cache-Control private, no-store. */
+    /** @description FEAT-ADM-02 A2. Returns a dead-lettered outbox event to PENDING, due now, for one more dispatch round under the dispatcher's own retry limit. The reported attempt count is kept and only grows: every later dead letter of the event reports more attempts, so an old command never matches it. Only event types whose worker is safe to run again are requeueable (409 OUTBOX_EVENT_NOT_REQUEUEABLE otherwise; notification email recovery is FEAT-COM-09). Only an active PLATFORM_ADMIN user without a shop. The event must still be FAILED with expected_attempts attempts; otherwise 409 STALE_OUTBOX_EVENT, so a repeated command changes nothing. One audit row per command. The body is exactly {"expected_attempts": integer} and is validated after authorization; an id that is not a known event gets 404. Responses carry Cache-Control private, no-store. */
     post: operations['requeueAdminOutboxEvent'];
     delete?: never;
     options?: never;
@@ -4536,6 +4536,7 @@ export interface components {
       event_type: string | null;
       /** @enum {string} */
       status: 'PENDING' | 'PROCESSING' | 'FAILED';
+      /** @description Every attempt so far, including those before earlier operator requeues; it only grows. */
       attempts: number;
       /** @description True when a delivery error was recorded; its text is withheld. */
       has_error: boolean;
@@ -4567,7 +4568,7 @@ export interface components {
       };
     };
     OutboxEventCommandRequest: {
-      /** @description The attempt count the operator saw on the dead letter. */
+      /** @description The attempt count the operator saw on the dead letter (all attempts, including those before earlier requeues). */
       expected_attempts: number;
     };
     OutboxEventCommandResponse: {

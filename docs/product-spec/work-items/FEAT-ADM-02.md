@@ -50,8 +50,8 @@ No `[NEEDS CLARIFICATION]` marker remains. The sources leave the following open;
 4. **D4 — Disclosure.** A closed item: id, event_type, status, attempts, `has_error`, correlation_id, created_at, scheduled_at. Payload and `last_error` are never returned (they can hold recipient or provider text). `event_type` is returned only when it is a plain name, else null. A stored correlation ID is returned only in UUID form, else null, because a client may have sent a phone number as its correlation ID.
 5. **D5 — Validation.** Query values are type-checked before any pattern, validated only after authorization, and errors name fields only. `page` 1..100000 (documented inline), `page_size` 1..200 default 50 (shared `PageSize`).
 6. **D6 — Placement and transport.** New `admin-jobs` module, route `GET /api/v1/admin/jobs/outbox-events`, its own catch-all filter. Success and error bodies are written with `res.end` and `Cache-Control: private, no-store`, so no ETag or 304. Failures log only the error class, with the correlation ID only in UUID form (`withheld:<uuid>` otherwise).
-7. **D7 — Commands (A2).** `POST /admin/jobs/outbox-events/{id}/requeue` and `/discard` take exactly `{"expected_attempts": n}`. One conditional update applies only while the event is still FAILED with that attempt count, so a repeat or a moved event changes nothing and gets 409 `STALE_OUTBOX_EVENT`. The body is matched on its raw text (no fraction, exponent, duplicate or extra key) after authorization; an id that is not a UUID or not an event gets 404.
-8. **D8 — Requeue and discard semantics.** Requeue sets PENDING, due now, and keeps `attempts` and `last_error`: the dispatchers exhaust at 3, so each requeue buys exactly one more try, and the attempt count only grows, so an old command can never match a later dead letter. Requeue is limited to event types whose worker may run again safely, today only the queue smoke event; notification events get 409 `OUTBOX_EVENT_NOT_REQUEUEABLE` because their BullMQ job id repeats per attempt and a resend could duplicate an email (recovery is FEAT-COM-09). Discard sets a new `DISCARDED` status (additive enum migration) that no dispatcher reads, for any dead letter.
+7. **D7 — Commands (A2).** `POST /admin/jobs/outbox-events/{id}/requeue` and `/discard` take exactly `{"expected_attempts": n}`. The event is read, its count (D8) compared with `n`, and one conditional update then applies only while the row still holds the exact status, `attempts` and `prior_attempts` that were read, so a repeat, a moved event or a later dead letter changes nothing and gets 409 `STALE_OUTBOX_EVENT`. The body is matched on its raw text (no fraction, exponent, duplicate or extra key) after authorization; an id that is not a UUID or not an event gets 404.
+8. **D8 — Requeue and discard semantics.** The operator-facing attempt count is `prior_attempts + attempts`, where the new column `prior_attempts` (additive, default 0) holds the attempts carried over by earlier requeues. Requeue sets PENDING, due now, keeps `last_error`, moves the whole count into `prior_attempts` and starts `attempts` at 0, because the smoke worker overwrites `attempts` with the new BullMQ job's `attemptsMade` (`smoke.worker.ts` handleJobFailure) and the dispatcher gives that job its own 3 tries. So a requeue buys one more dispatch round under the dispatchers' own limit (up to 3 tries; a dispatch or stale-processing failure counts 1), and every path back to FAILED records at least one attempt in the round, so each later dead letter reports a strictly larger count and an old command can never match it (409 `STALE_OUTBOX_EVENT`, no audit row). Requeue is limited to event types whose worker may run again safely, today only the queue smoke event; notification events get 409 `OUTBOX_EVENT_NOT_REQUEUEABLE` because their BullMQ job id repeats per attempt and a resend could duplicate an email (recovery is FEAT-COM-09). Discard sets a new `DISCARDED` status (additive enum migration) that no dispatcher reads, for any dead letter.
 9. **D9 — Transport (A2).** A route-scoped reader in `applyBodyParsers` reads at most 1 KB (canonical 413 above), keeps the text for the service and rewrites an undecodable id (`%FF`) to a fixed unknown one, so the guards run first and the answer is the canonical 404.
 10. **D10 — Concurrency.** READ COMMITTED transaction: the operator's user row is locked `FOR SHARE` first, so a concurrent suspension either waits for the command or is seen by it; then the A1 session and role re-read; then the conditional update, which PostgreSQL re-checks on the locked row.
 11. **D11 — Audit.** One `audit_logs` row per applied command, platform-level (`merchant_id` null): action `OUTBOX_EVENT_REQUEUED` or `OUTBOX_EVENT_DISCARDED`, entity `OutboxEvent`, old and new status and attempts only, reason `correlation_id:<uuid>` only when the request correlation is a UUID. Rejected commands write none.
@@ -64,7 +64,7 @@ Claude authors A1: a bounded read on merged code with no side effect; Codex revi
 - `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts` (generated), `packages/contracts/src/index.ts`.
 - This Work Item, its register row and the FEAT-ADM-02 row of `docs/product-spec/docs/00-control/TRACEABILITY.md`.
 
-A2 paths: `apps/api/src/admin-jobs/**`, one registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/1670-admin-jobs-commands.txt`, the `DISCARDED` value in `prisma/schema.prisma` with its migration, the `OutboxStatus` constant in `packages/contracts/src/index.ts`, plus the A1 contract and docs paths. B adds `apps/web/src/app/admin/jobs/**` and its tests.
+A2 paths: `apps/api/src/admin-jobs/**`, one registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/1670-admin-jobs-commands.txt`, the `DISCARDED` value and the `prior_attempts` column (D8) in `prisma/schema.prisma` with their migrations, the `OutboxStatus` constant in `packages/contracts/src/index.ts`, plus the A1 contract and docs paths. B adds `apps/web/src/app/admin/jobs/**` and its tests.
 
 ## Slice sizing rule
 
@@ -87,7 +87,7 @@ Editing an event or its payload; bulk requeue; requeue of notification events (F
 - Payload, error text, non-UUID correlation and odd event types never leave the server, in bodies or logs.
 - An empty status returns an empty page with zero total. A page past the end returns an empty page.
 - Repeated GETs are safe and change no event.
-- A2: a command applies only to a FAILED event with the attempt count the operator saw; anything else is 409 and writes nothing. A requeued event that fails again returns to FAILED with one more attempt.
+- A2: a command applies only to a FAILED event with the attempt count the operator saw; anything else is 409 and writes nothing. A requeued event that fails again returns to FAILED with a larger attempt count, so the original command replayed gets 409.
 
 ## Constitution check
 
@@ -107,6 +107,7 @@ Slice B at `/admin/jobs`: loading, empty queue, counts per status, dead-letter l
 - `GET /api/v1/admin/jobs/outbox-events?status&page&page_size` → `data[]` of `OutboxEventSummary`, `meta { correlation_id, status, page, page_size, total, counts { PENDING, PROCESSING, FAILED } }`. 400, 401, 403, 503. Additive.
 - A2: `POST /api/v1/admin/jobs/outbox-events/{id}/requeue` and `/discard` with `OutboxEventCommandRequest` → `OutboxEventCommandResponse` `data { id, status PENDING|DISCARDED, attempts, scheduled_at }`, `meta { correlation_id }`. 400, 401, 403, 404, 409, 413, 503. Additive.
 - A2 migration `20261205090000_feat_adm_02_outbox_discarded`: `OutboxStatusEnum` gains `DISCARDED`. No event or job; dispatchers read only PENDING and PROCESSING.
+- A2 migration `20261205090100_feat_adm_02_outbox_prior_attempts`: `outbox_events.prior_attempts INTEGER NOT NULL DEFAULT 0` (D8). Workers and dispatchers do not read it; the A1 list and the commands report `prior_attempts + attempts`.
 
 ## Acceptance matrix
 
@@ -161,10 +162,11 @@ git diff --check
 - `apps/api/src/session/session.service.ts:21` — shared inactivity threshold.
 - `docs/product-spec/contracts/openapi.yaml:3339` — listAdminOutboxEvents; schemas at `:5972`.
 - `prisma/schema.prisma:1263` — existing OutboxEvent model.
-- A2: `apps/api/src/admin-jobs/outbox-command.service.ts:58` — D10 lock and re-read; D7 conditional update at `:66`; D11 audit at `:92`.
+- A2: `apps/api/src/admin-jobs/outbox-command.service.ts:58` — D10 lock and re-read; D8 count read at `:64`; D7 conditional update at `:75`; D11 audit at `:96`.
 - A2: `apps/api/src/admin-jobs/outbox-command.ts:12` — D8 requeueable types; D7 body grammar at `:15`.
 - A2: `apps/api/src/admin-jobs/outbox-command-body.ts:81` — D9 reader and id rewrite.
 - A2: `prisma/migrations/20261205090000_feat_adm_02_outbox_discarded/migration.sql` — D8 status.
+- A2: `prisma/migrations/20261205090100_feat_adm_02_outbox_prior_attempts/migration.sql` — D8 monotonic count; projection at `apps/api/src/admin-jobs/outbox-view.ts:81`.
 
 ## Verify & RED
 
@@ -177,6 +179,8 @@ A2 unit: `pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src
 
 - RED (2026-12-03, conditional update without the attempt-count and requeueable-type conditions): pass 2, fail 2 (AC-07 stale repeat applied again; AC-09 notification requeue applied).
 - GREEN: pass 4, fail 0, skipped 0.
+- RED (2026-12-03, round 1 fix, the reviewed `a525e73a` service with the new test): pass 3, fail 2. AC-07 D8 replay: requeue at `{"expected_attempts":3}`, three worker failures writing `attemptsMade` 1..3, replay `actual 'ok' expected '409 STALE_OUTBOX_EVENT'`; AC-07 carry `actual [0, 3] expected [3, 0]`.
+- GREEN: pass 5, fail 0, skipped 0; A1 unit pass 3, fail 0 (projection reports `prior_attempts + attempts`).
 
 A2 Supertest `src/admin-jobs/outbox-command.supertest.spec.ts` (manifest `1670-admin-jobs-commands.txt`): written and type-checked under a temporary tsconfig, not run by the author; expected RED on the base is 404 for every command.
 
@@ -186,7 +190,8 @@ Supertest: `pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test s
 
 | Review round | Commit | Verdict | Findings resolved |
 |---|---|---|---|
-| 1 | pending | pending | pending |
+| 1 | `a525e73a` | CHANGES_REQUIRED | P1: a requeue kept `attempts`, but the worker overwrites it with the new job's `attemptsMade`, so after three failures the event was FAILED/3 again and the replayed `{"expected_attempts":3}` applied a second time. Fixed: `prior_attempts` column carries the count, the operator count is `prior_attempts + attempts`, and the compare-and-set matches the exact stored pair (D7, D8); unit and Supertest repro. |
+| 2 | pending | pending | pending |
 
 ## PR receipt metrics
 

@@ -89,6 +89,7 @@ export class AdminJobsService {
         event_type: true,
         status: true,
         attempts: true,
+        prior_attempts: true,
         last_error: true,
         correlation_id: true,
         created_at: true,

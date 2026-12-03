@@ -162,6 +162,18 @@ test('AC-ADM-02-07 operator requeues a dead letter once; the stale repeat gets 4
   assert.equal(repeat.status, 409);
   assert.equal(repeat.body.error.code, 'STALE_OUTBOX_EVENT');
   assert.equal((await audits(id)).length, 1);
+  assert.deepEqual([stored.prior_attempts, stored.attempts], [3, 0]);
+  // D8: the new smoke job fails its three BullMQ attempts; the worker writes attemptsMade
+  // (smoke.worker.ts handleJobFailure). The replayed command must not match this dead letter.
+  await db.outboxEvent.update({ where: { id }, data: { status: 'FAILED', attempts: 3 } });
+  const replay = await command(admin.token, id, 'requeue');
+  assert.equal(replay.status, 409);
+  assert.equal(replay.body.error.code, 'STALE_OUTBOX_EVENT');
+  assert.equal((await audits(id)).length, 1);
+  const again = await command(admin.token, id, 'discard', '{"expected_attempts":6}');
+  assert.equal(again.status, 200);
+  assert.equal(again.body.data.attempts, 6);
+  assert.equal((await audits(id)).length, 2);
 });
 
 test('AC-ADM-02-09 discard any dead letter; notification events are not requeueable', async () => {

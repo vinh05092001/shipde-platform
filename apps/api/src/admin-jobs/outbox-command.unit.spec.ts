@@ -74,7 +74,12 @@ test('AC-ADM-02-09 ids, undecodable paths and media types fail closed', () => {
   assert.equal(commandText('application/json', Buffer.from([0x7b, 0xff, 0x7d])), null);
 });
 
-type Row = { status: string; attempts: number; event_type: string } | null;
+type Row = {
+  status: string;
+  attempts: number;
+  prior_attempts: number;
+  event_type: string;
+} | null;
 
 /** A transaction double: the conditional update matches only when every condition holds. */
 function service(row: Row) {
@@ -89,9 +94,13 @@ function service(row: Row) {
       updateMany: async ({ where, data }: { where: any; data: any }) => {
         const match =
           row !== null &&
-          row.status === where.status &&
-          row.attempts === where.attempts &&
-          (!where.event_type || where.event_type.in.includes(row.event_type));
+          Object.entries(where).every(([k, v]) =>
+            k === 'id'
+              ? v === ID
+              : k === 'event_type'
+                ? (v as { in: string[] }).in.includes(row.event_type)
+                : (row as Record<string, unknown>)[k] === v
+          );
         if (match) Object.assign(row, data);
         return { count: match ? 1 : 0 };
       },
@@ -116,7 +125,12 @@ async function outcome(p: Promise<unknown>): Promise<string> {
 }
 
 test('AC-ADM-02-07 requeue once with an audit row; repeats and moved events get 409', async () => {
-  const row = { status: 'FAILED', attempts: 3, event_type: QUEUE_SMOKE_EVENT_TYPE };
+  const row = {
+    status: 'FAILED',
+    attempts: 3,
+    prior_attempts: 0,
+    event_type: QUEUE_SMOKE_EVENT_TYPE,
+  };
   const { svc, audits } = service(row);
   const input = {
     kind: 'requeue' as const,
@@ -132,6 +146,7 @@ test('AC-ADM-02-07 requeue once with an audit row; repeats and moved events get 
     scheduled_at: new Date(0).toISOString(),
   });
   assert.equal(row.status, 'PENDING');
+  assert.deepEqual([row.prior_attempts, row.attempts], [3, 0]);
   assert.equal(audits.length, 1);
   assert.deepEqual(audits[0], {
     merchant_id: null,
@@ -149,7 +164,12 @@ test('AC-ADM-02-07 requeue once with an audit row; repeats and moved events get 
 });
 
 test('AC-ADM-02-09 notification dead letters are discardable, not requeueable; unknown is 404', async () => {
-  const row = { status: 'FAILED', attempts: 3, event_type: 'notification.dispatch' };
+  const row = {
+    status: 'FAILED',
+    attempts: 3,
+    prior_attempts: 0,
+    event_type: 'notification.dispatch',
+  };
   const { svc, audits } = service(row);
   const base = { id: ID, body: '{"expected_attempts":3}', correlationId: ID };
   const requeue = svc.run(ACTOR, { ...base, kind: 'requeue' });
@@ -174,4 +194,44 @@ test('AC-ADM-02-09 notification dead letters are discardable, not requeueable; u
   ]);
   const missing = service(null).svc.run(ACTOR, { ...base, kind: 'discard' });
   assert.equal(await outcome(missing), '404 RESOURCE_NOT_FOUND');
+});
+
+/** smoke.worker.ts handleJobFailure: the new job's attemptsMade overwrites the outbox count. */
+function workerFails(row: NonNullable<Row>, attemptsMade: number) {
+  row.attempts = attemptsMade;
+  row.status = attemptsMade >= 3 ? 'FAILED' : 'PROCESSING';
+}
+
+test('AC-ADM-02-07 D8 a replayed requeue never applies to the next dead letter', async () => {
+  const row = {
+    status: 'FAILED',
+    attempts: 3,
+    prior_attempts: 0,
+    event_type: QUEUE_SMOKE_EVENT_TYPE,
+  };
+  const { svc, audits } = service(row);
+  const input = {
+    kind: 'requeue' as const,
+    id: ID,
+    body: '{"expected_attempts":3}',
+    correlationId: ID,
+  };
+  assert.equal(await outcome(svc.run(ACTOR, input)), 'ok');
+  // The dispatcher gives the new smoke job three BullMQ attempts; all of them fail.
+  row.status = 'PROCESSING';
+  for (const made of [1, 2, 3]) workerFails(row, made);
+  assert.equal(row.status, 'FAILED');
+  assert.equal(await outcome(svc.run(ACTOR, input)), '409 STALE_OUTBOX_EVENT');
+  assert.equal(audits.length, 1);
+  // The operator sees the grown count (3 + 3) and that command applies once.
+  const next = { ...input, body: '{"expected_attempts":6}' };
+  const done = await svc.run(ACTOR, next);
+  assert.equal(done.attempts, 6);
+  assert.equal(audits.length, 2);
+  assert.deepEqual((audits[1] as { old_value: unknown }).old_value, {
+    status: 'FAILED',
+    attempts: 6,
+  });
+  assert.equal(await outcome(svc.run(ACTOR, next)), '409 STALE_OUTBOX_EVENT');
+  assert.equal(await outcome(svc.run(ACTOR, input)), '409 STALE_OUTBOX_EVENT');
 });

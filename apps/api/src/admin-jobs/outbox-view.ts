@@ -12,6 +12,7 @@ export type OutboxRow = {
   event_type: string;
   status: InspectableStatus;
   attempts: number;
+  prior_attempts: number;
   last_error: string | null;
   correlation_id: string;
   created_at: Date;
@@ -76,7 +77,8 @@ export function outboxView(row: OutboxRow): OutboxEventSummary {
     id: row.id,
     event_type: EVENT_TYPE.test(row.event_type) ? row.event_type : null,
     status: row.status,
-    attempts: row.attempts,
+    // D8: every attempt across operator requeues, so the count a command must match only grows.
+    attempts: row.prior_attempts + row.attempts,
     has_error: typeof row.last_error === 'string' && row.last_error.length > 0,
     correlation_id: UUID.test(row.correlation_id) ? row.correlation_id.toLowerCase() : null,
     created_at: row.created_at.toISOString(),

@@ -60,32 +60,36 @@ export class OutboxCommandService {
     // Validated only after authorization, so a non-operator learns nothing about the inputs.
     const id = eventId(input.id);
     const attempts = expectedAttempts(input.body);
-    const now = new Date();
     const requeue = input.kind === 'requeue';
-    // D7: compare-and-set on the dead letter the operator saw; a repeat or a moved event matches 0.
+    const current = await tx.outboxEvent.findUnique({
+      where: { id },
+      select: { status: true, attempts: true, prior_attempts: true, event_type: true },
+    });
+    if (!current) throw notFound();
+    // D8: the operator-facing count is every attempt across requeues; only requeue grows the base.
+    const total = current.prior_attempts + current.attempts;
+    if (current.status !== 'FAILED' || total !== attempts) throw staleEvent();
+    if (requeue && !REQUEUEABLE_EVENT_TYPES.includes(current.event_type)) throw notRequeueable();
+    // D7: compare-and-set on the exact stored pair read above; PostgreSQL re-checks it on the
+    // locked row, so a concurrent command or worker update matches 0 and the command is stale.
     const { count } = await tx.outboxEvent.updateMany({
       where: {
         id,
         status: 'FAILED',
-        attempts,
-        ...(requeue && { event_type: { in: [...REQUEUEABLE_EVENT_TYPES] } }),
+        attempts: current.attempts,
+        prior_attempts: current.prior_attempts,
       },
-      data: requeue ? { status: 'PENDING', scheduled_at: now } : { status: 'DISCARDED' },
+      // D8: requeue carries the count into prior_attempts and starts a new round at 0, because the
+      // worker overwrites `attempts` with the new BullMQ job's attemptsMade. Every later dead
+      // letter has at least one more attempt, so its total is strictly greater than this one.
+      data: requeue
+        ? { status: 'PENDING', scheduled_at: new Date(), prior_attempts: total, attempts: 0 }
+        : { status: 'DISCARDED' },
     });
-    if (count === 0) {
-      const current = await tx.outboxEvent.findUnique({
-        where: { id },
-        select: { status: true, attempts: true, event_type: true },
-      });
-      if (!current) throw notFound();
-      const sameDeadLetter = current.status === 'FAILED' && current.attempts === attempts;
-      if (requeue && sameDeadLetter && !REQUEUEABLE_EVENT_TYPES.includes(current.event_type))
-        throw notRequeueable();
-      throw staleEvent();
-    }
+    if (count === 0) throw staleEvent();
     const row = await tx.outboxEvent.findUniqueOrThrow({
       where: { id },
-      select: { id: true, status: true, attempts: true, scheduled_at: true },
+      select: { id: true, scheduled_at: true },
     });
     const status = requeue ? 'PENDING' : 'DISCARDED';
     // D11: a platform row (no shop). Only states and counts; no payload, error text or event type.
@@ -98,14 +102,14 @@ export class OutboxCommandService {
         entity_type: 'OutboxEvent',
         entity_id: id,
         old_value: { status: 'FAILED', attempts },
-        new_value: { status, attempts: row.attempts },
+        new_value: { status, attempts: total },
         reason: auditCorrelationReason(input.correlationId),
       },
     });
     return {
       id: row.id,
       status,
-      attempts: row.attempts,
+      attempts: total,
       scheduled_at: row.scheduled_at.toISOString(),
     };
   }
