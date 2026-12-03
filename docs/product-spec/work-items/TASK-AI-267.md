@@ -11,8 +11,8 @@
 | Base | `46a0b257f` |
 | Dependencies | `TASK-AI-266` (same pattern for the API test list) |
 | Difficulty | L2 |
-| Risk | Tier B tooling: changes how `pnpm --filter @shipde/web test` and `test:interactions` find their files. Every file that ran before still runs, in the same way (one `tsx` process per unit file; Playwright for interaction suites). `turbo.json`, `.github/` and the lockfile are unchanged. |
-| Reuse Decision | IN_REPO: the runner shape of `apps/api/scripts/run-test-manifest.mjs`; Node 24 built-in `fs.globSync` and `child_process.spawnSync` with `shell: true`. No new dependency. |
+| Risk | Tier B tooling: changes how `pnpm --filter @shipde/web test` and `test:interactions` find their files. Every file that ran before still runs, in the same way (one Bun process per unit file: `bun test ./<file>` when it imports `node:test` or `bun:test`, otherwise `bun <file>`, as main's Bun toolchain (TASK-AI-270) ran it; Playwright for interaction suites). `turbo.json`, `.github/` and the lockfile are unchanged. |
+| Reuse Decision | IN_REPO: the runner shape of `apps/api/scripts/run-test-manifest.mjs`; built-in `fs.readdirSync` (recursive) and `child_process.spawnSync` on the running Bun binary. No new dependency. |
 | Assigned author | Claude |
 | Reviewer | Codex, independent, exact head |
 | Branch | `fix/task-ai-267-web-test-discovery` |
@@ -29,11 +29,11 @@ cost a resolver round and a re-review. Both lists now come from file names: a ne
 ## In scope
 
 - `testMatch` becomes `/\.interactions\.spec\.ts$/`.
-- New `apps/web/scripts/run-unit-tests.mjs` finds `src/**/*.test.{ts,tsx}`, runs each with `tsx` in sorted path
+- New `apps/web/scripts/run-unit-tests.mjs` finds `src/**/*.test.{ts,tsx}`, runs each with Bun in sorted path
   order, stops at the first failure with its exit code, and prints the files with `--list`. It leaves out the three
   files that have their own scripts: `regression-audit` (`test:audit`), `e2e-scenarios` (`test:e2e`),
   `preservation-smoke` (`test:baseline`).
-- `apps/web/package.json` `test` becomes `node scripts/run-unit-tests.mjs`.
+- `apps/web/package.json` `test` becomes `bun scripts/run-unit-tests.mjs`.
 
 ## Out of scope
 
@@ -53,7 +53,7 @@ cost a resolver round and a re-review. Both lists now come from file names: a ne
 
 - Name an interaction suite `apps/web/e2e/<feature>.interactions.spec.ts`. It must stub its HTML and API through
   `page.route`; a suite that needs a live server belongs in `e2e/live`.
-- Name a unit test `apps/web/src/**/<name>.test.ts` or `.test.tsx`. It runs as a standalone `tsx` script and must
+- Name a unit test `apps/web/src/**/<name>.test.ts` or `.test.tsx`. It runs as a standalone Bun script (or a `node:test`/`bun:test` file run by `bun test`) and must
   exit non-zero on failure.
 - Do not edit `testMatch` or the web `test` script for a new feature.
 

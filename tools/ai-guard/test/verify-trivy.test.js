@@ -9,11 +9,11 @@
  * the defect this Work Item removes, so every assertion below is written so
  * that a script which silently passes when Trivy is missing fails the suite.
  *
- * `verify-trivy.ts` is TypeScript; `node --test` is plain Node. The suite
- * therefore drives the real module through `tsx`:
+ * `verify-trivy.ts` is TypeScript and Bun runs it directly. The suite drives
+ * the real module through the Bun runtime that runs this test:
  *  - once via `fixtures/trivy-harness.ts`, which exercises every branch with
  *    injected dependencies and prints the real return values as JSON;
- *  - once end to end, running the CLI with `PATH` reduced to the Node
+ *  - once end to end, running the CLI with `PATH` reduced to the Bun
  *    directory so that the outcome does not depend on whether the workstation
  *    happens to have Trivy installed.
  */
@@ -28,31 +28,10 @@ const REPO_ROOT = path.resolve(__dirname, '..', '..', '..');
 const SCRIPT = path.join(REPO_ROOT, 'scripts', 'verify-trivy.ts');
 const HARNESS = path.join(__dirname, 'fixtures', 'trivy-harness.ts');
 
-// Always launched through `process.execPath`, never through a `.cmd` shim:
-// `spawnSync` with `shell: false` cannot execute `.cmd` files on Windows.
-function tsxPrefix() {
-  const localCli = path.join(REPO_ROOT, 'node_modules', 'tsx', 'dist', 'cli.mjs');
-  if (fs.existsSync(localCli)) {
-    return [localCli];
-  }
-  const npxCli = path.join(
-    path.dirname(process.execPath),
-    'node_modules',
-    'npm',
-    'bin',
-    'npx-cli.js'
-  );
-  assert.ok(
-    fs.existsSync(npxCli),
-    'neither node_modules/tsx nor npm npx-cli.js is available to run the TypeScript script under test'
-  );
-  return [npxCli, '--yes', 'tsx'];
-}
-
-function runTsx(args, env) {
-  const command = process.execPath;
-  const prefix = tsxPrefix();
-  return spawnSync(command, [...prefix, ...args], {
+// Always launched through `process.execPath` (the Bun binary running this
+// suite), never through a `.cmd` shim: Bun executes TypeScript natively.
+function runTs(args, env) {
+  return spawnSync(process.execPath, args, {
     cwd: REPO_ROOT,
     encoding: 'utf-8',
     shell: false,
@@ -64,11 +43,11 @@ function runTsx(args, env) {
 let harnessCache = null;
 function harness() {
   if (harnessCache) return harnessCache;
-  const result = runTsx([HARNESS]);
+  const result = runTs([HARNESS]);
   assert.equal(
     result.error,
     undefined,
-    `could not run tsx harness: ${result.error && result.error.message}`
+    `could not run the TypeScript harness: ${result.error && result.error.message}`
   );
   const stdout = result.stdout || '';
   const match = stdout.match(/---HARNESS-JSON-START---\r?\n([\s\S]*?)\r?\n---HARNESS-JSON-END---/);
@@ -111,14 +90,14 @@ test('a missing scanner is an operational failure, not a clean scan', async (t) 
   });
 
   await t.test('the CLI exits 2 end to end with Trivy unreachable', () => {
-    // PATH is reduced to the Node directory so this asserts the script, not
-    // whatever the workstation happens to have installed.
-    const nodeDir = path.dirname(process.execPath);
+    // PATH is reduced to the runtime's directory so this asserts the script,
+    // not whatever the workstation happens to have installed.
+    const runtimeDir = path.dirname(process.execPath);
     const empty = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'trivy-absent-'));
     try {
-      const result = runTsx([SCRIPT, '.'], {
-        PATH: nodeDir,
-        Path: nodeDir,
+      const result = runTs([SCRIPT, '.'], {
+        PATH: runtimeDir,
+        Path: runtimeDir,
         TRIVY_BIN: path.join(empty, 'trivy'),
         TEMP: empty,
         TMP: empty,

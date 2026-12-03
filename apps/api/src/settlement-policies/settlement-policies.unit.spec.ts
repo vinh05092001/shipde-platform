@@ -1,7 +1,7 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { ArgumentsHost } from '@nestjs/common';
+import { type ArgumentsHost, HttpException } from '@nestjs/common';
 import { CanonicalApiException } from '../auth/auth.service';
 import { policyInput } from './settlement-policy-input';
 import { SettlementPoliciesExceptionFilter } from './settlement-policies.filter';
@@ -32,7 +32,9 @@ function fieldOf(body: unknown): string | undefined {
 
 test('AC-SET-01-02 rejects each invalid create body by field name without echoing values', () => {
   const cases: [Record<string, unknown>, string][] = [
-    [{ ...valid, merchant_id: 'SECRET-MARKER' }, 'merchant_id'],
+    // An unknown key is reported as `body`: a key can itself carry PII.
+    [{ ...valid, merchant_id: 'SECRET-MARKER' }, 'body'],
+    [{ ...valid, 'customer@example.com': true }, 'body'],
     [{ ...valid, carrier_account_id: 'SECRET-MARKER' }, 'carrier_account_id'],
     [{ ...valid, eligibility_days_after_delivery: -1 }, 'eligibility_days_after_delivery'],
     [{ ...valid, eligibility_days_after_delivery: 1.5 }, 'eligibility_days_after_delivery'],
@@ -61,7 +63,7 @@ test('AC-SET-01-02 rejects each invalid create body by field name without echoin
   assert.deepEqual(policyInput(withoutHolidays).holidays, []);
 });
 
-function run(exception: unknown) {
+function run(exception: unknown, onEnd: () => void = () => undefined) {
   const sent: { status?: number; body?: Record<string, unknown> } = {};
   const res = {
     setHeader: () => res,
@@ -70,6 +72,7 @@ function run(exception: unknown) {
       return res;
     },
     end(text: string) {
+      onEnd();
       sent.body = JSON.parse(text) as Record<string, unknown>;
       return res;
     },
@@ -95,4 +98,38 @@ test('AC-SET-01-06 every error carries the canonical envelope; non-HTTP errors g
   assert.equal((crash.body?.error as { code: string }).code, 'INTERNAL_ERROR');
   assert.deepEqual(crash.body?.meta, { correlation_id: 'corr-unit-1' });
   assert.doesNotMatch(JSON.stringify(crash.body), /SECRET-MARKER|settlement_policy_versions|stack/);
+});
+
+test('D12 every 5xx logs one structured line before the response is sent', (t) => {
+  const order: string[] = [];
+  const lines: string[] = [];
+  t.mock.method(console, 'error', (line: string) => {
+    order.push('log');
+    lines.push(line);
+  });
+  const cases: [unknown, number][] = [
+    // The deadlock-exhausted review answer: canonical, passed through as is.
+    [new CanonicalApiException(503, 'SERVICE_UNAVAILABLE', 'busy', true), 503],
+    [new CanonicalApiException(500, 'INTERNAL_ERROR', 'x'), 500],
+    [new HttpException('upstream', 502), 503],
+    [new Error('crash'), 500],
+  ];
+  for (const [exception, status] of cases) {
+    order.length = 0;
+    lines.length = 0;
+    const sent = run(exception, () => order.push('send'));
+    assert.equal(sent.status, status);
+    assert.deepEqual(order, ['log', 'send']);
+    assert.match(lines[0], /settlement policy request failed/);
+  }
+  // 4xx answers, canonical or not, stay out of the error log.
+  for (const exception of [
+    new CanonicalApiException(404, 'NOT_FOUND', 'x'),
+    new CanonicalApiException(409, 'CONFLICT', 'x'),
+    new HttpException('bad', 400),
+  ]) {
+    order.length = 0;
+    run(exception, () => order.push('send'));
+    assert.deepEqual(order, ['send']);
+  }
 });

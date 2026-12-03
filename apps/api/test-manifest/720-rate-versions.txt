@@ -1,0 +1,2 @@
+# Structured rate versions (FEAT-RATE-02)
+bun test ./src/rate-versions/rate-versions.unit.spec.ts && bun test ./src/rate-versions/rate-versions.supertest.spec.ts
