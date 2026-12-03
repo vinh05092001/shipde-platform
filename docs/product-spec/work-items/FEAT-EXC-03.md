@@ -143,7 +143,8 @@ git diff --check
 - [ ] Codex records an independent exact-head verdict. This document carries no approval.
 - Review round 1 (CHANGES_REQUIRED on `c6144fc4`): P1, an absolute-form request target skipped the strict assignment reader, because Express keeps the scheme and host in `req.url` after trimming the mount, so the global parser turned `"version":1.0` into 1 and the assignment committed. Fix: the reader matches the Express pathname `req.path` (D7); unit RED→GREEN recorded under Verify & RED. Confirmed against Express 5.2.1: for that target `req.url` is `http://host/{id}/assignment`, `req.path` is `/{id}/assignment`. The `%FF` path guard already accepted an absolute-form origin.
 - Review round 2 (CHANGES_REQUIRED on `789788d2`): P1, an empty assignment POST with `Content-Type: application/json`, `Content-Length: 0` and `Content-Encoding: br` was passed on by the reader before the encoding check, so the global JSON parser tried to inflate it and answered without the D7 envelope. Fix: the reader refuses any content coding other than `identity` before the empty-body check (400 `NOT_JSON` naming `body`, meta.correlation_id); RED→GREEN under Verify & RED. The reader is the only body reader in `exception-tasks/`.
-- Review round 3: pending.
+- Review round 3 (Codex agy13 on `20978922`): CHANGES_REQUIRED, one P1: a declared oversize body with a content coding (gzip, Content-Length 4097) answered 400 `NOT_JSON` instead of the D7 413, because the coding check ran before the size check. Fix: the declared-size check now runs first, then the coding check, then the empty-body shortcut. New unit case (oversize gzip/br is 413); not run locally (no local Node; the spec does not load under Bun), first run in CI.
+- Review round 4: pending.
 - [ ] Record READY-to-merge time, repair rounds, gate time and cleanup in the PR receipt.
 
 ## Residual limitations

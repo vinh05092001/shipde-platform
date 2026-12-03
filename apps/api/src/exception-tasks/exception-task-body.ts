@@ -138,12 +138,13 @@ export function registerExceptionTaskParsers(app: { use: (...args: any[]) => unk
       const length = typeof raw === 'string' && DECIMAL.test(raw) ? Number(raw) : NaN;
       if (!chunked && raw !== undefined && Number.isNaN(length))
         return reject(req, res, 'invalid_json');
+      // A declared oversize body is 413 first, whatever its coding (D7, AC-EXC-03-05).
+      if (length > ASSIGNMENT_BODY_LIMIT) return reject(req, res, 'too_large');
       // A content coding is refused even on an empty body: the global parser would try to inflate it
       // and answer outside the canonical envelope.
       const encoding = String(req.headers['content-encoding'] ?? 'identity').toLowerCase();
       if (encoding !== 'identity') return reject(req, res, 'not_json');
       if (!chunked && !(length > 0)) return next();
-      if (length > ASSIGNMENT_BODY_LIMIT) return reject(req, res, 'too_large');
       if (!isJsonMediaType(req.headers['content-type'])) return reject(req, res, 'not_json');
       readBody(req, res, next);
     }

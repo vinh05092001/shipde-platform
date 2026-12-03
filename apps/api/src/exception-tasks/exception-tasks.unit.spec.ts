@@ -326,3 +326,15 @@ test('AC-EXC-03-05: an empty compressed assignment body gets the canonical 400, 
   );
   assert.equal((await runAssignmentReader(path, path, '')).next, true);
 });
+
+test('AC-EXC-03-05: a declared oversize compressed assignment body is 413, not the coding 400', async () => {
+  const path = `/${CASE}/assignment`;
+  for (const encoding of ['gzip', 'br']) {
+    const out = await runAssignmentReader(path, path, '', {
+      'content-encoding': encoding,
+      'content-length': '4097',
+    });
+    assert.equal(out.next, false, encoding);
+    assert.equal(out.status, 413, encoding);
+  }
+});
