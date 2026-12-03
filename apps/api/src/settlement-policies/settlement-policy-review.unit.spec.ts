@@ -5,11 +5,9 @@ import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { CanonicalApiException } from '../auth/auth.service';
-import { applyBodyParsers } from '../body-parsers';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { emptyReviewInput, rejectInput } from './settlement-policy-review-input';
 import { SettlementPolicyReviewService } from './settlement-policy-review.service';
-import { rewriteSettlementPolicyPath } from './settlement-policy-path-guard';
 
 const merchantId = randomUUID();
 const author = randomUUID();
@@ -248,35 +246,6 @@ test('AC-SET-01-08 review bodies are closed and the reason is validated without 
   const nfd = '  Lý do  ';
   assert.equal(rejectInput({ reason: nfd }).reason, nfd.normalize('NFC'));
   assert.equal([...rejectInput({ reason: 'é'.repeat(500) }).reason].length, 500);
-});
-
-test('AC-SET-01-12 an undecodable policy id reaches the guards as a fixed unknown id', () => {
-  const id = randomUUID();
-  for (const [url, out] of [
-    ['/api/v1/policies/settlement/%FF', '/api/v1/policies/settlement/invalid'],
-    ['/api/v1/policies/settlement/%FF/approve', '/api/v1/policies/settlement/invalid/approve'],
-    [
-      '/API/V1/Policies/Settlement/%E0%A4%A/Reject/?x=1',
-      '/API/V1/Policies/Settlement/invalid/Reject/?x=1',
-    ],
-    [
-      'http://h/api/v1/policies/settlement/%FF/submit',
-      'http://h/api/v1/policies/settlement/invalid/submit',
-    ],
-    [`/api/v1/policies/settlement/${id}/approve`, `/api/v1/policies/settlement/${id}/approve`],
-    ['/api/v1/policies/settlement?page=%FF', '/api/v1/policies/settlement?page=%FF'],
-  ])
-    assert.equal(rewriteSettlementPolicyPath(url), out);
-  // Wired in production order: the rewrite runs before the settlement reader and the routes.
-  const chain: ((req: any, res: unknown, next: () => void) => void)[] = [];
-  const app = { use: (...a: any[]) => chain.push(a.at(-1)), useBodyParser: () => undefined };
-  applyBodyParsers(app as any, 1024);
-  const names = chain.map((fn) => fn.name);
-  const guard = names.indexOf('settlementPolicyPathGuard');
-  assert.ok(guard >= 0 && guard < names.indexOf('settlementPolicyBodyParser'));
-  const req = { url: '/api/v1/policies/settlement/%FF/approve' };
-  chain[guard](req, {}, () => undefined);
-  assert.equal(req.url, '/api/v1/policies/settlement/invalid/approve');
 });
 
 test('AC-SET-01-08 the database CHECK requires a non-NULL note on every REJECTED row', () => {

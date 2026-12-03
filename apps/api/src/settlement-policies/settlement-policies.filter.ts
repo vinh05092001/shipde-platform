@@ -108,26 +108,25 @@ export class SettlementPoliciesExceptionFilter implements ExceptionFilter {
           metadata: { error: className(exception) },
         })
       );
+    // D12: every 5xx (canonical or not, HTTP or not) logs before any response is written.
+    const status = exception instanceof HttpException ? exception.getStatus() : 500;
+    if (status >= 500) log();
     if (exception instanceof HttpException) {
-      const status = exception.getStatus();
       const passed = canonical(exception.getResponse());
       // The contract's 401 SESSION_INVALID always tells the client to log in again, also when
       // the in-transaction check (lockAndAuthorizeActor) raised it without an action.
       if (passed && status === 401 && passed.code === 'SESSION_INVALID' && !passed.next_action)
         passed.next_action = 'LOGIN';
       if (passed) return send(status, passed);
-      if (status >= 500) {
-        log();
+      if (status >= 500)
         return send(503, {
           code: 'SERVICE_UNAVAILABLE',
           message: 'Hệ thống đang bận',
           retryable: true,
         });
-      }
       const code = CODES[status] ?? 'HTTP_ERROR';
       return send(status, { code, message: 'Yêu cầu không được xử lý', retryable: false });
     }
-    log();
     return send(500, {
       code: 'INTERNAL_ERROR',
       message: 'Lỗi hệ thống, vui lòng thử lại',
