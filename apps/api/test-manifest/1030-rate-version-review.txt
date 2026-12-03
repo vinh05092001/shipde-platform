@@ -1,0 +1,2 @@
+# Rate version maker-checker review (FEAT-RATE-03)
+tsx --tsconfig tsconfig.json --test src/rate-versions/rate-version-review.unit.spec.ts src/rate-versions/rate-version-body-parser.unit.spec.ts src/rate-versions/rate-version-review.supertest.spec.ts
