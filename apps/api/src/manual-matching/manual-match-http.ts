@@ -15,7 +15,11 @@ const UNKNOWN = 'invalid';
 /** A reason of 500 code points is at most 2 KB of UTF-8, 6 KB JSON-escaped. */
 export const MATCH_BODY_LIMIT = 16 * 1024;
 
-type BodyRequest = IncomingMessage & { body?: unknown };
+/** The refusal the reader recorded for the controller to answer after the guards (D2, D8). */
+const BODY_ERROR = Symbol('manualMatchBodyError');
+
+type BodyStatus = 400 | 413;
+type BodyRequest = IncomingMessage & { body?: unknown; [BODY_ERROR]?: BodyStatus };
 
 function decodable(segment: string): boolean {
   try {
@@ -35,8 +39,15 @@ export function matchRoute(url: string): string | null {
   return null;
 }
 
-function reject(req: BodyRequest, res: ServerResponse, status: 400 | 413) {
-  const header = req.headers[CORRELATION_ID_HEADER];
+/**
+ * Answers the recorded body refusal, if any, with the canonical 400/413 envelope and returns true.
+ * The controller calls it after the guards, the shop check and the path id (D2). The submitted text
+ * is never echoed: the parser's own message can quote it.
+ */
+export function answerBodyError(req: object, res: ServerResponse): boolean {
+  const status = (req as BodyRequest)[BODY_ERROR];
+  if (status === undefined) return false;
+  const header = (req as BodyRequest).headers[CORRELATION_ID_HEADER];
   const correlationId = normalizeCorrelationId(Array.isArray(header) ? header[0] : header);
   const tooLarge = status === 413;
   const body = JSON.stringify({
@@ -54,19 +65,34 @@ function reject(req: BodyRequest, res: ServerResponse, status: 400 | 413) {
     'Content-Type': 'application/json; charset=utf-8',
   });
   res.end(body);
+  return true;
 }
 
 /**
  * FEAT-MAT-03 D8: route-scoped reader for the link and unlink POSTs, registered in
  * `applyBodyParsers` before the global JSON parser, which it bypasses by consuming the request.
- * It rewrites an undecodable path id (Express would answer its own 400) and answers malformed,
- * duplicate-key or oversized JSON with the canonical envelope before authentication.
+ * It rewrites an undecodable path id (Express would answer its own 400). A malformed,
+ * duplicate-key or oversized body is never answered here: the 400/413 is recorded on the request
+ * and answered by the controller after the guards, the shop check and the path id (D2). The body
+ * headers are dropped and `req.body` cleared, so the global parser (which ignores `_body`) never
+ * reads or judges the body either; an oversized body is drained unread.
  */
 export function registerManualMatchBodyParser(app: { use: (...args: any[]) => unknown }): void {
-  app.use(function manualMatchJsonParser(req: BodyRequest, res: ServerResponse, next: () => void) {
+  app.use(function manualMatchJsonParser(req: BodyRequest, _res: ServerResponse, next: () => void) {
     const target = req.method === 'POST' && req.url ? matchRoute(req.url) : null;
     if (target === null) return next();
     req.url = target;
+    let done = false;
+    const pass = (status?: BodyStatus) => {
+      done = true;
+      if (status !== undefined) {
+        req[BODY_ERROR] = status;
+        req.body = undefined;
+        delete req.headers['content-length'];
+        delete req.headers['transfer-encoding'];
+      }
+      next();
+    };
     // Content-Length is a decimal count ("00" is an empty body); Node rejects other forms itself.
     const declared = req.headers['content-length'];
     if (
@@ -75,34 +101,28 @@ export function registerManualMatchBodyParser(app: { use: (...args: any[]) => un
       Number(declared) > MATCH_BODY_LIMIT
     ) {
       req.resume();
-      return reject(req, res, 413);
+      return pass(413);
     }
     const chunks: Buffer[] = [];
     let size = 0;
-    let done = false;
     req.on('data', (chunk: Buffer) => {
       if (done) return;
       size += chunk.length;
       if (size <= MATCH_BODY_LIMIT) return void chunks.push(chunk);
-      done = true;
       chunks.length = 0;
-      reject(req, res, 413);
+      pass(413);
     });
     req.on('end', () => {
       if (done) return;
-      done = true;
       try {
         req.body = parseStatementBody(req.headers['content-type'], Buffer.concat(chunks));
       } catch {
-        return reject(req, res, 400);
+        return pass(400);
       }
-      next();
+      pass();
     });
     req.on('error', () => {
-      if (!done) {
-        done = true;
-        reject(req, res, 400);
-      }
+      if (!done) pass(400);
     });
   });
 }

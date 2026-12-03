@@ -29,8 +29,8 @@ import { registerTrackingPathGuard } from './tracking/tracking-path-guard';
  * carrier permission profile FEAT-CAR-03, shipment drafts FEAT-SHP-01, raw import upload FEAT-IMP-01
  * D2, the body-free shipment tracking read FEAT-TRK-04, carrier statement import FEAT-IMP-04, the
  * body-free exception workbox read FEAT-EXC-02, manual statement line link/unlink FEAT-MAT-03 with
- * its path id rewrite), each answering malformed or oversized JSON with its
- * canonical envelope, then the global JSON parser. Nest's 100 KB default would answer 413 before
+ * its path id rewrite, which records a body refusal for its controller to answer after the guards),
+ * each answering malformed or oversized JSON with its canonical envelope, then the global JSON parser. Nest's 100 KB default would answer 413 before
  * the attachment size check (FEAT-COM-06). An unset import limit falls back to the config default.
  * The audit log list (FEAT-ADM-03) reads none.
  */

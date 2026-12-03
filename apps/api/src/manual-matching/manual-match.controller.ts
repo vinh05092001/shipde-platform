@@ -16,13 +16,17 @@ import { CarrierStatementsExceptionFilter } from '../carrier-statements/carrier-
 import { PermissionsGuard, RbacSeedGuard, RequirePermissions } from '../rbac/rbac.guard';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { SessionGuard } from '../session/session.guard';
+import { answerBodyError } from './manual-match-http';
 import { linkInput, pathId, unlinkInput } from './manual-match-input';
 import { MATCH_PERMISSION } from './manual-match-rules';
 import { ManualMatchService, type MatchActor } from './manual-match.service';
 
 type MatchRequest = Request & { correlationId?: string; actorContext?: ActorContext };
 
-/** A session without its own shop is denied before the path or body is looked at (D2). */
+/**
+ * A session without its own shop is denied before the path or body is looked at (D2); a body the
+ * reader refused (D8) is answered only after that and the path id.
+ */
 function shopActor(req: MatchRequest): MatchActor {
   const actor = req.actorContext;
   if (!actor?.merchantId || !actor.userId) {
@@ -57,6 +61,7 @@ export class ManualMatchController {
   ) {
     const actor = shopActor(req);
     const id = pathId(lineId);
+    if (answerBodyError(req, res)) return;
     const input = linkInput(body);
     const correlationId = req.correlationId || normalizeCorrelationId();
     const result = await this.matches.link(actor, id, input, correlationId);
@@ -74,6 +79,7 @@ export class ManualMatchController {
   ) {
     const actor = shopActor(req);
     const id = pathId(matchId);
+    if (answerBodyError(req, res)) return;
     const input = unlinkInput(body);
     const correlationId = req.correlationId || normalizeCorrelationId();
     const result = await this.matches.unlink(actor, id, input, correlationId);

@@ -220,6 +220,12 @@ test('AC-MAT-03-05 no session, no permission and an ended session are refused fi
     'UNAUTHENTICATED'
   );
   denied(await link(warehouseRole, 'invalid', { bad: SECRET }), 403, 'FORBIDDEN');
+  // D2/D8: a malformed, duplicate-key or oversized body never answers before 401/403.
+  for (const body of ['{', `{"reason":"a","reason":"${SECRET}"}`, `"${'x'.repeat(20_000)}"`]) {
+    denied(await link(null, lines.c, body), 401, 'UNAUTHENTICATED');
+    denied(await link(warehouseRole, 'invalid', body), 403, 'FORBIDDEN');
+    denied(await link(warehouseRole, lines.c, body), 403, 'FORBIDDEN');
+  }
   const ended = await fx.session(shop, 'OWNER');
   await db.deviceSession.updateMany({
     where: { id: ended.sid, merchant_id: shop },

@@ -49,7 +49,7 @@ All decisions were taken by the author (Claude) on 2026-12-03 under the Operator
 5. **D5 — Reason.** Required on both writes: a string, NFC-normalized and trimmed, 3–500 code points, no control characters other than tab and line breaks, no lone surrogates. "Control character" is every `\p{Cc}` (C0, DEL and C1 U+0080–U+009F, the repo convention); tab, LF and CR are the only exceptions, so CRLF text is accepted and NEL (U+0085) is refused as a C1 control. Field errors name the field and a code, never the value. The reason is stored on the match row, never in the audit row or a log.
 6. **D6 — One active link per line.** A partial unique index allows one LINKED row per line. Linking the shipment the line is already linked to returns the stored link with 200 (replay); another shipment is 409 `LINE_ALREADY_LINKED` until the line is unlinked. Unlinking keeps the row as UNLINKED history; unlinking it again returns the stored unlink with 200. Relinking creates a new row.
 7. **D7 — Transaction.** Each attempt is one RepeatableRead transaction: `lockAndAuthorizeActor` (user, role, role permissions `FOR UPDATE`), then the line row `FOR UPDATE`, then the active match row `FOR UPDATE`, in that order for both writes. A concurrent change aborts with a serialization error and a concurrent insert with a unique violation; both retry with a fresh snapshot, up to three attempts, then 409 `CONFLICT` (retryable). Canonical errors are never retried.
-8. **D8 — HTTP.** A route-scoped reader registered in `applyBodyParsers` before the global JSON parser accepts only `application/json` (optional `charset=utf-8`), valid UTF-8, no duplicate top-level key and at most 16 KiB (decimal `Content-Length`), and answers anything else with the canonical 400/413. It also replaces an undecodable path id (`%FF`) with a fixed unknown value so the request gets the canonical 404 after the guards, not Express's 400. Errors go through the merged FEAT-IMP-04 catch-all filter; answers are written with `res.end` and `Cache-Control: private, no-store` (no ETag).
+8. **D8 — HTTP.** A route-scoped reader registered in `applyBodyParsers` before the global JSON parser accepts only `application/json` (optional `charset=utf-8`), valid UTF-8, no duplicate top-level key and at most 16 KiB (decimal `Content-Length`). It never answers itself: anything else is recorded on the request (body headers dropped, `req.body` cleared and an oversized body drained unread, so the global parser neither reads nor judges it) and the controller answers the canonical 400/413 after the guards, the shop check and the path id (D2). It also replaces an undecodable path id (`%FF`) with a fixed unknown value so the request gets the canonical 404 after the guards, not Express's 400. Errors go through the merged FEAT-IMP-04 catch-all filter; answers are written with `res.end` and `Cache-Control: private, no-store` (no ETag).
 9. **D9 — Data and audit.** New table `carrier_statement_line_matches` (status LINKED/UNLINKED, link and unlink reason, actor and time). Composite foreign keys `(line_id, merchant_id)` and `(shipment_id, merchant_id)` keep a row inside one shop (two new composite unique keys back them); CHECKs close the status list and require unlink data exactly on UNLINKED rows. One `AuditLog` row per change in the same transaction, holding only ids and status; the correlation id is recorded only when it is a UUID.
 
 ## Author boundary and scope
@@ -70,13 +70,13 @@ New operations `linkStatementLine` and `unlinkStatementLineMatch`, schemas `Carr
 
 ## WHERE (key files)
 
-- `apps/api/src/manual-matching/manual-match.controller.ts:50` — routes, guards, shop check, no-ETag answers (D1, D2, D8).
+- `apps/api/src/manual-matching/manual-match.controller.ts:54` — routes, guards, shop check, no-ETag answers (D1, D2, D8).
 - `apps/api/src/manual-matching/manual-match-input.ts:74` — strict bodies and reason rule (D5).
 - `apps/api/src/manual-matching/manual-match-rules.ts:19` — matchable line, one active link, write scope (D3, D4, D6).
 - `apps/api/src/manual-matching/manual-match.service.ts:41` — link and unlink (D6, D9).
 - `apps/api/src/manual-matching/manual-match.service.ts:113` — RepeatableRead attempt loop (D7).
 - `apps/api/src/manual-matching/manual-match.service.ts:151` — line lock and account scope (D3).
-- `apps/api/src/manual-matching/manual-match-http.ts:65` — body reader and path rewrite (D8).
+- `apps/api/src/manual-matching/manual-match-http.ts:80` — body reader, recorded refusal and path rewrite (D8).
 - `prisma/migrations/20261204220000_feat_mat_03_manual_line_matches/migration.sql:37` — one LINKED row per line (D6).
 
 ## Acceptance matrix
@@ -116,7 +116,7 @@ No UI in A1. Slice B adds the manual queue screen (empty, loading, linked, unlin
 
 ## Verify & RED
 
-Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/manual-matching/manual-match.unit.spec.ts`.
+Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/manual-matching/manual-match.unit.spec.ts src/manual-matching/manual-match-http.unit.spec.ts`.
 
 | AC | Test location | Observed evidence |
 |---|---|---|
@@ -124,6 +124,7 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/m
 | AC-MAT-03-02 | `apps/api/src/manual-matching/manual-match.unit.spec.ts` | RED with the shipment comparison removed from `linkDecision`: a linked line accepted another shipment as a replay. GREEN: pass. |
 | AC-MAT-03-03 | `apps/api/src/manual-matching/manual-match.unit.spec.ts` | Round 1 fix (D5). RED on the old `[\u0000-\u0008\u000b-\u001f\u007f]` rule: a CRLF reason got 400 `INVALID_CONTENT`, and C1 controls U+0080/0085/0090/009B/009F were accepted. GREEN with `(?![\t\n\r])\p{Cc}`: CR, CRLF and tab pass; C0, DEL and C1 are refused. |
 | AC-MAT-03-02…06 | `apps/api/src/manual-matching/manual-match.unit.spec.ts` | GREEN: 6 of 6 pass. |
+| AC-MAT-03-05 | `apps/api/src/manual-matching/manual-match-http.unit.spec.ts` | Round 2 fix (D2, D8). Real `applyBodyParsers` chain, real controller and filter, stand-in guards and service. RED on the old reader: a role without the permission, a shop-less session and no session sending `{`, a duplicate key or 20 KB got 400/413 `VALIDATION_ERROR` instead of 403/401, and `%FF` with `{` got 400 instead of 404. GREEN: 2 of 2 pass (401/403, then 404, then the canonical 400/413). |
 | AC-MAT-03-01…06 | `apps/api/src/manual-matching/manual-match.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/1320-manual-line-match.txt` for the isolated gate. |
 
 ## Verification commands
@@ -135,7 +136,7 @@ pnpm contract:check
 pnpm format:check
 pnpm lint
 pnpm typecheck
-pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/manual-matching/manual-match.unit.spec.ts src/manual-matching/manual-match.supertest.spec.ts
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/manual-matching/manual-match.unit.spec.ts src/manual-matching/manual-match-http.unit.spec.ts src/manual-matching/manual-match.supertest.spec.ts
 pnpm ai:check
 git diff --check
 ```
@@ -149,7 +150,8 @@ git diff --check
 Review record:
 
 - Round 1 (claude-hunter, head `84537b9d`): CHANGES_REQUIRED. P1: the reason rule accepted C1 controls and refused CR/CRLF. Fixed: every `\p{Cc}` except tab, LF and CR is refused (D5). P2: `unlinked_at` used the app clock against the DB-default `linked_at`. Fixed: the unlink sets `unlinked_at = GREATEST(clock_timestamp(), linked_at)` in the same UPDATE, so the CHECK cannot fail on clock skew.
-- Round 2: pending.
+- Round 2 (Codex, head `ce132f3b`): CHANGES_REQUIRED. P1: the route-scoped reader answered malformed JSON with 400 before the guards, so a role without `reconciliation:run_review_audit` got 400 instead of 403 (D2, AC-MAT-03-05). Fixed: the reader records the 400/413 on the request, drops the body headers and clears `req.body`, and passes on; the controller answers it after the guards, the shop check and the path id (D8).
+- Round 3: pending.
 
 ## Residual limitations
 
