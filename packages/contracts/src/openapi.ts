@@ -1819,6 +1819,26 @@ export interface paths {
     patch: operations['updateShipmentDraft'];
     trace?: never;
   };
+  '/shipment-drafts/{id}/versions': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List the saved versions of a shipment draft, newest first (FEAT-SHP-01 Slice A2a)
+     * @description Requires shipment:create_update and read scope over the source order, as getShipmentDraft. Each saved version is returned once with its full content, author and time; versions are never changed after they are saved. Permission is checked before the paging parameters; foreign, missing, malformed and out-of-scope drafts return the same 404. A request body is drained unread; one over 16 KiB is 413, and a body stream that fails while being drained is 400. Responses are private, no-store and carry no ETag.
+     */
+    get: operations['listShipmentDraftVersions'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/shipment-drafts/{id}/create': {
     parameters: {
       query?: never;
@@ -3783,6 +3803,35 @@ export interface components {
       updated_by: string;
       /** Format: date-time */
       updated_at: string;
+    };
+    /** @description One saved version of a draft with its full content, author and time. */
+    ShipmentDraftVersion: {
+      version: number;
+      weight_gram: number;
+      length_cm: number | null;
+      width_cm: number | null;
+      height_cm: number | null;
+      declared_value_vnd: number;
+      cod_vnd: number;
+      /** @enum {string} */
+      fee_payer: 'SHOP' | 'RECIPIENT' | 'OTHER';
+      note: string | null;
+      /** Format: uuid */
+      created_by: string;
+      /** Format: date-time */
+      created_at: string;
+    };
+    ShipmentDraftVersionListResponse: {
+      data: components['schemas']['ShipmentDraftVersion'][];
+      meta: {
+        correlation_id: string;
+        page: number;
+        page_size: number;
+        /** @description Number of saved versions of the draft. */
+        total: number;
+        /** @description The version the draft currently points to (the newest). */
+        current_version: number;
+      };
     };
     ShipmentRecoveryEnvelope: {
       data: components['schemas']['ShipmentRecoveryPlan'];
@@ -8516,6 +8565,37 @@ export interface operations {
           'application/json': components['schemas']['ShipmentDraftVersionConflictError'];
         };
       };
+      413: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  listShipmentDraftVersions: {
+    parameters: {
+      query?: {
+        page?: number;
+        page_size?: components['parameters']['PageSize'];
+      };
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page of the draft's versions, newest first */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShipmentDraftVersionListResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
       413: components['responses']['Error'];
       503: components['responses']['Error'];
     };
