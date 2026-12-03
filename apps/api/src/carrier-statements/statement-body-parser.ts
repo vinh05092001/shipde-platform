@@ -23,6 +23,39 @@ function isJsonMediaType(contentType: string | undefined): boolean {
   return params.every((param) => UTF8_CHARSET.test(param));
 }
 
+// Kept for FEAT-CLM-04 claim-tracking-http, which reads its own bodies with this check.
+/** True when the top-level object of valid JSON text names a key twice (JSON.parse keeps the last). */
+export function hasDuplicateTopLevelKey(text: string): boolean {
+  const keys = new Set<string>();
+  let depth = 0;
+  let expectKey = false;
+  let topObject = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '"') {
+      let end = i + 1;
+      while (end < text.length && text[end] !== '"') end += text[end] === '\\' ? 2 : 1;
+      // Unterminated string: not valid JSON (JSON.parse rejects it); never scan past the end.
+      if (end >= text.length) return false;
+      if (depth === 1 && expectKey) {
+        const key = JSON.parse(text.slice(i, end + 1)) as string;
+        if (keys.has(key)) return true;
+        keys.add(key);
+        expectKey = false;
+      }
+      i = end;
+    } else if (ch === '{' || ch === '[') {
+      depth += 1;
+      if (depth === 1) topObject = expectKey = ch === '{';
+    } else if (ch === '}' || ch === ']') {
+      depth -= 1;
+    } else if (ch === ',' && depth === 1 && topObject) {
+      expectKey = true;
+    }
+  }
+  return false;
+}
+
 /**
  * Strict reading: empty, non-JSON media type, invalid UTF-8, a duplicated key at any depth or a
  * number that is not a plain safe-integer literal is not accepted (the module's one strict reader).
