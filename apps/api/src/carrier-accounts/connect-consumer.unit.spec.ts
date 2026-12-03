@@ -21,7 +21,17 @@ const ciphertext = vault.seal({ merchant_id, account_id, version_id }, secret);
 type Write = [string, unknown];
 
 /** Root reads serve the account and version; writes happen only through the transaction. */
-function harness(opts: { held?: boolean; outcome?: ProbeOutcome; canProbe?: boolean } = {}) {
+function harness(
+  opts: {
+    held?: boolean;
+    outcome?: ProbeOutcome;
+    canProbe?: boolean;
+    /** Ciphertext this instance reads; a foreign key's seal cannot be opened here. */
+    sealed?: string;
+    /** The account's current credential version at record time. */
+    current?: string;
+  } = {}
+) {
   const writes: Write[] = [];
   const probes: ProbeInput[] = [];
   const claims: string[] = [];
@@ -37,7 +47,11 @@ function harness(opts: { held?: boolean; outcome?: ProbeOutcome; canProbe?: bool
       strings.join('?').includes('FROM carrier_test_requests') && opts.held === false ? [] : [1],
     carrierAccount: {
       updateMany: async (args: unknown) => (writes.push(['transition', args]), { count: 1 }),
-      findFirst: async () => ({ status: 'ACTIVE', environment: 'sandbox' }),
+      findFirst: async () => ({
+        status: 'ACTIVE',
+        environment: 'sandbox',
+        encrypted_credentials: opts.current ?? version_id,
+      }),
     },
     carrierTestRequest: { update: async (args: unknown) => (writes.push(['request', args]), {}) },
     auditLog: { create: async (args: unknown) => (writes.push(['audit', args]), {}) },
@@ -45,7 +59,9 @@ function harness(opts: { held?: boolean; outcome?: ProbeOutcome; canProbe?: bool
   const db = {
     $queryRaw: async (strings: TemplateStringsArray) => (claims.push(strings.join('?')), []),
     carrierAccount: { findFirst: async () => ({ external_account_ref: '12345' }) },
-    carrierCredentialVersion: { findFirst: async () => ({ id: version_id, ciphertext }) },
+    carrierCredentialVersion: {
+      findFirst: async () => ({ id: version_id, ciphertext: opts.sealed ?? ciphertext }),
+    },
     $transaction: async (fn: (t: typeof tx) => unknown) => fn(tx),
   };
   const registry = { record: async (e: unknown) => (writes.push(['evidence', e]), 'STORED') };
@@ -143,4 +159,26 @@ test('AC-CAR-04-08 without a serviceable environment a run claims nothing', asyn
   assert.deepEqual(await consumer.run(), { claimed: 0, recorded: 0, lost: 0, failed: 0 });
   assert.deepEqual(claims, []);
   await assert.rejects(consumer.run({ merchantId: 'not-a-uuid' }));
+});
+
+test('AC-CAR-04-08 a credential this instance cannot open writes no capability evidence (D9.4)', async () => {
+  // Another replica's vault key sealed it: the probe never runs, so verified evidence must stand.
+  const foreign = new CarrierVault(randomBytes(32)).seal(
+    { merchant_id, account_id, version_id },
+    secret
+  );
+  const { consumer, writes, probes } = harness({ sealed: foreign });
+  assert.equal(await consumer.consume(claim(), randomUUID()), true);
+  assert.deepEqual(probes, []);
+  assert.deepEqual(kinds(writes), ['request', 'audit']);
+  const [, update] = writes[0] as [string, { data: Record<string, unknown> }];
+  assert.equal(update.data.status, 'FAILED');
+  assert.equal(update.data.error_code, 'CARRIER_UNAVAILABLE');
+});
+
+test('AC-CAR-04-08 a probe of a since-rotated credential records its result but no evidence', async () => {
+  const { consumer, writes, probes } = harness({ current: randomUUID() });
+  assert.equal(await consumer.consume(claim(), randomUUID()), true);
+  assert.equal(probes.length, 1);
+  assert.deepEqual(kinds(writes), ['transition', 'request', 'audit']);
 });

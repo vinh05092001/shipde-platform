@@ -5,7 +5,13 @@ import type { Prisma } from '@prisma/client';
 import { formatStructuredLog, redactSensitiveData } from '@shipde/config';
 import { CapabilityRegistry } from '../carrier-capabilities/capability-registry';
 import { PrismaService } from '../prisma/prisma.service';
-import { CARRIER_PROBE, type CarrierProbe, classify, type TestResult } from './carrier-probe';
+import {
+  CARRIER_PROBE,
+  type CarrierProbe,
+  classify,
+  probeOnce,
+  type TestResult,
+} from './carrier-probe';
 import { CarrierVault } from './carrier-vault';
 import {
   claimNext,
@@ -26,7 +32,13 @@ export const CONSUMER_ACTOR = 'system:carrier-connect-consumer';
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 
 export type ConsumeOutcome = { claimed: number; recorded: number; lost: number; failed: number };
-type Probed = { result: TestResult; latency_ms: number | null; versionId: string | null };
+/** `ran`: the provider answered this claim's credential; evidence comes only from such a probe. */
+type Probed = {
+  result: TestResult;
+  latency_ms: number | null;
+  versionId: string | null;
+  ran: boolean;
+};
 
 /**
  * FEAT-CAR-04 A2: tests every connect-queued GHN request once, with the A1 probe and outcome
@@ -113,6 +125,7 @@ export class ConnectQueueConsumer implements OnModuleInit, OnModuleDestroy {
       result: classify({ kind: 'UNAVAILABLE' }, ''),
       latency_ms: null,
       versionId: null,
+      ran: false,
     });
     // A request that keeps losing its consumer is closed instead of probed again (D9).
     if (claim.attempts > MAX_ATTEMPTS) return skipped();
@@ -128,19 +141,16 @@ export class ConnectQueueConsumer implements OnModuleInit, OnModuleDestroy {
     if (!account || !version) return skipped();
     const shopId = account.external_account_ref ?? '';
     const started = performance.now();
-    let result: TestResult;
-    try {
-      const address = { merchant_id, account_id, version_id: version.id };
-      const credential = this.vault.open(address, version.ciphertext);
-      const outcome = await this.probe.probe(
-        { environment: claim.environment, token: credential, shopId: shopId || undefined },
-        AbortSignal.timeout(PROBE_TIMEOUT_MS)
-      );
-      result = classify(outcome, shopId);
-    } catch {
-      result = classify({ kind: 'UNAVAILABLE' }, '');
-    }
-    return { result, latency_ms: Math.round(performance.now() - started), versionId: version.id };
+    const address = { merchant_id, account_id, version_id: version.id };
+    const { result, ran } = await probeOnce(
+      this.probe,
+      () => this.vault.open(address, version.ciphertext),
+      { environment: claim.environment, shopId: shopId || undefined },
+      shopId,
+      PROBE_TIMEOUT_MS
+    );
+    const latency_ms = Math.round(performance.now() - started);
+    return { result, latency_ms, versionId: version.id, ran };
   }
 
   /** The A1 record rules (D5, CAR-06 D8) under this claim; the audit carries no user (D9). */
@@ -167,7 +177,7 @@ export class ConnectQueueConsumer implements OnModuleInit, OnModuleDestroy {
     }
     const account = await tx.carrierAccount.findFirst({
       where: { merchant_id, id: account_id },
-      select: { status: true, environment: true },
+      select: { status: true, environment: true, encrypted_credentials: true },
     });
     const checked_at = new Date();
     await tx.carrierTestRequest.update({
@@ -181,8 +191,13 @@ export class ConnectQueueConsumer implements OnModuleInit, OnModuleDestroy {
         lease_until: null,
       },
     });
-    // Evidence only from a probe that ran, for the environment it ran in.
-    if (probed.versionId && account?.environment === claim.environment) {
+    // D9.4: evidence only from a probe that ran, for the environment it ran in, while the tested
+    // credential is still current (a rotated credential's evidence belongs to its own test).
+    if (
+      probed.ran &&
+      account?.environment === claim.environment &&
+      account.encrypted_credentials === probed.versionId
+    ) {
       const target = { merchant_id, account_id, environment: account.environment };
       await recordProbeEvidence(this.capabilities, tx, target, claim.id, checked_at, probed.result);
     }

@@ -175,7 +175,9 @@ Decided by Claude on 2026-12-03 under the Operator's standing authorization; the
    7. *Storage.* Additive `claim_token`, `lease_until` and `attempts` columns on `carrier_test_requests` with CHECKs (claim and lease set together, attempts not negative) and a queue index (`prisma/migrations/20261205090000_feat_car_04_connect_consumer/`).
    8. *Test isolation.* Supertests that stub the probe and drive TESTING accounts by hand (`connection-test.supertest.spec.ts`, `capability-a2.supertest.spec.ts`) replace the consumer with an inert value, so its timer cannot settle their accounts.
 
-A2 allowed paths: `apps/api/src/carrier-accounts/{connect-claim.ts,connect-consumer.ts,connect-consumer.unit.spec.ts,connect-consumer.supertest.spec.ts}`, wiring in `carrier-accounts.module.ts`, `CarrierVault.ready` in `carrier-vault.ts`, the factory-based assertion in `carrier-accounts.service.unit.spec.ts`, the consumer override in the two supertests above, `apps/api/test-manifest/1630-carrier-connect-consumer.txt`, `prisma/schema.prisma` (CarrierTestRequest only), the migration above and the docs rows.
+   9. *Evidence only from a probe that ran (round 1 repair).* `probeOnce` (`carrier-probe.ts`) opens the credential and probes once and reports `ran`; a credential this instance cannot open (another replica's vault key) or a probe that throws records FAILED CARRIER_UNAVAILABLE with `ran: false`. Both the consumer and the A1 manual test write capability evidence only when `ran` is true, the account is still in the probed environment and the tested credential version is still current; a rotated credential's evidence comes from its own test. Rationale: a local decryption failure says nothing about the carrier and must not overwrite verified evidence. Early returns audited: exhausted attempts and missing account or version already carry no version (no evidence); vault not configured never claims (`canService`) and a key mismatch is the decrypt path above.
+
+A2 allowed paths: `apps/api/src/carrier-accounts/{connect-claim.ts,connect-consumer.ts,connect-consumer.unit.spec.ts,connect-consumer.supertest.spec.ts}`, `probeOnce` in `carrier-probe.ts` and its use in `connection-test.service.ts` with `connection-test.unit.spec.ts` (D9.9), wiring in `carrier-accounts.module.ts`, `CarrierVault.ready` in `carrier-vault.ts`, the factory-based assertion in `carrier-accounts.service.unit.spec.ts`, the consumer override in the two supertests above, `apps/api/test-manifest/1630-carrier-connect-consumer.txt`, `prisma/schema.prisma` (CarrierTestRequest only), the migration above and the docs rows.
 
 A2 verification, from `apps/api`:
 
@@ -184,6 +186,7 @@ pnpm exec tsx --tsconfig tsconfig.json --test src/carrier-accounts/connect-consu
 ```
 
 - RED (2026-12-03): consumer without the claim-holder check and without the attempt cap → pass 4, fail 2 (lost claim wrote the outcome; exhausted request probed again). GREEN: pass 12, fail 0 across the three files.
+- Round 1 (Codex, 2026-12-03): CHANGES_REQUIRED — P1 a credential the consumer could not decrypt still wrote TEMPORARILY_UNAVAILABLE evidence over verified capabilities (D9.4). Fixed by D9.9. RED (sources at `cce211d4`, new specs): pass 8, fail 3 (consumer decrypt failure wrote evidence; consumer evidence for a rotated credential; A1 manual test decrypt failure and rotation wrote evidence). GREEN: pass 15, fail 0 across the three files. Round 2: pending.
 - Supertests (`connect-consumer.supertest.spec.ts`: connect opens for sandbox and stays closed for production, one probe and one outcome per command, scoped run leaves another shop's request queued, expired lease recovered) are written and type-checked but not run by the writer; the isolated gate runs them.
 
 ## Residual limitations
