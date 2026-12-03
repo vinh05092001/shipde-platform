@@ -7,6 +7,7 @@ import { isUserActiveStatus, RbacService } from '../../rbac/rbac.service';
 import type { ActorContext } from '../../rbac/rbac.dto';
 import { isUuid } from '../branches.service';
 import { readActivityPage, type ActivityQuery } from './paging';
+import { auditCorrelationReason } from '../../audit/audit-correlation';
 
 export const branchReadPermissions = ['iam:shop_config', 'iam:shop_view'] as const;
 
@@ -33,7 +34,7 @@ async function authorizeActivity(
         entity_type: 'security',
         entity_id: userId,
         action: 'BRANCH_ACTIVITY_READ_DENIED',
-        reason: `correlation_id:${correlationId}`,
+        reason: auditCorrelationReason(correlationId),
       },
     });
     return missing
