@@ -273,4 +273,27 @@ describe('FEAT-ADR-01 A2 confirmed canonical address on save', () => {
     const other = await owner();
     await other.get(`/api/v1/orders/${matched.body.data.id}`).expect(404);
   });
+
+  it('review round 2: PATCH is_default and POST /default race without a deadlock', async () => {
+    active = V1;
+    const shop = await owner();
+    const ids: string[] = [];
+    for (const _ of [0, 1]) {
+      const wh = await shop.post('/api/v1/warehouses', warehouseBody('Bến Nghé')).expect(201);
+      ids.push(wh.body.data.id as string);
+    }
+    for (const round of [0, 1, 2, 3, 4, 5]) {
+      const id = ids[round % 2];
+      const both = await Promise.all([
+        shop.patch(`/api/v1/warehouses/${id}`, { is_default: true }),
+        shop.post(`/api/v1/warehouses/${id}/default`, {}),
+      ]);
+      assert.deepEqual(
+        both.map((r) => r.status),
+        [200, 200]
+      );
+      const where = { merchant_id: shop.merchantId, is_default: true };
+      assert.deepEqual(await db.warehouse.findMany({ where, select: { id: true } }), [{ id }]);
+    }
+  });
 });

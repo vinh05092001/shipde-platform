@@ -94,6 +94,22 @@ export async function warehouseCodesOnUpdate(
 }
 
 /**
+ * Per-merchant transaction lock taken FIRST by every warehouse write (create, PATCH, set default,
+ * deactivate), before any warehouse row lock. One lock order for all paths means a PATCH that sets
+ * is_default and POST /:id/default can no longer lock the target and the old default in opposite
+ * orders and deadlock. Prisma runs READ COMMITTED, so each statement after the wait sees the rows
+ * committed by the transaction that held the lock (counts, the current default, the pickup text).
+ */
+export async function lockMerchantWarehouses(
+  tx: Pick<Prisma.TransactionClient, '$queryRaw'>,
+  merchantId: string
+): Promise<void> {
+  await tx.$queryRaw`
+    SELECT 1 AS locked
+    FROM pg_advisory_xact_lock(hashtextextended(${`warehouse-default:${merchantId}`}, 0))`;
+}
+
+/**
  * Locks the warehouse row for the rest of the transaction and returns its current pickup text
  * (FEAT-ADR-01 D12.2). Under READ COMMITTED the locking read sees the latest committed text, so
  * codes resolved from it describe exactly the text the update leaves behind. Null when the row is

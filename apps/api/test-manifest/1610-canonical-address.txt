@@ -2,3 +2,4 @@
 tsx --tsconfig tsconfig.json --test src/addresses/canonical-address.unit.spec.ts
 tsx --tsconfig tsconfig.json --test --test-concurrency=1 src/addresses/canonical-address.supertest.spec.ts
 tsx --tsconfig tsconfig.json --test src/addresses/canonical-address.races.unit.spec.ts
+tsx --tsconfig tsconfig.json --test src/warehouses/warehouse-default-lock.unit.spec.ts

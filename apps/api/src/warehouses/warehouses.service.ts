@@ -4,6 +4,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AddressReferenceStore } from '../addresses/reference-store';
 import {
+  lockMerchantWarehouses,
   lockPickup,
   warehouseCanonicalChoice,
   warehouseCanonicalView,
@@ -330,7 +331,9 @@ export class WarehousesService {
 
     try {
       const created = await this.prisma.$transaction(async (tx) => {
-        // Evaluate default count strictly inside transaction to prevent race conditions
+        // Same lock order as every warehouse write (merchant lock first); the count and the
+        // default it clears are read after the wait, so a concurrent create is seen.
+        await lockMerchantWarehouses(tx, merchantId);
         const existingCount = await tx.warehouse.count({
           where: { merchant_id: merchantId },
         });
@@ -654,6 +657,8 @@ export class WarehousesService {
       const updated = await this.prisma.$transaction(async (tx) => {
         // FEAT-ADR-01 D12.2: the pickup text is read again under the row lock and the codes are
         // resolved from it here, so a concurrent text change never leaves codes for another address.
+        // Lock order (all warehouse writes): merchant lock, target row, then the other defaults.
+        await lockMerchantWarehouses(tx, merchantId);
         const pickup = await lockPickup(tx, id, merchantId);
         if (!pickup) {
           throw new CanonicalApiException(
@@ -783,7 +788,16 @@ export class WarehousesService {
 
     try {
       const updated = await this.prisma.$transaction(async (tx) => {
-        // Unset previous defaults
+        // Same lock order as PATCH: merchant lock, target row, then unset the previous default.
+        await lockMerchantWarehouses(tx, merchantId);
+        if (!(await lockPickup(tx, id, merchantId))) {
+          throw new CanonicalApiException(
+            HttpStatus.NOT_FOUND,
+            'WAREHOUSE_NOT_FOUND',
+            'Kho hàng không tồn tại hoặc không thuộc cửa hàng này',
+            false
+          );
+        }
         await tx.warehouse.updateMany({
           where: { merchant_id: merchantId, is_default: true, id: { not: id } },
           data: { is_default: false },
@@ -865,6 +879,16 @@ export class WarehousesService {
     }
 
     const updated = await this.prisma.$transaction(async (tx) => {
+      // Same lock order as every warehouse write: merchant lock, then the target row.
+      await lockMerchantWarehouses(tx, merchantId);
+      if (!(await lockPickup(tx, id, merchantId))) {
+        throw new CanonicalApiException(
+          HttpStatus.NOT_FOUND,
+          'WAREHOUSE_NOT_FOUND',
+          'Kho hàng không tồn tại hoặc không thuộc cửa hàng này',
+          false
+        );
+      }
       const res = await tx.warehouse.update({
         where: { id_merchant_id: { id, merchant_id: merchantId } },
         data: { status: 'inactive' },
