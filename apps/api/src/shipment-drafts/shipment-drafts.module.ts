@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common';
-import { PrismaService } from '../prisma/prisma.service';
+import { PrismaModule } from '../prisma/prisma.module';
 import { RbacModule } from '../rbac/rbac.module';
 import { SessionModule } from '../session/session.module';
 import { ShipmentDraftHistoryService } from './shipment-draft-history.service';
@@ -8,13 +8,8 @@ import { ShipmentDraftsController } from './shipment-drafts.controller';
 import { ShipmentDraftsService } from './shipment-drafts.service';
 
 @Module({
-  imports: [RbacModule, SessionModule],
+  imports: [PrismaModule, RbacModule, SessionModule],
   controllers: [ShipmentDraftsController],
-  providers: [
-    PrismaService,
-    ShipmentDraftsService,
-    ShipmentDraftHistoryService,
-    ShipmentDraftLifecycleService,
-  ],
+  providers: [ShipmentDraftsService, ShipmentDraftHistoryService, ShipmentDraftLifecycleService],
 })
 export class ShipmentDraftsModule {}
