@@ -55,7 +55,8 @@ const ref = (unit: ReferenceUnit): UnitRef => ({
  */
 export function normalizeAddress(
   input: AddressInput,
-  units: readonly ReferenceUnit[] = REFERENCE_UNITS
+  units: readonly ReferenceUnit[] = REFERENCE_UNITS,
+  referenceVersion: string = REFERENCE_VERSION
 ): NormalizeResult {
   const byCode = new Map(units.map((unit) => [unit.code, unit]));
   const find = (level: UnitLevel, raw: string, parents: Set<string>) => {
@@ -79,7 +80,7 @@ export function normalizeAddress(
     requires_confirmation: candidates.length > 1,
     unmatched_level: unmatched,
     candidates: candidates.slice(0, MAX_CANDIDATES),
-    reference_version: REFERENCE_VERSION,
+    reference_version: referenceVersion,
   });
   const given = (value: string | null | undefined): value is string => !!value?.trim();
 
