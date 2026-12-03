@@ -83,7 +83,9 @@ async function rawPost(target: string, body: string) {
           let parsed: unknown = text;
           try {
             parsed = JSON.parse(text);
-          } catch {}
+          } catch {
+            parsed = text; // not JSON: the raw text is the body under test
+          }
           resolve({ status: res.statusCode ?? 0, body: parsed });
         });
       });
