@@ -7,74 +7,91 @@
 | Work Item ID | `TASK-AI-270` |
 | Status | `READY_FOR_CODEX` |
 | Delivery order | 397 |
-| Base | `89fca20e` |
+| Base | `aaf4607c` |
 | Difficulty | L3 |
-| Risk | Tier B tooling and gate change, approved by the owner on 2026-12-03 ("đổi hết. lỗi ở đâu fix ở đó", "đổi node qua chạy cái khác"). It changes the package manager, the lockfile, `.github/workflows/*`, `lefthook.yml`, `scripts/ai/prepush-check.mjs`, `tools/factory/*` and the runtime of scripts and tests. No check or test is removed or weakened. ESLint/Prettier config is untouched (TASK-AI-269 replaces it separately). |
-| Reuse Decision | APPROVED_DEP: Bun `1.3.12` (MIT, https://github.com/oven-sh/bun pin:bun-v1.3.12 SPDX:MIT) as package manager, script runner and runtime; `oven-sh/setup-bun@v2` in CI. `bun.lock` was produced by Bun's pnpm-lock migration, so resolved versions match the pnpm lockfile. |
+| Risk | Tier B tooling and gate change, approved by the owner on 2026-12-03 ("đổi hết. lỗi ở đâu fix ở đó", "đổi node qua chạy cái khác", "chuyển hết, không giữ lại chi cho nó nặng, lỗi thì fix"). It changes the package manager, the lockfile, `.github/workflows/*`, `lefthook.yml`, `scripts/ai/prepush-check.mjs`, `tools/factory/*` and the runtime of scripts and tests. No check or test is removed or weakened; Oxlint/Biome config from TASK-AI-269 is untouched and only invoked through Bun. |
+| Reuse Decision | APPROVED_DEP: Bun `1.4.5` (MIT, https://github.com/oven-sh/bun pin:bun-v1.4.5 SPDX:MIT) as package manager, script runner, test runner and runtime; `oven-sh/setup-bun@v2` in CI; `@playwright/test` `1.65.1` (Apache-2.0, first release that supports the Bun runtime). `bun.lock` was produced by Bun's pnpm-lock migration, so resolved versions match the pnpm lockfile. `tsx` is removed. |
 | Assigned author | Claude |
 | Reviewer | Codex, independent, exact head |
 | Branch | `chore/toolchain-bun` |
-| Allowed paths | root `package.json`, `bun.lock`, `bunfig.toml` (root and per workspace), deleted `pnpm-lock.yaml`/`pnpm-workspace.yaml`/`.npmrc`, workspace `package.json` scripts, `apps/api/test-manifest/*.txt`, `.github/workflows/*`, `lefthook.yml`, `scripts/**`, `tools/**`, `apps/web` Playwright/Lighthouse configs, test files that spawned `pnpm`/`tsx`, import statements that Bun's decorator metadata needs as `import type`, README/DESIGN/sgconfig text, this Work Item and its register row |
+| Allowed paths | root `package.json`, `bun.lock`, `bunfig.toml` (root and per workspace), deleted `pnpm-lock.yaml`/`pnpm-workspace.yaml`/`.npmrc`, workspace `package.json` scripts, `apps/api/test-manifest/*.txt`, `.github/workflows/*`, `lefthook.yml`, `scripts/**`, `tools/**`, `tests/holdout/carrier-focus.test.mjs`, `apps/web` Playwright/Lighthouse configs and e2e fixtures, test files that spawned `pnpm`/`tsx`/`node`, import statements that Bun's decorator metadata needs as `import type`, README/DESIGN/sgconfig/repo-integration docs text, this Work Item and its register row |
 
 ## Outcome
 
-pnpm is gone: `bun install --frozen-lockfile` installs the workspaces from `bun.lock`, every script runs with
-`bun run <name>` (same names as before), and CI installs Bun 1.3.12. Bun is also the runtime for repository scripts,
-the API and worker (`start`, `dev`, integration and k6 runs), the TypeScript test files and the TypeScript CLIs
-(`tsc`, `eslint`, `prisma`) of the API, worker and packages. Node 24 stays installed and runs only what Bun cannot,
-each listed below with the failing command and error.
+pnpm and tsx are gone: `bun install --frozen-lockfile` installs the workspaces from `bun.lock`, every script runs
+with `bun run <name>` (same names as before), and CI installs Bun 1.4.5 without `setup-node`. Bun is the runtime
+for repository scripts, the API and worker (`start`, `dev`, integration and k6 runs), every test runner
+(`bun test` for node:test files, including `test:brain`, `test:factory` and the new `test:guard`), Next.js
+build/start/dev, Playwright, Lighthouse CI, promptfoo and the TypeScript CLIs (`tsc`, `oxlint`, `biome`,
+`prisma`, `turbo`). Node is no longer installed in CI; the few places that still need a real Node are listed below.
 
 ## Acceptance
 
 | ID | Criterion | Evidence |
 | --- | --- | --- |
-| AC1 | `bun install --frozen-lockfile` installs every workspace; only the six reviewed packages may run install scripts (`trustedDependencies`), lefthook/msw/ast-grep postinstalls stay denied. | Install log; regression-audit 6e now checks `trustedDependencies` against the same allowlist |
-| AC2 | No runtime path calls `pnpm`: package scripts, workflows, lefthook, prepush-check, factory verify catalog, ai-guard, ai-brain launcher/gates, ps1 tooling, Playwright/Lighthouse web servers and test helpers use `bun`. | `git grep pnpm` over code paths; tests updated |
-| AC3 | TypeScript scripts and tests run on Bun: plain scripts with `bun <file>`, `node:test` files with `bun test <file>` (one process per file, like `node --test`). | API unit specs, web tests, testkit, local-DB supertests (PGlite) on Bun |
+| AC1 | `bun install --frozen-lockfile` installs every workspace; only the six reviewed packages may run install scripts (`trustedDependencies`), lefthook/msw/ast-grep postinstalls stay denied. | Install log; regression-audit 6e checks `trustedDependencies` against the same allowlist |
+| AC2 | No runtime path calls `pnpm` or `tsx`: package scripts, workflows, lefthook, prepush-check, factory verify catalog, ai-guard, ai-brain launcher/gates, ps1 tooling, Playwright/Lighthouse web servers and test helpers use `bun`. | `git grep pnpm` / `git grep tsx` over code paths; tests updated |
+| AC3 | node:test files run with `bun test <file>` (one process per file, like `node --test`), with the same pass counts as on Node, including files that use `mock` and nested `t.test()`. | API unit specs, factory 204/204, ai-guard, ai-brain, holdout: Node vs Bun counts in the PR |
 | AC4 | The Nest API and worker boot and pass their supertests on Bun with decorator metadata. | `bun scripts/test-local-db.mjs` |
-| AC5 | Typecheck, lint, build, contract:check and the web baseline stay green; CI wiring still runs the DB-backed supertests and integration suites. | Verification table in the PR |
-| AC6 | Node remains only where Bun fails, each with command and error recorded here. | Section "Stays on Node" |
+| AC5 | Typecheck, lint (oxlint), format:check (biome), build, contract:check and the web baseline stay green; CI still runs the DB-backed supertests, integration suites, Playwright and Lighthouse. | Verification table in the PR |
+| AC6 | Anything that still needs a real Node is listed with the reason. | Section "Still on Node" |
 
-## Stays on Node (Bun failure evidence)
+## Still on Node
 
-| Area | Command tried on Bun | Error |
-| --- | --- | --- |
-| Next.js build and server (`apps/web` build/start/dev) | `bun --bun next build` (apps/web) | `Error: Failed to load external module next/dist/compiled/next-server/app-page-turbo.runtime.prod.js: TypeError: Expected CommonJS module to have a function wrapper` → `Failed to collect page data for /_not-found` |
-| Playwright (a11y, visual, interactions) | `bun --bun playwright test --list` (apps/web) | `AggregateError: N errors building ".../e2e/*.spec.ts"`, 0 tests listed |
-| node:test files that use `mock` | `bun test ./src/support/support.controller.unit.spec.ts` (and 6 more unit specs) | `NotImplementedError: mock is not yet implemented in Bun ... oven-sh/bun#5090` |
-| node:test files with nested `t.test()` | factory runner tests, 4 API supertests | `NotImplementedError: test() inside another test() is not yet implemented in Bun ... #5090` |
-| `test:factory`, `test:brain`, ai-guard tests | `bun test <17 factory files>`: 97 pass / 19 fail / 13 errors (Node: 204 pass); ai-guard: 108 pass / 7 fail | the two errors above; 27 of 245 ai-brain test files use `mock`/nested tests; runner tests spawn `process.execPath --test` and the factory gate parses Node's test summary (`VERIFY_NO_COUNTS`); verify-trivy tests: `error: preload not found "file:///.../tsx/dist/loader.mjs"` |
-| promptfoo (`test:prompts`) | not tried | installed with npm outside the workspace and run by Node as before; it depends on the `better-sqlite3` native addon, which Bun documents as unsupported (follow-up) |
-| Lighthouse CI | not tried | `lhci` keeps its Node shebang; its web server is now started with `bun run next start` (follow-up) |
-
-The 18 node:test files that use `mock` or nested `t.test()` keep their `tsx --test` line (Node) in the manifest;
-`scripts/test-local-db.mjs` applies the same rule automatically.
+| Area | Why |
+| --- | --- |
+| Operator `.ps1` tooling (`scripts/ai/common.ps1` usage reader, `control.ps1` review-manifest check, `hermes-chat.ps1`, `start-ai-dashboard.ps1`, `doctor.ps1`/`install-clis.ps1`/`install-ecosystem.ps1` version probes) | Run by hand on the operator host, not by CI or tests; they call `node` directly and the operator host keeps Node for the agent CLIs. |
+| ai-brain acceptance scripts (`tools/ai-brain/acceptance/ac-*-suite-*.js`) | Run by hand with `node` as their Work Items record; they spawn `process.execPath --test <glob>` and parse Node's `ℹ tests N` summary. Under Bun they stop with `CONTROL_INCONCLUSIVE` (exit 2), never a false pass. |
 
 ## Notes
 
 - Decision: `linker = "isolated"` keeps pnpm's strict layout (a workspace resolves only its declared dependencies).
 - Decision: `env = false` in every `bunfig.toml`: Bun must not load `.env` implicitly (Node never did); commands
   that need a file pass `--env-file`. bunfig is read from the working directory only, hence one per workspace.
-- Decision: `[run] bun = true` in API, worker and package workspaces, so `tsc`, `eslint` and `prisma` run on Bun.
-  `apps/web` does not set it, so Next/Playwright/Lighthouse keep Node where needed.
+- Decision: `[run] bun = true` in the root and every workspace, so node-shebang CLIs and `node` calls inside
+  package scripts run on Bun. Verified: ai-brain tests whose fixtures record `node --test` still pass under the alias.
+- Decision: `[test] preload = scripts/bun-test-setup.mjs` sets a 600 s default per-test timeout (Bun's default is
+  5 s; the bunfig `timeout` key is not honored by Bun 1.4.5).
+- Decision: `test:brain` uses `bun test --parallel=4` (isolated workers, like `node --test`); `test:factory` chains
+  one `bun test` per file so each file keeps its own process.
 - Decision: Bun emits decorator metadata from the source file alone, so an interface imported with a plain
   `import { X }` and used in a decorated signature becomes a runtime import of a missing export. 83 such
   specifiers in 33 API/worker files are now `type` imports, and `onboarding.dto.ts` re-exports types with
   `export type`. Runtime behaviour is unchanged (tsc already emitted `Object` for them).
-- Decision: `express` is now a declared dependency of API and worker (it was only reachable through
-  `@nestjs/platform-express`).
-- `tsx` stays a devDependency so the Node-only test lines and feature branches that still add `tsx` lines run.
-- Merge guide for open feature branches: delete `pnpm-lock.yaml`, take main's `bun.lock`, run `bun install`.
+- Decision: `express` is a declared dependency of API and worker (it was only reachable through
+  `@nestjs/platform-express`); `js-yaml` is declared at the root (contract:check used it as a phantom dependency);
+  `esbuild` is declared in `apps/web` (the e2e fixtures found it through tsx).
+- The factory gate (`tools/factory/gate.mjs`) reads both `node --test` and `bun test` summaries and still fails
+  closed with `VERIFY_NO_COUNTS` when neither is present.
+- The holdout `tests/holdout/carrier-focus.test.mjs` swaps `react` with `bun:test` `mock.module` under Bun and
+  `node:module` `registerHooks` under Node; its `testBlob` in `verify-catalog.json` is updated.
+- Merge guide for open feature branches: delete `pnpm-lock.yaml`, take main's `bun.lock`, run `bun install`,
+  write new manifest lines as `bun test ./src/<file>.spec.ts`.
+
+## Measurements (Windows dev host, same commit)
+
+| Metric | pnpm 11 + Node 24 | Bun 1.4.5 |
+| --- | --- | --- |
+| Install, cold cache | not re-measured | 95 s |
+| Install, warm cache, empty `node_modules` | not re-measured | 32 s, peak 6 processes / 459 MB |
+| `node_modules` size | 1193 MB | 1335 MB (+1441 MB global cache) |
+| `typecheck` (turbo, 12 tasks) | 49 s | 43–44 s |
+| `lint` (oxlint, 12 tasks) | n/a | 38 s |
+| One API unit spec (totp) | 2.1 s | 0.2 s |
 
 ## WHERE (key files and lines)
 
-- `package.json:6` `packageManager: bun@1.3.12`; `package.json:7` workspaces; `package.json:75` overrides;
-  `package.json:85` trustedDependencies.
-- `bunfig.toml:17` `env = false`; `bunfig.toml:22` isolated linker; one `bunfig.toml` per workspace.
-- `.github/workflows/current-application.yml:76` `oven-sh/setup-bun@v2` (same in `ai-brain-tests.yml`, `security-baseline.yml`).
-- `scripts/ai/prepush-check.mjs:128` affected workspaces via `turbo ls --filter=...[merge-base]`.
+- `package.json:6` `packageManager: bun@1.4.5`; `package.json:7` workspaces; `package.json:32` `test:guard`;
+  `package.json:33` `test:brain`; `package.json:59` `test:factory`; `package.json:76` overrides;
+  `package.json:89` trustedDependencies.
+- `bunfig.toml:17` `env = false`; `bunfig.toml:22` isolated linker; `bunfig.toml:29` `[run] bun = true`;
+  `bunfig.toml:33` test preload; one `bunfig.toml` per workspace.
+- `.github/workflows/current-application.yml:72` `oven-sh/setup-bun@v2` (same in `ai-brain-tests.yml`,
+  `security-baseline.yml`, `factory-protected-paths.yml`).
+- `scripts/ai/prepush-check.mjs:96` affected workspaces via turbo.
 - `tools/ai-brain/isolation-launcher.js:746` worker dependency cache keyed on `bun.lock`.
-- `scripts/test-local-db.mjs:35` Node-only rule for node:test suites using `mock` or nested tests.
+- `tools/factory/gate.mjs:102` node:test and bun test summary parser.
+- `scripts/test-local-db.mjs:29` node:test suites run with `bun test`, others with `bun <file>`.
 - `scripts/bun-test-setup.mjs:7` per-test timeout for every `bun test`.
 - `apps/api/test-manifest/*.txt`, `apps/*/package.json`, `packages/testkit/package.json` test commands.
 
@@ -84,13 +101,15 @@ The 18 node:test files that use `mock` or nested `t.test()` keep their `tsx --te
 bun install --frozen-lockfile
 bun run typecheck
 bun run lint
+bun run format:check
 bun run build
 bun run contract:check
 bun run test:baseline
 bun run test:local-db
 bun run test:brain
+bun run test:guard
 bun run test:factory
-node tools/ai-brain/validate-work-item.js --wi TASK-AI-270 --file docs/product-spec/work-items/TASK-AI-270.md --register docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv --strict
+bun tools/ai-brain/validate-work-item.js --wi TASK-AI-270 --file docs/product-spec/work-items/TASK-AI-270.md --register docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv --strict
 ```
 
 ## Verify & RED
@@ -100,4 +119,4 @@ bun install --frozen-lockfile && bun run test
 ```
 
 RED: on the base `bun install` has no lockfile and `pnpm` is required by every script, hook and workflow.
-GREEN: install, scripts and tests run through Bun; Node only runs the tools listed above.
+GREEN: install, scripts and tests run through Bun; CI has no Node setup step.
