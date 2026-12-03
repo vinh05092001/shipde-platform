@@ -46,9 +46,12 @@ import { AddressesModule } from './addresses/addresses.module';
 import { AuditLogModule } from './audit-log/audit-log.module';
 import { ShipmentCreateModule } from './shipment-create/shipment-create.module';
 import { ShipmentDraftsModule } from './shipment-drafts/shipment-drafts.module';
+import { ShipmentCancelModule } from './shipment-cancel/shipment-cancel.module';
 import { ShippingRecoveryModule } from './shipping-recovery/shipping-recovery.module';
+import { WaybillLinkModule } from './shipment-waybill-link/waybill-link.module';
 import { ExceptionsModule } from './exceptions/exceptions.module';
 import { TrackingModule } from './tracking/tracking.module';
+import { LabelsModule } from './labels/labels.module';
 import { TrackingPollModule } from './tracking-poll/tracking-poll.module';
 
 @Module({
@@ -88,10 +91,13 @@ import { TrackingPollModule } from './tracking-poll/tracking-poll.module';
     AuditLogModule,
     ShipmentDraftsModule,
     SettlementPoliciesModule,
+    ShipmentCancelModule,
     ShipmentCreateModule,
     ShippingRecoveryModule,
+    WaybillLinkModule,
     ExceptionsModule,
     TrackingModule,
+    LabelsModule,
     TrackingPollModule,
   ],
   controllers: [HealthController],

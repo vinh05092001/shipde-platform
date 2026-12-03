@@ -13,6 +13,7 @@ const STATUS_LABEL = {
   CREATED: 'Đã tạo vận đơn',
   CREATE_FAILED: 'Tạo vận đơn thất bại',
   CREATE_OUTCOME_UNKNOWN: 'Chưa rõ kết quả tạo vận đơn',
+  DISCARDED: 'Đã hủy bản nháp',
 } as const;
 const LOAD_TEXT: Record<string, string> = {
   forbidden: 'Bạn không có quyền xem hoặc sửa bản nháp vận đơn (403).',
@@ -37,7 +38,7 @@ export function DraftSection({
   );
   const { draft, values, problems } = state;
 
-  // D12(e): the settled frozen PATCH is still in this tab's storage, so a reload here would offer
+  // D13(e): the settled frozen PATCH is still in this tab's storage, so a reload here would offer
   // it again. Nothing is offered, no retry; a new tab starts with empty session storage.
   if (state.stranded)
     return (
@@ -128,7 +129,9 @@ export function DraftSection({
       </p>
       {draft.status !== 'DRAFT' && (
         <p role="status" className={WARN}>
-          Bản nháp đã được gửi tạo vận đơn nên không sửa được nữa.
+          {draft.status === 'DISCARDED'
+            ? 'Bản nháp đã bị hủy nên không sửa được nữa.'
+            : 'Bản nháp đã được gửi tạo vận đơn nên không sửa được nữa.'}
         </p>
       )}
       {state.locked && (

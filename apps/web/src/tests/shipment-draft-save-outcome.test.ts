@@ -6,7 +6,7 @@ import { storedOf, writeSaved } from '@/features/shipment-drafts/frozen-store';
 import { afterRead, afterSave } from '@/features/shipment-drafts/save-outcome';
 import { restored, type EditorState } from '@/features/shipment-drafts/useDraftEditor';
 
-// FEAT-SHP-01 Slice B (D12 c-e): every PATCH answer class, through the real decoder, for a first
+// FEAT-SHP-01 Slice B (D13 c-e): every PATCH answer class, through the real decoder, for a first
 // attempt and for a retried frozen PATCH. A retried PATCH answered with any 409 never unlocks.
 const ID = '7d0c1f8e-2a4b-4c6d-8e9f-0a1b2c3d4e5f';
 const USER = '11111111-2222-4333-8444-555555555555';
@@ -149,7 +149,7 @@ function memory(): Storage {
 }
 
 /**
- * Review round 4 (D12e state audit): what the operator sees and can send after a page reload.
+ * Review round 4 (D13e state audit): what the operator sees and can send after a page reload.
  * `frozen` with its typed values and `unsure` are restored as they were; nothing else decides
  * recovery. After the reload's first read succeeds the editor is exactly what the pre-reload editor
  * allows next: a frozen PATCH stays frozen (retry or discard only); anything else is what a fresh

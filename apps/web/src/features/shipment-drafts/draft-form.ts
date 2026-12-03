@@ -82,7 +82,7 @@ export function parseValues(values: DraftValues): {
   if (!payer) problems.fee_payer = 'Chọn người trả phí';
   else next.fee_payer = payer;
   const note = values.note;
-  // The limit is checked on the text as typed, before a blank note becomes null (D12(c)).
+  // The limit is checked on the text as typed, before a blank note becomes null (D13(c)).
   if (noteLength(note) > NOTE_MAX) problems.note = `Ghi chú tối đa ${NOTE_MAX} ký tự`;
   else if (note.trim() === '') next.note = null;
   else next.note = note;
@@ -106,7 +106,7 @@ export function buildPatch(
 }
 
 /**
- * True only for a PATCH `buildPatch` could have built from exactly these `values` (D12c, e): a
+ * True only for a PATCH `buildPatch` could have built from exactly these `values` (D13c, e): a
  * positive safe-integer version, at least one content field and nothing else, the dimensions as a
  * whole triple, and every field equal to what the values parse to by the builder's own rules.
  */

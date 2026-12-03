@@ -3,7 +3,7 @@ import { draftHarness } from './shipment-draft-harness';
 import { draft, failure, versions } from './shipment-draft-fixtures';
 
 // FEAT-SHP-01 Slice B review round 5: a refused storage write never lets a reload re-offer a
-// settled PATCH (D12e), and the note is never cut by the browser's UTF-16 count (AC-SHP-01-09).
+// settled PATCH (D13e), and the note is never cut by the browser's UTF-16 count (AC-SHP-01-09).
 const h = draftHarness();
 const { open, allow, sent } = h;
 const cod = (page: Page) => page.getByLabel('Tiền thu hộ COD (VND)');

@@ -2,7 +2,7 @@ import { CONTENT_KEYS, type DraftPatch } from './draft-api';
 import { isPatchOf, type DraftValues } from './draft-form';
 
 /**
- * D12(e): a save whose outcome is unknown survives a page reload in the same tab and the same
+ * D13(e): a save whose outcome is unknown survives a page reload in the same tab and the same
  * session. Kept in sessionStorage under (session identity, draft id), one entry per draft:
  * - `frozen`: the exact PATCH body (its `version` is the optimistic-concurrency token; the PATCH has
  *   no other header of its own) and the typed values, written before the request leaves;
@@ -38,7 +38,7 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
 
 /**
  * A closed decode: anything that is not exactly a stored entry is malformed. A frozen PATCH must be
- * one the editor's own builder could have made from the stored values (`isPatchOf`, D12c).
+ * one the editor's own builder could have made from the stored values (`isPatchOf`, D13c).
  */
 function decode(raw: string): StoredSave | null {
   let parsed: unknown;
@@ -84,7 +84,7 @@ export function readSaved(token: string, id: string, store = storage()): StoredS
 /**
  * Keeps (or with `saved` null, ends) the stored save of this session for this draft. Returns false
  * when it could not be written (no storage, quota exceeded, SecurityError): a PATCH must then not
- * leave, because its unknown outcome would not survive a reload (D12e, fail closed).
+ * leave, because its unknown outcome would not survive a reload (D13e, fail closed).
  */
 export function writeSaved(
   token: string,
@@ -103,7 +103,7 @@ export function writeSaved(
 }
 
 /**
- * Keeps the stored save in step with the editor (D12e) and fails toward the safer state:
+ * Keeps the stored save in step with the editor (D13e) and fails toward the safer state:
  * - `frozen` (restored, or already written by the preflight in `send`): written again; a refusal
  *   changes nothing, because the same entry is already there.
  * - `unsure` or nothing, which SETTLE a frozen PATCH: written; if storage refuses (quota), the key is
@@ -147,9 +147,9 @@ export function dropOtherSessions(token: string | null, store = storage()): void
 }
 
 /**
- * What a page reload must find for the editor fields that decide recovery (D12e): the frozen PATCH
+ * What a page reload must find for the editor fields that decide recovery (D13e): the frozen PATCH
  * with its typed values, or only "outcome unknown", or nothing. Every other field is safe to lose
- * on a reload (see D12e's state audit).
+ * on a reload (see D13e's state audit).
  */
 export function storedOf(s: {
   frozen: DraftPatch | null;

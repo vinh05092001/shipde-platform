@@ -19,7 +19,7 @@ export function Lookup({ error }: { error: DraftError }) {
 }
 
 /**
- * Said instead of "Dữ liệu chưa thay đổi" while an earlier save's outcome is unknown (D12e): that
+ * Said instead of "Dữ liệu chưa thay đổi" while an earlier save's outcome is unknown (D13e): that
  * save may already be stored, so nothing may claim the data is unchanged.
  */
 export const UNSURE = 'Chưa rõ lần lưu trước đã được ghi nhận hay chưa.';
@@ -27,7 +27,7 @@ export const UNSURE = 'Chưa rõ lần lưu trước đã được ghi nhận ha
 type Actions = Record<'retry' | 'reload' | 'reloadFresh' | 'discard', () => void>;
 
 /**
- * What became of the last save or reload (D12 d, e): a 409 offers a merge reload, or only a fresh
+ * What became of the last save or reload (D13 d, e): a 409 offers a merge reload, or only a fresh
  * one after a retried unknown save; an unknown outcome offers the exact retry or an explicit discard.
  */
 export function SaveOutcome({ state, actions }: { state: EditorState; actions: Actions }) {

@@ -43,13 +43,13 @@ export interface EditorState {
   /** A 403 on any call locks editing for this session (the editor is remounted per token). */
   locked: boolean;
   /**
-   * The settled frozen PATCH could not be removed from this tab's storage (D12e), so a reload here
+   * The settled frozen PATCH could not be removed from this tab's storage (D13e), so a reload here
    * would offer it again: everything locks, no retry, and the operator is sent to a new tab.
    */
   stranded: boolean;
   /**
    * `unprepared`: the save could not be kept for a page reload in this tab (storage full or
-   * blocked), so no request left and the form stays as it was (D12e, fail closed).
+   * blocked), so no request left and the form stays as it was (D13e, fail closed).
    */
   notice:
     | { kind: 'saved' | 'reloaded'; version: number }
@@ -109,7 +109,7 @@ export function useDraftEditor(token: string, id: string, onExpired: () => void)
     };
   }, []);
 
-  // D12(e): the frozen PATCH and "outcome unknown" outlive a page reload in this tab and session,
+  // D13(e): the frozen PATCH and "outcome unknown" outlive a page reload in this tab and session,
   // and end only where they end in memory (a save, a settled answer, or a successful read).
   // A settling write runs before the settled state is painted; if it fails toward nothing usable
   // the editor strands itself (see `persist`).

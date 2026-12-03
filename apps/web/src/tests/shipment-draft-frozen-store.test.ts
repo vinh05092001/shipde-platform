@@ -12,7 +12,7 @@ import {
 } from '@/features/shipment-drafts/frozen-store';
 import { restored } from '@/features/shipment-drafts/useDraftEditor';
 
-// FEAT-SHP-01 Slice B (D12e, review round 3): a frozen PATCH survives a page reload in the same tab
+// FEAT-SHP-01 Slice B (D13e, review round 3): a frozen PATCH survives a page reload in the same tab
 // and session, never under another session, and a malformed entry is dropped.
 const ID = '7d0c1f8e-2a4b-4c6d-8e9f-0a1b2c3d4e5f';
 const patch: DraftPatch = { version: 3, cod_vnd: 1 };
@@ -94,7 +94,7 @@ test('a malformed entry is dropped, never restored', () => {
     { ...frozen, patch: { version: 3, status: 'DRAFT' } },
     { ...frozen, values: { ...values, cod_vnd: 1 } },
     { ...frozen, values: { ...values, extra: '' } },
-    // Review round 4 (D12c): only a PATCH the editor's builder could have made from the values.
+    // Review round 4 (D13c): only a PATCH the editor's builder could have made from the values.
     { ...frozen, patch: { version: 1, length_cm: 10 } },
     { ...frozen, patch: { version: 3, length_cm: null, width_cm: null } },
     { ...frozen, patch: { version: 3, cod_vnd: 2 } },
@@ -136,7 +136,7 @@ test('a write that storage refuses reports failure, so the PATCH is not sent', (
   assert.equal(writeSaved('tok-1', ID, frozen, memory()), true);
 });
 
-// Review round 5 (D12e): every write that settles a frozen PATCH fails toward the safer state. For
+// Review round 5 (D13e): every write that settles a frozen PATCH fails toward the safer state. For
 // each transition and each way storage can refuse, a reload of this tab never finds a PATCH that
 // memory already settled; when the key cannot be cleared at all the editor is stranded (locked).
 test('write failure x transition: a reload never re-offers a settled PATCH', () => {

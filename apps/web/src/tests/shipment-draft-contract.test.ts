@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { contractErrors } from '../../e2e/openapi-response';
 import { draft, failure, versions } from '../../e2e/shipment-draft-fixtures';
 
-// FEAT-SHP-01 Slice B (AC-SHP-01-09, D12 i): the browser journeys run on stubbed answers, so every
+// FEAT-SHP-01 Slice B (AC-SHP-01-09, D13 i): the browser journeys run on stubbed answers, so every
 // stub shape they use must be an answer the OpenAPI contract allows; the live API is held to the
 // same schemas by the A1/A2a supertests. The negative cases prove the check is not vacuous.
 test('every stub shape the draft browser journeys serve matches the OpenAPI responses', () => {

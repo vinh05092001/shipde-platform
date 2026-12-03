@@ -23,7 +23,7 @@ export function ShipmentDraftPage({ id }: { id: string }) {
   const onExpired = useCallback(() => {
     if (token && liveToken() === token) logout();
   }, [token, logout]);
-  // Signed out: no frozen save of the ended session is kept for a later sign-in (D12e, f).
+  // Signed out: no frozen save of the ended session is kept for a later sign-in (D13e, f).
   useEffect(() => {
     if (!isHydrating && !token) dropOtherSessions(null);
   }, [isHydrating, token]);

@@ -2,7 +2,7 @@ import { DraftError, type DraftFailure, type DraftPatch, type ShipmentDraft } fr
 import { changedFields, valuesOf, type DraftValues } from './draft-form';
 import type { EditorState } from './useDraftEditor';
 
-/** What one PATCH answer does to the editor (D12 c-e). */
+/** What one PATCH answer does to the editor (D13 c-e). */
 export interface SaveOutcome {
   /** The answer proves this PATCH was stored. */
   saved: boolean;

@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { TIMEOUT, draftHarness } from './shipment-draft-harness';
 import { draft, failure, versions } from './shipment-draft-fixtures';
 
-// FEAT-SHP-01 Slice B (AC-SHP-01-09, D12 d and e): recovery after a 409 or an unknown save never
+// FEAT-SHP-01 Slice B (AC-SHP-01-09, D13 d and e): recovery after a 409 or an unknown save never
 // writes back a value another operator saved since.
 const h = draftHarness();
 const { open, allow, sent } = h;
@@ -126,7 +126,7 @@ test('a retried unknown save answered 409 SHIPMENT_NOT_EDITABLE stays locked, th
   ]);
 });
 
-// Review round 3 (D12e): the frozen PATCH outlives a page reload in the same tab and session.
+// Review round 3 (D13e): the frozen PATCH outlives a page reload in the same tab and session.
 const reloadPage = async (page: Page) => {
   await page.reload();
   await h.mount(page);
@@ -221,7 +221,7 @@ test('a 403 to a retried unknown save never says the data is unchanged', async (
   ]);
 });
 
-// Review round 4 (D12e): a save that could not be kept for a reload never leaves, and "outcome
+// Review round 4 (D13e): a save that could not be kept for a reload never leaves, and "outcome
 // unknown" itself survives a reload.
 test('a save that cannot be kept for a page reload is never sent', async ({ page }) => {
   await open(page, {});

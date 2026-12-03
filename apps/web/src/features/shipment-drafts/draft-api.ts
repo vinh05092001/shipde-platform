@@ -11,6 +11,7 @@ export const DRAFT_STATUSES = [
   'CREATED',
   'CREATE_FAILED',
   'CREATE_OUTCOME_UNKNOWN',
+  'DISCARDED',
 ] as const;
 export const CONTENT_KEYS = [
   'weight_gram',
