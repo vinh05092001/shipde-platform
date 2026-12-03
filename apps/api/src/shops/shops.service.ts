@@ -9,6 +9,7 @@ import {
   validateUpdateShopProfileDto,
 } from './shops.dto';
 import { maskIdentifier } from '../invitations/invitations.service';
+import { auditCorrelationReason } from '../audit/audit-correlation';
 
 export const SENSITIVE_AUDIT_FIELDS = new Set([
   'bank_account_number',
@@ -235,7 +236,7 @@ export class ShopsService {
           entity_id: merchantId,
           old_value: beforeDiff,
           new_value: afterDiff,
-          reason: correlationId ? `correlation_id:${correlationId}` : null,
+          reason: auditCorrelationReason(correlationId),
           ip_address: this.hashIp(clientIp),
         },
       });
