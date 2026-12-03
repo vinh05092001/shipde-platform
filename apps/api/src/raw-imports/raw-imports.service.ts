@@ -16,6 +16,7 @@ import {
   notFound,
   type UploadInput,
 } from './raw-import-input';
+import { auditCorrelationReason } from '../audit/audit-correlation';
 
 export type UploadContext = { actor: ActorContext; correlationId: string; clientIp: string };
 
@@ -84,7 +85,7 @@ export class RawImportsService {
             action: 'RAW_IMPORT_UPLOADED',
             entity_type: 'raw_source_file',
             entity_id: created.id,
-            reason: `correlation_id:${ctx.correlationId}`,
+            reason: auditCorrelationReason(ctx.correlationId),
             ip_address: createHash('sha256').update(ctx.clientIp).digest('hex').slice(0, 16),
             new_value: {
               source_type: input.sourceType,
