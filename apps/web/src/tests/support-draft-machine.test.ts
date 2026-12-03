@@ -64,76 +64,50 @@ test('detach: the text stays, nothing is sent, the timer stops', () => {
   assert.deepEqual(kinds(fx), ['cancel']);
 });
 
+const reading = (over: Partial<DraftSnapshot> = {}) =>
+  typed({ known: false, loading: true, ...over });
+const read = (s: DraftSnapshot, answer: DraftAnswer | null) => run(s, { type: 'loaded', answer });
+
 test('loaded none: known with no base; unsent text is saved as a new draft', () => {
-  const { s, fx } = run(typed({ known: false, loading: true }), {
-    type: 'loaded',
-    answer: { kind: 'none' },
-  });
-  assert.equal(s.version, null);
-  assert.equal(s.known, true);
+  const { s, fx } = read(reading(), { kind: 'none' });
+  assert.deepEqual([s.version, s.known], [null, true]);
   assert.deepEqual(fx, [{ type: 'schedule', delay: 0 }]);
 });
 
 test('loaded draft equal to the text: saved at its version', () => {
-  const { s } = run(typed({ known: false, loading: true, version: null }), {
-    type: 'loaded',
-    answer: drafted(4, 'mine'),
-  });
-  assert.equal(s.version, 4);
-  assert.equal(s.dirty, false);
-  assert.equal(s.phase, 'saved');
+  const { s } = read(reading({ version: null }), drafted(4, 'mine'));
+  assert.deepEqual([s.version, s.dirty, s.phase], [4, false, 'saved']);
 });
 
 test('loaded draft with an empty form: recover offer, base version unchanged', () => {
-  const blank = typed({ known: false, loading: true, values: text(''), version: null });
-  const { s, fx } = run(blank, { type: 'loaded', answer: drafted(2, 'old') });
-  assert.equal(s.offer?.kind, 'recover');
-  assert.equal(s.version, null);
-  assert.deepEqual(fx, []);
+  const { s, fx } = read(reading({ values: text(''), version: null }), drafted(2, 'old'));
+  assert.deepEqual([s.offer?.kind, s.version, fx], ['recover', null, []]);
 });
 
 test('loaded draft at the text base version: the text is sent on top of it', () => {
-  const { s, fx } = run(typed({ known: false, loading: true }), {
-    type: 'loaded',
-    answer: drafted(1, 'older'),
-  });
+  const { s, fx } = read(reading(), drafted(1, 'older'));
   assert.equal(s.offer, null);
   assert.deepEqual(fx, [{ type: 'schedule', delay: 0 }]);
 });
 
 test('loaded newer draft: conflict offer, base version unchanged, nothing sent', () => {
-  const { s, fx } = run(typed({ known: false, loading: true }), {
-    type: 'loaded',
-    answer: drafted(2, 'theirs'),
-  });
-  assert.equal(s.offer?.kind, 'conflict');
-  assert.equal(s.version, 1);
-  assert.deepEqual(fx, []);
+  const { s, fx } = read(reading(), drafted(2, 'theirs'));
+  assert.deepEqual([s.offer?.kind, s.version, fx], ['conflict', 1, []]);
 });
 
 test('loaded failure, malformed or dropped: error state, unknown, no write', () => {
   for (const answer of [failed, null, { kind: 'discarded' } as DraftAnswer]) {
-    const { s, fx } = run(typed({ known: false, loading: true }), { type: 'loaded', answer });
-    assert.equal(s.known, false);
-    assert.equal(s.phase, 'failed');
-    assert.deepEqual(writes(fx), []);
+    const { s, fx } = read(reading(), answer);
+    assert.deepEqual([s.known, s.phase, writes(fx)], [false, 'failed', []]);
   }
-  const late = run(typed({ known: false }), { type: 'loaded', answer: drafted(9, 'x') });
+  const late = read(typed({ known: false }), drafted(9, 'x'));
   assert.equal(late.s.version, 1, 'an answer nobody waits for is ignored');
 });
 
 test('loaded 403 blocks; 401 leaves the text for the next sign-in', () => {
-  const forbidden = run(typed({ known: false, loading: true }), {
-    type: 'loaded',
-    answer: { kind: 'forbidden' },
-  });
-  assert.equal(forbidden.s.blocked, true);
-  const signedOut = run(typed({ known: false, loading: true }), {
-    type: 'loaded',
-    answer: { kind: 'unauthenticated' },
-  });
-  assert.equal(signedOut.s.values.subject, 'mine');
-  assert.deepEqual(writes(signedOut.fx), []);
+  assert.equal(read(reading(), { kind: 'forbidden' }).s.blocked, true);
+  const signedOut = read(reading(), { kind: 'unauthenticated' });
+  assert.deepEqual([signedOut.s.values.subject, writes(signedOut.fx)], ['mine', []]);
 });
 
 test('preDiscarded: only a confirmed discard lets the read run', () => {
