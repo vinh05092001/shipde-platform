@@ -1302,6 +1302,10 @@ export type CodLedgerState = components['schemas']['CodLedgerState'];
 export type CodLedgerEntry = components['schemas']['CodLedgerEntry'];
 export type CodLedgerStatementReport = components['schemas']['CodLedgerStatementReport'];
 export type CodLedgerListResponse = components['schemas']['CodLedgerListResponse'];
+export type AuditFindingMetric = components['schemas']['AuditFindingMetric'];
+export type AuditFinding = components['schemas']['AuditFinding'];
+export type ShipmentFindings = components['schemas']['ShipmentFindings'];
+export type ShipmentFindingsResponse = components['schemas']['ShipmentFindingsResponse'];
 
 // FEAT-ADR-02: carrier address mapping resolution.
 export type CarrierAddressLevelMapping = components['schemas']['CarrierAddressLevelMapping'];
