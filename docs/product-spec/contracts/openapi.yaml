@@ -950,7 +950,13 @@ paths:
   /users:
     get:
       tags: [Users]
-      summary: List merchant users (API-USR-LIST, FEAT-USR-02, FEAT-RBAC-02)
+      summary: List merchant users (API-USR-LIST, FEAT-USR-02, FEAT-RBAC-02, FEAT-COM-02)
+      description: >-
+        Returns one page of the authenticated tenant's users. FEAT-COM-02 A3b adopts the shared list
+        parameters: the list is always paged (limit 20 when none is sent), sorts by an allowlisted
+        field with id ascending as the tie-breaker, and filters by exact role or status. Without
+        sort the newest user comes first. Rows and meta.total share the tenant and filter predicate
+        and one snapshot. Unknown, repeated or malformed parameters return 400 VALIDATION_ERROR.
       operationId: listUsers
       parameters:
         - name: page
@@ -958,6 +964,7 @@ paths:
           schema:
             type: integer
             minimum: 1
+            maximum: 10000
             default: 1
         - name: limit
           in: query
@@ -966,11 +973,17 @@ paths:
             minimum: 1
             maximum: 100
             default: 20
+        - name: sort
+          in: query
+          description: Sort field, prefixed with - for descending order.
+          schema:
+            type: string
+            enum: [full_name, -full_name, email, -email, created_at, -created_at]
         - name: role
           in: query
           schema:
             type: string
-            enum: [OWNER, OPS_CSKH, WAREHOUSE, ACCOUNTANT, FINANCE]
+            enum: [OWNER, OPS_CSKH, WAREHOUSE, ACCOUNTANT]
         - name: status
           in: query
           schema:
@@ -978,18 +991,24 @@ paths:
             enum: [ACTIVE, SUSPENDED, DISABLED, PENDING_VERIFICATION, INVITED]
         - name: search
           in: query
+          description: Case-insensitive match on full name, email or phone; blank is ignored.
           schema:
             type: string
+            maxLength: 100
       responses:
         '200':
-          description: List of tenant users
+          description: One page of tenant users
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ListUsersResponse'
+        '400':
+          $ref: '#/components/responses/Error'
         '401':
           $ref: '#/components/responses/Error'
         '403':
+          $ref: '#/components/responses/Error'
+        '503':
           $ref: '#/components/responses/Error'
   /users/{id}:
     get:
