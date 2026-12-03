@@ -1163,6 +1163,11 @@ export type ShipmentDraftUpdateInput = components['schemas']['ShipmentDraftUpdat
 export type ShipmentDraftExistsError = components['schemas']['ShipmentDraftExistsError'];
 export type ShipmentDraftVersionConflictError =
   components['schemas']['ShipmentDraftVersionConflictError'];
+// FEAT-RET-02: return scan receipt.
+export type ReturnScanInput = components['schemas']['ReturnScanInput'];
+export type ReturnScanReceipt = components['schemas']['ReturnScanReceipt'];
+export type ReturnScanReceiptEnvelope = components['schemas']['ReturnScanReceiptEnvelope'];
+export type ReturnScanConflictError = components['schemas']['ReturnScanConflictError'];
 export type OrderIngestionInput = components['schemas']['OrderIngestionInput'];
 export type OrderIngestionResult = components['schemas']['OrderIngestionResult'];
 export type OrderIngestionRow = components['schemas']['OrderIngestionRow'];
