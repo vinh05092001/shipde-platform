@@ -2,9 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { CanonicalApiException } from '../auth/auth.service';
 import { accountScope } from '../carrier-accounts/carrier-account-scope';
-import { readActorPermissions } from '../carrier-address-mapping/read-actor';
 import { PrismaService } from '../prisma/prisma.service';
-import { RbacService } from '../rbac/rbac.service';
 import {
   IMPORT_PERMISSION,
   ISSUE_LINE_SELECT,
@@ -21,6 +19,7 @@ import {
   invalidQuery,
   lineListQuery,
 } from './statement-read-query';
+import { readStatementActorPermissions } from './statement-read-actor';
 import { withImportJson, withLineJson } from './statement-read-json';
 import { importSummary, lineView } from './statement-read-views';
 
@@ -34,15 +33,13 @@ const notFound = (): never => {
 /**
  * FEAT-IMP-04 A2: read statement imports per carrier account, one import, and its lines.
  * D18: each read is one REPEATABLE READ snapshot with ordinary reads (no FOR UPDATE on a read):
- * session validity and the grant are re-read first, then the query is validated, then the carrier
- * account scope and the rows, so a page never mixes two states of the shop.
+ * session validity and the grant are re-read first, with the shop bound in every actor query, then
+ * the query is validated, then the carrier account scope and the rows, so a page never mixes two
+ * states of the shop.
  */
 @Injectable()
 export class StatementReadsService {
-  constructor(
-    @Inject(PrismaService) private readonly db: PrismaService,
-    @Inject(RbacService) private readonly rbac: RbacService
-  ) {}
+  constructor(@Inject(PrismaService) private readonly db: PrismaService) {}
 
   listImports(actor: StatementActor, url: string) {
     return this.read(actor, async (tx, scope) => {
@@ -131,7 +128,7 @@ export class StatementReadsService {
   private read<T>(actor: StatementActor, body: (tx: Tx, scope: AccountFilter) => Promise<T>) {
     return this.db.$transaction(
       async (tx) => {
-        const permissions = await readActorPermissions(tx, this.rbac, actor);
+        const permissions = await readStatementActorPermissions(tx, actor);
         if (!permissions.has(IMPORT_PERMISSION)) {
           throw new CanonicalApiException(403, 'FORBIDDEN', 'Không có quyền xem bảng kê');
         }
