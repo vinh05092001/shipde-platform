@@ -9,16 +9,16 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 31, S02, EPIC-CAR |
 | Dependencies | `TASK-FOUND-04` (MERGED), FND → CAR. Consumed foundation features and catalog evidence below. |
-| Assigned author | `CODEX` (Slice A1 started by Codex pool profile codex-1; finished by Claude on 2026-12-02 after a quota stop, under the Operator's standing authorization) |
+| Assigned author | `CODEX` (Slice A1 started by Codex pool profile codex-1; finished by Claude on 2026-12-02 after a quota stop, under the Operator's standing authorization). Slice B (web UI) authored by Claude on 2026-12-02 under the same authorization |
 | Difficulty | `L4` |
 | Reuse Decision | `IN_REPO` |
 | Risk | `HIGH` — tenant isolation, delegated access and recoverable carrier credentials |
 | Allowed paths | Planning: `docs/product-spec/work-items/FEAT-CAR-02.md` and only the FEAT-CAR-02 row of `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`. Proposed implementation paths are listed under Author boundary. |
-| Reviewer | Claude reviewed the plan. Slice A1 contains Claude-written code, so Codex performs the cross-family exact-head review |
-| Branch | `feat/feat-car-02-a1` |
-| Pull Request | Not yet opened for Slice A1. |
+| Reviewer | Claude reviewed the plan. Slices A1 and B contain Claude-written code, so Codex performs the cross-family exact-head review |
+| Branch | `feat/feat-car-02-b` |
+| Pull Request | Slice A1 merged as #709 (`8addb12a`). Slice B not yet opened. |
 
-Planning used `.worktrees/plan-car02` at `5d10b8ca`. Slice A1 is authored in `.worktrees/car02-a1` on base `02a81254` (merge-base with `origin/main`). D1–D4 are decided below.
+Planning used `.worktrees/plan-car02` at `5d10b8ca`. Slice A1 was authored in `.worktrees/car02-a1` on base `02a81254` and merged as #709. Slice B is authored in `.worktrees/car02-b` on base `6ccd8ad0`. D1–D4 are decided below; Slice B decisions B1–B6 follow D11.
 
 ## Business outcome
 
@@ -59,6 +59,14 @@ The following are recommendations for **Claude as controller** under standing au
 10. **D10 — Legacy credentials and access.** Seeds currently place synthetic JSON in encrypted_credentials. Legacy tier, lowercase status and placeholder tokens cannot prove an assigned profile, environment or successful test. Recommend an additive migration, an idempotent restricted import of independently validated legacy ciphertext into the vault, and re-entry for unrecognized material. Preserve relational IDs and dependent history. Clear a legacy copy only after verified migration under an approved cleanup procedure. Unmigrated rows cannot authorize operations. Keep real secrets out of data migrations and fixtures.
 
 11. **D11 — POST contract compatibility. DECIDED 2026-12-02 by the controller (Claude) under the Operator's standing authorization.** The A1 OpenAPI change adds a required Idempotency-Key and the D3/D4 body fields to the unversioned POST. The repository has no earlier Nest implementation of this POST and no POST caller (only a GET caller), so A1 is the first implementation of the operation, not a breaking change to a live contract. Older or incomplete clients receive 400 VALIDATION_ERROR listing every missing name. No version bump is needed for A1.
+
+12. **Slice B decisions (Claude, 2026-12-02, under the Operator's standing authorization).** Slice B consumes only the API merged in A1 and adds no endpoint.
+    - **B1 — Connect is offered only for GHN OBSERVE.** A1 rejects every other carrier and profile, so the form fixes carrier and profile and links to the GHN catalog entry. GHTK, partner guidance and ACTION wait for A2.
+    - **B2 — Whole-shop scope only.** A1 accepts `warehouse_id`, but no warehouse picker is wired to this screen yet. The form sends the signed-in shop with `warehouse_id: null` and shows that scope in the dialog. A warehouse choice is a follow-up.
+    - **B3 — Connect visibility follows D2.** The list is readable only with the connect permission, so the Connect button appears only after a successful list. A 403 list shows the forbidden state with no Connect action.
+    - **B4 — Idempotency key per command.** The browser generates a key on the first submit and keeps it only while the outcome is unknown (a 5xx other than CARRIER_VERIFICATION_UNAVAILABLE, or a transport failure). The form then becomes read-only and offers "Gửi lại yêu cầu", which resends the identical body and key, so A1's replay returns the original command instead of adding an account. The form is read-only while a request is in flight, and the retry replays the frozen key and body, never the current fields. Any definite answer clears the key; any other 4xx counts as definite. Only A1's exact acknowledgement (202, `PENDING`, UUID ids, `meta.correlation_id`) counts as queued; any other 2xx counts as unknown. List rows must match the closed CarrierAccountSummary schema (enums, UUID scope), otherwise the list shows its error state. After an unknown outcome, every later rejection in that dialog (including 401/403 and fresh-key submits) says the first request may have been saved and asks the shop to check the list. Dismissing while a request is pending or unknown refetches the list, and the page refetches again when the request settles, even after a tab switch; a late answer never touches a newly opened dialog. The tab buttons keep `?tab` in the URL so a reload stays on the chosen tab. The sign-in links clear the local session before navigating.
+    - **B5 — Secret handling.** The token lives only in the dialog's React state, is sent only in the POST body and is discarded when the dialog closes. It is cleared after 401 and 403, where it cannot be reused, and kept in memory after 400, 409, D1 unavailability and unknown outcomes so the shop can correct or replay without retyping. It never enters storage, URL, logs or telemetry. Server messages are not rendered; the UI shows its own Vietnamese copy and a correlation ID only when it matches `^[A-Za-z0-9._:-]{1,128}$`.
+    - **B6 — D1 in the UI.** While CAR-04 has no consumer, the deployed POST answers 503 CARRIER_VERIFICATION_UNAVAILABLE. The dialog states that nothing was saved and keeps the fields. A 202 is announced as queued and unverified, never as connected.
 
 ## Author boundary
 
@@ -108,6 +116,14 @@ Slice A1 implementation:
 - `prisma/schema.prisma:586`, `prisma/migrations/20261202130000_feat_car_02_accounts/migration.sql` — additive columns, credential versions and test requests.
 - `docs/product-spec/contracts/openapi.yaml:2049` — listCarrierAccounts and connectCarrierAccount.
 
+Slice B implementation:
+
+- `apps/web/src/features/carriers/accounts/CarrierAccountsPanel.tsx` — Accounts tab: loading, empty, list (scope, profile, environment, status, unverified evidence), distinct error/forbidden/expired states, Connect button (B3), queued announcement and refetch.
+- `apps/web/src/features/carriers/accounts/ConnectAccountDialog.tsx` — labelled GHN OBSERVE form, field errors, failure copy with correlation ID, key retention for unknown outcomes (B4), secret lifetime (B5), focus trap and return through the catalog's `useDialogFocus`.
+- `apps/web/src/features/carriers/accounts/api.ts` — list and connect client; every failure is reduced to a kind plus a safe correlation ID.
+- `apps/web/src/features/carriers/accounts/form.ts` — client validation mirroring the A1 input rules, request body (B2) and labels.
+- `apps/web/src/app/settings/carriers/page.tsx` — mounts the panel after session hydration; the catalog deep link pushes `?tab=catalog&carrier=GHN`.
+
 Planning anchors:
 
 - `docs/product-spec/contracts/openapi.yaml:2002` — existing GET, POST/202 and adjacent test command.
@@ -119,7 +135,7 @@ Planning anchors:
 
 ## Acceptance matrix
 
-Each row is one named executable test (parameterized examples share that test). IDs are local to this Work Item. AC-01–05 are implemented by Slice A1 in `apps/api/src/carrier-accounts/carrier-accounts.supertest.spec.ts:137`–`:252` and `carrier-accounts.service.unit.spec.ts:67`–`:73`; `:101` covers only the D11 missing-field part of AC-07. AC-06–14 are pending. D1–D4 rows follow the adopted recommendations.
+Each row is one named executable test (parameterized examples share that test). IDs are local to this Work Item. AC-01–05 are implemented by Slice A1 in `apps/api/src/carrier-accounts/carrier-accounts.supertest.spec.ts:137`–`:252` and `carrier-accounts.service.unit.spec.ts:67`–`:73`; `:101` covers only the D11 missing-field part of AC-07. Slice B covers AC-13–14 with stubbed transport in `apps/web/e2e/carrier-accounts.interactions.spec.ts`, `carrier-accounts-recovery.interactions.spec.ts` and `apps/web/src/tests/carrier-accounts.test.ts`; the real web/API/DB journey and screenshots remain open (Slice B limits L1–L2). AC-06–12 are pending. D1–D4 rows follow the adopted recommendations.
 
 | AC/Test ID | Scenario | Expected result | Evidence required |
 |---|---|---|---|
@@ -147,8 +163,8 @@ Each row is one named executable test (parameterized examples share that test). 
    - [ ] T03 [P] Write failing authorization/provider/queue tests and migration, onboarding and legacy-route regressions. Use independent tenants and one same-tenant actor with narrower scopes.
    - [ ] T04 Implement the selected D1–D4 policies, approved input variants, compatibility migration, truthful onboarding and legacy-route closure. Regenerate contracts and run schema/consumer checks. Rehearse forward recovery with existing dependent rows.
 3. **B — Shop workflow on SCR-CAR-01 (AC-13–14).**
-   - [ ] T05 Write the failing browser journey and recovery/state test before adding controls. Keep failure injection separate from the successful real API journey.
-   - [ ] T06 Implement the scoped connect form and account list. Verify reload, navigation, keyboard, focus, responsive layout and secret handling. Attach redacted screenshots.
+   - [x] T05 Write the browser journey and recovery/state tests with stubbed transport. The real-API journey is not yet written (limit L1).
+   - [x] T06 Implement the scoped connect form and account list. Verify reload, navigation, keyboard, focus, responsive layout and secret handling. Screenshots are not attached (limit L2).
    - [ ] T07 Run the verification gates and record one result per AC. Claude reviews the exact implementation head. A1 alone cannot close the feature.
 
 These are implementation checkpoints within one vertical feature. The template's ~400 changed-line PR target is advisory. If a checkpoint needs independently shipped prerequisites to stay reviewable, Claude must scope and register them before authoring. This plan creates no successor rows or branches.
@@ -177,6 +193,22 @@ Slice A1 receipts (2026-12-02, private PostgreSQL 16.8 and Redis 7.4.2 container
 - GREEN: the same Supertest → pass 5, fail 0; the vault unit spec → pass 1, fail 0.
 - Queue evidence: the test overrides the availability provider and reads `carrier_test_requests` directly. That proves the durable, secret-free enqueue, not a consumer; no consumer is implemented and the deployed connect path stays 503 until CAR-04.
 - Review round 1 (Codex CHANGES_REQUIRED on `b77b3a4a`). RED: `carrier-accounts.service.unit.spec.ts` → pass 0, fail 3. The list read outside the transaction (root client refused → 503); the default providers with no `CARRIER_VAULT_KEY` returned generic SERVICE_UNAVAILABLE instead of CARRIER_VERIFICATION_UNAVAILABLE; an older client got only `['Idempotency-Key']` instead of all four missing names. Supertest AC-05 lost acknowledgement, run with the old copy in place: `actual 'Chưa lưu được kết nối, không có thay đổi nào được ghi'` vs the outcome-unknown copy. GREEN: unit spec pass 3, fail 0; Supertest pass 5, fail 0, with the same-key retry after the lost acknowledgement returning the committed account and one account/version/request.
+
+Slice B receipts (2026-12-02, `.worktrees/car02-b`, stubbed transport only, no API or database):
+
+- RED: with the dialog also clearing the Idempotency-Key after an unknown outcome, `pnpm --filter @shipde/web exec playwright test -c playwright.interactions.config.ts e2e/carrier-accounts.interactions.spec.ts` → 4 passed, 1 failed: "AC-CAR-02-14 lost ack replays one command" at `expect(keys[2]).toBe(keys[1])`, which received a fresh key. Restored.
+- GREEN: `pnpm --filter @shipde/web test:interactions` → 22 passed, 0 failed, 0 skipped (17 catalog, 5 accounts). `tsx src/tests/carrier-accounts.test.ts` → all assertions passed.
+- The catalog interaction test "accounts expose no unfinished operations" now expects exactly one Connect button and still no test or edit action. The live catalog spec (skipped unless `SHIPDE_LIVE_CATALOG=1`) checks only that test and edit actions are absent.
+- Review round 1 (Codex FAIL on `66594022`, 9 findings). RED, the round-1 UI under the new specs: 6 of 9 accounts tests failed (frozen replay, dismissed request, invalid 200 and 404, replay 401, repeat catalog link, sign-out). The 360px test runs on the compiled app stylesheet with the recovery state open; a 480px dialog fails it at `toBeInViewport`. GREEN: `test:interactions` → 26 passed, 0 failed, 0 skipped (17 catalog, 9 accounts). The catalog spec's account fixture now carries the A1 fields and `meta`.
+- Review round 2 (Codex FAIL on `27def369`, 5 findings). RED, the round-2 UI under the new assertions: unit test fails on the 200/`meta: {}`/`FAILED` acknowledgements and the malformed rows; 3 of 9 accounts e2e tests fail (settle after tab switch, malformed list row, reload after Accounts). Mutations: message keyed only on replay → the fresh-key 409 assertion fails; status check removed → the 200 acknowledgement assertion fails. GREEN: `test:interactions` → 26 passed, 0 failed, 0 skipped.
+- Merge review (cross-family CHANGES_REQUIRED on `89658af7`, merge of main `1c55e94d`, 1 P1). Main's FEAT-CAR-04 B decision 8 needs the re-read after a connection test to be silent: a failed refresh keeps the old list. The merged panel passed its normal `load` to `onSettled`, so a failed GET replaced every row with the error alert and dropped the test result and the 30 s cooldown. Fix: the pure `settleList(prev, result, { silent })` in `form.ts` keeps the ready rows on a failed silent refresh, and the panel passes `onSettled={refreshSilently}`; the initial load, Retry and post-connect reloads still show the failure. RED, with `settleList` ignoring `silent`: `tsx src/tests/carrier-accounts.test.ts` → AssertionError at the 503 silent-refresh assertion (rows replaced by `failed`). GREEN: all assertions passed (503, 500, 401, 403 keep the rows silently; a normal load fails; a first load fails; a successful refresh replaces the list). Round N+1 review: pending.
+
+Slice B limits:
+
+- L1 — AC-13 asks for a real web/API/DB journey. The deployed POST returns 503 until CAR-04 supplies a consumer (D1), so a real 202 needs the queue-availability override that only the API Supertest has. Slice B proves the UI against stubbed A1 envelopes; the real journey belongs with A2 or CAR-04.
+- L2 — No screenshots are attached. Baselines must come from the real build in a pinned Linux browser image (DESIGN.md §4).
+- L3 — No warehouse picker (B2), no GHTK or partner guidance (B1), and the list shows only the first page of 50 accounts.
+- L4 — The legacy Next route `apps/web/src/app/api/carrier-accounts/route.ts` is unchanged. Its closure is AC-12 in A2; the page does not call it.
 
 ## Verification commands
 

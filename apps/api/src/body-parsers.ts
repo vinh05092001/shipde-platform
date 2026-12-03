@@ -27,6 +27,7 @@ import { registerSettlementPolicyBodyParser } from './settlement-policies/settle
 import { registerSettlementPolicyPathGuard } from './settlement-policies/settlement-policy-path-guard';
 import { registerShipmentCancelBodyParser } from './shipment-cancel/cancel-body-parser';
 import { registerShipmentDraftBodyParser } from './shipment-drafts/shipment-draft-body-parser';
+import { registerReturnIssueBodyParser } from './return-issues/return-issue-body-parser';
 import { registerShipmentDraftPathGuard } from './shipment-drafts/shipment-draft-path-guard';
 import { registerRecoveryPathGuard } from './shipping-recovery/recovery-path-guard';
 import { registerWaybillLinkPathGuard } from './shipment-waybill-link/waybill-link-transport';
@@ -45,9 +46,9 @@ import { registerTrackingPathGuard } from './tracking/tracking-path-guard';
  * settlement policy routes FEAT-SET-01, raw import upload FEAT-IMP-01 D2, the body-free shipment
  * tracking read FEAT-TRK-04, carrier statement import FEAT-IMP-04, the body-free exception workbox
  * read FEAT-EXC-02, shipment cancel FEAT-SHP-06, the claim tracking path guard and reader FEAT-CLM-04
- * D7), each answering malformed or oversized JSON with its canonical envelope, and the body-free
- * weight check (FEAT-AUD-04 D9, which also rewrites an undecodable import id), then the global JSON
- * parser.
+ * D7), each answering malformed or oversized JSON with its canonical envelope, the body-free weight
+ * check (FEAT-AUD-04 D9, which also rewrites an undecodable import id) and the return issue case
+ * open (FEAT-RET-06), then the global JSON parser.
  * Nest's 100 KB default would answer 413 before the attachment size check (FEAT-COM-06). An unset
  * import limit falls back to the config default. The catalog revision list (FEAT-ADM-01) and the
  * audit log list (FEAT-ADM-03) read none. The outbox requeue/discard reader (FEAT-ADM-02 D9) also
@@ -92,5 +93,6 @@ export function applyBodyParsers(
   // parser; the controller reads it after the guards and the shop check (D2).
   registerBankStatementBodyParser(app, maxImportFileBytes ?? 10 * 1024 * 1024);
   registerWeightCheckGuard(app);
+  registerReturnIssueBodyParser(app);
   app.useBodyParser('json', { limit: uploadBodyLimit(maxAttachmentBytes) });
 }
