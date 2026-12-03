@@ -38,6 +38,7 @@ import { CarrierIsolationModule } from './carrier-isolation/carrier-isolation.mo
 import { ClaimPoliciesModule } from './claim-policies/claim-policies.module';
 import { AddressesModule } from './addresses/addresses.module';
 import { ShipmentDraftsModule } from './shipment-drafts/shipment-drafts.module';
+import { ReturnsModule } from './returns/returns.module';
 import { TrackingModule } from './tracking/tracking.module';
 
 @Module({
@@ -71,6 +72,7 @@ import { TrackingModule } from './tracking/tracking.module';
     AddressesModule,
     ShipmentDraftsModule,
     TrackingModule,
+    ReturnsModule,
   ],
   controllers: [HealthController],
   providers: [
