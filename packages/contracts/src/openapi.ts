@@ -2290,6 +2290,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/bank-statements/imports/{import_id}/exact-matches': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description FEAT-BNK-01. Links each inbound transaction of a STAGED bank statement import to the carrier settlement batch whose reference equals its transfer reference exactly (BR-BNK-01): no trimming, case folding or substring search. A link is made only when exactly one batch of the shop's STAGED carrier statements carries the reference and its carrier account is in the caller's scope; two or more batches are AMBIGUOUS and left for review; none, or one outside the caller's scope, is NO_MATCH. Error, duplicate, outbound and reference-less lines are not eligible. A transaction already linked is ALREADY_MATCHED, so a re-run creates no second link. The link carries no amount (allocation is FEAT-BNK-03). The command takes no body. Requires reconciliation:allocate_bank_receipt. */
+    post: operations['runBankExactMatch'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/batches/{id}/bank-allocations': {
     parameters: {
       query?: never;
@@ -4756,6 +4773,42 @@ export interface components {
     };
     BankStatementImportResponse: {
       data: components['schemas']['BankStatementImport'];
+      meta: components['schemas']['Meta'];
+    };
+    BankExactMatchBatch: {
+      /** Format: uuid */
+      carrier_account_id: string;
+      /**
+       * Format: uuid
+       * @description Latest STAGED carrier statement import of the account that carries the batch.
+       */
+      carrier_statement_import_id: string;
+      batch_ref: string;
+    };
+    BankExactMatchOutcome: {
+      row_number: number;
+      transaction_id: string;
+      /** @enum {string} */
+      outcome: 'MATCHED' | 'ALREADY_MATCHED' | 'AMBIGUOUS' | 'NO_MATCH';
+      /** @description The new link for MATCHED; null for every other outcome. */
+      batch: components['schemas']['BankExactMatchBatch'] | null;
+    };
+    BankExactMatchRun: {
+      /** Format: uuid */
+      import_id: string;
+      /** @enum {string} */
+      match_kind: 'EXACT_REFERENCE';
+      eligible_count: number;
+      matched_count: number;
+      already_matched_count: number;
+      ambiguous_count: number;
+      no_match_count: number;
+      /** @description The first 100 eligible lines in row order. */
+      outcomes: components['schemas']['BankExactMatchOutcome'][];
+      outcomes_truncated: boolean;
+    };
+    BankExactMatchRunResponse: {
+      data: components['schemas']['BankExactMatchRun'];
       meta: components['schemas']['Meta'];
     };
     BankAllocationInput: {
@@ -10821,6 +10874,35 @@ export interface operations {
       403: components['responses']['Error'];
       409: components['responses']['Error'];
       413: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  runBankExactMatch: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        import_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Outcome of every eligible line; new links stored */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BankExactMatchRunResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
       500: components['responses']['Error'];
       503: components['responses']['Error'];
     };
