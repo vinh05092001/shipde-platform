@@ -182,6 +182,19 @@ test('AC-TRK-04-04 another warehouse, an unknown or a malformed id is the same a
   }
 });
 
+test('TASK-AI-268 AC2 the 404 audit keeps a UUID correlation id and drops free text', async () => {
+  const uuid = '3f2b8c1e-9a4d-4e7f-8b6a-1c2d3e4f5a6b';
+  for (const [correlation, stored] of [
+    ['0912345678', null],
+    [uuid, uuid],
+  ]) {
+    const f = fixture(WH_B);
+    assert.equal(await status(f.service.read(f.actor, SHIPMENT, correlation as string)), 404);
+    const [{ data }] = f.audits as { data: { new_value: unknown } }[];
+    assert.deepEqual(data.new_value, { correlation_id: stored });
+  }
+});
+
 test('AC-TRK-04-05 a role without shipment:track_exceptions is refused before any lookup', async () => {
   const f = fixture(WH_A, ['order:view']);
   assert.equal(await status(f.service.read(f.actor, SHIPMENT, 'c1')), 403);

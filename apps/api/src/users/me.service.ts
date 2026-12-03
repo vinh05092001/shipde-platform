@@ -2,6 +2,7 @@ import { Injectable, HttpStatus, Inject } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { CanonicalApiException } from '../auth/auth.service';
 import { UpdateMeDto, UpdatePreferencesDto, NotificationPreferencesDto } from './me.dto';
+import { auditCorrelationId } from '../audit/audit-correlation';
 
 const VIETNAMESE_PHONE_REGEX = /^(0|\+84)[3|5|7|8|9][0-9]{8}$/;
 const SUPPORTED_LANGUAGES = new Set(['vi', 'en']);
@@ -558,7 +559,7 @@ export class MeService {
               new_value: {
                 attempted_keys: attemptedKeys,
                 outcome: 'REJECTED',
-                correlation_id: auditCtx.correlationId,
+                correlation_id: auditCorrelationId(auditCtx.correlationId),
               },
               ip_address: auditCtx.clientIp,
               reason: 'Rejected attempt to disable protected notification subscription (D3)',
