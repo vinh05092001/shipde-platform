@@ -18,15 +18,19 @@ function hasBody(headers: IncomingMessage['headers']) {
 }
 
 /**
- * D7: the tracking read takes no body. Registered in `applyBodyParsers` before the global JSON
- * parser, it answers any GET body with the canonical 400 (never read, so no 413/415 and no parser
- * error page) and leaves every other request untouched.
+ * D7: a body-free GET route (the tracking read; FEAT-AUD-01 reuses it for the expected fee).
+ * Registered in `applyBodyParsers` before the global JSON parser, it answers any GET body on `path`
+ * with the canonical 400 (never read, so no 413/415 and no parser error page) and leaves every other
+ * request untouched.
  */
-export function registerTrackingBodyGuard(app: { use: (...args: any[]) => unknown }): void {
-  app.use(function trackingBodyGuard(req: BodyRequest, res: ServerResponse, next: () => void) {
+export function registerBodyFreeGuard(
+  app: { use: (...args: any[]) => unknown },
+  path: RegExp,
+  message: string
+): void {
+  app.use(function bodyFreeGuard(req: BodyRequest, res: ServerResponse, next: () => void) {
     const pathname = req.path ?? (req.url ?? '').split('?')[0];
-    if (req.method !== 'GET' || !TRACKING_PATH.test(pathname) || !hasBody(req.headers))
-      return next();
+    if (req.method !== 'GET' || !path.test(pathname) || !hasBody(req.headers)) return next();
     req.resume();
     const raw = req.headers[CORRELATION_ID_HEADER];
     const correlationId = normalizeCorrelationId(Array.isArray(raw) ? raw[0] : raw);
@@ -39,7 +43,7 @@ export function registerTrackingBodyGuard(app: { use: (...args: any[]) => unknow
       JSON.stringify({
         error: {
           code: 'VALIDATION_ERROR',
-          message: 'Yêu cầu xem hành trình không nhận nội dung',
+          message,
           retryable: false,
           fields: [{ field: 'body', code: 'NOT_ALLOWED', message: 'Bỏ nội dung yêu cầu' }],
         },
@@ -47,4 +51,8 @@ export function registerTrackingBodyGuard(app: { use: (...args: any[]) => unknow
       })
     );
   });
+}
+
+export function registerTrackingBodyGuard(app: { use: (...args: any[]) => unknown }): void {
+  registerBodyFreeGuard(app, TRACKING_PATH, 'Yêu cầu xem hành trình không nhận nội dung');
 }
