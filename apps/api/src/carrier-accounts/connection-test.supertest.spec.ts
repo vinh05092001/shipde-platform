@@ -44,6 +44,7 @@ before(async () => {
   const { RbacService } = await import('../rbac/rbac.service.js');
   const { CAN_SERVICE_TEST } = await import('./verification-queue.js');
   const { CARRIER_PROBE } = await import('./carrier-probe.js');
+  const { ConnectQueueConsumer } = await import('./connect-consumer.js');
   const module = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(CarrierVault)
     .useValue(vault)
@@ -51,6 +52,9 @@ before(async () => {
     .useValue((env: string) => env === 'sandbox')
     .overrideProvider(CARRIER_PROBE)
     .useValue(probe)
+    // A1 tests drive TESTING accounts by hand; the A2 queue consumer must not settle them.
+    .overrideProvider(ConnectQueueConsumer)
+    .useValue({})
     .compile();
   app = module.createNestApplication();
   const capture = (...args: unknown[]) => {

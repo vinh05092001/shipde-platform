@@ -54,11 +54,11 @@
 | FEAT-SRC-01  | UC-SHIP-01 | BR-IDEM-01, BR-ADR-01 | SCR-ORD-02 | API-ORDERS-CREATE, API-ORDERS-GET | ENT-SOURCE-ORDER, ENT-ORDER-ITEM, ENT-PARCEL | N/A | AC-SRC-01-01 .. AC-SRC-01-12 | EPIC-ORDER |
 | FEAT-SRC-02  | UC-SHIP-01 | BR-IDEM-01 | N/A | API-ORDERS-INGEST | ENT-SOURCE-ORDER, ENT-ORDER-INGESTION | N/A | AC-SRC-02-01 .. AC-SRC-02-08 | EPIC-ORDER |
 | FEAT-SRC-03  | UC-SHIP-01 | —          | SCR-ORD-02 | API-ORDERS-VALIDATE | ENT-SOURCE-ORDER | N/A | AC-SRC-03-01 .. AC-SRC-03-09 | EPIC-ORDER |
-| FEAT-SHP-01  | UC-SHIP-03 | BR-IDEM-01, BR-SHP-01 | SCR-SHIP-01 | API-SHIPMENT-DRAFT-CREATE, API-SHIPMENT-DRAFT-GET, API-SHIPMENT-DRAFT-UPDATE, API-SHIPMENT-DRAFT-VERSIONS | ENT-SHIPMENT-DRAFT, ENT-SHIPMENT-DRAFT-VERSION | ST-SHIPMENT | AC-SHP-01-01 .. AC-SHP-01-09 | EPIC-SHIP |
+| FEAT-SHP-01  | UC-SHIP-03 | BR-IDEM-01, BR-SHP-01 | SCR-SHIP-01 | API-SHIPMENT-DRAFT-CREATE, API-SHIPMENT-DRAFT-GET, API-SHIPMENT-DRAFT-UPDATE, API-SHIPMENT-DRAFT-VERSIONS, API-SHIPMENT-DRAFT-DISCARD, API-SHIPMENT-DRAFT-LIST | ENT-SHIPMENT-DRAFT, ENT-SHIPMENT-DRAFT-VERSION | ST-SHIPMENT | AC-SHP-01-01 .. AC-SHP-01-09 | EPIC-SHIP |
 | FEAT-SHP-02  | UC-SHIP-03 | BR-IDEM-01, BR-IDEM-02, BR-SHP-01 | SCR-SHIP-01 | API-SHIPMENT-CREATE-FROM-DRAFT | ENT-SHIPMENT-CREATE-COMMAND, ENT-SHIPMENT-DRAFT | ST-SHIPMENT | AC-SHP-02-01 .. AC-SHP-02-10 | EPIC-SHIP |
 | FEAT-CAR-02  | —          | BR-AUTH-18, BR-AVL-01, BR-AVL-02 | SCR-CAR-01 | GET /carrier-accounts, POST /carrier-accounts | — | ST-CARRIER-ACCOUNT | AC-CAR-02-01…05 (Slice A1) | EPIC-CAR |
 | FEAT-CAR-03 | UC-SHIP-01 (consumer) | BR-AUTH-18, BR-EXC-02 | SCR-CAR-01 | PUT /carrier-accounts/{id}/permission-profile | CarrierAccount, AuditLog | ST-CARRIER-ACCOUNT | AC-CAR-03-01…03 (Slice A1) | EPIC-CAR |
-| FEAT-CAR-04  | —          | BR-AVL-02, D1–D8 (FEAT-CAR-04.md) | SCR-CAR-01 (Slice B, accounts tab) | POST /carrier-accounts/{id}/test | — | ST-CARRIER-ACCOUNT | AC-CAR-04-01…07 (Slice A1), AC-CAR-04-09 (Slice B, stubbed transport) | EPIC-CAR |
+| FEAT-CAR-04  | —          | BR-AVL-02, D1–D9 (FEAT-CAR-04.md) | SCR-CAR-01 (Slice B, accounts tab) | POST /carrier-accounts/{id}/test; connect-queue consumer (Slice A2) | — | ST-CARRIER-ACCOUNT | AC-CAR-04-01…07 (Slice A1), AC-CAR-04-08 (Slice A2), AC-CAR-04-09 (Slice B, stubbed transport) | EPIC-CAR |
 | FEAT-ADR-02  | UC-SHIP-01 | BR-ADR-01, D1–D9 (FEAT-ADR-02.md) | — | GET /carrier-address-mappings/resolve; operator snapshot import CLI (Slice A2) | ENT-CARRIER-ADDRESS-MAPPING | — | AC-ADR-02-01…07 (Slice A1), AC-ADR-02-08 (Slice A2) | EPIC-ORDER |
 | FEAT-CAR-07  | —          | D1–D10 (FEAT-CAR-07.md) | SCR-CAR-01 (Slice B) | GET /carrier-health; GET /carrier-accounts health; outage and retention job (EVT-COM-09-04) | ENT-CARRIER-CALL-EVENT; ENT-CARRIER-OUTAGE-INCIDENT | — | AC-CAR-07-01…05 (Slice A1); AC-CAR-07-06…08 (Slice A2) | EPIC-CAR |
 | FEAT-CAR-08  | —          | BR-AVL-02 | — | GET /carrier-isolation/circuits | — | — | AC-CAR-08-01…07 (Slice A1) | EPIC-CAR |
@@ -82,5 +82,6 @@
 | FEAT-RBAC-01-F2 | —        | BR-RBAC-04 | — | Every shop-scoped route resolving its actor through resolveActorFromSession (PermissionsGuard, controllers) | ENT-USER, ENT-DEVICE-SESSION | — | AC-RBAC-01-F2-01…03 | EPIC-FND |
 | FEAT-MIS-01  | —          | BR-MIS-01, D1–D7 (FEAT-MIS-01.md) | SCR-AUD-01 (Slice B) | — (A1 is a domain module; missing statement list in Slice A2) | ENT-SHIPMENT, ENT-CARRIER-STATEMENT | — | AC-MIS-01-01…05 (Slice A1) | EPIC-MONEY |
 | FEAT-MIS-02  | —          | BR-MIS-01, D1–D8 (FEAT-MIS-02.md) | SCR-AUD-01 (Slice B) | — (A1 is the re-evaluation engine and history store; routes in Slice A2) | ENT-SHIPMENT, ENT-CARRIER-STATEMENT | — | AC-MIS-02-01…06 (Slice A1) | EPIC-MONEY |
+| FEAT-SHP-06  | —          | BR-SHP-01, BR-IDEM-01, D1–D10 (FEAT-SHP-06.md) | SCR-SHIP-01 (Slice B) | POST /shipments/{id}/cancel (cancelShipment) | ENT-SHIPMENT, shipment_cancel_requests | ST-SHIPMENT | AC-SHP-06-01 .. AC-SHP-06-08 | EPIC-SHIP |
 
 The complete matrix is expanded as use cases, APIs and tests are implemented. New CORE feature IDs cannot be merged without a traceability row.
