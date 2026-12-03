@@ -7,8 +7,9 @@ import {
 import { decodeCreated, isDraftField, type DraftCommand, type DraftField } from './draft-command';
 import { clientRequestId as clientId } from './claim-policies-api';
 import {
-  isStoredOwner,
+  ownerEpoch,
   sessionRequest,
+  stillOwns,
   type SessionAnswer,
   type SessionOwner,
 } from './session-request';
@@ -161,6 +162,8 @@ export function loadAuthorAccess(
   if (signal.aborted) return Promise.reject(new DOMException('Aborted', 'AbortError'));
   // Aborted once the answer is decided, so the request that lost does not linger.
   const inner = new AbortController();
+  // Any owner change after this, even a switch away and back, decides `replaced` (round 8).
+  const since = ownerEpoch();
   return new Promise<AccessAnswer>((resolve, reject) => {
     let done = false;
     let pending401 = 0;
@@ -181,7 +184,7 @@ export function loadAuthorAccess(
       resolve(answer);
     };
     const decide = () => {
-      if (replaced || !isStoredOwner(owner)) finish({ access: 'replaced' });
+      if (replaced || !stillOwns(owner, since)) finish({ access: 'replaced' });
       else if (pending401 === 0 && forbidden) finish({ access: 'denied' });
     };
     const request = (path: string) => {

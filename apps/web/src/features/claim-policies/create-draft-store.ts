@@ -1,7 +1,13 @@
 import type { ClaimPolicy } from '@shipde/contracts';
 import { CreateDraftError, postClaimPolicy } from './create-draft-api';
 import type { DraftCommand } from './draft-command';
-import { isStoredOwner, sameOwner, storedOwner, type SessionOwner } from './session-request';
+import {
+  isStoredOwner,
+  ownerEpoch,
+  sameOwner,
+  storedOwner,
+  type SessionOwner,
+} from './session-request';
 
 export interface CreateState {
   /** Held while a draft may exist: the form stays locked and a retry resends exactly this. */
@@ -44,8 +50,9 @@ export interface DraftHandlers {
 
 // The create command lives outside React so nothing that unmounts the form (a list 403, an
 // AppShell remount, a permission re-check) loses an unknown outcome (D22). Memory only, one slot,
-// bound to the exact token AND shop that created it: any other stored session drops it unsent.
-let slot: { owner: DraftOwner; state: CreateState } | null = null;
+// bound to the exact token AND shop that created it: any other stored session drops it unsent, and
+// so does any owner change since (`epoch`), even a switch to another shop and back (round 8).
+let slot: { owner: DraftOwner; epoch: number; state: CreateState } | null = null;
 let generation = 0;
 let busy: AbortController | null = null;
 const listeners = new Set<() => void>();
@@ -69,9 +76,12 @@ function replacedView(view: CreateState, command: DraftCommand): CreateState {
   return { ...view, sending: false, error, locked: view.locked ?? error };
 }
 
-/** Drops the slot once the stored session is not its owner (any sign-in, sign-out or shop). */
+/**
+ * Drops the slot once the stored session is not its owner (any sign-in, sign-out or shop), or the
+ * owner changed at all since the slot was made: A, B, A from another tab is a change too (D22).
+ */
 function syncOwner(): boolean {
-  if (!slot || sameOwner(slot.owner, storedOwner())) return false;
+  if (!slot || (slot.epoch === ownerEpoch() && sameOwner(slot.owner, storedOwner()))) return false;
   const dropped = slot;
   slot = null;
   generation += 1;
@@ -180,6 +190,7 @@ async function send(
   busy = controller;
   slot = {
     owner,
+    epoch: ownerEpoch(),
     state: { ...current, command, owner, sending: true, error: null, created: null },
   };
   let last = slot.state;
@@ -193,7 +204,7 @@ async function send(
   const apply = (change: (s: CreateState) => CreateState): DraftHandlers | null => {
     syncOwner();
     if (slot && generation === mine && sameOwner(slot.owner, owner)) {
-      slot = { owner: slot.owner, state: change(slot.state) };
+      slot = { ...slot, state: change(slot.state) };
       last = slot.state;
       emit();
       return screenOf(owner) ?? sender();
@@ -264,7 +275,7 @@ export function dismissDraft(owner: DraftOwner | null) {
   if (!slot || !sameOwner(slot.owner, owner)) return;
   const s = slot.state;
   if (s.command || s.sending) return;
-  slot = { owner: slot.owner, state: { ...FRESH, locked: s.locked } };
+  slot = { ...slot, state: { ...FRESH, locked: s.locked } };
   emit();
 }
 
@@ -275,7 +286,7 @@ export function dismissDraft(owner: DraftOwner | null) {
 export function discardDraft(owner: DraftOwner | null) {
   resyncAndNotify();
   if (!slot || !sameOwner(slot.owner, owner) || slot.state.sending) return;
-  slot = { owner: slot.owner, state: { ...FRESH, locked: slot.state.locked } };
+  slot = { ...slot, state: { ...FRESH, locked: slot.state.locked } };
   emit();
 }
 

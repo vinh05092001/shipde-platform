@@ -25,6 +25,54 @@ export function storedOwner(): SessionOwner | null {
 export const sameOwner = (a: SessionOwner | null, b: SessionOwner | null) =>
   a !== null && b !== null && a.token === b.token && a.merchantId === b.merchantId;
 
+const merchantIdOf = (value: string | null | undefined): unknown => {
+  try {
+    const merchant: unknown = JSON.parse(value ?? 'null');
+    return typeof merchant === 'object' && merchant !== null && 'id' in merchant
+      ? merchant.id
+      : null;
+  } catch {
+    return value;
+  }
+};
+
+/**
+ * Whether a `storage` event (another tab) carries an owner change: a cleared storage, a token that
+ * differs, or a shop whose id differs between the event's old and new value. Judged on the event
+ * itself, not on what is stored now, so a switch away and back (A, B, A) still counts (round 8).
+ */
+export function ownerChangeIn(event: Event): boolean {
+  const { key, oldValue, newValue } = event as StorageEvent;
+  if (key === null) return true;
+  if (key === TOKEN_KEY) return oldValue !== newValue;
+  if (key === MERCHANT_KEY) return merchantIdOf(oldValue) !== merchantIdOf(newValue);
+  return false;
+}
+
+// A per-tab owner epoch: bumped on every owner change another tab makes. It only grows, so an
+// owner that was replaced and then restored is still told apart from one that never changed.
+let epoch = 0;
+let watching = false;
+const bumpEpoch = (event: Event) => {
+  if (ownerChangeIn(event)) epoch += 1;
+};
+
+/** The current owner epoch; the first call starts watching `storage` events (once per tab). */
+export function ownerEpoch(): number {
+  if (!watching && typeof window !== 'undefined') {
+    watching = true;
+    window.addEventListener('storage', bumpEpoch);
+  }
+  return epoch;
+}
+
+/**
+ * Whether `owner` is still the stored session AND no owner change happened since `since` (an
+ * `ownerEpoch()` taken while `owner` was stored): A, B, A from another tab is a change (D22).
+ */
+export const stillOwns = (owner: SessionOwner | null, since: number) =>
+  ownerEpoch() === since && isStoredOwner(owner);
+
 /**
  * Whether `owner` (token AND shop) is still the stored session. Another tab may have signed in, or
  * switched shop under the same token, since a screen mounted: a request must not start for a
@@ -60,8 +108,10 @@ export interface SessionAnswer {
  * | yes                             | 401       | read the body (its correlation id), `expired` |
  * | yes                             | any other | read the body (the answer itself), `answered` |
  *
- * A `replaced` decision never waits for a body. While a body is read, a swap of the stored token or shop
- * (another tab signing in or out) ends the read at once with `replaced` as well, so the only answer
+ * "Stored" means stored with no owner change since the request started (the owner epoch): a switch
+ * to another shop and back still counts. A `replaced` decision never waits for a body. While a body
+ * is read, a swap of the stored token or shop (another tab signing in or out, even one undone before
+ * this tab handles it) ends the read at once with `replaced` as well, so the only answer
  * whose body is awaited for its correlation id is a 401 for the owner that is still stored.
  * Callers that must act before an `answered` body arrives (a 403 lock) use `onStatus`.
  */
@@ -91,7 +141,11 @@ type BodyRead = { replaced: true } | { replaced: false; body: unknown };
  * `replaced` returns at once, even if the body never arrives. A body that fails or is not JSON
  * reads as null.
  */
-function readBodyUnlessReplaced(response: Response, owner: SessionOwner): Promise<BodyRead> {
+function readBodyUnlessReplaced(
+  response: Response,
+  owner: SessionOwner,
+  since: number
+): Promise<BodyRead> {
   const reader = response.body?.getReader();
   if (!reader) return Promise.resolve({ replaced: false, body: null });
   return new Promise<BodyRead>((resolve) => {
@@ -103,9 +157,9 @@ function readBodyUnlessReplaced(response: Response, owner: SessionOwner): Promis
       resolve(result);
     };
     function onStorage(event: Event) {
-      const { key } = event as StorageEvent;
-      if ((key !== null && key !== TOKEN_KEY && key !== MERCHANT_KEY) || isStoredOwner(owner))
-        return;
+      // The event's own old and new owner count, not only what is stored now: a switch to B and
+      // back to A before this tab handles either event still ends the read (review round 8).
+      if (!ownerChangeIn(event) && stillOwns(owner, since)) return;
       finish({ replaced: true });
       reader?.cancel().catch(() => {});
     }
@@ -138,6 +192,8 @@ export async function sessionRequest(
   path: string,
   { method = 'GET', body, signal, onStatus }: SessionRequestInit
 ): Promise<SessionAnswer> {
+  // Taken while `owner` is stored: any owner change after this, even one undone, is `replaced`.
+  const since = ownerEpoch();
   if (!owner || !isStoredOwner(owner))
     return { outcome: 'replaced', status: null, body: null, headerCorrelation: null };
   const headers: Record<string, string> = {
@@ -155,14 +211,14 @@ export async function sessionRequest(
   const status = response.status;
   const headerCorrelation = response.headers.get('x-correlation-id') || null;
   const replaced: SessionAnswer = { outcome: 'replaced', status, body: null, headerCorrelation };
-  const step = stepAtStatusLine(status, isStoredOwner(owner));
+  const step = stepAtStatusLine(status, stillOwns(owner, since));
   if ('resolve' in step) {
     response.body?.cancel().catch(() => {});
     return replaced;
   }
   onStatus?.(status, headerCorrelation);
-  const read = await readBodyUnlessReplaced(response, owner);
+  const read = await readBodyUnlessReplaced(response, owner, since);
   if (signal.aborted) throw aborted();
-  if (read.replaced || !isStoredOwner(owner)) return replaced;
+  if (read.replaced || !stillOwns(owner, since)) return replaced;
   return { outcome: step.then, status, body: read.body, headerCorrelation };
 }
