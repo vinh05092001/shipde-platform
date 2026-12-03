@@ -64,15 +64,35 @@ function loadCommands() {
   return commands;
 }
 
+// TASK-AI-270: the API runs its tests with Bun. A manifest line still written for the
+// retired tsx/node:test runner (`tsx [--tsconfig X] --test [--test-concurrency=N] a.spec.ts ...`,
+// optionally behind npx or pnpm exec) runs as one `bun test ./<spec>` per spec, in order, so a
+// manifest merged from an older branch keeps working. Any other line runs unchanged.
+const TSX_TEST =
+  /^(?:npx |pnpm exec )?tsx(?: --tsconfig \S+)? --test(?: --test-concurrency=\d+)? (\S.*)$/;
+function toBunCommand(command) {
+  const m = TSX_TEST.exec(command);
+  if (!m) return command;
+  return m[1]
+    .trim()
+    .split(/\s+/)
+    .map((spec) => `bun test ./${spec.replace(/^\.\//, '')}`)
+    .join(' && ');
+}
+
 const commands = loadCommands();
 if (process.argv.includes('--list')) {
-  for (const { command } of commands) console.log(command);
+  for (const { command } of commands) console.log(toBunCommand(command));
   process.exit(0);
 }
 
 for (const { name, line, command } of commands) {
   console.log(`\n> [${name}:${line}] ${command}`);
-  const result = spawnSync(command, { cwd: packageDir, shell: true, stdio: 'inherit' });
+  const result = spawnSync(toBunCommand(command), {
+    cwd: packageDir,
+    shell: true,
+    stdio: 'inherit',
+  });
   if (result.status === 0) continue;
   const reason = result.error
     ? `could not start (${result.error.code ?? 'unknown error'})`
