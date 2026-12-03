@@ -7,7 +7,7 @@
     "build": "tsc -p tsconfig.json",
     "start": "node --env-file-if-exists=../../.env --env-file-if-exists=.env dist/main.js",
     "dev": "tsx watch --env-file-if-exists=../../.env --env-file-if-exists=.env src/main.ts",
-    "lint": "eslint .",
+    "lint": "oxlint",
     "typecheck": "tsc --noEmit",
     "test": "tsx src/worker.test.ts && tsx --tsconfig tsconfig.json src/worker.supertest.spec.ts && tsx --tsconfig tsconfig.json --test src/notifications/notifications.unit.spec.ts",
     "test:notifications-integration": "tsx --tsconfig tsconfig.json --test --test-concurrency=1 src/notifications/notifications.recipients.integration.spec.ts src/notifications/notifications.dispatch.integration.spec.ts src/notifications/notifications.audit.integration.spec.ts src/notifications/notifications.http-paths.integration.spec.ts src/notifications/notifications.email-attempts.integration.spec.ts src/notifications/notifications.email-recovery.integration.spec.ts src/notifications/notifications.enqueue.integration.spec.ts src/notifications/notifications.retention.integration.spec.ts src/notifications/notifications.retention-holds.integration.spec.ts src/notifications/notifications.digest.integration.spec.ts src/notifications/notifications.schedule.integration.spec.ts"
@@ -35,8 +35,8 @@
     "@types/express": "^5.0.0",
     "@types/node": "^20",
     "@types/supertest": "^6.0.3",
-    "@typescript-eslint/parser": "^8.68.0",
-    "eslint": "^9.39.5",
+    "oxlint": "1.96.0",
+    "oxlint-tsgolint": "7.0.2009",
     "supertest": "^7.2.2",
     "tsx": "^4.21.0",
     "typescript": "^5"

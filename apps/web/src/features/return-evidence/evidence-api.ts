@@ -16,7 +16,12 @@ export const UPLOAD_PERMISSIONS = ['shipment:receive_return', 'iam:shop_config']
  * may or may not have been stored.
  */
 export type EvidenceFailure =
-  'unauthenticated' | 'forbidden' | 'rejected' | 'conflict' | 'failed' | 'unavailable';
+  | 'unauthenticated'
+  | 'forbidden'
+  | 'rejected'
+  | 'conflict'
+  | 'failed'
+  | 'unavailable';
 
 export const REJECT_CODES = [
   'EMPTY_FILE',
