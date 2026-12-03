@@ -1264,10 +1264,12 @@ model Shipment {
   discrepancies        Discrepancy[]
   claims               Claim[]
   poll_state           TrackingPollState?
+  missing_statement_evaluations MissingStatementEvaluation[]
   waybill_link         ShipmentWaybillLink?
   cancel_requests      ShipmentCancelRequest[]
 
   @@unique([merchant_id, tracking_code])
+  @@unique([merchant_id, id]) // FEAT-MIS-02: target of tenant-pinned composite foreign keys
   @@index([merchant_id, current_status])
   @@index([merchant_id, delivered_at])
   @@map("shipments")
@@ -1332,6 +1334,33 @@ model ShipmentEvent {
   @@unique([shipment_id, raw_status, occurred_at]) // Chống trùng sự kiện (BR-17)
   @@index([shipment_id, occurred_at])
   @@map("shipment_events")
+}
+
+// FEAT-MIS-02 A1: append-only re-evaluation history of one waybill's missing-statement
+// classification. A new row per changed result or input fact; rows are never updated (DB trigger).
+// No money amount, PII or free text: states, reason codes, instants and the policy version id.
+model MissingStatementEvaluation {
+  id                 String    @id @default(uuid()) @db.Uuid
+  merchant_id        String    @db.Uuid
+  shipment_id        String    @db.Uuid
+  sequence           Int
+  evaluated_at       DateTime  @db.Timestamptz
+  outcome            String    @db.VarChar(40)
+  reason_code        String?   @db.VarChar(32)
+  policy_version_id  String?   @db.VarChar(128)
+  milestone_a        DateTime? @db.Timestamptz
+  milestone_b        DateTime? @db.Timestamptz
+  milestone_c        DateTime? @db.Timestamptz
+  delivered_at       DateTime? @db.Timestamptz
+  has_statement_line Boolean
+  valid_exclusion    Boolean
+  causes             String[]
+  created_at         DateTime  @default(now()) @db.Timestamptz
+
+  shipment Shipment @relation(fields: [merchant_id, shipment_id], references: [merchant_id, id], onDelete: Cascade)
+
+  @@unique([merchant_id, shipment_id, sequence])
+  @@map("missing_statement_evaluations")
 }
 
 // FEAT-TRK-02: polling/backfill schedule of one shipment. System job state; the tenant is the
