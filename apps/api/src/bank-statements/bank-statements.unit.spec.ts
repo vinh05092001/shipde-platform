@@ -369,3 +369,22 @@ test('AC-IMP-05-05 review round 3: a shopless session gets 403 before the body i
   reader(ok, {}, () => undefined);
   assert.deepEqual(await readBankStatementBody(ok), { file_name: 'a.csv' });
 });
+
+test('AC-IMP-05-02 review round 4: years 0001-0099, long zero runs and edge tabs in a name', () => {
+  assert.equal(readInstant('0099-01-01T10:00:00.123456Z'), '0099-01-01T10:00:00.123456Z');
+  assert.equal(readInstant('0099-02-29T10:00:00Z'), null);
+  // A long inner run of zeros is scanned once: /0+$/ took tens of seconds here.
+  const started = Date.now();
+  const long = readInstant(`2026-11-30T10:00:00.${'0'.repeat(200_000)}1Z`);
+  assert.ok(long?.endsWith('1Z'));
+  assert.ok(Date.now() - started < 1000);
+  const [line] = readBankStatement(
+    'transaction_id,posted_at,amount_vnd,direction,transfer_reference,counterparty_name\n' +
+      'TX1,2026-11-30T10:00:00Z,100,CREDIT,REF,"Alice\t"\n'
+  );
+  assert.equal(line.counterparty_name_masked, null);
+  assert.deepEqual(
+    line.issues.find((i) => i.field === 'counterparty_name'),
+    { field: 'counterparty_name', code: 'INVALID_FORMAT', severity: 'WARNING' }
+  );
+});

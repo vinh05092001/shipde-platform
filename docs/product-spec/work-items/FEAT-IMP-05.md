@@ -181,7 +181,12 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/b
   - The shared reader dropped empty surplus cells, so `TX1,2026-11-30T10:00:00Z,100,CREDIT,` staged. Fix: `keepEmptySurplus` reader option; the row is `EXTRA_COLUMNS` (D12).
   - `posted_at` fractions were capped at 3 digits. Fix: any length; the canonical instant keeps every digit (no rounding), the column stores milliseconds.
   - The body was read and judged before the guards and the shop check. Fix: the route reader only sets the body aside; the controller reads it after the shop check (D2, D4). Same class: 401 and the missing grant also come before any body error now.
-- Round 4: pending.
+- Round 4 at `55dbae12`: Claude PASS; Codex CHANGES_REQUIRED (3 × P1).
+  - The fraction's trailing zeros were cut with `/0+$/`, which rescans a long inner run of zeros quadratically (RED: 200 000 zeros then `1` took 36 s). Fix: a linear scan from the end.
+  - `Date.UTC` reads years 0-99 as 1900-1999, so `0099-01-01T10:00:00.123456Z` was `INVALID_DATE`. Fix: `setUTCFullYear`/`setUTCHours` (D5).
+  - The counterparty was trimmed before the control-character check, so a quoted `"Alice<TAB>"` was kept as `A***` with no warning. Fix: the check reads the cell as written, the mask uses the trimmed name (D6, AC-IMP-05-02).
+  - RED/GREEN: bun:test harness outside the repo, 0/3 at `55dbae12`, 3/3 after; the repo unit spec adds the "review round 4" test (CI runs it).
+- Round 5: pending.
 
 ## PR receipt metrics
 

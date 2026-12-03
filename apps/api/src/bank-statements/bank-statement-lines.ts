@@ -58,7 +58,9 @@ export function readInstant(value: string): string | null {
   const m = INSTANT.exec(value);
   if (!m) return null;
   const [y, mo, d, h, mi, s] = m.slice(1, 7).map(Number);
-  const day = new Date(Date.UTC(y, mo - 1, d));
+  // setUTCFullYear, not Date.UTC: Date.UTC reads years 0-99 as 1900-1999, so `0099` would fail.
+  const day = new Date(0);
+  day.setUTCFullYear(y, mo - 1, d);
   if (day.getUTCFullYear() !== y || day.getUTCMonth() !== mo - 1 || day.getUTCDate() !== d) {
     return null;
   }
@@ -70,9 +72,14 @@ export function readInstant(value: string): string | null {
   // (trailing zeros dropped, at least 3 digits), so sub-millisecond digits are never rounded.
   const sign = m[9] === '-' ? -1 : 1;
   const offsetMinutes = m[9] ? sign * (Number(m[10]) * 60 + Number(m[11])) : 0;
-  const utc = new Date(Date.UTC(y, mo - 1, d, h, mi, s) - offsetMinutes * 60_000);
+  day.setUTCHours(h, mi, s, 0);
+  const utc = new Date(day.getTime() - offsetMinutes * 60_000);
   if (utc.getUTCFullYear() < 1 || utc.getUTCFullYear() > 9999) return null;
-  const fraction = (m[7] ?? '').slice(1).replace(/0+$/, '').padEnd(3, '0');
+  // A linear scan, not /0+$/: that regex rescans a long inner run of zeros quadratically.
+  const digits = (m[7] ?? '').slice(1);
+  let end = digits.length;
+  while (end > 0 && digits[end - 1] === '0') end--;
+  const fraction = digits.slice(0, end).padEnd(3, '0');
   return `${utc.toISOString().slice(0, 19)}.${fraction}Z`;
 }
 
@@ -112,8 +119,11 @@ function readLine(row: Record<string, string>, headers: string[], rowNumber: num
   if (badReference) add('transfer_reference', 'INVALID_FORMAT');
   const transfer_reference = reference && !badReference ? reference : null;
   // D6: only an inbound counterparty is kept, masked; an outbound one is dropped.
-  const name = cell.counterparty_name ?? '';
-  const badName = [...name].length > 255 || CONTROL.test(name);
+  // The control check reads the cell as written: trimming first would hide a tab at either end.
+  const nameHeader = headers.find((h) => h.toLowerCase() === 'counterparty_name');
+  const rawName = nameHeader ? (row[nameHeader] ?? '') : '';
+  const name = rawName.trim();
+  const badName = [...name].length > 255 || CONTROL.test(rawName);
   if (name && badName) add('counterparty_name', 'INVALID_FORMAT', 'WARNING');
   const masked = name && !badName && direction === 'CREDIT' ? maskName(name) : null;
   const raw_payload: Record<string, string> = {};
