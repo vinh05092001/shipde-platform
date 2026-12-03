@@ -67,7 +67,7 @@ Slice A2 is the shop side of the reply thread (UC-SUP-02, ST-SUP-01). Claude wri
 - `apps/api/src/rbac/rbac.constants.ts:164` registers the two shop capabilities. Existing shop system roles receive them and custom roles retain their configured permission ceilings.
 - `prisma/schema.prisma:273` and `prisma/migrations/20261202120000_feat_sup_01_a1/migration.sql:4` define request and replay storage.
 - `docs/product-spec/contracts/openapi.yaml:26` defines the HTTP list and detail contracts.
-- A2: `apps/api/src/support/support.reply.service.ts` owns the reply transaction and thread read. `support-live-actor.ts` re-reads the session and actor, and `support-thread.filter.ts` writes the envelope. `prisma/migrations/20261202180000_feat_sup_01_a2/migration.sql` adds `support_replies`.
+- A2: `apps/api/src/support/support.reply.service.ts` owns the reply transaction and thread read. `support-live-actor.ts` re-reads the session and actor, and `support-thread.filter.ts` writes the envelope. `prisma/migrations/20261203124300_feat_sup_01_a2/migration.sql` adds `support_replies`.
 
 ## Verify & RED
 
