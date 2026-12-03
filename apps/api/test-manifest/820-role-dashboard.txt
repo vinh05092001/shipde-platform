@@ -1,0 +1,2 @@
+# Role dashboard today counts (FEAT-DASH-01)
+tsx --tsconfig tsconfig.json --test src/reports/dashboard.unit.spec.ts src/reports/dashboard.supertest.spec.ts

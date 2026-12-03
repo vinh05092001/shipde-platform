@@ -1,0 +1,100 @@
+import { Inject, Injectable } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
+import type { RoleDashboard } from '@shipde/contracts';
+import {
+  ORDER_VIEW,
+  inScopeSnapshot,
+  orderInScope,
+  orderOrigins,
+  orderScopes,
+  type OrderScopes,
+} from '../orders/order-scope';
+import { PrismaService } from '../prisma/prisma.service';
+import type { ActorContext } from '../rbac/rbac.dto';
+import { RbacService } from '../rbac/rbac.service';
+import { readTrackingActor } from '../tracking/tracking-actor';
+
+/** D3: the orders section needs the matrix "View/create source order" read; no new permission. */
+export const DASHBOARD_PERMISSION = ORDER_VIEW;
+/** D2: the business day is the Vietnam calendar day (UTC+7, no daylight saving). */
+export const TIME_ZONE = 'Asia/Ho_Chi_Minh';
+const OFFSET_MS = 7 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const WEEK_DAYS = 7;
+const DENIED = 'Bạn không có quyền xem tổng quan đơn hàng';
+
+/** D2: the business date and the half-open windows [start, end) of today and the last 7 days. */
+export function businessWindows(now: Date) {
+  const todayStart = Math.floor((now.getTime() + OFFSET_MS) / DAY_MS) * DAY_MS - OFFSET_MS;
+  return {
+    date: new Date(todayStart + OFFSET_MS).toISOString().slice(0, 10),
+    today: { gte: new Date(todayStart), lt: new Date(todayStart + DAY_MS) },
+    week: {
+      gte: new Date(todayStart - (WEEK_DAYS - 1) * DAY_MS),
+      lt: new Date(todayStart + DAY_MS),
+    },
+  };
+}
+
+type Window = { gte: Date; lt: Date };
+
+/** FEAT-DASH-01 A1: today's source-order counts inside the caller's order read scope. */
+@Injectable()
+export class DashboardService {
+  constructor(
+    @Inject(PrismaService) private readonly db: PrismaService,
+    @Inject(RbacService) private readonly rbac: RbacService
+  ) {}
+
+  async read(actor: ActorContext): Promise<{ view: RoleDashboard; evaluated_at: string }> {
+    // D4: one RepeatableRead snapshot, so session, grants, shop rows, orders and clock agree.
+    return inScopeSnapshot(this.db, (tx) => this.snapshot(tx, actor));
+  }
+
+  private async snapshot(tx: Prisma.TransactionClient, sessionActor: ActorContext) {
+    const { actor, permissions } = await readTrackingActor(
+      tx,
+      this.rbac,
+      sessionActor,
+      DASHBOARD_PERMISSION,
+      DENIED
+    );
+    const [{ now }] = await tx.$queryRaw<{ now: Date }[]>`SELECT now() AS now`;
+    const windows = businessWindows(now);
+    const scopes = await orderScopes(tx, actor, permissions);
+    const created_today = await this.count(tx, actor.merchantId, scopes, windows.today);
+    const created_last_7_days = await this.count(tx, actor.merchantId, scopes, windows.week);
+    const view: RoleDashboard = {
+      business_date: windows.date,
+      time_zone: TIME_ZONE,
+      scope: scopes.tenantWide ? 'SHOP' : 'GRANTED',
+      orders: { created_today, created_last_7_days },
+    };
+    return { view, evaluated_at: now.toISOString() };
+  }
+
+  /**
+   * D5: counts the shop's orders created in the window that the merged order read rule lets the
+   * caller see. A tenant-wide reader counts every order; anyone else counts per stored origin, each
+   * origin resolved to shop rows exactly as a single order read resolves it.
+   */
+  private async count(
+    tx: Prisma.TransactionClient,
+    merchant_id: string,
+    s: OrderScopes,
+    w: Window
+  ) {
+    const where = { merchant_id, created_at: { gte: w.gte, lt: w.lt } };
+    if (s.tenantWide) return tx.order.count({ where });
+    const groups = await tx.order.groupBy({
+      by: ['branch_id', 'warehouse_id'],
+      where,
+      _count: { _all: true },
+    });
+    const origins = await orderOrigins(tx, merchant_id, groups);
+    return groups.reduce(
+      (sum, group, i) => (orderInScope(s, origins[i]) ? sum + group._count._all : sum),
+      0
+    );
+  }
+}

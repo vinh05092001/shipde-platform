@@ -25,6 +25,7 @@ tags:
   - name: Imports
   - name: Attachments
   - name: Drafts
+  - name: Reports
 paths:
   /exports:
     post:
@@ -3356,6 +3357,37 @@ paths:
         '403':
           $ref: '#/components/responses/Error'
         '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /reports/dashboard:
+    get:
+      tags: [Reports]
+      operationId: getRoleDashboard
+      summary: Read today's source-order counts for the caller's role dashboard
+      description: >-
+        FEAT-DASH-01 A1, read-only. Requires order:view; the session, permission and branch/warehouse
+        grants are re-read in one snapshot. Counts the session shop's source orders whose created_at
+        falls on the current Asia/Ho_Chi_Minh calendar day (business_date) and in the seven days
+        ending with it, by the database clock (meta.evaluated_at). Only orders the caller may read
+        are counted: every order for a tenant-wide reader (Owner or search:tenant_wide, scope SHOP),
+        otherwise those whose every named branch or warehouse is granted (scope GRANTED); an order
+        naming neither is counted for tenant-wide readers only. Responses are Cache-Control private,
+        no-store and carry no ETag. A request with a body gets 400 VALIDATION_ERROR.
+      responses:
+        '200':
+          description: Today's counts inside the caller's scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoleDashboardResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
           $ref: '#/components/responses/Error'
         '500':
           $ref: '#/components/responses/Error'
@@ -7051,6 +7083,44 @@ components:
             $ref: '#/components/schemas/ShipmentTrackingEvent'
         events_total: { type: integer, minimum: 0 }
         events_truncated: { type: boolean }
+    RoleDashboard:
+      type: object
+      additionalProperties: false
+      required: [business_date, time_zone, scope, orders]
+      properties:
+        business_date:
+          type: string
+          format: date
+          description: The calendar day in time_zone that contains meta.evaluated_at.
+        time_zone: { type: string, enum: [Asia/Ho_Chi_Minh] }
+        scope:
+          type: string
+          enum: [SHOP, GRANTED]
+          description: SHOP when every order of the shop is counted, GRANTED when only granted ones are.
+        orders:
+          type: object
+          additionalProperties: false
+          required: [created_today, created_last_7_days]
+          properties:
+            created_today: { type: integer, minimum: 0 }
+            created_last_7_days:
+              type: integer
+              minimum: 0
+              description: Orders created on business_date and the six days before it.
+    RoleDashboardResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/RoleDashboard'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id, evaluated_at]
+          properties:
+            correlation_id: { type: string }
+            evaluated_at: { type: string, format: date-time }
     ShipmentTrackingResponse:
       type: object
       required: [data, meta]
