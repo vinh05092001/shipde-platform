@@ -6,11 +6,8 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 
 function execute(command, args, options) {
-  // Windows cannot exec a .cmd shim directly. All arguments below are fixed
-  // literals or a validated Git OID, never caller-supplied shell text.
-  if (process.platform === 'win32' && command === 'pnpm') {
-    return spawnSync('cmd.exe', ['/d', '/s', '/c', ['pnpm.cmd', ...args].join(' ')], options);
-  }
+  // bun is a native executable on every platform, so no shell or .cmd shim is
+  // involved. All arguments below are fixed literals or a validated Git OID.
   return spawnSync(command, args, options);
 }
 
@@ -25,7 +22,7 @@ function extractJson(text) {
 }
 
 const TASKS = ['test', 'test:audit'];
-// Workspaces read by root steps of `pnpm test`: verify-a11y.ts (packages/ui,
+// Workspaces read by root steps of `bun run test`: verify-a11y.ts (packages/ui,
 // apps/web), verify-visual.ts and verify-perf.ts (apps/web) and contract:check
 // (packages/contracts).
 const ROOT_STEP_DIRS = ['apps/web/', 'packages/ui/', 'packages/contracts/'];
@@ -34,7 +31,7 @@ function succeeded(result) {
   return result?.status === 0 && !result.error && !result.signal;
 }
 
-// Documentation nothing in `pnpm test` reads (TASK-AI-263). Readers found by
+// Documentation nothing in `bun run test` reads (TASK-AI-263). Readers found by
 // grep stay excluded and force the full run: contracts/** (contract:check, RBAC
 // spec), docs/product-spec/scripts/** (validators and PR policy) and the files
 // scripts/verify-inventory.ts reads. Non-Markdown docs always count as code.
@@ -44,11 +41,9 @@ const DOC_READ_BY_CODE = new Set([
   'docs/product-spec/evidence/CURRENT-IMPLEMENTATION-INVENTORY.md',
   'docs/product-spec/evidence/PROTOTYPE-GAPS-AND-RISKS.md',
 ]);
-// pnpm may ignore more than isIgnorableDoc; any such file has already forced full.
-const DOC_IGNORE_ARGS = ['*.md', 'docs/**/*.md', REGISTER].flatMap((pattern) => [
-  '--changed-files-ignore-pattern',
-  pattern,
-]);
+// Every ignorable doc lives outside apps/* and packages/*, so it can never add
+// a workspace to Turbo's change filter; it is only dropped from the coverage
+// check below. Any other file outside a listed workspace forces the full run.
 
 export function isIgnorableDoc(file) {
   if (file === REGISTER) return true;
@@ -67,7 +62,16 @@ export function isIgnorableDoc(file) {
 export function isConfigFile(file) {
   const name = file.slice(file.lastIndexOf('/') + 1);
   return (
-    ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.npmrc', 'turbo.json'].includes(name) ||
+    [
+      'package.json',
+      'bun.lock',
+      'bun.lockb',
+      'bunfig.toml',
+      'pnpm-lock.yaml',
+      'pnpm-workspace.yaml',
+      '.npmrc',
+      'turbo.json',
+    ].includes(name) ||
     /^tsconfig.*\.json$/.test(name) ||
     /^(\.eslintrc.*|eslint\.config\..*|\.eslintignore)$/.test(name) ||
     /^(\.prettierrc.*|prettier\.config\..*|\.prettierignore)$/.test(name) ||
@@ -81,9 +85,14 @@ export function isConfigFile(file) {
 const ALWAYS = ['@shipde/config', '@shipde/testkit'];
 const PACKAGE_NAME = /^(@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*$/i;
 
-// Returns pnpm arguments for the test gate, or [] when only ignorable docs changed.
+const FULL = ['run', 'test'];
+// `bun run turbo ...` resolves the workspace's pinned Turbo binary only; it
+// never downloads a package the way `bunx` can.
+const TURBO = ['run', 'turbo'];
+
+// Returns bun arguments for the test gate, or [] when only ignorable docs changed.
 export function affectedTestArgs(run, options, cwd) {
-  if (options.env?.SHIPDE_AI_CHECK_FULL === '1') return ['test'];
+  if (options.env?.SHIPDE_AI_CHECK_FULL === '1') return FULL;
   const capture = (command, args) =>
     run(command, args, { ...options, stdio: ['ignore', 'pipe', 'ignore'] });
   const probe = (command, args) => {
@@ -94,10 +103,10 @@ export function affectedTestArgs(run, options, cwd) {
   try {
     const untracked = probe('git', ['ls-files', '--others', '--exclude-standard', '-z']);
     // Filter selectors include tracked dirty files, but not untracked new files.
-    if (untracked) return ['test'];
+    if (untracked) return FULL;
 
     const oid = probe('git', ['merge-base', 'origin/main', 'HEAD']).trim();
-    if (!/^[a-f0-9]{40}$/.test(oid)) return ['test'];
+    if (!/^[a-f0-9]{40}$/.test(oid)) return FULL;
     const filter = `...[${oid}]`;
 
     // Turbo can ignore root files, deleted workspaces or staged reversions.
@@ -105,33 +114,38 @@ export function affectedTestArgs(run, options, cwd) {
     const changed = [];
     for (const refs of [[oid, 'HEAD'], ['--cached'], []]) {
       const files = probe('git', ['diff', '--name-only', '--no-renames', '-z', ...refs]);
-      if (files && !files.endsWith('\0')) return ['test'];
+      if (files && !files.endsWith('\0')) return FULL;
       changed.push(...files.split('\0').filter(Boolean));
     }
-    if (!changed.length) return ['test'];
+    if (!changed.length) return FULL;
     const code = changed.filter((file) => !isIgnorableDoc(file));
     if (!code.length) return [];
-    if (code.some(isConfigFile)) return ['test'];
-    const ignore = code.length < changed.length ? DOC_IGNORE_ARGS : [];
-
-    const packages = JSON.parse(
-      probe('pnpm', ['--filter', filter, ...ignore, 'list', '--depth', '-1', '--json'])
+    if (code.some(isConfigFile)) return FULL;
+    // Turbo lists the changed workspaces (committed, staged and dirty files
+    // since the merge base) and every workspace that depends on them, with
+    // repository-relative paths. Root files never appear as a workspace.
+    const listed = extractJson(
+      probe('bun', [...TURBO, 'ls', `--filter=${filter}`, '--output=json'])
     );
-    if (!Array.isArray(packages) || packages.length === 0) return ['test'];
+    const items = listed?.packages?.items;
+    if (!Array.isArray(items) || items.length === 0) return FULL;
+    if (listed.packages.count !== items.length) return FULL;
+    const packages = [];
     const directories = [];
-    for (const pkg of packages) {
-      if (typeof pkg?.path !== 'string' || !isAbsolute(pkg.path)) return ['test'];
-      const dir = relative(cwd, pkg.path).replaceAll('\\', '/');
-      if (!dir || dir === '..' || dir.startsWith('../') || isAbsolute(dir)) return ['test'];
+    for (const pkg of items) {
+      if (typeof pkg?.path !== 'string' || !pkg.path || isAbsolute(pkg.path)) return FULL;
+      const dir = relative(cwd, resolve(cwd, pkg.path)).replaceAll('\\', '/');
+      if (!dir || dir === '..' || dir.startsWith('../') || isAbsolute(dir)) return FULL;
       directories.push(`${dir}/`);
+      packages.push({ name: pkg.name, path: join(cwd, dir) });
     }
     if (code.some((file) => !directories.some((dir) => file.startsWith(dir)))) {
-      return ['test'];
+      return FULL;
     }
-    // Root steps of `pnpm test` (a11y, visual, perf, contract:check) read these
+    // Root steps of `bun run test` (a11y, visual, perf, contract:check) read these
     // workspaces directly, so no workspace filter can stand in for them.
-    if (directories.some((dir) => ROOT_STEP_DIRS.includes(dir))) return ['test'];
-    // Root `pnpm test` runs test:audit too; a narrowed run must not drop it.
+    if (directories.some((dir) => ROOT_STEP_DIRS.includes(dir))) return FULL;
+    // Root `bun run test` runs test:audit too; a narrowed run must not drop it.
     const audited = packages
       .filter((pkg) => {
         const manifest = JSON.parse(readFileSync(join(pkg.path, 'package.json'), 'utf8'));
@@ -141,14 +155,15 @@ export function affectedTestArgs(run, options, cwd) {
 
     // Name each workspace so Turbo keeps its build graph (test dependsOn build)
     // without change detection, which may count the ignored docs as global.
-    // There is no pnpm-filter fallback: anything unverified runs full tests.
+    // There is no package-manager filter fallback: anything unverified runs
+    // full tests.
     const names = [...new Set([...packages.map((pkg) => pkg.name), ...ALWAYS])].sort();
     if (!names.every((name) => typeof name === 'string' && PACKAGE_NAME.test(name))) {
-      return ['test'];
+      return FULL;
     }
-    const args = ['exec', 'turbo', 'run', ...TASKS, ...names.map((name) => `--filter=${name}`)];
-    const turbo = extractJson(probe('pnpm', [...args, '--dry-run=json']));
-    if (!Array.isArray(turbo?.tasks)) return ['test'];
+    const args = [...TURBO, 'run', ...TASKS, ...names.map((name) => `--filter=${name}`)];
+    const turbo = extractJson(probe('bun', [...args, '--dry-run=json']));
+    if (!Array.isArray(turbo?.tasks)) return FULL;
     const runnable = (name, pkg) =>
       turbo.tasks.some(
         (task) =>
@@ -162,9 +177,9 @@ export function affectedTestArgs(run, options, cwd) {
       packages.every((pkg) => runnable('test', pkg.name)) &&
       audited.every((pkg) => runnable('test:audit', pkg)) &&
       runnable('test', '@shipde/testkit');
-    return covered ? args : ['test'];
+    return covered ? args : FULL;
   } catch {
-    return ['test'];
+    return FULL;
   }
 }
 
@@ -183,22 +198,22 @@ export function runChecks({ run = execute, write = console.log, cwd = root } = {
     windowsHide: true,
   };
   const gates = [
-    ['pnpm', ['format:check']],
-    ['pnpm', ['lint']],
-    ['pnpm', ['typecheck']],
-    ['pnpm', ['security:secrets']],
+    ['bun', ['run', 'format:check']],
+    ['bun', ['run', 'lint']],
+    ['bun', ['run', 'typecheck']],
+    ['bun', ['run', 'security:secrets']],
     ['git', ['diff', '--check', 'origin/main...HEAD']],
-    ['pnpm', null],
+    ['bun', null],
   ];
   for (const [command, fixedArgs] of gates) {
     const args = fixedArgs ?? affectedTestArgs(run, options, cwd);
     if (!args.length) {
-      write('PASS pnpm test (docs only)');
+      write('PASS bun run test (docs only)');
       continue;
     }
     const label = fixedArgs
       ? [command, ...args].join(' ')
-      : `pnpm test${args.length > 1 ? ' (affected workspaces)' : ''}`;
+      : `bun run test${args[1] === 'turbo' ? ' (affected workspaces)' : ''}`;
     let passed = false;
     try {
       const result = run(command, args, options);

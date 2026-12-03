@@ -1,2 +1,2 @@
 # FEAT-CAR-06 Carrier capabilities
-tsx --tsconfig tsconfig.json --test src/carrier-capabilities/carrier-capabilities.unit.spec.ts src/carrier-capabilities/carrier-capabilities.supertest.spec.ts
+bun test ./src/carrier-capabilities/carrier-capabilities.unit.spec.ts && tsx --tsconfig tsconfig.json --test src/carrier-capabilities/carrier-capabilities.supertest.spec.ts

@@ -365,12 +365,12 @@ function changedFileNames(workerRoot, baseSha, targetSha) {
 /**
  * A manifest `command` is the repository's package.json script name (the same
  * convention as the eslint/prettier/prisma entries), so a gate runs as
- * `pnpm run <command>` host-side in the worker root — the tree that carries
+ * `bun run <command>` host-side in the worker root — the tree that carries
  * the reviewed SHA.
  */
 function runGateCommand(o, gateTool, workerRoot) {
   const check = o.spawnSync || spawnSync;
-  return check('pnpm', ['run', String(gateTool.command)], {
+  return check('bun', ['run', String(gateTool.command)], {
     cwd: workerRoot,
     shell: true,
     encoding: 'utf8',

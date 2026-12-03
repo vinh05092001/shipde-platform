@@ -17,7 +17,7 @@
   "scripts": {
     "build": "tsc",
     "lint": "eslint .",
-    "test": "tsc && tsx src/index.test.ts && tsx src/carriers/carrier-mock.test.ts && tsx src/msw/msw.test.ts && tsx src/quality-gates.test.ts && tsx --test src/database.test.ts src/notifications-migration.test.ts",
+    "test": "tsc && bun src/index.test.ts && bun src/carriers/carrier-mock.test.ts && bun src/msw/msw.test.ts && bun src/quality-gates.test.ts && bun test ./src/database.test.ts && bun test ./src/notifications-migration.test.ts",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {

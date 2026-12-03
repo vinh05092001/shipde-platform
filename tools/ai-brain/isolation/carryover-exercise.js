@@ -554,21 +554,13 @@ function recordWorkerDepsUnavailable(opts, workerRoot, err) {
   }
 }
 
-function resolvePnpmCommand() {
-  if (process.platform !== 'win32') return 'pnpm';
-  const appData = process.env.APPDATA;
-  if (appData) {
-    const native = path.join(appData, 'npm', 'node_modules', 'pnpm', 'pnpm.exe');
-    if (fs.existsSync(native)) return native;
-  }
-  return 'pnpm.exe';
-}
-
-function offlineStoreMiss(error) {
-  const message = String((error && error.message) || '').toLowerCase();
-  return /offline|no matching version|not found in.*store|missing.*store|store.*missing/.test(
-    message
-  );
+function resolveBunCommand() {
+  if (process.platform !== 'win32') return 'bun';
+  // The official installer puts a native bun.exe here; PATH is the fallback.
+  const home = process.env.BUN_INSTALL || path.join(process.env.USERPROFILE || '', '.bun');
+  const native = path.join(home, 'bin', 'bun.exe');
+  if (fs.existsSync(native)) return native;
+  return 'bun.exe';
 }
 
 function enforceTokenBudget(launchResult, tokenBudget, usageFile) {
@@ -636,7 +628,6 @@ module.exports = {
   captureFailBefore,
   materialiseExercise,
   recordWorkerDepsUnavailable,
-  resolvePnpmCommand,
-  offlineStoreMiss,
+  resolveBunCommand,
   enforceTokenBudget,
 };

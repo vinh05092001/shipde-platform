@@ -5,12 +5,12 @@
   "private": true,
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "start": "node --env-file-if-exists=../../.env --env-file-if-exists=.env dist/main.js",
-    "dev": "tsx watch --env-file-if-exists=../../.env --env-file-if-exists=.env src/main.ts",
+    "start": "bun --env-file=../../.env --env-file=.env dist/main.js",
+    "dev": "bun --watch --env-file=../../.env --env-file=.env src/main.ts",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "address-reference": "tsx --env-file-if-exists=../../.env --env-file-if-exists=.env src/addresses/reference-cli.ts",
-    "test": "node scripts/run-test-manifest.mjs"
+    "address-reference": "bun --env-file=../../.env --env-file=.env src/addresses/reference-cli.ts",
+    "test": "bun scripts/run-test-manifest.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.758.0",
@@ -24,6 +24,7 @@
     "@prisma/client": "^6.19.2",
     "@shipde/config": "workspace:*",
     "@shipde/contracts": "workspace:*",
+    "express": "^5.2.1",
     "ioredis": "^5.6.1",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2"

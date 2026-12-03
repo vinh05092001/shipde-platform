@@ -265,7 +265,7 @@ function defaultOwner(env) {
 }
 
 // TASK-AI-36 moved hook definition and installation to Lefthook: the pre-commit
-// guard is declared in lefthook.yml and `pnpm lefthook install` writes a hook
+// guard is declared in lefthook.yml and `bun run lefthook install` writes a hook
 // that delegates to the pinned binary into the repository's common hooks
 // directory. The bespoke `core.hooksPath = .githooks` wiring is retired — while
 // that override is set, the hook Git executes is the one behind it, so the
@@ -357,7 +357,7 @@ function hookRemediation(status) {
     // the common hooks directory where Lefthook installs, so it must go first.
     commands.push('git config --unset core.hooksPath');
   }
-  commands.push('pnpm lefthook install');
+  commands.push('bun run lefthook install');
   return commands;
 }
 
@@ -417,7 +417,7 @@ function lefthookRunners(topLevel) {
       });
     }
   }
-  for (const command of ['pnpm exec lefthook install', 'npx --yes lefthook@1.11.3 install']) {
+  for (const command of ['bun run lefthook install', 'npx --yes lefthook@1.11.3 install']) {
     runners.push({
       label: command,
       run: () =>

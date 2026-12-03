@@ -164,7 +164,7 @@ async function main() {
       'Git hook: ' +
         (hook.installed
           ? 'ĐÃ CÀI ĐẶT (' + (hook.hookManager || 'unknown') + ' @ ' + hook.hooksDir + ')'
-          : 'CHƯA CÀI ĐẶT (chạy: pnpm lefthook install)')
+          : 'CHƯA CÀI ĐẶT (chạy: bun run lefthook install)')
     );
     if (!hook.installed) {
       for (const step of hook.remediation || []) {

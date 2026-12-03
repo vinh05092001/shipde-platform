@@ -7,10 +7,10 @@
 # so no developer-specific or untracked file can silently change what runs.
 #
 # Installation is explicit, never implicit. Repository supply-chain policy
-# forbids install lifecycle scripts (AI-36-R02), so neither `pnpm install` nor
+# forbids install lifecycle scripts (AI-36-R02), so neither `bun install` nor
 # the lefthook package's own postinstall registers hooks here (the postinstall
-# is denied in pnpm-workspace.yaml). Run `pnpm lefthook install` after a frozen
-# install; scripts/ai/doctor.ps1 verifies the result.
+# is not in package.json trustedDependencies). Run `bun run lefthook install`
+# after a frozen install; scripts/ai/doctor.ps1 verifies the result.
 #
 # A deliberate exception stays available and auditable: `git commit --no-verify`
 # or LEFTHOOK=0 (AI-36-R07). Lefthook does not tamper with Git's own flags.
@@ -31,7 +31,7 @@ pre-commit:
     # Local defense-in-depth staged secret scan (AI-36-R05). Reads the git
     # index rather than the working tree, and evaluates `.gitleaks.toml` rules
     # in Node, so a clean workstation without the Gitleaks binary still gets a
-    # real scan instead of `pnpm security:secrets`' operational exit code 2.
+    # real scan instead of `bun run security:secrets`' operational exit code 2.
     # The authoritative secret gate remains Gitleaks 8.24.0 in CI.
     staged-secret-scan:
       run: node tools/ai-guard/cli.js staged-secrets
@@ -46,6 +46,6 @@ pre-push:
     ai-check:
       skip:
         - run: node -e "process.exit(Number(process.env.SHIPDE_SKIP_AI_CHECK !== '1'))"
-      run: pnpm ai:check
+      run: bun run ai:check
     no-hardcode:
       run: node scripts/ai/check-no-hardcode.mjs

@@ -31,7 +31,10 @@ function packageScripts(cwd) {
   }
 }
 
-const SEGMENT = /^\s*pnpm\s+(?:run\s+)?([A-Za-z0-9:_.-]+)\s*$/;
+// `bun run <script>` is the repository runner; `pnpm <script>` stays readable
+// for work items written before the Bun migration. A bare `bun <name>` is not
+// a script call (`bun test` is Bun's own test runner), so it never matches.
+const SEGMENT = /^\s*(?:bun\s+run|pnpm(?:\s+run)?)\s+([A-Za-z0-9:_.-]+)\s*$/;
 
 /**
  * @returns { command, deferred: string[], added: string[] }
@@ -57,7 +60,7 @@ function deriveInfraFreeCommand(command, options) {
   if (deferred.length > 0) {
     for (const name of cfg.infraFreeSupplements) {
       if (scripts[name] && !present.has(name) && !deferredSet.has(name)) {
-        kept.push('pnpm ' + name);
+        kept.push('bun run ' + name);
         added.push(name);
       }
     }

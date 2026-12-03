@@ -2,29 +2,29 @@
   "description": "Verify steps a work item may name, and the steps each risk level must include. Commands live here, in a protected path, never in the work item. kind node-test needs a node:test summary and playwright-json a Playwright JSON report, each with every test passing and none skipped.",
   "steps": {
     "lint": {
-      "command": "pnpm",
-      "args": ["lint"],
+      "command": "bun",
+      "args": ["run", "lint"],
       "kind": "exit"
     },
     "typecheck": {
-      "command": "pnpm",
-      "args": ["typecheck"],
+      "command": "bun",
+      "args": ["run", "typecheck"],
       "kind": "exit"
     },
     "format-check": {
-      "command": "pnpm",
-      "args": ["format:check"],
+      "command": "bun",
+      "args": ["run", "format:check"],
       "kind": "exit"
     },
     "factory-tests": {
-      "command": "pnpm",
-      "args": ["test:factory"],
+      "command": "bun",
+      "args": ["run", "test:factory"],
       "kind": "node-test"
     },
     "api-branches-unit": {
-      "command": "pnpm",
+      "command": "bun",
       "args": [
-        "exec",
+        "run",
         "tsx",
         "--tsconfig",
         "tsconfig.json",

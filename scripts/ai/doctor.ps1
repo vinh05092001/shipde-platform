@@ -7,7 +7,7 @@ param(
 . (Join-Path $PSScriptRoot "common.ps1")
 
 $failures = [System.Collections.Generic.List[string]]::new()
-$commands = @("git", "gh", "node", "npm", "pnpm", "docker", "9router", "gemini", "codex", "claude")
+$commands = @("git", "gh", "node", "npm", "bun", "docker", "9router", "gemini", "codex", "claude")
 
 function Invoke-ShipDeBoundedProbe {
     param(
@@ -107,7 +107,7 @@ if (Get-Command node -ErrorAction SilentlyContinue) {
 
 Write-Host "`n=== GLOBAL NPM VERSIONS ==="
 if (Get-Command npm -ErrorAction SilentlyContinue) {
-    $npmPackages = @("pnpm", "9router", "@google/gemini-cli", "@openai/codex", "@anthropic-ai/claude-code")
+    $npmPackages = @("9router", "@google/gemini-cli", "@openai/codex", "@anthropic-ai/claude-code")
     foreach ($package in $npmPackages) {
         $raw = @(& npm list --global $package --depth=0 --json 2>$null) -join "`n"
         $version = $null
@@ -701,8 +701,8 @@ if ($pathsOutside.Count -gt 0) {
 $currentRepoRoot = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 $lefthookBinaryText = ""
 $lefthookBinaryOk = $false
-if (Get-Command pnpm -ErrorAction SilentlyContinue) {
-    $lefthookBinaryProbe = Invoke-ShipDeBoundedProbe -CommandText ("& pnpm --dir '{0}' exec lefthook version" -f $currentRepoRoot) -TimeoutSeconds 60
+if (Get-Command bun -ErrorAction SilentlyContinue) {
+    $lefthookBinaryProbe = Invoke-ShipDeBoundedProbe -CommandText ("& bun --cwd '{0}' run lefthook version" -f $currentRepoRoot) -TimeoutSeconds 60
     $lefthookBinaryText = ([string]$lefthookBinaryProbe.Output).Trim()
     if ((-not $lefthookBinaryProbe.TimedOut) -and $lefthookBinaryProbe.ExitCode -eq 0 -and $lefthookBinaryText -match '1\.11\.3') {
         $lefthookBinaryOk = $true
@@ -712,8 +712,8 @@ if ($lefthookBinaryOk) {
     Write-Host "PASS lefthook: binary resolves from the workspace pin (1.11.3)"
 } else {
     Write-Host "FAIL lefthook: the pinned binary 1.11.3 does not resolve from the workspace install"
-    Write-Host "  Remediation: pnpm install --frozen-lockfile"
-    $failures.Add("Lefthook binary does not resolve to the pinned 1.11.3 from the workspace install; run pnpm install --frozen-lockfile")
+    Write-Host "  Remediation: bun install --frozen-lockfile"
+    $failures.Add("Lefthook binary does not resolve to the pinned 1.11.3 from the workspace install; run bun install --frozen-lockfile")
 }
 
 # Staged-scanner readiness (AI-36-R05). The pre-commit secret scan runs in
@@ -761,7 +761,7 @@ foreach ($entry in $paths.GetEnumerator()) {
 }
 if ($hooksPathOverrides.Count -gt 0) {
     Write-Host ("FAIL lefthook: core.hooksPath override is set ({0}); git would ignore the Lefthook hook" -f ($hooksPathOverrides -join ", "))
-    Write-Host "  Remediation: git -C <worktree> config --unset core.hooksPath; pnpm lefthook install"
+    Write-Host "  Remediation: git -C <worktree> config --unset core.hooksPath; bun run lefthook install"
     $failures.Add("core.hooksPath is still set in: $($hooksPathOverrides -join ', '); it shadows the Lefthook pre-commit hook")
 }
 if ($lefthookHookInstalled.Count -eq 0 -and $lefthookHookMissing.Count -eq 0) {
@@ -770,8 +770,8 @@ if ($lefthookHookInstalled.Count -eq 0 -and $lefthookHookMissing.Count -eq 0) {
     Write-Host ("PASS lefthook: pre-commit hook installed in all {0} worktrees (git common dir)" -f $lefthookHookInstalled.Count)
 } else {
     Write-Host ("FAIL lefthook: pre-commit hook NOT installed for: {0}" -f ($lefthookHookMissing -join ", "))
-    Write-Host "  Remediation: pnpm install --frozen-lockfile; pnpm lefthook install"
-    $failures.Add("Lefthook pre-commit hook is not installed for: $($lefthookHookMissing -join ', '); run pnpm lefthook install")
+    Write-Host "  Remediation: bun install --frozen-lockfile; bun run lefthook install"
+    $failures.Add("Lefthook pre-commit hook is not installed for: $($lefthookHookMissing -join ', '); run bun run lefthook install")
 }
 
 if ($failures.Count -gt 0) {

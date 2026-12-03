@@ -1,0 +1,28 @@
+# Bun package manager settings (TASK-AI toolchain-bun).
+#
+# Install lifecycle scripts are deny-by-default (AI-36-R02/R03): Bun only runs
+# them for packages named in package.json `trustedDependencies`:
+#   @prisma/client, @prisma/engines, prisma - Prisma client and engine binaries
+#   esbuild       - native binary used by tsx for script execution
+#   sharp         - native image library for Next.js image optimization
+#   unrs-resolver - native resolver used by eslint-plugin-import during lint
+# Everything else (lefthook, msw, @ast-grep/cli, msgpackr-extract, fsevents...)
+# stays denied; lefthook hooks are installed explicitly with
+# `bun run lefthook install`.
+
+# Bun is also the runtime for repository scripts and tests. It must not load
+# .env files implicitly (Node never did): commands that need one pass
+# --env-file. bunfig.toml is read from the working directory only, so each
+# workspace that runs Bun has its own bunfig.toml with the same setting.
+env = false
+
+[install]
+# Same strict node_modules layout pnpm gave us: a workspace only resolves the
+# dependencies it declares.
+linker = "isolated"
+# Peer dependencies are installed automatically (was .npmrc auto-install-peers).
+peer = true
+
+[test]
+# Same per-test timeout policy as node --test (see scripts/bun-test-setup.mjs).
+preload = ["./scripts/bun-test-setup.mjs"]

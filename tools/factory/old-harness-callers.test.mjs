@@ -33,8 +33,8 @@ test('callers are found in any spelling; the old roots themselves are ignored', 
     'scripts/start.ps1': 'node Tools/AI-BRAIN/cli.js\n',
     'tools/é.js': "require('../ai-brain/cli.js');\n",
     'scripts/run.ps1': 'pwsh -File ./scripts/ai/control.ps1\n',
-    'package.json': '{ "scripts": { "ci": "pnpm test:brain" } }\n',
-    '.github/workflows/app.yml': 'run: pnpm test:prompts\n',
+    'package.json': '{ "scripts": { "ci": "bun run test:brain" } }\n',
+    '.github/workflows/app.yml': 'run: bun run test:prompts\n',
     'clean.js': 'console.log(1);\n',
   });
   assert.deepEqual(

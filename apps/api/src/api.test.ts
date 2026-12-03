@@ -380,7 +380,7 @@ async function runApiTests() {
         throw new Error('Database must be reachable in CI environment');
       }
       console.warn(
-        `⚠️ PostgreSQL is not reachable at ${describeDatabaseTarget(config.DATABASE_URL)}. Skipping live DB tests (run 'pnpm infra:up' to enable).`
+        `⚠️ PostgreSQL is not reachable at ${describeDatabaseTarget(config.DATABASE_URL)}. Skipping live DB tests (run 'bun run infra:up' to enable).`
       );
       await prismaService.onModuleDestroy();
       console.log('🎉 All @shipde/api offline tests passed successfully!');

@@ -21,6 +21,8 @@
     "scripts/ai/hardcode-*.json",
     "docs/product-spec/scripts/pr_contract_policy.json",
     "pnpm-lock.yaml",
+    "bun.lock",
+    "bunfig.toml",
     "package.json",
     "**/package.json"
   ]

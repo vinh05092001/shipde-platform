@@ -17,19 +17,19 @@ before(async () => {
 const base = 'b'.repeat(40);
 const register = 'docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv';
 const workItem = 'docs/product-spec/work-items/TASK-AI-263.md';
-const ignore = [
-  '--changed-files-ignore-pattern *.md',
-  '--changed-files-ignore-pattern docs/**/*.md',
-  `--changed-files-ignore-pattern ${register}`,
-].join(' ');
 const committed = `git diff --name-only --no-renames -z ${base} HEAD`;
-const narrowProbe = `pnpm --filter ...[${base}] ${ignore} list --depth -1 --json`;
-const plainProbe = `pnpm --filter ...[${base}] list --depth -1 --json`;
+// Turbo lists changed workspaces and their dependents; ignorable docs live outside
+// every workspace, so the same probe serves docs-plus-code and code-only changes.
+const narrowProbe = `bun run turbo ls --filter=...[${base}] --output=json`;
+const plainProbe = narrowProbe;
+const turboList = (items) =>
+  '• turbo 2.10.12\n' +
+  JSON.stringify({ packageManager: 'bun', packages: { count: items.length, items } });
 const turboFor = (...names) =>
-  `pnpm exec turbo run test test:audit ${names.map((n) => `--filter=${n}`).join(' ')}`;
+  `bun run turbo run test test:audit ${names.map((n) => `--filter=${n}`).join(' ')}`;
 const turboRun = turboFor('@shipde/api', '@shipde/config', '@shipde/testkit');
 const turboProbe = `${turboRun} --dry-run=json`;
-const api = { name: '@shipde/api', path: join(process.cwd(), 'apps/api') };
+const api = { name: '@shipde/api', path: 'apps/api' };
 const turboTasks = (...packages) => ({
   status: 0,
   stdout: JSON.stringify({
@@ -53,9 +53,7 @@ function fixture(files, overrides = {}, env = {}, cwd = process.cwd()) {
     }
     if (args[0] === 'merge-base') return { status: 0, stdout: base };
     if (name === committed) return { status: 0, stdout: files.map((f) => `${f}\0`).join('') };
-    if (name === narrowProbe || name === plainProbe) {
-      return { status: 0, stdout: JSON.stringify([api]) };
-    }
+    if (name === narrowProbe) return { status: 0, stdout: turboList([api]) };
     if (name === turboProbe) return turboTasks('@shipde/api');
     return { status: 0, stdout: '' };
   };
@@ -74,11 +72,11 @@ function fixture(files, overrides = {}, env = {}, cwd = process.cwd()) {
 test('docs-only changes skip the test gate but keep every other gate', () => {
   const result = fixture([workItem, register, 'docs/ai-factory/Decision-Log.md', 'README.md']);
   assert.equal(result.code, 0);
-  assert.ok(!result.calls.some((c) => c === 'pnpm test' || c.endsWith(' test')));
-  assert.ok(!result.calls.some((c) => c.includes(' list ')));
+  assert.ok(!result.calls.some((c) => c === 'bun run test' || c.endsWith(' test')));
+  assert.ok(!result.calls.some((c) => c.includes(' ls ')));
   assert.deepEqual(result.lines.slice(-3), [
     'PASS git diff --check origin/main...HEAD',
-    'PASS pnpm test (docs only)',
+    'PASS bun run test (docs only)',
     'PASS ai:check',
   ]);
   assert.equal(result.lines.length, 7);
@@ -90,10 +88,10 @@ test('docs plus a workspace change narrow to named workspaces plus testkit and c
   assert.ok(result.calls.includes(turboProbe));
   assert.equal(result.testCall, turboRun);
   assert.ok(!result.calls.some((c) => c.includes('--affected')));
-  assert.equal(result.lines.at(-2), 'PASS pnpm test (affected workspaces)');
+  assert.equal(result.lines.at(-2), 'PASS bun run test (affected workspaces)');
 });
 
-test('a narrowed run needs a runnable testkit test; the pnpm filter never runs tests', () => {
+test('a narrowed run needs a runnable testkit test; a package-manager filter never runs tests', () => {
   for (const stdout of [
     JSON.stringify({ tasks: [{ task: 'test', package: '@shipde/api', command: 'node t.js' }] }),
     JSON.stringify({ tasks: [] }),
@@ -101,12 +99,13 @@ test('a narrowed run needs a runnable testkit test; the pnpm filter never runs t
     const result = fixture([workItem, 'apps/api/src/api.test.ts'], {
       [turboProbe]: { status: 0, stdout },
     });
-    assert.equal(result.testCall, 'pnpm test');
+    assert.equal(result.testCall, 'bun run test');
   }
   const result = fixture(['apps/api/src/api.test.ts']);
   assert.ok(result.calls.includes(plainProbe));
   assert.equal(result.testCall, turboRun);
-  assert.ok(!result.calls.some((c) => / --filter \S+ (\S+ )*test$/.test(c)));
+  assert.ok(!result.calls.some((c) => / --filter[ =]\S+ (\S+ )*test$/.test(c)));
+  assert.ok(!result.calls.some((c) => /^bun (run )?--filter/.test(c)));
 });
 
 test('manifest and shared config changes anywhere force the full run', () => {
@@ -117,11 +116,12 @@ test('manifest and shared config changes anywhere force the full run', () => {
     'apps/worker/eslint.config.mjs',
     'apps/worker/.prettierrc.json',
     'apps/api/.npmrc',
+    'apps/api/bunfig.toml',
     'apps/api/src/schema.prisma',
   ]) {
     assert.equal(isConfigFile(path), true, path);
     const result = fixture([workItem, path, 'apps/api/src/api.test.ts']);
-    assert.equal(result.testCall, 'pnpm test', path);
+    assert.equal(result.testCall, 'bun run test', path);
   }
   for (const path of ['apps/api/src/api.test.ts', 'apps/api/src/package-json.ts', 'README.md']) {
     assert.equal(isConfigFile(path), false, path);
@@ -141,6 +141,9 @@ test('docs that code or tests read force the full run', () => {
     'docs/product-spec/docs/10-ai-collaboration/other.csv',
     'package.json',
     'turbo.json',
+    'bun.lock',
+    'bun.lockb',
+    'bunfig.toml',
     'pnpm-lock.yaml',
     'pnpm-workspace.yaml',
     'prisma/schema.prisma',
@@ -148,8 +151,8 @@ test('docs that code or tests read force the full run', () => {
   ]) {
     for (const files of [[path], [workItem, path], [path, 'apps/api/src/api.test.ts']]) {
       const result = fixture(files);
-      assert.equal(result.testCall, 'pnpm test', files.join(', '));
-      assert.equal(result.lines.at(-2), 'PASS pnpm test');
+      assert.equal(result.testCall, 'bun run test', files.join(', '));
+      assert.equal(result.lines.at(-2), 'PASS bun run test');
     }
   }
 });
@@ -157,12 +160,12 @@ test('docs that code or tests read force the full run', () => {
 test('SHIPDE_AI_CHECK_FULL=1 forces the full run without probing scope', () => {
   for (const files of [[workItem], [workItem, 'apps/api/src/api.test.ts']]) {
     const result = fixture(files, {}, { SHIPDE_AI_CHECK_FULL: '1' });
-    assert.equal(result.testCall, 'pnpm test');
-    assert.ok(!result.calls.some((c) => c.startsWith('git ls-files') || c.includes(' list ')));
+    assert.equal(result.testCall, 'bun run test');
+    assert.ok(!result.calls.some((c) => c.startsWith('git ls-files') || c.includes(' ls ')));
   }
   for (const value of ['', '0', 'true', 'yes']) {
     const result = fixture([workItem], {}, { SHIPDE_AI_CHECK_FULL: value });
-    assert.equal(result.lines.at(-2), 'PASS pnpm test (docs only)', value);
+    assert.equal(result.lines.at(-2), 'PASS bun run test (docs only)', value);
   }
 });
 
@@ -173,32 +176,32 @@ test('untracked files and failed probes still force the full run with docs chang
     { [committed]: { status: 1 } },
     { [committed]: { status: 0, stdout: workItem } },
     { [narrowProbe]: { status: 1 } },
-    { [narrowProbe]: { status: 0, stdout: JSON.stringify([{ path: process.cwd() }]) } },
+    { [narrowProbe]: { status: 0, stdout: turboList([{ name: '//', path: '.' }]) } },
   ]) {
     const result = fixture([workItem, 'apps/api/src/api.test.ts'], overrides);
-    assert.equal(result.testCall, 'pnpm test');
+    assert.equal(result.testCall, 'bun run test');
   }
 });
 
-test('any Turbo probe failure forces the full run, never a pnpm filter (AC3)', () => {
+test('any Turbo probe failure forces the full run, never a package-manager filter (AC3)', () => {
   for (const failure of [
     { status: 1, stdout: 'shallow clone' },
     { status: 0, signal: 'SIGTERM', stdout: '' },
     new Error('private turbo exception'),
   ]) {
     const result = fixture([workItem, 'apps/api/src/api.test.ts'], { [turboProbe]: failure });
-    assert.equal(result.testCall, 'pnpm test');
+    assert.equal(result.testCall, 'bun run test');
   }
 });
 
 test('workspaces the root a11y, visual, perf or contract steps read force the full run', () => {
   for (const dir of ['apps/web', 'packages/ui', 'packages/contracts']) {
-    const pkg = { name: dir, path: join(process.cwd(), dir) };
+    const pkg = { name: dir, path: dir };
     const result = fixture([workItem, `${dir}/src/x.ts`], {
-      [narrowProbe]: { status: 0, stdout: JSON.stringify([pkg]) },
+      [narrowProbe]: { status: 0, stdout: turboList([pkg]) },
       [turboProbe]: turboTasks(dir),
     });
-    assert.equal(result.testCall, 'pnpm test', dir);
+    assert.equal(result.testCall, 'bun run test', dir);
   }
 });
 
@@ -207,7 +210,7 @@ test('a workspace with test:audit narrows only when Turbo runs that task too', (
   mkdirSync(join(cwd, 'apps/aud'), { recursive: true });
   const scripts = { test: 'node t.js', 'test:audit': 'node a.js' };
   writeFileSync(join(cwd, 'apps/aud/package.json'), JSON.stringify({ scripts }));
-  const aud = { name: '@x/aud', path: join(cwd, 'apps/aud') };
+  const aud = { name: '@x/aud', path: 'apps/aud' };
   const run = turboFor('@shipde/config', '@shipde/testkit', '@x/aud');
   const task = (name, pkg) => ({ task: name, package: pkg, command: 'node x.js' });
   const tasks = (...list) => ({
@@ -216,18 +219,18 @@ test('a workspace with test:audit narrows only when Turbo runs that task too', (
   });
   const files = ['apps/aud/src/a.test.ts'];
   const probes = (turbo) => ({
-    [plainProbe]: { status: 0, stdout: JSON.stringify([aud]) },
+    [plainProbe]: { status: 0, stdout: turboList([aud]) },
     [`${run} --dry-run=json`]: turbo,
   });
   const both = tasks(task('test', aud.name), task('test:audit', aud.name));
   assert.equal(fixture(files, probes(both), {}, cwd).testCall, run);
   const noAudit = tasks(task('test', aud.name));
-  assert.equal(fixture(files, probes(noAudit), {}, cwd).testCall, 'pnpm test');
+  assert.equal(fixture(files, probes(noAudit), {}, cwd).testCall, 'bun run test');
 });
 
-test('a workspace file the ignore patterns hide from pnpm still forces the full run', () => {
+test('a changed workspace file Turbo does not list still forces the full run', () => {
   const result = fixture([workItem, 'apps/web/src/page.tsx']);
-  assert.equal(result.testCall, 'pnpm test');
+  assert.equal(result.testCall, 'bun run test');
 });
 
 test('the ignore rule is an explicit Markdown and register allow-list', () => {

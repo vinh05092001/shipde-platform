@@ -35,11 +35,15 @@ function Get-ShipDeGlobalNpmVersion {
 
 $npmTools = @(
     [ordered]@{
-        Name = "pnpm"
-        Command = "pnpm"
-        Package = "pnpm"
-        InstallSpec = "pnpm@11"
-        RequiredVersion = "^11\."
+        # Package manager and script runner (toolchain-bun). The official
+        # installer puts bun outside the npm prefix, so a bun on PATH is
+        # accepted through `bun --version` as well as the npm global list.
+        Name = "Bun"
+        Command = "bun"
+        Package = "bun"
+        InstallSpec = "bun@1.3.12"
+        RequiredVersion = "^1\.3\."
+        VersionArgs = @("--version")
     },
     [ordered]@{
         Name = "9Router"
@@ -84,6 +88,9 @@ Write-Host "=== GLOBAL NPM CLI INVENTORY ==="
 foreach ($tool in $npmTools) {
     $version = Get-ShipDeGlobalNpmVersion -PackageName $tool.Package
     $command = Get-Command $tool.Command -ErrorAction SilentlyContinue
+    if (-not $version -and $command -and $tool.Contains("VersionArgs")) {
+        $version = (@(& $tool.Command @($tool.VersionArgs) 2>$null) -join "").Trim()
+    }
 
     if ($version) {
         $versionState = if ($tool.RequiredVersion -and $version -notmatch $tool.RequiredVersion) {

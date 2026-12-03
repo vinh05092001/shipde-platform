@@ -458,8 +458,8 @@ test('group 4: Biome migration cannot remove legacy gates without per-scope pari
   assert.match(read('eslint.config.mjs'), /@typescript-eslint\/parser/);
   assert.match(read('apps/web/eslint.config.mjs'), /eslint-config-next/);
   assert.match(read('scripts/verify-contracts.ts'), /prettier\.format/);
-  assert.match(read('.github/workflows/current-application.yml'), /pnpm lint/);
-  assert.match(read('.github/workflows/current-application.yml'), /pnpm format:check/);
+  assert.match(read('.github/workflows/current-application.yml'), /bun run lint/);
+  assert.match(read('.github/workflows/current-application.yml'), /bun run format:check/);
   assert.match(read('lefthook.yml'), /staged-secret-scan/);
   for (const scope of [
     'scripts and workspace lint',
@@ -642,7 +642,7 @@ const FAMILY_C = [
     repos: [
       'git-for-windows/git',
       'nodejs/node',
-      'pnpm/pnpm',
+      'oven-sh/bun',
       'docker/compose',
       'nestjs/nest',
       'prisma/orm',

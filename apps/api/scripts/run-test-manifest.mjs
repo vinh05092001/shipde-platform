@@ -3,7 +3,7 @@
 // Each feature or area owns one file named NNN-<slug>.txt. Files run in sorted
 // filename order and their lines in order, one shell command per line; blank
 // lines and lines starting with # are skipped. Each command runs through the
-// platform shell exactly as pnpm runs a package script (cmd.exe on Windows,
+// platform shell the way package scripts run (cmd.exe on Windows,
 // sh elsewhere), with the inherited environment and apps/api as its directory.
 // The run stops at the first failing command and exits with its exit code.
 // `--list` prints the commands instead of running them.

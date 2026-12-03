@@ -10,7 +10,7 @@ const FORMATTABLE = /\.(ts|tsx|js|mjs|cjs|json|md|css|ya?ml)$/i;
 const event = JSON.parse(fs.readFileSync(0, 'utf8') || '{}');
 const file = event.tool_input && event.tool_input.file_path;
 if (file && FORMATTABLE.test(file) && fs.existsSync(file)) {
-  const r = spawnSync('pnpm', ['exec', 'prettier', '--write', '--log-level', 'warn', file], {
+  const r = spawnSync('bun', ['run', 'prettier', '--write', '--log-level', 'warn', file], {
     cwd: event.cwd || process.cwd(),
     encoding: 'utf8',
     shell: process.platform === 'win32',

@@ -1,3 +1,3 @@
 # Support
-tsx --tsconfig tsconfig.json --test src/support/support.create.unit.spec.ts src/support/support.read.unit.spec.ts src/support/support.controller.unit.spec.ts
-tsx --tsconfig tsconfig.json --test --test-concurrency=1 src/support/support.rbac.supertest.spec.ts
+bun test ./src/support/support.create.unit.spec.ts && bun test ./src/support/support.read.unit.spec.ts && tsx --tsconfig tsconfig.json --test src/support/support.controller.unit.spec.ts
+bun test ./src/support/support.rbac.supertest.spec.ts

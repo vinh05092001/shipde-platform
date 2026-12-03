@@ -2,8 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, test } from 'node:test';
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { PrismaClient } from '@prisma/client';
 import {
   createLocalTestDatabase,
@@ -84,8 +83,6 @@ test('describeDatabaseTarget names only host:port/db, never credentials or query
 
 test('local readiness failure omits caller credentials', () => {
   const apiDir = fileURLToPath(new URL('../../../apps/api', import.meta.url));
-  const require = createRequire(import.meta.url);
-  const tsxHref = pathToFileURL(require.resolve('tsx')).href;
   // Obviously fake credentials; never a key-shaped or real connection string.
   const fixturePassword = 'fixture-not-a-real-password';
   const sensitiveUrl = `postgresql://fixture_user:${fixturePassword}@synthetic-host.invalid:5432/db`;
@@ -100,7 +97,7 @@ test('local readiness failure omits caller credentials', () => {
 
   const res = spawnSync(
     process.execPath,
-    ['--import', tsxHref, 'src/auth/auth.login.supertest.spec.ts'],
+    ['src/auth/auth.login.supertest.spec.ts'],
     { cwd: apiDir, env: childEnv, encoding: 'utf8', timeout: 180_000, windowsHide: true }
   );
 
@@ -118,8 +115,6 @@ test('local readiness failure omits caller credentials', () => {
 
 test('all local readiness failures redact caller credentials', () => {
   const apiDir = fileURLToPath(new URL('../../../apps/api', import.meta.url));
-  const require = createRequire(import.meta.url);
-  const tsxHref = pathToFileURL(require.resolve('tsx')).href;
   const fixtureUser = 'fixture_user';
   const fixturePassword = 'fixture-not-a-real-password';
   const fixtureHost = 'synthetic-host.invalid';
@@ -145,7 +140,7 @@ test('all local readiness failures redact caller credentials', () => {
     };
     delete childEnv.CI;
 
-    const res = spawnSync(process.execPath, ['--import', tsxHref, suite], {
+    const res = spawnSync(process.execPath, [suite], {
       cwd: apiDir,
       env: childEnv,
       encoding: 'utf8',

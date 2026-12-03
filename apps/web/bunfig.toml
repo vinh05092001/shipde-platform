@@ -1,0 +1,10 @@
+# Bun runtime settings for apps/web (bunfig.toml is read from the working
+# directory only; the root bunfig.toml documents the policy).
+# Scripts never load .env implicitly.
+env = false
+# No `[run] bun = true` here: Playwright (test:a11y, test:interactions) and
+# Lighthouse CI must stay on Node; see the root bunfig.toml.
+
+[test]
+# Same per-test timeout policy as node --test (see scripts/bun-test-setup.mjs).
+preload = ["../../scripts/bun-test-setup.mjs"]

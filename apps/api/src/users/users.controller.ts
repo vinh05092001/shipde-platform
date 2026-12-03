@@ -16,16 +16,16 @@ import {
 } from '@nestjs/common';
 import {
   UsersService,
-  AdminResetMfaDto,
-  CheckScopeDto,
-  UpdateUserScopesDto,
+  type AdminResetMfaDto,
+  type CheckScopeDto,
+  type UpdateUserScopesDto,
 } from './users.service';
 import {
-  ListUsersQueryDto,
-  UpdateUserDto,
-  SuspendUserDto,
-  ActivateUserDto,
-  DeactivateUserDto,
+  type ListUsersQueryDto,
+  type UpdateUserDto,
+  type SuspendUserDto,
+  type ActivateUserDto,
+  type DeactivateUserDto,
 } from './users.dto';
 import { SessionGuard } from '../session/session.guard';
 import { PermissionsGuard, RequirePermissions } from '../rbac/rbac.guard';

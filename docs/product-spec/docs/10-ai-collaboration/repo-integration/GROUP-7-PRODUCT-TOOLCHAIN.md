@@ -34,15 +34,15 @@ Work Item: `GOAL-AUTOCLAW-REPOS-8`. Uses [the existing five-state contract](../R
     "verifiedBy": "codex",
     "versionRef": {
       "node": ">=24.0.0",
-      "pnpm": ">=11.0.0"
+      "bun": ">=1.3.12"
     },
     "capability": "runtime",
     "registrationPending": false
   },
   {
     "workItemId": "GOAL-AUTOCLAW-REPOS-8",
-    "toolId": "pnpm",
-    "repo": "pnpm/pnpm",
+    "toolId": "bun",
+    "repo": "oven-sh/bun",
     "state": "INSTALLED",
     "evidenceRef": "package.json:packageManager",
     "command": null,
@@ -50,8 +50,8 @@ Work Item: `GOAL-AUTOCLAW-REPOS-8`. Uses [the existing five-state contract](../R
     "blockedReason": "Execution not verified; await requirement or comparative measurement.",
     "verifiedAt": "2026-10-17T00:00:00.000Z",
     "verifiedBy": "codex",
-    "versionRef": "pnpm@11.23.0",
-    "capability": "dependencies/workspaces/SBOM",
+    "versionRef": "bun@1.3.12",
+    "capability": "dependencies/workspaces/scripts",
     "registrationPending": false
   },
   {
@@ -244,7 +244,7 @@ Trigger: existing app/scripts/test infrastructure. No duplicate adapters, fake s
 | ------------- | ---------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
 | Git           | scripts/ai/bootstrap-worktrees.ps1                                                                               | ref ? worktree; host presence only                                               |
 | Node          | package.json:engines                                                                                             | script ? exit/output; product not executed                                       |
-| pnpm          | package.json:packageManager; pnpm-workspace.yaml; pnpm-lock.yaml                                                 | manifests/lock ? dependencies; SBOM not generated                                |
+| Bun           | package.json:packageManager; package.json:workspaces; bunfig.toml; bun.lock                                      | manifests/lock ? dependencies; SBOM not generated                                |
 | Compose       | infra/docker/compose.yml; infra/docker/wait.ts                                                                   | environment ? services/readiness; not started                                    |
 | NestJS        | apps/api/src/main.ts; apps/api/package.json                                                                      | config ? server; not started                                                     |
 | Prisma        | prisma/schema.prisma; package.json:scripts.db:generate                                                           | schema ? client; not generated/migrated                                          |

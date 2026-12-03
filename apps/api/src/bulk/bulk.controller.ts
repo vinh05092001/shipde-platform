@@ -10,7 +10,7 @@ import {
   Inject,
   Headers,
 } from '@nestjs/common';
-import { Request, Response } from 'express';
+import { type Request, type Response } from 'express';
 import { BulkService } from './bulk.service';
 import { validateBulkActionDto, validateBulkIdempotencyKey } from './bulk.dto';
 import { SessionGuard } from '../session/session.guard';

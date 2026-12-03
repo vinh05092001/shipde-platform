@@ -551,7 +551,7 @@ test('Round 3 Finding 1: defaultGit enforces installed pre-commit hook on commit
 });
 
 // Round 3 Finding 2 (P0): Verification is not weakened
-test('Round 3 Finding 2: verification command does not strip pnpm install or set TURBO_ENV_MODE/IS_WEBPACK_TEST', () => {
+test('Round 3 Finding 2: verification command does not strip bun install or set TURBO_ENV_MODE/IS_WEBPACK_TEST', () => {
   const orchestrate = require('../orchestrate');
   let capturedCmd = null;
   let capturedEnv = null;
@@ -564,14 +564,14 @@ test('Round 3 Finding 2: verification command does not strip pnpm install or set
   delete process.env.pnpm_config_verify_deps_before_run;
   try {
     orchestrate.runVerificationCommand(
-      { verification: { command: 'pnpm install --frozen-lockfile && pnpm test' } },
+      { verification: { command: 'bun install --frozen-lockfile && bun run test' } },
       {
         isolatedWorker: true,
         workerRoot: os.tmpdir(),
         spawnSync: mockSpawnSync,
       }
     );
-    assert.match(capturedCmd, /^pnpm\s+install/i, 'Must not strip leading pnpm install');
+    assert.match(capturedCmd, /^bun\s+install/i, 'Must not strip leading bun install');
     assert.equal(capturedEnv.TURBO_ENV_MODE, undefined, 'Must not set TURBO_ENV_MODE');
     assert.equal(capturedEnv.IS_WEBPACK_TEST, undefined, 'Must not set IS_WEBPACK_TEST');
     assert.equal(capturedEnv.pnpm_config_verify_deps_before_run, undefined);

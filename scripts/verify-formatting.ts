@@ -35,6 +35,7 @@ const EXCLUDED_PATTERNS = [
   /(?:^|[\\/])\.git[\\/]/,
   /(?:^|[\\/])\.gemini[\\/]/,
   /pnpm-lock\.yaml$/,
+  /bun\.lock$/,
   /package-lock\.json$/,
   /next-env\.d\.ts$/,
   /\.log$/,

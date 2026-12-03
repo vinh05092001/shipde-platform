@@ -18,23 +18,46 @@ const scripts = { 'contract:check': 'x', lint: 'x', test: 'x' };
 
 test('infra-dependent scripts are deferred, free ones kept, supplements only if present', () => {
   const r = deriveInfraFreeCommand(
-    'pnpm db:generate && pnpm lint && pnpm typecheck && pnpm test && pnpm test:e2e',
+    'bun run db:generate && bun run lint && bun run typecheck && bun run test && bun run test:e2e',
     { config: cfg, scripts }
   );
-  assert.equal(r.command, 'pnpm db:generate && pnpm lint && pnpm typecheck && pnpm contract:check');
+  assert.equal(
+    r.command,
+    'bun run db:generate && bun run lint && bun run typecheck && bun run contract:check'
+  );
   assert.deepEqual(r.deferred, ['test', 'test:e2e']);
   assert.deepEqual(r.added, ['contract:check']);
 });
 
+test('work items written with pnpm script calls are still split the same way', () => {
+  const r = deriveInfraFreeCommand('pnpm lint && pnpm run test && pnpm test:e2e', {
+    config: cfg,
+    scripts,
+  });
+  assert.equal(r.command, 'pnpm lint && bun run contract:check');
+  assert.deepEqual(r.deferred, ['test', 'test:e2e']);
+  assert.deepEqual(r.added, ['contract:check']);
+});
+
+test("bare `bun test` is Bun's own test runner, not the test script, and is kept", () => {
+  const r = deriveInfraFreeCommand('bun run lint && bun test', { config: cfg, scripts });
+  assert.equal(r.command, 'bun run lint && bun test');
+  assert.deepEqual(r.deferred, []);
+  assert.deepEqual(r.added, []);
+});
+
 test('a command with nothing to defer is unchanged', () => {
-  const r = deriveInfraFreeCommand('pnpm lint && pnpm contract:check', { config: cfg, scripts });
-  assert.equal(r.command, 'pnpm lint && pnpm contract:check');
+  const r = deriveInfraFreeCommand('bun run lint && bun run contract:check', {
+    config: cfg,
+    scripts,
+  });
+  assert.equal(r.command, 'bun run lint && bun run contract:check');
   assert.deepEqual(r.deferred, []);
   assert.deepEqual(r.added, []);
 });
 
 test('the shipped config defers DB-dependent suites', () => {
-  const r = deriveInfraFreeCommand('pnpm lint && pnpm test', { scripts });
+  const r = deriveInfraFreeCommand('bun run lint && bun run test', { scripts });
   assert.ok(r.deferred.includes('test'));
 });
 

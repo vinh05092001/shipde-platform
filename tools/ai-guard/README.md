@@ -67,7 +67,7 @@ The legacy `.githooks` directory and the `core.hooksPath = .githooks` override a
 retired (TASK-AI-36): an override shadows the Lefthook delegate and silently disables
 the guard, so `cli.js install` unsets any existing `core.hooksPath` before installing.
 
-`pnpm install` does **not** install the hook. That is deliberate, and it is the
+`bun install` does **not** install the hook. That is deliberate, and it is the
 whole point of the paragraph above.
 
 ### Installing it
@@ -75,7 +75,7 @@ whole point of the paragraph above.
 To install or verify:
 
 ```bash
-pnpm lefthook install    # canonical way — runs the pinned Lefthook
+bun run lefthook install    # canonical way — runs the pinned Lefthook
 node tools/ai-guard/cli.js install    # retires any core.hooksPath override, delegates
                                       # to lefthook install, then VERIFIES the result
 ```
@@ -98,7 +98,7 @@ Git hook: ĐÃ CÀI ĐẶT (lefthook @ C:\...\shipde-platform\.git\hooks)
 ```
 
 and when the guard is absent it prints remediation commands
-(`pnpm lefthook install`, restoring `lefthook.yml`, or unsetting an override).
+(`bun run lefthook install`, restoring `lefthook.yml`, or unsetting an override).
 
 To uninstall:
 

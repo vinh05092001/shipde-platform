@@ -51,7 +51,7 @@ test('destructive commands and .env access are blocked', () => {
     assert.ok(decide({ tool_name: 'Bash', tool_input: { command } }, opts), command);
   }
   assert.ok(decide({ tool_name: 'Read', tool_input: { file_path: 'apps/api/.env' } }, opts));
-  assert.equal(decide({ tool_name: 'Bash', tool_input: { command: 'pnpm test' } }, opts), null);
+  assert.equal(decide({ tool_name: 'Bash', tool_input: { command: 'bun run test' } }, opts), null);
   assert.equal(
     decide({ tool_name: 'Read', tool_input: { file_path: '.env.example.md' } }, opts),
     null

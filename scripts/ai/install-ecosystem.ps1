@@ -125,8 +125,8 @@ function Get-ShipDeCommandVersion {
                 $out = (& node --version 2>$null) -join " "
                 if ($out -match 'v?(\d+\.\d+\.\d+)') { return $matches[1] }
             }
-            "pnpm" {
-                $out = (& pnpm --version 2>$null) -join " "
+            "bun" {
+                $out = (& bun --version 2>$null) -join " "
                 if ($out -match '(\d+\.\d+\.\d+)') { return $matches[1] }
             }
             "gh" {
@@ -134,19 +134,19 @@ function Get-ShipDeCommandVersion {
                 if ($out -match '(\d+\.\d+\.\d+)') { return $matches[1] }
             }
             "eslint" {
-                $out = (& pnpm eslint --version 2>$null) -join " "
+                $out = (& bun run eslint --version 2>$null) -join " "
                 if ($out -match 'v?(\d+\.\d+\.\d+)') { return $matches[1] }
             }
             "prettier" {
-                $out = (& pnpm prettier --version 2>$null) -join " "
+                $out = (& bun run prettier --version 2>$null) -join " "
                 if ($out -match '(\d+\.\d+\.\d+)') { return $matches[1] }
             }
             "turborepo" {
-                $out = (& pnpm turbo --version 2>$null) -join " "
+                $out = (& bun run turbo --version 2>$null) -join " "
                 if ($out -match '(\d+\.\d+\.\d+)') { return $matches[1] }
             }
             "prisma" {
-                $out = (& pnpm prisma --version 2>$null) -join " "
+                $out = (& bun run prisma --version 2>$null) -join " "
                 if ($out -match 'prisma\s*:\s*(\d+\.\d+\.\d+)') { return $matches[1] }
             }
             "antigravity-cli" {
@@ -254,7 +254,7 @@ $cliCommandMap = @{
     "git"              = "git"
     "gh"               = "gh"
     "node"             = "node"
-    "pnpm"             = "pnpm"
+    "bun"              = "bun"
     "docker-compose"   = "docker"
     "nine-router"      = "9router"
     "gemini-cli"       = "gemini"

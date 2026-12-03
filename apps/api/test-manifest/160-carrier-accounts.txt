@@ -1,2 +1,2 @@
 # Carrier accounts and vault
-tsx --tsconfig tsconfig.json --test src/carrier-accounts/carrier-vault.unit.spec.ts src/carrier-accounts/carrier-accounts.service.unit.spec.ts src/carrier-accounts/carrier-accounts.supertest.spec.ts
+bun test ./src/carrier-accounts/carrier-vault.unit.spec.ts && bun test ./src/carrier-accounts/carrier-accounts.service.unit.spec.ts && tsx --tsconfig tsconfig.json --test src/carrier-accounts/carrier-accounts.supertest.spec.ts
