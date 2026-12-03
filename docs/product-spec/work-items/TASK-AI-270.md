@@ -173,6 +173,19 @@ build/start/dev, Playwright, Lighthouse CI, promptfoo and the TypeScript CLIs (`
     15/15. Regression check: the 39 ai-brain test files that run verification commands (`node --test`, `node -e`,
     `npm test`) give the same 24 Windows-host failures before and after (CI is the gate), 256 → 259 pass.
   - Next review round mq3: pending.
+- CI round on head `515f3b54` (GitHub job ai-brain-tests, `bun run test:brain` on Linux): two failures, both fixed.
+  - `controller-canary.test.js:73`: the spawnSync mock still expected `node --test canary-gate.test.js`, but the
+    verification-split translator (mq2 fix) always yields `bun test ./canary-gate.test.js`. The expectation now
+    names the Bun form; the translator is unchanged. RED: `bun test ./tools/ai-brain/test/controller-canary.test.js`
+    on the old test, 0 pass / 1 fail (`+ bun test ./canary-gate.test.js`). GREEN: 1/1.
+  - `work-guard.test.js:484` (codex ee9ce83, a released generation cannot be reacquired): `lockGenerations` sorted
+    only by generation, so `lane.lock.g1` and `lane.lock.g1.released` tied and kept readdir order. Node (libuv
+    scandir) sorts names, so the tombstone came last and the generation read as released; Bun on Linux returns raw
+    getdents order, the late `.g1` came last, read as a live holder, and C got LOCK_HELD. Windows NTFS returns
+    sorted names, so it passed locally. Fix in `tools/ai-brain/work-guard.js`: tie-break on `released`, so a
+    tombstone always outranks a same-generation file created late; lock semantics unchanged. New test reverses
+    readdir order. RED: `bun test ./tools/ai-brain/test/work-guard.test.js`, 53 pass / 1 fail. GREEN: 54/54.
+  - Review of the CI fix: pending.
 - Merge guide for open feature branches: delete `pnpm-lock.yaml`, take main's `bun.lock`, run `bun install`,
   write new manifest lines as `bun test ./src/<file>.spec.ts`.
 

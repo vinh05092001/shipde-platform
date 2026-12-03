@@ -70,7 +70,8 @@ test('Controller offline end-to-end canary', { timeout: 170000 }, async (t) => {
   t.mock.method(cp, 'spawnSync', (command, args, options = {}) => {
     if (!Array.isArray(args)) {
       options = args || {};
-      assert.equal(command, 'node --test canary-gate.test.js');
+      // The verification-split translator rewrites the plan's `node --test` into its Bun form.
+      assert.equal(command, 'bun test ./canary-gate.test.js');
       command = process.execPath;
       args = gateArgs(gateFile, path.resolve(options.cwd || root));
       options = { ...options, shell: false };
