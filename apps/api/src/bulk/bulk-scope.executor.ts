@@ -57,8 +57,8 @@ function failed(id: string, code: string, message: string): BulkActionItemResult
   return { id, status: BulkItemStatus.FAILED, error: { code, message } };
 }
 
-/** Audit keeps UUID and wildcard grants only; other scope names are opaque and redacted. */
-function auditScopes(scopes: string[]) {
+/** Audit and export keep UUID and wildcard grants only; other scope names are opaque and redacted. */
+export function auditScopes(scopes: string[]) {
   return scopes.map((scope) => (scope === '*' || UUID.test(scope) ? scope : '[REDACTED]'));
 }
 

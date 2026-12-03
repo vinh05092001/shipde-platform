@@ -1,9 +1,9 @@
 /**
  * The draft routes with an id as Express matches them: optional absolute-form origin,
- * case-insensitive, optional `/versions`, optional trailing slash. Groups: prefix, draft id, rest.
+ * case-insensitive, optional `/versions` or `/discard`, optional trailing slash. Groups: prefix, draft id, rest.
  */
 const DRAFT_TARGET =
-  /^((?:[a-z][a-z\d+.-]*:\/\/[^/?#]*)?\/api\/v1\/shipment-drafts\/)([^/?#]+)((?:\/versions)?\/?(?:[?#].*)?)$/is;
+  /^((?:[a-z][a-z\d+.-]*:\/\/[^/?#]*)?\/api\/v1\/shipment-drafts\/)([^/?#]+)((?:\/versions|\/discard)?\/?(?:[?#].*)?)$/is;
 /** Decodes cleanly and is not a UUID, so the service answers its canonical 404. */
 const UNKNOWN = 'invalid';
 
