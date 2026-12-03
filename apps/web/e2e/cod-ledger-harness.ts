@@ -93,14 +93,27 @@ export function registerLedgerHarness() {
         contents: `import React from 'react';
         import { createRoot } from 'react-dom/client';
         import Page from './src/app/reconciliation/cod-ledger/page';
-        import { AuthProvider } from './src/context/AuthContext';
+        import { AuthProvider, useAuth } from './src/context/AuthContext';
         import { AppShell } from './src/components/shell/AppShell';
+        // window.harnessAuth is the live auth context; the 'harness:ledger' event (detail false)
+        // swaps the ledger for another screen, as navigating away and Back would.
+        function Screens() {
+          window.harnessAuth = useAuth();
+          // Kept on window: AppShell remounts this subtree whenever the token appears or clears.
+          const [ledger, setLedger] = React.useState(() => window.harnessLedger !== false);
+          React.useEffect(() => {
+            const on = (e) => setLedger((window.harnessLedger = e.detail));
+            window.addEventListener('harness:ledger', on);
+            return () => window.removeEventListener('harness:ledger', on);
+          }, []);
+          return ledger ? <Page /> : <p data-testid="elsewhere">Tổng quan</p>;
+        }
         // The page runs inside the real AppShell, which swaps to bare content (remounting the
         // page) when the token clears, exactly as in the app.
         window.mountLedger = () => {
           window.history.replaceState(null, '', '/reconciliation/cod-ledger');
           createRoot(document.getElementById('root')).render(
-            <AuthProvider><AppShell defaultOpen><Page /></AppShell></AuthProvider>);
+            <AuthProvider><AppShell defaultOpen><Screens /></AppShell></AuthProvider>);
         };`,
         resolveDir: resolve(process.cwd()),
         loader: 'tsx',

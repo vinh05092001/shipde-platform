@@ -50,6 +50,42 @@ test('401 for the current session signs out and keeps the correlation id', async
   await expect(signedOut.getByRole('link', { name: 'Đăng nhập' })).toHaveAttribute('href', '/');
 });
 
+test('a sign-in elsewhere discards the 401 code before Back to the ledger', async ({ page }) => {
+  // Codex round 2 repro: A's ledger gets a 401; sign in as B and sign out on another screen
+  // without opening the ledger, then go Back to it. A's lookup code must be gone (D14).
+  allow(page, 401);
+  await page.route(`${ORIGIN}/auth/login`, (route) =>
+    route.fulfill({
+      json: {
+        data: {
+          access_token: 'token-b',
+          user: { id: 'u2', full_name: 'Kế toán B' },
+          merchant: { id: 'm2', name: 'Shop B' },
+        },
+      },
+    })
+  );
+  await serve(page, () => failure(401, 'SESSION_INVALID'));
+  const signedOut = page.getByTestId('signed-out');
+  await expect(signedOut).toContainText('corr-401');
+  type Auth = { login: (id: string, pass: string) => Promise<unknown>; logout: () => void };
+  const show = (ledger: boolean) =>
+    window.dispatchEvent(new CustomEvent('harness:ledger', { detail: ledger }));
+  await page.evaluate(show, false);
+  await expect(page.getByTestId('elsewhere')).toBeVisible();
+  await page.evaluate(() =>
+    (window as unknown as { harnessAuth: Auth }).harnessAuth.login('b@shop.vn', 'secret')
+  );
+  await expect
+    .poll(() => page.evaluate(() => localStorage.getItem('shipde_token')))
+    .toBe('token-b');
+  await page.evaluate(() => (window as unknown as { harnessAuth: Auth }).harnessAuth.logout());
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('shipde_token'))).toBeNull();
+  await page.evaluate(show, true);
+  await expect(signedOut.getByTestId('state-unauthenticated')).toBeVisible();
+  await expect(signedOut).not.toContainText('corr-401');
+});
+
 test('a 401 signs out at its status line with the header id; the late body id replaces it', async ({
   page,
 }) => {

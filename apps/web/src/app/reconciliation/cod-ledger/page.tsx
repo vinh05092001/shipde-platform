@@ -5,18 +5,15 @@ import { AlertTriangle } from 'lucide-react';
 import { CorrelationId, SignInPanel } from '@/components/notifications/StatePanels';
 import { useAuth } from '@/context/AuthContext';
 import { CodLedgerList } from '@/features/cod-ledger/CodLedgerList';
-import {
-  forgetOtherSessionEnd,
-  reportSessionEnd,
-  useSessionEnd,
-} from '@/features/cod-ledger/session-end';
+import { noteAuthToken, reportSessionEnd, useSessionEnd } from '@/features/cod-ledger/session-end';
 
 export default function CodLedgerPage() {
   const { token, isHydrating, logout } = useAuth();
   // Kept in module memory: signing out makes AppShell remount this page, which would reset any
   // page state and lose the 401's correlation id (D14).
   const ended = useSessionEnd(token);
-  useEffect(() => forgetOtherSessionEnd(token), [token]);
+  // AuthProvider already announces every token change; this repeat is a no-op fallback.
+  useEffect(() => noteAuthToken(token), [token]);
   const onSessionInvalid = useCallback(
     (used: string, correlationId: string | null) => reportSessionEnd(used, correlationId, logout),
     [logout]
