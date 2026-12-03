@@ -131,7 +131,7 @@ export async function checkContractDrift(
     if (normFresh !== normExisting) {
       return {
         drift: true,
-        error: `Contract drift detected! packages/contracts/src/openapi.ts does not match docs/product-spec/contracts/openapi.yaml. Run 'pnpm contract:generate' to update.`,
+        error: `Contract drift detected! packages/contracts/src/openapi.ts does not match docs/product-spec/contracts/openapi.yaml. Run 'bun run contract:generate' to update.`,
       };
     }
 
