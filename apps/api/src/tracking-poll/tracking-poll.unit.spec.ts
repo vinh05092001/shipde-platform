@@ -2,84 +2,12 @@ import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
-import type { CarrierCallRecorder } from '../carrier-health/carrier-call-recorder';
-import { CarrierIsolationService } from '../carrier-isolation/carrier-isolation.service';
-import type { PrismaService } from '../prisma/prisma.service';
 import { checkResult, failuresAfter, nextDelayMs } from './poll-policy';
-import { TrackingPoller, type PollShipment } from './tracking-poller';
-import type { PolledEvent, PollResult, PollTarget, TrackingSource } from './tracking-source';
+import type { PrismaService } from '../prisma/prisma.service';
+import type { PolledEvent, PollResult, TrackingSource } from './tracking-source';
+import { at, fakeDb, MIN, poller, shipment, source } from './tracking-poll.support.spec';
 
-const MIN = 60_000;
 const NOW = Date.now();
-const at = (minutesAgo: number) => new Date(NOW - minutesAgo * MIN);
-
-type Track = (target: PollTarget, signal: AbortSignal) => Promise<PollResult>;
-
-function source(track: Track): TrackingSource & { calls: string[] } {
-  const calls: string[] = [];
-  return {
-    carriers: ['GHN'],
-    calls,
-    track: (target, signal) => {
-      calls.push(target.tracking_code);
-      return track(target, signal);
-    },
-  };
-}
-
-function recorder() {
-  const health: { account_id: string; outcome: string }[] = [];
-  const calls = {
-    recordBestEffort: (event: { account_id: string; outcome: string }) => {
-      health.push({ account_id: event.account_id, outcome: event.outcome });
-      return Promise.resolve(true);
-    },
-  } as unknown as CarrierCallRecorder;
-  return { calls, health };
-}
-
-const shipment = (accountId: string, code: string): PollShipment => ({
-  id: randomUUID(),
-  merchant_id: randomUUID(),
-  carrier_account_id: accountId,
-  carrier_code: 'GHN',
-  tracking_code: code,
-  current_status: 'IN_TRANSIT',
-  failures: 0,
-});
-
-/** A database double: claims the given shipments and records every event insert and schedule. */
-function fakeDb(rows: PollShipment[], latest: string | null = null) {
-  const inserts: { data: Record<string, unknown>[]; skipDuplicates: boolean }[] = [];
-  const schedules: unknown[][] = [];
-  const tx = {
-    shipmentEvent: {
-      createMany: (args: { data: Record<string, unknown>[]; skipDuplicates: boolean }) => {
-        inserts.push(args);
-        return Promise.resolve({ count: args.data.length });
-      },
-      findFirst: () => Promise.resolve(latest ? { normalized_status: latest } : null),
-    },
-    $executeRaw: (_strings: TemplateStringsArray, ...values: unknown[]) => {
-      schedules.push(values);
-      return Promise.resolve(1);
-    },
-  };
-  const db = {
-    $executeRaw: () => Promise.resolve(0),
-    $queryRaw: () =>
-      Promise.resolve(rows.map((r) => ({ shipment_id: r.id, consecutive_failures: r.failures }))),
-    shipment: { findMany: () => Promise.resolve(rows.map(({ failures: _f, ...row }) => row)) },
-    $transaction: (run: (t: typeof tx) => unknown) => run(tx),
-  };
-  return { db: db as unknown as PrismaService, inserts, schedules };
-}
-
-function poller(src: TrackingSource, db: PrismaService, policy = {}) {
-  const { calls, health } = recorder();
-  const isolation = new CarrierIsolationService(policy);
-  return { poller: new TrackingPoller(db, isolation, calls, src), health };
-}
 
 test('AC-TRK-02-04 an adapter answer is checked, copied and stripped of unmapped and repeated scans', () => {
   const occurred = at(30);
@@ -223,7 +151,7 @@ test('AC-TRK-02-01/02/05 events are appended idempotently as POLLING; a final la
     { raw_status: 'delivered', status: 'DELIVERED', occurred_at: at(5) },
   ];
   const src = source(() => Promise.resolve({ kind: 'EVENTS', events } as PollResult));
-  const fake = fakeDb([row], 'DELIVERED');
+  const fake = fakeDb([row], { latest: 'DELIVERED' });
   const out = await poller(src, fake.db).poller.run();
   assert.equal(out.stored, 2);
   assert.deepEqual(out.outcomes, { FINAL: 1 });
@@ -240,10 +168,9 @@ test('AC-TRK-02-01/02/05 events are appended idempotently as POLLING; a final la
   assert.ok(fake.schedules[0].includes(out.runId), 'only the run holding the lease writes');
   // An unmapped scan left on a delivered shipment keeps a 6-hourly re-check instead of FINAL.
   events.push({ raw_status: 'odd', status: null, occurred_at: at(50) });
-  const pending = fakeDb([row], 'DELIVERED');
+  const pending = fakeDb([row], { latest: 'DELIVERED' });
   assert.deepEqual((await poller(src, pending.db).poller.run()).outcomes, { SUCCEEDED: 1 });
-  const delay = pending.schedules[0].flatMap((v) => (v as { values?: unknown[] })?.values ?? [v]);
-  assert.ok(delay.includes(6 * 60 * MIN));
+  assert.ok(pending.schedules[0].includes(6 * 60 * MIN));
 });
 
 test('AC-TRK-02-05 no source carrier means no query and no call; a malformed shop scope is refused', async () => {

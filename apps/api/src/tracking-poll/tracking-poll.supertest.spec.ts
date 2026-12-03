@@ -125,6 +125,8 @@ before(async () => {
   await shipment(shop, 'draft', 'up', 'DRAFT');
   await shipment(shop, 'outage', 'down', 'IN_TRANSIT');
   await shipment(other, 'foreign', 'foreign', 'IN_TRANSIT');
+  // Points at the other shop's account: the foreign key allows it, the poller must not.
+  await shipment(shop, 'misowned', 'foreign', 'IN_TRANSIT');
   const picked = ago(120);
   scans.set(codes.history, [
     { raw_status: 'ready_to_pick', status: 'PICKING', occurred_at: picked },
@@ -173,6 +175,7 @@ test('AC-TRK-02-01/04 a first run backfills history as POLLING events; unmapped 
   assert.ok(polled?.next_poll_at && polled.next_poll_at.getTime() > Date.now() + 50 * MIN);
   assert.equal(await state('draft'), null);
   assert.equal(await state('foreign'), null, 'the shop-scoped run never touches another shop');
+  assert.equal(await state('misowned'), null, 'another shop account is never dispatched');
 });
 
 test('AC-TRK-02-02 a scan already stored by webhook or an earlier poll is never stored twice', async () => {

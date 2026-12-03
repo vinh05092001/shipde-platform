@@ -13,13 +13,17 @@ import {
   failuresAfter,
   healthOutcome,
   nextDelayMs,
-  POLL_LIMITS,
   POLLABLE,
   type CheckedEvent,
-  type PollLimits,
   type PollOutcome,
 } from './poll-policy';
-import { claimDue, claimedShipments, seedSchedules, type PollShipment } from './poll-store';
+import {
+  claimDue,
+  claimedShipments,
+  pollFilter,
+  seedSchedules,
+  type PollShipment,
+} from './poll-store';
 import { TRACKING_SOURCE, type PollTarget, type TrackingSource } from './tracking-source';
 
 export type { PollShipment } from './poll-store';
@@ -41,10 +45,15 @@ export type PollRunOutcome = {
   claimed: number;
   stored: number;
   unmapped: number;
+  /** Shipments whose lease another run took over: nothing of theirs was written (D5). */
+  lost: number;
   outcomes: Partial<Record<PollOutcome, number>>;
 };
-/** `merchantId` limits a run to one shop (runbook reconciliation of an affected shop). */
-export type PollRunOptions = { merchantId?: string; limits?: PollLimits };
+/**
+ * `merchantId` limits a run to one shop (runbook reconciliation of an affected shop). Batch size
+ * and lease are fixed (D5) and cannot be passed.
+ */
+export type PollRunOptions = { merchantId?: string };
 
 /** The adapter answered UNAVAILABLE: thrown inside the isolated call so the circuit counts it. */
 class ProviderUnavailable extends Error {}
@@ -78,7 +87,10 @@ function logFailure(message: string, error: unknown) {
 @Injectable()
 export class TrackingPoller implements OnModuleInit, OnModuleDestroy {
   private timer?: NodeJS.Timeout;
-  private running = false;
+  /** Accounts this process is polling now; a later tick claims only other accounts (D5). */
+  private readonly busy = new Set<string>();
+  /** Seeding and claiming run one at a time so a busy account is excluded before the next claim. */
+  private claiming: Promise<unknown> = Promise.resolve();
 
   constructor(
     @Inject(PrismaService) private readonly db: PrismaService,
@@ -88,7 +100,7 @@ export class TrackingPoller implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   onModuleInit(): void {
-    this.timer = setInterval(() => void this.scheduled(), RUN_INTERVAL_MS);
+    this.timer = setInterval(() => void this.tick(), RUN_INTERVAL_MS);
     this.timer.unref();
   }
 
@@ -96,27 +108,25 @@ export class TrackingPoller implements OnModuleInit, OnModuleDestroy {
     clearInterval(this.timer);
   }
 
-  private async scheduled(): Promise<void> {
-    if (this.running) return;
-    this.running = true;
+  /** One scheduled run. Runs may overlap; each claims only idle accounts, so none waits (D5). */
+  async tick(): Promise<PollRunOutcome | undefined> {
     try {
-      await this.run();
+      return await this.run();
     } catch (error) {
       logFailure('Tracking poll run failed', error);
-    } finally {
-      this.running = false;
+      return undefined;
     }
   }
 
   async run(options: PollRunOptions = {}): Promise<PollRunOutcome> {
     const runId = randomUUID();
-    const limits = options.limits ?? POLL_LIMITS;
     const out: PollRunOutcome = {
       runId,
       seeded: 0,
       claimed: 0,
       stored: 0,
       unmapped: 0,
+      lost: 0,
       outcomes: {},
     };
     const merchant = options.merchantId;
@@ -126,33 +136,49 @@ export class TrackingPoller implements OnModuleInit, OnModuleDestroy {
       Object.hasOwn(CarrierCodeEnum, code)
     );
     if (carriers.length === 0) return out;
-    const filter = Prisma.sql`s.carrier_code::text IN (${Prisma.join(carriers)})${
-      merchant ? Prisma.sql` AND s.merchant_id = ${merchant}::uuid` : Prisma.empty
-    }`;
-    out.seeded = await seedSchedules(this.db, filter, limits.seedSize);
-    const claimed = await claimDue(this.db, filter, runId, limits);
-    out.claimed = claimed.length;
-    const byAccount = new Map<string, PollShipment[]>();
-    for (const target of await claimedShipments(this.db, claimed)) {
-      const list = byAccount.get(target.carrier_account_id) ?? [];
-      list.push(target);
-      byAccount.set(target.carrier_account_id, list);
-    }
+    const byAccount = await this.exclusive(async () => {
+      const filter = pollFilter(carriers, merchant, [...this.busy]);
+      out.seeded = await seedSchedules(this.db, filter);
+      const claimed = await claimDue(this.db, filter, runId);
+      out.claimed = claimed.length;
+      const groups = new Map<string, PollShipment[]>();
+      for (const target of await claimedShipments(this.db, claimed)) {
+        const list = groups.get(target.carrier_account_id) ?? [];
+        list.push(target);
+        groups.set(target.carrier_account_id, list);
+      }
+      for (const account of groups.keys()) this.busy.add(account);
+      return groups;
+    });
     // Accounts run side by side; within one account calls are sequential (bulkhead-friendly).
     await Promise.all(
-      [...byAccount.values()].map(async (list) => {
-        for (const target of list) await this.pollAndSave(target, runId, out);
+      [...byAccount].map(async ([account, list]) => {
+        try {
+          for (const target of list) await this.pollAndSave(target, runId, out);
+        } finally {
+          this.busy.delete(account);
+        }
       })
     );
     return out;
   }
 
+  private exclusive<T>(work: () => Promise<T>): Promise<T> {
+    const next = this.claiming.then(work, work);
+    this.claiming = next.catch(() => undefined);
+    return next;
+  }
+
   private async pollAndSave(target: PollShipment, runId: string, out: PollRunOutcome) {
     try {
-      const attempt = POLLABLE.includes(target.current_status)
-        ? await this.poll(target)
-        : attemptOf('SKIPPED');
+      // A shipment recorded final stops here, unless an unmapped scan still waits for mapping (D6).
+      const skip = !POLLABLE.includes(target.current_status) && target.unmapped === 0;
+      const attempt = skip ? attemptOf('SKIPPED') : await this.poll(target);
       const saved = await this.save(target, runId, attempt);
+      if (saved === null) {
+        out.lost += 1;
+        return;
+      }
       out.stored += saved.stored;
       out.unmapped += attempt.unmapped;
       out.outcomes[saved.outcome] = (out.outcomes[saved.outcome] ?? 0) + 1;
@@ -214,10 +240,17 @@ export class TrackingPoller implements OnModuleInit, OnModuleDestroy {
   /**
    * D4/D6: events are appended idempotently (BR-TRK-02: the (shipment, raw status, occurrence)
    * key drops repeats, whichever channel stored them first), then the schedule is written, all
-   * in one transaction. A run whose lease was taken over updates no schedule row.
+   * in one transaction. A run whose lease was taken over writes nothing and returns null.
    */
   private save(target: PollShipment, runId: string, attempt: PollAttempt) {
     return this.db.$transaction(async (tx: Prisma.TransactionClient) => {
+      // Lock the schedule row first: a run whose lease was taken over writes nothing, not even
+      // events (READ COMMITTED; a new claimer skips the locked row until this commits).
+      const held = await tx.$queryRaw<unknown[]>`
+        SELECT 1 FROM tracking_poll_states
+        WHERE shipment_id = ${target.id}::uuid AND claim_token = ${runId}::uuid
+        FOR UPDATE`;
+      if (held.length === 0) return null;
       let stored = 0;
       let outcome = attempt.outcome;
       let recheckFinal = false;
@@ -243,6 +276,8 @@ export class TrackingPoller implements OnModuleInit, OnModuleDestroy {
           outcome = 'FINAL';
         else if (latest && FINAL.has(latest.normalized_status)) recheckFinal = true;
       }
+      // Only an answer replaces the unmapped count; a failed or deferred poll keeps it (D6).
+      const unmapped = attempt.outcome === 'SUCCEEDED' ? attempt.unmapped : target.unmapped;
       const failures = failuresAfter(outcome, target.failures);
       const delay = recheckFinal
         ? FAILURE_CAP_MS
@@ -255,7 +290,7 @@ export class TrackingPoller implements OnModuleInit, OnModuleDestroy {
         UPDATE tracking_poll_states
         SET next_poll_at = ${next}, claim_token = NULL, last_polled_at = now(),
           last_outcome = ${outcome}, consecutive_failures = ${failures}::int,
-          last_unmapped = ${Math.min(attempt.unmapped, 500)}::int
+          last_unmapped = ${Math.min(unmapped, 500)}::int
         WHERE shipment_id = ${target.id}::uuid AND claim_token = ${runId}::uuid`;
       return { stored, outcome };
     });

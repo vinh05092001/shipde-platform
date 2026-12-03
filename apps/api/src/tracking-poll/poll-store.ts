@@ -1,10 +1,10 @@
 import { Prisma } from '@prisma/client';
 import type { CarrierCodeEnum, ShipmentStatusEnum } from '@prisma/client';
 import type { PrismaService } from '../prisma/prisma.service';
-import { POLLABLE, type PollLimits } from './poll-policy';
+import { POLL_LIMITS, POLLABLE } from './poll-policy';
 
-/** Schedule-table access of the tracking poller (FEAT-TRK-02). `filter` is built on `s` (shipments). */
-type Claimed = { shipment_id: string; consecutive_failures: number };
+/** Schedule-table access of the tracking poller (FEAT-TRK-02). */
+type Claimed = { shipment_id: string; consecutive_failures: number; last_unmapped: number };
 export type PollShipment = {
   id: string;
   merchant_id: string;
@@ -13,54 +13,74 @@ export type PollShipment = {
   tracking_code: string;
   current_status: ShipmentStatusEnum;
   failures: number;
+  /** Unmapped scans in the last answer; while any remain the shipment keeps being polled (D6). */
+  unmapped: number;
 };
 
+/**
+ * Which shipments a run may seed and claim, on `s` (shipments): carriers the source polls, the
+ * optional shop, accounts this process is not already polling (D5) and only shipments whose
+ * carrier account belongs to the same shop and carrier (D8). The foreign key checks the account
+ * id alone, so a shipment pointing at another shop's account is never dispatched.
+ */
+export function pollFilter(
+  carriers: readonly CarrierCodeEnum[],
+  merchantId: string | undefined,
+  busyAccounts: readonly string[]
+): Prisma.Sql {
+  const shop = merchantId ? Prisma.sql` AND s.merchant_id = ${merchantId}::uuid` : Prisma.empty;
+  const idle = busyAccounts.length
+    ? Prisma.sql` AND s.carrier_account_id::text NOT IN (${Prisma.join(busyAccounts)})`
+    : Prisma.empty;
+  return Prisma.sql`s.carrier_code::text IN (${Prisma.join(carriers)})${shop}${idle}
+    AND EXISTS (SELECT 1 FROM carrier_accounts a WHERE a.id = s.carrier_account_id
+      AND a.merchant_id = s.merchant_id AND a.carrier_code = s.carrier_code)`;
+}
+
 /** D1 backfill: every pollable shipment without a schedule gets one, due at once. */
-export function seedSchedules(db: PrismaService, filter: Prisma.Sql, size: number) {
+export function seedSchedules(db: PrismaService, filter: Prisma.Sql) {
   return db.$executeRaw`
     INSERT INTO tracking_poll_states (shipment_id, next_poll_at)
     SELECT s.id, now() FROM shipments s
     WHERE ${filter} AND s.current_status::text IN (${Prisma.join(POLLABLE)})
       AND NOT EXISTS (SELECT 1 FROM tracking_poll_states p WHERE p.shipment_id = s.id)
     ORDER BY s.created_at, s.id
-    LIMIT ${size}
+    LIMIT ${POLL_LIMITS.seedSize}
     ON CONFLICT (shipment_id) DO NOTHING`;
 }
 
 /**
  * One READ COMMITTED statement: due rows are locked with SKIP LOCKED, leased and stamped with
- * this run's token. The outer WHERE re-checks the due time on the locked row version.
+ * this run's token. The outer WHERE re-checks the due time on the locked row version. The bounds
+ * are fixed (D5); callers cannot widen the batch or shorten the lease.
  */
-export function claimDue(
-  db: PrismaService,
-  filter: Prisma.Sql,
-  runId: string,
-  limits: PollLimits
-): Promise<Claimed[]> {
+export function claimDue(db: PrismaService, filter: Prisma.Sql, runId: string): Promise<Claimed[]> {
   return db.$queryRaw<Claimed[]>`
     WITH due AS (
       SELECT p.shipment_id FROM tracking_poll_states p JOIN shipments s ON s.id = p.shipment_id
       WHERE p.next_poll_at <= now() AND ${filter}
       ORDER BY p.next_poll_at, p.shipment_id
-      LIMIT ${limits.batchSize}
+      LIMIT ${POLL_LIMITS.batchSize}
       FOR UPDATE OF p SKIP LOCKED
     )
     UPDATE tracking_poll_states AS t
-    SET next_poll_at = now() + ${limits.leaseMs}::int * interval '1 millisecond',
+    SET next_poll_at = now() + ${POLL_LIMITS.leaseMs}::int * interval '1 millisecond',
       claim_token = ${runId}::uuid
     FROM due
     WHERE t.shipment_id = due.shipment_id AND t.next_poll_at <= now()
-    RETURNING t.shipment_id::text AS shipment_id, t.consecutive_failures AS consecutive_failures`;
+    RETURNING t.shipment_id::text AS shipment_id, t.consecutive_failures AS consecutive_failures,
+      t.last_unmapped AS last_unmapped`;
 }
 
+/** The claimed shipments, re-checked for account ownership after the claim (D8). */
 export async function claimedShipments(
   db: PrismaService,
   claimed: Claimed[]
 ): Promise<PollShipment[]> {
   if (claimed.length === 0) return [];
-  const failures = new Map(claimed.map((row) => [row.shipment_id, row.consecutive_failures]));
+  const byId = new Map(claimed.map((row) => [row.shipment_id, row]));
   const rows = await db.shipment.findMany({
-    where: { id: { in: [...failures.keys()] } },
+    where: { id: { in: [...byId.keys()] } },
     select: {
       id: true,
       merchant_id: true,
@@ -68,8 +88,19 @@ export async function claimedShipments(
       carrier_code: true,
       tracking_code: true,
       current_status: true,
+      carrier_account: { select: { merchant_id: true, carrier_code: true } },
     },
     orderBy: { id: 'asc' },
   });
-  return rows.map((row) => ({ ...row, failures: failures.get(row.id) ?? 0 }));
+  return rows
+    .filter(
+      (row) =>
+        row.carrier_account.merchant_id === row.merchant_id &&
+        row.carrier_account.carrier_code === row.carrier_code
+    )
+    .map(({ carrier_account: _account, ...row }) => ({
+      ...row,
+      failures: byId.get(row.id)?.consecutive_failures ?? 0,
+      unmapped: byId.get(row.id)?.last_unmapped ?? 0,
+    }));
 }
