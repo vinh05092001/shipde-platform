@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 67, S05, Tracking, recipient and exceptions |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses merged sessions, RBAC (`FEAT-RBAC-01`, `FEAT-RBAC-02` branch/warehouse grants), the order read scope rule (`FEAT-SRC-01`) and the foundation `shipments` and `shipment_events` tables. |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-02, under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-02; Slice B SCR-TRACK-01, 2026-12-03; under the Operator's standing authorization) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A leaked timeline exposes another shop's or another warehouse's parcels; a wrong current state or a stale timeline shown as fresh makes staff act on old news. Read-only: no write except the denial audit row, no carrier call. |
 | Allowed paths | `apps/api/src/tracking/**`, one import line in `apps/api/src/app.module.ts`, the body guard registration in `apps/api/src/body-parsers.ts`, the `INACTIVITY_DAYS` export in `apps/api/src/session/session.service.ts`, `apps/api/test-manifest/660-tracking-timeline.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-trk-04-a1` |
-| Implementation checkout | `.worktrees/trk04-a1` from main `c2b8da3d`. |
-| Pull Request | Pending. Proposed title `[FEAT-TRK-04] Slice A1: read a shipment's tracking timeline, current state and freshness`. |
+| Branch | `feat/feat-trk-04-b` |
+| Implementation checkout | `.worktrees/trk04b` from main `3a5a3a11`. A1 was authored in `.worktrees/trk04-a1` from main `c2b8da3d`. |
+| Pull Request | A1 #761 merged. Slice B pending, proposed title `[FEAT-TRK-04] Slice B: staff see a shipment's journey, current state and freshness on SCR-TRACK-01`. |
 
 ## Business outcome
 
@@ -49,12 +49,21 @@ All decisions were taken by the author (Claude) on 2026-12-02 under the Operator
 5. **D5 — Permission and session.** `shipment:track_exceptions` (no new permission, no role change). The route has `SessionGuard` and `PermissionsGuard`; the service then re-reads, with ordinary reads in one RepeatableRead snapshot, the session (ACTIVE, not revoked, absolute expiry and the shared `INACTIVITY_DAYS` limit), the user, role, permissions and grants. No `FOR UPDATE`: a read must not queue behind role administration. A session that ended in between gets 401 `SESSION_INVALID` with `next_action: LOGIN`. Permission is decided before the id is looked at.
 6. **D6 — Scope.** The merged order read rule on the shipment's own branch and warehouse: `orderScopes`, `orderOrigin` and `orderInScope` from `order-scope.ts`, unchanged. Foreign, missing, out-of-scope and malformed ids give the same 404 `RESOURCE_NOT_FOUND`, with one `TRACKING_READ_DENIED` audit row naming only the requested id, as getOrder does. Events are read only through the shop's own shipment (`shipment: { merchant_id }` in the event query).
 7. **D7 — Privacy, errors and caching.** `raw_payload` is never returned (it can hold recipient data). Errors use the merged `/orders` catch-all filter (`OrderErrorFilter`), which rebuilds canonical payloads, maps other errors by status and logs only the error class. Every response is written with `res.end` and `Cache-Control: private, no-store`, so no ETag or 304 exists. A GET carrying a body is answered 400 `VALIDATION_ERROR` by a route-scoped guard registered in `applyBodyParsers` before the global JSON parser, without reading it.
+8. **D8 — Slice B, SCR-TRACK-01 by shipment id (2026-12-03, Claude).** Recorded under the Operator's standing authorization; rationale in each point.
+   1. *Route.* `/shipments/{id}/tracking` (`apps/web/src/app/shipments/[id]/tracking/page.tsx`) mirrors the A1 operation. The IA path `/tracking/:waybill` needs the A2 waybill lookup, which is not on main; it will reuse the same screen. The SCR-SHIP-01 timeline panel is a separate slice and is untouched here.
+   2. *Access.* No client-side permission gate: the page shows only what `getTracking` returns, and the server decides (D5, D6). 401, 403 and 404 are decided on the status line before any body is read, so the journey is hidden even if the body never arrives; 403 and 404 offer no retry. Server text is never shown, only the `x-correlation-id`.
+   3. *Session binding.* The screen is keyed by token and shipment id and keeps nothing in module memory. An answer is applied only while the token that asked is still the stored one; otherwise it is hidden as "session changed in another tab" and nothing is cleared. A 401 for the current token calls `logout()` before offering sign-in, and the sign-in link calls `logout()` again before navigating.
+   4. *Decoding.* `ShipmentTracking` and its event are closed: exact keys, the requested `shipment_id`, known carrier and statuses, unique event ids, at most 200 events, `events_total` not below the events shown, `events_truncated` equal to `events_total > events.length`, `current_status_at` present exactly when the source is EVENT, `NO_EVENTS` exactly when `last_received_at` is null, strict RFC 3339 date-times (real calendar day, second below 60) and a non-empty `meta.correlation_id` with `meta.evaluated_at`. The response envelope and `meta` are open in the contract, so extra keys there are ignored. Anything else is shown as an error with retry, never in part.
+   5. *Freshness.* The badge and note follow the A1 state; the age of the last carrier news is measured against `meta.evaluated_at` (the database clock), never the browser clock. A disagreement between the derived and the stored status is shown beside the current state.
+   6. *Refresh.* "Làm mới" re-reads; it is disabled (click and Enter) while a read is pending, and the shown journey stays until the new answer replaces it.
 
 ## Author boundary and scope
 
 In scope: `GET /api/v1/shipments/{id}/tracking`; OpenAPI and generated contract types; unit and HTTP + PostgreSQL tests.
 
 Out of scope: lookup by waybill, event paging, the recipient-safe view, any write, event ingestion and mapping (FEAT-TRK-01…03), the SCR-SHIP-01 timeline and SCR-TRACK-01 screens.
+
+Slice B (SCR-TRACK-01 by shipment id, D8) allowed paths: `apps/web/src/features/tracking/**`, `apps/web/src/app/shipments/[id]/tracking/page.tsx`, `apps/web/src/tests/shipment-tracking.test.ts` with its `apps/web/package.json` test entry, `apps/web/e2e/shipment-tracking-harness.ts` and `apps/web/e2e/shipment-tracking.interactions.spec.ts` with their `apps/web/playwright.interactions.config.ts` match, this Work Item, its register row and its TRACEABILITY row. No API, contract or schema change. Out of scope for B: the SCR-SHIP-01 panel and the waybill route.
 
 ## Business rules and edge cases
 
@@ -85,10 +94,12 @@ Operation `getTracking` gains its responses and the schemas `ShipmentStatus`, `S
 | AC-TRK-04-03 | A1. Recent, 30-hour-old, delivered and event-less shipments. | FRESH, STALE, FINAL and NO_EVENTS. | unit + integration |
 | AC-TRK-04-04 | A1. A warehouse-scoped user, another shop's owner, unknown and malformed ids. | Granted warehouse (stored by id or code) readable; other warehouse, other shop, unknown and malformed ids all 404 RESOURCE_NOT_FOUND with one denial audit row. | unit + integration |
 | AC-TRK-04-05 | A1. No session, a role without the permission, a body on the GET, a revoked session. | 401 UNAUTHENTICATED, 403 FORBIDDEN, 400 VALIDATION_ERROR, 401 SESSION_INVALID with next_action LOGIN; all with meta.correlation_id and no-store. | unit + integration |
+| AC-TRK-04-06 | B. Staff open SCR-TRACK-01 for a shipment that is fresh, stale, final, event-less or truncated, and refresh it. | Current status with its source, stored-status disagreement, freshness badge and note, last carrier news aged against evaluated_at, events newest first with canonical and raw status, receipt time and source, truncation note, empty state; refresh disabled while pending. | web unit + stubbed interactions |
+| AC-TRK-04-07 | B. 401 (current or replaced session), 403, 404, 5xx and off-contract answers. | 401 signs out the session that asked (never a newer one) and offers sign-in; 403/404 hide the journey from the status line with no retry; 5xx and off-contract answers show an error with retry; server text never shown. | web unit + stubbed interactions |
 
 ## UI states
 
-No UI in A1. The SCR-SHIP-01 timeline and SCR-TRACK-01 (loading, empty, stale, forbidden and error states) are Slice B and consume this operation.
+No UI in A1. Slice B ships SCR-TRACK-01 by shipment id with loading (skeleton), data, empty (no event yet), stale, final, truncated, forbidden, not found, session, session-changed and error states (D8). The SCR-SHIP-01 timeline panel is a later slice.
 
 ## Slice plan and task breakdown
 
@@ -96,12 +107,13 @@ No UI in A1. The SCR-SHIP-01 timeline and SCR-TRACK-01 (loading, empty, stale, f
 |---|---|
 | A1 — Timeline read (this branch) | Read-only timeline, current state, freshness, contract, AC-01…05. About 380 production lines. |
 | A2 — Waybill lookup and paging | `GET /tracking/{waybill}` with carrier alias normalization; cursor paging of older events. |
-| B — Screens | SCR-SHIP-01 timeline panel and SCR-TRACK-01. |
+| B — Screens | SCR-TRACK-01 by shipment id (this branch, D8); the SCR-SHIP-01 timeline panel and the waybill route follow. |
 
 - [x] T01 — Record D1–D7 and the A1 matrix.
 - [x] T02 — Write the A1 tests and observe RED on unit rows.
 - [x] T03 — Implement the module and contract; unit rows GREEN.
 - [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
+- [x] T05 — Slice B: SCR-TRACK-01 by shipment id with decoder unit tests and stubbed interaction tests.
 
 ## Constitution check
 
@@ -123,6 +135,19 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/t
 | AC-TRK-04-05 | `apps/api/src/tracking/tracking.unit.spec.ts` | Review round 1: RED with the text comparison: `Content-Length: 00` was refused as a body. GREEN: `0`, `00`, `000` pass; `1`, `01`, `-0`, `+0`, `0x0`, non-digits and any transfer coding are refused. |
 | AC-TRK-04-01, 02, 05 | `apps/api/src/tracking/tracking.unit.spec.ts` | GREEN: 10 of 10 pass. |
 | AC-TRK-04-01…05 | `apps/api/src/tracking/tracking.supertest.spec.ts` (incl. the `%FF` audited 404 and 401-first case) | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/660-tracking-timeline.txt` for the isolated gate. |
+
+Slice B (AC-TRK-04-06, 07), from `apps/web`:
+
+```text
+pnpm exec tsx --test src/tests/shipment-tracking.test.ts
+pnpm exec playwright test -c playwright.interactions.config.ts shipment-tracking --workers=1
+```
+
+| AC | Test location | Observed evidence |
+|---|---|---|
+| AC-TRK-04-07 | `apps/web/src/tests/shipment-tracking.test.ts` | RED (2026-12-03) with the `shipment_id` binding removed from `decodeTracking`: pass 3, fail 1 ("another shipment"). GREEN: pass 4, fail 0. |
+| AC-TRK-04-07 | `apps/web/e2e/shipment-tracking.interactions.spec.ts` | RED with the stored-token check removed from `useShipmentTracking`: the replaced-session test failed (the 401 signed out the newer session). GREEN restored. |
+| AC-TRK-04-06, 07 | `apps/web/e2e/shipment-tracking.interactions.spec.ts` | Stubbed transport, real screen bundle inside AuthProvider: 7 passed, 0 failed, 0 skipped; axe clean on data, stale/empty, 403 and 404. |
 
 ## Verification commands
 
@@ -146,4 +171,4 @@ git diff --check
 
 ## Residual limitations
 
-Timelines stay empty in production until FEAT-TRK-01/02 store events. Only the newest 200 events are returned (D3). The HTTP + PostgreSQL suite was not executed locally.
+Timelines stay empty in production until FEAT-TRK-01/02 store events. Slice B has no link into SCR-TRACK-01 yet (the SCR-SHIP-01 panel and the waybill route will add one) and was verified against stubbed answers only. Only the newest 200 events are returned (D3). The HTTP + PostgreSQL suite was not executed locally.

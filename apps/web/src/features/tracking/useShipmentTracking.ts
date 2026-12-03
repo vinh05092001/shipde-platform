@@ -1,0 +1,69 @@
+'use client';
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  fetchTracking,
+  storedSessionToken,
+  TrackingError,
+  type TrackingRead,
+} from './tracking-api';
+
+type Outcome = { request: number; read: TrackingRead | null; error: TrackingError | null };
+
+/**
+ * Server state for one shipment's tracking. Mount with `key` = token + shipment id, so another
+ * session or shipment starts empty. Each load or refresh aborts the previous request and drops its
+ * answer; nothing is kept outside this component. An answer is applied only while the session that
+ * asked is still the stored one.
+ */
+export function useShipmentTracking(
+  token: string,
+  shipmentId: string,
+  onSessionInvalid: (correlationId: string | null) => void
+) {
+  const [request, setRequest] = useState(0);
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const sessionInvalid = useRef(onSessionInvalid);
+  useEffect(() => {
+    sessionInvalid.current = onSessionInvalid;
+  }, [onSessionInvalid]);
+
+  useEffect(() => {
+    const abort = new AbortController();
+    fetchTracking(token, shipmentId, abort.signal).then(
+      (read) => {
+        if (abort.signal.aborted) return;
+        if (storedSessionToken() !== token) {
+          setOutcome({ request, read: null, error: new TrackingError('session_changed') });
+          return;
+        }
+        setOutcome({ request, read, error: null });
+      },
+      (caught: unknown) => {
+        if (abort.signal.aborted) return;
+        let error = caught instanceof TrackingError ? caught : new TrackingError('unavailable');
+        if (storedSessionToken() !== token) {
+          // Another tab signed in or out: its newer session must not be cleared by this answer.
+          error = new TrackingError('session_changed', error.correlationId);
+        } else if (error.kind === 'session') {
+          sessionInvalid.current(error.correlationId);
+        }
+        setOutcome({ request, read: null, error });
+      }
+    );
+    return () => abort.abort();
+  }, [token, shipmentId, request]);
+
+  const pending = outcome?.request !== request;
+  const refresh = useCallback(() => {
+    if (!pending) setRequest((value) => value + 1);
+  }, [pending]);
+
+  return {
+    pending,
+    /** Shown while a refresh is pending, so the page does not flash empty. */
+    read: outcome?.read ?? null,
+    error: pending ? null : (outcome?.error ?? null),
+    refresh,
+  };
+}
