@@ -18,6 +18,7 @@ import { PermissionsGuard, RbacSeedGuard, RequirePermissions } from '../rbac/rba
 import type { ActorContext } from '../rbac/rbac.dto';
 import { SessionGuard } from '../session/session.guard';
 import { listInput, policyInput } from './claim-policy-input';
+import { emptyReviewInput, rejectInput } from './claim-policy-review-input';
 import { ClaimPoliciesExceptionFilter } from './claim-policies.filter';
 import {
   AUTHOR_PERMISSION,
@@ -25,15 +26,19 @@ import {
   VIEW_PERMISSION,
   type PolicyActor,
 } from './claim-policies.service';
+import { APPROVE_PERMISSION, ClaimPolicyReviewService } from './claim-policy-review.service';
 
 type PolicyRequest = Request & { correlationId?: string; actorContext?: ActorContext };
 
-/** FEAT-CLP-01 A1: createClaimPolicy, listClaimPolicies and getClaimPolicy. */
+/** FEAT-CLP-01 A1/A2: create, list, get, submit, approve and reject claim policy versions. */
 @Controller('api/v1/policies/claims')
 @UseGuards(RbacSeedGuard, SessionGuard, PermissionsGuard)
 @UseFilters(ClaimPoliciesExceptionFilter)
 export class ClaimPoliciesController {
-  constructor(@Inject(ClaimPoliciesService) private readonly policies: ClaimPoliciesService) {}
+  constructor(
+    @Inject(ClaimPoliciesService) private readonly policies: ClaimPoliciesService,
+    @Inject(ClaimPolicyReviewService) private readonly review: ClaimPolicyReviewService
+  ) {}
 
   /** The tenant comes only from the session actor; platform sessions without a shop are denied. */
   private actor(req: PolicyRequest): PolicyActor {
@@ -75,5 +80,38 @@ export class ClaimPoliciesController {
   async get(@Req() req: PolicyRequest, @Param('id') id: string) {
     const data = await this.policies.get(this.actor(req).merchantId, id);
     return { data, meta: { correlation_id: this.correlation(req) } };
+  }
+
+  @Post(':id/submit')
+  @HttpCode(200)
+  @RequirePermissions(AUTHOR_PERMISSION)
+  async submit(@Req() req: PolicyRequest, @Param('id') id: string, @Body() body: unknown) {
+    const actor = this.actor(req);
+    const correlation_id = this.correlation(req);
+    emptyReviewInput(body);
+    const data = await this.review.submit(actor, id, correlation_id);
+    return { data, meta: { correlation_id } };
+  }
+
+  @Post(':id/approve')
+  @HttpCode(200)
+  @RequirePermissions(APPROVE_PERMISSION)
+  async approve(@Req() req: PolicyRequest, @Param('id') id: string, @Body() body: unknown) {
+    const actor = this.actor(req);
+    const correlation_id = this.correlation(req);
+    emptyReviewInput(body);
+    const data = await this.review.approve(actor, id, correlation_id);
+    return { data, meta: { correlation_id } };
+  }
+
+  @Post(':id/reject')
+  @HttpCode(200)
+  @RequirePermissions(APPROVE_PERMISSION)
+  async reject(@Req() req: PolicyRequest, @Param('id') id: string, @Body() body: unknown) {
+    const actor = this.actor(req);
+    const correlation_id = this.correlation(req);
+    const { reason } = rejectInput(body);
+    const data = await this.review.reject(actor, id, reason, correlation_id);
+    return { data, meta: { correlation_id } };
   }
 }

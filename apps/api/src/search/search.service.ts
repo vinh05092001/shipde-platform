@@ -8,6 +8,7 @@ import { SearchQueryDto, validateSearchQueryDto, ParsedSearchQuery } from './sea
 import { SearchEntityType, SearchResultItem, SearchResponse } from '@shipde/contracts';
 import { isActiveStatus } from '@shipde/contracts';
 import { maskIdentifier } from '../invitations/invitations.service';
+import { auditCorrelationReason } from '../audit/audit-correlation';
 
 export function maskQueryPii(query: string): string {
   if (!query) return '';
@@ -422,7 +423,7 @@ export class SearchService {
             total_results: totalFound,
             matched_types: Array.from(matchedTypes),
           },
-          reason: correlationId ? `correlation_id:${correlationId}` : null,
+          reason: auditCorrelationReason(correlationId),
           ip_address: this.hashIp(clientIp),
         },
       });
