@@ -41,6 +41,7 @@ import { AdminJobsModule } from './admin-jobs/admin-jobs.module';
 import { CarrierStatementsModule } from './carrier-statements/carrier-statements.module';
 import { AddressesModule } from './addresses/addresses.module';
 import { ReturnScansModule } from './return-scans/return-scans.module';
+import { ShipmentCreateModule } from './shipment-create/shipment-create.module';
 import { ShipmentDraftsModule } from './shipment-drafts/shipment-drafts.module';
 import { ShippingRecoveryModule } from './shipping-recovery/shipping-recovery.module';
 import { TrackingModule } from './tracking/tracking.module';
@@ -79,6 +80,7 @@ import { TrackingPollModule } from './tracking-poll/tracking-poll.module';
     DraftsModule,
     AddressesModule,
     ShipmentDraftsModule,
+    ShipmentCreateModule,
     ShippingRecoveryModule,
     TrackingModule,
     TrackingPollModule,
