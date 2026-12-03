@@ -286,12 +286,16 @@ function runAssignmentReader(
 
 test('AC-EXC-03-05: an absolute-form assignment request still gets the strict body reader', async () => {
   const absolute = `http://shop.example/${CASE}/assignment`;
-  assert.deepEqual(await runAssignmentReader(absolute, `/${CASE}/assignment`, '{"version":1.0}'), {
-    status: 400,
-    next: false,
-  });
+  // Refused by the strict reader with its canonical 400 (the envelope is checked by the D7 tests).
+  const outcome = ({ status, next }: { status: number; next: boolean }) => ({ status, next });
   assert.deepEqual(
-    await runAssignmentReader(absolute, `/${CASE}/ASSIGNMENT/`, '{"version":1,"version":2}'),
+    outcome(await runAssignmentReader(absolute, `/${CASE}/assignment`, '{"version":1.0}')),
+    { status: 400, next: false }
+  );
+  assert.deepEqual(
+    outcome(
+      await runAssignmentReader(absolute, `/${CASE}/ASSIGNMENT/`, '{"version":1,"version":2}')
+    ),
     { status: 400, next: false }
   );
   assert.deepEqual(await runAssignmentReader(absolute, `/${CASE}/assignment`, '{"version":1}'), {
