@@ -1,0 +1,2 @@
+# Fee discrepancy by component (FEAT-AUD-03)
+tsx --tsconfig tsconfig.json --test src/expected-fees/fee-discrepancy.unit.spec.ts src/expected-fees/fee-discrepancy.supertest.spec.ts

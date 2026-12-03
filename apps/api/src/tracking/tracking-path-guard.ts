@@ -1,10 +1,10 @@
 /**
- * The tracking and expected-fee (FEAT-AUD-01) routes as Express matches them: optional
- * absolute-form origin, case-insensitive, optional trailing slash. Groups: prefix, shipment id,
- * `/tracking` or `/expected-fee` plus the rest of the target.
+ * The tracking, expected-fee (FEAT-AUD-01) and fee-discrepancy (FEAT-AUD-03) routes as Express
+ * matches them: optional absolute-form origin, case-insensitive, optional trailing slash. Groups:
+ * prefix, shipment id, the route suffix plus the rest of the target.
  */
 const TRACKING_TARGET =
-  /^((?:[a-z][a-z\d+.-]*:\/\/[^/?#]*)?\/api\/v1\/shipments\/)([^/?#]+)(\/(?:tracking|expected-fee)\/?(?:[?#].*)?)$/is;
+  /^((?:[a-z][a-z\d+.-]*:\/\/[^/?#]*)?\/api\/v1\/shipments\/)([^/?#]+)(\/(?:tracking|expected-fee|fee-discrepancies)\/?(?:[?#].*)?)$/is;
 /** Decodes cleanly and is not a UUID, so the service answers its audited 404. */
 const UNKNOWN = 'invalid';
 
