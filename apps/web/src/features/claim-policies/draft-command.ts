@@ -114,6 +114,17 @@ export function createDraftCommand(v: DraftValues): DraftCommand | null {
   return Object.freeze({ body, json: JSON.stringify(body), requestId: clientRequestId() });
 }
 
+/** The form as the held command froze it, so a remounted form shows exactly what a retry sends. */
+export function commandValues(command: DraftCommand): DraftValues {
+  const { body } = command;
+  return {
+    ...body,
+    deadline_days: String(body.deadline_days),
+    evidence_requirements: [...body.evidence_requirements],
+    effective_to: body.effective_to ?? '',
+  };
+}
+
 /** A 201 is used only as a closed `ClaimPolicy` DRAFT that is exactly the version sent. */
 export function decodeCreated(data: unknown, command: DraftCommand): ClaimPolicy | null {
   if (!isClaimPolicy(data) || data.status !== 'DRAFT') return null;

@@ -30,13 +30,26 @@ export function ClaimPolicyList({
   const filtered = filters.carrier !== '' || filters.category !== '';
   const items = data?.items ?? [];
 
+  // The create part is mounted in every state, so a list 403 (say, after a create with an unknown
+  // outcome) never unmounts a held command, its warning or its retry (D22).
+  const create = (
+    <ClaimPolicyCreate
+      token={token}
+      onSessionInvalid={onSessionInvalid}
+      onWritten={retry}
+      offerNew={error?.kind !== 'forbidden'}
+    />
+  );
   if (error?.kind === 'forbidden') {
     return (
-      <ForbiddenPanel
-        message={error.message}
-        correlationId={error.correlationId}
-        links={[{ href: '/', label: 'Về bảng điều khiển' }]}
-      />
+      <div className="space-y-4">
+        {create}
+        <ForbiddenPanel
+          message={error.message}
+          correlationId={error.correlationId}
+          links={[{ href: '/', label: 'Về bảng điều khiển' }]}
+        />
+      </div>
     );
   }
   const clearFilters = () => setFilters(NO_FILTERS);
@@ -46,7 +59,7 @@ export function ClaimPolicyList({
 
   return (
     <div className="space-y-4">
-      <ClaimPolicyCreate token={token} onSessionInvalid={onSessionInvalid} onWritten={retry} />
+      {create}
       <form
         className="flex flex-wrap items-end gap-3"
         aria-label="Lọc chính sách khiếu nại"

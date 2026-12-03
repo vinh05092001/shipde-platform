@@ -5,6 +5,7 @@ import { CorrelationId } from '@/components/notifications/StatePanels';
 import { CARRIERS, CATEGORIES, EVIDENCE, TRIGGERS } from './claim-policies-api';
 import type { CreateDraftError } from './create-draft-api';
 import {
+  EMPTY_DRAFT,
   FIELD_MESSAGE,
   FIELD_ORDER,
   SOURCE_MAX,
@@ -256,6 +257,19 @@ export function DraftForm({
           {create.uncertain && !create.locked && (
             <button type="button" className="btn-secondary" onClick={create.retry}>
               Thử lại
+            </button>
+          )}
+          {create.uncertain && !create.sending && create.locked?.kind !== 'replaced' && (
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => {
+                // Only after checking the list: the held command is dropped unsent.
+                create.discard();
+                setValues(EMPTY_DRAFT);
+              }}
+            >
+              Bỏ qua, soạn bản nháp mới
             </button>
           )}
         </div>

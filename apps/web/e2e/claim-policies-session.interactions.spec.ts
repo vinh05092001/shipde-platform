@@ -202,3 +202,39 @@ test('a /roles 401 whose body stalls after another tab replaced the token shows 
   await expect(page.getByTestId('signed-out')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Tạo bản nháp' })).toHaveCount(0);
 });
+
+test('a list 403 after an unknown create outcome keeps the held command and its retry', async ({
+  page,
+}) => {
+  // Round 5: the refresh after a 503 answers 403; the create part must not unmount with the list.
+  allow(page, 503, 403);
+  const bodies: string[] = [];
+  let reads = 0;
+  await serve(page, (_url, route) => {
+    if (route.request().method() === 'POST') {
+      bodies.push(route.request().postData() ?? '');
+      return bodies.length === 1
+        ? failure(503, 'SERVICE_UNAVAILABLE')
+        : {
+            status: 201,
+            json: {
+              data: policy(3, JSON.parse(bodies[0])),
+              meta: { correlation_id: 'corr-retry' },
+            },
+          };
+    }
+    reads += 1;
+    return reads === 1 ? list([policy(1)]) : failure(403, 'FORBIDDEN');
+  });
+  const sheet = await openFilledForm(page);
+  await sheet.getByRole('button', { name: 'Lưu bản nháp' }).click();
+  await expect(page.getByTestId('state-forbidden')).toBeVisible();
+  const outcome = sheet.getByTestId('draft-outcome');
+  await expect(outcome).toContainText('có thể đã được tạo');
+  await expect(sheet.getByLabel('Nguồn chính sách')).toHaveValue('Hợp đồng GHTK 2026, điều 7');
+  await expect(sheet.getByLabel('Nguồn chính sách')).toBeDisabled();
+  await outcome.getByRole('button', { name: 'Thử lại' }).click();
+  await expect(page.getByTestId('draft-created')).toContainText('corr-retry');
+  expect(bodies).toHaveLength(2);
+  expect(bodies[1]).toBe(bodies[0]);
+});

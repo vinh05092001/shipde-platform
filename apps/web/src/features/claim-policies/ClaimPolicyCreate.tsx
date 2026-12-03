@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { CorrelationId } from '@/components/notifications/StatePanels';
 import { Sheet } from '@/components/ui/sheet';
 import { loadAuthorAccess, type AuthorAccess } from './create-draft-api';
-import { EMPTY_DRAFT, type DraftValues } from './draft-command';
+import { EMPTY_DRAFT, commandValues, type DraftValues } from './draft-command';
 import { DraftForm } from './DraftForm';
 import { CARRIER_LABEL, CATEGORY_LABEL } from './labels';
 import { useCreateDraft } from './useCreateDraft';
@@ -16,11 +16,14 @@ export function ClaimPolicyCreate({
   token,
   onSessionInvalid,
   onWritten,
+  offerNew = true,
 }: {
   token: string;
   onSessionInvalid: (correlationId: string) => void;
   /** Re-reads the list after a create, a conflict or an unknown outcome. */
   onWritten: () => void;
+  /** False while the list is forbidden: only a held command, its outcome and retry stay. */
+  offerNew?: boolean;
 }) {
   const [access, setAccess] = useState<AuthorAccess | 'checking'>('checking');
   const [check, setCheck] = useState(0);
@@ -59,14 +62,18 @@ export function ClaimPolicyCreate({
     setOpen(true);
   };
 
-  if (access === 'checking' || access === 'denied') return null;
+  // A held or sending command stays on screen whatever the permission check or the list says
+  // (D22): its outcome may be unknown and only a retry or the user's discard ends it.
+  const held = create.command !== null || create.sending;
+  const offer = held || (offerNew && access !== 'checking' && access !== 'denied');
+  if (!offer && !open && !created) return null;
   return (
     <section aria-label="Tạo bản nháp" className="space-y-2">
-      {access === 'replaced' ? (
+      {!offer ? null : access === 'replaced' ? (
         <p data-testid="draft-session-replaced" className="text-sm text-(--text-secondary)">
           Phiên này đã được thay bằng một lần đăng nhập khác. Tải lại trang để tiếp tục.
         </p>
-      ) : access === 'unknown' ? (
+      ) : access === 'unknown' && !held ? (
         <div className="flex flex-wrap items-center gap-3 text-sm text-(--text-secondary)">
           <p>Chưa kiểm tra được quyền tạo bản nháp.</p>
           <button
@@ -80,7 +87,7 @@ export function ClaimPolicyCreate({
             Kiểm tra lại quyền
           </button>
         </div>
-      ) : create.locked && !open ? (
+      ) : create.locked && !open && !held ? (
         <div data-testid="draft-locked" className="text-sm text-(--text-secondary)">
           <p>Không thể tạo bản nháp trong phiên đăng nhập này.</p>
           <CorrelationId value={create.locked.correlationId} />
@@ -89,6 +96,12 @@ export function ClaimPolicyCreate({
         <button type="button" className="btn-primary" onClick={start}>
           {create.command ? 'Xem bản nháp đang chờ kết quả' : 'Tạo bản nháp'}
         </button>
+      )}
+      {create.uncertain && !open && (
+        <p role="status" data-testid="draft-pending" className="text-sm text-(--status-warn-text)">
+          Bản nháp đã gửi chưa xác nhận được kết quả và có thể đã được tạo. Mở bản nháp đang chờ để
+          thử lại hoặc bỏ qua.
+        </p>
       )}
       {created && !open && (
         <div
@@ -106,7 +119,11 @@ export function ClaimPolicyCreate({
         </div>
       )}
       <Sheet open={open} onOpenChange={setOpen} title={TITLE}>
-        <DraftForm create={create} values={values} setValues={setValues} />
+        <DraftForm
+          create={create}
+          values={create.command ? commandValues(create.command) : values}
+          setValues={setValues}
+        />
       </Sheet>
     </section>
   );
