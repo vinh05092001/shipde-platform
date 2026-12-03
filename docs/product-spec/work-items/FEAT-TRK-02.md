@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 65, S05, Tracking, recipient and exceptions |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses merged connector isolation (`FEAT-CAR-08`), connector health recording (`FEAT-CAR-07`), the timeline read and its event order (`FEAT-TRK-04` A1) and the foundation `shipments` and `shipment_events` tables. Does not depend on the open FEAT-TRK-01 (webhooks) or FEAT-TRK-03 (status mapping) branches. |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03, under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1 and Slice A2, 2026-12-03, under the Operator's standing authorization) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A runaway poller hammers carriers or blocks healthy ones; a duplicate or malformed scan corrupts the timeline staff act on. No HTTP route, no money, no recipient data stored. |
-| Allowed paths | `apps/api/src/tracking-poll/**`, one import in `apps/api/src/app.module.ts`, the `FINAL` export in `apps/api/src/tracking/tracking-view.ts`, `prisma/schema.prisma` (`TrackingPollState` and the `Shipment.poll_state` back-relation), one migration `prisma/migrations/20261203120000_feat_trk_02_tracking_poll_states`, `apps/api/test-manifest/740-tracking-poll.txt`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/tracking-poll/**`, one import in `apps/api/src/app.module.ts`, the `FINAL` export in `apps/api/src/tracking/tracking-view.ts`, `prisma/schema.prisma` (`TrackingPollState` and the `Shipment.poll_state` back-relation), one migration `prisma/migrations/20261203120000_feat_trk_02_tracking_poll_states`, `apps/api/test-manifest/740-tracking-poll.txt`, this Work Item, its register row and one TRACEABILITY row. Slice A2 adds `apps/api/src/tracking-poll/ghn-tracking-*.ts` and `rfc3339*.ts`, the `prepare` step in `tracking-source.ts`, `tracking-poller.ts` and `tracking-poll.module.ts`, the vault readiness getter (`ready`, shared with FEAT-CAR-04 A2) in `apps/api/src/carrier-accounts/carrier-vault.ts` and `apps/api/test-manifest/1620-tracking-ghn-adapter.txt`. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-trk-02-a1` |
-| Implementation checkout | `.worktrees/trk02` from main `5ef8dff3`. |
-| Pull Request | Pending. Proposed title `[FEAT-TRK-02] Slice A1: poll carriers for missed tracking scans and backfill history, one account never blocking another`. |
+| Branch | `feat/feat-trk-02-a2` |
+| Implementation checkout | A1: `.worktrees/trk02` from main `5ef8dff3`. A2: `.worktrees/trk02a2` from main `7279d0f3`. |
+| Pull Request | A1 `feat/feat-trk-02-a1` #778 (merged). A2 pending, proposed title `[FEAT-TRK-02] Slice A2: poll GHN for tracking scans with vault credentials, only where the account may track`. |
 
 ## Business outcome
 
@@ -53,11 +53,21 @@ All decisions were taken by the author (Claude) on 2026-12-03 under the Operator
 7. **D7 — Untrusted adapter answers.** The adapter gets frozen plain data. Its answer is type-checked field by field and copied: raw status 1–128 code points without control characters or lone surrogates, a real `Date` not before 2000 and at most 10 minutes ahead, a canonical status other than DRAFT or null, at most 500 events. One malformed event makes the whole answer INVALID_RESPONSE and nothing is stored. Logs carry the error class only.
 8. **D8 — Account ownership.** The shipment's foreign key checks the account id only. Seeding and claiming require the carrier account to belong to the shipment's shop and carrier, and the claimed rows are re-checked before dispatch, so another shop's account id never reaches an adapter.
 
+Slice A2 decisions (Claude, 2026-12-03):
+
+9. **D9 — Checks before any call, outside the circuit.** The port gains an optional `prepare` step that runs before the isolated call and makes no network call. The GHN source reads, in one RepeatableRead transaction, the shipment's own account (same shop, carrier GHN, status ACTIVE, environment sandbox or production), the FEAT-CAR-06 `TRACKING_POLL` capability decision and the account's current credential version, then opens the token from the vault. A missing or foreign account, a refused capability, a missing credential (including an empty or non-UUID credential pointer, checked before any lookup so PostgreSQL never rejects it), a shop or account id that is not a UUID, a credential the vault cannot open or a tracking code that is not a 1-64 character GHN order code means no call: the shipment is DEFERRED for 6 hours, the circuit is untouched and no health row is written, because no call started. A database error is logged by class and the lease retries it (A1).
+10. **D10 — GHN order detail.** `POST {base}/v2/shipping-order/detail` with the `Token` header and `{order_code}`; redirects are never followed (`redirect: 'manual'`) and any 3xx or opaque redirect is INVALID_RESPONSE, not an outage. 401/403 REJECTED, 400/404 NOT_FOUND (GHN answers an unknown order code with 400), 429 RATE_LIMITED, 5xx or a transport error UNAVAILABLE, any other status INVALID_RESPONSE. A 200 body is read up to 1 MiB as strict UTF-8 and must be `code: 200` for the requested order code; each `log` entry becomes one scan (raw status and an RFC 3339 §5.6 `date-time`, parsed by `rfc3339.ts` to the exact grammar: `full-date "T" full-time` with `T` and `Z` case-insensitive as the §5.6 NOTE allows (`t`/`z` accepted); `date-fullyear` exactly 4 ASCII digits 0000-9999, kept exactly (built with `setUTCFullYear`, so 0000-0099 never become 1900-1999 and the D7 year-2000 cutoff applies to the true instant); `date-month` 01-12; `date-mday` checked against the real month length and Gregorian leap year; `time-hour` 00-23, `time-minute` 00-59; `time-secfrac` `"." 1*DIGIT`, any length, truncated to milliseconds; `time-offset` `Z`/`z` or `time-numoffset` `("+"/"-") HH ":" MM` with HH 00-23 and MM 00-59 (`-00:00` read as UTC, §4.3). `time-second` 00-59: a `:60` leap second is refused everywhere, INVALID_RESPONSE (review round 4 decision). RFC 3339 §5.7 lets an application restrict leap seconds; validating one needs the IERS leap-second table, no UTC leap second has been inserted since 2016-12-31, and GHN scans are post-2000 operational events, so a `:60` scan time is treated as malformed. This also rejects the historical `2016-12-31T23:59:60Z` by design. The space separator the §5.6 NOTE permits applications to choose is not accepted (GHN sends `T`), nor ISO 8601 forms outside §5.6 (comma fractions, basic format, offsets without a colon, expanded years). One malformed entry makes the whole answer INVALID_RESPONSE. The current status without a log entry has no scan time and is not stored. The token, request and response body never leave the adapter or reach a log.
+11. **D11 — GHN status mapping.** Only raw statuses with exactly one canonical status are mapped (`ready_to_pick`, `picking`, `money_collect_picking` PICKING; `storing`, `sorting`, `transporting` IN_TRANSIT; `delivering`, `money_collect_delivering` OUT_FOR_DELIVERY; `delivered`; `waiting_to_return`, `return` RETURNING; `returned`; `cancel`; `lost`; `damage`). Everything else, such as `picked` or `delivery_fail`, is reported unmapped and handled by D4 until Slice A3.
+12. **D12 — Binding.** The GHN source is bound only when `CARRIER_VAULT_KEY` is valid and at least one of `GHN_SANDBOX_API_URL` / `GHN_PRODUCTION_API_URL` is an https URL without user info (the FEAT-CAR-04 probe variables); otherwise `NoTrackingSource` stays bound and nothing is polled. An account whose environment has no endpoint is deferred (D9).
+13. **D13 — Size split.** The audited operator endpoint that reconciles one shop moves to Slice A2b, so A2 stays one cohesive adapter change.
+
 ## Author boundary and scope
 
 In scope: the scheduled poller, the adapter port, the `tracking_poll_states` table, unit and PostgreSQL tests.
 
-Out of scope: the GHN/GHTK tracking adapters and credential decryption (A2), an operator endpoint to trigger reconciliation for a shop (A2; `run({ merchantId })` exists for it), mapping unknown statuses and the mapping work queue (FEAT-TRK-03), webhook ingestion (FEAT-TRK-01), updating `shipments.current_status`, outbox events to exception detection, any screen.
+Slice A2 scope: the GHN tracking adapter, its pre-call checks (D9-D12) and its unit tests.
+
+Out of scope: the GHTK tracking adapter, an operator endpoint to trigger reconciliation for a shop (A2b; `run({ merchantId })` exists for it), mapping unknown statuses and the mapping work queue (FEAT-TRK-03), webhook ingestion (FEAT-TRK-01), updating `shipments.current_status`, outbox events to exception detection, any screen.
 
 ## Business rules and edge cases
 
@@ -104,19 +114,24 @@ No UI in A1. The FEAT-TRK-04 timeline shows polled events with source POLLING.
 | AC-TRK-02-05 | A1. The newest scan is DELIVERED; no source carrier is configured. | The row is FINAL and never claimed again (re-checked every 6 hours while an unmapped scan remains); with no carrier the run makes no query and no call. | unit + integration |
 | AC-TRK-02-06 | A1. Two runs start together; a run loses its lease; a caller passes wider limits. | A due shipment is polled once; the run that lost the lease writes no event or schedule; batch 50 and lease 15 minutes always apply. | unit + integration |
 | AC-TRK-02-07 | A1. A shipment references another shop's carrier account. | It is never scheduled or dispatched. | unit + integration |
+| AC-TRK-02-08 | A2. A GHN shipment is polled. | The order detail log becomes scans with strict times; mapped statuses are canonical, other raw statuses unmapped; the request carries the vault token and the order code and refuses redirects. | unit |
+| AC-TRK-02-09 | A2. The account is foreign, inactive or not allowed TRACKING_POLL, or its credential cannot be opened. | No carrier call; the shipment is deferred 6 hours with no circuit failure and no health record. | unit |
+| AC-TRK-02-10 | A2. GHN refuses, fails, or answers malformed or for another order. | REJECTED, NOT_FOUND, RATE_LIMITED, UNAVAILABLE or INVALID_RESPONSE as in D10; nothing stored from a malformed answer. | unit |
 
 ## Slice plan and task breakdown
 
 | Slice | Deliverable |
 |---|---|
 | A1 — Poll engine (this branch) | Scheduler, claim/lease, isolation, idempotent ingestion, schedule table, AC-01…07. About 600 production lines including the migration. |
-| A2 — GHN adapter and reconciliation trigger | GHN `trackShipment` with vault credentials and capability check; an audited operator endpoint to reconcile one shop. |
+| A2 — GHN adapter (branch `feat/feat-trk-02-a2`) | GHN `trackShipment` with vault credentials and capability check, AC-08…10 (D9-D12). About 300 production lines. |
+| A2b — Reconciliation trigger | An audited operator endpoint to reconcile one shop through `run({ merchantId })`. |
 | A3 — Unknown statuses | After FEAT-TRK-03 merges: map through versioned mappings and queue unknown raw statuses. |
 
 - [x] T01 — Record D1–D8 and the A1 matrix.
 - [x] T02 — Write unit and PostgreSQL tests; observe RED on unit rows.
 - [x] T03 — Implement the poller, port, policy and migration; unit rows GREEN.
 - [ ] T04 — Run the PostgreSQL suite in the isolated gate.
+- [x] T05 — A2: record D9-D13 and AC-08…10; write the GHN adapter unit spec, implement the adapter, observe RED by mutation.
 
 ## Verify & RED
 
@@ -132,6 +147,15 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/t
 | AC-TRK-02-05 | `apps/api/src/tracking-poll/tracking-poll-guards.unit.spec.ts` | Review round 1: RED with the skip ignoring unmapped scans (the shipment was skipped) and with a failed poll overwriting the unmapped count. GREEN: polled, count kept. |
 | AC-TRK-02-03 | `apps/api/src/tracking-poll/tracking-poll-guards.unit.spec.ts` | Review round 1: RED with busy accounts not excluded from the next claim. GREEN: a tick during a slow account's run polls the other account at once. |
 | AC-TRK-02-01…07 | `tracking-poll.unit.spec.ts` (7) and `tracking-poll-guards.unit.spec.ts` (5), shared doubles in `tracking-poll.support.spec.ts` | GREEN: 12 of 12 pass. |
+| AC-TRK-02-09 | `apps/api/src/tracking-poll/ghn-tracking-source.unit.spec.ts` | RED with the capability refusal ignored: the adapter called GHN. RED with `prepare` ignored by the poller: the refused shipment was tracked. GREEN: no call, DEFERRED, no health record. |
+| AC-TRK-02-10 | `apps/api/src/tracking-poll/ghn-tracking-source.unit.spec.ts` | RED with the order-code check removed: another order's answer was accepted. GREEN: INVALID_RESPONSE. |
+| AC-TRK-02-10 | `apps/api/src/tracking-poll/ghn-tracking-source.unit.spec.ts` | Review round 1: RED with `redirect: 'error'`: a real `fetch` against a local 127.0.0.1 server answering 302 gave UNAVAILABLE (a circuit failure). GREEN: `redirect: 'manual'`, INVALID_RESPONSE, the redirect target never requested. |
+| AC-TRK-02-09 | `apps/api/src/tracking-poll/ghn-tracking-source.unit.spec.ts` | Review round 1: RED with `encrypted_credentials = ''`: the UUID lookup threw (the double rejects non-UUID text as PostgreSQL does) and the run logged a save failure (lease retry, no outcome). GREEN: DEFERRED for 6 hours, no call, no health record; empty, null, non-UUID or padded pointers and non-UUID shop/account ids never reach a query. |
+| AC-TRK-02-10 | `apps/api/src/tracking-poll/ghn-tracking-answer.unit.spec.ts` | Review round 1: RED with `2026-12-01T01:02:03.1234567890Z` (10 fractional digits): null, so the answer was INVALID_RESPONSE. GREEN: `2026-12-01T01:02:03.123Z`; 22 digits truncate to 999 ms; `.Z` still refused. |
+| AC-TRK-02-10 | `apps/api/src/tracking-poll/ghn-tracking-answer.unit.spec.ts` | Review round 2: RED with `Date.UTC`: `0099-12-31T23:30:00.1234567890-01:00` became `2000-01-01T00:30:00.123Z` and the poller stored it (`{ SUCCEEDED: 1 }`); `0000-02-29` was refused as if 1900. GREEN: `0100-01-01T00:30:00.123Z`, INVALID_RESPONSE and no insert; `1999-12-31T23:59:59Z` and `2000-01-01T00:00:00+01:00` refused, `2000-01-01T00:00:00Z` stored. |
+| AC-TRK-02-10 | `apps/api/src/tracking-poll/ghn-tracking-answer.unit.spec.ts`, `rfc3339.unit.spec.ts` | Review round 3: RED with the uppercase-only pattern: the repro `2026-12-01t01:02:03z` on a `delivered` scan made `ghnAnswer` INVALID_RESPONSE and the poller stored nothing; `2026-12-01t01:02:03Z` parsed to null. GREEN: the §5.6 parser in `rfc3339.ts`; the repro is one DELIVERED scan at `2026-12-01T01:02:03.000Z`, the poller reports `{ SUCCEEDED: 1 }` with one insert. The table covers every §5.6 branch: 32 valid forms (case of T/Z, each offset form incl. ±23:59 and -00:00, 1-22 fraction digits, hour/minute/second bounds, leap second at 23:59:60 UTC directly and via -08:00, month lengths, leap days incl. 0000-02-29, years 0000-9999) and 55 invalid ones (separators, offset forms, empty or comma fractions, out-of-range or short fields, `:60` not at 23:59 UTC, impossible dates, 5-digit or signed years, non-ASCII digits, surrounding whitespace). RED by mutation: the leap-second 23:59 UTC check removed accepted `2026-12-01T00:00:60Z`. |
+| AC-TRK-02-10 | `apps/api/src/tracking-poll/rfc3339.unit.spec.ts` | Review round 4: RED with the 23:59:60 UTC clamp: the repro `2026-12-01T23:59:60Z` (no leap second that day) parsed to `2026-12-01T23:59:59.999Z` instead of null, so the scan could be stored. GREEN: `time-second` capped at 59, the clamp removed; every `:60` form is null (12 rows: 23:59:60 UTC directly, via -08:00 and with a fraction on 2026-12-01, 1990-12-31 and 2016-12-31 incl. the real 2016 leap second, plus `:60` at other times); the table is now 28 valid and 64 invalid forms. |
+| AC-TRK-02-08…10 | `ghn-tracking-source.unit.spec.ts` (6), `ghn-tracking-answer.unit.spec.ts` (3) and `rfc3339.unit.spec.ts` (2) | GREEN: 11 of 11 pass; all three listed in `apps/api/test-manifest/1620-tracking-ghn-adapter.txt`. The A1 unit specs still pass (12 of 12). |
 | AC-TRK-02-01…07 | `apps/api/src/tracking-poll/tracking-poll.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/740-tracking-poll.txt` for the isolated gate. |
 
 ## Verification commands
@@ -143,6 +167,7 @@ pnpm format:check
 pnpm lint
 pnpm typecheck
 pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/tracking-poll/tracking-poll.unit.spec.ts src/tracking-poll/tracking-poll-guards.unit.spec.ts src/tracking-poll/tracking-poll.supertest.spec.ts
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/tracking-poll/ghn-tracking-source.unit.spec.ts
 pnpm ai:check
 git diff --check
 ```
@@ -152,7 +177,12 @@ git diff --check
 - [ ] Attach AC-to-test mapping, the isolated gate result for the PostgreSQL suite and the `pnpm ai:check` summary.
 - [ ] Codex records an independent exact-head verdict. This document carries no approval.
 - [ ] Record READY-to-merge time, repair rounds, gate time and cleanup in the PR receipt.
+- A2 review round 1 (Codex, `e3c6cb9a`): CHANGES_REQUIRED, three P1 findings, all fixed: a GHN 302 rejected by `redirect: 'error'` became UNAVAILABLE (now `manual`, INVALID_RESPONSE); an empty credential pointer reached a UUID lookup and retried on the lease (now validated first, 6-hour DEFERRED; shop and account ids too); RFC 3339 fractions capped at 9 digits (now any length, truncated).
+- A2 review round 2 (Codex, `045dfd24`): CHANGES_REQUIRED, one P1 finding, fixed: `Date.UTC` mapped years 0-99 to 1900-1999, so a `0099-12-31T23:30:00…-01:00` scan became 2000-01-01T00:30Z and passed the D7 cutoff (now built with `setUTCFullYear`, exact for every year, also for the days-in-month check).
+- A2 review round 3 (Codex, `27506425`): CHANGES_REQUIRED, one P1 finding, fixed: the scan-time pattern required uppercase `T` and `Z`, so a valid `2026-12-01t01:02:03z` scan made the whole GHN answer INVALID_RESPONSE. The hand-rolled pattern is replaced by `rfc3339.ts`, which implements the full RFC 3339 §5.6 `date-time` grammar (case-insensitive T/Z, leap-second rule per §5.7, D10) with a table-driven spec over every branch.
+- A2 review round 4 (Codex, `b00b4bac`): CHANGES_REQUIRED, one P1 finding, fixed: `rfc3339.ts` accepted `23:59:60` UTC on dates without a real leap second (`2026-12-01T23:59:60Z` was clamped and could be stored). Decision recorded in D10: every `:60` is refused (INVALID_RESPONSE); the clamp is removed.
+- A2 review round 5: pending.
 
 ## Residual limitations
 
-No carrier is polled in production until Slice A2 binds an adapter (D3). Unknown raw statuses are counted, not stored, until FEAT-TRK-03 (D4). The circuit is per process, as in FEAT-CAR-08. The PostgreSQL suite was not executed locally.
+GHN is polled only where the GHN endpoint and vault key are configured (D12) and the account may track (D9); GHTK has no adapter yet. The A2 adapter is verified against GHN answer shapes in unit tests, not a live GHN account. The reconcile endpoint is Slice A2b. Unknown raw statuses are counted, not stored, until FEAT-TRK-03 (D4). The circuit is per process, as in FEAT-CAR-08. The PostgreSQL suite was not executed locally.
