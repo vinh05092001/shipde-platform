@@ -34,6 +34,7 @@ test('AC-ADM-03-05 projects only UUID references and never stored free text', ()
     user_id: userId,
     reason: marker,
     old_value: { phone: marker },
+    new_value: null,
     ip_address: marker,
     actor: marker,
   };
@@ -44,6 +45,9 @@ test('AC-ADM-03-05 projects only UUID references and never stored free text', ()
     entity_type: 'branch',
     entity_id: shop,
     actor_user_id: userId,
+    before: null,
+    after: null,
+    protected_changes: true,
   });
   const free = projectAuditRow({ ...row, entity_id: marker, user_id: 'system' });
   assert.equal(free.entity_id, null);
@@ -56,6 +60,8 @@ test('AC-ADM-03-06 rejects malformed input and continuations bound to another li
     limit: 25,
     entityType: null,
     action: null,
+    from: null,
+    to: null,
     cursor: null,
   });
   for (const [raw, expected] of [
@@ -84,6 +90,8 @@ test('AC-ADM-03-06 rejects malformed input and continuations bound to another li
       limit: 25,
       entityType: raw.entity_type,
       action: raw.action,
+      from: null,
+      to: null,
       cursor: null,
     });
   const query = parseAuditLogQuery({ limit: '2', entity_type: 'branch' });

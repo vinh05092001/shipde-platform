@@ -5,6 +5,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
 import { authorizeAuditReader } from './audit-log-actor';
+import { projectChanges } from './audit-log-changes';
 import {
   decodeCursor,
   encodeCursor,
@@ -13,7 +14,10 @@ import {
   type AuditLogQuery,
 } from './audit-log-query';
 
-/** One stored row as read; free text, snapshots, IP and actor label are never selected (D5). */
+/**
+ * One stored row as read. Free text, IP and actor label are never selected (D5); the snapshots are
+ * read only to pass through the per-type allowlist (A2 D8).
+ */
 export interface RecordedAuditRow {
   id: string;
   occurred_at: string;
@@ -21,6 +25,8 @@ export interface RecordedAuditRow {
   entity_type: string;
   entity_id: string;
   user_id: string | null;
+  old_value: unknown;
+  new_value: unknown;
 }
 
 export interface AuditLogPage {
@@ -40,6 +46,7 @@ export function projectAuditRow(row: RecordedAuditRow): AuditLogItem {
     entity_type: row.entity_type,
     entity_id: isUuid(row.entity_id) ? row.entity_id.toLowerCase() : null,
     actor_user_id: isUuid(row.user_id) ? row.user_id.toLowerCase() : null,
+    ...projectChanges(row.entity_type, row.old_value, row.new_value),
   };
 }
 
@@ -76,15 +83,21 @@ export async function readPage(
   const entityType =
     query.entityType === null ? Prisma.empty : Prisma.sql`AND entity_type = ${query.entityType}`;
   const action = query.action === null ? Prisma.empty : Prisma.sql`AND action = ${query.action}`;
+  const from =
+    query.from === null ? Prisma.empty : Prisma.sql`AND created_at >= ${query.from}::timestamptz`;
+  const to =
+    query.to === null ? Prisma.empty : Prisma.sql`AND created_at < ${query.to}::timestamptz`;
   // Platform rows (null merchant) never match. timestamptz keeps microseconds, so the cursor carries
   // them: a millisecond boundary could skip a row. (merchant_id, created_at) serves the order (D4).
   const rows = await tx.$queryRaw<RecordedAuditRow[]>`
-    SELECT id::text AS id, action, entity_type, entity_id, user_id,
+    SELECT id::text AS id, action, entity_type, entity_id, user_id, old_value, new_value,
            to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS occurred_at
       FROM audit_logs
      WHERE merchant_id = ${shop}::uuid
        ${entityType}
        ${action}
+       ${from}
+       ${to}
        ${boundaryClause(after)}
      ORDER BY created_at DESC, id DESC
      LIMIT ${query.limit + 1}`;

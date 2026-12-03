@@ -2374,7 +2374,7 @@ export interface paths {
     };
     /**
      * List the shop's immutable audit log, newest first (FEAT-ADM-03)
-     * @description Requires a live session and audit:view, re-checked with the session, user, role and grants in one snapshot on every page. Readers other than the owner also need the `*` store scope. Only rows of the session merchant are listed. Entity and actor IDs are disclosed only as UUIDs; snapshots, reasons, IP addresses and actor labels are never returned. Any request body is ignored. Responses are sent with `Cache-Control: private, no-store` and no ETag.
+     * @description Requires a live session and audit:view, re-checked with the session, user, role and grants in one snapshot on every page. Readers other than the owner also need the `*` store scope. Only rows of the session merchant are listed. Entity and actor IDs are disclosed only as UUIDs. Recorded before/after values are disclosed only for a per-resource-type allowlist of state fields (status, flags, roles, permission codes and the shop's own UUID scopes); every other field is withheld and flagged. Reasons, IP addresses and actor labels are never returned. Any request body is ignored. Responses are sent with `Cache-Control: private, no-store` and no ETag.
      */
     get: operations['listAuditLogs'];
     put?: never;
@@ -2973,6 +2973,16 @@ export interface components {
        * @description Null for a system action or an actor not recorded as a user UUID.
        */
       actor_user_id: string | null;
+      /** @description Allowlisted recorded values before the change; null when none can be disclosed. */
+      before: components['schemas']['AuditChangeSnapshot'] | null;
+      /** @description Allowlisted recorded values after the change; null when none can be disclosed. */
+      after: components['schemas']['AuditChangeSnapshot'] | null;
+      /** @description True when the row recorded at least one field that is withheld. */
+      protected_changes: boolean;
+    };
+    /** @description Field name to recorded value, for the resource type's allowlisted fields only: a state name, a flag, a UUID (or null for a cleared reference), or a list of UUID scopes, `*` or permission codes. */
+    AuditChangeSnapshot: {
+      [key: string]: string | boolean | null | string[];
     };
     AuditLogListResponse: {
       /** @constant */
@@ -9799,6 +9809,10 @@ export interface operations {
         entity_type?: string;
         /** @description Exact recorded action, for example `BRANCH_DEACTIVATED` or `carrier.connect.accepted`. */
         action?: string;
+        /** @description Inclusive lower bound on the recorded time. RFC 3339 date-time with `Z` or a numeric offset and at most six fraction digits, for example `2026-12-01T00:00:00+07:00`. */
+        from?: string;
+        /** @description Exclusive upper bound on the recorded time, same format as `from`; must be later than `from`. */
+        to?: string;
       };
       header?: never;
       path?: never;
@@ -9815,7 +9829,7 @@ export interface operations {
           'application/json': components['schemas']['AuditLogListResponse'];
         };
       };
-      /** @description Unknown parameter, invalid filter, limit or continuation. Restart at the first page. */
+      /** @description Unknown parameter, invalid filter, limit, date-time (`INVALID_DATE_TIME`), an empty or reversed range (`INVALID_RANGE` on `to`) or continuation. Restart at the first page. */
       400: {
         headers: {
           [name: string]: unknown;
