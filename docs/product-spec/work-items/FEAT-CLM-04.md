@@ -13,7 +13,7 @@
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. A wrong outcome misstates what the carrier owes the shop: an accepted amount erased by a later rejection, a claim marked accepted without a carrier reference, or a step recorded twice by a retry. A1 never calls a carrier. |
-| Allowed paths | `apps/api/src/claim-tracking/**`, one import and one module line in `apps/api/src/app.module.ts`, one registration in `apps/api/src/body-parsers.ts`, `prisma/schema.prisma` (`ClaimTrackingEvent` and its two back-relations), `prisma/migrations/20261204210000_feat_clm_04_claim_tracking_events/**`, `apps/api/test-manifest/1310-claim-tracking.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/claim-tracking/**`, one import and one module line in `apps/api/src/app.module.ts`, one registration in `apps/api/src/body-parsers.ts`, `prisma/schema.prisma` (`ClaimTrackingEvent` and its two back-relations), `prisma/migrations/20261204210100_feat_clm_04_claim_tracking_events/**`, `apps/api/test-manifest/1310-claim-tracking.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
 | Branch | `feat/feat-clm-04-a1` |
 | Implementation checkout | `.worktrees/clm04` from main `68f2e76d` |
@@ -65,7 +65,7 @@ Out of scope: the tracking timeline and aging read (A2), closing a claim and lin
 
 ## API, event and data impact
 
-New write operation `recordClaimTrackingEvent` and schemas `ClaimTrackingInput` (four closed variants), `ClaimTrackingEvent`, `ClaimTrackingEventResponse` with generated types. Migration `20261204210000_feat_clm_04_claim_tracking_events` adds `claim_tracking_events` (additive; NULL-safe per-kind CHECK where every nullable column is tested with `IS [NOT] NULL` before `IN` or a comparison, non-empty key, hex hash, non-negative amount). No event or job.
+New write operation `recordClaimTrackingEvent` and schemas `ClaimTrackingInput` (four closed variants), `ClaimTrackingEvent`, `ClaimTrackingEventResponse` with generated types. Migration `20261204210100_feat_clm_04_claim_tracking_events` adds `claim_tracking_events` (additive; NULL-safe per-kind CHECK where every nullable column is tested with `IS [NOT] NULL` before `IN` or a comparison, non-empty key, hex hash, non-negative amount). No event or job.
 
 ## WHERE (key files)
 
@@ -74,7 +74,7 @@ New write operation `recordClaimTrackingEvent` and schemas `ClaimTrackingInput` 
 - `apps/api/src/claim-tracking/claim-tracking-state.ts:36` — D3 transitions and D5 non-decreasing total.
 - `apps/api/src/claim-tracking/claim-tracking-input.ts:66` — closed bodies, key and request hash.
 - `apps/api/src/claim-tracking/claim-tracking-http.ts:54` — integer literals, path guard and body reader.
-- `prisma/migrations/20261204210000_feat_clm_04_claim_tracking_events/migration.sql:4` — table, unique key, CHECK.
+- `prisma/migrations/20261204210100_feat_clm_04_claim_tracking_events/migration.sql:4` — table, unique key, CHECK.
 
 ## Acceptance matrix
 
