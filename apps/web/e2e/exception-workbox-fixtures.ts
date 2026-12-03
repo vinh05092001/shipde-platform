@@ -1,0 +1,161 @@
+import { createRequire } from 'node:module';
+import { resolve } from 'node:path';
+import { test, expect, type Page, type Route } from '@playwright/test';
+import type { ExceptionWorkItem } from '@shipde/contracts';
+
+// FEAT-EXC-02 Slice B: the real /exceptions page, AuthProvider and decoding run in Chromium; only
+// the HTTP answers of /me, /roles and /exceptions are stubbed through page.route.
+export const ORIGIN = 'http://exceptions.test';
+export const SECRET = 'internal detail: relation exception_cases on db-host-7';
+export const TOKEN = 'session-token';
+
+export const item = (n: number, over: Partial<ExceptionWorkItem> = {}): ExceptionWorkItem => ({
+  id: `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`,
+  shipment_id: `10000000-0000-4000-8000-${String(n).padStart(12, '0')}`,
+  tracking_code: `GHN${String(n).padStart(9, '0')}`,
+  carrier_code: 'GHN',
+  shipment_status: 'OUT_FOR_DELIVERY',
+  exception_type: 'DELIVERY_FAIL',
+  status: 'OPEN',
+  cod_amount: 1_250_000,
+  assigned_to: null,
+  warehouse_id: null,
+  branch_id: null,
+  priority_score: 0,
+  deadline_at: '2026-12-03T02:00:00.000Z',
+  due_state: 'OVERDUE',
+  created_at: '2026-12-01T01:30:00.000Z',
+  ...over,
+});
+export const list = (data: unknown[], page = 1) => ({
+  json: {
+    data,
+    meta: {
+      correlation_id: 'corr-list',
+      page,
+      page_size: 50,
+      evaluated_at: '2026-12-03T03:00:00Z',
+    },
+  },
+});
+export const failure = (status: number, code: string) => ({
+  status,
+  json: {
+    error: { code, message: SECRET, retryable: status >= 500, next_action: 'LOGIN' },
+    meta: { correlation_id: `corr-${status}` },
+  },
+});
+export const roles = (codes: string[]) => ({
+  json: {
+    data: {
+      roles: [
+        {
+          id: 'r1',
+          code: 'OPS_CSKH',
+          is_system: true,
+          permissions: codes.map((code) => ({ code })),
+        },
+      ],
+    },
+  },
+});
+
+let script: string;
+const problems = new WeakMap<Page, { list: string[]; allowed: number[] }>();
+export const allow = (page: Page, ...statuses: number[]) =>
+  problems.get(page)!.allowed.push(...statuses);
+
+/** Registers the bundle, runtime guard and session for the calling spec file. */
+export function registerWorkboxHarness() {
+  test.beforeAll(async () => {
+    const require = createRequire(resolve('package.json'));
+    const { build } = require(createRequire(require.resolve('tsx')).resolve('esbuild'));
+    const bundle = await build({
+      stdin: {
+        contents: `import React from 'react';
+        import { createRoot } from 'react-dom/client';
+        import Page from './src/app/exceptions/page';
+        import { AuthProvider } from './src/context/AuthContext';
+        window.mountWorkbox = () => createRoot(document.getElementById('root')).render(
+          <AuthProvider><Page /></AuthProvider>);`,
+        resolveDir: resolve(process.cwd()),
+        loader: 'tsx',
+      },
+      bundle: true,
+      write: false,
+      platform: 'browser',
+      define: {
+        'process.env': '{}',
+        'process.env.NODE_ENV': '"test"',
+        'process.env.NEXT_PUBLIC_API_URL': `"${ORIGIN}"`,
+      },
+      tsconfig: resolve('tsconfig.json'),
+    });
+    script = bundle.outputFiles[0].text;
+  });
+
+  test.beforeEach(async ({ page }) => {
+    const state = { list: [] as string[], allowed: [] as number[] };
+    problems.set(page, state);
+    page.on('pageerror', (e) => state.list.push(`pageerror: ${e.message}`));
+    page.on('console', (m) => {
+      if (m.type() === 'error' && !m.text().startsWith('Failed to load resource'))
+        state.list.push(`console: ${m.text()}`);
+    });
+    page.on('request', (r) => {
+      if (new URL(r.url()).origin !== ORIGIN) state.list.push(`foreign: ${r.url()}`);
+    });
+    page.on('requestfailed', (r) => state.list.push(`failed: ${r.url()}`));
+    page.on('response', (r) => {
+      if (r.status() >= 400 && !state.allowed.includes(r.status()))
+        state.list.push(`HTTP ${r.status()}: ${r.url()}`);
+    });
+    await page.route(`${ORIGIN}/`, (route) =>
+      route.fulfill({
+        contentType: 'text/html',
+        body: '<!doctype html><html lang="vi"><head><title>Ngoại lệ</title></head><body><div id="root"></div></body></html>',
+      })
+    );
+    await page.goto(`${ORIGIN}/`);
+    await page.evaluate((token) => {
+      localStorage.setItem('shipde_user', JSON.stringify({ id: 'u1', full_name: 'CSKH' }));
+      localStorage.setItem('shipde_merchant', JSON.stringify({ id: 'm1', name: 'Shop' }));
+      localStorage.setItem('shipde_token', token);
+    }, TOKEN);
+  });
+
+  test.afterEach(async ({ page }) => {
+    expect(problems.get(page)!.list).toEqual([]);
+  });
+}
+
+type Reply = Parameters<Route['fulfill']>[0] | undefined;
+interface Stubs {
+  me?: () => Reply;
+  roles?: () => Reply;
+  list: (url: URL) => Reply | Promise<Reply>;
+}
+/** Routes the three endpoints, mounts the page and records every list query. */
+export async function serve(page: Page, stubs: Stubs) {
+  const seen: URL[] = [];
+  const auth = (route: Route) =>
+    expect(route.request().headers().authorization).toBe(`Bearer ${TOKEN}`);
+  await page.route(`${ORIGIN}/api/v1/me`, (route) => {
+    auth(route);
+    return route.fulfill(stubs.me?.() ?? { json: { data: { role: 'OPS_CSKH' } } });
+  });
+  await page.route(`${ORIGIN}/api/v1/roles`, (route) => {
+    auth(route);
+    return route.fulfill(stubs.roles?.() ?? roles(['shipment:track_exceptions']));
+  });
+  await page.route(`${ORIGIN}/api/v1/exceptions*`, async (route) => {
+    auth(route);
+    const url = new URL(route.request().url());
+    seen.push(url);
+    const reply = await stubs.list(url);
+    if (reply) await route.fulfill(reply);
+  });
+  await page.addScriptTag({ content: script });
+  await page.evaluate(() => (window as unknown as { mountWorkbox: () => void }).mountWorkbox());
+  return seen;
+}

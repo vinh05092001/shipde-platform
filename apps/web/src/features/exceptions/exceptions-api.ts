@@ -1,0 +1,229 @@
+import type { ExceptionWorkItem } from '@shipde/contracts';
+import {
+  resolveRolePermissions,
+  type RoleConfiguration,
+  type ShellProfile,
+} from '@/components/shell/navigation';
+import { CARRIERS, DUE_STATES, FINISHED, SHIPMENT_STATUSES, STATUSES, TYPES } from './labels';
+
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
+
+export const PERMISSION = 'shipment:track_exceptions';
+export const PAGE_SIZE = 50;
+
+export interface WorkboxFilters {
+  type: '' | ExceptionWorkItem['exception_type'];
+  status: '' | ExceptionWorkItem['status'];
+}
+
+export type FailureKind = 'session' | 'forbidden' | 'validation' | 'unavailable';
+
+/** Fixed Vietnamese text per kind: server messages are never shown. */
+const MESSAGES: Record<FailureKind, string> = {
+  session: 'Phiên đăng nhập không còn hiệu lực.',
+  forbidden: 'Vai trò của bạn chưa được cấp quyền theo dõi ngoại lệ giao hàng.',
+  validation: 'Bộ lọc không hợp lệ. Hãy xoá bộ lọc rồi tải lại.',
+  unavailable: 'Chưa tải được hộp việc ngoại lệ. Dữ liệu không thay đổi.',
+};
+
+/** Carries only a kind and a lookup code. */
+export class WorkboxError extends Error {
+  constructor(
+    readonly kind: FailureKind,
+    readonly correlationId: string
+  ) {
+    super(MESSAGES[kind]);
+    this.name = 'WorkboxError';
+  }
+}
+
+export interface WorkboxPage {
+  items: ExceptionWorkItem[];
+  page: number;
+  evaluatedAt: string;
+  correlationId: string;
+}
+
+/** A v4 UUID for support when neither body nor header carries one (randomUUID needs HTTPS). */
+export function clientRequestId(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+type Json = Record<string, unknown>;
+const isRecord = (v: unknown): v is Json =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+const hasExactly = (v: unknown, keys: readonly string[]): v is Json =>
+  isRecord(v) && Object.keys(v).length === keys.length && keys.every((k) => Object.hasOwn(v, k));
+const oneOf = (list: readonly string[], v: unknown) => typeof v === 'string' && list.includes(v);
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const isUuid = (v: unknown) => typeof v === 'string' && UUID.test(v);
+const SAFE_ID = /^[A-Za-z0-9._:-]{1,128}$/;
+const isNullableText = (v: unknown) => v === null || (typeof v === 'string' && v !== '');
+
+/** RFC 3339 date-time with a real calendar day and second below 60 (Date.parse accepts Feb 30). */
+const TIMESTAMP =
+  /^(\d{4})-(\d{2})-(\d{2})T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/i;
+export function isTimestamp(v: unknown): v is string {
+  const match = typeof v === 'string' ? TIMESTAMP.exec(v) : null;
+  if (!match) return false;
+  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return (
+    date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
+  );
+}
+
+const ITEM_KEYS = (
+  'id shipment_id tracking_code carrier_code shipment_status exception_type status cod_amount ' +
+  'assigned_to warehouse_id branch_id priority_score deadline_at due_state created_at'
+).split(' ');
+
+/** ExceptionWorkItem is closed (`additionalProperties: false`); anything else is off-contract. */
+export function isWorkItem(v: unknown, filters: WorkboxFilters): v is ExceptionWorkItem {
+  if (!hasExactly(v, ITEM_KEYS)) return false;
+  return (
+    isUuid(v.id) &&
+    isUuid(v.shipment_id) &&
+    typeof v.tracking_code === 'string' &&
+    v.tracking_code !== '' &&
+    oneOf(CARRIERS, v.carrier_code) &&
+    oneOf(SHIPMENT_STATUSES, v.shipment_status) &&
+    oneOf(TYPES, v.exception_type) &&
+    (filters.type === '' || v.exception_type === filters.type) &&
+    oneOf(STATUSES, v.status) &&
+    (filters.status === ''
+      ? !FINISHED.includes(v.status as string)
+      : v.status === filters.status) &&
+    Number.isSafeInteger(v.cod_amount) &&
+    (v.cod_amount as number) >= 0 &&
+    (v.assigned_to === null || isUuid(v.assigned_to)) &&
+    isNullableText(v.warehouse_id) &&
+    isNullableText(v.branch_id) &&
+    Number.isSafeInteger(v.priority_score) &&
+    isTimestamp(v.deadline_at) &&
+    oneOf(DUE_STATES, v.due_state) &&
+    isTimestamp(v.created_at)
+  );
+}
+
+/** Strict decode of ExceptionWorkboxResponse for the page and filters that were asked for. */
+export function decodeWorkbox(
+  body: unknown,
+  page: number,
+  filters: WorkboxFilters
+): Omit<WorkboxPage, 'page'> | null {
+  if (!hasExactly(body, ['data', 'meta']) || !Array.isArray(body.data)) return null;
+  const { meta, data } = body;
+  if (!hasExactly(meta, ['correlation_id', 'page', 'page_size', 'evaluated_at'])) return null;
+  if (typeof meta.correlation_id !== 'string' || !SAFE_ID.test(meta.correlation_id)) return null;
+  if (meta.page !== page || meta.page_size !== PAGE_SIZE || !isTimestamp(meta.evaluated_at))
+    return null;
+  if (data.length > PAGE_SIZE || !data.every((item) => isWorkItem(item, filters))) return null;
+  return {
+    items: data as ExceptionWorkItem[],
+    evaluatedAt: meta.evaluated_at,
+    correlationId: meta.correlation_id,
+  };
+}
+
+/** Decided from the status line alone, before the body is read. */
+export function kindForStatus(status: number): FailureKind {
+  if (status === 401) return 'session';
+  if (status === 403) return 'forbidden';
+  if (status === 400) return 'validation';
+  return 'unavailable';
+}
+
+function correlationOf(body: unknown, response: Response): string {
+  const meta = isRecord(body) && isRecord(body.meta) ? body.meta : null;
+  if (typeof meta?.correlation_id === 'string' && SAFE_ID.test(meta.correlation_id))
+    return meta.correlation_id;
+  const header = response.headers.get('x-correlation-id');
+  return header && SAFE_ID.test(header) ? header : clientRequestId();
+}
+
+/**
+ * GET /api/v1/exceptions. `onStatus` runs as soon as the status line arrives, before the body is
+ * read and before any abort check, so a 403 locks the screen even for a superseded request.
+ */
+export async function fetchWorkbox(
+  token: string,
+  filters: WorkboxFilters,
+  page: number,
+  signal: AbortSignal,
+  onStatus: (status: number) => void
+): Promise<WorkboxPage> {
+  const query = new URLSearchParams({ page: String(page), page_size: String(PAGE_SIZE) });
+  if (filters.type) query.set('type', filters.type);
+  if (filters.status) query.set('status', filters.status);
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE}/api/v1/exceptions?${query}`, {
+      cache: 'no-store',
+      signal,
+      headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+    });
+  } catch (error) {
+    if (signal.aborted) throw error;
+    throw new WorkboxError('unavailable', clientRequestId());
+  }
+  onStatus(response.status);
+  const body: unknown = await response.json().catch(() => null);
+  const correlationId = correlationOf(body, response);
+  if (response.status !== 200) {
+    throw new WorkboxError(
+      response.ok ? 'unavailable' : kindForStatus(response.status),
+      correlationId
+    );
+  }
+  const decoded = decodeWorkbox(body, page, filters);
+  if (!decoded) throw new WorkboxError('unavailable', correlationId);
+  return { ...decoded, page };
+}
+
+export type Access = 'allowed' | 'forbidden' | 'session' | 'unavailable';
+
+const isRoleList = (list: unknown): list is RoleConfiguration[] =>
+  Array.isArray(list) &&
+  list.every(
+    (role) =>
+      isRecord(role) &&
+      typeof role.id === 'string' &&
+      (role.code === null || typeof role.code === 'string') &&
+      typeof role.is_system === 'boolean' &&
+      Array.isArray(role.permissions) &&
+      role.permissions.every((p: unknown) => isRecord(p) && typeof p.code === 'string')
+  );
+
+/** Permissions resolved the way the app shell does: GET /me and /roles, then the role's codes. */
+export async function loadAccess(token: string, signal: AbortSignal): Promise<Access> {
+  try {
+    const init: RequestInit = {
+      headers: { Authorization: `Bearer ${token}` },
+      cache: 'no-store',
+      signal,
+    };
+    const [me, roles] = await Promise.all([
+      fetch(`${API_BASE}/api/v1/me`, init),
+      fetch(`${API_BASE}/api/v1/roles`, init),
+    ]);
+    if (me.status === 401 || roles.status === 401) return 'session';
+    if (me.status === 403 || roles.status === 403) return 'forbidden';
+    if (me.status !== 200 || roles.status !== 200) return 'unavailable';
+    const profile: unknown = (await me.json().catch(() => null))?.data;
+    const list: unknown = (await roles.json().catch(() => null))?.data?.roles;
+    if (!isRecord(profile) || typeof profile.role !== 'string' || !isRoleList(list))
+      return 'unavailable';
+    const custom = profile.custom_role_id;
+    if (custom !== undefined && custom !== null && typeof custom !== 'string') return 'unavailable';
+    const granted = resolveRolePermissions(profile as unknown as ShellProfile, list);
+    return granted.includes(PERMISSION) ? 'allowed' : 'forbidden';
+  } catch (error) {
+    if (signal.aborted) throw error;
+    return 'unavailable';
+  }
+}

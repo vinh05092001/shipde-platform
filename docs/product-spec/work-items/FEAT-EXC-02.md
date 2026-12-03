@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 71, S05, Tracking, recipient and exceptions |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses merged sessions, RBAC (`FEAT-RBAC-01`, `FEAT-RBAC-02` branch/warehouse grants), the order read scope rule (`FEAT-SRC-01`) and the foundation `exception_cases` and `shipments` tables. |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-02, under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-02; Slice B, 2026-12-03; under the Operator's standing authorization) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A leaked case exposes another shop's or another warehouse's shipments and COD; a wrong order makes operators miss a carrier deadline. Read-only: no write, no carrier call. |
-| Allowed paths | `apps/api/src/exceptions/**`, one import line in `apps/api/src/app.module.ts`, the body guard registration in `apps/api/src/body-parsers.ts`, the `INACTIVITY_DAYS` export in `apps/api/src/session/session.service.ts`, `apps/api/test-manifest/650-exception-workbox.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/exceptions/**`, one import line in `apps/api/src/app.module.ts`, the body guard registration in `apps/api/src/body-parsers.ts`, the `INACTIVITY_DAYS` export in `apps/api/src/session/session.service.ts`, `apps/api/test-manifest/650-exception-workbox.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. Slice B: `apps/web/src/app/exceptions/page.tsx`, `apps/web/src/features/exceptions/**`, one target in `apps/web/src/components/shell/navigation.ts`, `apps/web/e2e/exception-workbox*.ts` and the test match in `apps/web/playwright.interactions.config.ts`. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-exc-02-a1` |
-| Implementation checkout | `.worktrees/exc02-a1` from main `2c72d9d7`. |
-| Pull Request | Pending. Proposed title `[FEAT-EXC-02] Slice A1: list open delivery exceptions by deadline and COD`. |
+| Branch | `feat/feat-exc-02-b` |
+| Implementation checkout | A1 on `feat/feat-exc-02-a1` in `.worktrees/exc02-a1` from main `2c72d9d7`; Slice B `.worktrees/exc02b` from main `7279d0f3`. |
+| Pull Request | A1 #763 (merged). Slice B pending, proposed title `[FEAT-EXC-02] Slice B: operators work open delivery exceptions from the /exceptions workbox`. |
 
 ## Business outcome
 
@@ -49,12 +49,16 @@ All decisions were taken by the author (Claude) on 2026-12-02 under the Operator
 5. **D5 — Permission and session.** `shipment:track_exceptions` (no new permission, no role change). The route has `SessionGuard` and `PermissionsGuard`; the service then re-reads, with ordinary reads in one RepeatableRead snapshot, the session (ACTIVE, not revoked, absolute expiry and the shared `INACTIVITY_DAYS` limit), the user, role, permissions and grants. No `FOR UPDATE`: a read must not queue behind role administration. A session that ended in between gets 401 `SESSION_INVALID` with `next_action: LOGIN`.
 6. **D6 — Due state.** Computed at the database clock read in the same snapshot (`meta.evaluated_at`): `OVERDUE` once the deadline has passed, `DUE_SOON` within 4 hours, else `ON_TRACK`. COD is integer VND.
 7. **D7 — Errors and caching.** A catch-all module filter rebuilds canonical errors (string code and message, boolean retryable, well-formed next_action, `fields` from string members only), maps other HTTP errors by status (5xx to 503) and anything else to 500 with one structured log line naming only the error class (a non-UUID client correlation id is withheld). Every response, success or error, is written with `res.end` and `Cache-Control: private, no-store`, so no ETag or 304 exists. A GET carrying a body is answered 400 `VALIDATION_ERROR` by a route-scoped guard registered in `applyBodyParsers` before the global JSON parser, without reading it.
+8. **D8 — Slice B is the list part of SCR-EXC-01.** A new `/exceptions` route (nav target "Ngoại lệ giao hàng", `shipment:track_exceptions`) reads `listExceptionWorkbox` with the two filters A1 serves (type, status) and page paging (50 per page). Columns: urgency (due badge with label plus deadline), waybill and carrier, type, case and shipment status, age at `meta.evaluated_at`, COD in integer VND and owner. Attempts, recommended action, the remaining filters and the detail drawer wait for A2, FEAT-TRK-03 and FEAT-EXC-03; the legacy `/?view=exceptions` prototype tab is left untouched.
+9. **D9 — Access and 403.** Access is resolved the way the app shell does (GET `/me` and `/roles`, `resolveRolePermissions`), never from the login payload; without the permission the forbidden state shows and the list is never requested. A list 403 locks the screen from its status line on, before the body, also when it answered a superseded request, and nothing more is requested. Answers to superseded queries are dropped.
+10. **D10 — 401.** The status decides before the body is read. The screen signs out only when the token that got the 401 is still the stored one; a stale tab (another tab stored a newer session) keeps that session and offers a reload. No state is kept in module memory: the list is mounted with `key={token}`.
+11. **D11 — Strict decoding.** The 200 envelope and each `ExceptionWorkItem` must have exactly the published keys and values: UUIDs, enums, non-negative safe-integer COD, safe-integer score, RFC 3339 date-times on a real calendar day with seconds below 60, `meta.correlation_id` matching the safe id pattern, the requested page and page size, and items matching the requested filters (no finished case without `status`). Anything else is an error with retry, never partial data; server text is never shown.
 
 ## Author boundary and scope
 
 In scope: `GET /api/v1/exceptions` with `type`, `status`, `page`, `page_size`; OpenAPI and generated contract types; unit and HTTP + PostgreSQL tests.
 
-Out of scope: carrier, warehouse, age, COD, attempts, owner and due-state filters; recommended action; the detail drawer; any write; the SCR-EXC-01 screen.
+Out of scope: carrier, warehouse, age, COD, attempts, owner and due-state filters; recommended action; the detail drawer; any write; the SCR-EXC-01 screen (Slice B, D8).
 
 ## Business rules and edge cases
 
@@ -76,6 +80,10 @@ New operation `listExceptionWorkbox` and schemas `ExceptionType`, `ExceptionCase
 - `apps/api/src/exceptions/exceptions-input.ts:44` — strict query validation.
 - `apps/api/src/exceptions/exceptions.filter.ts:66` — catch-all canonical envelope.
 - `apps/api/src/exceptions/exceptions-body-guard.ts:20` — GET-with-body guard.
+- `apps/web/src/features/exceptions/exceptions-api.ts:1` — Slice B strict decode, status-first errors, `/me` + `/roles` access.
+- `apps/web/src/features/exceptions/useExceptionWorkbox.ts:1` — Slice B access, query, 403 lock and stale-answer drop.
+- `apps/web/src/features/exceptions/ExceptionWorkbox.tsx:1` — Slice B filters, table and states.
+- `apps/web/src/app/exceptions/page.tsx:1` — Slice B route and 401 handling.
 
 ## Acceptance matrix
 
@@ -86,10 +94,13 @@ New operation `listExceptionWorkbox` and schemas `ExceptionType`, `ExceptionCase
 | AC-EXC-02-03 | A1. Another shop's owner lists. | Only that shop's cases; neither shop sees the other's. | integration, HTTP + PostgreSQL |
 | AC-EXC-02-04 | A1. Type and status filters, paging and invalid values. | Filters and pages applied; an invalid or unknown parameter gives 400 naming the field without echoing it. | unit + integration |
 | AC-EXC-02-05 | A1. No session, a role without the permission, a body on the GET, a revoked session, an unexpected error. | 401 UNAUTHENTICATED, 403 FORBIDDEN, 400 VALIDATION_ERROR, 401 SESSION_INVALID with next_action LOGIN, 500 without detail; all with meta.correlation_id and no-store. | unit + integration |
+| AC-EXC-02-06 | B. An operator with `shipment:track_exceptions` opens `/exceptions`, filters by type or status and pages. | Rows in API order with due badge and label, waybill, carrier, type, case and shipment status, age, integer VND COD and owner; filters and paging send `type`, `status`, `page`, `page_size`; empty state names the next step; 400 offers clearing the filters. | Playwright interactions (stubbed routes) |
+| AC-EXC-02-07 | B. A role without the permission, or a list 403. | Dedicated forbidden state; without the permission no list request is sent; a 403 locks the screen and nothing more is requested. | Playwright interactions (stubbed routes) |
+| AC-EXC-02-08 | B. A 401, a stale-tab 401, an off-contract 200 or an unreadable `/me`. | 401 signs out only the session it answered and shows the correlation id; a stale tab keeps the newer session and offers a reload; an off-contract answer or failed access check is an error with retry, never partial data or server text. | Playwright interactions (stubbed routes) |
 
 ## UI states
 
-No UI in A1. SCR-EXC-01 (list, filters, empty, forbidden and error states) is Slice B and consumes this operation.
+No UI in A1. Slice B adds SCR-EXC-01's list at `/exceptions`: loading (skeleton), empty (with clear-filters or previous-page action), data, validation (400: clear filters), error with correlation id and retry, forbidden (no permission or 403) and signed out (401) or stale-tab reload (D8–D11).
 
 ## Slice plan and task breakdown
 
@@ -97,12 +108,14 @@ No UI in A1. SCR-EXC-01 (list, filters, empty, forbidden and error states) is Sl
 |---|---|
 | A1 — Workbox list (this branch) | Read-only list, contract, AC-01…05. About 525 production lines. |
 | A2 — Full filters | Carrier, warehouse, age, COD range, owner and due-state filters; attempts once FEAT-TRK-03 maps failed-attempt events. |
-| B — Screen | SCR-EXC-01 workbox list. |
+| B — Screen (`feat/feat-exc-02-b`) | SCR-EXC-01 workbox list at `/exceptions`, AC-06…08. About 750 production lines (one screen: decode, access, states). |
 
 - [x] T01 — Record D1–D7 and the A1 matrix.
 - [x] T02 — Write the A1 tests and observe RED on a unit row.
 - [x] T03 — Implement the module and contract; unit rows GREEN.
 - [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
+- [x] T05 — Slice B: record D8–D11 and AC-06…08; write the interaction spec and observe RED.
+- [x] T06 — Slice B: implement the `/exceptions` screen; interactions GREEN.
 
 ## Constitution check
 
@@ -121,6 +134,7 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/e
 | AC-EXC-02-01 (COD range, review round 1) | `apps/api/src/exceptions/exceptions.unit.spec.ts` | RED with `codVnd` as the unguarded `Number(amount)`: missing expected `CodAmountRangeError` for 9007199254740993n (6 of 7 pass). GREEN with the 0..MAX_SAFE_INTEGER guard: pass; the mapping gives 500 INTERNAL_ERROR, retryable false, one log line naming the class, while other failures stay 503 retryable. |
 | AC-EXC-02-01, 04, 05 | `apps/api/src/exceptions/exceptions.unit.spec.ts` | GREEN: 7 of 7 pass. |
 | AC-EXC-02-01…05 | `apps/api/src/exceptions/exceptions.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/650-exception-workbox.txt` for the isolated gate. |
+| AC-EXC-02-06…08 | `apps/web/e2e/exception-workbox.interactions.spec.ts` | RED with three mutations (permission check always allowed, finished-case check removed, stale-token check removed): 3 of 13 fail (forbidden before list, finished case in default list, stale-tab 401). GREEN: 13 of 13 pass with `--workers=1`. |
 
 ## Verification commands
 
@@ -144,4 +158,4 @@ git diff --check
 
 ## Residual limitations
 
-The workbox stays empty in production until FEAT-EXC-01 creates cases. Attempts and return risk do not yet affect the order (D2). The HTTP + PostgreSQL suite was not executed locally.
+The workbox stays empty in production until FEAT-EXC-01 creates cases. Attempts and return risk do not yet affect the order (D2). The HTTP + PostgreSQL suite was not executed locally. Slice B is proven against stubbed routes only; Playwright cannot deliver a status line before its body, so the lock-from-status-line path is covered by review, not by a separate test.
