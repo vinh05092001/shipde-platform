@@ -1,0 +1,2 @@
+# FEAT-ADM-03 Audit log list
+tsx --tsconfig tsconfig.json --test src/audit-log/audit-log.unit.spec.ts src/audit-log/audit-log.supertest.spec.ts
