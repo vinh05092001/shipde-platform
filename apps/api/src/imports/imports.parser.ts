@@ -12,6 +12,8 @@ export interface CsvParseOptions {
    * trailing cells never reads as surplus data.
    */
   populatedOverflowOnly?: boolean;
+  /** Blank records count toward the record limit, as they do toward row numbers. */
+  countBlankRecords?: boolean;
 }
 
 /**
@@ -43,7 +45,7 @@ export function parseCsv(csvText: string, options: CsvParseOptions = {}) {
 
   const finishRow = (): void => {
     pushField(currentField.trim());
-    if (rawRows.length >= MAX_CSV_ROWS) {
+    if ((options.countBlankRecords ? ordinal : rawRows.length) >= MAX_CSV_ROWS) {
       throw new Error(`CSV contains too many rows (more than ${MAX_CSV_ROWS})`);
     }
     ordinal++;

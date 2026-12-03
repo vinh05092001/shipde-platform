@@ -54,8 +54,13 @@ function fileError(code: keyof typeof FILE_MESSAGES): never {
 function readCsv(text: string) {
   try {
     // Strict quoting (D5): a quote that does not open a field is broken quoting, never trimmed away.
-    // Only populated cells beyond the field limit count as surplus (D4 EXTRA_CELLS).
-    return parseCsv(text, { strictQuotes: true, populatedOverflowOnly: true });
+    // Only populated cells beyond the field limit count as surplus (D4 EXTRA_CELLS); blank
+    // records count toward the 50 000-record limit (D5), as they do toward row numbers.
+    return parseCsv(text, {
+      strictQuotes: true,
+      populatedOverflowOnly: true,
+      countBlankRecords: true,
+    });
   } catch (error) {
     // The shared reader compares header names in any letter case.
     if (error instanceof DuplicateHeaderMappingError) fileError('DUPLICATE_COLUMN');

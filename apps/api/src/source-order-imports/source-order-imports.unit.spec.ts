@@ -111,6 +111,10 @@ test('AC-IMP-03-03: a file that is not template v1 is refused whole', () => {
   assert.equal(fileErrorCode('source_order_id,expected_cod_vnd\n"A,1'), 'INVALID_CSV');
   // A quote that does not open its field is broken quoting, never trimmed into a value.
   assert.equal(fileErrorCode('source_order_id,expected_cod_vnd\nA, "1"'), 'INVALID_CSV');
+  // Blank records count toward the 50 000-record limit, as they do toward row numbers.
+  const header = 'source_order_id,expected_cod_vnd\n';
+  assert.equal(fileErrorCode(`${header}${'\n'.repeat(50_001)}A,1`), 'INVALID_CSV');
+  assert.equal(profileSourceOrders(`${header}${'\n'.repeat(49_998)}A,1`).row_count, 1);
 });
 
 test('AC-IMP-03-02: only populated cells past the field limit are EXTRA_CELLS', () => {
