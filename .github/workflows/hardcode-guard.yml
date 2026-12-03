@@ -1,0 +1,37 @@
+name: Hardcode guard
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  hardcode-guard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # Bun is the package manager, script runner and test runtime (TASK-AI-270).
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - name: Cache Bun install cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-
+      - run: bun install --frozen-lockfile
+      # TASK-AI-142: compare against the PR base branch.
+      - name: Check no hardcode guard
+        run: bun scripts/ai/check-no-hardcode.mjs
+      # The AI Brain suite is path-filtered (ai-brain-tests.yml), but its whole-repository
+      # secret-surface assertion must keep guarding every PR, so it runs here too.
+      - name: Secret surface scan
+        run: bun tools/ai-guard/cli.js secret-surface
