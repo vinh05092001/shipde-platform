@@ -538,11 +538,11 @@ export default function ShipDeConsoleApp() {
           {activeTab === 'three_ledgers' && <ThreeLedgersTab />}
 
           {activeTab === 'returns' && (
-            <div className="space-y-4">
+            <div className="mb-4">
               <ReturnEvidencePanel />
-              <ReturnScanTab />
             </div>
           )}
+          {activeTab === 'returns' && <ReturnScanTab />}
 
           {activeTab === 'claims' && (
             <ClaimCasesTab
