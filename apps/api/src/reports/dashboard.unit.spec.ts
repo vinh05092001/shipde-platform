@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { CanonicalApiException } from '../auth/auth.service';
 import { applyBodyParsers } from '../body-parsers';
+import { RbacService } from '../rbac/rbac.service';
 import { DashboardService, businessWindows } from './dashboard.service';
 
 const SHOP = '0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a';
@@ -12,19 +13,20 @@ const WH_B = '0e0e0e0e-0e0e-4e0e-8e0e-0e0e0e0e0e0e';
 // 2026-12-03 08:00 in Ho Chi Minh City.
 const NOW = new Date('2026-12-03T01:00:00Z');
 
-test('AC-DASH-01-01 the business day is the Ho Chi Minh calendar day, half-open', () => {
+test('AC-DASH-01-01 the business day is the Ho Chi Minh calendar day, ending at the clock', () => {
   const w = businessWindows(NOW);
   assert.equal(w.date, '2026-12-03');
   assert.equal(w.today.gte.toISOString(), '2026-12-02T17:00:00.000Z');
-  assert.equal(w.today.lt.toISOString(), '2026-12-03T17:00:00.000Z');
+  // Review round 1: a later timestamp on the same day is after the evaluation instant.
+  assert.equal(w.today.lte, NOW);
   assert.equal(w.week.gte.toISOString(), '2026-11-26T17:00:00.000Z');
-  assert.equal(w.week.lt.toISOString(), '2026-12-03T17:00:00.000Z');
+  assert.equal(w.week.lte, NOW);
   assert.equal(businessWindows(new Date('2026-12-02T16:59:59.999Z')).date, '2026-12-02');
   assert.equal(businessWindows(new Date('2026-12-02T17:00:00.000Z')).date, '2026-12-03');
 });
 
 type Group = { branch_id: string | null; warehouse_id: string | null; n: number };
-type Where = { merchant_id: string; created_at: { gte: Date; lt: Date } };
+type Where = { merchant_id: string; created_at: { gte: Date; lte: Date } };
 
 /** Week groups; the today groups are the first `todayGroups` of them. */
 const GROUPS: Group[] = [
@@ -37,15 +39,18 @@ const GROUPS: Group[] = [
 ];
 
 /** A one-shop database: a user granted WH_A (or the system Owner), with orders in `GROUPS`. */
-function fixture(opts: { role?: string; permissions?: string[]; session?: boolean } = {}) {
+function fixture(
+  opts: { role?: string; permissions?: string[]; session?: boolean; scopes?: string[] } = {}
+) {
   const orderWheres: Where[] = [];
+  const userWheres: Array<{ merchant_id?: string }> = [];
   const userRow = {
     role: opts.role ?? 'WAREHOUSE',
     custom_role_id: null,
     merchant_id: SHOP,
     status: 'active',
     store_scopes: ['*'],
-    warehouse_scopes: [WH_A],
+    warehouse_scopes: opts.scopes ?? [WH_A],
   };
   const rows = [
     { id: WH_A, code: 'HN-01' },
@@ -69,8 +74,22 @@ function fixture(opts: { role?: string; permissions?: string[]; session?: boolea
   const tx = {
     deviceSession: { findFirst: async () => (opts.session === false ? null : { id: 's1' }) },
     user: {
-      findFirst: async ({ where }: { where: { merchant_id?: string } }) =>
-        where.merchant_id === SHOP ? userRow : null,
+      findFirst: async ({ where }: { where: { merchant_id?: string } }) => {
+        userWheres.push(where);
+        return where.merchant_id === SHOP ? userRow : null;
+      },
+      findUnique: async ({ where }: { where: { merchant_id?: string } }) => {
+        userWheres.push(where);
+        return userRow;
+      },
+    },
+    // The real RbacService resolves the system role's permissions from this row.
+    role: {
+      findFirst: async () => ({
+        permissions: (opts.permissions ?? ['order:view']).map((code) => ({
+          permission: { code },
+        })),
+      }),
     },
     warehouse: { findMany },
     branch: { findMany },
@@ -86,10 +105,9 @@ function fixture(opts: { role?: string; permissions?: string[]; session?: boolea
     $queryRaw: async () => [{ now: NOW }],
   };
   const db = { extended: { $transaction: async (run: (t: unknown) => unknown) => run(tx) } };
-  const rbac = { getActorPermissions: async () => opts.permissions ?? ['order:view'] };
-  const service = new DashboardService(db as never, rbac as never);
+  const service = new DashboardService(db as never, new RbacService(db as never));
   const actor = { userId: USER, merchantId: SHOP, role: userRow.role, sessionId: 's1' };
-  return { service, actor, orderWheres };
+  return { service, actor, orderWheres, userWheres };
 }
 
 async function failure(run: Promise<unknown>) {
@@ -125,6 +143,18 @@ test('AC-DASH-01-02 a warehouse grant counts only orders the order read rule let
   assert.equal(view.scope, 'GRANTED');
   assert.deepEqual(view.orders, { created_today: 5, created_last_7_days: 12 });
   for (const where of f.orderWheres) assert.equal(where.merchant_id, SHOP);
+  // Review round 1: every user read, including the permission re-read, is pinned to the shop.
+  assert.ok(f.userWheres.length >= 2);
+  for (const where of f.userWheres) assert.equal(where.merchant_id, SHOP);
+});
+
+test('AC-DASH-01-02 a wildcard grant counts exactly what a single order read would allow', async () => {
+  const f = fixture({ scopes: ['*'] });
+  const { view } = await f.service.read(f.actor);
+  // D5 parity with getOrder: '*' grants every stored warehouse reference, resolved or not; only
+  // the order with no origin at all stays tenant-wide only.
+  assert.equal(view.scope, 'GRANTED');
+  assert.deepEqual(view.orders, { created_today: 10, created_last_7_days: 17 });
 });
 
 test('AC-DASH-01-03 no order:view is refused before any order is read', async () => {

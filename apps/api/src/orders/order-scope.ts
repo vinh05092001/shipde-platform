@@ -98,7 +98,8 @@ export async function orderOrigin(
 
 /**
  * FEAT-DASH-01: resolves many stored origins with one read per dimension, by the same rule as
- * `orderOrigin` (a reference no shop row matches stays unresolved and is never granted).
+ * `orderOrigin`: a reference no shop row matches stays unresolved, which only a wildcard grant on
+ * that dimension allows (`allows`), exactly as for a single order read.
  */
 export async function orderOrigins(
   db: ScopeReader,

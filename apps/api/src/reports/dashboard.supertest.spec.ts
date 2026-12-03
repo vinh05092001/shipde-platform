@@ -69,7 +69,10 @@ async function warehouse(merchant: string, code: string) {
   return row.id;
 }
 
-/** A source order stored at `ref` (a warehouse id or code, or none), created `daysAgo` days ago. */
+/**
+ * A source order stored at `ref` (a warehouse id or code, or none), created `daysAgo` days and one
+ * minute ago (so app and database clocks agree it is in the past); a negative value is the future.
+ */
 async function order(merchant: string, ref: string | null, daysAgo = 0) {
   await db.order.create({
     data: {
@@ -80,7 +83,7 @@ async function order(merchant: string, ref: string | null, daysAgo = 0) {
       recipient_phone: '0000000000',
       recipient_province: 'Fixture',
       recipient_address: 'Fixture',
-      created_at: new Date(Date.now() - daysAgo * DAY),
+      created_at: new Date(Date.now() - daysAgo * DAY - 60_000),
     },
   });
 }
@@ -159,6 +162,8 @@ before(async () => {
   // Three days ago counts in the 7-day window only; ten days ago in neither.
   await order(shop, granted, 3);
   await order(shop, granted, 10);
+  // Review round 1: a timestamp after the evaluation instant (clock skew) is never counted.
+  await order(shop, granted, -1 / 24);
   await order(other, null);
 });
 

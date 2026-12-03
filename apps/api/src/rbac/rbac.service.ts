@@ -702,9 +702,15 @@ export class RbacService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * Resolves effective permission codes held by the given actor.
+   * Resolves effective permission codes held by the given actor. With `tenantPinned` the user row is
+   * read only inside the actor's session shop (FEAT-DASH-01 review), so a user id never resolves to a
+   * row of another tenant; a user outside that shop holds no permission.
    */
-  async getActorPermissions(actor: ActorContext, txClient?: any): Promise<string[]> {
+  async getActorPermissions(
+    actor: ActorContext,
+    txClient?: any,
+    opts: { tenantPinned?: boolean } = {}
+  ): Promise<string[]> {
     const db = txClient || this.prisma;
 
     let customRoleId = actor.customRoleId;
@@ -713,10 +719,14 @@ export class RbacService implements OnModuleInit, OnModuleDestroy {
 
     if (actor.userId) {
       try {
-        const user = await db.user.findUnique({
-          where: { id: actor.userId },
-          select: { role: true, custom_role_id: true, merchant_id: true, status: true },
-        });
+        const select = { role: true, custom_role_id: true, merchant_id: true, status: true };
+        if (opts.tenantPinned && !actor.merchantId) return [];
+        const user = opts.tenantPinned
+          ? await db.user.findFirst({
+              where: { id: actor.userId, merchant_id: actor.merchantId },
+              select,
+            })
+          : await db.user.findUnique({ where: { id: actor.userId }, select });
         if (!user) {
           return [];
         }

@@ -23,20 +23,21 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const WEEK_DAYS = 7;
 const DENIED = 'Bạn không có quyền xem tổng quan đơn hàng';
 
-/** D2: the business date and the half-open windows [start, end) of today and the last 7 days. */
+/**
+ * D2: the business date and the windows of today and the last 7 days. Each runs from its start
+ * of day up to and including `now` (the snapshot clock), so a timestamp later than the evaluation
+ * instant, even on the same day, is never counted.
+ */
 export function businessWindows(now: Date) {
   const todayStart = Math.floor((now.getTime() + OFFSET_MS) / DAY_MS) * DAY_MS - OFFSET_MS;
   return {
     date: new Date(todayStart + OFFSET_MS).toISOString().slice(0, 10),
-    today: { gte: new Date(todayStart), lt: new Date(todayStart + DAY_MS) },
-    week: {
-      gte: new Date(todayStart - (WEEK_DAYS - 1) * DAY_MS),
-      lt: new Date(todayStart + DAY_MS),
-    },
+    today: { gte: new Date(todayStart), lte: now },
+    week: { gte: new Date(todayStart - (WEEK_DAYS - 1) * DAY_MS), lte: now },
   };
 }
 
-type Window = { gte: Date; lt: Date };
+type Window = { gte: Date; lte: Date };
 
 /** FEAT-DASH-01 A1: today's source-order counts inside the caller's order read scope. */
 @Injectable()
@@ -84,7 +85,7 @@ export class DashboardService {
     s: OrderScopes,
     w: Window
   ) {
-    const where = { merchant_id, created_at: { gte: w.gte, lt: w.lt } };
+    const where = { merchant_id, created_at: { gte: w.gte, lte: w.lte } };
     if (s.tenantWide) return tx.order.count({ where });
     const groups = await tx.order.groupBy({
       by: ['branch_id', 'warehouse_id'],
