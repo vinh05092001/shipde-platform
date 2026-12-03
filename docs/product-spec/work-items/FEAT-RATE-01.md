@@ -13,7 +13,7 @@
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. Contracts are Confidential data. A leak across shops or carrier-account grants exposes negotiated prices; an untrusted stored key could read or delete another shop's object. |
-| Allowed paths | `apps/api/src/rate-contracts/**`, one import in `apps/api/src/app.module.ts`, the route parser registration in `applyBodyParsers` (`apps/api/src/body-parsers.ts`), the `Idempotency-Key` CORS header in `apps/api/src/cors.ts` and its spec, test registration in `apps/api/package.json`, `prisma/schema.prisma` (one model and one back-relation), `prisma/migrations/20261202160000_feat_rate_01_contract_documents/`, `docs/product-spec/contracts/openapi.yaml`, generated `packages/contracts/src/openapi.ts`, this Work Item, its register row and its traceability row. |
+| Allowed paths | `apps/api/src/rate-contracts/**`, one import in `apps/api/src/app.module.ts`, the route parser registration in `applyBodyParsers` (`apps/api/src/body-parsers.ts`), the `Idempotency-Key` CORS header in `apps/api/src/cors.ts` and its spec, test registration in `apps/api/package.json`, `prisma/schema.prisma` (one model and one back-relation), `prisma/migrations/20261203124400_feat_rate_01_contract_documents/`, `docs/product-spec/contracts/openapi.yaml`, generated `packages/contracts/src/openapi.ts`, this Work Item, its register row and its traceability row. |
 | Reviewer | Codex — fresh independent task, cross-family review of the exact head |
 | Branch | `feat/feat-rate-01-a1` |
 | Pull Request | Pending. Proposed title `[FEAT-RATE-01] Register a carrier contract PDF as a private draft source document`. |
