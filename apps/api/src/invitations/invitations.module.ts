@@ -1,14 +1,14 @@
 import { Module } from '@nestjs/common';
 import { InvitationsController } from './invitations.controller';
 import { InvitationsService } from './invitations.service';
-import { PrismaService } from '../prisma/prisma.service';
+import { PrismaModule } from '../prisma/prisma.module';
 import { SessionModule } from '../session/session.module';
 import { AuthModule } from '../auth/auth.module';
 
 @Module({
-  imports: [SessionModule, AuthModule],
+  imports: [PrismaModule, SessionModule, AuthModule],
   controllers: [InvitationsController],
-  providers: [PrismaService, InvitationsService],
+  providers: [InvitationsService],
   exports: [InvitationsService],
 })
 export class InvitationsModule {}
