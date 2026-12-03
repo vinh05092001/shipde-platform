@@ -27,6 +27,33 @@ function forbidden() {
   );
 }
 
+/**
+ * D1: ordinary reads (no FOR UPDATE) of the session and user inside the caller's transaction. The session
+ * rules match SessionService: ACTIVE, not revoked, not past expiry or the inactivity limit.
+ */
+export async function authorizePlatformAdmin(tx: Prisma.TransactionClient, actor: PlatformActor) {
+  const now = new Date();
+  const session = await tx.deviceSession.findFirst({
+    where: {
+      id: actor.sessionId,
+      user_id: actor.userId,
+      status: 'ACTIVE',
+      is_revoked: false,
+      expires_at: { gt: now },
+      last_active_at: { gt: inactivityThreshold(now) },
+    },
+    select: { id: true },
+  });
+  if (!session) throw sessionInvalid();
+  const user = await tx.user.findUnique({
+    where: { id: actor.userId },
+    select: { role: true, status: true, merchant_id: true },
+  });
+  const admin =
+    user?.role === 'PLATFORM_ADMIN' && user.merchant_id === null && isUserActiveStatus(user.status);
+  if (!admin) throw forbidden();
+}
+
 /** Read-only outbox queue inspection for Ship Dễ platform operators (FEAT-ADM-02 A1). */
 @Injectable()
 export class AdminJobsService {
@@ -41,7 +68,7 @@ export class AdminJobsService {
   }
 
   private async read(tx: Prisma.TransactionClient, actor: PlatformActor, raw: RawQuery) {
-    await this.authorize(tx, actor);
+    await authorizePlatformAdmin(tx, actor);
     // Validated only after authorization, so a non-operator learns nothing about the parameters.
     const q = outboxQuery(raw);
     const grouped = await tx.outboxEvent.groupBy({
@@ -62,6 +89,7 @@ export class AdminJobsService {
         event_type: true,
         status: true,
         attempts: true,
+        version: true,
         last_error: true,
         correlation_id: true,
         created_at: true,
@@ -73,34 +101,5 @@ export class AdminJobsService {
     });
     const items = rows.map((r) => outboxView({ ...r, status: q.status }));
     return { query: q, items, counts, total: counts[q.status] };
-  }
-
-  /**
-   * D1: ordinary reads (no FOR UPDATE) of the session and user inside the snapshot. The session
-   * rules match SessionService: ACTIVE, not revoked, not past expiry or the inactivity limit.
-   */
-  private async authorize(tx: Prisma.TransactionClient, actor: PlatformActor) {
-    const now = new Date();
-    const session = await tx.deviceSession.findFirst({
-      where: {
-        id: actor.sessionId,
-        user_id: actor.userId,
-        status: 'ACTIVE',
-        is_revoked: false,
-        expires_at: { gt: now },
-        last_active_at: { gt: inactivityThreshold(now) },
-      },
-      select: { id: true },
-    });
-    if (!session) throw sessionInvalid();
-    const user = await tx.user.findUnique({
-      where: { id: actor.userId },
-      select: { role: true, status: true, merchant_id: true },
-    });
-    const admin =
-      user?.role === 'PLATFORM_ADMIN' &&
-      user.merchant_id === null &&
-      isUserActiveStatus(user.status);
-    if (!admin) throw forbidden();
   }
 }
