@@ -9,6 +9,7 @@ import {
   validFilter,
 } from '@/features/audit-log/api';
 import { mergeUnique } from '@/features/audit-log/useAuditLog';
+import { formatOccurredAt } from '@/features/branch-activity/format';
 
 // FEAT-ADM-03 Slice B: closed decoding of the A1 and A2 lists, failure mapping and filter shapes.
 const item: AuditEntry = {
@@ -94,6 +95,37 @@ for (const bad of [
 
 assert.equal(isDateTime('2026-12-02T23:59:60Z'), false);
 assert.equal(isDateTime('2024-02-29T00:00:00Z'), true);
+// Strict RFC 3339 (D10.2): offset hour 00-23 and minute 00-59, a real calendar in every year
+// 0000-9999 (0000 and 2000 are leap years, 1900 is not), second 00-59.
+for (const v of [
+  '2026-12-02T08:15:30+00:00',
+  '2026-12-02T08:15:30-23:59',
+  '0000-02-29T00:00:00Z',
+  '2000-02-29T00:00:00.123456Z',
+  '9999-12-31T23:59:59.999999+14:00',
+])
+  assert.equal(isDateTime(v), true, v);
+for (const v of [
+  '2026-12-02T08:15:30+00:60',
+  '2026-12-02T08:15:30+24:00',
+  '2026-12-02T08:15:30-99:99',
+  '1900-02-29T00:00:00Z',
+  '2026-13-01T00:00:00Z',
+  '2026-12-02T24:00:00Z',
+  '2026-12-02T08:60:00Z',
+  '2026-12-02t08:15:30z',
+  '+02026-12-02T08:15:30Z',
+])
+  assert.equal(isDateTime(v), false, v);
+// An answer whose time cannot be shown is off-contract, never a crash while rendering.
+assert.equal(decodePage(ok([{ ...item, occurred_at: '2026-12-02T08:15:30+00:60' }])), null);
+assert.equal(
+  decodePage(ok([{ ...a2, occurred_at: '2026-12-02T08:15:30+24:00' }])),
+  null,
+  'A2 items use the same time check'
+);
+for (const v of ['2026-12-02T08:15:30+00:00', '0000-02-29T00:00:00Z', '9999-12-31T23:59:59-23:59'])
+  assert.doesNotThrow(() => formatOccurredAt(v), v);
 
 // Filter shapes mirror the A1 query validation.
 for (const v of ['Branch', 'auth/login', 'carrier_account'])

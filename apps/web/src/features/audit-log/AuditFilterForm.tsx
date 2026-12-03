@@ -69,13 +69,13 @@ export function AuditFilterForm({ applied, pending, onApply }: AuditFilterFormPr
             <label htmlFor={id} className="text-sm font-medium text-(--text-primary)">
               {LABELS[field].label}
             </label>
+            {/* No maxLength: an overlong value is refused on submit, never truncated and sent. */}
             <input
               id={id}
               data-testid={id}
               className="modern-input h-10 rounded-md px-3 font-mono"
               value={draft[field]}
               placeholder={LABELS[field].placeholder}
-              maxLength={field === 'action' ? 128 : 64}
               autoComplete="off"
               aria-invalid={wrong || undefined}
               aria-describedby={`${id}-hint`}

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { storedSessionToken } from '@/features/branch-activity/api';
 import { AuditLogError, fetchAuditLogs, type AuditEntry, type AuditFilters } from './api';
 
@@ -17,6 +17,8 @@ export interface AuditView {
   loadingMore: boolean;
   /** Set when a refused continuation made the list restart at the first page. */
   restarted: boolean;
+  /** The load (filters and reload count) this view belongs to; another load shows nothing of it. */
+  load: string | null;
 }
 
 const EMPTY: AuditView = {
@@ -27,6 +29,7 @@ const EMPTY: AuditView = {
   moreError: null,
   loadingMore: false,
   restarted: false,
+  load: null,
 };
 
 const toError = (error: unknown) =>
@@ -57,6 +60,13 @@ export function useAuditLog(token: string, filters: AuditFilters) {
   const more = useRef<AbortController | null>(null);
   const locked = useRef(false);
   const { entityType, action } = filters;
+  // A view from another filter or reload is never shown or continued: from the render that applies
+  // a filter, the list is empty and loading, so no old cursor can be sent with the new filter.
+  const load = JSON.stringify([entityType, action, reload]);
+  const shown = useMemo<AuditView>(
+    () => (view.load === load ? view : { ...EMPTY, restarted: view.restarted }),
+    [view, load]
+  );
 
   const onLock = useCallback(
     (error: AuditLogError) => {
@@ -93,15 +103,16 @@ export function useAuditLog(token: string, filters: AuditFilters) {
           items: mergeUnique([], page.items),
           nextCursor: page.nextCursor,
           correlationId: page.correlationId,
+          load,
         }));
       },
       (caught: unknown) => {
         if (!current(abort.signal, version)) return;
-        setView({ ...EMPTY, error: toError(caught) });
+        setView({ ...EMPTY, error: toError(caught), load });
       }
     );
     return () => abort.abort();
-  }, [token, entityType, action, reload, current, onLock]);
+  }, [token, entityType, action, reload, load, current, onLock]);
 
   useEffect(() => () => more.current?.abort(), []);
 
@@ -113,8 +124,8 @@ export function useAuditLog(token: string, filters: AuditFilters) {
   }, []);
 
   const loadMore = useCallback(() => {
-    const cursor = view.nextCursor;
-    if (locked.current || !cursor || view.loadingMore || !view.items) return;
+    const cursor = shown.nextCursor;
+    if (locked.current || !cursor || shown.loadingMore || !shown.items) return;
     const version = generation.current;
     const abort = new AbortController();
     more.current = abort;
@@ -142,8 +153,8 @@ export function useAuditLog(token: string, filters: AuditFilters) {
         }
       }
     );
-  }, [token, entityType, action, view.nextCursor, view.loadingMore, view.items, current, onLock]);
+  }, [token, entityType, action, shown, current, onLock]);
 
-  const loading = !lock && !view.error && view.items === null;
-  return { view, lock, loading, refresh, loadMore };
+  const loading = !lock && !shown.error && shown.items === null;
+  return { view: shown, lock, loading, refresh, loadMore };
 }

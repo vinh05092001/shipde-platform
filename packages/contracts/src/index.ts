@@ -1003,6 +1003,7 @@ export const BulkActionType = {
   ACTIVATE: 'activate',
   DEACTIVATE: 'deactivate',
   ASSIGN_SCOPES: 'assign_scopes',
+  EXPORT_CSV: 'export_csv',
 } as const;
 export type BulkActionType = (typeof BulkActionType)[keyof typeof BulkActionType];
 
@@ -1036,6 +1037,8 @@ export interface BulkActionResponseData {
   results: BulkActionItemResult[];
   succeeded_ids: string[];
   failed_ids: string[];
+  /** export_csv only: RFC 4180 CSV (CRLF) of the succeeded users, contacts masked. */
+  csv?: string;
 }
 
 export interface BulkActionResponse {
@@ -1166,6 +1169,9 @@ export type ShipmentDraftVersionConflictError =
 export type ShipmentDraftVersion = components['schemas']['ShipmentDraftVersion'];
 export type ShipmentDraftVersionListResponse =
   components['schemas']['ShipmentDraftVersionListResponse'];
+export type ShipmentWaybillLinkInput = components['schemas']['ShipmentWaybillLinkInput'];
+export type ShipmentWaybillLinkEnvelope = components['schemas']['ShipmentWaybillLinkEnvelope'];
+export type ShipmentWaybillLink = components['schemas']['ShipmentWaybillLink'];
 export type ShipmentCreateInput = components['schemas']['ShipmentCreateInput'];
 export type ShipmentCreateCommand = components['schemas']['ShipmentCreateCommand'];
 export type ShipmentCreateCommandEnvelope = components['schemas']['ShipmentCreateCommandEnvelope'];
@@ -1310,6 +1316,8 @@ export type ExceptionWorkItem = components['schemas']['ExceptionWorkItem'];
 export type ExceptionWorkboxResponse = components['schemas']['ExceptionWorkboxResponse'];
 export type ShipmentTracking = components['schemas']['ShipmentTracking'];
 export type ShipmentTrackingResponse = components['schemas']['ShipmentTrackingResponse'];
+export type ShipmentLabel = components['schemas']['ShipmentLabel'];
+export type ShipmentLabelResponse = components['schemas']['ShipmentLabelResponse'];
 export type CodLedgerState = components['schemas']['CodLedgerState'];
 export type CodLedgerEntry = components['schemas']['CodLedgerEntry'];
 export type CodLedgerStatementReport = components['schemas']['CodLedgerStatementReport'];

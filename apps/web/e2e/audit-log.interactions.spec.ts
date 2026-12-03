@@ -247,3 +247,48 @@ test('an A2 entry with an off-contract value is no answer', async ({ page }) => 
   await expect(page.getByTestId('audit-error')).toBeVisible();
   await expect(row(page, 1)).toHaveCount(0);
 });
+
+test('a time the screen cannot show is no answer, never a crash', async ({ page }) => {
+  // Offset minute 60 passed a shape-only check and made Intl throw while rendering (D10.2).
+  h.handler = (route) =>
+    route.fulfill(list([event(1, { occurred_at: '2026-12-02T08:15:30+00:60' })], null));
+  await h.open(page);
+  await expect(page.getByTestId('audit-error')).toBeVisible();
+  await expect(row(page, 1)).toHaveCount(0);
+});
+
+test('applying a filter drops the old page and cursor at once (D10.4, D10.5)', async ({ page }) => {
+  const held = hold();
+  h.handler = async (route, q) => {
+    if (!q.entity_type) return route.fulfill(list([event(1)], 'old-cursor'));
+    await held.gate;
+    return route.fulfill(list([event(2)], null));
+  };
+  await h.open(page);
+  await expect(page.getByTestId('audit-load-more')).toBeVisible();
+  await page.getByLabel('Loại đối tượng').fill('Branch');
+  await page.getByTestId('audit-filter-apply').click();
+  await expect(page.getByTestId('audit-loading')).toBeVisible();
+  await expect(row(page, 1)).toHaveCount(0);
+  await expect(page.getByTestId('audit-load-more')).toHaveCount(0);
+  for (const control of ['audit-filter-apply', 'audit-filter-clear', 'audit-refresh'])
+    await expect(page.getByTestId(control)).toBeDisabled();
+  await page.getByLabel('Loại đối tượng').press('Enter');
+  held.release();
+  await expect(row(page, 2)).toBeVisible();
+  expect(h.queries).toEqual([{ limit: '25' }, { limit: '25', entity_type: 'Branch' }]);
+});
+
+test('an overlong filter is refused visibly, never truncated and sent', async ({ page }) => {
+  await h.open(page);
+  await expect(row(page, 1)).toBeVisible();
+  const field = page.getByLabel('Loại đối tượng');
+  await field.fill('B'.repeat(65));
+  await expect(field).toHaveValue('B'.repeat(65));
+  await page.getByTestId('audit-filter-apply').click();
+  await expect(field).toHaveAttribute('aria-invalid', 'true');
+  await page.getByLabel('Hành động').fill('A'.repeat(129));
+  await page.getByTestId('audit-filter-apply').click();
+  await expect(page.getByLabel('Hành động')).toHaveAttribute('aria-invalid', 'true');
+  expect(h.queries).toEqual([{ limit: '25' }]);
+});

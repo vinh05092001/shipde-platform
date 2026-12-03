@@ -1,4 +1,5 @@
 import type { AuditLogItem } from '@shipde/contracts';
+import { formatOccurredAt } from '@/features/branch-activity/format';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 
@@ -30,24 +31,16 @@ export class AuditLogError extends Error {
   }
 }
 
+/** The contract's `AuditChangeSnapshot`: allowlisted field name to recorded value. */
+export type AuditChangeSnapshot = NonNullable<AuditLogItem['before']>;
 /** A2 masked value: a state name, a flag, a UUID or null, or a list of scopes or permission codes. */
-export type AuditChangeValue = string | boolean | null | string[];
-/** A2 `AuditChangeSnapshot`: allowlisted field name to recorded value, at least one field. */
-export type AuditChangeSnapshot = Record<string, AuditChangeValue>;
-export interface AuditChanges {
-  before: AuditChangeSnapshot | null;
-  after: AuditChangeSnapshot | null;
-  protected_changes: boolean;
-}
+export type AuditChangeValue = AuditChangeSnapshot[string];
+type ChangeKey = 'before' | 'after' | 'protected_changes';
 /**
- * One event as decoded: the A1 item, or the A2 item that adds all three change fields. Declared
- * locally so the screen accepts both contract versions while A2 rolls out.
+ * One event as decoded: the contract's A2 `AuditLogItem`, or the A1 item without the three change
+ * fields (still accepted, one shape per answer).
  */
-export type AuditEntry = Pick<
-  AuditLogItem,
-  'id' | 'occurred_at' | 'action' | 'entity_type' | 'entity_id' | 'actor_user_id'
-> &
-  Partial<AuditChanges>;
+export type AuditEntry = Omit<AuditLogItem, ChangeKey> & Partial<Pick<AuditLogItem, ChangeKey>>;
 
 export interface AuditPage {
   items: AuditEntry[];
@@ -64,7 +57,8 @@ const hasExactly = (v: unknown, keys: readonly string[]): v is Json =>
 
 const UUID = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
 const SAFE_ID = /^[A-Za-z0-9._:-]{1,128}$/;
-const RFC3339 = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$/;
+const RFC3339 =
+  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,9})?(?:Z|[+-](\d{2}):(\d{2}))$/;
 export const ENTITY_TYPE = {
   shape: /^[A-Za-z][A-Za-z0-9_]*(?:\/[A-Za-z][A-Za-z0-9_]*)*$/,
   max: 64,
@@ -79,16 +73,34 @@ const isUuid = (v: unknown): v is string => typeof v === 'string' && UUID.test(v
 const fits = (v: unknown, rule: { shape: RegExp; max: number }): v is string =>
   typeof v === 'string' && v.length <= rule.max && rule.shape.test(v);
 
-/** Strict RFC 3339 with a real calendar date; Date.parse alone accepts 30 February. */
+const isLeap = (year: number) => year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+const DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+/**
+ * Strict RFC 3339 (D10.2): year 0000-9999 with a real proleptic Gregorian date (computed here,
+ * because `Date.UTC` maps years 0-99 into the 1900s and `Date.parse` normalizes 30 February),
+ * hour 00-23, minute 00-59, second 00-59, `Z` or an offset of hour 00-23 and minute 00-59.
+ */
 export function isDateTime(v: unknown): v is string {
   if (typeof v !== 'string') return false;
   const m = RFC3339.exec(v);
   if (!m) return false;
   const [year, month, day, hour, minute, second] = m.slice(1, 7).map(Number);
-  const days = new Date(Date.UTC(year, month, 0)).getUTCDate();
-  return (
-    month >= 1 && month <= 12 && day >= 1 && day <= days && hour < 24 && minute < 60 && second < 60
-  );
+  if (month < 1 || month > 12 || day < 1) return false;
+  if (day > (month === 2 && isLeap(year) ? 29 : DAYS[month - 1])) return false;
+  if (hour > 23 || minute > 59 || second > 59) return false;
+  return m[7] === undefined || (Number(m[7]) <= 23 && Number(m[8]) <= 59);
+}
+
+/** A time the screen can show: strict RFC 3339 that the business-time formatter accepts. */
+function isShowableTime(v: unknown): v is string {
+  if (!isDateTime(v)) return false;
+  try {
+    formatOccurredAt(v);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** A filter value the API accepts, or false. Blank means "no filter". */
@@ -120,7 +132,7 @@ function itemShape(v: unknown): 'a1' | 'a2' | null {
 function hasItemFields(v: Json): boolean {
   return (
     isUuid(v.id) &&
-    isDateTime(v.occurred_at) &&
+    isShowableTime(v.occurred_at) &&
     fits(v.action, ACTION) &&
     fits(v.entity_type, ENTITY_TYPE) &&
     (v.entity_id === null || isUuid(v.entity_id)) &&

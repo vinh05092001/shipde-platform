@@ -18,13 +18,22 @@ const Missing = ({ children }: { children: React.ReactNode }) => (
   <span className="italic text-(--text-muted)">{children}</span>
 );
 
+/** Never throws while rendering; the decoder already refuses a time the formatter cannot show. */
+function showTime(iso: string): string {
+  try {
+    return formatOccurredAt(iso);
+  } catch {
+    return iso;
+  }
+}
+
 function Row({ item }: { item: AuditEntry }) {
   const changes = hasChanges(item);
   return (
     <>
       <tr data-testid={`audit-row-${item.id}`} className="border-t border-(--border-subtle)">
         <td className="whitespace-nowrap px-3 py-2 tabular-nums">
-          <time dateTime={item.occurred_at}>{formatOccurredAt(item.occurred_at)}</time>
+          <time dateTime={item.occurred_at}>{showTime(item.occurred_at)}</time>
         </td>
         <td className="px-3 py-2 font-mono text-xs break-all">{item.action}</td>
         <td className="px-3 py-2 font-mono text-xs break-all">{item.entity_type}</td>
