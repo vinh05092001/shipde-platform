@@ -152,13 +152,33 @@ export class ReturnIssueService {
       throw conflict('RETURN_NOT_RECEIVED', 'Hàng hoàn chưa được nhận tại kho.');
     const waybill = record.tracking_code;
     if (!waybill.trim()) throw conflict('WAYBILL_MISSING', 'Hồ sơ hàng hoàn chưa có mã vận đơn.');
+    // An upload names its return by ID or waybill (resolveReturnScope). A reference that another
+    // return of the shop also answers to (its waybill equals this ID, or its ID or waybill equals
+    // this waybill) may hold that return's evidence, so it is never used (D3: own evidence only).
+    const others = await tx.returnRecord.findMany({
+      where: {
+        merchant_id: merchantId,
+        id: { not: returnId },
+        OR: [
+          { tracking_code: { equals: returnId, mode: 'insensitive' } },
+          { tracking_code: waybill },
+          ...(isUuid(waybill) ? [{ id: waybill.toLowerCase() }] : []),
+        ],
+      },
+      select: { id: true, tracking_code: true },
+    });
+    const refs: Prisma.AttachmentWhereInput[] = [];
+    if (!others.some((r) => r.tracking_code.toLowerCase() === returnId.toLowerCase()))
+      refs.push({ entity_id: { equals: returnId, mode: 'insensitive' } });
+    if (!others.some((r) => r.tracking_code === waybill || r.id === waybill.toLowerCase()))
+      refs.push({ entity_id: waybill });
     const evidence = await tx.attachment.findMany({
       where: {
         merchant_id: merchantId,
         entity_type: 'RETURN',
         status: 'ACTIVE',
         deleted_at: null,
-        OR: [{ entity_id: { equals: returnId, mode: 'insensitive' } }, { entity_id: waybill }],
+        OR: refs,
         // BR-COM06-05: only attachments inside the actor's own warehouse and branch grants.
         AND: await evidenceScopeWhere(tx, merchantId, warehouseScopes, storeScopes),
       },
