@@ -1,12 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { csvCell } from './bulk-export';
+import { csvCell, maskedName } from './bulk-export';
 import { bulkFixture } from './bulk-fixture.test';
 
 const exportCsv = { action: 'export_csv' as const };
 const HEADER =
-  'id,full_name,email_masked,phone_masked,role,status,store_scopes,warehouse_scopes,created_at';
+  'id,full_name_masked,email_masked,phone_masked,role,status,store_scopes,warehouse_scopes,created_at';
 
 async function exportCall(
   fixture: ReturnType<typeof bulkFixture>,
@@ -40,7 +40,59 @@ test('csvCell neutralizes formulas and escapes RFC 4180 fields', () => {
   }
 });
 
-test('AC-COM-03-12 exports selected users as RFC 4180 CSV with masked contacts', async () => {
+// Every Unicode Default_Ignorable_Code_Point (DerivedCoreProperties.txt) plus the format (Cf)
+// characters outside it: the A3 guard skips all of them before it looks for a formula marker.
+const IGNORABLE_RANGES: [number, number][] = [
+  [0x00ad, 0x00ad],
+  [0x034f, 0x034f],
+  [0x0600, 0x0605],
+  [0x061c, 0x061c],
+  [0x06dd, 0x06dd],
+  [0x070f, 0x070f],
+  [0x0890, 0x0891],
+  [0x08e2, 0x08e2],
+  [0x115f, 0x1160],
+  [0x17b4, 0x17b5],
+  [0x180b, 0x180f],
+  [0x200b, 0x200f],
+  [0x202a, 0x202e],
+  [0x2060, 0x206f],
+  [0x3164, 0x3164],
+  [0xfe00, 0xfe0f],
+  [0xfeff, 0xfeff],
+  [0xffa0, 0xffa0],
+  [0xfff0, 0xfffb],
+  [0x110bd, 0x110bd],
+  [0x110cd, 0x110cd],
+  [0x13430, 0x1343f],
+  [0x1bca0, 0x1bca3],
+  [0x1d173, 0x1d17a],
+  [0xe0000, 0xe0fff],
+];
+
+test('csvCell guards a formula after any leading default-ignorable or format character', () => {
+  assert.equal(csvCell('͏=1+1'), "'͏=1+1");
+  assert.equal(csvCell('\u{e0001}⁦­＋1'), "'\u{e0001}⁦­＋1");
+  for (const [from, to] of IGNORABLE_RANGES) {
+    for (let cp = from; cp <= to; cp++) {
+      const lead = String.fromCodePoint(cp);
+      for (const marker of ['=', '+', '-', '@', '＝']) {
+        assert.equal(csvCell(`${lead}${marker}1`), `'${lead}${marker}1`, `U+${cp.toString(16)}`);
+      }
+    }
+  }
+  assert.equal(csvCell('a=1'), 'a=1');
+  assert.equal(csvCell('é=1'), 'é=1');
+});
+
+test('maskedName keeps one initial per word and hides the rest', () => {
+  assert.equal(maskedName('Nguyễn Văn An'), 'N*** V*** A***');
+  assert.equal(maskedName('  \u{1d49c}lice  '), '\u{1d49c}***');
+  assert.equal(maskedName(''), '');
+  assert.equal(maskedName(null), '');
+});
+
+test('AC-COM-03-12 exports selected users as RFC 4180 CSV with masked PII', async () => {
   const fixture = bulkFixture();
   const { staff, suspended, foreign, users, audits, batches } = fixture;
   staff.full_name = '=HYPERLINK("http://x","click")';
@@ -60,12 +112,12 @@ test('AC-COM-03-12 exports selected users as RFC 4180 CSV with masked contacts',
   assert.equal(lines[0], HEADER);
   assert.equal(
     lines[1],
-    `${staff.id},"'=HYPERLINK(""http://x"",""click"")",u**r@example.invalid,090****567,OPS_CSKH,active,north,warehouse,2026-12-01T00:00:00.000Z`
+    `${staff.id},'=***,u**r@example.invalid,090****567,OPS_CSKH,active,[REDACTED],[REDACTED],2026-12-01T00:00:00.000Z`
   );
-  assert.ok(data.csv.includes(`"Nguyễn, ""Văn""\nA"`));
+  assert.ok(lines[2].startsWith(`${suspended.id},"N*** ""*** A***",`));
   assert.ok(data.csv.endsWith('\r\n'));
-  assert.doesNotMatch(data.csv, /0901234567|user@example|south/);
-  assert.equal(lines.length, 4); // header, two rows (a quoted LF does not end a record), ''
+  assert.doesNotMatch(data.csv, /0901234567|user@example|south|north|HYPERLINK|Nguy|Văn/);
+  assert.equal(lines.length, 4); // header, two rows, ''
   assert.equal(batches.length, 0);
 
   const scoped = await exportCall(fixture, [outside.id, staff.id], undefined, staff);
@@ -104,7 +156,7 @@ test('AC-COM-03-06 keyed replay rebuilds the CSV under the current scope, stores
   assert.equal(replay.results[1].error?.code, 'SCOPE_FORBIDDEN');
   const lines = replay.csv.split('\r\n');
   assert.equal(lines.length, 3);
-  assert.ok(lines[1].startsWith(`${staff.id},Renamed,`));
+  assert.ok(lines[1].startsWith(`${staff.id},R***,`));
   assert.equal(batches.length, 1);
   assert.equal(audits.length, 2);
   assert.equal((audits[1].new_value as { replay: boolean }).replay, true);

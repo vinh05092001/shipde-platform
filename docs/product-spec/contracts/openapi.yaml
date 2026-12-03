@@ -2396,7 +2396,8 @@ paths:
         holds (per-item PRIVILEGE_ESCALATION_DENIED otherwise), and only an OWNER changes an OWNER.
         export_csv changes nothing: each selected user in the caller's shop and scope succeeds and
         data.csv holds one RFC 4180 row per succeeded user (CRLF line ends, header row first,
-        masked email and phone, formula-like cells prefixed with an apostrophe); others fail with
+        masked name, email and phone, opaque scope names redacted, formula-like cells prefixed
+        with an apostrophe); others fail with
         ITEM_NOT_FOUND or SCOPE_FORBIDDEN. Every delivered export writes one USERS_BULK_EXPORTED
         audit row. A keyed replay rebuilds data.csv from current rows of the users that still
         pass the caller's current scope; the stored batch holds outcomes only. Any
@@ -7823,8 +7824,9 @@ components:
             csv:
               type: string
               description: >-
-                export_csv only. Header id,full_name,email_masked,phone_masked,role,status,
-                store_scopes,warehouse_scopes,created_at; scope lists joined with ';'.
+                export_csv only. Header id,full_name_masked,email_masked,phone_masked,role,status,
+                store_scopes,warehouse_scopes,created_at; scope lists joined with ';', keeping
+                UUID and * grants and redacting other names.
         meta:
           $ref: '#/components/schemas/Meta'
     CommandResponse:

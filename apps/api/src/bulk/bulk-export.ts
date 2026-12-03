@@ -6,12 +6,16 @@ import {
 } from '@shipde/contracts';
 import { auditCorrelationId } from '../audit/audit-correlation';
 import { maskedContact } from './bulk-audit';
+import { auditScopes } from './bulk-scope.executor';
 import { authorizeUser, type BulkActor } from './bulk-user.executor';
 
-/** Column order of the users export (FEAT-COM-03 A3, AC-COM-03-12). Contacts are masked. */
+/**
+ * Column order of the users export (FEAT-COM-03 A3, AC-COM-03-12). Every personal identifier is
+ * masked: name, email and phone; scope lists keep only UUID and wildcard grants, as in the audit.
+ */
 export const USER_EXPORT_HEADERS = [
   'id',
-  'full_name',
+  'full_name_masked',
   'email_masked',
   'phone_masked',
   'role',
@@ -21,8 +25,9 @@ export const USER_EXPORT_HEADERS = [
   'created_at',
 ] as const;
 
-// Leading characters a spreadsheet skips before it decides a cell is a formula.
-const IGNORED_PREFIX = /^[\s\u0000-\u001f\u007f-\u009f​-‏⁠﻿]*/u;
+// Leading characters a spreadsheet may skip before it decides a cell is a formula: whitespace,
+// controls, format characters and every Unicode Default_Ignorable_Code_Point (zero-width).
+const IGNORED_PREFIX = /^[\s\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]*/u;
 const FORMULA_START = /^[=+\-@＝＋－＠]/u;
 
 /**
@@ -51,16 +56,25 @@ const USER_EXPORT_SELECT = {
 } as const;
 type ExportRow = Prisma.UserGetPayload<{ select: typeof USER_EXPORT_SELECT }>;
 
+/** Keeps the first character of each word and hides the rest (`Nguyễn Văn An` → `N*** V*** A***`). */
+export function maskedName(value: string | null | undefined): string {
+  return (value ?? '')
+    .split(/\s+/u)
+    .filter(Boolean)
+    .map((word) => `${Array.from(word)[0]}***`)
+    .join(' ');
+}
+
 function csvLine(row: ExportRow): string {
   return [
     row.id,
-    row.full_name,
+    maskedName(row.full_name),
     maskedContact(row.email),
     maskedContact(row.phone),
     row.role,
     row.status,
-    row.store_scopes.join(';'),
-    row.warehouse_scopes.join(';'),
+    auditScopes(row.store_scopes).join(';'),
+    auditScopes(row.warehouse_scopes).join(';'),
     row.created_at.toISOString(),
   ]
     .map(csvCell)

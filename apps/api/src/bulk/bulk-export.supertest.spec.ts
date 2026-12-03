@@ -6,7 +6,7 @@ import { startBulkSuite, type BulkSuite } from './bulk.supertest-support.spec';
 
 type ExportData = BulkActionResponseData & { csv: string };
 const HEADER =
-  'id,full_name,email_masked,phone_masked,role,status,store_scopes,warehouse_scopes,created_at';
+  'id,full_name_masked,email_masked,phone_masked,role,status,store_scopes,warehouse_scopes,created_at';
 
 let suite: BulkSuite;
 let admin: { id: string; token: string };
@@ -57,7 +57,8 @@ test('AC-COM-03-12 exports masked, formula-safe RFC 4180 rows and changes nothin
   const lines = data.csv.split('\r\n');
   assert.deepEqual([lines[0], lines.length], [HEADER, 3]);
   const row = lines[1];
-  assert.ok(row.startsWith(`${target.id},"'=cmd|""/c calc""!A0, Nguyễn",`));
+  assert.ok(row.startsWith(`${target.id},'=*** c*** N***,`));
+  assert.doesNotMatch(row, /cmd|calc|Nguy/);
   assert.ok(!row.includes(before.email ?? '-'));
   assert.ok(!row.includes(before.phone ?? '-'));
   assert.match(row, /,b\*{4}[0-9a-f]@example\.invalid,09\d\*{4}\d{3},OPS_CSKH,active,\*,\*,/);
