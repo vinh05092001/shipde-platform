@@ -1,2 +1,2 @@
 # Exception detection (FEAT-EXC-01)
-tsx --tsconfig tsconfig.json --test src/exception-detection/detection.unit.spec.ts src/exception-detection/detection.supertest.spec.ts
+bun test ./src/exception-detection/detection.unit.spec.ts && bun test ./src/exception-detection/detection.supertest.spec.ts

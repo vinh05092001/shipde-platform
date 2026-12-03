@@ -54,19 +54,11 @@ function requireTestRedisConfig(): { host: string; port: number; password?: stri
 export function runHttpLeg(input: Record<string, unknown>) {
   const repoRoot = path.resolve(process.cwd(), '..', '..');
   const httpLeg = spawnSync(
-    'pnpm',
-    [
-      '--dir',
-      path.join(repoRoot, 'apps', 'api'),
-      'exec',
-      'tsx',
-      '--tsconfig',
-      'tsconfig.json',
-      'src/notifications/notifications.release-e2e.spec.ts',
-    ],
+    process.execPath,
+    ['src/notifications/notifications.release-e2e.spec.ts'],
     {
+      cwd: path.join(repoRoot, 'apps', 'api'),
       encoding: 'utf8',
-      shell: process.platform === 'win32',
       env: { ...process.env, RELEASE_E2E_INPUT: JSON.stringify(input) },
       timeout: 120_000,
     }

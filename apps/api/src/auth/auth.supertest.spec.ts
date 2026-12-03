@@ -118,7 +118,7 @@ async function runAuthSupertestSuite() {
       );
     }
     console.warn(
-      "⚠️ PostgreSQL is not reachable. Skipping live Auth Supertest tests (run 'pnpm infra:up' to enable)."
+      "⚠️ PostgreSQL is not reachable. Skipping live Auth Supertest tests (run 'bun run infra:up' to enable)."
     );
     await app.close();
     console.log('🎉 Auth Supertest suite skipped offline safely!');
