@@ -5,7 +5,7 @@ import { AuthService } from './auth.service';
 import { RateLimitService } from './rate-limit.service';
 import { AdminAuthGuard } from './admin-auth.guard';
 import { VERIFICATION_ADAPTER } from './auth.tokens';
-import { PrismaService } from '../prisma/prisma.service';
+import { PrismaModule } from '../prisma/prisma.module';
 import { RedisService } from '../redis/redis.service';
 import { DefaultVerificationAdapter } from './default-verification-adapter';
 import { UsersModule } from '../users/users.module';
@@ -15,14 +15,13 @@ import { validateConfig, AppConfig } from '@shipde/config';
 import { APP_CONFIG } from '../config.token';
 
 @Module({
-  imports: [UsersModule, SessionModule],
+  imports: [PrismaModule, UsersModule, SessionModule],
   controllers: [AuthController, AdminShopsController],
   providers: [
     {
       provide: APP_CONFIG,
       useFactory: (): AppConfig => validateConfig(),
     },
-    PrismaService,
     RedisService,
     RateLimitService,
     AuthService,

@@ -11,11 +11,11 @@ const UTF8 = new TextDecoder('utf-8', { fatal: true });
 const DECIMAL = /^[0-9]+$/;
 const INTEGER_TOKEN = /^-?(?:0|[1-9][0-9]*)$/;
 /**
- * One version id segment as Express routes it: optional origin, any case, optional slash, and the
- * optional `/simulation` sub-resource (FEAT-RATE-05).
+ * One version id segment as Express routes it: optional origin, any case, optional review action
+ * (FEAT-RATE-03) or `/simulation` sub-resource (FEAT-RATE-05), optional slash.
  */
 const ID_TARGET =
-  /^((?:[a-z][a-z\d+.-]*:\/\/[^/?#]*)?\/api\/v1\/rates\/versions\/)([^/?#]+)((?:\/simulation)?\/?(?:[?#].*)?)$/is;
+  /^((?:[a-z][a-z\d+.-]*:\/\/[^/?#]*)?\/api\/v1\/rates\/versions\/)([^/?#]+)((?:\/(?:submit|approve|reject|simulation))?\/?(?:[?#].*)?)$/is;
 
 type BodyRequest = IncomingMessage & { body?: unknown };
 type Problem = 'too_large' | 'invalid_json' | 'not_json';
@@ -123,11 +123,21 @@ function reject(
 }
 
 /** The pathname Express routes on, also for an absolute-form target (`POST http://host/...`). */
-export function isCreateTarget(req: BodyRequest & { originalUrl?: string }): boolean {
-  if (req.method !== 'POST') return false;
+function postPathname(req: BodyRequest & { originalUrl?: string }): string | null {
+  if (req.method !== 'POST') return null;
   const target = req.originalUrl ?? req.url ?? '';
-  const pathname = URL.canParse(target) ? new URL(target).pathname : target.split(/[?#]/)[0];
-  return /^\/api\/v1\/rates\/versions\/?$/i.test(pathname);
+  return URL.canParse(target) ? new URL(target).pathname : target.split(/[?#]/)[0];
+}
+
+export function isCreateTarget(req: BodyRequest & { originalUrl?: string }): boolean {
+  return /^\/api\/v1\/rates\/versions\/?$/i.test(postPathname(req) ?? '');
+}
+
+/** FEAT-RATE-03 D6: submit, approve and reject bodies are read with the same strict reader. */
+export function isReviewTarget(req: BodyRequest & { originalUrl?: string }): boolean {
+  return /^\/api\/v1\/rates\/versions\/[^/]+\/(?:submit|approve|reject)\/?$/i.test(
+    postPathname(req) ?? ''
+  );
 }
 
 /**
@@ -148,8 +158,8 @@ export function rewriteRateVersionPath(url: string): string {
 
 /**
  * Route-scoped reader for /rates/versions (D7), registered before the global JSON parser. It
- * consumes every body sent on the path: the create body is parsed strictly, any other body is
- * drained unread. A malformed, non-JSON, compressed or oversized body gets the canonical envelope.
+ * consumes every body sent on the path: the create and review-action bodies are parsed strictly,
+ * any other body is drained unread. A malformed, non-JSON, compressed or oversized body gets the canonical envelope.
  */
 export function registerRateVersionBodyParser(app: { use: (...args: any[]) => unknown }): void {
   app.use(function rateVersionPathGuard(req: BodyRequest, _res: unknown, next: () => void) {
@@ -166,9 +176,13 @@ export function registerRateVersionBodyParser(app: { use: (...args: any[]) => un
       if (!chunked && !(length > 0)) return next();
       if (length > RATE_VERSION_BODY_LIMIT) return reject(req, res, 'too_large');
       const create = isCreateTarget(req);
+      const review = !create && isReviewTarget(req);
+      const parsed = create || review;
       const encoding = String(req.headers['content-encoding'] ?? 'identity').toLowerCase();
-      if (create && (encoding !== 'identity' || !isJsonMediaType(req.headers['content-type'])))
-        return reject(req, res, 'not_json');
+      const notJson =
+        parsed && (encoding !== 'identity' || !isJsonMediaType(req.headers['content-type']));
+      // A chunked body may still turn out empty (only the last chunk): that is checked per byte.
+      if (notJson && !chunked) return reject(req, res, 'not_json');
       const chunks: Buffer[] = [];
       let size = 0;
       let done = false;
@@ -182,16 +196,20 @@ export function registerRateVersionBodyParser(app: { use: (...args: any[]) => un
         if (done) return;
         size += chunk.length;
         if (size > RATE_VERSION_BODY_LIMIT) return fail('too_large');
-        if (create) chunks.push(chunk);
+        if (notJson && size > 0) return fail('not_json');
+        if (parsed) chunks.push(chunk);
       });
       req.on('end', () => {
         if (done) return;
-        if (create) {
+        // D6: zero received bytes is no body, whatever the framing headers said (an empty chunked
+        // body is only the terminating chunk); the route's own validator decides if one is needed.
+        if (parsed && size > 0) {
           try {
             req.body = parseRateVersionBody(Buffer.concat(chunks));
           } catch (err) {
             const { field, code } = bodyRejection(err);
-            return fail('invalid_json', field, code);
+            // A review body has no nested contract field: a repeated key is shown on `body`.
+            return fail('invalid_json', review ? 'body' : field, code);
           }
         }
         done = true;

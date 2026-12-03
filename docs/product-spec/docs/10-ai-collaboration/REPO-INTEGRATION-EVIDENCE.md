@@ -122,7 +122,7 @@ this workspace and its `evidenceRef` was re-read from the cited `package.json` b
 | `node` | `nodejs/node` | `INSTALLED` | `package.json:engines` | — | no |
 | `opentelemetry-js` | `open-telemetry/opentelemetry-js` | `INSTALLED` | `apps/api/package.json:dependencies` | — | no |
 | `openapi-typescript` | `openapi-ts/openapi-typescript` | `INSTALLED` | `package.json:devDependencies` | — | no |
-| `pnpm` | `pnpm/pnpm` | `INSTALLED` | `package.json:packageManager` | — | no |
+| `bun` | `oven-sh/bun` | `INSTALLED` | `package.json:packageManager` | — | no |
 | `prettier` | `prettier/prettier` | `WIRED` | `package.json:devDependencies` | `format:check` | no |
 | `prisma` | `prisma/orm` | `WIRED` | `package.json:devDependencies` | `db:generate` | no |
 | `turbo` | `vercel/turborepo` | `INSTALLED` | `package.json:devDependencies` | — | no |

@@ -1,2 +1,2 @@
 # FEAT-ADM-02 Admin job and queue monitor
-tsx --tsconfig tsconfig.json --test src/admin-jobs/admin-jobs.unit.spec.ts src/admin-jobs/admin-jobs.supertest.spec.ts
+bun test ./src/admin-jobs/admin-jobs.unit.spec.ts && bun test ./src/admin-jobs/admin-jobs.supertest.spec.ts

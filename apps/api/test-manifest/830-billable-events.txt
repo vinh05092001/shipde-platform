@@ -1,0 +1,3 @@
+# FEAT-BIL-01 billable events
+bun test ./src/billing/billing.unit.spec.ts
+bun test ./src/billing/billing.supertest.spec.ts

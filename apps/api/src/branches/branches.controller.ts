@@ -14,7 +14,7 @@ import {
   UseFilters,
   Inject,
 } from '@nestjs/common';
-import { Request, Response } from 'express';
+import { type Request, type Response } from 'express';
 import { BranchesService } from './branches.service';
 import {
   BranchActivityService,
@@ -23,7 +23,7 @@ import {
 } from './activity/activity.service';
 import type { ActivityQuery } from './activity/paging';
 import { ActivityErrorFilter } from './activity/activity-error.filter';
-import { CreateBranchDto, UpdateBranchDto } from './branches.dto';
+import { type CreateBranchDto, type UpdateBranchDto } from './branches.dto';
 import { BRANCH_LIST_POLICY } from './branch-list.policy';
 import { ListErrorFilter } from '../lists/list-error.filter';
 import { parseListQuery } from '../lists/list-query';

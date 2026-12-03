@@ -473,6 +473,27 @@ test('codex b4a4064: items need spent and stages; lock pids must be positive; us
   assert.throws(() => L.record('A', 'review', 'F', 'X', { tokens: Infinity }), /invalid usage/);
 });
 
+test('TASK-AI-270: lock generations do not depend on readdir order (Bun on Linux returns unsorted names)', () => {
+  const f = path.join(tmp(), 'lane.lock');
+  const live = { pidAlive: () => true };
+  const realReaddir = fs.readdirSync;
+  // Node (libuv scandir) sorts names; Bun returns raw getdents order. Reverse it to
+  // put `.g1.released` before `.g1`, the order that failed on Linux CI.
+  fs.readdirSync = (...args) => realReaddir.apply(fs, args).slice().sort().reverse();
+  try {
+    g.acquireLock(f, { jobId: 'B', pid: 2 }, live);
+    g.releaseLock(f, { jobId: 'B' });
+    fs.writeFileSync(f + '.g1', JSON.stringify({ jobId: 'A', pid: 1, at: 1 }));
+    assert.equal(g.lockHolder(f), null);
+    const late = g.acquireLock(f, { jobId: 'C', pid: 3 }, live);
+    assert.equal(late.ok, true);
+    assert.equal(late.owner.gen, 2);
+    assert.equal(g.lockHolder(f).jobId, 'C');
+  } finally {
+    fs.readdirSync = realReaddir;
+  }
+});
+
 test('codex ee9ce83: a generation already taken and released cannot be reacquired; inherited exit code survives', async () => {
   const f = path.join(tmp(), 'lane.lock');
   const live = { pidAlive: () => true };

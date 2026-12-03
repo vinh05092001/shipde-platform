@@ -11,25 +11,25 @@ import {
   Inject,
   UseFilters,
 } from '@nestjs/common';
-import { Request, Response } from 'express';
+import { type Request, type Response } from 'express';
 import { extractClientIp } from '../utils/ip.util';
 import {
   AuthService,
-  RegisterDto,
-  VerifyEmailDto,
-  VerifyPhoneDto,
-  ResendVerificationDto,
-  ForgotPasswordDto,
-  VerifyResetTokenDto,
-  ResetPasswordDto,
-  LoginDto,
-  LoginOtpRequestDto,
-  LoginOtpVerifyDto,
-  MfaSetupDto,
-  MfaSetupVerifyDto,
-  MfaChallengeVerifyDto,
-  MfaRecoveryVerifyDto,
-  MfaRegenerateRecoveryCodesDto,
+  type RegisterDto,
+  type VerifyEmailDto,
+  type VerifyPhoneDto,
+  type ResendVerificationDto,
+  type ForgotPasswordDto,
+  type VerifyResetTokenDto,
+  type ResetPasswordDto,
+  type LoginDto,
+  type LoginOtpRequestDto,
+  type LoginOtpVerifyDto,
+  type MfaSetupDto,
+  type MfaSetupVerifyDto,
+  type MfaChallengeVerifyDto,
+  type MfaRecoveryVerifyDto,
+  type MfaRegenerateRecoveryCodesDto,
 } from './auth.service';
 import { CanonicalExceptionFilter } from './canonical-exception.filter';
 import { normalizeCorrelationId } from '@shipde/config';

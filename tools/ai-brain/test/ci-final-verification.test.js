@@ -6,7 +6,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const { deriveInfraFreeCommand } = require('../verification-split');
+const { deriveInfraFreeCommand, toBunCommand } = require('../verification-split');
+const { runVerificationCommand, measureFailBefore } = require('../orchestrate/writer-loop');
 const ci = require('../ci-gate');
 
 const SHA = 'a'.repeat(40);
@@ -18,23 +19,237 @@ const scripts = { 'contract:check': 'x', lint: 'x', test: 'x' };
 
 test('infra-dependent scripts are deferred, free ones kept, supplements only if present', () => {
   const r = deriveInfraFreeCommand(
-    'pnpm db:generate && pnpm lint && pnpm typecheck && pnpm test && pnpm test:e2e',
+    'bun run db:generate && bun run lint && bun run typecheck && bun run test && bun run test:e2e',
     { config: cfg, scripts }
   );
-  assert.equal(r.command, 'pnpm db:generate && pnpm lint && pnpm typecheck && pnpm contract:check');
+  assert.equal(
+    r.command,
+    'bun run db:generate && bun run lint && bun run typecheck && bun run contract:check'
+  );
   assert.deepEqual(r.deferred, ['test', 'test:e2e']);
   assert.deepEqual(r.added, ['contract:check']);
 });
 
+test('work items written with pnpm script calls are split the same way and run on Bun', () => {
+  const r = deriveInfraFreeCommand('pnpm lint && pnpm run test && pnpm test:e2e', {
+    config: cfg,
+    scripts,
+  });
+  // TASK-AI-270 review mq1: a Bun-only worker has no pnpm, so a kept pnpm segment
+  // would fail before lint runs.
+  assert.equal(r.command, 'bun run lint && bun run contract:check');
+  assert.deepEqual(r.deferred, ['test', 'test:e2e']);
+  assert.deepEqual(r.added, ['contract:check']);
+});
+
+test('TASK-AI-270: every pnpm form a work item uses becomes its Bun equivalent', () => {
+  const cases = [
+    ['pnpm lint', 'bun run lint'],
+    ['pnpm run typecheck', 'bun run typecheck'],
+    ['pnpm test', 'bun run test'],
+    ['pnpm test:e2e --workers=1', 'bun run test:e2e --workers=1'],
+    ['pnpm --filter @shipde/api typecheck', 'bun run --filter @shipde/api typecheck'],
+    ['pnpm -F @shipde/web run lint', 'bun run --filter @shipde/web lint'],
+    ['pnpm --filter=@shipde/api test', 'bun run --filter=@shipde/api test'],
+    ['pnpm -r build', "bun run --filter '*' build"],
+    ['pnpm -C apps/web lint', 'bun run --cwd apps/web lint'],
+    ['pnpm install --frozen-lockfile', 'bun install --frozen-lockfile'],
+    ['pnpm i', 'bun install'],
+    ['pnpm add -D x', 'bun add -D x'],
+    ['pnpm exec oxlint src', 'bun run oxlint src'],
+    ['pnpm dlx tsx x.ts', 'bun x.ts'],
+    ['pnpm dlx prettier --check .', 'bunx prettier --check .'],
+    ['pnpm vitest run a.test.ts', 'bun run vitest run a.test.ts'],
+    ['bun run lint', 'bun run lint'],
+    ['bun test ./x.test.js', 'bun test ./x.test.js'],
+    ['python3 scripts/validate_docs.py', 'python3 scripts/validate_docs.py'],
+  ];
+  for (const [from, to] of cases) assert.equal(toBunCommand(from), to, from);
+  assert.equal(
+    toBunCommand('pnpm lint && pnpm typecheck || pnpm test; pnpm run format:check'),
+    'bun run lint && bun run typecheck || bun run test; bun run format:check'
+  );
+});
+
+function workspaceFixture() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bun-ws-'));
+  fs.writeFileSync(
+    path.join(root, 'package.json'),
+    JSON.stringify({ name: 'root', workspaces: ['apps/*', 'packages/*'] })
+  );
+  for (const [dir, name] of [
+    ['apps/api', '@shipde/api'],
+    ['packages/testkit', '@shipde/testkit'],
+  ]) {
+    fs.mkdirSync(path.join(root, dir), { recursive: true });
+    fs.writeFileSync(path.join(root, dir, 'package.json'), JSON.stringify({ name }));
+  }
+  return root;
+}
+
+test('TASK-AI-270 mq2: node-only executables (tsx, node --test, npx) become their Bun form', () => {
+  const root = workspaceFixture();
+  try {
+    const cases = [
+      // FEAT-ADR-02 verification command, written before the migration.
+      [
+        'pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/carrier-address-mapping/carrier-address-mapping.unit.spec.ts',
+        'bun --cwd=apps/api test ./src/carrier-address-mapping/carrier-address-mapping.unit.spec.ts',
+      ],
+      [
+        'pnpm -F @shipde/testkit exec tsx --test src/database.test.ts src/notifications-migration.test.ts',
+        'bun --cwd=packages/testkit test ./src/database.test.ts ./src/notifications-migration.test.ts',
+      ],
+      [
+        'pnpm --filter=@shipde/api exec tsx --tsconfig tsconfig.json --test --test-concurrency=1 src/a.spec.ts',
+        'bun --cwd=apps/api test ./src/a.spec.ts',
+      ],
+      ['pnpm -C apps/api exec tsx src/x.ts', 'bun --cwd=apps/api src/x.ts'],
+      ['pnpm exec tsx scripts/run.ts --flag', 'bun scripts/run.ts --flag'],
+      ['tsx src/worker.test.ts', 'bun src/worker.test.ts'],
+      [
+        'tsx --env-file-if-exists=.env src/addresses/reference-cli.ts',
+        'bun --env-file=.env src/addresses/reference-cli.ts',
+      ],
+      [
+        'tsx --tsconfig tsconfig.build.json src/a.ts',
+        'bun --tsconfig-override=tsconfig.build.json src/a.ts',
+      ],
+      ['node --test tools/ai-brain/test/a.test.js', 'bun test ./tools/ai-brain/test/a.test.js'],
+      // Review mq10: a test-name filter is a flag, not a spec path, and its quoted value stays whole.
+      [
+        'node --test --test-name-pattern="MERGED without a merge commit is an error" tools/ai-brain/test/reconcile.test.js',
+        'bun test --test-name-pattern="MERGED without a merge commit is an error" ./tools/ai-brain/test/reconcile.test.js',
+      ],
+      // Review mq11: an operator inside quotes belongs to the word, not the command line.
+      [
+        'node --test --test-name-pattern="MERGED|CLEANED" tools/ai-brain/test/reconcile.test.js',
+        'bun test --test-name-pattern="MERGED|CLEANED" ./tools/ai-brain/test/reconcile.test.js',
+      ],
+      ['node --import tsx --test ./a.spec.ts', 'bun test ./a.spec.ts'],
+      ['node scripts/run-test-manifest.mjs', 'bun scripts/run-test-manifest.mjs'],
+      ['npx tsx --test a.spec.ts', 'bun test ./a.spec.ts'],
+      ['npx --yes oxlint src', 'bunx oxlint src'],
+      ['node -e "process.exit(0)"', 'bun -e "process.exit(0)"'],
+      ['npm test', 'bun run test'],
+      ['npm run lint -- --fix', 'bun run lint -- --fix'],
+      ['npm ci', 'bun install'],
+      ['pnpm exec oxlint src', 'bun run oxlint src'],
+    ];
+    for (const [from, to] of cases) {
+      const out = toBunCommand(from, { cwd: root });
+      assert.equal(out, to, from);
+      assert.doesNotMatch(out, /\b(?:pnpm|tsx|npx)\b|(?:^|\s)node\s/, from);
+    }
+    assert.equal(
+      toBunCommand('pnpm lint && pnpm --filter @shipde/api exec tsx --test src/a.spec.ts', {
+        cwd: root,
+      }),
+      'bun run lint && bun --cwd=apps/api test ./src/a.spec.ts'
+    );
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('TASK-AI-270 mq2: a node-only executable without a Bun form fails loudly, never passes through', () => {
+  const root = workspaceFixture();
+  try {
+    for (const command of [
+      'ts-node src/a.ts',
+      'pnpm exec ts-node src/a.ts',
+      'nodemon src/main.ts',
+      'npm --version',
+      'node --test -e x',
+      'tsx watch src/main.ts',
+      'node --inspect src/a.js',
+      'node --loader ts-node/esm src/a.ts',
+      'pnpm --filter @shipde/missing exec tsx --test src/a.spec.ts',
+      'pnpm -r exec tsx --test src/a.spec.ts',
+      'pnpm lint && pnpm exec ts-node x.ts',
+    ]) {
+      assert.throws(
+        () => toBunCommand(command, { cwd: root }),
+        { code: 'NODE_ONLY_COMMAND' },
+        command
+      );
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('TASK-AI-270 mq2: the writer loop reports a node-only verification command instead of running it', () => {
+  const calls = [];
+  const r = runVerificationCommand(
+    { id: 'X-1', verification: { command: 'pnpm lint && pnpm exec ts-node x.ts' } },
+    { cwd: os.tmpdir(), spawnSync: spawnRecorder(calls) }
+  );
+  assert.equal(calls.length, 0);
+  assert.equal(r.pass, false);
+  assert.equal(r.cause, 'VERIFICATION_NODE_ONLY_COMMAND');
+  assert.match(r.detail, /NODE_ONLY_COMMAND/);
+});
+
+function spawnRecorder(calls) {
+  return (command, opts) => {
+    calls.push(typeof command === 'string' ? command : String(command));
+    return { status: 1, stdout: '', stderr: 'stop' };
+  };
+}
+
+test('TASK-AI-270: the writer loop executes Bun, never pnpm, for a pnpm work item', () => {
+  for (const extra of [{ workerRoot: os.tmpdir() }, { cwd: os.tmpdir() }]) {
+    const calls = [];
+    runVerificationCommand(
+      { id: 'X-1', verification: { command: 'pnpm lint && pnpm run typecheck' } },
+      { ...extra, spawnSync: spawnRecorder(calls) }
+    );
+    assert.equal(calls.length, 1);
+    assert.doesNotMatch(calls[0], /\bpnpm\b/);
+    assert.match(calls[0], /^bun run lint && bun run typecheck/);
+  }
+});
+
+test('TASK-AI-270: the fail-before measurement runs the Bun form of the command', () => {
+  const calls = [];
+  const check = (command, args) => {
+    calls.push([command, args]);
+    if (command === 'git' && args.includes('archive')) {
+      fs.writeFileSync(args[args.indexOf('--output') + 1], '');
+      return { status: 0, stdout: '' };
+    }
+    if (command === 'git' && args.includes('diff')) return { status: 0, stdout: 'a.test.js\0' };
+    if (command === 'git' && args.includes('show')) return { status: 0, stdout: Buffer.from('x') };
+    return { status: 0, stdout: '' };
+  };
+  measureFailBefore(os.tmpdir(), 'a'.repeat(40), 'b'.repeat(40), 'pnpm test', { spawnSync: check });
+  const ran = calls.filter(
+    ([c, a]) => c !== 'git' && c !== 'tar' && Array.isArray(a) && a.length === 0
+  );
+  assert.equal(ran.length, 1, JSON.stringify(calls.map((c) => c[0])));
+  assert.equal(ran[0][0], 'bun run test');
+});
+
+test("bare `bun test` is Bun's own test runner, not the test script, and is kept", () => {
+  const r = deriveInfraFreeCommand('bun run lint && bun test', { config: cfg, scripts });
+  assert.equal(r.command, 'bun run lint && bun test');
+  assert.deepEqual(r.deferred, []);
+  assert.deepEqual(r.added, []);
+});
+
 test('a command with nothing to defer is unchanged', () => {
-  const r = deriveInfraFreeCommand('pnpm lint && pnpm contract:check', { config: cfg, scripts });
-  assert.equal(r.command, 'pnpm lint && pnpm contract:check');
+  const r = deriveInfraFreeCommand('bun run lint && bun run contract:check', {
+    config: cfg,
+    scripts,
+  });
+  assert.equal(r.command, 'bun run lint && bun run contract:check');
   assert.deepEqual(r.deferred, []);
   assert.deepEqual(r.added, []);
 });
 
 test('the shipped config defers DB-dependent suites', () => {
-  const r = deriveInfraFreeCommand('pnpm lint && pnpm test', { scripts });
+  const r = deriveInfraFreeCommand('bun run lint && bun run test', { scripts });
   assert.ok(r.deferred.includes('test'));
 });
 

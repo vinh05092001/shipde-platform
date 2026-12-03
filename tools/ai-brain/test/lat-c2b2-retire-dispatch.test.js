@@ -33,6 +33,6 @@ test('Lat C-2b-2: cli.js dispatch fails closed with DISPATCH_RETIRED and exitCod
     assert.ok(errors.some((line) => line.includes('DISPATCH_RETIRED')));
   } finally {
     console.error = origError;
-    process.exitCode = prevExitCode;
+    process.exitCode = prevExitCode ?? 0; // Bun keeps a set exitCode when assigned undefined
   }
 });
