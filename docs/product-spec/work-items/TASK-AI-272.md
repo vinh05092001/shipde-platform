@@ -7,14 +7,14 @@
 | Work Item ID | `TASK-AI-272` |
 | Status | `READY_FOR_CODEX` |
 | Delivery order | 399 |
-| Base | `580b473b` |
+| Base | `822d3489` (merged origin/main after TASK-AI-269; first authored on `580b473b`) |
 | Difficulty | L3 |
 | Risk | Tier B gate change, approved by the owner on 2026-12-03 (toolchain migration: Oxlint+Biome, Bun, then tsgo; "thay hết, đụng đâu fix đó"): replaces the compiler behind every workspace `typecheck` and `build` script, the root `pnpm typecheck`, and therefore the pre-push `ai:check`, the factory verify catalog and CI. No check is dropped or weakened; CI pull requests gain the root `scripts/` type-check they did not run before. |
 | Reuse Decision | APPROVED_DEP: `@typescript/native-preview` 7.0.0-dev.20260707.2 (Apache-2.0, microsoft/typescript-go), pinned exactly in the root and in all seven workspaces. `typescript@^5` stays (see "TypeScript 5 kept for Next.js and tooling"). |
 | Assigned author | Claude |
 | Reviewer | Codex — fresh independent task, exact head |
 | Branch | `chore/toolchain-tsgo` |
-| Allowed paths | `package.json`, `apps/*/package.json`, `packages/*/package.json`, `pnpm-lock.yaml`, `apps/api/tsconfig.json`, `apps/worker/tsconfig.json`, `packages/config/tsconfig.json`, `.github/workflows/current-application.yml` (one line), `docs/product-spec/docs/10-ai-collaboration/WORKER-PLAYBOOK.md` (one row), this Work Item and its register row |
+| Allowed paths | `package.json`, `apps/*/package.json`, `packages/*/package.json`, `pnpm-lock.yaml`, `apps/api/tsconfig.json`, `apps/worker/tsconfig.json`, `packages/config/tsconfig.json` (`types` only), `.github/workflows/current-application.yml` (one line), `docs/product-spec/docs/10-ai-collaboration/WORKER-PLAYBOOK.md` (one row), this Work Item and its register row |
 
 ## Outcome
 
@@ -61,7 +61,7 @@ Before the config fixes, tsgo differed in three projects, and each difference wa
 
 | Project | tsgo before fix | Cause (TypeScript 7 default change) | Fix (same strictness) |
 | --- | --- | --- | --- |
-| api, worker | TS5102 `baseUrl` removed; nothing checked | `baseUrl` no longer supported | `"rootDir": "./src"` replaces `"baseUrl": "./"` (no import used `baseUrl`; same output layout; identical to the TASK-AI-269 edit) |
+| api, worker | TS5102 `baseUrl` removed; nothing checked | `baseUrl` no longer supported | `"rootDir": "./src"` replaces `"baseUrl": "./"` (no import used `baseUrl`; same output layout). Landed on main with TASK-AI-269, which made the identical edit, so this branch no longer carries it |
 | config | 18 errors (TS2503/TS2591 `NodeJS`/`process`, TS7006) | `types` now defaults to `[]`, so `@types/node` was no longer auto-included | `"types": ["node"]` |
 | api, worker | (preventive) | same | `"types": ["node"]`; tsc also passes with it, so no global type was silently relied on |
 
@@ -90,8 +90,8 @@ api, worker and web type-check clean against the tsgo-built package declarations
 - `next build` (web): Next.js runs its own type-check step through the `typescript` JavaScript API, which tsgo does
   not provide. That step cannot run on tsgo, so `typescript@^5` stays a web devDependency. The `next` tsconfig plugin
   is an editor language-service plugin; neither compiler reads it.
-- `typescript@^5` also stays in the other workspaces as the peer of `@typescript-eslint/parser`, Prisma and
-  `openapi-typescript`, and for `tools/factory/style-money-guard.mjs`, which imports the TypeScript AST API. None of
+- `typescript@^5` also stays in the other workspaces and the root as the peer of Prisma, `openapi-typescript` and the
+  root `@typescript-eslint/parser` (AST parser of `check-no-hardcode.mjs`), and for `tools/factory/style-money-guard.mjs`, which imports the TypeScript AST API. None of
   these runs a type-check.
 
 ## Notes

@@ -16,14 +16,14 @@
   },
   "scripts": {
     "build": "tsgo",
-    "lint": "eslint .",
+    "lint": "oxlint",
     "typecheck": "tsgo --noEmit"
   },
   "devDependencies": {
     "@shipde/config": "workspace:*",
-    "@typescript-eslint/parser": "^8.68.0",
     "@typescript/native-preview": "7.0.0-dev.20260707.2",
-    "eslint": "^9.39.5",
+    "oxlint": "1.96.0",
+    "oxlint-tsgolint": "7.0.2009",
     "typescript": "^5"
   }
 }
