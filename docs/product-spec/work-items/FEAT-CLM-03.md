@@ -48,7 +48,7 @@ No `[NEEDS CLARIFICATION]` marker remains. The author (Claude) decided the follo
 4. **D4 — Idempotency and concurrency.** The submission row is also the idempotency record: shop, claim, key and a SHA-256 request hash (the body is fixed, so the hash binds the key to the claim). `UNIQUE(claim_id)` and `UNIQUE(merchant_id, idempotency_key)`. The same key for the same claim replays the recorded result with `meta.replayed: true` and no new row or audit; for another claim it is 409 `IDEMPOTENCY_CONFLICT`. The decision runs in one RepeatableRead transaction (`inScopeSnapshot`, retried on serialization failure) and locks the claim row `FOR UPDATE`; a request that waited for a concurrent submission of the same claim fails with a serialization error and reruns against the committed row. A unique violation (a concurrent request took the key or the claim) reruns the whole decision once, then answers 409 `CONFLICT` (retryable).
 5. **D5 — Carrier step.** No carrier adapter is wired, so every submission is recorded with `carrier_status: MANUAL_REQUIRED` and nothing is sent. The claim moves `DRAFT -> SUBMITTED` in the same transaction.
 6. **D6 — Automatic submission off by default.** `submissionDecision` implements the decision table; with the default `AUTO_SUBMIT_DISABLED` policy it never returns `AUTO_SUBMIT_ELIGIBLE`, and only an enabled policy naming the claim type, with the amount within its limit, complete evidence, a verified policy and an unexpired deadline does. No route, job or setting can enable it in A1, and the API accepts no mode.
-7. **D7 — Route hygiene.** A path guard registered in `applyBodyParsers` turns an undecodable id (`%FF`) into a fixed unknown id (401/403 first, then the canonical 404). A route-scoped 1 KB reader answers non-JSON, invalid UTF-8, a duplicated key or an oversized body with the canonical 400/413 envelope; an empty body becomes `{}` so auth still answers first.
+7. **D7 — Route hygiene.** A path guard registered in `applyBodyParsers` turns an undecodable id (`%FF`) into a fixed unknown id (401/403 first, then the canonical 404). A route-scoped 1 KB reader refuses non-JSON, invalid UTF-8, a duplicated key or an oversized body, but never answers itself: it records the reason on the request (an oversized body is drained, not buffered) and the controller raises the canonical 400/413 envelope only after the session, permission and shop checks, so D1's 401/403 always come first (round 2). An empty body becomes `{}`.
 8. **D8 — Audit and errors.** One `CLAIM_SUBMITTED` audit row per submission with ids and closed codes only (status, submission id, mode, carrier status, correlation id only when it is a UUID); the key is never stored in the audit. The merged `OrderErrorFilter` writes every error as the canonical envelope with `meta.correlation_id` and logs only the error class.
 
 ## Author boundary and scope
@@ -83,7 +83,7 @@ New write operation `submitClaim` and schemas `ClaimSubmitInput`, `ClaimSubmissi
 | AC-CLM-03-02 | A1. The same key again, the same key on another claim, two concurrent requests with one key. | Replay with `replayed: true` and no new row; 409 `IDEMPOTENCY_CONFLICT`; exactly one submission. | unit + integration |
 | AC-CLM-03-03 | A1. Another key on a submitted claim; a non-DRAFT, expired or amountless claim. | 409 `CLAIM_ALREADY_SUBMITTED`, `INVALID_STATE_TRANSITION`, `CLAIM_DEADLINE_PASSED`, `CLAIM_INCOMPLETE`; nothing written. | unit + integration |
 | AC-CLM-03-04 | A1. Out-of-scope warehouse, another shop, unknown, malformed and undecodable ids. | The same 404; no write. | unit + integration |
-| AC-CLM-03-05 | A1. No session, a role without `claim:verify_submit`, a revoked session. | 401, 403, 401 `SESSION_INVALID` with LOGIN; canonical envelope. | integration |
+| AC-CLM-03-05 | A1. No session, a role without `claim:verify_submit`, a revoked session. | 401, 403, 401 `SESSION_INVALID` with LOGIN, also when the body is malformed, non-JSON or oversized; canonical envelope. | unit + integration |
 | AC-CLM-03-06 | A1. Missing key, `confirm` false or missing, an extra key, a duplicated key, malformed or oversized JSON. | 400 or 413 canonical envelope; claim unchanged. | unit + integration |
 | AC-CLM-03-07 | A1. The decision table with the default and an enabled policy. | Default never auto-submits; enabled only within type and limit; expired and incomplete never auto-submit. | unit |
 
@@ -121,6 +121,7 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/c
 | AC-CLM-03-04 | `apps/api/src/claim-submissions/claim-submissions.unit.spec.ts` | RED with the shipment scope check removed: the HCM-01 claim was submitted by an HN-01 user. GREEN: 404. |
 | AC-CLM-03-03 | same file | RED with the already-submitted check removed: a second key submitted the claim again. GREEN: 409 `CLAIM_ALREADY_SUBMITTED`. |
 | AC-CLM-03-01…07 | same file | GREEN: 8 of 8 pass. |
+| AC-CLM-03-05, D1/D7 (round 2) | `apps/api/src/claim-submissions/claim-submission-http.unit.spec.ts` | RED on the round-1 reader and controller: a `text/plain`, repeated-key, malformed or over-1 KB body was answered 400/413 by the reader itself (`answered: true`), before the guards; the controller never produced 413 or `INVALID_JSON`. GREEN: 2 of 2; the reader passes the request on with the reason recorded, a shopless session gets 403, a shop session the canonical 400/413, and the service is never called. |
 | AC-CLM-03-01…06 | `apps/api/src/claim-submissions/claim-submissions.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/1180-claim-submission.txt` for the isolated gate. |
 
 ## Verification commands
@@ -144,7 +145,9 @@ git diff --check
 
 | Round | Head | Verdict | Notes |
 |---|---|---|---|
-| 1 | pending | pending | |
+| 1 | `10e20da2` | PASS | No P0/P1. |
+| 2 | `3d8a3d7f` | CHANGES_REQUIRED | P1: the pre-routing body reader answered 400/413 before 401/403 (D1, AC-CLM-03-05). Fixed: the reader records the reason and passes the request on; the controller raises the same envelope after the guards and the shop check. Supertest adds 401/403 probes with non-JSON, repeated-key and oversized bodies. |
+| 3 | pending | pending | |
 - [ ] Record READY-to-merge time, repair rounds, gate time and cleanup in the PR receipt.
 
 ## Residual limitations

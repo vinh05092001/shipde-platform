@@ -114,14 +114,15 @@ const submit = (
   token: string | null,
   id: string,
   idemKey: string | null = key(),
-  body: object | string = { confirm: true }
+  body: object | string = { confirm: true },
+  type = 'application/json'
 ) => {
   const req = request(app.getHttpServer())
     .post(`/api/v1/claims/${id}/submit`)
     .set('x-correlation-id', randomUUID());
   if (token !== null) req.set('Authorization', `Bearer ${token}`);
   if (idemKey !== null) req.set('Idempotency-Key', idemKey);
-  if (typeof body === 'string') return req.set('Content-Type', 'application/json').send(body);
+  if (typeof body === 'string') return req.set('Content-Type', type).send(body);
   return req.send(body);
 };
 
@@ -265,6 +266,16 @@ test('AC-CLM-03-05 no session, a role without the grant and a revoked session', 
   const id = await claim(shop, HN);
   assert.equal((await submit(null, id)).status, 401);
   fail(await submit(warehouseRole, id), 403, 'FORBIDDEN');
+  // D1: a malformed, non-JSON, repeated-key or oversized body still meets 401/403 first.
+  const big = `{"confirm":true${' '.repeat(2 * CLAIM_SUBMIT_BODY_LIMIT)}}`;
+  for (const [body, type] of [
+    ['x', 'text/plain'],
+    ['{"confirm":true,"confirm":true}', 'application/json'],
+    [big, 'application/json'],
+  ]) {
+    fail(await submit(null, id, key(), body, type), 401, 'UNAUTHENTICATED');
+    fail(await submit(warehouseRole, id, key(), body, type), 403, 'FORBIDDEN');
+  }
   await db.deviceSession.update({ where: { id: revoked.sid }, data: { status: 'REVOKED' } });
   const res = await submit(revoked.token, id);
   fail(res, 401, 'SESSION_INVALID');

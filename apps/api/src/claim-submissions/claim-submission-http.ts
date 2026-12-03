@@ -1,5 +1,5 @@
-import type { IncomingMessage, ServerResponse } from 'node:http';
-import { CORRELATION_ID_HEADER, normalizeCorrelationId } from '@shipde/config';
+import type { IncomingMessage } from 'node:http';
+import { CanonicalApiException } from '../auth/auth.service';
 import { hasDuplicateTopLevelKey } from '../carrier-statements/statement-body-parser';
 
 /**
@@ -16,7 +16,12 @@ export const CLAIM_SUBMIT_BODY_LIMIT = 1024;
 /** Decodes cleanly and is not a UUID, so the service answers its canonical 404. */
 const UNKNOWN = 'invalid';
 
-type BodyRequest = IncomingMessage & { body?: unknown; path?: string };
+type BodyRequest = IncomingMessage & {
+  body?: unknown;
+  path?: string;
+  _body?: boolean;
+  claimSubmitBodyError?: SubmitBodyError;
+};
 
 function decodable(segment: string): boolean {
   try {
@@ -64,87 +69,85 @@ export function parseSubmitBody(contentType: string | undefined, raw: Buffer): u
   return body;
 }
 
-function reject(req: BodyRequest, res: ServerResponse, status: 400 | 413) {
-  const header = req.headers[CORRELATION_ID_HEADER];
-  const correlationId = normalizeCorrelationId(Array.isArray(header) ? header[0] : header);
-  const tooLarge = status === 413;
-  // The submitted text is never echoed: the parser's own message can quote it.
-  const body = JSON.stringify({
-    error: {
-      code: tooLarge ? 'PAYLOAD_TOO_LARGE' : 'VALIDATION_ERROR',
-      message: 'Nội dung yêu cầu không hợp lệ',
-      retryable: false,
-      fields: [
-        {
-          field: 'body',
-          code: tooLarge ? 'TOO_LONG' : 'INVALID_JSON',
-          message: 'Kiểm tra nội dung yêu cầu',
-        },
-      ],
-    },
-    meta: { correlation_id: correlationId },
-  });
-  res.writeHead(status, {
-    [CORRELATION_ID_HEADER]: correlationId,
-    'Cache-Control': 'private, no-store',
-    'Content-Type': 'application/json; charset=utf-8',
-  });
-  res.end(body);
+/** Why the body was refused; kept on the request until the guards and the shop check have run. */
+export type SubmitBodyError = 'INVALID_JSON' | 'TOO_LONG';
+
+/**
+ * D1: "a session without a shop is 403 before the id, key or body is read". The reader only
+ * records a refused body; the controller raises it after 401/403 with the canonical envelope.
+ * The submitted text is never echoed: the parser's own message can quote it.
+ */
+export function raiseSubmitBodyError(req: { claimSubmitBodyError?: SubmitBodyError }): void {
+  const reason = req.claimSubmitBodyError;
+  if (!reason) return;
+  const tooLarge = reason === 'TOO_LONG';
+  throw new CanonicalApiException(
+    tooLarge ? 413 : 400,
+    tooLarge ? 'PAYLOAD_TOO_LARGE' : 'VALIDATION_ERROR',
+    'Nội dung yêu cầu không hợp lệ',
+    false,
+    undefined,
+    [{ field: 'body', code: reason, message: 'Kiểm tra nội dung yêu cầu' }]
+  );
 }
 
-function readBody(req: BodyRequest, res: ServerResponse, next: () => void): void {
+function readBody(req: BodyRequest, next: () => void): void {
+  let done = false;
+  const refuse = (reason: SubmitBodyError) => {
+    done = true;
+    req.claimSubmitBodyError = reason;
+    req._body = true; // the global JSON parser must not read the stream
+    req.resume(); // an oversized body is drained, never buffered
+    next();
+  };
   // Content-Length is a decimal count ("00" is an empty body); Node rejects other forms itself.
   const declared = req.headers['content-length'];
   if (
     declared !== undefined &&
     /^[0-9]+$/.test(declared) &&
     Number(declared) > CLAIM_SUBMIT_BODY_LIMIT
-  ) {
-    req.resume();
-    return reject(req, res, 413);
-  }
+  )
+    return refuse('TOO_LONG');
   const chunks: Buffer[] = [];
   let size = 0;
-  let done = false;
   req.on('data', (chunk: Buffer) => {
     if (done) return;
     size += chunk.length;
     if (size <= CLAIM_SUBMIT_BODY_LIMIT) return void chunks.push(chunk);
-    done = true;
     chunks.length = 0;
-    reject(req, res, 413);
+    refuse('TOO_LONG');
   });
   req.on('end', () => {
     if (done) return;
-    done = true;
+    let body: unknown;
     try {
-      req.body = parseSubmitBody(req.headers['content-type'], Buffer.concat(chunks));
+      body = parseSubmitBody(req.headers['content-type'], Buffer.concat(chunks));
     } catch {
-      return reject(req, res, 400);
+      return refuse('INVALID_JSON');
     }
+    done = true;
+    req.body = body;
     next();
   });
   req.on('error', () => {
-    if (!done) {
-      done = true;
-      reject(req, res, 400);
-    }
+    if (!done) refuse('INVALID_JSON');
   });
 }
 
 /**
  * Registered in `applyBodyParsers` before the global JSON parser: the path guard first, then the
  * route-scoped reader for `POST /api/v1/claims/{id}/submit`, which consumes the request so the
- * global parser skips it. Malformed or oversized bodies get the canonical envelope.
+ * global parser skips it. A malformed or oversized body is recorded, not answered, so the session,
+ * permission and shop checks still answer 401/403 first.
  */
 export function registerClaimSubmitHttp(app: { use: (...args: any[]) => unknown }): void {
   app.use(function claimSubmitPathGuard(req: BodyRequest, _res: unknown, next: () => void) {
     if (req.url) req.url = rewriteSubmitPath(req.url);
     next();
   });
-  app.use(function claimSubmitJsonParser(req: BodyRequest, res: ServerResponse, next: () => void) {
+  app.use(function claimSubmitJsonParser(req: BodyRequest, _res: unknown, next: () => void) {
     const pathname = req.path ?? (req.url ?? '').split('?')[0];
     if (req.method !== 'POST' || !SUBMIT_PATH.test(pathname)) return next();
-    readBody(req, res, next);
+    readBody(req, next);
   });
 }
