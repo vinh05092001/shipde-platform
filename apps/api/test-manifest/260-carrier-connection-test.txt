@@ -1,2 +1,2 @@
 # Carrier account connection test
-tsx --tsconfig tsconfig.json --test src/carrier-accounts/connection-test.unit.spec.ts src/carrier-accounts/connection-test.supertest.spec.ts
+bun test ./src/carrier-accounts/connection-test.unit.spec.ts && bun test ./src/carrier-accounts/connection-test.supertest.spec.ts

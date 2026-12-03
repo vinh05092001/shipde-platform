@@ -1,0 +1,201 @@
+# FEAT-IMP-05 — Import a bank statement with inbound transactions, privacy and dedupe
+
+## Control
+
+| Field | Value |
+|---|---|
+| Work Item ID | `FEAT-IMP-05` |
+| Feature ID | `FEAT-IMP-05` |
+| Status | `IN_PROGRESS` |
+| Delivery order | 93, S07, Rate, policy and import governance |
+| Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses merged sessions and RBAC (`FEAT-RBAC-01`), private storage and the shared CSV reader and file checks of the import framework (`FEAT-COM-04` A1a). Does not depend on the unmerged `FEAT-IMP-01` raw file register (PR #748) or the unmerged `FEAT-IMP-04` carrier statement import. |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03, under the Operator's standing authorization) |
+| Difficulty | `L3` |
+| Reuse Decision | `IN_REPO` |
+| Risk | HIGH. Bank statements are restricted data: a counterparty name or free-text description leaked into the database or logs is a privacy incident, and a transaction counted twice or rounded would later prove a receipt that never happened (BR-BNK-04). |
+| Allowed paths | `apps/api/src/bank-statements/**`, one import line in `apps/api/src/app.module.ts`, the body reader registration in `apps/api/src/body-parsers.ts`, two opt-in options of the shared CSV reader `apps/api/src/imports/imports.parser.ts` (D12, defaults unchanged), `apps/api/test-manifest/800-bank-statement-import.txt`, `prisma/schema.prisma` (two models, one Merchant relation line), `prisma/migrations/20261203122000_feat_imp_05_bank_statement_imports/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Reviewer | Codex, fresh cross-family review of the exact implementation head |
+| Branch | `feat/feat-imp-05-a1` |
+| Implementation checkout | `.worktrees/imp05` from main `2aaac0b7` |
+| Pull Request | pending, proposed title `[FEAT-IMP-05] Slice A1: stage a bank statement once, with masked counterparties and deduplicated transactions` |
+
+## Business outcome
+
+A shop's accountant uploads the CSV export of the shop's bank account and sees at once whether it can be used: every transaction with its id, posting time, amount in whole VND, direction and transfer reference; how many inbound transactions are new candidates for carrier receipts; which lines repeat a transaction already imported; and every problem by row and field. Counterparty names of inbound transactions are kept only masked, outbound counterparties and free-text descriptions never leave the private raw file, the same file is never counted twice, and a transaction id that reappears with a different amount or time blocks the file instead of being silently overwritten. [Feature catalog](../docs/01-product/MASTER-FEATURE-CATALOG.md) · [SCR-IMPORT-01 Data sources](../docs/03-ux/SCREEN-SPECIFICATIONS.md)
+
+## Source references
+
+| Authority | Applies here |
+|---|---|
+| [Feature catalog](../docs/01-product/MASTER-FEATURE-CATALOG.md) | FEAT-IMP-05: inbound transactions, privacy and dedupe. FEAT-IMP-02: blocking vs non-blocking errors, no silent loss. |
+| [Data lifecycle and imports](../docs/04-data/DATA-LIFECYCLE-IMPORTS.md) | Bank fields (transaction id, transfer reference, posting date, amount, direction); unrelated transaction PII masked or removed before ingestion; lifecycle UPLOADED → VALIDATING → BLOCKED/STAGED; no silent partial import; lineage (file, revision, row, raw payload/hash, mapping and normalization versions). |
+| [Bank integrations](../docs/05-api-integrations/OMS-BANK-WEBHOOKS.md) | Initial mode is private CSV import; only inbound transactions are receipt candidates; raw bank file is restricted data. |
+| [Canonical bank transaction](../contracts/imports/bank-transaction.schema.json) | `external_transaction_id`, `posted_at` (date-time), `amount_vnd` (integer ≥ 1), `direction` CREDIT/DEBIT, `transfer_reference`, `counterparty_name_masked`. |
+| [Business rules](../docs/02-business/BUSINESS-RULES-DECISION-TABLES.md) | BR-BNK-01 (exact batch reference may auto-match later, so the reference is kept exactly), BR-BNK-04 (received amounts need bank evidence, so a duplicate must never count twice). |
+| [Data dictionary](../docs/04-data/DATA-DICTIONARY.md) | Bank statements and raw files are Restricted. |
+| [Schema](../docs/04-data/schema.dbml) | `bank_transactions` unique per tenant and `external_transaction_id`; promotion into it is a later slice. |
+| [RBAC matrix](../docs/02-business/RBAC-APPROVAL-MATRIX.md) | "Import settlement/bank". |
+| [Security NFR](../docs/06-architecture/SECURITY-NFR-OBSERVABILITY.md) | No full bank data in logs. |
+
+## Preconditions and dependencies
+
+No bank statement parser or transaction table exists (implementation inventory: `ABSENT`). The FEAT-COM-04 imports module is built for branch master data behind `iam:shop_config`; FEAT-IMP-01 and FEAT-IMP-04 are open PRs. This item therefore adds its own module and two tables, reuses the shared CSV reader, file checks (size, type, malware scan, SHA-256) and private storage without changing them, and copies none of the unmerged FEAT-IMP-04 code.
+
+## Ambiguity and clarification markers
+
+All decisions were taken by the author (Claude) on 2026-12-03 under the Operator's standing authorization; the reviewer may challenge any of them.
+
+1. **D1 — A1 stages, it does not promote.** A1 uploads, validates and stores the statement as STAGED or BLOCKED with every line. Promotion to `bank_transactions`, allocation, reading imports and the screen are later slices; nothing reads staged lines yet except the dedupe check of a later upload.
+2. **D2 — Permission.** `reconciliation:import_settlement_bank` (Owner, Accountant, Finance). After the shop lock the grant is re-read with `RbacService.lockAndAuthorizeActor` in the write transaction. A session without its own shop gets 403 before the body is read: the route reader only sets the request aside and the controller reads the body after the guards and the shop check (D4). Statements belong to the shop; a bank account dimension is out of scope for A1, following the schema's uniqueness of a transaction id per tenant.
+3. **D3 — Template v1.** One canonical CSV header (exact names, any letter case, any order): `transaction_id`, `posted_at`, `amount_vnd`, `direction`, and optional `transfer_reference`, `counterparty_name`, `description`. Bank-specific layouts become mapping versions later; `mapping_version` and `normalization_version` (both 1) are stored on every import. An unknown column is refused (it may hold data whose privacy class is unknown).
+4. **D4 — Request and exact bytes.** `POST /api/v1/bank-statements/imports` with JSON `{file_name, content_base64}`. Base64 keeps the exact file bytes (BOM, line endings, encoding) for the private raw object and the SHA-256; only canonical base64 is accepted (round trip), because Node silently skips invalid characters. A route-scoped reader in `applyBodyParsers`, before the global JSON parser, records the content type and declared length, removes the length headers so the global JSON parser skips the request, and leaves the stream unread; after the guards and the shop check the controller reads it and accepts only `application/json` (optional `charset=utf-8`), valid UTF-8, no duplicate top-level key and at most the base64 size of the configured import limit plus 64 KiB; Content-Length is read as a decimal count. A malformed or oversized body is therefore 400/413 only for an authorized shop session; without a session it is 401, without the grant or a shop 403. The bytes then pass the FEAT-COM-04 file checks and must be strict UTF-8 without U+0000, else 400 `INVALID_ENCODING`.
+5. **D5 — Values.** `transaction_id`: 1–128 characters `[A-Za-z0-9._:/-]`, starting alphanumeric, case kept. `posted_at`: RFC 3339 with an explicit offset (`Z` or `±HH:MM`, real calendar date, second < 60, offset ≤ 14 h, so `+14:00` is the last valid offset and `+14:30` is an error, a fraction of any length), read as the exact UTC instant (fraction kept as written without trailing zeros, at least 3 digits) for the canonical hash; the column stores it to the millisecond and `raw_payload` keeps the value as written; a value without an offset is an error, never guessed. `amount_vnd`: whole VND, 1–12 digits, at least 1 (`1.5`, `1,000`, `-5`, `0` are errors, never rounded); stored BIGINT, never read back into the response. `direction`: CREDIT or DEBIT (any case). `transfer_reference`: at most 140 characters, no control characters, kept exactly as written including surrounding spaces (BR-BNK-01), so `" GHN-BATCH-7"` is another reference than `GHN-BATCH-7`. A row with more cells than the header is `EXTRA_COLUMNS` even when the extra cells are empty.
+6. **D6 — Privacy.** Before anything is written to the database: the counterparty name of a CREDIT line is masked to the first character of each word plus `***`; the counterparty of a DEBIT line is dropped (unrelated outbound PII); `description` is never stored outside the raw file; cells beyond the header are not stored. The line's `raw_payload` is the template cells after this redaction and `raw_sha256` hashes that payload; the original cells stay recoverable from the exact private raw file by row number. A counterparty name that is too long or has control characters only warns and is dropped.
+7. **D7 — Dedupe.** A transaction is identified by its id; its canonical content is the SHA-256 of (id, instant, amount, direction, reference). Inside a file, a repeat with the same content is a `DUPLICATE_TRANSACTION` warning; with other content the later line gets a blocking `CONFLICTING_TRANSACTION`. Against the shop's earlier STAGED imports (BLOCKED imports are not trusted), the same rule applies, in one pass seeded with those imports (each line gets at most one dedupe issue; a conflicting copy never becomes known, so a second changed copy also conflicts instead of passing as its duplicate; a line whose reference failed validation has no canonical hash and never enters dedupe), so overlapping exports stage cleanly and a changed amount or time blocks the file. Duplicates are kept as evidence but never counted as candidates; `candidate_line_count` counts non-error, non-duplicate CREDIT lines.
+8. **D8 — Errors.** Own catch-all filter: canonical errors pass with `code`, `message`, `retryable`, a string `next_action` and `fields` rebuilt from string `field`/`code`/`message` only; a 401 SESSION_INVALID always carries `next_action: LOGIN`; other HTTP errors get a generic code (5xx → 503); non-HTTP errors are 500 INTERNAL_ERROR without detail. Every 5xx writes one structured stderr line with the class name; a non-UUID correlation id is logged as `withheld:<uuid>`. All answers are `Cache-Control: private, no-store`, written with `res.end` (no ETag).
+9. **D9 — Data, revisions, concurrency.** `bank_statement_imports` (revision per shop, STAGED/BLOCKED, file name, size, SHA-256, private storage path, rule versions, counts, author) and `bank_statement_import_lines` (row number, status, redacted raw payload and hash, transaction id, instant, amount, direction, reference, masked counterparty, canonical hash, duplicate flag, issues), lines bound to `(import_id, merchant_id)`. CHECKs: closed statuses and directions, SHA-256 formats, non-empty text, amount ≥ 1, masked counterparty only on CREDIT, complete canonical transaction on every non-ERROR line, duplicates only on WARNING lines, issues exactly on non-VALID lines, BLOCKED exactly when an error line exists. The upload runs in one READ COMMITTED transaction that first locks the shop row (`FOR NO KEY UPDATE`), so a later upload sees imports committed while it waited, both for the revision and the dedupe lookup. The same SHA-256 for the shop returns the stored import with 200 (no new revision, line or audit row). Unique indexes back revision and file; a residual collision is 409 CONFLICT (retryable). The exact bytes go to private storage under a fresh key inside the transaction; on failure the object is deleted unless a committed import references it. A storage failure is 503 STORAGE_UNAVAILABLE (retryable) with nothing written.
+10. **D10 — Audit.** One `AuditLog` row per new import in the same transaction: revision, status, SHA-256, size, rule versions and counts. No file name (bank file names often carry account numbers), transaction id, reference, name or amount; the correlation id is recorded only when it is a UUID.
+11. **D11 — Tests.** The HTTP + PostgreSQL suite overrides `StorageService` with an in-memory store to assert exact stored bytes and the storage-failure path, uses per-run transaction ids, the injected `DATABASE_URL`, the CI runner URL only when `GITHUB_ACTIONS` is `true`, and otherwise fails closed. The response lists the issues of the first 100 lines that have any, plus `issues_truncated`.
+12. **D12 — Shared CSV reader boundary.** Bank statements need cells exactly as written and empty surplus cells reported, which the shared FEAT-COM-04 reader does not do. `parseCsv` gets two opt-in options, `keepCellWhitespace` (no trimming of data cells; headers still trimmed; a quote must be the first character of a cell; an all-blank record is still skipped) and `keepEmptySurplus` (an empty cell beyond the header width becomes an empty `__extra_<n>` key). Only `readBankStatement` passes them; FEAT-COM-04 imports and carrier statements call `parseCsv` without options and keep their behavior, checked by their unit specs. A later caller may add its own options to the same object.
+
+## Author boundary
+
+Claude authors the plan and Slice A1 only. Codex reviews independently. No change to the FEAT-COM-04 imports module except the opt-in reader options of D12, no change to `.github/`, gate configs or the lockfile.
+
+## Slice sizing rule
+
+| Slice | Deliverable |
+|---|---|
+| A1 — Stage a bank statement (this branch) | Tables, upload API, contract, AC-01…06. One endpoint: module about 816 lines including its route-scoped body reader (139) and catch-all filter (102), migration 108, OpenAPI 147. Above the 600-line target because the reader, filter, privacy redaction and dedupe cannot be split from the endpoint without shipping an unsafe slice. |
+| A2 — Read imports and lines | List imports, one import, its lines with filters (status, direction, issue code) and paging; masked fields only. |
+| A3 — Promote | Promote a STAGED import into `bank_transactions` (unique per shop and transaction id) with actor and time; link the FEAT-IMP-01 source file once merged; a correction path for conflicting transactions. |
+| B — SCR-IMPORT-01 bank card | Upload, validation counts, duplicates and candidates, issues, hash and revision history. |
+
+## In scope
+
+The two tables and migration, `POST /api/v1/bank-statements/imports`, OpenAPI and generated contract types, unit and HTTP + PostgreSQL tests.
+
+## Out of scope
+
+Reading imports and lines, promotion, bank allocation (FEAT-BNK-*), bank accounts as a dimension, bank-specific layouts and XLSX, bank APIs, the screen, and any change to other import modules.
+
+## Business rules and edge cases
+
+- The tenant comes only from the session; a body with `merchant_id` or any other unknown key is rejected.
+- Blank lines are skipped by the shared reader; row numbers count data records after the header.
+- A file with only warnings (duplicates, dropped bad names) is STAGED; one blocking line blocks the whole file, with every line kept.
+- The same instant written with another offset is the same transaction.
+- Another shop uploading the same bytes or transaction ids gets its own import and no duplicates: dedupe never crosses shops.
+
+## Constitution check
+
+- [x] Every query filters by the session `merchant_id`; the client cannot supply a tenant.
+- [x] Session, RBAC and permission guards on the route, the grant re-read in the write transaction; cross-tenant negative test.
+- [x] Money is integer VND; invalid amounts are errors, never rounded.
+- [x] Exact raw bytes in private storage; row number, redacted payload and hash per line (lineage).
+- [x] Counterparty names masked or dropped, descriptions never stored; audit and logs carry no bank data.
+- [x] No silent partial import; every excluded line has a visible issue.
+
+## UI states
+
+No UI in A1. Slice B (SCR-IMPORT-01 bank card) covers upload, validating, STAGED, BLOCKED with issues, duplicates, duplicate file, forbidden, session expired and retryable errors.
+
+## API, event and data impact
+
+New tables `bank_statement_imports` and `bank_statement_import_lines` (additive migration). New operation `importBankStatement` and schemas `BankStatementImportInput`, `BankStatementImport`, `BankStatementIssue`, `BankStatementImportResponse`; generated types exported from `@shipde/contracts`. No outbox event, job or change to an existing operation.
+
+## Acceptance matrix
+
+| AC/Test ID | Scenario | Expected result | Evidence required |
+|---|---|---|---|
+| AC-IMP-05-01 | A1. An accountant imports a clean statement with an inbound and an outbound transaction. | 201 STAGED, revision 1, file SHA-256 of the exact bytes kept in private storage; each line with row number, instant, integer VND, direction, redacted payload and hash; the inbound name masked, the outbound name and descriptions absent; one candidate; one audit row without file name or bank data. | unit + integration, HTTP + PostgreSQL |
+| AC-IMP-05-02 | A1. A line has an invalid amount, impossible or offset-less time, invalid direction, bad id or extra cells; another has a bad counterparty name. | Blocking issues make the import BLOCKED with every line kept; issues name row, field, code and severity without values; a bad name only warns and is dropped. | unit + integration |
+| AC-IMP-05-03 | A1. The file is not template v1 or not UTF-8, or the body is malformed, has a duplicate or unknown key, non-canonical base64, a bad name, or is too large. | 400 or 413 canonical error with meta.correlation_id; nothing is stored. | unit + integration |
+| AC-IMP-05-04 | A1. The same file again; a file repeating a staged transaction; a transaction repeated with other content. | Same import with 200 and no new revision, line or audit row; the repeat is a DUPLICATE_TRANSACTION warning and not a candidate; other content is CONFLICTING_TRANSACTION and BLOCKED. | unit + integration |
+| AC-IMP-05-05 | A1. No session, a role without the grant, and another shop uploading the same file. | 401 and 403 with nothing written; the other shop gets its own revision 1 with no duplicates. | integration, HTTP + PostgreSQL |
+| AC-IMP-05-06 | A1. A handler fails with a non-HTTP error, or private storage is down. | 500 INTERNAL_ERROR without detail and one structured log line without the correlation text; storage down is 503 retryable with no import left. | unit filter + integration |
+
+## Task breakdown
+
+- [x] T01 — Record D1–D11 and the A1 matrix.
+- [x] T02 — Write the unit tests and observe causal RED.
+- [x] T03 — Implement module, migration and contract; unit rows GREEN.
+- [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
+
+## Author checklist
+
+- [ ] Attach AC-to-test mapping, the isolated gate result for the HTTP suite and the `pnpm ai:check` summary.
+- [ ] Codex records an independent exact-head verdict. This document carries no approval.
+
+## Verification commands
+
+```sh
+python docs/product-spec/scripts/validate_docs.py
+node tools/ai-brain/validate-work-item.js --wi FEAT-IMP-05 --file docs/product-spec/work-items/FEAT-IMP-05.md --register docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv --strict
+pnpm contract:generate
+pnpm contract:check
+pnpm format:check
+pnpm lint
+pnpm typecheck
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/bank-statements/bank-statements.unit.spec.ts src/bank-statements/bank-statements.supertest.spec.ts
+pnpm ai:check
+git diff --check
+```
+
+## WHERE (key files and lines)
+
+- `apps/api/src/bank-statements/bank-statements.controller.ts:22` — route, guards, permission and the shop-session check before the body.
+- `apps/api/src/bank-statements/bank-statements.service.ts:98` — file checks, shop lock, in-transaction grant, duplicate file, dedupe lookup, revision, private storage, lines and audit.
+- `apps/api/src/bank-statements/bank-statement-lines.ts:138` — template v1, line validation, privacy redaction and in-file dedupe (pure); `settleBankStatement` at line 185 adds the earlier-import dedupe and statuses.
+- `apps/api/src/bank-statements/bank-statement-input.ts:38` — strict body and canonical base64.
+- `apps/api/src/bank-statements/bank-statement-body-parser.ts:89` — route reader that sets the body aside; `readBankStatementBody` reads it after authorization with the duplicate-key check.
+- `apps/api/src/imports/imports.parser.ts:11` — opt-in `ParseCsvOptions` (D12).
+- `apps/api/src/bank-statements/bank-statements.filter.ts:53` — catch-all canonical error envelope.
+- `prisma/migrations/20261203122000_feat_imp_05_bank_statement_imports/migration.sql:1` — tables, keys, CHECK constraints.
+
+## Verify & RED
+
+Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/bank-statements/bank-statements.unit.spec.ts` — 7 pass.
+
+| AC | Test location | Observed evidence |
+|---|---|---|
+| AC-IMP-05-01 | `apps/api/src/bank-statements/bank-statements.unit.spec.ts` | RED with the counterparty stored unmasked: the clear name reaches the line (AC-IMP-05-01 fails). GREEN: pass. |
+| AC-IMP-05-04 | same | RED with the earlier-import lookup ignored: an already staged transaction becomes a second candidate (AC-IMP-05-04 fails). GREEN: pass. |
+| AC-IMP-05-03 | same | RED with the base64 round trip removed: non-canonical base64 is accepted (AC-IMP-05-03 fails). GREEN: pass. |
+| AC-IMP-05-02, 06 | same | GREEN: line issues and blocking; filter hides unexpected errors, rebuilds fields, adds LOGIN. |
+| AC-IMP-05-04 (review round 1) | `apps/api/src/bank-statements/bank-statements.unit.spec.ts` | RED at `c3bf0d04`: with an earlier STAGED `FT001`, two changed copies gave `[CONFLICTING, DUPLICATE]` (1 error, 1 warning, 1 duplicate) instead of two conflicts. Reverting only the reference guard: a line with a rejected reference still got a canonical hash and a dedupe issue. GREEN: one seeded pass, pass. |
+| AC-IMP-05-02, 03 (review round 1) | same | RED at `c3bf0d04`: `+14:30` read as an instant; `.csv` accepted as a file name (OpenAPI `minLength: 5`). Each fix reverted alone makes the row fail. GREEN: pass. |
+| AC-IMP-05-02, 04 (review round 3) | `apps/api/src/bank-statements/bank-statements.unit.spec.ts` | Run under Bun (no local Node) through a temporary `bun:test` harness outside the repo that stubs the Nest guards, service and `@shipde/config`: `bun test <harness>` 10/10 pass. RED at `97b3d6fa`: `" GHN-BATCH-7"` read as `GHN-BATCH-7` and the copy was a duplicate warning; `TX1,…,CREDIT,` under four headers staged; `.123456Z` was INVALID_DATE. Each fix reverted alone (reader options off, reference read trimmed, fraction capped at 3 digits or cut to milliseconds) makes its row fail. GREEN: pass. The FEAT-COM-04 `import-rows` (4/4) and carrier statement (6/6) unit specs pass unchanged. |
+| AC-IMP-05-05 (review round 3) | same | RED at `97b3d6fa`: the route reader answered `{not json` with 400 before the guards and consumed the stream. GREEN: the reader calls `next` with the stream unread and the length headers removed; a shopless actor gets 403 with the stream still unread; with a shop, malformed JSON is 400 and an oversized body 413. The supertest adds 401/403/400 for a malformed body without session, without grant and with a shop (CI). |
+| AC-IMP-05-01…06 | `apps/api/src/bank-statements/bank-statements.supertest.spec.ts` | Written and type-checked with a temporary tsconfig; not run locally (no database by rule). Run in the isolated gate with an injected `DATABASE_URL`. |
+
+## Codex review record
+
+- Round 1 at `c3bf0d04`: CHANGES_REQUIRED (3 × P1).
+  - Dedupe ran twice (in the file, then against earlier imports, skipping in-file duplicates), so two changed copies of a staged transaction gave one conflict and one duplicate warning, and a row could get two dedupe issues. Fix: a single pass in `settleBankStatement` seeded with earlier STAGED hashes; conflicting copies never become known. Same class: a line with a rejected `transfer_reference` no longer hashes as `null` and enters dedupe.
+  - `file_name` `.csv` passed while OpenAPI says `minLength: 5`. Fix: at least 5 characters after trimming.
+  - `posted_at` offsets `±14:01`…`±14:59` were accepted. Fix: offset in minutes ≤ 840.
+- Round 2 at `3bf5f135`: PASS. Merges with main at `2196ca50` and `c146c3f3`: PASS.
+- Round 3 at `97b3d6fa`: CHANGES_REQUIRED (4 × P1).
+  - Quoted cells were trimmed by the shared reader, so `" GHN-BATCH-7"` hashed like `GHN-BATCH-7` (duplicate instead of the D7 conflict; BR-BNK-01 keeps the reference exactly). Fix: `keepCellWhitespace` reader option for bank statements and the reference read from the untrimmed cell (D5, D12).
+  - The shared reader dropped empty surplus cells, so `TX1,2026-11-30T10:00:00Z,100,CREDIT,` staged. Fix: `keepEmptySurplus` reader option; the row is `EXTRA_COLUMNS` (D12).
+  - `posted_at` fractions were capped at 3 digits. Fix: any length; the canonical instant keeps every digit (no rounding), the column stores milliseconds.
+  - The body was read and judged before the guards and the shop check. Fix: the route reader only sets the body aside; the controller reads it after the shop check (D2, D4). Same class: 401 and the missing grant also come before any body error now.
+- Round 4 at `55dbae12`: Claude PASS; Codex CHANGES_REQUIRED (3 × P1).
+  - The fraction's trailing zeros were cut with `/0+$/`, which rescans a long inner run of zeros quadratically (RED: 200 000 zeros then `1` took 36 s). Fix: a linear scan from the end.
+  - `Date.UTC` reads years 0-99 as 1900-1999, so `0099-01-01T10:00:00.123456Z` was `INVALID_DATE`. Fix: `setUTCFullYear`/`setUTCHours` (D5).
+  - The counterparty was trimmed before the control-character check, so a quoted `"Alice<TAB>"` was kept as `A***` with no warning. Fix: the check reads the cell as written, the mask uses the trimmed name (D6, AC-IMP-05-02).
+  - RED/GREEN: bun:test harness outside the repo, 0/3 at `55dbae12`, 3/3 after; the repo unit spec adds the "review round 4" test (CI runs it).
+- Round 5 at `856636bf`: CHANGES_REQUIRED (1 × P1): a counterparty cell holding only a tab trimmed to empty, so the warning was skipped. Fix: the warning keys on the cell as written (`rawName && badName`); RED/GREEN in the bun harness and a "review round 5" unit test.
+- Round 6 at `7c53d9e1`: CHANGES_REQUIRED (1 × P1): `file_name` was trimmed before the control check, so `"\tstatement.csv"` was accepted. Fix: the control check reads the name as sent; same class swept: every required line cell is refused when the cell as written holds a control character (a tab trimmed off `"\tTX1"`), CRLF files unaffected. Also repaired the round-5 unit test, whose `\n` escapes had been written as raw newlines (unterminated string). RED 0/2 → GREEN 2/2 in the bun harness.
+- Round 7 at `4362e639`: CHANGES_REQUIRED (1 × P1): a blank record wider than the header (`,,,,` under four headers) was skipped as blank before the surplus check, so the import staged. Fix: with `keepEmptySurplus` the reader keeps a blank record wider than the header, which then blocks as `EXTRA_COLUMNS` (D12); a header-width blank record is still skipped and the default reader is unchanged. RED 1/2 → GREEN 2/2 in the bun harness; "review round 7" unit test.
+- Round 8 at `c4310fde`: CHANGES_REQUIRED (1 × P1): the upload transaction inherited the database isolation level; under a `REPEATABLE READ` default a second upload waiting on the shop lock could miss the first (409 instead of the stored import). Fix: the transaction sets `isolationLevel: ReadCommitted` (D9).
+- Round 9: pending.
+
+## PR receipt metrics
+
+Recorded in the PR receipt after merge: READY-to-merge time, repair rounds, gate time and cleanup.
+
+## Residual limitations
+
+Imports and lines cannot be read yet (A2) and nothing is promoted (A3), so staged transactions have no consumer besides later dedupe. Only the canonical template v1 is accepted: bank exports must be mapped to it, including an explicit time offset. Transaction ids are deduplicated per shop, not per bank account, so two banks reusing an id would block a file (visible, never silent) until bank accounts exist. A conflicting transaction cannot yet be corrected (A3). The upload is synchronous and holds the shop lock while the file is stored and its lines inserted (at most 50 000 lines per file). The `posted_at` column keeps milliseconds; finer digits live in `raw_payload` and the canonical hash only. The body of an upload is buffered by the connection while the guards run (bounded by the read limit once read). Round 3 was verified without local Node (Bun harness); typecheck, lint and the HTTP + PostgreSQL suite run in CI. The HTTP + PostgreSQL suite and the migration were not executed locally.
