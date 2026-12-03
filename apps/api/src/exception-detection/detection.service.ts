@@ -3,7 +3,13 @@ import type { Prisma } from '@prisma/client';
 import type { ExceptionDetection } from '@shipde/contracts';
 import { CanonicalApiException } from '../auth/auth.service';
 import { isUuid } from '../orders/order-input';
-import { inScopeSnapshot, orderInScope, orderOrigin, orderScopes } from '../orders/order-scope';
+import {
+  inScopeSnapshot,
+  orderInScope,
+  orderOrigin,
+  orderScopes,
+  type OrderOrigin,
+} from '../orders/order-scope';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
@@ -21,6 +27,8 @@ const CASE_SELECT = {
   status: true,
   deadline_at: true,
   created_at: true,
+  branch_id: true,
+  warehouse_id: true,
 } as const;
 
 function sessionInvalid(): never {
@@ -103,8 +111,11 @@ export class DetectionService {
     // D6: tenant-wide search widens reads only; this write needs the shipment's own grants.
     const scopes = await orderScopes(tx, actor, permSet);
     const unscoped = scopes.branches.all && scopes.warehouses.all;
-    const origin = await orderOrigin(tx, merchant_id, shipment);
-    if (!unscoped && !orderInScope({ ...scopes, tenantWide: false }, origin)) return null;
+    // The same rule decides the shipment and any case returned: each row's own branch/warehouse.
+    const allowed = async (row: OrderOrigin) =>
+      unscoped ||
+      orderInScope({ ...scopes, tenantWide: false }, await orderOrigin(tx, merchant_id, row));
+    if (!(await allowed(shipment))) return null;
     const latest = await tx.shipmentEvent.findFirst({
       where: { shipment_id, shipment: { merchant_id } },
       orderBy: EVENT_ORDER,
@@ -139,6 +150,9 @@ export class DetectionService {
         where: { shipment_id, exception_type: found.type, merchant_id },
         select: CASE_SELECT,
       });
+      // D6: an existing case stored under a branch/warehouse outside the caller's grants is refused
+      // like an out-of-scope shipment (audited 404), never returned. Nothing was written (count 0).
+      if (!(await allowed(row))) return null;
       if (count === 1)
         await tx.auditLog.create({
           data: {

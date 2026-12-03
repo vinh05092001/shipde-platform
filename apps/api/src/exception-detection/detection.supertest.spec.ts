@@ -16,7 +16,7 @@ const previousUrl = process.env.DATABASE_URL;
 const HOUR = 3600 * 1000;
 let app: NestExpressApplication;
 let db: PrismaService;
-let [owner, scoped, accountant, otherOwner] = ['', '', '', ''];
+let [owner, scoped, accountant, otherOwner, hidden, grantedRef] = ['', '', '', '', '', ''];
 const shipments: Record<string, string> = {};
 
 async function session(merchant: string, role: RoleEnum, warehouse_scopes: string[] = ['*']) {
@@ -160,12 +160,11 @@ before(async () => {
     data: [shop, other].map((id) => ({ id, code: id, name: 'Detection shop' })),
   });
   const grantedCode = `WH-A-${shop.slice(0, 8)}`;
-  const granted = await warehouse(shop, grantedCode);
-  const hidden = await warehouse(shop, `WH-B-${shop.slice(0, 8)}`);
+  const granted = (grantedRef = await warehouse(shop, grantedCode));
+  hidden = await warehouse(shop, `WH-B-${shop.slice(0, 8)}`);
   owner = (await session(shop, 'OWNER')).token;
-  // WAREHOUSE holds shipment:track_exceptions; this user is granted the first warehouse only.
+  // WAREHOUSE holds shipment:track_exceptions (granted the first warehouse only); ACCOUNTANT not.
   scoped = (await session(shop, 'WAREHOUSE', [granted])).token;
-  // ACCOUNTANT does not hold shipment:track_exceptions.
   accountant = (await session(shop, 'ACCOUNTANT')).token;
   otherOwner = (await session(other, 'OWNER')).token;
   await shipment(shop, 'slow', grantedCode);
@@ -265,14 +264,16 @@ test('AC-EXC-01-04 out-of-scope, foreign, unknown and undecodable ids are the sa
   const res = await detect(owner, '%FF');
   denied(res, 404, 'RESOURCE_NOT_FOUND');
   assert.doesNotMatch(res.text, /%FF|\\xff/i);
-  const audits = await db.auditLog.count({
-    where: {
-      merchant_id: shop,
-      action: 'EXCEPTION_DETECTION_DENIED',
-      entity_id: shipments.elsewhere,
-    },
-  });
-  assert.equal(audits, 1);
+  const denial = { action: 'EXCEPTION_DETECTION_DENIED', entity_id: shipments.elsewhere };
+  assert.equal(await db.auditLog.count({ where: { merchant_id: shop, ...denial } }), 1);
+  // Round 1: a granted shipment's existing case stored under another warehouse stays hidden.
+  await shipment(shop, 'split', grantedRef);
+  await event('split', 'IN_TRANSIT', 50);
+  const split = { merchant_id: shop, shipment_id: shipments.split, tracking_code: 'SPLIT' };
+  const kept = { ...split, warehouse_id: hidden, deadline_at: new Date() };
+  await db.exceptionCase.create({ data: { ...kept, exception_type: 'STUCK_IN_TRANSIT' } });
+  denied(await detect(scoped, shipments.split), 404, 'RESOURCE_NOT_FOUND');
+  assert.equal(data(await detect(owner, shipments.split)).case?.status, 'OPEN');
   assert.equal(data(await detect(otherOwner, shipments.foreign)).opened, true);
   const opened = await db.exceptionCase.findFirst({ where: { shipment_id: shipments.foreign } });
   assert.equal(opened?.merchant_id, other);
