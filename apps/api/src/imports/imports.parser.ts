@@ -18,6 +18,7 @@ export interface ParseCsvOptions {
   /**
    * Report empty cells beyond the header width (or under an empty header) as surplus `__extra_<n>`
    * keys with an empty value, so `a,b,` against two headers is a structural error, not dropped.
+   * A blank record wider than the header (`,,,` under two headers) is kept for the same reason.
    */
   keepEmptySurplus?: boolean;
 }
@@ -58,7 +59,11 @@ export function parseCsv(csvText: string, options: ParseCsvOptions = {}) {
       throw new Error(`CSV contains too many rows (more than ${MAX_CSV_ROWS})`);
     }
     ordinal++;
-    if (rowOverflowed || currentRow.some((field) => field.trim().length > 0)) {
+    // With keepEmptySurplus, a blank record wider than the header (`,,,,` under four headers) is
+    // kept, so the caller reports its surplus cells instead of losing the record.
+    const widerThanHeader =
+      keepEmptySurplus && rawRows.length > 0 && currentRow.length > rawRows[0].length;
+    if (rowOverflowed || widerThanHeader || currentRow.some((field) => field.trim().length > 0)) {
       if (rowOverflowed) overflowedRowIndexes.add(rawRows.length);
       sourceOrdinals.push(ordinal);
       rawRows.push(currentRow);

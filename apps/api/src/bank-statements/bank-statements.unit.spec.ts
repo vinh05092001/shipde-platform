@@ -410,3 +410,11 @@ test('AC-IMP-05-02/03 review rounds 5-6: control characters hidden by trim() are
       JSON.stringify(error.getResponse()).includes('file_name')
   );
 });
+
+test('AC-IMP-05-02 review round 7: a blank record wider than the header blocks', () => {
+  const header = 'transaction_id,posted_at,amount_vnd,direction\n';
+  const lines = readBankStatement(`${header}TX1,2026-11-30T10:00:00Z,100,CREDIT\n,,,,\n`);
+  assert.equal(lines.length, 2);
+  assert.ok(lines[1].issues.some((i) => i.code === 'EXTRA_COLUMNS'));
+  assert.equal(readBankStatement(`${header}TX1,2026-11-30T10:00:00Z,100,CREDIT\n,,,\n`).length, 1);
+});
