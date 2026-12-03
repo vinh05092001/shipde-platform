@@ -42,6 +42,7 @@ import { CarrierStatementsModule } from './carrier-statements/carrier-statements
 import { AddressesModule } from './addresses/addresses.module';
 import { ShipmentCreateModule } from './shipment-create/shipment-create.module';
 import { ShipmentDraftsModule } from './shipment-drafts/shipment-drafts.module';
+import { ShipmentUpdateModule } from './shipment-update/shipment-update.module';
 import { ShippingRecoveryModule } from './shipping-recovery/shipping-recovery.module';
 import { TrackingModule } from './tracking/tracking.module';
 import { TrackingPollModule } from './tracking-poll/tracking-poll.module';
@@ -80,6 +81,7 @@ import { TrackingPollModule } from './tracking-poll/tracking-poll.module';
     AddressesModule,
     ShipmentDraftsModule,
     ShipmentCreateModule,
+    ShipmentUpdateModule,
     ShippingRecoveryModule,
     TrackingModule,
     TrackingPollModule,
