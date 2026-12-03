@@ -2386,14 +2386,21 @@ paths:
   /bulk-actions:
     post:
       tags: [Organization]
-      summary: Run one action on many users (FEAT-COM-03 Slices A1 and A2)
+      summary: Run one action on many users (FEAT-COM-03 Slices A1, A2 and A3)
       description: >-
         Activates or suspends up to BULK_ACTION_MAX_ITEMS users of the caller's shop (iam:manage_users).
         Each item is checked for tenant, store and warehouse scope and the single-user status rules,
         and gets its own outcome. Suspension requires confirm true and a nonblank params.reason
         (BR-USR-07), revokes the user's sessions and audits the reason only as [REDACTED].
         assign_scopes replaces each supplied scope list; a non-owner caller may grant only scopes it
-        holds (per-item PRIVILEGE_ESCALATION_DENIED otherwise), and only an OWNER changes an OWNER. Any
+        holds (per-item PRIVILEGE_ESCALATION_DENIED otherwise), and only an OWNER changes an OWNER.
+        export_csv changes nothing: each selected user in the caller's shop and scope succeeds and
+        data.csv holds one RFC 4180 row per succeeded user (CRLF line ends, header row first,
+        masked name, email and phone, opaque scope names redacted, formula-like cells prefixed
+        with an apostrophe); others fail with
+        ITEM_NOT_FOUND or SCOPE_FORBIDDEN. Every delivered export writes one USERS_BULK_EXPORTED
+        audit row. A keyed replay rebuilds data.csv from current rows of the users that still
+        pass the caller's current scope; the stored batch holds outcomes only. Any
         entity_type other than users returns 400 UNSUPPORTED_BULK_ENTITY. Once bulk request
         handling starts (guards, validation and execution), error bodies carry meta.correlation_id
         equal to the X-Correlation-Id response header. Malformed JSON rejected by the body parser
@@ -3399,6 +3406,62 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /shipment-drafts/{id}/waybill-link:
+    post:
+      tags: [Shipping]
+      operationId: linkShipmentWaybill
+      summary: Link a waybill made in the carrier portal or by hand to a shipment draft (FEAT-SHP-04)
+      description: >-
+        Requires shipment:create_update, write scope over the source order and use of the carrier
+        account (in the user's carrier account grants, bound to no warehouse or to the sender
+        warehouse); the account's connection status is not checked because no carrier call is made.
+        `version` must be the draft's current version. The draft moves to CREATED, a shipment is
+        recorded with the waybill (stored upper-case) and the parcel of that version, and an audit
+        entry names the actor, account, waybill and source. Repeating the same link returns it with
+        200; another link of a linked draft is SHIPMENT_ALREADY_LINKED. Foreign, missing,
+        out-of-scope and malformed ids return the same 404. A body with a repeated key or a
+        non-integer number literal is 400. Responses are Cache-Control private, no-store and carry
+        no ETag.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ShipmentWaybillLinkInput'
+      responses:
+        '200':
+          description: The same link was already recorded; it is returned unchanged
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShipmentWaybillLinkEnvelope' }
+        '201':
+          description: Waybill linked; the draft is CREATED and the shipment recorded
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShipmentWaybillLinkEnvelope' }
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          description: >-
+            VERSION_CONFLICT (with current_version when it was read) for a stale version;
+            SHIPMENT_NOT_EDITABLE when the draft is no longer a draft; SHIPMENT_ALREADY_LINKED when
+            the draft has another link; WAYBILL_ALREADY_LINKED when the waybill belongs to another
+            shipment of the shop
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShipmentDraftVersionConflictError' }
+        '413':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /shipment-drafts/{id}/versions:
     get:
       tags: [Shipping]
@@ -3595,11 +3658,45 @@ paths:
     get:
       tags: [Shipping]
       operationId: getShipmentLabel
+      summary: Read one shipment's approved normalized label
+      description: >-
+        FEAT-LBL-01 A1, read-only. Requires shipment:print_handover; the session, permission and
+        branch/warehouse grants are re-read in one snapshot. Visibility follows the getTracking
+        rule; foreign, missing, out-of-scope and malformed ids return the same 404. The status
+        is the getTracking current_status (the latest event's canonical status, else the stored
+        one). A DRAFT shipment (no waybill yet) or a CANCELLED one (BR-LBL-01), by that status or
+        by the stored one, returns 409 LABEL_NOT_AVAILABLE with field status (NOT_CREATED or
+        CANCELLED) before any recipient data is read; a shipment whose warehouse resolves to no
+        row of the shop returns 409 LABEL_NOT_AVAILABLE with field warehouse_id (MISSING_SENDER).
+        The label is rendered by Ship Dễ from stored data (source SHIPDE_NORMALIZED); the sender
+        is the shipment's pickup warehouse; the barcode encodes the tracking code in CODE128; the
+        recipient address is complete and the recipient phone is masked unless the reader holds
+        pii:unmask. cod_amount is integer VND; a stored amount that is not a safe integer returns a
+        non-retryable 500. Responses are Cache-Control private, no-store and carry no ETag. A
+        request with a body gets 400 VALIDATION_ERROR.
       parameters:
         - $ref: '#/components/parameters/Id'
       responses:
         '200':
-          description: Private label download reference or bytes
+          description: Approved normalized label
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShipmentLabelResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /shipments/{id}/redelivery:
     post:
       tags: [Shipping]
@@ -3856,6 +3953,79 @@ paths:
           description: >-
             VALIDATION_ERROR naming the field (carrier_code, page, page_size, or query for an
             unknown parameter); submitted values are never echoed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          description: FORBIDDEN without a shop session or without reconciliation:run_review_audit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: INTERNAL_ERROR on an unexpected failure, without detail
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Retryable SERVICE_UNAVAILABLE while the permission catalog is initializing or a permission read fails
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /cod-ledger/dashboard:
+    get:
+      tags: [Reconciliation]
+      operationId: getCodDashboard
+      description: >-
+        FEAT-DASH-04 A1. Batch/COD dashboard of the session shop over DELIVERED shipments carrying
+        COD whose delivery falls in the window: expected COD against carrier-reported COD (FEAT-COD-01
+        ledger states), per carrier and per carrier statement (batch), with the bank leg stated
+        separately. No bank evidence is stored yet, so bank status is NO_EVIDENCE and bank amounts
+        are null: a carrier report alone never counts as money received. Requires
+        reconciliation:run_review_audit; branch and warehouse scopes apply as for orders. Read-only;
+        never cached (no ETag, never 304). A request body is ignored.
+      parameters:
+        - name: from
+          in: query
+          description: First Vietnam (UTC+7) delivery date, inclusive. Default 29 days before `to`.
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          description: Last Vietnam (UTC+7) delivery date, inclusive. Default today; at most 92 days.
+          schema:
+            type: string
+            format: date
+        - name: carrier_code
+          in: query
+          description: >-
+            Carrier filter: a canonical CarrierCode or a legacy alias (VTP for VIETTEL_POST,
+            JT_EXPRESS for JT), normalized before filtering; matching is case-sensitive.
+          schema:
+            type: string
+            enum: [GHN, GHTK, VIETTEL_POST, JT, VTP, JT_EXPRESS]
+      responses:
+        '200':
+          description: Batch/COD dashboard of the session shop
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: 'private, no-store'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CodDashboardResponse'
+        '400':
+          description: >-
+            VALIDATION_ERROR naming the field (from, to, carrier_code, or query for an unknown
+            parameter); submitted values are never echoed.
           content:
             application/json:
               schema:
@@ -4505,9 +4675,12 @@ paths:
       description: >-
         Requires a live session and audit:view, re-checked with the session, user, role and grants in
         one snapshot on every page. Readers other than the owner also need the `*` store scope. Only
-        rows of the session merchant are listed. Entity and actor IDs are disclosed only as UUIDs;
-        snapshots, reasons, IP addresses and actor labels are never returned. Any request body is
-        ignored. Responses are sent with `Cache-Control: private, no-store` and no ETag.
+        rows of the session merchant are listed. Entity and actor IDs are disclosed only as UUIDs.
+        Recorded before/after values are disclosed only for a per-resource-type allowlist of state
+        fields (status, flags, roles, permission codes and the shop's own UUID scopes); every other
+        field is withheld and flagged. Reasons, IP addresses and actor labels are never returned. Any
+        request body is ignored. Responses are sent with `Cache-Control: private, no-store` and no
+        ETag.
       security:
         - bearerAuth: []
       parameters:
@@ -4526,6 +4699,17 @@ paths:
           in: query
           description: Exact recorded action, for example `BRANCH_DEACTIVATED` or `carrier.connect.accepted`.
           schema: { type: string, maxLength: 128, pattern: '^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)*$' }
+        - name: from
+          in: query
+          description: >-
+            Inclusive lower bound on the recorded time. RFC 3339 date-time with a four-digit year
+            (0000-9999), `Z` or a numeric offset up to ±23:59 and at most six fraction digits, for
+            example `2026-12-01T00:00:00+07:00`.
+          schema: { type: string, format: date-time, maxLength: 32 }
+        - name: to
+          in: query
+          description: Exclusive upper bound on the recorded time, same format as `from`; must be later than `from`.
+          schema: { type: string, format: date-time, maxLength: 32 }
       responses:
         '200':
           description: Page of committed audit events with the current request correlation in metadata.
@@ -4533,7 +4717,9 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/AuditLogListResponse' }
         '400':
-          description: Unknown parameter, invalid filter, limit or continuation. Restart at the first page.
+          description: >-
+            Unknown parameter, invalid filter, limit, date-time (`INVALID_DATE_TIME`), an empty or
+            reversed range (`INVALID_RANGE` on `to`) or continuation. Restart at the first page.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
@@ -5702,7 +5888,7 @@ components:
     AuditLogItem:
       type: object
       additionalProperties: false
-      required: [id, occurred_at, action, entity_type, entity_id, actor_user_id]
+      required: [id, occurred_at, action, entity_type, entity_id, actor_user_id, before, after, protected_changes]
       properties:
         id: { type: string, format: uuid }
         occurred_at:
@@ -5718,6 +5904,34 @@ components:
           type: [string, 'null']
           format: uuid
           description: Null for a system action or an actor not recorded as a user UUID.
+        before:
+          oneOf:
+            - $ref: '#/components/schemas/AuditChangeSnapshot'
+            - type: 'null'
+          description: Allowlisted recorded values before the change; null when none can be disclosed.
+        after:
+          oneOf:
+            - $ref: '#/components/schemas/AuditChangeSnapshot'
+            - type: 'null'
+          description: Allowlisted recorded values after the change; null when none can be disclosed.
+        protected_changes:
+          type: boolean
+          description: True when the row recorded at least one field that is withheld.
+    AuditChangeSnapshot:
+      type: object
+      minProperties: 1
+      description: >-
+        Field name to recorded value, for the resource type's allowlisted fields only: a state name,
+        a flag, a UUID (or null for a cleared reference), or a list of UUID scopes, `*` or
+        permission codes.
+      additionalProperties:
+        oneOf:
+          - type: string
+          - type: boolean
+          - type: 'null'
+          - type: array
+            maxItems: 100
+            items: { type: string }
     AuditLogListResponse:
       type: object
       additionalProperties: false
@@ -7363,6 +7577,73 @@ components:
                 current_version:
                   type: integer
                   minimum: 1
+    ShipmentWaybillLinkInput:
+      type: object
+      additionalProperties: false
+      required: [version, carrier_account_id, waybill_code, source]
+      properties:
+        version:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+          description: The draft version the waybill was booked from.
+        carrier_account_id:
+          type: string
+          format: uuid
+        waybill_code:
+          type: string
+          pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$'
+          description: The carrier's waybill code; not trimmed, stored upper-case.
+        source:
+          type: string
+          enum: [CARRIER_PORTAL, MANUAL]
+          description: Booked in the carrier's portal, or by hand (phone, counter, paper).
+    ShipmentWaybillLinkEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/ShipmentWaybillLink'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    ShipmentWaybillLink:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [shipment_id, draft_id, source_order_id, status, draft_version, carrier_account_id, carrier_code, waybill_code, source, linked_by, linked_at]
+      properties:
+        shipment_id:
+          type: string
+          format: uuid
+        draft_id:
+          type: string
+          format: uuid
+        source_order_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [CREATED]
+        draft_version:
+          type: integer
+          minimum: 1
+        carrier_account_id:
+          type: string
+          format: uuid
+        carrier_code:
+          $ref: '#/components/schemas/CarrierCode'
+        waybill_code:
+          type: string
+          pattern: '^[A-Z0-9][A-Z0-9._-]{0,63}$'
+        source:
+          type: string
+          enum: [CARRIER_PORTAL, MANUAL]
+        linked_by:
+          type: string
+          format: uuid
+        linked_at:
+          type: string
+          format: date-time
     ShipmentCreateInput:
       type: object
       additionalProperties: false
@@ -7783,7 +8064,7 @@ components:
           enum: [users]
         action:
           type: string
-          enum: [activate, deactivate, assign_scopes]
+          enum: [activate, deactivate, assign_scopes, export_csv]
         ids:
           type: array
           minItems: 1
@@ -7884,6 +8165,12 @@ components:
               items:
                 type: string
                 format: uuid
+            csv:
+              type: string
+              description: >-
+                export_csv only. Header id,full_name_masked,email_masked,phone_masked,role,status,
+                store_scopes,warehouse_scopes,created_at; scope lists joined with ';', keeping
+                UUID and * grants and redacting other names.
         meta:
           $ref: '#/components/schemas/Meta'
     CommandResponse:
@@ -8343,6 +8630,172 @@ components:
               type: integer
               minimum: 1
               maximum: 200
+    CodBankStatus:
+      type: string
+      enum: [NO_EVIDENCE]
+      description: >-
+        Bank leg status, independent of the carrier report (BR-BAT-01). NO_EVIDENCE: no bank
+        transaction is allocated, so nothing is shown as received (DEC-009, BR-BNK-04).
+    CodDashboardAmounts:
+      type: object
+      additionalProperties: false
+      required: [shipment_count, expected_cod_vnd, carrier_reported_cod_vnd, difference_vnd, awaiting_report_count]
+      properties:
+        shipment_count:
+          type: integer
+          minimum: 0
+        expected_cod_vnd:
+          type: integer
+          minimum: 0
+          description: Sum of the shipments' expected COD, integer VND.
+        carrier_reported_cod_vnd:
+          type: integer
+          description: >-
+            Carrier-reported COD summed over shipments one statement reports (MATCHED, SHORT,
+            OVER), integer VND; MULTIPLE_STATEMENTS shipments are never summed.
+        difference_vnd:
+          type: integer
+          description: >-
+            carrier_reported_cod_vnd minus the expected COD of those same shipments, integer VND.
+        awaiting_report_count:
+          type: integer
+          minimum: 0
+          description: Shipments without an exact-matched carrier statement row.
+    CodDashboardCarrier:
+      type: object
+      additionalProperties: false
+      required: [carrier_code, shipment_count, expected_cod_vnd, carrier_reported_cod_vnd, difference_vnd, awaiting_report_count]
+      properties:
+        carrier_code:
+          $ref: '#/components/schemas/CarrierCode'
+        shipment_count:
+          type: integer
+          minimum: 0
+        expected_cod_vnd:
+          type: integer
+          minimum: 0
+          description: Sum of the shipments' expected COD, integer VND.
+        carrier_reported_cod_vnd:
+          type: integer
+          description: >-
+            Carrier-reported COD summed over shipments one statement reports (MATCHED, SHORT,
+            OVER), integer VND; MULTIPLE_STATEMENTS shipments are never summed.
+        difference_vnd:
+          type: integer
+          description: >-
+            carrier_reported_cod_vnd minus the expected COD of those same shipments, integer VND.
+        awaiting_report_count:
+          type: integer
+          minimum: 0
+          description: Shipments without an exact-matched carrier statement row.
+    CodDashboardStateCount:
+      type: object
+      additionalProperties: false
+      required: [state, shipment_count, expected_cod_vnd]
+      properties:
+        state:
+          $ref: '#/components/schemas/CodLedgerState'
+        shipment_count:
+          type: integer
+          minimum: 0
+        expected_cod_vnd:
+          type: integer
+          minimum: 0
+    CodDashboardBatch:
+      type: object
+      additionalProperties: false
+      required: [statement_id, carrier_code, period_start, period_end, statement_status, shipment_count, carrier_reported_cod_vnd, bank_status, bank_received_vnd]
+      properties:
+        statement_id:
+          type: string
+          format: uuid
+        carrier_code:
+          $ref: '#/components/schemas/CarrierCode'
+        period_start:
+          type: string
+          format: date
+        period_end:
+          type: string
+          format: date
+        statement_status:
+          type: string
+          description: The carrier statement's own processing status as stored (DRAFT, RECONCILED, CLOSED).
+        shipment_count:
+          type: integer
+          minimum: 1
+          description: In-scope window shipments this statement reports on exact-matched rows.
+        carrier_reported_cod_vnd:
+          type: integer
+          description: >-
+            COD this statement reports for those shipments only (never the statement header total,
+            which may cover shipments outside the caller's scope or window), integer VND.
+        bank_status:
+          $ref: '#/components/schemas/CodBankStatus'
+        bank_received_vnd:
+          type: [integer, 'null']
+          description: Bank-evidenced amount, integer VND; null while bank_status is NO_EVIDENCE.
+    CodDashboard:
+      type: object
+      additionalProperties: false
+      required: [from, to, carrier_code, totals, bank, states, carriers, batch_count, batches]
+      properties:
+        from:
+          type: string
+          format: date
+        to:
+          type: string
+          format: date
+        carrier_code:
+          oneOf:
+            - $ref: '#/components/schemas/CarrierCode'
+            - type: 'null'
+          description: The normalized carrier filter, or null for all carriers.
+        totals:
+          $ref: '#/components/schemas/CodDashboardAmounts'
+        bank:
+          type: object
+          additionalProperties: false
+          required: [status, received_cod_vnd]
+          properties:
+            status:
+              $ref: '#/components/schemas/CodBankStatus'
+            received_cod_vnd:
+              type: [integer, 'null']
+              description: Bank-evidenced COD, integer VND; null while status is NO_EVIDENCE.
+        states:
+          type: array
+          description: One entry per CodLedgerState, in the enum's order, zero counts included.
+          items:
+            $ref: '#/components/schemas/CodDashboardStateCount'
+        carriers:
+          type: array
+          description: One entry per carrier with at least one shipment, ordered by carrier_code.
+          items:
+            $ref: '#/components/schemas/CodDashboardCarrier'
+        batch_count:
+          type: integer
+          minimum: 0
+          description: Carrier statements reporting at least one shipment of the dashboard.
+        batches:
+          type: array
+          maxItems: 100
+          description: The 100 most recent of those statements, newest period_end first, then statement_id.
+          items:
+            $ref: '#/components/schemas/CodDashboardBatch'
+    CodDashboardResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/CodDashboard'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id]
+          properties:
+            correlation_id:
+              type: string
     ClaimPolicyListResponse:
       type: object
       required: [data, meta]
@@ -8842,6 +9295,87 @@ components:
             evaluated_at:
               type: string
               format: date-time
+    ShipmentLabel:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          shipment_id,
+          order_id,
+          order_code,
+          carrier_code,
+          tracking_code,
+          status,
+          source,
+          barcode,
+          sender,
+          recipient,
+          cod_amount,
+          declared_weight_g,
+          shipment_created_at,
+        ]
+      properties:
+        shipment_id: { type: string, format: uuid }
+        order_id: { type: string, format: uuid }
+        order_code: { type: string }
+        carrier_code:
+          $ref: '#/components/schemas/CarrierCode'
+        tracking_code: { type: string }
+        status:
+          $ref: '#/components/schemas/ShipmentStatus'
+          description: Current status as getTracking reports it (latest event, else stored).
+        source:
+          type: string
+          enum: [SHIPDE_NORMALIZED]
+          description: Rendered by Ship Dễ from stored shipment, order and warehouse data.
+        barcode:
+          type: object
+          additionalProperties: false
+          required: [symbology, value]
+          properties:
+            symbology: { type: string, enum: [CODE128] }
+            value: { type: string }
+        sender:
+          type: object
+          additionalProperties: false
+          required: [name, contact_name, phone, address_line, ward, district, province]
+          properties:
+            name: { type: string, description: Warehouse name }
+            contact_name: { type: string }
+            phone: { type: string }
+            address_line: { type: string }
+            ward: { type: [string, 'null'] }
+            district: { type: string }
+            province: { type: string }
+        recipient:
+          type: object
+          additionalProperties: false
+          required: [name, phone, phone_masked, address_line, ward, district, province]
+          properties:
+            name: { type: string }
+            phone: { type: string, description: Masked unless the reader holds pii:unmask }
+            phone_masked: { type: boolean }
+            address_line: { type: string }
+            ward: { type: [string, 'null'] }
+            district: { type: [string, 'null'] }
+            province: { type: string }
+        cod_amount: { type: integer, minimum: 0, description: Integer VND }
+        declared_weight_g: { type: integer }
+        shipment_created_at: { type: string, format: date-time }
+    ShipmentLabelResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/ShipmentLabel'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id, generated_at]
+          properties:
+            correlation_id: { type: string }
+            generated_at: { type: string, format: date-time }
     LivenessResponse:
       type: object
       required: [status, service, timestamp, correlationId]

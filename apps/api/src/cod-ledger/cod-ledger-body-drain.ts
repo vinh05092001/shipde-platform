@@ -1,7 +1,10 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
-/** The ledger path as Express matches it: case-insensitive, optional trailing slash. */
-const LEDGER_PATH = /^\/api\/v1\/cod-ledger\/?$/i;
+/**
+ * The ledger and its dashboard (FEAT-DASH-04) as Express matches them: case-insensitive, optional
+ * trailing slash.
+ */
+const LEDGER_PATH = /^\/api\/v1\/cod-ledger(?:\/dashboard)?\/?$/i;
 
 type DrainRequest = IncomingMessage & { path?: string };
 
