@@ -3826,6 +3826,136 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /rates/versions/{id}/submit:
+    post:
+      tags: [Rates]
+      operationId: submitRateVersion
+      description: >-
+        FEAT-RATE-03 A1. Submits a DRAFT rate version for review (DRAFT -> PENDING_REVIEW). Requires
+        reconciliation:author_rate_policy. Accepts no body or {}. A version outside the session shop
+        or the caller's carrier account grants, or a malformed id, is 404; a version in another
+        status is 409 INVALID_STATE_TRANSITION.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RateVersionEmptyActionInput'
+      responses:
+        '200':
+          description: Rate version submitted for review
+          headers:
+            Cache-Control: { schema: { type: string, const: 'private, no-store' } }
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RateVersionResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /rates/versions/{id}/approve:
+    post:
+      tags: [Rates]
+      operationId: approveRateVersion
+      description: >-
+        FEAT-RATE-03 A1. Approves a PENDING_REVIEW rate version (PENDING_REVIEW -> APPROVED).
+        Requires reconciliation:approve_rate_policy held by a reviewer who is neither created_by nor
+        submitted_by, else 403 SELF_REVIEW_FORBIDDEN. Accepts no body or {}. Effective-range
+        coverage is checked by effective selection (FEAT-RATE-04), not here. A version outside the
+        session shop or the caller's carrier account grants, or a malformed id, is 404; a version in
+        another status is 409 INVALID_STATE_TRANSITION.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RateVersionEmptyActionInput'
+      responses:
+        '200':
+          description: Rate version approved
+          headers:
+            Cache-Control: { schema: { type: string, const: 'private, no-store' } }
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RateVersionResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /rates/versions/{id}/reject:
+    post:
+      tags: [Rates]
+      operationId: rejectRateVersion
+      description: >-
+        FEAT-RATE-03 A1. Rejects a PENDING_REVIEW rate version with a reason (PENDING_REVIEW ->
+        REJECTED). Requires reconciliation:approve_rate_policy held by a reviewer who is neither
+        created_by nor submitted_by, else 403 SELF_REVIEW_FORBIDDEN. The reason is stored as
+        review_note and never written to the audit log. A version outside the session shop or the
+        caller's carrier account grants, or a malformed id, is 404; a version in another status is
+        409 INVALID_STATE_TRANSITION.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RateVersionRejectInput'
+      responses:
+        '200':
+          description: Rate version rejected
+          headers:
+            Cache-Control: { schema: { type: string, const: 'private, no-store' } }
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RateVersionResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /policies/claims/{id}/submit:
     post:
       tags: [Claims]
@@ -7699,7 +7829,7 @@ components:
       type: object
       additionalProperties: false
       # prettier-ignore
-      required: [id, carrier_account_id, service_code, version, status, effective_from, effective_to, source_reference, volumetric_divisor, weight_rounding_step_g, vat_rate_bps, prices_include_vat, vat_rounding, zones, created_by, created_at]
+      required: [id, carrier_account_id, service_code, version, status, effective_from, effective_to, source_reference, volumetric_divisor, weight_rounding_step_g, vat_rate_bps, prices_include_vat, vat_rounding, zones, created_by, created_at, submitted_by, submitted_at, reviewed_by, reviewed_at, review_note]
       properties:
         id:
           type: string
@@ -7715,7 +7845,7 @@ components:
           minimum: 1
         status:
           type: string
-          enum: [DRAFT]
+          enum: [DRAFT, PENDING_REVIEW, APPROVED, REJECTED]
         effective_from:
           type: string
           format: date
@@ -7753,6 +7883,40 @@ components:
         created_at:
           type: string
           format: date-time
+        submitted_by:
+          type: [string, 'null']
+          format: uuid
+        submitted_at:
+          type: [string, 'null']
+          format: date-time
+        reviewed_by:
+          type: [string, 'null']
+          format: uuid
+          description: The approver or rejecter; never created_by or submitted_by (FEAT-RATE-03).
+        reviewed_at:
+          type: [string, 'null']
+          format: date-time
+        review_note:
+          type: [string, 'null']
+          maxLength: 500
+          description: The reject reason; null unless REJECTED.
+    RateVersionEmptyActionInput:
+      type: object
+      additionalProperties: false
+      properties: {}
+    RateVersionRejectInput:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 2000
+          description: >-
+            Why the version is rejected. The server normalizes it to NFC and then requires 1 to 500
+            code points, no control characters and not only whitespace (VALIDATION_ERROR, field
+            reason); it is stored untrimmed as review_note. maxLength 2000 is only the wire bound.
     RateVersionResponse:
       type: object
       required: [data, meta]
