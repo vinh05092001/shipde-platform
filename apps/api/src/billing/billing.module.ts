@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common';
-import { PrismaService } from '../prisma/prisma.service';
+import { PrismaModule } from '../prisma/prisma.module';
 import { RbacModule } from '../rbac/rbac.module';
 import { SessionModule } from '../session/session.module';
 import { BillingController } from './billing.controller';
@@ -8,8 +8,8 @@ import { UsageStatementController } from './usage-statement.controller';
 import { UsageStatementService } from './usage-statement.service';
 
 @Module({
-  imports: [RbacModule, SessionModule],
+  imports: [PrismaModule, RbacModule, SessionModule],
   controllers: [BillingController, UsageStatementController],
-  providers: [PrismaService, BillingService, UsageStatementService],
+  providers: [BillingService, UsageStatementService],
 })
 export class BillingModule {}
