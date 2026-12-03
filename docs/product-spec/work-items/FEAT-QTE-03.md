@@ -15,7 +15,7 @@
 | Risk | MEDIUM. A snapshot that can be edited, that stores a carrier credential, or that belongs to another shop's order would make price disputes and carrier reconciliation untrustworthy. |
 | Allowed paths | `apps/api/src/quote-snapshots/**`, `prisma/schema.prisma`, `prisma/migrations/20261203150000_feat_qte_03_quote_snapshots/**`, `apps/api/test-manifest/705-quote-snapshot.txt`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-qte-03-a1` |
+| Branch | `feat/feat-qte-03-a1-r2` |
 | Implementation checkout | `.worktrees/qte03` from main `539302b1`. |
 | Pull Request | Pending. Proposed title `[FEAT-QTE-03] Slice A1: keep the chosen quote as an immutable snapshot with its exact carrier exchange and evidence`. |
 
