@@ -75,7 +75,7 @@ New operations `openFindingCase` and `getFindingCase` with schemas `FindingCase`
 - `apps/api/src/finding-cases/case-actor.ts:31` — in-snapshot session, user and permission re-read; row locks for the open.
 - `apps/api/src/finding-cases/case-view.ts:53` — the response view and the safe-integer money conversion.
 - `apps/api/src/finding-cases/finding-case-guard.ts:74` — body refusal and undecodable-id rewrite before routing.
-- `prisma/migrations/20261203120000_feat_cas_01_finding_cases/migration.sql:6` — table, unique and composite keys, CHECKs.
+- `prisma/migrations/20261203140000_feat_cas_01_finding_cases/migration.sql:6` — table, unique and composite keys, CHECKs.
 
 ## Acceptance matrix
 
