@@ -1574,6 +1574,41 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/raw-imports': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-IMP-01. Raw statement file metadata of the session tenant, newest first. Requires reconciliation:import_settlement_bank. The storage location is never returned. */
+    get: operations['listRawImports'];
+    put?: never;
+    /** @description FEAT-IMP-01. Stores the exact request bytes privately with a SHA-256 checksum. The record and its object are immutable. The same bytes for the same tenant and source type return the held record with 200 and duplicate true (D6). A .xlsx must carry the ZIP signature. Bodies over MAX_IMPORT_FILE_SIZE_BYTES get 413 FILE_TOO_LARGE; a body that is not application/octet-stream gets 415. */
+    post: operations['uploadRawImport'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/raw-imports/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-IMP-01. A foreign, missing or malformed ID returns the same 404 RAW_IMPORT_NOT_FOUND. */
+    get: operations['getRawImport'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/carrier-isolation/circuits': {
     parameters: {
       query?: never;
@@ -3735,6 +3770,41 @@ export interface components {
         page: number;
         page_size: number;
       };
+    };
+    /** @enum {string} */
+    RawSourceType: 'CARRIER_STATEMENT' | 'BANK_STATEMENT';
+    RawImport: {
+      /** Format: uuid */
+      id: string;
+      source_type: components['schemas']['RawSourceType'];
+      file_name: string;
+      content_type: string;
+      size_bytes: number;
+      sha256: string;
+      /** Format: uuid */
+      uploaded_by_user_id: string;
+      /** Format: date-time */
+      created_at: string;
+    };
+    RawImportUploadResponse: {
+      data: {
+        raw_import: components['schemas']['RawImport'];
+        duplicate: boolean;
+      };
+      meta: components['schemas']['Meta'];
+    };
+    RawImportDetailResponse: {
+      data: {
+        raw_import: components['schemas']['RawImport'];
+      };
+      meta: components['schemas']['Meta'];
+    };
+    RawImportListResponse: {
+      data: {
+        items: components['schemas']['RawImport'][];
+        has_more: boolean;
+      };
+      meta: components['schemas']['Meta'];
     };
     ErrorResponse: {
       error: {
@@ -7437,6 +7507,101 @@ export interface operations {
           'application/json': components['schemas']['ErrorResponse'];
         };
       };
+    };
+  };
+  listRawImports: {
+    parameters: {
+      query?: {
+        source_type?: components['schemas']['RawSourceType'];
+        limit?: number;
+        offset?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Raw files in this tenant */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RawImportListResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+    };
+  };
+  uploadRawImport: {
+    parameters: {
+      query: {
+        source_type: components['schemas']['RawSourceType'];
+        /** @description Original name; only the final path segment is kept, sanitized, ending .csv or .xlsx. */
+        file_name: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/octet-stream': string;
+      };
+    };
+    responses: {
+      /** @description Duplicate of a held record */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RawImportUploadResponse'];
+        };
+      };
+      /** @description Stored */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RawImportUploadResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      413: components['responses']['Error'];
+      415: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getRawImport: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Raw file metadata */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RawImportDetailResponse'];
+        };
+      };
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
     };
   };
   listCarrierCircuits: {
