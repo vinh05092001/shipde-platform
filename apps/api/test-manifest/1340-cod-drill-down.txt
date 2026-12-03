@@ -1,0 +1,3 @@
+# FEAT-REP-01 COD ledger drill-down
+tsx --tsconfig tsconfig.json --test src/cod-drill-down/cod-drill-down.unit.spec.ts
+tsx --tsconfig tsconfig.json --test --test-concurrency=1 src/cod-drill-down/cod-drill-down.supertest.spec.ts
