@@ -4498,6 +4498,47 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /bank-statements/imports/{import_id}/exact-matches:
+    post:
+      tags: [Reconciliation]
+      operationId: runBankExactMatch
+      description: >-
+        FEAT-BNK-01. Links each inbound transaction of a STAGED bank statement import to the carrier
+        settlement batch whose reference equals its transfer reference exactly (BR-BNK-01): no
+        trimming, case folding or substring search. A link is made only when exactly one batch of
+        the shop's STAGED carrier statements carries the reference and its carrier account is in the
+        caller's scope; two or more batches are AMBIGUOUS and left for review; none, or one outside
+        the caller's scope, is NO_MATCH. Error, duplicate, outbound and reference-less lines are not
+        eligible. A transaction already linked is ALREADY_MATCHED, so a re-run creates no second
+        link. The link carries no amount (allocation is FEAT-BNK-03). The command takes no body.
+        Requires reconciliation:allocate_bank_receipt.
+      parameters:
+        - name: import_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Outcome of every eligible line; new links stored
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BankExactMatchRunResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /batches/{id}/bank-allocations:
     post:
       tags: [Reconciliation]
@@ -9511,6 +9552,86 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/BankStatementImport'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    BankExactMatchBatch:
+      type: object
+      additionalProperties: false
+      required: [carrier_account_id, carrier_statement_import_id, batch_ref]
+      properties:
+        carrier_account_id:
+          type: string
+          format: uuid
+        carrier_statement_import_id:
+          type: string
+          format: uuid
+          description: Latest STAGED carrier statement import of the account that carries the batch.
+        batch_ref:
+          type: string
+          minLength: 1
+          maxLength: 64
+    BankExactMatchOutcome:
+      type: object
+      additionalProperties: false
+      required: [row_number, transaction_id, outcome, batch]
+      properties:
+        row_number:
+          type: integer
+          minimum: 1
+        transaction_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+        outcome:
+          type: string
+          enum: [MATCHED, ALREADY_MATCHED, AMBIGUOUS, NO_MATCH]
+        batch:
+          description: The new link for MATCHED; null for every other outcome.
+          oneOf:
+            - $ref: '#/components/schemas/BankExactMatchBatch'
+            - type: 'null'
+    BankExactMatchRun:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [import_id, match_kind, eligible_count, matched_count, already_matched_count, ambiguous_count, no_match_count, outcomes, outcomes_truncated]
+      properties:
+        import_id:
+          type: string
+          format: uuid
+        match_kind:
+          type: string
+          enum: [EXACT_REFERENCE]
+        eligible_count:
+          type: integer
+          minimum: 0
+        matched_count:
+          type: integer
+          minimum: 0
+        already_matched_count:
+          type: integer
+          minimum: 0
+        ambiguous_count:
+          type: integer
+          minimum: 0
+        no_match_count:
+          type: integer
+          minimum: 0
+        outcomes:
+          type: array
+          maxItems: 100
+          description: The first 100 eligible lines in row order.
+          items:
+            $ref: '#/components/schemas/BankExactMatchOutcome'
+        outcomes_truncated:
+          type: boolean
+    BankExactMatchRunResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/BankExactMatchRun'
         meta:
           $ref: '#/components/schemas/Meta'
     BankAllocationInput:
