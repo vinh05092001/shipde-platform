@@ -564,6 +564,7 @@ export const WarehouseAuditEvent = {
   WAREHOUSE_CREATED: 'WAREHOUSE_CREATED',
   WAREHOUSE_UPDATED: 'WAREHOUSE_UPDATED',
   WAREHOUSE_DEACTIVATED: 'WAREHOUSE_DEACTIVATED',
+  WAREHOUSE_ACTIVATED: 'WAREHOUSE_ACTIVATED',
   WAREHOUSE_SET_DEFAULT: 'WAREHOUSE_SET_DEFAULT',
 } as const;
 
@@ -996,6 +997,8 @@ export type FormDraftConflict = components['schemas']['FormDraftConflict'];
 // --- Shared Bulk Actions Framework (FEAT-COM-03) ---
 export const BulkEntityType = {
   USERS: 'users',
+  BRANCHES: 'branches',
+  WAREHOUSES: 'warehouses',
 } as const;
 export type BulkEntityType = (typeof BulkEntityType)[keyof typeof BulkEntityType];
 
@@ -1037,7 +1040,7 @@ export interface BulkActionResponseData {
   results: BulkActionItemResult[];
   succeeded_ids: string[];
   failed_ids: string[];
-  /** export_csv only: RFC 4180 CSV (CRLF) of the succeeded users, contacts masked. */
+  /** export_csv only: RFC 4180 CSV (CRLF) of the succeeded rows, personal contacts masked. */
   csv?: string;
 }
 
