@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { ShipmentCancelRequest } from '@prisma/client';
 import { recordOutcome } from '../shipment-cancel/cancel-store';
-import { VOID_REASONS, labelValidity, voidLabel } from './label-validity';
+import { VOID_REASONS, labelValidity, readLabelValidity, voidLabel } from './label-validity';
 
 const waybill = { carrier_code: 'GHN', tracking_code: 'TRK1' } as const;
 const SHIPMENT = '0b4d6c3e-6f43-4f3e-9f0a-4f8f3e2a9c11';
@@ -115,4 +115,39 @@ test('the migration CHECK list equals VOID_REASONS', () => {
     [...match[1].matchAll(/'([A-Z_]+)'/g)].map((m) => m[1]),
     [...VOID_REASONS]
   );
+});
+
+test('AGENTS.md P1: every query readLabelValidity and voidLabel make is pinned to the merchant', async () => {
+  const wheres: [string, unknown][] = [];
+  const rec =
+    <T>(name: string, result: T) =>
+    async (args: { where?: unknown }) => (wheres.push([name, args.where]), result);
+  const tx = {
+    shipment: { findFirst: rec('shipment', { ...waybill, current_status: 'PICKING' }) },
+    shipmentEvent: { findFirst: rec('shipmentEvent', null) },
+    shipmentLabelVoid: {
+      findMany: rec('shipmentLabelVoid', []),
+      createManyAndReturn: async (args: { data: { merchant_id: string }[] }) => (
+        wheres.push(['shipmentLabelVoid.create', { merchant_id: args.data[0].merchant_id }]), []
+      ),
+    },
+  } as never;
+  assert.deepEqual(await readLabelValidity(tx, 'm', SHIPMENT), VALID);
+  await voidLabel(tx, {
+    merchant_id: 'm',
+    shipment_id: SHIPMENT,
+    reason: 'SHIPMENT_CANCELLED',
+    user_id: 'u',
+    correlation_id: 'x',
+  });
+  assert.deepEqual(
+    wheres.map(([name]) => name),
+    ['shipment', 'shipmentEvent', 'shipmentLabelVoid', 'shipment', 'shipmentLabelVoid.create']
+  );
+  for (const [name, where] of wheres) {
+    const w = where as { merchant_id?: string; shipment?: { merchant_id?: string } };
+    assert.equal(w.merchant_id ?? w.shipment?.merchant_id, 'm', `${name} is merchant-scoped`);
+  }
+  // The event table has no tenant column: the relation filter carries the scope.
+  assert.deepEqual(wheres[1][1], { shipment_id: SHIPMENT, shipment: { merchant_id: 'm' } });
 });

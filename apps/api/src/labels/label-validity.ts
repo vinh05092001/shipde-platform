@@ -65,8 +65,9 @@ export async function readLabelValidity(
     select: { carrier_code: true, tracking_code: true, current_status: true },
   });
   if (!shipment) return null;
+  // The event table has no tenant column; the join pins the event to this shop's shipment.
   const latest = await tx.shipmentEvent.findFirst({
-    where: { shipment_id: id },
+    where: { shipment_id: id, shipment: { merchant_id } },
     orderBy: EVENT_ORDER,
     select: {
       id: true,
