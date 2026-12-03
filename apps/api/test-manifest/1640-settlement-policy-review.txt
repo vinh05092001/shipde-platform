@@ -1,2 +1,2 @@
 # FEAT-SET-01 A2 settlement policy review
-tsx --tsconfig tsconfig.json --test src/settlement-policies/settlement-policy-review.unit.spec.ts src/settlement-policies/settlement-policy-path-guard.unit.spec.ts src/settlement-policies/settlement-policy-review.supertest.spec.ts
+bun test ./src/settlement-policies/settlement-policy-review.unit.spec.ts && bun test ./src/settlement-policies/settlement-policy-path-guard.unit.spec.ts && bun test ./src/settlement-policies/settlement-policy-review.supertest.spec.ts

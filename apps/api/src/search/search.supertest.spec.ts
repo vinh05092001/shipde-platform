@@ -85,7 +85,7 @@ async function runSearchSupertestSuite() {
       );
     }
     console.warn(
-      "⚠️ PostgreSQL is not reachable. Skipping live Search Supertest tests (run 'pnpm infra:up' to enable)."
+      "⚠️ PostgreSQL is not reachable. Skipping live Search Supertest tests (run 'bun run infra:up' to enable)."
     );
     await app.close();
     console.log('🎉 Search Supertest suite skipped offline safely!');
