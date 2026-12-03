@@ -41,6 +41,7 @@ import { ClaimPoliciesModule } from './claim-policies/claim-policies.module';
 import { AdminJobsModule } from './admin-jobs/admin-jobs.module';
 import { CarrierStatementsModule } from './carrier-statements/carrier-statements.module';
 import { AddressesModule } from './addresses/addresses.module';
+import { AuditLogModule } from './audit-log/audit-log.module';
 import { ShipmentCreateModule } from './shipment-create/shipment-create.module';
 import { ShipmentDraftsModule } from './shipment-drafts/shipment-drafts.module';
 import { ShippingRecoveryModule } from './shipping-recovery/shipping-recovery.module';
@@ -82,6 +83,7 @@ import { DetectionModule } from './exception-detection/detection.module';
     OrdersModule,
     DraftsModule,
     AddressesModule,
+    AuditLogModule,
     ShipmentDraftsModule,
     ShipmentCreateModule,
     ShippingRecoveryModule,
