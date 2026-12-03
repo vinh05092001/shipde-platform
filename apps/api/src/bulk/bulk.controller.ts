@@ -87,6 +87,8 @@ export class BulkController {
       effectiveIdempotencyKey
     );
 
+    // Results can carry user rows (export_csv): never store them in shared caches.
+    res.setHeader('Cache-Control', 'private, no-store');
     return res.status(HttpStatus.OK).json(result);
   }
 }
