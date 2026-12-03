@@ -117,7 +117,12 @@ export async function installApi(page: Page) {
   page.on('request', (r) => {
     if (new URL(r.url()).origin !== ORIGIN) api.problems.push(`unexpected request: ${r.url()}`);
   });
-  page.on('requestfailed', (r) => api.problems.push(`request failed: ${r.url()}`));
+  // A fetch the page cancels by navigating away (sign-out refetch, then "Đăng nhập lại") ends as
+  // net::ERR_ABORTED even after the route fulfilled it; only a real transport failure is a problem.
+  page.on('requestfailed', (r) => {
+    if (r.failure()?.errorText !== 'net::ERR_ABORTED')
+      api.problems.push(`request failed: ${r.url()}`);
+  });
   await page.route(`${ORIGIN}/**`, (route) =>
     route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' })
   );
