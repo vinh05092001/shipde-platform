@@ -50,7 +50,7 @@ No `[NEEDS CLARIFICATION]` marker remains. The author recorded these decisions o
 6. **D6 — Exclusion from B onward.** BR-MIS-01 evaluates the threshold at account/batch aggregate, which exists only once a batch closes, so a proven exclusion is reported from B on and is ignored before B. The verdict is an input (`valid_exclusion`) computed by FEAT-SET-02 at account level, never per waybill here.
 7. **D7 — Fail closed to DATA_INCOMPLETE.** No delivery time, an invalid Date, no policy, or a policy outside the D3 shape (weekdays not 1–7 or duplicated or empty, cutoff not HH:MM, eligibility not an integer 0–90, lag not 0–30, an impossible or duplicate holiday, more than 60 holidays, an empty version id, a hole in `batch_weekdays` or `holidays`) gives DATA_INCOMPLETE with a `reason_code` and no milestones, so a broken policy can never produce an overdue alert. An invalid clock or non-boolean flags are programming errors (TypeError). Results are new frozen objects with ISO UTC milestones and the policy version id behind them.
 
-8. **D8 — Every array element is read by index (post-merge fix).** `batch_weekdays` and `holidays` are copied index by index (`Array.from({ length })`) before validation, so a hole in a sparse array becomes `undefined` and fails the element check. `every()`, `map()` and `some()` skip holes while `new Set()` counts them, so before this fix `new Array(1)` as holidays, or a hole beside a valid weekday, passed the check and could reach OVERDUE_MISSING_COD_SUSPECTED. A decoded JSON policy cannot hold holes; the check protects callers that build the terms in code (A2 mapping).
+8. **D8 — Every array element is read by index (post-merge fix).** `batch_weekdays` and `holidays` must be plain arrays (prototype exactly `Array.prototype`) and are copied index by index (`Array.from({ length })`, own indices only via `Object.hasOwn`) before validation, so a hole in a sparse array becomes `undefined` and fails the element check, and is never filled from an inherited index. `every()`, `map()` and `some()` skip holes while `new Set()` counts them, so before this fix `new Array(1)` as holidays, or a hole beside a valid weekday, passed the check and could reach OVERDUE_MISSING_COD_SUSPECTED. A decoded JSON policy cannot hold holes; the check protects callers that build the terms in code (A2 mapping).
 
 ## Author boundary and scope
 
@@ -72,7 +72,7 @@ No route, contract, migration, event, job or persisted row in A1. Exports `predi
 
 ## WHERE (key files)
 
-- `apps/api/src/missing-statements/settlement-milestones.ts:132` — A, B and C (D2–D4) and the fail-closed policy check (D7, D8).
+- `apps/api/src/missing-statements/settlement-milestones.ts:140` — A, B and C (D2–D4) and the fail-closed policy check (D7, D8).
 - `apps/api/src/missing-statements/missing-statement-classifier.ts:52` — state order and exclusion (D5, D6).
 
 ## Acceptance matrix
@@ -121,6 +121,7 @@ From `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/missing-stat
 | AC-MIS-01-04 | same file | RED by mutation: an exclusion checked before B reported VALID_EXCLUSION at A. GREEN restored. |
 | AC-MIS-01-01…05 | same file | GREEN: 5 of 5 pass. |
 | AC-MIS-01-05 (D8, post-merge fix) | same file | RED on main `aa93b837`: `holidays` = `new Array(1)`, a hole beside `2026-12-04`, and a hole beside weekday 2 each gave OVERDUE_MISSING_COD_SUSPECTED long after delivery; a single-hole `batch_weekdays` gave DATA_INCOMPLETE with `NO_BATCH_CLOSE` instead of `INVALID_SETTLEMENT_POLICY`. GREEN after the index-by-index copy: all four give DATA_INCOMPLETE `INVALID_SETTLEMENT_POLICY`; 5 of 5 pass. |
+| AC-MIS-01-05 (D8, review round 1) | same file | RED on `d68c63ce`: `batch_weekdays` = `Object.setPrototypeOf(new Array(1), [2])` gave OVERDUE_MISSING_COD_SUSPECTED long after delivery (the hole was filled from the inherited index). GREEN after the plain-array check and own-index copy: it and the matching inherited-holiday case give DATA_INCOMPLETE `INVALID_SETTLEMENT_POLICY`; 5 of 5 pass. |
 
 ## Verification commands
 
@@ -143,6 +144,8 @@ git diff --check
 ## Post-merge fixes
 
 - 2026-12-03, `fix/mis01-sparse-policy-arrays`: Codex review of merge head `7bcbca9a` found a P1 (sparse policy arrays bypassed the D7 fail-closed check, AC-MIS-01-05). Fixed per D8 in `settlement-milestones.ts` `parseTerms`; `batch_weekdays` and `holidays` are the module's only policy arrays. Four sparse cases added to the AC-MIS-01-05 test.
+  - Review round 1 (Codex, head `d68c63ce`): CHANGES_REQUIRED, P1 `denseArray` read inherited indexed values (`Object.setPrototypeOf(new Array(1), [2])` became `[2]`). Fixed: a non-plain array (prototype not `Array.prototype`) is rejected and only own indices are copied; two inherited-index cases added to AC-MIS-01-05.
+  - Review round 2: pending.
 
 ## Residual limitations
 
