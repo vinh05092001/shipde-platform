@@ -21,6 +21,7 @@ function notFound(): never {
 }
 
 const day = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
+const timestamp = (d: Date | null) => (d ? d.toISOString() : null);
 
 export function toPolicy(row: ClaimPolicyVersion): ClaimPolicy {
   return {
@@ -28,7 +29,7 @@ export function toPolicy(row: ClaimPolicyVersion): ClaimPolicy {
     carrier_code: row.carrier_code,
     claim_category: row.claim_category as ClaimPolicy['claim_category'],
     version: row.version,
-    status: 'DRAFT',
+    status: row.status as ClaimPolicy['status'],
     trigger_event: row.trigger_event as ClaimPolicy['trigger_event'],
     deadline_days: row.deadline_days,
     evidence_requirements: row.evidence_requirements as ClaimPolicy['evidence_requirements'],
@@ -37,6 +38,11 @@ export function toPolicy(row: ClaimPolicyVersion): ClaimPolicy {
     effective_to: day(row.effective_to),
     created_by: row.created_by,
     created_at: row.created_at.toISOString(),
+    submitted_by: row.submitted_by,
+    submitted_at: timestamp(row.submitted_at),
+    reviewed_by: row.reviewed_by,
+    reviewed_at: timestamp(row.reviewed_at),
+    review_note: row.review_note,
   };
 }
 
