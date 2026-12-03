@@ -8,13 +8,71 @@ const UTF8_CHARSET = /^charset=(?:utf-8|"utf-8")$/i;
 const UTF8 = new TextDecoder('utf-8', { fatal: true });
 
 type DraftRequest = IncomingMessage & { body?: unknown };
-type Problem = 'too_large' | 'invalid_json' | 'not_json';
+type Problem = 'too_large' | 'invalid_json' | 'not_json' | 'duplicate_key' | 'non_integer_number';
 
 const MESSAGES: Record<Problem, string> = {
   too_large: 'Nội dung yêu cầu quá lớn',
   invalid_json: 'Nội dung JSON không hợp lệ',
   not_json: 'Nội dung phải là JSON UTF-8 không nén',
+  duplicate_key: 'Một trường xuất hiện nhiều lần',
+  non_integer_number: 'Mọi số phải là số nguyên, không có phần thập phân hoặc số mũ',
 };
+/** The draft target as Express matches it; groups: prefix, draft id, rest of the target. */
+const DRAFT_TARGET =
+  /^((?:[a-z][a-z\d+.-]*:\/\/[^/?#]*)?\/api\/v1\/shipment-drafts\/)([^/?#]+)((?:\/[^?#]*)?(?:[?#].*)?)$/is;
+const NUMBER = /-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/y;
+
+/**
+ * FEAT-SHP-02 D8: an undecodable draft id (`%FF`) would become Express's own 400 quoting the
+ * value. Replace it with a fixed non-UUID, so the guards run first and the service answers 404.
+ */
+export function rewriteDraftPath(url: string): string {
+  const m = DRAFT_TARGET.exec(url);
+  if (!m) return url;
+  try {
+    decodeURIComponent(m[2]);
+    return url;
+  } catch {
+    return `${m[1]}invalid${m[3]}`;
+  }
+}
+
+/**
+ * Checks text that JSON.parse accepted for what it would hide: a repeated object key (the last
+ * one silently wins) and a number literal with a fraction or exponent (`1.0000000000000001`
+ * rounds to 1, `1e3` is 1000). A literal that stays fractional reaches field validation.
+ */
+export function jsonProblem(text: string): Problem | null {
+  const stack: (Set<string> | null)[] = [];
+  let expectKey = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === '"') {
+      let j = i + 1;
+      while (text[j] !== '"') j += text[j] === '\\' ? 2 : 1;
+      const keys = stack[stack.length - 1];
+      if (expectKey && keys) {
+        const key = JSON.parse(text.slice(i, j + 1)) as string;
+        if (keys.has(key)) return 'duplicate_key';
+        keys.add(key);
+        expectKey = false;
+      }
+      i = j;
+    } else if (c === '{' || c === '[') {
+      stack.push(c === '{' ? new Set() : null);
+      expectKey = c === '{';
+    } else if (c === '}' || c === ']') stack.pop();
+    else if (c === ',') expectKey = Boolean(stack[stack.length - 1]);
+    else if (c === '-' || (c >= '0' && c <= '9')) {
+      NUMBER.lastIndex = i;
+      const literal = NUMBER.exec(text)?.[0] ?? c;
+      // Only a fraction or exponent that parses to an integer is hidden; `1.5` stays a field error.
+      if (/[.eE]/.test(literal) && Number.isInteger(Number(literal))) return 'non_integer_number';
+      i += literal.length - 1;
+    }
+  }
+  return null;
+}
 
 /** Exactly `application/json`, optionally with one `charset=utf-8` parameter. */
 export function isJsonMediaType(contentType: unknown): boolean {
@@ -66,6 +124,10 @@ function discard(req: DraftRequest, res: ServerResponse, next: () => void) {
  * missing body into a field error.
  */
 export function registerShipmentDraftBodyParser(app: { use: (...args: any[]) => unknown }): void {
+  app.use(function shipmentDraftPathGuard(req: DraftRequest, _res: unknown, next: () => void) {
+    if (req.url) req.url = rewriteDraftPath(req.url);
+    next();
+  });
   app.use(
     SHIPMENT_DRAFT_PATH,
     function shipmentDraftBodyParser(req: DraftRequest, res: ServerResponse, next: () => void) {
@@ -95,11 +157,15 @@ export function registerShipmentDraftBodyParser(app: { use: (...args: any[]) => 
       });
       req.on('end', () => {
         if (done) return;
+        let text: string;
         try {
-          req.body = JSON.parse(UTF8.decode(Buffer.concat(chunks)));
+          text = UTF8.decode(Buffer.concat(chunks));
+          req.body = JSON.parse(text);
         } catch {
           return fail('invalid_json');
         }
+        const problem = jsonProblem(text);
+        if (problem) return fail(problem);
         done = true;
         next();
       });
