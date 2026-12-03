@@ -82,5 +82,6 @@
 | FEAT-RBAC-01-F2 | —        | BR-RBAC-04 | — | Every shop-scoped route resolving its actor through resolveActorFromSession (PermissionsGuard, controllers) | ENT-USER, ENT-DEVICE-SESSION | — | AC-RBAC-01-F2-01…03 | EPIC-FND |
 | FEAT-MIS-01  | —          | BR-MIS-01, D1–D7 (FEAT-MIS-01.md) | SCR-AUD-01 (Slice B) | — (A1 is a domain module; missing statement list in Slice A2) | ENT-SHIPMENT, ENT-CARRIER-STATEMENT | — | AC-MIS-01-01…05 (Slice A1) | EPIC-MONEY |
 | FEAT-SHP-06  | —          | BR-SHP-01, BR-IDEM-01, D1–D10 (FEAT-SHP-06.md) | SCR-SHIP-01 (Slice B) | POST /shipments/{id}/cancel (cancelShipment) | ENT-SHIPMENT, shipment_cancel_requests | ST-SHIPMENT | AC-SHP-06-01 .. AC-SHP-06-08 | EPIC-SHIP |
+| FEAT-LBL-03  | UC-SHIP-04 | BR-LBL-01, D1–D7 (FEAT-LBL-03.md) | — (read rule for SCR-LABEL-01 via FEAT-LBL-01/02) | — (no new route; void written by cancelShipment) | ENT-LABEL, shipment_label_voids | ST-SHIPMENT | AC-LBL-03-01 .. AC-LBL-03-06 | EPIC-SHIP |
 
 The complete matrix is expanded as use cases, APIs and tests are implemented. New CORE feature IDs cannot be merged without a traceability row.
