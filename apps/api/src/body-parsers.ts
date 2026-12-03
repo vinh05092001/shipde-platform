@@ -21,6 +21,7 @@ import { registerExceptionsBodyGuard } from './exceptions/exceptions-body-guard'
 import { registerImportUploadParser } from './imports/import-body-parser';
 import { registerRateVersionBodyParser } from './rate-versions/rate-version-body-parser';
 import { registerSettlementPolicyBodyParser } from './settlement-policies/settlement-policy-body-parser';
+import { registerSettlementPolicyPathGuard } from './settlement-policies/settlement-policy-path-guard';
 import { registerShipmentCancelBodyParser } from './shipment-cancel/cancel-body-parser';
 import { registerShipmentDraftBodyParser } from './shipment-drafts/shipment-draft-body-parser';
 import { registerShipmentDraftPathGuard } from './shipment-drafts/shipment-draft-path-guard';
@@ -33,8 +34,9 @@ import { registerTrackingPathGuard } from './tracking/tracking-path-guard';
  * Production body-parser order, shared by main.ts and HTTP specs: the tracking path guard first
  * (an undecodable shipment id becomes a fixed unknown id, FEAT-TRK-04 D6), the shipment draft path
  * guard (the same for a draft id, FEAT-SHP-01 D11) and the same guard for the shipment draft
- * recovery read (FEAT-AVL-02 D7), waybill link (FEAT-SHP-04 D7) and the raw import id (FEAT-IMP-01
- * D13), then every route-scoped reader
+ * recovery read (FEAT-AVL-02 D7), waybill link (FEAT-SHP-04 D7), the raw import id (FEAT-IMP-01
+ * D13) and the settlement policy id guard (FEAT-SET-01, an undecodable policy id gets the
+ * canonical 404), then every route-scoped reader
  * (import upload FEAT-IMP, drafts, address preview FEAT-ADR-01, claim policy create FEAT-CLP-01,
  * rate versions FEAT-RATE-02, carrier permission profile FEAT-CAR-03, shipment drafts FEAT-SHP-01,
  * settlement policy routes FEAT-SET-01, raw import upload FEAT-IMP-01 D2, the body-free shipment
@@ -60,6 +62,7 @@ export function applyBodyParsers(
   registerOutboxCommandBodyReader(app);
   registerWaybillLinkPathGuard(app);
   registerRawImportPathGuard(app);
+  registerSettlementPolicyPathGuard(app);
   registerImportUploadParser(app, { MAX_IMPORT_FILE_SIZE_BYTES: importFileBytes });
   registerStatementBodyParser(app, importFileBytes);
   registerDraftBodyParser(app);

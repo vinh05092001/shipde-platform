@@ -1307,6 +1307,9 @@ export type SettlementPolicy = components['schemas']['SettlementPolicy'];
 export type SettlementPolicyInput = components['schemas']['SettlementPolicyInput'];
 export type SettlementPolicyResponse = components['schemas']['SettlementPolicyResponse'];
 export type SettlementPolicyListResponse = components['schemas']['SettlementPolicyListResponse'];
+export type SettlementPolicyEmptyActionInput =
+  components['schemas']['SettlementPolicyEmptyActionInput'];
+export type SettlementPolicyRejectInput = components['schemas']['SettlementPolicyRejectInput'];
 export type CarrierHealth = components['schemas']['CarrierHealth'];
 export type CarrierHealthListResponse = components['schemas']['CarrierHealthListResponse'];
 export type CarrierCatalogRevisionSummary = components['schemas']['CarrierCatalogRevisionSummary'];
