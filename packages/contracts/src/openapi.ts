@@ -2102,10 +2102,45 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    get?: never;
+    /** @description FEAT-IMP-04 A2. Statement imports of one carrier account of the session shop, newest revision first, with their batch control totals and line counts. An unknown, foreign or out-of-scope account is 400 carrier_account_id NOT_FOUND. Every query parameter may appear at most once; an unknown or repeated parameter is 400. Requires reconciliation:import_settlement_bank and the carrier account scope. The request takes no body (400). Responses are Cache-Control private, no-store and carry no ETag. */
+    get: operations['listCarrierStatementImports'];
     put?: never;
     /** @description FEAT-IMP-04. Validates a carrier statement CSV (template v1) for one carrier account of the session shop and stages it with line lineage: raw payload, hash and row number per line, fee components and batch control totals in integer VND. Any blocking line issue or unmatched batch total makes the whole import BLOCKED; nothing is promoted to settlement data. The same file for the same account returns the stored import with 200. Requires reconciliation:import_settlement_bank. */
     post: operations['importCarrierStatement'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/carrier-statements/imports/{import_id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-IMP-04 A2. One statement import with its batches and the issues of its first 100 lines that have any, as the upload answered it. Malformed, unknown, foreign and out-of-account-scope ids return the same 404. Takes no query parameter. Every query parameter may appear at most once; an unknown or repeated parameter is 400. Requires reconciliation:import_settlement_bank and the carrier account scope. The request takes no body (400). Responses are Cache-Control private, no-store and carry no ETag. */
+    get: operations['getCarrierStatementImport'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/carrier-statements/imports/{import_id}/lines': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-IMP-04 A2. Stored lines of one statement import in row order, with normalized values in integer VND, the raw cells, the raw hash and every issue of the line. Filters combine with AND: line status, exact batch reference, and an issue code the line carries. Malformed, unknown, foreign and out-of-account-scope ids return the same 404. Every query parameter may appear at most once; an unknown or repeated parameter is 400. Requires reconciliation:import_settlement_bank and the carrier account scope. The request takes no body (400). Responses are Cache-Control private, no-store and carry no ETag. */
+    get: operations['listCarrierStatementImportLines'];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -4215,6 +4250,78 @@ export interface components {
     };
     CarrierStatementImportResponse: {
       data: components['schemas']['CarrierStatementImport'];
+      meta: components['schemas']['Meta'];
+    };
+    CarrierStatementImportSummary: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      carrier_account_id: string;
+      revision: number;
+      /** @enum {string} */
+      status: 'STAGED' | 'BLOCKED';
+      file_name: string;
+      file_size_bytes: number;
+      file_sha256: string;
+      mapping_version: number;
+      normalization_version: number;
+      line_count: number;
+      error_line_count: number;
+      warning_line_count: number;
+      batches: components['schemas']['CarrierStatementBatch'][];
+      /** Format: uuid */
+      created_by: string;
+      /** Format: date-time */
+      created_at: string;
+    };
+    CarrierStatementImportListResponse: {
+      data: {
+        items: components['schemas']['CarrierStatementImportSummary'][];
+        /** @description Null on the final or empty page. */
+        next_cursor: string | null;
+      };
+      meta: components['schemas']['Meta'];
+    };
+    CarrierStatementLineIssue: {
+      field: string;
+      code: string;
+      /** @enum {string} */
+      severity: 'BLOCKING' | 'WARNING';
+    };
+    CarrierStatementLine: {
+      row_number: number;
+      /** @enum {string} */
+      status: 'VALID' | 'WARNING' | 'ERROR';
+      waybill: string | null;
+      source_order_id: string | null;
+      batch_ref: string | null;
+      /** Format: date */
+      reported_on: string | null;
+      cod_vnd: number | null;
+      fee_base_vnd: number | null;
+      fee_surcharge_vnd: number | null;
+      fee_cod_vnd: number | null;
+      fee_insurance_vnd: number | null;
+      fee_return_vnd: number | null;
+      fee_vat_vnd: number | null;
+      fee_total_vnd: number | null;
+      charged_weight_g: number | null;
+      raw_sha256: string;
+      /** @description The line's cells as read from the file, by header name. */
+      raw_payload: {
+        [key: string]: string;
+      };
+      /** @description Every stored issue of the line; empty on a VALID line. */
+      issues: components['schemas']['CarrierStatementLineIssue'][];
+    };
+    CarrierStatementLineListResponse: {
+      data: {
+        /** Format: uuid */
+        import_id: string;
+        items: components['schemas']['CarrierStatementLine'][];
+        /** @description Null on the final or empty page. */
+        next_cursor: string | null;
+      };
       meta: components['schemas']['Meta'];
     };
     WeightFinding: {
@@ -9256,6 +9363,36 @@ export interface operations {
       };
     };
   };
+  listCarrierStatementImports: {
+    parameters: {
+      query: {
+        carrier_account_id: string;
+        limit?: number;
+        /** @description next_cursor of the previous page of the same listing; any other value is 400 INVALID_CURSOR. */
+        cursor?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page of imports */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CarrierStatementImportListResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
   importCarrierStatement: {
     parameters: {
       query?: never;
@@ -9292,6 +9429,69 @@ export interface operations {
       403: components['responses']['Error'];
       409: components['responses']['Error'];
       413: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getCarrierStatementImport: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        import_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The import */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CarrierStatementImportResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  listCarrierStatementImportLines: {
+    parameters: {
+      query?: {
+        status?: 'VALID' | 'WARNING' | 'ERROR';
+        batch_ref?: string;
+        issue_code?: string;
+        limit?: number;
+        /** @description next_cursor of the previous page of the same listing; any other value is 400 INVALID_CURSOR. */
+        cursor?: string;
+      };
+      header?: never;
+      path: {
+        import_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page of lines */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CarrierStatementLineListResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
       500: components['responses']['Error'];
       503: components['responses']['Error'];
     };

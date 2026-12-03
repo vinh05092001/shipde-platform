@@ -1,0 +1,2 @@
+# FEAT-IMP-04 A2 Carrier statement import reads
+tsx --tsconfig tsconfig.json --test src/carrier-statements/statement-reads.unit.spec.ts src/carrier-statements/statement-reads.supertest.spec.ts

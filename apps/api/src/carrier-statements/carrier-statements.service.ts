@@ -52,7 +52,7 @@ function lineRow(merchantId: string, importId: string, l: StatementLine) {
   };
 }
 
-function toImport(
+export function toImport(
   row: ImportRow,
   issueLines: Array<{ row_number: number; issues: Prisma.JsonValue }>
 ): CarrierStatementImport {

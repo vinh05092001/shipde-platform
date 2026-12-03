@@ -4,6 +4,7 @@ import { uploadBodyLimit } from './attachments/attachments.dto';
 import { registerAuditLogBodySkip } from './audit-log/audit-log-body';
 import { registerCarrierProfileBodyParser } from './carrier-accounts/carrier-profile-body-parser';
 import { registerStatementBodyParser } from './carrier-statements/statement-body-parser';
+import { registerStatementReadsGuard } from './carrier-statements/statement-reads-guard';
 import { registerWeightCheckGuard } from './carrier-statements/weight-check-guard';
 import { registerRawImportUploadParser } from './raw-imports/raw-import-body-parser';
 import {
@@ -33,7 +34,8 @@ import { registerTrackingPathGuard } from './tracking/tracking-path-guard';
  * answering malformed or oversized JSON with its canonical envelope, and the body-free weight check
  * (FEAT-AUD-04 D9, which also rewrites an undecodable import id), then the global JSON parser.
  * Nest's 100 KB default would answer 413 before the attachment size check (FEAT-COM-06). An unset
- * import limit falls back to the config default. The audit log list (FEAT-ADM-03) reads none.
+ * import limit falls back to the config default. The audit log list (FEAT-ADM-03) reads none. The
+ * carrier statement reads (FEAT-IMP-04 A2 D20) rewrite an undecodable import id and refuse a body.
  */
 export function applyBodyParsers(
   app: NestExpressApplication,
@@ -44,6 +46,7 @@ export function applyBodyParsers(
   registerTrackingPathGuard(app);
   registerShipmentDraftPathGuard(app);
   registerRecoveryPathGuard(app);
+  registerStatementReadsGuard(app);
   registerImportUploadParser(app, { MAX_IMPORT_FILE_SIZE_BYTES: importFileBytes });
   registerStatementBodyParser(app, importFileBytes);
   registerDraftBodyParser(app);

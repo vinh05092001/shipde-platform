@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 92, S07, Rate, policy and import governance |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses merged sessions and RBAC (`FEAT-RBAC-01`), carrier accounts and their scope filter (`FEAT-CAR-02`), private storage and the shared CSV reader and file checks of the import framework (`FEAT-COM-04` A1a). Does not depend on the unmerged `FEAT-IMP-01` raw file register (PR #748). |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03, under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, then Slice A2, 2026-12-03, under the Operator's standing authorization) |
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. Carrier statements carry the amounts a shop will claim back; a dropped line, a rounded amount or a statement counted twice changes money, and another shop's statement is confidential. |
-| Allowed paths | `apps/api/src/carrier-statements/**`, one import line in `apps/api/src/app.module.ts`, the statement body reader registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/730-carrier-statement-import.txt`, `prisma/schema.prisma` (two models, one Merchant and one CarrierAccount relation line), `prisma/migrations/20261203090000_feat_imp_04_carrier_statement_imports/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | A2: `apps/api/src/carrier-statements/statement-read*.ts` and `statement-reads*.ts` (new), the `export` on `toImport` in `carrier-statements.service.ts`, two lines in `carrier-statements.module.ts`, the reads guard registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/1650-carrier-statement-reads.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and TRACEABILITY row. A1: `apps/api/src/carrier-statements/**`, one import line in `apps/api/src/app.module.ts`, the statement body reader registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/730-carrier-statement-import.txt`, `prisma/schema.prisma` (two models, one Merchant and one CarrierAccount relation line), `prisma/migrations/20261203090000_feat_imp_04_carrier_statement_imports/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-imp-04-a1-carrier-statement` |
-| Implementation checkout | `.worktrees/imp04` from main `5ef8dff3` |
-| Pull Request | pending, proposed title `[FEAT-IMP-04] Slice A1: stage a carrier statement with fee components, batch totals and line lineage` |
+| Branch | `feat/feat-imp-04-a2-read-statement-imports` |
+| Implementation checkout | `.worktrees/imp04a2` from main `7279d0f3` (A1: `.worktrees/imp04` from `5ef8dff3`) |
+| Pull Request | A1 #783 (merged, branch `feat/feat-imp-04-a1-carrier-statement`). A2 pending, proposed title `[FEAT-IMP-04] Slice A2: read statement imports per account, one import and its lines with filters and strict paging` |
 
 ## Business outcome
 
@@ -57,6 +57,13 @@ All decisions were taken by the author (Claude) on 2026-12-03 under the Operator
 11. **D11 — Audit.** One `AuditLog` row per new import in the same transaction: account, revision, status, SHA-256, size, counts, batch count and rule versions. No file name, batch reference or line content; the correlation id is recorded only when it is a UUID.
 12. **D12 — Tests.** The HTTP + PostgreSQL suite overrides `StorageService` with an in-memory store, so it needs no object store and can assert the exact stored bytes and the storage-failure path. It uses the injected `DATABASE_URL`, falls back to the CI runner URL only when `GITHUB_ACTIONS` is `true`, and otherwise fails closed unless the URL is PostgreSQL with a host and database name.
 13. **D13 — Response.** The import with its batches and the issues of the first 100 lines that have any, in row order, plus `issues_truncated`. Every issue stays stored on its line for the later lines read (A2).
+14. **D14 — A2 query strings are split by hand.** The three reads parse the raw request target themselves (split on `&` and the first `=`, `+` is a space, percent-decoding with `decodeURIComponent`), never `req.query`: Express's parser drops pairs after the 1000th and could hide a repeated key. Empty segments are skipped. An undecodable pair is `query INVALID_ENCODING`, an unknown key `query UNKNOWN_PARAMETER` (its name is client text and is not echoed), a repeated key `<key> DUPLICATE_PARAMETER`. `GET /imports/{import_id}` takes no parameter at all.
+15. **D15 — Filters and page size.** `GET /imports` requires `carrier_account_id` (UUID). Lines take optional `status` (`VALID`, `WARNING`, `ERROR`), `batch_ref` (the A1 batch reference shape, exact match) and `issue_code` (UPPER_SNAKE; the line carries at least one issue with that code, JSONB containment); filters combine with AND. `limit` is 1–100 without a leading zero, default 50. Imports are newest revision first, lines in row order.
+16. **D16 — Strict cursor.** `next_cursor` is base64url of a JSON array: listing kind, shop, account or import, every filter value, then the last revision or row number (exclusive keyset on the two unique keys). It must re-encode to exactly the same text, have exactly that length, the same binding (another account, import, shop or filter is rejected) and a last key that is an integer 1..2^31-1; otherwise `400 cursor INVALID_CURSOR`. It is checked only after the shop and grant are known.
+17. **D17 — Fail closed on stored data.** BIGINT amounts become JSON numbers only within 0..`Number.MAX_SAFE_INTEGER`; a line status outside VALID/WARNING/ERROR, an import status outside STAGED/BLOCKED, issues that are not an array of string `field`/`code` with a known severity, or a raw payload that is not an object of strings answer a non-retryable 500 `INTERNAL_ERROR` (one structured log line from the A1 filter), never an off-contract body.
+18. **D18 — Read isolation.** Each read is one REPEATABLE READ transaction with ordinary reads (no `FOR UPDATE`, which would deadlock with role deletion): session validity (status, expiry, inactivity) and the user's shop are re-read with the shared `readActorPermissions`, then the grant (`reconciliation:import_settlement_bank`, as A1), then the query, then the carrier account scope and the rows, so a page never mixes two states. A session without its own shop gets 403 in the controller before the path or query is read.
+19. **D19 — Not found.** A malformed, unknown, foreign or out-of-account-scope import id is the same 404 `RESOURCE_NOT_FOUND`; an unknown, foreign or out-of-scope `carrier_account_id` on the list is the same `400 carrier_account_id NOT_FOUND` as on upload (A1 D2). Unlike upload, an account without a connected environment is still listed, so its history stays readable. A platform admin or a missing member is 403.
+20. **D20 — Path and body guard.** `statement-reads-guard.ts`, registered in `applyBodyParsers` before the global JSON parser, rewrites an undecodable `{import_id}` (`%FF`) on the one-import and lines reads to a fixed unknown id (canonical 404 after the session guards instead of Express's 400), and answers a GET or HEAD on the three reads that carries a body (any transfer coding, or a Content-Length that is not decimal zero) with the canonical 400 without reading it. Responses are `Cache-Control: private, no-store`, written with `res.end` (no ETag, no 304). `GET /imports/{import_id}` returns exactly the upload's response shape (the A1 `toImport`, now exported).
 
 ## Author boundary
 
@@ -67,17 +74,17 @@ Claude authors the plan and Slice A1 only. Codex reviews independently. No chang
 | Slice | Deliverable |
 |---|---|
 | A1 — Stage a statement (this branch) | Tables, upload API, contract, AC-01…06. One endpoint: module about 830 lines including its route-scoped body reader (132) and catch-all filter (103), migration 116, OpenAPI 175. Above the 600-line target because the reader, filter and lineage storage cannot be split from the endpoint without shipping an unsafe slice. |
-| A2 — Read imports and lines | List imports per account, one import, its lines with filters (status, batch, issue code) and paging. |
+| A2 — Read imports and lines (this branch) | List imports per account, one import, its lines with filters (status, batch, issue code) and paging, AC-07…12. About 545 production lines in five new files (query 150, views 84, service 172, controller 63, guard 75), OpenAPI 325; the only change to A1 code is the `toImport` export. |
 | A3 — Promote and supersede | Promote a STAGED import into SettlementBatch/SettlementLine with actor and time; a newer revision for the same batches supersedes; link the FEAT-IMP-01 source file once merged. |
 | B — SCR-IMPORT-01 statement card | Upload, validation counts, control totals, issues, hash and revision history. |
 
 ## In scope
 
-The two tables and migration, `POST /api/v1/carrier-statements/imports`, OpenAPI and generated contract types, unit and HTTP + PostgreSQL tests.
+A1: the two tables and migration, `POST /api/v1/carrier-statements/imports`, OpenAPI and generated contract types, unit and HTTP + PostgreSQL tests. A2: `GET /api/v1/carrier-statements/imports`, `GET /api/v1/carrier-statements/imports/{import_id}`, `GET /api/v1/carrier-statements/imports/{import_id}/lines`, their contract and tests.
 
 ## Out of scope
 
-Reading imports and lines, promotion, supersede, carrier-specific layouts and XLSX, negative adjustments, waybill matching (FEAT-MAT-01), the screen, bank statements (FEAT-IMP-05) and any change to the legacy `carrier_statements` tables.
+Promotion, supersede, carrier-specific layouts and XLSX, negative adjustments, waybill matching (FEAT-MAT-01), the screen, bank statements (FEAT-IMP-05) and any change to the legacy `carrier_statements` tables.
 
 ## Business rules and edge cases
 
@@ -102,7 +109,7 @@ No UI in A1. Slice B (SCR-IMPORT-01 statement card) covers upload, validating, S
 
 ## API, event and data impact
 
-New tables `carrier_statement_imports` and `carrier_statement_import_lines` (additive migration). New operation `importCarrierStatement` and schemas `CarrierStatementImport*`, `CarrierStatementBatch`, `CarrierStatementIssue`; generated types exported from `@shipde/contracts`. No outbox event, job or change to an existing operation.
+New tables `carrier_statement_imports` and `carrier_statement_import_lines` (additive migration). New operation `importCarrierStatement` and schemas `CarrierStatementImport*`, `CarrierStatementBatch`, `CarrierStatementIssue`; generated types exported from `@shipde/contracts`. No outbox event, job or change to an existing operation. A2 adds the read operations `listCarrierStatementImports`, `getCarrierStatementImport` and `listCarrierStatementImportLines` and the schemas `CarrierStatementImportSummary`, `CarrierStatementImportListResponse`, `CarrierStatementLine`, `CarrierStatementLineIssue` and `CarrierStatementLineListResponse`; no table or migration change.
 
 ## Acceptance matrix
 
@@ -114,6 +121,12 @@ New tables `carrier_statement_imports` and `carrier_statement_import_lines` (add
 | AC-IMP-04-04 | A1. The same file is uploaded again for the same account, then a changed file. | The same import is returned with 200 and no new revision, line or audit row; the changed file is the next revision. | integration, HTTP + PostgreSQL |
 | AC-IMP-04-05 | A1. No session, a role without the grant, and another shop's owner naming this shop's account. | 401, 403, and a 400 carrier_account_id NOT_FOUND identical to an unknown id; nothing is written in either shop. | integration, HTTP + PostgreSQL |
 | AC-IMP-04-06 | A1. A handler fails with a non-HTTP error, or private storage is down. | 500 INTERNAL_ERROR without detail and one structured log line; storage down is 503 retryable with no import left. | unit filter + integration |
+| AC-IMP-04-07 | A2. An accountant lists the imports of one account a page at a time. | Newest revision first, without tenant or storage path; `next_cursor` continues the same listing, is null on the last page and cannot continue another listing. | integration, HTTP + PostgreSQL |
+| AC-IMP-04-08 | A2. One import is read by id (any letter case). | 200 with exactly the body the upload answered. | integration, HTTP + PostgreSQL |
+| AC-IMP-04-09 | A2. Lines are read with status, batch and issue code filters and paging. | Row order; integer VND, raw cells, raw hash and every issue per line; filters combine with AND; paging is exclusive. | unit + integration |
+| AC-IMP-04-10 | A2. Unknown, repeated or undecodable query keys, a bad limit or cursor, a body, or an undecodable id. | Canonical 400 naming the field (unknown keys not echoed), repeats found even after 1000 segments; a `%FF` id is 404. | unit + integration |
+| AC-IMP-04-11 | A2. No session, no grant, an account outside the user's scope, another shop. | 401; 403 before the query is checked; out-of-scope and foreign imports are the same 404 as unknown; a foreign account on the list is the same 400 as an unknown one. | integration, HTTP + PostgreSQL |
+| AC-IMP-04-12 | A2. A stored amount, status, issue or raw payload breaks the A1 invariants. | Non-retryable 500 INTERNAL_ERROR, never an off-contract body or a rounded amount. | unit |
 
 ## Task breakdown
 
@@ -121,6 +134,8 @@ New tables `carrier_statement_imports` and `carrier_statement_import_lines` (add
 - [x] T02 — Write the unit tests and observe causal RED.
 - [x] T03 — Implement module, migration and contract; unit rows GREEN.
 - [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
+- [x] T05 — A2: record D14–D20 and AC-07…12; unit tests with causal RED; reads, guard and contract GREEN.
+- [ ] T06 — A2: run `statement-reads.supertest.spec.ts` in CI.
 
 ## Author checklist
 
@@ -138,6 +153,7 @@ pnpm format:check
 pnpm lint
 pnpm typecheck
 pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/carrier-statements/carrier-statements.unit.spec.ts src/carrier-statements/carrier-statements.supertest.spec.ts
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/carrier-statements/statement-reads.unit.spec.ts src/carrier-statements/statement-reads.supertest.spec.ts
 pnpm ai:check
 git diff --check
 ```
@@ -151,6 +167,10 @@ git diff --check
 - `apps/api/src/carrier-statements/statement-body-parser.ts:90` — route-scoped body reader with duplicate-key check.
 - `apps/api/src/carrier-statements/carrier-statements.filter.ts:53` — catch-all canonical error envelope.
 - `prisma/migrations/20261203090000_feat_imp_04_carrier_statement_imports/migration.sql:1` — tables, keys, CHECK constraints.
+- A2 `apps/api/src/carrier-statements/statement-read-query.ts:44` — hand-split query (D14), filters and limit (D15), strict cursor (D16).
+- A2 `apps/api/src/carrier-statements/statement-reads.service.ts:39` — REPEATABLE READ reads, grant, scope and keyset paging (D18, D19).
+- A2 `apps/api/src/carrier-statements/statement-read-views.ts:15` — fail-closed line and summary views (D17).
+- A2 `apps/api/src/carrier-statements/statement-reads-guard.ts:45` — `%FF` id rewrite and GET body refusal (D20).
 
 ## Verify & RED
 
@@ -168,6 +188,10 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/c
 a.csv"` and a lone surrogate are rejected on the raw value. |
 | AC-IMP-04-03 (round 1, P2) | same | RED: `hasDuplicateTopLevelKey('{"a')` never returned (test file hung). GREEN after the end-of-text guard. |
 | AC-IMP-04-01…06 | `apps/api/src/carrier-statements/carrier-statements.supertest.spec.ts` | Written and type-checked with a temporary tsconfig; not run locally (no database by rule). Run in the isolated gate with an injected `DATABASE_URL`. |
+| AC-IMP-04-10 (A2) | `apps/api/src/carrier-statements/statement-reads.unit.spec.ts` | RED with the repeated-key check removed: `a=1` + 1100 `&` + `a=2` was accepted. GREEN: pass. |
+| AC-IMP-04-10 (A2) | same | RED with the cursor binding check removed: a cursor for `status=ERROR` continued `status=WARNING` and another shop. GREEN: pass. |
+| AC-IMP-04-12 (A2) | same | RED with the BIGINT range check removed: `MAX_SAFE_INTEGER + 1` and `-1` became numbers. GREEN: pass. |
+| AC-IMP-04-07…11 (A2) | `apps/api/src/carrier-statements/statement-reads.supertest.spec.ts` | Written and type-checked with a temporary tsconfig; runs in CI through `apps/api/test-manifest/1650-carrier-statement-reads.txt`, not locally (no database by rule). |
 
 ## Codex review record
 
@@ -176,6 +200,7 @@ a.csv"` and a lone surrogate are rejected on the raw value. |
   2. Declared batch totals used the 10-digit line regex, blocking valid batches ≥ 10 000 000 000 VND. Fixed: declared totals accept 1–16 digits and must be a safe integer; line amounts keep 10 digits; OpenAPI and D4 aligned.
   3. `file_name: ".csv"` was accepted against `minLength: 5`. Fixed: at least 5 characters after trimming. Same class: control characters and lone surrogates are now checked on the raw name before trimming (P2), and the duplicate-key scanner stops at the end of unterminated text (P2).
 - Round 2: pending.
+- Slice A2: pending, first review queued.
 
 ## PR receipt metrics
 
@@ -183,4 +208,4 @@ Recorded in the PR receipt after merge: READY-to-merge time, repair rounds, gate
 
 ## Residual limitations
 
-Imports and lines cannot be listed or read yet (A2), and nothing is promoted (A3), so staged data has no consumer. Only the canonical template v1 is accepted: carrier exports must be mapped to it until carrier layouts exist. Negative adjustments are rejected. The upload is synchronous and holds the shop lock while the file is stored and its lines inserted (at most 50 000 lines per file). The HTTP + PostgreSQL suite and the migration were not executed locally.
+Nothing is promoted yet (A3), so staged data is read-only evidence. The one-import read keeps the A1 issue list (issues of the first 100 lines that have any); the full list is paged through the lines read with `status` or `issue_code`. The A2 HTTP + PostgreSQL suite runs only in CI. Only the canonical template v1 is accepted: carrier exports must be mapped to it until carrier layouts exist. Negative adjustments are rejected. The upload is synchronous and holds the shop lock while the file is stored and its lines inserted (at most 50 000 lines per file). The HTTP + PostgreSQL suite and the migration were not executed locally.
