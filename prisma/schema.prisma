@@ -1081,6 +1081,7 @@ model Shipment {
   return_record        ReturnRecord?
   discrepancies        Discrepancy[]
   claims               Claim[]
+  poll_state           TrackingPollState?
 
   @@unique([merchant_id, tracking_code])
   @@index([merchant_id, current_status])
@@ -1103,6 +1104,24 @@ model ShipmentEvent {
   @@unique([shipment_id, raw_status, occurred_at]) // Chống trùng sự kiện (BR-17)
   @@index([shipment_id, occurred_at])
   @@map("shipment_events")
+}
+
+// FEAT-TRK-02: polling/backfill schedule of one shipment. System job state; the tenant is the
+// shipment's own merchant_id. No payload, credential or recipient data.
+model TrackingPollState {
+  shipment_id          String    @id @db.Uuid
+  next_poll_at         DateTime? @db.Timestamptz
+  claim_token          String?   @db.Uuid
+  last_polled_at       DateTime? @db.Timestamptz
+  last_outcome         String?   @db.VarChar(24)
+  consecutive_failures Int       @default(0)
+  last_unmapped        Int       @default(0)
+  created_at           DateTime  @default(now()) @db.Timestamptz
+
+  shipment Shipment @relation(fields: [shipment_id], references: [id], onDelete: Cascade)
+
+  @@index([next_poll_at])
+  @@map("tracking_poll_states")
 }
 
 // ----------------------------------------------------------------------------
