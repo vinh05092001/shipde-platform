@@ -125,6 +125,19 @@ test('AC-DASH-02-02 the window defaults to the 30 Vietnam days ending today', ()
   assert.equal(reportWindow({ from: '2026-09-02', to: '2026-12-02' }, NOW).from, '2026-09-02');
 });
 
+test('AC-DASH-02-02 years 0000-0099 are calendar years, not 1900-1999', () => {
+  // Replaying the default window the report returns must be accepted (D3 calendar dates).
+  const fallback = reportWindow({ to: '0100-01-01' }, NOW);
+  assert.equal(fallback.from, '0099-12-03');
+  const replay = reportWindow({ from: '0099-12-03', to: '0100-01-01' }, NOW);
+  assert.equal(replay.from, '0099-12-03');
+  assert.equal(replay.to, '0100-01-01');
+  assert.equal(replay.start.toISOString(), '0099-12-02T17:00:00.000Z');
+  assert.equal(replay.end.toISOString(), '0100-01-01T17:00:00.000Z');
+  assert.equal(reportWindow({ from: '0000-02-29', to: '0000-02-29' }, NOW).from, '0000-02-29');
+  assert.equal(reportWindow({ from: '0001-01-01', to: '0001-01-01' }, NOW).to, '0001-01-01');
+});
+
 test('AC-DASH-02-02 invalid, repeated, unknown, reversed, long and future windows are 400', async () => {
   const cases: [unknown, string, string][] = [
     [{ from: '2026-02-30' }, 'from', 'INVALID_DATE'],
