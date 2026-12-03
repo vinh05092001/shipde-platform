@@ -5,6 +5,7 @@ import { redactSensitiveData } from '@shipde/config';
 import {
   NO_CODES,
   activeReference,
+  referenceUnavailable,
   resolveCanonical,
   type CanonicalCodes,
 } from '../addresses/canonical-address';
@@ -165,47 +166,52 @@ export class OrdersCreateService {
 
   private insert(actor: ActorContext, input: ManualOrderInput, keyed: Keyed, cid: string) {
     const { merchant_id } = keyed;
-    return inScopeSnapshot(this.db, async (tx: Prisma.TransactionClient) => {
-      const { actorSnapshot, permSet } = await this.rbac.lockAndAuthorizeActor(tx, actor, []);
-      if (actorSnapshot.role === 'PLATFORM_ADMIN' || !permSet.has(ORDER_CREATE))
-        forbidden('FORBIDDEN_PERMISSION_REQUIRED', 'Bạn không có quyền tạo đơn hàng');
-      await checkOrigin(tx, merchant_id, input, await orderScopes(tx, actorSnapshot, permSet));
-      // Checked after authorization; the typed text is matched again, never trusted from the client.
-      // The version is held and read on this transaction after its other locks (D12.2).
-      const { address } = input;
-      const codes = resolveCanonical(
-        address,
-        address.canonical ?? null,
-        await activeReference(this.reference, tx, 'snapshot'),
-        'address.canonical'
-      );
-      const order = await tx.order.create({
-        data: { ...orderData(input, merchant_id, actor, 'manual', codes), ...keyed },
-        select: { id: true },
-      });
-      // Recipient name, phone and address stay out of the audit trail; only order facts are kept.
-      await tx.auditLog.create({
-        data: {
-          merchant_id,
-          user_id: actor.userId,
-          actor: actor.userId,
-          action: 'ORDER_CREATE',
-          entity_type: 'Order',
-          entity_id: order.id,
-          new_value: redactSensitiveData({
-            correlation_id: auditCorrelationId(cid),
-            source_system: 'MANUAL',
-            warehouse_id: input.warehouse_id,
-            branch_id: input.branch_id,
-            item_count: input.items.length,
-            parcel_count: 1,
-            expected_cod_vnd: input.expected_cod_vnd,
-            declared_value_vnd: input.parcel.declared_value_vnd,
-            fee_payer: input.fee_payer,
-          }) as Prisma.InputJsonObject,
-        },
-      });
-      return order.id;
-    });
+    // A reference read still aborted on the last snapshot is the retryable 503 (D12.8).
+    return inScopeSnapshot(
+      this.db,
+      async (tx: Prisma.TransactionClient) => {
+        const { actorSnapshot, permSet } = await this.rbac.lockAndAuthorizeActor(tx, actor, []);
+        if (actorSnapshot.role === 'PLATFORM_ADMIN' || !permSet.has(ORDER_CREATE))
+          forbidden('FORBIDDEN_PERMISSION_REQUIRED', 'Bạn không có quyền tạo đơn hàng');
+        await checkOrigin(tx, merchant_id, input, await orderScopes(tx, actorSnapshot, permSet));
+        // Checked after authorization; the typed text is matched again, never trusted from the client.
+        // The version is held and read on this transaction after its other locks (D12.2).
+        const { address } = input;
+        const codes = resolveCanonical(
+          address,
+          address.canonical ?? null,
+          await activeReference(this.reference, tx, 'snapshot'),
+          'address.canonical'
+        );
+        const order = await tx.order.create({
+          data: { ...orderData(input, merchant_id, actor, 'manual', codes), ...keyed },
+          select: { id: true },
+        });
+        // Recipient name, phone and address stay out of the audit trail; only order facts are kept.
+        await tx.auditLog.create({
+          data: {
+            merchant_id,
+            user_id: actor.userId,
+            actor: actor.userId,
+            action: 'ORDER_CREATE',
+            entity_type: 'Order',
+            entity_id: order.id,
+            new_value: redactSensitiveData({
+              correlation_id: auditCorrelationId(cid),
+              source_system: 'MANUAL',
+              warehouse_id: input.warehouse_id,
+              branch_id: input.branch_id,
+              item_count: input.items.length,
+              parcel_count: 1,
+              expected_cod_vnd: input.expected_cod_vnd,
+              declared_value_vnd: input.parcel.declared_value_vnd,
+              fee_payer: input.fee_payer,
+            }) as Prisma.InputJsonObject,
+          },
+        });
+        return order.id;
+      },
+      referenceUnavailable
+    );
   }
 }

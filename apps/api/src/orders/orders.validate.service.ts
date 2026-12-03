@@ -1,7 +1,11 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import type { OrderValidation } from '@shipde/contracts';
-import { activeReference, resolveCanonical } from '../addresses/canonical-address';
+import {
+  activeReference,
+  referenceUnavailable,
+  resolveCanonical,
+} from '../addresses/canonical-address';
 import { AddressReferenceStore } from '../addresses/reference-store';
 import { CanonicalApiException } from '../auth/auth.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -57,7 +61,9 @@ export class OrdersValidateService {
         }
         await this.address(tx, local, blocking);
         return validationResult(blocking, local.warnings);
-      }
+      },
+      // A reference read still aborted on the last snapshot is the retryable 503 (D12.8).
+      referenceUnavailable
     );
     return { data, meta: { correlation_id: correlationId } };
   }

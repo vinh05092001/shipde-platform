@@ -170,7 +170,8 @@ export function resolveCanonical(
  * the one checked (D12.2 REFERENCE_CHANGED). With `retry: 'snapshot'` (order create and validate,
  * inScopeSnapshot) a deadlock or serialization failure is passed on unchanged, so the snapshot
  * transaction retries; every other caller (warehouse and onboarding writes) has no such retry and
- * gets the retryable 503 instead of the raw driver error (D12.8).
+ * gets the retryable 503 instead of the raw driver error (D12.8). Order create and validate pass
+ * `referenceUnavailable` to inScopeSnapshot, so the same 503 answers once its retries are used up.
  */
 export async function activeReference(
   store: ReferenceHolder,
@@ -181,13 +182,18 @@ export async function activeReference(
     return await store.held(tx);
   } catch (error) {
     if (retry === 'snapshot' && isDeadlockOrSerializationError(error)) throw error;
-    throw new CanonicalApiException(
-      503,
-      'SERVICE_UNAVAILABLE',
-      'Dữ liệu hành chính đang tạm thời không sẵn sàng',
-      true
-    );
+    throw referenceUnavailable();
   }
+}
+
+/** The declared retryable 503 for reference data that cannot be read or kept changing (D12.8). */
+export function referenceUnavailable() {
+  return new CanonicalApiException(
+    503,
+    'SERVICE_UNAVAILABLE',
+    'Dữ liệu hành chính đang tạm thời không sẵn sàng',
+    true
+  );
 }
 
 /** Response shape: null when no canonical codes are stored. */
