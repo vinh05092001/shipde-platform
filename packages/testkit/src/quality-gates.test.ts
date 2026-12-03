@@ -14,7 +14,7 @@ function findMonorepoRoot(dir: string = process.cwd()): string {
   while (curr && curr !== path.dirname(curr)) {
     if (
       fs.existsSync(path.join(curr, '.gitleaks.toml')) ||
-      fs.existsSync(path.join(curr, 'pnpm-workspace.yaml'))
+      fs.existsSync(path.join(curr, 'bun.lock'))
     ) {
       return curr;
     }

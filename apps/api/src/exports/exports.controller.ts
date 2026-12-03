@@ -11,7 +11,7 @@ import {
   UseFilters,
   Inject,
 } from '@nestjs/common';
-import { Request, Response } from 'express';
+import { type Request, type Response } from 'express';
 import { ExportsService } from './exports.service';
 import { validateCreateExportJobDto } from './exports.dto';
 import { SessionGuard } from '../session/session.guard';

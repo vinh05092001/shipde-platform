@@ -12,11 +12,11 @@ import {
   UseFilters,
   Inject,
 } from '@nestjs/common';
-import { Request, Response } from 'express';
+import { type Request, type Response } from 'express';
 import { AuthService } from './auth.service';
 import { AdminAuthGuard } from './admin-auth.guard';
 import { CanonicalExceptionFilter } from './canonical-exception.filter';
-import { AdminCreateShopDto, AdminListShopsQuery } from './admin-shops.dto';
+import { type AdminCreateShopDto, type AdminListShopsQuery } from './admin-shops.dto';
 import { extractClientIp } from '../utils/ip.util';
 import { normalizeCorrelationId } from '@shipde/config';
 

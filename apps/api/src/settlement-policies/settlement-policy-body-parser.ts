@@ -2,9 +2,12 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { CORRELATION_ID_HEADER, normalizeCorrelationId } from '@shipde/config';
 
 /** Every settlement policy route as Express matches it: case-insensitive, optional trailing slash. */
-const POLICY_PATH = /^\/api\/v1\/policies\/settlement(?:\/[^/]*)?\/?$/i;
-/** The create route, the only one that takes a body. */
+const POLICY_PATH =
+  /^\/api\/v1\/policies\/settlement(?:\/[^/]*(?:\/(?:submit|approve|reject))?)?\/?$/i;
+/** The create route takes a JSON body. */
 const CREATE_PATH = /^\/api\/v1\/policies\/settlement\/?$/i;
+/** The A2 review routes take an optional JSON body (D12). */
+const REVIEW_PATH = /^\/api\/v1\/policies\/settlement\/[^/]+\/(?:submit|approve|reject)\/?$/i;
 /** The one parameter allowed: `charset=utf-8`, as a token or a fully quoted string. */
 const UTF8_CHARSET = /^charset=(?:utf-8|"utf-8")$/i;
 /** 60 holidays and a 512-code-point source fully \u-escaped fit several times over. */
@@ -74,8 +77,8 @@ function reject(req: BodyRequest, res: ServerResponse, problem: Problem) {
  * applyBodyParsers before the global JSON parser, it marks the body as read so no global parser
  * answers these routes with a bare error. Malformed JSON or invalid UTF-8 is 400, a body over 32 KiB
  * is 413, and another media type, charset or content encoding is 415, all in the canonical envelope.
- * Read routes take no body. Any JSON value is accepted; the controller rejects a non-object after
- * authentication.
+ * Read routes take no body; a review route takes none or a JSON one. Any JSON value is accepted;
+ * the controller rejects a non-object after authentication.
  */
 export function registerSettlementPolicyBodyParser(app: { use: (...args: any[]) => unknown }) {
   app.use(function settlementPolicyBodyParser(
@@ -88,7 +91,10 @@ export function registerSettlementPolicyBodyParser(app: { use: (...args: any[]) 
     if (!POLICY_PATH.test(pathname)) return next();
     req._body = true;
     const isCreate = req.method === 'POST' && CREATE_PATH.test(pathname);
-    if (!isCreate) {
+    const isReview = req.method === 'POST' && REVIEW_PATH.test(pathname);
+    // A review call without a body reaches the guards with `req.body` undefined (D12).
+    if (isReview && !hasBody(req)) return next();
+    if (!isCreate && !isReview) {
       if (!hasBody(req)) return next();
       req.resume();
       return reject(req, res, 'unexpected');
