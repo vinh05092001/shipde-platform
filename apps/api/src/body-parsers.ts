@@ -8,24 +8,28 @@ import { registerClaimPolicyBodyParser } from './claim-policies/claim-policy-bod
 import { registerDraftBodyParser } from './drafts/drafts-body-parser';
 import { registerImportUploadParser } from './imports/import-body-parser';
 import { registerShipmentDraftBodyParser } from './shipment-drafts/shipment-draft-body-parser';
+import { registerTrackingBodyGuard } from './tracking/tracking-body-guard';
+import { registerTrackingPathGuard } from './tracking/tracking-path-guard';
 
 /** Connect carries one token of at most 4096 characters; 16 KB is ample (FEAT-CAR-02). */
 const CARRIER_CONNECT_PATH = /^\/api\/v1\/carrier-accounts\/?$/i;
 const CARRIER_CONNECT_LIMIT = 16 * 1024;
 
 /**
- * Production body-parser order, shared by main.ts and HTTP specs: every route-scoped reader first
+ * Production body-parser order, shared by main.ts and HTTP specs: the tracking path guard first
+ * (an undecodable shipment id becomes a fixed unknown id, FEAT-TRK-04 D6), then every route-scoped reader
  * (import upload FEAT-IMP, drafts, address preview FEAT-ADR-01, claim policy create FEAT-CLP-01,
- * carrier connect FEAT-CAR-02, shipment drafts FEAT-SHP-01), each answering malformed or oversized
- * JSON with its canonical envelope, then the global JSON parser. Nest's 100 KB default would answer
- * 413 before the attachment size check (FEAT-COM-06). An unset import limit falls back to the import
- * reader's default.
+ * carrier connect FEAT-CAR-02, shipment drafts FEAT-SHP-01, the body-free shipment tracking read
+ * FEAT-TRK-04), each answering malformed or oversized JSON with its canonical envelope, then the
+ * global JSON parser. Nest's 100 KB default would answer 413 before the attachment size check
+ * (FEAT-COM-06). An unset import limit falls back to the import reader's default.
  */
 export function applyBodyParsers(
   app: NestExpressApplication,
   maxAttachmentBytes: number,
   maxImportFileBytes?: number
 ): void {
+  registerTrackingPathGuard(app);
   registerImportUploadParser(app, {
     MAX_IMPORT_FILE_SIZE_BYTES: maxImportFileBytes ?? 10 * 1024 * 1024,
   });
@@ -34,5 +38,6 @@ export function applyBodyParsers(
   registerClaimPolicyBodyParser(app);
   registerRouteJsonReader(app, CARRIER_CONNECT_PATH, CARRIER_CONNECT_LIMIT);
   registerShipmentDraftBodyParser(app);
+  registerTrackingBodyGuard(app);
   app.useBodyParser('json', { limit: uploadBodyLimit(maxAttachmentBytes) });
 }

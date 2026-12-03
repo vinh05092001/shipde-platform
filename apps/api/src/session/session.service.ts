@@ -15,7 +15,8 @@ export interface RevokeAllDto {
 }
 
 const ABSOLUTE_LIFETIME_DAYS = 90;
-const INACTIVITY_DAYS = 30;
+/** Idle limit after which a session is no longer valid; reused by in-transaction session rechecks. */
+export const INACTIVITY_DAYS = 30;
 
 /** A session last active at or before this instant is expired by inactivity (BR-SESS-04). */
 export function inactivityThreshold(now: Date): Date {
