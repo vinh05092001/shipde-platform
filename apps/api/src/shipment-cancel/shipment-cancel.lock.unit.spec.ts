@@ -116,7 +116,9 @@ test('D4/D7: no root-client query is made while a cancel transaction holds its c
   assert.ok(!log.includes('shopLock'));
   assert.ok(log.lastIndexOf('lock') < log.indexOf('shipmentCancelRequest.updateMany'));
   // FEAT-LBL-03 D4: the label void is written on the transaction client, after the shipment move.
-  assert.ok(log.indexOf('shipment.updateMany') < log.indexOf('shipmentLabelVoid.createManyAndReturn'));
+  assert.ok(
+    log.indexOf('shipment.updateMany') < log.indexOf('shipmentLabelVoid.createManyAndReturn')
+  );
 });
 
 test('D4: another key whose request committed while this one waited on the lock is CANCEL_IN_PROGRESS', async () => {
