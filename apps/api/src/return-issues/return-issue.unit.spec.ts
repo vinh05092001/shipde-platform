@@ -2,10 +2,21 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { CanonicalApiException } from '../auth/auth.service';
+import { UnreadableIssueBody } from './return-issue-input';
 import { ReturnIssueService } from './return-issue.service';
 
 const WAYBILL = 'GHN-RET-0006';
 const CORRELATION = '6f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f';
+
+/** Evaluates the AND / OR / null / `in` subset of a Prisma where clause on one row. */
+function matches(row: Record<string, unknown>, where: any): boolean {
+  return Object.entries(where).every(([key, cond]: [string, any]) => {
+    if (key === 'AND') return cond.every((w: any) => matches(row, w));
+    if (key === 'OR') return cond.some((w: any) => matches(row, w));
+    if (cond && typeof cond === 'object' && 'in' in cond) return cond.in.includes(row[key]);
+    return row[key] === cond;
+  });
+}
 
 function setup(perms = ['shipment:receive_return']) {
   const merchantId = randomUUID();
@@ -20,6 +31,9 @@ function setup(perms = ['shipment:receive_return']) {
     evidence: evidence as string[],
     /** Scopes the user holds once the commit transaction starts (a grant removed meanwhile). */
     commitScopes: undefined as string[] | undefined,
+    storeScopes: ['*'],
+    /** Per-attachment warehouse and branch (COM-06); unset means none recorded. */
+    placement: {} as Record<string, { warehouse_id?: string | null; branch_id?: string | null }>,
   };
   const cases: any[] = [];
   const discrepancies: any[] = [];
@@ -45,11 +59,11 @@ function setup(perms = ['shipment:receive_return']) {
       findFirst: async () => ({
         status: 'active',
         warehouse_scopes: state.scopes,
-        store_scopes: ['*'],
+        store_scopes: state.storeScopes,
       }),
     },
-    warehouse: { findFirst: async () => null },
-    branch: { findFirst: async () => null },
+    warehouse: { findFirst: async () => null, findMany: async () => [] },
+    branch: { findFirst: async () => null, findMany: async () => [] },
     $queryRaw: async (_sql: TemplateStringsArray, id: string, merchant: string) =>
       id === returnId && merchant === merchantId ? [{ id }] : [],
     returnIssueCase: {
@@ -64,7 +78,10 @@ function setup(perms = ['shipment:receive_return']) {
     attachment: {
       findMany: async ({ where }: any) =>
         where.merchant_id === merchantId && where.status === 'ACTIVE' && where.deleted_at === null
-          ? state.evidence.map((id) => ({ id }))
+          ? state.evidence
+              .map((id) => ({ id, warehouse_id: null, branch_id: null, ...state.placement[id] }))
+              .filter((row) => matches(row, { AND: where.AND ?? [] }))
+              .map(({ id }) => ({ id }))
           : [],
     },
     discrepancy: {
@@ -209,4 +226,43 @@ test('AC-RET-06-06 a non-UUID correlation id never reaches the audit row', async
   assert.equal(s.audits[0].new_value.correlation_id, null);
   assert.ok(s.audits[0].reason.startsWith('Opened return issue case '));
   assert.ok(!JSON.stringify(s.audits[0]).includes('0912345678'));
+});
+
+test('AC-RET-06-03 an unreadable body is raised only after the session, return and scope checks', async () => {
+  const s = setup();
+  for (const status of [400, 413] as const) {
+    const body = new UnreadableIssueBody(status);
+    for (const id of ['invalid', randomUUID()])
+      await assert.rejects(s.open(body, id), rejects(404, 'RETURN_NOT_FOUND'));
+    s.state.scopes = ['another-warehouse'];
+    await assert.rejects(s.open(body), rejects(403, 'SCOPE_FORBIDDEN'));
+    s.state.scopes = ['*'];
+    const code = status === 400 ? 'VALIDATION_ERROR' : 'PAYLOAD_TOO_LARGE';
+    await assert.rejects(s.open(body), rejects(status, code));
+  }
+  await assert.rejects(
+    setup([]).open(new UnreadableIssueBody(400), 'invalid'),
+    rejects(403, 'FORBIDDEN')
+  );
+  assert.equal(s.written(), 0);
+});
+
+test('AC-RET-06-05 evidence outside the actor warehouse or branch scope is neither shown nor counted', async () => {
+  const s = setup();
+  const [visible, hidden] = s.evidence;
+  s.state.scopes = ['warehouse'];
+  s.state.storeScopes = ['branch'];
+  s.state.placement[hidden] = { warehouse_id: 'restricted-warehouse' };
+  const { data } = await s.open({ issue_type: 'DAMAGED' });
+  assert.deepEqual(data.evidence_attachment_ids, [visible]);
+  assert.deepEqual(s.discrepancies[0].evidence_files, [visible]);
+  assert.equal(s.audits[0].new_value.evidence_count, 1);
+  // Restricted evidence alone does not satisfy the evidence requirement.
+  s.state.placement[visible] = { branch_id: 'restricted-branch' };
+  await assert.rejects(s.open({ issue_type: 'WRONG_ITEM' }), rejects(409, 'EVIDENCE_REQUIRED'));
+  // A wildcard grant still sees every attachment.
+  s.state.scopes = ['*'];
+  s.state.storeScopes = ['*'];
+  const all = await s.open({ issue_type: 'MISSING_ITEM' });
+  assert.deepEqual(all.data.evidence_attachment_ids, s.evidence);
 });

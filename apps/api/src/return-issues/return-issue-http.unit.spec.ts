@@ -4,6 +4,7 @@ import express from 'express';
 import request from 'supertest';
 import { CanonicalApiException } from '../auth/auth.service';
 import { registerReturnIssueBodyParser } from './return-issue-body-parser';
+import { UnreadableIssueBody } from './return-issue-input';
 import { ReturnIssueExceptionFilter } from './return-issue.filter';
 
 const ID = '7d8e9f0a-1b2c-4d3e-8f4a-5b6c7d8e9f0a';
@@ -12,7 +13,8 @@ function app() {
   const server = express();
   registerReturnIssueBodyParser(server);
   server.post('/api/v1/returns/:id/issue-cases', (req, res) => {
-    res.json({ id: req.params.id, body: req.body });
+    const problem = req.body instanceof UnreadableIssueBody ? req.body.status : undefined;
+    res.json(problem ? { id: req.params.id, problem } : { id: req.params.id, body: req.body });
   });
   return server;
 }
@@ -20,7 +22,7 @@ function app() {
 const post = (path: string, body: string, type = 'application/json') =>
   request(app()).post(path).set('Content-Type', type).send(body);
 
-test('AC-RET-06-07 the route reader answers bad bodies canonically and maps an undecodable id', async () => {
+test('AC-RET-06-07 the route reader records bad bodies and maps an undecodable id', async () => {
   const path = `/api/v1/returns/${ID}/issue-cases`;
   const ok = await post(path, '{"issue_type":"DAMAGED"}').expect(200);
   assert.deepEqual(ok.body, { id: ID, body: { issue_type: 'DAMAGED' } });
@@ -28,15 +30,24 @@ test('AC-RET-06-07 the route reader answers bad bodies canonically and maps an u
   assert.equal(mapped.body.id, 'invalid');
   const bad = ['{"issue_type":"DAMAGED","issue_type":"WRONG_ITEM"}', '{', ''];
   for (const body of bad) {
-    const res = await post(path, body).expect(400);
-    assert.equal(res.body.error.code, 'VALIDATION_ERROR');
-    assert.equal(res.body.meta.correlation_id, res.headers['x-correlation-id']);
-    assert.equal(res.headers['cache-control'], 'private, no-store');
+    const res = await post(path, body).expect(200);
+    assert.deepEqual(res.body.problem, 400);
   }
-  await post(path, 'issue_type=DAMAGED', 'application/x-www-form-urlencoded').expect(400);
-  const large = await post(path, `{"x":"${'a'.repeat(5000)}"}`);
-  assert.equal(large.status, 413);
-  assert.equal(large.body.error.code, 'PAYLOAD_TOO_LARGE');
+  const form = await post(path, 'issue_type=DAMAGED', 'application/x-www-form-urlencoded');
+  assert.equal(form.body.problem, 400);
+  const large = await post(path, `{"x":"${'a'.repeat(5000)}"}`).expect(200);
+  assert.equal(large.body.problem, 413);
+  // D5: the guards answer first, so a malformed body never hides the 401 or the %FF 404.
+  const guarded = express();
+  registerReturnIssueBodyParser(guarded);
+  guarded.use((_req, res) => void res.status(401).json({ error: { code: 'SESSION_INVALID' } }));
+  for (const body of ['{', `{"x":"${'a'.repeat(5000)}"}`]) {
+    const res = await request(guarded)
+      .post('/api/v1/returns/%FF/issue-cases')
+      .set('Content-Type', 'application/json')
+      .send(body);
+    assert.equal(res.status, 401);
+  }
 });
 
 function host(correlationId = ID) {

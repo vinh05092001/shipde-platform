@@ -45,11 +45,11 @@ All decisions were taken by the author (Claude) on 2026-12-03 under the Operator
 
 1. **D1 — A1 is the open command.** `POST /api/v1/returns/{return_id}/issue-cases` (operation `openReturnIssueCase`), `return_id` being the return record UUID. Listing, closing and SCR-RET-01 are later slices.
 2. **D2 — The client names the issue only.** The body is exactly `{ "issue_type": "MISSING_ITEM" | "WRONG_ITEM" | "DAMAGED" }`. Any other key (waybill, shipment, evidence, actor, time, amount, scope) is 400 `UNKNOWN_FIELD`; a missing type is `REQUIRED`; any other value is `INVALID_VALUE` and is never quoted back. No free text in A1, so nothing personal reaches the case or its audit.
-3. **D3 — Discrepancy evidence.** A new case opens one `discrepancies` row of the new type `R1_RETURN_GOODS` (added to `DiscrepancyTypeEnum`; D1–D7 stay statement-only) with `amount` 0 and status `OPEN`, the shipment and waybill of the return, the return's warehouse (else the shipment's) and the shipment's branch, and `evidence_files` set to the evidence attachment ids. The case row snapshots the same ids, oldest first. The server reads the waybill, evidence, actor and time; none comes from the client. The return must be received (409 `RETURN_NOT_RECEIVED`), have a waybill (409 `WAYBILL_MISSING`) and at least one active evidence attachment (409 `EVIDENCE_REQUIRED`): a case without evidence cannot back a claim.
+3. **D3 — Discrepancy evidence.** A new case opens one `discrepancies` row of the new type `R1_RETURN_GOODS` (added to `DiscrepancyTypeEnum`; D1–D7 stay statement-only) with `amount` 0 and status `OPEN`, the shipment and waybill of the return, the return's warehouse (else the shipment's) and the shipment's branch, and `evidence_files` set to the evidence attachment ids. Evidence is filtered by COM-06's per-attachment scope rule (BR-COM06-05) inside the query: an attachment whose own warehouse or branch is outside the actor's grants (by id or code; `*` sees all) is neither snapshotted, returned nor counted. The case row snapshots the same ids, oldest first. The server reads the waybill, evidence, actor and time; none comes from the client. The return must be received (409 `RETURN_NOT_RECEIVED`), have a waybill (409 `WAYBILL_MISSING`) and at least one active evidence attachment the actor may see (409 `EVIDENCE_REQUIRED`): a case without evidence cannot back a claim.
 4. **D4 — One case per return and issue type.** `return_issue_cases` has a unique (`return_record_id`, `issue_type`). A repeat of the same type returns the stored case with 200 and writes nothing; a different type opens its own case and discrepancy (201). Opens on one return are serialized by a `FOR UPDATE` lock on the return row; the unique key is a backstop that answers 409 `ISSUE_CASE_CONFLICT` (retryable). Case rows are append-only: a BEFORE UPDATE trigger refuses any change; deletes follow the merchant, return or discrepancy only. CHECKs: `issue_type IN ('MISSING_ITEM','WRONG_ITEM','DAMAGED')`, non-blank waybill, at least one evidence id and no null id.
-5. **D5 — Order and tenancy.** Guards first; a session without its own shop is 403 before the path or body is read. Then permission (`shipment:receive_return` or `iam:shop_config`, 403), then the return: a malformed, unknown or other-shop id is one 404 `RETURN_NOT_FOUND`; then scope (the COM-06 return scope rule, 403 `SCOPE_FORBIDDEN`); then the body (400). Every query filters by the session `merchant_id`.
+5. **D5 — Order and tenancy.** Guards first; a session without its own shop is 403 before the path or body is read. Then permission (`shipment:receive_return` or `iam:shop_config`, 403), then the return: a malformed, unknown or other-shop id is one 404 `RETURN_NOT_FOUND`; then scope (the COM-06 return scope rule, 403 `SCOPE_FORBIDDEN`); then the body (400, or 413 when oversized). A malformed or oversized body therefore never hides the 401, 403 or 404 that comes first. Every query filters by the session `merchant_id`.
 6. **D6 — Authorize again at commit.** The write runs in one READ COMMITTED transaction: `lockAndAuthorizeActor` locks the user, role and grants FOR UPDATE (so it sees grants committed while it waited), the permission and the scope are checked again, then the return row is locked. A grant or scope removed meanwhile is 403 and nothing is written. Lock order is user, role, grants, then return.
-7. **D7 — Transport, filter and audit.** A route-scoped reader registered in `applyBodyParsers` reads the body strictly (JSON media type, UTF-8, no duplicate key, 4 KiB; 400/413 canonical) and rewrites an undecodable id (`%FF`) to a fixed unknown id, so it gets the canonical 404 after the guards. A catch-all filter returns the canonical envelope with `meta.correlation_id`, rebuilds `fields` from string field, code and message only, adds `next_action: LOGIN` to `SESSION_INVALID`, maps other HTTP errors by status (5xx to 503) and writes one structured line with the class name for any 5xx or non-HTTP error; a non-UUID correlation id is logged as `withheld:<uuid>`. Responses are written with `res.end` and `private, no-store` (no ETag). One `RETURN_ISSUE_OPENED` audit row per new case holds the case and discrepancy ids, the issue type, the evidence count and the correlation id only when it is a UUID; no waybill.
+7. **D7 — Transport, filter and audit.** A route-scoped reader registered in `applyBodyParsers` reads the body strictly (JSON media type, UTF-8, no duplicate key, 4 KiB) and only records a body it cannot accept (`UnreadableIssueBody`; oversized input is drained, not kept); the service raises it as the canonical 400/413 at the body step of D5. The reader also rewrites an undecodable id (`%FF`) to a fixed unknown id, so it gets the canonical 404 after the guards. A catch-all filter returns the canonical envelope with `meta.correlation_id`, rebuilds `fields` from string field, code and message only, adds `next_action: LOGIN` to `SESSION_INVALID`, maps other HTTP errors by status (5xx to 503) and writes one structured line with the class name for any 5xx or non-HTTP error; a non-UUID correlation id is logged as `withheld:<uuid>`. Responses are written with `res.end` and `private, no-store` (no ETag). One `RETURN_ISSUE_OPENED` audit row per new case holds the case and discrepancy ids, the issue type, the evidence count and the correlation id only when it is a UUID; no waybill.
 
 ## Author boundary and scope
 
@@ -72,7 +72,8 @@ New operation `openReturnIssueCase` with schemas `OpenReturnIssueCaseRequest`, `
 - `apps/api/src/return-issues/return-issue.service.ts:56` — order of checks and the transaction.
 - `apps/api/src/return-issues/return-issue.service.ts:91` — commit-time authorization, return lock, evidence snapshot, discrepancy, case and audit.
 - `apps/api/src/return-issues/return-issue-input.ts:29` — closed body.
-- `apps/api/src/return-issues/return-issue-body-parser.ts:53` — strict reader and undecodable id.
+- `apps/api/src/return-issues/return-issue-body-parser.ts:31` — strict reader that records an unreadable body, and the undecodable id.
+- `apps/api/src/return-issues/return-issue-evidence.ts:46` — BR-COM06-05 per-attachment scope filter for the evidence query.
 - `prisma/migrations/20261204180000_feat_ret_06_return_issue_cases/migration.sql:6` — enum value, table, CHECKs, trigger.
 
 ## Acceptance matrix
@@ -83,9 +84,9 @@ New operation `openReturnIssueCase` with schemas `OpenReturnIssueCaseRequest`, `
 | AC-RET-06-02 | A1. Body with waybill or amount; no type; another type; a non-object body. | 400 `UNKNOWN_FIELD`, `REQUIRED`, `INVALID_VALUE` (value not quoted), `INVALID_TYPE`; nothing written. | unit |
 | AC-RET-06-03 | A1. No permission; malformed, unknown or other-shop return; ungranted scope; no session. | 403 before 404; one 404 `RETURN_NOT_FOUND`; 403 `SCOPE_FORBIDDEN`; 401; nothing written. | unit + integration |
 | AC-RET-06-04 | A1. Same type again; another type; an UPDATE of a case row. | 200 with the same case and no new row; a second case and discrepancy (201); the database refuses the update. | unit + integration |
-| AC-RET-06-05 | A1. Return not received; no evidence; grant or scope removed before commit. | 409 `RETURN_NOT_RECEIVED`, 409 `EVIDENCE_REQUIRED`, 403 at commit; nothing written. | unit + integration |
+| AC-RET-06-05 | A1. Return not received; no evidence; grant or scope removed before commit; evidence attached to a warehouse or branch outside the actor's scope. | 409 `RETURN_NOT_RECEIVED`, 409 `EVIDENCE_REQUIRED`, 403 at commit; nothing written; restricted evidence is not snapshotted, returned or counted (alone it is 409 `EVIDENCE_REQUIRED`). | unit + integration |
 | AC-RET-06-06 | A1. Non-UUID correlation id. | Audit stores null and a fixed reason; the value appears nowhere. | unit |
-| AC-RET-06-07 | A1. Duplicate key, malformed, empty or non-JSON body, oversized body, `%FF` id. | 400/413 canonical with the correlation id; the id becomes the fixed unknown id. | unit |
+| AC-RET-06-07 | A1. Duplicate key, malformed, empty or non-JSON body, oversized body, `%FF` id. | 400/413 canonical with the correlation id, only after the session, permission, return and scope checks (a `%FF` id with a malformed body is 404, no session is 401); the id becomes the fixed unknown id. | unit |
 | AC-RET-06-08 | A1. Session invalid without next_action; fields with extra values; an unexpected error. | `LOGIN` added; fields rebuilt; 500 `INTERNAL_ERROR` and one log line with the class name only. | unit |
 
 ## UI states
@@ -119,7 +120,10 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/r
 |---|---|---|
 | AC-RET-06-04 | `return-issue.unit.spec.ts` | RED with the existing-case lookup removed: a repeat opened a second discrepancy. GREEN: pass. |
 | AC-RET-06-05 | `return-issue.unit.spec.ts` | RED with the commit-time permission and scope checks removed: the case opened after the grant was revoked. GREEN: pass. |
-| AC-RET-06-01…08 | both unit files | GREEN: 8 of 8 pass. |
+| AC-RET-06-03, 07 | `return-issue-http.unit.spec.ts` | Round 2 RED at `66d910fb`: the reader answered 400 for `{` on `/returns/%FF/issue-cases` before a stand-in 401 guard ran. GREEN: the reader records the problem and the guard answers 401. |
+| AC-RET-06-03 | `return-issue.unit.spec.ts` | RED with the `UnreadableIssueBody` check removed from `parseIssueType`: the 413 marker surfaced as 400 `UNKNOWN_FIELD`. GREEN: 404 for `invalid`/unknown ids, 403 scope, then 400 `VALIDATION_ERROR` / 413 `PAYLOAD_TOO_LARGE`. |
+| AC-RET-06-05 | `return-issue.unit.spec.ts` | Round 2 RED at `66d910fb`: an attachment with its own out-of-scope warehouse under a branch-scoped return was returned and counted. GREEN: filtered in the query; restricted evidence alone is 409 `EVIDENCE_REQUIRED`. |
+| AC-RET-06-01…08 | both unit files | GREEN: 10 of 10 pass. |
 | AC-RET-06-01, 03, 04, 05 | `return-issue.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/1280-return-issue-case.txt` for the isolated gate. |
 
 ## Verification commands
@@ -140,6 +144,12 @@ git diff --check
 - [ ] Attach AC-to-test mapping, the isolated gate result for the HTTP suite and the `pnpm ai:check` summary.
 - [ ] Codex records an independent exact-head verdict. This document carries no approval.
 - [ ] Record READY-to-merge time, repair rounds, gate time and cleanup in the PR receipt.
+
+| Round | Head | Verdict | Findings and fixes |
+|---|---|---|---|
+| 1 | `b59d8cd9` | PASS | No P0/P1. |
+| 2 | `66d910fb` | CHANGES_REQUIRED (Codex) | P1 malformed body answered 400 before the guards and service (D5/D7 need 401 / 404 first): the reader now records `UnreadableIssueBody` and the service raises it at the body step. P1 evidence ignored per-attachment scope (BR-COM06-05): the evidence query filters by the actor's warehouse and branch grants. |
+| 3 | pending | pending | Fresh exact-head review. |
 
 ## Residual limitations
 

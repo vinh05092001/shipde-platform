@@ -10,6 +10,31 @@ export function returnNotFound(): CanonicalApiException {
   return new CanonicalApiException(404, 'RETURN_NOT_FOUND', 'Không tìm thấy hồ sơ hàng hoàn.');
 }
 
+/**
+ * A body the route reader could not accept (D7): malformed, empty, non-JSON, duplicate-key (400)
+ * or oversized (413). The reader only records it; it is raised at the body step of D5, after the
+ * session, permission, return and scope checks.
+ */
+export class UnreadableIssueBody {
+  constructor(readonly status: 400 | 413) {}
+}
+
+function unreadable(status: 400 | 413): CanonicalApiException {
+  const tooLarge = status === 413;
+  return new CanonicalApiException(
+    status,
+    tooLarge ? 'PAYLOAD_TOO_LARGE' : 'VALIDATION_ERROR',
+    'Nội dung yêu cầu không hợp lệ',
+    false,
+    undefined,
+    [
+      tooLarge
+        ? { field: 'body', code: 'TOO_LONG', message: 'Nội dung quá lớn.' }
+        : { field: 'body', code: 'INVALID_JSON', message: 'Nội dung phải là JSON hợp lệ.' },
+    ]
+  );
+}
+
 function invalid(fields: CanonicalFieldError[]): CanonicalApiException {
   return new CanonicalApiException(
     400,
@@ -27,6 +52,7 @@ function invalid(fields: CanonicalFieldError[]): CanonicalApiException {
  * submitted value is never quoted back.
  */
 export function parseIssueType(body: unknown): ReturnIssueType {
+  if (body instanceof UnreadableIssueBody) throw unreadable(body.status);
   if (!body || typeof body !== 'object' || Array.isArray(body))
     throw invalid([
       { field: 'body', code: 'INVALID_TYPE', message: 'Body phải là đối tượng JSON.' },

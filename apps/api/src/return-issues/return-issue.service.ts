@@ -8,6 +8,7 @@ import { isUuid } from '../orders/order-input';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
+import { evidenceScopeWhere } from './return-issue-evidence';
 import { parseIssueType, returnNotFound, type ReturnIssueType } from './return-issue-input';
 
 const RETURN_PERMISSIONS: readonly string[] = [
@@ -103,15 +104,13 @@ export class ReturnIssueService {
       where: { id: actor.userId, merchant_id: merchantId },
       select: { warehouse_scopes: true, store_scopes: true },
     });
+    const warehouseScopes = user?.warehouse_scopes ?? [];
+    const storeScopes = user?.store_scopes ?? [];
     await resolveReturnScope(
       tx as unknown as PrismaService,
       actor,
       { entity_id: returnId } as ScopeProbe,
-      {
-        permissions: permSet,
-        warehouseScopes: user?.warehouse_scopes ?? [],
-        storeScopes: user?.store_scopes ?? [],
-      }
+      { permissions: permSet, warehouseScopes, storeScopes }
     );
     const locked = await tx.$queryRaw<Array<{ id: string }>>`
       SELECT id FROM return_records
@@ -145,6 +144,8 @@ export class ReturnIssueService {
         status: 'ACTIVE',
         deleted_at: null,
         OR: [{ entity_id: { equals: returnId, mode: 'insensitive' } }, { entity_id: waybill }],
+        // BR-COM06-05: only attachments inside the actor's own warehouse and branch grants.
+        AND: await evidenceScopeWhere(tx, merchantId, warehouseScopes, storeScopes),
       },
       select: { id: true },
       orderBy: [{ created_at: 'asc' }, { id: 'asc' }],
