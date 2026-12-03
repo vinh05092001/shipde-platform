@@ -126,7 +126,7 @@ paths:
       tags: [Support]
       operationId: createSupportRequest
       summary: Submit a support ticket for the authenticated shop
-      description: Requires support:request_create. Reusing the same shop key and body within 24 hours returns the original ticket ID. With draft_version or draft_writer, the creating transaction also discards the caller's support_request draft (FEAT-COM-08 D8); a replay does not.
+      description: Requires support:request_create. Reusing the same shop key and body within 24 hours returns the original ticket ID. With draft_version, draft_writer or draft_create_id, the creating transaction also discards the caller's support_request draft (FEAT-COM-08 D8); a replay does not.
       parameters:
         - { $ref: '#/components/parameters/IdempotencyKey' }
       requestBody:
@@ -247,7 +247,7 @@ paths:
         '401': { $ref: '#/components/responses/SessionInvalid' }
         '403': { $ref: '#/components/responses/Error' }
         '409':
-          description: CONFLICT when version does not match the stored draft; error.current_version gives the stored version, or null when none exists. DRAFT_DISCARDED when the draft was discarded within its lifetime and version is not that discard's; error.current_version is null and error.discarded_version is the version that starts a new draft.
+          description: CONFLICT when version does not match the stored draft; error.current_version gives the stored version, or null when none exists. DRAFT_DISCARDED when the draft was discarded within its lifetime and version is not that discard's; error.current_version is null, error.discarded_version is the version that starts a new draft and error.discarded_by_create names the create that wrote the tombstone (null after a DELETE).
           content:
             application/json:
               schema: { $ref: '#/components/schemas/FormDraftConflict' }
@@ -4986,6 +4986,7 @@ components:
               properties:
                 current_version: { type: [integer, 'null'], minimum: 1, description: 'Version of the unexpired draft, or null when none exists.' }
                 discarded_version: { type: integer, minimum: 1, description: 'DRAFT_DISCARDED only: send it as version to start a new draft.' }
+                discarded_by_create: { type: [string, 'null'], format: uuid, description: 'DRAFT_DISCARDED only (always present there): the draft_create_id of the support request create whose transaction wrote this tombstone, or null when a DELETE ended the draft. A form ends its unsent text only when this equals the id of its own create (FEAT-COM-08 D8).' }
     FormDraftResponse:
       type: object
       required: [data, meta]
@@ -5003,6 +5004,7 @@ components:
         context_id: { type: [string, 'null'], format: uuid }
         draft_version: { type: [integer, 'null'], minimum: 1, description: 'FEAT-COM-08 D8: the support_request draft version this form last knew (null: none). The transaction that creates the ticket discards the caller''s draft (a held tombstone at the next version, as DELETE) unless a live draft is newer than this version and was saved by another writer, which is kept. A replay of the same Idempotency-Key discards nothing. Omit both draft fields to leave drafts untouched.' }
         draft_writer: { type: [string, 'null'], format: uuid, description: 'FEAT-COM-08 D8: the writer id this form sends with its draft saves; a live draft it wrote is discarded whatever its version.' }
+        draft_create_id: { type: [string, 'null'], format: uuid, description: 'FEAT-COM-08 D8: the client''s id for this create, fixed with the command (a retry sends the same body). Recorded on the tombstone this create writes and returned as discarded_by_create in DRAFT_DISCARDED answers.' }
       oneOf:
         - properties:
             context_type: { const: NONE }

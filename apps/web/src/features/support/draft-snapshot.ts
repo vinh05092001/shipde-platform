@@ -37,10 +37,10 @@ export interface DraftSnapshot {
   /** The read in flight was started by a 409. */
   readonly reread: boolean;
   /**
-   * Text sent in a create that may have committed (D8). A DRAFT_DISCARDED answer to a save of
-   * exactly this text ends it (the create discarded its draft) instead of saving it again.
+   * The create that may have committed (D8): its id and the text on screen when it was sent. Only a
+   * DRAFT_DISCARDED answer naming this id (the server's `discarded_by_create`) proves it committed.
    */
-  readonly creating: DraftFields | null;
+  readonly creating: { readonly id: string; readonly values: DraftFields } | null;
 }
 
 export type DraftChoice = 'restore' | 'keep' | 'discard';
@@ -55,7 +55,7 @@ export type DraftEvent =
   | { type: 'choose'; choice: DraftChoice }
   | { type: 'discarded'; answer: DraftAnswer | null }
   | { type: 'pause'; frozen: boolean }
-  | { type: 'creating' }
+  | { type: 'creating'; id: string }
   | { type: 'not-created' }
   | { type: 'submitted'; identity: string }
   | { type: 'enter' }

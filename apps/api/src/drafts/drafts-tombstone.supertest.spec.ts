@@ -140,6 +140,8 @@ describe('FEAT-COM-08 discard tombstone (D8)', () => {
       [late.body.error.current_version, late.body.error.discarded_version],
       [null, 1]
     );
+    // A DELETE tombstone names no create (D8 round 9): no form treats it as its own ticket.
+    assert.equal(late.body.error.discarded_by_create, null);
     assert.ok(late.body.meta.correlation_id);
     assert.equal(JSON.stringify(late.body).includes(marker), false);
     // A fresh tab finds nothing to offer.

@@ -192,6 +192,10 @@ test('AC-COM-08-10: the create names the saved draft; the API discards it, no DE
     draft_version: saves.length,
     draft_writer: saves[0].writer,
   });
+  // D8 round 9: a create id of its own, recorded on the tombstone this create writes.
+  expect((h.sent[0].body as { draft_create_id?: unknown }).draft_create_id).toMatch(
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+  );
   expect(saves.every((save) => save.writer === saves[0].writer)).toBe(true);
   expect(saves[0].writer).toMatch(
     /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/

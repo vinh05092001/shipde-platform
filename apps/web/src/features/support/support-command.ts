@@ -37,8 +37,14 @@ export interface SupportCreateCommand {
   /**
    * FEAT-COM-08 D8: the form's draft, fixed at submit like the text. The API discards it in the
    * transaction that creates the ticket (a replay discards nothing). Null: no draft is named.
+   * `createId` (round 9) names this create on the tombstone it writes; fixed with the command, so
+   * a retry sends the same body and replays.
    */
-  readonly draft: { readonly version: number | null; readonly writer: string } | null;
+  readonly draft: {
+    readonly version: number | null;
+    readonly writer: string;
+    readonly createId: string;
+  } | null;
 }
 
 /** `randomUUID` only exists on HTTPS and localhost; `getRandomValues` works on every origin. */
@@ -47,11 +53,20 @@ function randomHex(): string {
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
+/** A UUID v4 from getRandomValues. */
+export function randomUuid(): string {
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  const hex = Array.from(b, (byte) => byte.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
 /** Null while any field breaks its limit. The trimmed text is what the API stores. */
 export function createSupportCommand(
   subject: string,
   description: string,
-  draft: SupportCreateCommand['draft'] = null
+  draft: { version: number | null; writer: string } | null = null
 ): SupportCreateCommand | null {
   if (Object.keys(fieldProblems(subject, description)).length > 0) return null;
   return Object.freeze({
@@ -59,7 +74,9 @@ export function createSupportCommand(
     description: description.trim(),
     idempotencyKey: randomHex(),
     requestId: `web-${randomHex()}`,
-    draft: draft && Object.freeze({ version: draft.version, writer: draft.writer }),
+    draft:
+      draft &&
+      Object.freeze({ version: draft.version, writer: draft.writer, createId: randomUuid() }),
   });
 }
 

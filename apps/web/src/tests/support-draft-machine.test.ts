@@ -191,7 +191,7 @@ test('saved 409: null or DRAFT_DISCARDED starts a new draft once; otherwise a re
   assert.equal(conflict.s.version, 1, 'the base waits for the user');
   assert.deepEqual(conflict.fx, [{ type: 'load' }]);
   // DRAFT_DISCARDED: no read; the new draft starts from the tombstone's version, once.
-  const tmb: DraftAnswer = { kind: 'tombstone', version: 4 };
+  const tmb: DraftAnswer = { kind: 'tombstone', version: 4, createId: null };
   const held = run(typed({ inFlight: true }), { type: 'saved', sent, answer: tmb });
   assert.deepEqual([held.s.version, held.fx], [4, [{ type: 'schedule', delay: 0 }]]);
   const again = run(typed({ inFlight: true, retry: 'used' }), { type: 'saved', sent, answer: tmb });

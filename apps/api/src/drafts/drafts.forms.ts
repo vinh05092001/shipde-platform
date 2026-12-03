@@ -19,8 +19,12 @@ export type DraftSave = {
   writer: string | null;
 };
 
-/** What a create knows about the form's draft (D8); null when the create names no draft. */
-export type DraftClaim = { version: number | null; writer: string | null };
+/**
+ * What a create knows about the form's draft (D8); null when the create names no draft. `createId`
+ * is the client's id for this create, recorded on the tombstone it writes and returned with
+ * DRAFT_DISCARDED, so only the form that sent this create treats the tombstone as its own ticket.
+ */
+export type DraftClaim = { version: number | null; writer: string | null; createId: string | null };
 
 export const DRAFT_WRITER = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const isDraftVersion = (value: unknown): value is number =>

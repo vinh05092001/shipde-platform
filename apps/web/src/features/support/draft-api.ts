@@ -1,4 +1,4 @@
-import type { SupportField } from './support-command';
+import { isUuid, type SupportField } from './support-command';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 const DRAFT_URL = '/api/v1/drafts/support_request';
@@ -22,7 +22,8 @@ export type DraftAnswer =
   | { kind: 'none' }
   | { kind: 'discarded' }
   | { kind: 'conflict'; currentVersion: number | null }
-  | { kind: 'tombstone'; version: number }
+  /** `createId`: the create whose transaction wrote the tombstone; null after a DELETE (D8). */
+  | { kind: 'tombstone'; version: number; createId: string | null }
   | { kind: 'unauthenticated' }
   | { kind: 'forbidden' }
   | { kind: 'failed' };
@@ -105,14 +106,17 @@ export function decodeErrorBody(body: unknown): Json | null {
 
 /**
  * FormDraftConflict: a strict envelope with `current_version` (integer >= 1 or null). CONFLICT, or
- * DRAFT_DISCARDED with `current_version` null and an integer `discarded_version`.
+ * DRAFT_DISCARDED with `current_version` null, an integer `discarded_version` and
+ * `discarded_by_create` (a UUID or null; required, so an answer without it is a failure).
  */
 function conflict(body: unknown): DraftAnswer {
   const error = decodeErrorBody(body);
   if (!error || !Object.hasOwn(error, 'current_version')) return { kind: 'failed' };
   const value = error.current_version;
   if (error.code === 'DRAFT_DISCARDED' && value === null && isVersion(error.discarded_version)) {
-    return { kind: 'tombstone', version: error.discarded_version };
+    const by = error.discarded_by_create;
+    if (by !== null && !isUuid(by)) return { kind: 'failed' };
+    return { kind: 'tombstone', version: error.discarded_version, createId: by };
   }
   const valid = error.code === 'CONFLICT' && (value === null || isVersion(value));
   return valid ? { kind: 'conflict', currentVersion: value } : { kind: 'failed' };

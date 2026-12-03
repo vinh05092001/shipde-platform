@@ -15,6 +15,7 @@ type Row = {
   expires_at: Date;
   discarded_until: Date | null;
   writer: string | null;
+  discarded_by_create?: string | null;
 };
 
 const TAB_A = '0b9c2f4e-7a1d-4c3e-9f5a-2d6b8e1c4a7f';
@@ -59,8 +60,15 @@ function fixture() {
         version: number;
       }>,
     // The create's transaction, after the caller authorized the actor.
-    submit: (claim: DraftClaim) =>
-      service.discardSubmitted(tx as unknown as Prisma.TransactionClient, actor, form, claim, 'c'),
+    submit: (claim: Omit<DraftClaim, 'createId'> & { createId?: string | null }) =>
+      service.discardSubmitted(
+        tx as unknown as Prisma.TransactionClient,
+        actor,
+        form,
+        { createId: null, ...claim },
+        'c'
+      ),
+    discard: (expected: number | null) => service.discard(actor, form, expected, 'corr'),
     row: () => row,
     audits,
   };
@@ -136,4 +144,34 @@ test('a draft the form saw (restored from another session) is discarded at its v
   await f.save(null, 'Bản cũ', TAB_B);
   await f.submit({ version: 1, writer: TAB_A });
   assert.deepEqual([f.row()?.version, f.row()?.writer], [2, null]);
+});
+
+// Review round 9 (D8): the tombstone says which create wrote it, so the client never guesses.
+const CREATE_A = '9d4c7a2e-3f1b-4a6c-8e5d-7b2a1c9f0e3d';
+
+test('round 9: a tombstone the create wrote names that create in DRAFT_DISCARDED', async () => {
+  const f = fixture();
+  await f.save(null, 'A', TAB_A);
+  await f.submit({ version: 1, writer: TAB_A, createId: CREATE_A });
+  assert.equal(f.row()?.discarded_by_create, CREATE_A);
+  const late = await refused(f.save(1, 'A', TAB_A));
+  assert.deepEqual(
+    [late.code, late.discarded_version, late.discarded_by_create],
+    ['DRAFT_DISCARDED', 2, CREATE_A]
+  );
+});
+
+test('round 9: a DELETE tombstone names no create, also after a create tombstone', async () => {
+  const f = fixture();
+  await f.save(null, 'A', TAB_A);
+  await f.discard(1); // the user (or another tab) discarded it: no ticket holds this text
+  const deleted = await refused(f.save(1, 'A', TAB_A));
+  assert.deepEqual([deleted.discarded_version, deleted.discarded_by_create], [2, null]);
+  // A create tombstone, then a new draft from it and its DELETE: the latest tombstone counts.
+  await f.submit({ version: 2, writer: TAB_A, createId: CREATE_A });
+  await f.save(3, 'B', TAB_B);
+  assert.equal(f.row()?.discarded_by_create, null, 'a live draft carries no create id');
+  await f.discard(4);
+  const late = await refused(f.save(1, 'A', TAB_A));
+  assert.deepEqual([late.discarded_version, late.discarded_by_create], [5, null]);
 });

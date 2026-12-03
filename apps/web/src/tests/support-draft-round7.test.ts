@@ -142,7 +142,10 @@ test('the create body carries the claim fixed at submit; a replay resends it unc
     description: 'Máy in báo lỗi khi in nhãn.',
     draft_version: 4,
     draft_writer: '0b9c2f4e-7a1d-4c3e-9f5a-2d6b8e1c4a7f',
+    // Round 9: the create id is fixed with the command, so the replay body is identical.
+    draft_create_id: command.draft?.createId,
   };
+  assert.match(String(command.draft?.createId), /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-/);
   assert.deepEqual(net.bodies, [expected, expected]);
   const plain = createSupportCommand('Không in được', 'Máy in báo lỗi khi in nhãn.');
   void postSupportRequest('t1', plain!, new AbortController().signal);

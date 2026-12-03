@@ -45,14 +45,20 @@ const meta = { correlation_id: 'corr-1' };
 const json = (status: number, body: object) => new Response(JSON.stringify(body), { status });
 const error = (status: number, code: string, extra: Record<string, unknown> = {}) =>
   json(status, { error: { code, message: 'x', retryable: false, ...extra }, meta });
-const tombstone = (version: number) =>
-  error(409, 'DRAFT_DISCARDED', { current_version: null, discarded_version: version });
+const tombstone = (version: number, by: string | null = null) =>
+  error(409, 'DRAFT_DISCARDED', {
+    current_version: null,
+    discarded_version: version,
+    discarded_by_create: by,
+  });
 const settle = async () => {
   for (let i = 0; i < 10; i += 1) await new Promise((resolve) => setTimeout(resolve, 2));
 };
 const SUBJECT = 'Không in được nhãn GHN';
 const DESCRIPTION = 'Máy in báo lỗi khi in nhãn vận đơn.';
-const command = () => createSupportCommand(SUBJECT, DESCRIPTION, null)!;
+const WRITER = '0b9c2f4e-7a1d-4c3e-9f5a-2d6b8e1c4a7f';
+const command = () =>
+  createSupportCommand(SUBJECT, DESCRIPTION, { version: null, writer: WRITER })!;
 
 beforeEach(() => {
   local.clear();
@@ -81,7 +87,8 @@ test('P1-1: a create 401 signs out only while its token is still the stored one'
   await settle();
   signIn('bob'); // another tab replaced the stored session while the POST was in flight
   net.answer(error(401, 'UNAUTHENTICATED'));
-  await assert.rejects(stale);
+  // Round 9: an answer for a session no longer stored is not applied (nothing shown).
+  assert.equal(await stale, null);
   assert.equal(signedOut, 0, "Bob's session is not cleared by Alice's 401");
   const fresh = sendCreate(signIn('carol'), command(), new AbortController().signal, out);
   await settle();
@@ -100,7 +107,8 @@ test('P1-2: after a lost create answer, reopening the form never saves the submi
   // Valid text submitted before the autosave debounce fired: no draft was ever saved.
   editDraft({ subject: SUBJECT, description: DESCRIPTION });
   pauseDraft(true);
-  const create = sendCreate(owner, command(), new AbortController().signal, () => {});
+  const sent = command();
+  const create = sendCreate(owner, sent, new AbortController().signal, () => {});
   await settle();
   net.answer(new TypeError('connection lost')); // committed with its tombstone; answer lost
   await assert.rejects(create);
@@ -110,7 +118,7 @@ test('P1-2: after a lost create answer, reopening the form never saves the submi
   pauseDraft(false);
   flushDraft(false);
   await settle();
-  net.answer(tombstone(2));
+  net.answer(tombstone(2, sent.draft!.createId)); // round 9: the tombstone names this create
   await settle();
   assert.deepEqual(net.sent, ['GET', 'POST', 'PUT']);
   const s = getDraftSnapshot();

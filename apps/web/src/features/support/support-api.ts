@@ -106,6 +106,7 @@ export async function postSupportRequest(
         ...(command.draft && {
           draft_version: command.draft.version,
           draft_writer: command.draft.writer,
+          draft_create_id: command.draft.createId,
         }),
       }),
     },

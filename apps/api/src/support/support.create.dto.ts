@@ -9,6 +9,7 @@ const fields = new Set([
   'context_id',
   'draft_version',
   'draft_writer',
+  'draft_create_id',
 ]);
 
 function invalid(): never {
@@ -57,16 +58,25 @@ export function createKey(key: unknown): string {
 
 /**
  * The form draft this create discards (FEAT-COM-08 D8): `draft_version` is the version the form
- * last knew (null: none), `draft_writer` the form instance id it sends with each save. A body with
- * neither key names no draft and none is touched. Call after ticketInput (the body is an object).
+ * last knew (null: none), `draft_writer` the form instance id it sends with each save,
+ * `draft_create_id` the client's id for this create (fixed with the command, so a retry replays).
+ * A body with none of these keys names no draft and none is touched. Call after ticketInput (the
+ * body is an object).
  */
 export function draftClaim(raw: unknown): DraftClaim | null {
   const body = raw as Record<string, unknown>;
-  if (!Object.hasOwn(body, 'draft_version') && !Object.hasOwn(body, 'draft_writer')) return null;
+  const keys = ['draft_version', 'draft_writer', 'draft_create_id'];
+  if (!keys.some((key) => Object.hasOwn(body, key))) return null;
   const version = body.draft_version ?? null;
   const writer = body.draft_writer ?? null;
+  const createId = body.draft_create_id ?? null;
   if (version !== null && !isDraftVersion(version)) return invalid();
-  if (writer !== null && (typeof writer !== 'string' || !DRAFT_WRITER.test(writer)))
-    return invalid();
-  return { version: version as number | null, writer: writer as string | null };
+  const uuid = (value: unknown) =>
+    value === null || (typeof value === 'string' && DRAFT_WRITER.test(value));
+  if (!uuid(writer) || !uuid(createId)) return invalid();
+  return {
+    version: version as number | null,
+    writer: writer as string | null,
+    createId: createId as string | null,
+  };
 }

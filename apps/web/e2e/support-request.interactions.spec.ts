@@ -75,9 +75,15 @@ test('creates once, ignores Enter while pending and opens the ticket from the AP
   expect(h.sent).toHaveLength(1);
   expect(h.sent[0].key).toMatch(/^[0-9a-f]{32}$/);
   // FEAT-COM-08 D8: the create also names the form's draft, which the API discards with it.
-  const { draft_version, draft_writer, ...text } = h.sent[0].body as Record<string, unknown>;
+  const { draft_version, draft_writer, draft_create_id, ...text } = h.sent[0].body as Record<
+    string,
+    unknown
+  >;
   expect(text).toEqual({ subject: SUBJECT, description: DESCRIPTION });
   expect(draft_writer).toMatch(/^[0-9a-f-]{36}$/);
+  // D8 round 9: the create's own id, which the tombstone it writes names.
+  expect(draft_create_id).toMatch(/^[0-9a-f-]{36}$/);
+  expect(draft_create_id).not.toBe(draft_writer);
   expect(draft_version === null || Number.isSafeInteger(draft_version)).toBe(true);
   await expect(page.getByTestId('support-created')).toHaveCount(0);
   release((route) => created(route));

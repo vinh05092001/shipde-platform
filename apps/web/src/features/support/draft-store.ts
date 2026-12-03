@@ -12,6 +12,8 @@ import {
   type DraftEvent,
   type DraftSnapshot,
 } from './draft-machine';
+// A UUID v4 from getRandomValues (randomUUID exists only on HTTPS and localhost).
+import { randomUuid } from './support-command';
 
 export type { DraftOffer, DraftSnapshot } from './draft-machine';
 export { AUTOSAVE_DELAY_MS } from './draft-machine';
@@ -34,7 +36,7 @@ let chain: Promise<void> = Promise.resolve();
 let timer: ReturnType<typeof setTimeout> | null = null;
 let signOut: (() => void) | null = null;
 /** This form instance's id, sent with every save and with the create (D8); new after a ticket. */
-let writer = newWriter();
+let writer = randomUuid();
 const controllers = new Set<AbortController>();
 const listeners = new Set<() => void>();
 
@@ -43,15 +45,6 @@ export const getServerDraftSnapshot = (): DraftSnapshot => EMPTY;
 export function subscribeDraft(listener: () => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
-}
-
-/** A UUID v4 from getRandomValues (randomUUID exists only on HTTPS and localhost). */
-function newWriter(): string {
-  const b = crypto.getRandomValues(new Uint8Array(16));
-  b[6] = (b[6] & 0x0f) | 0x40;
-  b[8] = (b[8] & 0x3f) | 0x80;
-  const hex = Array.from(b, (byte) => byte.toString(16).padStart(2, '0')).join('');
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
 const identityOf = (owner: DraftOwner) => `${owner.merchantId}:${owner.userId}`;
@@ -224,12 +217,13 @@ export function draftClaim(owner: DraftOwner): { version: number | null; writer:
 }
 
 /**
- * `owner` sends a create of the text on screen (D8). Until it is proven not created, the text may
- * be a ticket whose draft the create discarded: a DRAFT_DISCARDED answer ends it, never re-saves it.
- * Kept in the store, not the form, so leaving and reopening the form still knows (round 8).
+ * `owner` sends the create `createId` of the text on screen (D8). Only a DRAFT_DISCARDED answer
+ * whose `discarded_by_create` is this id proves the create committed and ends the text; any other
+ * tombstone (a DELETE, another create) continues the draft (round 9). Kept in the store, not the
+ * form, so leaving and reopening the form still knows (round 8).
  */
-export function draftCreating(owner: DraftOwner): void {
-  if (state.identity === identityOf(owner)) dispatch({ type: 'creating' });
+export function draftCreating(owner: DraftOwner, createId: string): void {
+  if (state.identity === identityOf(owner)) dispatch({ type: 'creating', id: createId });
 }
 
 /** The create was answered 400/409 (or 401 before any uncertain send): nothing was created. */
@@ -242,7 +236,7 @@ export function draftNotCreated(owner: DraftOwner): void {
  * the local text is cleared; no request is sent. The next form saves under a new writer id.
  */
 export function draftSubmitted(owner: DraftOwner): void {
-  writer = newWriter();
+  writer = randomUuid();
   dispatch({ type: 'submitted', identity: identityOf(owner) });
 }
 
@@ -252,5 +246,5 @@ export function resetDraftStore(): void {
   chain = Promise.resolve();
   signOut = null;
   state = EMPTY;
-  writer = newWriter();
+  writer = randomUuid();
 }

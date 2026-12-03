@@ -152,7 +152,7 @@ test('AC-COM-08-10: only the create that makes the ticket discards its draft, in
   const writer = randomUUID();
   const claimed = { ...body, draft_version: 2, draft_writer: writer };
   await f.service.create(actor, claimed, key, correlation);
-  assert.deepEqual(f.discards, [{ tx: f.db, claim: { version: 2, writer } }]);
+  assert.deepEqual(f.discards, [{ tx: f.db, claim: { version: 2, writer, createId: null } }]);
   // A replay of the same key answers the first receipt and discards nothing again.
   await f.service.create(actor, claimed, key, correlation);
   assert.equal(f.discards.length, 1);
@@ -167,19 +167,30 @@ test('AC-COM-08-10: only the create that makes the ticket discards its draft, in
     key,
     correlation
   );
-  assert.deepEqual(f.discards.at(-1)?.claim, { version: null, writer });
-  for (const bad of [{ draft_version: 0 }, { draft_version: '1' }, { draft_writer: 'tab-a' }]) {
+  assert.deepEqual(f.discards.at(-1)?.claim, { version: null, writer, createId: null });
+  // Round 9 (D8): the create id is recorded on the tombstone this create writes.
+  const createId = randomUUID();
+  f.replays.clear();
+  await f.service.create(actor, { ...claimed, draft_create_id: createId }, key, correlation);
+  assert.deepEqual(f.discards.at(-1)?.claim, { version: 2, writer, createId });
+  const bads = [
+    { draft_version: 0 },
+    { draft_version: '1' },
+    { draft_writer: 'tab-a' },
+    { draft_create_id: 'create-1' },
+  ];
+  for (const bad of bads) {
     f.replays.clear();
     await assert.rejects(f.service.create(actor, { ...body, ...bad }, key, correlation), {
       code: 'VALIDATION_ERROR',
     });
   }
-  assert.equal(f.discards.length, 2);
+  assert.equal(f.discards.length, 3);
   // A failed audit rolls the whole create back, the discard with it (one transaction).
   f.db.auditLog.create = async () => {
     throw new Error('audit unavailable');
   };
   f.replays.clear();
   await assert.rejects(f.service.create(actor, claimed, key, correlation), /audit unavailable/);
-  assert.equal(f.discards.length, 2, 'the discard runs after the ticket and its audit');
+  assert.equal(f.discards.length, 3, 'the discard runs after the ticket and its audit');
 });

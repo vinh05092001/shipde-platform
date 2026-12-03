@@ -109,7 +109,13 @@ export class DraftsService {
           'Bắt đầu bản nháp mới với discarded_version',
           undefined,
           undefined,
-          { current_version: null, discarded_version: held.version }
+          {
+            current_version: null,
+            discarded_version: held.version,
+            // Whose create wrote this tombstone (null: a DELETE or purge), so a form ends its
+            // text only for a tombstone its own create wrote (D8).
+            discarded_by_create: held.discarded_by_create ?? null,
+          }
         );
       }
       if (!held && (live?.version ?? null) !== input.version) {
@@ -130,6 +136,7 @@ export class DraftsService {
         expires_at: new Date(now + this.ttlMs),
         discarded_until: null,
         writer: input.writer,
+        discarded_by_create: null,
       };
       const row = await tx.formDraft.upsert({
         where,
@@ -183,6 +190,7 @@ export class DraftsService {
         expires_at: DISCARDED_AT,
         discarded_until: new Date(now + this.ttlMs),
         writer: null,
+        discarded_by_create: null,
       };
       await tx.formDraft.upsert({
         where,
@@ -222,6 +230,8 @@ export class DraftsService {
       expires_at: DISCARDED_AT,
       discarded_until: new Date(now + this.ttlMs),
       writer: null,
+      // The tombstone names this create, so only the form that sent it ends its text (D8).
+      discarded_by_create: claim.createId,
     };
     await tx.formDraft.upsert({
       where,

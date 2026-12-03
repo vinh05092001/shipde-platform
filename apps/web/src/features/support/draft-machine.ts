@@ -91,6 +91,7 @@ function saved(
   fx: DraftEffect[]
 ): DraftSnapshot {
   let n: DraftSnapshot = { ...s, inFlight: false };
+  const own = s.creating;
   if (answer?.kind === 'forbidden') return forbid(n, fx);
   if (answer?.kind === 'draft') {
     // Only a 200 that echoes exactly the text sent confirms it. Other text is no confirmation:
@@ -99,11 +100,15 @@ function saved(
     const { version, savedAt } = answer.draft;
     n = { ...n, version, savedAt, retry: 'ready', phase: 'saved' };
     n = { ...n, dirty: !same(n.values, sent) };
-  } else if (answer?.kind === 'tombstone' && n.creating && same(sent, n.creating)) {
-    // This text was sent in a create that may have committed and discarded its draft (D8): the
-    // tombstone ends it. It is never saved again; new text starts from the tombstone's version.
+  } else if (answer?.kind === 'tombstone' && own !== null && answer.createId === own.id) {
+    // The server says this form's own create wrote the tombstone (D8, round 9): the ticket exists
+    // and holds the text sent with it, whichever save got this answer. That text is ended and never
+    // saved again; text typed after the create is new work and starts from the tombstone's version.
+    // Any other tombstone (a DELETE, another tab's create: null or another id) takes the branch
+    // below and keeps the text.
+    const submitted = own.values;
     const ended = { ...n, creating: null, version: answer.version, retry: 'ready' as const };
-    if (!same(n.values, sent)) return resend({ ...ended, phase: 'idle' }, false, fx);
+    if (!same(n.values, submitted)) return resend({ ...ended, phase: 'idle' }, false, fx);
     fx.push({ type: 'cancel' });
     return { ...ended, values: NO_TEXT, dirty: false, savedAt: null, phase: 'idle', flush: 'none' };
   } else if (answer?.kind === 'tombstone' || answer?.kind === 'conflict') {
@@ -200,7 +205,7 @@ function transition(s: DraftSnapshot, e: DraftEvent, fx: DraftEffect[]): DraftSn
       if (!e.frozen && s.dirty) fx.push({ type: 'schedule', delay: AUTOSAVE_DELAY_MS });
       return { ...s, paused: e.frozen };
     case 'creating':
-      return { ...s, creating: s.values };
+      return { ...s, creating: { id: e.id, values: s.values } };
     case 'not-created':
       return { ...s, creating: null };
     case 'submitted':

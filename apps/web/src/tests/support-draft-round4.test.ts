@@ -77,7 +77,20 @@ beforeEach(() => {
 
 test('DRAFT_DISCARDED decodes strictly: discarded_version, current_version null', async () => {
   const cases: Array<[Response, unknown]> = [
-    [held({ current_version: null, discarded_version: 3 }), { kind: 'tombstone', version: 3 }],
+    [
+      held({ current_version: null, discarded_version: 3, discarded_by_create: null }),
+      { kind: 'tombstone', version: 3, createId: null },
+    ],
+    // Round 9 (D8): the create that wrote the tombstone, a UUID or null, and always present.
+    [
+      held({ current_version: null, discarded_version: 3, discarded_by_create: WRITER }),
+      { kind: 'tombstone', version: 3, createId: WRITER },
+    ],
+    [held({ current_version: null, discarded_version: 3 }), { kind: 'failed' }],
+    [
+      held({ current_version: null, discarded_version: 3, discarded_by_create: 'create-1' }),
+      { kind: 'failed' },
+    ],
     [held({ current_version: null }), { kind: 'failed' }],
     [held({ current_version: 2, discarded_version: 3 }), { kind: 'failed' }],
     [held({ current_version: null, discarded_version: 0 }), { kind: 'failed' }],
@@ -115,7 +128,7 @@ test('repro: after a lost PUT and the ticket, a fresh tab starts from the tombst
   flushDraft(false);
   await settle();
   assert.deepEqual(net.sent.at(-1), { method: 'PUT', token: 't1', version: null });
-  net.answer(held({ current_version: null, discarded_version: 2 }));
+  net.answer(held({ current_version: null, discarded_version: 2, discarded_by_create: null }));
   await settle();
   assert.deepEqual(net.sent.at(-1), { method: 'PUT', token: 't1', version: 2 }, 'resent at once');
   net.answer(draft(3, 'Đơn hàng bị trễ'));
@@ -133,9 +146,9 @@ test('a second DRAFT_DISCARDED for the same action stops instead of looping', as
   editDraft(text('Đơn hàng bị trễ'));
   flushDraft(false);
   await settle();
-  net.answer(held({ current_version: null, discarded_version: 2 }));
+  net.answer(held({ current_version: null, discarded_version: 2, discarded_by_create: null }));
   await settle();
-  net.answer(held({ current_version: null, discarded_version: 3 }));
+  net.answer(held({ current_version: null, discarded_version: 3, discarded_by_create: null }));
   await settle();
   assert.equal(net.methods().filter((m) => m === 'PUT').length, 2);
   assert.deepEqual([getDraftSnapshot().retry, getDraftSnapshot().phase], ['stopped', 'failed']);

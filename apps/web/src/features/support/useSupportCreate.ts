@@ -39,8 +39,10 @@ const fresh = (token: string | null): Stored => ({
 
 /**
  * The create under D8's session rule, as for every draft request: it discards the form's draft, so
- * it is sent only while `owner` is still the stored session (null: another tab signed in, nothing
- * is sent). Its 401 signs out only while the token that got it is still the stored one.
+ * it is sent only while `owner` is still the stored session, and its answer is applied only while
+ * `owner` still is (round 9): null means nothing this tab may show (not sent, or another tab signed
+ * in meanwhile; the server already holds the right state). Its 401 signs out only while the token
+ * that got it is still the stored one. A thrown error always belongs to the stored session.
  */
 export async function sendCreate(
   owner: DraftOwner,
@@ -49,14 +51,18 @@ export async function sendCreate(
   onSignedOut: () => void
 ): Promise<{ id: string; correlationId: string } | null> {
   if (!isStoredSession(owner)) return null;
-  draftCreating(owner);
+  // The tombstone this create writes names createId; only that proves it committed (D8).
+  if (command.draft) draftCreating(owner, command.draft.createId);
+  let created: { id: string; correlationId: string };
   try {
-    return await postSupportRequest(owner.token, command, signal);
+    created = await postSupportRequest(owner.token, command, signal);
   } catch (caught) {
     const expired = caught instanceof SupportRequestError && caught.kind === 'unauthenticated';
     if (expired && !signal.aborted && isStoredToken(owner.token)) onSignedOut();
+    if (!signal.aborted && !isStoredSession(owner)) return null;
     throw caught;
   }
+  return isStoredSession(owner) ? created : null;
 }
 
 /** `owner` is the signed-in session (token, shop, user) the create and its draft belong to. */
@@ -100,7 +106,8 @@ export function useSupportCreate(
       const created = await sendCreate(by, command, controller.signal, onSignedOut);
       if (controller.signal.aborted) return;
       if (!created) {
-        // Another tab holds the stored session now: nothing was sent; this tab's state stays.
+        // Another tab holds the stored session (before the send, or when the answer came): this
+        // tab shows nothing of it, sets no ticket, clears no draft and does not navigate.
         update(mine, (s) => ({ ...s, command: s.uncertain ? command : null, sending: false }));
         return;
       }

@@ -72,7 +72,7 @@ export interface paths {
     put?: never;
     /**
      * Submit a support ticket for the authenticated shop
-     * @description Requires support:request_create. Reusing the same shop key and body within 24 hours returns the original ticket ID. With draft_version or draft_writer, the creating transaction also discards the caller's support_request draft (FEAT-COM-08 D8); a replay does not.
+     * @description Requires support:request_create. Reusing the same shop key and body within 24 hours returns the original ticket ID. With draft_version, draft_writer or draft_create_id, the creating transaction also discards the caller's support_request draft (FEAT-COM-08 D8); a replay does not.
      */
     post: operations['createSupportRequest'];
     delete?: never;
@@ -2609,6 +2609,11 @@ export interface components {
         current_version: number | null;
         /** @description DRAFT_DISCARDED only: send it as version to start a new draft. */
         discarded_version?: number;
+        /**
+         * Format: uuid
+         * @description DRAFT_DISCARDED only (always present there): the draft_create_id of the support request create whose transaction wrote this tombstone, or null when a DELETE ended the draft. A form ends its unsent text only when this equals the id of its own create (FEAT-COM-08 D8).
+         */
+        discarded_by_create?: string | null;
       };
     };
     FormDraftResponse: {
@@ -2630,6 +2635,11 @@ export interface components {
        * @description FEAT-COM-08 D8: the writer id this form sends with its draft saves; a live draft it wrote is discarded whatever its version.
        */
       draft_writer?: string | null;
+      /**
+       * Format: uuid
+       * @description FEAT-COM-08 D8: the client's id for this create, fixed with the command (a retry sends the same body). Recorded on the tombstone this create writes and returned as discarded_by_create in DRAFT_DISCARDED answers.
+       */
+      draft_create_id?: string | null;
     } & (
       | {
           /** @constant */
@@ -5846,7 +5856,7 @@ export interface operations {
       400: components['responses']['Error'];
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
-      /** @description CONFLICT when version does not match the stored draft; error.current_version gives the stored version, or null when none exists. DRAFT_DISCARDED when the draft was discarded within its lifetime and version is not that discard's; error.current_version is null and error.discarded_version is the version that starts a new draft. */
+      /** @description CONFLICT when version does not match the stored draft; error.current_version gives the stored version, or null when none exists. DRAFT_DISCARDED when the draft was discarded within its lifetime and version is not that discard's; error.current_version is null, error.discarded_version is the version that starts a new draft and error.discarded_by_create names the create that wrote the tombstone (null after a DELETE). */
       409: {
         headers: {
           [name: string]: unknown;

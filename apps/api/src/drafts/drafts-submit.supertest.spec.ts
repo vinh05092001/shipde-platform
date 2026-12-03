@@ -116,10 +116,10 @@ describe('FEAT-COM-08 create discards its draft (D8)', () => {
           auth(request(server).put(drafts))
             .set('Content-Type', 'application/json')
             .send({ version, fields, writer }),
-        create: (draft_version: number | null, key = randomUUID()) =>
+        create: (draft_version: number | null, key = randomUUID(), draft_create_id?: string) =>
           auth(request(server).post(tickets))
             .set('Idempotency-Key', key)
-            .send({ ...ticket, draft_version, draft_writer: writer }),
+            .send({ ...ticket, draft_version, draft_writer: writer, draft_create_id }),
       };
     };
     const stored = () =>
@@ -161,12 +161,18 @@ describe('FEAT-COM-08 create discards its draft (D8)', () => {
     const shop = await owner();
     const tab = await shop.tab();
     await tab.put(null, { subject: 'Bản đầu' }).expect(200);
-    await tab.create(1).expect(201);
+    // Round 9 (D8): the tombstone names the create that wrote it, so only that form ends its text.
+    const createId = randomUUID();
+    await tab.create(1, randomUUID(), createId).expect(201);
     for (const version of [1, null]) {
       const late = await tab.put(version, { subject: 'A' }).expect(409);
       assert.deepEqual(
-        [late.body.error.code, late.body.error.discarded_version],
-        ['DRAFT_DISCARDED', 2]
+        [
+          late.body.error.code,
+          late.body.error.discarded_version,
+          late.body.error.discarded_by_create,
+        ],
+        ['DRAFT_DISCARDED', 2, createId]
       );
     }
     await tab.get().expect(404);
