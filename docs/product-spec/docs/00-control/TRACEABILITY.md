@@ -39,6 +39,7 @@
 | FEAT-AUD     | UC-AUD-01  | BR-AUD-01  | SCR-AUD-01   | JOB-RECONCILE        | ENT-FINDING            | ST-RUN       | AC-AUD-01  | EPIC-AUDIT  |
 | FEAT-BNK     | UC-BNK-01  | BR-BNK-01  | SCR-BATCH-01 | API-BANK-ALLOC       | ENT-BANK-ALLOCATION    | ST-BATCH     | AC-BNK-01  | EPIC-AUDIT  |
 | FEAT-CLM     | UC-CLM-01  | BR-CLM-01  | SCR-CASE-01  | API-CLAIM            | ENT-CLAIM              | ST-CASE      | AC-CLM-01  | EPIC-CLAIM  |
+| FEAT-IMP-01  | UC-AUD-01  | ADR-005, ADR-007 | SCR-IMPORT-01 | POST /raw-imports, GET /raw-imports, GET /raw-imports/{id} | ENT-SOURCE-FILE | ST-IMPORT | AC-IMP-01-01…08 (Slice A1) | EPIC-AUDIT |
 | FEAT-COM-02  | —          | D1–D11 (FEAT-COM-02.md) | SCR-WH-01 (Slice B) | GET /warehouses?page,limit,sort,status; GET /branches?page,limit,sort,status | ENT-WAREHOUSE, ENT-BRANCH | — | AC-COM-02-01…06 (Slice A1); AC-COM-02-10 Branches (Slice A3a) | EPIC-FND |
 | FEAT-COM-03  | —          | BR-COM03-01…08, BR-COM03-10, BR-COM03-11, BR-SCOPE-03 | SCR-USR-01 (Slice B1 bulk status) | POST /bulk-actions | ENT-USER | ST-USER | AC-COM-03-01…11, 13, 14 (Slices A1, A2); AC-COM-03-15…21 (Slice B1) | EPIC-FND |
 | FEAT-COM-07  | —          | BR-AUTH-09, BR-AUTH-19, DEC-016 | SCR-WH-01, SCR-AUDIT-01 | GET /branches/{id}/activity | ENT-AUDIT-EVENT | — | AC-COM-07-01…09 (Slice A1), AC-COM-07-10…12 (Slice B) | EPIC-FND |
