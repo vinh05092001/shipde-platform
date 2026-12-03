@@ -164,7 +164,7 @@ test('AC-SET-01-02 an invalid body or a foreign carrier account creates nothing'
   const mine = await count(shop);
   const res = await post(owner, { ...body, merchant_id: other });
   denied(res, 400, 'VALIDATION_ERROR');
-  assert.equal(res.body.error.fields[0].field, 'merchant_id');
+  assert.equal(res.body.error.fields[0].field, 'body');
   const foreign = await post(owner, { ...body, carrier_account_id: foreignAccount });
   denied(foreign, 400, 'VALIDATION_ERROR');
   assert.deepEqual(foreign.body.error.fields[0], {
@@ -191,6 +191,7 @@ test('AC-SET-01-03 sessions and grants are enforced on every route', async () =>
     await db.settlementPolicyVersion.findFirstOrThrow({ where: { merchant_id: shop } })
   ).id;
   denied(await get(warehouse, `/${anyId}`), 403, 'FORBIDDEN');
+  denied(await get(warehouse, '/%FF'), 403, 'FORBIDDEN');
   const read = await get(finance);
   assert.equal(read.status, 200);
 });
@@ -203,6 +204,9 @@ test('AC-SET-01-04 another shop cannot read, list or create into this shop', asy
   const missing = await get(otherOwner, `/${randomUUID()}`);
   assert.deepEqual(missing.body.error, foreign.body.error);
   denied(await get(otherOwner, '/not-a-uuid'), 404, 'NOT_FOUND');
+  const undecodable = await get(otherOwner, '/%FF');
+  denied(undecodable, 404, 'NOT_FOUND');
+  assert.deepEqual(undecodable.body.error, foreign.body.error);
   const list = await get(otherOwner, `?carrier_account_id=${account}`);
   assert.equal(list.status, 200);
   assert.deepEqual((list.body as SettlementPolicyListResponse).data, []);
@@ -239,4 +243,20 @@ test('AC-SET-01-05 list filters by account and grant, orders newest first and va
   const detail = await get(owner, `/${rows[0].id}`);
   assert.equal(detail.status, 200);
   assert.equal((detail.body as SettlementPolicyResponse).data.transfer_lag_business_days, 3);
+});
+
+test('AC-SET-01-08 the database refuses a REJECTED version without a review note', async () => {
+  const created = await post(owner, { ...body, carrier_account_id: secondAccount });
+  assert.equal(created.status, 201);
+  const id: string = created.body.data.id;
+  const reviewer = randomUUID();
+  const reject = (note: string | null) => db.$executeRaw`
+    UPDATE settlement_policy_versions
+    SET status = 'REJECTED', submitted_by = created_by, submitted_at = now(),
+        reviewed_by = ${reviewer}::uuid, reviewed_at = now(), review_note = ${note}
+    WHERE id = ${id}::uuid`;
+  // A NULL regex result would pass a CHECK; the branch requires the note explicitly.
+  await assert.rejects(reject(null), /23514|settlement_policy_versions_review_check/);
+  await assert.rejects(reject('   '), /23514|settlement_policy_versions_review_check/);
+  assert.equal(await reject('Thieu phu luc'), 1);
 });
