@@ -7,7 +7,7 @@ HOME_DIR="${PROMPTFOO_HOME:-${RUNNER_TEMP:-${TMPDIR:-/tmp}}/shipde-promptfoo-$VE
 if [ ! -f "$HOME_DIR/node_modules/promptfoo/package.json" ]; then
   mkdir -p "$HOME_DIR"
   echo '{"private":true}' > "$HOME_DIR/package.json"
-  (cd "$HOME_DIR" && npm install --no-audit --no-fund --no-save "promptfoo@$VERSION")
+  (cd "$HOME_DIR" && bun add --exact "promptfoo@$VERSION")
 fi
 export PROMPTFOO_DISABLE_TELEMETRY=1 PROMPTFOO_DISABLE_UPDATE=1
-NODE_PATH="$HOME_DIR/node_modules" exec node "$(dirname "$0")/run.js"
+NODE_PATH="$HOME_DIR/node_modules" exec bun "$(dirname "$0")/run.js"

@@ -66,8 +66,13 @@ function setupBiome(dir) {
     'biome'
   );
   if (process.platform === 'win32') {
-    fs.copyFileSync(launcher + '.CMD', path.join(binDir, 'biome.CMD'));
-    fs.copyFileSync(launcher + '.ps1', path.join(binDir, 'biome.ps1'));
+    // pnpm/npm write biome.CMD + biome.ps1; Bun writes biome.exe + biome.bunx.
+    const copied = ['.CMD', '.ps1', '.exe', '.bunx'].filter((ext) => {
+      if (!fs.existsSync(launcher + ext)) return false;
+      fs.copyFileSync(launcher + ext, path.join(binDir, 'biome' + ext));
+      return true;
+    });
+    assert.ok(copied.length > 0, 'no biome launcher in the repository node_modules/.bin');
   } else {
     fs.symlinkSync(launcher, path.join(binDir, 'biome'));
   }
