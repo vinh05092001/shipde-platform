@@ -21,8 +21,17 @@ const NOW = new Date('2026-12-03T10:00:00Z');
 
 type Row = { shipment_id: string; print_number: number; paper_size: string };
 type Audit = { action: string; entity_id: string; new_value: Record<string, unknown> };
-/** `abort`: every snapshot attempt fails with this serialization error (P2034 or 40001). */
-type Opts = { permissions?: string[]; paper?: string; taken?: number; abort?: Error };
+/**
+ * `abort`: every snapshot attempt fails with this serialization error (P2034 or 40001).
+ * `script`: attempt n fails with script[n - 1] (undefined runs the snapshot), then attempts run.
+ */
+type Opts = {
+  permissions?: string[];
+  paper?: string;
+  taken?: number;
+  abort?: Error;
+  script?: Array<Error | undefined>;
+};
 
 /** One shop: a WAREHOUSE user granted WH_A; S1, S2 and VOID (cancelled) there, HIDDEN at WH_B. */
 function fixture(opts: Opts = {}) {
@@ -121,6 +130,8 @@ function fixture(opts: Opts = {}) {
       $transaction: async (run: (t: unknown) => unknown) => {
         attempts++;
         if (opts.abort) throw opts.abort;
+        const scripted = opts.script?.[attempts - 1];
+        if (scripted) throw scripted;
         return run(tx);
       },
     },
@@ -283,10 +294,34 @@ test('AC-LBL-02-05 a snapshot that keeps aborting on serialization is refused as
     const f = fixture({ abort });
     const busy = await failure(f.print({ shipment_ids: [S1] }));
     assert.deepEqual([busy.status, busy.code, busy.retryable], [409, 'PRINT_IN_PROGRESS', true]);
-    // inScopeSnapshot spends its own retry budget once; the print loop does not multiply it.
+    // One shared budget: the snapshot runs three times, never more.
     assert.equal(f.attempts(), 3);
     assert.deepEqual([f.prints, f.audits, f.denials], [[], [], []]);
   }
+});
+
+test('AC-LBL-02-05 serialization aborts and taken numbers share one three-attempt snapshot budget', async () => {
+  const pg40001 = () => Object.assign(new Error('could not serialize access'), { code: '40001' });
+  const p2002 = () =>
+    new Prisma.PrismaClientKnownRequestError('unique', { code: 'P2002', clientVersion: 'x' });
+  const scripts = [
+    [pg40001(), pg40001(), p2002()],
+    [p2002(), pg40001(), pg40001()],
+    [pg40001(), p2002(), pg40001()],
+    [p2002(), p2002(), pg40001()],
+  ];
+  for (const script of scripts) {
+    const f = fixture({ script });
+    const busy = await failure(f.print({ shipment_ids: [S1] }));
+    assert.deepEqual([busy.status, busy.code, busy.retryable], [409, 'PRINT_IN_PROGRESS', true]);
+    // A fourth snapshot would commit the print after D4's budget is spent.
+    assert.equal(f.attempts(), 3);
+    assert.deepEqual([f.prints, f.audits, f.denials], [[], [], []]);
+  }
+  const third = fixture({ script: [pg40001(), p2002()] });
+  const out = await third.print({ shipment_ids: [S1] });
+  assert.equal(out.items[0].print_number, 1);
+  assert.equal(third.attempts(), 3);
 });
 
 /**

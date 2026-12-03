@@ -2,7 +2,7 @@ import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { CanonicalApiException } from '../auth/auth.service';
 import { isUuid } from '../orders/order-input';
-import { inScopeSnapshot, orderScopes, type OrderScopes } from '../orders/order-scope';
+import { orderScopes, type OrderScopes } from '../orders/order-scope';
 import { PII_UNMASK } from '../orders/order-view';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
@@ -16,8 +16,11 @@ type Loaded = NonNullable<Awaited<ReturnType<typeof loadLabel>>>;
 type Outcome = { refused: string } | { items: PrintedItem[]; printed_at: string };
 export type PrintedItem = ReturnType<typeof printedItem>;
 
-/** D4: a concurrent print of the same shipment took the number; the whole request is retried. */
-const NUMBER_ATTEMPTS = 3;
+/**
+ * D4: the whole snapshot runs at most this many times, whether it failed on a print number a
+ * concurrent print took first (P2002) or aborted on serialization or deadlock (40001/40P01/P2034).
+ */
+const SNAPSHOT_ATTEMPTS = 3;
 
 function printedItem(
   label: Loaded,
@@ -96,19 +99,21 @@ export class LabelPrintService {
   }
 
   /**
-   * D4: retries when a concurrent print committed the same print number first. A snapshot that still
-   * aborts (40001/40P01/P2034) after inScopeSnapshot spent its own retries is the same contention, so
-   * it is refused as the retryable 409 too, never a 500.
+   * D4: the same RepeatableRead snapshot as inScopeSnapshot, but with one retry budget shared by a
+   * taken print number and a serialization or deadlock abort, so mixed contention never runs a fourth
+   * snapshot. Once the budget is spent the request is refused as the retryable 409, never a 500.
    */
   private async numbered(actor: ActorContext, input: PrintInput, cid: string): Promise<Outcome> {
     for (let attempt = 1; ; attempt++) {
       try {
-        return await inScopeSnapshot(this.db, (tx) => this.snapshot(tx, actor, input, cid));
+        return (await this.db.extended.$transaction(
+          (tx: Tx) => this.snapshot(tx, actor, input, cid),
+          { isolationLevel: 'RepeatableRead' }
+        )) as Outcome;
       } catch (err) {
         if (err instanceof CanonicalApiException) throw err;
-        const aborted = isDeadlockOrSerializationError(err);
-        if (!aborted && !isUniqueViolation(err)) throw err;
-        if (aborted || attempt >= NUMBER_ATTEMPTS)
+        if (!isDeadlockOrSerializationError(err) && !isUniqueViolation(err)) throw err;
+        if (attempt >= SNAPSHOT_ATTEMPTS)
           throw new CanonicalApiException(
             409,
             'PRINT_IN_PROGRESS',
