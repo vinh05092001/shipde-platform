@@ -13,7 +13,7 @@
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. The read is public: a leaked or guessable link, or a view carrying too much, exposes a parcel and its recipient to anyone. Issuing is a write that must respect shop and warehouse scope. No carrier call, no money. |
-| Allowed paths | `apps/api/src/recipient/**`, one import and one module line in `apps/api/src/app.module.ts`, the guard registration in `apps/api/src/body-parsers.ts`, the `assertLiveSession` export in `apps/api/src/tracking/tracking-actor.ts`, `prisma/schema.prisma` (one model, two back-relations), `prisma/migrations/20261203120000_feat_recip_01_tracking_links/**`, `apps/api/test-manifest/780-recipient-tracking-link.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/recipient/**`, one import and one module line in `apps/api/src/app.module.ts`, the guard registration in `apps/api/src/body-parsers.ts`, the `assertLiveSession` export in `apps/api/src/tracking/tracking-actor.ts`, `prisma/schema.prisma` (one model, two back-relations), `prisma/migrations/20261203120000_feat_recip_01_tracking_links/**`, one rate-limit method in `apps/api/src/auth/rate-limit.service.ts`, `apps/api/test-manifest/780-recipient-tracking-link.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
 | Branch | `feat/feat-recip-01-a1` |
 | Implementation checkout | `.worktrees/recip01` from main `2aaac0b7`. |
@@ -42,19 +42,20 @@ A shop's staff send the recipient one link. Opening it, without an account or ap
 
 All decisions were taken by the author (Claude) on 2026-12-03 under the Operator's standing authorization; the reviewer may challenge any of them.
 
-1. **D1 — A1 is the signed link, issue and read.** The catalog allows "signed link or OTP". A1 delivers the link end to end: staff issue it, the holder reads it. OTP step-up, revocation by staff, rate limiting and the recipient page are later slices.
+1. **D1 — A1 is the signed link, issue and read.** The catalog allows "signed link or OTP". A1 delivers the link end to end: staff issue it, the holder reads it. OTP step-up, revocation by staff and the recipient page are later slices. The per-IP rate limit on the public route moved into A1 (D8, review round 1).
 2. **D2 — Stored, opaque token rather than a stateless signature.** A link is 32 random bytes (256 bits, base64url, 43 characters). Only its SHA-256 is stored (unique, CHECK 64 lowercase hex); the token is returned once, at issue. A stored row can be revoked or expired without a server-wide signing secret, and a database leak does not yield working links.
 3. **D3 — Lifetime.** 14 days from issue, measured on the database clock. Each issue creates a new link; earlier links stay valid until they expire (no idempotency key: a repeated issue only adds a link to the same shipment).
 4. **D4 — Who may issue.** `shipment:track_exceptions` (RBAC "Track/view exceptions"; no new permission) and the same branch/warehouse read scope as getTracking (`orderScopes`, `orderOrigin`, `orderInScope`, unchanged). It is a write: in one RepeatableRead transaction the session is re-checked (ACTIVE, not revoked, expiry and the shared inactivity limit), then `lockAndAuthorizeActor` locks the actor, role and permissions; permission is decided before the id is looked at. The link and its `RECIPIENT_LINK_CREATED` audit row are written in that transaction. Foreign, missing, out-of-scope and malformed ids get the same 404 with one `RECIPIENT_LINK_DENIED` row.
 5. **D5 — Minimum necessary data.** The public view holds the carrier code, the waybill masked to its last four characters (fully masked up to eight: the holder is not verified as the recipient), the canonical current status and its time, the freshness state, at most 50 canonical events (status and time) newest first with `events_truncated`, and the link expiry. No shipment, order, shop, branch or warehouse id, no recipient contact, no money, no raw carrier text (it can name people) and no raw payload.
 6. **D6 — One answer for every bad link.** Malformed, unknown, expired and revoked tokens all give 404 `RESOURCE_NOT_FOUND`; a malformed token never reaches the database. The link, shipment, events and clock are read in one RepeatableRead snapshot, and the shipment and events only through the link's own shop. Public reads write no audit row (no actor; a row per view would let anyone fill the audit log).
-7. **D7 — Transport.** Both routes use the merged catch-all `/orders` filter (canonical envelope, `meta.correlation_id`, class-only logging). Responses are written with `res.end` and `Cache-Control: private, no-store` (no ETag, no 304); the public view also sends `Referrer-Policy: no-referrer` and `X-Robots-Tag: noindex`. Neither route takes a body: a route-scoped guard registered in `applyBodyParsers` answers any body with the canonical 400 without reading it. An undecodable path value (`%FF`) is rewritten to a fixed unknown value before routing, so it gets the canonical 404 instead of Express's 400. Audit rows keep a correlation id only in UUID form.
+7. **D7 — Transport.** Both routes use the merged catch-all `/orders` filter (canonical envelope, `meta.correlation_id`, class-only logging). Responses are written with `res.end` and `Cache-Control: private, no-store` (no ETag, no 304); the public view also sends `Referrer-Policy: no-referrer` and `X-Robots-Tag: noindex`. Neither route takes a body: a route-scoped guard registered in `applyBodyParsers` answers any body with the canonical 400 without reading it. An undecodable path value (`%FF`) is rewritten to a fixed unknown value before routing, so it gets the canonical 404 instead of Express's 400. Audit rows keep a correlation id only in UUID form. Express serves HEAD with the GET handler, so the body guard covers HEAD on the public route too (review round 1).
+8. **D8 — Rate limit on the public read (review round 1).** SECURITY-NFR requires rate limiting of public tracking routes, and A1 already exposes one. Each read first consumes a per-client-IP slot (120 per 60 seconds, generous for carrier-grade NAT) through the shared `RateLimitService` atomic consume (Redis sorted set, in-memory fallback when Redis is not configured, fail closed when it is configured but unusable), before any token lookup or database transaction. Beyond it the answer is 429 `RATE_LIMITED` (retryable) with `Retry-After`, canonical envelope and no-store. Client IP is `extractClientIp` as elsewhere.
 
 ## Author boundary and scope
 
 In scope: `POST /api/v1/shipments/{id}/recipient-links`, `GET /api/v1/recipient-tracking/{token}`, the `recipient_tracking_links` table, OpenAPI and generated contract types, unit and HTTP + PostgreSQL tests.
 
-Out of scope: OTP step-up, staff revocation and listing of links, rate limiting of the public route, sending the link by SMS/Zalo/email, the recipient web page, recipient actions (FEAT-RECIP-02).
+Out of scope: OTP step-up, staff revocation and listing of links, per-token or per-link limits, sending the link by SMS/Zalo/email, the recipient web page, recipient actions (FEAT-RECIP-02).
 
 ## Business rules and edge cases
 
@@ -65,7 +66,7 @@ Out of scope: OTP step-up, staff revocation and listing of links, rate limiting 
 
 ## API, event and data impact
 
-New operations `createRecipientTrackingLink` and `getRecipientTracking` (the latter `security: []`), schemas `RecipientTrackingLink`, `RecipientTrackingLinkResponse`, `RecipientTracking`, `RecipientTrackingResponse`; generated types exported from `@shipde/contracts`. New table `recipient_tracking_links` (merchant and shipment FKs with cascade, unique token hash, CHECKs on hash shape, expiry after creation and revocation after creation). No event, no change to another operation. `assertLiveSession` becomes an export of `tracking-actor.ts` (unchanged).
+New operations `createRecipientTrackingLink` and `getRecipientTracking` (the latter `security: []`, 429 `RateLimited` declared), schemas `RecipientTrackingLink`, `RecipientTrackingLinkResponse`, `RecipientTracking`, `RecipientTrackingResponse`; generated types exported from `@shipde/contracts`. New table `recipient_tracking_links` (merchant and shipment FKs with cascade, unique token hash, CHECKs on hash shape, expiry after creation and revocation after creation). No event, no change to another operation. `assertLiveSession` becomes an export of `tracking-actor.ts` (unchanged).
 
 ## WHERE (key files)
 
@@ -74,7 +75,8 @@ New operations `createRecipientTrackingLink` and `getRecipientTracking` (the lat
 - `apps/api/src/recipient/recipient-link.service.ts:93` — live session, locked actor, scope, link and audit in one transaction.
 - `apps/api/src/recipient/recipient-link.service.ts:142` — token shape, hash, snapshot read and the single 404.
 - `apps/api/src/recipient/recipient-view.ts:58` — the minimum-data view and waybill masking.
-- `apps/api/src/recipient/recipient-guards.ts:38` — undecodable path rewrite; `:59` body-free guard.
+- `apps/api/src/recipient/recipient-guards.ts:38` — undecodable path rewrite; `:59` body-free guard (GET and HEAD).
+- `apps/api/src/auth/rate-limit.service.ts` — `checkRecipientTrackingLimit`, the per-IP consume (D8).
 - `prisma/migrations/20261203120000_feat_recip_01_tracking_links/migration.sql` — table, CHECKs, indexes, FKs.
 
 ## Acceptance matrix
@@ -84,7 +86,7 @@ New operations `createRecipientTrackingLink` and `getRecipientTracking` (the lat
 | AC-RECIP-01-01 | A1. A user with shipment:track_exceptions and scope issues a link. | 201 with a 43-character token, link id and expiry 14 days on; only the SHA-256 is stored; one RECIPIENT_LINK_CREATED audit row without token or hash; no-store, no ETag. | unit + integration, HTTP + PostgreSQL |
 | AC-RECIP-01-02 | A1. Anyone opens a live link, without a session. | 200 with carrier, masked waybill, canonical current status, freshness, canonical events and link expiry; no ids, contact, money, raw text or payload; no-store, no-referrer, noindex. | unit + integration |
 | AC-RECIP-01-03 | A1. Out-of-scope, foreign, unknown or malformed shipment ids; malformed, unknown, expired or revoked tokens. | Issue: the same 404 RESOURCE_NOT_FOUND, one denial audit row, no link. Read: the same 404 RESOURCE_NOT_FOUND; `%FF` is never echoed. | unit + integration |
-| AC-RECIP-01-04 | A1. No session, a role without the permission, a body on either route, a revoked session. | 401 UNAUTHENTICATED, 403 FORBIDDEN before any lookup, 400 VALIDATION_ERROR, 401 SESSION_INVALID with next_action LOGIN; all canonical with meta.correlation_id and no-store. | unit + integration |
+| AC-RECIP-01-04 | A1. No session, a role without the permission, a body on either route (including HEAD on the public route), a revoked session, too many public reads from one IP. | 401 UNAUTHENTICATED, 403 FORBIDDEN before any lookup, 400 VALIDATION_ERROR, 401 SESSION_INVALID with next_action LOGIN, 429 RATE_LIMITED with Retry-After before any lookup; all canonical with meta.correlation_id and no-store. | unit + integration |
 
 ## UI states
 
@@ -95,30 +97,34 @@ No UI in A1. The recipient page (loading, live, stale, final, expired-link and e
 | Slice | Deliverable |
 |---|---|
 | A1 — Signed link, issue and read (this branch) | Table, issue, public minimum view, contract, AC-01…04. About 450 production lines including contract. |
-| A2 — Control | Staff revoke and list links; per-IP rate limit on the public route; optional OTP step-up before contact-bearing actions. |
+| A2 — Control | Staff revoke and list links; optional OTP step-up before contact-bearing actions. |
 | B — Screens | Recipient web/PWA page; share action on the shipment screen. |
 
 - [x] T01 — Record D1–D7 and the A1 matrix.
 - [x] T02 — Write the A1 tests and observe RED on unit rows.
 - [x] T03 — Implement the module, migration and contract; unit rows GREEN.
+- [x] T05 — Review round 1 fixes: HEAD body guard, per-IP rate limit on the public read (D8).
 - [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
 
 ## Constitution check
 
 - [x] Issue filters by the session `merchant_id` and the actor's grants; read filters by the link's stored `merchant_id`; no client-supplied tenant.
-- [x] Session, RBAC and permission guards on the staff route; cross-tenant negative test. The public route is guarded by the token alone, by design (D1).
+- [x] Session, RBAC and permission guards on the staff route; cross-tenant negative test. The public route is guarded by the token alone, by design (D1), and rate limited per IP (D8).
 - [x] Tokens are never stored, logged or audited; audit rows hold ids, expiry and a UUID correlation id only.
 - [x] No money field is returned; no external call.
 
 ## Verify & RED
 
-Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/recipient/recipient.unit.spec.ts`.
+Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/recipient/recipient.unit.spec.ts src/recipient/recipient-limit.unit.spec.ts`.
 
 | AC | Test location | Observed evidence |
 |---|---|---|
 | AC-RECIP-01-03 | `apps/api/src/recipient/recipient.unit.spec.ts` | RED with the `orderInScope` check removed: the other warehouse's shipment got a link instead of 404. GREEN: pass. |
 | AC-RECIP-01-03 | `apps/api/src/recipient/recipient.unit.spec.ts` | RED with the expiry comparison removed: the expired link returned the view instead of 404. GREEN: pass. |
 | AC-RECIP-01-01, 02, 04 | `apps/api/src/recipient/recipient.unit.spec.ts` | GREEN: 9 of 9 pass. |
+| AC-RECIP-01-04 (round 1, HEAD) | `apps/api/src/recipient/recipient-limit.unit.spec.ts` | RED before the fix: HEAD with `content-length: 2` or chunked passed the body guard (status 0, expected 400). GREEN: 400 after the guard lists GET and HEAD. |
+| SECURITY-NFR (round 1, D8) | `apps/api/src/recipient/recipient-limit.unit.spec.ts` | RED before the fix: the 121st read from one IP reached the token lookup; an unusable Redis store did not reject. GREEN: 429 RATE_LIMITED with Retry-After, lookup count unchanged; fail closed with no lookup. 12 of 12 unit tests pass. |
+| AC-RECIP-01-04, D8 | `apps/api/src/recipient/recipient-limit.supertest.spec.ts` | Written and type-checked: limit consumed before the lookup, exhausted limit gives 429 with Retry-After and no lookup, HEAD with a body gives 400. Not run locally (no database by rule). |
 | AC-RECIP-01-01…04 | `apps/api/src/recipient/recipient.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/780-recipient-tracking-link.txt` for the isolated gate. |
 
 ## Verification commands
@@ -130,7 +136,7 @@ pnpm contract:check
 pnpm format:check
 pnpm lint
 pnpm typecheck
-pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/recipient/recipient.unit.spec.ts src/recipient/recipient.supertest.spec.ts
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/recipient/recipient.unit.spec.ts src/recipient/recipient-limit.unit.spec.ts src/recipient/recipient.supertest.spec.ts src/recipient/recipient-limit.supertest.spec.ts
 pnpm ai:check
 git diff --check
 ```
@@ -139,8 +145,15 @@ git diff --check
 
 - [ ] Attach AC-to-test mapping, the isolated gate result for the HTTP suite and the `pnpm ai:check` summary.
 - [ ] Codex records an independent exact-head verdict. This document carries no approval.
+
+Review rounds:
+
+| Round | Head | Verdict | Findings and fixes |
+|---|---|---|---|
+| 1 | `e9a3151c` | CHANGES_REQUIRED | P1 public route not rate limited → D8 per-IP limit consumed before the lookup, 429 RATE_LIMITED with Retry-After, OpenAPI 429. P1 HEAD bypassed the body guard → guard covers GET and HEAD. |
+| 2 | pending | pending | — |
 - [ ] Record READY-to-merge time, repair rounds, gate time and cleanup in the PR receipt.
 
 ## Residual limitations
 
-The public route is not rate limited in A1 (D1): a 256-bit token cannot be enumerated, and the limit lands in A2. Links cannot yet be revoked by staff (the column exists; A2 adds the action). The holder of a link is not verified as the recipient, which is why D5 masks the waybill. The HTTP + PostgreSQL suite was not executed locally.
+The public route is limited per IP only (D8), not per token or link. Links cannot yet be revoked by staff (the column exists; A2 adds the action). The holder of a link is not verified as the recipient, which is why D5 masks the waybill. The HTTP + PostgreSQL suite was not executed locally.

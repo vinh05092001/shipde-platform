@@ -1896,7 +1896,7 @@ export interface paths {
     };
     /**
      * Recipient-safe tracking view behind a protected link
-     * @description FEAT-RECIP-01 A1, public and read-only: the token is the only grant. A malformed, unknown, expired or revoked token returns the same 404 RESOURCE_NOT_FOUND. Minimum necessary data: carrier, the waybill masked to its last four characters, canonical current status, freshness and at most 50 canonical events newest first; no shipment, order or shop id, no recipient contact, money, raw carrier text or payload. Current status and freshness follow getTracking. Responses are Cache-Control private, no-store, without ETag; success also sends Referrer-Policy no-referrer and X-Robots-Tag noindex. A request with a body gets 400 VALIDATION_ERROR.
+     * @description FEAT-RECIP-01 A1, public and read-only: the token is the only grant. A malformed, unknown, expired or revoked token returns the same 404 RESOURCE_NOT_FOUND. Minimum necessary data: carrier, the waybill masked to its last four characters, canonical current status, freshness and at most 50 canonical events newest first; no shipment, order or shop id, no recipient contact, money, raw carrier text or payload. Current status and freshness follow getTracking. Responses are Cache-Control private, no-store, without ETag; success also sends Referrer-Policy no-referrer and X-Robots-Tag noindex. A request with a body (GET or HEAD) gets 400 VALIDATION_ERROR. Each read first consumes a per-client-IP limit of 120 per 60 seconds, before any token lookup; beyond it, or when the limit store is unavailable, the answer is 429 RATE_LIMITED with Retry-After.
      */
     get: operations['getRecipientTracking'];
     put?: never;
@@ -8060,6 +8060,7 @@ export interface operations {
       };
       400: components['responses']['Error'];
       404: components['responses']['Error'];
+      429: components['responses']['RateLimited'];
       500: components['responses']['Error'];
       503: components['responses']['Error'];
     };

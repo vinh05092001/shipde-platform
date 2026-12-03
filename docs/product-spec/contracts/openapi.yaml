@@ -3407,8 +3407,10 @@ paths:
         freshness and at most 50 canonical events newest first; no shipment, order or shop id, no
         recipient contact, money, raw carrier text or payload. Current status and freshness follow
         getTracking. Responses are Cache-Control private, no-store, without ETag; success also
-        sends Referrer-Policy no-referrer and X-Robots-Tag noindex. A request with a body gets 400
-        VALIDATION_ERROR.
+        sends Referrer-Policy no-referrer and X-Robots-Tag noindex. A request with a body (GET or
+        HEAD) gets 400 VALIDATION_ERROR. Each read first consumes a per-client-IP limit of 120 per
+        60 seconds, before any token lookup; beyond it, or when the limit store is unavailable, the
+        answer is 429 RATE_LIMITED with Retry-After.
       parameters:
         - name: token
           in: path
@@ -3426,6 +3428,8 @@ paths:
           $ref: '#/components/responses/Error'
         '404':
           $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '500':
           $ref: '#/components/responses/Error'
         '503':

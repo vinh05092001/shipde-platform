@@ -12,10 +12,10 @@ const TARGETS = [
 /** Decodes cleanly and is neither a UUID nor a token shape, so the service answers its 404. */
 const UNKNOWN = 'invalid';
 
-/** The body-free routes and the one method each serves. */
-const BODY_FREE: Array<[string, RegExp]> = [
-  ['POST', /^\/api\/v1\/shipments\/[^/]+\/recipient-links\/?$/i],
-  ['GET', /^\/api\/v1\/recipient-tracking\/[^/]+\/?$/i],
+/** The body-free routes and the methods that reach them (Express also serves HEAD with GET). */
+const BODY_FREE: Array<[string[], RegExp]> = [
+  [['POST'], /^\/api\/v1\/shipments\/[^/]+\/recipient-links\/?$/i],
+  [['GET', 'HEAD'], /^\/api\/v1\/recipient-tracking\/[^/]+\/?$/i],
 ];
 
 type Use = { use: (...args: any[]) => unknown };
@@ -63,7 +63,9 @@ export function registerRecipientGuards(app: Use): void {
   });
   app.use(function recipientBodyGuard(req: GuardRequest, res: ServerResponse, next: () => void) {
     const pathname = req.path ?? (req.url ?? '').split('?')[0];
-    const route = BODY_FREE.some(([method, path]) => req.method === method && path.test(pathname));
+    const route = BODY_FREE.some(
+      ([methods, path]) => methods.includes(req.method ?? '') && path.test(pathname)
+    );
     if (!route || !hasBody(req.headers)) return next();
     req.resume();
     const raw = req.headers[CORRELATION_ID_HEADER];

@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AuthModule } from '../auth/auth.module';
 import { PrismaService } from '../prisma/prisma.service';
 import { RbacModule } from '../rbac/rbac.module';
 import { SessionModule } from '../session/session.module';
@@ -6,7 +7,7 @@ import { RecipientLinkController, RecipientTrackingController } from './recipien
 import { RecipientLinkService } from './recipient-link.service';
 
 @Module({
-  imports: [RbacModule, SessionModule],
+  imports: [AuthModule, RbacModule, SessionModule],
   controllers: [RecipientLinkController, RecipientTrackingController],
   providers: [PrismaService, RecipientLinkService],
 })

@@ -13,11 +13,13 @@ import type { Request, Response } from 'express';
 import { normalizeCorrelationId } from '@shipde/config';
 import type { RecipientTrackingLinkResponse, RecipientTrackingResponse } from '@shipde/contracts';
 import { CanonicalApiException } from '../auth/auth.service';
+import { RateLimitService } from '../auth/rate-limit.service';
 import { OrderErrorFilter } from '../orders/order-error.filter';
 import { PermissionsGuard, RbacSeedGuard, RequirePermissions } from '../rbac/rbac.guard';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { SessionGuard } from '../session/session.guard';
 import { TRACK_PERMISSION } from '../tracking/tracking.service';
+import { extractClientIp } from '../utils/ip.util';
 import { RecipientLinkService } from './recipient-link.service';
 
 type ShopRequest = Request & {
@@ -59,10 +61,25 @@ export class RecipientLinkController {
 @Controller('api/v1/recipient-tracking')
 @UseFilters(OrderErrorFilter)
 export class RecipientTrackingController {
-  constructor(@Inject(RecipientLinkService) private readonly links: RecipientLinkService) {}
+  constructor(
+    @Inject(RecipientLinkService) private readonly links: RecipientLinkService,
+    @Inject(RateLimitService) private readonly limits: RateLimitService
+  ) {}
 
+  /** The per-IP limit is consumed before the token lookup, so no request reaches the database unpaid. */
   @Get(':token')
   async read(@Req() req: ShopRequest, @Res() res: Response, @Param('token') token: string) {
+    const limit = await this.limits.checkRecipientTrackingLimit(extractClientIp(req));
+    if (!limit.allowed)
+      throw new CanonicalApiException(
+        429,
+        'RATE_LIMITED',
+        limit.reason ?? 'Quá nhiều lượt xem liên kết theo dõi. Vui lòng thử lại sau.',
+        true,
+        undefined,
+        undefined,
+        limit.retryAfterSeconds
+      );
     const correlation_id = req.correlationId || normalizeCorrelationId();
     const { view, evaluated_at } = await this.links.read(token);
     const body: RecipientTrackingResponse = { data: view, meta: { correlation_id, evaluated_at } };
