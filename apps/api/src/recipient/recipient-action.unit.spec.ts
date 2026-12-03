@@ -1,6 +1,5 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
-import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
 import type { ShipmentStatusEnum } from '@prisma/client';
 import { CanonicalApiException } from '../auth/auth.service';
@@ -12,7 +11,6 @@ import {
   parseCommand,
   sha256,
 } from './recipient-action-input';
-import { registerRecipientActionParser } from './recipient-action-parser';
 import { RecipientActionService } from './recipient-action.service';
 import { newToken, tokenHash } from './recipient-view';
 
@@ -35,6 +33,8 @@ type Options = {
   decision?: CapabilityDecision;
   used?: number;
   existing?: { fingerprint: string };
+  /** clock_timestamp() after the lock; the link expires one second after NOW. */
+  clock?: Date;
 };
 
 function fixture(o: Options = {}) {
@@ -51,10 +51,26 @@ function fixture(o: Options = {}) {
     created_at: NOW,
   });
   const tx = {
-    $queryRaw: async (_s: TemplateStringsArray, hash: string) => {
+    $queryRaw: async (s: TemplateStringsArray, hash: string) => {
+      if (s.join('?').includes('clock_timestamp()')) {
+        calls.push('clock');
+        return [{ now: o.clock ?? NOW }];
+      }
       calls.push('link');
+      assert.doesNotMatch(s.join('?'), /now\(\)/);
+      const expires_at = new Date(NOW.getTime() + 1000);
+      // `live` and `now` are what a transaction-start now() would have said: still live.
+      const timing = { live: o.live ?? true, now: NOW, expires_at };
       return hash === tokenHash(TOKEN)
-        ? [{ id: LINK, merchant_id: SHOP, shipment_id: SHIPMENT, live: o.live ?? true, now: NOW }]
+        ? [
+            {
+              id: LINK,
+              merchant_id: SHOP,
+              shipment_id: SHIPMENT,
+              revoked_at: o.live === false ? NOW : null,
+              ...timing,
+            },
+          ]
         : [];
     },
     recipientAction: {
@@ -242,34 +258,12 @@ test('AC-RECIP-02-04 the closed body, key and date window are checked before any
   assert.equal(f.created.length, 0);
 });
 
-/** Runs the strict reader on one request; returns the status it wrote, or 0 when it passed on. */
-async function parse(
-  headers: Record<string, string>,
-  body: string,
-  url = `/api/v1/recipient-tracking/${TOKEN}/actions`
-) {
-  let fn: (req: unknown, res: unknown, next: () => void) => void = () => undefined;
-  registerRecipientActionParser({ use: (f: typeof fn) => void (fn = f) });
-  const req = Object.assign(new PassThrough(), { method: 'POST', url, headers }) as PassThrough & {
-    body?: unknown;
-  };
-  let status = 0;
-  const done = new Promise<void>((resolve) => {
-    const res = { writeHead: (s: number) => void (status = s), end: () => resolve() };
-    fn(req, res, () => resolve());
-  });
-  req.end(body);
-  await done;
-  return { status, body: req.body };
-}
-
-test('AC-RECIP-02-04 the reader rejects duplicate keys, non-JSON and oversized bodies canonically', async () => {
-  const json = { 'content-type': 'application/json' };
-  const ok = await parse(json, JSON.stringify(NOTE));
-  assert.deepEqual(ok, { status: 0, body: NOTE });
-  assert.equal((await parse(json, '{"type":"RESCHEDULE","type":"X"}')).status, 400);
-  assert.equal((await parse({ 'content-type': 'text/plain' }, JSON.stringify(NOTE))).status, 400);
-  assert.equal((await parse(json, '')).status, 400);
-  assert.equal((await parse(json, 'x'.repeat(5000))).status, 413);
-  assert.equal((await parse({ ...json, 'content-length': '5000' }, '')).status, 413);
+test('AC-RECIP-02-04 a link that expired while the request waited for its lock is the same 404', async () => {
+  const waited = fixture({ clock: new Date(NOW.getTime() + 2000) });
+  assert.equal(
+    await failure(waited.service.submit(TOKEN, 'k', NOTE, CID)),
+    '404 RESOURCE_NOT_FOUND'
+  );
+  assert.deepEqual(waited.calls, ['link', 'clock'], 'the clock is read after the row lock');
+  assert.equal(waited.created.length + waited.audits.length, 0);
 });

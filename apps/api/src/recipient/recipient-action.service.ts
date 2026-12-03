@@ -33,8 +33,8 @@ type LockedLink = {
   id: string;
   merchant_id: string;
   shipment_id: string;
-  live: boolean;
-  now: Date;
+  revoked_at: Date | null;
+  expires_at: Date;
 };
 
 type Request = {
@@ -118,10 +118,13 @@ export class RecipientActionService {
   ): Promise<RecordedAction> {
     // The link row is locked first: one link's actions are decided one at a time.
     const [link] = await tx.$queryRaw<LockedLink[]>`
-      SELECT id, merchant_id, shipment_id,
-        (revoked_at IS NULL AND expires_at > now()) AS live, now() AS now
+      SELECT id, merchant_id, shipment_id, revoked_at, expires_at
       FROM recipient_tracking_links WHERE token_hash = ${token_hash} FOR UPDATE`;
-    if (!link?.live) return notFound();
+    if (!link) return notFound();
+    // Liveness is judged on the clock read after the lock: now() is the transaction start, so a link
+    // that expired while this request waited for the lock would still look live (D7).
+    const [{ now }] = await tx.$queryRaw<{ now: Date }[]>`SELECT clock_timestamp() AS now`;
+    if (link.revoked_at !== null || link.expires_at.getTime() <= now.getTime()) return notFound();
     const merchant_id = link.merchant_id;
     const existing = await tx.recipientAction.findFirst({
       where: { merchant_id, link_id: link.id, key_hash: req.key_hash },
@@ -140,7 +143,7 @@ export class RecipientActionService {
     if (!ACTIONABLE_STATUSES.includes(shipment.current_status))
       conflict('SHIPMENT_NOT_ACTIONABLE', 'Đơn hàng không còn nhận yêu cầu thay đổi giao hàng');
     const { command } = req;
-    if (command.type === 'RESCHEDULE') assertDeliveryWindow(command.delivery_date, link.now);
+    if (command.type === 'RESCHEDULE') assertDeliveryWindow(command.delivery_date, now);
     const used = await tx.recipientAction.count({ where: { merchant_id, link_id: link.id } });
     if (used >= MAX_ACTIONS_PER_LINK)
       conflict('ACTION_LIMIT_REACHED', 'Liên kết này đã gửi đủ số yêu cầu cho phép');
