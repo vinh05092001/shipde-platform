@@ -389,13 +389,24 @@ test('AC-IMP-05-02 review round 4: years 0001-0099, long zero runs and edge tabs
   );
 });
 
-test('AC-IMP-05-02 review round 5: a counterparty cell that is only a tab warns', () => {
-  const [line] = readBankStatement(
-    'transaction_id,posted_at,amount_vnd,direction,transfer_reference,counterparty_name
-' +
-      'TX1,2026-11-30T10:00:00Z,100,CREDIT,REF,"	"
-'
+test('AC-IMP-05-02/03 review rounds 5-6: control characters hidden by trim() are still refused', () => {
+  const header =
+    'transaction_id,posted_at,amount_vnd,direction,transfer_reference,counterparty_name\n';
+  const [tabName] = readBankStatement(`${header}TX1,2026-11-30T10:00:00Z,100,CREDIT,REF,"\t"\n`);
+  assert.equal(tabName.counterparty_name_masked, null);
+  assert.ok(
+    tabName.issues.some((i) => i.field === 'counterparty_name' && i.severity === 'WARNING')
   );
-  assert.equal(line.counterparty_name_masked, null);
-  assert.ok(line.issues.some((i) => i.field === 'counterparty_name' && i.severity === 'WARNING'));
+  const [tabId] = readBankStatement(`${header}"\tTX1",2026-11-30T10:00:00Z,100,CREDIT,REF,\n`);
+  assert.ok(tabId.issues.some((i) => i.field === 'transaction_id'));
+  const [crlf] = readBankStatement(
+    `${header.replace('\n', '\r\n')}TX1,2026-11-30T10:00:00Z,100,CREDIT,REF,\r\n`
+  );
+  assert.ok(!crlf.issues.some((i) => i.field === 'transaction_id'));
+  assert.throws(
+    () => bankStatementInput({ file_name: '\tstatement.csv', content_base64: 'eA==' }),
+    (error: unknown) =>
+      error instanceof CanonicalApiException &&
+      JSON.stringify(error.getResponse()).includes('file_name')
+  );
 });

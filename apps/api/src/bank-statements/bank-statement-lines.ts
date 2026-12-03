@@ -99,9 +99,12 @@ function readLine(row: Record<string, string>, headers: string[], rowNumber: num
   const add = (field: string, code: string, severity: Severity = 'BLOCKING') =>
     issues.push({ field, code, severity });
   if (Object.keys(row).some((k) => k.startsWith('__extra_'))) add('row_structure', 'EXTRA_COLUMNS');
+  const raw: Record<string, string> = {};
+  for (const h of headers) raw[h.toLowerCase()] = row[h] ?? '';
   const need = (field: string, code: string, ok: (v: string) => boolean): string | null => {
     const value = cell[field];
-    if (value && ok(value)) return value;
+    // A control character anywhere in the cell as written is refused, even where trim() removes it.
+    if (value && ok(value) && !CONTROL.test(raw[field] ?? '')) return value;
     add(field, value ? code : 'REQUIRED');
     return null;
   };
