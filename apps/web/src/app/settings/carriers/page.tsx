@@ -2,8 +2,10 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, Truck, Database, ShieldAlert } from 'lucide-react';
+import { ArrowLeft, Truck, Database, ShieldAlert, AlertTriangle } from 'lucide-react';
 import { CarrierCatalogView } from '@/features/carriers/catalog';
+import { ConnectionTestAction } from '@/features/carriers/connection-test';
+import { FallbackChecklistAction } from '@/features/carriers/fallback';
 import { useAuth } from '@/context/AuthContext';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
@@ -23,7 +25,7 @@ export default function CarriersSettingsPage({
   initialForbidden = false,
   initialCorrelationId = null,
 }: CarriersSettingsPageProps) {
-  const { token } = useAuth();
+  const { token, logout } = useAuth();
   const [activeTab, setActiveTab] = useState<'accounts' | 'catalog'>('accounts');
 
   const [carrierCode, setCarrierCode] = useState<string | null>(null);
@@ -52,30 +54,36 @@ export default function CarriersSettingsPage({
   const [accountsLoading, setAccountsLoading] = useState<boolean>(true);
   const [accountsError, setAccountsError] = useState<string | null>(null);
   const [accountsForbidden, setAccountsForbidden] = useState(false);
+  // FEAT-CAR-04 B: the token whose connection test got 403; every row stays locked for it.
+  const [testLockedToken, setTestLockedToken] = useState<string | null>();
 
-  const fetchAccounts = useCallback(async () => {
-    if (accountsForbidden) return;
-    setAccountsLoading(true);
-    setAccountsError(null);
-    try {
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (token) headers['Authorization'] = `Bearer ${token}`;
-      const res = await fetch(`${API_BASE}/api/v1/carrier-accounts`, { headers });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        if (res.status === 403) {
-          setAccountsForbidden(true);
-          throw new Error('Bạn không có quyền xem tài khoản hãng vận chuyển.');
+  // `silent` (after a connection test) keeps the rows mounted and the old list on failure.
+  const fetchAccounts = useCallback(
+    async (silent?: boolean) => {
+      if (accountsForbidden) return;
+      if (!silent) setAccountsLoading(true);
+      if (!silent) setAccountsError(null);
+      try {
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (token) headers['Authorization'] = `Bearer ${token}`;
+        const res = await fetch(`${API_BASE}/api/v1/carrier-accounts`, { headers });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          if (res.status === 403) {
+            setAccountsForbidden(true);
+            throw new Error('Bạn không có quyền xem tài khoản hãng vận chuyển.');
+          }
+          throw new Error(data.error?.message || 'Không thể tải danh sách tài khoản');
         }
-        throw new Error(data.error?.message || 'Không thể tải danh sách tài khoản');
+        setAccounts(data.data || []);
+      } catch (err: any) {
+        if (!silent) setAccountsError(err.message || 'Lỗi khi tải tài khoản hãng vận chuyển');
+      } finally {
+        if (!silent) setAccountsLoading(false);
       }
-      setAccounts(data.data || []);
-    } catch (err: any) {
-      setAccountsError(err.message || 'Lỗi khi tải tài khoản hãng vận chuyển');
-    } finally {
-      setAccountsLoading(false);
-    }
-  }, [token, accountsForbidden]);
+    },
+    [token, accountsForbidden]
+  );
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- initial accounts fetch
@@ -171,24 +179,12 @@ export default function CarriersSettingsPage({
                 data-testid="accounts-error"
               >
                 <div className="flex items-center gap-2">
-                  <svg
-                    className="w-4 h-4 text-rose-600 shrink-0"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth={2}
-                      d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"
-                    />
-                  </svg>
+                  <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" aria-hidden="true" />
                   <span>{accountsError}</span>
                 </div>
                 <button
                   type="button"
-                  onClick={fetchAccounts}
+                  onClick={() => fetchAccounts()}
                   className="btn-secondary text-xs py-1 px-3 bg-white hover:bg-slate-50"
                 >
                   Thử lại
@@ -267,6 +263,15 @@ export default function CarriersSettingsPage({
                         </p>
                       </div>
                     </div>
+                    <ConnectionTestAction
+                      account={acc}
+                      token={token}
+                      locked={testLockedToken === token}
+                      onForbidden={setTestLockedToken}
+                      onSignIn={logout}
+                      onSettled={() => fetchAccounts(true)}
+                    />
+                    <FallbackChecklistAction account={acc} token={token} onSignIn={logout} />
                   </div>
                 ))}
               </div>
