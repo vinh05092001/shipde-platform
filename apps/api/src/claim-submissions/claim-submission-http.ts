@@ -96,7 +96,12 @@ function readBody(req: BodyRequest, next: () => void): void {
   const refuse = (reason: SubmitBodyError) => {
     done = true;
     req.claimSubmitBodyError = reason;
-    req._body = true; // the global JSON parser must not read the stream
+    req.body = undefined;
+    req._body = true;
+    // body-parser 2.4 ignores `_body`: while the stream is unfinished a later parser would still
+    // read it (and answer 400/413/415 before the guards), so the request no longer declares a body.
+    delete req.headers['content-length'];
+    delete req.headers['transfer-encoding'];
     req.resume(); // an oversized body is drained, never buffered
     next();
   };
@@ -136,8 +141,8 @@ function readBody(req: BodyRequest, next: () => void): void {
 
 /**
  * Registered in `applyBodyParsers` before the global JSON parser: the path guard first, then the
- * route-scoped reader for `POST /api/v1/claims/{id}/submit`, which consumes the request so the
- * global parser skips it. A malformed or oversized body is recorded, not answered, so the session,
+ * route-scoped reader for `POST /api/v1/claims/{id}/submit`, which consumes the request (or, for a
+ * refused body, drains it and drops its body headers) so the global parser skips it. A malformed or oversized body is recorded, not answered, so the session,
  * permission and shop checks still answer 401/403 first.
  */
 export function registerClaimSubmitHttp(app: { use: (...args: any[]) => unknown }): void {

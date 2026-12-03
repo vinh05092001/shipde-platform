@@ -2,7 +2,10 @@ import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { PassThrough } from 'node:stream';
 import { describe, it } from 'node:test';
+import { ExpressAdapter } from '@nestjs/platform-express';
+import request from 'supertest';
 import { CanonicalApiException } from '../auth/auth.service';
+import { applyBodyParsers } from '../body-parsers';
 import { registerClaimSubmitHttp, type SubmitBodyError } from './claim-submission-http';
 import { ClaimSubmissionsController } from './claim-submissions.controller';
 
@@ -97,5 +100,48 @@ describe('FEAT-CLM-03 D1 a refused body is answered only after 401/403', () => {
       );
     }
     assert.equal(calls, 0);
+  });
+});
+
+/**
+ * The production chain (applyBodyParsers, global JSON parser last) on a real Express app; the route
+ * stands in for the guards and controller by reporting what the request reached them with.
+ */
+function productionChain() {
+  const adapter = new ExpressAdapter();
+  applyBodyParsers(
+    {
+      use: (...args: unknown[]) => adapter.use(...args),
+      useBodyParser: (type: string, options: unknown) =>
+        adapter.useBodyParser(type as 'json', false, options as never),
+    } as never,
+    1024
+  );
+  const app = adapter.getInstance();
+  app.use((req: { claimSubmitBodyError?: string; body?: unknown }, res: any) =>
+    res.status(200).json({ error: req.claimSubmitBodyError ?? null, body: req.body ?? null })
+  );
+  app.use((err: { status?: number }, _req: unknown, res: any, _next: unknown) =>
+    res.status(err.status ?? 500).json({ parser: true })
+  );
+  return app;
+}
+
+describe('AC-CLM-03 D1 no later parser answers a refused submit body before the guards', () => {
+  it('reaches the route with the reason recorded, whatever the global parser would have said', async () => {
+    const app = productionChain();
+    const cases: [string, string, SubmitBodyError][] = [
+      // Declared too long, in a charset the global parser would answer 415.
+      ['x'.repeat(2000), 'application/json; charset=iso-8859-1', 'TOO_LONG'],
+      // Declared too long and malformed: the global parser would read it and answer 400.
+      ['x'.repeat(2000), 'application/json', 'TOO_LONG'],
+      // Beyond the global parser's own limit: it would answer 413.
+      ['x'.repeat(100_000), 'application/json', 'TOO_LONG'],
+      ['{"confirm":', 'application/json; charset=iso-8859-1', 'INVALID_JSON'],
+    ];
+    for (const [body, type, reason] of cases) {
+      const res = await request(app).post(PATH).set('content-type', type).send(body);
+      assert.deepEqual([res.status, res.body], [200, { error: reason, body: null }], type);
+    }
   });
 });
