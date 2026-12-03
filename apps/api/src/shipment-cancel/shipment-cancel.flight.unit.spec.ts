@@ -144,6 +144,8 @@ test('AC-SHP-06-04: a same-key retry past the attempt cap still reads the carrie
     'shipment.findFirst': () => ({ id: S, branch_id: null, warehouse_id: 'W1' }),
     'carrierAccount.findFirst': () => ({ environment: 'sandbox' }),
     'shipmentCancelRequest.findFirst': () => ({ ...row }),
+    // FEAT-LBL-03: the confirmed outcome voids the label in the same transaction.
+    'shipmentLabelVoid.createManyAndReturn': () => [{ id: 'void-1' }],
     'shipmentCancelRequest.updateMany': ((args: { data: { attempt?: number } }) => {
       if (args.data.attempt !== undefined) attempts.push(args.data.attempt);
       return claim(args as never);
