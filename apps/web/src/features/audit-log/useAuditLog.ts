@@ -17,9 +17,11 @@ export interface AuditView {
   loadingMore: boolean;
   /** Set when a refused continuation made the list restart at the first page. */
   restarted: boolean;
-  /** The load (filters and reload count) this view belongs to; another load shows nothing of it. */
+  /** The load (filters and submission count) this view belongs to; another load shows nothing of it. */
   load: string | null;
 }
+
+const NO_FILTERS: AuditFilters = { entityType: null, action: null };
 
 const EMPTY: AuditView = {
   items: null,
@@ -48,21 +50,23 @@ export function mergeUnique(shown: AuditEntry[], incoming: AuditEntry[]): AuditE
 }
 
 /**
- * Server state of the shop's audit log. Mount with `key` = the stored session token, so another
- * session or shop starts empty. A 401 or 403 locks the screen as soon as its status line arrives,
+ * Server state of the shop's audit log and its applied filters. Mount with `key` = the stored
+ * session token, so another session or shop starts empty. Every accepted submission (Lọc, Enter,
+ * Xóa bộ lọc, Tải lại, a cursor restart) counts as a new load, even with the same filters (D10.5). A 401 or 403 locks the screen as soon as its status line arrives,
  * even when the request was already superseded, provided its token is still the stored one.
  */
-export function useAuditLog(token: string, filters: AuditFilters) {
+export function useAuditLog(token: string) {
   const [view, setView] = useState<AuditView>(EMPTY);
   const [lock, setLock] = useState<AuditLogError | null>(null);
-  const [reload, setReload] = useState(0);
+  const [query, setQuery] = useState({ filters: NO_FILTERS, submission: 0 });
+  const { filters, submission } = query;
   const generation = useRef(0);
   const more = useRef<AbortController | null>(null);
   const locked = useRef(false);
   const { entityType, action } = filters;
-  // A view from another filter or reload is never shown or continued: from the render that applies
-  // a filter, the list is empty and loading, so no old cursor can be sent with the new filter.
-  const load = JSON.stringify([entityType, action, reload]);
+  // A view from another submission is never shown or continued: from the render that submits a
+  // filter (new or the same), the list is empty and loading, so no old cursor or alert survives.
+  const load = JSON.stringify([entityType, action, submission]);
   const shown = useMemo<AuditView>(
     () => (view.load === load ? view : { ...EMPTY, restarted: view.restarted }),
     [view, load]
@@ -112,15 +116,22 @@ export function useAuditLog(token: string, filters: AuditFilters) {
       }
     );
     return () => abort.abort();
-  }, [token, entityType, action, reload, load, current, onLock]);
+  }, [token, entityType, action, submission, load, current, onLock]);
 
   useEffect(() => () => more.current?.abort(), []);
+
+  /** Apply filters as a new submission: always a fresh first page, even for the same filters. */
+  const apply = useCallback((next: AuditFilters) => {
+    if (locked.current) return;
+    setView(EMPTY);
+    setQuery((prev) => ({ filters: next, submission: prev.submission + 1 }));
+  }, []);
 
   /** Start again from the newest entries (after a failure, or on request). */
   const refresh = useCallback(() => {
     if (locked.current) return;
     setView(EMPTY);
-    setReload((value) => value + 1);
+    setQuery((prev) => ({ ...prev, submission: prev.submission + 1 }));
   }, []);
 
   const loadMore = useCallback(() => {
@@ -147,7 +158,7 @@ export function useAuditLog(token: string, filters: AuditFilters) {
         const error = toError(caught);
         if (error.kind === 'invalid_page') {
           setView({ ...EMPTY, restarted: true });
-          setReload((value) => value + 1);
+          setQuery((prev) => ({ ...prev, submission: prev.submission + 1 }));
         } else {
           setView((prev) => ({ ...prev, loadingMore: false, moreError: error }));
         }
@@ -156,5 +167,5 @@ export function useAuditLog(token: string, filters: AuditFilters) {
   }, [token, entityType, action, shown, current, onLock]);
 
   const loading = !lock && !shown.error && shown.items === null;
-  return { view: shown, lock, loading, refresh, loadMore };
+  return { view: shown, filters, lock, loading, apply, refresh, loadMore };
 }

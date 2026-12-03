@@ -1,17 +1,16 @@
 'use client';
 
-import React, { useState } from 'react';
+import React from 'react';
 import Link from 'next/link';
 import { AlertTriangle, Lock, RefreshCw } from 'lucide-react';
 import { CorrelationId } from '@/components/notifications/StatePanels';
 import { AuditChanges, hasChanges } from './AuditChanges';
 import { AuditFilterForm } from './AuditFilterForm';
-import type { AuditEntry, AuditFilters, AuditLogError } from './api';
+import type { AuditEntry, AuditLogError } from './api';
 import { useAuditLog } from './useAuditLog';
 import { formatOccurredAt } from '@/features/branch-activity/format';
 
 const BUTTON = 'inline-flex h-10 items-center gap-2 rounded-md px-4';
-const NO_FILTERS: AuditFilters = { entityType: null, action: null };
 const COLUMNS = ['Thời gian', 'Hành động', 'Loại đối tượng', 'Mã đối tượng', 'Người thực hiện'];
 
 const Missing = ({ children }: { children: React.ReactNode }) => (
@@ -93,8 +92,7 @@ export interface AuditLogScreenProps {
 
 /** SCR-AUDIT-01: the shop's audit log, newest first, with exact filters and keyset paging. */
 export function AuditLogScreen({ token, onSignIn }: AuditLogScreenProps) {
-  const [filters, setFilters] = useState<AuditFilters>(NO_FILTERS);
-  const { view, lock, loading, refresh, loadMore } = useAuditLog(token, filters);
+  const { view, filters, lock, loading, apply, refresh, loadMore } = useAuditLog(token);
   if (lock) return <Locked error={lock} onSignIn={onSignIn} />;
   const filtered = filters.entityType !== null || filters.action !== null;
 
@@ -199,11 +197,7 @@ export function AuditLogScreen({ token, onSignIn }: AuditLogScreenProps) {
 
   return (
     <section aria-label="Nhật ký kiểm toán" className="modern-card space-y-4 p-5">
-      <AuditFilterForm
-        applied={filters}
-        pending={loading || view.loadingMore}
-        onApply={setFilters}
-      />
+      <AuditFilterForm applied={filters} pending={loading || view.loadingMore} onApply={apply} />
       <div className="flex items-center justify-between gap-3">
         {view.restarted && view.items ? (
           <p role="status" className="text-sm text-(--status-warn-text)">
