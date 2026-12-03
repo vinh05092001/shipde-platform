@@ -4,13 +4,14 @@ import { RbacModule } from '../rbac/rbac.module';
 import { SessionModule } from '../session/session.module';
 import { CARRIER_QUOTE_CLIENT, UnconfiguredCarrierQuoteClient } from './carrier-quote-client';
 import { LiveQuotesController } from './live-quotes.controller';
+import { QuoteComparisonController } from './quote-comparison.controller';
 import type { QuoteRequest } from './quote-body-parser';
 import { FANOUT_LIMITS, LiveQuotesService } from './live-quotes.service';
 import { DEFAULT_LIMITS } from './quote-fanout';
 
 @Module({
   imports: [RbacModule, SessionModule],
-  controllers: [LiveQuotesController],
+  controllers: [LiveQuotesController, QuoteComparisonController],
   providers: [
     PrismaService,
     LiveQuotesService,
@@ -27,6 +28,6 @@ export class QuotesModule implements NestModule {
         req.quoteReceivedAt ??= Date.now();
         next();
       })
-      .forRoutes(LiveQuotesController);
+      .forRoutes(LiveQuotesController, QuoteComparisonController);
   }
 }

@@ -4,7 +4,11 @@ import {
   type CarrierQuoteOption,
   type CarrierQuoteOutcome,
   type QuoteAccount,
+  type QuotedOption,
+  type SlaDays,
 } from './carrier-quote-client';
+import { MAX_SLA_DAYS } from '../quote-normalization/quote-normalizer';
+import { readCount, readRecord } from '../quote-normalization/quote-wire';
 import type { LiveQuoteRequest } from './quote-input';
 
 /** CarrierQuote.availability (DATA-DICTIONARY Quote); a timeout is never UNSUPPORTED (BR-AVL-02). */
@@ -20,7 +24,7 @@ export interface AccountQuoteResult {
   availability: Availability;
   reason_code: string | null;
   latency_ms: number;
-  options: CarrierQuoteOption[];
+  options: QuotedOption[];
 }
 
 export interface FanoutLimits {
@@ -76,10 +80,27 @@ function reasonCode(value: unknown): value is string {
   return typeof value === 'string' && CODE.test(value);
 }
 
+/**
+ * Absent or null is "no SLA stated"; anything else must be the QTE-02 `sla_days` shape: exactly
+ * `min_days` and `max_days`, whole days 0..60, min <= max. `undefined` marks a malformed value.
+ */
+function slaDays(value: unknown): SlaDays | null | undefined {
+  if (value === undefined || value === null) return null;
+  try {
+    const sla = readRecord(value, 'sla_days', ['min_days', 'max_days']);
+    const min_days = readCount(sla.get('min_days'), 'sla_days.min_days', MAX_SLA_DAYS);
+    const max_days = readCount(sla.get('max_days'), 'sla_days.max_days', MAX_SLA_DAYS);
+    return min_days <= max_days ? { min_days, max_days } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Untrusted adapter output: an option that is not a whole, bounded VND fee is a provider error. */
 function validOption(o: CarrierQuoteOption): boolean {
   return (
     typeof o?.service_code === 'string' &&
+    slaDays(o.sla_days) !== undefined &&
     CODE.test(o.service_code) &&
     Number.isSafeInteger(o.total_fee_vnd) &&
     o.total_fee_vnd >= 0 &&
@@ -108,6 +129,7 @@ function classify(outcome: CarrierQuoteOutcome, services: string[] | null): Sett
       service_code: o.service_code,
       total_fee_vnd: o.total_fee_vnd,
       expires_at: o.expires_at,
+      sla_days: slaDays(o.sla_days) ?? null,
     }));
   if (!options.length)
     return { availability: 'UNSUPPORTED', reason_code: 'NO_MATCHING_SERVICE', options };

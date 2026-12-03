@@ -1,0 +1,2 @@
+# FEAT-SEL-01 Quote comparison
+tsx --tsconfig tsconfig.json --test src/quotes/quote-comparison.unit.spec.ts src/quotes/quote-comparison.supertest.spec.ts

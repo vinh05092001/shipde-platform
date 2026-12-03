@@ -1792,6 +1792,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/shipping-options/comparison': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description FEAT-SEL-01. Runs the getLiveQuotes read (same body, body reader, guards, permission shipment:quote_carrier, account scope, budget and errors) and compares every AVAILABLE option that has not expired when the last carrier answered. CHEAPEST is the lowest total payable fee (BR-SEL-01); FASTEST the lowest guaranteed sla_days.max_days, then min_days; BALANCED the highest balanced_score, an integer 0..100 weighing price and speed equally across the options that state an SLA. Ties fall to the lower fee, then the shorter SLA, then account creation and carrier order. An option without an SLA can be CHEAPEST but never FASTEST or BALANCED. Historical carrier performance is not yet connected, so history is unavailable and never changes a badge. A read: nothing is chosen, routed or stored. */
+    post: operations['compareQuotes'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/shipment-drafts': {
     parameters: {
       query?: never;
@@ -3461,6 +3478,13 @@ export interface components {
       total_fee_vnd: number;
       /** Format: date-time */
       expires_at: string | null;
+      /** @description The carrier's delivery promise in whole days; null when it states none. */
+      sla_days: components['schemas']['QuoteSlaDays'] | null;
+    };
+    /** @description min_days <= max_days. */
+    QuoteSlaDays: {
+      min_days: number;
+      max_days: number;
     };
     LiveQuoteResult: {
       /** Format: uuid */
@@ -3479,6 +3503,42 @@ export interface components {
         results: components['schemas']['LiveQuoteResult'][];
         /** @description True when more than 25 accounts were eligible and only the first 25 were asked. */
         truncated: boolean;
+      };
+      meta: components['schemas']['Meta'];
+    };
+    ComparedQuoteOption: {
+      /** Format: uuid */
+      carrier_account_id: string;
+      /** @enum {string} */
+      carrier_code: 'GHN' | 'GHTK' | 'VIETTEL_POST' | 'JT';
+      service_code: string;
+      total_fee_vnd: number;
+      sla_days: components['schemas']['QuoteSlaDays'] | null;
+      /** Format: date-time */
+      expires_at: string | null;
+      /** @description Null when the option states no SLA. */
+      balanced_score: number | null;
+      badges: ('CHEAPEST' | 'FASTEST' | 'BALANCED')[];
+      /** @description No carrier performance source is connected yet (see history). */
+      historical_performance: null;
+    };
+    QuoteComparisonResponse: {
+      data: {
+        results: components['schemas']['LiveQuoteResult'][];
+        truncated: boolean;
+        /**
+         * Format: date-time
+         * @description Options expiring at or before this instant are left out of options.
+         */
+        compared_at: string;
+        /** @description Bookable options in account creation and carrier order. */
+        options: components['schemas']['ComparedQuoteOption'][];
+        history: {
+          /** @constant */
+          available: false;
+          /** @enum {string} */
+          reason_code: 'PERFORMANCE_SOURCE_UNAVAILABLE';
+        };
       };
       meta: components['schemas']['Meta'];
     };
@@ -8291,6 +8351,44 @@ export interface operations {
       413: components['responses']['Error'];
       500: components['responses']['Error'];
       /** @description Errors raised before the controller runs (body reader, session and permission guards) keep their own status and code regardless of elapsed time; QUOTE_BUDGET_EXHAUSTED is only produced by the quote handler. SERVICE_UNAVAILABLE: the permission catalog is initializing, or a guard's permission read failed (at any elapsed time), or the eligibility transaction failed with a non-4xx error (database or driver error included) before its own timeout and the receipt deadline. QUOTE_BUDGET_EXHAUSTED (retryable): the guards allowed the request and the body was valid but the budget, measured from receipt before the body is read, was spent (nothing left); or the eligibility transaction failed with a non-4xx error once its timeout or the receipt deadline had passed, or because it expired. No carrier is called in either case. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+    };
+  };
+  compareQuotes: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['LiveQuoteRequest'];
+      };
+    };
+    responses: {
+      /** @description The live-quote results plus the compared options */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['QuoteComparisonResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      413: components['responses']['Error'];
+      500: components['responses']['Error'];
+      /** @description As getLiveQuotes: SERVICE_UNAVAILABLE or QUOTE_BUDGET_EXHAUSTED, with no carrier called. */
       503: {
         headers: {
           [name: string]: unknown;
