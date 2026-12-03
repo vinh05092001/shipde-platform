@@ -1,0 +1,152 @@
+# FEAT-SET-02 — Minimum remittance threshold and carry-forward per carrier account
+
+## Control
+
+| Field | Value |
+|---|---|
+| Work Item ID | `FEAT-SET-02` |
+| Feature ID | `FEAT-SET-02` |
+| Status | `IN_PROGRESS` |
+| Delivery order | 87, S07, Rate, policy and import governance |
+| Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses merged sessions, RBAC (`FEAT-RBAC-01`) and carrier accounts with their grant filter (`FEAT-CAR-02`). Does not import FEAT-SET-01 (open, separate table and module). |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03, under the Operator's standing authorization) |
+| Difficulty | `L3` |
+| Reuse Decision | `IN_REPO` |
+| Risk | MEDIUM. A threshold tested per waybill instead of per account flags held COD as missing (false alerts) or hides a real missing transfer; a leaked threshold exposes negotiated contract terms of another shop. |
+| Allowed paths | `apps/api/src/settlement-thresholds/**`, one import and one module line in `apps/api/src/app.module.ts`, one reader registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/880-settlement-thresholds.txt`, `prisma/schema.prisma` (one model and one CarrierAccount relation line), `prisma/migrations/20261203090000_feat_set_02_settlement_thresholds/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Reviewer | Codex, fresh cross-family review of the exact implementation head |
+| Branch | `feat/feat-set-02-a1` |
+| Implementation checkout | `.worktrees/set02` from main `89fca20e`. |
+| Pull Request | Pending. Proposed title `[FEAT-SET-02] Slice A1: record per-account remittance thresholds and evaluate carry-forward`. |
+
+## Business outcome
+
+A shop's finance team records, for each connected carrier account, the minimum amount below which the carrier holds COD instead of transferring it. Ship Dễ then tests that threshold once per account and batch, on the batch total plus the amount carried from the previous batch, so a small batch that is legitimately held is not reported as missing COD, and the held amount is carried into the next batch instead of being lost. [Feature catalog](../docs/01-product/MASTER-FEATURE-CATALOG.md) · [SCR-RATE-01 Rate and policy](../docs/03-ux/SCREEN-SPECIFICATIONS.md)
+
+## Source references
+
+| Authority | Applies here |
+|---|---|
+| [Feature catalog](../docs/01-product/MASTER-FEATURE-CATALOG.md) | FEAT-SET-02: threshold/carry-forward, account-level, not per-waybill. |
+| [Business rules, missing statement classification](../docs/02-business/BUSINESS-RULES-DECISION-TABLES.md) | BR-MIS-01: the minimum remittance threshold is evaluated at account/batch aggregate plus opening carry-forward, never each waybill independently. An account-level threshold/carry rule that proves exclusion classifies as VALID_EXCLUSION. |
+| [Glossary](../docs/00-control/GLOSSARY.md) | Settlement policy = eligibility, batch, threshold and COD transfer rules; carry-forward = balance continuing into a later period. |
+| [Vertical slice plan, slice 8](../docs/07-ai-build/VERTICAL-SLICE-PLAN.md) | Six missing states and account-level threshold/carry. |
+| [Acceptance and E2E](../docs/08-testing/ACCEPTANCE-AND-E2E.md) | Source-only delivered order: account threshold checked before overdue suspicion; no early false alert. |
+| [RBAC matrix](../docs/02-business/RBAC-APPROVAL-MATRIX.md) | Author rate/policy; approval by a different reviewer (DEC-013) is a later slice. |
+
+## Preconditions and dependencies
+
+No threshold or carry-forward storage or logic exists on main. FEAT-SET-01 (open PR) explicitly leaves threshold and opening carry to this item (its D4). This item follows the same reviewed patterns (grant filter, snapshot authorization, route-scoped reader, catch-all filter) in its own module and table and imports none of its unmerged code.
+
+## Decisions and clarification markers
+
+All decisions were taken by the author (Claude) on 2026-12-03 under the Operator's standing authorization; the reviewer may challenge any of them.
+
+1. **D1 — A1 is draft authoring plus the pure rule.** A1 creates and lists DRAFT threshold versions and ships the account-level evaluation as a pure function. Approval, effective-version selection, persisted carry balances and the VALID_EXCLUSION classification are later slices. A draft is never used by a classifier.
+2. **D2 — Per carrier account, version under an account lock.** Versions are numbered per shop and carrier account from 1. The account is first read inside the session `merchant_id` and the caller's grants with a plain read, then locked `FOR NO KEY UPDATE` to serialise numbering. The create runs in RepeatableRead; a version collision is retried once in a fresh snapshot, then 409 CONFLICT (retryable). A composite foreign key `(merchant_id, carrier_account_id)` keeps the row inside the account's tenant at database level.
+3. **D3 — Threshold shape.** `minimum_remittance_vnd` is whole VND, 0 to 1 000 000 000 000 (exact as a JavaScript number), stored as BIGINT with a CHECK on the same range; reading a stored value outside it fails closed with a non-retryable 500 instead of rounding. The JSON body must write it as a plain integer literal: the reader turns any literal with a fraction or exponent into an invalid value, so `500000.0` or `5e5` is 400 and never silently rounded. `source_reference` (contract clause) is required, at most 512 code points, no control characters, trimmed after those checks. `effective_from` is a real calendar date. 0 means no threshold.
+4. **D4 — Account-level rule (BR-MIS-01).** `evaluateAccountRemittance` sums the expected COD of every waybill of one account in one batch, adds the opening carry, and compares that due amount with the threshold once: at or above it the whole due amount is remitted and the carry closes at 0; below it nothing is remitted and the whole due amount becomes the closing carry. No waybill is compared with the threshold on its own. Non-integer, negative or inexact amounts and a total beyond the exact integer range throw instead of rounding.
+5. **D5 — Permissions and carrier-account scope.** Listing uses `reconciliation:view_contract_rates`; creating uses `reconciliation:author_rate_policy`, the same grants as the other rate and settlement policies; no new permission. A session without a shop is 403 before any input is read. Visibility and writes are limited to carrier accounts inside the caller's grants through the merged FEAT-CAR-02 `accountScope`. The create locks actor, role and role permissions with `lockAndAuthorizeActor`; the list uses ordinary reads in one RepeatableRead snapshot (no row locks on shared role rows). Both re-check the session inside the transaction with SessionService's exported `isSessionExpired` (ACTIVE, not revoked, absolute lifetime and inactivity limit); a session that ended after the guard is 401 SESSION_INVALID with `next_action: LOGIN`. A serialization failure is a retryable 503.
+6. **D6 — Foreign account.** An unknown, foreign or out-of-grant carrier account on create gives the same 400 `VALIDATION_ERROR` on `carrier_account_id` (code `NOT_FOUND`), so ids of other shops cannot be probed. The list filter on such an id returns an empty page. There is no read-by-id route in A1, so no path id needs decoding.
+7. **D7 — Masked audit.** Each create writes one `AuditLog` row in the same transaction with account, version, status, amount and effective date through `redactSensitiveData`. The free-text source is excluded; the correlation id is kept only when it is a UUID (a client-chosen id could carry personal data).
+8. **D8 — Errors and body.** A catch-all filter passes a canonical error through only when it has string `code` and `message`, boolean `retryable`, an absent or string `next_action` and well-formed `fields` (rebuilt from `field`, `code`, `message`); other HTTP errors are rebuilt by status (5xx becomes 503) and anything else is 500 INTERNAL_ERROR with one structured `console.error` line holding only the class name. A route-scoped reader registered in `applyBodyParsers` answers malformed JSON, invalid UTF-8 or a repeated key with 400, a body over 8 KiB with 413, another media type, charset or encoding with 415, and a body on the list route with 400. Content-Length is read as a decimal. Every response, success or error, is written with `res.end` and `Cache-Control: private, no-store`, so no ETag or 304 exists.
+9. **D9 — No Idempotency-Key.** Creating a draft has no external effect; a retried POST creates another visible draft version.
+
+## Author boundary and scope
+
+In scope: the table and migration, `POST /api/v1/policies/settlement-thresholds`, `GET /api/v1/policies/settlement-thresholds` (filter `carrier_account_id`, page/page_size), the pure `evaluateAccountRemittance` rule, OpenAPI and generated contract types, unit and HTTP + PostgreSQL tests.
+
+Out of scope: editing or deleting a draft, approval and activation, effective-version selection, persisted per-batch carry balances, the VALID_EXCLUSION classification in the missing-statement check, the SCR-RATE-01 threshold tab and any carrier call.
+
+## Business rules and edge cases
+
+- The tenant comes only from the session. A body with `merchant_id` or any other unknown key, including an empty key, is 400 and nothing is written.
+- Validation errors name the field and never echo submitted values.
+- A threshold of 0 remits every batch; an empty batch with no carry and a positive threshold carries 0.
+- A batch whose waybills are each below the threshold but whose total reaches it is remitted in full.
+- Listing is bounded (page 1–100000, page_size default 50, max 200, declared inline and echoed in `meta`) and ordered by carrier account, newest version first.
+
+## API, event and data impact
+
+New table `settlement_threshold_versions` (additive migration; unique `(merchant_id, carrier_account_id, version)`; composite FK to `carrier_accounts(merchant_id, id)` with cascade; CHECK: status in the explicit list `('DRAFT')`, version ≥ 1, amount 0–1 000 000 000 000, non-blank source). New operations `createSettlementThreshold` and `listSettlementThresholds` and schemas `SettlementThreshold*`; generated types exported from `@shipde/contracts`. No outbox event, job or change to an existing operation.
+
+## WHERE (key files)
+
+- `apps/api/src/settlement-thresholds/account-remittance.ts:40` — account-level threshold and carry-forward rule (D4).
+- `apps/api/src/settlement-thresholds/settlement-thresholds.service.ts:89` — snapshot authorization, versioned create under the account lock with masked audit, grant-scoped list.
+- `apps/api/src/settlement-thresholds/settlement-threshold-scope.ts:79` — locking writer and non-locking reader, in-transaction session check (D5).
+- `apps/api/src/settlement-thresholds/settlement-threshold-input.ts:41` — strict body and query validation (D3).
+- `apps/api/src/settlement-thresholds/settlement-threshold-body-parser.ts:52` — strict JSON (repeated keys, integer literals) and the route-scoped reader (D8).
+- `apps/api/src/settlement-thresholds/settlement-thresholds.filter.ts:87` — catch-all canonical envelope.
+- `prisma/migrations/20261203090000_feat_set_02_settlement_thresholds/migration.sql:1` — table, unique index, composite FK and CHECK.
+
+## Acceptance matrix
+
+| AC/Test ID | Scenario | Expected result | Evidence required |
+|---|---|---|---|
+| AC-SET-02-01 | A1. An author records two thresholds for the same carrier account. | 201 DRAFT versions 1 then 2 with the exact VND amount; one masked audit row per create without source text. | integration, HTTP + PostgreSQL |
+| AC-SET-02-02 | A1. A body has an unknown key, a negative, fractional, exponent or oversized amount, a repeated key, a blank source, an impossible date or another shop's account. | 400 VALIDATION_ERROR naming the field without echoing values; foreign and unknown accounts look the same; nothing is written. | unit table + integration |
+| AC-SET-02-03 | A1. Requests without a session, a create without the author grant and a list without the view grant. | 401 or 403 canonical error with meta.correlation_id and no data; a reader with the view grant gets 200. | integration, HTTP |
+| AC-SET-02-04 | A1. Another shop's owner lists, creates on its own account and writes to this shop's account. | Its list holds no rows of this shop; its versions start at 1 and stay invisible here; this shop's account is 400. | integration, HTTP + PostgreSQL |
+| AC-SET-02-05 | A1. Filtered and paged list, a reader granted one account, invalid paging, filter or a body on the list. | Rows filtered by account and grants, newest version first; paging honoured; invalid input is 400. | integration, HTTP + PostgreSQL |
+| AC-SET-02-06 | A1. Batches whose waybills are each below the threshold, a batch below it with opening carry, and carry that lifts a small batch over it. | Threshold tested once on batch total plus carry: remit all and close carry at 0, or carry everything forward; bad amounts throw. | unit |
+| AC-SET-02-07 | A1. A handler fails with a non-HTTP error, or a stored amount is outside its range. | Canonical 500 with meta.correlation_id and no detail; a corrupt amount is non-retryable, never rounded. | unit, exception filter |
+
+## UI states
+
+No UI in A1. The SCR-RATE-01 threshold tab (versions per account, create draft) is Slice B and consumes these operations.
+
+## Slice plan and task breakdown
+
+| Slice | Deliverable |
+|---|---|
+| A1 — Draft thresholds and rule (this branch) | Table, create/list API, contract, pure account-level rule, AC-01…07. |
+| A2 — Approval and effective version | Approve by a different user (DEC-013), one effective version per account and date. |
+| A3 — Carry balances and exclusion | Persist closing carry per account and batch; the missing-statement check classifies held COD as VALID_EXCLUSION using the effective threshold. |
+| B — Screen | SCR-RATE-01 threshold tab with version history. |
+
+- [x] T01 — Record D1–D9 and the A1 matrix.
+- [x] T02 — Write the A1 tests and observe RED on the unit rows.
+- [x] T03 — Implement module, migration and contract; unit rows GREEN.
+- [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
+
+## Constitution check
+
+- [x] Every query filters by the session `merchant_id` and the caller's carrier-account grants; the client cannot supply a tenant.
+- [x] Session, RBAC and permission guards on both routes; cross-tenant negative tests per endpoint.
+- [x] Audit metadata is structured and masked; free text and non-UUID correlation ids are excluded.
+- [x] Money is integer VND end to end; BIGINT reads are range-checked and fail closed.
+
+## Verify & RED
+
+Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/settlement-thresholds/settlement-thresholds.unit.spec.ts`.
+
+| AC | Test location | Observed evidence |
+|---|---|---|
+| AC-SET-02-06 | `apps/api/src/settlement-thresholds/settlement-thresholds.unit.spec.ts:92` | RED with the rule changed to compare each waybill with the threshold: `outcome: 'CARRY_FORWARD'` where `'REMIT'` was expected. GREEN: pass. |
+| AC-SET-02-02 | `apps/api/src/settlement-thresholds/settlement-thresholds.unit.spec.ts:75` | RED with the repeated-key check removed: `Missing expected exception`; RED with the integer-literal reviver disabled: `500000.0` parsed as 500000. GREEN: pass. |
+| AC-SET-02-01…05 | `apps/api/src/settlement-thresholds/settlement-thresholds.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/880-settlement-thresholds.txt` for the isolated gate. |
+
+## Verification commands
+
+```sh
+python docs/product-spec/scripts/validate_docs.py
+node tools/ai-brain/validate-work-item.js --wi FEAT-SET-02 --file docs/product-spec/work-items/FEAT-SET-02.md --register docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv --strict
+pnpm contract:generate
+pnpm contract:check
+pnpm format:check
+pnpm lint
+pnpm typecheck
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/settlement-thresholds/settlement-thresholds.unit.spec.ts src/settlement-thresholds/settlement-thresholds.supertest.spec.ts
+git diff --check
+```
+
+## Author checklist, review record and receipt
+
+- [ ] Attach AC-to-test mapping, the isolated gate result for the HTTP suite and the `pnpm ai:check` summary.
+- [ ] Codex records an independent exact-head verdict. This document carries no approval.
+- [ ] Record READY-to-merge time, repair rounds, gate time and cleanup in the PR receipt.
+
+## Residual limitations
+
+Drafts are not used yet (A2/A3). The HTTP + PostgreSQL suite and the migration were not executed locally. Threshold values are shop-entered and sourced; Ship Dễ does not verify them against the carrier. The rule assumes the carrier holds the whole batch below the threshold; partial remittance rules, if a carrier has them, need their own version shape.
