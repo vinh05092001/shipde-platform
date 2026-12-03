@@ -924,11 +924,17 @@ model CarrierTestRequest {
   capabilities   String[]  @default([]) @db.VarChar(32)
   account_status String?   @db.VarChar(16)
 
+  // FEAT-CAR-04 A2: lease of the connect-queue consumer; a lost worker's claim expires.
+  claim_token String?   @db.Uuid
+  lease_until DateTime? @db.Timestamptz
+  attempts    Int       @default(0)
+
   credential CarrierCredentialVersion @relation(fields: [merchant_id, account_id, version], references: [merchant_id, account_id, version], onDelete: Cascade)
 
   @@unique([merchant_id, key_hash])
   @@index([status, created_at])
   @@index([merchant_id, account_id, operation, created_at], map: "carrier_test_requests_account_operation_idx")
+  @@index([operation, status, lease_until], map: "carrier_test_requests_queue_idx")
   @@map("carrier_test_requests")
 }
 
