@@ -15,7 +15,12 @@ const RFC3339 =
   /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(Z|([+-])(\d{2}):(\d{2}))$/;
 
 type Field = { field: string; code: string; message: string };
-export type WindowQuery = { from?: Micros; to?: Micros };
+/**
+ * A requested instant exactly as sent: whole microseconds (floor) plus the fractional digits past
+ * the sixth, trailing zeros dropped ('' when the instant is a whole microsecond).
+ */
+export type Instant = { micros: Micros; sub: string };
+export type WindowQuery = { from?: Instant; to?: Instant };
 
 function invalid(fields: Field[]): never {
   throw new CanonicalApiException(
@@ -45,12 +50,8 @@ function daysFromCivil(year: number, month: number, day: number): number {
 const FIRST_US = BigInt(daysFromCivil(0, 1, 1)) * DAY_US;
 const END_US = BigInt(daysFromCivil(10000, 1, 1)) * DAY_US;
 
-/**
- * A real calendar date and clock time (no Feb 30, no second 60) as epoch microseconds, else null.
- * Digits past the sixth are rounded UP: for the `>= from` and `< to` predicates on a microsecond
- * column that is exactly the requested real-number bound, so no case outside the window counts.
- */
-export function parseRfc3339(text: string): Micros | null {
+/** A real calendar date and clock time (no Feb 30, no second 60) as an exact instant, else null. */
+export function parseInstant(text: string): Instant | null {
   const m = RFC3339.exec(text);
   if (!m) return null;
   const [year, month, day, hour, minute, second] = m.slice(1, 7).map(Number);
@@ -68,8 +69,24 @@ export function parseRfc3339(text: string): Micros | null {
     second -
     sign * (offsetH * 3600 + offsetM * 60);
   const micros = BigInt(fraction.slice(0, 6).padEnd(6, '0'));
-  const roundUp = /[1-9]/.test(fraction.slice(6)) ? 1n : 0n;
-  return BigInt(seconds) * SECOND_US + micros + roundUp;
+  return {
+    micros: BigInt(seconds) * SECOND_US + micros,
+    sub: fraction.slice(6).replace(/0+$/, ''),
+  };
+}
+
+/**
+ * The SQL bound: the instant rounded UP to a whole microsecond. For the `>= from` and `< to`
+ * predicates on a microsecond column that is exactly the requested bound, so no case outside the
+ * window counts. Only the predicates use it; order and width are checked on the exact instants.
+ */
+export function ceilMicros(at: Instant): Micros {
+  return at.micros + (at.sub ? 1n : 0n);
+}
+
+/** The instant in units of 10^-(6 + digits) seconds; `digits` >= the instant's own sub length. */
+function scaled(at: Instant, digits: number): bigint {
+  return at.micros * 10n ** BigInt(digits) + BigInt(at.sub.padEnd(digits, '0') || '0');
 }
 
 /** RFC 3339 in UTC: milliseconds, plus three more digits only when the instant has them. */
@@ -105,7 +122,7 @@ export function parseWindowQuery(url: string): WindowQuery {
       continue;
     }
     seen.add(key);
-    const parsed = parseRfc3339(value);
+    const parsed = parseInstant(value);
     if (parsed === null)
       fields.push({ field: key, code: 'INVALID_DATE_TIME', message: 'Cần thời điểm RFC 3339' });
     else out[key as 'from' | 'to'] = parsed;
@@ -114,15 +131,25 @@ export function parseWindowQuery(url: string): WindowQuery {
   return out;
 }
 
-/** Fills the defaults from the database clock and checks order and width exactly (D5). */
+/**
+ * Fills the defaults from the database clock, checks order and width on the requested instants
+ * exactly (D5), then returns the microsecond SQL bounds (each rounded up).
+ */
 export function resolveWindow(query: WindowQuery, now: Micros) {
-  const to = query.to ?? now;
-  const from = query.from ?? to - BigInt(DEFAULT_WINDOW_DAYS) * DAY_US;
-  if (from < FIRST_US || to >= END_US)
+  const to = query.to ?? { micros: now, sub: '' };
+  const from = query.from ?? {
+    micros: to.micros - BigInt(DEFAULT_WINDOW_DAYS) * DAY_US,
+    sub: to.sub,
+  };
+  const lo = ceilMicros(from);
+  const hi = ceilMicros(to);
+  if (lo < FIRST_US || hi >= END_US)
     invalid([{ field: 'from', code: 'OUT_OF_RANGE', message: 'Ngoài khoảng năm 0000–9999 (UTC)' }]);
-  if (from >= to)
+  const digits = Math.max(from.sub.length, to.sub.length);
+  const width = scaled(to, digits) - scaled(from, digits);
+  if (width <= 0n)
     invalid([{ field: 'from', code: 'NOT_BEFORE_TO', message: 'Thời điểm bắt đầu phải trước to' }]);
-  if (to - from > BigInt(MAX_WINDOW_DAYS) * DAY_US)
+  if (width > BigInt(MAX_WINDOW_DAYS) * DAY_US * 10n ** BigInt(digits))
     invalid([{ field: 'from', code: 'WINDOW_TOO_LONG', message: 'Tối đa 92 ngày' }]);
-  return { from, to };
+  return { from: lo, to: hi };
 }

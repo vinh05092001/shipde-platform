@@ -6,8 +6,10 @@ import { registerExceptionOutcomesBodyGuard } from './exception-outcomes-body-gu
 import { outcomeMetrics, safeCount, type OutcomeGroup } from './exception-outcomes-metrics';
 import { SYSTEM_ROLES } from '../rbac/rbac.constants';
 import {
+  ceilMicros,
   formatMicros,
-  parseRfc3339,
+  parseInstant,
+  type Instant,
   parseWindowQuery,
   resolveWindow,
 } from './exception-outcomes-window';
@@ -21,6 +23,13 @@ const NOW = new Date('2026-12-03T10:00:00Z');
 const NOW_US = BigInt(NOW.getTime()) * 1000n;
 const us = (iso: string) => BigInt(Date.parse(iso)) * 1000n;
 const PATH = '/api/v1/reports/exception-outcomes';
+/** The SQL bound a value parses to, or null. */
+const parseRfc3339 = (text: string) => {
+  const at = parseInstant(text);
+  return at && ceilMicros(at);
+};
+/** A whole-microsecond requested instant. */
+const at = (micros: bigint) => ({ micros, sub: '' });
 
 function group(
   status: string,
@@ -116,16 +125,20 @@ test('AC-EXC-05-03 the window is strict RFC 3339, closed and bounded', async () 
   assert.equal(parseRfc3339('2026-12-01T10:00:00+24:00'), null);
   assert.equal(parseRfc3339('2026-12-01T17:00:00+07:00'), us('2026-12-01T10:00:00Z'));
   const ok = parseWindowQuery(`${PATH}?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00.5Z`);
-  assert.equal(formatMicros(ok.to as bigint), '2026-12-01T00:00:00.500Z');
+  assert.equal(formatMicros(ceilMicros(ok.to as Instant)), '2026-12-01T00:00:00.500Z');
   for (const q of ['x=1', 'from=2026-11-01T00:00:00Z&from=2026-11-02T00:00:00Z', 'to=', 'to=soon'])
     assert.equal(await status(() => parseWindowQuery(`${PATH}?${q}`)), 400, q);
   const def = resolveWindow({}, NOW_US);
   assert.equal(formatMicros(def.from), '2026-11-03T10:00:00.000Z');
   assert.equal(def.to, NOW_US);
-  assert.equal(await status(() => resolveWindow({ from: NOW_US, to: NOW_US }, NOW_US)), 400);
-  const long = { from: us('2026-08-02T00:00:00Z'), to: us('2026-11-02T00:00:00Z') + 1n };
+  assert.equal(
+    await status(() => resolveWindow({ from: at(NOW_US), to: at(NOW_US) }, NOW_US)),
+    400
+  );
+  const end = us('2026-11-02T00:00:00Z');
+  const long = { from: at(us('2026-08-02T00:00:00Z')), to: at(end + 1n) };
   assert.equal(await status(() => resolveWindow(long, NOW_US)), 400);
-  assert.equal(resolveWindow({ ...long, to: long.to - 1n }, NOW_US).to, long.to - 1n);
+  assert.equal(resolveWindow({ ...long, to: at(end) }, NOW_US).to, end);
 });
 
 test('AC-EXC-05-03 any RFC 3339 precision and year is exact; sub-microsecond bounds round up', () => {
@@ -144,7 +157,24 @@ test('AC-EXC-05-03 any RFC 3339 precision and year is exact; sub-microsecond bou
     '0000-02-29T00:00:00.000Z'
   );
   assert.equal(parseRfc3339('1900-02-29T00:00:00Z'), null);
-  assert.equal(resolveWindow({ to: y99 }, NOW_US).to, y99);
+  assert.equal(resolveWindow({ to: at(y99) }, NOW_US).to, y99);
+});
+
+test('AC-EXC-05-03 order and width are checked on the requested instants, not rounded ones', async () => {
+  const win = (from: string, to: string) =>
+    resolveWindow(parseWindowQuery(`${PATH}?from=${from}&to=${to}`), NOW_US);
+  // 0.8 µs long: a positive window, though both bounds round up to the same microsecond.
+  const tiny = win('2026-12-01T00:00:00.0000001Z', '2026-12-01T00:00:00.0000009Z');
+  assert.equal(tiny.to - tiny.from, 0n);
+  for (const [from, to] of [
+    ['2026-12-01T00:00:00.0000009Z', '2026-12-01T00:00:00.0000001Z'],
+    ['2026-12-01T00:00:00.00000050Z', '2026-12-01T00:00:00.0000005Z'],
+    // 92 days and 0.9 µs: too long, though the rounded bounds are exactly 92 days apart.
+    ['2026-08-02T00:00:00.0000001Z', '2026-11-02T00:00:00.0000010Z'],
+  ])
+    assert.equal(await status(() => win(from, to)), 400, `${from} ${to}`);
+  const exact = win('2026-08-02T00:00:00.0000001Z', '2026-11-02T00:00:00.00000010Z');
+  assert.equal(exact.to - exact.from, 92n * 86_400_000_000n);
 });
 
 /** One shop: a WAREHOUSE user granted WH_A (or the Owner); the grouped read returns `groups`. */
