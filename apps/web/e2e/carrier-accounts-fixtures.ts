@@ -14,7 +14,7 @@ let assets: Promise<{ script: string; css: string }> | null = null;
 
 async function build() {
   const require = createRequire(resolve('package.json'));
-  const { build } = require(createRequire(require.resolve('tsx')).resolve('esbuild'));
+  const { build } = require('esbuild');
   const bundle = await build({
     stdin: {
       contents: `import React from 'react';
