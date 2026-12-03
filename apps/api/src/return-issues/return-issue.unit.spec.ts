@@ -54,6 +54,8 @@ function setup(perms = ['shipment:receive_return']) {
               shipment: { branch_id: 'branch', warehouse_id: 'other-warehouse' },
             }
           : null,
+      // One return in the shop: no other return answers to its ID or waybill.
+      findMany: async () => [],
     },
     user: {
       findFirst: async () => ({
