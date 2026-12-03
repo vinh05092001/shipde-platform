@@ -133,8 +133,7 @@ function denied(res: request.Response, status: number, code: string) {
 }
 
 before(async () => {
-  // DATABASE_URL first; the CI runner's own database only when GITHUB_ACTIONS is 'true'
-  // (CI copies .env.example and does not export DATABASE_URL). Never on CI=1 alone; else fail fast.
+  // DATABASE_URL, else the CI runner's own database only when GITHUB_ACTIONS is 'true'.
   const url =
     previousUrl
       ?.trim()
