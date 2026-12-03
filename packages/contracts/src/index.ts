@@ -1357,6 +1357,12 @@ export type CarrierStatementImportInput = components['schemas']['CarrierStatemen
 export type CarrierStatementImport = components['schemas']['CarrierStatementImport'];
 export type CarrierStatementImportResponse =
   components['schemas']['CarrierStatementImportResponse'];
+export type CarrierStatementImportSummary = components['schemas']['CarrierStatementImportSummary'];
+export type CarrierStatementImportListResponse =
+  components['schemas']['CarrierStatementImportListResponse'];
+export type CarrierStatementLine = components['schemas']['CarrierStatementLine'];
+export type CarrierStatementLineListResponse =
+  components['schemas']['CarrierStatementLineListResponse'];
 export type WeightFinding = components['schemas']['WeightFinding'];
 export type WeightCheck = components['schemas']['WeightCheck'];
 export type WeightCheckResponse = components['schemas']['WeightCheckResponse'];

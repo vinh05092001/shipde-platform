@@ -8,6 +8,7 @@ import { registerAuditLogBodySkip } from './audit-log/audit-log-body';
 import { registerExactMatchRouteGuard } from './bank-matches/exact-match-route-guard';
 import { registerCarrierProfileBodyParser } from './carrier-accounts/carrier-profile-body-parser';
 import { registerStatementBodyParser } from './carrier-statements/statement-body-parser';
+import { registerStatementReadsGuard } from './carrier-statements/statement-reads-guard';
 import { registerWeightCheckGuard } from './carrier-statements/weight-check-guard';
 import { registerRawImportUploadParser } from './raw-imports/raw-import-body-parser';
 import { registerRawImportPathGuard } from './raw-imports/raw-import-path-guard';
@@ -54,7 +55,8 @@ import { registerTrackingPathGuard } from './tracking/tracking-path-guard';
  * Nest's 100 KB default would answer 413 before the attachment size check (FEAT-COM-06). An unset
  * import limit falls back to the config default. The catalog revision list (FEAT-ADM-01) and the
  * audit log list (FEAT-ADM-03) read none. The outbox requeue/discard reader (FEAT-ADM-02 D9) also
- * rewrites an undecodable event id.
+ * rewrites an undecodable event id. The carrier statement reads (FEAT-IMP-04 A2 D20) rewrite an
+ * undecodable import id and refuse a body.
  * The tracking status resolve route takes no body and rejects one canonically (FEAT-TRK-03).
  */
 export function applyBodyParsers(
@@ -70,6 +72,7 @@ export function applyBodyParsers(
   registerOutboxCommandBodyReader(app);
   registerWaybillLinkPathGuard(app);
   registerRawImportPathGuard(app);
+  registerStatementReadsGuard(app);
   registerSettlementPolicyPathGuard(app);
   registerImportUploadParser(app, { MAX_IMPORT_FILE_SIZE_BYTES: importFileBytes });
   registerStatementBodyParser(app, importFileBytes);
