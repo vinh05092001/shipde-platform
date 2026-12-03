@@ -26,6 +26,16 @@ import { OrdersReadService } from './orders.read.service';
 import { auditCorrelationId } from '../audit/audit-correlation';
 
 type Keyed = { merchant_id: string; create_idempotency_key: string; create_request_hash: string };
+type Prior = { id: string; create_request_hash: string | null };
+/** The root client or the create transaction: both read the key the same way. */
+type KeyReader = {
+  order: {
+    findFirst(args: {
+      where: { merchant_id: string; create_idempotency_key: string };
+      select: { id: true; create_request_hash: true };
+    }): Promise<Prior | null>;
+  };
+};
 
 function forbidden(code: string, message: string): never {
   throw new CanonicalApiException(403, code, message);
@@ -125,15 +135,18 @@ export class OrdersCreateService {
 
     const earlier = await this.replay(keyed, actor, correlationId);
     if (earlier) return earlier;
-    let id: string;
+    let outcome: { id: string; prior?: Prior };
     try {
-      id = await this.insert(actor, input, keyed, correlationId);
+      outcome = await this.insert(actor, input, keyed, correlationId);
     } catch (error) {
-      if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002')
-        throw error;
-      // A concurrent request with this key committed first, or the order code is taken.
+      const duplicate =
+        error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
+      if (!duplicate && !(error instanceof CanonicalApiException)) throw error;
+      // A same-key order committed since the first lookup wins over any refusal (D15.6): a
+      // concurrent request with this key committed first, or the order code is taken.
       const raced = await this.replay(keyed, actor, correlationId);
       if (raced) return raced;
+      if (!duplicate) throw error;
       throw new CanonicalApiException(
         409,
         'DUPLICATE_ORDER_CODE',
@@ -142,16 +155,26 @@ export class OrdersCreateService {
         'Dùng mã đơn khác hoặc mở đơn đã có'
       );
     }
-    return this.reads.detail(actor, id, correlationId, ORDER_CREATE);
+    if (outcome.prior) return this.answer(keyed, outcome.prior, actor, correlationId);
+    return this.reads.detail(actor, outcome.id, correlationId, ORDER_CREATE);
   }
 
   private async replay(keyed: Keyed, actor: ActorContext, correlationId: string) {
+    const prior = await this.prior(this.db.extended, keyed);
+    return prior ? this.answer(keyed, prior, actor, correlationId) : null;
+  }
+
+  /** The committed order of this shop holding this key, if any. */
+  private prior(db: KeyReader, keyed: Keyed): Promise<Prior | null> {
     const { merchant_id, create_idempotency_key } = keyed;
-    const prior = await this.db.extended.order.findFirst({
+    return db.order.findFirst({
       where: { merchant_id, create_idempotency_key },
       select: { id: true, create_request_hash: true },
     });
-    if (!prior) return null;
+  }
+
+  /** Same key and request: the stored order; same key, another request: the key conflict. */
+  private answer(keyed: Keyed, prior: Prior, actor: ActorContext, correlationId: string) {
     if (prior.create_request_hash !== keyed.create_request_hash) {
       throw new CanonicalApiException(
         409,
@@ -169,7 +192,11 @@ export class OrdersCreateService {
     // A reference read still aborted on the last snapshot is the retryable 503 (D12.8).
     return inScopeSnapshot(
       this.db,
-      async (tx: Prisma.TransactionClient) => {
+      async (tx: Prisma.TransactionClient): Promise<{ id: string; prior?: Prior }> => {
+        // The key is read first, so it shares this snapshot with every check below: an order
+        // committed with this key before the snapshot is replayed, never refused (D15.6).
+        const prior = await this.prior(tx, keyed);
+        if (prior) return { id: prior.id, prior };
         const { actorSnapshot, permSet } = await this.rbac.lockAndAuthorizeActor(tx, actor, []);
         if (actorSnapshot.role === 'PLATFORM_ADMIN' || !permSet.has(ORDER_CREATE))
           forbidden('FORBIDDEN_PERMISSION_REQUIRED', 'Bạn không có quyền tạo đơn hàng');
@@ -209,7 +236,7 @@ export class OrdersCreateService {
             }) as Prisma.InputJsonObject,
           },
         });
-        return order.id;
+        return { id: order.id };
       },
       referenceUnavailable
     );
