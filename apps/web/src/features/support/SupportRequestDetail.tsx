@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { isStoredToken } from './draft-store';
 import { fetchSupportRequest, SupportRequestError, type SupportTicket } from './support-api';
 import { SupportProblem } from './SupportProblem';
 
@@ -69,7 +70,9 @@ export function SupportRequestDetail({
             ? caught
             : new SupportRequestError('unavailable', requestId);
         setLoad({ key, error });
-        if (error.kind === 'unauthenticated') signOut.current();
+        // D8: a 401 signs out only while the token that got it is still the stored one; another tab
+        // may have signed in while this read was in flight (review round 12).
+        if (error.kind === 'unauthenticated' && isStoredToken(token)) signOut.current();
       }
     );
     return () => controller.abort();
