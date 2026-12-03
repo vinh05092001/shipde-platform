@@ -8,6 +8,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
 import type { DraftForm, DraftSave } from './drafts.forms';
+import { auditCorrelationId } from '../audit/audit-correlation';
 
 type DraftRow = {
   form_key: string;
@@ -157,7 +158,11 @@ export class DraftsService {
         action,
         entity_type: 'FormDraft',
         entity_id: form.key,
-        new_value: { correlation_id, form_key: form.key, version },
+        new_value: {
+          correlation_id: auditCorrelationId(correlation_id),
+          form_key: form.key,
+          version,
+        },
       },
     });
   }

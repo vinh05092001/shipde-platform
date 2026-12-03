@@ -1,0 +1,2 @@
+# TASK-AI-268 Audit rows keep a correlation id only when it is a UUID
+tsx --tsconfig tsconfig.json --test src/audit/audit-correlation.unit.spec.ts
