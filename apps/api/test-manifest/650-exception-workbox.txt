@@ -1,0 +1,2 @@
+# Exception workbox (FEAT-EXC-02)
+tsx --tsconfig tsconfig.json --test src/exceptions/exceptions.unit.spec.ts src/exceptions/exceptions.supertest.spec.ts
