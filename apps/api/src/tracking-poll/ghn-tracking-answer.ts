@@ -42,6 +42,16 @@ const RFC3339 =
   /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(Z|[+-](\d{2}):(\d{2}))$/;
 
 /**
+ * UTC milliseconds for an exact calendar year. Date.UTC maps years 0-99 to 1900-1999, which would
+ * move a year-0099 scan past the D7 year-2000 cutoff; setUTCFullYear keeps every year as given.
+ */
+function utcMs(year: number, month0: number, day: number, h = 0, m = 0, s = 0, ms = 0): number {
+  const date = new Date(0);
+  date.setUTCFullYear(year, month0, day);
+  return date.setUTCHours(h, m, s, ms);
+}
+
+/**
  * Strict RFC 3339 instant with a real calendar date, second < 60 and offset within ±23:59
  * (Date.parse would turn Feb 30 into Mar 2). Returns null for anything else.
  */
@@ -49,7 +59,7 @@ export function rfc3339(value: string): Date | null {
   const m = RFC3339.exec(value);
   if (!m) return null;
   const [year, month, day, hour, minute, second] = m.slice(1, 7).map(Number);
-  const days = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const days = new Date(utcMs(year, month, 0)).getUTCDate();
   if (month < 1 || month > 12 || day < 1 || day > days) return null;
   if (hour > 23 || minute > 59 || second > 59) return null;
   let offset = 0;
@@ -60,7 +70,7 @@ export function rfc3339(value: string): Date | null {
   }
   // RFC 3339 allows any number of fractional digits; Date keeps milliseconds, so truncate.
   const millis = Number((m[7] ?? '').slice(0, 3).padEnd(3, '0'));
-  const utc = Date.UTC(year, month - 1, day, hour, minute, second, millis) - offset * 60_000;
+  const utc = utcMs(year, month - 1, day, hour, minute, second, millis) - offset * 60_000;
   return Number.isFinite(utc) ? new Date(utc) : null;
 }
 

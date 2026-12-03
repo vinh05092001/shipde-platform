@@ -4,7 +4,6 @@ import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { test } from 'node:test';
-import { rfc3339 } from './ghn-tracking-answer';
 import { GhnTrackingSource } from './ghn-tracking-source';
 import { fakeDb, poller, shipment } from './tracking-poll.support.spec';
 import type { PollTarget } from './tracking-source';
@@ -263,26 +262,5 @@ test('AC-TRK-02-10 a real fetch 302 is INVALID_RESPONSE and is never followed', 
   } finally {
     server.closeAllConnections();
     await new Promise((resolve) => server.close(resolve));
-  }
-});
-
-test('AC-TRK-02-10 RFC 3339 instants are strict', () => {
-  assert.equal(rfc3339('2026-12-01T01:02:03+07:00')?.toISOString(), '2026-11-30T18:02:03.000Z');
-  assert.equal(
-    rfc3339('2026-12-01T01:02:03.1234567890Z')?.toISOString(),
-    '2026-12-01T01:02:03.123Z',
-    'RFC 3339 allows any number of fractional digits'
-  );
-  assert.equal(rfc3339('2026-12-01T01:02:03.9999999999999999999999Z')?.getUTCMilliseconds(), 999);
-  for (const bad of [
-    '2026-02-29T00:00:00Z',
-    '2026-12-01T24:00:00Z',
-    '2026-12-01T00:00:60Z',
-    '2026-12-01 00:00:00Z',
-    '2026-12-01T00:00:00+24:00',
-    '2026-12-01T00:00:00',
-    '2026-12-01T00:00:00.Z',
-  ]) {
-    assert.equal(rfc3339(bad), null, bad);
   }
 });

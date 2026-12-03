@@ -1,2 +1,2 @@
 # FEAT-TRK-02 Slice A2 GHN tracking adapter
-tsx --tsconfig tsconfig.json --test src/tracking-poll/ghn-tracking-source.unit.spec.ts
+tsx --tsconfig tsconfig.json --test src/tracking-poll/ghn-tracking-source.unit.spec.ts src/tracking-poll/ghn-tracking-answer.unit.spec.ts
