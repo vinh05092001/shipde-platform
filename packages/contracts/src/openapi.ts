@@ -2057,6 +2057,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/carrier-statements/imports/{id}/weight-findings': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description FEAT-AUD-04 A1. Compares the weight the carrier charged on every line of a STAGED statement import with the weight the shop declared on the shipment matched on the import's carrier account and waybill. Carrier weight above the declared weight is a suspected weight finding (WEIGHT_SUSPECTED, BR-AUD-04) that carries no money: the fee check prices the line at the carrier weight on its own. A missing carrier weight or declared weight makes the line UNVERIFIABLE. Each line gets one stored, immutable result; the first request runs the check (201) and later requests return the stored results (200). Requires reconciliation:run_review_audit and the order read scope over every matched shipment (403 otherwise). Foreign, missing, malformed and out-of-account-scope ids return the same 404; a BLOCKED import returns 409 IMPORT_NOT_STAGED. The request takes no body (400). Responses are Cache-Control private, no-store and carry no ETag. */
+    post: operations['checkCarrierStatementWeight'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/policies/claims': {
     parameters: {
       query?: never;
@@ -4063,6 +4080,45 @@ export interface components {
     };
     CarrierStatementImportResponse: {
       data: components['schemas']['CarrierStatementImport'];
+      meta: components['schemas']['Meta'];
+    };
+    WeightFinding: {
+      row_number: number;
+      waybill: string;
+      /** Format: uuid */
+      shipment_id: string;
+      /** @enum {string} */
+      outcome: 'WEIGHT_SUSPECTED';
+      /** @description The weight the carrier charged, in grams. */
+      carrier_weight_g: number;
+      /** @description The weight the shop declared on the shipment, in grams. */
+      declared_weight_g: number;
+      /** @description Carrier weight minus declared weight, in grams; a suspicion only, no money. */
+      excess_weight_g: number;
+    };
+    WeightCheckCounts: {
+      WITHIN_DECLARED: number;
+      WEIGHT_SUSPECTED: number;
+      NO_SHIPMENT: number;
+      UNVERIFIABLE: number;
+    };
+    WeightCheck: {
+      /** Format: uuid */
+      import_id: string;
+      /** Format: uuid */
+      carrier_account_id: string;
+      line_count: number;
+      counts: components['schemas']['WeightCheckCounts'];
+      /** @description The first 100 WEIGHT_SUSPECTED results, in row order. */
+      findings: components['schemas']['WeightFinding'][];
+      findings_truncated: boolean;
+      /** Format: uuid */
+      checked_by: string;
+      /** Format: date-time */
+      checked_at: string;
+    };
+    WeightCheckResponse: {
+      data: components['schemas']['WeightCheck'];
       meta: components['schemas']['Meta'];
     };
     ClaimPolicy: {
@@ -8923,6 +8979,44 @@ export interface operations {
       403: components['responses']['Error'];
       409: components['responses']['Error'];
       413: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  checkCarrierStatementWeight: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The check had already run; the stored results */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['WeightCheckResponse'];
+        };
+      };
+      /** @description The check ran and its results were stored */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['WeightCheckResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
       500: components['responses']['Error'];
       503: components['responses']['Error'];
     };
