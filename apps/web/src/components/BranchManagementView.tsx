@@ -18,6 +18,7 @@ import {
   Search,
   Power,
   Info,
+  History,
 } from 'lucide-react';
 import type { Branch, CreateBranchInput, UpdateBranchInput } from '@shipde/contracts';
 import { type BranchFormState, validateBranchForm, isValidBranchCode } from '@shipde/contracts';
@@ -48,6 +49,8 @@ export interface BranchManagementViewProps {
     total: number | null;
     onStatusChange: (status: 'ALL' | 'ACTIVE' | 'INACTIVE') => void;
   };
+  /** Opens the branch's activity history (FEAT-COM-07); read-only readers get it too. */
+  onViewActivity?: (branch: Branch) => void;
 }
 
 export function BranchManagementView({
@@ -67,6 +70,7 @@ export function BranchManagementView({
   onActivate,
   onDeactivate,
   serverList,
+  onViewActivity,
 }: BranchManagementViewProps) {
   // Filter & Search states
   const [localStatusFilter, setLocalStatusFilter] = useState<'ALL' | 'ACTIVE' | 'INACTIVE'>('ALL');
@@ -649,6 +653,18 @@ export function BranchManagementView({
                       </span>
                     </div>
                   </div>
+                  {onViewActivity && (
+                    <button
+                      type="button"
+                      onClick={() => onViewActivity(branch)}
+                      data-testid={`view-activity-button-${branch.id}`}
+                      aria-label={`Lịch sử hoạt động ${branch.name}`}
+                      className="btn-secondary"
+                    >
+                      <History className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Lịch sử hoạt động</span>
+                    </button>
+                  )}
                 </div>
 
                 {/* Card Actions Footer */}

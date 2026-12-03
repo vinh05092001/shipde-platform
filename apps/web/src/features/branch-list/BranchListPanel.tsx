@@ -1,9 +1,9 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect } from 'react';
 import Link from 'next/link';
 import { CheckCircle2, Lock, RefreshCw } from 'lucide-react';
-import type { CreateBranchInput, UpdateBranchInput } from '@shipde/contracts';
+import type { Branch, CreateBranchInput, UpdateBranchInput } from '@shipde/contracts';
 import { BranchManagementView } from '@/components/BranchManagementView';
 import { useAuth } from '@/context/AuthContext';
 import { BranchListPager } from './BranchListPager';
@@ -51,12 +51,22 @@ function Reference({ id }: { id: string | null }) {
 export function BranchListPanel({
   scopedStores,
   mutations,
+  onViewActivity,
+  onListLoaded,
 }: {
   scopedStores: string[] | null;
   mutations: BranchMutations;
+  /** Opens a branch's activity history (FEAT-COM-07). */
+  onViewActivity?: (branch: Branch) => void;
+  /** Runs after each answered page, so an open activity history is read again (FEAT-COM-07). */
+  onListLoaded?: () => void;
 }) {
   const { logout } = useAuth();
   const { query, view, setQuery, reload } = useBranchList();
+  const loaded = view.kind === 'ready' ? view.page : null;
+  useEffect(() => {
+    if (loaded) onListLoaded?.();
+  }, [loaded, onListLoaded]);
 
   if (view.kind === 'forbidden') {
     return (
@@ -134,6 +144,7 @@ export function BranchListPanel({
         onUpdate={thenReload(mutations.onUpdate)}
         onActivate={thenReload(mutations.onActivate)}
         onDeactivate={thenReload(mutations.onDeactivate)}
+        onViewActivity={onViewActivity}
         serverList={{
           status: query.status,
           total: page?.total ?? null,
