@@ -1,6 +1,7 @@
 'use strict';
 
 const test = require('node:test');
+const { mockTmpdir } = require('./helpers/mock-tmpdir');
 const assert = require('node:assert/strict');
 const cp = require('node:child_process');
 const fs = require('node:fs');
@@ -553,7 +554,7 @@ test('F2 wiring M1b: getIsolatedLauncher() entry invokes finalize and refuses WR
 
   const area = fs.mkdtempSync(path.join(os.tmpdir(), 'shipde-f2-m1b-'));
   t.after(() => fs.rmSync(area, { recursive: true, force: true }));
-  t.mock.method(os, 'tmpdir', () => area);
+  mockTmpdir(t, () => area);
   const prevLocalAppData = process.env.LOCALAPPDATA;
   process.env.LOCALAPPDATA = area;
   t.after(() => {

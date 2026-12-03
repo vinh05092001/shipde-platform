@@ -1,5 +1,5 @@
 import { Injectable, Inject } from '@nestjs/common';
-import { AppConfig, resolveNotificationDeliveryConfig } from '@shipde/config';
+import { type AppConfig, resolveNotificationDeliveryConfig } from '@shipde/config';
 import { NotificationDeliveryState } from '@shipde/contracts';
 import { APP_CONFIG } from '../config.token';
 

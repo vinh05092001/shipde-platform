@@ -22,8 +22,9 @@ Rather than forcing all work through AO (which destroys the ability to run quick
 When `git commit` is executed:
 
 1. The hook executes:
+
    ```sh
-   node tools/ai-guard/cli.js check
+   bun tools/ai-guard/cli.js check
    ```
 2. `ai-guard` checks:
    - Does the commit target `main` or `master`? (Refused outright: work must occur on dedicated branches).
@@ -32,6 +33,7 @@ When `git commit` is executed:
      - If yes: logs conflicting sessions and exits with code `1` to abort the commit.
      - If no: exits with code `0` to allow the commit.
 3. If an intentional exception is needed, the hook can be bypassed:
+
    ```sh
    git commit --no-verify
    ```
@@ -67,7 +69,7 @@ The legacy `.githooks` directory and the `core.hooksPath = .githooks` override a
 retired (TASK-AI-36): an override shadows the Lefthook delegate and silently disables
 the guard, so `cli.js install` unsets any existing `core.hooksPath` before installing.
 
-`pnpm install` does **not** install the hook. That is deliberate, and it is the
+`bun install` does **not** install the hook. That is deliberate, and it is the
 whole point of the paragraph above.
 
 ### Installing it
@@ -75,8 +77,8 @@ whole point of the paragraph above.
 To install or verify:
 
 ```bash
-pnpm lefthook install    # canonical way — runs the pinned Lefthook
-node tools/ai-guard/cli.js install    # retires any core.hooksPath override, delegates
+bun run lefthook install    # canonical way — runs the pinned Lefthook
+bun tools/ai-guard/cli.js install    # retires any core.hooksPath override, delegates
                                       # to lefthook install, then VERIFIES the result
 ```
 
@@ -88,7 +90,7 @@ declares the `writer-claim` guard command.
 To verify installation:
 
 ```bash
-node tools/ai-guard/cli.js status
+bun tools/ai-guard/cli.js status
 ```
 
 Output includes:
@@ -98,12 +100,12 @@ Git hook: ĐÃ CÀI ĐẶT (lefthook @ C:\...\shipde-platform\.git\hooks)
 ```
 
 and when the guard is absent it prints remediation commands
-(`pnpm lefthook install`, restoring `lefthook.yml`, or unsetting an override).
+(`bun run lefthook install`, restoring `lefthook.yml`, or unsetting an override).
 
 To uninstall:
 
 ```bash
-node tools/ai-guard/cli.js uninstall
+bun tools/ai-guard/cli.js uninstall
 ```
 
 This only retires a bespoke `core.hooksPath` override; it intentionally does not
@@ -112,14 +114,14 @@ remove the Lefthook delegate from the common hooks directory (use
 
 ## CLI Reference
 
-| Command                                                                                | Purpose                                                                                                 |
-| -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `node tools/ai-guard/cli.js install [--strict]`                                        | Retires any `core.hooksPath` override, runs pinned `lefthook install`, and verifies the resulting hook. |
-| `node tools/ai-guard/cli.js uninstall [--strict]`                                      | Unsets a bespoke `core.hooksPath` override; leaves the Lefthook delegate in place.                      |
-| `node tools/ai-guard/cli.js status`                                                    | Shows current branch, resolved identity, hook manager/state, live AO sessions, and direct claims.       |
-| `node tools/ai-guard/cli.js claim [--branch X] [--owner X] [--ttl 120] [--note "..."]` | Claims a branch for direct work with an expiration TTL (default: 120 minutes).                          |
-| `node tools/ai-guard/cli.js release [--branch X]`                                      | Releases a direct claim on a branch.                                                                    |
-| `node tools/ai-guard/cli.js check`                                                     | Evaluates single-writer safety for current branch. Exits 0 if allowed, 1 if blocked.                    |
+| Command                                                                               | Purpose                                                                                                 |
+| ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `bun tools/ai-guard/cli.js install [--strict]`                                        | Retires any `core.hooksPath` override, runs pinned `lefthook install`, and verifies the resulting hook. |
+| `bun tools/ai-guard/cli.js uninstall [--strict]`                                      | Unsets a bespoke `core.hooksPath` override; leaves the Lefthook delegate in place.                      |
+| `bun tools/ai-guard/cli.js status`                                                    | Shows current branch, resolved identity, hook manager/state, live AO sessions, and direct claims.       |
+| `bun tools/ai-guard/cli.js claim [--branch X] [--owner X] [--ttl 120] [--note "..."]` | Claims a branch for direct work with an expiration TTL (default: 120 minutes).                          |
+| `bun tools/ai-guard/cli.js release [--branch X]`                                      | Releases a direct claim on a branch.                                                                    |
+| `bun tools/ai-guard/cli.js check`                                                     | Evaluates single-writer safety for current branch. Exits 0 if allowed, 1 if blocked.                    |
 
 ## Verification Suite
 

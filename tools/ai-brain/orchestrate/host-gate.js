@@ -26,17 +26,50 @@ function resolveSuiteFiles(rootDir, suite) {
     });
 }
 
-// node --test appends the run duration to each failure line ("✖ name (12.3ms)"); the same
-// failure on the base run differs only in that suffix, so it is not part of the name.
+// node --test appends the run duration to each failure line ("✖ name (12.3ms)") and
+// bun test to its "(fail) name [12.00ms]" line; the same failure on the base run differs
+// only in that suffix, so it is not part of the name.
 function parseFailedTestNames(output) {
   return [
     ...new Set(
-      [...String(output || '').matchAll(/(?:not ok \d+ - |✖ )([^\r\n]+)/g)].map((match) =>
-        match[1].replace(/\s*\(\d+(?:\.\d+)?m?s\)\s*$/, '').trim()
+      [...String(output || '').matchAll(/(?:not ok \d+ - |✖ |^\(fail\) )([^\r\n]+)/gm)].map(
+        (match) =>
+          match[1]
+            .replace(/\s*\(\d+(?:\.\d+)?m?s\)\s*$/, '')
+            .replace(/\s*\[\d+(?:\.\d+)?m?s\]\s*$/, '')
+            .trim()
       )
     ),
   ];
 }
+
+// The suite runs on the runtime that runs this gate. Bun's runner is `bun test` with
+// explicit ./paths (it treats bare words as name filters); node's is `node --test`.
+function isBunRuntime(executable) {
+  return /^bun(?:\.exe)?$/i.test(path.basename(String(executable || '')));
+}
+
+function suiteArgs(executable, files, flags = {}) {
+  if (isBunRuntime(executable)) {
+    const args = ['test'];
+    if (flags.timeout) args.push('--timeout=' + flags.timeout);
+    if (flags.namePatterns && flags.namePatterns.length) {
+      args.push('--test-name-pattern=' + flags.namePatterns.join('|'));
+    }
+    return args.concat(files.map((file) => (/^\.{0,2}\//.test(file) ? file : './' + file)));
+  }
+  const args = ['--test'];
+  if (flags.concurrency) args.push('--test-concurrency=' + flags.concurrency);
+  if (flags.timeout) args.push('--test-timeout=' + flags.timeout);
+  for (const pattern of flags.namePatterns || []) args.push('--test-name-pattern=' + pattern);
+  return args.concat(files);
+}
+
+function suiteCommand(executable, files) {
+  return (isBunRuntime(executable) ? 'bun test ' : 'node --test ') + files.join(' ');
+}
+
+const SUMMARY_LINE = /^ℹ (?:pass|fail)\b|^✖ |^\s*\d+ (?:pass|fail)$|^\(fail\) /;
 
 // A detached worktree of `ref` in a temp dir; `dir` is null when it cannot be created
 // (the caller then runs in place). cleanup() returns the error messages, never throws.
@@ -94,17 +127,35 @@ function hostGateEnv(nodePaths) {
   });
 }
 
+// Name filter for one failed test. Bun reports a test inside describe() as
+// "outer > inner" but matches its -t filter against "outer inner", so the separator is
+// rewritten for Bun; node --test reports and matches the plain test name.
+function rerunNamePattern(executable, name) {
+  const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const parts = isBunRuntime(executable) ? String(name).split(' > ') : [String(name)];
+  return '^' + parts.map(escape).join(' ') + '$';
+}
+
+// Number of tests a run executed: bun's "Ran N tests across M files." or node's
+// "ℹ tests N"; null when the output has neither (bun prints "matched 0 tests" instead).
+function rerunTestCount(output) {
+  const text = String(output || '');
+  const bun = text.match(/^Ran (\d+) tests? across \d+ files?\./m);
+  if (bun) return Number(bun[1]);
+  const node = text.match(/^ℹ tests (\d+)$/m);
+  return node ? Number(node[1]) : null;
+}
+
 // A test that fails on the worker commit but not on the base may be a parallel-file race
 // (several files share one data directory). Re-run only those tests alone on the same clean
 // checkout; a failure that repeats is confirmed, one that passes is recorded as flaky. Any
-// rerun that cannot be read confirms every candidate (fail closed).
+// rerun that cannot be read, or that ran fewer tests than there are candidates (a filter
+// that matched nothing proves nothing), confirms every candidate (fail closed).
 function confirmNewFailures(candidates, ctx) {
   const unconfirmed = { confirmed: [...candidates], flaky: [] };
   if (!ctx.cwd || candidates.length === 0) return unconfirmed;
-  const escape = (name) => '^' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$';
-  const args = ['--test'];
-  for (const name of candidates) args.push('--test-name-pattern=' + escape(name));
-  args.push(...ctx.suiteFiles);
+  const patterns = candidates.map((name) => rerunNamePattern(ctx.node, name));
+  const args = suiteArgs(ctx.node, ctx.suiteFiles, { namePatterns: patterns });
   let res;
   try {
     res = ctx.run(ctx.node, args, {
@@ -118,8 +169,11 @@ function confirmNewFailures(candidates, ctx) {
     return unconfirmed;
   }
   if (!res || res.error || typeof res.status !== 'number') return unconfirmed;
-  const again = parseFailedTestNames(String(res.stdout || '') + '\n' + String(res.stderr || ''));
+  const output = String(res.stdout || '') + '\n' + String(res.stderr || '');
+  const again = parseFailedTestNames(output);
   if (res.status !== 0 && again.length === 0) return unconfirmed;
+  const ran = rerunTestCount(output);
+  if (ran === null || ran < candidates.length) return unconfirmed;
   const againSet = new Set(again);
   return {
     confirmed: candidates.filter((name) => againSet.has(name)),
@@ -141,27 +195,21 @@ function runHostBrainGate(job, options = {}) {
   if (suiteFiles.length === 0) {
     return {
       pass: false,
-      command: 'node --test ' + String(suite),
+      command: (isBunRuntime(node) ? 'bun test ' : 'node --test ') + String(suite),
       failures: ['NO_BRAIN_TEST_FILES'],
       summary: [],
       cleanupErrors: [],
       cleanupError: null,
     };
   }
-  const command = 'node --test ' + suiteFiles.join(' ');
-  const extraTestFlags = [];
-  if (options.testConcurrency) {
-    extraTestFlags.push('--test-concurrency=' + options.testConcurrency);
-  }
-  if (options.testTimeout) {
-    extraTestFlags.push('--test-timeout=' + options.testTimeout);
-  }
+  const command = suiteCommand(node, suiteFiles);
+  const suiteFlags = { concurrency: options.testConcurrency, timeout: options.testTimeout };
   // The host checkout carries live Controller state (intake runs, goals, locks) under
   // tools/ai-brain/data, which the base run's clean worktree does not. Run the suite on
   // a clean checkout of the same HEAD so that state never shows up as a new failure.
   const headClean = checkoutCleanCommit(root, 'HEAD', { run, fs: options.fs || fs });
   const headEnv = hostGateEnv(headClean.dir ? [path.join(root, 'node_modules')] : []);
-  const result = run(node, ['--test', ...extraTestFlags, ...suiteFiles], {
+  const result = run(node, suiteArgs(node, suiteFiles, suiteFlags), {
     cwd: headClean.dir || root,
     encoding: 'utf8',
     timeout: options.brainGateTimeoutMs || 30 * 60 * 1000,
@@ -172,7 +220,7 @@ function runHostBrainGate(job, options = {}) {
   const cleanupHead = () => headCleanupErrors || (headCleanupErrors = headClean.cleanup());
   const output = String(result.stdout || '') + '\n' + String(result.stderr || '');
   const failed = parseFailedTestNames(output);
-  const summary = output.split(/\r?\n/).filter((line) => /^ℹ (?:pass|fail)\b|^✖ /.test(line));
+  const summary = output.split(/\r?\n/).filter((line) => SUMMARY_LINE.test(line));
   const pass = result.status === 0 && failed.length === 0;
   if (pass) {
     const hostGateFailures = Object.assign([], { newFailures: [], baselineFailures: [] });
@@ -294,7 +342,7 @@ function runHostBrainGate(job, options = {}) {
           path.join(tempWorktree, 'node_modules'),
           path.join(root, 'node_modules'),
         ]);
-        const baseResult = run(node, ['--test', ...filesToRun], {
+        const baseResult = run(node, suiteArgs(node, filesToRun), {
           cwd: tempWorktree,
           encoding: 'utf8',
           timeout: options.brainGateTimeoutMs || 30 * 60 * 1000,
@@ -309,9 +357,7 @@ function runHostBrainGate(job, options = {}) {
 
           if (baseResult.status === 0 || parsedFailures.length > 0) {
             baseFailed = parsedFailures;
-            baseSummary = baseOutput
-              .split(/\r?\n/)
-              .filter((line) => /^ℹ (?:pass|fail)\b|^✖ /.test(line));
+            baseSummary = baseOutput.split(/\r?\n/).filter((line) => SUMMARY_LINE.test(line));
             baseRan = true;
             cache.set(baseSha, { failed: baseFailed, summary: baseSummary });
           }
@@ -476,6 +522,8 @@ module.exports = {
   checkoutCleanCommit,
   hostGateEnv,
   confirmNewFailures,
+  rerunNamePattern,
+  rerunTestCount,
   runHostBrainGate,
   formatHostGateDiagnostics,
 };
