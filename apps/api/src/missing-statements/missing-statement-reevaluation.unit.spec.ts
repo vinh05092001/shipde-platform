@@ -109,6 +109,7 @@ test('AC-MIS-02-03 data changes: delivery time, exclusion verdict and a statemen
     input({ now }),
     input({ now, valid_exclusion: true }),
     input({ now, valid_exclusion: true, has_statement_line: true }),
+    input({ now, valid_exclusion: true, has_statement_line: true }), // unchanged: nothing
     input({ now, valid_exclusion: false, has_statement_line: true }),
     input({ now: at(M.c, 1) }),
   ]);
@@ -119,7 +120,8 @@ test('AC-MIS-02-03 data changes: delivery time, exclusion verdict and a statemen
       [2, 'OVERDUE_MISSING_COD_SUSPECTED', 'DATA'],
       [3, 'VALID_EXCLUSION', 'DATA'],
       [4, 'STATEMENT_RECEIVED', 'DATA'],
-      [5, 'OVERDUE_MISSING_COD_SUSPECTED', 'DATA'],
+      [5, 'STATEMENT_RECEIVED', 'DATA'],
+      [6, 'OVERDUE_MISSING_COD_SUSPECTED', 'DATA'],
     ]
   );
   // A changed fact is recorded even when the state stays: exclusion before B is ignored (MIS-01 D6).
@@ -152,5 +154,47 @@ test('AC-MIS-02-04 untracked lines are not recorded, an older clock never append
   assert.throws(
     () => decideReevaluation({ ...latest, sequence: 0 }, input({ now: at(M.c) })),
     TypeError
+  );
+});
+
+test('AC-MIS-02-03 a fact that changes while the statement line stays present is still recorded (D2)', () => {
+  const now = at(M.c);
+  const received = run([input({ now }), input({ now, has_statement_line: true })]);
+  assert.deepEqual(
+    received.map((e) => e.outcome),
+    ['OVERDUE_MISSING_COD_SUSPECTED', 'STATEMENT_RECEIVED']
+  );
+  const latest = received[1];
+  // Delivery time corrected while the line remains: DATA.
+  const corrected = appended(
+    decideReevaluation(
+      latest,
+      input({ now, has_statement_line: true, delivered_at: at(DELIVERED.toISOString(), 3_600_000) })
+    )
+  );
+  assert.deepEqual(
+    [corrected.sequence, corrected.outcome, corrected.delivered_at, corrected.causes],
+    [3, 'STATEMENT_RECEIVED', at(DELIVERED.toISOString(), 3_600_000).toISOString(), ['DATA']]
+  );
+  // Exclusion verdict changed while the line remains: DATA.
+  const excluded = appended(
+    decideReevaluation(latest, input({ now, has_statement_line: true, valid_exclusion: true }))
+  );
+  assert.deepEqual([excluded.outcome, excluded.causes], ['STATEMENT_RECEIVED', ['DATA']]);
+  // Policy version changed while the line remains: POLICY.
+  const repolicied = appended(
+    decideReevaluation(
+      latest,
+      input({ now, has_statement_line: true, terms: { ...TERMS, policy_version_id: POLICY_2 } })
+    )
+  );
+  assert.deepEqual(
+    [repolicied.outcome, repolicied.policy_version_id, repolicied.causes],
+    ['STATEMENT_RECEIVED', POLICY_2, ['POLICY']]
+  );
+  // Nothing changed while the line remains: UNCHANGED.
+  assert.deepEqual(
+    decideReevaluation(latest, input({ now: at(M.c, 1), has_statement_line: true })),
+    { kind: 'UNCHANGED' }
   );
 });

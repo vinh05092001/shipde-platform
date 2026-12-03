@@ -42,7 +42,7 @@ FEAT-MIS-01 A1 supplies the classifier. Settlement policy storage (FEAT-SET-01) 
 No `[NEEDS CLARIFICATION]` marker remains. The author recorded these decisions on 2026-12-03 under the Operator's standing authorization; each may be overridden in review.
 
 1. **D1 — A1 is the re-evaluation engine and its history store, without a route.** No settlement policy exists on main to drive a scheduler, so A1 ships `decideReevaluation` (pure), `reevaluateMissingStatement` and `missingStatementHistory` (PostgreSQL). A2 adds the scheduled sweep and triggers on statement import and policy approval; the list and history routes with OpenAPI follow FEAT-MIS-01 A2.
-2. **D2 — Append on change only.** A new entry is appended when the result (state, reason code, milestones, policy version) or any input fact (delivery time, statement line present, exclusion verdict) differs from the latest entry. A run that changes nothing appends nothing, so a daily sweep does not grow the table.
+2. **D2 — Append on change only.** A new entry is appended when the result (state, reason code, milestones, policy version) or any input fact (delivery time, statement line present, exclusion verdict) differs from the latest entry. A run that changes nothing appends nothing, so a daily sweep does not grow the table. This also holds after `STATEMENT_RECEIVED`: a delivery time, exclusion verdict or policy version that changes while the line stays present is a new entry (`DATA` or `POLICY`); the outcome alone never short-circuits the comparison (review round 1).
 3. **D3 — Causes.** Each entry lists its causes: `INITIAL` for the first; `DATA` when the delivery time, statement line or exclusion verdict changed; `POLICY` when the policy version id changed; `TIME` when the new facts classify differently at the previous entry's instant than now. Several causes can apply at once. Approved policy versions are immutable (FEAT-SET-01), so a different result from identical facts is recorded as `POLICY`.
 4. **D4 — Statement line arrival.** A tracked waybill whose statement line arrives gets a `STATEMENT_RECEIVED` entry: it leaves the missing population and its last missing state stays in history. It is a history outcome, not a seventh classification state. An untracked waybill that already has a line is not recorded. A line that disappears again (reversal) re-enters with a `DATA` entry.
 5. **D5 — Out-of-order runs.** A run whose clock is older than the latest entry is `STALE` and appends nothing, so history stays in time order. Equal instants are allowed.
@@ -61,6 +61,7 @@ Out of scope: the scheduler and import/approval triggers (A2), list and history 
 - The clock alone moves a waybill through NOT_ELIGIBLE, ELIGIBLE_WAITING_BATCH, BATCH_CLOSED_WAITING_TRANSFER and OVERDUE_MISSING_COD_SUSPECTED, one `TIME` entry each.
 - A new policy version with a longer lag can move an overdue waybill back to BATCH_CLOSED_WAITING_TRANSFER; the overdue entry stays.
 - A changed exclusion verdict before B leaves the state unchanged but is still recorded (`DATA`).
+- A corrected delivery time or exclusion verdict while the statement line stays present is recorded as a `STATEMENT_RECEIVED` entry with `DATA`; a new policy version there with `POLICY`.
 - History rows carry no money amount, PII or free text: outcomes, reason codes, instants, booleans and the policy version id.
 
 ## API, event and data impact
@@ -118,7 +119,8 @@ From `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/missing-stat
 | AC-MIS-02-04 | same file | RED by mutation: without the stale check an older clock appended. GREEN restored. |
 | AC-MIS-02-01, 03 | same file | RED by mutation: without TIME detection AC-01 and AC-03 failed. GREEN restored. |
 | AC-MIS-02-03 | same file | RED by mutation: comparing results only (not input facts) dropped the exclusion and line entries. GREEN restored. |
-| AC-MIS-02-01…04 | same file | GREEN: 4 of 4 pass. |
+| AC-MIS-02-03 | same file | Round 1 (Codex P1): new test "a fact that changes while the statement line stays present is still recorded" RED at the head `8c8d13a4`: a corrected delivery time after `STATEMENT_RECEIVED` returned `UNCHANGED`. The existing AC-03 run had encoded the same bug (an exclusion change with the line present was dropped); its expectation now has the extra `STATEMENT_RECEIVED`/`DATA` entry plus an unchanged line run that appends nothing. GREEN after removing the early return. |
+| AC-MIS-02-01…04 | same file | GREEN: 5 of 5 pass. |
 | AC-MIS-02-05, 06 | `apps/api/src/missing-statements/missing-statement-history.integration.spec.ts` | Written and type-checked; not run locally (no shared database on this host). Runs in the isolated ai:check gate. |
 
 ## Verification commands
@@ -138,6 +140,11 @@ git diff --check
 - [ ] Attach the AC-to-test mapping and the `pnpm ai:check` summary.
 - [ ] Codex records an independent exact-head verdict. This document carries no approval.
 - [ ] Record READY-to-merge time, repair rounds, gate time and cleanup in the PR receipt.
+
+Review rounds:
+
+- Round 1 (Codex, `8c8d13a4`): CHANGES_REQUIRED. P1: `decideReevaluation` returned `UNCHANGED` whenever both the previous and the new outcome were `STATEMENT_RECEIVED`, before comparing delivery time, exclusion verdict and policy version (D2). Fixed: the early return is removed so every compared fact is checked; the same class (exclusion verdict, policy version after the line arrived) is covered by the new test. P2 (non-blocking, not changed): the new unique index on `shipments(merchant_id, id)` overlaps MAT-03's reverse-order index; kept because the composite FK needs a unique index on the pair and MAT-03's `(id, merchant_id)` index is on neither this base nor `origin/main`; whichever of the two merges second drops the duplicate.
+- Round 2: pending.
 
 ## Residual limitations
 

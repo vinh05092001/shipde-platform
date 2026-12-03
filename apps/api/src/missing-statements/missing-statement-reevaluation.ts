@@ -84,8 +84,9 @@ const COMPARED = [
  * Decides one re-evaluation (D2-D6). `previous` is the latest stored entry or null.
  * - STALE: the clock is older than the latest entry, so an out-of-order run never rewrites the
  *   order of history.
- * - UNCHANGED: neither the result nor any input fact differs; nothing is appended. A waybill that
- *   already has a statement line and was never tracked is not recorded either.
+ * - UNCHANGED: neither the result nor any input fact differs; nothing is appended. This holds for
+ *   STATEMENT_RECEIVED too: a fact that changes while the line stays present is appended. A
+ *   waybill that already has a statement line and was never tracked is not recorded either.
  * - APPEND: a new entry with sequence + 1 and its causes. Earlier entries are never changed.
  * Causes: DATA when delivery time, statement line or exclusion verdict changed; POLICY when the
  * policy version changed; TIME when the same new facts classify differently at the previous
@@ -105,8 +106,8 @@ export function decideReevaluation(
   if (!Number.isInteger(previous.sequence) || previous.sequence < 1 || !Number.isFinite(prevAt))
     throw new TypeError('previous entry is malformed');
   if (now < prevAt) return { kind: 'STALE' };
-  if (next.outcome === 'STATEMENT_RECEIVED' && previous.outcome === 'STATEMENT_RECEIVED')
-    return { kind: 'UNCHANGED' };
+  // Every compared fact is checked, also while the statement line stays present: a corrected
+  // delivery time, exclusion verdict or policy version after STATEMENT_RECEIVED is a new entry (D2).
   if (COMPARED.every((key) => next[key] === previous[key])) return { kind: 'UNCHANGED' };
 
   const causes: ReevaluationCause[] = [];
