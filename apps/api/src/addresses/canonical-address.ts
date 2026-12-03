@@ -1,6 +1,12 @@
 import { CanonicalApiException, type CanonicalFieldError } from '../auth/auth.service';
 import { normalizeAddress, type AddressCandidate } from './normalize';
-import type { ReferenceReader, ReferenceSet } from './reference-store';
+import { isDeadlockOrSerializationError } from '../rbac/rbac.service';
+import {
+  holdActiveReference,
+  type ReferenceReader,
+  type ReferenceSet,
+  type ReferenceWriter,
+} from './reference-store';
 import { REFERENCE_VERSION } from './reference-units';
 
 /** The candidate a user confirmed in the picker (FEAT-ADR-01 D12.1), as sent on save. */
@@ -162,16 +168,21 @@ export function resolveCanonical(
 }
 
 /**
- * The active reference set, or the declared retryable 503 when it cannot be read. Inside an
- * interactive transaction pass it as `db`, so the read never needs a second pool connection.
+ * The active reference set for a write, or the declared retryable 503 when it cannot be read.
+ * `tx` is the writing transaction: call this after the write has taken all its other locks, so the
+ * version is held (see holdActiveReference) and read on the transaction that stores the codes, and
+ * a version activated while the write waited is the one checked (D12.2 REFERENCE_CHANGED). A
+ * serialization failure is passed on unchanged, so a snapshot transaction retries.
  */
 export async function activeReference(
   store: { active(db?: ReferenceReader): Promise<ReferenceSet> },
-  db?: ReferenceReader
+  tx: ReferenceWriter
 ) {
   try {
-    return await store.active(db);
-  } catch {
+    await holdActiveReference(tx);
+    return await store.active(tx);
+  } catch (error) {
+    if (isDeadlockOrSerializationError(error)) throw error;
     throw new CanonicalApiException(
       503,
       'SERVICE_UNAVAILABLE',

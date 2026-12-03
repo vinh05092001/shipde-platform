@@ -282,9 +282,6 @@ export class WarehousesService {
       );
     }
 
-    // FEAT-ADR-01 A2: an ambiguous pickup address is refused until one candidate is confirmed.
-    const codes = await warehouseCodesOnCreate(this.reference, dto, canonical.choice);
-
     // Check unique code in tenant
     const existingCode = await this.prisma.warehouse.findUnique({
       where: {
@@ -334,6 +331,10 @@ export class WarehousesService {
         // Same lock order as every warehouse write (merchant lock first); the count and the
         // default it clears are read after the wait, so a concurrent create is seen.
         await lockMerchantWarehouses(tx, merchantId);
+        // FEAT-ADR-01 D12.2: the reference version is held and read on this transaction after the
+        // merchant lock, so a version activated while this create waited gives REFERENCE_CHANGED.
+        // An ambiguous pickup address is refused until one candidate is confirmed.
+        const codes = await warehouseCodesOnCreate(this.reference, dto, canonical.choice, tx);
         const existingCount = await tx.warehouse.count({
           where: { merchant_id: merchantId },
         });

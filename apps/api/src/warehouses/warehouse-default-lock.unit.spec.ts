@@ -37,6 +37,10 @@ function recorder() {
         log.push(`merchant-lock:${String(values[0])}`);
         return [{ locked: 1 }];
       }
+      if (text.includes('FOR SHARE')) {
+        log.push('reference-hold');
+        return [];
+      }
       if (text.includes('FOR UPDATE')) {
         log.push(`row-lock:${String(values[0])}`);
         return [{ city: row.city, district: row.district, ward: row.ward }];
@@ -119,5 +123,11 @@ test('every other warehouse write takes the merchant lock before any row', async
     'c5',
     '127.0.0.1'
   );
-  assert.deepEqual(created.log, [MOVE_DEFAULT[0], 'count', 'clear-defaults-except:-', 'create']);
+  assert.deepEqual(created.log, [
+    MOVE_DEFAULT[0],
+    'reference-hold',
+    'count',
+    'clear-defaults-except:-',
+    'create',
+  ]);
 });

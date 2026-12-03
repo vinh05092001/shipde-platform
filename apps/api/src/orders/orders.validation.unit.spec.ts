@@ -38,6 +38,8 @@ function service(taken: string[], perms = ['order:view_create']) {
     },
     branch: { findFirst: async () => null, findMany: async () => [] },
     user: { findFirst: async () => ({ store_scopes: [], warehouse_scopes: [] }) },
+    // FEAT-ADR-01 A2: the address check holds the active reference version first.
+    $queryRaw: async () => [],
     order: {
       findFirst: async ({ where }: { where: { order_code: string } }) => {
         reads.push('order');

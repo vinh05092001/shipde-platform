@@ -17,6 +17,23 @@ export type ReferenceReader = Pick<
   'addressReferenceVersion' | 'addressReferenceUnit'
 >;
 
+/** The open transaction of a write that stores canonical codes. */
+export type ReferenceWriter = ReferenceReader & Pick<Prisma.TransactionClient, '$queryRaw'>;
+
+/**
+ * Holds the active reference version for the rest of the writing transaction (FEAT-ADR-01 D12.2).
+ * Activation updates this row's status, so it waits for every writer holding the share lock; a
+ * writer that comes after an activation sees the new version. Under READ COMMITTED the next
+ * statement sees the activation that committed while this one waited. Under REPEATABLE READ an
+ * activation committed after the snapshot makes this statement fail with a serialization error
+ * (40001), and the snapshot transaction retries on a fresh snapshot. Call it after every other
+ * lock of the write and read the version right after, on the same transaction.
+ */
+export async function holdActiveReference(tx: Pick<Prisma.TransactionClient, '$queryRaw'>) {
+  await tx.$queryRaw`
+    SELECT id FROM address_reference_versions WHERE status = 'ACTIVE' FOR SHARE`;
+}
+
 /**
  * Supplies the matcher with the active reference version (FEAT-ADR-01 Slice A3). Versions are
  * immutable, so the units of one version are loaded once and reused until another is activated.

@@ -7,7 +7,7 @@ import {
   type CanonicalCodes,
 } from '../addresses/canonical-address';
 import type { Prisma } from '@prisma/client';
-import type { ReferenceReader, ReferenceSet } from '../addresses/reference-store';
+import type { ReferenceReader, ReferenceSet, ReferenceWriter } from '../addresses/reference-store';
 
 /** Request and response field of the confirmed pickup address (FEAT-ADR-01 D12.2). */
 export const WAREHOUSE_CANONICAL_FIELD = 'canonical_address';
@@ -41,29 +41,33 @@ async function resolve(
   store: Store,
   pickup: StoredPickup,
   choice: CanonicalChoice | null,
-  db?: ReferenceReader
+  tx: ReferenceWriter
 ) {
   const codes = resolveCanonical(
     { province: pickup.city, district: pickup.district, ward: pickup.ward },
     choice,
-    await activeReference(store, db),
+    await activeReference(store, tx),
     WAREHOUSE_CANONICAL_FIELD
   );
   return columns(codes);
 }
 
-/** Codes for a new warehouse; the DTO was validated, so city and district are non-blank text. */
+/**
+ * Codes for a new warehouse; the DTO was validated, so city and district are non-blank text. `tx`
+ * is the creating transaction, after it took the merchant lock (D12.2).
+ */
 export function warehouseCodesOnCreate(
   store: Store,
   dto: PickupText,
-  choice: CanonicalChoice | null
+  choice: CanonicalChoice | null,
+  tx: ReferenceWriter
 ): Promise<StoredCodes> {
   const pickup = {
     city: text(dto.city),
     district: text(dto.district),
     ward: text(dto.ward) || null,
   };
-  return resolve(store, pickup, choice);
+  return resolve(store, pickup, choice, tx);
 }
 
 /**
@@ -78,7 +82,7 @@ export async function warehouseCodesOnUpdate(
   dto: PickupText,
   existing: StoredPickup,
   choice: CanonicalChoice | null,
-  db?: ReferenceReader
+  tx: ReferenceWriter
 ): Promise<StoredCodes | null> {
   const pickup = {
     city: dto.city === undefined ? existing.city : text(dto.city),
@@ -90,7 +94,7 @@ export async function warehouseCodesOnUpdate(
     pickup.district !== existing.district ||
     pickup.ward !== existing.ward;
   if (!choice && !changed) return null;
-  return resolve(store, pickup, choice, db);
+  return resolve(store, pickup, choice, tx);
 }
 
 /**

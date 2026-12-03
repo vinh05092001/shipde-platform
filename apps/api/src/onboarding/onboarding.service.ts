@@ -61,9 +61,8 @@ export class OnboardingService {
     return new WarehousesService({
       user: tx.user,
       warehouse: tx.warehouse,
-      // FEAT-ADR-01 A2: the pickup address is matched against the active reference version.
-      addressReferenceVersion: tx.addressReferenceVersion,
-      addressReferenceUnit: tx.addressReferenceUnit,
+      // FEAT-ADR-01 A2: the reference version is held and read on `tx` itself, after the
+      // onboarding and merchant warehouse locks (warehouseCodesOnCreate/OnUpdate get `tx`).
       $transaction: async <T>(fn: (client: Prisma.TransactionClient) => Promise<T>) => fn(tx),
     } as unknown as PrismaService);
   }

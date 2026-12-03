@@ -171,6 +171,7 @@ export class OrdersCreateService {
         forbidden('FORBIDDEN_PERMISSION_REQUIRED', 'Bạn không có quyền tạo đơn hàng');
       await checkOrigin(tx, merchant_id, input, await orderScopes(tx, actorSnapshot, permSet));
       // Checked after authorization; the typed text is matched again, never trusted from the client.
+      // The version is held and read on this transaction after its other locks (D12.2).
       const { address } = input;
       const codes = resolveCanonical(
         address,

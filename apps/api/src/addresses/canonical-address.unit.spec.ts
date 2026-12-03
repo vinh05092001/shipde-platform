@@ -148,10 +148,13 @@ test('D12.1: a choice is a closed object of codes, never echoed', () => {
 test('AC-ADR-01-10: stored warehouse codes survive a version change until the text changes', async () => {
   let active = V1;
   const store = { active: async () => active };
+  // The writing transaction: the reference hold is its only query here.
+  const tx = { $queryRaw: async () => [] } as never;
   const created = await warehouseCodesOnCreate(
     store,
     { city: 'HCM', district: 'Quận 1', ward: 'Bến Nghé' },
-    null
+    null,
+    tx
   );
   assert.deepEqual(created, {
     address_reference: V1.version,
@@ -163,22 +166,27 @@ test('AC-ADR-01-10: stored warehouse codes survive a version change until the te
   const stored = { city: 'HCM', district: 'Quận 1', ward: 'Bến Nghé' };
   // Same text re-sent with other fields: nothing is matched again, the V1 codes stay.
   assert.equal(
-    await warehouseCodesOnUpdate(store, { ...stored, ward: ' Bến Nghé ' }, stored, null),
+    await warehouseCodesOnUpdate(store, { ...stored, ward: ' Bến Nghé ' }, stored, null, tx),
     null
   );
   // New text rewrites every column; a miss clears the old codes instead of keeping them.
   assert.equal(
-    (await warehouseCodesOnUpdate(store, { ward: 'Phường Bến Nghé' }, stored, null))?.ward_code,
+    (await warehouseCodesOnUpdate(store, { ward: 'Phường Bến Nghé' }, stored, null, tx))?.ward_code,
     '26999'
   );
-  assert.deepEqual(await warehouseCodesOnUpdate(store, { ward: 'Thủ Thiêm' }, stored, null), {
+  assert.deepEqual(await warehouseCodesOnUpdate(store, { ward: 'Thủ Thiêm' }, stored, null, tx), {
     address_reference: null,
     province_code: null,
     district_code: null,
     ward_code: null,
   });
   await assert.rejects(
-    warehouseCodesOnCreate({ active: () => Promise.reject(new Error('db down')) }, stored, null),
+    warehouseCodesOnCreate(
+      { active: () => Promise.reject(new Error('db down')) },
+      stored,
+      null,
+      tx
+    ),
     (error: CanonicalApiException) => error.getStatus() === 503
   );
 });

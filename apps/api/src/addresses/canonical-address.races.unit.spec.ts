@@ -70,6 +70,7 @@ function onePool() {
   const created: Record<string, unknown>[] = [];
   const tx = {
     ...reference(false),
+    $queryRaw: async () => [],
     warehouse: { findFirst: async () => ({ id: W1 }), findMany: async () => [] },
     branch: { findFirst: async () => null, findMany: async () => [] },
     user: { findFirst: async () => ({ store_scopes: [], warehouse_scopes: [] }) },
