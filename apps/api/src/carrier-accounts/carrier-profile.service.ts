@@ -7,6 +7,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { isMfaAssuranceFresh, RbacService } from '../rbac/rbac.service';
 import { profileInput } from './carrier-account-input';
+import { auditCorrelationReason } from '../audit/audit-correlation';
 
 export const GRANT_PROFILE = CanonicalPermissionCode.IAM_GRANT_ACTION_PERMISSION;
 type Profile = components['schemas']['CarrierPermissionProfile'];
@@ -51,7 +52,7 @@ export class CarrierProfileService {
           merchant_id,
           user_id,
           actor: user_id,
-          reason: `correlation_id:${correlation}`,
+          reason: auditCorrelationReason(correlation),
         };
         if (!account) {
           await tx.auditLog.create({
