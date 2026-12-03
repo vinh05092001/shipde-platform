@@ -9,14 +9,14 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 33, S02, EPIC-CAR |
 | Dependencies | `TASK-FOUND-04` (MERGED). Consumes merged FEAT-CAR-02 Slice A1 (#709): GHN OBSERVE accounts, vault versions and `carrier_test_requests`. Independent of the open FEAT-CAR-03 branch. |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-02, under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-02; Slice A2, 2026-12-03; under the Operator's standing authorization) |
 | Difficulty | `L4` |
 | Reuse Decision | `IN_REPO` |
 | Risk | `HIGH` — a stored carrier credential is decrypted and sent to the provider; a wrong outcome could activate an unusable account or invalidate a good one |
 | Allowed paths | Listed under Author boundary. Planning: this Work Item, its register row (33) and its TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family exact-head review |
-| Branch | `feat/feat-car-04-a1` |
-| Pull Request | Pending. Proposed title `[FEAT-CAR-04] Test a GHN account connection and record granted access`. |
+| Branch | `feat/feat-car-04-a2-connect-queue-consumer` |
+| Pull Request | A1 #726 merged. A2 pending, proposed title `[FEAT-CAR-04] Slice A2: test connect-queued GHN accounts automatically and open connect`. |
 
 Authored in `.worktrees/car04-a1` on base `7beca86cdd8c4f75fdd4d1c4a5a24a734391d875` (`origin/main`).
 
@@ -103,7 +103,7 @@ IDs are local to this Work Item. Each row names one executable test. A1 covers A
 | AC-CAR-04-05 | A1. Retest within cooldown, reuse a key for another account, send bad ID and no key, test an unconfigured environment | 429 with Retry-After, 409 IDEMPOTENCY_CONFLICT, 400 naming id and Idempotency-Key, 503 CARRIER_VERIFICATION_UNAVAILABLE. Only the first test wrote a row. | integration, table-driven HTTP |
 | AC-CAR-04-06 | A1. Classify every probe outcome | Success activates; rejection and missing shop invalidate; transient failures keep state with their codes. | unit |
 | AC-CAR-04-07 | A1. GHN probe against stubbed transport: 200, 401, 429, 502, 400, bad JSON, network error, abort, http or missing URL | Token sent only in the header to the configured https endpoint. Outcomes match the table and never echo the token. No request without an https URL. | unit, no network |
-| AC-CAR-04-08 | A2. Connect is enabled for a configured environment and its queued request is consumed | The connect request is tested once per command identity; a lost worker leaves it recoverable. | integration, worker |
+| AC-CAR-04-08 | A2. Connect is enabled for a configured environment and its queued request is consumed | The connect request is tested once per command identity; a lost worker leaves it recoverable. | integration, worker (`connect-consumer.supertest.spec.ts`) + unit (`connect-consumer.unit.spec.ts`) |
 | AC-CAR-04-09 | B. Owner presses Kiểm tra kết nối on SCR-CAR-01 | Accessible pending, success, invalid and transient states with correlation ID; cooldown shown; no secret in the browser. | e2e, browser + live API |
 
 ## Slice plan and task breakdown
@@ -116,7 +116,7 @@ IDs are local to this Work Item. Each row names one executable test. A1 covers A
 
 - [x] T01 Write the A1 unit tests and capture RED.
 - [x] T02 Implement A1 and the contract; unit tests GREEN; supertests written for the isolated gate.
-- [ ] T03 A2 consumer and connect enablement.
+- [x] T03 A2 consumer and connect enablement (D9).
 - [ ] T04 B screen with browser evidence.
 
 ## Constitution check
@@ -161,6 +161,31 @@ git diff --check
 - [ ] Codex records an independent exact-head verdict. This plan carries no approval.
 - [ ] Record READY-to-merge time, repair rounds, gate time and cleanup at merge.
 
+## Slice A2 — automatic consumer (D9)
+
+Decided by Claude on 2026-12-03 under the Operator's standing authorization; the Operator may override.
+
+9. **D9 — Connect-queue consumer.**
+   1. *Where it runs.* `ConnectQueueConsumer` (`apps/api/src/carrier-accounts/connect-consumer.ts`) runs in every API instance every 5 s, like the tracking poller. No new infrastructure. Rationale: the probe is a short read-only call and the API already holds the vault and probe.
+   2. *Opening connect.* `CAN_SERVICE_TEST` now asks the consumer: an environment is open only when the vault key is configured and the probe has a valid https endpoint for it (D4). Elsewhere connect still answers 503 CARRIER_VERIFICATION_UNAVAILABLE and saves nothing (CAR-02 D1). The contract is unchanged.
+   3. *Once per command identity.* One request per claim, oldest first: `FOR UPDATE SKIP LOCKED` in one READ COMMITTED statement stamps a claim token, a 60 s lease and an attempt count. The probe runs outside any transaction. The outcome is written only while the claim token still holds the PENDING row (account lock first, then the request, as A1 does), so a request gets exactly one outcome. A consumer that dies leaves the row PENDING with an expiring lease; the next run takes it over. Rationale: a lease survives a crash without holding a transaction open over a provider call.
+   4. *Same rules as A1.* Same probe, timeout, classification and transitions (D3, D5): only TESTING moves, and only while the tested credential version is current. Transient failures are recorded as FAILED and keep TESTING; the owner can then test by hand (A1). No automatic retry of a recorded outcome. Capability evidence is written as in CAR-06 D8, only from a probe that ran.
+   5. *Poison requests.* A request claimed more than 3 times without an outcome is closed as FAILED CARRIER_UNAVAILABLE without another probe. A missing account or credential version is closed the same way.
+   6. *Audit.* `carrier.test.completed` with `operation: CONNECT`, actor `system:carrier-connect-consumer`, no user and no correlation ID; outcome keys only, never the credential.
+   7. *Storage.* Additive `claim_token`, `lease_until` and `attempts` columns on `carrier_test_requests` with CHECKs (claim and lease set together, attempts not negative) and a queue index (`prisma/migrations/20261205090000_feat_car_04_connect_consumer/`).
+   8. *Test isolation.* Supertests that stub the probe and drive TESTING accounts by hand (`connection-test.supertest.spec.ts`, `capability-a2.supertest.spec.ts`) replace the consumer with an inert value, so its timer cannot settle their accounts.
+
+A2 allowed paths: `apps/api/src/carrier-accounts/{connect-claim.ts,connect-consumer.ts,connect-consumer.unit.spec.ts,connect-consumer.supertest.spec.ts}`, wiring in `carrier-accounts.module.ts`, `CarrierVault.ready` in `carrier-vault.ts`, the factory-based assertion in `carrier-accounts.service.unit.spec.ts`, the consumer override in the two supertests above, `apps/api/test-manifest/1630-carrier-connect-consumer.txt`, `prisma/schema.prisma` (CarrierTestRequest only), the migration above and the docs rows.
+
+A2 verification, from `apps/api`:
+
+```text
+pnpm exec tsx --tsconfig tsconfig.json --test src/carrier-accounts/connect-consumer.unit.spec.ts src/carrier-accounts/carrier-accounts.service.unit.spec.ts src/carrier-accounts/connection-test.unit.spec.ts
+```
+
+- RED (2026-12-03): consumer without the claim-holder check and without the attempt cap → pass 4, fail 2 (lost claim wrote the outcome; exhausted request probed again). GREEN: pass 12, fail 0 across the three files.
+- Supertests (`connect-consumer.supertest.spec.ts`: connect opens for sandbox and stays closed for production, one probe and one outcome per command, scoped run leaves another shop's request queued, expired lease recovered) are written and type-checked but not run by the writer; the isolated gate runs them.
+
 ## Residual limitations
 
-The GHN endpoint path and response shape are taken from public documentation and have not been exercised against a live sandbox; nothing is reachable until the base URLs are provisioned. When a token reaches more than 1,000 shops and the declared shop is not among the first 1,000 listed, the result is CARRIER_SHOP_UNVERIFIED rather than a verdict; GHN's `offset` is assumed to be a row offset until the sandbox confirms it. Connect remains closed, so A1 has no production traffic until A2. Latency includes vault decryption.
+The GHN endpoint path and response shape are taken from public documentation and have not been exercised against a live sandbox; nothing is reachable until the base URLs are provisioned. When a token reaches more than 1,000 shops and the declared shop is not among the first 1,000 listed, the result is CARRIER_SHOP_UNVERIFIED rather than a verdict; GHN's `offset` is assumed to be a row offset until the sandbox confirms it. Connect opens per environment only once the vault key and GHN base URL are provisioned (A2 D9). A connect whose first automatic test failed transiently stays TESTING until the owner tests it again. Latency includes vault decryption.
