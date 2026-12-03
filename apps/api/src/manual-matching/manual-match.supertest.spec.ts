@@ -88,6 +88,11 @@ before(async () => {
 
 after(async () => {
   try {
+    // A link keeps its shipment (ON DELETE NO ACTION), so links go before the shops' cascade.
+    if (db)
+      await db.carrierStatementLineMatch.deleteMany({
+        where: { merchant_id: { in: [shop, other] } },
+      });
     if (db) await db.merchant.deleteMany({ where: { id: { in: [shop, other] } } });
   } finally {
     await app?.close();
