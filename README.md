@@ -38,8 +38,8 @@ Tất cả các lệnh được điều phối từ thư mục gốc qua `pnpm` 
 | `pnpm install --frozen-lockfile`        | Cài đặt chính xác toàn bộ phụ thuộc theo `pnpm-lock.yaml`    |
 | `pnpm dev`                              | Khởi chạy máy chủ phát triển ứng dụng (`apps/web`)           |
 | `pnpm build`                            | Sinh Prisma Client rồi biên dịch toàn bộ workspace           |
-| `pnpm lint`                             | Kiểm tra quy tắc mã nguồn qua ESLint                         |
-| `pnpm format:check`                     | Kiểm toán định dạng gia tăng với Prettier (Fail-Closed)      |
+| `pnpm lint`                             | Kiểm tra quy tắc mã nguồn qua Oxlint (+ plugin GritQL Biome) |
+| `pnpm format:check`                     | Kiểm toán định dạng gia tăng với Biome (Fail-Closed)         |
 | `pnpm format:write`                     | Tự động định dạng toàn bộ mã nguồn                           |
 | `pnpm typecheck`                        | Kiểm tra kiểu dữ liệu TypeScript trên toàn workspace         |
 | `pnpm test`                             | Chạy bộ kiểm toán hồi quy & bất biến nghiệp vụ               |

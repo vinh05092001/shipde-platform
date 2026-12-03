@@ -24,6 +24,11 @@ export function policy(n: number, over: Partial<ClaimPolicy> = {}): ClaimPolicy 
     effective_to: null,
     created_by: '11111111-1111-4111-8111-111111111111',
     created_at: '2026-12-02T03:00:00.000Z',
+    submitted_by: null,
+    submitted_at: null,
+    reviewed_by: null,
+    reviewed_at: null,
+    review_note: null,
     ...over,
   };
 }
