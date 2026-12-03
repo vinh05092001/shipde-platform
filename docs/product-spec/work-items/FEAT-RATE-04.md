@@ -13,7 +13,7 @@
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. Two approved versions covering one day, or a draft treated as effective, would make an audit call a correct carrier charge wrong (BR-RATE-01); a wrong time zone moves a shipment handed over near midnight onto the wrong contract. |
-| Allowed paths | `apps/api/src/rate-versions/rate-effective*.ts`, the effective route and provider lines in `apps/api/src/rate-versions/rate-versions.{controller,module}.ts`, the `accountFilter` export in `rate-versions.service.ts`, `apps/api/test-manifest/1350-rate-effective-version.txt`, `prisma/migrations/20261205010000_feat_rate_04_approved_coverage/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/rate-versions/rate-effective*.ts`, the effective route and provider lines in `apps/api/src/rate-versions/rate-versions.{controller,module}.ts`, the `accountFilter` export in `rate-versions.service.ts`, `apps/api/test-manifest/1350-rate-effective-version.txt`, `prisma/migrations/20261205010000_feat_rate_04_approved_coverage/`, the PGlite extension registration in `packages/testkit/src/database.ts` (round-3 review), `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | `Codex — fresh independent task` |
 | Branch | `feat/feat-rate-04-a1` |
 | Pull Request | pending, proposed title `[FEAT-RATE-04] Plan + Slice A1: select the approved rate version effective on a date, with non-overlapping approved coverage` |
@@ -152,7 +152,8 @@ From `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/rate-version
 |---|---|---|---|
 | 1 | `9c42972e` | CHANGES_REQUIRED (Codex) | P1 year-10000 `at` gave `+010000-01` → Vietnam date limited to 1970..9999; P1 literal bracketed key reported on `query` → reported on its field. |
 | 2 | `68f8c672` / merge `3b5a3ad0` | CHANGES_REQUIRED (Codex mq2) | P1 the recreated value CHECK used `btrim` while FEAT-RATE-03 uses a trim()-equivalent bracket and `NOT VALID`, so applying this migration after RATE-03 let a U+00A0-only source reference in → the CHECK now copies RATE-03's predicate and `NOT VALID` exactly (D6). |
-| 3 | pending | pending | — |
+| 3 | `c2194fb8` | CHANGES_REQUIRED (Codex mq3) | P1 `TEST_DB=local` (PGlite) had no `btree_gist`, so a fresh local test database failed at this migration → the testkit registers PGlite's bundled `btree_gist` extension. RED/GREEN under Bun with PGlite 0.3.16: the extension + exclusion constraint fail with `extension "btree_gist" is not available` without it, succeed with it. |
+| 4 | pending | pending | — |
 
 ## PR receipt metrics
 

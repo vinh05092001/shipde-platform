@@ -92,6 +92,8 @@ export async function createLocalTestDatabase<T extends PrismaClient>(
   // Default PostgreSQL tests never load the optional local driver.
   const { PGlite } = await import('@electric-sql/pglite');
   const { PrismaPGlite } = await import('pglite-prisma-adapter');
+  // FEAT-RATE-04 creates btree_gist for its exclusion constraint; PGlite bundles it as an extension.
+  const { btree_gist } = await import('@electric-sql/pglite/contrib/btree_gist');
   const directory = fileURLToPath(new URL('../../../prisma/migrations/', import.meta.url));
   const names = (await readdir(directory, { withFileTypes: true }))
     .filter((entry) => entry.isDirectory())
@@ -105,7 +107,7 @@ export async function createLocalTestDatabase<T extends PrismaClient>(
       sql: await readFile(join(directory, name, 'migration.sql'), 'utf8'),
     }))
   );
-  const pg = new PGlite();
+  const pg = new PGlite({ extensions: { btree_gist } });
   let prisma: T | undefined;
 
   async function migrate(): Promise<void> {
