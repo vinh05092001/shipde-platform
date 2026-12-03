@@ -1,2 +1,2 @@
 # FEAT-IMP-02 Carrier statement staging validation report
-tsx --tsconfig tsconfig.json --test src/carrier-statements/statement-validation.unit.spec.ts src/carrier-statements/statement-validation.supertest.spec.ts
+tsx --tsconfig tsconfig.json --test src/carrier-statements/statement-validation.unit.spec.ts src/carrier-statements/statement-validation-stored.unit.spec.ts src/carrier-statements/statement-validation.supertest.spec.ts

@@ -83,8 +83,10 @@ export class StatementValidationService {
   }
 
   /**
-   * D3: line counts by status, by issue severity and the highest row number, in one pass. D6: a
-   * stored `issues` value that is not a JSON array is counted, not read, so the report fails closed.
+   * D3: line counts by status, by issue severity and the lowest and highest row number, in one
+   * pass. D6: a line whose status is not VALID, WARNING or ERROR is counted in `unknown_status` (it
+   * never falls out of the status counts), and a stored `issues` value that is not a JSON array is
+   * counted, not read; either makes the report fail closed.
    */
   private tally(tx: Tx, importId: string, merchantId: string) {
     return tx.$queryRaw<LineTally[]>`
@@ -92,11 +94,14 @@ export class StatementValidationService {
         COUNT(*) FILTER (WHERE l.status = 'VALID')::int AS valid,
         COUNT(*) FILTER (WHERE l.status = 'WARNING')::int AS warning,
         COUNT(*) FILTER (WHERE l.status = 'ERROR')::int AS error,
+        COUNT(*) FILTER (WHERE l.status IS NULL OR l.status NOT IN ('VALID', 'WARNING', 'ERROR'))::int
+          AS unknown_status,
         COUNT(*) FILTER (WHERE l.status = 'ERROR' AND b.blocking)::int AS error_with_blocking,
         COUNT(*) FILTER (WHERE l.status = 'WARNING' AND b.warning AND NOT b.blocking)::int
           AS warning_with_warning_only,
         COUNT(*) FILTER (WHERE b.blocking)::int AS blocking_lines,
         COUNT(*) FILTER (WHERE b.warning)::int AS warning_lines,
+        COALESCE(MIN(l.row_number), 1)::int AS min_row,
         COALESCE(MAX(l.row_number), 0)::int AS max_row,
         COUNT(*) FILTER (WHERE l.issues IS NOT NULL AND jsonb_typeof(l.issues) <> 'array')::int
           AS malformed_issues

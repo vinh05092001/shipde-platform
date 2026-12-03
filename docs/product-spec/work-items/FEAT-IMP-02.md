@@ -47,8 +47,43 @@ All decisions were taken by the author (Claude) on 2026-12-03 under the Operator
 3. **D3 — No silent loss.** One aggregate counts the stored lines by status, the lines carrying a blocking and a warning issue, and the highest row number. `lines.accounted` is true only when the stored lines equal the count recorded at import, their statuses add up and match the recorded error and warning counts, the ERROR lines are exactly the lines with a blocking issue, every WARNING line carries a warning and no blocking issue, and every batch reference on a stored line has exactly one batch record (its control result) with the same line count, and every batch record has its lines. Otherwise the report says `LINES_UNACCOUNTED` and the import is not promotable, even if STAGED. Blank records between data lines (skipped by the shared CSV reader, row numbers keep counting them) are reported as `blank_rows_skipped`.
 4. **D4 — Blocking vs non-blocking.** Every stored issue is grouped by severity, field and code with its issue count, line count and first 5 row numbers; blocking groups come first. `blocking` and `non_blocking` give line and issue totals; `blocking.line_count` is the number of lines carrying a blocking issue, `non_blocking.line_count` the number carrying a warning. `blocking_reasons` lists `LINE_ERRORS`, `BATCH_MISMATCH`, `BATCH_UNVERIFIABLE` and `LINES_UNACCOUNTED` as they apply; `promotable` is true only for a STAGED import with none. Issue values are never echoed (FEAT-IMP-04 stores none).
 5. **D5 — Request shape.** The read takes no body and no query: a GET with a body (any transfer coding or a Content-Length that is not a decimal zero) gets the canonical 400 without being read. An undecodable id (`%FF`) is rewritten to a fixed unknown id before Express decodes it, so it reaches 401/403 first and then the canonical 404, never Express's own 400. Both guards are registered in `applyBodyParsers` before the global JSON parser.
-6. **D6 — Fail closed on stored data.** A stored status, control status, severity, batch record or count outside the known values (a batch record must carry every field FEAT-IMP-04 writes: `batch_ref`, `line_count` >= 1, the four totals as non-negative safe-integer JSON numbers with only the two declared totals nullable, a known `control_status`, and MATCHED only when both totals equal the declared ones), a line `issues` value that is not a JSON array, or an issue severity, field or code that is not a JSON string (read with `jsonb_typeof`, since `->>` would turn 123 or true into text), is not guessed: the request ends as 500 INTERNAL_ERROR without detail and one structured log line (the FEAT-IMP-04 filter).
+6. **D6 — Fail closed on stored data.** Every stored value the report reads (header, batch records, line rows, issues and every SQL aggregate result) is checked against the domain FEAT-IMP-04 writes, listed in the table below, before any count is compared. A value outside it is not guessed: `StoredValidationError`, and the request ends as 500 INTERNAL_ERROR without detail and one structured log line (the FEAT-IMP-04 filter). Values that are all in their domain but disagree between the header and the stored lines (a lost line, a demoted error, a missing batch record) are D3 `LINES_UNACCOUNTED`, not 500. Issue severity, field and code are read with `jsonb_typeof(...) = 'string'`, since `->>` would turn 123 or true into text.
 7. **D7 — Errors and caching.** The FEAT-IMP-04 catch-all filter answers every error with the canonical envelope and `meta.correlation_id`; 401 SESSION_INVALID carries `next_action: LOGIN`. Every answer is `Cache-Control: private, no-store` written with `res.end` (no ETag, no 304).
+
+### D6 stored-value domain
+
+"Count" means a non-negative safe integer (`Number.isSafeInteger`, so no string, boolean, fraction, null or value above 2^53 - 1). Every row below fails closed (500) when broken; the check lives in `statement-validation.ts` unless the SQL column says otherwise.
+
+| Source | Value read | Domain enforced | Check |
+|---|---|---|---|
+| Import header | `id`, `carrier_account_id` | non-empty string, UUID | `storedHeader` |
+| Import header | `revision` | count >= 1 | `storedHeader` |
+| Import header | `status` | `STAGED` or `BLOCKED` | `storedHeader` |
+| Import header | `line_count` | count >= 1 (FEAT-IMP-04 rejects an empty file) | `storedHeader` |
+| Import header | `error_line_count`, `warning_line_count` | counts, sum <= `line_count` | `storedHeader` |
+| Import header | status vs counts | STAGED exactly when `error_line_count` = 0 and every batch record is MATCHED (FEAT-IMP-04 D6) | `storedHeader` |
+| Import header | `batches` | JSON array of batch records, `batch_ref` distinct, sum of record `line_count` <= header `line_count` | `storedHeader` |
+| Batch record | `batch_ref` | non-empty string | `batchRecord` |
+| Batch record | `line_count` | count >= 1 | `batchRecord` |
+| Batch record | `cod_total_vnd`, `fee_total_vnd` | counts (VND), never null | `batchRecord` |
+| Batch record | `declared_cod_total_vnd`, `declared_fee_total_vnd` | count or null (blank declared column); a missing key is rejected | `batchRecord` |
+| Batch record | `control_status` | `MATCHED`, `MISMATCH`, `UNVERIFIABLE`; MATCHED only when both totals equal the declared ones | `batchRecord` |
+| Line rows (tally SQL) | `status` | `VALID`, `WARNING`, `ERROR`; anything else (or NULL) is counted in `unknown_status`, which must be 0 | SQL `unknown_status` + `storedTally` |
+| Line rows (tally SQL) | `issues` | SQL NULL (issue-free line) or a JSON array; anything else is counted in `malformed_issues`, which must be 0 | SQL `malformed_issues` + `storedTally` |
+| Line rows (tally SQL) | `row_number` | >= 1 (`min_row`, 1 when no line is stored); unique per import, so `max_row` >= `stored` | SQL `min_row`/`max_row` + `storedTally` |
+| Tally aggregate | the row itself | present | `storedTally` |
+| Tally aggregate | `stored`, `valid`, `warning`, `error`, `error_with_blocking`, `warning_with_warning_only`, `blocking_lines`, `warning_lines`, `max_row`, `min_row`, `unknown_status`, `malformed_issues` | counts; `error_with_blocking` <= `error`, `warning_with_warning_only` <= `warning`, `blocking_lines` and `warning_lines` <= `stored` | `storedTally` |
+| Line batch rows (SQL) | `batch_ref` | non-empty string, distinct | `batchesAccounted` |
+| Line batch rows (SQL) | `line_count` | count >= 1 | `batchesAccounted` |
+| Issue (group SQL) | element shape | a JSON object; a scalar or array element reads every key as NULL and fails below | SQL `jsonb_typeof` + `issueGroup` |
+| Issue (group SQL) | `severity` | JSON string `BLOCKING` or `WARNING` | `issueGroup` |
+| Issue (group SQL) | `field` | JSON string, one of the template columns FEAT-IMP-04 names: `row_structure`, `waybill`, `batch_ref`, `reported_on`, `cod_vnd`, the six `fee_*_vnd`, `batch_total_cod_vnd`, `batch_total_fee_vnd`, `charged_weight_g`, `source_order_id` | `issueGroup` |
+| Issue (group SQL) | `code` | JSON string of its severity: BLOCKING `REQUIRED`, `INVALID_FORMAT`, `INVALID_DATE`, `INVALID_AMOUNT`, `INVALID_WEIGHT`, `EXTRA_COLUMNS`, `BATCH_TOTAL_INCONSISTENT`; WARNING `DATA_INCOMPLETE`, `DUPLICATE_WAYBILL` | `issueGroup` |
+| Issue group aggregate | `issue_count`, `line_count` | counts, `line_count` >= 1, `issue_count` >= `line_count` | `issueGroup` |
+| Issue group aggregate | `first_rows` | array of exactly min(`line_count`, 5) counts, each >= 1 and <= `max_row`, strictly ascending | `issueGroup` |
+| Issue group aggregate | group key | `(severity, field, code)` distinct across groups | `buildValidationReport` |
+
+Header vs line consistency (stored lines = `line_count`, status counts = recorded counts, ERROR lines = lines with a blocking issue, WARNING lines carry a warning and no blocking issue, batch references = batch records with equal line counts) is D3: `LINES_UNACCOUNTED`, 200, not promotable. The report reads no stored date or amount beyond the batch totals above.
 
 ## Author boundary
 
@@ -58,7 +93,7 @@ Claude authors the plan and Slice A1 only. Codex reviews independently. No chang
 
 | Slice | Deliverable |
 |---|---|
-| A1 — Validation report (this branch) | One read endpoint, contract, AC-01…05: about 390 production lines (report 148, service 112, controller 44, guard 73, wiring 6) plus OpenAPI 160. |
+| A1 — Validation report (this branch) | One read endpoint, contract, AC-01…05: about 565 production lines (report 294, service 149, controller 44, guard 73, wiring 6) plus OpenAPI 160. |
 | A2 — Issue lines | Page the issues of one import by severity, field and code with their row numbers (no values). |
 | B — SCR-IMPORT-01 validation panel | Blocking and non-blocking groups, line accounting and the promotable state on the statement card. |
 
@@ -125,7 +160,7 @@ pnpm contract:check
 pnpm format:check
 pnpm lint
 pnpm typecheck
-pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/carrier-statements/statement-validation.unit.spec.ts src/carrier-statements/statement-validation.supertest.spec.ts
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/carrier-statements/statement-validation.unit.spec.ts src/carrier-statements/statement-validation-stored.unit.spec.ts src/carrier-statements/statement-validation.supertest.spec.ts
 pnpm ai:check
 git diff --check
 ```
@@ -134,12 +169,13 @@ git diff --check
 
 - `apps/api/src/carrier-statements/statement-validation.controller.ts:23` — route, guards, permission and the shop-session check before the path id.
 - `apps/api/src/carrier-statements/statement-validation.service.ts:30` — REPEATABLE READ snapshot: session, grant, scope, header, tally and issue groups.
-- `apps/api/src/carrier-statements/statement-validation.ts:86` — line accounting, blocking reasons, issue groups (pure).
+- `apps/api/src/carrier-statements/statement-validation.ts:147` — D6 stored-value checks (`storedHeader`, `storedTally`, `issueGroup`, `batchesAccounted`).
+- `apps/api/src/carrier-statements/statement-validation.ts:232` — line accounting, blocking reasons, issue groups (pure).
 - `apps/api/src/carrier-statements/statement-read-guard.ts:47` — undecodable id rewrite and GET body refusal.
 
 ## Verify & RED
 
-Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/carrier-statements/statement-validation.unit.spec.ts` — 11 pass.
+Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/carrier-statements/statement-validation.unit.spec.ts src/carrier-statements/statement-validation-stored.unit.spec.ts` — 18 pass. The shared staging fixture is `statement-validation-fixture.test.ts` (excluded from the build).
 
 | AC | Test location | Observed evidence |
 |---|---|---|
@@ -154,7 +190,9 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/c
 | AC-IMP-02-04 (round 1 fix) | same | RED with the issue-group SQL back on bare `->>`: severity, field and code are not type-checked. GREEN: each is read through `jsonb_typeof(...) = 'string'`, and a NULL field throws. The supertest adds the stored-data cases (`batches: []`, emptied WARNING issues, `{field:123, code:true}` → 500) for the database run. |
 | AC-IMP-02-04 (round 2 fix) | same | RED at `d238fc7c`: a batch record `{batch_ref, line_count, control_status: MATCHED}` without its four totals did not throw (the report was promotable). GREEN: it throws `StoredValidationError`, as does each total missing, a string, negative, fractional, boolean or unsafe total, a null computed total, `line_count: 0`, and MATCHED with totals that differ from the declared ones; a blank declared total stored as null with MISMATCH still reads. |
 | AC-IMP-02-04 (round 2 fix) | same | RED with the `malformed_issues` check removed: a line whose stored `issues` is not a JSON array reads without error. GREEN: `StoredValidationError`. The supertest adds both stored-data cases (totals-less batch record, object `issues`) → 500 INTERNAL_ERROR for the database run. |
-| AC-IMP-02-01, 02, 03, 05 | `apps/api/src/carrier-statements/statement-validation.supertest.spec.ts` | Written and type-checked with a temporary tsconfig; not run locally (no database by rule). Run in the isolated gate with an injected `DATABASE_URL`. |
+| AC-IMP-02-04 (round 3 fix) | `apps/api/src/carrier-statements/statement-validation-stored.unit.spec.ts` | RED at `503d54a6` (6 of 7 new tests fail): a tally with one `BOGUS` line (`unknown_status: 1`) did not throw (it read as `LINES_UNACCOUNTED`, 200); the tally SQL had no `unknown_status` or `min_row`; header `line_count: -1` did not throw (it was echoed as `lines.declared`). RED with only the `unknown_status` check and the header bounds removed from the fixed code: the BOGUS-line and header-count tests fail again. GREEN: `StoredValidationError` for each. |
+| AC-IMP-02-04 (round 3 sweep) | same | RED at `503d54a6`, GREEN after: every D6 table row has a broken case that throws — header line, error and warning counts (-1, 0, 1.5, 2^53, null, string, sum above `line_count`), revision 0 or 1.5, empty or non-UUID ids, non-array `batches`, records holding more lines than the import, STAGED/BLOCKED contradicting the counts or a MISMATCH batch; a missing tally row, `min_row` 0, `max_row` below `stored`, sub-counts above their base; an empty batch reference or a zero line count per batch; an unknown issue field or code, a code of the other severity, `line_count` 0 or above `issue_count`, `first_rows` not an array, of the wrong length, out of order, repeated or above `max_row`. A positive test stores one line for each of the nine FEAT-IMP-04 issue codes and the report still reads (no false 500). |
+| AC-IMP-02-01, 02, 03, 05 | `apps/api/src/carrier-statements/statement-validation.supertest.spec.ts` | Written and type-checked with a temporary tsconfig; not run locally (no database by rule). Run in the isolated gate with an injected `DATABASE_URL`. Round 3 adds both reported cases (a line status set to `BOGUS`, header `line_count: -1`) → 500 INTERNAL_ERROR. |
 
 ## Codex review record
 
@@ -165,7 +203,11 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/c
   4. `blocking.line_count` used the ERROR count. Fix: it is the tally of lines carrying a blocking issue (D4).
 - Round 2 (Codex, `d238fc7c`): CHANGES_REQUIRED, one P1, fixed:
   1. A batch record missing its four totals still read as MATCHED and promotable. Fix: every stored batch record is checked against the full FEAT-IMP-04 `BatchTotals` shape (all seven fields present and typed, `line_count` >= 1, MATCHED only when the totals equal the declared ones), else `StoredValidationError` → 500 (D6). Same class for lines: a stored `issues` value that is not a JSON array is counted by the tally (`malformed_issues`) and fails closed instead of reaching `jsonb_array_elements`; the issue-group read takes array values only.
-- Round 3: pending.
+- Round 3 (Codex, `503d54a6`): CHANGES_REQUIRED, two P1s, fixed with a full sweep of every stored value read (D6 table):
+  1. A stored line status `BOGUS` fell out of the status counts and read as `LINES_UNACCOUNTED` (200). Fix: the tally SQL counts statuses outside VALID/WARNING/ERROR (or NULL) explicitly as `unknown_status`; any such line fails closed (500).
+  2. A header `line_count: -1` was echoed as `lines.declared: -1` (200). Fix: `storedHeader` checks every header value (ids, revision >= 1, `line_count` >= 1, error and warning counts within it, batch records, and the STAGED/BLOCKED status FEAT-IMP-04 derives from them) before any comparison.
+  Same class, swept: the tally (missing row, `min_row` >= 1, `max_row` >= stored, sub-counts within their base), the per-batch line rows (non-empty distinct reference, line count >= 1), and the issue groups (field and code from the FEAT-IMP-04 sets with the code matching its severity, `issue_count` >= `line_count` >= 1, `first_rows` exact length, ascending, distinct, within the stored rows; distinct group keys).
+- Round 4: pending.
 
 ## PR receipt metrics
 

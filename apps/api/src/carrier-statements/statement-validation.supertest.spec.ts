@@ -259,6 +259,23 @@ test('AC-IMP-02-04 a batch record missing its totals or issues that are not an a
   assert.equal(notArray.body.error.code, 'INTERNAL_ERROR');
 });
 
+test('AC-IMP-02-04 an unknown stored line status or an invalid header count fails closed', async () => {
+  const one = L1.replace('GH123', 'GH906').replace('150000,48950', '150000,28600');
+  const bogus = await upload([HEADER, one].join('\r\n'));
+  await db.carrierStatementImportLine.updateMany({
+    where: { import_id: bogus, merchant_id: shop },
+    data: { status: 'BOGUS' },
+  });
+  const a = await read(owner, bogus);
+  assert.equal(a.status, 500, 'a line of an unknown status is never counted as unaccounted only');
+  assert.equal(a.body.error.code, 'INTERNAL_ERROR');
+  const negative = await upload([HEADER, one.replace('GH906', 'GH907')].join('\r\n'));
+  await db.carrierStatementImport.update({ where: { id: negative }, data: { line_count: -1 } });
+  const b = await read(owner, negative);
+  assert.equal(b.status, 500, 'a negative stored line count is never echoed');
+  assert.equal(b.body.error.code, 'INTERNAL_ERROR');
+});
+
 test('AC-IMP-02-05 sessions, grants, shops and malformed requests get canonical errors', async () => {
   const id = await upload([HEADER, L1.replace('GH123', 'GH555')].join('\r\n'));
   denied(await read(null, id), 401, 'UNAUTHENTICATED');
