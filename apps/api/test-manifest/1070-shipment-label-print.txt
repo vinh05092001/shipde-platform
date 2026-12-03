@@ -1,2 +1,3 @@
 # Shipment label print and reprint (FEAT-LBL-02)
-tsx --tsconfig tsconfig.json --test src/labels/label-print.unit.spec.ts src/labels/label-print.supertest.spec.ts
+bun test ./src/labels/label-print.unit.spec.ts
+bun test ./src/labels/label-print.supertest.spec.ts
