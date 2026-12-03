@@ -1,8 +1,9 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { CORRELATION_ID_HEADER, normalizeCorrelationId } from '@shipde/config';
 
-/** The tracking route as Express matches it: case-insensitive, optional trailing slash. */
-const TRACKING_PATH = /^\/api\/v1\/shipments\/[^/]+\/tracking\/?$/i;
+/** The tracking routes (A1 timeline, A2 events page and waybill lookup) as Express matches them. */
+const TRACKING_PATH =
+  /^\/api\/v1\/(?:shipments\/[^/]+\/tracking(?:\/events)?|tracking\/waybills\/[^/]+)\/?$/i;
 
 type BodyRequest = IncomingMessage & { path?: string };
 
@@ -18,7 +19,7 @@ function hasBody(headers: IncomingMessage['headers']) {
 }
 
 /**
- * D7: the tracking read takes no body. Registered in `applyBodyParsers` before the global JSON
+ * D7: the tracking reads take no body. Registered in `applyBodyParsers` before the global JSON
  * parser, it answers any GET body with the canonical 400 (never read, so no 413/415 and no parser
  * error page) and leaves every other request untouched.
  */

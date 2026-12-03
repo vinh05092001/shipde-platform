@@ -63,6 +63,18 @@ export function freshnessState(status: ShipmentStatusEnum, lastReceived: Date | 
   return age > STALE_AFTER_HOURS * 3600 * 1000 ? ('STALE' as const) : ('FRESH' as const);
 }
 
+/** One event as returned: canonical and raw status, never the raw payload. */
+export function eventView(event: TrackingEventRow) {
+  return {
+    id: event.id,
+    raw_status: event.raw_status,
+    normalized_status: event.normalized_status,
+    occurred_at: event.occurred_at.toISOString(),
+    received_at: event.received_at.toISOString(),
+    source: event.source,
+  };
+}
+
 /**
  * The tracking view. Raw payloads are never returned: they can carry recipient data. `events` are
  * already in EVENT_ORDER and capped at MAX_EVENTS; `total` and `lastReceived` cover every event.
@@ -89,14 +101,7 @@ export function trackingView(
       last_received_at: lastReceived ? lastReceived.toISOString() : null,
       stale_after_hours: STALE_AFTER_HOURS,
     },
-    events: events.map((event) => ({
-      id: event.id,
-      raw_status: event.raw_status,
-      normalized_status: event.normalized_status,
-      occurred_at: event.occurred_at.toISOString(),
-      received_at: event.received_at.toISOString(),
-      source: event.source,
-    })),
+    events: events.map(eventView),
     events_total: total,
     events_truncated: total > events.length,
   };

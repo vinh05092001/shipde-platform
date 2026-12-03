@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 67, S05, Tracking, recipient and exceptions |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses merged sessions, RBAC (`FEAT-RBAC-01`, `FEAT-RBAC-02` branch/warehouse grants), the order read scope rule (`FEAT-SRC-01`) and the foundation `shipments` and `shipment_events` tables. |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-02, under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-02; Slice A2, 2026-12-03; under the Operator's standing authorization) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A leaked timeline exposes another shop's or another warehouse's parcels; a wrong current state or a stale timeline shown as fresh makes staff act on old news. Read-only: no write except the denial audit row, no carrier call. |
-| Allowed paths | `apps/api/src/tracking/**`, one import line in `apps/api/src/app.module.ts`, the body guard registration in `apps/api/src/body-parsers.ts`, the `INACTIVITY_DAYS` export in `apps/api/src/session/session.service.ts`, `apps/api/test-manifest/660-tracking-timeline.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/tracking/**`, one import line in `apps/api/src/app.module.ts`, the body guard registration in `apps/api/src/body-parsers.ts`, the `INACTIVITY_DAYS` export in `apps/api/src/session/session.service.ts`, `apps/api/test-manifest/660-tracking-timeline.txt`, `apps/api/test-manifest/960-tracking-waybill-paging.txt` (A2), `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-trk-04-a1` |
-| Implementation checkout | `.worktrees/trk04-a1` from main `c2b8da3d`. |
-| Pull Request | Pending. Proposed title `[FEAT-TRK-04] Slice A1: read a shipment's tracking timeline, current state and freshness`. |
+| Branch | `feat/feat-trk-04-a2` |
+| Implementation checkout | `.worktrees/trk04-a1` from main `c2b8da3d` (A1); `.worktrees/trk04a2` from main `ac11a2e6` (A2). |
+| Pull Request | A1 merged as #761. A2 pending, proposed title `[FEAT-TRK-04] Slice A2: find a timeline by waybill and page through older events`. |
 
 ## Business outcome
 
@@ -49,12 +49,15 @@ All decisions were taken by the author (Claude) on 2026-12-02 under the Operator
 5. **D5 — Permission and session.** `shipment:track_exceptions` (no new permission, no role change). The route has `SessionGuard` and `PermissionsGuard`; the service then re-reads, with ordinary reads in one RepeatableRead snapshot, the session (ACTIVE, not revoked, absolute expiry and the shared `INACTIVITY_DAYS` limit), the user, role, permissions and grants. No `FOR UPDATE`: a read must not queue behind role administration. A session that ended in between gets 401 `SESSION_INVALID` with `next_action: LOGIN`. Permission is decided before the id is looked at.
 6. **D6 — Scope.** The merged order read rule on the shipment's own branch and warehouse: `orderScopes`, `orderOrigin` and `orderInScope` from `order-scope.ts`, unchanged. Foreign, missing, out-of-scope and malformed ids give the same 404 `RESOURCE_NOT_FOUND`, with one `TRACKING_READ_DENIED` audit row naming only the requested id, as getOrder does. Events are read only through the shop's own shipment (`shipment: { merchant_id }` in the event query).
 7. **D7 — Privacy, errors and caching.** `raw_payload` is never returned (it can hold recipient data). Errors use the merged `/orders` catch-all filter (`OrderErrorFilter`), which rebuilds canonical payloads, maps other errors by status and logs only the error class. Every response is written with `res.end` and `Cache-Control: private, no-store`, so no ETag or 304 exists. A GET carrying a body is answered 400 `VALIDATION_ERROR` by a route-scoped guard registered in `applyBodyParsers` before the global JSON parser, without reading it.
+8. **D8 — Waybill lookup (A2).** `GET /api/v1/tracking/waybills/{waybill}` returns the `getTracking` view. The `waybills/` segment keeps the route clear of other `/tracking/...` operations. The typed code is put in the stored form (NFC, all whitespace removed, upper case; `shipments.tracking_code` is stored that way) and matched exactly; `(merchant_id, tracking_code)` is unique, so at most one shipment matches. A code that cannot be stored (empty, over 128 characters, anything but A-Z, 0-9, `.`, `-`, `_`) is unknown. The optional `carrier` takes the shared boundary aliases in any case, looked up with `Object.hasOwn`; a repeated or unknown value is 400 after the permission check. Other-carrier, foreign, out-of-scope, unknown and malformed codes are one 404 with a denial row whose `entity_id` is the constant `waybill`: the typed code is free text and never stored. An undecodable segment is rewritten to `~invalid` (never a stored form) before routing.
+9. **D9 — Event paging (A2).** `GET /api/v1/shipments/{id}/tracking/events?before=&limit=` pages in the timeline order. `before` is the id of the oldest event the reader holds; the next page is compared in SQL as the row value `(occurred_at, received_at, id) <` the cursor row, so microsecond timestamps never pass through a millisecond JavaScript Date and ties are never skipped or repeated. `limit` is a plain decimal 1–200, default 50; `next_cursor` is null at the oldest event. A malformed parameter or a cursor naming no event of this shipment is 400 after the permission check; everything else follows D5–D7.
+10. **D10 — Correlation ids in denial rows.** A denial row keeps the correlation id only when it is a UUID; a client may send any 8–128 character token (a phone number, say). This also applies to the A1 route.
 
 ## Author boundary and scope
 
-In scope: `GET /api/v1/shipments/{id}/tracking`; OpenAPI and generated contract types; unit and HTTP + PostgreSQL tests.
+In scope: `GET /api/v1/shipments/{id}/tracking` (A1); `GET /api/v1/tracking/waybills/{waybill}` and `GET /api/v1/shipments/{id}/tracking/events` (A2); OpenAPI and generated contract types; unit and HTTP + PostgreSQL tests.
 
-Out of scope: lookup by waybill, event paging, the recipient-safe view, any write, event ingestion and mapping (FEAT-TRK-01…03), the SCR-SHIP-01 timeline and SCR-TRACK-01 screens.
+Out of scope: the recipient-safe view, any write, event ingestion and mapping (FEAT-TRK-01…03), the SCR-SHIP-01 timeline and SCR-TRACK-01 screens.
 
 ## Business rules and edge cases
 
@@ -64,7 +67,7 @@ Out of scope: lookup by waybill, event paging, the recipient-safe view, any writ
 
 ## API, event and data impact
 
-Operation `getTracking` gains its responses and the schemas `ShipmentStatus`, `ShipmentTrackingEvent`, `ShipmentTracking`, `ShipmentTrackingResponse`; generated types exported from `@shipde/contracts`. No table, migration, event or change to another operation. `INACTIVITY_DAYS` becomes an export of the session service (same value).
+Operation `getTracking` gains its responses (A1); A2 adds `getTrackingByWaybill` and `listTrackingEvents` with `ShipmentTrackingEventPage` and `ShipmentTrackingEventPageResponse`. A1: and the schemas `ShipmentStatus`, `ShipmentTrackingEvent`, `ShipmentTracking`, `ShipmentTrackingResponse`; generated types exported from `@shipde/contracts`. No table, migration, event or change to another operation. `INACTIVITY_DAYS` becomes an export of the session service (same value).
 
 ## WHERE (key files)
 
@@ -85,6 +88,9 @@ Operation `getTracking` gains its responses and the schemas `ShipmentStatus`, `S
 | AC-TRK-04-03 | A1. Recent, 30-hour-old, delivered and event-less shipments. | FRESH, STALE, FINAL and NO_EVENTS. | unit + integration |
 | AC-TRK-04-04 | A1. A warehouse-scoped user, another shop's owner, unknown and malformed ids. | Granted warehouse (stored by id or code) readable; other warehouse, other shop, unknown and malformed ids all 404 RESOURCE_NOT_FOUND with one denial audit row. | unit + integration |
 | AC-TRK-04-05 | A1. No session, a role without the permission, a body on the GET, a revoked session. | 401 UNAUTHENTICATED, 403 FORBIDDEN, 400 VALIDATION_ERROR, 401 SESSION_INVALID with next_action LOGIN; all with meta.correlation_id and no-store. | unit + integration |
+| AC-TRK-04-06 | A2. The owner types a waybill in lower case with a space, with and without a carrier alias; a warehouse user granted the shipment's warehouse. | 200 with the getTracking view of that shipment; the lookup is pinned to the session shop. | unit + integration |
+| AC-TRK-04-07 | A2. Another carrier, another warehouse, another shop, an unknown, an impossible or an undecodable code; an unknown or repeated carrier; no session, no permission, a body. | One 404 RESOURCE_NOT_FOUND audited as `waybill` without the code; 400 VALIDATION_ERROR on carrier only after the permission; 401, 403 and 400 as A1. | unit + integration |
+| AC-TRK-04-08 | A2. Paging one event at a time through four events, two with the same occurred_at; a foreign cursor; limits 0, 01 and 201; hidden and foreign shipments. | Every event once, in timeline order, next_cursor null at the end; 400 on bad cursor or limit (after the permission); 404 as A1; no-store, no ETag, no raw payload. | unit + integration |
 
 ## UI states
 
@@ -95,19 +101,22 @@ No UI in A1. The SCR-SHIP-01 timeline and SCR-TRACK-01 (loading, empty, stale, f
 | Slice | Deliverable |
 |---|---|
 | A1 — Timeline read (this branch) | Read-only timeline, current state, freshness, contract, AC-01…05. About 380 production lines. |
-| A2 — Waybill lookup and paging | `GET /tracking/{waybill}` with carrier alias normalization; cursor paging of older events. |
+| A2 — Waybill lookup and paging (this branch) | `GET /tracking/waybills/{waybill}` with carrier alias normalization; cursor paging of older events; AC-06…08. About 330 production lines. |
 | B — Screens | SCR-SHIP-01 timeline panel and SCR-TRACK-01. |
 
 - [x] T01 — Record D1–D7 and the A1 matrix.
 - [x] T02 — Write the A1 tests and observe RED on unit rows.
 - [x] T03 — Implement the module and contract; unit rows GREEN.
 - [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
+- [x] T05 — Record D8–D10 and the A2 matrix (AC-06…08).
+- [x] T06 — Write the A2 tests; RED against the A1 code, then implement; unit rows GREEN.
+- [ ] T07 — Run the A2 HTTP + PostgreSQL suite in the isolated gate.
 
 ## Constitution check
 
 - [x] Every query filters by the session `merchant_id`; the client cannot supply a tenant.
 - [x] Session, RBAC and permission guards on the route; cross-tenant negative test.
-- [x] Denials write one audit row holding only the requested id and correlation id; nothing sensitive is logged or returned.
+- [x] Denials write one audit row holding only the requested id (or the constant `waybill`) and a UUID correlation id; nothing sensitive is logged or returned.
 - [x] No money field is returned; no external call.
 
 ## Verify & RED
@@ -123,6 +132,8 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/t
 | AC-TRK-04-05 | `apps/api/src/tracking/tracking.unit.spec.ts` | Review round 1: RED with the text comparison: `Content-Length: 00` was refused as a body. GREEN: `0`, `00`, `000` pass; `1`, `01`, `-0`, `+0`, `0x0`, non-digits and any transfer coding are refused. |
 | AC-TRK-04-01, 02, 05 | `apps/api/src/tracking/tracking.unit.spec.ts` | GREEN: 10 of 10 pass. |
 | AC-TRK-04-01…05 | `apps/api/src/tracking/tracking.supertest.spec.ts` (incl. the `%FF` audited 404 and 401-first case) | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/660-tracking-timeline.txt` for the isolated gate. |
+| AC-TRK-04-06…08 | `apps/api/src/tracking/tracking-a2.unit.spec.ts` | A2 RED with the A1 service, guards and controller restored from main: 6 of 9 failed (no `readByWaybill`/`readEvents`, `%FF` on the new routes not rewritten, bodies on the new routes not refused). GREEN: 9 of 9 pass, A1 rows still 10 of 10. |
+| AC-TRK-04-06…08 | `apps/api/src/tracking/tracking-a2.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/960-tracking-waybill-paging.txt` for the isolated gate. |
 
 ## Verification commands
 
@@ -134,6 +145,7 @@ pnpm format:check
 pnpm lint
 pnpm typecheck
 pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/tracking/tracking.unit.spec.ts src/tracking/tracking.supertest.spec.ts
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/tracking/tracking-a2.unit.spec.ts src/tracking/tracking-a2.supertest.spec.ts
 pnpm ai:check
 git diff --check
 ```
@@ -146,4 +158,4 @@ git diff --check
 
 ## Residual limitations
 
-Timelines stay empty in production until FEAT-TRK-01/02 store events. Only the newest 200 events are returned (D3). The HTTP + PostgreSQL suite was not executed locally.
+Timelines stay empty in production until FEAT-TRK-01/02 store events. The timeline returns the newest 200 events (D3); older ones are read through the A2 events page. Waybills stored in another form than D8's would not be found by the lookup. The HTTP + PostgreSQL suite was not executed locally.
