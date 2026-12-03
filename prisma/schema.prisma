@@ -82,6 +82,7 @@ enum DiscrepancyTypeEnum {
   D5_COD_MISMATCH
   D6_OVERDUE_COD
   D7_MISSING
+  R1_RETURN_GOODS // FEAT-RET-06: missing, wrong or damaged goods found on a return
 }
 
 enum DiscrepancyStatusEnum {
@@ -181,6 +182,7 @@ model Merchant {
   warehouses        Warehouse[]
   imports           Import[]
   attachments       Attachment[]
+  return_issue_cases ReturnIssueCase[]
   attachment_orphan_cleanups AttachmentOrphanCleanup[]
   bulk_action_batches BulkActionBatch[]
   notifications     Notification[]
@@ -876,6 +878,7 @@ model CarrierAccount {
   shipment_create_commands ShipmentCreateCommand[]
   waybill_links     ShipmentWaybillLink[]
   outage_incidents  CarrierOutageIncident[]
+  settlement_threshold_versions SettlementThresholdVersion[]
 
   // FEAT-CAR-02: connected accounts keep only a vault version id in encrypted_credentials.
   environment          String?    @db.VarChar(16)
@@ -1518,6 +1521,7 @@ model ReturnRecord {
   expected_return_at   DateTime?         @db.Timestamptz
   received_at          DateTime?         @db.Timestamptz
   condition            String?           @db.VarChar(32) // INTACT, DAMAGED, MISSING_ITEM
+  issue_cases          ReturnIssueCase[]
   evidence_urls        String[]          @default([])
   evidence_checksum    String?           @db.VarChar(64)
   received_by          String?           @db.VarChar(255)
@@ -1529,6 +1533,28 @@ model ReturnRecord {
   @@unique([merchant_id, id]) // FEAT-RET-05: target of the custody events' composite key
   @@index([merchant_id, expected_return_at])
   @@map("return_records")
+}
+
+// FEAT-RET-06: one issue case per return and issue type; it opens one discrepancy and snapshots
+// the return's evidence attachment ids. Append-only (an UPDATE trigger refuses changes).
+model ReturnIssueCase {
+  id                      String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  merchant_id             String       @db.Uuid
+  return_record_id        String       @db.Uuid
+  discrepancy_id          String       @unique @db.Uuid
+  issue_type              String       @db.VarChar(16) // MISSING_ITEM, WRONG_ITEM, DAMAGED
+  waybill                 String       @db.VarChar(128)
+  evidence_attachment_ids String[]     @db.Uuid
+  opened_by               String       @db.Uuid
+  opened_at               DateTime     @default(dbgenerated("CURRENT_TIMESTAMP")) @db.Timestamptz
+
+  merchant                Merchant     @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  return_record           ReturnRecord @relation(fields: [return_record_id], references: [id], onDelete: Cascade)
+  discrepancy             Discrepancy  @relation(fields: [discrepancy_id], references: [id], onDelete: Cascade)
+
+  @@unique([return_record_id, issue_type])
+  @@index([merchant_id, opened_at])
+  @@map("return_issue_cases")
 }
 
 // ----------------------------------------------------------------------------
@@ -1636,6 +1662,7 @@ model Discrepancy {
   statement_row        StatementRow?         @relation(fields: [statement_row_id], references: [id])
   shipment             Shipment              @relation(fields: [shipment_id], references: [id], onDelete: Cascade)
   claims               Claim[]
+  return_issue_case    ReturnIssueCase?
 
   @@index([merchant_id, status, type])
   @@map("discrepancies")
@@ -1723,6 +1750,26 @@ model ClaimPolicyVersion {
 
   @@unique([merchant_id, carrier_code, claim_category, version])
   @@map("claim_policy_versions")
+}
+
+// FEAT-SET-02: versioned minimum remittance threshold per carrier account (account level, never
+// per waybill). A1 stores DRAFT versions only; approval and effective selection follow later.
+model SettlementThresholdVersion {
+  id                     String   @id @default(uuid()) @db.Uuid
+  merchant_id            String   @db.Uuid
+  carrier_account_id     String   @db.Uuid
+  version                Int
+  status                 String   @default("DRAFT") @db.VarChar(16)
+  minimum_remittance_vnd BigInt
+  source_reference       String   @db.VarChar(512)
+  effective_from         DateTime @db.Date
+  created_by             String   @db.Uuid
+  created_at             DateTime @default(now()) @db.Timestamptz
+
+  carrier_account CarrierAccount @relation(fields: [merchant_id, carrier_account_id], references: [merchant_id, id], onDelete: Cascade)
+
+  @@unique([merchant_id, carrier_account_id, version])
+  @@map("settlement_threshold_versions")
 }
 
 // ----------------------------------------------------------------------------
@@ -2167,6 +2214,36 @@ model CatalogCompatibilityMapping {
   @@unique([catalogRevision, carrierCode, domain, rawKey])
   @@index([catalogRevision, domain])
   @@map("catalog_compatibility_mappings")
+}
+
+// FEAT-TRK-03: carrier raw tracking status -> canonical shipment status, versioned per carrier.
+// Platform reference data (no merchant_id). A version is in force from its effective_from until
+// the same carrier's next effective_from, so versions of one carrier cannot overlap (D3).
+model TrackingStatusMappingVersion {
+  id            String                  @id @default(uuid()) @db.Uuid
+  carrierCode   CarrierCodeEnum         @map("carrier_code")
+  version       String                  @db.VarChar(40)
+  effectiveFrom DateTime                @map("effective_from") @db.Timestamptz(6)
+  source        String                  @db.VarChar(200)
+  evidenceRef   String                  @map("evidence_ref") @db.VarChar(200)
+  createdAt     DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  entries       TrackingStatusMapping[]
+
+  @@unique([carrierCode, version])
+  @@unique([carrierCode, effectiveFrom])
+  @@map("tracking_status_mapping_versions")
+}
+
+model TrackingStatusMapping {
+  id              String                       @id @default(uuid()) @db.Uuid
+  versionId       String                       @map("version_id") @db.Uuid
+  rawStatus       String                       @map("raw_status") @db.VarChar(100)
+  canonicalStatus String                       @map("canonical_status") @db.VarChar(30)
+  createdAt       DateTime                     @default(now()) @map("created_at") @db.Timestamptz(6)
+  version         TrackingStatusMappingVersion @relation(fields: [versionId], references: [id], onDelete: Restrict)
+
+  @@unique([versionId, rawStatus])
+  @@map("tracking_status_mappings")
 }
 
 // FEAT-ADR-01 Slice A3: versioned administrative reference data. Global, not tenant-owned.

@@ -1,0 +1,4 @@
+# FEAT-RET-06 return issue case
+tsx --tsconfig tsconfig.json --test src/return-issues/return-issue.unit.spec.ts
+tsx --tsconfig tsconfig.json --test src/return-issues/return-issue-http.unit.spec.ts
+tsx --tsconfig tsconfig.json --test src/return-issues/return-issue.supertest.spec.ts
