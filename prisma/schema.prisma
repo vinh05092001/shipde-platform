@@ -156,6 +156,7 @@ model Merchant {
   orders            Order[]
   shipment_drafts   ShipmentDraft[]
   shipment_create_commands ShipmentCreateCommand[]
+  shipment_bulk_create_batches ShipmentBulkCreateBatch[]
   shipment_waybill_links ShipmentWaybillLink[]
   shipments         Shipment[]
   shipment_cancel_requests ShipmentCancelRequest[]
@@ -1009,7 +1010,7 @@ model RateTier {
   @@map("rate_tiers")
 }
 
-// FEAT-RATE-02 A1: structured contract rate versions per carrier account and service (DRAFT only).
+// FEAT-RATE-02 A1: structured contract rate versions per carrier account and service; FEAT-RATE-03 reviews them.
 model RateContractVersion {
   id                     String         @id @default(uuid()) @db.Uuid
   merchant_id            String         @db.Uuid
@@ -1027,6 +1028,12 @@ model RateContractVersion {
   vat_rounding           String         @db.VarChar(16)
   created_by             String         @db.Uuid
   created_at             DateTime       @default(now()) @db.Timestamptz
+  // FEAT-RATE-03 A1: maker-checker review; the reviewer is never the author or submitter.
+  submitted_by           String?        @db.Uuid
+  submitted_at           DateTime?      @db.Timestamptz
+  reviewed_by            String?        @db.Uuid
+  reviewed_at            DateTime?      @db.Timestamptz
+  review_note            String?        @db.VarChar(500)
 
   carrier_account        CarrierAccount @relation(fields: [merchant_id, carrier_account_id], references: [merchant_id, id], onDelete: Cascade)
   rules                  RateRule[]
@@ -1229,6 +1236,23 @@ model ShipmentCreateCommand {
   @@unique([draft_id, merchant_id])
   @@index([merchant_id, carrier_account_id])
   @@map("shipment_create_commands")
+}
+
+/// FEAT-SHP-03 bulk create request: one Idempotency-Key per shop names one batch of draft rows. Each
+/// row runs as its own FEAT-SHP-02 create command, keyed from the batch id and the row index.
+model ShipmentBulkCreateBatch {
+  id              String   @id @default(uuid()) @db.Uuid
+  merchant_id     String   @db.Uuid
+  idempotency_key String   @db.VarChar(128)
+  request_hash    String   @db.Char(64)
+  row_count       Int
+  created_by      String   @db.Uuid
+  created_at      DateTime @default(now()) @db.Timestamptz
+
+  merchant Merchant @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+
+  @@unique([merchant_id, idempotency_key])
+  @@map("shipment_bulk_create_batches")
 }
 
 // FEAT-SHP-04: a waybill made in the carrier portal or by hand, linked to one draft (D1). The draft

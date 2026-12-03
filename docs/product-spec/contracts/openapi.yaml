@@ -3537,6 +3537,51 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /shipment-drafts/bulk-create:
+    post:
+      tags: [Shipping]
+      operationId: bulkCreateShipmentsFromDrafts
+      summary: Send the carrier create command for several shipment drafts with one outcome per row (FEAT-SHP-03)
+      description: >-
+        Requires shipment:create_update. Each row is the FEAT-SHP-02 create command for one draft
+        (createShipmentFromDraft): the same write scope, account use, version and capability checks,
+        claim before the carrier call and reconcile before any retry. A malformed row or a draft
+        listed twice is a 400 and nothing is sent. Otherwise the answer is a 200 with one entry per
+        row in request order, never a single success or failure for the batch: COMMAND with the
+        command's state, REJECTED with the refusal (nothing was sent for that row) or NOT_CONFIRMED
+        when the server could not confirm the row. One Idempotency-Key names one batch of this shop:
+        repeating it with the same rows replays each row's command (reconciling unknown outcomes) and
+        re-checks rows that have no command; other rows are IDEMPOTENCY_CONFLICT. Responses are not
+        cacheable.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ShipmentBulkCreateInput'
+      responses:
+        '200':
+          description: One outcome per row, in request order
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShipmentBulkCreateEnvelope' }
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '409':
+          description: IDEMPOTENCY_CONFLICT for a reused key with other rows
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '413':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /shipment-drafts/{id}:
     get:
       tags: [Shipping]
@@ -4851,6 +4896,136 @@ paths:
         '403':
           $ref: '#/components/responses/Error'
         '404':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /rates/versions/{id}/submit:
+    post:
+      tags: [Rates]
+      operationId: submitRateVersion
+      description: >-
+        FEAT-RATE-03 A1. Submits a DRAFT rate version for review (DRAFT -> PENDING_REVIEW). Requires
+        reconciliation:author_rate_policy. Accepts no body or {}. A version outside the session shop
+        or the caller's carrier account grants, or a malformed id, is 404; a version in another
+        status is 409 INVALID_STATE_TRANSITION.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RateVersionEmptyActionInput'
+      responses:
+        '200':
+          description: Rate version submitted for review
+          headers:
+            Cache-Control: { schema: { type: string, const: 'private, no-store' } }
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RateVersionResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /rates/versions/{id}/approve:
+    post:
+      tags: [Rates]
+      operationId: approveRateVersion
+      description: >-
+        FEAT-RATE-03 A1. Approves a PENDING_REVIEW rate version (PENDING_REVIEW -> APPROVED).
+        Requires reconciliation:approve_rate_policy held by a reviewer who is neither created_by nor
+        submitted_by, else 403 SELF_REVIEW_FORBIDDEN. Accepts no body or {}. Effective-range
+        coverage is checked by effective selection (FEAT-RATE-04), not here. A version outside the
+        session shop or the caller's carrier account grants, or a malformed id, is 404; a version in
+        another status is 409 INVALID_STATE_TRANSITION.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RateVersionEmptyActionInput'
+      responses:
+        '200':
+          description: Rate version approved
+          headers:
+            Cache-Control: { schema: { type: string, const: 'private, no-store' } }
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RateVersionResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /rates/versions/{id}/reject:
+    post:
+      tags: [Rates]
+      operationId: rejectRateVersion
+      description: >-
+        FEAT-RATE-03 A1. Rejects a PENDING_REVIEW rate version with a reason (PENDING_REVIEW ->
+        REJECTED). Requires reconciliation:approve_rate_policy held by a reviewer who is neither
+        created_by nor submitted_by, else 403 SELF_REVIEW_FORBIDDEN. The reason is stored as
+        review_note and never written to the audit log. A version outside the session shop or the
+        caller's carrier account grants, or a malformed id, is 404; a version in another status is
+        409 INVALID_STATE_TRANSITION.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RateVersionRejectInput'
+      responses:
+        '200':
+          description: Rate version rejected
+          headers:
+            Cache-Control: { schema: { type: string, const: 'private, no-store' } }
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RateVersionResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
           $ref: '#/components/responses/Error'
         '413':
           $ref: '#/components/responses/Error'
@@ -8455,6 +8630,135 @@ components:
         carrier_account_id:
           type: string
           format: uuid
+    ShipmentBulkCreateInput:
+      type: object
+      additionalProperties: false
+      required: [rows]
+      properties:
+        rows:
+          type: array
+          minItems: 1
+          maxItems: 20
+          description: Each draft at most once.
+          items:
+            $ref: '#/components/schemas/ShipmentBulkCreateRowInput'
+    ShipmentBulkCreateRowInput:
+      type: object
+      additionalProperties: false
+      required: [draft_id, version, carrier_account_id]
+      properties:
+        draft_id:
+          type: string
+          format: uuid
+        version:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+          description: The draft version being booked; it must be the current one.
+        carrier_account_id:
+          type: string
+          format: uuid
+    ShipmentBulkCreateEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/ShipmentBulkCreateResult'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    ShipmentBulkCreateResult:
+      type: object
+      additionalProperties: false
+      required: [batch_id, summary, rows]
+      properties:
+        batch_id:
+          type: string
+          format: uuid
+        summary:
+          $ref: '#/components/schemas/ShipmentBulkCreateSummary'
+        rows:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/ShipmentBulkCreateRow'
+    ShipmentBulkCreateSummary:
+      type: object
+      additionalProperties: false
+      description: Every row is counted exactly once; the counts add up to total.
+      # prettier-ignore
+      required: [total, created, create_failed, outcome_unknown, creating, rejected, not_confirmed]
+      properties:
+        total: { type: integer, minimum: 1, maximum: 20 }
+        created: { type: integer, minimum: 0 }
+        create_failed: { type: integer, minimum: 0 }
+        outcome_unknown: { type: integer, minimum: 0 }
+        creating: { type: integer, minimum: 0 }
+        rejected: { type: integer, minimum: 0 }
+        not_confirmed: { type: integer, minimum: 0 }
+    ShipmentBulkCreateRow:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          description: The row's create command in its current state.
+          required: [index, draft_id, outcome, command, error]
+          properties:
+            index: { type: integer, minimum: 0, maximum: 19 }
+            draft_id: { type: string, format: uuid }
+            outcome: { type: string, enum: [COMMAND] }
+            command: { $ref: '#/components/schemas/ShipmentCreateCommand' }
+            error: { type: 'null' }
+        - type: object
+          additionalProperties: false
+          description: >-
+            REJECTED: the row was refused and no create command exists under its key, so nothing
+            was sent for it. NOT_CONFIRMED: the server could not confirm the row; error is
+            ROW_NOT_CONFIRMED (repeat the request with the same key and rows to learn it), or the
+            refusal of a replayed row whose command was already sent (e.g. ACCOUNT_NOT_USABLE after
+            the grant was lost), whose carrier outcome may be booked.
+          required: [index, draft_id, outcome, command, error]
+          properties:
+            index: { type: integer, minimum: 0, maximum: 19 }
+            draft_id: { type: string, format: uuid }
+            outcome: { type: string, enum: [REJECTED, NOT_CONFIRMED] }
+            command: { type: 'null' }
+            error: { $ref: '#/components/schemas/ShipmentBulkCreateRowError' }
+    ShipmentBulkCreateRowError:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [status, code, message, retryable, next_action, fields, current_version]
+      properties:
+        status:
+          type: integer
+          minimum: 400
+          maximum: 599
+          description: The HTTP status the single create command would have answered.
+        code:
+          type: string
+          description: >-
+            The single create command's error code (e.g. VERSION_CONFLICT, SHIPMENT_CREATE_EXISTS,
+            RESOURCE_NOT_FOUND, SCOPE_FORBIDDEN, VALIDATION_ERROR with ACCOUNT_NOT_USABLE,
+            CARRIER_UNSUPPORTED, CARRIER_UNAVAILABLE), or ROW_NOT_CONFIRMED.
+        message:
+          type: string
+        retryable:
+          type: boolean
+        next_action:
+          type: [string, 'null']
+        fields:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [field, code]
+            properties:
+              field: { type: string }
+              code: { type: string }
+        current_version:
+          type: [integer, 'null']
+          minimum: 1
+          description: The draft's current version on VERSION_CONFLICT when it was read.
     ShipmentCreateCommandEnvelope:
       type: object
       required: [data, meta]
@@ -9866,7 +10170,7 @@ components:
       type: object
       additionalProperties: false
       # prettier-ignore
-      required: [id, carrier_account_id, service_code, version, status, effective_from, effective_to, source_reference, volumetric_divisor, weight_rounding_step_g, vat_rate_bps, prices_include_vat, vat_rounding, zones, created_by, created_at]
+      required: [id, carrier_account_id, service_code, version, status, effective_from, effective_to, source_reference, volumetric_divisor, weight_rounding_step_g, vat_rate_bps, prices_include_vat, vat_rounding, zones, created_by, created_at, submitted_by, submitted_at, reviewed_by, reviewed_at, review_note]
       properties:
         id:
           type: string
@@ -9882,7 +10186,7 @@ components:
           minimum: 1
         status:
           type: string
-          enum: [DRAFT]
+          enum: [DRAFT, PENDING_REVIEW, APPROVED, REJECTED]
         effective_from:
           type: string
           format: date
@@ -9920,6 +10224,40 @@ components:
         created_at:
           type: string
           format: date-time
+        submitted_by:
+          type: [string, 'null']
+          format: uuid
+        submitted_at:
+          type: [string, 'null']
+          format: date-time
+        reviewed_by:
+          type: [string, 'null']
+          format: uuid
+          description: The approver or rejecter; never created_by or submitted_by (FEAT-RATE-03).
+        reviewed_at:
+          type: [string, 'null']
+          format: date-time
+        review_note:
+          type: [string, 'null']
+          maxLength: 500
+          description: The reject reason; null unless REJECTED.
+    RateVersionEmptyActionInput:
+      type: object
+      additionalProperties: false
+      properties: {}
+    RateVersionRejectInput:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 2000
+          description: >-
+            Why the version is rejected. The server normalizes it to NFC and then requires 1 to 500
+            code points, no control characters and not only whitespace (VALIDATION_ERROR, field
+            reason); it is stored untrimmed as review_note. maxLength 2000 is only the wire bound.
     RateVersionResponse:
       type: object
       required: [data, meta]
