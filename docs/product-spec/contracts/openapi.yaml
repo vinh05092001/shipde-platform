@@ -3690,13 +3690,14 @@ paths:
     patch:
       tags: [Reconciliation]
       operationId: updateFindingCaseMoney
-      summary: Record the verified, accepted or received amount of a case
+      summary: Record the verified or accepted amount of a case
       description: >-
         FEAT-CAS-02 A1. Requires reconciliation:run_review_audit and claim:verify_submit; the
         session, user, permissions and grants are re-read in one RepeatableRead snapshot after the
         actor rows are locked. The four money levels stay separate (BR-CAS-02): each level named in
         the body is set to its own amount and no level is derived from another; suspected_vnd is not
-        writable. The finding must be in the caller's branch and warehouse scope (search:tenant_wide
+        writable. received_vnd needs bank/payment evidence (BR-BNK-04), so it is not writable here:
+        naming it is 400 VALIDATION_ERROR with field received_vnd, code EVIDENCE_REQUIRED. The finding must be in the caller's branch and warehouse scope (search:tenant_wide
         does not widen this write). Foreign, missing, out-of-scope and malformed ids return 404
         RESOURCE_NOT_FOUND; a finding without a case returns 404 CASE_NOT_OPENED; a DISMISSED or
         CLOSED case returns 409 CASE_CLOSED. The body must be application/json (UTF-8) of at most
@@ -8118,7 +8119,7 @@ components:
           type: [integer, 'null']
           minimum: 0
           maximum: 9007199254740991
-          description: FEAT-CAS-02. Amount actually received in integer VND; null until recorded.
+          description: FEAT-CAS-02. Amount actually received in integer VND, proven by bank/payment evidence (BR-BNK-04); null until a later slice records it from that evidence.
         opened_by:
           type: string
           format: uuid
@@ -8146,18 +8147,15 @@ components:
       additionalProperties: false
       minProperties: 1
       description: >-
-        FEAT-CAS-02. Any non-empty subset of the three recordable money levels, each an integer
-        literal of VND in 0..9007199254740991. suspected_vnd is not writable.
+        FEAT-CAS-02. Any non-empty subset of the two recordable money levels, each an integer
+        literal of VND in 0..9007199254740991. suspected_vnd is not writable; received_vnd needs
+        bank/payment evidence (BR-BNK-04) and is refused with EVIDENCE_REQUIRED.
       properties:
         verified_vnd:
           type: integer
           minimum: 0
           maximum: 9007199254740991
         accepted_vnd:
-          type: integer
-          minimum: 0
-          maximum: 9007199254740991
-        received_vnd:
           type: integer
           minimum: 0
           maximum: 9007199254740991

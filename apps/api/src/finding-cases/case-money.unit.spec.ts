@@ -133,15 +133,15 @@ test('AC-CAS-02-02 an unchanged level writes nothing; only changed levels are au
   const same = await f.service.recordMoney(f.actor, FINDING, { accepted_vnd: 90000n });
   assert.equal(same.accepted_vnd, 90000);
   assert.equal(f.updates.length + f.audits.length, 0);
-  await f.service.recordMoney(f.actor, FINDING, { accepted_vnd: 90000n, received_vnd: 0n });
-  assert.deepEqual(f.updates[0].data, { received_vnd: 0n });
-  assert.deepEqual(f.audits[0].new_value, { finding_id: FINDING, received_vnd: 0 });
+  await f.service.recordMoney(f.actor, FINDING, { accepted_vnd: 90000n, verified_vnd: 0n });
+  assert.deepEqual(f.updates[0].data, { verified_vnd: 0n });
+  assert.deepEqual(f.audits[0].new_value, { finding_id: FINDING, verified_vnd: 0 });
 });
 
 test('AC-CAS-02-03 closed case, missing case, out of scope and missing permission', async () => {
   for (const status of ['DISMISSED', 'CLOSED_RECOVERED', 'CLOSED_UNRECOVERED']) {
     const f = fixture({ status });
-    const err = await failure(f.service.recordMoney(f.actor, FINDING, { received_vnd: 1n }));
+    const err = await failure(f.service.recordMoney(f.actor, FINDING, { accepted_vnd: 1n }));
     assert.equal(err.status, 409);
     assert.equal(err.code, 'CASE_CLOSED');
     assert.equal(f.updates.length + f.audits.length, 0);
@@ -165,9 +165,9 @@ test('AC-CAS-02-03 closed case, missing case, out of scope and missing permissio
 });
 
 test('AC-CAS-02-04 the body is strict JSON with integer literals and no repeated key', async () => {
-  assert.deepEqual(parse('{"verified_vnd":120000,"received_vnd":0}'), {
+  assert.deepEqual(parse('{"verified_vnd":120000,"accepted_vnd":0}'), {
     verified_vnd: 120000,
-    received_vnd: 0,
+    accepted_vnd: 0,
   });
   assert.deepEqual(moneyLevelsInput(parse('{"accepted_vnd":9007199254740991}')), {
     accepted_vnd: 9007199254740991n,
@@ -186,7 +186,7 @@ test('AC-CAS-02-04 the body is strict JSON with integer literals and no repeated
   }
 });
 
-test('AC-CAS-02-04 only the three recordable levels; unknown keys are not echoed', async () => {
+test('AC-CAS-02-04 only the recordable levels; unknown keys are not echoed', async () => {
   for (const body of [{}, [], null, 'x', 5]) {
     const err = await failure(() => moneyLevelsInput(body));
     assert.equal(err.status, 400);
@@ -199,6 +199,24 @@ test('AC-CAS-02-04 only the three recordable levels; unknown keys are not echoed
     { field: 'body', code: 'NOT_ALLOWED', message: 'Có trường không được ghi' },
   ]);
   assert.doesNotMatch(JSON.stringify(err), /0912345678|suspected/);
+});
+
+test('AC-CAS-02-05 BR-BNK-04 received_vnd cannot be recorded without bank/payment evidence', async () => {
+  for (const text of ['{"received_vnd":5000}', '{"verified_vnd":1,"received_vnd":0}']) {
+    const err = await failure(() => moneyLevelsInput(parse(text)));
+    assert.deepEqual([err.status, err.code], [400, 'VALIDATION_ERROR'], text);
+    assert.deepEqual(err.fields, [
+      {
+        field: 'received_vnd',
+        code: 'EVIDENCE_REQUIRED',
+        message: 'Số tiền đã nhận cần chứng từ ngân hàng/thanh toán',
+      },
+    ]);
+  }
+  // The service never writes a level it does not record, even if a caller passes one.
+  const f = fixture();
+  await f.service.recordMoney(f.actor, FINDING, { received_vnd: 5000n } as never);
+  assert.equal(f.updates.length + f.audits.length, 0);
 });
 
 test('AC-CAS-02-03 D4 a refused body is raised only after the shop check: 403 before 400/413', async () => {

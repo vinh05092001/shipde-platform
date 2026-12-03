@@ -5,10 +5,17 @@ import { hasDuplicateTopLevelKey } from '../carrier-statements/statement-body-pa
 /** RBAC matrix "Verify/submit claim": recording what was verified, accepted or received (D3). */
 export const MONEY_PERMISSION = 'claim:verify_submit';
 
-/** The three levels a person records; suspected_vnd comes only from the finding (D1). */
+/** The three levels kept beside suspected_vnd, which comes only from the finding (D1). */
 export const MONEY_LEVELS = ['verified_vnd', 'accepted_vnd', 'received_vnd'] as const;
 export type MoneyLevel = (typeof MONEY_LEVELS)[number];
-export type MoneyLevels = Partial<Record<MoneyLevel, bigint>>;
+
+/**
+ * D9 (BR-BNK-04): the levels a person may record in A1. received_vnd needs bank/payment evidence,
+ * which this slice has no way to verify, so it stays null and is not writable here.
+ */
+export const RECORDABLE_LEVELS = ['verified_vnd', 'accepted_vnd'] as const;
+export type RecordableLevel = (typeof RECORDABLE_LEVELS)[number];
+export type MoneyLevels = Partial<Record<RecordableLevel, bigint>>;
 
 /** Cases in these states are finished: their money can no longer change (D5). */
 export const CLOSED_STATES: ReadonlySet<string> = new Set([
@@ -48,12 +55,12 @@ function invalid(fields: CanonicalFieldError[]): never {
   );
 }
 
-function isLevel(key: string): key is MoneyLevel {
-  return (MONEY_LEVELS as readonly string[]).includes(key);
+function isLevel(key: string): key is RecordableLevel {
+  return (RECORDABLE_LEVELS as readonly string[]).includes(key);
 }
 
 /**
- * D4: a non-empty object naming only the recordable levels, each a whole number of VND in
+ * D4: a non-empty object naming only the recordable levels (verified_vnd, accepted_vnd), each a whole number of VND in
  * 0..MAX_SAFE_INTEGER. Field errors name a known field (or `body`) and a code; no submitted text is echoed.
  */
 export function moneyLevelsInput(body: unknown): MoneyLevels {
@@ -63,7 +70,14 @@ export function moneyLevelsInput(body: unknown): MoneyLevels {
   const levels: MoneyLevels = {};
   let unknown = 0;
   for (const [key, value] of Object.entries(body)) {
-    if (!isLevel(key)) {
+    if (key === 'received_vnd') {
+      // D9 (BR-BNK-04): an amount is received only with bank/payment evidence, not on someone's word.
+      fields.push({
+        field: key,
+        code: 'EVIDENCE_REQUIRED',
+        message: 'Số tiền đã nhận cần chứng từ ngân hàng/thanh toán',
+      });
+    } else if (!isLevel(key)) {
       // The submitted key is client text: it is counted, never echoed back.
       if (!unknown++)
         fields.push({ field: 'body', code: 'NOT_ALLOWED', message: 'Có trường không được ghi' });

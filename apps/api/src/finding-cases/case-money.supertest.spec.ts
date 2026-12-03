@@ -206,12 +206,9 @@ test('AC-CAS-02-01 a level is recorded on its own and read back; the others stay
     [data.suspected_vnd, data.verified_vnd, data.accepted_vnd, data.received_vnd],
     [125000, 120000, null, null]
   );
-  const both = await money(owner, findings.first, { accepted_vnd: 100000, received_vnd: 0 });
+  const both = await money(owner, findings.first, { accepted_vnd: 100000, verified_vnd: 0 });
   const after = (both.body as FindingCaseResponse).data;
-  assert.deepEqual(
-    [after.verified_vnd, after.accepted_vnd, after.received_vnd],
-    [120000, 100000, 0]
-  );
+  assert.deepEqual([after.verified_vnd, after.accepted_vnd, after.received_vnd], [0, 100000, null]);
   const back = await plain('get', scoped, findings.first);
   assert.deepEqual((back.body as FindingCaseResponse).data, after);
   const rows = await audits('first');
@@ -220,23 +217,23 @@ test('AC-CAS-02-01 a level is recorded on its own and read back; the others stay
   assert.deepEqual(rows[0].new_value, { finding_id: findings.first, verified_vnd: 120000 });
   assert.deepEqual(rows[1].new_value, {
     finding_id: findings.first,
+    verified_vnd: 0,
     accepted_vnd: 100000,
-    received_vnd: 0,
   });
   assert.equal(rows[0].reason, null);
 });
 
 test('AC-CAS-02-02 an unchanged request writes nothing; concurrent levels both apply', async () => {
   const count = (await audits('first')).length;
-  const same = await money(owner, findings.first, { verified_vnd: 120000 });
+  const same = await money(owner, findings.first, { accepted_vnd: 100000 });
   assert.equal(same.status, 200);
   assert.equal((await audits('first')).length, count);
   const raced = await Promise.all([
     money(owner, findings.raced, { verified_vnd: 7000 }),
-    money(scoped, findings.raced, { received_vnd: 6000 }),
+    money(scoped, findings.raced, { accepted_vnd: 6000 }),
   ]);
   assert.ok(raced.every((r) => r.status === 200));
-  assert.deepEqual(await levels('raced'), [7000n, null, 6000n]);
+  assert.deepEqual(await levels('raced'), [7000n, 6000n, null]);
   assert.equal((await audits('raced')).length, 2);
 });
 
@@ -288,6 +285,9 @@ test('AC-CAS-02-04 only strict integer VND bodies are accepted; nothing is echoe
     ['{"verified_vnd":9007199254740993}', 'verified_vnd', 'INVALID_AMOUNT'],
     ['{"verified_vnd":"5"}', 'verified_vnd', 'INVALID_AMOUNT'],
     ['{"suspected_vnd":1}', 'body', 'NOT_ALLOWED'],
+    // D9 (BR-BNK-04): received needs bank/payment evidence, so it is never taken on a person's word.
+    ['{"received_vnd":5000}', 'received_vnd', 'EVIDENCE_REQUIRED'],
+    ['{"verified_vnd":1,"received_vnd":0}', 'received_vnd', 'EVIDENCE_REQUIRED'],
     ['{"0912345678":1,"verified_vnd":2}', 'body', 'NOT_ALLOWED'],
     ['{}', 'body', 'REQUIRED'],
     ['{"verified_vnd":1,"verified_vnd":2}', 'body', 'INVALID_JSON'],
@@ -303,5 +303,5 @@ test('AC-CAS-02-04 only strict integer VND bodies are accepted; nothing is echoe
   denied(plain, 400, 'VALIDATION_ERROR');
   const big = `{"verified_vnd":1${' '.repeat(2000)}}`;
   denied(await money(owner, findings.first, big), 413, 'PAYLOAD_TOO_LARGE');
-  assert.deepEqual(await levels('first'), [120000n, 100000n, 0n]);
+  assert.deepEqual(await levels('first'), [0n, 100000n, null]);
 });

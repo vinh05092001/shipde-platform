@@ -1997,8 +1997,8 @@ export interface paths {
     options?: never;
     head?: never;
     /**
-     * Record the verified, accepted or received amount of a case
-     * @description FEAT-CAS-02 A1. Requires reconciliation:run_review_audit and claim:verify_submit; the session, user, permissions and grants are re-read in one RepeatableRead snapshot after the actor rows are locked. The four money levels stay separate (BR-CAS-02): each level named in the body is set to its own amount and no level is derived from another; suspected_vnd is not writable. The finding must be in the caller's branch and warehouse scope (search:tenant_wide does not widen this write). Foreign, missing, out-of-scope and malformed ids return 404 RESOURCE_NOT_FOUND; a finding without a case returns 404 CASE_NOT_OPENED; a DISMISSED or CLOSED case returns 409 CASE_CLOSED. The body must be application/json (UTF-8) of at most 1024 bytes without repeated keys, and every amount an integer literal; otherwise 400 VALIDATION_ERROR (413 PAYLOAD_TOO_LARGE when larger). An unchanged request writes nothing. Responses are Cache-Control private, no-store and carry no ETag.
+     * Record the verified or accepted amount of a case
+     * @description FEAT-CAS-02 A1. Requires reconciliation:run_review_audit and claim:verify_submit; the session, user, permissions and grants are re-read in one RepeatableRead snapshot after the actor rows are locked. The four money levels stay separate (BR-CAS-02): each level named in the body is set to its own amount and no level is derived from another; suspected_vnd is not writable. received_vnd needs bank/payment evidence (BR-BNK-04), so it is not writable here: naming it is 400 VALIDATION_ERROR with field received_vnd, code EVIDENCE_REQUIRED. The finding must be in the caller's branch and warehouse scope (search:tenant_wide does not widen this write). Foreign, missing, out-of-scope and malformed ids return 404 RESOURCE_NOT_FOUND; a finding without a case returns 404 CASE_NOT_OPENED; a DISMISSED or CLOSED case returns 409 CASE_CLOSED. The body must be application/json (UTF-8) of at most 1024 bytes without repeated keys, and every amount an integer literal; otherwise 400 VALIDATION_ERROR (413 PAYLOAD_TOO_LARGE when larger). An unchanged request writes nothing. Responses are Cache-Control private, no-store and carry no ETag.
      */
     patch: operations['updateFindingCaseMoney'];
     trace?: never;
@@ -4336,7 +4336,7 @@ export interface components {
       verified_vnd: number | null;
       /** @description FEAT-CAS-02. Carrier accepted amount in integer VND; null until recorded. May be unpaid. */
       accepted_vnd: number | null;
-      /** @description FEAT-CAS-02. Amount actually received in integer VND; null until recorded. */
+      /** @description FEAT-CAS-02. Amount actually received in integer VND, proven by bank/payment evidence (BR-BNK-04); null until a later slice records it from that evidence. */
       received_vnd: number | null;
       /** Format: uuid */
       opened_by: string;
@@ -4359,11 +4359,10 @@ export interface components {
         shipment_id: string;
       };
     };
-    /** @description FEAT-CAS-02. Any non-empty subset of the three recordable money levels, each an integer literal of VND in 0..9007199254740991. suspected_vnd is not writable. */
+    /** @description FEAT-CAS-02. Any non-empty subset of the two recordable money levels, each an integer literal of VND in 0..9007199254740991. suspected_vnd is not writable; received_vnd needs bank/payment evidence (BR-BNK-04) and is refused with EVIDENCE_REQUIRED. */
     FindingCaseMoneyUpdate: {
       verified_vnd?: number;
       accepted_vnd?: number;
-      received_vnd?: number;
     };
     FindingCaseResponse: {
       data: components['schemas']['FindingCase'];

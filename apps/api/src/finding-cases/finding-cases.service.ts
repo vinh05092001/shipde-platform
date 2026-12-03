@@ -10,10 +10,10 @@ import { RbacService } from '../rbac/rbac.service';
 import { authorizeCaseActor } from './case-actor';
 import {
   CLOSED_STATES,
-  MONEY_LEVELS,
   MONEY_PERMISSION,
   type MoneyLevel,
   type MoneyLevels,
+  RECORDABLE_LEVELS,
 } from './case-money';
 import { CASE_SELECT, FINDING_SELECT, caseView, vnd, type FindingRow } from './case-view';
 
@@ -68,9 +68,9 @@ export class FindingCasesService {
   }
 
   /**
-   * FEAT-CAS-02: record any of the verified, accepted and received levels of an open case. Each
-   * named level is set to its own amount and no level is derived from another (BR-CAS-02). Under
-   * the write rule and locks of the open (D3); a closed case is 409 (D5); an unchanged request
+   * FEAT-CAS-02: record the verified and accepted levels of an open case; received_vnd needs
+   * bank/payment evidence and is not written here (BR-BNK-04, D9). Each named level is set to its
+   * own amount and no level is derived from another (BR-CAS-02). Under the write rule and locks of the open (D3); a closed case is 409 (D5); an unchanged request
    * writes nothing (D6). A concurrent update aborts the RepeatableRead snapshot, which
    * inScopeSnapshot retries on fresh data, so the audit row always holds the true previous value.
    */
@@ -87,7 +87,9 @@ export class FindingCasesService {
         throw new CanonicalApiException(404, 'CASE_NOT_OPENED', 'Phát hiện này chưa có hồ sơ');
       if (CLOSED_STATES.has(row.status))
         throw new CanonicalApiException(409, 'CASE_CLOSED', 'Hồ sơ đã đóng, không thể sửa số tiền');
-      const changed = MONEY_LEVELS.filter((k) => levels[k] !== undefined && levels[k] !== row[k]);
+      const changed = RECORDABLE_LEVELS.filter(
+        (k) => levels[k] !== undefined && levels[k] !== row[k]
+      );
       if (!changed.length) return caseView(row, finding);
       const data: Prisma.FindingCaseUncheckedUpdateInput = {};
       for (const k of changed) data[k] = levels[k];
