@@ -13,19 +13,18 @@
       "import": "./dist/index.js",
       "default": "./dist/index.js"
     },
-    "./eslint.base.mjs": "./eslint.base.mjs",
-    "./tsconfig.base.json": "./tsconfig.base.json"
+    "./tsconfig.base.json": "./tsconfig.base.json",
+    "./oxlint.base.json": "./oxlint.base.json"
   },
   "scripts": {
     "build": "tsc",
-    "lint": "eslint .",
+    "lint": "oxlint",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
-    "@typescript-eslint/parser": "^8.68.0",
-    "eslint": "^9.39.5",
-    "typescript": "^5",
-    "typescript-eslint": "^8.68.0"
+    "oxlint": "1.96.0",
+    "oxlint-tsgolint": "7.0.2009",
+    "typescript": "^5"
   },
   "dependencies": {
     "@opentelemetry/api": "^1.9.1",

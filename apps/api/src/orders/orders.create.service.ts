@@ -15,6 +15,7 @@ import {
   type OrderScopes,
 } from './order-scope';
 import { OrdersReadService } from './orders.read.service';
+import { auditCorrelationId } from '../audit/audit-correlation';
 
 type Keyed = { merchant_id: string; create_idempotency_key: string; create_request_hash: string };
 
@@ -167,7 +168,7 @@ export class OrdersCreateService {
           entity_type: 'Order',
           entity_id: order.id,
           new_value: redactSensitiveData({
-            correlation_id: cid,
+            correlation_id: auditCorrelationId(cid),
             source_system: 'MANUAL',
             warehouse_id: input.warehouse_id,
             branch_id: input.branch_id,
