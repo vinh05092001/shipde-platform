@@ -16,7 +16,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
-import parser from '@typescript-eslint/parser';
+import { parse as parseEstree } from '@typescript-eslint/typescript-estree';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -254,10 +254,9 @@ export function scanFile(filePath, options = {}) {
   let ast;
   try {
     const isJson = normFile.endsWith('.json');
-    ast = parser.parse(isJson ? '(' + content + ')' : content, {
+    ast = parseEstree(isJson ? '(' + content + ')' : content, {
       loc: true,
       range: true,
-      ecmaVersion: 'latest',
     });
   } catch (err) {
     throw new Error(`Cannot parse target file ${normFile}: ${err.message}`);
