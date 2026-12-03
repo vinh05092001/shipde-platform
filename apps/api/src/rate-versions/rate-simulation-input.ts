@@ -30,6 +30,36 @@ export function queryOf(target: string): string {
   return at < 0 ? '' : withoutFragment.slice(at + 1);
 }
 
+/**
+ * Strict percent-decoding of one raw key or value: '+' stays '+', and a malformed escape or
+ * invalid UTF-8 yields undefined instead of being repaired.
+ */
+function decoded(raw: string): string | undefined {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * D5: splits the raw query itself instead of using URLSearchParams, which strips a leading '?'
+ * (so a key '?zone' would pass as 'zone'), reads '+' as a space and percent-decodes numbers.
+ * Each '&'-separated pair splits on its first '='; the key is strictly percent-decoded, while the
+ * value is kept raw so numbers must be literal ASCII digits.
+ */
+function rawPairs(query: string): [key: string, raw: string][] {
+  const pairs: [string, string][] = [];
+  for (const pair of query.split('&')) {
+    if (pair === '') continue;
+    const eq = pair.indexOf('=');
+    const key = decoded(eq < 0 ? pair : pair.slice(0, eq));
+    if (key === undefined || !SIMULATION_KEYS.includes(key)) invalid('query', 'UNKNOWN_FIELD');
+    pairs.push([key, eq < 0 ? '' : pair.slice(eq + 1)]);
+  }
+  return pairs;
+}
+
 function integer(value: string | undefined, min: number, max: number, field: string): number {
   if (value === undefined || !DIGITS.test(value)) invalid(field);
   const n = Number(value);
@@ -44,12 +74,12 @@ function integer(value: string | undefined, min: number, max: number, field: str
  */
 export function rateSimulationInput(target: string): RateSimulationInput {
   const values = new Map<string, string>();
-  for (const [key, value] of new URLSearchParams(queryOf(target))) {
-    if (!SIMULATION_KEYS.includes(key)) invalid('query', 'UNKNOWN_FIELD');
+  for (const [key, raw] of rawPairs(queryOf(target))) {
     if (values.has(key)) invalid(key, 'DUPLICATE_KEY');
-    values.set(key, value);
+    values.set(key, raw);
   }
-  const zone = values.get('zone');
+  const rawZone = values.get('zone');
+  const zone = rawZone === undefined ? undefined : decoded(rawZone);
   if (zone === undefined || !(ZONES as readonly string[]).includes(zone)) invalid('zone');
   const actual_weight_g = integer(
     values.get('actual_weight_g'),

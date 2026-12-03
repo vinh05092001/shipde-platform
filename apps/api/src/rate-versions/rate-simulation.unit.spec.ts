@@ -202,6 +202,34 @@ test('AC-RATE-05-05: the query is closed, decimal-only and never echoes values o
   rejects(`${base}&length_cm=10&width_cm=10`, 'height_cm', 'DIMENSIONS_INCOMPLETE');
   rejects(`${base}&length_cm=1001&width_cm=10&height_cm=10`, 'length_cm');
   rejects(`${base}&length_cm=0&width_cm=10&height_cm=10`, 'length_cm');
+  // A key is the raw text before the first '=': '?zone' and 'zone ' are not 'zone'.
+  for (const target of [
+    '/api/v1/rates/versions/x/simulation',
+    'http://h/api/v1/rates/versions/x/simulation',
+  ]) {
+    const at = (query: string) => () => rateSimulationInput(`${target}?${query}`);
+    for (const query of [
+      `?${base}`,
+      `%3Fzone=INTRA_PROVINCE&actual_weight_g=300`,
+      `zone+=INTRA_PROVINCE&actual_weight_g=300`,
+      `${base}&%FF=1`,
+    ])
+      assert.throws(at(query), (err: unknown) => {
+        assert.ok(err instanceof CanonicalApiException, query);
+        assert.deepEqual((err.getResponse() as { error: { fields: unknown } }).error.fields, [
+          { field: 'query', code: 'UNKNOWN_FIELD', message: 'Kiểm tra trường này' },
+        ]);
+        return true;
+      });
+  }
+  // Numbers are literal ASCII digits: no percent-encoded digits, no '+' read as a space.
+  for (const raw of ['%33%30%30', '300+', '+300', '3%30%30'])
+    rejects(`zone=INTRA_PROVINCE&actual_weight_g=${raw}`, 'actual_weight_g');
+  rejects(`zone=INTRA%5FPROVINCE%FF&actual_weight_g=300`, 'zone');
+  // Percent-encoded key names still decode to their key; '=' inside a value stays in the value.
+  assert.equal(example('%7Aone=INTRA_PROVINCE&actual_weight_g=300').zone, 'INTRA_PROVINCE');
+  assert.equal(example('zone=INTRA%5FPROVINCE&actual_weight_g=300&').zone, 'INTRA_PROVINCE');
+  rejects('zone=INTRA_PROVINCE&actual_weight_g=300=1', 'actual_weight_g');
   assert.deepEqual(example(`${base}&length_cm=10&width_cm=20&height_cm=30#frag`), {
     zone: 'INTRA_PROVINCE',
     actual_weight_g: 300,

@@ -46,7 +46,7 @@ No open `[NEEDS CLARIFICATION]` marker. Decisions taken by the author (Claude) o
 2. **D2 — The FEAT-RATE-02 golden interpretation, exactly.** `calculateRate` is pure and uses BigInt only: volumetric g = ⌈L×W×H×1000/divisor⌉ (null without a divisor or box size), chargeable = max(actual, volumetric), rounded = max(step, ⌈chargeable/step⌉×step), fee = first bracket with rounded ≤ `up_to_g`, else last fee + ⌈(rounded − last `up_to_g`)/`step_g`⌉ × step fee. VAT on top: VAT = round(fee×bps/10,000); VAT included: pre-tax = round(fee×10,000/(10,000+bps)), VAT = fee − pre-tax. `HALF_UP` rounds halves up, `UP` ceils, `DOWN` floors (all amounts are non-negative).
 3. **D3 — Data-incomplete, never a guessed fee.** A zone without rules is `ZONE_NOT_PRICED`; a weight above the last bracket without an extra step is `ABOVE_LAST_BRACKET` (GX-04); a total above 2^53−1 is `AMOUNT_OUT_OF_RANGE`. Each answers 200 with `outcome: DATA_INCOMPLETE`, the weights and the bracket considered, and every amount null.
 4. **D4 — Bounds.** Actual weight 0–1,000,000 g; each side 1–1,000 cm, all three or none. Every intermediate weight then stays below 10^12 g; money is computed in BigInt and checked against 2^53−1 before it becomes a JSON number.
-5. **D5 — Strict query.** The query is read from the raw request target (also absolute-form), not Express's `req.query`, which turns repeated keys into arrays and `a[b]` into objects. Keys are the closed set `zone`, `actual_weight_g`, `length_cm`, `width_cm`, `height_cm`; an unknown key is 400 on `query` (`UNKNOWN_FIELD`, never echoed), a repeated key 400 `DUPLICATE_KEY` on that key, a value that is not a plain decimal integer (`3e2`, `300.0`, `+300`, `0300`, blank) or out of bounds 400 `INVALID_VALUE`, a partial box 400 `DIMENSIONS_INCOMPLETE` on the first missing side. Values are never echoed.
+5. **D5 — Strict query.** The query is read from the raw request target (also absolute-form), not Express's `req.query`, which turns repeated keys into arrays and `a[b]` into objects. Keys are the closed set `zone`, `actual_weight_g`, `length_cm`, `width_cm`, `height_cm`; the query is split by hand (on `&`, each pair on its first `=`), not with `URLSearchParams`, which strips a leading `?` from the first key, reads `+` as a space and percent-decodes numbers; keys are strictly percent-decoded (a malformed escape is an unknown key), numeric values must be literal ASCII digits (no `%33`, no `+`) and `zone` is strictly percent-decoded; an unknown key (including `?zone` from `??zone=`) is 400 on `query` (`UNKNOWN_FIELD`, never echoed), a repeated key 400 `DUPLICATE_KEY` on that key, a value that is not a plain decimal integer (`3e2`, `300.0`, `+300`, `0300`, blank) or out of bounds 400 `INVALID_VALUE`, a partial box 400 `DIMENSIONS_INCOMPLETE` on the first missing side. Values are never echoed.
 6. **D6 — Same access and same 404 as the version read.** Permission `reconciliation:view_contract_rates`; the version is read through `RateVersionsService.get` (plain reads in one RepeatableRead transaction, session revalidated, carrier-account grant applied) before the query is validated, so a foreign, out-of-grant, unknown, malformed or `%FF` id is the same 404 and another shop learns nothing from a bad query. The `%FF` path guard now also covers the `/simulation` suffix.
 7. **D7 — Transport.** Answers use the FEAT-RATE-02 filter and `res.end` with `Cache-Control: private, no-store` (no ETag, no 304). A body sent with the GET is drained by the existing route-scoped reader (413 above 32 KiB).
 
@@ -161,6 +161,7 @@ From `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/rate-version
 | AC-RATE-05-03 | `rate-simulation.unit.spec.ts` VAT test | RED with `HALF_UP` computed as `DOWN`: GX-07 fails. GREEN: pass. |
 | AC-RATE-05-04 | `rate-simulation.unit.spec.ts` bounds test | RED with the 2^53−1 check disabled: the 10 m cube returns an amount. GREEN: pass. |
 | AC-RATE-05-05 | `rate-simulation.unit.spec.ts` query table | RED with the repeated-key check removed: `zone` twice accepted. GREEN: pass. |
+| AC-RATE-05-05 (round 1 fix) | `rate-simulation.unit.spec.ts` raw-key rows | RED on `e4cdfe0f` (URLSearchParams): `??zone=INTRA_PROVINCE&actual_weight_g=300` accepted (origin- and absolute-form). GREEN with the hand-split query: `?zone`, `%3Fzone`, `zone+`, `%FF` keys are 400 `UNKNOWN_FIELD` on `query`; `%33%30%30`, `300+`, `+300` are 400 `INVALID_VALUE`. |
 | AC-RATE-05-06 | `rate-simulation.unit.spec.ts` path guard | RED with the path guard pattern restored to RATE-02 (no `/simulation`): `%FF/simulation` not rewritten. GREEN: pass. |
 | AC-RATE-05-01, 02, 05, 06 | `rate-simulation.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule); runs in the isolated gate via `apps/api/test-manifest/1470-rate-simulation.txt`. |
 
@@ -168,7 +169,8 @@ From `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/rate-version
 
 | Review round | Commit | Verdict | Findings resolved |
 |---|---|---|---|
-| 1 | pending | pending | — |
+| 1 | `e4cdfe0f` | CHANGES_REQUIRED (Codex) | P1 `??zone=` accepted as `zone` via URLSearchParams → hand-split raw query with strict key decoding; P2 `%33%30%30`/`+` decoding → numeric values must be literal ASCII digits. |
+| 2 | pending | pending | — |
 
 ## PR receipt metrics
 
