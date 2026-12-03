@@ -1351,8 +1351,8 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Run one action on many users (FEAT-COM-03 Slices A1 and A2)
-     * @description Activates or suspends up to BULK_ACTION_MAX_ITEMS users of the caller's shop (iam:manage_users). Each item is checked for tenant, store and warehouse scope and the single-user status rules, and gets its own outcome. Suspension requires confirm true and a nonblank params.reason (BR-USR-07), revokes the user's sessions and audits the reason only as [REDACTED]. assign_scopes replaces each supplied scope list; a non-owner caller may grant only scopes it holds (per-item PRIVILEGE_ESCALATION_DENIED otherwise), and only an OWNER changes an OWNER. Any entity_type other than users returns 400 UNSUPPORTED_BULK_ENTITY. Once bulk request handling starts (guards, validation and execution), error bodies carry meta.correlation_id equal to the X-Correlation-Id response header. Malformed JSON rejected by the body parser before routing is outside this guarantee. A repeated idempotency key with the same body returns the stored result, rechecked against the caller's current scope; with a different body it returns 409 IDEMPOTENCY_CONFLICT.
+     * Run one action on many users (FEAT-COM-03 Slices A1, A2 and A3)
+     * @description Activates or suspends up to BULK_ACTION_MAX_ITEMS users of the caller's shop (iam:manage_users). Each item is checked for tenant, store and warehouse scope and the single-user status rules, and gets its own outcome. Suspension requires confirm true and a nonblank params.reason (BR-USR-07), revokes the user's sessions and audits the reason only as [REDACTED]. assign_scopes replaces each supplied scope list; a non-owner caller may grant only scopes it holds (per-item PRIVILEGE_ESCALATION_DENIED otherwise), and only an OWNER changes an OWNER. export_csv changes nothing: each selected user in the caller's shop and scope succeeds and data.csv holds one RFC 4180 row per succeeded user (CRLF line ends, header row first, masked name, email and phone, opaque scope names redacted, formula-like cells prefixed with an apostrophe); others fail with ITEM_NOT_FOUND or SCOPE_FORBIDDEN. Every delivered export writes one USERS_BULK_EXPORTED audit row. A keyed replay rebuilds data.csv from current rows of the users that still pass the caller's current scope; the stored batch holds outcomes only. Any entity_type other than users returns 400 UNSUPPORTED_BULK_ENTITY. Once bulk request handling starts (guards, validation and execution), error bodies carry meta.correlation_id equal to the X-Correlation-Id response header. Malformed JSON rejected by the body parser before routing is outside this guarantee. A repeated idempotency key with the same body returns the stored result, rechecked against the caller's current scope; with a different body it returns 409 IDEMPOTENCY_CONFLICT.
      */
     post: operations['runBulkAction'];
     delete?: never;
@@ -1978,6 +1978,10 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /**
+     * Read one shipment's approved normalized label
+     * @description FEAT-LBL-01 A1, read-only. Requires shipment:print_handover; the session, permission and branch/warehouse grants are re-read in one snapshot. Visibility follows the getTracking rule; foreign, missing, out-of-scope and malformed ids return the same 404. The status is the getTracking current_status (the latest event's canonical status, else the stored one). A DRAFT shipment (no waybill yet) or a CANCELLED one (BR-LBL-01), by that status or by the stored one, returns 409 LABEL_NOT_AVAILABLE with field status (NOT_CREATED or CANCELLED) before any recipient data is read; a shipment whose warehouse resolves to no row of the shop returns 409 LABEL_NOT_AVAILABLE with field warehouse_id (MISSING_SENDER). The label is rendered by Ship Dễ from stored data (source SHIPDE_NORMALIZED); the sender is the shipment's pickup warehouse; the barcode encodes the tracking code in CODE128; the recipient address is complete and the recipient phone is masked unless the reader holds pii:unmask. cod_amount is integer VND; a stored amount that is not a safe integer returns a non-retryable 500. Responses are Cache-Control private, no-store and carry no ETag. A request with a body gets 400 VALIDATION_ERROR.
+     */
     get: operations['getShipmentLabel'];
     put?: never;
     post?: never;
@@ -4188,7 +4192,7 @@ export interface components {
       /** @enum {string} */
       entity_type: 'users';
       /** @enum {string} */
-      action: 'activate' | 'deactivate' | 'assign_scopes';
+      action: 'activate' | 'deactivate' | 'assign_scopes' | 'export_csv';
       /** @description User IDs; at most BULK_ACTION_MAX_ITEMS. Duplicates are merged. */
       ids: string[];
       /** @description Must be true for deactivate (CONFIRMATION_REQUIRED otherwise). */
@@ -4229,6 +4233,8 @@ export interface components {
         results: components['schemas']['BulkActionItemResult'][];
         succeeded_ids: string[];
         failed_ids: string[];
+        /** @description export_csv only. Header id,full_name_masked,email_masked,phone_masked,role,status, store_scopes,warehouse_scopes,created_at; scope lists joined with ';', keeping UUID and * grants and redacting other names. */
+        csv?: string;
       };
       meta: components['schemas']['Meta'];
     };
@@ -4787,6 +4793,60 @@ export interface components {
         correlation_id: string;
         /** Format: date-time */
         evaluated_at: string;
+      };
+    };
+    ShipmentLabel: {
+      /** Format: uuid */
+      shipment_id: string;
+      /** Format: uuid */
+      order_id: string;
+      order_code: string;
+      carrier_code: components['schemas']['CarrierCode'];
+      tracking_code: string;
+      /** @description Current status as getTracking reports it (latest event, else stored). */
+      status: components['schemas']['ShipmentStatus'];
+      /**
+       * @description Rendered by Ship Dễ from stored shipment, order and warehouse data.
+       * @enum {string}
+       */
+      source: 'SHIPDE_NORMALIZED';
+      barcode: {
+        /** @enum {string} */
+        symbology: 'CODE128';
+        value: string;
+      };
+      sender: {
+        /** @description Warehouse name */
+        name: string;
+        contact_name: string;
+        phone: string;
+        address_line: string;
+        ward: string | null;
+        district: string;
+        province: string;
+      };
+      recipient: {
+        name: string;
+        /** @description Masked unless the reader holds pii:unmask */
+        phone: string;
+        phone_masked: boolean;
+        address_line: string;
+        ward: string | null;
+        district: string | null;
+        province: string;
+      };
+      /** @description Integer VND */
+      cod_amount: number;
+      declared_weight_g: number;
+      /** Format: date-time */
+      shipment_created_at: string;
+    };
+    ShipmentLabelResponse: {
+      data: components['schemas']['ShipmentLabel'];
+      meta: {
+        correlation_id: string;
+        /** Format: date-time */
+        generated_at: string;
       };
     };
     LivenessResponse: {
@@ -9276,13 +9336,22 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description Private label download reference or bytes */
+      /** @description Approved normalized label */
       200: {
         headers: {
           [name: string]: unknown;
         };
-        content?: never;
+        content: {
+          'application/json': components['schemas']['ShipmentLabelResponse'];
+        };
       };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   requestRedelivery: {

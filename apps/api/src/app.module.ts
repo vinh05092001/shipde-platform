@@ -50,6 +50,7 @@ import { ShippingRecoveryModule } from './shipping-recovery/shipping-recovery.mo
 import { WaybillLinkModule } from './shipment-waybill-link/waybill-link.module';
 import { ExceptionsModule } from './exceptions/exceptions.module';
 import { TrackingModule } from './tracking/tracking.module';
+import { LabelsModule } from './labels/labels.module';
 import { TrackingPollModule } from './tracking-poll/tracking-poll.module';
 
 @Module({
@@ -94,6 +95,7 @@ import { TrackingPollModule } from './tracking-poll/tracking-poll.module';
     WaybillLinkModule,
     ExceptionsModule,
     TrackingModule,
+    LabelsModule,
     TrackingPollModule,
   ],
   controllers: [HealthController],
