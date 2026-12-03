@@ -13,7 +13,7 @@
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A snapshot that can be edited, that stores a carrier credential, or that belongs to another shop's order would make price disputes and carrier reconciliation untrustworthy. |
-| Allowed paths | `apps/api/src/quote-snapshots/**`, `prisma/schema.prisma`, `prisma/migrations/20261203150000_feat_qte_03_quote_snapshots/**`, `apps/api/test-manifest/1010-quote-snapshot.txt`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/quote-snapshots/**`, `prisma/schema.prisma`, `prisma/migrations/20261203150000_feat_qte_03_quote_snapshots/**`, `apps/api/test-manifest/705-quote-snapshot.txt`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
 | Branch | `feat/feat-qte-03-a1` |
 | Implementation checkout | `.worktrees/qte03` from main `539302b1`. |
