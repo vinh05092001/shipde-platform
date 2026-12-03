@@ -23,15 +23,16 @@ const ERRORS: Record<Problem, { status: number; code: string; message: string }>
   },
 };
 
-function reject(req: ScanRequest, res: ServerResponse, problem: Problem) {
+/** `field` names the offending top-level key when one is known; otherwise the whole body. */
+function reject(req: ScanRequest, res: ServerResponse, problem: Problem, field = 'body') {
   req.resume();
   const { status, code, message } = ERRORS[problem];
-  // The submitted text is never echoed.
+  // The submitted text is never echoed; only a key the client sent names the field.
   sendError(req, res, status, {
     code,
     message,
     retryable: false,
-    fields: [{ field: 'body', code: problem.toUpperCase(), message }],
+    fields: [{ field, code: problem.toUpperCase(), message }],
   });
 }
 
@@ -48,35 +49,50 @@ export function declaredLength(value: string | undefined): number | null {
 const NUMBER = /-?\d*(?:\.\d*)?(?:[eE][+-]?\d*)?/y;
 
 /**
- * FEAT-RET-03 D2: true when the JSON text holds a number written with a fraction or an exponent.
- * JSON.parse turns `2.0` or `1e0` into an integer, so a count must be refused on its literal text.
+ * FEAT-RET-03 D2: the field holding a number written with a fraction or an exponent, or `null` when
+ * there is none. JSON.parse turns `2.0` or `1e0` into an integer, so a count must be refused on its
+ * literal text. The field is the top-level key whose value holds the literal (`received_quantity`
+ * for a checklist, `waybill` for a scan), or `body` when the literal is not under a top-level key.
+ * Called on text JSON.parse accepted, so a key slice is a valid JSON string.
  */
-export function hasNonIntegerNumber(text: string): boolean {
-  let inString = false;
+export function nonIntegerField(text: string): string | null {
+  const stack: string[] = [];
+  let topKey: string | null = null;
+  let lastString: string | null = null;
   for (let i = 0; i < text.length; i += 1) {
     const char = text[i];
-    if (inString) {
-      if (char === '\\') i += 1;
-      else if (char === '"') inString = false;
-    } else if (char === '"') inString = true;
-    else if (char === '-' || (char >= '0' && char <= '9')) {
+    if (char === '"') {
+      const begin = i;
+      for (i += 1; i < text.length && text[i] !== '"'; i += 1) if (text[i] === '\\') i += 1;
+      lastString = text.slice(begin, i + 1);
+    } else if (char === '{' || char === '[') {
+      stack.push(char);
+    } else if (char === '}' || char === ']') {
+      stack.pop();
+      if (stack.length === 0) topKey = null;
+    } else if (char === ':') {
+      if (stack.length === 1 && lastString !== null) topKey = JSON.parse(lastString) as string;
+    } else if (char === '-' || (char >= '0' && char <= '9')) {
       // A number token outside a string (`true`/`false` hold an `e` but are not numbers).
       NUMBER.lastIndex = i;
       const token = NUMBER.exec(text)?.[0] ?? char;
-      if (/[.eE]/.test(token)) return true;
+      if (/[.eE]/.test(token)) return stack[0] === '{' && topKey !== null ? topKey : 'body';
       i += Math.max(token.length, 1) - 1;
     }
   }
-  return false;
+  return null;
 }
+
+/** True when the JSON text holds a non-integer number literal (D2). */
+export const hasNonIntegerNumber = (text: string): boolean => nonIntegerField(text) !== null;
+
+type Parsed = { ok: true; value: unknown } | { ok: false; problem: Problem; field?: string };
 
 /**
  * JSON.parse, refusing any object that repeats a key (the hidden first value is never validated) and
- * any non-integer number literal (FEAT-RET-03 D2).
+ * any non-integer number literal (FEAT-RET-03 D2), which names the field that holds it.
  */
-export function parseScanJson(
-  bytes: Buffer
-): { ok: true; value: unknown } | { ok: false; problem: Problem } {
+export function parseScanJson(bytes: Buffer): Parsed {
   let text: string;
   let value: unknown;
   try {
@@ -86,7 +102,8 @@ export function parseScanJson(
     return { ok: false, problem: 'invalid_json' };
   }
   if (hasDuplicateKey(text)) return { ok: false, problem: 'duplicate_key' };
-  return hasNonIntegerNumber(text) ? { ok: false, problem: 'not_integer' } : { ok: true, value };
+  const field = nonIntegerField(text);
+  return field === null ? { ok: true, value } : { ok: false, problem: 'not_integer', field };
 }
 
 /**
@@ -111,11 +128,11 @@ export function registerReturnScanBodyParser(app: { use: (...args: any[]) => unk
       const chunks: Buffer[] = [];
       let size = 0;
       let done = false;
-      const fail = (problem: Problem) => {
+      const fail = (problem: Problem, field?: string) => {
         if (done) return;
         done = true;
         chunks.length = 0;
-        reject(req, res, problem);
+        reject(req, res, problem, field);
       };
       req.on('data', (chunk: Buffer) => {
         if (done) return;
@@ -127,7 +144,7 @@ export function registerReturnScanBodyParser(app: { use: (...args: any[]) => unk
         if (done) return;
         if (post) {
           const parsed = parseScanJson(Buffer.concat(chunks));
-          if (!parsed.ok) return fail(parsed.problem);
+          if (!parsed.ok) return fail(parsed.problem, parsed.field);
           req.body = parsed.value;
         }
         done = true;

@@ -8,6 +8,7 @@ import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
 import { authorize, conflict, notFound, shipmentAccess } from './return-scan-access';
 import {
+  canonicalReceiptId,
   checklistView,
   conditionInput,
   issuesOf,
@@ -57,7 +58,15 @@ export class ReturnConditionsService {
    * Records the condition checklist of a scanned return, or replays the checklist this key already
    * names (D4). A receipt has at most one checklist: a second one is CONDITION_ALREADY_RECORDED.
    */
-  async record(actor: ActorContext, receiptId: string, body: unknown, key: unknown, cid: string) {
+  async record(
+    actor: ActorContext,
+    rawReceiptId: string,
+    body: unknown,
+    key: unknown,
+    cid: string
+  ) {
+    // One spelling of the receipt id for the lookup, the hash and the comparison (D4).
+    const receiptId = canonicalReceiptId(rawReceiptId);
     const input = conditionInput(body);
     const keyed = keyedCondition(key, receiptId, input);
     for (let attempt = 1; ; attempt++) {

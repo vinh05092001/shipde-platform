@@ -67,7 +67,8 @@ function shop(warehouse_id: string | null = W1) {
     },
     returnRecord: {
       findFirst: async ({ where }: Row) => {
-        const r = records.find((x) => matches(x, where));
+        // PostgreSQL reads a uuid in any letter case.
+        const r = records.find((x) => matches(x, { ...where, id: where.id.toLowerCase() }));
         return r ? { id: r.id, shipment: shipments.find((s) => s.id === r.shipment_id) } : null;
       },
     },
@@ -192,6 +193,9 @@ describe('FEAT-RET-03 return condition checklist', () => {
     const svc = new ReturnConditionsService(s.db, rbacWith());
     const first = await svc.record(actor, R1, CLEAN, KEY, CID);
     assert.deepEqual((await svc.record(actor, R1, CLEAN, KEY, CID)).data, first.data);
+    // D4: another spelling of the same receipt id is the same receipt, so it replays too.
+    const upper = await svc.record(actor, R1.toUpperCase(), CLEAN, KEY, CID);
+    assert.deepEqual(upper.data, first.data);
     assert.deepEqual(await code(svc.record(actor, R1, CLEAN, `${KEY}-2`, CID)), [
       409,
       'CONDITION_ALREADY_RECORDED',
@@ -269,8 +273,19 @@ describe('FEAT-RET-03 return condition checklist', () => {
     assert.deepEqual(fields([]), ['body:INVALID']);
     assert.ok(!JSON.stringify(fields({ ...CLEAN, package: '0901234567' })).includes('0901234567'));
     // JSON.parse would turn 3.0 and 3e0 into 3: the literal text is refused.
-    for (const text of ['{"q":3.0}', '{"q":3e0}', '[1,-0.5]'])
-      assert.deepEqual(parseScanJson(Buffer.from(text)), { ok: false, problem: 'not_integer' });
+    // The refusal names the field holding the literal, not the whole body.
+    const qty = (n: string) => `{"package":"INTACT","received_quantity":${n},"damage":"NONE"}`;
+    for (const [text, field] of [
+      [qty('3.0'), 'received_quantity'],
+      [qty('3e0'), 'received_quantity'],
+      ['{"a":"x","b":{"c":[1,2.5]}}', 'b'],
+      ['[1,-0.5]', 'body'],
+    ])
+      assert.deepEqual(parseScanJson(Buffer.from(text)), {
+        ok: false,
+        problem: 'not_integer',
+        field,
+      });
     assert.equal(hasNonIntegerNumber('{"a":true,"b":false,"c":-3,"d":"1.5e\\"2.0"}'), false);
     assert.equal(
       rewriteConditionPath('/api/v1/returns/scans/%FF/condition'),

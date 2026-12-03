@@ -85,14 +85,20 @@ export function conditionInput(body: unknown): ConditionInput {
   };
 }
 
-/** The key plus a hash of the receipt and the normalised answers (D4). */
+/**
+ * The receipt id in the one spelling PostgreSQL stores: a UUID is case-insensitive, so `ABC…` and
+ * `abc…` name the same receipt and must hash and compare alike (D4).
+ */
+export const canonicalReceiptId = (receipt_id: string): string => receipt_id.toLowerCase();
+
+/** The key plus a hash of the canonical receipt id and the normalised answers (D4). */
 export function keyedCondition(
   key: unknown,
   receipt_id: string,
   input: ConditionInput
 ): KeyedCondition {
   const canonical = JSON.stringify([
-    receipt_id,
+    canonicalReceiptId(receipt_id),
     input.package,
     input.seal,
     input.item,

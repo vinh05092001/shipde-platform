@@ -26,6 +26,7 @@ describe('FEAT-RET-02 return scan HTTP edge', () => {
     });
     assert.deepEqual([declaredLength('00'), declaredLength(undefined)], [0, null]);
     assert.ok(Number.isNaN(declaredLength('0x10')) && Number.isNaN(declaredLength('1e3')));
+    let sentBody = '';
     const answer = (headers: Row, chunks: string[] = []) =>
       new Promise<number>((resolve) => {
         let handler: (req: unknown, res: unknown, next: () => void) => void = () => {};
@@ -37,7 +38,10 @@ describe('FEAT-RET-02 return scan HTTP edge', () => {
           headersSent: false,
           statusCode: 0,
           setHeader() {},
-          end: () => resolve(res.statusCode),
+          end: (text = '') => {
+            sentBody = text;
+            resolve(res.statusCode);
+          },
         };
         handler(req, res, () => resolve(0));
         chunks.forEach((c) => req.emit('data', Buffer.from(c)));
@@ -52,6 +56,12 @@ describe('FEAT-RET-02 return scan HTTP edge', () => {
     assert.equal(await answer({ ...json, 'content-length': '0x2' }, ['{}']), 400);
     assert.equal(await answer({ ...json, 'content-length': '15' }, ['{"a":1,"a":2}']), 400);
     assert.equal(await answer({ ...json, 'content-length': '00' }), 0);
+    // D2: a non-integer literal is refused naming the field that holds it, never the whole body.
+    assert.equal(await answer({ ...json, 'content-length': '15' }, ['{"waybill":1.5}']), 400);
+    assert.deepEqual(
+      JSON.parse(sentBody).error.fields.map((f: Row) => [f.field, f.code]),
+      [['waybill', 'NOT_INTEGER']]
+    );
   });
 
   it('AC-RET-02-05: the filter keeps canonical errors, a UUID receipt_id only, and hides the rest', () => {
