@@ -6,7 +6,7 @@ export const STALE_AFTER_HOURS = 24;
 export const MAX_EVENTS = 200;
 
 /** Statuses after which no further carrier movement is expected (D4). */
-const FINAL: ReadonlySet<ShipmentStatusEnum> = new Set([
+export const FINAL: ReadonlySet<ShipmentStatusEnum> = new Set([
   'DELIVERED',
   'RETURNED',
   'CANCELLED',

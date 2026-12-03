@@ -1537,6 +1537,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/carrier-accounts/{id}/permission-profile': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** @description Set the shop's requested profile for this connected account. Requires a built-in owner with grant-action permission and fresh MFA. Repeating the current profile has no effect. Carrier verification and command authorization are independent. */
+    put: operations['setCarrierPermissionProfile'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/carrier-accounts/{id}/test': {
     parameters: {
       query?: never;
@@ -1566,6 +1583,41 @@ export interface paths {
      * @description Requires a shop session and iam:carrier_catalog:read. The account must belong to the session shop and lie inside the caller's carrier-account and warehouse scope; a foreign, missing or out-of-scope account returns the same 404. Unsupported evidence (partner confirmation required or unverified) is reported separately from an account that is unavailable (BR-AVL-02).
      */
     get: operations['getCarrierAccountFallback'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/raw-imports': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-IMP-01. Raw statement file metadata of the session tenant, newest first. Requires reconciliation:import_settlement_bank. The storage location is never returned. */
+    get: operations['listRawImports'];
+    put?: never;
+    /** @description FEAT-IMP-01. Stores the exact request bytes privately with a SHA-256 checksum. The record and its object are immutable. The same bytes for the same tenant and source type return the held record with 200 and duplicate true (D6). A .xlsx must carry the ZIP signature. Bodies over MAX_IMPORT_FILE_SIZE_BYTES get 413 FILE_TOO_LARGE; a body that is not application/octet-stream gets 415. */
+    post: operations['uploadRawImport'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/raw-imports/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-IMP-01. A foreign, missing or malformed ID returns the same 404 RAW_IMPORT_NOT_FOUND. */
+    get: operations['getRawImport'];
     put?: never;
     post?: never;
     delete?: never;
@@ -2117,6 +2169,23 @@ export interface paths {
     get?: never;
     put?: never;
     post: operations['redeliverNotificationDelivery'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/admin/jobs/outbox-events': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-ADM-02. Read-only outbox queue inspection for Ship Dễ platform operators (an active PLATFORM_ADMIN user without a shop). Lists events in one inspectable status, oldest scheduled first, with queue counts per status. FAILED events have exhausted their retries (dead letter). Payload and error text are never returned; correlation_id is returned only when it is a UUID. Query parameters are validated after authorization. Responses carry Cache-Control private, no-store. */
+    get: operations['listAdminOutboxEvents'];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -3241,6 +3310,11 @@ export interface components {
        */
       warehouse_id: string | null;
     };
+    /** @enum {string} */
+    CarrierPermissionProfile: 'OBSERVE' | 'ACTION';
+    CarrierPermissionProfileInput: {
+      permission_profile: components['schemas']['CarrierPermissionProfile'];
+    };
     CarrierAccountSummary: {
       /** Format: uuid */
       id: string;
@@ -3719,6 +3793,41 @@ export interface components {
         page_size: number;
       };
     };
+    /** @enum {string} */
+    RawSourceType: 'CARRIER_STATEMENT' | 'BANK_STATEMENT';
+    RawImport: {
+      /** Format: uuid */
+      id: string;
+      source_type: components['schemas']['RawSourceType'];
+      file_name: string;
+      content_type: string;
+      size_bytes: number;
+      sha256: string;
+      /** Format: uuid */
+      uploaded_by_user_id: string;
+      /** Format: date-time */
+      created_at: string;
+    };
+    RawImportUploadResponse: {
+      data: {
+        raw_import: components['schemas']['RawImport'];
+        duplicate: boolean;
+      };
+      meta: components['schemas']['Meta'];
+    };
+    RawImportDetailResponse: {
+      data: {
+        raw_import: components['schemas']['RawImport'];
+      };
+      meta: components['schemas']['Meta'];
+    };
+    RawImportListResponse: {
+      data: {
+        items: components['schemas']['RawImport'][];
+        has_more: boolean;
+      };
+      meta: components['schemas']['Meta'];
+    };
     ErrorResponse: {
       error: {
         code: string;
@@ -3774,6 +3883,43 @@ export interface components {
         window_minutes: number;
         /** Format: date-time */
         evaluated_at: string;
+      };
+    };
+    OutboxEventSummary: {
+      /** Format: uuid */
+      id: string;
+      /** @description Null when the stored type is not a plain event name. */
+      event_type: string | null;
+      /** @enum {string} */
+      status: 'PENDING' | 'PROCESSING' | 'FAILED';
+      attempts: number;
+      /** @description True when a delivery error was recorded; its text is withheld. */
+      has_error: boolean;
+      /**
+       * Format: uuid
+       * @description The originating correlation ID in UUID form; null otherwise.
+       */
+      correlation_id: string | null;
+      /** Format: date-time */
+      created_at: string;
+      /** Format: date-time */
+      scheduled_at: string;
+    };
+    OutboxEventListResponse: {
+      data: components['schemas']['OutboxEventSummary'][];
+      meta: {
+        correlation_id: string;
+        /** @enum {string} */
+        status: 'PENDING' | 'PROCESSING' | 'FAILED';
+        page: number;
+        page_size: number;
+        /** @description Events in the requested status. */
+        total: number;
+        counts: {
+          PENDING: number;
+          PROCESSING: number;
+          FAILED: number;
+        };
       };
     };
     /** @enum {string} */
@@ -7389,6 +7535,45 @@ export interface operations {
       503: components['responses']['Error'];
     };
   };
+  setCarrierPermissionProfile: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CarrierPermissionProfileInput'];
+      };
+    };
+    responses: {
+      /** @description Committed carrier account permission profile */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            data: {
+              /** Format: uuid */
+              id: string;
+              permission_profile: components['schemas']['CarrierPermissionProfile'];
+            };
+            meta: components['schemas']['Meta'];
+          };
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      413: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
   testCarrierAccount: {
     parameters: {
       query?: never;
@@ -7474,6 +7659,101 @@ export interface operations {
           'application/json': components['schemas']['ErrorResponse'];
         };
       };
+    };
+  };
+  listRawImports: {
+    parameters: {
+      query?: {
+        source_type?: components['schemas']['RawSourceType'];
+        limit?: number;
+        offset?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Raw files in this tenant */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RawImportListResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+    };
+  };
+  uploadRawImport: {
+    parameters: {
+      query: {
+        source_type: components['schemas']['RawSourceType'];
+        /** @description Original name; only the final path segment is kept, sanitized, ending .csv or .xlsx. */
+        file_name: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/octet-stream': string;
+      };
+    };
+    responses: {
+      /** @description Duplicate of a held record */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RawImportUploadResponse'];
+        };
+      };
+      /** @description Stored */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RawImportUploadResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      413: components['responses']['Error'];
+      415: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getRawImport: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Raw file metadata */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RawImportDetailResponse'];
+        };
+      };
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
     };
   };
   listCarrierCircuits: {
@@ -8484,6 +8764,35 @@ export interface operations {
       403: components['responses']['Error'];
       404: components['responses']['Error'];
       409: components['responses']['Error'];
+    };
+  };
+  listAdminOutboxEvents: {
+    parameters: {
+      query?: {
+        status?: 'PENDING' | 'PROCESSING' | 'FAILED';
+        /** @description Page number, at most 100000. */
+        page?: number;
+        page_size?: components['parameters']['PageSize'];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page of outbox events in the requested status */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['OutboxEventListResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
 }
