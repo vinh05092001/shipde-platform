@@ -1364,14 +1364,41 @@ model AuditPeriod {
   period_start       DateTime       @db.Date
   period_end         DateTime       @db.Date
   status             String         @default("OPEN") @db.VarChar(16)
+  // FEAT-BAT-03: set while CLOSED, cleared by a reopen; history is in audit_period_transitions.
+  closed_at          DateTime?      @db.Timestamptz
+  closed_by          String?        @db.Uuid
   created_by         String         @db.Uuid
   created_at         DateTime       @default(now()) @db.Timestamptz
 
   merchant           Merchant       @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
   carrier_account    CarrierAccount @relation(fields: [merchant_id, carrier_account_id], references: [merchant_id, id], onDelete: NoAction)
+  transitions        AuditPeriodTransition[]
 
+  @@unique([merchant_id, id])
   @@index([merchant_id, carrier_account_id, period_start])
   @@map("audit_periods")
+}
+
+// FEAT-BAT-03: append-only close/reopen history of a settlement period. The row is also the
+// idempotency record: (merchant, key) is unique and result_snapshot is the answer a replay returns.
+model AuditPeriodTransition {
+  id              String      @id @default(uuid()) @db.Uuid
+  merchant_id     String      @db.Uuid
+  audit_period_id String      @db.Uuid
+  action          String      @db.VarChar(16)
+  reason_code     String?     @db.VarChar(32)
+  note            String?
+  idempotency_key String      @db.VarChar(128)
+  request_hash    String      @db.Char(64)
+  result_snapshot Json        @db.JsonB
+  actor_id        String      @db.Uuid
+  created_at      DateTime    @default(now()) @db.Timestamptz
+
+  period          AuditPeriod @relation(fields: [merchant_id, audit_period_id], references: [merchant_id, id], onDelete: Cascade)
+
+  @@unique([merchant_id, idempotency_key])
+  @@index([merchant_id, audit_period_id, created_at])
+  @@map("audit_period_transitions")
 }
 
 // FEAT-CLP-01: versioned, sourced claim policy per carrier and claim category (BR-CLM-01).

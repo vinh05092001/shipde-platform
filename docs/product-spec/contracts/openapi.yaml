@@ -3622,6 +3622,84 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /audit-periods/{id}/close:
+    post:
+      tags: [Reconciliation]
+      operationId: closeAuditPeriod
+      description: >-
+        FEAT-BAT-03. Closes an OPEN settlement period of the session shop (409 PERIOD_CLOSED when it
+        is already closed). The same Idempotency-Key with the same command returns the first answer;
+        with another command it is 409 IDEMPOTENCY_CONFLICT. A foreign, unknown or malformed id is
+        404. Requires reconciliation:run_review_audit. The body is absent or an empty object.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+      responses:
+        '200':
+          description: Period closed, or the stored answer to the same command
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettlementPeriodResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /audit-periods/{id}/reopen:
+    post:
+      tags: [Reconciliation]
+      operationId: reopenAuditPeriod
+      description: >-
+        FEAT-BAT-03. Reopens a CLOSED settlement period of the session shop with a reason code and a
+        note (409 PERIOD_NOT_CLOSED when it is open). Idempotency and 404 as for close. Requires the
+        finance approver grant reconciliation:approve_rate_policy.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuditPeriodReopenInput'
+      responses:
+        '200':
+          description: Period reopened, or the stored answer to the same command
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettlementPeriodResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /audit-periods/{id}/runs:
     post:
       tags: [Reconciliation]
@@ -7121,7 +7199,7 @@ components:
       type: object
       additionalProperties: false
       # prettier-ignore
-      required: [id, carrier_account_id, period_start, period_end, status, created_by, created_at]
+      required: [id, carrier_account_id, period_start, period_end, status, closed_at, closed_by, created_by, created_at]
       properties:
         id:
           type: string
@@ -7137,13 +7215,33 @@ components:
           format: date
         status:
           type: string
-          enum: [OPEN]
+          enum: [OPEN, CLOSED]
+        closed_at:
+          type: [string, 'null']
+          format: date-time
+          description: Set while CLOSED; null while OPEN (a reopen clears it).
+        closed_by:
+          type: [string, 'null']
+          format: uuid
         created_by:
           type: string
           format: uuid
         created_at:
           type: string
           format: date-time
+    AuditPeriodReopenInput:
+      type: object
+      additionalProperties: false
+      required: [reason_code, note]
+      properties:
+        reason_code:
+          type: string
+          enum: [LATE_CARRIER_DATA, BANK_CORRECTION, AUDIT_CORRECTION, OTHER]
+        note:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: Not blank, no control characters; at most 500 code points after NFC.
     SettlementPeriodResponse:
       type: object
       additionalProperties: false
