@@ -1,2 +1,2 @@
 # FEAT-CAR-07 Carrier health Slice A2 outage and retention
-tsx --tsconfig tsconfig.json --test src/carrier-health/carrier-health.a2.supertest.spec.ts
+bun test ./src/carrier-health/carrier-health.a2.supertest.spec.ts
