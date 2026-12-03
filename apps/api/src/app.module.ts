@@ -37,9 +37,11 @@ import { CarrierFallbackModule } from './carrier-fallback/carrier-fallback.modul
 import { CarrierHealthModule } from './carrier-health/carrier-health.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { CodLedgerModule } from './cod-ledger/cod-ledger.module';
+import { ReturnCustodyModule } from './return-custody/custody.module';
 import { CodDashboardModule } from './cod-dashboard/cod-dashboard.module';
 import { CarrierIsolationModule } from './carrier-isolation/carrier-isolation.module';
 import { ClaimPoliciesModule } from './claim-policies/claim-policies.module';
+import { RateVersionsModule } from './rate-versions/rate-versions.module';
 import { AdminJobsModule } from './admin-jobs/admin-jobs.module';
 import { CarrierStatementsModule } from './carrier-statements/carrier-statements.module';
 import { AddressesModule } from './addresses/addresses.module';
@@ -79,11 +81,13 @@ import { TrackingPollModule } from './tracking-poll/tracking-poll.module';
     CarrierHealthModule,
     NotificationsModule,
     CodLedgerModule,
+    ReturnCustodyModule,
     CodDashboardModule,
     SupportModule,
     CarrierIsolationModule,
     CarrierCapabilitiesModule,
     ClaimPoliciesModule,
+    RateVersionsModule,
     AdminJobsModule,
     CarrierStatementsModule,
     OrdersModule,
