@@ -25,6 +25,7 @@ tags:
   - name: Imports
   - name: Attachments
   - name: Drafts
+  - name: Billing
 paths:
   /exports:
     post:
@@ -3356,6 +3357,44 @@ paths:
         '403':
           $ref: '#/components/responses/Error'
         '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /billing/carrier-statements/{id}/billable-events:
+    post:
+      tags: [Billing]
+      operationId: recordBillableEvents
+      summary: Record one billable event per waybill from a concluded carrier statement audit
+      description: >-
+        FEAT-BIL-01 A1. Requires reconciliation:run_review_audit; the session, permission and
+        branch/warehouse grants are re-checked under row locks. The statement must be RECONCILED or
+        CLOSED (else 409 CONFLICT). Each waybill (the matched shipment's tracking code) with an
+        exactly matched row on a shipment of the same shop and carrier account gets one event, keyed
+        by shop + carrier account + waybill; a waybill already billed from any statement is never
+        billed again. Fuzzy, ambiguous and unmatched rows are not billable. Repeating the command
+        records nothing new and returns the same counts with recorded 0. No body is accepted (400).
+        Foreign, missing, out-of-scope and malformed ids return the same 404. Responses are
+        Cache-Control private, no-store and carry no ETag.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: The statement's billing state after the command
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BillableEventsRecordResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
           $ref: '#/components/responses/Error'
         '500':
           $ref: '#/components/responses/Error'
@@ -7066,6 +7105,45 @@ components:
             evaluated_at:
               type: string
               format: date-time
+    BillableEventsRecordResult:
+      type: object
+      additionalProperties: false
+      required:
+        [statement_id, billed_waybills, already_billed_waybills, not_billable_rows, recorded]
+      properties:
+        statement_id:
+          type: string
+          format: uuid
+        billed_waybills:
+          type: integer
+          minimum: 0
+          description: Waybills whose billable event was recorded from this statement
+        already_billed_waybills:
+          type: integer
+          minimum: 0
+          description: Billable waybills of this statement already billed from another statement
+        not_billable_rows:
+          type: integer
+          minimum: 0
+          description: Statement rows that are not an exact match on a shipment of this account
+        recorded:
+          type: integer
+          minimum: 0
+          description: Events recorded by this request; 0 when repeated
+    BillableEventsRecordResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/BillableEventsRecordResult'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id]
+          properties:
+            correlation_id:
+              type: string
     LivenessResponse:
       type: object
       required: [status, service, timestamp, correlationId]
