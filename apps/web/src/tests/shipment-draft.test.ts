@@ -1,7 +1,8 @@
 import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { decodeDraft, decodeVersions, isDateTime } from '@/features/shipment-drafts/draft-api';
-import { buildPatch, valuesOf } from '@/features/shipment-drafts/draft-form';
+import { formatDateTime, parseDateTime } from '@/features/shipment-drafts/date-time';
+import { buildPatch, changedFields, valuesOf } from '@/features/shipment-drafts/draft-form';
 
 // FEAT-SHP-01 Slice B (AC-SHP-01-09): closed decoding of the draft and its versions, and the
 // versioned PATCH built from what the operator typed.
@@ -49,6 +50,21 @@ test('strict date-times reject impossible dates and leap seconds', () => {
   assert.ok(!isDateTime('2026-12-03 10:00:00Z'));
 });
 
+test('offsets stay within 23:59, years keep their calendar, and rendering never throws', () => {
+  for (const bad of ['+99:00', '+24:00', '-07:60', '+7:00'])
+    assert.ok(!isDateTime(`2026-12-03T02:15:00${bad}`), bad);
+  assert.equal(parseDateTime('2026-12-03T09:15:00+07:00'), Date.parse('2026-12-03T02:15:00Z'));
+  assert.equal(parseDateTime('2026-12-02T21:15:00-05:00'), Date.parse('2026-12-03T02:15:00Z'));
+  assert.ok(isDateTime('0000-02-29T00:00:00Z') && isDateTime('2026-12-03T02:15:00-00:00'));
+  assert.ok(!isDateTime('1900-02-29T00:00:00Z') && !isDateTime('0099-02-29T00:00:00Z'));
+  assert.equal(formatDateTime('2026-12-03T02:15:00+99:00'), null);
+  assert.equal(formatDateTime('2026-12-03T02:15:00.000Z'), '09:15 03/12/2026');
+  const row = { version: 3, ...content, created_by: USER, created_at: '2026-12-03T02:15:00+99:00' };
+  const meta = { correlation_id: 'c', page: 1, page_size: 20, total: 3, current_version: 3 };
+  assert.equal(decodeVersions({ data: [row], meta }, 1, 20), null);
+  assert.equal(decodeDraft(envelope({ ...draft, created_at: row.created_at }), ID), null);
+});
+
 test('versions must come newest first, within the page and the current version', () => {
   const row = (version: number) => ({
     version,
@@ -75,6 +91,23 @@ test('the PATCH carries the start version and only the changed fields', () => {
   assert.deepEqual(changed.patch, { version: 3, cod_vnd: 260000 });
   const dims = buildPatch({ ...values, length_cm: '10', width_cm: '20', height_cm: '5' }, draft);
   assert.deepEqual(dims.patch, { version: 3, length_cm: 10, width_cm: 20, height_cm: 5 });
+});
+
+test('a field is changed only when its value differs from the base, never by its text', () => {
+  const values = valuesOf(draft);
+  const same = { ...values, cod_vnd: '0250000', weight_gram: ' 500 ', note: '   ' };
+  assert.deepEqual(changedFields(same, draft), []);
+  assert.equal(buildPatch(same, draft).patch, null);
+  assert.deepEqual(changedFields({ ...values, cod_vnd: '1x' }, draft), ['cod_vnd']);
+  assert.deepEqual(changedFields({ ...values, note: ' Gọi trước ' }, draft), ['note']);
+  const sized = { ...draft, length_cm: 10, width_cm: 20, height_cm: 5 };
+  const oneDim = { ...valuesOf(sized), width_cm: '020' };
+  assert.deepEqual(changedFields(oneDim, sized), []);
+  assert.deepEqual(changedFields({ ...oneDim, height_cm: '6' }, sized), [
+    'length_cm',
+    'width_cm',
+    'height_cm',
+  ]);
 });
 
 test('every invalid field is reported at once and nothing is sent', () => {

@@ -85,9 +85,34 @@ export function buildPatch(
   if (Object.keys(problems).length > 0) return { problems, patch: null };
 
   const patch: DraftPatch = { version: base.version };
-  const changed = (k: FieldName) => next[k] !== base[k];
-  if (DIMENSIONS.some(changed)) for (const k of DIMENSIONS) patch[k] = next[k] ?? null;
-  for (const k of ['weight_gram', 'declared_value_vnd', 'cod_vnd', 'fee_payer', 'note'] as const)
-    if (changed(k)) Object.assign(patch, { [k]: next[k] });
+  for (const k of changedFields(values, base)) Object.assign(patch, { [k]: next[k] ?? null });
   return { problems, patch: Object.keys(patch).length > 1 ? patch : null };
+}
+
+/**
+ * What a field's text stands for, as a save would send it: whole numbers by value (so `0250000`
+ * is 250000), a blank dimension or note as null, the note otherwise exactly as typed. Text that
+ * is not a valid value stands for itself and so never equals a stored value.
+ */
+function meaning(k: FieldName, text: string): string | number | null {
+  if (k === 'fee_payer') return text;
+  if (k === 'note') return text.trim() === '' ? null : text;
+  const trimmed = text.trim();
+  if (trimmed === '' && (DIMENSIONS as readonly string[]).includes(k)) return null;
+  const n = /^\d{1,16}$/.test(trimmed) ? Number(trimmed) : Number.NaN;
+  return Number.isSafeInteger(n) ? n : text;
+}
+
+/**
+ * The fields the operator changed from `base`, by value, not by text. Dimensions count as one
+ * triple: if any of the three differs, all three are changed. Used for the PATCH and for the 409
+ * merge, so a field kept as "changed" after a reload is exactly one the save would send.
+ */
+export function changedFields(values: DraftValues, base: DraftContent): FieldName[] {
+  const differs = (k: FieldName) => meaning(k, values[k]) !== base[k];
+  const changed: FieldName[] = [];
+  if (DIMENSIONS.some(differs)) changed.push(...DIMENSIONS);
+  for (const k of ['weight_gram', 'declared_value_vnd', 'cod_vnd', 'fee_payer', 'note'] as const)
+    if (differs(k)) changed.push(k);
+  return changed;
 }

@@ -8,7 +8,7 @@ import {
   type DraftPatch,
   type ShipmentDraft,
 } from './draft-api';
-import { buildPatch, valuesOf, type DraftValues, type Problems } from './draft-form';
+import { buildPatch, changedFields, valuesOf, type DraftValues, type Problems } from './draft-form';
 
 export interface EditorState {
   draft: ShipmentDraft | null;
@@ -20,6 +20,11 @@ export interface EditorState {
   saveError: DraftError | null;
   /** A save whose outcome is unknown: editing stays locked and a retry resends exactly this. */
   frozen: DraftPatch | null;
+  /**
+   * A retried unknown save answered 409: the first attempt may have landed before another save,
+   * so typed values are not merged; the form stays locked until a fresh reload.
+   */
+  reloadOnly: boolean;
   /** A 403 on any call locks editing for this session (the editor is remounted per token). */
   locked: boolean;
   notice: { kind: 'saved' | 'reloaded'; version: number } | { kind: 'unchanged' } | null;
@@ -36,18 +41,20 @@ const initial: EditorState = {
   problems: {},
   saveError: null,
   frozen: null,
+  reloadOnly: false,
   locked: false,
   notice: null,
   revision: 0,
 };
 
-/** 409 recovery: fields the operator changed keep their text; untouched ones take the new version. */
+/**
+ * 409 recovery: fields whose value the operator changed from the version the edit started from
+ * keep their text; every other field (including `0250000` typed over 250000) takes the new version.
+ */
 function merged(s: EditorState, fresh: ShipmentDraft): DraftValues {
   const next = valuesOf(fresh);
   if (!s.values || !s.draft) return next;
-  const base = valuesOf(s.draft);
-  for (const k of Object.keys(next) as (keyof DraftValues)[])
-    if (s.values[k] !== base[k]) next[k] = s.values[k];
+  for (const k of changedFields(s.values, s.draft)) next[k] = s.values[k];
   return next;
 }
 
@@ -85,17 +92,22 @@ export function useDraftEditor(token: string, id: string, onExpired: () => void)
         .then(
           (draft) => {
             if (controller.signal.aborted) return;
-            setState((s) => ({
-              ...s,
-              draft,
-              values: keepValues ? merged(s, draft) : valuesOf(draft),
-              loading: false,
-              saveError: null,
-              frozen: null,
-              problems: {},
-              notice: keepValues ? { kind: 'reloaded', version: draft.version } : null,
-              revision: s.revision + 1,
-            }));
+            setState((s) => {
+              // A frozen save is never dropped by a merge reload: only a fresh read discards it.
+              if (keepValues && (s.frozen || s.reloadOnly)) return { ...s, loading: false };
+              return {
+                ...s,
+                draft,
+                values: keepValues ? merged(s, draft) : valuesOf(draft),
+                loading: false,
+                saveError: null,
+                frozen: null,
+                reloadOnly: false,
+                problems: {},
+                notice: keepValues ? { kind: 'reloaded', version: draft.version } : null,
+                revision: s.revision + 1,
+              };
+            });
           },
           (caught: unknown) => {
             if (controller.signal.aborted) return;
@@ -124,7 +136,8 @@ export function useDraftEditor(token: string, id: string, onExpired: () => void)
     return () => controller.abort();
   }, [token, id, onStatus, applyRead]);
 
-  const send = async (patch: DraftPatch) => {
+  /** `retried` is true when `patch` is the frozen request of an earlier unknown outcome. */
+  const send = async (patch: DraftPatch, retried: boolean) => {
     const controller = new AbortController();
     busy.current = controller;
     setState((s) => ({ ...s, saving: true, saveError: null, frozen: patch, notice: null }));
@@ -150,6 +163,7 @@ export function useDraftEditor(token: string, id: string, onExpired: () => void)
         saving: false,
         saveError: error,
         frozen: settled ? null : patch,
+        reloadOnly: retried && error.kind === 'conflict',
         // A 403 after an unknown outcome does not settle it; keep the frozen request.
         ...(error.kind === 'forbidden' && s.frozen ? { frozen: s.frozen } : {}),
       }));
@@ -160,20 +174,21 @@ export function useDraftEditor(token: string, id: string, onExpired: () => void)
 
   /** Submit and Enter both land here; the ref rejects a second press before React re-renders. */
   const save = () => {
-    const { draft, values, locked, frozen } = state;
-    if (busy.current || locked || !draft || !values || draft.status !== 'DRAFT') return;
-    if (frozen) return void send(frozen);
+    const { draft, values, locked, frozen, reloadOnly } = state;
+    if (busy.current || locked || reloadOnly || !draft || !values || draft.status !== 'DRAFT')
+      return;
+    if (frozen) return void send(frozen, true);
     const { problems, patch } = buildPatch(values, draft);
     setState((s) => ({
       ...s,
       problems,
       notice: patch || Object.keys(problems).length ? null : { kind: 'unchanged' },
     }));
-    if (patch) void send(patch);
+    if (patch) void send(patch, false);
   };
 
   const edit = (field: keyof DraftValues, value: string) => {
-    if (state.saving || state.frozen || state.locked) return;
+    if (state.saving || state.frozen || state.reloadOnly || state.locked) return;
     setState((s) => {
       if (!s.values) return s;
       const problems = { ...s.problems, [field]: undefined };
@@ -189,5 +204,7 @@ export function useDraftEditor(token: string, id: string, onExpired: () => void)
     retry: save,
     reload: () => load(true),
     reloadFresh: () => load(false),
+    /** Gives up a frozen save: a fresh read replaces typed values; the save stays frozen if it fails. */
+    discard: () => load(false),
   };
 }

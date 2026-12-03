@@ -1,7 +1,8 @@
 'use client';
 
 import React from 'react';
-import { CONTENT_KEYS, FEE_PAYERS, type DraftError } from './draft-api';
+import { FEE_PAYERS } from './draft-api';
+import { Lookup, OK, RISK, SaveOutcome, WARN } from './DraftOutcome';
 import { LABEL, NOTE_MAX, PAYER_LABEL, type FieldName } from './draft-form';
 import { DraftVersions } from './DraftVersions';
 import { useDraftEditor } from './useDraftEditor';
@@ -13,19 +14,6 @@ const STATUS_LABEL = {
   CREATE_FAILED: 'Tạo vận đơn thất bại',
   CREATE_OUTCOME_UNKNOWN: 'Chưa rõ kết quả tạo vận đơn',
 } as const;
-const ALERT = 'rounded-lg border p-3 text-sm space-y-2';
-const RISK = `${ALERT} border-[var(--status-risk-border)] bg-[var(--status-risk-bg)] text-[var(--status-risk-text)]`;
-const WARN = `${ALERT} border-[var(--status-warn-border)] bg-[var(--status-warn-bg)] text-[var(--status-warn-text)]`;
-const OK = `${ALERT} border-[var(--status-ok-border)] bg-[var(--status-ok-bg)] text-[var(--status-ok-text)]`;
-
-function Lookup({ error }: { error: DraftError }) {
-  return error.correlationId ? (
-    <p className="text-xs">
-      Mã tra cứu: <span className="font-mono break-all">{error.correlationId}</span>
-    </p>
-  ) : null;
-}
-
 const LOAD_TEXT: Record<string, string> = {
   forbidden: 'Bạn không có quyền xem hoặc sửa bản nháp vận đơn (403).',
   not_found: 'Không tìm thấy bản nháp này trong phạm vi của bạn.',
@@ -42,8 +30,12 @@ export function DraftSection({
   token: string;
   onExpired: () => void;
 }) {
-  const { state, edit, save, retry, reload, reloadFresh } = useDraftEditor(token, id, onExpired);
-  const { draft, values, problems, saveError: err } = state;
+  const { state, edit, save, retry, reload, reloadFresh, discard } = useDraftEditor(
+    token,
+    id,
+    onExpired
+  );
+  const { draft, values, problems } = state;
 
   if (!draft || !values) {
     if (state.loadError)
@@ -73,7 +65,8 @@ export function DraftSection({
   }
 
   const editable = draft.status === 'DRAFT' && !state.locked;
-  const frozen = !editable || state.saving || state.frozen !== null || state.loading;
+  const frozen =
+    !editable || state.saving || state.frozen !== null || state.reloadOnly || state.loading;
   const listed = (Object.keys(problems) as (FieldName | 'dimensions')[]).filter((k) => problems[k]);
   const input = (name: FieldName, numeric = true) => (
     <div className="space-y-1">
@@ -213,71 +206,8 @@ export function DraftSection({
             lưu lại.
           </p>
         )}
-        {err?.kind === 'conflict' && (
-          <div role="alert" className={WARN} data-testid="draft-conflict">
-            <p>
-              Bản nháp vừa được lưu ở nơi khác
-              {err.currentVersion ? ` (phiên bản ${err.currentVersion})` : ''}. Chưa có gì được lưu
-              từ lần này; giá trị bạn nhập vẫn còn.
-            </p>
-            <button
-              type="button"
-              className="btn-secondary"
-              onClick={reload}
-              disabled={state.loading}
-            >
-              Tải phiên bản mới nhất
-            </button>
-          </div>
-        )}
-        {err?.kind === 'not_editable' && (
-          <div role="alert" className={WARN}>
-            <p>Bản nháp đã được gửi tạo vận đơn, không lưu được thay đổi.</p>
-            <button
-              type="button"
-              className="btn-secondary"
-              onClick={reloadFresh}
-              disabled={state.loading}
-            >
-              Tải lại bản nháp
-            </button>
-          </div>
-        )}
-        {err?.kind === 'rejected' && (
-          <div role="alert" className={RISK} data-testid="draft-rejected">
-            <p>
-              {err.fields.includes('NO_CHANGES')
-                ? 'Máy chủ thấy không có thay đổi nào; chưa có gì được lưu.'
-                : 'Máy chủ từ chối dữ liệu; chưa có gì được lưu. Kiểm tra: ' +
-                  (err.fields.filter((f) => CONTENT_KEYS.some((k) => k === f)) as FieldName[])
-                    .map((f) => LABEL[f])
-                    .join(', ')}
-            </p>
-            <Lookup error={err} />
-          </div>
-        )}
-        {state.frozen && !state.saving && (
-          <div role="alert" className={RISK} data-testid="draft-uncertain">
-            <p>Không rõ lần lưu vừa rồi đã ghi nhận chưa. Thử lại sẽ gửi đúng nội dung cũ.</p>
-            {err && <Lookup error={err} />}
-            <div className="flex flex-wrap gap-2">
-              {!state.locked && (
-                <button type="button" className="btn-primary" onClick={retry}>
-                  Thử lưu lại
-                </button>
-              )}
-              <button
-                type="button"
-                className="btn-secondary"
-                onClick={reload}
-                disabled={state.loading}
-              >
-                Tải phiên bản mới nhất
-              </button>
-            </div>
-          </div>
-        )}
-        {editable && !state.frozen && (
+        <SaveOutcome state={state} actions={{ retry, reload, reloadFresh, discard }} />
+        {editable && !state.frozen && !state.reloadOnly && (
           <button type="submit" className="btn-primary" data-testid="draft-save" disabled={frozen}>
             {state.saving ? 'Đang lưu…' : 'Lưu phiên bản mới'}
           </button>

@@ -2,19 +2,11 @@
 
 import React, { useEffect, useState } from 'react';
 import { DraftError, fetchVersions, type VersionPage } from './draft-api';
+import { formatDateTime } from './date-time';
 import { PAYER_LABEL } from './draft-form';
 
 const PAGE_SIZE = 20;
 const vnd = new Intl.NumberFormat('vi-VN');
-const when = new Intl.DateTimeFormat('vi-VN', {
-  timeZone: 'Asia/Ho_Chi_Minh',
-  day: '2-digit',
-  month: '2-digit',
-  year: 'numeric',
-  hour: '2-digit',
-  minute: '2-digit',
-  hourCycle: 'h23',
-});
 
 type Load = { key: string; page?: VersionPage; error?: DraftError };
 
@@ -107,7 +99,9 @@ export function DraftVersions({
                     {v.version}
                     {v.version === current.page?.currentVersion && ' (hiện tại)'}
                   </td>
-                  <td className="tabular-nums">{when.format(new Date(v.created_at))}</td>
+                  <td className="tabular-nums">
+                    {formatDateTime(v.created_at) ?? 'Không rõ thời gian'}
+                  </td>
                   <td className="tabular-nums">{vnd.format(v.weight_gram)} g</td>
                   <td className="tabular-nums">{vnd.format(v.cod_vnd)} ₫</td>
                   <td className="tabular-nums">{vnd.format(v.declared_value_vnd)} ₫</td>

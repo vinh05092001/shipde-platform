@@ -1,3 +1,7 @@
+import { isDateTime } from './date-time';
+
+export { isDateTime };
+
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 
 export const FEE_PAYERS = ['SHOP', 'RECIPIENT', 'OTHER'] as const;
@@ -86,21 +90,9 @@ const hasExactly = (v: unknown, keys: readonly string[]): v is Json =>
   isRecord(v) && Object.keys(v).length === keys.length && keys.every((k) => Object.hasOwn(v, k));
 const SAFE_ID = /^[A-Za-z0-9._:-]{1,128}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const RFC3339 = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$/;
 const isUuid = (v: unknown): v is string => typeof v === 'string' && UUID.test(v);
 const int = (v: unknown, min: number, max = Number.MAX_SAFE_INTEGER): v is number =>
   Number.isSafeInteger(v) && (v as number) >= min && (v as number) <= max;
-
-/** Strict RFC 3339 with a real calendar date; Date.parse alone accepts 30 February. */
-export function isDateTime(v: unknown): v is string {
-  const m = typeof v === 'string' ? RFC3339.exec(v) : null;
-  if (!m) return false;
-  const [year, month, day, hour, minute, second] = m.slice(1, 7).map(Number);
-  const days = new Date(Date.UTC(year, month, 0)).getUTCDate();
-  return (
-    month >= 1 && month <= 12 && day >= 1 && day <= days && hour < 24 && minute < 60 && second < 60
-  );
-}
 
 function isContent(v: Json): boolean {
   const dims = [v.length_cm, v.width_cm, v.height_cm];
