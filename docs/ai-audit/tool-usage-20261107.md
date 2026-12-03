@@ -16,7 +16,7 @@ Scope: union of the ecosystem manifest (orchestrator, adopted tools, product dep
 ## Manifest, launcher and call paths
 
 1. `tools/ai-brain/prompt-compiler.js:compilePrompt` / `compileReviewPrompt` → `toolsForPrompt` → lazy `tool-manifest.js:toolsFor` → `load`. `toolsSectionLines` offers matching tools; `recordPromptTools` records offered ids, not invocations. Selection does not filter `installed:false` tools. A recommendation is not availability evidence.
-2. `tools/ai-brain/orchestrate.js:runToolGates` → lazy `tool-manifest.js:gatesFor` / `appliesTo` → `runGateCommand` → `pnpm run <command>` in the worker root. Only applicable, installed gates with commands execute. Missing tools record UNAVAILABLE; a persistent fixture violation is refused after bounded repair (T4). Synthetic repo-test/lint/typecheck/security entries have empty triggers and cover no files.
+2. `tools/ai-brain/orchestrate.js:runToolGates` → lazy `tool-manifest.js:gatesFor` / `appliesTo` → `runGateCommand` → `bun run <command>` in the worker root. Only applicable, installed gates with commands execute. Missing tools record UNAVAILABLE; a persistent fixture violation is refused after bounded repair (T4). Synthetic repo-test/lint/typecheck/security entries have empty triggers and cover no files.
 3. `tools/ai-brain/executor.js:executePlan` → `resolveRoute` → `harness.js:getHarness` / adapter `launch` → `runHarness`, or `isolation-launcher.js:getIsolatedLauncher` when isolation is requested. The launcher executes the selected adapter and provisions optional RTK; it does not execute every tool offered in the prompt. `lane-launcher.js:launch` records jobs/locks; it is not an external-tool launcher.
 4. `scripts/ai/ecosystem.ps1:Invoke-ShipDeActivate` reads profiles and explicitly starts requested optional services. Its launch branch supports nine-router and deepseek-harness and rejects unsupported optional services. Profile membership does not prove MCP/Prism activation. `install-ecosystem.ps1:Get-ShipDeCommandVersion` concerns installation/version probing, not worker invocation. Neither script was executed.
 
@@ -75,7 +75,7 @@ Unless explicitly observed below, no external executable, service or provider wa
 | `k6` | E CI-provisioned; command unresolved; T false | `package.json:scripts.test:load` → `tools/k6/run-health-smoke.sh` | N | Runner would start API/read env; not executed |
 | `git` | H; T false; E INSTALLED | `tools/ai-brain/isolation-launcher.js:controllerGit` and repository tooling | rev-parse, diff/status read-only | No config mutation/commit/push |
 | `node` | H; R `package.json:engines`; T true | `package.json:scripts.test:brain` | Actual node --test below | No model subprocess |
-| `pnpm` | H; R `package.json:packageManager`; T true | `tools/ai-brain/orchestrate.js:runGateCommand` | N | Install/build/root gates not run |
+| `bun` | H; R `package.json:packageManager`; T true | `tools/ai-brain/orchestrate.js:runGateCommand` | N | Install/build/root gates not run |
 | `oxlint` | R `package.json:devDependencies`; T true | `package.json:scripts.lint` | N | Replaced ESLint in TASK-AI-269; lint not run in this audit |
 | `biome` | R `package.json:devDependencies`; T true | `scripts/verify-formatting.ts:checkFileFormatting` | N | Replaced Prettier in TASK-AI-269; formatter not run in this audit |
 | `turborepo`, `turbo` | R `package.json:devDependencies`; T true for turbo | `package.json:scripts.build` / lint / test | N | Turbo not run |

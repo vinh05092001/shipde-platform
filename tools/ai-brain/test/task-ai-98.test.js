@@ -38,6 +38,12 @@ function createRepo() {
   };
 }
 
+// The recorded fail-before command runs through a shell. Under `bun run`, `node` on PATH is Bun
+// (`[run] bun = true`), which has no `--test` flag, so record the command for the current runtime.
+function testCommand(file) {
+  return process.versions.bun ? 'bun test ./' + file : 'node --test ' + file;
+}
+
 function runHeadCommand(root, command) {
   const env = Object.assign({}, process.env);
   delete env.NODE_TEST_CONTEXT;
@@ -67,7 +73,7 @@ describe('TASK-AI-98: supervisor measures fail-before in the base tree', () => {
         "test('new feature behavior', () => assert.equal(feature.value, 'head'));\n"
     );
     const headSha = repo.commitHead();
-    const command = 'node --test tests/new-feature.test.js';
+    const command = testCommand('tests/new-feature.test.js');
 
     const measured = measureFailBefore(repo.root, repo.baseSha, headSha, command);
     assert.ok(measured);
@@ -99,7 +105,7 @@ describe('TASK-AI-98: supervisor measures fail-before in the base tree', () => {
       repo.root,
       repo.baseSha,
       headSha,
-      'node --test tests/existing.test.js'
+      testCommand('tests/existing.test.js')
     );
     assert.ok(measured);
     assert.equal(measured.exitCode, 0);
@@ -120,7 +126,7 @@ describe('TASK-AI-98: supervisor measures fail-before in the base tree', () => {
     const statusBefore = repo.runGit(['status', '--porcelain']);
 
     assert.ok(
-      measureFailBefore(repo.root, repo.baseSha, headSha, 'node --test tests/unchanged.test.js')
+      measureFailBefore(repo.root, repo.baseSha, headSha, testCommand('tests/unchanged.test.js'))
     );
     assert.equal(repo.runGit(['rev-parse', 'HEAD']), headBefore);
     assert.equal(repo.runGit(['status', '--porcelain']), statusBefore);

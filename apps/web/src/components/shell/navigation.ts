@@ -18,6 +18,7 @@ import {
   Shield,
   LifeBuoy,
   Banknote,
+  ScrollText,
 } from 'lucide-react';
 
 export interface NavTarget {
@@ -175,6 +176,14 @@ const targets: NavTarget[] = [
     group: 'Hỗ trợ',
     icon: LifeBuoy,
     permissions: ['support:request_create'],
+  },
+  {
+    id: 'audit',
+    label: 'Nhật ký kiểm toán',
+    href: '/admin/audit',
+    group: 'Quản trị',
+    icon: ScrollText,
+    permissions: ['audit:view'],
   },
   {
     id: 'notification-deliveries',
