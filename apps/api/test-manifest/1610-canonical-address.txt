@@ -1,0 +1,3 @@
+# Canonical address on save (FEAT-ADR-01 A2)
+tsx --tsconfig tsconfig.json --test src/addresses/canonical-address.unit.spec.ts
+tsx --tsconfig tsconfig.json --test --test-concurrency=1 src/addresses/canonical-address.supertest.spec.ts

@@ -1674,7 +1674,7 @@ export interface paths {
     put?: never;
     /**
      * Create a manual source order for the authenticated shop (FEAT-SRC-01)
-     * @description Requires order:view_create and a warehouse (and optional branch) grant over the sender warehouse; tenant-wide search does not grant a write. The address is stored as entered. Any unexpected failure returns 500 INTERNAL_ERROR with meta.correlation_id. An oversized body returns 413 PAYLOAD_TOO_LARGE and an unsupported charset 415 UNSUPPORTED_MEDIA_TYPE, both in the same envelope. One Idempotency-Key names one order of this shop; repeating it with the same body returns that order, with another body IDEMPOTENCY_CONFLICT.
+     * @description Requires order:view_create and a warehouse (and optional branch) grant over the sender warehouse; tenant-wide search does not grant a write. The address text is stored as entered. FEAT-ADR-01 A2: the text is matched against the active reference version. One candidate is stored as its canonical codes; several are refused with 400 VALIDATION_ERROR (address.canonical / CONFIRMATION_REQUIRED) unless address.canonical names one of them; no match stores the text only. A choice for an older version is REFERENCE_CHANGED and one that is not a candidate for the text is NOT_A_CANDIDATE. A 503 SERVICE_UNAVAILABLE (retryable) means the reference data could not be read. Any unexpected failure returns 500 INTERNAL_ERROR with meta.correlation_id. An oversized body returns 413 PAYLOAD_TOO_LARGE and an unsupported charset 415 UNSUPPORTED_MEDIA_TYPE, both in the same envelope. One Idempotency-Key names one order of this shop; repeating it with the same body returns that order, with another body IDEMPOTENCY_CONFLICT.
      */
     post: operations['createOrder'];
     delete?: never;
@@ -2413,6 +2413,13 @@ export interface components {
       district?: string;
       /** @description Optional; null is rejected. */
       ward?: string;
+    };
+    /** @description FEAT-ADR-01 A2. The candidate the user confirmed in the address preview, with the preview's reference_version. On save the server matches the typed text again and accepts the choice only when it is one of the candidates of the active version. Not accepted on /orders/ingestions. */
+    CanonicalAddressChoice: {
+      reference_version: string;
+      province_code: string;
+      district_code?: string | null;
+      ward_code?: string | null;
     };
     AddressUnitRef: {
       code: string;
@@ -3245,6 +3252,8 @@ export interface components {
       city: string;
       postal_code?: string | null;
       address_json: Record<string, never>;
+      /** @description FEAT-ADR-01 A2. Canonical codes of the pickup address (city, district, ward) and their reference version; null when nothing was matched or confirmed. */
+      canonical_address?: components['schemas']['CanonicalAddressChoice'] | null;
       use_different_return_address: boolean;
       return_contact_name?: string | null;
       return_contact_phone?: string | null;
@@ -3288,6 +3297,8 @@ export interface components {
       district: string;
       city: string;
       postal_code?: string | null;
+      /** @description FEAT-ADR-01 A2. The candidate confirmed for city, district and ward. Required only when the address matches several units (else 400 canonical_address / CONFIRMATION_REQUIRED); one match is stored without it. On update the address is matched again only when this is sent or the city, district or ward text changes. */
+      canonical_address?: components['schemas']['CanonicalAddressChoice'] | null;
       use_different_return_address?: boolean;
       return_contact_name?: string | null;
       return_contact_phone?: string | null;
@@ -3321,6 +3332,8 @@ export interface components {
       district?: string;
       city?: string;
       postal_code?: string | null;
+      /** @description FEAT-ADR-01 A2. The candidate confirmed for city, district and ward. Required only when the address matches several units (else 400 canonical_address / CONFIRMATION_REQUIRED); one match is stored without it. On update the address is matched again only when this is sent or the city, district or ward text changes. */
+      canonical_address?: components['schemas']['CanonicalAddressChoice'] | null;
       use_different_return_address?: boolean;
       return_contact_name?: string | null;
       return_contact_phone?: string | null;
@@ -3668,8 +3681,9 @@ export interface components {
         /** @description Vietnamese number with a 0 or +84 prefix. Spaces, dots and dashes are removed. */
         phone: string;
       };
-      /** @description Stored as entered. Canonical matching is a later slice. */
+      /** @description Text is stored as entered; canonical codes are decided on save (FEAT-ADR-01 A2). */
       address: {
+        canonical?: components['schemas']['CanonicalAddressChoice'];
         line1: string;
         province: string;
         district: string;
@@ -3707,7 +3721,7 @@ export interface components {
     OrderValidationIssue: {
       /** @description Field path such as recipient.phone or parcels[0]. Never the submitted value. */
       field: string;
-      /** @description REQUIRED, INVALID, NOT_FOUND, PROHIBITED_GOODS_ACK_REQUIRED or DUPLICATE_ORDER_CODE when blocking; DIMENSIONS_MISSING as a warning. */
+      /** @description REQUIRED, INVALID, NOT_FOUND, PROHIBITED_GOODS_ACK_REQUIRED, DUPLICATE_ORDER_CODE, CONFIRMATION_REQUIRED, NOT_A_CANDIDATE or REFERENCE_CHANGED (FEAT-ADR-01 A2) when blocking; DIMENSIONS_MISSING as a warning. */
       code: string;
       message: string;
     };
@@ -3741,6 +3755,8 @@ export interface components {
         phone: string;
       };
       address: {
+        /** @description Canonical codes stored on save with the reference version they come from; null when the text matched nothing or only the built-in seed was active. Never rewritten when another reference version is activated. */
+        canonical: components['schemas']['CanonicalAddressChoice'] | null;
         /** @description Three asterisks unless the reader holds pii:unmask. */
         line1: string;
         province: string;
@@ -7508,6 +7524,7 @@ export interface operations {
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
       409: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   getWarehouseById: {
@@ -7588,6 +7605,7 @@ export interface operations {
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
       404: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   setDefaultWarehouse: {

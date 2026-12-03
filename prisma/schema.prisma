@@ -626,6 +626,11 @@ model Warehouse {
   city                        String    @db.VarChar(128)
   postal_code                 String?   @db.VarChar(32)
   address_json                Json      @db.JsonB
+  // FEAT-ADR-01 Slice A2: canonical codes of the confirmed pickup address (CHECKs in the migration)
+  address_reference           String?   @db.VarChar(64)
+  province_code               String?   @db.VarChar(8)
+  district_code               String?   @db.VarChar(8)
+  ward_code                   String?   @db.VarChar(8)
 
   // Return address (custom if use_different_return_address is true, else mirrors pickup)
   use_different_return_address Boolean   @default(false)
@@ -1024,6 +1029,12 @@ model Order {
   created_by           String?        @db.Uuid
   create_idempotency_key String?      @db.VarChar(128)
   create_request_hash  String?        @db.Char(64)
+  // FEAT-ADR-01 Slice A2: canonical codes of the confirmed recipient address and the reference
+  // version they come from. All null when nothing was confirmed or matched (CHECKs in the migration).
+  recipient_address_reference String?  @db.VarChar(64)
+  recipient_province_code     String?  @db.VarChar(8)
+  recipient_district_code     String?  @db.VarChar(8)
+  recipient_ward_code         String?  @db.VarChar(8)
 
   merchant             Merchant       @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
   shipments            Shipment[]

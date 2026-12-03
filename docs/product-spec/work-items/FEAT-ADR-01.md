@@ -13,10 +13,10 @@
 | Difficulty | `L3` |
 | Reuse Decision | IN_REPO — SessionGuard, RbacSeedGuard, RbacService, CanonicalApiException, CorrelationMiddleware and the support filter pattern. No new dependency. |
 | Risk | MEDIUM. A wrong match routes and prices a parcel to the wrong place; address text is restricted PII. |
-| Allowed paths | `apps/api/src/addresses/**`, `apps/api/src/app.module.ts`, `apps/api/src/main.ts` and `apps/api/src/body-parsers.ts` (D7.2 parser order), `apps/api/package.json`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, `prisma/schema.prisma` and `prisma/migrations/20261202180000_feat_adr_01_reference_versions/**` (A3), this Work Item, its register row and `docs/product-spec/docs/00-control/TRACEABILITY.md`. Slice B (merged #728): `apps/web/src/features/addresses/**`, `apps/web/src/tests/address-normalize.test.tsx`, `apps/web/e2e/address-confirmation.interactions.spec.ts`, `apps/web/playwright.interactions.config.ts` (test match only), `apps/web/package.json` (test script). |
+| Allowed paths | `apps/api/src/addresses/**`, `apps/api/src/app.module.ts`, `apps/api/src/main.ts` and `apps/api/src/body-parsers.ts` (D7.2 parser order), `apps/api/package.json`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, `prisma/schema.prisma` and `prisma/migrations/20261202180000_feat_adr_01_reference_versions/**` (A3), this Work Item, its register row and `docs/product-spec/docs/00-control/TRACEABILITY.md`. Slice B (merged #728): `apps/web/src/features/addresses/**`, `apps/web/src/tests/address-normalize.test.tsx`, `apps/web/e2e/address-confirmation.interactions.spec.ts`, `apps/web/playwright.interactions.config.ts` (test match only), `apps/web/package.json` (test script). Slice A2: `apps/api/src/addresses/canonical-address*.ts`, `apps/api/src/orders/**`, `apps/api/src/warehouses/**`, `apps/api/src/onboarding/onboarding.service.ts` and its unit spec (warehouse proxy), `apps/api/test-manifest/1610-canonical-address.txt`, `prisma/schema.prisma` and `prisma/migrations/20261205090000_feat_adr_01_canonical_address_codes/**`. |
 | Reviewer | Codex, independent cross-family review of the exact head |
-| Branch | `feat/feat-adr-01-a3` |
-| Pull Request | A1 merged as #713 from `feat/feat-adr-01-a1`. Slice B merged as #728 from `feat/feat-adr-01-b`. A3 pending, proposed title `[FEAT-ADR-01] Slice A3: provenance-checked reference dataset versions`. |
+| Branch | `feat/feat-adr-01-a2` |
+| Pull Request | A1 merged as #713 from `feat/feat-adr-01-a1`. Slice B merged as #728 from `feat/feat-adr-01-b`. A3 merged as #744 from `feat/feat-adr-01-a3`. A2 pending, proposed title `[FEAT-ADR-01] Slice A2: orders and warehouses save the confirmed canonical address and refuse an unconfirmed ambiguous one`. |
 
 ## Business outcome
 
@@ -87,9 +87,19 @@ Recorded by the author (Claude) on 2026-12-02 under the Operator's standing auth
     11. *Unit-type words.* The matcher knows a leading type word for every official type the importer accepts, including `Đặc khu`, so "Đặc khu Côn Đảo" matches like "Côn Đảo".
     12. *Spec isolation.* The PostgreSQL import spec activates versions, so it creates its own schema per run from the A3 migration file and drops it afterwards. It never touches the shared tables: other importers keep their activation and previews never see the fixture. Chosen over restoring the previous version in teardown, which can undo a concurrent activation.
 
+12. **D12 — Slice A2 canonical address on save. DECIDED 2026-12-03 by the author (Claude) under the Operator's standing authorization.**
+    1. *Choice on the wire.* `POST /orders` takes `address.canonical` and `POST`/`PATCH /warehouses` take `canonical_address`: a closed object `{reference_version, province_code, district_code?, ward_code?}` (codes 2–5 digits), the candidate the picker reported as `CONFIRMED` (D8.2). Malformed choices are field errors that never echo the value; an unknown key is `UNKNOWN_FIELD`.
+    2. *Server decides.* The save matches the typed text again against the active reference version and never trusts client codes. A choice must name that version (else `REFERENCE_CHANGED`, re-check in the picker) and be one of the candidates for the text (else `NOT_A_CANDIDATE`). Without a choice, one candidate is stored, several are refused with 400 `VALIDATION_ERROR` `CONFIRMATION_REQUIRED` (AC-09, BR-ADR-01), and no match stores the text only. Refusing a miss would block every address the 17-unit seed or a partial dataset lacks; codes then stay null and later consumers (FEAT-ADR-02) treat null as "not canonical". Errors are 400, already declared on all three operations, so the picker and SRC-03 validation reuse their field handling.
+    3. *Storage.* Orders gain `recipient_address_reference` and `recipient_province/district/ward_code`, warehouses `address_reference` and `province/district/ward_code` (pickup address only; the return address is later work). CHECKs: the reference and the province code are both set or both null, lower levels need them, and codes match `^[0-9]{2,5}$`. The reference is the immutable version label (D11.4), so stored codes keep their meaning after another version is activated and are never rewritten by an activation (AC-10). No foreign key: versions are never deleted, and a key would force a Prisma relation on two hot tables for no runtime check A2 needs.
+    4. *Seed and two tiers.* Codes from the in-code seed `A1-SEED-1` are never stored (D11.7); the ambiguity rule still applies. With a release that has no districts (D11.9), the order's required district text is kept but not matched, so province and ward decide.
+    5. *Ingestion.* OMS rows (`/orders/ingestions`) have nobody who confirmed a candidate: they store text only, and a row that carries `address.canonical` is rejected on that row. Parsed inputs carry `canonical` only when sent, so request and payload hashes of earlier bodies are unchanged.
+    6. *Validation.* `POST /orders/validate` runs the same check after authorization and reports `CONFIRMATION_REQUIRED`, `NOT_A_CANDIDATE` or `REFERENCE_CHANGED` as blocking issues, so a validated order is not refused for its address on create.
+    7. *Warehouse updates.* An update matches again only when a choice is sent or the city, district or ward text really changes (trimmed), so saving other fields never asks to confirm again; a change rewrites all four columns, so old codes never outlive their text. Onboarding's warehouse step goes through the same service and its proxy now passes the reference tables.
+    8. *Order of checks.* Orders resolve inside the create transaction after permission, scope and origin checks; warehouses after the tenant lookup and scope check. If the reference data cannot be read the save returns the retryable 503 `SERVICE_UNAVAILABLE` (declared on the warehouse operations by this slice).
+
 ## Out of scope
 
-Persisting addresses, carrier identifiers (FEAT-ADR-02), serviceability, the full dataset, free-text parsing and typo tolerance. Slice B ships the picker but does not wire it into SCR-ORD-02 or the warehouse form (D8.1). Each has a later slice below or another feature.
+Persisting addresses before Slice A2, warehouse return-address codes, carrier identifiers (FEAT-ADR-02), serviceability, the full dataset, free-text parsing and typo tolerance. Slice B ships the picker but does not wire it into SCR-ORD-02 or the warehouse form (D8.1). Each has a later slice below or another feature.
 
 ## Business rules and edge cases
 
@@ -117,6 +127,8 @@ Persisting addresses, carrier identifiers (FEAT-ADR-02), serviceability, the ful
 
 ## WHERE (key files)
 
+- `apps/api/src/addresses/canonical-address.ts` — choice parsing and the save rule (D12.1, D12.2, D12.4); `apps/api/src/warehouses/warehouse-canonical.ts` — warehouse create and update (D12.7).
+- `apps/api/src/orders/orders.create.service.ts` (`insert`) and `orders.validate.service.ts` (`address`) — order save and validation (D12.6, D12.8); `prisma/migrations/20261205090000_feat_adr_01_canonical_address_codes/migration.sql` — columns and CHECKs (D12.3).
 - `apps/api/src/addresses/reference-dataset.ts` — pin check, row validation and labels (D11.2, D11.3).
 - `apps/api/src/addresses/reference-import.ts` — transactional import and activation (D11.4–D11.6).
 - `apps/api/src/addresses/reference-cli.ts` — operator CLI (D11.10); `reference-store.ts` — active version for the preview (D11.7).
@@ -138,8 +150,8 @@ Persisting addresses, carrier identifiers (FEAT-ADR-02), serviceability, the ful
 | Slice | Deliverable and completion evidence |
 |---|---|
 | A1 — Normalization core and preview API (merged #713) | Pure folding and matching over the seed, one guarded read-only endpoint, OpenAPI and generated types. After review round 1, about 530 hand-written TypeScript lines plus about 90 OpenAPI lines and about 100 generated; every file under 200. AC-01 to AC-08. |
-| A2 — Confirmed canonical address on save | Canonical code and reference-version columns for order recipient and warehouse addresses; refuse an unconfirmed ambiguous address. AC-09, AC-10. |
-| A3 — Reference dataset import (this PR) | Versioned reference table, provenance-checked import of the pinned two-tier dataset (AI-TOOL-09), matcher reads the active version instead of the seed. About 465 hand-written TypeScript lines plus a 60-line migration and 38 schema lines; every file under 200. AC-11. |
+| A2 — Confirmed canonical address on save (this PR) | Canonical code and reference-version columns for order recipient and warehouse pickup addresses; refuse an unconfirmed ambiguous address; order validation reports it. About 420 hand-written production lines plus a 36-line migration and about 60 OpenAPI lines; every new file under 200. AC-09, AC-10. |
+| A3 — Reference dataset import (merged #744) | Versioned reference table, provenance-checked import of the pinned two-tier dataset (AI-TOOL-09), matcher reads the active version instead of the seed. About 465 hand-written TypeScript lines plus a 60-line migration and 38 schema lines; every file under 200. AC-11. |
 | B — Address picker UI (merged #728) | Reusable picker over the preview with confirmation, miss, error and recovery states; host screens embed it in their own slices (D8). About 520 production lines, every file under 240. AC-12. |
 | A4 — Optional | Single-line parsing and ranked typo tolerance, only after A3 data and a product decision. |
 
@@ -154,7 +166,10 @@ Persisting addresses, carrier identifiers (FEAT-ADR-02), serviceability, the ful
 - [x] TB4 — Slice B: isolated `pnpm ai:check` and cross-family review of the exact head (merged as #728).
 - [x] T06 — Record D11 and write the A3 unit and PostgreSQL specs; observe causal RED.
 - [x] T07 — Implement the versioned tables, importer, activation, CLI and matcher switch; unit specs GREEN.
-- [ ] T08 — Isolated gate runs the PostgreSQL import spec and `pnpm ai:check`; cross-family review of the exact head; the operator loads the release (D11.10).
+- [x] T08 — Isolated gate runs the PostgreSQL import spec and `pnpm ai:check`; cross-family review of the exact head (merged as #744). The operator loads the release (D11.10).
+- [x] T09 — Record D12 and write the A2 unit and HTTP specs; observe causal RED.
+- [x] T10 — Implement the columns, the save rule for orders and warehouses and the validation issue; unit specs GREEN.
+- [ ] T11 — Isolated gate runs the A2 HTTP spec and `pnpm ai:check`; cross-family review of the exact head.
 
 ## Verify & RED
 
@@ -168,6 +183,8 @@ From the repository root: `pnpm --filter @shipde/api exec tsx --tsconfig tsconfi
 | D7.2 | `apps/api/src/addresses/addresses.supertest.spec.ts` (AC-08) | Database-free check with `applyBodyParsers` and the real controller and filter (guards stubbed): malformed JSON, `null`, a JSON string, `ward: null` and an unknown field each gave 400 with `private, no-store` and `meta.correlation_id` equal to the header; a 20 KB body gave 413; another route kept the global parser's default 400. The Supertest asserts the same through the real guards. |
 | AC-ADR-01-12 | `apps/web/src/tests/address-normalize.test.tsx`, `apps/web/e2e/address-confirmation.interactions.spec.ts` | RED (2026-12-02, Claude): resolution rule mutated to confirm the first candidate of an AMBIGUOUS result; unit 2 passed 1 failed, interactions 6 passed 1 failed (ambiguous choice). GREEN: unit 3/3; interactions 7 passed, 0 failed, 0 skipped; carrier suite still 17 passed. Review round 1 (D9): RED with the forbidden lock removed, the forbidden test failed (button enabled); RED with ids from `idPrefix`, the two-picker test failed (second label focused the first input). GREEN: unit 3/3; interactions 8 passed, 0 failed, 0 skipped (25 with the carrier suite). Round 2 (D10): RED with the `loading` guard removed (2 requests sent), with the stale check before the 403 branch (no forbidden notice) and with the fixed recipient legend (ambiguous and two-picker tests failed). GREEN: interactions 9 passed, 0 failed, 0 skipped (26 with the carrier suite, `--workers=1`). |
 | AC-ADR-01-06–08 | `apps/api/src/addresses/addresses.supertest.spec.ts` | Written, not run locally (needs an injected PostgreSQL). Run by the isolated gate: `tsx --tsconfig tsconfig.json --test src/addresses/addresses.supertest.spec.ts`. |
+| AC-ADR-01-09, AC-ADR-01-10 (A2) | `apps/api/src/addresses/canonical-address.unit.spec.ts` | RED (2026-12-03, Claude): with the AMBIGUOUS refusal removed (first candidate stored), seed codes stored and warehouse updates always re-matched, 3 failed and 1 passed (choice parsing). GREEN: 4 passed, 0 failed; the order, validation, ingest, warehouse, onboarding and normalize unit specs still pass. |
+| AC-ADR-01-09, AC-ADR-01-10 (A2) | `apps/api/src/addresses/canonical-address.supertest.spec.ts` | Written and type-checked, not run locally (needs an injected PostgreSQL); listed in `apps/api/test-manifest/1610-canonical-address.txt`. Warehouses and orders over HTTP with two fixed reference versions: an ambiguous address is refused (also as a validation issue) and stores nothing, a confirmed one stores its codes, a version change keeps them, a stale or foreign choice is refused, changed warehouse text is matched again, another shop gets 404. |
 | AC-ADR-01-11 (A3) | `apps/api/src/addresses/reference-dataset.unit.spec.ts` | RED (2026-12-02, Claude): with the checksum, duplicate-code and unknown-parent checks disabled, the store forced to the seed and the matcher's version argument ignored, 4 failed and 1 passed (CLI arguments). GREEN: 5 passed, 0 failed; the A1 unit spec still passes 6/6. |
 | AC-ADR-01-11 (A3) | `apps/api/src/addresses/reference-import.integration.spec.ts` | Written, not run locally (needs an injected PostgreSQL): provenance row and counts, a single active version, same-file `UNCHANGED`, rejected duplicate, malformed and checksum files, an injected failure after provinces were written rolled back, a newer version supersedes and `activate` rolls back. Run by the isolated gate. |
 
@@ -184,6 +201,8 @@ pnpm contract:check
 pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/addresses/normalize.unit.spec.ts
 pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/addresses/addresses.supertest.spec.ts
 pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/addresses/reference-dataset.unit.spec.ts src/addresses/reference-import.integration.spec.ts
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/addresses/canonical-address.unit.spec.ts
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test --test-concurrency=1 src/addresses/canonical-address.supertest.spec.ts
 pnpm ai:check
 pnpm lint:style-money
 pnpm --filter @shipde/web exec tsx src/tests/address-normalize.test.tsx
@@ -193,4 +212,4 @@ git diff --check origin/main...HEAD
 
 ## Residual limitations
 
-The A1 seed covers 17 units in three cities and its district and ward codes are not authoritative; nothing stores them. Exact matching misses typos by design (D4). The Slice B picker is proven against a stubbed transport and is not yet embedded in a screen, so no live-API browser journey exists until SCR-ORD-02 or the warehouse form adopts it. The factory verify catalog still names only the carrier interaction suite. A3: the PostgreSQL import spec has not run locally; the real `v2.1.0` release has not been loaded or hashed (operator step D11.10), so production still answers from the A1 seed until then; the JSON layout follows the dataset's table columns and a different export layout needs a converter; a two-tier version reports any supplied district as `NOT_FOUND` (D11.9).
+The A1 seed covers 17 units in three cities and its district and ward codes are not authoritative; nothing stores them. Exact matching misses typos by design (D4). The Slice B picker is proven against a stubbed transport and is not yet embedded in a screen, so no live-API browser journey exists until SCR-ORD-02 or the warehouse form adopts it. The factory verify catalog still names only the carrier interaction suite. A3: the PostgreSQL import spec has not run locally; the real `v2.1.0` release has not been loaded or hashed (operator step D11.10), so production still answers from the A1 seed until then; the JSON layout follows the dataset's table columns and a different export layout needs a converter; a two-tier version reports any supplied district as `NOT_FOUND` (D11.9). A2: the HTTP spec has not run locally; while only the seed is active no codes are stored (D12.4); OMS-ingested orders and warehouse return addresses carry no codes (D12.5, D12.3); the picker is not yet embedded in the order or warehouse screens, so a browser cannot send a choice until those slices wire it.

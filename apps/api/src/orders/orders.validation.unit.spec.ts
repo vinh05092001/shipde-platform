@@ -1,5 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
+import { SEED_REFERENCE, type AddressReferenceStore } from '../addresses/reference-store';
 import { CanonicalApiException } from '../auth/auth.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import type { RbacService } from '../rbac/rbac.service';
@@ -51,7 +52,9 @@ function service(taken: string[], perms = ['order:view_create']) {
   const rbac = {
     lockAndAuthorizeActor: async () => ({ actorSnapshot: owner, permSet: new Set(perms) }),
   } as unknown as RbacService;
-  return { svc: new OrdersValidateService(db, rbac), owner, reads };
+  // FEAT-ADR-01 A2: the address check runs against the A1 seed here.
+  const reference = { active: async () => SEED_REFERENCE } as AddressReferenceStore;
+  return { svc: new OrdersValidateService(db, rbac, reference), owner, reads };
 }
 
 describe('FEAT-SRC-03 order validation', () => {

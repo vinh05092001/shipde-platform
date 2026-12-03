@@ -86,6 +86,13 @@ function parseRow(raw: unknown, i: number): ParsedRow {
   else
     try {
       input = manualOrderInput(row.order);
+      // FEAT-ADR-01 D12.5: an OMS row has no user who confirmed a candidate; codes are never taken.
+      if (input.address.canonical)
+        fields.push({
+          field: `${at}.order.address.canonical`,
+          code: 'INVALID',
+          message: 'Đơn nhập từ OMS không nhận địa chỉ đã xác nhận',
+        });
     } catch (error) {
       if (!(error instanceof CanonicalApiException)) throw error;
       for (const f of error.fields ?? [])

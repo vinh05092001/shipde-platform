@@ -1,12 +1,21 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import type { OrderValidation } from '@shipde/contracts';
+import { activeReference, resolveCanonical } from '../addresses/canonical-address';
+import { AddressReferenceStore } from '../addresses/reference-store';
 import { CanonicalApiException } from '../auth/auth.service';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
 import { ORDER_CREATE, inScopeSnapshot, orderScopes, orderWritable } from './order-scope';
-import { issue, localChecks, validationResult, type LocalChecks } from './order-validation';
+import {
+  ISSUE_MESSAGES,
+  issue,
+  localChecks,
+  validationResult,
+  type IssueCode,
+  type LocalChecks,
+} from './order-validation';
 
 function forbidden(code: string, message: string): never {
   throw new CanonicalApiException(403, code, message);
@@ -21,7 +30,8 @@ function forbidden(code: string, message: string): never {
 export class OrdersValidateService {
   constructor(
     @Inject(PrismaService) private readonly db: PrismaService,
-    @Inject(RbacService) private readonly rbac: RbacService
+    @Inject(RbacService) private readonly rbac: RbacService,
+    @Inject(AddressReferenceStore) private readonly reference: AddressReferenceStore
   ) {}
 
   async validate(actor: ActorContext, body: unknown, correlationId: string) {
@@ -45,10 +55,25 @@ export class OrdersValidateService {
           });
           if (taken) blocking.push(issue('source_order_code', 'DUPLICATE_ORDER_CODE'));
         }
+        await this.address(local, blocking);
         return validationResult(blocking, local.warnings);
       }
     );
     return { data, meta: { correlation_id: correlationId } };
+  }
+
+  /** The address check create runs (FEAT-ADR-01 D12.6), reported as a blocking issue. */
+  private async address({ input, failed }: LocalChecks, blocking: LocalChecks['blocking']) {
+    if ([...failed].some((field) => field === 'address' || field.startsWith('address.'))) return;
+    const { address } = input;
+    const set = await activeReference(this.reference);
+    try {
+      resolveCanonical(address, address.canonical ?? null, set, 'address.canonical');
+    } catch (error) {
+      if (!(error instanceof CanonicalApiException)) throw error;
+      for (const { field, code } of error.fields ?? [])
+        if (Object.hasOwn(ISSUE_MESSAGES, code)) blocking.push(issue(field, code as IssueCode));
+    }
   }
 
   /**

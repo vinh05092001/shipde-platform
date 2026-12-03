@@ -1,5 +1,6 @@
 import type { Order, OrderItem } from '@prisma/client';
 import type { SourceOrder } from '@shipde/contracts';
+import { canonicalView } from '../addresses/canonical-address';
 import { maskIdentifier } from '../invitations/invitations.service';
 import { FEE_PAYERS } from './order-input';
 
@@ -27,6 +28,12 @@ export function orderView(order: Order & { items: OrderItem[] }, unmask: boolean
       province: order.recipient_province,
       district: order.recipient_district,
       ward: order.recipient_ward,
+      canonical: canonicalView({
+        reference_version: order.recipient_address_reference,
+        province_code: order.recipient_province_code,
+        district_code: order.recipient_district_code,
+        ward_code: order.recipient_ward_code,
+      }),
     },
     items: order.items.map(({ line_no, name, sku, quantity }) => ({
       line_no,

@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { APP_FILTER, HttpAdapterHost } from '@nestjs/core';
+import { AddressReferenceStore } from '../addresses/reference-store';
 import { PrismaService } from '../prisma/prisma.service';
 import { RbacModule } from '../rbac/rbac.module';
 import { SessionModule } from '../session/session.module';
@@ -15,6 +16,7 @@ import { OrdersValidateService } from './orders.validate.service';
   controllers: [OrdersController],
   providers: [
     PrismaService,
+    AddressReferenceStore,
     OrdersReadService,
     OrdersCreateService,
     OrdersValidateService,

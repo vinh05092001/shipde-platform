@@ -1,7 +1,14 @@
-import { Injectable, HttpStatus, Inject } from '@nestjs/common';
+import { Injectable, HttpStatus, Inject, Optional } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { AddressReferenceStore } from '../addresses/reference-store';
+import {
+  warehouseCanonicalChoice,
+  warehouseCanonicalView,
+  warehouseCodesOnCreate,
+  warehouseCodesOnUpdate,
+} from './warehouse-canonical';
 import { CanonicalApiException } from '../auth/auth.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import {
@@ -60,7 +67,14 @@ export function maskWarehouseAuditObject(obj: Record<string, unknown>): Record<s
 
 @Injectable()
 export class WarehousesService {
-  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
+  private readonly reference: AddressReferenceStore;
+
+  constructor(
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Optional() @Inject(AddressReferenceStore) reference?: AddressReferenceStore
+  ) {
+    this.reference = reference ?? new AddressReferenceStore(prisma);
+  }
 
   private hashIp(ip: string): string {
     return createHash('sha256')
@@ -86,6 +100,7 @@ export class WarehousesService {
       city: w.city,
       postal_code: w.postal_code ?? null,
       address_json: (w.address_json as Record<string, unknown>) || {},
+      canonical_address: warehouseCanonicalView(w),
       use_different_return_address: w.use_different_return_address,
       return_contact_name: w.return_contact_name ?? null,
       return_contact_phone: w.return_contact_phone ?? null,
@@ -227,7 +242,8 @@ export class WarehousesService {
     correlationId: string,
     clientIp: string
   ) {
-    const fieldErrors = validateCreateWarehouseDto(dto);
+    const canonical = warehouseCanonicalChoice(dto);
+    const fieldErrors = [...validateCreateWarehouseDto(dto), ...canonical.errors];
     if (fieldErrors.length > 0) {
       throw new CanonicalApiException(
         HttpStatus.BAD_REQUEST,
@@ -263,6 +279,9 @@ export class WarehousesService {
         false
       );
     }
+
+    // FEAT-ADR-01 A2: an ambiguous pickup address is refused until one candidate is confirmed.
+    const codes = await warehouseCodesOnCreate(this.reference, dto, canonical.choice);
 
     // Check unique code in tenant
     const existingCode = await this.prisma.warehouse.findUnique({
@@ -341,6 +360,7 @@ export class WarehousesService {
             city: dto.city.trim(),
             postal_code: dto.postal_code?.trim() || null,
             address_json: addressJson as unknown as Prisma.InputJsonValue,
+            ...codes,
             use_different_return_address: useDiffReturn,
             return_contact_name: useDiffReturn ? dto.return_contact_name?.trim() || null : null,
             return_contact_phone: useDiffReturn ? dto.return_contact_phone?.trim() || null : null,
@@ -448,7 +468,8 @@ export class WarehousesService {
     correlationId: string,
     clientIp: string
   ) {
-    const fieldErrors = validateUpdateWarehouseDto(dto);
+    const canonical = warehouseCanonicalChoice(dto);
+    const fieldErrors = [...validateUpdateWarehouseDto(dto), ...canonical.errors];
     if (fieldErrors.length > 0) {
       throw new CanonicalApiException(
         HttpStatus.BAD_REQUEST,
@@ -483,6 +504,8 @@ export class WarehousesService {
         false
       );
     }
+
+    const codes = await warehouseCodesOnUpdate(this.reference, dto, existing, canonical.choice);
 
     // Code collision check
     let codeToUpdate: string | undefined = undefined;
@@ -587,6 +610,8 @@ export class WarehousesService {
         ? (dto.printer_config as unknown as Prisma.InputJsonValue)
         : Prisma.JsonNull;
     }
+
+    if (codes) Object.assign(dataToUpdate, codes);
 
     // Refresh address_json
     const updatedContactName = dataToUpdate.contact_name ?? existing.contact_name;

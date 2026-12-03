@@ -2,6 +2,13 @@ import { createHash } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { redactSensitiveData } from '@shipde/config';
+import {
+  NO_CODES,
+  activeReference,
+  resolveCanonical,
+  type CanonicalCodes,
+} from '../addresses/canonical-address';
+import { AddressReferenceStore } from '../addresses/reference-store';
 import { CanonicalApiException } from '../auth/auth.service';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
@@ -54,12 +61,16 @@ async function checkOrigin(
     forbidden('SCOPE_FORBIDDEN', 'Bạn không được tạo đơn cho kho hoặc chi nhánh này');
 }
 
-/** The order row for a parsed input. FEAT-SRC-02 ingestion passes its OMS source in lowercase. */
+/**
+ * The order row for a parsed input. FEAT-SRC-02 ingestion passes its OMS source in lowercase and
+ * stores no canonical codes (FEAT-ADR-01 D12.5).
+ */
 export function orderData(
   input: ManualOrderInput,
   merchant_id: string,
   actor: ActorContext,
-  source_type = 'manual'
+  source_type = 'manual',
+  codes: CanonicalCodes = NO_CODES
 ) {
   const { parcel, address, recipient } = input;
   const hasDims = parcel.length_cm !== null;
@@ -82,6 +93,10 @@ export function orderData(
     recipient_province: address.province,
     recipient_district: address.district,
     recipient_ward: address.ward,
+    recipient_address_reference: codes.reference_version,
+    recipient_province_code: codes.province_code,
+    recipient_district_code: codes.district_code,
+    recipient_ward_code: codes.ward_code,
     fee_payer: input.fee_payer,
     note: input.note,
     created_by: actor.userId,
@@ -94,7 +109,8 @@ export class OrdersCreateService {
   constructor(
     @Inject(PrismaService) private readonly db: PrismaService,
     @Inject(RbacService) private readonly rbac: RbacService,
-    @Inject(OrdersReadService) private readonly reads: OrdersReadService
+    @Inject(OrdersReadService) private readonly reads: OrdersReadService,
+    @Inject(AddressReferenceStore) private readonly reference: AddressReferenceStore
   ) {}
 
   async create(actor: ActorContext, body: unknown, key: unknown, correlationId: string) {
@@ -154,8 +170,16 @@ export class OrdersCreateService {
       if (actorSnapshot.role === 'PLATFORM_ADMIN' || !permSet.has(ORDER_CREATE))
         forbidden('FORBIDDEN_PERMISSION_REQUIRED', 'Bạn không có quyền tạo đơn hàng');
       await checkOrigin(tx, merchant_id, input, await orderScopes(tx, actorSnapshot, permSet));
+      // Checked after authorization; the typed text is matched again, never trusted from the client.
+      const { address } = input;
+      const codes = resolveCanonical(
+        address,
+        address.canonical ?? null,
+        await activeReference(this.reference),
+        'address.canonical'
+      );
       const order = await tx.order.create({
-        data: { ...orderData(input, merchant_id, actor), ...keyed },
+        data: { ...orderData(input, merchant_id, actor, 'manual', codes), ...keyed },
         select: { id: true },
       });
       // Recipient name, phone and address stay out of the audit trail; only order facts are kept.

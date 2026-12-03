@@ -14,6 +14,9 @@ export const ISSUE_MESSAGES = {
   NOT_FOUND: 'Không tồn tại hoặc đã ngừng hoạt động',
   DUPLICATE_ORDER_CODE: 'Mã đơn đã tồn tại trong cửa hàng',
   DIMENSIONS_MISSING: 'Chưa có kích thước; giá theo thể tích chưa tính được',
+  CONFIRMATION_REQUIRED: 'Địa chỉ khớp nhiều đơn vị hành chính, cần chọn một',
+  NOT_A_CANDIDATE: 'Địa chỉ đã xác nhận không khớp với địa chỉ đã nhập',
+  REFERENCE_CHANGED: 'Dữ liệu hành chính đã đổi phiên bản, cần xác nhận lại',
 } as const;
 
 export type IssueCode = keyof typeof ISSUE_MESSAGES;

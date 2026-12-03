@@ -106,6 +106,8 @@ function createMockPrismaService() {
     merchant,
     warehouse,
     user: { findFirst: async () => ({ warehouse_scopes: warehouseScopes }) },
+    // FEAT-ADR-01 A2: no imported reference version, so the address matcher uses the A1 seed.
+    addressReferenceVersion: { findFirst: async () => null },
     onboardingState: {
       findUnique: async ({ where }: any) => {
         return (
