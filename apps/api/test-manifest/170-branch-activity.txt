@@ -1,2 +1,2 @@
 # Branch activity
-tsx --tsconfig tsconfig.json --test src/branches/activity/activity.unit.spec.ts src/branches/activity/activity.supertest.spec.ts src/branches/activity/activity-paging.supertest.spec.ts
+tsx --tsconfig tsconfig.json --test --test-concurrency=1 src/branches/activity/activity.unit.spec.ts src/branches/activity/activity.supertest.spec.ts src/branches/activity/activity-paging.supertest.spec.ts
