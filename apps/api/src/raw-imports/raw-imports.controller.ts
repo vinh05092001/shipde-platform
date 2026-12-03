@@ -18,7 +18,9 @@ import { PermissionsGuard, RbacSeedGuard, RequirePermissions } from '../rbac/rba
 import type { ActorContext } from '../rbac/rbac.dto';
 import { SessionGuard } from '../session/session.guard';
 import { extractClientIp } from '../utils/ip.util';
+import { RawImportDownloadService } from './raw-import-download.service';
 import { uploadInput } from './raw-import-input';
+import { contentDisposition, reprDigest } from './raw-import-integrity';
 import { RawImportsExceptionFilter } from './raw-imports-exception.filter';
 import { RawImportsService } from './raw-imports.service';
 
@@ -33,13 +35,16 @@ function actorOf(req: ShopRequest): ActorContext {
   return actor;
 }
 
-/** FEAT-IMP-01 A1: immutable raw statement files. Body parsing: raw-import-body-parser.ts. */
+/** FEAT-IMP-01 A1/A2: immutable raw statement files. Body parsing: raw-import-body-parser.ts. */
 @Controller('api/v1/raw-imports')
 @UseGuards(RbacSeedGuard, SessionGuard, PermissionsGuard)
 @RequirePermissions(IMPORT_PERMISSION)
 @UseFilters(RawImportsExceptionFilter)
 export class RawImportsController {
-  constructor(@Inject(RawImportsService) private readonly rawImports: RawImportsService) {}
+  constructor(
+    @Inject(RawImportsService) private readonly rawImports: RawImportsService,
+    @Inject(RawImportDownloadService) private readonly downloads: RawImportDownloadService
+  ) {}
 
   @Post()
   async upload(
@@ -70,5 +75,28 @@ export class RawImportsController {
   async get(@Param('id') id: string, @Req() req: ShopRequest) {
     const data = await this.rawImports.get(actorOf(req).merchantId, id);
     return { data, meta: { correlation_id: req.correlationId || normalizeCorrelationId() } };
+  }
+
+  /** A2 D11/D12: the exact stored bytes, only after they re-hash to the recorded checksum. */
+  @Get(':id/content')
+  async download(@Param('id') id: string, @Req() req: ShopRequest, @Res() res: Response) {
+    const correlationId = req.correlationId || normalizeCorrelationId();
+    const actor = actorOf(req);
+    const { row, bytes } = await this.downloads.download(id, {
+      actor,
+      correlationId,
+      clientIp: extractClientIp(req),
+    });
+    // res.end, never res.send: Express adds no ETag, so no 304 can replace the evidence.
+    res
+      .status(200)
+      .setHeader('Content-Type', row.content_type)
+      .setHeader('Content-Length', String(bytes.length))
+      .setHeader('Content-Disposition', contentDisposition(row.file_name))
+      .setHeader('Cache-Control', 'private, no-store')
+      .setHeader('X-Content-Type-Options', 'nosniff')
+      .setHeader('Repr-Digest', reprDigest(row.sha256))
+      .setHeader('X-Raw-Import-SHA256', row.sha256)
+      .end(bytes);
   }
 }
