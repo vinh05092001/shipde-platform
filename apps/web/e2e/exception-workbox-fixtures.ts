@@ -162,9 +162,10 @@ export function registerWorkboxHarness() {
 }
 
 type Reply = Parameters<Route['fulfill']>[0] | undefined;
+/** `null` from `me` or `roles` stalls that request: it never gets a status line. */
 interface Stubs {
-  me?: () => Reply;
-  roles?: () => Reply;
+  me?: () => Reply | null;
+  roles?: () => Reply | null;
   list: (url: URL) => Reply | Promise<Reply>;
 }
 /**
@@ -190,11 +191,15 @@ export async function serve(page: Page, stubs: Stubs, shell = false) {
   );
   await page.route(`${ORIGIN}/api/v1/me`, (route) => {
     auth(route);
-    return route.fulfill(stubs.me?.() ?? { json: { data: { role: 'OPS_CSKH' } } });
+    const reply = stubs.me?.();
+    if (reply === null) return;
+    return route.fulfill(reply ?? { json: { data: { role: 'OPS_CSKH' } } });
   });
   await page.route(`${ORIGIN}/api/v1/roles`, (route) => {
     auth(route);
-    return route.fulfill(stubs.roles?.() ?? roles(['shipment:track_exceptions']));
+    const reply = stubs.roles?.();
+    if (reply === null) return;
+    return route.fulfill(reply ?? roles(['shipment:track_exceptions']));
   });
   await page.route(`${ORIGIN}/api/v1/exceptions*`, async (route) => {
     auth(route);

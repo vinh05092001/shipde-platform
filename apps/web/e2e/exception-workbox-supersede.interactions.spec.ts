@@ -45,3 +45,22 @@ for (const status of [403, 401] as const) {
     expect(seen).toHaveLength(2);
   });
 }
+
+// Review round 7: a /me denial's body code is shown while /roles never answers.
+for (const status of [401, 403] as const) {
+  test(`a /me ${status} body code is shown while /roles stalls`, async ({ page }) => {
+    allow(page, status);
+    const seen = await serve(page, {
+      me: () => failure(status, status === 403 ? 'FORBIDDEN' : 'SESSION_INVALID'),
+      roles: () => null,
+      list: () => list([]),
+    });
+    if (status === 403) {
+      await expect(page.getByTestId('state-forbidden')).toContainText(`corr-${status}`);
+    } else {
+      await expect(page.getByTestId('state-unauthenticated')).toBeVisible();
+      await expect(page.getByTestId('signed-out')).toContainText(`corr-${status}`);
+    }
+    expect(seen).toHaveLength(0);
+  });
+}

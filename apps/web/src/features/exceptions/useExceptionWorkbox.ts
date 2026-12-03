@@ -74,13 +74,14 @@ export function useExceptionWorkbox(
   useEffect(() => {
     const stale = new AbortController();
     // /me and /roles are two requests: loadAccess gives each its own request id and fallback.
-    loadAccess(token, stale.signal, statusFor).then(({ answer, error, denials }) => {
-      // Like the list: a 401 or 403 body applies to its own request even when stale (D9, D10).
-      for (const { status, request, error: denial } of denials) {
-        const { correlationId, server } = denial;
-        if (status === 403) lock(request, denial);
-        else sessionInvalid.current(token, { request, correlationId, server });
-      }
+    // Like the list, a 401 or 403 body applies to its own request even when stale (D9, D10), as
+    // soon as that request's body is read, never after the other request (review round 7).
+    const deny = (status: 401 | 403, request: string, error: WorkboxError) => {
+      const { correlationId, server } = error;
+      if (status === 403) lock(request, error);
+      else sessionInvalid.current(token, { request, correlationId, server });
+    };
+    loadAccess(token, stale.signal, statusFor, deny).then(({ answer, error }) => {
       if (!stale.signal.aborted) setChecked({ attempt: accessAttempt, answer, error });
     });
     return () => stale.abort();

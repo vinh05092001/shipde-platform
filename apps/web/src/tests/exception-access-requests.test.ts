@@ -31,6 +31,9 @@ function stubFetch(status: number) {
   }) as typeof fetch;
 }
 
+/** Longer than stubFetch's /roles delay. */
+const tick = () => new Promise((resolve) => setTimeout(resolve, 30));
+
 /** What the hook's statusFor does, recording every report per request. */
 function recorder() {
   const reports: Lookup[] = [];
@@ -56,6 +59,7 @@ test('a later /roles 401 cannot replace the fallback code of /me’s first 401',
   const { reports, reportFor } = recorder();
   const { answer } = await loadAccess('tok-a', new AbortController().signal, reportFor);
   assert.equal(answer, 'session');
+  await tick(); // /me decided at once (round 7); /roles' status line comes later
   assert.equal(reports.length, 2);
   const [me, roles] = reports;
   assert.notEqual(me.request, roles.request, 'each HTTP request has its own id');
@@ -71,6 +75,7 @@ test('a later /roles 403 cannot fill the missing code of /me’s first 403', asy
   const { reports, reportFor } = recorder();
   const { answer } = await loadAccess('tok-a', new AbortController().signal, reportFor);
   assert.equal(answer, 'forbidden');
+  await tick();
   const [me, roles] = reports;
   assert.equal(me.correlationId, null);
   assert.equal(roles.correlationId, 'corr-roles');
@@ -190,4 +195,60 @@ test('no permission is forbidden with no error code; granted is allowed', async 
   const ok = await check();
   assert.equal(ok.result.answer, 'allowed');
   assert.equal(ok.result.error, null);
+});
+
+// Review round 7: each request's denial body reaches its owner as soon as that body is read, and
+// the first failure decides, even while the other request never answers.
+function stallRoles(me: Reply) {
+  globalThis.fetch = (async (url: string) => {
+    if (String(url).endsWith('/roles')) return new Promise<Response>(() => {});
+    if (me === 'network') throw new TypeError('Failed to fetch');
+    const headers = me.header ? { 'x-correlation-id': me.header } : undefined;
+    return new Response(JSON.stringify(me.body ?? {}), { status: me.status, headers });
+  }) as typeof fetch;
+}
+const DENIED = (status: number) => ({ status, body: { meta: { correlation_id: 'corr-me' } } });
+
+test('a /me 401 body code reaches the session-end record while /roles stalls', async () => {
+  stallRoles(DENIED(401));
+  const { reports, reportFor } = recorder();
+  void loadAccess('tok-a', new AbortController().signal, reportFor, (status, request, error) => {
+    const { correlationId, server } = error;
+    if (status === 401)
+      reportSessionEnd('tok-a', { request, correlationId, server }, () => undefined);
+  });
+  await tick();
+  assert.equal(reports.length, 1, 'only /me answered');
+  const record = readSessionEnd();
+  assert.equal(record?.request, reports[0].request);
+  assert.equal(record?.correlationId, 'corr-me');
+  assert.equal(record?.server, true);
+});
+
+test('a /me 403 body code fills the lock while /roles stalls', async () => {
+  stallRoles(DENIED(403));
+  // What the hook's lock does: the status line takes it, then only replacesLookup may change it.
+  const lock: { held: Lookup | null } = { held: null };
+  const take = (next: Lookup) => {
+    if (lock.held === null || replacesLookup(lock.held, next)) lock.held = next;
+  };
+  const reportFor = (request: string) => (status: number, header: string | null) => {
+    if (status === 403) take({ request, correlationId: header, server: header !== null });
+  };
+  const result = loadAccess('tok-a', new AbortController().signal, reportFor, (_s, request, e) =>
+    take({ request, correlationId: e.correlationId, server: e.server })
+  );
+  const done = await Promise.race([result, tick().then(() => null)]);
+  assert.equal(lock.held?.correlationId, 'corr-me');
+  assert.equal(lock.held?.server, true);
+  assert.equal(done?.answer, 'forbidden', 'the check decides without /roles');
+  assert.equal(done?.error?.correlationId, 'corr-me');
+});
+
+test('a /me failure decides the access error with its code while /roles stalls', async () => {
+  stallRoles({ status: 503, header: 'corr-503' });
+  const result = loadAccess('tok-a', new AbortController().signal, () => () => {});
+  const done = await Promise.race([result, tick().then(() => null)]);
+  assert.equal(done?.answer, 'unavailable');
+  assert.equal(done?.error?.correlationId, 'corr-503');
 });
