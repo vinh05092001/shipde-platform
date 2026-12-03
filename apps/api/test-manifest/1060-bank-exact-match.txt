@@ -1,2 +1,2 @@
 # FEAT-BNK-01 Exact-reference bank match
-tsx --tsconfig tsconfig.json --test src/bank-matches/bank-matches.unit.spec.ts src/bank-matches/bank-matches.supertest.spec.ts
+bun test ./src/bank-matches/bank-matches.unit.spec.ts && bun test ./src/bank-matches/bank-matches.supertest.spec.ts
