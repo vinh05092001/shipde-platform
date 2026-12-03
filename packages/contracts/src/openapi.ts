@@ -1782,7 +1782,11 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    get?: never;
+    /**
+     * List the shipment drafts of one source order, newest first (FEAT-SHP-01 Slice A2b)
+     * @description Requires shipment:create_update and read scope over the source order. Returns every draft of the order in any status (including DISCARDED and CREATE_FAILED), each at its current version. Permission is checked before the query parameters; every invalid parameter is reported in one 400. A foreign, missing or out-of-scope order returns 404. A request body is drained unread; one over 16 KiB is 413, and a body stream that fails while being drained is 400. Responses are private, no-store and carry no ETag.
+     */
+    get: operations['listShipmentDraftsForOrder'];
     put?: never;
     /**
      * Create the shipment draft of a source order (FEAT-SHP-01)
@@ -1833,6 +1837,26 @@ export interface paths {
     get: operations['listShipmentDraftVersions'];
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/shipment-drafts/{id}/discard': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Discard a shipment draft (FEAT-SHP-01 Slice A2b)
+     * @description Requires shipment:create_update and write scope over the source order. Moves a DRAFT to DISCARDED: it can no longer be edited or sent to the carrier, its versions are kept, and the order is free for a new draft. `version` is the version the operator saw; when another save came first the request returns 409 VERSION_CONFLICT with current_version. Discarding a draft that is already DISCARDED returns it again (200), so a retry needs no Idempotency-Key. A draft sent to the carrier returns 409 SHIPMENT_NOT_EDITABLE. Foreign, missing, malformed and out-of-scope drafts return the same 404; read-only scope is 403 SCOPE_FORBIDDEN.
+     */
+    post: operations['discardShipmentDraft'];
     delete?: never;
     options?: never;
     head?: never;
@@ -3884,10 +3908,16 @@ export interface components {
       /** Format: uuid */
       source_order_id: string;
       /**
-       * @description ST-SHIPMENT state; the draft is editable only in DRAFT.
+       * @description ST-SHIPMENT state; the draft is editable only in DRAFT. DISCARDED is final.
        * @enum {string}
        */
-      status: 'DRAFT' | 'CREATING' | 'CREATED' | 'CREATE_FAILED' | 'CREATE_OUTCOME_UNKNOWN';
+      status:
+        | 'DRAFT'
+        | 'CREATING'
+        | 'CREATED'
+        | 'CREATE_FAILED'
+        | 'CREATE_OUTCOME_UNKNOWN'
+        | 'DISCARDED';
       version: number;
       weight_gram: number;
       length_cm: number | null;
@@ -3906,6 +3936,19 @@ export interface components {
       updated_by: string;
       /** Format: date-time */
       updated_at: string;
+    };
+    ShipmentDraftDiscardInput: {
+      /** @description The version the operator saw when choosing to discard. */
+      version: number;
+    };
+    ShipmentDraftListResponse: {
+      data: components['schemas']['ShipmentDraft'][];
+      meta: {
+        correlation_id: string;
+        page: number;
+        page_size: number;
+        total: number;
+      };
     };
     /** @description One saved version of a draft with its full content, author and time. */
     ShipmentDraftVersion: {
@@ -8659,6 +8702,36 @@ export interface operations {
       409: components['responses']['Error'];
     };
   };
+  listShipmentDraftsForOrder: {
+    parameters: {
+      query: {
+        source_order_id: string;
+        page?: number;
+        page_size?: components['parameters']['PageSize'];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page of the order's drafts, newest first */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShipmentDraftListResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      413: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
   createShipmentDraft: {
     parameters: {
       query?: never;
@@ -8756,7 +8829,7 @@ export interface operations {
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
       404: components['responses']['Error'];
-      /** @description VERSION_CONFLICT with current_version when the draft was saved since `version`; SHIPMENT_NOT_EDITABLE once the draft was sent to the carrier */
+      /** @description VERSION_CONFLICT with current_version when the draft was saved since `version`; SHIPMENT_NOT_EDITABLE once the draft was sent to the carrier or discarded */
       409: {
         headers: {
           [name: string]: unknown;
@@ -8796,6 +8869,47 @@ export interface operations {
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
       404: components['responses']['Error'];
+      413: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  discardShipmentDraft: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ShipmentDraftDiscardInput'];
+      };
+    };
+    responses: {
+      /** @description The draft, now DISCARDED */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShipmentDraftEnvelope'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      /** @description VERSION_CONFLICT with current_version when the draft was saved since `version`; SHIPMENT_NOT_EDITABLE once the draft was sent to the carrier */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShipmentDraftVersionConflictError'];
+        };
+      };
       413: components['responses']['Error'];
       503: components['responses']['Error'];
     };
