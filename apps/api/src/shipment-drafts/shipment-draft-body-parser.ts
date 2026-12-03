@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { isWaybillLinkTarget, jsonProblem } from '../shipment-waybill-link/waybill-link-transport';
 import { sendError } from './shipment-draft-http';
 
 export const SHIPMENT_DRAFT_PATH = '/api/v1/shipment-drafts';
@@ -7,13 +8,15 @@ export const SHIPMENT_DRAFT_BODY_LIMIT = 16 * 1024;
 const UTF8_CHARSET = /^charset=(?:utf-8|"utf-8")$/i;
 const UTF8 = new TextDecoder('utf-8', { fatal: true });
 
-type DraftRequest = IncomingMessage & { body?: unknown };
-type Problem = 'too_large' | 'invalid_json' | 'not_json';
+type DraftRequest = IncomingMessage & { body?: unknown; originalUrl?: string };
+type Problem = 'too_large' | 'invalid_json' | 'not_json' | 'duplicate_key' | 'non_integer_number';
 
 const MESSAGES: Record<Problem, string> = {
   too_large: 'Nội dung yêu cầu quá lớn',
   invalid_json: 'Nội dung JSON không hợp lệ',
   not_json: 'Nội dung phải là JSON UTF-8 không nén',
+  duplicate_key: 'Một trường xuất hiện nhiều lần',
+  non_integer_number: 'Mọi số phải là số nguyên, không có phần thập phân hoặc số mũ',
 };
 
 /** Exactly `application/json`, optionally with one `charset=utf-8` parameter. */
@@ -95,11 +98,16 @@ export function registerShipmentDraftBodyParser(app: { use: (...args: any[]) => 
       });
       req.on('end', () => {
         if (done) return;
+        let text: string;
         try {
-          req.body = JSON.parse(UTF8.decode(Buffer.concat(chunks)));
+          text = UTF8.decode(Buffer.concat(chunks));
+          req.body = JSON.parse(text);
         } catch {
           return fail('invalid_json');
         }
+        // FEAT-SHP-04 D7: the waybill link body must not hide a repeated key or a rounded number.
+        const problem = isWaybillLinkTarget(req.originalUrl ?? '') ? jsonProblem(text) : null;
+        if (problem) return fail(problem);
         done = true;
         next();
       });

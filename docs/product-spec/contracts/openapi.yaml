@@ -3391,7 +3391,63 @@ paths:
         '404':
           $ref: '#/components/responses/Error'
         '409':
-          description: VERSION_CONFLICT with current_version when the draft was saved since `version`
+          description: VERSION_CONFLICT with current_version when the draft was saved since `version`; SHIPMENT_NOT_EDITABLE once the draft was sent to the carrier
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShipmentDraftVersionConflictError' }
+        '413':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /shipment-drafts/{id}/waybill-link:
+    post:
+      tags: [Shipping]
+      operationId: linkShipmentWaybill
+      summary: Link a waybill made in the carrier portal or by hand to a shipment draft (FEAT-SHP-04)
+      description: >-
+        Requires shipment:create_update, write scope over the source order and use of the carrier
+        account (in the user's carrier account grants, bound to no warehouse or to the sender
+        warehouse); the account's connection status is not checked because no carrier call is made.
+        `version` must be the draft's current version. The draft moves to CREATED, a shipment is
+        recorded with the waybill (stored upper-case) and the parcel of that version, and an audit
+        entry names the actor, account, waybill and source. Repeating the same link returns it with
+        200; another link of a linked draft is SHIPMENT_ALREADY_LINKED. Foreign, missing,
+        out-of-scope and malformed ids return the same 404. A body with a repeated key or a
+        non-integer number literal is 400. Responses are Cache-Control private, no-store and carry
+        no ETag.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ShipmentWaybillLinkInput'
+      responses:
+        '200':
+          description: The same link was already recorded; it is returned unchanged
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShipmentWaybillLinkEnvelope' }
+        '201':
+          description: Waybill linked; the draft is CREATED and the shipment recorded
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShipmentWaybillLinkEnvelope' }
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          description: >-
+            VERSION_CONFLICT (with current_version when it was read) for a stale version;
+            SHIPMENT_NOT_EDITABLE when the draft is no longer a draft; SHIPMENT_ALREADY_LINKED when
+            the draft has another link; WAYBILL_ALREADY_LINKED when the waybill belongs to another
+            shipment of the shop
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ShipmentDraftVersionConflictError' }
@@ -6808,6 +6864,73 @@ components:
                 current_version:
                   type: integer
                   minimum: 1
+    ShipmentWaybillLinkInput:
+      type: object
+      additionalProperties: false
+      required: [version, carrier_account_id, waybill_code, source]
+      properties:
+        version:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+          description: The draft version the waybill was booked from.
+        carrier_account_id:
+          type: string
+          format: uuid
+        waybill_code:
+          type: string
+          pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$'
+          description: The carrier's waybill code; not trimmed, stored upper-case.
+        source:
+          type: string
+          enum: [CARRIER_PORTAL, MANUAL]
+          description: Booked in the carrier's portal, or by hand (phone, counter, paper).
+    ShipmentWaybillLinkEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/ShipmentWaybillLink'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    ShipmentWaybillLink:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [shipment_id, draft_id, source_order_id, status, draft_version, carrier_account_id, carrier_code, waybill_code, source, linked_by, linked_at]
+      properties:
+        shipment_id:
+          type: string
+          format: uuid
+        draft_id:
+          type: string
+          format: uuid
+        source_order_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [CREATED]
+        draft_version:
+          type: integer
+          minimum: 1
+        carrier_account_id:
+          type: string
+          format: uuid
+        carrier_code:
+          $ref: '#/components/schemas/CarrierCode'
+        waybill_code:
+          type: string
+          pattern: '^[A-Z0-9][A-Z0-9._-]{0,63}$'
+        source:
+          type: string
+          enum: [CARRIER_PORTAL, MANUAL]
+        linked_by:
+          type: string
+          format: uuid
+        linked_at:
+          type: string
+          format: date-time
     ShipmentDraftEnvelope:
       type: object
       required: [data, meta]
@@ -6829,7 +6952,8 @@ components:
           format: uuid
         status:
           type: string
-          enum: [DRAFT]
+          description: ST-SHIPMENT state; the draft is editable only in DRAFT.
+          enum: [DRAFT, CREATING, CREATED, CREATE_FAILED, CREATE_OUTCOME_UNKNOWN]
         version:
           type: integer
           minimum: 1
