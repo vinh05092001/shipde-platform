@@ -1867,6 +1867,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/shipments/{id}/exception-detection': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Evaluate one shipment and open its delivery exception case when a rule fires
+     * @description FEAT-EXC-01 A1. Requires shipment:track_exceptions; the actor, role and permissions are locked and re-read with the session (ACTIVE, not revoked, absolute expiry, inactivity limit) before the id is used. The shipment must be the session shop's and, unless the caller holds every branch and warehouse, its own branch and warehouse must be granted (search:tenant_wide does not widen this write). Foreign, missing, out-of-scope and malformed ids return the same 404. The basis is the event that occurred last (occurred_at, then received_at, then id); without an event nothing is detected. PICKING for at least 24 hours since occurred_at opens PICKUP_DELAY with deadline occurred_at + 30 hours; IN_TRANSIT for at least 48 hours opens STUCK_IN_TRANSIT with deadline occurred_at + 96 hours; time is the database clock (meta.evaluated_at). One case exists per shipment and type: when it already exists, whatever its status, it is returned unchanged with opened false. The request takes no body (400 VALIDATION_ERROR). Responses are Cache-Control private, no-store and carry no ETag.
+     */
+    post: operations['detectShipmentExceptions'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/audit-periods': {
     parameters: {
       query?: never;
@@ -3806,6 +3826,51 @@ export interface components {
     };
     ShipmentTrackingResponse: {
       data: components['schemas']['ShipmentTracking'];
+      meta: {
+        correlation_id: string;
+        /** Format: date-time */
+        evaluated_at: string;
+      };
+    };
+    ExceptionDetectionCase: {
+      /** Format: uuid */
+      id: string;
+      /** @enum {string} */
+      exception_type: 'PICKUP_DELAY' | 'STUCK_IN_TRANSIT' | 'DELIVERY_FAIL' | 'STATUS_MISMATCH';
+      /** @enum {string} */
+      status:
+        | 'OPEN'
+        | 'ASSIGNED'
+        | 'CONTACTING'
+        | 'WAITING_CUSTOMER'
+        | 'REATTEMPT_REQUESTED'
+        | 'WAITING_REATTEMPT'
+        | 'RESCUED'
+        | 'RETURNING'
+        | 'RETURNED'
+        | 'UNRESOLVED';
+      /**
+       * Format: date-time
+       * @description Computed from the carrier occurred_at of the basis event, never from detection time.
+       */
+      deadline_at: string;
+      /** Format: date-time */
+      created_at: string;
+    };
+    ExceptionDetection: {
+      /** Format: uuid */
+      shipment_id: string;
+      /** @description Canonical status of the event that occurred last; null without events. */
+      basis_status: components['schemas']['ShipmentStatus'] | null;
+      /** Format: date-time */
+      basis_occurred_at: string | null;
+      /** @description The case of the detected type (new or existing); null when no rule fires. */
+      case: components['schemas']['ExceptionDetectionCase'] | null;
+      /** @description True only when this request created the case. */
+      opened: boolean;
+    };
+    ExceptionDetectionResponse: {
+      data: components['schemas']['ExceptionDetection'];
       meta: {
         correlation_id: string;
         /** Format: date-time */
@@ -7918,6 +7983,34 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['ShipmentTrackingResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  detectShipmentExceptions: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Detection outcome for the shipment */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ExceptionDetectionResponse'];
         };
       };
       400: components['responses']['Error'];
