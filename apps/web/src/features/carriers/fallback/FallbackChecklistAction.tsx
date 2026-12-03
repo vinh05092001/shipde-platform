@@ -80,11 +80,17 @@ export function FallbackChecklistAction({ account, token, onSignIn }: Props) {
     ref.abort = abort;
     setSelected(null);
     setState({ phase: 'loading', owner });
-    const result = await getFallback(owner, id, abort.signal, (status) => {
-      // A 403 locks as soon as its status arrives, even for a superseded request.
-      if (status === 403)
-        setLock((held) => (held?.token === owner ? held : { token: owner, correlationId: null }));
+    const result = await getFallback(owner, id, abort.signal, (status, headerId) => {
+      // A 403 locks as soon as its status arrives, with the header's lookup code, even for a
+      // superseded request; another token's late 403 never touches this token's lock.
+      if (status !== 403 || ref.token !== owner) return;
+      setLock((held) =>
+        held?.token === owner
+          ? { ...held, correlationId: held.correlationId ?? headerId }
+          : { token: owner, correlationId: headerId }
+      );
     });
+    // getFallback finishes a 403 body read even after close, so its code fills the same lock.
     if (result && !result.ok && result.kind === 'forbidden' && result.correlationId) {
       const correlationId = result.correlationId;
       setLock((held) => (held?.token === owner ? { ...held, correlationId } : held));

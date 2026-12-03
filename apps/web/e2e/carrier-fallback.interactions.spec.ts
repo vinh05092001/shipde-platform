@@ -131,9 +131,11 @@ test('the plan separates unsupported from unavailable and opens a keyboard check
   const steps = dialog(page).getByTestId('fallback-checklist');
   await expect(steps.getByRole('heading')).toBeFocused();
   await expect(steps).toContainText('Kết nối tới hãng đang gián đoạn.');
-  await expect(steps.getByRole('listitem').first()).toContainText(
-    'Kiểm tra trên cổng Giao Hàng Nhanh'
-  );
+  await expect(steps.getByRole('listitem').first()).toContainText('Đăng nhập cổng Giao Hàng Nhanh');
+  // The create step is conditional on the portal check, so a timed-out create is never repeated.
+  await expect(steps.getByRole('listitem').nth(1)).toContainText('đã có vận đơn');
+  await expect(steps).toContainText('Nếu đã có vận đơn: ghi lại mã vận đơn đó và dừng lại');
+  await expect(steps).toContainText('Chỉ khi chưa có vận đơn');
   await expect(steps).toContainText('không gửi lại yêu cầu qua API');
   await dialog(page).getByRole('button', { name: 'Xem các bước Đối soát' }).click();
   await expect(steps).toContainText('Tải file đối soát');

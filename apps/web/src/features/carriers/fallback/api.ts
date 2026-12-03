@@ -108,28 +108,43 @@ export function decodeFallback(res: Response, body: unknown, accountId: string):
 
 /**
  * Read-only GET of one account's fallback plan. `onStatus` runs as soon as the status line
- * arrives, before the body, so a 403 can lock even if the body read is later aborted.
+ * arrives, before the body, with the header correlation ID, so a 403 locks with its lookup code
+ * even if the caller aborts. Aborting `signal` never cuts the body read of a 403: that read
+ * finishes and its result (with the body correlation ID) is still returned, so a lock can keep
+ * the code. Every other answer read after an abort returns null.
  */
 export async function getFallback(
   token: string | null,
   accountId: string,
   signal: AbortSignal,
-  onStatus: (status: number) => void
+  onStatus: (status: number, headerCorrelationId: string | null) => void
 ): Promise<FallbackResult | null> {
+  if (signal.aborted) return null;
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (token) headers.Authorization = `Bearer ${token}`;
-  let res: Response;
+  const transport = new AbortController();
+  let status = 0;
+  const follow = () => {
+    if (status !== 403) transport.abort();
+  };
+  signal.addEventListener('abort', follow, { once: true });
   try {
-    res = await fetch(`${API_BASE}/api/v1/carrier-accounts/${accountId}/fallback`, {
-      headers,
-      cache: 'no-store',
-      signal,
-    });
-  } catch {
-    return signal.aborted ? null : { ok: false, kind: 'error', correlationId: null };
+    let res: Response;
+    try {
+      res = await fetch(`${API_BASE}/api/v1/carrier-accounts/${accountId}/fallback`, {
+        headers,
+        cache: 'no-store',
+        signal: transport.signal,
+      });
+    } catch {
+      return signal.aborted ? null : { ok: false, kind: 'error', correlationId: null };
+    }
+    status = res.status;
+    onStatus(res.status, correlationOf(res, null));
+    const body: unknown = await res.json().catch(() => null);
+    if (signal.aborted && status !== 403) return null;
+    return decodeFallback(res, body, accountId);
+  } finally {
+    signal.removeEventListener('abort', follow);
   }
-  onStatus(res.status);
-  const body: unknown = await res.json().catch(() => null);
-  if (signal.aborted) return null;
-  return decodeFallback(res, body, accountId);
 }
