@@ -2,6 +2,7 @@
 
 import React, { createContext, useContext, useState, useEffect, useSyncExternalStore } from 'react';
 import { User, Merchant, Role } from '@/types/domain';
+import { emitAuthTokenChange } from './auth-events';
 
 export interface FieldError {
   field: string;
@@ -269,6 +270,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [merchant, setMerchant] = useState<Merchant | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [isHydrating, setIsHydrating] = useState(true);
+
+  // Every token change (restore, sign-in, sign-out) reaches module-memory stores even when the
+  // screen that owns them is not mounted (FEAT-COD-01 D14).
+  useEffect(() => emitAuthTokenChange(token), [token]);
 
   // Restore a persisted session when present. No fabricated default session:
   // FEAT-AUTH-03 (CD-10) removes the prototype's mock auto-login.

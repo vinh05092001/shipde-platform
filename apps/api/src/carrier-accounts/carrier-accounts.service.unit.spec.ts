@@ -10,6 +10,8 @@ import { CarrierAccountsModule } from './carrier-accounts.module';
 import { CarrierAccountsService } from './carrier-accounts.service';
 import { CarrierVault } from './carrier-vault';
 import { CAN_SERVICE_TEST, VerificationQueue } from './verification-queue';
+import { ConnectQueueConsumer } from './connect-consumer';
+import type { CapabilityRegistry } from '../carrier-capabilities/capability-registry';
 
 const actor = { userId: randomUUID(), merchantId: randomUUID(), sessionId: randomUUID() };
 const grants = ['*'];
@@ -90,14 +92,22 @@ test('AC-CAR-02-02 list reads permissions, grants and rows on one RepeatableRead
 test('AC-CAR-02-05 default providers without a vault key answer CARRIER_VERIFICATION_UNAVAILABLE', async () => {
   const providers = Reflect.getMetadata('providers', CarrierAccountsModule) as Array<{
     provide?: unknown;
-    useValue?: (env: string) => boolean;
-    useFactory?: () => CarrierVault;
+    useFactory?: (...deps: never[]) => unknown;
   }>;
   const saved = process.env.CARRIER_VAULT_KEY;
   delete process.env.CARRIER_VAULT_KEY;
   try {
-    const vault = providers.find((p) => p.provide === CarrierVault)!.useFactory!();
-    const canService = providers.find((p) => p.provide === CAN_SERVICE_TEST)!.useValue!;
+    const vault = providers.find((p) => p.provide === CarrierVault)!.useFactory!() as CarrierVault;
+    // FEAT-CAR-04 A2: a configured probe alone does not open connect; the vault key is needed too.
+    const probe = { canProbe: () => true, probe: () => Promise.reject(new Error('no network')) };
+    const consumer = new ConnectQueueConsumer(
+      {} as PrismaService,
+      vault,
+      probe,
+      {} as CapabilityRegistry
+    );
+    const factory = providers.find((p) => p.provide === CAN_SERVICE_TEST)!.useFactory!;
+    const canService = (factory as (c: ConnectQueueConsumer) => (env: string) => boolean)(consumer);
     const { service } = harness(vault, canService);
     const body = {
       carrier_code: 'GHN',
