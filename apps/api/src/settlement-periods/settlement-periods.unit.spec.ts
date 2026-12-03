@@ -1,9 +1,15 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
+import { Readable } from 'node:stream';
 import { test } from 'node:test';
 import type { ArgumentsHost } from '@nestjs/common';
 import { CanonicalApiException } from '../auth/auth.service';
-import { contentLength, parsePeriodBody } from './period-body-parser';
+import {
+  contentLength,
+  parsePeriodBody,
+  recordedPeriodBodyProblem,
+  registerPeriodBodyParser,
+} from './period-body-parser';
 import { PeriodErrorFilter } from './period-error.filter';
 import { listInput, periodInput } from './period-input';
 
@@ -84,6 +90,44 @@ test('AC-BAT-01-02 the body reader rejects duplicate keys, bad UTF-8 and non-dec
   assert.equal(contentLength('120'), 120);
   assert.ok(Number.isNaN(contentLength('0x10')));
   assert.equal(contentLength(undefined), null);
+});
+
+/** Runs the registered reader on one POST; resolves once it calls next (or after 500 ms). */
+function readPost(text: string) {
+  let handler: (req: unknown, res: unknown, next: () => void) => void = () => undefined;
+  registerPeriodBodyParser({ use: (_path: string, h: typeof handler) => (handler = h) });
+  const req = Object.assign(Readable.from([Buffer.from(text)]), {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'content-length': String(Buffer.byteLength(text)),
+    } as Record<string, string | undefined>,
+    body: undefined as unknown,
+  });
+  let answered = false;
+  const res = { setHeader: () => undefined, end: () => (answered = true) };
+  return new Promise<{ req: typeof req; answered: boolean; next: boolean }>((resolve) => {
+    const timer = setTimeout(() => resolve({ req, answered, next: false }), 500);
+    handler(req, res, () => {
+      clearTimeout(timer);
+      resolve({ req, answered, next: true });
+    });
+  });
+}
+
+test('AC-BAT-01-04 a malformed or oversized body is only recorded, so 401/403 decide first', async () => {
+  const bad = await readPost('{"carrier_account_id":');
+  assert.deepEqual([bad.answered, bad.next], [false, true]);
+  assert.equal(bad.req.headers['content-length'], undefined);
+  const problem = recordedPeriodBodyProblem(bad.req);
+  assert.equal(problem?.getStatus(), 400);
+  assert.equal(problem?.fields?.[0]?.code, 'INVALID_JSON');
+  const big = await readPost('x'.repeat(5000));
+  assert.deepEqual([big.answered, big.next], [false, true]);
+  assert.equal(recordedPeriodBodyProblem(big.req)?.getStatus(), 413);
+  const ok = await readPost('{"a":1}');
+  assert.deepEqual(ok.req.body, { a: 1 });
+  assert.equal(recordedPeriodBodyProblem(ok.req), null);
 });
 
 function run(exception: unknown) {
