@@ -214,3 +214,7 @@ Local planning verification at the base SHA above: the documentation validator a
 ## Residual limitations
 
 A1 covers current branch detail. Legacy rows in any letter case are shown through the expression index. The B screen remains pending. Further entity rollout belongs to the product owner.
+
+## CI note (2026-12-04)
+
+The Supertest files of manifest line `apps/api/test-manifest/170-branch-activity.txt` now run one at a time (`--test-concurrency=1`). Run in parallel, each booted a full AppModule and together they exceeded the CI Postgres connection limit (`too many clients already`, e.g. run 47175896920). No test or assertion changed.
