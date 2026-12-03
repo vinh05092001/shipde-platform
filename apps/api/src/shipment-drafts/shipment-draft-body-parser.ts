@@ -40,7 +40,7 @@ export function rewriteDraftPath(url: string): string {
 /**
  * Checks text that JSON.parse accepted for what it would hide: a repeated object key (the last
  * one silently wins) and a number literal with a fraction or exponent (`1.0000000000000001`
- * rounds to 1). Every number in a draft or create body is an integer.
+ * rounds to 1, `1e3` is 1000). A literal that stays fractional reaches field validation.
  */
 export function jsonProblem(text: string): Problem | null {
   const stack: (Set<string> | null)[] = [];
@@ -66,7 +66,8 @@ export function jsonProblem(text: string): Problem | null {
     else if (c === '-' || (c >= '0' && c <= '9')) {
       NUMBER.lastIndex = i;
       const literal = NUMBER.exec(text)?.[0] ?? c;
-      if (/[.eE]/.test(literal)) return 'non_integer_number';
+      // Only a fraction or exponent that parses to an integer is hidden; `1.5` stays a field error.
+      if (/[.eE]/.test(literal) && Number.isInteger(Number(literal))) return 'non_integer_number';
       i += literal.length - 1;
     }
   }

@@ -1,8 +1,13 @@
 import type { Prisma } from '@prisma/client';
 import { CanonicalApiException } from '../auth/auth.service';
 import type { CapabilityRegistry } from '../carrier-capabilities/capability-registry';
+import { orderOrigin } from '../orders/order-scope';
 import { versionContent } from '../shipment-drafts/shipment-draft-access';
-import type { CarrierCreateGateway, CarrierCreateRequest } from './carrier-create-gateway';
+import type {
+  CarrierCreateGateway,
+  CarrierCreateRequest,
+  CarrierLookupRequest,
+} from './carrier-create-gateway';
 import { clientReference } from './shipment-create-policy';
 
 type Tx = Prisma.TransactionClient;
@@ -53,10 +58,27 @@ export async function activeAccount(tx: Tx, merchant_id: string, id: string) {
   return { ...row, environment: row.environment } as Account;
 }
 
-/**
- * The actor may use the account: the system Owner always; anyone else needs it in their carrier
- * account grants. An account bound to a warehouse ships only from that warehouse (D5).
- */
+/** The system Owner may use any account; anyone else needs it in their carrier account grants. */
+export async function actorGranted(
+  tx: Tx,
+  actor: { userId: string; merchantId: string },
+  account_id: string
+): Promise<boolean> {
+  const user = await tx.user.findFirst({
+    where: { id: actor.userId, merchant_id: actor.merchantId },
+    select: { role: true, custom_role_id: true, carrier_account_scopes: true },
+  });
+  if (!user) return false;
+  if (user.role === 'OWNER' && !user.custom_role_id) return true;
+  const scopes = user.carrier_account_scopes;
+  return scopes.includes('*') || scopes.some((s) => s.toLowerCase() === account_id);
+}
+
+/** An account bound to a warehouse ships only from that warehouse (D5). */
+export const boundElsewhere = (account: Account, origin_warehouse_id: string | null) =>
+  Boolean(account.warehouse_id && account.warehouse_id !== origin_warehouse_id);
+
+/** The account when the actor may book this order with it now; otherwise ACCOUNT_NOT_USABLE. */
 export async function accountForActor(
   tx: Tx,
   actor: { userId: string; merchantId: string },
@@ -64,18 +86,8 @@ export async function accountForActor(
   origin_warehouse_id: string | null
 ): Promise<Account> {
   const account = await activeAccount(tx, actor.merchantId, account_id);
-  const user = await tx.user.findFirst({
-    where: { id: actor.userId, merchant_id: actor.merchantId },
-    select: { role: true, custom_role_id: true, carrier_account_scopes: true },
-  });
-  if (!account || !user) return accountNotUsable();
-  const owner = user.role === 'OWNER' && !user.custom_role_id;
-  const granted =
-    owner ||
-    user.carrier_account_scopes.includes('*') ||
-    user.carrier_account_scopes.some((s) => s.toLowerCase() === account.id);
-  if (!granted) return accountNotUsable();
-  if (account.warehouse_id && account.warehouse_id !== origin_warehouse_id) accountNotUsable();
+  if (!account || !(await actorGranted(tx, actor, account.id))) return accountNotUsable();
+  if (boundElsewhere(account, origin_warehouse_id)) accountNotUsable();
   return account;
 }
 
@@ -138,5 +150,45 @@ export async function createRequest(
     environment: account.environment,
     client_reference: clientReference(command.id),
     ...versionContent(row),
+  });
+}
+
+/**
+ * The account for another attempt of a command, or null when the lineage must stop for a person:
+ * the account is still active, not bound to another warehouse than the order's, granted to the
+ * acting user and still allowed to create (D4, D5).
+ */
+export async function retryAccount(
+  tx: Tx,
+  registry: CapabilityRegistry,
+  gateway: CarrierCreateGateway,
+  actor: { userId: string; merchantId: string },
+  command: { merchant_id: string; draft_id: string; carrier_account_id: string }
+): Promise<Account | null> {
+  const { merchant_id } = command;
+  const draft = await tx.shipmentDraft.findFirstOrThrow({
+    where: { id: command.draft_id, merchant_id },
+    include: { order: { select: { branch_id: true, warehouse_id: true } } },
+  });
+  const origin = await orderOrigin(tx, merchant_id, draft.order);
+  const account = await activeAccount(tx, merchant_id, command.carrier_account_id);
+  if (!account || boundElsewhere(account, origin.warehouse_id)) return null;
+  if (!(await actorGranted(tx, actor, account.id))) return null;
+  return (await createRefusal(tx, registry, gateway, merchant_id, account)) ? null : account;
+}
+
+/** The frozen lookup by client reference, or null when the carrier has no lookup adapter. */
+export function lookupRequest(
+  gateway: CarrierCreateGateway,
+  command: { id: string; merchant_id: string },
+  account: Account
+): CarrierLookupRequest | null {
+  if (!gateway.supportsLookup(account.carrier_code)) return null;
+  return Object.freeze({
+    merchant_id: command.merchant_id,
+    carrier_account_id: account.id,
+    carrier_code: account.carrier_code,
+    environment: account.environment,
+    client_reference: clientReference(command.id),
   });
 }

@@ -927,7 +927,7 @@ model ShipmentDraft {
   id                     String   @id @default(uuid()) @db.Uuid
   merchant_id            String   @db.Uuid
   order_id               String   @db.Uuid
-  status                 String   @default("DRAFT") @db.VarChar(16)
+  status                 String   @default("DRAFT") @db.VarChar(24)
   version                Int      @default(1)
   create_idempotency_key String   @db.VarChar(128)
   create_request_hash    String   @db.Char(64)

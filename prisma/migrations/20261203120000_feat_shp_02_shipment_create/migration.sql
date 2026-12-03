@@ -1,5 +1,7 @@
 -- FEAT-SHP-02 Slice A1: the carrier create command of a shipment draft. One new table; the draft
 -- status gains the create states of ST-SHIPMENT.
+-- CREATE_OUTCOME_UNKNOWN is 22 characters; the FEAT-SHP-01 column held 16.
+ALTER TABLE "shipment_drafts" ALTER COLUMN "status" TYPE VARCHAR(24);
 ALTER TABLE "shipment_drafts" DROP CONSTRAINT "shipment_drafts_status_check";
 ALTER TABLE "shipment_drafts" ADD CONSTRAINT "shipment_drafts_status_check"
     CHECK ("status" IN ('DRAFT', 'CREATING', 'CREATED', 'CREATE_FAILED', 'CREATE_OUTCOME_UNKNOWN'));

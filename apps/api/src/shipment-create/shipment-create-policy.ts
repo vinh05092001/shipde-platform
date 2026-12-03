@@ -90,8 +90,9 @@ export function reconcileStep(
   if (lookup === null) return { step: 'MANUAL' };
   if (lookup.kind === 'FOUND') return { step: 'CREATED', waybill_code: lookup.waybill_code };
   if (lookup.kind === 'UNKNOWN') return { step: 'WAIT' };
-  if (attempt >= MAX_ATTEMPTS) return { step: 'MANUAL' };
-  return now - claimed_at.getTime() >= RECONCILE_WINDOW_MS ? { step: 'RETRY' } : { step: 'WAIT' };
+  // Inside the window a not-found proves nothing yet, whatever the attempt; FOUND may still come.
+  if (now - claimed_at.getTime() < RECONCILE_WINDOW_MS) return { step: 'WAIT' };
+  return attempt >= MAX_ATTEMPTS ? { step: 'MANUAL' } : { step: 'RETRY' };
 }
 
 /** True when the command needs reconciliation before anything else may happen. */

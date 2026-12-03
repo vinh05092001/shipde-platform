@@ -25,10 +25,14 @@ import {
 import { auditCommand, conflict, isUniqueViolation } from './shipment-create-audit';
 import {
   accountForActor,
+  accountNotUsable,
   activeAccount,
+  actorGranted,
   createRefusal,
   createRequest,
+  lookupRequest,
   refuse,
+  retryAccount,
 } from './shipment-create-account';
 import {
   commandView,
@@ -40,8 +44,12 @@ import {
 } from './shipment-create-policy';
 
 type Tx = Prisma.TransactionClient;
+const UNANSWERED = { kind: 'UNKNOWN' } as const;
+const CREATED = { status: 'CREATED', failure_code: null } as const;
 type Result = { status: CommandStatus; waybill_code: string | null; failure_code: string | null };
 type Claim = { command: ShipmentCreateCommand; request?: CarrierCreateRequest };
+/** The request driving a step: its correlation id and the acting user, for audit. */
+type Ctx = { cid: string; actor: ActorContext };
 const UNKNOWN: Result = {
   status: 'CREATE_OUTCOME_UNKNOWN',
   waybill_code: null,
@@ -84,8 +92,9 @@ export class ShipmentCreateService {
       }
     }
     let command = claim.command;
-    if (claim.request) command = await this.attempt(command, claim.request, cid);
-    else if (needsReconcile(command, Date.now())) command = await this.reconcile(command, cid);
+    const ctx: Ctx = { cid, actor };
+    if (claim.request) command = await this.attempt(command, claim.request, ctx);
+    else if (needsReconcile(command, Date.now())) command = await this.reconcile(command, ctx);
     return { data: commandView(command), meta: { correlation_id: cid } };
   }
 
@@ -123,8 +132,13 @@ export class ShipmentCreateService {
         'Khóa đã được dùng cho yêu cầu khác',
         'USE_NEW_IDEMPOTENCY_KEY'
       );
-    // The hash covers draft_id, so a replayed command belongs to the draft just authorised.
-    if (prior) return { command: prior };
+    // The hash covers draft_id, so a replayed command belongs to the draft just authorised. A
+    // replay that may reach the carrier again also needs the actor's grant on its account (D5).
+    if (prior) {
+      const acts = needsReconcile(prior, Date.now());
+      if (acts && !(await actorGranted(tx, actor, prior.carrier_account_id))) accountNotUsable();
+      return { command: prior };
+    }
     const booked = await tx.shipmentCreateCommand.findFirst({
       where: { merchant_id, draft_id: draft.id },
       select: { id: true },
@@ -167,15 +181,11 @@ export class ShipmentCreateService {
   }
 
   /** One carrier create call for a claimed attempt, then its outcome is recorded. */
-  private async attempt(
-    command: ShipmentCreateCommand,
-    request: CarrierCreateRequest,
-    cid: string
-  ) {
+  private async attempt(command: ShipmentCreateCommand, request: CarrierCreateRequest, ctx: Ctx) {
     const outcome = await withDeadline(() => this.gateway.create(request), normalizeCreate, {
       kind: 'OUTCOME_UNKNOWN',
     } as const);
-    return this.settle(command, createResult(outcome), false, cid);
+    return this.settle(command, createResult(outcome), false, ctx);
   }
 
   /**
@@ -183,73 +193,54 @@ export class ShipmentCreateService {
    * decision table. A new create call is sent only after a verified NOT_FOUND past the window, under
    * a fresh claim that bumps the attempt, so concurrent replays cannot both send it.
    */
-  private async reconcile(command: ShipmentCreateCommand, cid: string) {
+  private async reconcile(command: ShipmentCreateCommand, ctx: Ctx) {
     const account = await inScopeSnapshot(this.db, (tx) =>
       activeAccount(tx, command.merchant_id, command.carrier_account_id)
     );
-    const lookup =
-      account && this.gateway.supportsLookup(account.carrier_code)
-        ? await withDeadline(
-            () =>
-              this.gateway.lookup(
-                Object.freeze({
-                  merchant_id: command.merchant_id,
-                  carrier_account_id: account.id,
-                  carrier_code: account.carrier_code,
-                  environment: account.environment,
-                  client_reference: commandView(command).client_reference,
-                })
-              ),
-            normalizeLookup,
-            { kind: 'UNKNOWN' } as const
-          )
-        : null;
+    const request = account && lookupRequest(this.gateway, command, account);
+    const lookup = request
+      ? await withDeadline(() => this.gateway.lookup(request), normalizeLookup, UNANSWERED)
+      : null;
     const step = reconcileStep(lookup, command.attempt, command.claimed_at, Date.now());
-    if (step.step === 'CREATED')
-      return this.settle(
-        command,
-        { status: 'CREATED', waybill_code: step.waybill_code, failure_code: null },
-        false,
-        cid
-      );
-    if (step.step !== 'RETRY') return this.settle(command, UNKNOWN, step.step === 'MANUAL', cid);
-    const retry = await inScopeSnapshot(this.db, (tx) => this.reclaim(tx, command, cid));
+    const { waybill_code = null } = step.step === 'CREATED' ? step : {};
+    if (waybill_code) return this.settle(command, { ...CREATED, waybill_code }, false, ctx);
+    if (step.step !== 'RETRY') return this.settle(command, UNKNOWN, step.step === 'MANUAL', ctx);
+    const retry = await inScopeSnapshot(this.db, (tx) => this.reclaim(tx, command, ctx));
+    if (retry === 'MANUAL') return this.settle(command, UNKNOWN, true, ctx);
     if (!retry) return this.read(command);
-    if (!retry.request) return this.settle(retry.command, UNKNOWN, true, cid);
-    return this.attempt(retry.command, retry.request, cid);
+    return this.attempt(retry.command, retry.request, ctx);
   }
 
-  /** Claims the next attempt of an unknown command; null when another request claimed it first. */
-  private async reclaim(tx: Tx, command: ShipmentCreateCommand, cid: string) {
+  /**
+   * Claims the next attempt of an unknown command; null when another request claimed it first. The
+   * account, its warehouse binding, the actor's grant and the create capability are checked first;
+   * when any fails nothing is written and the lineage stops for a person ('MANUAL').
+   */
+  private async reclaim(tx: Tx, command: ShipmentCreateCommand, ctx: Ctx) {
     const { id, merchant_id } = command;
+    const account = await retryAccount(tx, this.registry, this.gateway, ctx.actor, command);
+    if (!account) return 'MANUAL' as const;
+    const now = new Date();
     const moved = await tx.shipmentCreateCommand.updateMany({
       where: { ...this.open(command), status: { in: ['CREATING', 'CREATE_OUTCOME_UNKNOWN'] } },
-      data: {
-        status: 'CREATING',
-        attempt: command.attempt + 1,
-        claimed_at: new Date(),
-        updated_at: new Date(),
-      },
+      data: { status: 'CREATING', attempt: command.attempt + 1, claimed_at: now, updated_at: now },
     });
     if (moved.count !== 1) return null;
     await tx.shipmentDraft.updateMany({
       where: { id: command.draft_id, merchant_id },
-      data: { status: 'CREATING' },
+      data: { status: 'CREATING', updated_by: ctx.actor.userId, updated_at: now },
     });
     const next = await tx.shipmentCreateCommand.findFirstOrThrow({ where: { id, merchant_id } });
-    await auditCommand(tx, merchant_id, null, 'SHIPMENT_CREATE_RETRY', next, cid, {});
-    // The account must still be able to create; otherwise the lineage stops for a person.
-    const account = await activeAccount(tx, merchant_id, command.carrier_account_id);
-    const usable =
-      account && !(await createRefusal(tx, this.registry, this.gateway, merchant_id, account));
-    return { command: next, request: usable ? await createRequest(tx, next, account) : undefined };
+    const user = ctx.actor.userId;
+    await auditCommand(tx, merchant_id, user, 'SHIPMENT_CREATE_RETRY', next, ctx.cid, {});
+    return { command: next, request: await createRequest(tx, next, account) };
   }
 
   /**
    * Records an outcome for the attempt this request holds: a conditional update on the attempt, so a
    * late answer for a superseded attempt changes nothing. The draft status mirrors the command.
    */
-  private settle(command: ShipmentCreateCommand, result: Result, manual: boolean, cid: string) {
+  private settle(command: ShipmentCreateCommand, result: Result, manual: boolean, ctx: Ctx) {
     if (command.status === result.status && !manual) return this.read(command);
     return inScopeSnapshot(this.db, async (tx) => {
       const moved = await tx.shipmentCreateCommand.updateMany({
@@ -260,13 +251,22 @@ export class ShipmentCreateService {
       if (moved.count === 1) {
         await tx.shipmentDraft.updateMany({
           where: { id: command.draft_id, merchant_id: command.merchant_id },
-          data: { status: result.status },
+          data: { status: result.status, updated_by: ctx.actor.userId, updated_at: new Date() },
         });
-        await auditCommand(tx, command.merchant_id, null, 'SHIPMENT_CREATE_OUTCOME', now, cid, {
-          status: result.status,
-          failure_code: result.failure_code,
-          manual_reconciliation: manual,
-        });
+        const { cid, actor } = ctx;
+        await auditCommand(
+          tx,
+          command.merchant_id,
+          actor.userId,
+          'SHIPMENT_CREATE_OUTCOME',
+          now,
+          cid,
+          {
+            status: result.status,
+            failure_code: result.failure_code,
+            manual_reconciliation: manual,
+          }
+        );
       }
       return now;
     });

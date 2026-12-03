@@ -4,7 +4,7 @@ import { RECONCILE_WINDOW_MS } from './shipment-create-policy';
 import { carrier, createHarness } from './shipment-create-fixture.test';
 
 test('FEAT-SHP-02 unknown create outcomes over HTTP + PostgreSQL', async (t) => {
-  const { db, key, freshDraft, A, ownerA, ghn } = await createHarness(t);
+  const { db, key, member, freshDraft, A, ownerA, ghn } = await createHarness(t);
 
   await t.test(
     'AC-SHP-02-03: an unknown outcome is reconciled by lookup before any retry',
@@ -59,6 +59,46 @@ test('FEAT-SHP-02 unknown create outcomes over HTTP + PostgreSQL', async (t) => 
       carrier.lookup_supported = true;
       assert.equal(manual.body.data.next_action, 'MANUAL_RECONCILIATION');
       assert.equal(carrier.calls.create, creates + 3);
+    }
+  );
+
+  await t.test(
+    'AC-SHP-02-03: a replay reaches the carrier only for an actor granted the account',
+    async () => {
+      const draft = await freshDraft();
+      const body = { version: 1, carrier_account_id: ghn };
+      const k = key();
+      carrier.creates.push({ kind: 'OUTCOME_UNKNOWN' });
+      const unknown = await ownerA.create(draft, body, k).expect(200);
+      // The draft status column holds the 22-character state (VARCHAR(24)).
+      const row = await db.shipmentDraft.findFirstOrThrow({
+        where: { id: draft, merchant_id: A.merchantId },
+      });
+      assert.equal(row.status, 'CREATE_OUTCOME_UNKNOWN');
+      await db.shipmentCreateCommand.updateMany({
+        where: { id: unknown.body.data.command_id, merchant_id: A.merchantId },
+        data: { claimed_at: new Date(Date.now() - RECONCILE_WINDOW_MS - 1000) },
+      });
+      const calls = { ...carrier.calls };
+      const ungranted = await member(A.merchantId, 'OPS_CSKH', ['*'], []);
+      const denied = await ungranted.create(draft, body, k).expect(400);
+      assert.equal(denied.body.error.fields[0].code, 'ACCOUNT_NOT_USABLE');
+      assert.deepEqual(carrier.calls, calls);
+      // An account bound to another warehouse stops the lineage for a person, with no new attempt.
+      await db.carrierAccount.updateMany({
+        where: { id: ghn, merchant_id: A.merchantId },
+        data: { warehouse_id: A.w2 },
+      });
+      carrier.lookups.push({ kind: 'NOT_FOUND' });
+      const manual = await ownerA.create(draft, body, k).expect(200);
+      await db.carrierAccount.updateMany({
+        where: { id: ghn, merchant_id: A.merchantId },
+        data: { warehouse_id: null },
+      });
+      assert.deepEqual(
+        [manual.body.data.next_action, manual.body.data.attempt, carrier.calls.create],
+        ['MANUAL_RECONCILIATION', 1, calls.create]
+      );
     }
   );
 });

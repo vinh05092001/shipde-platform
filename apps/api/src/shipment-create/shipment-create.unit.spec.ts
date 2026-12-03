@@ -74,6 +74,8 @@ describe('FEAT-SHP-02 create command input (AC-SHP-02-02, AC-SHP-02-08)', () => 
     assert.equal(jsonProblem('{"version":1,"version":2}'), 'duplicate_key');
     assert.equal(jsonProblem('{"version":1.0000000000000001}'), 'non_integer_number');
     assert.equal(jsonProblem('{"cod_vnd":1e3}'), 'non_integer_number');
+    // A literal that stays fractional is left to field validation, which lists it with the rest.
+    assert.equal(jsonProblem('{"cod_vnd":1.5,"length_cm":3}'), null);
     assert.equal(jsonProblem('{"a":{"b":1},"c":[{"b":-2}],"note":"x\\",\\"a\\":1.5"}'), null);
     assert.equal(jsonProblem('{"a":{"b":1,"b":2}}'), 'duplicate_key');
   });
@@ -145,6 +147,7 @@ describe('FEAT-SHP-02 reconcile before retry (AC-SHP-02-03)', () => {
     });
     assert.deepEqual(reconcileStep(missing, 1, ago(RECONCILE_WINDOW_MS), NOW), { step: 'RETRY' });
     assert.deepEqual(reconcileStep(missing, 3, ago(RECONCILE_WINDOW_MS), NOW), { step: 'MANUAL' });
+    assert.deepEqual(reconcileStep(missing, 3, ago(1), NOW), { step: 'WAIT' });
     assert.deepEqual(reconcileStep(null, 1, ago(RECONCILE_WINDOW_MS), NOW), { step: 'MANUAL' });
   });
 
