@@ -69,7 +69,7 @@ New `createPickupRequest` and `getPickupRequest`. Migration `20261203120000_feat
 
 - `apps/api/src/pickup-requests/pickup-requests.controller.ts:33` — routes, guards, shop-session check, `OrderErrorFilter`; `:47` create, `:60` read.
 - `apps/api/src/pickup-requests/pickup-request-input.ts:48` — closed input; `:107` bookable date and shift rule.
-- `apps/api/src/pickup-requests/pickup-requests.service.ts:67` — keyed create and one retry; `:92` scope, key, grouping in one snapshot; `:202` eligibility; `:232` read.
+- `apps/api/src/pickup-requests/pickup-requests.service.ts:67` — keyed create and one retry; `:92` scope, key, grouping in one snapshot; `:189` eligibility; `:211` read.
 - `apps/api/src/pickup-requests/pickup-request-access.ts:28` — locked permission and scopes; `:44` origin resolution; `:57` contract view.
 - `apps/api/src/pickup-requests/pickup-request-http.ts:59` — `%FF` path rewrite; `:75` route-scoped body reader.
 - `prisma/migrations/20261203120000_feat_pup_01_pickup_requests/migration.sql:3` — tables and CHECKs; `:46` open-shipment index.

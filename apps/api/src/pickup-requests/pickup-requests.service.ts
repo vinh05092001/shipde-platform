@@ -132,35 +132,22 @@ export class PickupRequestsService {
     const first = ordered[0];
     const warehouse_id = first.origin.warehouse_id!;
     // D4: one carrier account and one pickup warehouse per request.
+    const mixed = (code: string, message: string) =>
+      invalid([{ field: 'shipment_ids', code, message }]);
     if (ordered.some(({ row }) => row.carrier_account_id !== first.row.carrier_account_id))
-      invalid([
-        {
-          field: 'shipment_ids',
-          code: 'MIXED_CARRIER_ACCOUNT',
-          message: 'Các vận đơn phải cùng một tài khoản hãng',
-        },
-      ]);
+      mixed('MIXED_CARRIER_ACCOUNT', 'Các vận đơn phải cùng một tài khoản hãng');
     if (ordered.some(({ origin }) => origin.warehouse_id !== warehouse_id))
-      invalid([
-        {
-          field: 'shipment_ids',
-          code: 'MIXED_WAREHOUSE',
-          message: 'Các vận đơn phải cùng một kho lấy hàng',
-        },
-      ]);
+      mixed('MIXED_WAREHOUSE', 'Các vận đơn phải cùng một kho lấy hàng');
     const [{ now }] = await tx.$queryRaw<{ now: Date }[]>`SELECT now() AS now`;
     assertBookable(input, now);
-    await this.assertEligible(
-      tx,
-      merchant_id,
-      input.shipment_ids,
-      ordered.map(({ row }) => row)
-    );
+    const shipments = ordered.map(({ row }) => row);
+    await this.assertEligible(tx, merchant_id, input.shipment_ids, shipments);
+    const { carrier_account_id, carrier_code } = first.row;
     const created = await tx.pickupRequest.create({
       data: {
         ...keyed,
-        carrier_account_id: first.row.carrier_account_id,
-        carrier_code: first.row.carrier_code,
+        carrier_account_id,
+        carrier_code,
         warehouse_id,
         pickup_date: new Date(`${input.pickup_date}T00:00:00Z`),
         shift: input.shift,
@@ -187,7 +174,7 @@ export class PickupRequestsService {
         entity_id: created.id,
         new_value: {
           ...(UUID.test(cid) && { correlation_id: cid }),
-          carrier_account_id: first.row.carrier_account_id,
+          carrier_account_id,
           warehouse_id,
           pickup_date: input.pickup_date,
           shift: input.shift,
@@ -206,20 +193,12 @@ export class PickupRequestsService {
     });
     const taken = new Set(open.map((item) => item.shipment_id));
     const fields: CanonicalFieldError[] = [];
+    const refuse = (i: number, code: string, message: string) =>
+      fields.push({ field: `shipment_ids[${i}]`, code, message });
     rows.forEach((row, i) => {
-      const field = `shipment_ids[${i}]`;
-      if (taken.has(row.id))
-        fields.push({
-          field,
-          code: 'ALREADY_REQUESTED',
-          message: 'Vận đơn đã có yêu cầu lấy hàng',
-        });
+      if (taken.has(row.id)) refuse(i, 'ALREADY_REQUESTED', 'Vận đơn đã có yêu cầu lấy hàng');
       else if (row.current_status !== AWAITING_PICKUP)
-        fields.push({
-          field,
-          code: 'NOT_AWAITING_PICKUP',
-          message: 'Vận đơn không còn chờ lấy hàng',
-        });
+        refuse(i, 'NOT_AWAITING_PICKUP', 'Vận đơn không còn chờ lấy hàng');
     });
     if (fields.length)
       conflict('PICKUP_NOT_ALLOWED', 'Có vận đơn không thể yêu cầu lấy hàng', 'FIX_FIELDS', fields);
@@ -232,12 +211,7 @@ export class PickupRequestsService {
   async detail(sessionActor: ActorContext, id: string, cid: string) {
     const merchant_id = sessionActor.merchantId;
     const view = await inScopeSnapshot(this.db, async (tx: Tx) => {
-      const { actor, permissions } = await readTrackingActor(
-        tx,
-        this.rbac,
-        sessionActor,
-        PICKUP_PERMISSION
-      );
+      const read = await readTrackingActor(tx, this.rbac, sessionActor, PICKUP_PERMISSION);
       const request =
         isUuid(id) &&
         (await tx.pickupRequest.findFirst({
@@ -245,7 +219,7 @@ export class PickupRequestsService {
           select: { id: true, warehouse_id: true },
         }));
       if (!request) return null;
-      const scopes = await orderScopes(tx, actor, permissions);
+      const scopes = await orderScopes(tx, read.actor, read.permissions);
       if (!orderInScope(scopes, { branch_id: null, warehouse_id: request.warehouse_id }))
         return null;
       return pickupView(tx, merchant_id, request.id);
