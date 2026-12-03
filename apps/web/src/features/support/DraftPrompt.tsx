@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { choices, type DraftChoice } from './draft-machine';
 import type { DraftOffer, DraftSnapshot } from './draft-store';
 
 const when = new Intl.DateTimeFormat('vi-VN', {
@@ -20,17 +21,17 @@ const preview = (text: string) => {
 
 /** "Khôi phục bản nháp" after sign-in, or the newer draft after a 409, with a choice. */
 export function DraftPrompt({
-  offer,
-  discard,
+  draft,
   onChoose,
 }: {
-  offer: DraftOffer;
-  /** The discard's DELETE: buttons wait while it is sent; a refusal keeps the offer. */
-  discard: DraftSnapshot['discard'];
-  onChoose: (choice: 'restore' | 'keep' | 'discard') => void;
+  /** The snapshot with its open offer; a button is enabled only if the machine takes its choice. */
+  draft: DraftSnapshot & { offer: DraftOffer };
+  onChoose: (choice: DraftChoice) => void;
 }) {
+  const { offer, discard, blocked } = draft;
   const recover = offer.kind === 'recover';
   const busy = discard === 'sending';
+  const live = choices(draft);
   const { fields, savedAt } = offer.draft;
   return (
     <section
@@ -57,14 +58,16 @@ export function DraftPrompt({
       </dl>
       {discard === 'failed' && (
         <p role="alert" data-testid="support-draft-discard-failed">
-          Chưa bỏ được bản nháp. Bản nháp vẫn được giữ, vui lòng thử lại.
+          {blocked
+            ? 'Tài khoản không có quyền bỏ bản nháp đã lưu. Chọn khôi phục hoặc bỏ để tiếp tục nhập; bản nháp trên máy chủ sẽ tự hết hạn.'
+            : 'Chưa bỏ được bản nháp. Bản nháp vẫn được giữ, vui lòng thử lại.'}
         </p>
       )}
       <div className="flex flex-wrap gap-2">
         <button
           type="button"
           className="btn-primary"
-          disabled={busy}
+          disabled={!live.includes('restore')}
           onClick={() => onChoose('restore')}
         >
           {recover ? 'Khôi phục bản nháp' : 'Dùng bản nháp đã lưu'}
@@ -72,7 +75,7 @@ export function DraftPrompt({
         <button
           type="button"
           className="btn-secondary"
-          disabled={busy}
+          disabled={!live.includes(recover ? 'discard' : 'keep')}
           onClick={() => onChoose(recover ? 'discard' : 'keep')}
         >
           {busy ? 'Đang bỏ bản nháp…' : recover ? 'Bỏ bản nháp' : 'Giữ nội dung đang nhập'}

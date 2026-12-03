@@ -4,7 +4,8 @@ import type { DraftAnswer, DraftFields, ServerDraft } from './draft-api';
  * FEAT-COM-08 B: the support draft as an explicit state machine. `step` is pure: it returns the
  * next snapshot and the effects (timers, requests) that draft-store.ts runs. Invariants:
  * - text that the server has not confirmed is never erased (only a created ticket clears it);
- * - `version` (the base the text is sent with) moves only on a 200, a strict 409 null, a read
+ * - `version` (the base the text is sent with) moves only on a 200 echoing the text sent, a strict
+ *   409 null (one automatic retry per user action), a read
  *   that matches the text, a confirmed discard or the user's own choice;
  * - only a decoded success counts as saved or discarded; anything else keeps the state.
  */
@@ -39,11 +40,15 @@ export interface DraftSnapshot {
   readonly paused: boolean;
   /** The form left the page: forget the text once nothing is unsent. */
   readonly left: boolean;
-  readonly nullRetried: boolean;
+  /** One automatic PUT after a 409 per user action (edit, choice, sign-in); `stopped` sends none. */
+  readonly retry: 'ready' | 'used' | 'stopped';
+  /** The read in flight was started by a 409. */
+  readonly reread: boolean;
   /** Identity whose post-create DELETE is not confirmed yet; retried before its next read. */
   readonly pendingDiscard: string | null;
 }
 
+export type DraftChoice = 'restore' | 'keep' | 'discard';
 export type DraftEvent =
   | { type: 'attach'; identity: string }
   | { type: 'detach' }
@@ -53,7 +58,7 @@ export type DraftEvent =
   | { type: 'tick' }
   | { type: 'flush'; keepalive: boolean }
   | { type: 'saved'; sent: DraftFields; answer: DraftAnswer | null }
-  | { type: 'choose'; choice: 'restore' | 'keep' | 'discard' }
+  | { type: 'choose'; choice: DraftChoice }
   | { type: 'discarded'; answer: DraftAnswer | null }
   | { type: 'pause'; frozen: boolean }
   | { type: 'submitted'; identity: string }
@@ -88,15 +93,38 @@ export const EMPTY: DraftSnapshot = Object.freeze({
   flush: 'none',
   paused: false,
   left: false,
-  nullRetried: false,
+  retry: 'ready',
+  reread: false,
   pendingDiscard: null,
 });
 
 const isBlank = (v: DraftFields) => v.subject === '' && v.description === '';
 const same = (a: DraftFields, b: DraftFields) =>
   a.subject === b.subject && a.description === b.description;
-const ready = (s: DraftSnapshot) =>
-  s.attached && s.known && s.dirty && !s.offer && !s.blocked && !s.inFlight && !s.paused;
+const held = (s: DraftSnapshot) =>
+  s.offer !== null || s.blocked || s.inFlight || s.paused || s.retry === 'stopped';
+const ready = (s: DraftSnapshot) => s.attached && s.known && s.dirty && !held(s);
+/** No request or prompt action under way (a new session, or none). */
+const QUIET = {
+  loading: false,
+  inFlight: false,
+  flush: 'none',
+  phase: 'idle',
+  discard: 'idle',
+} as const;
+
+/** The choices the machine takes now; DraftPrompt enables exactly these (also after a 403). */
+export function choices(s: DraftSnapshot): readonly DraftChoice[] {
+  if (!s.offer || !s.attached || s.discard === 'sending') return [];
+  return s.offer.kind === 'recover' ? ['restore', 'discard'] : ['restore', 'keep'];
+}
+
+/** Sends the text again at once; after a 409 that is the user action's one automatic retry. */
+function resend(n: DraftSnapshot, automatic: boolean, fx: DraftEffect[]): DraftSnapshot {
+  if (automatic && n.retry !== 'ready') return { ...n, retry: 'stopped', phase: 'failed' };
+  fx.push({ type: 'schedule', delay: 0 });
+  return automatic ? { ...n, retry: 'used' } : n;
+}
 
 function startSave(s: DraftSnapshot, fx: DraftEffect[], keepalive: boolean): DraftSnapshot {
   if (!ready(s)) return s;
@@ -110,12 +138,12 @@ function forbid(s: DraftSnapshot, fx: DraftEffect[]): DraftSnapshot {
 }
 
 function loaded(s: DraftSnapshot, answer: DraftAnswer | null, fx: DraftEffect[]): DraftSnapshot {
-  const n: DraftSnapshot = { ...s, loading: false, phase: 'idle' };
+  const n: DraftSnapshot = { ...s, loading: false, phase: 'idle', reread: false };
   if (answer?.kind === 'forbidden') return forbid(n, fx);
   if (answer?.kind === 'unauthenticated') return n;
   if (answer?.kind === 'none') {
-    if (n.dirty) fx.push({ type: 'schedule', delay: 0 });
-    return { ...n, known: true, version: null, offer: null };
+    const gone: DraftSnapshot = { ...n, known: true, version: null, offer: null };
+    return gone.dirty ? resend(gone, s.reread, fx) : gone;
   }
   if (answer?.kind !== 'draft') return { ...n, phase: 'failed' };
   const draft = answer.draft;
@@ -126,8 +154,7 @@ function loaded(s: DraftSnapshot, answer: DraftAnswer | null, fx: DraftEffect[])
   if (isBlank(n.values)) return { ...n, known: true, offer: { kind: 'recover', draft } };
   if (n.version === draft.version) {
     // Text typed on top of this very draft before the session ended: send it now.
-    fx.push({ type: 'schedule', delay: 0 });
-    return { ...n, known: true, dirty: true, offer: null };
+    return resend({ ...n, known: true, dirty: true, offer: null }, s.reread, fx);
   }
   // A newer draft: show it; the base version stays until the user picks.
   return { ...n, known: true, offer: { kind: 'conflict', draft } };
@@ -142,16 +169,20 @@ function saved(
   let n: DraftSnapshot = { ...s, inFlight: false };
   if (answer?.kind === 'forbidden') return forbid(n, fx);
   if (answer?.kind === 'draft') {
+    // Only a 200 that echoes exactly the text sent confirms it. Other text is no confirmation:
+    // the local copy, its base and its unsaved state stay, so it is never forgotten.
+    if (!same(answer.draft.fields, sent)) return { ...n, phase: 'failed', flush: 'none' };
     const { version, savedAt } = answer.draft;
-    n = { ...n, version, savedAt, nullRetried: false, phase: 'saved' };
+    n = { ...n, version, savedAt, retry: 'ready', phase: 'saved' };
     n = { ...n, dirty: !same(n.values, sent) };
-  } else if (answer?.kind === 'conflict' && answer.currentVersion === null && !n.nullRetried) {
-    // No live draft any more (expired or discarded elsewhere): start a new one once.
-    n = { ...n, nullRetried: true, version: null, phase: 'idle' };
+  } else if (answer?.kind === 'conflict' && answer.currentVersion === null) {
+    // No live draft any more (expired or discarded elsewhere): start a new one, once per action.
+    if (n.retry !== 'ready') return { ...n, retry: 'stopped', phase: 'failed', flush: 'none' };
+    n = { ...n, retry: 'used', version: null, phase: 'idle' };
   } else if (answer?.kind === 'conflict') {
     // Another tab or device saved since this text was read: read it and let the user pick.
     fx.push({ type: 'load', discardFirst: false });
-    return { ...n, known: false, loading: true, phase: 'idle' };
+    return { ...n, known: false, loading: true, reread: true, phase: 'idle' };
   } else {
     return { ...n, phase: answer?.kind === 'failed' ? 'failed' : 'idle' };
   }
@@ -171,7 +202,7 @@ function flush(s: DraftSnapshot, keepalive: boolean, fx: DraftEffect[]): DraftSn
 
 function load(s: DraftSnapshot, fx: DraftEffect[]): DraftSnapshot {
   fx.push({ type: 'load', discardFirst: s.pendingDiscard === s.identity });
-  return { ...s, known: false, loading: true };
+  return { ...s, known: false, loading: true, reread: false };
 }
 
 function transition(s: DraftSnapshot, e: DraftEvent, fx: DraftEffect[]): DraftSnapshot {
@@ -184,21 +215,11 @@ function transition(s: DraftSnapshot, e: DraftEvent, fx: DraftEffect[]): DraftSn
           : { ...EMPTY, identity: e.identity, paused: s.paused, left: s.left };
       fx.push({ type: 'cancel' });
       const n: DraftSnapshot = { ...base, pendingDiscard: s.pendingDiscard, attached: true };
-      const fresh = { blocked: false, discard: 'idle', inFlight: false, flush: 'none' } as const;
-      return load({ ...n, ...fresh, phase: 'idle' }, fx);
+      return load({ ...n, ...QUIET, blocked: false, retry: 'ready' }, fx);
     }
     case 'detach':
       fx.push({ type: 'cancel' });
-      return {
-        ...s,
-        attached: false,
-        known: false,
-        loading: false,
-        inFlight: false,
-        flush: 'none',
-        phase: 'idle',
-        discard: 'idle',
-      };
+      return { ...s, ...QUIET, attached: false, known: false };
     case 'loaded':
       return s.loading ? loaded(s, e.answer, fx) : s;
     case 'preDiscarded':
@@ -208,7 +229,7 @@ function transition(s: DraftSnapshot, e: DraftEvent, fx: DraftEffect[]): DraftSn
       return { ...s, loading: false, phase: e.answer?.kind === 'failed' ? 'failed' : 'idle' };
     case 'edit': {
       fx.push({ type: 'schedule', delay: AUTOSAVE_DELAY_MS });
-      const n = { ...s, values: e.values, dirty: true };
+      const n: DraftSnapshot = { ...s, values: e.values, dirty: true, retry: 'ready' };
       const phase = n.phase === 'saved' ? 'idle' : n.phase;
       // A failed read is retried on the next keystroke; nothing is sent before it succeeds.
       const retry = n.attached && !n.known && !n.loading && !n.blocked;
@@ -222,21 +243,21 @@ function transition(s: DraftSnapshot, e: DraftEvent, fx: DraftEffect[]): DraftSn
       return s.inFlight ? saved(s, e.sent, e.answer, fx) : s;
     case 'choose': {
       const offer = s.offer;
-      if (!offer || !s.attached || s.blocked || s.discard === 'sending') return s;
+      if (!offer || !choices(s).includes(e.choice)) return s;
+      const n: DraftSnapshot = { ...s, retry: 'ready', discard: 'idle' };
       if (e.choice === 'restore') {
         const { fields: values, version, savedAt } = offer.draft;
-        const n: DraftSnapshot = { ...s, values, version, savedAt, dirty: false, offer: null };
-        return { ...n, phase: 'saved', discard: 'idle' };
+        return { ...n, values, version, savedAt, dirty: false, offer: null, phase: 'saved' };
       }
-      if (e.choice === 'keep' && offer.kind === 'conflict') {
+      if (e.choice === 'keep') {
         fx.push({ type: 'schedule', delay: 0 });
-        return { ...s, version: offer.draft.version, offer: null, dirty: true, discard: 'idle' };
+        return { ...n, version: offer.draft.version, offer: null, dirty: true };
       }
-      if (e.choice === 'discard' && offer.kind === 'recover') {
-        fx.push({ type: 'discard' });
-        return { ...s, discard: 'sending' };
-      }
-      return s;
+      // After a 403 this user may neither keep nor discard drafts: the prompt closes without a
+      // request and the server draft ends with its lifetime (D3, D9).
+      if (s.blocked) return { ...n, offer: null };
+      fx.push({ type: 'discard' });
+      return { ...s, discard: 'sending' };
     }
     case 'discarded':
       if (s.discard !== 'sending') return s;

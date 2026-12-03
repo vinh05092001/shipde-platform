@@ -78,13 +78,22 @@ function dispatch(event: DraftEvent): void {
   effects.forEach(run);
 }
 
-/** Draft requests run one at a time, so a discard always follows the save before it. */
-function enqueue(owner: DraftOwner, task: (signal: AbortSignal) => Promise<DraftAnswer>) {
+/**
+ * Draft requests run one at a time, so a discard always follows the save before it. A PUT is
+ * never aborted: aborting only stops the browser waiting, not the server, so a DELETE sent after
+ * the abort could land first and the PUT recreate the draft. The next request waits for the
+ * PUT's answer (or its network failure); a reset only drops that answer.
+ */
+function enqueue(
+  owner: DraftOwner,
+  task: (signal: AbortSignal) => Promise<DraftAnswer>,
+  abortable = true
+) {
   const gen = generation;
   const send = async (): Promise<DraftAnswer | null> => {
     if (!current(owner, gen)) return null;
     const controller = new AbortController();
-    controllers.add(controller);
+    if (abortable) controllers.add(controller);
     try {
       const answer = await task(controller.signal);
       return current(owner, gen) ? answer : null;
@@ -105,12 +114,13 @@ function enqueue(owner: DraftOwner, task: (signal: AbortSignal) => Promise<Draft
  */
 function request(
   task: (token: string, signal: AbortSignal) => Promise<DraftAnswer>,
-  event: (answer: DraftAnswer | null) => DraftEvent
+  event: (answer: DraftAnswer | null) => DraftEvent,
+  abortable = true
 ): void {
   const owner = session;
   if (!owner) return;
   const gen = generation;
-  void enqueue(owner, (signal) => task(owner.token, signal)).then((answer) => {
+  void enqueue(owner, (signal) => task(owner.token, signal), abortable).then((answer) => {
     if (gen !== generation) return;
     dispatch(event(answer));
     if (answer?.kind === 'unauthenticated' && storedSession()?.token === owner.token) signOut?.();
@@ -136,7 +146,8 @@ function run(effect: DraftEffect): void {
       const { version, values, keepalive } = effect;
       return request(
         (token, signal) => saveDraft(token, version, values, signal, keepalive),
-        (answer) => ({ type: 'saved', sent: values, answer })
+        (answer) => ({ type: 'saved', sent: values, answer }),
+        false
       );
     }
     case 'discard':
@@ -176,7 +187,8 @@ export const leaveDraft = () => dispatch({ type: 'leave' });
 
 /**
  * The ticket was created by `owner` (AC-COM-08-10): forget the text and discard that session's
- * server draft after any save queued before it. Sent only while `owner` is still the stored
+ * server draft once the PUT already sent has its answer (unsent saves are dropped; the DELETE
+ * API has no version precondition, so ordering is the guarantee). Sent only while `owner` is the stored
  * session. Until a 204 confirms it, the next read for that user first retries the discard.
  */
 export function discardSubmittedDraft(owner: DraftOwner): void {

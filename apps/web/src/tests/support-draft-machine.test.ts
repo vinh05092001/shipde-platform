@@ -192,12 +192,9 @@ test('saved 409: null starts a new draft once; otherwise the newer draft is read
   const once = run(typed({ inFlight: true }), { type: 'saved', sent, answer: nul });
   assert.equal(once.s.version, null);
   assert.deepEqual(once.fx, [{ type: 'schedule', delay: 0 }]);
-  const twice = run(typed({ inFlight: true, nullRetried: true }), {
-    type: 'saved',
-    sent,
-    answer: nul,
-  });
-  assert.deepEqual(twice.fx, [{ type: 'load', discardFirst: false }]);
+  const twice = run(typed({ inFlight: true, retry: 'used' }), { type: 'saved', sent, answer: nul });
+  assert.deepEqual(twice.fx, [], 'one automatic retry per user action');
+  assert.equal(twice.s.retry, 'stopped');
   const conflict = run(typed({ inFlight: true }), {
     type: 'saved',
     sent,
