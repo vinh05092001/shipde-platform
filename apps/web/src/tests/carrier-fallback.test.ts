@@ -4,9 +4,13 @@ import {
   checklist,
   checklistSteps,
   decodeFallback,
+  fillFallbackLock,
   getFallback,
+  lockFallback,
+  readFallbackLock,
   stateLabel,
 } from '@/features/carriers/fallback';
+import { emitAuthTokenChange } from '@/context/auth-events';
 
 // FEAT-CAR-09 Slice B (AC-CAR-09-08): the strict plan decoder and the Vietnamese checklist.
 const ID = '7d0c1f8e-2a4b-4c6d-8e9f-0a1b2c3d4e5f';
@@ -245,4 +249,35 @@ test('closing during a 403 body read keeps the header code at the status line an
   } finally {
     globalThis.fetch = real;
   }
+});
+
+test('the 403 lock is keyed by token and account, cleared by auth changes, never written for another token', () => {
+  const OTHER = '00000000-0000-4000-8000-000000000002';
+  emitAuthTokenChange('tok-1');
+  lockFallback('tok-1', ID, 'hdr-1');
+  fillFallbackLock('tok-1', ID, 'body-403');
+  assert.deepEqual(readFallbackLock('tok-1', ID), { correlationId: 'body-403' });
+  assert.deepEqual(readFallbackLock('tok-1', ID.toUpperCase()), { correlationId: 'body-403' });
+  lockFallback('tok-1', ID, 'later');
+  assert.equal(
+    readFallbackLock('tok-1', ID)?.correlationId,
+    'body-403',
+    'first lock keeps its code'
+  );
+  assert.equal(readFallbackLock('tok-1', OTHER), null, 'another account is not locked');
+  assert.equal(readFallbackLock('tok-2', ID), null, 'another token never sees the lock');
+  fillFallbackLock('tok-1', OTHER, 'body-x');
+  assert.equal(readFallbackLock('tok-1', OTHER), null, 'a body code never creates a lock');
+
+  emitAuthTokenChange('tok-2');
+  assert.equal(readFallbackLock('tok-1', ID), null, 'an auth change clears every lock');
+  lockFallback('tok-1', ID, 'late-403');
+  fillFallbackLock('tok-1', ID, 'late-body');
+  assert.equal(readFallbackLock('tok-1', ID), null, 'a late 403 for the old token never writes');
+  lockFallback('tok-2', ID, null);
+  assert.deepEqual(readFallbackLock('tok-2', ID), { correlationId: null });
+  lockFallback('tok-2', ID, 'hdr-2');
+  assert.deepEqual(readFallbackLock('tok-2', ID), { correlationId: 'hdr-2' });
+  emitAuthTokenChange(null);
+  assert.equal(readFallbackLock('tok-2', ID), null, 'sign-out clears the lock');
 });

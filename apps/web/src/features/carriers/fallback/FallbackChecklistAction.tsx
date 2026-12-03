@@ -13,6 +13,7 @@ import {
   stateLabel,
   type Tone,
 } from './labels';
+import { fillFallbackLock, lockFallback, useFallbackLock } from './lock-store';
 
 export interface FallbackAccount {
   id: string;
@@ -33,11 +34,6 @@ type State =
   | { phase: 'loading'; owner: string | null }
   | { phase: 'ready'; owner: string | null; plan: CarrierFallbackPlan; correlationId: string }
   | { phase: 'failed'; owner: string | null; failure: FallbackFailure };
-
-interface Lock {
-  token: string | null;
-  correlationId: string | null;
-}
 
 const TONE: Record<Tone, string> = {
   ok: 'border-(--status-ok-border) bg-(--status-ok-bg) text-(--status-ok-text)',
@@ -60,15 +56,15 @@ export function FallbackChecklistAction({ account, token, onSignIn }: Props) {
   const [open, setOpen] = useState(false);
   const [state, setState] = useState<State>({ phase: 'idle' });
   const [selected, setSelected] = useState<CarrierFallbackItem['capability'] | null>(null);
-  // The token whose read answered 403 and that answer's correlation. It is keyed to the token,
-  // not to the open sheet, so closing and reopening keeps the lock and its lookup code.
-  const [lock, setLock] = useState<Lock | null>(null);
   const live = useRef({ request: 0, token, abort: null as AbortController | null });
   const stepsHeading = useRef<HTMLHeadingElement>(null);
   const id = UUID.test(account.id) ? account.id : null;
   const carrier = typeof account.carrier_code === 'string' ? account.carrier_code : '';
   const alias = typeof account.alias === 'string' ? account.alias : '';
-  const locked = lock !== null && lock.token === token;
+  // The 403 lock and its lookup code live in module memory keyed by (token, account), so closing
+  // the sheet or switching carrier tabs (which unmounts this row) keeps them; auth changes clear it.
+  const lock = useFallbackLock(token, id);
+  const locked = lock !== null;
 
   const load = useCallback(async () => {
     if (!id) return;
@@ -83,18 +79,11 @@ export function FallbackChecklistAction({ account, token, onSignIn }: Props) {
     const result = await getFallback(owner, id, abort.signal, (status, headerId) => {
       // A 403 locks as soon as its status arrives, with the header's lookup code, even for a
       // superseded request; another token's late 403 never touches this token's lock.
-      if (status !== 403 || ref.token !== owner) return;
-      setLock((held) =>
-        held?.token === owner
-          ? { ...held, correlationId: held.correlationId ?? headerId }
-          : { token: owner, correlationId: headerId }
-      );
+      if (status === 403 && ref.token === owner) lockFallback(owner, id, headerId);
     });
     // getFallback finishes a 403 body read even after close, so its code fills the same lock.
-    if (result && !result.ok && result.kind === 'forbidden' && result.correlationId) {
-      const correlationId = result.correlationId;
-      setLock((held) => (held?.token === owner ? { ...held, correlationId } : held));
-    }
+    if (result && !result.ok && result.kind === 'forbidden' && result.correlationId)
+      fillFallbackLock(owner, id, result.correlationId);
     if (!result || request !== ref.request || ref.token !== owner) return;
     setState(
       result.ok

@@ -27,11 +27,20 @@ test.beforeAll(async () => {
         import { createRoot } from 'react-dom/client';
         import { FallbackChecklistAction } from './src/features/carriers/fallback';
         const account = { id: '${ACCOUNT}', carrier_code: 'GHN', alias: 'Kho Quận 1' };
-        createRoot(document.getElementById('root')).render(
-          <section aria-label="Kho Quận 1"><h2>GHN - Kho Quận 1</h2>
-            <FallbackChecklistAction account={account} token="tok-1"
-              onSignIn={() => sessionStorage.setItem('signedOut', '1')} />
-          </section>);`,
+        // Like SCR-CAR-01, the catalog tab unmounts the account rows.
+        function Tabs() {
+          const [tab, setTab] = React.useState('accounts');
+          return (<>
+            <button type="button" onClick={() => setTab('accounts')}>Tài khoản hãng</button>
+            <button type="button" onClick={() => setTab('catalog')}>Danh mục hãng vận chuyển</button>
+            {tab === 'accounts' ? (
+              <section aria-label="Kho Quận 1"><h2>GHN - Kho Quận 1</h2>
+                <FallbackChecklistAction account={account} token="tok-1"
+                  onSignIn={() => sessionStorage.setItem('signedOut', '1')} />
+              </section>) : <p>Danh mục</p>}
+          </>);
+        }
+        createRoot(document.getElementById('root')).render(<Tabs />);`,
       resolveDir: resolve(process.cwd()),
       loader: 'tsx',
     },
@@ -184,6 +193,25 @@ test('403 locks the sheet for this session without another read', async ({ page 
   // The lock keeps the correlation of the 403 it came from across close and reopen.
   await expect(dialog(page).getByRole('alert')).toContainText('corr-403');
   await expect(dialog(page).getByRole('button', { name: 'Thử lại' })).toHaveCount(0);
+  expect(reads(page)).toBe(1);
+});
+
+test('the 403 lock and its code survive switching carrier tabs for the same token', async ({
+  page,
+}) => {
+  allow(page, 403);
+  await open(page, failure(403));
+  await openButton(page).click();
+  await expect(dialog(page).getByRole('alert')).toContainText('corr-403');
+  await page.keyboard.press('Escape');
+  await expect(dialog(page)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Danh mục hãng vận chuyển' }).click();
+  await expect(openButton(page)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Tài khoản hãng' }).click();
+  await openButton(page).click();
+  await expect(dialog(page).getByRole('alert')).toContainText('không có quyền');
+  await expect(dialog(page).getByRole('alert')).toContainText('corr-403');
+  await expect(dialog(page).getByTestId('fallback-loading')).toHaveCount(0);
   expect(reads(page)).toBe(1);
 });
 
