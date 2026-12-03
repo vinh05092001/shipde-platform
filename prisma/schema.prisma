@@ -154,6 +154,7 @@ model Merchant {
   form_drafts       FormDraft[]
   orders            Order[]
   shipment_drafts   ShipmentDraft[]
+  shipment_create_commands ShipmentCreateCommand[]
   shipments         Shipment[]
   exception_cases   ExceptionCase[]
   return_records    ReturnRecord[]
@@ -838,6 +839,7 @@ model CarrierAccount {
   shipments         Shipment[]
   statements        CarrierStatement[]
   call_events       CarrierCallEvent[]
+  shipment_create_commands ShipmentCreateCommand[]
   outage_incidents  CarrierOutageIncident[]
 
   // FEAT-CAR-02: connected accounts keep only a vault version id in encrypted_credentials.
@@ -1030,7 +1032,7 @@ model ShipmentDraft {
   id                     String   @id @default(uuid()) @db.Uuid
   merchant_id            String   @db.Uuid
   order_id               String   @db.Uuid
-  status                 String   @default("DRAFT") @db.VarChar(16)
+  status                 String   @default("DRAFT") @db.VarChar(24)
   version                Int      @default(1)
   create_idempotency_key String   @db.VarChar(128)
   create_request_hash    String   @db.Char(64)
@@ -1042,6 +1044,7 @@ model ShipmentDraft {
   merchant Merchant               @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
   order    Order                  @relation(fields: [order_id, merchant_id], references: [id, merchant_id], onDelete: NoAction)
   versions ShipmentDraftVersion[]
+  create_command ShipmentCreateCommand?
 
   @@unique([id, merchant_id])
   @@unique([merchant_id, create_idempotency_key])
@@ -1071,6 +1074,36 @@ model ShipmentDraftVersion {
   @@unique([draft_id, version])
   @@index([merchant_id, draft_id])
   @@map("shipment_draft_versions")
+}
+
+// FEAT-SHP-02: the carrier create command of one draft (D1). The draft row carries the shipment
+// status; this row is the idempotency record, the attempt lineage and the outcome.
+model ShipmentCreateCommand {
+  id                    String    @id @default(uuid()) @db.Uuid
+  merchant_id           String    @db.Uuid
+  draft_id              String    @db.Uuid
+  draft_version         Int
+  carrier_account_id    String    @db.Uuid
+  idempotency_key       String    @db.VarChar(128)
+  request_hash          String    @db.Char(64)
+  status                String    @db.VarChar(24)
+  attempt               Int       @default(1)
+  claimed_at            DateTime  @default(now()) @db.Timestamptz
+  manual_reconciliation Boolean   @default(false)
+  waybill_code          String?   @db.VarChar(64)
+  failure_code          String?   @db.VarChar(32)
+  created_by            String    @db.Uuid
+  created_at            DateTime  @default(now()) @db.Timestamptz
+  updated_at            DateTime  @default(now()) @db.Timestamptz
+
+  merchant Merchant       @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  draft    ShipmentDraft  @relation(fields: [draft_id, merchant_id], references: [id, merchant_id], onDelete: NoAction)
+  account  CarrierAccount @relation(fields: [merchant_id, carrier_account_id], references: [merchant_id, id], onDelete: NoAction)
+
+  @@unique([merchant_id, idempotency_key])
+  @@unique([draft_id, merchant_id])
+  @@index([merchant_id, carrier_account_id])
+  @@map("shipment_create_commands")
 }
 
 /// FEAT-SRC-02 lineage of an order ingested from an OMS/POS: one row per (shop, source, external id).
