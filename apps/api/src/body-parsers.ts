@@ -23,6 +23,7 @@ import { registerDraftBodyParser } from './drafts/drafts-body-parser';
 import { registerExceptionsBodyGuard } from './exceptions/exceptions-body-guard';
 import { registerImportUploadParser } from './imports/import-body-parser';
 import { registerRateVersionBodyParser } from './rate-versions/rate-version-body-parser';
+import { registerPeriodBodyParser } from './settlement-periods/period-body-parser';
 import { registerSettlementPolicyBodyParser } from './settlement-policies/settlement-policy-body-parser';
 import { registerSettlementPolicyPathGuard } from './settlement-policies/settlement-policy-path-guard';
 import { registerSettlementThresholdBodyParser } from './settlement-thresholds/settlement-threshold-body-parser';
@@ -46,12 +47,12 @@ import { registerTrackingPathGuard } from './tracking/tracking-path-guard';
  * (import upload FEAT-IMP, drafts, address preview FEAT-ADR-01, claim policy create FEAT-CLP-01,
  * rate versions FEAT-RATE-02, carrier permission profile FEAT-CAR-03, shipment drafts FEAT-SHP-01,
  * settlement policy routes FEAT-SET-01, raw import upload FEAT-IMP-01 D2, the body-free shipment
- * tracking read FEAT-TRK-04, carrier statement import FEAT-IMP-04, the body-free billable-event
- * command FEAT-BIL-01, which also replaces an undecodable statement id, the body-free exception
- * workbox read FEAT-EXC-02, shipment cancel FEAT-SHP-06, the claim tracking path guard and reader
- * FEAT-CLM-04 D7), each answering malformed or oversized JSON with its canonical envelope, the
- * body-free weight check (FEAT-AUD-04 D9, which also rewrites an undecodable import id) and the
- * return issue case open (FEAT-RET-06), then the global JSON parser.
+ * tracking read FEAT-TRK-04, carrier statement import FEAT-IMP-04, settlement periods FEAT-BAT-01,
+ * the body-free billable-event command FEAT-BIL-01, which also replaces an undecodable statement id,
+ * the body-free exception workbox read FEAT-EXC-02, shipment cancel FEAT-SHP-06, the claim tracking
+ * path guard and reader FEAT-CLM-04 D7), each answering malformed or oversized JSON with its
+ * canonical envelope, the body-free weight check (FEAT-AUD-04 D9, which also rewrites an
+ * undecodable import id) and the return issue case open (FEAT-RET-06), then the global JSON parser.
  * Nest's 100 KB default would answer 413 before the attachment size check (FEAT-COM-06). An unset
  * import limit falls back to the config default. The catalog revision list (FEAT-ADM-01) and the
  * audit log list (FEAT-ADM-03) read none. The outbox requeue/discard reader (FEAT-ADM-02 D9) also
@@ -93,6 +94,7 @@ export function applyBodyParsers(
   registerStatusResolveBodyGuard(app);
   registerTrackingBodyGuard(app);
   registerBillingRequestGuard(app);
+  registerPeriodBodyParser(app);
   // FEAT-SET-02 D8: settlement threshold create and list.
   registerSettlementThresholdBodyParser(app);
   // FEAT-IMP-05 bank statement import: the body is set aside, unread, before the global JSON
