@@ -3451,6 +3451,43 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /shipment-drafts/{id}/recovery:
+    get:
+      tags: [Shipping]
+      operationId: getShipmentDraftRecovery
+      summary: Explain why a shipment draft has no carrier option yet and list the recovery actions
+      description: >-
+        FEAT-AVL-02 A1, read-only. Requires shipment:create_update and read scope over the source
+        order; the session, permission and grants are re-read in one snapshot. Foreign, missing,
+        out-of-scope and malformed ids return the same 404. input_issues names the inputs every
+        serviceability check needs that the draft lacks (sender warehouse, recipient province,
+        district, ward), never their values. accounts lists the carrier accounts the user may use
+        that are bound to no warehouse or to the sender warehouse, oldest first, at most 100: an
+        outage is UNKNOWN_ERROR and never unsupported, an account to repair is
+        ACCOUNT_ACTION_REQUIRED, and a carrier whose serviceability or create API is not verified
+        is MANUAL_ONLY. no_option is true when an input is missing or no account is CHECKABLE; then
+        KEEP_DRAFT and MANUAL_CARRIER are always offered. Responses are Cache-Control private,
+        no-store and carry no ETag. A request body is drained unread; one over 16 KiB is 413.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Recovery plan for the draft
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShipmentRecoveryEnvelope' }
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /shipments:
     post:
       tags: [Shipping]
@@ -3623,6 +3660,50 @@ paths:
           description: Case transition recorded
         '409':
           $ref: '#/components/responses/Error'
+  /carrier-statements/imports:
+    post:
+      tags: [Reconciliation]
+      operationId: importCarrierStatement
+      description: >-
+        FEAT-IMP-04. Validates a carrier statement CSV (template v1) for one carrier account of the
+        session shop and stages it with line lineage: raw payload, hash and row number per line,
+        fee components and batch control totals in integer VND. Any blocking line issue or
+        unmatched batch total makes the whole import BLOCKED; nothing is promoted to settlement data.
+        The same file for the same account returns the stored import with 200. Requires
+        reconciliation:import_settlement_bank.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CarrierStatementImportInput'
+      responses:
+        '200':
+          description: The same file was already imported for this carrier account
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CarrierStatementImportResponse'
+        '201':
+          description: Statement validated and staged (STAGED or BLOCKED)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CarrierStatementImportResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /policies/claims:
     get:
       tags: [Claims]
@@ -3718,6 +3799,123 @@ paths:
         '403':
           $ref: '#/components/responses/Error'
         '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /policies/claims/{id}/submit:
+    post:
+      tags: [Claims]
+      operationId: submitClaimPolicy
+      description: >-
+        FEAT-CLP-01 A2. Submits a DRAFT claim policy version for review (DRAFT -> PENDING_REVIEW).
+        Requires reconciliation:author_rate_policy. Accepts an empty body or {}.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClaimPolicyEmptyActionInput'
+      responses:
+        '200':
+          description: Claim policy version submitted for review
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClaimPolicyResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /policies/claims/{id}/approve:
+    post:
+      tags: [Claims]
+      operationId: approveClaimPolicy
+      description: >-
+        FEAT-CLP-01 A2. Approves a PENDING_REVIEW claim policy version (PENDING_REVIEW -> APPROVED).
+        Requires reconciliation:approve_rate_policy by a reviewer different from created_by and
+        submitted_by, with no effective-range overlap against existing APPROVED versions for the
+        same carrier and claim category. Accepts an empty body or {}.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClaimPolicyEmptyActionInput'
+      responses:
+        '200':
+          description: Claim policy version approved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClaimPolicyResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /policies/claims/{id}/reject:
+    post:
+      tags: [Claims]
+      operationId: rejectClaimPolicy
+      description: >-
+        FEAT-CLP-01 A2. Rejects a PENDING_REVIEW claim policy version with a required reason
+        (PENDING_REVIEW -> REJECTED). Requires reconciliation:approve_rate_policy by a reviewer
+        different from created_by and submitted_by.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClaimPolicyRejectInput'
+      responses:
+        '200':
+          description: Claim policy version rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClaimPolicyResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
           $ref: '#/components/responses/Error'
         '500':
           $ref: '#/components/responses/Error'
@@ -6778,6 +6976,81 @@ components:
         updated_at:
           type: string
           format: date-time
+    ShipmentRecoveryEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data: { $ref: '#/components/schemas/ShipmentRecoveryPlan' }
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id]
+          properties:
+            correlation_id: { type: string }
+    ShipmentRecoveryPlan:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [draft_id, draft_version, evidence_date, no_option, actions, editable, input_issues, accounts]
+      properties:
+        draft_id: { type: string, format: uuid }
+        draft_version: { type: integer, minimum: 1 }
+        evidence_date:
+          type: string
+          format: date
+          description: Evidence date of the carrier capability matrix behind MANUAL_ONLY.
+        no_option:
+          type: boolean
+          description: True when an input is missing or no account is CHECKABLE.
+        actions:
+          type: array
+          description: Recovery actions in this fixed order, each at most once.
+          items:
+            type: string
+            enum:
+              [EDIT_INPUT, CONNECT_CARRIER, RETRY, FIX_CONNECTION, CHECK_OPTIONS, KEEP_DRAFT,
+               MANUAL_CARRIER]
+        editable:
+          type: boolean
+          description: Whether the caller has write scope over the source order.
+        input_issues:
+          type: array
+          items: { $ref: '#/components/schemas/ShipmentRecoveryIssue' }
+        accounts:
+          type: array
+          maxItems: 100
+          items: { $ref: '#/components/schemas/ShipmentRecoveryAccount' }
+    ShipmentRecoveryIssue:
+      type: object
+      additionalProperties: false
+      required: [field, code]
+      properties:
+        field:
+          type: string
+          enum: [sender_warehouse, recipient_province, recipient_district, recipient_ward]
+        code: { type: string, enum: [REQUIRED] }
+    ShipmentRecoveryAccount:
+      type: object
+      additionalProperties: false
+      required: [account_id, carrier_code, outcome, reason, actions]
+      properties:
+        account_id: { type: string, format: uuid }
+        carrier_code: { type: string, enum: [GHN, GHTK, VIETTEL_POST, JT] }
+        outcome:
+          type: string
+          enum: [CHECKABLE, UNKNOWN_ERROR, ACCOUNT_ACTION_REQUIRED, MANUAL_ONLY]
+          description: UNKNOWN_ERROR is a temporary outage and is never reported as unsupported.
+        reason:
+          type: [string, 'null']
+          enum:
+            [TEMPORARILY_UNAVAILABLE, ACCOUNT_NOT_VERIFIED, ACCOUNT_INACTIVE,
+             PARTNER_CONFIRMATION_REQUIRED, UNVERIFIED, OBSERVE_ONLY, null]
+        actions:
+          type: array
+          items:
+            type: string
+            enum: [RETRY, FIX_CONNECTION, MANUAL_CARRIER]
     OrderIngestionInput:
       type: object
       additionalProperties: false
@@ -7070,6 +7343,23 @@ components:
       type: string
       # prettier-ignore
       enum: [PACKING_PHOTO, PACKING_VIDEO, INVOICE, DELIVERY_PROOF, RETURN_RECEIPT_PHOTO, CARRIER_STATEMENT, CORRESPONDENCE]
+    ClaimPolicyStatus:
+      type: string
+      enum: [DRAFT, PENDING_REVIEW, APPROVED, REJECTED]
+    ClaimPolicyEmptyActionInput:
+      type: object
+      additionalProperties: false
+      properties: {}
+    ClaimPolicyRejectInput:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 2000
+          description: Reviewer explanation for rejecting the pending claim policy version. The server normalizes the value to NFC first, then requires 1 to 500 Unicode code points after NFC, no control characters and not only whitespace (VALIDATION_ERROR, field reason, otherwise); the stored review_note is that NFC value, untrimmed. maxLength 2000 is only the wire bound (4 times 500) so decomposed input, such as conjoining Hangul jamo or a base letter plus combining marks, that is 500 code points or fewer after NFC is not refused by schema validation.
     ClaimPolicyInput:
       type: object
       additionalProperties: false
@@ -7104,11 +7394,147 @@ components:
         effective_to:
           type: [string, 'null']
           format: date
+    CarrierStatementImportInput:
+      type: object
+      additionalProperties: false
+      required: [carrier_account_id, file_name, content]
+      properties:
+        carrier_account_id:
+          type: string
+          format: uuid
+        file_name:
+          type: string
+          minLength: 5
+          maxLength: 255
+          description: >-
+            At least one character before .csv (after trimming); no path separators, control
+            characters or lone surrogates.
+        content:
+          type: string
+          minLength: 1
+          description: >-
+            UTF-8 CSV text with the header row waybill, source_order_id (optional), batch_ref,
+            reported_on, cod_vnd, fee_base_vnd, fee_surcharge_vnd, fee_cod_vnd, fee_insurance_vnd,
+            fee_return_vnd, fee_vat_vnd, charged_weight_g, batch_total_cod_vnd, batch_total_fee_vnd.
+            Amounts are whole VND without separators: line amounts at most 10 digits, declared
+            batch totals any non-negative safe integer.
+    CarrierStatementBatch:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [batch_ref, line_count, cod_total_vnd, fee_total_vnd, declared_cod_total_vnd, declared_fee_total_vnd, control_status]
+      properties:
+        batch_ref:
+          type: string
+        line_count:
+          type: integer
+          minimum: 1
+        cod_total_vnd:
+          type: integer
+          minimum: 0
+          description: Sum of the readable line COD amounts, integer VND.
+        fee_total_vnd:
+          type: integer
+          minimum: 0
+          description: Sum of the readable line fee totals (all components), integer VND.
+        declared_cod_total_vnd:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 9007199254740991
+        declared_fee_total_vnd:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 9007199254740991
+        control_status:
+          type: string
+          enum: [MATCHED, MISMATCH, UNVERIFIABLE]
+    CarrierStatementIssue:
+      type: object
+      additionalProperties: false
+      required: [row_number, field, code, severity]
+      properties:
+        row_number:
+          type: integer
+          minimum: 1
+        field:
+          type: string
+        code:
+          type: string
+        severity:
+          type: string
+          enum: [BLOCKING, WARNING]
+    CarrierStatementImport:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [id, carrier_account_id, revision, status, file_name, file_size_bytes, file_sha256, mapping_version, normalization_version, line_count, error_line_count, warning_line_count, batches, issues, issues_truncated, created_by, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        carrier_account_id:
+          type: string
+          format: uuid
+        revision:
+          type: integer
+          minimum: 1
+        status:
+          type: string
+          enum: [STAGED, BLOCKED]
+        file_name:
+          type: string
+        file_size_bytes:
+          type: integer
+          minimum: 1
+        file_sha256:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+        mapping_version:
+          type: integer
+          minimum: 1
+        normalization_version:
+          type: integer
+          minimum: 1
+        line_count:
+          type: integer
+          minimum: 1
+        error_line_count:
+          type: integer
+          minimum: 0
+        warning_line_count:
+          type: integer
+          minimum: 0
+        batches:
+          type: array
+          items:
+            $ref: '#/components/schemas/CarrierStatementBatch'
+        issues:
+          type: array
+          description: Issues of the first 100 lines that have any, in row order.
+          items:
+            $ref: '#/components/schemas/CarrierStatementIssue'
+        issues_truncated:
+          type: boolean
+        created_by:
+          type: string
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
+    CarrierStatementImportResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/CarrierStatementImport'
+        meta:
+          $ref: '#/components/schemas/Meta'
     ClaimPolicy:
       type: object
       additionalProperties: false
       # prettier-ignore
-      required: [id, carrier_code, claim_category, version, status, trigger_event, deadline_days, evidence_requirements, source_reference, effective_from, effective_to, created_by, created_at]
+      required: [id, carrier_code, claim_category, version, status, trigger_event, deadline_days, evidence_requirements, source_reference, effective_from, effective_to, created_by, created_at, submitted_by, submitted_at, reviewed_by, reviewed_at, review_note]
       properties:
         id:
           type: string
@@ -7121,8 +7547,7 @@ components:
           type: integer
           minimum: 1
         status:
-          type: string
-          enum: [DRAFT]
+          $ref: '#/components/schemas/ClaimPolicyStatus'
         trigger_event:
           $ref: '#/components/schemas/ClaimPolicyTrigger'
         deadline_days:
@@ -7150,6 +7575,21 @@ components:
         created_at:
           type: string
           format: date-time
+        submitted_by:
+          type: [string, 'null']
+          format: uuid
+        submitted_at:
+          type: [string, 'null']
+          format: date-time
+        reviewed_by:
+          type: [string, 'null']
+          format: uuid
+        reviewed_at:
+          type: [string, 'null']
+          format: date-time
+        review_note:
+          type: [string, 'null']
+          maxLength: 500
     ClaimPolicyResponse:
       type: object
       required: [data, meta]

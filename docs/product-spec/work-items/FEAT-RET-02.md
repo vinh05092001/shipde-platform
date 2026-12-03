@@ -13,7 +13,7 @@
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A second receipt for one parcel double-counts a return and its later claim; a scan accepted for another shop's or another warehouse's parcel corrupts that shop's returns. No money moves and no carrier is called. |
-| Allowed paths | `apps/api/src/return-scans/**`, one import line in `apps/api/src/app.module.ts`, the body reader registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/840-return-scan-receipt.txt`, `prisma/schema.prisma` (`ReturnRecord`), `prisma/migrations/20261203120000_feat_ret_02_return_scan_receipt/**`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/return-scans/**`, one import line in `apps/api/src/app.module.ts`, the body reader registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/840-return-scan-receipt.txt`, `prisma/schema.prisma` (`ReturnRecord`), `prisma/migrations/20261203124200_feat_ret_02_return_scan_receipt/**`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
 | Branch | `feat/feat-ret-02-a1` |
 | Implementation checkout | `.worktrees/ret02` from main `2aaac0b7`. |
@@ -70,7 +70,7 @@ Out of scope: the expected queue (FEAT-RET-01), condition checklist and inspecti
 
 ## API, event and data impact
 
-New operation `scanReturn` with schemas `ReturnScanInput`, `ReturnScanReceipt`, `ReturnScanReceiptEnvelope` and `ReturnScanConflictError`; generated types exported from `@shipde/contracts`. Migration `20261203120000_feat_ret_02_return_scan_receipt` adds `receipt_idempotency_key` and `receipt_request_hash` (both null on existing rows), a CHECK that they travel together with `received_at` and `received_by`, and a unique index per shop. No event, job or change to another operation.
+New operation `scanReturn` with schemas `ReturnScanInput`, `ReturnScanReceipt`, `ReturnScanReceiptEnvelope` and `ReturnScanConflictError`; generated types exported from `@shipde/contracts`. Migration `20261203124200_feat_ret_02_return_scan_receipt` adds `receipt_idempotency_key` and `receipt_request_hash` (both null on existing rows), a CHECK that they travel together with `received_at` and `received_by`, and a unique index per shop. No event, job or change to another operation.
 
 ## WHERE (key files)
 
@@ -79,7 +79,7 @@ New operation `scanReturn` with schemas `ReturnScanInput`, `ReturnScanReceipt`, 
 - `apps/api/src/return-scans/return-scan-access.ts:54` — read versus receive scope.
 - `apps/api/src/return-scans/return-scan-body-parser.ts:67` — route-scoped body reader.
 - `apps/api/src/return-scans/return-scan-error.filter.ts:66` — canonical catch-all filter.
-- `prisma/migrations/20261203120000_feat_ret_02_return_scan_receipt/migration.sql:1` — columns, CHECK, unique key.
+- `prisma/migrations/20261203124200_feat_ret_02_return_scan_receipt/migration.sql:1` — columns, CHECK, unique key.
 
 ## Acceptance matrix
 
