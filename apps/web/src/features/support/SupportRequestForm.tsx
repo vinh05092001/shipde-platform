@@ -100,7 +100,9 @@ export function SupportRequestForm({
 
   return (
     <form noValidate onSubmit={submit} className="max-w-3xl space-y-4" aria-busy={create.sending}>
-      {draft.offer && owner && <DraftPrompt offer={draft.offer} onChoose={chooseDraft} />}
+      {draft.offer && owner && (
+        <DraftPrompt offer={draft.offer} discard={draft.discard} onChoose={chooseDraft} />
+      )}
       {listed.length > 0 && (
         <div
           role="alert"

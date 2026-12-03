@@ -4,6 +4,7 @@ import {
   buildSupportBundle,
   created,
   DESCRIPTION,
+  failure,
   noDraft,
   reply,
   SERVER_TEXT,
@@ -98,8 +99,8 @@ test('AC-COM-08-09: text unsaved at a 401 is saved after the same user signs in 
 
 test('AC-COM-08-09: another user signing in never sees or sends the text', async ({ page }) => {
   allow(401);
-  await openNew(page);
   h.draft = answers(noDraft, (route) => reply(route, 401, ''));
+  await openNew(page);
   await page.getByLabel('Tiêu đề *').fill(SUBJECT);
   await expect(page.getByTestId('support-signed-out')).toBeVisible();
   h.draft = noDraft;
@@ -153,6 +154,24 @@ test('AC-COM-08-09: discarding the offered draft deletes it and starts afresh', 
       version: null,
       fields: { subject: SUBJECT, description: '' },
     });
+});
+
+test('AC-COM-08-09: a refused discard keeps the offer, says so and can be retried', async ({
+  page,
+}) => {
+  allow(500);
+  h.draft = answers(readsDraft(2, OLD), (route) => reply(route, 500, failure('INTERNAL_ERROR')));
+  await openNew(page);
+  const offer = page.getByTestId('support-draft-recover');
+  await offer.getByRole('button', { name: 'Bỏ bản nháp' }).click();
+  await expect(page.getByTestId('support-draft-discard-failed')).toContainText(
+    'Chưa bỏ được bản nháp'
+  );
+  await expect(offer).toBeVisible();
+  await expect(page.getByTestId('support-submit')).toBeDisabled();
+  await offer.getByRole('button', { name: 'Bỏ bản nháp' }).click();
+  await expect(offer).toHaveCount(0);
+  expect(h.drafts.map((entry) => entry.method)).toEqual(['GET', 'DELETE', 'DELETE']);
 });
 
 test('AC-COM-08-10: a successful submit discards the draft after its last save', async ({

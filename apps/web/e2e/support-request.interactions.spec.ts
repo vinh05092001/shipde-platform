@@ -181,13 +181,17 @@ test('ending the session aborts the pending create and drops its late answer', a
   expect(h.reads).toEqual([]);
 });
 
-test('leaving the page forgets the typed text', async ({ page }) => {
+test('leaving the page forgets the typed text once its draft is saved', async ({ page }) => {
   await openNew(page);
   await page.getByLabel('Tiêu đề *').fill(SUBJECT);
   await page.evaluate(() =>
     (window as unknown as { renderDetail: (id: string) => void }).renderDetail('x')
   );
   await expect(page.getByLabel('Tiêu đề *')).toHaveCount(0);
+  // FEAT-COM-08 D9: leaving flushes the text; it is forgotten after the save's 200, never before.
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { draftText: () => string }).draftText()))
+    .toBe('');
   await openNew(page);
   await expect(page.getByLabel('Tiêu đề *')).toHaveValue('');
 });

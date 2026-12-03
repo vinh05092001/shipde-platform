@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useSyncExternalStore } from 'react';
 import {
   attachDraft,
+  enterDraft,
   flushDraft,
   getDraftSnapshot,
   getServerDraftSnapshot,
@@ -31,10 +32,12 @@ export function useSupportDraft(
 
   useLayoutEffect(() => {
     holders += 1;
+    enterDraft();
     return () => {
       holders -= 1;
       flushDraft(false);
       // A remount releases and takes the draft in one commit; only a real leave finds no holder.
+      // Leaving never erases unsent text: it is forgotten only once the server holds it.
       setTimeout(() => {
         if (holders === 0) leaveDraft();
       }, 0);

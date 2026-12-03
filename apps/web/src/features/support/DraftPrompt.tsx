@@ -21,12 +21,16 @@ const preview = (text: string) => {
 /** "Khôi phục bản nháp" after sign-in, or the newer draft after a 409, with a choice. */
 export function DraftPrompt({
   offer,
+  discard,
   onChoose,
 }: {
   offer: DraftOffer;
+  /** The discard's DELETE: buttons wait while it is sent; a refusal keeps the offer. */
+  discard: DraftSnapshot['discard'];
   onChoose: (choice: 'restore' | 'keep' | 'discard') => void;
 }) {
   const recover = offer.kind === 'recover';
+  const busy = discard === 'sending';
   const { fields, savedAt } = offer.draft;
   return (
     <section
@@ -51,16 +55,27 @@ export function DraftPrompt({
           <dd className="inline break-words">{preview(fields.description)}</dd>
         </div>
       </dl>
+      {discard === 'failed' && (
+        <p role="alert" data-testid="support-draft-discard-failed">
+          Chưa bỏ được bản nháp. Bản nháp vẫn được giữ, vui lòng thử lại.
+        </p>
+      )}
       <div className="flex flex-wrap gap-2">
-        <button type="button" className="btn-primary" onClick={() => onChoose('restore')}>
+        <button
+          type="button"
+          className="btn-primary"
+          disabled={busy}
+          onClick={() => onChoose('restore')}
+        >
           {recover ? 'Khôi phục bản nháp' : 'Dùng bản nháp đã lưu'}
         </button>
         <button
           type="button"
           className="btn-secondary"
+          disabled={busy}
           onClick={() => onChoose(recover ? 'discard' : 'keep')}
         >
-          {recover ? 'Bỏ bản nháp' : 'Giữ nội dung đang nhập'}
+          {busy ? 'Đang bỏ bản nháp…' : recover ? 'Bỏ bản nháp' : 'Giữ nội dung đang nhập'}
         </button>
       </div>
     </section>

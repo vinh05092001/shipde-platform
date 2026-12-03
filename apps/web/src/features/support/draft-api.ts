@@ -12,10 +12,14 @@ export interface ServerDraft {
   readonly savedAt: string;
 }
 
-/** 404 reads as "no draft"; 409 carries the stored version (null when no live draft exists). */
+/**
+ * A read's 404 is "no draft", a discard's 204 (or 404) is "discarded"; a 409 carries the stored
+ * version (null when no live draft exists). Every error body is decoded strictly first.
+ */
 export type DraftAnswer =
   | { kind: 'draft'; draft: ServerDraft }
   | { kind: 'none' }
+  | { kind: 'discarded' }
   | { kind: 'conflict'; currentVersion: number | null }
   | { kind: 'unauthenticated' }
   | { kind: 'forbidden' }
@@ -75,10 +79,32 @@ export function decodeDraft(body: unknown): ServerDraft | null {
   };
 }
 
+const optionalString = (value: unknown) => value === undefined || typeof value === 'string';
+const fieldEntry = (value: unknown) =>
+  isRecord(value) &&
+  optionalString(value.field) &&
+  optionalString(value.code) &&
+  optionalString(value.message);
+
+/** ErrorResponse (openapi.yaml): code, message, retryable and meta.correlation_id are required. */
+export function decodeErrorBody(body: unknown): Json | null {
+  if (!isRecord(body) || !isRecord(body.meta) || typeof body.meta.correlation_id !== 'string') {
+    return null;
+  }
+  const error = body.error;
+  if (!isRecord(error) || typeof error.code !== 'string' || typeof error.message !== 'string') {
+    return null;
+  }
+  if (typeof error.retryable !== 'boolean' || !optionalString(error.next_action)) return null;
+  const fields = error.fields;
+  if (fields !== undefined && !(Array.isArray(fields) && fields.every(fieldEntry))) return null;
+  return error;
+}
+
+/** FormDraftConflict: a strict CONFLICT envelope with `current_version` (integer >= 1 or null). */
 function conflictVersion(body: unknown): number | null | undefined {
-  const error = isRecord(body) ? body.error : null;
-  if (!isRecord(error) || !isRecord(isRecord(body) ? body.meta : null)) return undefined;
-  if (!Object.hasOwn(error, 'current_version')) return undefined;
+  const error = decodeErrorBody(body);
+  if (error?.code !== 'CONFLICT' || !Object.hasOwn(error, 'current_version')) return undefined;
   const value = error.current_version;
   return value === null || isVersion(value) ? value : undefined;
 }
@@ -101,15 +127,20 @@ async function call(token: string, init: RequestInit): Promise<DraftAnswer> {
   }
   if (response.status === 401) return { kind: 'unauthenticated' };
   if (response.status === 403) return { kind: 'forbidden' };
-  if (response.status === 404 && init.method === undefined) return { kind: 'none' };
-  if (response.status === 204 && init.method === 'DELETE') return { kind: 'none' };
+  const discard = init.method === 'DELETE';
+  if (response.status === 204 && discard) return { kind: 'discarded' };
   const body: unknown = await response.json().catch(() => undefined);
   if (init.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+  if (response.status === 404 && (discard || init.method === undefined)) {
+    // Only a contract 404 means "nothing stored"; anything else is a failure, never a write.
+    if (!decodeErrorBody(body)) return { kind: 'failed' };
+    return discard ? { kind: 'discarded' } : { kind: 'none' };
+  }
   if (response.status === 409 && init.method === 'PUT') {
     const currentVersion = conflictVersion(body);
     return currentVersion === undefined ? { kind: 'failed' } : { kind: 'conflict', currentVersion };
   }
-  const draft = response.status === 200 && init.method !== 'DELETE' ? decodeDraft(body) : null;
+  const draft = response.status === 200 && !discard ? decodeDraft(body) : null;
   return draft ? { kind: 'draft', draft } : { kind: 'failed' };
 }
 
@@ -132,6 +163,6 @@ export const saveDraft = (
     body: JSON.stringify({ version, fields }),
   });
 
-/** DELETE: 204 whether or not a draft existed. */
+/** DELETE: 204 whether or not a draft existed (a canonical 404 counts the same). */
 export const discardDraft = (token: string, signal: AbortSignal) =>
   call(token, { method: 'DELETE', signal });

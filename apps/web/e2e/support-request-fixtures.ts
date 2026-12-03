@@ -84,6 +84,9 @@ export async function buildSupportBundle(): Promise<string> {
         import { NewSupportRequest, SupportRequestPage } from './src/features/support';
         import { AuthProvider, useAuth } from './src/context/AuthContext';
         import { AppShell } from './src/components/shell/AppShell';
+        import { getDraftSnapshot } from './src/features/support/draft-store';
+        // Read-only view of the draft store, to wait for a leave to settle.
+        window.draftText = () => getDraftSnapshot().values.subject;
         function SessionProbe() { window.endSession = useAuth().logout; return null; }
         let root = createRoot(document.getElementById('root'));
         // A fresh AuthProvider reads the stored session again, as after signing in on '/'.
