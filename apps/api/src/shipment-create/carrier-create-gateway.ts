@@ -28,7 +28,10 @@ export type CarrierLookupRequest = Pick<
 >;
 
 export type FailureCode =
-  'CARRIER_REJECTED' | 'CARRIER_AUTH_REQUIRED' | 'CARRIER_UNSUPPORTED' | 'CARRIER_UNAVAILABLE';
+  | 'CARRIER_REJECTED'
+  | 'CARRIER_AUTH_REQUIRED'
+  | 'CARRIER_UNSUPPORTED'
+  | 'CARRIER_UNAVAILABLE';
 
 /** SUCCEEDED, explicit REJECTED, NOT_SENT (unsupported or circuit open: no request left) or UNKNOWN. */
 export type CreateOutcome =
@@ -38,7 +41,9 @@ export type CreateOutcome =
 
 /** FOUND by client reference, verified NOT_FOUND, or UNKNOWN (timeout, error, unsupported). */
 export type LookupOutcome =
-  { kind: 'FOUND'; waybill_code: string } | { kind: 'NOT_FOUND' } | { kind: 'UNKNOWN' };
+  | { kind: 'FOUND'; waybill_code: string }
+  | { kind: 'NOT_FOUND' }
+  | { kind: 'UNKNOWN' };
 
 export interface CarrierCreateGateway {
   /** True only when a create adapter with confirmed capability evidence exists for the carrier. */
