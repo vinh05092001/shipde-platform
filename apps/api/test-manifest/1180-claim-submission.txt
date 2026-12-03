@@ -1,0 +1,2 @@
+# Confirm-first claim submission (FEAT-CLM-03)
+tsx --tsconfig tsconfig.json --test src/claim-submissions/claim-submissions.unit.spec.ts src/claim-submissions/claim-submissions.supertest.spec.ts
