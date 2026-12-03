@@ -3391,12 +3391,71 @@ paths:
         '404':
           $ref: '#/components/responses/Error'
         '409':
-          description: VERSION_CONFLICT with current_version when the draft was saved since `version`
+          description: VERSION_CONFLICT with current_version when the draft was saved since `version`; SHIPMENT_NOT_EDITABLE once the draft was sent to the carrier
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ShipmentDraftVersionConflictError' }
         '413':
           $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /shipment-drafts/{id}/create:
+    post:
+      tags: [Shipping]
+      operationId: createShipmentFromDraft
+      summary: Send the carrier create command for a shipment draft (FEAT-SHP-02)
+      description: >-
+        Requires shipment:create_update, write scope over the source order and use of the carrier
+        account (the Owner, or the account in the user's carrier account grants; an account bound to
+        a warehouse ships only from it). `version` must be the draft's current version. One
+        Idempotency-Key names one command of this shop: the same key and body return the command's
+        current state, another body IDEMPOTENCY_CONFLICT. Repeating the request for a command whose
+        outcome is unknown first looks the order up at the carrier by client_reference; create is
+        sent again only after a verified not-found once the reconciliation window has passed, never
+        blindly. Every recorded command state, unknown included, is a 200 with the state in the
+        body. A body with a repeated key or a non-integer number literal is 400. Responses are not
+        cacheable.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ShipmentCreateInput'
+      responses:
+        '200':
+          description: The create command in its current state
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShipmentCreateCommandEnvelope' }
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          description: >-
+            VERSION_CONFLICT (with current_version when it was read) for a stale version;
+            IDEMPOTENCY_CONFLICT for a reused key with another body; SHIPMENT_CREATE_EXISTS when the
+            draft already has a create command
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShipmentDraftVersionConflictError' }
+        '413':
+          $ref: '#/components/responses/Error'
+        '422':
+          description: >-
+            CARRIER_UNSUPPORTED when no confirmed create capability exists for the account (partner
+            confirmation required), CARRIER_UNAVAILABLE (retryable) when the carrier is temporarily
+            unavailable. Nothing was sent and the draft is unchanged.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
         '503':
           $ref: '#/components/responses/Error'
   /shipment-drafts/{id}/recovery:
@@ -6848,6 +6907,75 @@ components:
                 current_version:
                   type: integer
                   minimum: 1
+    ShipmentCreateInput:
+      type: object
+      additionalProperties: false
+      required: [version, carrier_account_id]
+      properties:
+        version:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+          description: The draft version being booked; it must be the current one.
+        carrier_account_id:
+          type: string
+          format: uuid
+    ShipmentCreateCommandEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/ShipmentCreateCommand'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    ShipmentCreateCommand:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [command_id, draft_id, draft_version, carrier_account_id, client_reference, status, attempt, waybill_code, failure_code, next_action, created_at, updated_at]
+      properties:
+        command_id:
+          type: string
+          format: uuid
+        draft_id:
+          type: string
+          format: uuid
+        draft_version:
+          type: integer
+          minimum: 1
+        carrier_account_id:
+          type: string
+          format: uuid
+        client_reference:
+          type: string
+          pattern: '^SD[0-9A-F]{32}$'
+          description: Sent to the carrier on every attempt; the key for lookup by client reference.
+        status:
+          type: string
+          enum: [CREATING, CREATED, CREATE_FAILED, CREATE_OUTCOME_UNKNOWN]
+        attempt:
+          type: integer
+          minimum: 1
+          maximum: 3
+        waybill_code:
+          type: [string, 'null']
+          description: The carrier waybill; set exactly when status is CREATED.
+        failure_code:
+          type: [string, 'null']
+          enum: [CARRIER_REJECTED, CARRIER_AUTH_REQUIRED, CARRIER_UNSUPPORTED, CARRIER_UNAVAILABLE, null]
+        next_action:
+          type: [string, 'null']
+          description: >-
+            WAIT_FOR_RESULT while an attempt runs; REMOTE_RECONCILIATION when the outcome is unknown
+            and repeating the request (same key and body) reconciles it; MANUAL_RECONCILIATION when
+            only a person can settle it; CREATE_NEW_DRAFT after a failure; null when created.
+          enum: [WAIT_FOR_RESULT, REMOTE_RECONCILIATION, MANUAL_RECONCILIATION, CREATE_NEW_DRAFT, null]
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
     ShipmentDraftEnvelope:
       type: object
       required: [data, meta]
@@ -6869,7 +6997,8 @@ components:
           format: uuid
         status:
           type: string
-          enum: [DRAFT]
+          description: ST-SHIPMENT state; the draft is editable only in DRAFT.
+          enum: [DRAFT, CREATING, CREATED, CREATE_FAILED, CREATE_OUTCOME_UNKNOWN]
         version:
           type: integer
           minimum: 1
