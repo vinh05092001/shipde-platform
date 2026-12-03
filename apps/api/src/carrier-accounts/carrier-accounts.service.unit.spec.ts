@@ -13,6 +13,7 @@ import { CAN_SERVICE_TEST, VerificationQueue } from './verification-queue';
 import { ConnectQueueConsumer } from './connect-consumer';
 import type { CapabilityRegistry } from '../carrier-capabilities/capability-registry';
 
+type CanService = (carrier: string, env: string) => boolean;
 const actor = { userId: randomUUID(), merchantId: randomUUID(), sessionId: randomUUID() };
 const grants = ['*'];
 const owner = {
@@ -26,7 +27,7 @@ const owner = {
 /** Reads succeed only through the transaction client; the root client refuses them. */
 function harness(
   vault: CarrierVault,
-  canService: (env: string) => boolean,
+  canService: (carrier: string, env: string) => boolean,
   permissions = new Set(['iam:connect_observe_token']),
   lockAndAuthorizeActor = async () => ({ permSet: permissions })
 ) {
@@ -107,7 +108,7 @@ test('AC-CAR-02-05 default providers without a vault key answer CARRIER_VERIFICA
       {} as CapabilityRegistry
     );
     const factory = providers.find((p) => p.provide === CAN_SERVICE_TEST)!.useFactory!;
-    const canService = (factory as (c: ConnectQueueConsumer) => (env: string) => boolean)(consumer);
+    const canService = (factory as (c: ConnectQueueConsumer) => CanService)(consumer);
     const { service } = harness(vault, canService);
     const body = {
       carrier_code: 'GHN',
@@ -123,6 +124,44 @@ test('AC-CAR-02-05 default providers without a vault key answer CARRIER_VERIFICA
   } finally {
     if (saved !== undefined) process.env.CARRIER_VAULT_KEY = saved;
   }
+});
+
+test('AC-CAR-02-05 (D1/D14) under one ready GHN consumer, GHTK connect is 503 while GHN is 202', async () => {
+  const providers = Reflect.getMetadata('providers', CarrierAccountsModule) as Array<{
+    provide?: unknown;
+    useFactory?: (...deps: never[]) => unknown;
+  }>;
+  const vault = new CarrierVault(randomBytes(32));
+  const probe = { canProbe: () => true, probe: () => Promise.reject(new Error('no network')) };
+  const consumer = new ConnectQueueConsumer(
+    {} as PrismaService,
+    vault,
+    probe,
+    {} as CapabilityRegistry
+  );
+  const factory = providers.find((p) => p.provide === CAN_SERVICE_TEST)!.useFactory!;
+  const canService = (factory as (c: ConnectQueueConsumer) => CanService)(consumer);
+  const request = (carrier_code: string, external_account_ref: string | null) => ({
+    carrier_code,
+    alias: 'Kho chính',
+    permission_profile: 'OBSERVE',
+    environment: 'sandbox',
+    scope: { shop_id: actor.merchantId, warehouse_id: null },
+    external_account_ref,
+    credential: { token: 'synthetic-token-value' },
+  });
+  // The consumer claims GHN only: a GHTK account would stay TESTING forever, so nothing is saved.
+  const ghtk = harness(vault, canService);
+  await assert.rejects(
+    ghtk.service.connect(actor, request('GHTK', null), randomUUID(), randomUUID()),
+    rejectsWith(503, 'CARRIER_VERIFICATION_UNAVAILABLE')
+  );
+  assert.deepEqual(ghtk.writes, []);
+  const ghn = harness(vault, canService);
+  await ghn.service.connect(actor, request('GHN', '12345'), randomUUID(), randomUUID());
+  const [, account] = ghn.writes.find(([table]) => table === 'account')!;
+  assert.equal(account.status, 'TESTING');
+  assert.ok(ghn.writes.some(([table]) => table === 'request'));
 });
 
 test('AC-CAR-02-07 (D11) an older client without the new fields gets 400 listing all of them', async () => {

@@ -42,7 +42,7 @@ async function boot() {
     .overrideProvider(CarrierVault)
     .useValue(vault)
     .overrideProvider(CAN_SERVICE_TEST)
-    .useValue((env: string) => env === 'sandbox')
+    .useValue((_carrier: string, env: string) => env === 'sandbox')
     .compile();
   app = module.createNestApplication();
   const capture = (...args: unknown[]) => {

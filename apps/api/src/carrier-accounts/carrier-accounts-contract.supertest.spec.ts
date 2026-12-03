@@ -35,7 +35,7 @@ before(async () => {
     .overrideProvider(CarrierVault)
     .useValue(new CarrierVault(randomBytes(32)))
     .overrideProvider(CAN_SERVICE_TEST)
-    .useValue((env: string) => env === 'sandbox')
+    .useValue((_carrier: string, env: string) => env === 'sandbox')
     .compile();
   app = module.createNestApplication<NestExpressApplication>();
   applyBodyParsers(app, 5 * 1024 * 1024);

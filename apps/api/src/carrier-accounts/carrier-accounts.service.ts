@@ -162,7 +162,7 @@ export class CarrierAccountsService {
         const prior = await findPrior(tx, merchantId, key_hash);
         // An accepted command stays replayable even when the consumer is down (D1).
         if (prior) return replay(prior, this.fingerprint(merchantId, sealed));
-        if (!this.queue.canService(intent.environment)) {
+        if (!this.queue.canService(intent.carrier_code, intent.environment)) {
           throw new CanonicalApiException(
             503,
             'CARRIER_VERIFICATION_UNAVAILABLE',
