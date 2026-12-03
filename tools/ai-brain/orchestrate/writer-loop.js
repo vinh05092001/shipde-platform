@@ -32,8 +32,8 @@ function resolveLauncher(o, isolatedLauncher) {
         externalWorkers.includes('agy-pool') &&
         Boolean(
           o.allowAgyPoolWriter ||
-          o.dispatch?.agyPoolWriterEnabled ||
-          o.registry?.dispatch?.agyPoolWriterEnabled
+            o.dispatch?.agyPoolWriterEnabled ||
+            o.registry?.dispatch?.agyPoolWriterEnabled
         );
       if (!isAuthorized) {
         return {
@@ -58,8 +58,8 @@ function resolveLauncher(o, isolatedLauncher) {
       externalWorkers.includes(adapter.id) &&
       Boolean(
         o.registry?.dispatch?.agyPoolWriterEnabled ||
-        o.dispatch?.agyPoolWriterEnabled ||
-        o.allowAgyPoolWriter
+          o.dispatch?.agyPoolWriterEnabled ||
+          o.allowAgyPoolWriter
       )
     ) {
       const pool = require('../agy-pool-runtime');
@@ -347,16 +347,31 @@ function runVerificationCommand(item, options) {
   // PostgreSQL/Redis/object storage, so scripts that need them (sources.json
   // dispatch.verification) are deferred to CI instead of failing here forever.
   let deferredToCi = [];
-  if (o.isolatedWorker || o.workerRoot) {
-    const split = require('../verification-split').deriveInfraFreeCommand(command, { cwd });
-    if (split.command) {
-      command = split.command;
-      deferredToCi = split.deferred;
+  // TASK-AI-270: workers are Bun-only; a pnpm/tsx/node command from an older work item
+  // runs as its Bun equivalent rather than failing on a missing binary, and one with
+  // no Bun equivalent is reported as such instead of being run (review mq2).
+  try {
+    if (o.isolatedWorker || o.workerRoot) {
+      const split = require('../verification-split').deriveInfraFreeCommand(command, { cwd });
+      if (split.command) {
+        command = split.command;
+        deferredToCi = split.deferred;
+      }
     }
+    command = toBunCommand(command, { cwd });
+  } catch (err) {
+    if (!err || err.code !== 'NODE_ONLY_COMMAND') throw err;
+    return {
+      pass: false,
+      cause: 'VERIFICATION_NODE_ONLY_COMMAND',
+      deferredToCi,
+      command,
+      expect: verification.expect || null,
+      exitCode: null,
+      detail: err.message,
+      findings: [{ id: 'VERIFICATION_NODE_ONLY_COMMAND', open: true, detail: err.message }],
+    };
   }
-  // TASK-AI-270: workers are Bun-only; a pnpm command from an older work item runs
-  // as its Bun equivalent rather than failing on a missing pnpm binary.
-  command = toBunCommand(command);
   const env = { ...process.env, ...(o.env || {}) };
   const res = (o.spawnSync || spawnSync)(command, {
     cwd,
@@ -580,7 +595,14 @@ function measureFailBefore(workerRoot, baseSha, headSha, command, options) {
     return null;
   }
 
-  command = toBunCommand(command);
+  // A node-only executable with no Bun form cannot be measured; the verification
+  // step itself reports it as VERIFICATION_NODE_ONLY_COMMAND (TASK-AI-270 mq2).
+  try {
+    command = toBunCommand(command, { cwd: workerRoot });
+  } catch (err) {
+    if (err && err.code === 'NODE_ONLY_COMMAND') return null;
+    throw err;
+  }
   const o = options || {};
   const check = o.spawnSync || spawnSync;
   const timeout = o.timeoutMs || 120000;

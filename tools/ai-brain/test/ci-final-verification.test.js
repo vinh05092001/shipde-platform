@@ -57,7 +57,8 @@ test('TASK-AI-270: every pnpm form a work item uses becomes its Bun equivalent',
     ['pnpm i', 'bun install'],
     ['pnpm add -D x', 'bun add -D x'],
     ['pnpm exec oxlint src', 'bun run oxlint src'],
-    ['pnpm dlx tsx x.ts', 'bunx tsx x.ts'],
+    ['pnpm dlx tsx x.ts', 'bun x.ts'],
+    ['pnpm dlx prettier --check .', 'bunx prettier --check .'],
     ['pnpm vitest run a.test.ts', 'bun run vitest run a.test.ts'],
     ['bun run lint', 'bun run lint'],
     ['bun test ./x.test.js', 'bun test ./x.test.js'],
@@ -68,6 +69,116 @@ test('TASK-AI-270: every pnpm form a work item uses becomes its Bun equivalent',
     toBunCommand('pnpm lint && pnpm typecheck || pnpm test; pnpm run format:check'),
     'bun run lint && bun run typecheck || bun run test; bun run format:check'
   );
+});
+
+function workspaceFixture() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bun-ws-'));
+  fs.writeFileSync(
+    path.join(root, 'package.json'),
+    JSON.stringify({ name: 'root', workspaces: ['apps/*', 'packages/*'] })
+  );
+  for (const [dir, name] of [
+    ['apps/api', '@shipde/api'],
+    ['packages/testkit', '@shipde/testkit'],
+  ]) {
+    fs.mkdirSync(path.join(root, dir), { recursive: true });
+    fs.writeFileSync(path.join(root, dir, 'package.json'), JSON.stringify({ name }));
+  }
+  return root;
+}
+
+test('TASK-AI-270 mq2: node-only executables (tsx, node --test, npx) become their Bun form', () => {
+  const root = workspaceFixture();
+  try {
+    const cases = [
+      // FEAT-ADR-02 verification command, written before the migration.
+      [
+        'pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/carrier-address-mapping/carrier-address-mapping.unit.spec.ts',
+        'bun --cwd=apps/api test ./src/carrier-address-mapping/carrier-address-mapping.unit.spec.ts',
+      ],
+      [
+        'pnpm -F @shipde/testkit exec tsx --test src/database.test.ts src/notifications-migration.test.ts',
+        'bun --cwd=packages/testkit test ./src/database.test.ts ./src/notifications-migration.test.ts',
+      ],
+      [
+        'pnpm --filter=@shipde/api exec tsx --tsconfig tsconfig.json --test --test-concurrency=1 src/a.spec.ts',
+        'bun --cwd=apps/api test ./src/a.spec.ts',
+      ],
+      ['pnpm -C apps/api exec tsx src/x.ts', 'bun --cwd=apps/api src/x.ts'],
+      ['pnpm exec tsx scripts/run.ts --flag', 'bun scripts/run.ts --flag'],
+      ['tsx src/worker.test.ts', 'bun src/worker.test.ts'],
+      [
+        'tsx --env-file-if-exists=.env src/addresses/reference-cli.ts',
+        'bun --env-file=.env src/addresses/reference-cli.ts',
+      ],
+      [
+        'tsx --tsconfig tsconfig.build.json src/a.ts',
+        'bun --tsconfig-override=tsconfig.build.json src/a.ts',
+      ],
+      ['node --test tools/ai-brain/test/a.test.js', 'bun test ./tools/ai-brain/test/a.test.js'],
+      ['node --import tsx --test ./a.spec.ts', 'bun test ./a.spec.ts'],
+      ['node scripts/run-test-manifest.mjs', 'bun scripts/run-test-manifest.mjs'],
+      ['npx tsx --test a.spec.ts', 'bun test ./a.spec.ts'],
+      ['npx --yes oxlint src', 'bunx oxlint src'],
+      ['node -e "process.exit(0)"', 'bun -e "process.exit(0)"'],
+      ['npm test', 'bun run test'],
+      ['npm run lint -- --fix', 'bun run lint -- --fix'],
+      ['npm ci', 'bun install'],
+      ['pnpm exec oxlint src', 'bun run oxlint src'],
+    ];
+    for (const [from, to] of cases) {
+      const out = toBunCommand(from, { cwd: root });
+      assert.equal(out, to, from);
+      assert.doesNotMatch(out, /\b(?:pnpm|tsx|npx)\b|(?:^|\s)node\s/, from);
+    }
+    assert.equal(
+      toBunCommand('pnpm lint && pnpm --filter @shipde/api exec tsx --test src/a.spec.ts', {
+        cwd: root,
+      }),
+      'bun run lint && bun --cwd=apps/api test ./src/a.spec.ts'
+    );
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('TASK-AI-270 mq2: a node-only executable without a Bun form fails loudly, never passes through', () => {
+  const root = workspaceFixture();
+  try {
+    for (const command of [
+      'ts-node src/a.ts',
+      'pnpm exec ts-node src/a.ts',
+      'nodemon src/main.ts',
+      'npm --version',
+      'node --test -e x',
+      'tsx watch src/main.ts',
+      'node --inspect src/a.js',
+      'node --loader ts-node/esm src/a.ts',
+      'pnpm --filter @shipde/missing exec tsx --test src/a.spec.ts',
+      'pnpm -r exec tsx --test src/a.spec.ts',
+      'pnpm lint && pnpm exec ts-node x.ts',
+    ]) {
+      assert.throws(
+        () => toBunCommand(command, { cwd: root }),
+        { code: 'NODE_ONLY_COMMAND' },
+        command
+      );
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('TASK-AI-270 mq2: the writer loop reports a node-only verification command instead of running it', () => {
+  const calls = [];
+  const r = runVerificationCommand(
+    { id: 'X-1', verification: { command: 'pnpm lint && pnpm exec ts-node x.ts' } },
+    { cwd: os.tmpdir(), spawnSync: spawnRecorder(calls) }
+  );
+  assert.equal(calls.length, 0);
+  assert.equal(r.pass, false);
+  assert.equal(r.cause, 'VERIFICATION_NODE_ONLY_COMMAND');
+  assert.match(r.detail, /NODE_ONLY_COMMAND/);
 });
 
 function spawnRecorder(calls) {

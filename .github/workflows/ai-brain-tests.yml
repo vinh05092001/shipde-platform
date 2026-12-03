@@ -4,7 +4,7 @@ on:
   # The suites exercise the AI Brain, the factory tooling, ai-guard, scripts/ai and the gate inputs
   # they pin (workflows, lefthook, gitleaks, the PR contract validator and policy, the register,
   # the ecosystem manifests, verify-*.ts, the web lint config) plus every other repository file a test
-  # reads by path. Feature PRs that touch none of these no longer queue 30-40 minute runs ahead of
+  # reads by path (kept complete by tools/ai-brain/test/ai-brain-path-filter-coverage.test.js). Feature PRs that touch none of these no longer queue 30-40 minute runs ahead of
   # the required checks. The hardcode guard and the whole-repository secret-surface scan run on
   # every PR in hardcode-guard.yml.
   pull_request:
@@ -48,6 +48,16 @@ on:
       - 'tools/ai-dashboard/**'
       - 'tools/openspec-check/**'
       - 'tools/controller-eval/**'
+      # Caller and evidence paths the repo-integration group docs cite and the suite
+      # asserts exist (TASK-AI-270 review mq2). ai-brain-path-filter-coverage.test.js
+      # derives this set and fails when either list misses one.
+      - 'apps/worker/src/queue/smoke.worker.ts'
+      - 'infra/docker/compose.yml'
+      - 'infra/docker/wait.ts'
+      - 'prisma/schema.prisma'
+      - 'packages/config/oxlint.base.json'
+      - 'tools/biome/**'
+      - 'docs/product-spec/work-items/TASK-AI-269.md'
   push:
     branches: [main]
     paths:
@@ -89,6 +99,16 @@ on:
       - 'tools/ai-dashboard/**'
       - 'tools/openspec-check/**'
       - 'tools/controller-eval/**'
+      # Caller and evidence paths the repo-integration group docs cite and the suite
+      # asserts exist (TASK-AI-270 review mq2). ai-brain-path-filter-coverage.test.js
+      # derives this set and fails when either list misses one.
+      - 'apps/worker/src/queue/smoke.worker.ts'
+      - 'infra/docker/compose.yml'
+      - 'infra/docker/wait.ts'
+      - 'prisma/schema.prisma'
+      - 'packages/config/oxlint.base.json'
+      - 'tools/biome/**'
+      - 'docs/product-spec/work-items/TASK-AI-269.md'
 
 permissions:
   contents: read

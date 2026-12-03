@@ -142,7 +142,37 @@ build/start/dev, Playwright, Lighthouse CI, promptfoo and the TypeScript CLIs (`
     `pnpm lint && pnpm run typecheck`, fail-before ran `pnpm test`). GREEN: 12/12.
   - P1 branch routing: a Tier B Work Item needs `feat/<id>-<slug>`. The branch is now `feat/task-ai-270-toolchain-bun`
     (Control table and register row); `chore/toolchain-bun` is kept unchanged.
-  - Next review round: pending.
+- Review round mq2 (head `ac04275f`, Codex): CHANGES_REQUIRED, two P1 findings, both fixed.
+  - P1 path filter: both filters still missed files the suite asserts exist. `repo-integration-groups.test.js:739`
+    checks every `scripts|apps|packages|infra|prisma` path cited in the Group 7-9 docs, and the Group 1-6 records'
+    caller and evidence paths, so a PR renaming `apps/worker/src/queue/smoke.worker.ts` skipped the test.
+    Root-cause fix: the new `tools/ai-brain/test/ai-brain-path-filter-coverage.test.js` derives the dependency set
+    (quoted paths and `path.join` literals in the ai-brain, ai-guard and scripts/ai tests that name a tracked file,
+    plus every tracked path cited in `docs/product-spec/docs/10-ai-collaboration/repo-integration/**` and
+    `tools/ai-brain/data/tool-manifest.json`) and fails when either filter misses one; it also asserts the
+    `pull_request` and `push` lists are identical. Strings that only name a fixture (written into a temp repository
+    or fed to a classifier, never read from the checkout) are listed with the reason in `FIXTURE_ONLY`. Both filters
+    now add `apps/worker/src/queue/smoke.worker.ts`, `infra/docker/compose.yml`, `infra/docker/wait.ts`,
+    `prisma/schema.prisma`, `packages/config/oxlint.base.json`, `tools/biome/**` and the TASK-AI-269 Work Item.
+    Because the cited docs are themselves watched, a new citation fails this test until the filter covers it.
+    RED: `bun test ./tools/ai-brain/test/ai-brain-path-filter-coverage.test.js` against the mq2 filters, 1 pass /
+    1 fail listing the 7 unwatched files. GREEN: 2/2.
+  - P1 node-only executables: `toBunCommand` passed the bin after `pnpm exec` through, so the FEAT-ADR-02 command
+    became `bun run --filter @shipde/api tsx --tsconfig tsconfig.json --test <spec>`, and a Bun-only worker has no
+    `tsx`. Fix in `tools/ai-brain/verification-split.js`, mirroring how this branch converted the package scripts:
+    `tsx|node [--tsconfig tsconfig.json] --test a b` becomes `bun test ./a ./b`, `tsx|node file` becomes
+    `bun file`, `--env-file(-if-exists)` becomes `--env-file`, another tsconfig becomes `--tsconfig-override`,
+    `node --import tsx` drops the loader, `node -e` stays `bun -e`, `npx` becomes `bunx` (or the tsx form), and
+    `npm`/`yarn` scripts become `bun run`. A `--filter <pkg>`/`-C <dir>` scope runs in the package directory
+    (`bun --cwd=apps/api test ./src/...`, resolved from the root `workspaces`). Anything else node-only (`ts-node`,
+    `nodemon`, `tsx watch`, unknown node flags, an unknown or multi-package scope) throws `NODE_ONLY_COMMAND`;
+    `runVerificationCommand` returns `VERIFICATION_NODE_ONLY_COMMAND` without running it and `measureFailBefore`
+    records no measurement, instead of a silent pass-through that fails later as "command not found".
+    RED: `bun test ./tools/ai-brain/test/ci-final-verification.test.js` on the mq2 code, 11 pass / 4 fail (FEAT-ADR-02
+    command kept `tsx`, `pnpm dlx tsx` became `bunx tsx`, no NODE_ONLY_COMMAND, writer loop ran `ts-node`). GREEN:
+    15/15. Regression check: the 39 ai-brain test files that run verification commands (`node --test`, `node -e`,
+    `npm test`) give the same 24 Windows-host failures before and after (CI is the gate), 256 → 259 pass.
+  - Next review round mq3: pending.
 - Merge guide for open feature branches: delete `pnpm-lock.yaml`, take main's `bun.lock`, run `bun install`,
   write new manifest lines as `bun test ./src/<file>.spec.ts`.
 
@@ -173,6 +203,11 @@ build/start/dev, Playwright, Lighthouse CI, promptfoo and the TypeScript CLIs (`
 - `scripts/test-local-db.mjs:29` node:test suites run with `bun test`, others with `bun <file>`.
 - `scripts/bun-test-setup.mjs:7` per-test timeout for every `bun test`.
 - `apps/api/test-manifest/*.txt`, `apps/*/package.json`, `packages/testkit/package.json` test commands.
+- `tools/ai-brain/verification-split.js` `toBunCommand`/`nodeBinToBun`: pnpm, tsx, node, npx and npm verification
+  commands in Bun form, `NODE_ONLY_COMMAND` otherwise; `tools/ai-brain/orchestrate/writer-loop.js`
+  `runVerificationCommand` (`VERIFICATION_NODE_ONLY_COMMAND`).
+- `tools/ai-brain/test/ai-brain-path-filter-coverage.test.js`: the `ai-brain-tests.yml` filters cover every file
+  the suites read by path, and the two lists are identical.
 
 ## Verification commands
 

@@ -376,12 +376,13 @@ function captureFailBefore(workerRoot, options) {
   const execPath = o.nodePath || process.execPath;
   const onBun = /^bun(?:\.exe)?$/i.test(path.basename(String(execPath)));
   const runnerArgs = onBun ? ['test', './' + runnerPosix] : ['--test', runnerPosix];
-  // TASK-AI-270: a pnpm verification command runs as its Bun equivalent.
-  const command = toBunCommand(
-    (o.verification && o.verification.command) ||
-      o.exerciseCommand ||
-      (onBun ? 'bun test ./' : 'node --test ') + runnerPosix
-  );
+  // TASK-AI-270: a pnpm/tsx/node verification command runs as its Bun equivalent (a
+  // node-only one with no Bun form throws NODE_ONLY_COMMAND). The default runner line
+  // describes the runtime spawned below, so it is not translated.
+  const explicit = (o.verification && o.verification.command) || o.exerciseCommand;
+  const command = explicit
+    ? toBunCommand(explicit, { cwd: workerRoot })
+    : (onBun ? 'bun test ./' : 'node --test ') + runnerPosix;
 
   const childEnv = Object.assign({}, process.env, o.env || {});
   delete childEnv.NODE_TEST_CONTEXT;
