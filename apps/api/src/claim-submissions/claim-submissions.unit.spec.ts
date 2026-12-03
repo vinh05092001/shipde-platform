@@ -25,7 +25,7 @@ const NOW = new Date('2026-12-03T08:00:00.000Z');
 type Claim = {
   id: string;
   status: string;
-  expired: boolean;
+  deadline_at: Date;
   has_amount: boolean;
   branch_id: string | null;
   warehouse_id: string | null;
@@ -34,14 +34,16 @@ type Claim = {
 };
 type Sub = Record<string, unknown> & { id: string; claim_id: string; idempotency_key: string };
 
-function world(opts: { claim?: Partial<Claim> | null; role?: string; scopes?: string[] } = {}) {
+function world(
+  opts: { claim?: Partial<Claim> | null; role?: string; scopes?: string[]; clock?: Date } = {}
+) {
   const claim: Claim | null =
     opts.claim === null
       ? null
       : {
           id: CLAIM,
           status: 'DRAFT',
-          expired: false,
+          deadline_at: new Date(NOW.getTime() + 86_400_000),
           has_amount: true,
           branch_id: null,
           warehouse_id: null,
@@ -56,10 +58,15 @@ function world(opts: { claim?: Partial<Claim> | null; role?: string; scopes?: st
   const tx = {
     $queryRaw: async (strings: TemplateStringsArray, ...values: unknown[]) => {
       const sql = strings.join('?');
+      // PostgreSQL: now() is the transaction start (NOW); clock_timestamp() is the real time,
+      // later than NOW when the request waited for the actor or claim lock.
       if (sql.includes('FROM claims')) {
         claimQueries.push(values);
-        return claim && values.includes(claim.id) && values.includes(SHOP) ? [claim] : [];
+        if (!claim || !values.includes(claim.id) || !values.includes(SHOP)) return [];
+        const expired = sql.includes('now()') ? claim.deadline_at <= NOW : undefined;
+        return [{ ...claim, expired }];
       }
+      if (sql.includes('clock_timestamp()')) return [{ now: opts.clock ?? NOW }];
       return [{ now: NOW }];
     },
     user: {
@@ -181,8 +188,20 @@ describe('FEAT-CLM-03 A1 confirmed claim submission', () => {
       409,
       'INVALID_STATE_TRANSITION'
     );
-    await rejects(world({ claim: { expired: true } }).submit(), 409, 'CLAIM_DEADLINE_PASSED');
+    const past = new Date(NOW.getTime() - 3_600_000);
+    await rejects(world({ claim: { deadline_at: past } }).submit(), 409, 'CLAIM_DEADLINE_PASSED');
     await rejects(world({ claim: { has_amount: false } }).submit(), 409, 'CLAIM_INCOMPLETE');
+  });
+
+  it('AC-CLM-03-03 the deadline is checked at the time the locks are held, not at BEGIN', async () => {
+    // The transaction began at NOW, waited 2 s for the actor lock; the deadline fell in between.
+    const after = new Date(NOW.getTime() + 2_000);
+    const lapsed = world({ claim: { deadline_at: new Date(NOW.getTime() + 1_000) }, clock: after });
+    await rejects(lapsed.submit(), 409, 'CLAIM_DEADLINE_PASSED');
+    assert.equal(lapsed.subs.length + lapsed.audits.length, 0);
+    assert.equal(lapsed.claim?.status, 'DRAFT');
+    const open = world({ claim: { deadline_at: new Date(NOW.getTime() + 3_000) }, clock: after });
+    assert.equal((await open.submit()).data.submitted_at, after.toISOString());
   });
 
   it('AC-CLM-03-04 out-of-scope, foreign, unknown and malformed ids give the same 404', async () => {

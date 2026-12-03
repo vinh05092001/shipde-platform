@@ -32,7 +32,7 @@ const UNIQUE_ATTEMPTS = 2;
 type LockedClaim = {
   id: string;
   status: string;
-  expired: boolean;
+  deadline_at: Date;
   has_amount: boolean;
   branch_id: string | null;
   warehouse_id: string | null;
@@ -153,10 +153,14 @@ export class ClaimSubmissionsService {
     const sent = await tx.claimSubmission.findUnique({ where: { claim_id: claim.id } });
     if (sent) fail(409, 'CLAIM_ALREADY_SUBMITTED', 'Hồ sơ khiếu nại đã được gửi');
     if (claim.status !== 'DRAFT') invalidState();
-    if (claim.expired) fail(409, 'CLAIM_DEADLINE_PASSED', 'Đã quá hạn khiếu nại, không thể gửi');
+    // D3: the deadline is judged at the real time the actor and claim locks are held, not by
+    // now(), which is frozen at BEGIN and would let a request that waited for a lock submit late.
+    // The same reading is the recorded submitted_at, so a submission is always before its deadline.
+    const [{ now }] = await tx.$queryRaw<{ now: Date }[]>`SELECT clock_timestamp() AS now`;
+    if (claim.deadline_at.getTime() <= now.getTime())
+      fail(409, 'CLAIM_DEADLINE_PASSED', 'Đã quá hạn khiếu nại, không thể gửi');
     if (!claim.has_amount) fail(409, 'CLAIM_INCOMPLETE', 'Hồ sơ khiếu nại chưa có số tiền yêu cầu');
 
-    const [{ now }] = await tx.$queryRaw<{ now: Date }[]>`SELECT now() AS now`;
     const row = await tx.claimSubmission.create({
       data: {
         merchant_id,
@@ -199,7 +203,7 @@ export class ClaimSubmissionsService {
   /** The claim and its shipment, both pinned to the shop; the claim row is locked for the write. */
   private async lockClaim(tx: Prisma.TransactionClient, merchant_id: string, id: string) {
     const rows = await tx.$queryRaw<LockedClaim[]>`
-      SELECT c.id, c.status::text AS status, c.deadline_at <= now() AS expired,
+      SELECT c.id, c.status::text AS status, c.deadline_at,
              c.requested_amount > 0 AS has_amount, c.branch_id, c.warehouse_id,
              s.branch_id AS shipment_branch_id, s.warehouse_id AS shipment_warehouse_id
       FROM claims c
