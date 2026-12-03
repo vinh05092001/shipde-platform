@@ -2040,6 +2040,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/cod-ledger/dashboard': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-DASH-04 A1. Batch/COD dashboard of the session shop over DELIVERED shipments carrying COD whose delivery falls in the window: expected COD against carrier-reported COD (FEAT-COD-01 ledger states), per carrier and per carrier statement (batch), with the bank leg stated separately. No bank evidence is stored yet, so bank status is NO_EVIDENCE and bank amounts are null: a carrier report alone never counts as money received. Requires reconciliation:run_review_audit; branch and warehouse scopes apply as for orders. Read-only; never cached (no ETag, never 304). A request body is ignored. */
+    get: operations['getCodDashboard'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/carrier-statements/imports': {
     parameters: {
       query?: never;
@@ -4139,6 +4156,85 @@ export interface components {
         correlation_id: string;
         page: number;
         page_size: number;
+      };
+    };
+    /**
+     * @description Bank leg status, independent of the carrier report (BR-BAT-01). NO_EVIDENCE: no bank transaction is allocated, so nothing is shown as received (DEC-009, BR-BNK-04).
+     * @enum {string}
+     */
+    CodBankStatus: 'NO_EVIDENCE';
+    CodDashboardAmounts: {
+      shipment_count: number;
+      /** @description Sum of the shipments' expected COD, integer VND. */
+      expected_cod_vnd: number;
+      /** @description Carrier-reported COD summed over shipments one statement reports (MATCHED, SHORT, OVER), integer VND; MULTIPLE_STATEMENTS shipments are never summed. */
+      carrier_reported_cod_vnd: number;
+      /** @description carrier_reported_cod_vnd minus the expected COD of those same shipments, integer VND. */
+      difference_vnd: number;
+      /** @description Shipments without an exact-matched carrier statement row. */
+      awaiting_report_count: number;
+    };
+    CodDashboardCarrier: {
+      carrier_code: components['schemas']['CarrierCode'];
+      shipment_count: number;
+      /** @description Sum of the shipments' expected COD, integer VND. */
+      expected_cod_vnd: number;
+      /** @description Carrier-reported COD summed over shipments one statement reports (MATCHED, SHORT, OVER), integer VND; MULTIPLE_STATEMENTS shipments are never summed. */
+      carrier_reported_cod_vnd: number;
+      /** @description carrier_reported_cod_vnd minus the expected COD of those same shipments, integer VND. */
+      difference_vnd: number;
+      /** @description Shipments without an exact-matched carrier statement row. */
+      awaiting_report_count: number;
+    };
+    CodDashboardStateCount: {
+      state: components['schemas']['CodLedgerState'];
+      shipment_count: number;
+      expected_cod_vnd: number;
+    };
+    CodDashboardBatch: {
+      /** Format: uuid */
+      statement_id: string;
+      carrier_code: components['schemas']['CarrierCode'];
+      /** Format: date */
+      period_start: string;
+      /** Format: date */
+      period_end: string;
+      /** @description The carrier statement's own processing status as stored (DRAFT, RECONCILED, CLOSED). */
+      statement_status: string;
+      /** @description In-scope window shipments this statement reports on exact-matched rows. */
+      shipment_count: number;
+      /** @description COD this statement reports for those shipments only (never the statement header total, which may cover shipments outside the caller's scope or window), integer VND. */
+      carrier_reported_cod_vnd: number;
+      bank_status: components['schemas']['CodBankStatus'];
+      /** @description Bank-evidenced amount, integer VND; null while bank_status is NO_EVIDENCE. */
+      bank_received_vnd: number | null;
+    };
+    CodDashboard: {
+      /** Format: date */
+      from: string;
+      /** Format: date */
+      to: string;
+      /** @description The normalized carrier filter, or null for all carriers. */
+      carrier_code: components['schemas']['CarrierCode'] | null;
+      totals: components['schemas']['CodDashboardAmounts'];
+      bank: {
+        status: components['schemas']['CodBankStatus'];
+        /** @description Bank-evidenced COD, integer VND; null while status is NO_EVIDENCE. */
+        received_cod_vnd: number | null;
+      };
+      /** @description One entry per CodLedgerState, in the enum's order, zero counts included. */
+      states: components['schemas']['CodDashboardStateCount'][];
+      /** @description One entry per carrier with at least one shipment, ordered by carrier_code. */
+      carriers: components['schemas']['CodDashboardCarrier'][];
+      /** @description Carrier statements reporting at least one shipment of the dashboard. */
+      batch_count: number;
+      /** @description The 100 most recent of those statements, newest period_end first, then statement_id. */
+      batches: components['schemas']['CodDashboardBatch'][];
+    };
+    CodDashboardResponse: {
+      data: components['schemas']['CodDashboard'];
+      meta: {
+        correlation_id: string;
       };
     };
     ClaimPolicyListResponse: {
@@ -8849,6 +8945,71 @@ export interface operations {
         };
       };
       /** @description VALIDATION_ERROR naming the field (carrier_code, page, page_size, or query for an unknown parameter); submitted values are never echoed. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      401: components['responses']['SessionInvalid'];
+      /** @description FORBIDDEN without a shop session or without reconciliation:run_review_audit */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      /** @description INTERNAL_ERROR on an unexpected failure, without detail */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      /** @description Retryable SERVICE_UNAVAILABLE while the permission catalog is initializing or a permission read fails */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+    };
+  };
+  getCodDashboard: {
+    parameters: {
+      query?: {
+        /** @description First Vietnam (UTC+7) delivery date, inclusive. Default 29 days before `to`. */
+        from?: string;
+        /** @description Last Vietnam (UTC+7) delivery date, inclusive. Default today; at most 92 days. */
+        to?: string;
+        /** @description Carrier filter: a canonical CarrierCode or a legacy alias (VTP for VIETTEL_POST, JT_EXPRESS for JT), normalized before filtering; matching is case-sensitive. */
+        carrier_code?: 'GHN' | 'GHTK' | 'VIETTEL_POST' | 'JT' | 'VTP' | 'JT_EXPRESS';
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Batch/COD dashboard of the session shop */
+      200: {
+        headers: {
+          'Cache-Control'?: 'private, no-store';
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CodDashboardResponse'];
+        };
+      };
+      /** @description VALIDATION_ERROR naming the field (from, to, carrier_code, or query for an unknown parameter); submitted values are never echoed. */
       400: {
         headers: {
           [name: string]: unknown;
