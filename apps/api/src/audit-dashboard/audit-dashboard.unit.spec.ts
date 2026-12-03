@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import type { ArgumentsHost } from '@nestjs/common';
 import { CanonicalApiException } from '../auth/auth.service';
 import { dashboardQuery, dashboardView, type DashboardReads } from './audit-dashboard-view';
+import { AuditDashboardGuard } from './audit-dashboard.controller';
 import { AuditDashboardFilter } from './audit-dashboard.filter';
 import { AuditDashboardService } from './audit-dashboard.service';
 
@@ -188,6 +189,29 @@ test('AC-DASH-03-05 a scoped reader gets shipment-scoped findings and no data qu
   assert.match(json(s.calls[0].args.where), /"warehouse_id":\{"in":\[\]\}/);
 });
 
+test('AC-DASH-03-04 findings and claims count only through a shipment of the session shop', async () => {
+  // A stored row's merchant_id alone is not enough: its shipment FK is by id only, so a row of shop m
+  // linked to another shop's shipment must not count. Holds for tenant-wide and scoped readers.
+  for (const role of ['OWNER', 'ACCOUNTANT']) {
+    const s = service(role, ['reconciliation:run_review_audit']);
+    await s.run();
+    const linked = s.calls.filter((x) => x.model === 'discrepancy' || x.model === 'claim');
+    assert.equal(linked.length, 5);
+    for (const c of linked) {
+      const shipment = (c.args.where.shipment as { is?: unknown } | undefined)?.is;
+      assert.ok(shipment, `${role} ${c.model} must be read through its shipment`);
+      assert.match(json(shipment), /"merchant_id":"m"/, `${role} ${c.model} shipment shop`);
+    }
+  }
+});
+
+test('AC-DASH-03-06 the RBAC matrix view grant (Ops manager V) reads the dashboard', async () => {
+  const s = service('OPS_CSKH', ['reconciliation:view_audit']);
+  const view = await s.run();
+  assert.equal(view.data_quality, null);
+  assert.ok(s.calls.length > 0);
+});
+
 test('AC-DASH-03-06 a reader without the audit grant or a platform session is refused', async () => {
   for (const [role, perms] of [
     ['WAREHOUSE', []],
@@ -199,6 +223,27 @@ test('AC-DASH-03-06 a reader without the audit grant or a platform session is re
       (e: unknown) => e instanceof CanonicalApiException && e.getStatus() === 403
     );
     assert.equal(s.calls.length, 0);
+  }
+});
+
+test('AC-DASH-03-06 the route admits either the audit action or the view grant, nothing else', async () => {
+  for (const [perms, ok] of [
+    [['reconciliation:run_review_audit'], true],
+    [['reconciliation:view_audit'], true],
+    [['audit:view', 'order:view'], false],
+  ] as const) {
+    const req: Record<string, unknown> = {};
+    const rbac = {
+      assertPlatformSeedReady: () => undefined,
+      resolveActorFromSession: async () => ({ userId: 'u', merchantId: 'm' }),
+      getActorPermissions: async () => [...perms],
+    };
+    const ctx = { switchToHttp: () => ({ getRequest: () => req }) } as never;
+    const guard = new AuditDashboardGuard(rbac as never).canActivate(ctx);
+    if (ok) assert.equal(await guard, true);
+    else
+      await assert.rejects(guard, (e: unknown) => (e as CanonicalApiException).getStatus() === 403);
+    assert.equal(req.actorContext !== undefined, ok);
   }
 });
 

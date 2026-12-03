@@ -3782,9 +3782,11 @@ paths:
         FEAT-DASH-03 A1. Audit summary of the session shop in one snapshot: statement data quality,
         shipment statuses, discrepancy findings by type and the four money levels (suspected,
         verified, carrier accepted, bank received), each reported separately and never summed.
-        Requires reconciliation:run_review_audit; findings, claims and shipments follow the order
-        branch and warehouse scopes, and data_quality is null for a scoped reader. Read-only; never
-        cached (no ETag, never 304). Takes no query parameters; a request body is ignored.
+        Requires reconciliation:run_review_audit or reconciliation:view_audit; findings, claims and
+        shipments follow the order branch and warehouse scopes, findings and claims count only when
+        their shipment belongs to the session shop, and data_quality is null for a scoped reader.
+        Read-only; never cached (no ETag, never 304). Takes no query parameters; a request body is
+        ignored.
       responses:
         '200':
           description: Audit dashboard of the session shop
@@ -3808,7 +3810,9 @@ paths:
         '401':
           $ref: '#/components/responses/SessionInvalid'
         '403':
-          description: FORBIDDEN without a shop session or without reconciliation:run_review_audit
+          description: >-
+            FORBIDDEN without a shop session or without reconciliation:run_review_audit or
+            reconciliation:view_audit
           content:
             application/json:
               schema:

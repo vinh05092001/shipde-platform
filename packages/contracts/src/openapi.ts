@@ -2067,7 +2067,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description FEAT-DASH-03 A1. Audit summary of the session shop in one snapshot: statement data quality, shipment statuses, discrepancy findings by type and the four money levels (suspected, verified, carrier accepted, bank received), each reported separately and never summed. Requires reconciliation:run_review_audit; findings, claims and shipments follow the order branch and warehouse scopes, and data_quality is null for a scoped reader. Read-only; never cached (no ETag, never 304). Takes no query parameters; a request body is ignored. */
+    /** @description FEAT-DASH-03 A1. Audit summary of the session shop in one snapshot: statement data quality, shipment statuses, discrepancy findings by type and the four money levels (suspected, verified, carrier accepted, bank received), each reported separately and never summed. Requires reconciliation:run_review_audit or reconciliation:view_audit; findings, claims and shipments follow the order branch and warehouse scopes, findings and claims count only when their shipment belongs to the session shop, and data_quality is null for a scoped reader. Read-only; never cached (no ETag, never 304). Takes no query parameters; a request body is ignored. */
     get: operations['getAuditDashboard'];
     put?: never;
     post?: never;
@@ -9120,7 +9120,7 @@ export interface operations {
         };
       };
       401: components['responses']['SessionInvalid'];
-      /** @description FORBIDDEN without a shop session or without reconciliation:run_review_audit */
+      /** @description FORBIDDEN without a shop session or without reconciliation:run_review_audit or reconciliation:view_audit */
       403: {
         headers: {
           [name: string]: unknown;

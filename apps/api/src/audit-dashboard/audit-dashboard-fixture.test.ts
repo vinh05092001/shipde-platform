@@ -12,7 +12,12 @@ import type { PrismaService } from '../prisma/prisma.service';
 
 /** FEAT-DASH-03 HTTP fixtures: sessions, shipments, findings, claims and statement data. */
 export function fixtures(app: NestExpressApplication, db: PrismaService) {
-  async function session(merchant: string, role: RoleEnum, warehouse_scopes: string[] = []) {
+  async function session(
+    merchant: string,
+    role: RoleEnum,
+    warehouse_scopes: string[] = [],
+    custom_role_id: string | null = null
+  ) {
     const user = await db.user.create({
       data: {
         merchant_id: merchant,
@@ -22,6 +27,7 @@ export function fixtures(app: NestExpressApplication, db: PrismaService) {
         status: 'active',
         store_scopes: ['*'],
         warehouse_scopes,
+        custom_role_id,
       },
     });
     const sid = randomUUID();
@@ -74,11 +80,12 @@ export function fixtures(app: NestExpressApplication, db: PrismaService) {
     s: { id: string; merchant_id: string; tracking_code: string },
     type: DiscrepancyTypeEnum,
     status: DiscrepancyStatusEnum,
-    amount: bigint
+    amount: bigint,
+    merchant_id = s.merchant_id
   ) {
     await db.discrepancy.create({
       data: {
-        merchant_id: s.merchant_id,
+        merchant_id,
         shipment_id: s.id,
         tracking_code: s.tracking_code,
         type,
@@ -92,11 +99,12 @@ export function fixtures(app: NestExpressApplication, db: PrismaService) {
     s: { id: string; merchant_id: string },
     status: ClaimStatusEnum,
     accepted: bigint,
-    recovered: bigint
+    recovered: bigint,
+    merchant_id = s.merchant_id
   ) {
     await db.claim.create({
       data: {
-        merchant_id: s.merchant_id,
+        merchant_id,
         shipment_id: s.id,
         claim_type: 'FEE',
         status,

@@ -179,6 +179,13 @@ export const PLATFORM_PERMISSIONS: CanonicalPermissionDefinition[] = [
     description: 'Xem chi tiết đơn hàng gốc trong phạm vi được giao, không được tạo hay sửa đơn',
     category: 'ORDERS',
   },
+  // RBAC matrix "Run/review audit" V (Ops manager): read audit results without running an audit.
+  {
+    code: 'reconciliation:view_audit',
+    name: 'Xem kết quả kiểm toán đối soát',
+    description: 'Xem bảng kiểm toán đối soát và các ca lệch cước/COD, không chạy kiểm toán',
+    category: 'RECONCILIATION',
+  },
 ];
 
 export interface SystemRoleDefinition {

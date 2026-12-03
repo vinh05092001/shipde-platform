@@ -16,6 +16,7 @@ let app: NestExpressApplication;
 let db: PrismaService;
 let owner: string;
 let scoped: string;
+let opsManager: string;
 let warehouseUser: string;
 let otherOwner: string;
 
@@ -108,10 +109,23 @@ before(async () => {
   await f.claim(unscoped, 'REJECTED', 0n, 0n);
   await f.finding(foreign, 'D1_WEIGHT', 'OPEN', 7_000_000n);
   await f.claim(foreign, 'ACCEPTED', 5_000_000n, 5_000_000n);
+  // Rows stored under this shop but linked to the other shop's shipment (the FK is by id only) must
+  // change neither shop's figures.
+  await f.finding(foreign, 'D1_WEIGHT', 'OPEN', 900_000n, shop);
+  await f.claim(foreign, 'ACCEPTED', 800_000n, 800_000n, shop);
   const ownerSession = await f.session(shop, 'OWNER');
   owner = ownerSession.token;
   await f.quality(shop, mine, unscoped.id, ownerSession.userId);
   scoped = (await f.session(shop, 'ACCOUNTANT', [wh.id])).token;
+  // RBAC matrix "Run/review audit": Ops manager V, realized as a custom role with the view grant.
+  const ops = await db.role.create({
+    data: {
+      merchant_id: shop,
+      name: 'Ops manager',
+      permissions: { create: [{ permission: { connect: { code: 'reconciliation:view_audit' } } }] },
+    },
+  });
+  opsManager = (await f.session(shop, 'OPS_CSKH', [wh.id], ops.id)).token;
   warehouseUser = (await f.session(shop, 'WAREHOUSE')).token;
   otherOwner = (await f.session(other, 'OWNER')).token;
 });
@@ -193,6 +207,14 @@ test('AC-DASH-03-05 a warehouse-scoped reader sees only its warehouse and no dat
     carrier_accepted: { count: 0, amount_vnd: 0 },
     bank_received: { count: 0, amount_vnd: 0 },
   });
+});
+
+test('AC-DASH-03-06 an Ops manager with the view grant reads its warehouse', async () => {
+  const res = await dashboard(opsManager);
+  assert.equal(res.status, 200);
+  assert.equal(statusCount(res, 'DELIVERED'), 1);
+  assert.equal(body(res).data_quality, null);
+  assert.deepEqual(body(res).money_levels.suspected, { count: 1, amount_vnd: 150_000 });
 });
 
 test('AC-DASH-03-06 no session, no grant and a revoked session', async () => {

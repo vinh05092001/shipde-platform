@@ -16,8 +16,17 @@ import {
   type MoneyRead,
 } from './audit-dashboard-view';
 
-/** D2: RBAC matrix "Run/review audit", the grant the COD ledger uses (Owner, Accountant, Finance). */
-export const AUDIT_DASHBOARD_PERMISSION = 'reconciliation:run_review_audit';
+/**
+ * D2: RBAC matrix "Run/review audit" (Owner A, Ops manager V, Finance A). The action grant
+ * (Owner, Accountant, Finance) or the view-only grant an Ops manager role is given reads the summary.
+ */
+export const AUDIT_DASHBOARD_PERMISSIONS = [
+  'reconciliation:run_review_audit',
+  'reconciliation:view_audit',
+] as const;
+
+export const canReadAuditDashboard = (perms: ReadonlySet<string>): boolean =>
+  AUDIT_DASHBOARD_PERMISSIONS.some((p) => perms.has(p));
 
 type Tx = Prisma.TransactionClient;
 
@@ -42,7 +51,7 @@ export class AuditDashboardService {
     return this.db.$transaction(
       async (tx) => {
         const { actor: fresh, permSet } = await readActor(tx, this.rbac, actor);
-        if (fresh.role === 'PLATFORM_ADMIN' || !permSet.has(AUDIT_DASHBOARD_PERMISSION)) {
+        if (fresh.role === 'PLATFORM_ADMIN' || !canReadAuditDashboard(permSet)) {
           throw new CanonicalApiException(
             403,
             'FORBIDDEN',
@@ -63,8 +72,9 @@ export class AuditDashboardService {
   ): Promise<DashboardReads> {
     // shipmentScope returns an empty filter only for tenant-wide readers (Owner, search:tenant_wide).
     const tenantWide = Object.keys(scope).length === 0;
-    // D4: findings and claims are visible exactly when their shipment is.
-    const byShipment = tenantWide ? {} : { shipment: { is: scope } };
+    // D4: findings and claims are visible exactly when their shipment is. The shipment FK is by id
+    // only, so the linked shipment must itself belong to the session shop, for every reader.
+    const byShipment = { shipment: { is: { AND: [{ merchant_id }, scope] } } };
     const statuses = await tx.shipment.groupBy({
       by: ['current_status'],
       where: { AND: [{ merchant_id }, scope] },
