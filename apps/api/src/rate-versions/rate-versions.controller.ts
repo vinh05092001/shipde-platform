@@ -19,6 +19,8 @@ import { SessionGuard } from '../session/session.guard';
 import { correlationOf, sendJson } from '../shipment-drafts/shipment-draft-http';
 import { RateEffectiveService } from './rate-effective.service';
 import { rateVersionInput } from './rate-version-input';
+import { emptyReviewInput, rejectReviewInput } from './rate-version-review-input';
+import { APPROVE_PERMISSION, RateVersionReviewService } from './rate-version-review.service';
 import { RateVersionsExceptionFilter } from './rate-versions.filter';
 import {
   AUTHOR_PERMISSION,
@@ -30,7 +32,8 @@ import {
 type RateRequest = IncomingMessage & { correlationId?: string; actorContext?: ActorContext };
 
 /**
- * FEAT-RATE-02 A1: createRateVersion and getRateVersion. Answers are written with `res.end` and
+ * FEAT-RATE-02 A1: createRateVersion and getRateVersion; FEAT-RATE-03 A1: submit, approve and
+ * reject by a reviewer who is neither the author nor the submitter. Answers are written with `res.end` and
  * `Cache-Control: private, no-store`, so no ETag is produced and a 304 is unreachable (D7).
  */
 @Controller('api/v1/rates/versions')
@@ -39,7 +42,8 @@ type RateRequest = IncomingMessage & { correlationId?: string; actorContext?: Ac
 export class RateVersionsController {
   constructor(
     @Inject(RateVersionsService) private readonly rates: RateVersionsService,
-    @Inject(RateEffectiveService) private readonly effective: RateEffectiveService
+    @Inject(RateEffectiveService) private readonly effective: RateEffectiveService,
+    @Inject(RateVersionReviewService) private readonly review: RateVersionReviewService
   ) {}
 
   /** The tenant comes only from the session; a session without a shop is 403 before any read. */
@@ -82,5 +86,50 @@ export class RateVersionsController {
     const actor = this.actor(req);
     const data = await this.rates.get(actor, id);
     sendJson(res, 200, { data, meta: { correlation_id: correlationOf(req, res) } });
+  }
+
+  @Post(':id/submit')
+  @RequirePermissions(AUTHOR_PERMISSION)
+  async submit(
+    @Req() req: RateRequest,
+    @Res() res: ServerResponse,
+    @Param('id') id: string,
+    @Body() body: unknown
+  ) {
+    const actor = this.actor(req);
+    const correlation_id = correlationOf(req, res);
+    emptyReviewInput(body);
+    const data = await this.review.submit(actor, id, correlation_id);
+    sendJson(res, 200, { data, meta: { correlation_id } });
+  }
+
+  @Post(':id/approve')
+  @RequirePermissions(APPROVE_PERMISSION)
+  async approve(
+    @Req() req: RateRequest,
+    @Res() res: ServerResponse,
+    @Param('id') id: string,
+    @Body() body: unknown
+  ) {
+    const actor = this.actor(req);
+    const correlation_id = correlationOf(req, res);
+    emptyReviewInput(body);
+    const data = await this.review.approve(actor, id, correlation_id);
+    sendJson(res, 200, { data, meta: { correlation_id } });
+  }
+
+  @Post(':id/reject')
+  @RequirePermissions(APPROVE_PERMISSION)
+  async reject(
+    @Req() req: RateRequest,
+    @Res() res: ServerResponse,
+    @Param('id') id: string,
+    @Body() body: unknown
+  ) {
+    const actor = this.actor(req);
+    const correlation_id = correlationOf(req, res);
+    const { reason } = rejectReviewInput(body);
+    const data = await this.review.reject(actor, id, reason, correlation_id);
+    sendJson(res, 200, { data, meta: { correlation_id } });
   }
 }

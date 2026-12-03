@@ -1,0 +1,161 @@
+# FEAT-BAT-01 — Settlement periods, batches and waybills with control totals
+
+## Control
+
+| Field | Value |
+|---|---|
+| Work Item ID | `FEAT-BAT-01` |
+| Feature ID | `FEAT-BAT-01` |
+| Status | `IN_PROGRESS` |
+| Delivery order | 108, S09, Settlement, bank, cases and claims |
+| Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses merged sessions and RBAC (`FEAT-RBAC-01`) and merged carrier accounts (`FEAT-CAR-02`). Does not use the unmerged settlement policy (`FEAT-SET-01`, #730) or COD ledger (`FEAT-COD-01`, #753) code. |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03, under the Operator's standing authorization) |
+| Difficulty | `L3` |
+| Reuse Decision | `IN_REPO` |
+| Risk | MEDIUM. Periods scope every later batch, audit run and period close; an overlapping or foreign period would double-count or leak another shop's settlement money. |
+| Allowed paths | `apps/api/src/settlement-periods/**`, one import and one module line in `apps/api/src/app.module.ts`, the body reader registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/770-settlement-periods.txt`, `prisma/schema.prisma` (one model, a Merchant and a CarrierAccount relation line), `prisma/migrations/20261203130000_feat_bat_01_settlement_periods/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Reviewer | Codex, fresh cross-family review of the exact implementation head |
+| Branch | `feat/feat-bat-01-a1` |
+| Implementation checkout | `.worktrees/bat01` from main `5ef8dff3` |
+| Pull Request | pending, proposed title `[FEAT-BAT-01] Slice A1: open non-overlapping settlement periods per carrier account` |
+
+## Business outcome
+
+A shop's finance team opens a settlement period for one carrier account: the dated scope that carrier batches, their member waybills and control totals, audit runs and the period close all attach to. Periods of one account never overlap, so a waybill or a transfer can belong to only one period and is never counted twice. [Feature catalog](../docs/01-product/MASTER-FEATURE-CATALOG.md) · [SCR-BATCH-01 Batch and bank](../docs/03-ux/SCREEN-SPECIFICATIONS.md)
+
+## Source references
+
+| Authority | Applies here |
+|---|---|
+| [Feature catalog](../docs/01-product/MASTER-FEATURE-CATALOG.md) | FEAT-BAT-01: Period → batches → waybills with control totals. FEAT-BAT-02 (dual status) and FEAT-BAT-03 (close/reopen) are separate features. |
+| [Glossary](../docs/00-control/GLOSSARY.md) | Settlement batch = carrier settlement/remittance grouping of many waybills; carry-forward continues into a later period. |
+| [PR-05 Audit a settlement](../docs/02-business/END-TO-END-PROCESSES.md) | Step 1 "freeze a period scope"; step 10 reconcile carrier batches; step 12 close the period. |
+| [UC-AUD-01](../docs/02-business/USE-CASES.md) | Actor FINANCE runs a settlement audit over a period. |
+| [Business rules BR-BAT-01, BR-MIS-01](../docs/02-business/BUSINESS-RULES-DECISION-TABLES.md) | Batch carrier-transfer and bank statuses are independent; thresholds are evaluated per account/batch. |
+| [State machines, Settlement batch](../docs/02-business/STATE-MACHINES.md) | NOT_REPORTED/REPORTED and NO_DATA…RECEIVED_OVER (later slices). |
+| [RBAC matrix](../docs/02-business/RBAC-APPROVAL-MATRIX.md) | "Run/review audit": Owner A, Ops manager V, Finance A. Reopening a closed period needs a finance approver (FEAT-BAT-03). |
+| [Data model](../docs/04-data/schema.dbml) | `audit_periods` (tenant, carrier_account_id, period_start, period_end, status), `settlement_batches`. |
+| [OpenAPI](../contracts/openapi.yaml) | Existing `createAuditPeriod` with `AuditPeriodInput {carrier_account_id, period_start, period_end}`; canonical path `/audit-periods`. |
+
+## Preconditions and dependencies
+
+`carrier_accounts` (FEAT-CAR-02) and the RBAC permission `reconciliation:run_review_audit` (held by OWNER, ACCOUNTANT and FINANCE) are on main. No period, batch or settlement-line table exists on main. Settlement policy (FEAT-SET-01) and the COD ledger (FEAT-COD-01) are in open PRs; this slice touches none of their files or tables.
+
+## Decisions and clarification markers
+
+All decisions were taken by the author (Claude) on 2026-12-03 under the Operator's standing authorization; the reviewer may challenge any of them. No `[NEEDS CLARIFICATION]` marker remains.
+
+1. **D1 — Settlement period = `audit_periods`.** The data model has one period entity (`audit_periods`), PR-05 freezes a period before importing and closes it at the end, and the contract already declares `POST /audit-periods` with exactly the period fields. A1 implements that operation and adds `GET /audit-periods`; the response schema is named `SettlementPeriod`. No second period table is introduced.
+2. **D2 — A1 is periods only.** Batches with control totals (A2), batch membership of waybills (A3) and the batch screen SCR-BATCH-01 (B) follow. A1 has no money field, so nothing here can mis-add VND; A2 stores amounts as BIGINT VND and converts with a 0..MAX_SAFE_INTEGER check.
+3. **D3 — Status.** A1 writes `OPEN` only; the CHECK constraint lists `IN ('OPEN')`. FEAT-BAT-03 adds CLOSED with its reopen approval.
+4. **D4 — Dates.** `period_start` and `period_end` are inclusive calendar dates (Asia/Ho_Chi_Minh business days, stored as `DATE`), `period_end` ≥ `period_start`, at most 366 days. Impossible dates (2026-02-30) fail a round trip. The CHECK constraint mirrors the order and length.
+5. **D5 — No overlap per carrier account; concurrency.** The create runs in READ COMMITTED: session, user, role, permission and resource grants are re-read with ordinary reads (`readActorPermissions`; no `FOR UPDATE` on the shared role or role-permission rows, which every accountant on the same system role would queue on), then only the carrier account row is locked `FOR NO KEY UPDATE` (scoped by shop, which also yields the 404 for a foreign or unknown account). A grant revoked after that read is honoured from the next request on. Creates for one account therefore run one at a time, and the overlap read, taken after the lock is granted, sees every period the previous holder committed (READ COMMITTED takes a fresh snapshot per statement). An overlap (any shared day) is 409 `PERIOD_OVERLAP`, not retryable. Different accounts never block each other. A database exclusion constraint would need the `btree_gist` extension, which no migration installs; it is deferred.
+6. **D6 — Permission and resource scope.** Opening and listing periods use `reconciliation:run_review_audit` ("Run/review audit"). No new permission or role change. The RBAC matrix is binding: permission evaluation includes the actor's warehouse and carrier-account scope, so periods are not tenant-wide. The actor's live grants are applied with the FEAT-CAR-02 `accountScope` filter (owner without a custom role: every account; anyone else: accounts inside `carrier_account_scopes` and `warehouse_scopes`/`store_scopes`). The list returns only periods of granted accounts, whatever the `carrier_account_id` filter. A create for an ungranted account of the shop is the same 404 `NOT_FOUND` as a foreign or unknown one, so it neither leaks existence nor writes a period that would make the granted accountant's create a 409. A session without a shop gets 403 before the body or query is judged.
+7. **D7 — Errors and transport.** A catch-all filter rebuilds canonical errors from string code/message, boolean retryable, string next_action and well-formed fields only; any other 4xx becomes HTTP_ERROR, anything else 503 SERVICE_UNAVAILABLE with one structured `console.error` (class name only; the correlation ID only when it is a UUID, else `withheld:<uuid>`). A 401 SESSION_INVALID always carries `next_action: LOGIN`. Every response (success and error) is written with `res.end` and `Cache-Control: private, no-store`, so Express adds no ETag and no 304 is reachable. A route-scoped body reader registered in `applyBodyParsers` takes every body on the path but answers nothing: a malformed, duplicate-key, non-UTF-8, compressed, non-JSON or over-4-KiB body is recorded on the request (body headers dropped, rest drained, FEAT-RET-05 custody pattern), so the session, permission and shop checks answer 401/403 first and the controller then raises the canonical 400/413; Content-Length is read as a decimal (`00` is empty), and a body sent with a GET is drained unparsed.
+8. **D8 — Masked audit.** Each create writes one `AuditLog` row (`settlement_period.opened`) in the same transaction with the account, dates and status. The correlation ID is kept only when it is a UUID; no client free text is stored.
+9. **D9 — No Idempotency-Key.** Opening a period has no external effect, and a retried identical create cannot write a second row: it overlaps the first and gets 409, after which the client lists.
+
+## Author boundary and scope
+
+In scope: the `audit_periods` table and migration, `POST /api/v1/audit-periods`, `GET /api/v1/audit-periods` (filter `carrier_account_id`, page/page_size), OpenAPI and generated contract types, unit and HTTP + PostgreSQL tests.
+
+Out of scope: settlement batches, control totals and waybill membership (A2, A3), batch carrier/bank statuses (FEAT-BAT-02), period close/reopen (FEAT-BAT-03), bank allocation (FEAT-BNK-*), audit runs (FEAT-AUD-08), settlement policy (FEAT-SET-01), COD ledger (FEAT-COD-01) and any screen.
+
+## Business rules and edge cases
+
+- The tenant comes only from the session; a body carrying `merchant_id` or any unknown key is 400 and nothing is written.
+- A carrier account of another shop, or one of this shop outside the actor's grants, is the same 404 as an unknown one.
+- Adjacent periods (one ends 2026-11-15, the next starts 2026-11-16) are allowed; sharing any day is 409.
+- Validation errors name the field and never echo submitted values.
+- Listing is bounded (default 50, max 200, page ≤ 100000) and ordered by `period_start` descending, then id.
+
+## API, event and data impact
+
+New table `audit_periods` (additive migration; FK to `merchants` with cascade and a composite FK `(merchant_id, carrier_account_id)` → `carrier_accounts(merchant_id, id)`, so a period can never point at another shop's account; index `(merchant_id, carrier_account_id, period_start)`). `createAuditPeriod` gains its responses, `listAuditPeriods` is new, `AuditPeriodInput` becomes closed (`additionalProperties: false`), and `SettlementPeriod*` schemas are added and exported from `@shipde/contracts`. No outbox event or job.
+
+## WHERE (key files)
+
+- `apps/api/src/settlement-periods/settlement-periods.service.ts:31` — `grantedAccounts`: the actor's carrier-account/warehouse grants as a row filter (D6).
+- `apps/api/src/settlement-periods/settlement-periods.service.ts:79` — create: plain grant re-read, granted-account check, account lock only, overlap check and masked audit; read-only list in a RepeatableRead snapshot filtered to granted accounts.
+- `apps/api/src/settlement-periods/period-input.ts:39` — strict body and query validation.
+- `apps/api/src/settlement-periods/period-body-parser.ts:123` — route-scoped body reader that records problems; `recordedPeriodBodyProblem` (:99) is raised by the controller after the guards.
+- `apps/api/src/settlement-periods/period-error.filter.ts:62` — catch-all canonical envelope.
+- `prisma/migrations/20261203130000_feat_bat_01_settlement_periods/migration.sql:1` — table, FKs and CHECK.
+
+## Acceptance matrix
+
+| AC/Test ID | Scenario | Expected result | Evidence required |
+|---|---|---|---|
+| AC-BAT-01-01 | A1. An accountant opens a period for a shop carrier account, then the adjacent next period. | 201 with OPEN, the dates and account, `private, no-store` and no ETag; one audit row with the UUID correlation and no free text. | integration, HTTP + PostgreSQL |
+| AC-BAT-01-02 | A1. A body has an unknown key, a bad id, an impossible or reversed date, a period over 366 days, a duplicate key or invalid UTF-8. | 400 VALIDATION_ERROR naming the field without echoing values; nothing written in any shop. | unit table + integration |
+| AC-BAT-01-03 | A1. A period sharing any day with an existing period of the same account; the same dates for another account. | 409 PERIOD_OVERLAP and no row; the other account's period is 201. | integration, HTTP + PostgreSQL |
+| AC-BAT-01-04 | A1. No session, a role without the grant, another shop's account or another shop's owner; any of these with a malformed or oversized body; an accountant scoped to one carrier account. | 401/403 canonical errors, never a 400/413 first; a foreign or ungranted account is the same 404 as an unknown one; the other shop lists nothing, even filtered by this shop's account; the scoped accountant lists only its account's periods. | unit + integration, HTTP + PostgreSQL |
+| AC-BAT-01-05 | A1. Filtered and paged list; invalid page size or account filter. | Latest period first, filter and paging honoured, meta echoes page and page_size; invalid values 400. | unit + integration |
+| AC-BAT-01-06 | A1. A handler fails with a non-HTTP error; a 401 SESSION_INVALID without next_action. | 503 SERVICE_UNAVAILABLE with meta.correlation_id and no driver detail, one structured log without the raw correlation; the 401 says LOGIN. | unit, exception filter |
+
+## UI states
+
+No UI in A1. SCR-BATCH-01 (periods, batches, totals, member waybills) is Slice B after A2/A3.
+
+## Slice plan and task breakdown
+
+| Slice | Deliverable |
+|---|---|
+| A1 — Periods (this branch) | Table, open/list API, contract, AC-01…06. |
+| A2 — Batches with control totals | `settlement_batches` under a period: external batch reference unique per account, carrier-reported amount (BIGINT VND), waybill count; list per period with period totals. |
+| A3 — Batch waybills | Member waybills per batch with per-line amounts; control totals must equal the line sums or the batch is flagged. |
+| B — Batch screen | SCR-BATCH-01 periods and batches with totals and member waybills. |
+
+- [x] T01 — Record D1–D9 and the A1 matrix.
+- [x] T02 — Write the A1 tests; observe RED on the unit rows by mutation.
+- [x] T03 — Implement the module, migration and contract; unit rows GREEN.
+- [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
+
+## Constitution check
+
+- [x] Every query filters by the session `merchant_id`; the carrier account FK includes the shop.
+- [x] Session, RBAC and permission guards on every route; cross-tenant negative test per endpoint.
+- [x] Audit metadata is structured; correlation only as a UUID; no free text.
+- [x] No money values in A1; A2 keeps VND as integers.
+
+## Verify & RED
+
+Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/settlement-periods/settlement-periods.unit.spec.ts`.
+
+| AC | Test location | Observed evidence |
+|---|---|---|
+| AC-BAT-01-02 | `apps/api/src/settlement-periods/settlement-periods.unit.spec.ts:26` | RED with the unknown-key check removed: `actual: undefined, expected: 'merchant_id'`. RED with the duplicate-key check removed: `{ body }` instead of `'duplicate_key'`. GREEN: pass. |
+| AC-BAT-01-06 | `apps/api/src/settlement-periods/settlement-periods.unit.spec.ts:120` | RED with the raw correlation ID logged: `corr-unit-1` found in the log line. GREEN: pass. |
+| AC-BAT-01-04 (round 1, P1 body order) | `apps/api/src/settlement-periods/settlement-periods.unit.spec.ts:118` | Written for CI (tsx). Same assertions RED/GREEN in the out-of-repo Bun harness below. |
+| Round 1 fixes (P0 scope, P1 body order, P1 role lock) | Bun harness outside the repo (`bun test`, modules mocked) against the module at `0e6c3ab1` and at the fix | RED at `0e6c3ab1`, 4 of 4 fail: the reader answered the malformed body itself (`answered` true); create for an ungranted account returned a period instead of 404; the list `where` had no `carrier_account` scope; create ran `lockAndAuthorizeActor` (roles/role_permissions `FOR UPDATE`). GREEN at the fix: 4 pass, 17 expects. |
+| AC-BAT-01-01…05 | `apps/api/src/settlement-periods/settlement-periods.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Run in the isolated gate via `apps/api/test-manifest/770-settlement-periods.txt`. |
+
+## Verification commands
+
+```sh
+python docs/product-spec/scripts/validate_docs.py
+node tools/ai-brain/validate-work-item.js --wi FEAT-BAT-01 --file docs/product-spec/work-items/FEAT-BAT-01.md --register docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv --strict
+pnpm contract:check
+pnpm format:check
+pnpm lint
+pnpm typecheck
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/settlement-periods/settlement-periods.unit.spec.ts src/settlement-periods/settlement-periods.supertest.spec.ts
+pnpm ai:check
+git diff --check
+```
+
+## Author checklist, review record and receipt
+
+- [ ] Attach AC-to-test mapping, the isolated gate result for the HTTP suite and the `pnpm ai:check` summary.
+- [ ] Codex records an independent exact-head verdict. This document carries no approval.
+- [ ] Record READY-to-merge time, repair rounds, gate time and cleanup in the PR receipt.
+
+| Round | Head | Verdict | Findings and fixes |
+|---|---|---|---|
+| 1 | `0e6c3ab1` | CHANGES_REQUIRED | P0: create and list ignored the actor's carrier-account and warehouse grants (D6 said tenant-wide, against the binding RBAC matrix). Fixed: D6 rewritten; `grantedAccounts` applies FEAT-CAR-02 `accountScope`; the list is filtered to granted accounts and a create for an ungranted account is the canonical 404. P1: the body reader answered malformed bodies before the guards (401/403 lost to 400). Fixed: the reader only records the problem (custody pattern) and the controller raises it after the session and shop checks (D7). P1: create locked the shared role rows before the account, so creates for different accounts serialized. Fixed: plain grant re-read, only the account row is locked (D5). Unit and Supertest rows added; Bun harness RED/GREEN. |
+| 2 | `55e0c727` | CHANGES_REQUIRED (Codex mq2) | P1: a POST with `Content-Length: 0` kept its length header, so the global JSON parser judged the charset (415) before the session guard (401). Fix: the reader drops the length header of a declared empty body, so the parser skips it (D7). Bun harness RED 4/5 → GREEN 5/5; unit case added. |
+| 3 | pending | pending | — |
+
+## Residual limitations
+
+Periods cannot be closed, edited or deleted yet (FEAT-BAT-03), and nothing attaches to them until A2. Non-overlap is enforced by the account row lock, not a database exclusion constraint (D5). The HTTP + PostgreSQL suite and the migration were not executed locally. A carrier account with periods cannot be hard-deleted (FK NO ACTION); carrier accounts are disabled, not deleted, on main.

@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 // Token usage per day, source and model, read from logs that already exist on
 // this machine: Claude Code transcripts, Codex session logs (the main home and
 // each codex-N profile) and the factory's own telemetry. Read-only.

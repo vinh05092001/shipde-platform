@@ -17,14 +17,25 @@ export const AUTHOR_PERMISSION = 'reconciliation:author_rate_policy';
 /** The session actor with its tenant resolved; sessions without a shop never get here. */
 export type RateActor = ActorContext & { merchantId: string; userId: string };
 
-const notFound = (): never => {
+export const notFound = (): never => {
   throw new CanonicalApiException(404, 'NOT_FOUND', 'Không tìm thấy biểu giá');
 };
-const forbidden = (): never => {
+export const forbidden = (): never => {
   throw new CanonicalApiException(403, 'FORBIDDEN', 'Bạn không có quyền với biểu giá');
 };
 const sessionInvalid = () =>
   new CanonicalApiException(401, 'SESSION_INVALID', 'Phiên đăng nhập đã hết hạn', false, 'LOGIN');
+
+/** The locked actor recheck skips the inactivity limit; SessionService's own rule decides. */
+export async function assertSessionActive(tx: Prisma.TransactionClient, actor: RateActor) {
+  if (!actor.sessionId) throw sessionInvalid();
+  const session = await tx.deviceSession.findFirst({
+    where: { id: actor.sessionId, user_id: actor.userId },
+    select: { status: true, expires_at: true, last_active_at: true },
+  });
+  if (!session || session.status !== 'ACTIVE' || isSessionExpired(session, new Date()))
+    throw sessionInvalid();
+}
 
 /** D4: a stored amount outside 0..2^53-1 cannot be returned exactly, so the read fails closed. */
 function vnd(value: bigint): number {
@@ -35,7 +46,7 @@ function vnd(value: bigint): number {
 }
 
 const day = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
-const UUID_ONLY = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+export const UUID_ONLY = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 
 /** Zones in vocabulary order, brackets ascending; the extra step sits on the last bracket. */
 export function toRateVersion(row: RateContractVersion & { rules: RateRule[] }): RateVersion {
@@ -61,7 +72,7 @@ export function toRateVersion(row: RateContractVersion & { rules: RateRule[] }):
     carrier_account_id: row.carrier_account_id,
     service_code: row.service_code,
     version: row.version,
-    status: 'DRAFT',
+    status: row.status as RateVersion['status'],
     effective_from: day(row.effective_from) as string,
     effective_to: day(row.effective_to),
     source_reference: row.source_reference,
@@ -73,6 +84,11 @@ export function toRateVersion(row: RateContractVersion & { rules: RateRule[] }):
     zones,
     created_by: row.created_by,
     created_at: row.created_at.toISOString(),
+    submitted_by: row.submitted_by,
+    submitted_at: row.submitted_at?.toISOString() ?? null,
+    reviewed_by: row.reviewed_by,
+    reviewed_at: row.reviewed_at?.toISOString() ?? null,
+    review_note: row.review_note,
   };
 }
 
@@ -108,14 +124,7 @@ export class RateVersionsService {
         async (tx) => {
           const { permSet } = await this.rbac.lockAndAuthorizeActor(tx, actor, []);
           if (!permSet.has(AUTHOR_PERMISSION)) forbidden();
-          // The locked recheck above skips the inactivity limit; SessionService's own rule decides.
-          if (!actor.sessionId) throw sessionInvalid();
-          const session = await tx.deviceSession.findFirst({
-            where: { id: actor.sessionId, user_id: userId },
-            select: { status: true, expires_at: true, last_active_at: true },
-          });
-          if (!session || session.status !== 'ACTIVE' || isSessionExpired(session, new Date()))
-            throw sessionInvalid();
+          await assertSessionActive(tx, actor);
           const scope = await accountFilter(tx, actor);
           const allowed = scope.carrier_account_id?.in;
           if (allowed && !allowed.includes(input.carrier_account_id)) notFound();
