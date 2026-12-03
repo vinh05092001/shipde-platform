@@ -7,10 +7,7 @@ import type {
 import { redactSensitiveData } from '@shipde/config';
 import { CanonicalApiException } from '../auth/auth.service';
 import { isUuid } from '../orders/order-input';
-import { orderScopes } from '../orders/order-scope';
 import type { ActorContext } from '../rbac/rbac.dto';
-import type { RbacService } from '../rbac/rbac.service';
-import { orderAccess } from '../shipment-drafts/shipment-draft-access';
 import { EVENT_ORDER, currentState } from '../tracking/tracking-view';
 import {
   CARRIER_CALL_LIMIT_MS,
@@ -18,13 +15,7 @@ import {
   type CarrierCancelRequest,
   type FailureCode,
 } from './cancel-gateway';
-import {
-  CANCELLABLE,
-  CANCEL_PERMISSION,
-  NEXT_ACTION,
-  OPEN_STATUSES,
-  type CancelStatus,
-} from './cancel-input';
+import { CANCELLABLE, NEXT_ACTION, OPEN_STATUSES, type CancelStatus } from './cancel-input';
 
 type Tx = Prisma.TransactionClient;
 
@@ -46,47 +37,6 @@ export function conflict(code: string, message: string, next_action: string, ret
   return new CanonicalApiException(409, code, message, retryable, next_action);
 }
 
-/**
- * D2/D4: authorisation and the shipment lock in the caller's READ COMMITTED transaction. The actor
- * row is locked and its permission read first (403 before any shipment read); then the shipment row
- * is locked (`lockShipment`), so every later read sees all data committed before the lock is held.
- * The shop's warehouse and branch rows are then share-locked before the scopes and the shipment's
- * origin are resolved by code: no rename or delete can land between those reads, so they decide on
- * one consistent set of shop rows (the reason `inScopeSnapshot` uses repeatable read). A shop row
- * inserted meanwhile has a new id and an unused code, so it can only turn an allow into a denial.
- * Foreign, missing, malformed and out-of-read-scope ids are one 404; a shipment the actor may read
- * but not write (the order write rule, or no sender warehouse) is 403 SCOPE_FORBIDDEN.
- */
-export async function authorizedShipment(
-  rbac: RbacService,
-  tx: Tx,
-  actor: ActorContext,
-  id: string
-) {
-  const { actorSnapshot, permSet } = await rbac.lockAndAuthorizeActor(tx, actor, []);
-  if (actorSnapshot.role === 'PLATFORM_ADMIN' || !permSet.has(CANCEL_PERMISSION))
-    throw new CanonicalApiException(
-      403,
-      'FORBIDDEN_PERMISSION_REQUIRED',
-      'Bạn không có quyền hủy vận đơn'
-    );
-  const merchant_id = actor.merchantId;
-  if (!isUuid(id)) return notFound();
-  const shipment = await lockShipment(tx, merchant_id, id.toLowerCase());
-  await tx.$queryRaw`SELECT 1 FROM warehouses WHERE merchant_id = ${merchant_id}::uuid FOR SHARE`;
-  await tx.$queryRaw`SELECT 1 FROM branches WHERE merchant_id = ${merchant_id}::uuid FOR SHARE`;
-  const scopes = await orderScopes(tx, actorSnapshot, permSet);
-  const access = await orderAccess(tx, merchant_id, scopes, shipment);
-  if (access === 'none') return notFound();
-  if (access !== 'write')
-    throw new CanonicalApiException(
-      403,
-      'SCOPE_FORBIDDEN',
-      'Bạn không được hủy vận đơn của kho hoặc chi nhánh này'
-    );
-  return shipment;
-}
-
 export type LockedShipment = {
   id: string;
   merchant_id: string;
@@ -99,8 +49,9 @@ export type LockedShipment = {
 };
 
 /**
- * D4: serialises every cancel step of one shipment on its row (merchant-scoped), always after the
- * actor lock and before the shop rows: the planning transaction takes it before the open-request
+ * D4: serialises every cancel step of one shipment on its row (merchant-scoped, so it also re-checks
+ * by id that the shipment still belongs to the session merchant), after the actor lock in planning
+ * (`lockForCancel`); the planning transaction takes it before the idempotency, open-request
  * check, the event read and the claim insert, and `recordOutcome` before it writes. Under READ
  * COMMITTED a request with another key waits here for the first one to commit and then reads its
  * committed state (an open request or a CANCELLED shipment). An event insert takes FOR KEY SHARE on
@@ -278,7 +229,7 @@ export async function requestView(tx: Tx, merchant_id: string, id: string) {
 
 /** Plain frozen data for the adapter; it never sees a Prisma row. */
 export function carrierTarget(
-  shipment: Awaited<ReturnType<typeof authorizedShipment>>,
+  shipment: LockedShipment,
   environment: string,
   request: Pick<ShipmentCancelRequest, 'id'>
 ): CarrierCancelRequest {

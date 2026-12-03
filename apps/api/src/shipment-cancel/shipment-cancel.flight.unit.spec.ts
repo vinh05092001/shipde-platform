@@ -141,6 +141,7 @@ test('AC-SHP-06-04: a same-key retry past the attempt cap still reads the carrie
     'user.findFirst': () => ({ store_scopes: ['*'], warehouse_scopes: ['*'] }),
     lock: () => [shipment],
     'warehouse.findMany': () => [{ id: 'w-1', code: 'W1' }],
+    'shipment.findFirst': () => ({ id: S, branch_id: null, warehouse_id: 'W1' }),
     'carrierAccount.findFirst': () => ({ environment: 'sandbox' }),
     'shipmentCancelRequest.findFirst': () => ({ ...row }),
     'shipmentCancelRequest.updateMany': ((args: { data: { attempt?: number } }) => {

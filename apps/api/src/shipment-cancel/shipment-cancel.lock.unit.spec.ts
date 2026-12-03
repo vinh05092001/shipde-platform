@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import { strict as assert } from 'node:assert';
 import { mock, test } from 'node:test';
+import { CANCEL_PERMISSION } from './cancel-input';
 import {
   M,
   R,
@@ -16,11 +17,14 @@ import {
 } from './shipment-cancel.unit-support';
 
 /**
- * FEAT-SHP-06 D4/D7: each cancel step is one READ COMMITTED transaction on one connection whose
- * first shipment statement is the row lock; everything after it reads data committed before the
- * lock was granted, and nothing is read on a second (root) connection while it is open.
+ * FEAT-SHP-06 D2/D4/D7: the scope is decided first in its own repeatable-read transaction (the
+ * repo-wide `inScopeSnapshot` rule); then each cancel step is one READ COMMITTED transaction on one
+ * connection whose first shipment statement is the row lock; everything after it reads data
+ * committed before the lock was granted, and nothing is read on a second (root) connection while a
+ * transaction is open.
  */
 
+const RR = { isolationLevel: 'RepeatableRead' };
 const RC = { isolationLevel: 'ReadCommitted' };
 
 function code(error: unknown) {
@@ -32,6 +36,7 @@ function answers(extra: Answers): Answers {
   return {
     'user.findFirst': () => ({ store_scopes: ['*'], warehouse_scopes: ['*'] }),
     'warehouse.findMany': () => [{ id: 'w-1', code: 'W1' }],
+    'shipment.findFirst': () => ({ id: S, branch_id: null, warehouse_id: 'W1' }),
     'carrierAccount.findFirst': () => ({ environment: 'sandbox' }),
     'shipmentCancelRequest.create': ((args: { data: object }) => ({
       ...request,
@@ -73,7 +78,7 @@ test('D7/AC-SHP-06-05: a pickup committed after the transaction began but before
   assert.ok(!log.includes('shipmentCancelRequest.create'));
   assert.ok(log.indexOf('lock') < log.indexOf('shipmentEvent.findFirst'));
   assert.deepEqual(eventWhere, { shipment_id: S, shipment: { merchant_id: M } });
-  assert.deepEqual(options, [RC]);
+  assert.deepEqual(options, [RR, RC]);
 });
 
 test('D4/D7: no root-client query is made while a cancel transaction holds its connection', async () => {
@@ -102,11 +107,11 @@ test('D4/D7: no root-client query is made while a cancel transaction holds its c
     log.filter((entry) => entry.startsWith('db.') || entry.startsWith('ROOT_IN_TX:')),
     []
   );
-  // Planning and recording are READ COMMITTED; the response view is a plain read.
-  assert.deepEqual(options, [RC, RC, undefined]);
-  // Lock order: shipment row, then the shop rows, then the scope reads.
-  assert.ok(log.indexOf('lock') < log.indexOf('shopLock'));
-  assert.ok(log.indexOf('shopLock') < log.indexOf('user.findFirst'));
+  // Scope snapshot, then planning and recording READ COMMITTED; the response view a plain read.
+  assert.deepEqual(options, [RR, RC, RC, undefined]);
+  // The scope is read before the shipment lock; no shop row is locked.
+  assert.ok(log.indexOf('user.findFirst') < log.indexOf('lock'));
+  assert.ok(!log.includes('shopLock'));
   assert.ok(log.lastIndexOf('lock') < log.indexOf('shipmentCancelRequest.updateMany'));
 });
 
@@ -133,7 +138,7 @@ test('D4: another key whose request committed while this one waited on the lock 
   assert.ok(!log.includes('shipmentCancelRequest.create'));
   assert.ok(log.indexOf('lock') < log.indexOf('shipmentCancelRequest.findFirst'));
   // Decided in the first run: no serialization failure and no re-run are relied on.
-  assert.deepEqual(options, [RC]);
+  assert.deepEqual(options, [RR, RC]);
 });
 
 test('D4: another key whose cancel was confirmed while this one waited on the lock is refused', async () => {
@@ -151,7 +156,7 @@ test('D4: another key whose cancel was confirmed while this one waited on the lo
   );
   assert.equal(cancel.mock.callCount(), 0);
   assert.ok(!log.includes('shipmentCancelRequest.create'));
-  assert.deepEqual(options, [RC]);
+  assert.deepEqual(options, [RR, RC]);
 });
 
 test('D4: a deadlock rolls the step back and runs it again in a new transaction', async () => {
@@ -173,5 +178,92 @@ test('D4: a deadlock rolls the step back and runs it again in a new transaction'
     (error: unknown) => code(error) === 'SHIPMENT_ALREADY_CANCELLED'
   );
   assert.equal(locks, 2);
-  assert.deepEqual(options, [RC, RC]);
+  assert.deepEqual(options, [RR, RC, RC]);
+});
+
+/**
+ * Runs one cancel as a scoped (non-Owner) actor, splitting the log by transaction and recording
+ * whether a transaction was opened while another was still open.
+ */
+async function byTransaction(extra: Answers, gateway: object = {}) {
+  const log: string[] = [];
+  const options: unknown[] = [];
+  const db = fakeDb(log, answers(extra), options) as unknown as {
+    extended: { $transaction: (fn: unknown, opts?: unknown) => Promise<unknown> };
+  };
+  const inner = db.extended.$transaction;
+  const runs: string[][] = [];
+  let open = 0;
+  let nested = false;
+  db.extended.$transaction = async (fn, opts) => {
+    if (open > 0) nested = true;
+    open++;
+    const from = log.length;
+    try {
+      return await inner(fn, opts);
+    } finally {
+      open--;
+      runs.push(log.slice(from));
+    }
+  };
+  const svc = service(db, gateway);
+  Object.assign(svc, {
+    rbac: {
+      lockAndAuthorizeActor: async () => ({
+        actorSnapshot: { merchantId: M, userId: 'u1', role: 'STAFF' },
+        permSet: new Set([CANCEL_PERMISSION]),
+      }),
+    },
+  });
+  const outcome = await svc.cancel(actor, S, body, key, R).catch((error: unknown) => error);
+  return { runs, options, nested, log, outcome };
+}
+
+test('D2/D4: the scope is decided in its own repeatable-read transaction before planning opens', async () => {
+  const cancel = mock.fn(async () => ({ kind: 'SUCCEEDED' }));
+  const { runs, options, nested, log } = await byTransaction(
+    {
+      lock: () => [shipmentRow()],
+      'user.findFirst': () => ({ store_scopes: [], warehouse_scopes: ['W1'] }),
+    },
+    { cancel }
+  );
+  assert.equal(nested, false);
+  assert.deepEqual(options.slice(0, 2), [RR, RC]);
+  const [scope, planning] = runs;
+  // Step 1: actor, grants and the shipment's stored origin in one snapshot; no row lock taken.
+  assert.ok(scope.includes('user.findFirst'));
+  assert.ok(scope.includes('warehouse.findMany'));
+  assert.ok(scope.includes('shipment.findFirst'));
+  assert.ok(!scope.includes('lock') && !scope.includes('shopLock'));
+  // Step 2: the shipment lock first; no scope re-read by code and no shop-row lock.
+  assert.equal(
+    planning.find((entry) => entry !== 'lock'),
+    'shipmentCancelRequest.findFirst'
+  );
+  assert.equal(planning[0], 'lock');
+  for (const entry of ['user.findFirst', 'warehouse.findMany', 'branch.findMany', 'shopLock'])
+    assert.ok(!planning.includes(entry), entry);
+  assert.ok(!log.includes('shopLock'));
+  assert.ok(!log.some((entry) => entry.startsWith('ROOT_IN_TX:')));
+  assert.equal(cancel.mock.callCount(), 1);
+});
+
+test('D2: a warehouse grant that resolves to another row than the stored origin is 404 before planning', async () => {
+  const cancel = mock.fn(async () => ({ kind: 'SUCCEEDED' }));
+  const { runs, options, outcome } = await byTransaction(
+    {
+      'user.findFirst': () => ({ store_scopes: ['*'], warehouse_scopes: ['W1'] }),
+      'warehouse.findMany': ((args: { where: { OR: { code?: { in: string[] } }[] } }) => {
+        const codes = args.where.OR.flatMap((clause) => clause.code?.in ?? []);
+        return codes.includes('W2') ? [{ id: 'w-2', code: 'W2' }] : [{ id: 'w-1', code: 'W1' }];
+      }) as never,
+      'shipment.findFirst': () => ({ id: S, branch_id: null, warehouse_id: 'W2' }),
+    },
+    { cancel }
+  );
+  assert.equal(code(outcome), 'RESOURCE_NOT_FOUND');
+  assert.deepEqual(options, [RR]);
+  assert.equal(runs.length, 1);
+  assert.equal(cancel.mock.callCount(), 0);
 });

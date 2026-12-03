@@ -27,13 +27,13 @@ import {
   requestHash,
   type CancelInput,
 } from './cancel-input';
+import { authorizeCancel, lockForCancel } from './cancel-access';
 import { locked } from './cancel-lock';
 import {
   MAX_ATTEMPTS,
   STALE_PENDING_MS,
   assertCancellable,
   audit,
-  authorizedShipment,
   carrierTarget as target,
   type LockedShipment,
   conflict,
@@ -68,10 +68,11 @@ function isUniqueViolation(error: unknown) {
 }
 
 /**
- * FEAT-SHP-06 A1: a confirmed cancel of one shipment (D1). Three steps, so no transaction is held
- * open across the carrier call: (1) one transaction locks the shipment, authorises, checks state
- * and capability and claims the request; (2) the carrier phase, aborted at its limit; (3) a second
- * one records its outcome under the lock when it settles. The caller waits at most the deadline;
+ * FEAT-SHP-06 A1: a confirmed cancel of one shipment (D1). Four steps, one transaction at a time and
+ * none held open across the carrier call: (1) the scope decision in its own repeatable-read
+ * snapshot; (2) one READ COMMITTED transaction locks the actor and the shipment, checks state and
+ * capability and claims the request; (3) the carrier phase, aborted at its limit; (4) a last one
+ * records its outcome under the lock when it settles. The caller waits at most the deadline;
  * until the outcome is recorded the request stays PENDING, so nothing is sent for it again. A crash
  * leaves a PENDING request that a same-key retry reconciles against the carrier's state, never
  * sending the cancel again (D6).
@@ -134,7 +135,10 @@ export class ShipmentCancelService {
     this.logger.warn(`cancel request ${plan.id}: recording ${what} failed (${name})`);
   }
 
-  /** A concurrent first use of the key on another shipment surfaces as P2002: run once more. */
+  /**
+   * Step 1 (authorisation) commits before step 2 (planning) opens; they never nest. A concurrent
+   * first use of the key on another shipment surfaces as P2002: planning runs once more.
+   */
   private async begin(
     actor: ActorContext,
     id: string,
@@ -142,9 +146,10 @@ export class ShipmentCancelService {
     input: CancelInput,
     cid: string
   ): Promise<Plan> {
+    const shipment_id = await authorizeCancel(this.db, this.rbac, actor, id);
     for (let attempt = 1; ; attempt++) {
       try {
-        return await locked(this.db, (tx) => this.plan(tx, actor, id, key, input, cid));
+        return await locked(this.db, (tx) => this.plan(tx, actor, shipment_id, key, input, cid));
       } catch (error) {
         if (!isUniqueViolation(error)) throw error;
         if (attempt >= 2) throw inProgress('RETRY_LATER');
@@ -161,7 +166,7 @@ export class ShipmentCancelService {
     cid: string
   ): Promise<Plan> {
     // D4: one cancel step per shipment at a time; everything below is read under the row lock.
-    const shipment = await authorizedShipment(this.rbac, tx, actor, id);
+    const shipment = await lockForCancel(this.rbac, tx, actor, id);
     const merchant_id = actor.merchantId;
     const request_hash = requestHash(shipment.id, input);
     const prior = await tx.shipmentCancelRequest.findFirst({
