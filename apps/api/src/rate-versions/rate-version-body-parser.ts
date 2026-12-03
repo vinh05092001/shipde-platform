@@ -179,8 +179,10 @@ export function registerRateVersionBodyParser(app: { use: (...args: any[]) => un
       const review = !create && isReviewTarget(req);
       const parsed = create || review;
       const encoding = String(req.headers['content-encoding'] ?? 'identity').toLowerCase();
-      if (parsed && (encoding !== 'identity' || !isJsonMediaType(req.headers['content-type'])))
-        return reject(req, res, 'not_json');
+      const notJson =
+        parsed && (encoding !== 'identity' || !isJsonMediaType(req.headers['content-type']));
+      // A chunked body may still turn out empty (only the last chunk): that is checked per byte.
+      if (notJson && !chunked) return reject(req, res, 'not_json');
       const chunks: Buffer[] = [];
       let size = 0;
       let done = false;
@@ -194,11 +196,14 @@ export function registerRateVersionBodyParser(app: { use: (...args: any[]) => un
         if (done) return;
         size += chunk.length;
         if (size > RATE_VERSION_BODY_LIMIT) return fail('too_large');
+        if (notJson && size > 0) return fail('not_json');
         if (parsed) chunks.push(chunk);
       });
       req.on('end', () => {
         if (done) return;
-        if (parsed) {
+        // D6: zero received bytes is no body, whatever the framing headers said (an empty chunked
+        // body is only the terminating chunk); the route's own validator decides if one is needed.
+        if (parsed && size > 0) {
           try {
             req.body = parseRateVersionBody(Buffer.concat(chunks));
           } catch (err) {

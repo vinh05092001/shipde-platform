@@ -13,6 +13,7 @@ const MERCHANT_ID = '00000000-0000-4000-8000-000000000301';
 const ACCOUNT_ID = '00000000-0000-4000-8000-000000000302';
 const AUTHOR = '00000000-0000-4000-8000-000000000303';
 const REVIEWER = '00000000-0000-4000-8000-000000000304';
+const LEGACY_ID = '00000000-0000-4000-8000-000000000305';
 
 // Every character String.prototype.trim() removes, alone and mixed.
 const BLANK = [
@@ -42,7 +43,9 @@ before(async () => {
     .map((entry) => entry.name)
     .sort();
   assert.ok(names.includes(TARGET), 'the FEAT-RATE-03 migration exists');
-  for (const name of names.filter((entry) => entry <= TARGET)) {
+  // Upgrade path (D3): a FEAT-RATE-02 database already holds a DRAFT whose source reference only
+  // passed the old btrim CHECK; FEAT-RATE-03 must still apply over it.
+  for (const name of names.filter((entry) => entry < TARGET)) {
     await pg.exec(await migrationSql(name));
   }
   await pg.query('INSERT INTO merchants (id, code, name, updated_at) VALUES ($1, $2, $3, now())', [
@@ -55,6 +58,16 @@ before(async () => {
      VALUES ($1, $2, 'GHN', 'rate03', 'unused')`,
     [ACCOUNT_ID, MERCHANT_ID]
   );
+  await pg.query(
+    `INSERT INTO rate_contract_versions
+       (id, merchant_id, carrier_account_id, service_code, version, status, effective_from,
+        source_reference, weight_rounding_step_g, vat_rate_bps, prices_include_vat, vat_rounding,
+        created_by)
+     VALUES ($1, $2, $3, 'STD', 1000, 'DRAFT', DATE '2026-12-01', $4, 100, 800, true, 'HALF_UP',
+        $5)`,
+    [LEGACY_ID, MERCHANT_ID, ACCOUNT_ID, '\u00a0', AUTHOR]
+  );
+  await pg.exec(await migrationSql(TARGET));
 });
 
 after(() => pg.close());
@@ -131,4 +144,26 @@ test('TEST-RATE-03-MIG-03: the values CHECK rejects a source reference that is b
     );
   }
   await insertVersion('\tHD-2026/03 ');
+});
+
+test('TEST-RATE-03-MIG-04: RATE-03 applies over a RATE-02 row blank only under trim(), which stays readable', async () => {
+  const { rows } = await pg.query<{ status: string; source_reference: string }>(
+    'SELECT status, source_reference FROM rate_contract_versions WHERE id = $1',
+    [LEGACY_ID]
+  );
+  assert.deepEqual(rows, [{ status: 'DRAFT', source_reference: '\u00a0' }]);
+  // The replacement CHECK is NOT VALID: every new write and update is still checked.
+  await assert.rejects(
+    pg.query(
+      `UPDATE rate_contract_versions
+          SET status = 'PENDING_REVIEW', submitted_by = $2, submitted_at = now()
+        WHERE id = $1`,
+      [LEGACY_ID, AUTHOR]
+    ),
+    checkViolation('rate_contract_versions_values_check')
+  );
+  await assert.rejects(
+    insertVersion('\u00a0'),
+    checkViolation('rate_contract_versions_values_check')
+  );
 });

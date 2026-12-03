@@ -10,6 +10,9 @@ ALTER TABLE "rate_contract_versions"
 -- reference blank test is widened from btrim (spaces only) to the API's rule (D3): a value is blank
 -- when it holds only characters JavaScript's String.prototype.trim() removes. The bracket lists
 -- exactly those code points, so the test does not depend on the database locale.
+-- NOT VALID (D3): a FEAT-RATE-02 row whose source reference passed btrim but is blank under trim()
+-- (e.g. a lone U+00A0) must not fail this upgrade. Every insert and update is still checked; such
+-- a grandfathered row stays readable and the API refuses to submit it (409).
 ALTER TABLE "rate_contract_versions" DROP CONSTRAINT "rate_contract_versions_values_check";
 
 ALTER TABLE "rate_contract_versions" ADD CONSTRAINT "rate_contract_versions_values_check" CHECK (
@@ -22,7 +25,7 @@ ALTER TABLE "rate_contract_versions" ADD CONSTRAINT "rate_contract_versions_valu
   AND "weight_rounding_step_g" BETWEEN 1 AND 10000
   AND "vat_rate_bps" BETWEEN 0 AND 10000
   AND ("effective_to" IS NULL OR "effective_to" >= "effective_from")
-);
+) NOT VALID;
 
 -- Review metadata per status (D3), and the maker-checker rule itself as a backstop (D2): the
 -- reviewer is never the author or the submitter.

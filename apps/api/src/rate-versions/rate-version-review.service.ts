@@ -27,6 +27,7 @@ type LockedRow = {
   carrier_account_id: string;
   created_by: string;
   submitted_by: string | null;
+  source_reference: string;
 };
 
 const invalidState = (): never => {
@@ -126,7 +127,7 @@ export class RateVersionReviewService {
           if (!isUuid(id)) notFound();
           const versionId = id.toLowerCase();
           const [row] = await tx.$queryRaw<LockedRow[]>`
-            SELECT id, status, carrier_account_id, created_by, submitted_by
+            SELECT id, status, carrier_account_id, created_by, submitted_by, source_reference
             FROM rate_contract_versions
             WHERE id = ${versionId}::uuid AND merchant_id = ${merchantId}::uuid
             FOR UPDATE`;
@@ -134,6 +135,9 @@ export class RateVersionReviewService {
           const allowed = scope.carrier_account_id?.in;
           if (allowed && !allowed.includes(row.carrier_account_id.toLowerCase())) notFound();
           if (row.status !== step.from) invalidState();
+          // D3: a DRAFT written before FEAT-RATE-03 may hold a source reference that is blank
+          // under trim() (the old CHECK was btrim only); it stays readable but never leaves DRAFT.
+          if (step.to === 'PENDING_REVIEW' && row.source_reference.trim() === '') invalidState();
           if (step.checker && (same(row.created_by, userId) || same(row.submitted_by, userId)))
             selfReview();
           const updated = await tx.rateContractVersion.updateMany({

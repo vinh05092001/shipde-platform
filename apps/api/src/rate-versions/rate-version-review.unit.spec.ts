@@ -28,6 +28,7 @@ function harness(opts: {
   submittedBy?: string | null;
   scopes?: string[];
   account?: string;
+  source?: string;
 }): Harness {
   const updates: Record<string, unknown>[] = [];
   const audits: Record<string, any>[] = [];
@@ -41,7 +42,7 @@ function harness(opts: {
     status: opts.status,
     effective_from: new Date('2027-01-01T00:00:00Z'),
     effective_to: null,
-    source_reference: 'Phu luc 2',
+    source_reference: opts.source ?? 'Phu luc 2',
     volumetric_divisor: 5000,
     weight_rounding_step_g: 500,
     vat_rate_bps: 800,
@@ -257,4 +258,20 @@ test('AC-RATE-03-04 review targets are read strictly and %FF ids reach the canon
     rewriteRateVersionPath('/api/v1/rates/versions/%E0%A4/approve?x=1'),
     '/api/v1/rates/versions/invalid/approve?x=1'
   );
+});
+
+test('AC-RATE-03-03 a grandfathered DRAFT with a blank source reference cannot be submitted (D3)', async () => {
+  // Written before FEAT-RATE-03 under the btrim-only CHECK; still readable, never submittable.
+  const h = harness({
+    status: 'DRAFT',
+    perms: [AUTHOR_PERMISSION],
+    submittedBy: null,
+    source: '\u00a0',
+  });
+  await rejectsWith(
+    h.service.submit(actor(author), randomUUID(), 'c'),
+    409,
+    'INVALID_STATE_TRANSITION'
+  );
+  assert.equal(h.updates.length, 0, 'nothing is written, so the database CHECK is never hit');
 });
