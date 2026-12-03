@@ -9,7 +9,13 @@
     },
     "lint": {
       "dependsOn": ["^build", "//#db:generate"],
-      "inputs": ["$TURBO_DEFAULT$", ".eslintrc*", "eslint.config.*"]
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        ".oxlintrc.json",
+        "$TURBO_ROOT$/packages/config/oxlint.base.json",
+        "$TURBO_ROOT$/biome.json",
+        "$TURBO_ROOT$/tools/biome/*.grit"
+      ]
     },
     "typecheck": {
       "dependsOn": ["^build", "//#db:generate"],
