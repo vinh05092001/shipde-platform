@@ -66,7 +66,7 @@ Claude authors the plan and Slice A1 only. Codex reviews independently. No chang
 
 | Slice | Deliverable |
 |---|---|
-| A1 — Stage a statement (this branch) | Tables, upload API, contract, AC-01…06. About 680 production lines (one endpoint: module ~600 including its route-scoped reader and filter, migration, OpenAPI). |
+| A1 — Stage a statement (this branch) | Tables, upload API, contract, AC-01…06. One endpoint: module about 830 lines including its route-scoped body reader (132) and catch-all filter (103), migration 116, OpenAPI 175. Above the 600-line target because the reader, filter and lineage storage cannot be split from the endpoint without shipping an unsafe slice. |
 | A2 — Read imports and lines | List imports per account, one import, its lines with filters (status, batch, issue code) and paging. |
 | A3 — Promote and supersede | Promote a STAGED import into SettlementBatch/SettlementLine with actor and time; a newer revision for the same batches supersedes; link the FEAT-IMP-01 source file once merged. |
 | B — SCR-IMPORT-01 statement card | Upload, validation counts, control totals, issues, hash and revision history. |
