@@ -6,7 +6,10 @@ export const MAX_SOURCES = 20;
 
 export type EvidenceCode = (typeof EVIDENCE)[number];
 export type SourceKind =
-  'RETURN_ATTACHMENT' | 'RETURN_RECORD' | 'TRACKING_EVENT' | 'CARRIER_STATEMENT_ROW';
+  | 'RETURN_ATTACHMENT'
+  | 'RETURN_RECORD'
+  | 'TRACKING_EVENT'
+  | 'CARRIER_STATEMENT_ROW';
 
 /** One piece of stored evidence, already tenant- and scope-checked by the service. */
 export type EvidenceSource = { kind: SourceKind; ref_id: string; recorded_at: Date };

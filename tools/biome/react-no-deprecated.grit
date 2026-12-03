@@ -1,0 +1,65 @@
+// Port of eslint-plugin-react `react/no-deprecated` (enforced as an error by
+// eslint-config-next before TASK-AI-269). Oxlint has no equivalent rule, so
+// Biome runs this GritQL plugin; every Biome built-in lint rule stays off.
+// Covers the same API list as eslint-plugin-react 7.37 for React >= 18:
+// member access, named imports, destructuring and legacy lifecycle methods.
+language js
+
+or {
+  JsStaticMemberExpression() as $m where {
+    $m <: r"^(?:React\.(?:renderComponent|renderComponentToString|renderComponentToStaticMarkup|isValidComponent|isValidClass|PropTypes\.component|PropTypes\.renderable|PropTypes|addons\.classSet|addons\.cloneWithProps|addons\.LinkedStateMixin|addons\.TestUtils|render|unmountComponentAtNode|findDOMNode|renderToString|renderToStaticMarkup|createClass|DOM)|this\.transferPropsTo|(?:ReactPerf|Perf)\.(?:printDOM|getMeasurementsSummaryMap)|ReactDOM\.(?:render|hydrate|unmountComponentAtNode)|ReactDOMServer\.renderToNodeStream)$",
+    register_diagnostic(span=$m, message="Deprecated React API (react/no-deprecated).", severity="error")
+  },
+  or {
+    JsShorthandNamedImportSpecifier(),
+    JsNamedImportSpecifier()
+  } as $n where {
+    or {
+      and {
+        $n <: r"^(?:renderComponent|renderComponentToString|renderComponentToStaticMarkup|isValidComponent|isValidClass|render|unmountComponentAtNode|findDOMNode|renderToString|renderToStaticMarkup|createClass|PropTypes|DOM)(?:\s+as\s+\w+)?$",
+        $n <: within JsImport() as $i where { $i <: r"(?s).*from\s*['\"]react['\"]\s*;?\s*$" }
+      },
+      and {
+        $n <: r"^(?:render|hydrate|unmountComponentAtNode)(?:\s+as\s+\w+)?$",
+        $n <: within JsImport() as $i where { $i <: r"(?s).*from\s*['\"]react-dom['\"]\s*;?\s*$" }
+      },
+      and {
+        $n <: r"^renderToNodeStream(?:\s+as\s+\w+)?$",
+        $n <: within JsImport() as $i where {
+          $i <: r"(?s).*from\s*['\"]react-dom/server['\"]\s*;?\s*$"
+        }
+      },
+      and {
+        $n <: r"^(?:printDOM|getMeasurementsSummaryMap)(?:\s+as\s+\w+)?$",
+        $n <: within JsImport() as $i where {
+          $i <: r"(?s).*from\s*['\"]react-addons-perf['\"]\s*;?\s*$"
+        }
+      }
+    },
+    register_diagnostic(span=$n, message="Deprecated React API import (react/no-deprecated).", severity="error")
+  },
+  JsVariableDeclarator() as $d where {
+    $d <: r"(?s)^\{.*\b(?:render|hydrate|unmountComponentAtNode|findDOMNode|renderToString|renderToStaticMarkup|createClass|PropTypes|DOM|renderToNodeStream|renderComponent\w*|isValidComponent|isValidClass|printDOM|getMeasurementsSummaryMap)\b.*\}\s*=\s*(?:React|ReactDOM|ReactDOMServer|ReactPerf|Perf|require\(\s*['\"](?:react|react-dom|react-dom/server|react-addons-perf)['\"]\s*\))\s*$",
+    register_diagnostic(span=$d, message="Deprecated React API destructured (react/no-deprecated).", severity="error")
+  },
+  or {
+    JsMethodClassMember(),
+    JsMethodObjectMember(),
+    JsPropertyClassMember(),
+    JsPropertyObjectMember()
+  } as $l where {
+    $l <: r"(?s)^(?:static\s+)?(?:async\s+)?componentWill(?:Mount|ReceiveProps|Update)\b.*",
+    or {
+      $l <: within JsClassDeclaration() as $c where {
+        $c <: r"(?s)^(?:export\s+(?:default\s+)?)?class\s+\w*\s*(?:<[^>]*>)?\s*extends\s+(?:React\.)?(?:Pure)?Component\b.*"
+      },
+      $l <: within JsClassExpression() as $c where {
+        $c <: r"(?s)^class\s+\w*\s*extends\s+(?:React\.)?(?:Pure)?Component\b.*"
+      },
+      $l <: within JsCallExpression() as $c where {
+        $c <: r"(?s)^(?:createReactClass|React\.createClass)\s*\(.*"
+      }
+    },
+    register_diagnostic(span=$l, message="Deprecated React lifecycle method (react/no-deprecated).", severity="error")
+  }
+}
