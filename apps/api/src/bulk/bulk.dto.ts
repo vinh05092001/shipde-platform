@@ -64,6 +64,8 @@ export function validateBulkActionDto(input: unknown, maxItems: number): Validat
   const errors: { field: string; code: string; message: string }[] = [];
 
   // 1. entity_type validation
+  const entityTypes: readonly string[] = Object.values(BulkEntityType);
+  const entity = typeof raw.entity_type === 'string' ? raw.entity_type.trim().toLowerCase() : '';
   if (!raw.entity_type || typeof raw.entity_type !== 'string') {
     errors.push({
       field: 'entity_type',
@@ -71,15 +73,14 @@ export function validateBulkActionDto(input: unknown, maxItems: number): Validat
       message: 'entity_type là trường bắt buộc',
     });
   } else {
-    const et = raw.entity_type.trim().toLowerCase();
-    if (et !== BulkEntityType.USERS) {
+    if (!entityTypes.includes(entity)) {
       // BR-COM03-11: every unsupported entity string gets the same actionable code.
       throw new CanonicalApiException(
         HttpStatus.BAD_REQUEST,
         'UNSUPPORTED_BULK_ENTITY',
-        `Loại thực thể '${et}' không được hỗ trợ`,
+        `Loại thực thể '${entity}' không được hỗ trợ`,
         false,
-        'Chỉ hỗ trợ thực thi hàng loạt cho users'
+        'Chỉ hỗ trợ thực thi hàng loạt cho users, branches và warehouses'
       );
     }
   }
@@ -93,7 +94,10 @@ export function validateBulkActionDto(input: unknown, maxItems: number): Validat
     });
   } else {
     const act = raw.action.trim().toLowerCase();
-    const validActions = Object.values(BulkActionType);
+    // Scope assignment exists for users only; branches and warehouses take the other actions.
+    const validActions = Object.values(BulkActionType).filter(
+      (action) => action !== BulkActionType.ASSIGN_SCOPES || entity === BulkEntityType.USERS
+    );
     if (!validActions.some((action) => action === act)) {
       errors.push({
         field: 'action',
@@ -148,7 +152,7 @@ export function validateBulkActionDto(input: unknown, maxItems: number): Validat
     );
   }
 
-  // Reason: required to deactivate (BR-USR-07); audited only as [REDACTED].
+  // Reason: required to deactivate users (BR-USR-07); audited only as [REDACTED].
   let validatedParams: ValidatedBulkActionDto['params'] = undefined;
   if (raw.params && typeof raw.params === 'object' && !Array.isArray(raw.params)) {
     const paramsObj = raw.params as Record<string, unknown>;
@@ -173,11 +177,13 @@ export function validateBulkActionDto(input: unknown, maxItems: number): Validat
     }
   }
 
-  if (normalizedAction === BulkActionType.ASSIGN_SCOPES) {
+  if (normalizedAction === BulkActionType.ASSIGN_SCOPES && entity === BulkEntityType.USERS) {
     validatedParams = { ...validatedParams, ...validateScopeParams(raw.params, errors) };
   }
 
-  if (normalizedAction === BulkActionType.DEACTIVATE && !validatedParams?.reason) {
+  const deactivatesUsers =
+    normalizedAction === BulkActionType.DEACTIVATE && entity === BulkEntityType.USERS;
+  if (deactivatesUsers && !validatedParams?.reason) {
     errors.push({
       field: 'params.reason',
       code: 'REQUIRED',

@@ -13,6 +13,11 @@ export class CarrierVault {
     );
   }
 
+  /** False without a configured key: nothing can be sealed or opened (CAR-04 A2 D9). */
+  get ready() {
+    return this.key !== undefined;
+  }
+
   private derive(...parts: string[]) {
     if (!this.key) throw new Error('Carrier vault unavailable');
     return createHmac('sha256', this.key).update(JSON.stringify(parts)).digest();
