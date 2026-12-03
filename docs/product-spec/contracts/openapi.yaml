@@ -3296,6 +3296,50 @@ paths:
         '409':
           $ref: '#/components/responses/Error'
   /shipment-drafts:
+    get:
+      tags: [Shipping]
+      operationId: listShipmentDraftsForOrder
+      summary: List the shipment drafts of one source order, newest first (FEAT-SHP-01 Slice A2b)
+      description: >-
+        Requires shipment:create_update and read scope over the source order. Returns every draft of
+        the order in any status (including DISCARDED and CREATE_FAILED), each at its current version.
+        Permission is checked before the query parameters; every invalid parameter is reported in one
+        400. A foreign, missing or out-of-scope order returns 404. A request body is drained unread;
+        one over 16 KiB is 413, and a body stream that fails while being drained is 400. Responses are
+        private, no-store and carry no ETag.
+      parameters:
+        - name: source_order_id
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100000
+            default: 1
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: One page of the order's drafts, newest first
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShipmentDraftListResponse' }
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
     post:
       tags: [Shipping]
       operationId: createShipmentDraft
@@ -3398,7 +3442,7 @@ paths:
         '404':
           $ref: '#/components/responses/Error'
         '409':
-          description: VERSION_CONFLICT with current_version when the draft was saved since `version`; SHIPMENT_NOT_EDITABLE once the draft was sent to the carrier
+          description: VERSION_CONFLICT with current_version when the draft was saved since `version`; SHIPMENT_NOT_EDITABLE once the draft was sent to the carrier or discarded
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ShipmentDraftVersionConflictError' }
@@ -3498,6 +3542,50 @@ paths:
           $ref: '#/components/responses/Error'
         '404':
           $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /shipment-drafts/{id}/discard:
+    post:
+      tags: [Shipping]
+      operationId: discardShipmentDraft
+      summary: Discard a shipment draft (FEAT-SHP-01 Slice A2b)
+      description: >-
+        Requires shipment:create_update and write scope over the source order. Moves a DRAFT to
+        DISCARDED: it can no longer be edited or sent to the carrier, its versions are kept, and the
+        order is free for a new draft. `version` is the version the operator saw; when another save
+        came first the request returns 409 VERSION_CONFLICT with current_version. Discarding a draft
+        that is already DISCARDED returns it again (200), so a retry needs no Idempotency-Key. A draft
+        sent to the carrier returns 409 SHIPMENT_NOT_EDITABLE. Foreign, missing, malformed and
+        out-of-scope drafts return the same 404; read-only scope is 403 SCOPE_FORBIDDEN.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ShipmentDraftDiscardInput'
+      responses:
+        '200':
+          description: The draft, now DISCARDED
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShipmentDraftEnvelope' }
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          description: VERSION_CONFLICT with current_version when the draft was saved since `version`; SHIPMENT_NOT_EDITABLE once the draft was sent to the carrier
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShipmentDraftVersionConflictError' }
         '413':
           $ref: '#/components/responses/Error'
         '503':
@@ -7699,8 +7787,8 @@ components:
           format: uuid
         status:
           type: string
-          description: ST-SHIPMENT state; the draft is editable only in DRAFT.
-          enum: [DRAFT, CREATING, CREATED, CREATE_FAILED, CREATE_OUTCOME_UNKNOWN]
+          description: ST-SHIPMENT state; the draft is editable only in DRAFT. DISCARDED is final.
+          enum: [DRAFT, CREATING, CREATED, CREATE_FAILED, CREATE_OUTCOME_UNKNOWN, DISCARDED]
         version:
           type: integer
           minimum: 1
@@ -7733,6 +7821,41 @@ components:
         updated_at:
           type: string
           format: date-time
+    ShipmentDraftDiscardInput:
+      type: object
+      additionalProperties: false
+      required: [version]
+      properties:
+        version:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+          description: The version the operator saw when choosing to discard.
+    ShipmentDraftListResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/ShipmentDraft'
+        meta:
+          type: object
+          required: [correlation_id, page, page_size, total]
+          properties:
+            correlation_id:
+              type: string
+            page:
+              type: integer
+              minimum: 1
+              maximum: 100000
+            page_size:
+              type: integer
+              minimum: 1
+              maximum: 200
+            total:
+              type: integer
+              minimum: 0
     ShipmentDraftVersion:
       type: object
       description: One saved version of a draft with its full content, author and time.
