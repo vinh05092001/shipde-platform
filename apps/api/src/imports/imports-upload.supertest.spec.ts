@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import {
   BRANCH_HEADER,
@@ -32,8 +33,9 @@ test('COM-04-01: downloads the branch CSV template and rejects deferred template
 
 test('COM-04-01: an upload is accepted, stored, audited and staged', async () => {
   const code = `BR-UP-${suite.suffix}`;
+  const correlationId = randomUUID();
   const res = await suite.upload(suite.owner.token, [row(code, 'Upload Branch')], {
-    correlationId: `corr-upload-${suite.suffix}`,
+    correlationId,
   });
   assert.equal(res.status, 202);
   const staged = await suite.settled(res.body.data.import.id, suite.owner.token);
@@ -44,7 +46,7 @@ test('COM-04-01: an upload is accepted, stored, audited and staged', async () =>
     where: { merchant_id: suite.merchantId, action: 'IMPORT_UPLOADED', entity_id: staged.id },
   });
   assert.equal(audit.user_id, suite.owner.userId);
-  assert.equal(audit.reason, `correlation_id:corr-upload-${suite.suffix}`);
+  assert.equal(audit.reason, `correlation_id:${correlationId}`);
 });
 
 test('COM-04-02: rejects unsupported file types, warehouse templates and malware', async () => {

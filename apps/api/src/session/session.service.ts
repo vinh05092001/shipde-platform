@@ -21,7 +21,7 @@ export const INACTIVITY_DAYS = 30;
 /** BR-SESS-03/04: a session is expired past its absolute lifetime or after the inactivity limit. */
 export function isSessionExpired(
   session: { expires_at: Date; last_active_at: Date },
-  now: Date
+  now: Date = new Date()
 ): boolean {
   const inactivityThreshold = new Date(now.getTime() - INACTIVITY_DAYS * 24 * 60 * 60 * 1000);
   return session.expires_at <= now || session.last_active_at <= inactivityThreshold;
@@ -182,6 +182,7 @@ export class SessionService implements OnApplicationBootstrap {
       return null;
     }
 
+    // Clock read before the lookup, as before: a slow lookup must not expire a session at the boundary.
     const now = new Date();
 
     const where: {

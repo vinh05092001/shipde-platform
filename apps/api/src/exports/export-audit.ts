@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { ExportAuditEvent } from '@shipde/contracts';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { sanitizeMetadataFilters } from './export-filters';
+import { auditCorrelationReason } from '../audit/audit-correlation';
 
 export function exportAudit(
   actor: ActorContext,
@@ -30,7 +31,7 @@ export function exportAudit(
       ...details,
       filters: sanitizeMetadataFilters(details.filters, false),
     } as Prisma.InputJsonObject,
-    reason: correlationId ? 'correlation_id:' + correlationId : null,
+    reason: auditCorrelationReason(correlationId),
     ip_address: createHash('sha256')
       .update(clientIp || '127.0.0.1')
       .digest('hex'),

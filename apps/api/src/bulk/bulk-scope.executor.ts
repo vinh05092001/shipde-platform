@@ -3,6 +3,7 @@ import { BulkItemStatus, type BulkActionItemResult } from '@shipde/contracts';
 import { CanonicalApiException } from '../auth/auth.service';
 import { enforceScopePrivilegeCeiling, validateScopeArray } from '../users/users.service';
 import { authorizeUser, type BulkActor } from './bulk-user.executor';
+import { auditCorrelationId } from '../audit/audit-correlation';
 
 export type ScopeParams = { store_scopes?: string[]; warehouse_scopes?: string[] };
 type FieldError = { field: string; code: string; message: string };
@@ -56,8 +57,8 @@ function failed(id: string, code: string, message: string): BulkActionItemResult
   return { id, status: BulkItemStatus.FAILED, error: { code, message } };
 }
 
-/** Audit keeps UUID and wildcard grants only; other scope names are opaque and redacted. */
-function auditScopes(scopes: string[]) {
+/** Audit and export keep UUID and wildcard grants only; other scope names are opaque and redacted. */
+export function auditScopes(scopes: string[]) {
   return scopes.map((scope) => (scope === '*' || UUID.test(scope) ? scope : '[REDACTED]'));
 }
 
@@ -132,7 +133,7 @@ export async function executeScopeItem(
       new_value: {
         store_scopes: auditScopes(next.store_scopes),
         warehouse_scopes: auditScopes(next.warehouse_scopes),
-        correlation_id: correlationId,
+        correlation_id: auditCorrelationId(correlationId),
       },
     },
   });

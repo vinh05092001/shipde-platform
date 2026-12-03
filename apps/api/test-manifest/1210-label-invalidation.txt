@@ -1,0 +1,3 @@
+# FEAT-LBL-03 Label invalidation
+tsx --tsconfig tsconfig.json --test src/labels/label-validity.unit.spec.ts
+tsx --tsconfig tsconfig.json --test --test-concurrency=1 src/labels/label-validity.supertest.spec.ts

@@ -7,21 +7,18 @@ import {
   createConcurrencyConflictException,
 } from '../rbac/rbac.service';
 import { CanonicalApiException } from '../auth/auth.service';
-import { RoleEnum } from '@prisma/client';
+import { Prisma, RoleEnum } from '@prisma/client';
 import { isActiveStatus } from '@shipde/contracts';
-import {
-  ListUsersQueryDto,
-  UpdateUserDto,
-  SuspendUserDto,
-  ActivateUserDto,
-  DeactivateUserDto,
-} from './users.dto';
+import { UpdateUserDto, SuspendUserDto, ActivateUserDto, DeactivateUserDto } from './users.dto';
 import {
   assertAnotherActiveOwner,
   assertRoleCeiling,
   lockGrantChange,
   lockOwnerChange,
 } from './owner-lock';
+import { auditCorrelationId } from '../audit/audit-correlation';
+import { listOrderBy } from '../lists/list-query';
+import { USER_FALLBACK_ORDER, userListWhere, type UserListQuery } from './user-list.policy';
 
 export { isActiveStatus };
 
@@ -355,77 +352,53 @@ export class UsersService {
   }
 
   /**
-   * GET /api/v1/users — List merchant users with pagination and filters (AC-USR-02-01, FEAT-RBAC-02).
-   * Strictly scopes by caller merchant_id; passwords and tokens are never returned.
+   * GET /api/v1/users — List merchant users with pagination and filters (AC-USR-02-01, FEAT-RBAC-02;
+   * FEAT-COM-02 A3b shared page, filter and sort). Strictly scopes by caller merchant_id; passwords
+   * and tokens are never returned. Rows and meta.total share one predicate and one repeatable-read
+   * snapshot, so they cannot disagree.
    */
-  async listUsers(
-    merchantId: string,
-    queryOrCorrelationId?: ListUsersQueryDto | string,
-    maybeCorrelationId?: string
-  ) {
-    const isQuery = typeof queryOrCorrelationId === 'object' && queryOrCorrelationId !== null;
-    const query: ListUsersQueryDto = isQuery ? queryOrCorrelationId : {};
-    const correlationId = isQuery
-      ? maybeCorrelationId || ''
-      : typeof queryOrCorrelationId === 'string'
-        ? queryOrCorrelationId
-        : '';
-
-    const page = Math.max(1, Number(query.page) || 1);
-    const limit = Math.min(100, Math.max(1, Number(query.limit) || 20));
-    const skip = (page - 1) * limit;
-
-    const where: any = {
-      merchant_id: merchantId,
-    };
-
-    if (query.role) {
-      where.role = query.role as RoleEnum;
+  async listUsers(merchantId: string, query: UserListQuery, correlationId: string) {
+    if (typeof merchantId !== 'string' || merchantId.length === 0) {
+      throw new CanonicalApiException(
+        HttpStatus.FORBIDDEN,
+        'FORBIDDEN',
+        'Yêu cầu không xác định được danh tính cửa hàng',
+        false
+      );
     }
+    const { page, limit, skip } = query;
+    const where = userListWhere(merchantId, query);
 
-    if (query.status) {
-      where.status = {
-        equals: query.status.trim(),
-        mode: 'insensitive',
-      };
-    }
-
-    if (query.search && query.search.trim().length > 0) {
-      const search = query.search.trim();
-      where.OR = [
-        { full_name: { contains: search, mode: 'insensitive' } },
-        { email: { contains: search, mode: 'insensitive' } },
-        { phone: { contains: search, mode: 'insensitive' } },
-      ];
-    }
-
-    const [total, users] = await Promise.all([
-      this.prisma.user.count({ where }),
-      this.prisma.user.findMany({
-        where,
-        skip,
-        take: limit,
-        orderBy: { created_at: 'desc' },
-        select: {
-          id: true,
-          full_name: true,
-          email: true,
-          phone: true,
-          role: true,
-          custom_role_id: true,
-          status: true,
-          store_scopes: true,
-          warehouse_scopes: true,
-          carrier_account_scopes: true,
-          created_at: true,
-          device_sessions: {
-            take: 1,
-            orderBy: { last_active_at: 'desc' },
-            select: { last_active_at: true },
+    const [total, users] = await this.prisma.$transaction(
+      [
+        this.prisma.user.count({ where }),
+        this.prisma.user.findMany({
+          where,
+          skip,
+          take: limit,
+          orderBy: listOrderBy(query.sort, USER_FALLBACK_ORDER),
+          select: {
+            id: true,
+            full_name: true,
+            email: true,
+            phone: true,
+            role: true,
+            custom_role_id: true,
+            status: true,
+            store_scopes: true,
+            warehouse_scopes: true,
+            carrier_account_scopes: true,
+            created_at: true,
+            device_sessions: {
+              take: 1,
+              orderBy: { last_active_at: 'desc' },
+              select: { last_active_at: true },
+            },
           },
-        },
-      }),
-    ]);
+        }),
+      ],
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead }
+    );
 
     const customRoleIds = Array.from(
       new Set(users.map((u) => u.custom_role_id).filter((id): id is string => Boolean(id)))
@@ -800,7 +773,7 @@ export class UsersService {
                 store_scopes: updated.store_scopes || [],
                 warehouse_scopes: updated.warehouse_scopes || [],
                 carrier_account_scopes: updated.carrier_account_scopes || [],
-                correlation_id: correlationId,
+                correlation_id: auditCorrelationId(correlationId),
               },
             },
           });
@@ -828,7 +801,7 @@ export class UsersService {
               store_scopes: updated.store_scopes,
               warehouse_scopes: updated.warehouse_scopes,
               carrier_account_scopes: updated.carrier_account_scopes,
-              correlation_id: correlationId,
+              correlation_id: auditCorrelationId(correlationId),
             },
           },
         });
@@ -1022,7 +995,7 @@ export class UsersService {
               store_scopes: newStoreScopes,
               warehouse_scopes: newWarehouseScopes,
               carrier_account_scopes: newCarrierAccountScopes,
-              correlation_id: correlationId,
+              correlation_id: auditCorrelationId(correlationId),
             },
           },
         });
@@ -1190,7 +1163,7 @@ export class UsersService {
               target_user_id: targetUserId,
               actor_user_id: actor.userId,
               revoked_sessions_count: revokedCount,
-              correlation_id: correlationId,
+              correlation_id: auditCorrelationId(correlationId),
             },
           },
         });
@@ -1296,7 +1269,7 @@ export class UsersService {
               status: 'ACTIVE',
               target_user_id: targetUserId,
               actor_user_id: actor.userId,
-              correlation_id: correlationId,
+              correlation_id: auditCorrelationId(correlationId),
             },
           },
         });
@@ -1447,7 +1420,7 @@ export class UsersService {
               target_user_id: targetUserId,
               actor_user_id: actor.userId,
               revoked_sessions_count: revokedCount,
-              correlation_id: correlationId,
+              correlation_id: auditCorrelationId(correlationId),
             },
           },
         });
@@ -1778,7 +1751,7 @@ export class UsersService {
               actor_user_id: actor.userId,
               factors_reset_count: targetFactors.length,
               revoked_sessions_count: revokedCount,
-              correlation_id: correlationId,
+              correlation_id: auditCorrelationId(correlationId),
             },
           },
         });

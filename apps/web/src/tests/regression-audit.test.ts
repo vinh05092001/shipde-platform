@@ -1034,7 +1034,6 @@ async function runRegressionSuite() {
       'esbuild',
       'prisma',
       'sharp',
-      'unrs-resolver',
     ]);
     const allowBuildsMatches = [
       ...pnpmWorkspaceContent.matchAll(/^\s*(?:'([^']+)'|([a-zA-Z0-9@/_-]+)):\s*true/gm),
