@@ -43,7 +43,7 @@ No open `[NEEDS CLARIFICATION]` marker. Decisions taken by the author (Claude) o
 
 1. **D1 — Lifecycle and grants.** `DRAFT -> PENDING_REVIEW` (submit, author grant) `-> APPROVED | REJECTED` (approve or reject, approve grant). No edit, withdraw or re-open route: a rejected version stays rejected and the author records a new version.
 2. **D2 — Maker-checker.** The approver or rejecter must be neither `created_by` nor `submitted_by` (compared case-insensitively); otherwise 403 `SELF_REVIEW_FORBIDDEN` and nothing is written. An owner holds both grants but still cannot review a version they authored or submitted, so a one-person shop cannot approve its own rates. A CHECK constraint repeats the rule in the database as a backstop.
-3. **D3 — Review columns.** `submitted_by/at`, `reviewed_by/at`, `review_note` on `rate_contract_versions`, with a CHECK fixing which are set per status (`review_note` only on REJECTED, not blank). The A1 value CHECK is recreated with the four statuses and every A1 bound unchanged.
+3. **D3 — Review columns.** `submitted_by/at`, `reviewed_by/at`, `review_note` on `rate_contract_versions`, with a CHECK fixing which are set per status (`review_note` only on REJECTED, not blank). The A1 value CHECK is recreated with the four statuses and every other A1 bound unchanged. "Blank" in the database means what it means in the API: the value holds only characters JavaScript's `String.prototype.trim()` removes (tab, line feed, vertical tab, form feed, carriage return, space, U+00A0, U+1680, U+2000–U+200A, U+2028, U+2029, U+202F, U+205F, U+3000, U+FEFF). Both CHECKs (`review_note` and `source_reference`) require at least one character outside that explicit list, so the rule does not depend on the database locale; `btrim` alone strips spaces only and let a tab-only note through (review round 2).
 4. **D4 — Concurrency.** Each transition runs in READ COMMITTED (set explicitly): the actor grant is re-read under row locks (`lockAndAuthorizeActor`), then the version row is locked `FOR UPDATE`; a second transition on the same version waits and then reads the committed status, so it gets 409 `INVALID_STATE_TRANSITION`. The conditional update on the expected status is the backstop. A deadlock or serialization failure is 409 `CONFLICT` (retryable).
 5. **D5 — Order of checks.** Shop session (403 before any read), grant (403), session validity with SessionService's inactivity rule (401 `SESSION_INVALID`, `next_action: LOGIN`), carrier-account grant and id (404, FEAT-RATE-02 D9: foreign, out-of-grant, unknown, malformed and `%FF` ids are the same 404), state (409), maker-checker (403).
 6. **D6 — Bodies.** Submit and approve accept no body or `{}`; reject takes `{ reason }` only: NFC-normalised, 1–500 code points, not blank, no control characters, stored untrimmed as `review_note`. The route-scoped reader of FEAT-RATE-02 D7 now also reads the three action bodies strictly (identity-encoded UTF-8 JSON, repeated key rejected on `body`, 32 KiB); unknown keys are reported on `body`, never by name.
@@ -126,6 +126,7 @@ pnpm format:check
 pnpm --filter @shipde/api lint
 pnpm --filter @shipde/api typecheck
 pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/rate-versions/rate-version-review.unit.spec.ts src/rate-versions/rate-version-review.supertest.spec.ts
+pnpm --filter @shipde/testkit exec tsx --test src/rate-version-review-migration.test.ts
 git diff --check
 ```
 
@@ -134,7 +135,8 @@ git diff --check
 - `apps/api/src/rate-versions/rate-version-review.service.ts:117` — locked transition, maker-checker, conditional update and masked audit.
 - `apps/api/src/rate-versions/rate-version-review-input.ts:32` — closed review bodies and reason bounds.
 - `apps/api/src/rate-versions/rate-version-body-parser.ts:18` — `%FF` rewrite for action paths; `:137` review targets read strictly.
-- `prisma/migrations/20261203170000_feat_rate_03_rate_version_review/migration.sql:1` — columns and CHECKs.
+- `prisma/migrations/20261203170000_feat_rate_03_rate_version_review/migration.sql:1` — columns and CHECKs; `:20` and `:44` the trim()-aligned blank tests.
+- `packages/testkit/src/rate-version-review-migration.test.ts:1` — PGlite migration test for the blank-note and blank-source CHECKs.
 
 ## Verify & RED
 
@@ -145,13 +147,16 @@ From `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/rate-version
 | AC-RATE-03-02 | `rate-version-review.unit.spec.ts` self-review test | RED with the maker-checker condition disabled (approval by the author passed). GREEN: pass. |
 | AC-RATE-03-04 | `rate-version-review.unit.spec.ts` path test | RED with the action suffix removed from the `%FF` rewrite pattern. GREEN: pass. |
 | AC-RATE-03-01/03/05 | `rate-version-review.unit.spec.ts` | GREEN: 6 of 6 pass; FEAT-RATE-02 unit rows still 7 of 7. |
+| D3, AC-RATE-03-05 | `packages/testkit/src/rate-version-review-migration.test.ts` (PGlite, all migrations) | RED on the round-1 migration: a tab-only `review_note` and a tab-only `source_reference` both passed their CHECKs. GREEN after the trim()-aligned tests: 3 of 3 pass (15 blank variants rejected for each CHECK; visible notes kept untrimmed). |
 | AC-RATE-03-01…05 | `rate-version-review.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule); runs in the isolated gate via `apps/api/test-manifest/1030-rate-version-review.txt`. |
 
 ## Codex review record
 
 | Review round | Commit | Verdict | Findings resolved |
 |---|---|---|---|
-| 1 | pending | pending | — |
+| 1 | `5d13a7f2` | PASS (Claude) | — |
+| 2 | `5d13a7f2` | CHANGES_REQUIRED (Codex) | P1: the review CHECK used `btrim`, which strips spaces only, so a tab-only reject note passed. Fixed: both blank tests (`review_note`, `source_reference`) now require a character outside the exact `String.prototype.trim()` set; PGlite migration test added. |
+| 3 | pending | pending | — |
 
 ## PR receipt metrics
 
@@ -164,4 +169,4 @@ From `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/rate-version
 
 - Approved versions may overlap in effective dates until FEAT-RATE-04 selects coverage; owner: FEAT-RATE-04; risk LOW because nothing computes from approved versions yet.
 - The service code is not checked against the carrier catalog on approval; owner: FEAT-RATE-03 A2.
-- The HTTP + PostgreSQL suite and the migration were not executed locally; the isolated gate runs them.
+- The HTTP + PostgreSQL suite was not executed locally; the isolated gate runs it. The migration CHECKs were executed locally in PGlite.
