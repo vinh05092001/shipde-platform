@@ -179,6 +179,7 @@ model Merchant {
   export_jobs       ExportJob[]
   raw_source_files  RawSourceFile[]
   statement_imports CarrierStatementImport[]
+  label_prints      ShipmentLabelPrint[]
 
   @@index([tax_code])
   @@map("merchants")
@@ -1127,6 +1128,7 @@ model Shipment {
   discrepancies        Discrepancy[]
   claims               Claim[]
   poll_state           TrackingPollState?
+  label_prints         ShipmentLabelPrint[]
 
   @@unique([merchant_id, tracking_code])
   @@index([merchant_id, current_status])
@@ -1167,6 +1169,26 @@ model TrackingPollState {
 
   @@index([next_poll_at])
   @@map("tracking_poll_states")
+}
+
+// FEAT-LBL-02: one row per label printed; print_number counts per shipment (1 = first print).
+model ShipmentLabelPrint {
+  id                String   @id @default(uuid()) @db.Uuid
+  merchant_id       String   @db.Uuid
+  shipment_id       String   @db.Uuid
+  print_number      Int
+  paper_size        String   @db.VarChar(8)
+  dpi               Int
+  paper_size_source String   @db.VarChar(16)
+  printed_by        String   @db.Uuid
+  printed_at        DateTime @default(now()) @db.Timestamptz
+
+  merchant Merchant @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  shipment Shipment @relation(fields: [shipment_id], references: [id], onDelete: Cascade)
+
+  @@unique([shipment_id, print_number])
+  @@index([merchant_id, printed_at])
+  @@map("shipment_label_prints")
 }
 
 // ----------------------------------------------------------------------------

@@ -1295,6 +1295,9 @@ export type ShipmentTracking = components['schemas']['ShipmentTracking'];
 export type ShipmentTrackingResponse = components['schemas']['ShipmentTrackingResponse'];
 export type ShipmentLabel = components['schemas']['ShipmentLabel'];
 export type ShipmentLabelResponse = components['schemas']['ShipmentLabelResponse'];
+export type ShipmentLabelPrintRequest = components['schemas']['ShipmentLabelPrintRequest'];
+export type ShipmentLabelPrintItem = components['schemas']['ShipmentLabelPrintItem'];
+export type ShipmentLabelPrintResponse = components['schemas']['ShipmentLabelPrintResponse'];
 
 // FEAT-ADR-02: carrier address mapping resolution.
 export type CarrierAddressLevelMapping = components['schemas']['CarrierAddressLevelMapping'];
