@@ -78,7 +78,7 @@ async function main() {
   // Deploy real migrations against the test database (Finding 3 / Round 12)
   // The local helper has already applied these exact migrations in-process.
   if (!isLocalTestDb()) {
-    execSync('npx prisma migrate deploy', {
+    execSync('bunx prisma migrate deploy', {
       env: { ...process.env, DATABASE_URL: databaseUrl },
       cwd: path.resolve(__dirname, '../../../../'),
       stdio: 'pipe',
