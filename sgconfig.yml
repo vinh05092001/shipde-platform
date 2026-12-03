@@ -1,4 +1,4 @@
-# ast-grep structural rules (GOAL-AUTOCLAW-REPOS-4). `pnpm lint:ast` runs the
+# ast-grep structural rules (GOAL-AUTOCLAW-REPOS-4). `bun run lint:ast` runs the
 # rule tests, then scans; agents use `ast-grep run -p <pattern> --rewrite <fix>`
 # to preview a codemod diff and add `-U` only after reviewing it.
 ruleDirs:

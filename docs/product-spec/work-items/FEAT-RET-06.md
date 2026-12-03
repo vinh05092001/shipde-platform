@@ -158,6 +158,7 @@ git diff --check
 | 5 | `b4b0c862` | CHANGES_REQUIRED (Codex) | P0 the scope check passed the path UUID to `resolveReturnScope`, which matches `id OR tracking_code`, so an in-scope return whose waybill equals another return's UUID authorized that other return; the transaction then locked it by ID and could return its case (D5, D6). Fix: `resolveReturnScope` takes `{ exactId?: boolean }` (same shape as FEAT-RET-04) and both scope checks in the module pass `exactId: true`; COM-06 callers unchanged. |
 | 6 | `097c6060` | CHANGES_REQUIRED (Codex) | P1 the body reader matched the raw `req.url`, so an absolute-form request target skipped it and the global JSON parser collapsed duplicate `issue_type` keys instead of the canonical 400 (D7, AC-RET-06-07). Fix: match `req.path` (the pathname Express routes on) and rebuild a rewritten `%FF` target in origin form, as FEAT-RET-04 does. No other reader in the module matches the raw target. |
 | 7 | pending | pending | Fresh exact-head review. |
+| post-merge | this PR | pending | `ReturnIssueModule` imports the shared `PrismaModule` (one client and pool per app, FEAT-COM-07 #873) instead of providing its own `PrismaService`, which opened a second pool and adds to CI "too many clients". |
 
 ## Residual limitations
 

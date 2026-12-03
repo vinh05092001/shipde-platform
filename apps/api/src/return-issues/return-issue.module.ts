@@ -1,13 +1,13 @@
 import { Module } from '@nestjs/common';
-import { PrismaService } from '../prisma/prisma.service';
+import { PrismaModule } from '../prisma/prisma.module';
 import { RbacModule } from '../rbac/rbac.module';
 import { SessionModule } from '../session/session.module';
 import { ReturnIssueController } from './return-issue.controller';
 import { ReturnIssueService } from './return-issue.service';
 
 @Module({
-  imports: [SessionModule, RbacModule],
+  imports: [PrismaModule, SessionModule, RbacModule],
   controllers: [ReturnIssueController],
-  providers: [PrismaService, ReturnIssueService],
+  providers: [ReturnIssueService],
 })
 export class ReturnIssueModule {}

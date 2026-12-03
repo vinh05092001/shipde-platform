@@ -1,4 +1,4 @@
 # FEAT-SHP-02 Create shipment
-tsx --tsconfig tsconfig.json --test src/shipment-create/shipment-create.unit.spec.ts
-tsx --tsconfig tsconfig.json --test --test-concurrency=1 src/shipment-create/shipment-create.supertest.spec.ts
-tsx --tsconfig tsconfig.json --test --test-concurrency=1 src/shipment-create/shipment-create-reconcile.supertest.spec.ts
+bun test ./src/shipment-create/shipment-create.unit.spec.ts
+bun test ./src/shipment-create/shipment-create.supertest.spec.ts
+bun test ./src/shipment-create/shipment-create-reconcile.supertest.spec.ts

@@ -72,7 +72,7 @@ export function runWithTimeout(command, args, options) {
 }
 
 /**
- * CreateProcess only appends .exe, so `pnpm` (a .cmd shim) is not found by
+ * CreateProcess only appends .exe, so a .cmd shim (npx, npm) is not found by
  * name. Resolve bare names through PATH and PATHEXT first.
  */
 export function resolveWindowsCommand(command, env) {
