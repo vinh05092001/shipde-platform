@@ -111,6 +111,7 @@ function setup(perms = ['shipment:receive_return']) {
   ) => service.open(actor, id, body, corr);
   const written = () => cases.length + discrepancies.length + audits.length;
   return {
+    db,
     actor,
     returnId,
     shipmentId,
@@ -292,4 +293,40 @@ test('AC-RET-06-05 a replayed case shows only the stored evidence inside the act
   assert.deepEqual(s.cases[0].evidence_attachment_ids, s.evidence);
   assert.equal(s.cases.length, 1);
   assert.equal(s.audits.length, 1);
+});
+
+test('AC-RET-06-03 a return whose waybill equals the path UUID never authorizes that return', async () => {
+  const s = setup();
+  // Return A (the path id) sits in a restricted warehouse; an in-scope return B carries A's UUID
+  // as its tracking code. Prisma's findFirst over `id OR tracking_code` may pick B.
+  const original = s.db.returnRecord.findFirst;
+  s.db.returnRecord.findFirst = async (args: any) => {
+    const row = await original(args);
+    if (row && args.where.OR?.some((o: any) => o.tracking_code === s.returnId))
+      return {
+        ...row,
+        id: randomUUID(),
+        tracking_code: s.returnId,
+        return_warehouse_id: 'allowed',
+      };
+    return row ? { ...row, return_warehouse_id: 'restricted-warehouse' } : row;
+  };
+  // A case already exists on A (opened by a wildcard owner).
+  s.cases.push({
+    id: randomUUID(),
+    merchant_id: (s.actor as any).merchantId,
+    return_record_id: s.returnId,
+    discrepancy_id: randomUUID(),
+    issue_type: 'DAMAGED',
+    waybill: WAYBILL,
+    evidence_attachment_ids: [],
+    opened_by: randomUUID(),
+    opened_at: new Date(),
+  });
+  s.state.scopes = ['allowed'];
+  s.state.storeScopes = ['*'];
+  for (const issue_type of ['DAMAGED', 'WRONG_ITEM'])
+    await assert.rejects(s.open({ issue_type }), rejects(403, 'SCOPE_FORBIDDEN'));
+  assert.equal(s.cases.length, 1);
+  assert.equal(s.discrepancies.length + s.audits.length, 0);
 });

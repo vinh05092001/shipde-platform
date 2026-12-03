@@ -68,8 +68,10 @@ export class ReturnIssueService {
       select: { id: true },
     });
     if (!found) throw returnNotFound();
+    // exactId: authorize the very row addressed by the path, never a return whose tracking code
+    // happens to equal this UUID (D5, D6).
     const probe = { entity_id: found.id } as ScopeProbe;
-    await resolveReturnScope(this.prisma, actor, probe, scopes);
+    await resolveReturnScope(this.prisma, actor, probe, scopes, { exactId: true });
     const issueType = parseIssueType(body);
     try {
       return await this.prisma.$transaction(
@@ -110,7 +112,8 @@ export class ReturnIssueService {
       tx as unknown as PrismaService,
       actor,
       { entity_id: returnId } as ScopeProbe,
-      { permissions: permSet, warehouseScopes, storeScopes }
+      { permissions: permSet, warehouseScopes, storeScopes },
+      { exactId: true }
     );
     const locked = await tx.$queryRaw<Array<{ id: string }>>`
       SELECT id FROM return_records
