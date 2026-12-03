@@ -66,6 +66,14 @@ const FIRST_DAY = (() => {
 })();
 
 /**
+ * D4: the instants Prisma's DateTime filter accepts (RFC 3339 needs a four-digit year). No row can
+ * lie outside them, so clamping the [start, end) bounds never changes which rows match.
+ */
+const FIRST_INSTANT = FIRST_DAY;
+const LAST_INSTANT = Date.parse('9999-12-31T23:59:59.999Z');
+const instant = (ms: number) => new Date(Math.min(LAST_INSTANT, Math.max(FIRST_INSTANT, ms)));
+
+/**
  * `YYYY-MM-DD` of a UTC midnight, built from its parts: `toISOString` expands years outside
  * 0000-9999 to `±YYYYYY`, which is not an OpenAPI `format: date`, so those fail closed instead.
  */
@@ -119,8 +127,9 @@ export function dashboardQuery(query: Record<string, unknown>, now: Date): Dashb
   return {
     from: isoDay(first),
     to: isoDay(last),
-    start: new Date(first - OFFSET_MS),
-    end: new Date(last + DAY_MS - OFFSET_MS),
+    // 0000-01-01 in Vietnam starts at -000001-12-31T17:00Z, which Prisma cannot parse.
+    start: instant(first - OFFSET_MS),
+    end: instant(last + DAY_MS - OFFSET_MS),
     carrier_code: carrier as CarrierCodeEnum | undefined,
   };
 }
