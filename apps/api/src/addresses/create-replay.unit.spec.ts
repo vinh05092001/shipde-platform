@@ -266,3 +266,28 @@ test('round 8: a failing follow-up key lookup keeps the retryable 503, never a 5
   );
   assert.equal(calls, 2);
 });
+
+test('round 9: a different-body order found by the follow-up lookup still answers 409, not the refusal', async () => {
+  const fake = database();
+  fake.state.active = 'ver-2'; // B's own choice is refused (REFERENCE_CHANGED)
+  let calls = 0;
+  const service = fake.service() as unknown as {
+    db: { extended: { order: { findFirst: (args: unknown) => Promise<unknown> } } };
+  };
+  const lookup = service.db.extended.order.findFirst;
+  service.db.extended.order.findFirst = async (args: unknown) => {
+    calls += 1;
+    if (calls > 1) return { id: 'o7', create_request_hash: 'another-body' };
+    return lookup(args);
+  };
+  await assert.rejects(
+    (service as unknown as OrdersCreateService).create(owner, body(), KEY, 'cB'),
+    (error: unknown) => {
+      assert.ok(error instanceof CanonicalApiException);
+      assert.equal(error.getStatus(), 409);
+      const res = error.getResponse() as { error: { code: string } };
+      assert.equal(res.error.code, 'IDEMPOTENCY_CONFLICT');
+      return true;
+    }
+  );
+});

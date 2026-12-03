@@ -144,10 +144,11 @@ export class OrdersCreateService {
       if (!duplicate && !(error instanceof CanonicalApiException)) throw error;
       // A same-key order committed since the first lookup wins over any refusal (D15.6): a
       // concurrent request with this key committed first, or the order code is taken.
-      // If that lookup itself fails (the database is unreachable), the original canonical refusal
-      // still answers, e.g. D12.8's retryable 503, never the lookup's raw error (round 8).
-      const raced = await this.replay(keyed, actor, correlationId).catch(() => null);
-      if (raced) return raced;
+      // Only a failure of that lookup itself (the database is unreachable) falls back to the original
+      // refusal, e.g. D12.8's retryable 503 (round 8); the replay's own answer, including a 409 key
+      // conflict, always propagates (round 9).
+      const prior = await this.prior(this.db.extended, keyed).catch(() => null);
+      if (prior) return this.answer(keyed, prior, actor, correlationId);
       if (!duplicate) throw error;
       throw new CanonicalApiException(
         409,
