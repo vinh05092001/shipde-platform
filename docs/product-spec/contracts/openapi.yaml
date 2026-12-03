@@ -11689,7 +11689,7 @@ components:
           properties:
             type:
               type: string
-              enum: [D1_WEIGHT, D2_FREIGHT, D3_SURCHARGE, D4_DUPLICATE, D5_COD_MISMATCH, D6_OVERDUE_COD, D7_MISSING]
+              enum: [D1_WEIGHT, D2_FREIGHT, D3_SURCHARGE, D4_DUPLICATE, D5_COD_MISMATCH, D6_OVERDUE_COD, D7_MISSING, R1_RETURN_GOODS]
             status:
               type: string
               enum: [OPEN, CONFIRMED, DISPUTED, WAIVED, CARRIED_FORWARD, RESOLVED]

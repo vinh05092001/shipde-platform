@@ -5812,7 +5812,8 @@ export interface components {
           | 'D4_DUPLICATE'
           | 'D5_COD_MISMATCH'
           | 'D6_OVERDUE_COD'
-          | 'D7_MISSING';
+          | 'D7_MISSING'
+          | 'R1_RETURN_GOODS';
         /** @enum {string} */
         status: 'OPEN' | 'CONFIRMED' | 'DISPUTED' | 'WAIVED' | 'CARRIED_FORWARD' | 'RESOLVED';
         tracking_code: string;
