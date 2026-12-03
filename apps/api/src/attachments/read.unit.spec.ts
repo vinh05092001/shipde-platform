@@ -90,13 +90,14 @@ test('AC-COM-06-10/11/12/23 reads metadata only inside the tenant and actor scop
 test('AC-COM-06-13/14/22 downloads verified bytes with one masked access audit', async () => {
   const f = readFixture();
   const row = f.add();
-  const result = await f.service.download(f.actor, row.id, '203.0.113.9', 'corr-read');
+  const correlation = '5b8e1f2a-3c4d-4e6f-9a0b-1c2d3e4f5a6b';
+  const result = await f.service.download(f.actor, row.id, '203.0.113.9', correlation);
   assert.deepEqual(result.bytes, png);
   assert.equal(f.audits.length, 1);
   assert.equal(f.audits[0].action, 'ATTACHMENT_ACCESSED');
   assert.equal(f.audits[0].entity_id, row.id);
   assert.equal(f.audits[0].merchant_id, f.actor.merchantId);
-  assert.match(f.audits[0].reason, /corr-read/);
+  assert.equal(f.audits[0].reason, `correlation_id:${correlation}`);
   assert.ok(!JSON.stringify(f.audits).includes('203.0.113.9'));
   f.scopes.warehouse_scopes = ['wh-b'];
   await assert.rejects(

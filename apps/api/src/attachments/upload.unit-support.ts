@@ -9,6 +9,7 @@ export const png = Buffer.from(
   'base64'
 );
 export const checksum = createHash('sha256').update(png).digest('hex');
+export const UPLOAD_CORRELATION = '7d8e9f0a-1b2c-4d3e-8f4a-5b6c7d8e9f0a';
 export const body = {
   file_name: 'return_proof.png',
   mime_type: 'image/png',
@@ -102,7 +103,7 @@ export function fixture() {
     { getActorPermissions: async () => ['shipment:receive_return'] } as never
   );
   const upload = (dto: UploadAttachmentDto = body, key?: string) =>
-    service.uploadAttachment(actor, dto, png, '127.0.0.1', 'corr-upload', key);
+    service.uploadAttachment(actor, dto, png, '127.0.0.1', UPLOAD_CORRELATION, key);
   const counts = () => [intents.length, objects.size, attachments.length, audits.length];
   return { upload, counts, objects, storage, audits, intents, prisma, actor };
 }
