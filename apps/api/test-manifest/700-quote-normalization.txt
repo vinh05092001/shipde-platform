@@ -1,0 +1,2 @@
+# Normalized carrier quote (FEAT-QTE-02)
+tsx --tsconfig tsconfig.json --test src/quote-normalization/quote-normalizer.unit.spec.ts
