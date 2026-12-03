@@ -24,6 +24,7 @@ import { registerReturnCustodyHttp } from './return-custody/custody-http';
 import { registerDraftBodyParser } from './drafts/drafts-body-parser';
 import { registerExceptionsBodyGuard } from './exceptions/exceptions-body-guard';
 import { registerImportUploadParser } from './imports/import-body-parser';
+import { registerQuoteBodyParser } from './quotes/quote-body-parser';
 import { registerRateVersionBodyParser } from './rate-versions/rate-version-body-parser';
 import { registerPeriodBodyParser } from './settlement-periods/period-body-parser';
 import { registerSettlementPolicyBodyParser } from './settlement-policies/settlement-policy-body-parser';
@@ -48,7 +49,7 @@ import { registerTrackingPathGuard } from './tracking/tracking-path-guard';
  * (FEAT-SET-01, an undecodable policy id gets the canonical 404), then every route-scoped reader
  * (import upload FEAT-IMP, drafts, address preview FEAT-ADR-01, claim policy create FEAT-CLP-01,
  * rate versions FEAT-RATE-02, carrier permission profile FEAT-CAR-03, shipment drafts FEAT-SHP-01,
- * settlement policy routes FEAT-SET-01, raw import upload FEAT-IMP-01 D2, the body-free shipment
+ * live quotes FEAT-QTE-01, settlement policy routes FEAT-SET-01, raw import upload FEAT-IMP-01 D2, the body-free shipment
  * tracking read FEAT-TRK-04, carrier statement import FEAT-IMP-04, settlement periods FEAT-BAT-01,
  * the body-free billable-event command FEAT-BIL-01, which also replaces an undecodable statement id,
  * the body-free exception workbox read FEAT-EXC-02, shipment cancel FEAT-SHP-06, the claim tracking
@@ -92,6 +93,7 @@ export function applyBodyParsers(
   registerAuditLogBodySkip(app);
   registerCarrierProfileBodyParser(app);
   registerShipmentDraftBodyParser(app);
+  registerQuoteBodyParser(app);
   registerSettlementPolicyBodyParser(app);
   registerShipmentCancelBodyParser(app);
   registerExceptionsBodyGuard(app);
