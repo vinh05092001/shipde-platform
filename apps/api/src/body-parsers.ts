@@ -23,8 +23,8 @@ import { registerWaybillMatchBodyGuard } from './waybill-matching/waybill-match-
  * (import upload FEAT-IMP, drafts, address preview FEAT-ADR-01, claim policy create FEAT-CLP-01,
  * carrier permission profile FEAT-CAR-03, shipment drafts FEAT-SHP-01, raw import upload FEAT-IMP-01
  * D2, the body-free shipment tracking read FEAT-TRK-04, carrier statement import FEAT-IMP-04, the
- * body-free waybill match read FEAT-MAT-01), each answering malformed or oversized JSON with its
- * canonical envelope, then the global JSON parser. Nest's 100 KB default would answer 413 before
+ * body-free waybill match and processing status reads FEAT-MAT-01/04), each answering malformed or
+ * oversized JSON with its canonical envelope, then the global JSON parser. Nest's 100 KB default would answer 413 before
  * the attachment size check (FEAT-COM-06). An unset import limit falls back to the config default.
  */
 export function applyBodyParsers(

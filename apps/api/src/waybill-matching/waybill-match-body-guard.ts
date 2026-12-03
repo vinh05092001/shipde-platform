@@ -1,8 +1,11 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { CORRELATION_ID_HEADER, normalizeCorrelationId } from '@shipde/config';
 
-/** The match route as Express matches it: case-insensitive, optional trailing slash. */
-const MATCH_PATH = /^\/api\/v1\/waybill-matches\/?$/i;
+/**
+ * The body-free waybill reads as Express matches them (case-insensitive, optional trailing slash):
+ * the FEAT-MAT-01 match and the FEAT-MAT-04 processing status.
+ */
+const MATCH_PATH = /^\/api\/v1\/waybill-(?:matches|processing-statuses)\/?$/i;
 
 type BodyRequest = IncomingMessage & { path?: string };
 

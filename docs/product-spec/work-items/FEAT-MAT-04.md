@@ -1,0 +1,145 @@
+# FEAT-MAT-04 — Give each waybill exactly one processing status
+
+## Control
+
+| Field | Value |
+|---|---|
+| Work Item ID | `FEAT-MAT-04` |
+| Feature ID | `FEAT-MAT-04` |
+| Status | `IN_PROGRESS` |
+| Delivery order | 97, S08, Matching and audit |
+| Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Stacked on `FEAT-MAT-01` Slice A1 (branch `feat/feat-mat-01-a1-primary-exact-match`, head `841a5faf`, PASSed, not merged): reuses its normalizer, query validation, exact rule, snapshot and body guard. Uses the merged carrier statement imports (`FEAT-IMP-04`), sessions, RBAC, carrier-account and order read scope rules. |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03, under the Operator's standing authorization) |
+| Difficulty | `L2` |
+| Reuse Decision | `IN_REPO` |
+| Risk | HIGH. A wrong status sends a parcel's charge or COD down the wrong audit path (for example a carrier-only line treated as matched). A1 is read-only: no write, no carrier call. |
+| Allowed paths | `apps/api/src/waybill-matching/**`, `apps/api/src/body-parsers.ts` (comment only), `apps/api/test-manifest/1050-waybill-processing-status.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Reviewer | Codex, fresh cross-family review of the exact implementation head |
+| Branch | `feat/feat-mat-04-a1` |
+| Implementation checkout | `.worktrees/mat04`, stacked on `feat/feat-mat-01-a1-primary-exact-match` `841a5faf`. |
+| Pull Request | Pending. Proposed title `[FEAT-MAT-04] Slice A1: read the processing status of a waybill as matched, source-only, carrier-only, ambiguous or data-incomplete`. |
+
+## Business outcome
+
+Finance staff reconciling a carrier account need to know, per waybill, whether Ship Dễ and the carrier both know it (MATCHED), only Ship Dễ has it (SOURCE_ONLY), only the carrier billed it (CARRIER_ONLY), it cannot be tied to one parcel (AMBIGUOUS) or the carrier's line is unusable (DATA_INCOMPLETE). Each waybill gets exactly one of these. [Feature catalog](../docs/01-product/MASTER-FEATURE-CATALOG.md) · [State machines, Processing status](../docs/02-business/STATE-MACHINES.md)
+
+## Source references
+
+| Authority | Applies here |
+|---|---|
+| [Feature catalog](../docs/01-product/MASTER-FEATURE-CATALOG.md) | FEAT-MAT-04 Processing status: matched/source-only/carrier-only/ambiguous/data-incomplete. |
+| [State machines, Processing status](../docs/02-business/STATE-MACHINES.md) | Exactly one of MATCHED, SOURCE_ONLY, CARRIER_ONLY, AMBIGUOUS, DATA_INCOMPLETE per waybill snapshot; findings are separate. |
+| [Business rules](../docs/02-business/BUSINESS-RULES-DECISION-TABLES.md) | BR-AUD-03: one waybill has exactly one processing status and zero-to-many findings. |
+| [Error codes](../docs/05-api-integrations/ERROR-IDEMPOTENCY-RETRY.md) | DATA_INCOMPLETE: evidence missing for a rule; next action is to add data. |
+| [Acceptance and E2E](../docs/08-testing/ACCEPTANCE-AND-E2E.md) | Matched, source-only, carrier-only, ambiguous and incomplete records each have exactly one processing status. |
+| [FEAT-MAT-01](FEAT-MAT-01.md) | Primary exact rule (carrier account + normalized waybill v1). |
+| [FEAT-IMP-04](FEAT-IMP-04.md) | Staged carrier statement imports: STAGED or BLOCKED, lines with a normalized waybill. |
+| [RBAC matrix](../docs/02-business/RBAC-APPROVAL-MATRIX.md) | "Run/review audit" maps to `reconciliation:run_review_audit`. |
+
+## Preconditions and dependencies
+
+`shipments`, `carrier_accounts`, `carrier_statement_imports` and `carrier_statement_import_lines` exist on main. The FEAT-MAT-01 A1 module is on the base branch. No table and no migration are added.
+
+## Decisions and clarification markers
+
+All decisions were taken by the author (Claude) on 2026-12-03 under the Operator's standing authorization; the reviewer may challenge any of them.
+
+1. **D1 — A1 is the status rule as a read.** `GET /api/v1/waybill-processing-statuses?carrier_account_id=…&waybill=…` answers one waybill of one carrier account. Listing and persisting a status per waybill snapshot (with audit runs) is A2.
+2. **D2 — The two sides.** Source side: the FEAT-MAT-01 primary exact rule over the account's shipments (MATCHED, NO_MATCH, AMBIGUOUS). Carrier side: lines of the account's FEAT-IMP-04 statement imports carrying the normalized waybill, counted by import status (`staged`, `blocked`). FEAT-IMP-04 stores line waybills already normalized with the same v1 rule, so the comparison is plain equality.
+3. **D3 — One status, first rule that applies.** AMBIGUOUS when the exact rule is ambiguous (never pick one); with a line of a STAGED import, MATCHED when one shipment matches, else CARRIER_ONLY; with lines of BLOCKED imports only, DATA_INCOMPLETE (the carrier evidence cannot be used until a corrected statement is staged); one shipment and no line, SOURCE_ONLY; neither side knows the waybill, 404. A STAGED line wins over BLOCKED ones because the corrected statement is the usable evidence. A missing charged weight (a WARNING with code DATA_INCOMPLETE on the line) only makes weight checks incomplete (BR-AUD-02) and does not change the processing status.
+4. **D4 — Snapshot, permission and scope.** Exactly FEAT-MAT-01 D5/D6: `reconciliation:run_review_audit`, shop session required before parameters are read, live session, user and grants re-read with ordinary reads in one RepeatableRead snapshot, carrier-account read rule, and the order read rule on a matched shipment. The statement lines are read in the same snapshot, filtered by the session shop on both tables and by the account. FEAT-MAT-01's snapshot step is extracted into `exactMatchInSnapshot` and reused unchanged.
+5. **D5 — Same 404 for anything not visible.** A foreign, missing or out-of-scope account, a matched shipment outside the caller's branch/warehouse scope, and a waybill neither side knows give the same 404 `RESOURCE_NOT_FOUND`.
+6. **D6 — Errors, caching and body.** Same as FEAT-MAT-01 D3/D7: the shared query validation (400 naming fields only), the `/orders` catch-all filter, `res.end` with `Cache-Control: private, no-store` and no ETag, and the route-scoped GET-body guard, now matching both waybill reads.
+
+## Author boundary and scope
+
+In scope: `GET /api/v1/waybill-processing-statuses`; OpenAPI and generated contract types; unit and HTTP + PostgreSQL tests.
+
+Out of scope: listing statuses per statement or period and persisting them per audit run (A2), SOURCE_ONLY for a period of shipments with no statement at all (A2, needs the audit period), secondary match by source order id (FEAT-MAT-02), manual queue (FEAT-MAT-03), findings (FEAT-AUD-*), any screen.
+
+## Business rules and edge cases
+
+- The tenant comes only from the session; statement lines and shipments of another account or shop never count.
+- Two shipments of the account normalizing to the waybill are AMBIGUOUS even when the carrier billed it.
+- A waybill billed twice in staged statements stays one status; the repetition is a duplicate-deduction finding (FEAT-AUD-05), not a status.
+
+## API, event and data impact
+
+New operation `getWaybillProcessingStatus` with schemas `WaybillProcessingStatus` and `WaybillProcessingStatusResponse`; generated types exported from `@shipde/contracts`. `matchWaybill` is unchanged in behavior. No table, migration or event.
+
+## WHERE (key files)
+
+- `apps/api/src/waybill-matching/waybill-status.ts:22` — status decision (D3).
+- `apps/api/src/waybill-matching/waybill-status.service.ts:23` — snapshot and statement evidence read (D2, D4).
+- `apps/api/src/waybill-matching/waybill-match.service.ts:54` — shared exact-match snapshot (D4).
+- `apps/api/src/waybill-matching/waybill-status.controller.ts:21` — route, guards, permission, no-ETag response (D6).
+- `apps/api/src/waybill-matching/waybill-match-body-guard.ts:8` — GET-body guard path (D6).
+
+## Acceptance matrix
+
+| AC/Test ID | Scenario | Expected result | Evidence required |
+|---|---|---|---|
+| AC-MAT-04-01 | A1. Waybills that are matched, only on a shipment, only on a staged line, on two shipments, only on a blocked line. | 200 with MATCHED, SOURCE_ONLY, CARRIER_ONLY, AMBIGUOUS, DATA_INCOMPLETE respectively; shipment only when one matched; line counts; no-store, no ETag, meta.correlation_id. | unit + integration, HTTP + PostgreSQL |
+| AC-MAT-04-02 | A1. Ambiguous source with carrier lines; staged and blocked lines together. | AMBIGUOUS; the staged line decides (MATCHED or CARRIER_ONLY). | unit |
+| AC-MAT-04-03 | A1. The same waybill on lines of another account of the shop and of another shop. | Those lines are not counted; another shop's account is 404; the other shop reads its own. | unit + integration |
+| AC-MAT-04-04 | A1. A waybill neither side knows; a matched shipment outside the caller's warehouse grant. | 404 RESOURCE_NOT_FOUND; the owner reads the in-scope status. | unit + integration |
+| AC-MAT-04-05 | A1. Bad or unknown parameters; a body on the GET; no session; no permission; a revoked session. | 400 VALIDATION_ERROR echoing nothing, body NOT_ALLOWED; 401 UNAUTHENTICATED; 403 FORBIDDEN before validation; 401 SESSION_INVALID with next_action LOGIN. | unit + integration |
+
+## UI states
+
+No UI in A1.
+
+## Slice plan and task breakdown
+
+| Slice | Deliverable |
+|---|---|
+| A1 — Status rule as a read (this branch) | Decision, evidence read, contract, AC-01…05. About 150 production lines. |
+| A2 — Per-snapshot statuses | Persist one status per waybill per audit run, list per statement or period, SOURCE_ONLY over the period's shipments. |
+| B — Screen | Status column and filters on the reconciliation screens. |
+
+- [x] T01 — Record D1–D6 and the A1 matrix.
+- [x] T02 — Write the A1 tests and observe RED on unit rows.
+- [x] T03 — Implement the route and contract; unit rows GREEN.
+- [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
+
+## Constitution check
+
+- [x] Every query filters by the session `merchant_id`; the client cannot supply a tenant.
+- [x] Session, RBAC and permission guards on the route; cross-tenant negative test.
+- [x] No audit row and no log line carries a submitted value; errors echo nothing.
+- [x] No money field is returned; no external call.
+
+## Verify & RED
+
+Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/waybill-matching/waybill-status.unit.spec.ts`.
+
+| AC | Test location | Observed evidence |
+|---|---|---|
+| AC-MAT-04-02 | `apps/api/src/waybill-matching/waybill-status.unit.spec.ts` | RED with the AMBIGUOUS rule moved after the staged-line rule: an ambiguous waybill with a staged line returned CARRIER_ONLY. GREEN: pass. |
+| AC-MAT-04-03 | `apps/api/src/waybill-matching/waybill-status.unit.spec.ts` | RED with the account filter removed from the evidence read: the query-shape assertion failed. GREEN: pass. |
+| AC-MAT-04-01…05 | `apps/api/src/waybill-matching/waybill-status.unit.spec.ts` | GREEN: 6 of 6 pass; FEAT-MAT-01 unit spec still 6 of 6 after the extraction. |
+| AC-MAT-04-01, 03…05 | `apps/api/src/waybill-matching/waybill-status.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/1050-waybill-processing-status.txt` for the isolated gate. |
+
+## Verification commands
+
+```sh
+python docs/product-spec/scripts/validate_docs.py
+node tools/ai-brain/validate-work-item.js --wi FEAT-MAT-04 --file docs/product-spec/work-items/FEAT-MAT-04.md --register docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv --strict
+pnpm contract:check
+pnpm format:check
+pnpm lint
+pnpm typecheck
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/waybill-matching/waybill-status.unit.spec.ts src/waybill-matching/waybill-status.supertest.spec.ts
+pnpm ai:check
+git diff --check
+```
+
+## Author checklist, review record and receipt
+
+- [ ] Attach AC-to-test mapping, the isolated gate result for the HTTP suite and the `pnpm ai:check` summary.
+- [ ] Codex records an independent exact-head verdict. This document carries no approval.
+- [ ] Record READY-to-merge time, repairs, gate time and cleanup in the PR receipt.
+
+## Residual limitations
+
+A1 answers one waybill at a time and stores nothing; "per waybill snapshot" is the live state of the account's shipments and statement imports at read time until A2 persists audit-run snapshots. A shipment with no statement line is SOURCE_ONLY regardless of whether its statement is due yet; the missing-statement classification is FEAT-MIS-01. The evidence read uses the existing `(merchant_id, waybill)` line index. The HTTP + PostgreSQL suite was not executed locally. Merges only after FEAT-MAT-01.

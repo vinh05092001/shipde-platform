@@ -1,0 +1,2 @@
+# FEAT-MAT-04 Waybill processing status (Slice A1)
+tsx --tsconfig tsconfig.json --test src/waybill-matching/waybill-status.unit.spec.ts src/waybill-matching/waybill-status.supertest.spec.ts

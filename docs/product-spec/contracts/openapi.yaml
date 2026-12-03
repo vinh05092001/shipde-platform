@@ -3594,6 +3594,52 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /waybill-processing-statuses:
+    get:
+      tags: [Reconciliation]
+      operationId: getWaybillProcessingStatus
+      summary: Processing status of one waybill of one carrier account (FEAT-MAT-04)
+      description: >-
+        FEAT-MAT-04 A1, read-only. Same permission (reconciliation:run_review_audit), snapshot,
+        parameters, normalization, account and branch/warehouse scope rules as matchWaybill. The
+        source side is the FEAT-MAT-01 primary exact rule over the account's shipments; the carrier
+        side is the lines of the account's carrier statement imports (FEAT-IMP-04) that carry the
+        normalized waybill. Exactly one status, first rule that applies: AMBIGUOUS when the exact
+        rule is ambiguous; with a line of a STAGED statement, MATCHED when one shipment matches,
+        else CARRIER_ONLY; with lines of BLOCKED statements only, DATA_INCOMPLETE; one shipment and
+        no line, SOURCE_ONLY. A waybill neither side knows, a foreign, missing or out-of-scope
+        account, and a matched shipment outside the caller's scope return the same 404. Responses
+        are Cache-Control private, no-store and carry no ETag; a body, an unknown or repeated
+        parameter or a malformed value gets 400 VALIDATION_ERROR without echoing the value.
+      parameters:
+        - name: carrier_account_id
+          in: query
+          required: true
+          schema: { type: string, format: uuid }
+        - name: waybill
+          in: query
+          required: true
+          description: 1-64 characters of letters, digits, '.', '_', '/' or '-', starting with a letter or digit, after trimming.
+          schema: { type: string, minLength: 1, maxLength: 64 }
+      responses:
+        '200':
+          description: Processing status of the waybill
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WaybillProcessingStatusResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /audit-periods:
     post:
       tags: [Reconciliation]
@@ -7917,6 +7963,67 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/WaybillMatch'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id]
+          properties:
+            correlation_id: { type: string }
+    WaybillProcessingStatus:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          carrier_account_id,
+          normalized_waybill,
+          normalization_version,
+          status,
+          match_status,
+          shipment,
+          statement_lines,
+        ]
+      properties:
+        carrier_account_id: { type: string, format: uuid }
+        normalized_waybill: { type: string }
+        normalization_version: { type: integer, enum: [1] }
+        status:
+          type: string
+          enum: [MATCHED, SOURCE_ONLY, CARRIER_ONLY, AMBIGUOUS, DATA_INCOMPLETE]
+        match_status:
+          type: string
+          enum: [MATCHED, NO_MATCH, AMBIGUOUS]
+          description: The FEAT-MAT-01 primary exact rule over the account's shipments.
+        shipment:
+          description: The one matched shipment when match_status is MATCHED, else null.
+          oneOf:
+            - type: 'null'
+            - type: object
+              additionalProperties: false
+              required: [id, order_id, order_code, carrier_code, tracking_code, current_status]
+              properties:
+                id: { type: string, format: uuid }
+                order_id: { type: string, format: uuid }
+                order_code: { type: string }
+                carrier_code:
+                  $ref: '#/components/schemas/CarrierCode'
+                tracking_code: { type: string, description: The code as stored on the shipment. }
+                current_status:
+                  $ref: '#/components/schemas/ShipmentStatus'
+        statement_lines:
+          type: object
+          additionalProperties: false
+          required: [staged, blocked]
+          description: Statement lines of the account carrying the waybill, by import status.
+          properties:
+            staged: { type: integer, minimum: 0 }
+            blocked: { type: integer, minimum: 0 }
+    WaybillProcessingStatusResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/WaybillProcessingStatus'
         meta:
           type: object
           additionalProperties: false
