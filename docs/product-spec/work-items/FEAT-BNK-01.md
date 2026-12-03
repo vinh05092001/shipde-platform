@@ -153,12 +153,14 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/b
 |---|---|---|
 | AC-BNK-01-03 | `apps/api/src/bank-matches/bank-matches.unit.spec.ts` | RED with the ambiguity check disabled (`found.length > 99`): a reference on two accounts is linked (AC-BNK-01-03 fails). GREEN: pass. |
 | AC-BNK-01-04 | same | RED with the scope check removed: a batch outside the caller's accounts is linked (AC-BNK-01-04 fails). GREEN: pass. |
+| AC-BNK-01-03 (D8 isolation) | same | RED before the round-1 fix: the run transaction was opened without `isolationLevel` (options deep-equal failed). GREEN with `Prisma.TransactionIsolationLevel.ReadCommitted`: pass. |
 | AC-BNK-01-01, 02, 05, 06 | same | GREEN: exact link and masked audit, near references, 404/409 after authorization, route guard. |
 | AC-BNK-01-01…06 | `apps/api/src/bank-matches/bank-matches.supertest.spec.ts` | Written and type-checked with a temporary tsconfig; not run locally (no database by rule). Run in the isolated gate with an injected `DATABASE_URL`. |
 
 ## Codex review record
 
-- Round 1: pending.
+- Round 1 (Codex, head `94452814`): CHANGES_REQUIRED. P1: the run transaction inherited the database default isolation, while D8 requires READ COMMITTED; under REPEATABLE READ a run waiting on the shop lock could miss a batch committed by a carrier upload and record `MATCHED` where D5 requires `AMBIGUOUS`. Fix: the module's only `$transaction` passes `isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted`; the unit spec asserts the transaction options.
+- Round 2: pending.
 
 ## PR receipt metrics
 

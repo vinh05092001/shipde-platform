@@ -142,7 +142,12 @@ function fakeService(opts: { status?: string | null; lines?: unknown[]; hits?: B
     },
     auditLog: { create: async (args: unknown) => void calls.push({ op: 'audit', args }) },
   };
-  const db = { $transaction: async (fn: (t: typeof tx) => unknown) => fn(tx) };
+  const db = {
+    $transaction: async (fn: (t: typeof tx) => unknown, options?: unknown) => {
+      calls.push({ op: 'transaction', args: options });
+      return fn(tx);
+    },
+  };
   const rbac = {
     lockAndAuthorizeActor: async () => void calls.push({ op: 'authorize', args: null }),
   };
@@ -164,7 +169,7 @@ test('AC-BNK-01-05 unknown, malformed and BLOCKED imports are refused after auth
   });
   assert.deepEqual(
     malformed.calls.map((c) => c.op),
-    ['lock', 'authorize']
+    ['transaction', 'lock', 'authorize']
   );
   const blocked = fakeService({ status: 'BLOCKED' });
   await assert.rejects(blocked.service.runExactMatch(actor, BANK_IMPORT, 'c'), (e) => {
@@ -205,6 +210,12 @@ test('AC-BNK-01-01 a run stores exact-reference links and a masked audit row', a
       matched_by: USER,
     },
   ]);
+  // D8: the run is one READ COMMITTED transaction, whatever the database default is.
+  assert.deepEqual(calls.find((c) => c.op === 'transaction')!.args, {
+    isolationLevel: 'ReadCommitted',
+    maxWait: 10_000,
+    timeout: 60_000,
+  });
   const audit = JSON.stringify(calls.find((c) => c.op === 'audit')!.args);
   for (const secret of ['FT1', 'GHN-BATCH-7', 'UNKNOWN-REF', 'not-a-uuid']) {
     assert.ok(!audit.includes(secret), `audit must not carry ${secret}`);

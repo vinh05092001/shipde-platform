@@ -140,7 +140,11 @@ export class BankMatchesService {
             outcomes_truncated: decisions.length > OUTCOME_LINES,
           };
         },
-        { maxWait: 10_000, timeout: 60_000 }
+        {
+          isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
+          maxWait: 10_000,
+          timeout: 60_000,
+        }
       );
     } catch (err) {
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
