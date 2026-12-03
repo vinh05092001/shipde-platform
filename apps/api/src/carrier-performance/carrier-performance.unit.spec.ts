@@ -125,17 +125,17 @@ test('AC-DASH-02-02 the window defaults to the 30 Vietnam days ending today', ()
   assert.equal(reportWindow({ from: '2026-09-02', to: '2026-12-02' }, NOW).from, '2026-09-02');
 });
 
-test('AC-DASH-02-02 years 0000-0099 are calendar years, not 1900-1999', () => {
-  // Replaying the default window the report returns must be accepted (D3 calendar dates).
-  const fallback = reportWindow({ to: '0100-01-01' }, NOW);
-  assert.equal(fallback.from, '0099-12-03');
-  const replay = reportWindow({ from: '0099-12-03', to: '0100-01-01' }, NOW);
-  assert.equal(replay.from, '0099-12-03');
-  assert.equal(replay.to, '0100-01-01');
-  assert.equal(replay.start.toISOString(), '0099-12-02T17:00:00.000Z');
-  assert.equal(replay.end.toISOString(), '0100-01-01T17:00:00.000Z');
-  assert.equal(reportWindow({ from: '0000-02-29', to: '0000-02-29' }, NOW).from, '0000-02-29');
-  assert.equal(reportWindow({ from: '0001-01-01', to: '0001-01-01' }, NOW).to, '0001-01-01');
+test('AC-DASH-02-02 dates before 1970-01-01 are refused; a default window is clamped', () => {
+  // The default window near the floor starts on 1970-01-01 and replays unchanged (D3, D9).
+  const fallback = reportWindow({ to: '1970-01-10' }, NOW);
+  assert.equal(fallback.from, '1970-01-01');
+  assert.equal(fallback.start.toISOString(), '1969-12-31T17:00:00.000Z');
+  const replay = reportWindow({ from: fallback.from, to: fallback.to }, NOW);
+  assert.equal(replay.from, '1970-01-01');
+  assert.equal(replay.to, '1970-01-10');
+  assert.equal(replay.end.toISOString(), '1970-01-10T17:00:00.000Z');
+  assert.equal(reportWindow({ to: '1970-01-30' }, NOW).from, '1970-01-01');
+  assert.equal(reportWindow({ to: '1970-01-31' }, NOW).from, '1970-01-02');
 });
 
 test('AC-DASH-02-02 invalid, repeated, unknown, reversed, long and future windows are 400', async () => {
@@ -148,7 +148,19 @@ test('AC-DASH-02-02 invalid, repeated, unknown, reversed, long and future window
     [{ from: '2026-11-02', to: '2026-11-01' }, 'from', 'AFTER_TO'],
     [{ from: '2026-08-31', to: '2026-12-01' }, 'to', 'RANGE_TOO_LONG'],
     [{ from: '2026-12-03', to: '2026-12-04' }, 'from', 'IN_FUTURE'],
+    [{ from: '1969-12-31', to: '1970-01-05' }, 'from', 'OUT_OF_RANGE'],
+    [{ to: '0100-01-01' }, 'to', 'OUT_OF_RANGE'],
+    [{ from: '0099-12-03', to: '1970-01-01' }, 'from', 'OUT_OF_RANGE'],
   ];
+  // Year 0000 is a calendar date but outside the supported range: both fields are named.
+  const zero = await failure(() => reportWindow({ from: '0000-02-29', to: '0000-02-29' }, NOW));
+  assert.deepEqual(
+    zero.fields?.map((f) => [f.field, f.code]),
+    [
+      ['from', 'OUT_OF_RANGE'],
+      ['to', 'OUT_OF_RANGE'],
+    ]
+  );
   for (const [query, field, code] of cases) {
     const err = await failure(() => reportWindow(query, NOW));
     assert.equal(err.status, 400, JSON.stringify(query));

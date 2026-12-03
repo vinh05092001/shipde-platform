@@ -6,6 +6,13 @@ export const TIME_ZONE = 'Asia/Ho_Chi_Minh';
 export const DEFAULT_DAYS = 30;
 /** D3: a window spans at most 92 days (one quarter), so one read stays bounded. */
 export const MAX_DAYS = 92;
+/**
+ * D3: the earliest supported report date. Earlier dates (year 0000 among them) are refused, so every
+ * instant handed to PostgreSQL is a plain four-digit-year timestamptz. No ceiling is needed: `from`
+ * is never after today and a window spans at most 92 days, so `to` stays within today + 91 days.
+ */
+export const FLOOR_DATE = '1970-01-01';
+const FLOOR_MS = 0;
 
 const OFFSET_MS = 7 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -55,13 +62,16 @@ function dateParam(query: Record<string, unknown>, key: 'from' | 'to', fields: F
   const ms = typeof value === 'string' ? dayNumber(value) : null;
   if (ms === null)
     fields.push({ field: key, code: 'INVALID_DATE', message: 'Dùng ngày dạng YYYY-MM-DD' });
+  else if (ms < FLOOR_MS)
+    fields.push({ field: key, code: 'OUT_OF_RANGE', message: 'Chỉ nhận ngày từ 1970-01-01' });
   return ms ?? undefined;
 }
 
 /**
  * D3: parses `from` and `to` (inclusive Vietnam dates). `to` defaults to today; `from` defaults to
- * 30 days ending on `to`. Unknown, repeated or malformed parameters, `from` after `to`, a window
- * longer than 92 days or one starting after today are a 400 VALIDATION_ERROR naming only fields.
+ * 30 days ending on `to`, clamped to 1970-01-01. Unknown, repeated or malformed parameters, a date
+ * before 1970-01-01, `from` after `to`, a window longer than 92 days or one starting after today
+ * are a 400 VALIDATION_ERROR naming only fields.
  */
 export function reportWindow(query: unknown, now: Date): ReportWindow {
   const q = (query && typeof query === 'object' ? query : {}) as Record<string, unknown>;
@@ -73,7 +83,7 @@ export function reportWindow(query: unknown, now: Date): ReportWindow {
   if (fields.length) invalid(fields);
   const today = Math.floor((now.getTime() + OFFSET_MS) / DAY_MS) * DAY_MS;
   const last = to ?? today;
-  const first = from ?? last - (DEFAULT_DAYS - 1) * DAY_MS;
+  const first = from ?? Math.max(FLOOR_MS, last - (DEFAULT_DAYS - 1) * DAY_MS);
   if (first > last)
     invalid([{ field: 'from', code: 'AFTER_TO', message: 'Ngày bắt đầu sau ngày kết thúc' }]);
   if (first > today)

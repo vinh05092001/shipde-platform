@@ -2121,7 +2121,7 @@ export interface paths {
     };
     /**
      * Compare carriers by volume, delivery outcome, exceptions, returns and cost
-     * @description FEAT-DASH-02 A1, read-only. Requires shipment:track_exceptions; the session, permission and branch/warehouse grants are re-read in one snapshot before the parameters are checked. Counts the session shop's non-draft shipments created between 00:00 of `from` and 24:00 of `to` (Asia/Ho_Chi_Minh calendar dates, inclusive; `to` defaults to today, `from` to 29 days before `to`; at most 92 days; `from` not after today). Only shipments the caller may read count: every shipment for a tenant-wide reader (Owner or search:tenant_wide, scope SHOP), otherwise those whose every named branch or warehouse is granted (scope GRANTED); one naming neither counts for tenant-wide readers only. One row per carrier with at least one counted shipment, in the order GHN, GHTK, VIETTEL_POST, JT. Each shipment counts in one outcome by its current status; settled = delivered + returned + lost_or_damaged; rates are basis points rounded half up, null when their base is zero. Money is integer VND. Responses are Cache-Control private, no-store and carry no ETag. A request with a body, an unknown or repeated parameter or an invalid date gets 400 VALIDATION_ERROR.
+     * @description FEAT-DASH-02 A1, read-only. Requires shipment:track_exceptions; the session, permission and branch/warehouse grants are re-read in one snapshot before the parameters are checked. Counts the session shop's non-draft shipments created between 00:00 of `from` and 24:00 of `to` (Asia/Ho_Chi_Minh calendar dates, inclusive; `to` defaults to today, `from` to 29 days before `to` but not before 1970-01-01; at most 92 days; `from` not after today; dates before 1970-01-01 are refused). Only shipments the caller may read count: every shipment for a tenant-wide reader (Owner or search:tenant_wide, scope SHOP), otherwise those whose every named branch or warehouse is granted (scope GRANTED); one naming neither counts for tenant-wide readers only. One row per carrier with at least one counted shipment, in the order GHN, GHTK, VIETTEL_POST, JT. Each shipment counts in one outcome by its current status; settled = delivered + returned + lost_or_damaged; rates are basis points rounded half up, null when their base is zero. Money is integer VND. Responses are Cache-Control private, no-store and carry no ETag. A request with a body, an unknown or repeated parameter, an invalid date or a date before 1970-01-01 gets 400 VALIDATION_ERROR.
      */
     get: operations['getCarrierPerformance'];
     put?: never;
@@ -10111,7 +10111,9 @@ export interface operations {
   getCarrierPerformance: {
     parameters: {
       query?: {
+        /** @description First Vietnam (UTC+7) creation date, inclusive; 1970-01-01 or later. */
         from?: string;
+        /** @description Last Vietnam (UTC+7) creation date, inclusive; 1970-01-01 or later. */
         to?: string;
       };
       header?: never;

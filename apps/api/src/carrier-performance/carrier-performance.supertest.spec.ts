@@ -253,12 +253,24 @@ test('AC-DASH-02-02 an explicit window counts only its Vietnam days; bad windows
   assert.equal(old.carriers.length, 1);
   assert.equal(old.carriers[0].shipments, 1);
   assert.equal(old.carriers[0].cost.charged_fee_total, 40000);
-  // Years 0000-0099 are calendar years: the returned default window replays as 200.
-  assert.equal((await carriers(owner, '?to=0100-01-01')).from, '0099-12-03');
-  const early = await carriers(owner, '?from=0099-12-03&to=0100-01-01');
-  assert.equal(early.from, '0099-12-03');
-  assert.equal(early.to, '0100-01-01');
+  // A default window near the 1970-01-01 floor is clamped and replays as 200.
+  assert.equal((await carriers(owner, '?to=1970-01-10')).from, '1970-01-01');
+  const early = await carriers(owner, '?from=1970-01-01&to=1970-01-10');
+  assert.equal(early.from, '1970-01-01');
+  assert.equal(early.to, '1970-01-10');
   assert.equal(early.carriers.length, 0);
+  // Year 0000 parses as a calendar date but is outside the range PostgreSQL is given: 400, not 500.
+  const zero = await read(owner, '?from=0000-02-29&to=0000-02-29');
+  denied(zero, 400, 'VALIDATION_ERROR');
+  assert.deepEqual(
+    zero.body.error.fields.map((f: { field: string; code: string }) => [f.field, f.code]),
+    [
+      ['from', 'OUT_OF_RANGE'],
+      ['to', 'OUT_OF_RANGE'],
+    ]
+  );
+  assert.doesNotMatch(zero.text, /0000-02-29/);
+  denied(await read(owner, '?to=0100-01-01'), 400, 'VALIDATION_ERROR');
   const bad = await read(owner, '?from=2026-02-30');
   denied(bad, 400, 'VALIDATION_ERROR');
   assert.equal(bad.body.error.fields[0].code, 'INVALID_DATE');
