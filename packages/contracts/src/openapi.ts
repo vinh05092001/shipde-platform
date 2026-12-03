@@ -1351,8 +1351,8 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Run one action on many users (FEAT-COM-03 Slices A1, A2 and A3)
-     * @description Activates or suspends up to BULK_ACTION_MAX_ITEMS users of the caller's shop (iam:manage_users). Each item is checked for tenant, store and warehouse scope and the single-user status rules, and gets its own outcome. Suspension requires confirm true and a nonblank params.reason (BR-USR-07), revokes the user's sessions and audits the reason only as [REDACTED]. assign_scopes replaces each supplied scope list; a non-owner caller may grant only scopes it holds (per-item PRIVILEGE_ESCALATION_DENIED otherwise), and only an OWNER changes an OWNER. export_csv changes nothing: each selected user in the caller's shop and scope succeeds and data.csv holds one RFC 4180 row per succeeded user (CRLF line ends, header row first, masked name, email and phone, opaque scope names redacted, formula-like cells prefixed with an apostrophe); others fail with ITEM_NOT_FOUND or SCOPE_FORBIDDEN. Every delivered export writes one USERS_BULK_EXPORTED audit row. A keyed replay rebuilds data.csv from current rows of the users that still pass the caller's current scope; the stored batch holds outcomes only. Any entity_type other than users returns 400 UNSUPPORTED_BULK_ENTITY. Once bulk request handling starts (guards, validation and execution), error bodies carry meta.correlation_id equal to the X-Correlation-Id response header. Malformed JSON rejected by the body parser before routing is outside this guarantee. A repeated idempotency key with the same body returns the stored result, rechecked against the caller's current scope; with a different body it returns 409 IDEMPOTENCY_CONFLICT.
+     * Run one action on many users, branches or warehouses (FEAT-COM-03 Slices A1-A4)
+     * @description Activates or suspends up to BULK_ACTION_MAX_ITEMS users of the caller's shop (iam:manage_users). Each item is checked for tenant, store and warehouse scope and the single-user status rules, and gets its own outcome. Suspension requires confirm true and a nonblank params.reason (BR-USR-07), revokes the user's sessions and audits the reason only as [REDACTED]. assign_scopes replaces each supplied scope list; a non-owner caller may grant only scopes it holds (per-item PRIVILEGE_ESCALATION_DENIED otherwise), and only an OWNER changes an OWNER. export_csv changes nothing: each selected user in the caller's shop and scope succeeds and data.csv holds one RFC 4180 row per succeeded user (CRLF line ends, header row first, masked name, email and phone, opaque scope names redacted, formula-like cells prefixed with an apostrophe); others fail with ITEM_NOT_FOUND or SCOPE_FORBIDDEN. Every delivered export writes one USERS_BULK_EXPORTED audit row. A keyed replay rebuilds data.csv from current rows of the users that still pass the caller's current scope; the stored batch holds outcomes only. branches and warehouses (Slice A4, iam:shop_config) take activate, deactivate and export_csv; assign_scopes is users only (VALIDATION_ERROR, code INVALID_ACTION). Each row is checked for tenant (ITEM_NOT_FOUND) and for the caller's store (branches) or warehouse (warehouses) grant, resolved by id or code as order scope does; the system Owner is unscoped (SCOPE_FORBIDDEN otherwise). deactivate needs confirm true but no reason, and never deactivates the default row (CANNOT_DEACTIVATE_DEFAULT_BRANCH or CANNOT_DEACTIVATE_DEFAULT_WAREHOUSE). A row already in the requested status succeeds with data.note ALREADY_ACTIVE or ALREADY_INACTIVE and no audit; each changed row writes one BRANCH_ACTIVATED, BRANCH_DEACTIVATED, WAREHOUSE_ACTIVATED or WAREHOUSE_DEACTIVATED audit. Their exports write one BRANCHES_BULK_EXPORTED or WAREHOUSES_BULK_EXPORTED audit. Any other entity_type returns 400 UNSUPPORTED_BULK_ENTITY. Once bulk request handling starts (guards, validation and execution), error bodies carry meta.correlation_id equal to the X-Correlation-Id response header. Malformed JSON rejected by the body parser before routing is outside this guarantee. A repeated idempotency key with the same body returns the stored result, rechecked against the caller's current scope; with a different body it returns 409 IDEMPOTENCY_CONFLICT.
      */
     post: operations['runBulkAction'];
     delete?: never;
@@ -2482,6 +2482,40 @@ export interface paths {
     get: operations['listAdminOutboxEvents'];
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/admin/jobs/outbox-events/{id}/requeue': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description FEAT-ADM-02 A2. Returns a dead-lettered outbox event to PENDING, due now, for one more dispatch round under the dispatcher's own retry limit; attempts restarts at 0 for that round. Only event types whose worker is safe to run again are requeueable (409 OUTBOX_EVENT_NOT_REQUEUEABLE otherwise; notification email recovery is FEAT-COM-09). Only an active PLATFORM_ADMIN user without a shop. The event must still be FAILED at expected_version; otherwise 409 STALE_OUTBOX_EVENT, so a repeated command, or one made before any later change to the event, changes nothing. One audit row per command. The body is exactly {"expected_version": integer} and is validated after authorization; an id that is not a known event gets 404. Responses carry Cache-Control private, no-store. */
+    post: operations['requeueAdminOutboxEvent'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/admin/jobs/outbox-events/{id}/discard': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description FEAT-ADM-02 A2. Marks a dead-lettered outbox event DISCARDED; no dispatcher or worker picks it up again and it leaves the dead-letter count. Only an active PLATFORM_ADMIN user without a shop. The event must still be FAILED at expected_version; otherwise 409 STALE_OUTBOX_EVENT, so a repeated command, or one made before any later change to the event, changes nothing. One audit row per command. The body is exactly {"expected_version": integer} and is validated after authorization; an id that is not a known event gets 404. Responses carry Cache-Control private, no-store. */
+    post: operations['discardAdminOutboxEvent'];
     delete?: never;
     options?: never;
     head?: never;
@@ -4221,15 +4255,15 @@ export interface components {
     };
     BulkActionRequest: {
       /** @enum {string} */
-      entity_type: 'users';
+      entity_type: 'users' | 'branches' | 'warehouses';
       /** @enum {string} */
       action: 'activate' | 'deactivate' | 'assign_scopes' | 'export_csv';
-      /** @description User IDs; at most BULK_ACTION_MAX_ITEMS. Duplicates are merged. */
+      /** @description User, branch or warehouse IDs; at most BULK_ACTION_MAX_ITEMS. Duplicates are merged. */
       ids: string[];
       /** @description Must be true for deactivate (CONFIRMATION_REQUIRED otherwise). */
       confirm?: boolean;
       params?: {
-        /** @description Required and nonblank for deactivate (VALIDATION_ERROR, field params.reason, code REQUIRED, otherwise). Stored in the audit only as [REDACTED]. */
+        /** @description Required and nonblank to deactivate users (VALIDATION_ERROR, field params.reason, code REQUIRED, otherwise). Stored in the audit only as [REDACTED]. */
         reason?: string;
         /** @description assign_scopes only. Replaces the user's store scopes. Elements are '*' or letters, digits, '_' and '-', at most 64 characters; duplicates are merged. assign_scopes needs store_scopes, warehouse_scopes or both. */
         store_scopes?: string[];
@@ -4264,7 +4298,7 @@ export interface components {
         results: components['schemas']['BulkActionItemResult'][];
         succeeded_ids: string[];
         failed_ids: string[];
-        /** @description export_csv only. Header id,full_name_masked,email_masked,phone_masked,role,status, store_scopes,warehouse_scopes,created_at; scope lists joined with ';', keeping UUID and * grants and redacting other names. */
+        /** @description export_csv only. Users header id,full_name_masked,email_masked,phone_masked,role,status, store_scopes,warehouse_scopes,created_at; scope lists joined with ';', keeping UUID and * grants and redacting other names. Branches header id,name,code,phone_masked,status,is_default,created_at. Warehouses header id,name,code,contact_name_masked,contact_phone_masked,district,city,status,is_default,created_at (contact name one initial per word, no street address). */
         csv?: string;
       };
       meta: components['schemas']['Meta'];
@@ -4736,7 +4770,10 @@ export interface components {
       event_type: string | null;
       /** @enum {string} */
       status: 'PENDING' | 'PROCESSING' | 'FAILED';
+      /** @description Attempts in the current dispatch round as stored; an operator requeue starts a new round at 0, so it is not cumulative. */
       attempts: number;
+      /** @description Row version. Every change to the event (dispatcher, worker or operator command) increases it by one; requeue and discard take it as expected_version. */
+      version: number;
       /** @description True when a delivery error was recorded; its text is withheld. */
       has_error: boolean;
       /**
@@ -4764,6 +4801,27 @@ export interface components {
           PROCESSING: number;
           FAILED: number;
         };
+      };
+    };
+    OutboxEventCommandRequest: {
+      /** @description The version the operator saw on the dead letter (OutboxEventSummary.version). */
+      expected_version: number;
+    };
+    OutboxEventCommandResponse: {
+      data: {
+        /** Format: uuid */
+        id: string;
+        /** @enum {string} */
+        status: 'PENDING' | 'DISCARDED';
+        /** @description Attempts in the current dispatch round after the command; 0 after a requeue. */
+        attempts: number;
+        /** @description The event's version after the command. */
+        version: number;
+        /** Format: date-time */
+        scheduled_at: string;
+      };
+      meta: {
+        correlation_id: string;
       };
     };
     /** @enum {string} */
@@ -10533,6 +10591,72 @@ export interface operations {
       400: components['responses']['Error'];
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  requeueAdminOutboxEvent: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['OutboxEventCommandRequest'];
+      };
+    };
+    responses: {
+      /** @description The event after the command */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['OutboxEventCommandResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  discardAdminOutboxEvent: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['OutboxEventCommandRequest'];
+      };
+    };
+    responses: {
+      /** @description The event after the command */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['OutboxEventCommandResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
       503: components['responses']['Error'];
     };
   };

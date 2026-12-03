@@ -355,6 +355,7 @@ export const OutboxStatus = {
   PROCESSING: 'PROCESSING',
   PUBLISHED: 'PUBLISHED',
   FAILED: 'FAILED',
+  DISCARDED: 'DISCARDED',
 } as const;
 
 export type OutboxStatus = (typeof OutboxStatus)[keyof typeof OutboxStatus];
@@ -564,6 +565,7 @@ export const WarehouseAuditEvent = {
   WAREHOUSE_CREATED: 'WAREHOUSE_CREATED',
   WAREHOUSE_UPDATED: 'WAREHOUSE_UPDATED',
   WAREHOUSE_DEACTIVATED: 'WAREHOUSE_DEACTIVATED',
+  WAREHOUSE_ACTIVATED: 'WAREHOUSE_ACTIVATED',
   WAREHOUSE_SET_DEFAULT: 'WAREHOUSE_SET_DEFAULT',
 } as const;
 
@@ -996,6 +998,8 @@ export type FormDraftConflict = components['schemas']['FormDraftConflict'];
 // --- Shared Bulk Actions Framework (FEAT-COM-03) ---
 export const BulkEntityType = {
   USERS: 'users',
+  BRANCHES: 'branches',
+  WAREHOUSES: 'warehouses',
 } as const;
 export type BulkEntityType = (typeof BulkEntityType)[keyof typeof BulkEntityType];
 
@@ -1037,7 +1041,7 @@ export interface BulkActionResponseData {
   results: BulkActionItemResult[];
   succeeded_ids: string[];
   failed_ids: string[];
-  /** export_csv only: RFC 4180 CSV (CRLF) of the succeeded users, contacts masked. */
+  /** export_csv only: RFC 4180 CSV (CRLF) of the succeeded rows, personal contacts masked. */
   csv?: string;
 }
 
@@ -1300,6 +1304,7 @@ export type CarrierHealth = components['schemas']['CarrierHealth'];
 export type CarrierHealthListResponse = components['schemas']['CarrierHealthListResponse'];
 export type OutboxEventSummary = components['schemas']['OutboxEventSummary'];
 export type OutboxEventListResponse = components['schemas']['OutboxEventListResponse'];
+export type OutboxEventCommandResponse = components['schemas']['OutboxEventCommandResponse'];
 export type ClaimPolicy = components['schemas']['ClaimPolicy'];
 export type ClaimPolicyStatus = components['schemas']['ClaimPolicyStatus'];
 export type ClaimPolicyInput = components['schemas']['ClaimPolicyInput'];
