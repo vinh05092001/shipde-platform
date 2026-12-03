@@ -1795,6 +1795,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/shipment-drafts/bulk-create': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Send the carrier create command for several shipment drafts with one outcome per row (FEAT-SHP-03)
+     * @description Requires shipment:create_update. Each row is the FEAT-SHP-02 create command for one draft (createShipmentFromDraft): the same write scope, account use, version and capability checks, claim before the carrier call and reconcile before any retry. A malformed row or a draft listed twice is a 400 and nothing is sent. Otherwise the answer is a 200 with one entry per row in request order, never a single success or failure for the batch: COMMAND with the command's state, REJECTED with the refusal (nothing was sent for that row) or NOT_CONFIRMED when the server could not confirm the row. One Idempotency-Key names one batch of this shop: repeating it with the same rows replays each row's command (reconciling unknown outcomes) and re-checks rows that have no command; other rows are IDEMPOTENCY_CONFLICT. Responses are not cacheable.
+     */
+    post: operations['bulkCreateShipmentsFromDrafts'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/shipment-drafts/{id}': {
     parameters: {
       query?: never;
@@ -3709,6 +3729,72 @@ export interface components {
       version: number;
       /** Format: uuid */
       carrier_account_id: string;
+    };
+    ShipmentBulkCreateInput: {
+      /** @description Each draft at most once. */
+      rows: components['schemas']['ShipmentBulkCreateRowInput'][];
+    };
+    ShipmentBulkCreateRowInput: {
+      /** Format: uuid */
+      draft_id: string;
+      /** @description The draft version being booked; it must be the current one. */
+      version: number;
+      /** Format: uuid */
+      carrier_account_id: string;
+    };
+    ShipmentBulkCreateEnvelope: {
+      data: components['schemas']['ShipmentBulkCreateResult'];
+      meta: components['schemas']['Meta'];
+    };
+    ShipmentBulkCreateResult: {
+      /** Format: uuid */
+      batch_id: string;
+      summary: components['schemas']['ShipmentBulkCreateSummary'];
+      rows: components['schemas']['ShipmentBulkCreateRow'][];
+    };
+    /** @description Every row is counted exactly once; the counts add up to total. */
+    ShipmentBulkCreateSummary: {
+      total: number;
+      created: number;
+      create_failed: number;
+      outcome_unknown: number;
+      creating: number;
+      rejected: number;
+      not_confirmed: number;
+    };
+    ShipmentBulkCreateRow:
+      | {
+          index: number;
+          /** Format: uuid */
+          draft_id: string;
+          /** @enum {string} */
+          outcome: 'COMMAND';
+          command: components['schemas']['ShipmentCreateCommand'];
+          error: null;
+        }
+      | {
+          index: number;
+          /** Format: uuid */
+          draft_id: string;
+          /** @enum {string} */
+          outcome: 'REJECTED' | 'NOT_CONFIRMED';
+          command: null;
+          error: components['schemas']['ShipmentBulkCreateRowError'];
+        };
+    ShipmentBulkCreateRowError: {
+      /** @description The HTTP status the single create command would have answered. */
+      status: number;
+      /** @description The single create command's error code (e.g. VERSION_CONFLICT, SHIPMENT_CREATE_EXISTS, RESOURCE_NOT_FOUND, SCOPE_FORBIDDEN, VALIDATION_ERROR with ACCOUNT_NOT_USABLE, CARRIER_UNSUPPORTED, CARRIER_UNAVAILABLE), or ROW_NOT_CONFIRMED. */
+      code: string;
+      message: string;
+      retryable: boolean;
+      next_action: string | null;
+      fields: {
+        field: string;
+        code: string;
+      }[];
+      /** @description The draft's current version on VERSION_CONFLICT when it was read. */
+      current_version: number | null;
     };
     ShipmentCreateCommandEnvelope: {
       data: components['schemas']['ShipmentCreateCommand'];
@@ -8445,6 +8531,46 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['ShipmentDraftExistsError'];
+        };
+      };
+      413: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  bulkCreateShipmentsFromDrafts: {
+    parameters: {
+      query?: never;
+      header: {
+        'Idempotency-Key': components['parameters']['IdempotencyKey'];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ShipmentBulkCreateInput'];
+      };
+    };
+    responses: {
+      /** @description One outcome per row, in request order */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShipmentBulkCreateEnvelope'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      /** @description IDEMPOTENCY_CONFLICT for a reused key with other rows */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
         };
       };
       413: components['responses']['Error'];
