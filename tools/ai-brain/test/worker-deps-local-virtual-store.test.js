@@ -1,8 +1,9 @@
 'use strict';
 
-// A user or global pnpm config can set virtualStoreDir to another checkout.
-// The shared worker deps cache must still keep pnpm's virtual store inside
-// itself, or every isolated launch loses its dependencies with
+// A user or global bunfig can switch the linker (for example to a hoisted
+// layout linked from another checkout). The shared worker deps cache must
+// still keep Bun's isolated package store (node_modules/.bun) inside itself,
+// or every isolated launch loses its dependencies with
 // WORKER_DEPS_LINK_OUTSIDE_CACHE.
 
 const test = require('node:test');
@@ -27,16 +28,19 @@ function tmpDir(prefix) {
 }
 
 /**
- * Fake pnpm that places its virtual store the way pnpm does: the
- * --virtual-store-dir argument wins over config, and config (here the
- * pnpm_config_virtual_store_dir variable) wins over the node_modules/.pnpm
- * default. node_modules/dep links into that store.
+ * Fake bun that places its package store the way bun does: the --linker
+ * command-line flag wins over bunfig, and a foreign global config (modelled
+ * here by FOREIGN_STORE_ENV) wins over the default. Only --linker=isolated
+ * pins the store to node_modules/.bun inside the install root.
+ * node_modules/dep links into that store.
  */
-function fakePnpmInstall(args, cwd) {
-  const flag = args.find((arg) => String(arg).startsWith('--virtual-store-dir='));
-  const store = flag
-    ? path.resolve(cwd, flag.slice('--virtual-store-dir='.length))
-    : process.env.pnpm_config_virtual_store_dir || path.join(cwd, 'node_modules', '.pnpm');
+const FOREIGN_STORE_ENV = 'SHIPDE_TEST_FOREIGN_BUN_STORE';
+function fakeBunInstall(args, cwd) {
+  const isolated = args.includes('--linker=isolated');
+  const store =
+    !isolated && process.env[FOREIGN_STORE_ENV]
+      ? process.env[FOREIGN_STORE_ENV]
+      : path.join(cwd, 'node_modules', '.bun');
   const pkg = path.join(store, 'dep@1.0.0', 'node_modules', 'dep');
   fs.mkdirSync(pkg, { recursive: true });
   fs.writeFileSync(path.join(pkg, 'index.js'), 'module.exports = 1;');
@@ -55,8 +59,8 @@ function installMocks(t, workerRoot) {
   t.mock.method(cp, 'spawnSync', (cmd, args, options) => {
     if (cmd === 'git' && args.some((arg) => String(arg).startsWith('refs/shipde/carry/')))
       return { status: 1, stdout: '' };
-    if (/pnpm(\.exe|\.cmd)?$/i.test(String(cmd)) && args[0] === 'install')
-      return fakePnpmInstall(args, options.cwd);
+    if (/bun(\.exe)?$/i.test(String(cmd)) && args[0] === 'install')
+      return fakeBunInstall(args, options.cwd);
     if (cmd === 'powershell.exe') {
       const content = fs.readFileSync(args[args.length - 1], 'utf8');
       const nonce = content.match(/\$completionNonce = "([^"]+)"/)[1];
@@ -81,14 +85,14 @@ function installMocks(t, workerRoot) {
   t.mock.method(supervisor, 'safeGit', () => ({ status: 0, stdout: BASE_SHA }));
 }
 
-test('worker deps keep the pnpm virtual store inside the cache when config points elsewhere', (t) => {
+test('worker deps keep the bun package store inside the cache when config points elsewhere', (t) => {
   const area = tmpDir('area-vstore-');
   const hostCwd = path.join(area, 'host');
   const workerRoot = path.join(area, 'worker');
-  const foreignStore = path.join(area, 'other-checkout', 'node_modules', '.pnpm');
+  const foreignStore = path.join(area, 'other-checkout', 'node_modules', '.bun');
   for (const root of [hostCwd, workerRoot]) {
     fs.mkdirSync(root, { recursive: true });
-    fs.writeFileSync(path.join(root, 'pnpm-lock.yaml'), 'lock');
+    fs.writeFileSync(path.join(root, 'bun.lock'), 'lock');
     fs.writeFileSync(path.join(root, 'package.json'), 'pkg');
   }
   const verdictPath = path.join(hostCwd, 'verdict.json');
@@ -104,11 +108,11 @@ test('worker deps keep the pnpm virtual store inside the cache when config point
     })
   );
 
-  const previous = process.env.pnpm_config_virtual_store_dir;
-  process.env.pnpm_config_virtual_store_dir = foreignStore;
+  const previous = process.env[FOREIGN_STORE_ENV];
+  process.env[FOREIGN_STORE_ENV] = foreignStore;
   t.after(() => {
-    if (previous === undefined) delete process.env.pnpm_config_virtual_store_dir;
-    else process.env.pnpm_config_virtual_store_dir = previous;
+    if (previous === undefined) delete process.env[FOREIGN_STORE_ENV];
+    else process.env[FOREIGN_STORE_ENV] = previous;
   });
   installMocks(t, workerRoot);
 
@@ -140,5 +144,5 @@ test('worker deps keep the pnpm virtual store inside the cache when config point
     !path.relative(workerRoot, real).startsWith('..'),
     'the dependency resolves inside the worker checkout, not ' + real
   );
-  assert.ok(!fs.existsSync(foreignStore), 'nothing is written to the foreign virtual store');
+  assert.ok(!fs.existsSync(foreignStore), 'nothing is written to the foreign package store');
 });

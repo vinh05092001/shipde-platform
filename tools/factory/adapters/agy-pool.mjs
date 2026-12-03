@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 // Read-only check of the AGY pilot directories the operator provisioned under
 // %ProgramData%\ShipDeFactoryPilot, one per worker in AGY_USERS. AGY signs in per
 // Windows user, so each directory belongs to one agyNN user. The rule is exact: the

@@ -91,7 +91,7 @@ const navigationStub = `export const usePathname = () => window.location.pathnam
 /** The real route component inside AuthProvider and AppShell, as the root layout mounts it. */
 export async function buildRecoveryBundle(): Promise<string> {
   const require = createRequire(resolve('package.json'));
-  const { build } = require(createRequire(require.resolve('tsx')).resolve('esbuild'));
+  const { build } = require('esbuild');
   const bundle = await build({
     stdin: {
       contents: `import React from 'react';

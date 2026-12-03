@@ -1,3 +1,3 @@
 # FEAT-EXC-04 Redelivery
-tsx --tsconfig tsconfig.json --test src/exception-redelivery/redelivery.unit.spec.ts
-tsx --tsconfig tsconfig.json --test --test-concurrency=1 src/exception-redelivery/redelivery.supertest.spec.ts
+bun test ./src/exception-redelivery/redelivery.unit.spec.ts
+bun test ./src/exception-redelivery/redelivery.supertest.spec.ts

@@ -227,6 +227,11 @@ function storedRow(rules: Partial<RateRule>[]): RateContractVersion & { rules: R
     status: 'DRAFT',
     created_by: '2e7d0c1a-2b3c-4d5e-8f60-718293a4b5c6',
     created_at: new Date('2026-12-03T01:02:03.000Z'),
+    submitted_by: null,
+    submitted_at: null,
+    reviewed_by: null,
+    reviewed_at: null,
+    review_note: null,
     rules: rules as RateRule[],
   };
 }
