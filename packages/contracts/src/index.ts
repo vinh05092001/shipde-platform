@@ -1299,6 +1299,11 @@ export type RecipientTrackingLinkResponse = components['schemas']['RecipientTrac
 export type RecipientTracking = components['schemas']['RecipientTracking'];
 export type RecipientTrackingResponse = components['schemas']['RecipientTrackingResponse'];
 
+// FEAT-RECIP-02: recipient actions behind a protected link.
+export type RecipientActionRequest = components['schemas']['RecipientActionRequest'];
+export type RecipientAction = components['schemas']['RecipientAction'];
+export type RecipientActionResponse = components['schemas']['RecipientActionResponse'];
+
 // FEAT-ADR-02: carrier address mapping resolution.
 export type CarrierAddressLevelMapping = components['schemas']['CarrierAddressLevelMapping'];
 export type CarrierAddressResolution = components['schemas']['CarrierAddressResolution'];

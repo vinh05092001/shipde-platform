@@ -1979,6 +1979,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/recipient-tracking/{token}/actions': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Record a recipient's reschedule or delivery instructions behind a protected link
+     * @description FEAT-RECIP-02 A1, public: the recipient tracking link token is the only grant. Records the request (status RECORDED) without calling the carrier. RESCHEDULE takes a delivery_date from tomorrow to seven days ahead on the Vietnam calendar; DELIVERY_INSTRUCTIONS takes 1-200 characters of text without control characters. The closed body is read strictly (JSON media type, UTF-8, no duplicate key, at most 4 KiB) and validated before any lookup. A malformed, unknown, expired or revoked token returns the same 404 RESOURCE_NOT_FOUND. The shipment must be PICKING, IN_TRANSIT or OUT_FOR_DELIVERY (409 SHIPMENT_NOT_ACTIONABLE) and a link records at most 10 actions (409 ACTION_LIMIT_REACHED). The carrier capability is checked for the shipment's carrier account (REDELIVERY for RESCHEDULE, UPDATE for DELIVERY_INSTRUCTIONS): a refusal returns 422 UNSUPPORTED or PARTNER_CONFIRMATION_REQUIRED, or 503 TEMPORARILY_UNAVAILABLE (retryable), and records nothing. The same Idempotency-Key and body on the same link replay the recorded action with 200; the same key with another body returns 409 IDEMPOTENCY_CONFLICT. Each request first consumes a per-client-IP limit of 20 per 10 minutes (429 RATE_LIMITED with Retry-After). Responses are Cache-Control private, no-store, without ETag; success also sends Referrer-Policy no-referrer and X-Robots-Tag noindex.
+     */
+    post: operations['createRecipientAction'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/audit-periods': {
     parameters: {
       query?: never;
@@ -4271,6 +4291,39 @@ export interface components {
         correlation_id: string;
         /** Format: date-time */
         evaluated_at: string;
+      };
+    };
+    RecipientActionRequest:
+      | {
+          /** @constant */
+          type: 'RESCHEDULE';
+          /** Format: date */
+          delivery_date: string;
+        }
+      | {
+          /** @constant */
+          type: 'DELIVERY_INSTRUCTIONS';
+          instructions: string;
+        };
+    RecipientAction: {
+      /** Format: uuid */
+      action_id: string;
+      /** @enum {string} */
+      type: 'RESCHEDULE' | 'DELIVERY_INSTRUCTIONS';
+      /** @enum {string} */
+      status: 'RECORDED';
+      /**
+       * Format: date
+       * @description Set for RESCHEDULE only. Instructions text is never returned.
+       */
+      delivery_date: string | null;
+      /** Format: date-time */
+      created_at: string;
+    };
+    RecipientActionResponse: {
+      data: components['schemas']['RecipientAction'];
+      meta: {
+        correlation_id: string;
       };
     };
     LivenessResponse: {
@@ -8601,6 +8654,51 @@ export interface operations {
       };
       400: components['responses']['Error'];
       404: components['responses']['Error'];
+      429: components['responses']['RateLimited'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  createRecipientAction: {
+    parameters: {
+      query?: never;
+      header: {
+        'Idempotency-Key': string;
+      };
+      path: {
+        token: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['RecipientActionRequest'];
+      };
+    };
+    responses: {
+      /** @description Replay of the action recorded with this Idempotency-Key */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RecipientActionResponse'];
+        };
+      };
+      /** @description Action recorded */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RecipientActionResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      422: components['responses']['Error'];
       429: components['responses']['RateLimited'];
       500: components['responses']['Error'];
       503: components['responses']['Error'];

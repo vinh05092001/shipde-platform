@@ -1,13 +1,16 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { CORRELATION_ID_HEADER, normalizeCorrelationId } from '@shipde/config';
+import { registerRecipientActionParser } from './recipient-action-parser';
 
 /**
- * The two FEAT-RECIP-01 routes as Express matches them: optional absolute-form origin,
+ * The FEAT-RECIP-01 routes and the FEAT-RECIP-02 action route as Express matches them: optional absolute-form origin,
  * case-insensitive, optional trailing slash. Groups: prefix, path parameter, rest of the target.
  */
 const TARGETS = [
   /^((?:[a-z][a-z\d+.-]*:\/\/[^/?#]*)?\/api\/v1\/shipments\/)([^/?#]+)(\/recipient-links\/?(?:[?#].*)?)$/is,
   /^((?:[a-z][a-z\d+.-]*:\/\/[^/?#]*)?\/api\/v1\/recipient-tracking\/)([^/?#]+)(\/?(?:[?#].*)?)$/is,
+  // FEAT-RECIP-02: the action route.
+  /^((?:[a-z][a-z\d+.-]*:\/\/[^/?#]*)?\/api\/v1\/recipient-tracking\/)([^/?#]+)(\/actions\/?(?:[?#].*)?)$/is,
 ];
 /** Decodes cleanly and is neither a UUID nor a token shape, so the service answers its 404. */
 const UNKNOWN = 'invalid';
@@ -54,7 +57,7 @@ function hasBody(headers: IncomingMessage['headers']) {
 /**
  * Registered in `applyBodyParsers` before the routes and the global JSON parser: the path rewrite,
  * then the canonical 400 for any body sent to either body-free route (never read, so malformed JSON
- * never reaches the global parser's non-canonical error).
+ * never reaches the global parser's non-canonical error), then the strict FEAT-RECIP-02 action reader.
  */
 export function registerRecipientGuards(app: Use): void {
   app.use(function recipientPathGuard(req: GuardRequest, _res: unknown, next: () => void) {
@@ -87,4 +90,5 @@ export function registerRecipientGuards(app: Use): void {
       })
     );
   });
+  registerRecipientActionParser(app);
 }

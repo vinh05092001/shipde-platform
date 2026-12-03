@@ -179,6 +179,7 @@ model Merchant {
   export_jobs       ExportJob[]
   raw_source_files  RawSourceFile[]
   recipient_tracking_links RecipientTrackingLink[]
+  recipient_actions RecipientAction[]
   statement_imports CarrierStatementImport[]
 
   @@index([tax_code])
@@ -1129,6 +1130,7 @@ model Shipment {
   claims               Claim[]
   poll_state           TrackingPollState?
   recipient_links      RecipientTrackingLink[]
+  recipient_actions    RecipientAction[]
 
   @@unique([merchant_id, tracking_code])
   @@index([merchant_id, current_status])
@@ -1149,9 +1151,34 @@ model RecipientTrackingLink {
 
   merchant Merchant @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
   shipment Shipment @relation(fields: [shipment_id], references: [id], onDelete: Cascade)
+  actions  RecipientAction[]
 
   @@index([merchant_id, shipment_id])
   @@map("recipient_tracking_links")
+}
+
+/// FEAT-RECIP-02: a recipient's reschedule or delivery instructions, recorded through a link.
+/// type IN (RESCHEDULE, DELIVERY_INSTRUCTIONS), status IN (RECORDED); hashes only for key and command.
+model RecipientAction {
+  id            String    @id @default(uuid()) @db.Uuid
+  merchant_id   String    @db.Uuid
+  shipment_id   String    @db.Uuid
+  link_id       String    @db.Uuid
+  type          String    @db.VarChar(32)
+  status        String    @default("RECORDED") @db.VarChar(16)
+  delivery_date DateTime? @db.Date
+  instructions  String?   @db.Text
+  key_hash      String    @db.Char(64)
+  fingerprint   String    @db.Char(64)
+  created_at    DateTime  @default(now()) @db.Timestamptz
+
+  merchant Merchant              @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  shipment Shipment              @relation(fields: [shipment_id], references: [id], onDelete: Cascade)
+  link     RecipientTrackingLink @relation(fields: [link_id], references: [id], onDelete: Cascade)
+
+  @@unique([link_id, key_hash])
+  @@index([merchant_id, shipment_id, created_at])
+  @@map("recipient_actions")
 }
 
 model ShipmentEvent {

@@ -1,0 +1,2 @@
+# Recipient actions behind a protected link (FEAT-RECIP-02)
+tsx --tsconfig tsconfig.json --test src/recipient/recipient-action.unit.spec.ts src/recipient/recipient-action.supertest.spec.ts
