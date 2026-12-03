@@ -1,0 +1,2 @@
+# FEAT-IMP-05 Bank statement import
+tsx --tsconfig tsconfig.json --test src/bank-statements/bank-statements.unit.spec.ts src/bank-statements/bank-statements.supertest.spec.ts

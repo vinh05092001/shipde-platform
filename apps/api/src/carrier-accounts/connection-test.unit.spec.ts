@@ -1,6 +1,14 @@
+import 'reflect-metadata';
 import assert from 'node:assert/strict';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
+import type { CapabilityRegistry } from '../carrier-capabilities/capability-registry';
+import type { PrismaService } from '../prisma/prisma.service';
+import type { RbacService } from '../rbac/rbac.service';
 import { classify, GhnProbe, type ProbeOutcome } from './carrier-probe';
+import { CarrierVault } from './carrier-vault';
+import type { Prepared } from './connection-test-input';
+import { ConnectionTestService } from './connection-test.service';
 
 test('AC-CAR-04-06 outcomes map to recorded results; only auth or shop denial invalidates', () => {
   const cases: [ProbeOutcome, string | null, string[], string | null][] = [
@@ -70,4 +78,71 @@ test('AC-CAR-04-07 GHN probe sends the token only to the configured endpoint and
     kind: 'UNAVAILABLE',
   });
   assert.equal(sent.length, before);
+});
+
+/** Runs the A1 probe-and-record step against in-memory writes. */
+async function manualTest(opts: { sealedBy: CarrierVault; current?: string }) {
+  const merchantId = randomUUID();
+  const p: Prepared = {
+    request: randomUUID(),
+    account: {
+      id: randomUUID(),
+      status: 'ACTIVE',
+      environment: 'sandbox',
+      external_account_ref: '12345',
+    },
+    version: { id: randomUUID(), ciphertext: '' },
+  };
+  const address = { merchant_id: merchantId, account_id: p.account.id, version_id: p.version.id };
+  p.version.ciphertext = opts.sealedBy.seal(address, 'ghn-' + 'k'.repeat(40));
+  const writes: string[] = [];
+  const probes: unknown[] = [];
+  const tx = {
+    $queryRaw: async () => [],
+    carrierAccount: {
+      updateMany: async () => (writes.push('transition'), { count: 1 }),
+      findFirstOrThrow: async () => ({
+        status: 'ACTIVE',
+        environment: 'sandbox',
+        encrypted_credentials: opts.current ?? p.version.id,
+      }),
+    },
+    carrierTestRequest: {
+      update: async (args: { data: Record<string, unknown> }) => (
+        writes.push('request'),
+        { id: p.request, account_id: p.account.id, operation: 'MANUAL', ...args.data }
+      ),
+    },
+    auditLog: { create: async () => (writes.push('audit'), {}) },
+  };
+  const db = { $transaction: async (fn: (t: typeof tx) => unknown) => fn(tx) };
+  const registry = { record: async () => (writes.push('evidence'), 'STORED') };
+  const service = new ConnectionTestService(
+    db as unknown as PrismaService,
+    {} as RbacService,
+    vault,
+    {
+      canProbe: () => true,
+      probe: async (input) => (probes.push(input), { kind: 'AUTHENTICATED', shops: ['12345'] }),
+    },
+    registry as unknown as CapabilityRegistry
+  );
+  const caller = { merchantId, userId: randomUUID(), correlationId: randomUUID() };
+  const run = (service as unknown as { run(c: typeof caller, p: Prepared): Promise<unknown> }).run;
+  const view = (await run.call(service, caller, p)) as { result: { error_code: unknown } };
+  return { writes, probes, view };
+}
+
+const vault = new CarrierVault(randomBytes(32));
+
+test('AC-CAR-04-06 a manual test this instance cannot decrypt writes no capability evidence', async () => {
+  const foreign = await manualTest({ sealedBy: new CarrierVault(randomBytes(32)) });
+  assert.deepEqual(foreign.probes, []);
+  assert.deepEqual(foreign.writes, ['request', 'audit']);
+  assert.equal(foreign.view.result.error_code, 'CARRIER_UNAVAILABLE');
+  const rotated = await manualTest({ sealedBy: vault, current: randomUUID() });
+  assert.equal(rotated.probes.length, 1);
+  assert.deepEqual(rotated.writes, ['request', 'audit']);
+  const ran = await manualTest({ sealedBy: vault });
+  assert.deepEqual(ran.writes, ['request', 'evidence', 'evidence', 'audit']);
 });
