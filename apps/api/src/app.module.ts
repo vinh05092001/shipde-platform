@@ -43,6 +43,7 @@ import { AddressesModule } from './addresses/addresses.module';
 import { ShipmentCreateModule } from './shipment-create/shipment-create.module';
 import { ShipmentDraftsModule } from './shipment-drafts/shipment-drafts.module';
 import { ShippingRecoveryModule } from './shipping-recovery/shipping-recovery.module';
+import { ExceptionsModule } from './exceptions/exceptions.module';
 import { TrackingModule } from './tracking/tracking.module';
 import { TrackingPollModule } from './tracking-poll/tracking-poll.module';
 import { BillingModule } from './billing/billing.module';
@@ -82,6 +83,7 @@ import { BillingModule } from './billing/billing.module';
     ShipmentDraftsModule,
     ShipmentCreateModule,
     ShippingRecoveryModule,
+    ExceptionsModule,
     TrackingModule,
     TrackingPollModule,
     BillingModule,
