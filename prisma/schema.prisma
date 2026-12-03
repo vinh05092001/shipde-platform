@@ -1596,6 +1596,8 @@ enum OutboxStatusEnum {
   PROCESSING
   PUBLISHED
   FAILED
+  // FEAT-ADM-02 A2: a dead letter an operator discarded; no dispatcher or worker picks it up.
+  DISCARDED
 }
 
 model OutboxEvent {

@@ -4612,6 +4612,76 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /admin/jobs/outbox-events/{id}/requeue:
+    post:
+      tags: [Admin]
+      operationId: requeueAdminOutboxEvent
+      description: >-
+        FEAT-ADM-02 A2. Returns a dead-lettered outbox event to PENDING, due now, keeping its attempt count, so the dispatcher tries it once more. Only event types whose worker is safe to run again are requeueable (409 OUTBOX_EVENT_NOT_REQUEUEABLE otherwise; notification email recovery is FEAT-COM-09). Only an active PLATFORM_ADMIN user without a shop. The event must still be FAILED with expected_attempts attempts; otherwise 409 STALE_OUTBOX_EVENT, so a repeated command changes nothing. One audit row per command. The body is exactly {"expected_attempts": integer} and is validated after authorization; an id that is not a known event gets 404. Responses carry Cache-Control private, no-store.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OutboxEventCommandRequest'
+      responses:
+        '200':
+          description: The event after the command
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OutboxEventCommandResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /admin/jobs/outbox-events/{id}/discard:
+    post:
+      tags: [Admin]
+      operationId: discardAdminOutboxEvent
+      description: >-
+        FEAT-ADM-02 A2. Marks a dead-lettered outbox event DISCARDED; no dispatcher or worker picks it up again and it leaves the dead-letter count. Only an active PLATFORM_ADMIN user without a shop. The event must still be FAILED with expected_attempts attempts; otherwise 409 STALE_OUTBOX_EVENT, so a repeated command changes nothing. One audit row per command. The body is exactly {"expected_attempts": integer} and is validated after authorization; an id that is not a known event gets 404. Responses carry Cache-Control private, no-store.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OutboxEventCommandRequest'
+      responses:
+        '200':
+          description: The event after the command
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OutboxEventCommandResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
 components:
   securitySchemes:
     bearerAuth:
@@ -8623,6 +8693,45 @@ components:
                 FAILED:
                   type: integer
                   minimum: 0
+    OutboxEventCommandRequest:
+      type: object
+      additionalProperties: false
+      required: [expected_attempts]
+      properties:
+        expected_attempts:
+          type: integer
+          minimum: 0
+          maximum: 999999999
+          description: The attempt count the operator saw on the dead letter.
+    OutboxEventCommandResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [id, status, attempts, scheduled_at]
+          properties:
+            id:
+              type: string
+              format: uuid
+            status:
+              type: string
+              enum: [PENDING, DISCARDED]
+            attempts:
+              type: integer
+              minimum: 0
+            scheduled_at:
+              type: string
+              format: date-time
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id]
+          properties:
+            correlation_id:
+              type: string
     ShipmentStatus:
       type: string
       enum:
