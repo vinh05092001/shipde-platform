@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { ArgumentsHost, Catch, ExceptionFilter, HttpException } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { CORRELATION_ID_HEADER, formatStructuredLog, normalizeCorrelationId } from '@shipde/config';
@@ -60,6 +61,11 @@ function canonical(payload: unknown): CanonicalError | null {
   };
 }
 
+const UUID = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
+
+/** A client-chosen correlation id (it may be a phone number) is never logged verbatim. */
+const logCorrelation = (id: string) => (UUID.test(id) ? id : `withheld:${randomUUID()}`);
+
 function className(exception: unknown): string {
   if (exception === null || typeof exception !== 'object') return typeof exception;
   const name: unknown = (exception as { constructor?: { name?: unknown } }).constructor?.name;
@@ -90,35 +96,37 @@ export class SettlementPoliciesExceptionFilter implements ExceptionFilter {
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
       res.end(JSON.stringify({ error, meta }));
     };
+    // Production runs Nest with logger:false, so the structured line goes to the console. Only the
+    // constructor name is logged: messages and `.name` can carry query arguments.
+    const log = () =>
+      console.error(
+        formatStructuredLog({
+          level: 'error',
+          service: 'api',
+          message: 'settlement policy request failed',
+          correlationId: logCorrelation(correlation_id),
+          metadata: { error: className(exception) },
+        })
+      );
+    // D12: every 5xx (canonical or not, HTTP or not) logs before any response is written.
+    const status = exception instanceof HttpException ? exception.getStatus() : 500;
+    if (status >= 500) log();
     if (exception instanceof HttpException) {
-      const status = exception.getStatus();
       const passed = canonical(exception.getResponse());
       // The contract's 401 SESSION_INVALID always tells the client to log in again, also when
       // the in-transaction check (lockAndAuthorizeActor) raised it without an action.
       if (passed && status === 401 && passed.code === 'SESSION_INVALID' && !passed.next_action)
         passed.next_action = 'LOGIN';
       if (passed) return send(status, passed);
-      if (status >= 500) {
+      if (status >= 500)
         return send(503, {
           code: 'SERVICE_UNAVAILABLE',
           message: 'Hệ thống đang bận',
           retryable: true,
         });
-      }
       const code = CODES[status] ?? 'HTTP_ERROR';
       return send(status, { code, message: 'Yêu cầu không được xử lý', retryable: false });
     }
-    // Production runs Nest with logger:false, so the structured line goes to the console. Only the
-    // constructor name is logged: messages and `.name` can carry query arguments.
-    console.error(
-      formatStructuredLog({
-        level: 'error',
-        service: 'api',
-        message: 'settlement policy request failed',
-        correlationId: correlation_id,
-        metadata: { error: className(exception) },
-      })
-    );
     return send(500, {
       code: 'INTERNAL_ERROR',
       message: 'Lỗi hệ thống, vui lòng thử lại',
