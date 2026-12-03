@@ -1291,6 +1291,9 @@ export type CarrierStatementImportInput = components['schemas']['CarrierStatemen
 export type CarrierStatementImport = components['schemas']['CarrierStatementImport'];
 export type CarrierStatementImportResponse =
   components['schemas']['CarrierStatementImportResponse'];
+export type CarrierStatementValidation = components['schemas']['CarrierStatementValidation'];
+export type CarrierStatementValidationResponse =
+  components['schemas']['CarrierStatementValidationResponse'];
 export type ShipmentTracking = components['schemas']['ShipmentTracking'];
 export type ShipmentTrackingResponse = components['schemas']['ShipmentTrackingResponse'];
 

@@ -7,14 +7,17 @@ import { SessionModule } from '../session/session.module';
 import { StorageService } from '../storage/storage.service';
 import { CarrierStatementsController } from './carrier-statements.controller';
 import { CarrierStatementsService } from './carrier-statements.service';
+import { StatementValidationController } from './statement-validation.controller';
+import { StatementValidationService } from './statement-validation.service';
 
 @Module({
   imports: [RbacModule, SessionModule],
-  controllers: [CarrierStatementsController],
+  controllers: [CarrierStatementsController, StatementValidationController],
   providers: [
     PrismaService,
     StorageService,
     CarrierStatementsService,
+    StatementValidationService,
     { provide: APP_CONFIG, useFactory: () => validateConfig() },
   ],
 })

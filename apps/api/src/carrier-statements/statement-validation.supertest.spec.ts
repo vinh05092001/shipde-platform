@@ -1,0 +1,218 @@
+import 'reflect-metadata';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { after, before, test } from 'node:test';
+import { Test } from '@nestjs/testing';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import type { RoleEnum } from '@prisma/client';
+import type { CarrierStatementValidationResponse } from '@shipde/contracts';
+import request from 'supertest';
+import { resolveAccessTokenSecret, signAccessToken } from '../auth/token.util';
+import type { PrismaService } from '../prisma/prisma.service';
+import { StorageService } from '../storage/storage.service';
+
+const shop = randomUUID();
+const other = randomUUID();
+const previousUrl = process.env.DATABASE_URL;
+let app: NestExpressApplication;
+let db: PrismaService;
+let owner: string;
+let warehouse: string;
+let otherOwner: string;
+let account: string;
+
+/** Private storage stand-in: the suite needs no object store (FEAT-IMP-04 D12). */
+const storage = {
+  objectPath: (key: string) => `s3://test-bucket/${key}`,
+  putObject: async (key: string) => `s3://test-bucket/${key}`,
+  discardObject: async () => true,
+};
+
+const HEADER =
+  'waybill,source_order_id,batch_ref,reported_on,cod_vnd,fee_base_vnd,fee_surcharge_vnd,fee_cod_vnd,' +
+  'fee_insurance_vnd,fee_return_vnd,fee_vat_vnd,charged_weight_g,batch_total_cod_vnd,batch_total_fee_vnd';
+const L1 = 'GH123,SO-1,B1,2026-11-30,150000,22000,1000,3000,0,0,2600,500,150000,48950';
+const L2 = 'GH124,,B1,2026-11-30,0,18000,0,0,500,0,1850,1200,150000,48950';
+
+async function session(merchant: string, role: RoleEnum) {
+  const user = await db.user.create({
+    data: {
+      merchant_id: merchant,
+      full_name: 'Statement validation fixture',
+      password_hash: 'fixture',
+      role,
+      status: 'active',
+      store_scopes: ['*'],
+      warehouse_scopes: ['*'],
+      carrier_account_scopes: ['*'],
+    },
+  });
+  const sid = randomUUID();
+  const { token } = signAccessToken(
+    { sub: user.id, sid, mid: merchant, role, st: 'ACTIVE' },
+    resolveAccessTokenSecret(process.env.AUTH_TOKEN_SECRET),
+    3600
+  );
+  const { SessionService } = await import('../session/session.service.js');
+  await app
+    .get(SessionService)
+    .create({ sessionId: sid, userId: user.id, merchantId: merchant, token });
+  return token;
+}
+
+async function upload(content: string) {
+  const res = await request(app.getHttpServer())
+    .post('/api/v1/carrier-statements/imports')
+    .set('Authorization', `Bearer ${owner}`)
+    .set('Content-Type', 'application/json')
+    .send(JSON.stringify({ carrier_account_id: account, file_name: 'a.csv', content }));
+  assert.equal(res.status, 201);
+  return res.body.data.id as string;
+}
+
+const read = (token: string | null, id: string) => {
+  const req = request(app.getHttpServer()).get(
+    `/api/v1/carrier-statements/imports/${id}/validation`
+  );
+  return token === null ? req : req.set('Authorization', `Bearer ${token}`);
+};
+
+function denied(res: request.Response, status: number, code: string) {
+  assert.equal(res.status, status);
+  assert.equal(res.body.error.code, code);
+  assert.equal(res.body.data, undefined);
+  assert.equal(typeof res.body.meta.correlation_id, 'string');
+  assert.equal(res.headers['cache-control'], 'private, no-store');
+}
+
+before(async () => {
+  // DATABASE_URL first; the CI runner's own database only when GITHUB_ACTIONS is 'true'
+  // (CI copies .env.example and does not export DATABASE_URL). Never on CI=1 alone; else fail fast.
+  const url =
+    previousUrl?.trim() ||
+    (process.env.GITHUB_ACTIONS === 'true'
+      ? 'postgresql://postgres:postgres@localhost:5433/shipde_dev?schema=public'
+      : undefined);
+  const parsed = url && URL.canParse(url) ? new URL(url) : null;
+  if (
+    !parsed ||
+    !parsed.protocol.startsWith('postgres') ||
+    !parsed.hostname ||
+    parsed.pathname.length < 2
+  )
+    throw new Error('[FAIL_CLOSED] Statement validation Supertests require a PostgreSQL URL.');
+  process.env.DATABASE_URL = url;
+  const { AppModule } = await import('../app.module.js');
+  const { PrismaService } = await import('../prisma/prisma.service.js');
+  const { RbacService } = await import('../rbac/rbac.service.js');
+  const fixture = await Test.createTestingModule({ imports: [AppModule] })
+    .overrideProvider(StorageService)
+    .useValue(storage)
+    .compile();
+  app = fixture.createNestApplication<NestExpressApplication>();
+  const { applyBodyParsers } = await import('../body-parsers.js');
+  applyBodyParsers(app, 5 * 1024 * 1024, 64 * 1024);
+  await app.init();
+  db = app.get(PrismaService);
+  await app.get(RbacService).ensurePlatformSeed();
+  await db.merchant.createMany({
+    data: [shop, other].map((id) => ({ id, code: id, name: 'Statement validation shop' })),
+  });
+  owner = await session(shop, 'OWNER');
+  warehouse = await session(shop, 'WAREHOUSE');
+  otherOwner = await session(other, 'OWNER');
+  const row = await db.carrierAccount.create({
+    data: {
+      merchant_id: shop,
+      carrier_code: 'GHN',
+      label: randomUUID(),
+      encrypted_credentials: 'fixture',
+      environment: 'sandbox',
+    },
+  });
+  account = row.id;
+});
+
+after(async () => {
+  try {
+    if (db) await db.merchant.deleteMany({ where: { id: { in: [shop, other] } } });
+  } finally {
+    await app?.close();
+    if (previousUrl === undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = previousUrl;
+  }
+});
+
+test('AC-IMP-02-01 a STAGED statement with warnings only reads as promotable', async () => {
+  const content = [HEADER, L1, '', L2.replace(',1200,', ',,')].join('\r\n');
+  const id = await upload(content);
+  const correlation = randomUUID();
+  const res = await read(owner, id).set('x-correlation-id', correlation);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers['cache-control'], 'private, no-store');
+  assert.equal(res.headers.etag, undefined);
+  const { data, meta } = res.body as CarrierStatementValidationResponse;
+  assert.equal(meta.correlation_id, correlation);
+  assert.equal(data.import_id, id);
+  assert.equal(data.status, 'STAGED');
+  assert.equal(data.promotable, true);
+  assert.deepEqual(data.lines, {
+    declared: 2,
+    stored: 2,
+    valid: 1,
+    warning: 1,
+    error: 0,
+    blank_rows_skipped: 1,
+    accounted: true,
+  });
+  assert.deepEqual(data.non_blocking, { line_count: 1, issue_count: 1 });
+  assert.deepEqual(data.issues[0].first_rows, [3]);
+});
+
+test('AC-IMP-02-02 a BLOCKED statement separates blocking from non-blocking issues', async () => {
+  const content = [HEADER, L1.replace(',150000,22000', ',1.5,22000'), L2, L2].join('\r\n');
+  const id = await upload(content);
+  const { data } = (await read(owner, id)).body as CarrierStatementValidationResponse;
+  assert.equal(data.status, 'BLOCKED');
+  assert.equal(data.promotable, false);
+  assert.deepEqual(data.blocking_reasons, ['LINE_ERRORS', 'BATCH_UNVERIFIABLE']);
+  assert.deepEqual(data.blocking, { line_count: 1, issue_count: 1 });
+  assert.deepEqual(data.non_blocking, { line_count: 1, issue_count: 1 });
+  assert.deepEqual(
+    data.issues.map((i) => [i.severity, i.field, i.code, i.first_rows]),
+    [
+      ['BLOCKING', 'cod_vnd', 'INVALID_AMOUNT', [1]],
+      ['WARNING', 'waybill', 'DUPLICATE_WAYBILL', [3]],
+    ]
+  );
+  assert.equal(data.lines.accounted, true);
+});
+
+test('AC-IMP-02-03 a stored line that disappears is reported, never hidden', async () => {
+  const id = await upload([HEADER, L1, L2.replace('GH124', 'GH777')].join('\r\n'));
+  await db.carrierStatementImportLine.deleteMany({
+    where: { import_id: id, merchant_id: shop, row_number: 2 },
+  });
+  const { data } = (await read(owner, id)).body as CarrierStatementValidationResponse;
+  assert.equal(data.status, 'STAGED');
+  assert.equal(data.lines.accounted, false);
+  assert.deepEqual(data.blocking_reasons, ['LINES_UNACCOUNTED']);
+  assert.equal(data.promotable, false);
+});
+
+test('AC-IMP-02-05 sessions, grants, shops and malformed requests get canonical errors', async () => {
+  const id = await upload([HEADER, L1.replace('GH123', 'GH555')].join('\r\n'));
+  denied(await read(null, id), 401, 'UNAUTHENTICATED');
+  denied(await read(warehouse, id), 403, 'FORBIDDEN');
+  const foreign = await read(otherOwner, id);
+  denied(foreign, 404, 'RESOURCE_NOT_FOUND');
+  const unknown = await read(otherOwner, randomUUID());
+  assert.deepEqual(unknown.body.error, foreign.body.error, 'foreign and unknown look the same');
+  denied(await read(null, '%FF'), 401, 'UNAUTHENTICATED');
+  const malformed = await read(owner, '%FF');
+  denied(malformed, 404, 'RESOURCE_NOT_FOUND');
+  assert.doesNotMatch(malformed.text, /%FF/i);
+  denied(await read(owner, 'not-a-uuid'), 404, 'RESOURCE_NOT_FOUND');
+  const withBody = await read(owner, id).set('Content-Type', 'application/json').send('{"a":1}');
+  denied(withBody, 400, 'VALIDATION_ERROR');
+});

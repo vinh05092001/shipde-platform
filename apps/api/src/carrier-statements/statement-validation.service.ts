@@ -1,0 +1,112 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { CanonicalApiException } from '../auth/auth.service';
+import { accountScope } from '../carrier-accounts/carrier-account-scope';
+import { readActorPermissions } from '../carrier-address-mapping/read-actor';
+import { PrismaService } from '../prisma/prisma.service';
+import { RbacService } from '../rbac/rbac.service';
+import { IMPORT_PERMISSION, type StatementActor } from './carrier-statements.service';
+import { UUID } from './statement-input';
+import { buildValidationReport, type IssueGroupRow, type LineTally } from './statement-validation';
+
+type Tx = Prisma.TransactionClient;
+
+const notFound = () =>
+  new CanonicalApiException(404, 'RESOURCE_NOT_FOUND', 'Không tìm thấy lần nhập bảng kê');
+
+/** FEAT-IMP-02 A1: read the staging validation report of one carrier statement import. */
+@Injectable()
+export class StatementValidationService {
+  constructor(
+    @Inject(PrismaService) private readonly db: PrismaService,
+    @Inject(RbacService) private readonly rbac: RbacService
+  ) {}
+
+  /**
+   * D2: one REPEATABLE READ snapshot with ordinary reads (no locks on a read): session validity,
+   * grant and carrier account scope are re-read, then the header, the line tally and the issue
+   * groups all come from the same snapshot, so the counts agree with each other.
+   */
+  async report(actor: StatementActor, importId: string) {
+    return this.db.$transaction(
+      async (tx) => {
+        const permissions = await readActorPermissions(tx, this.rbac, actor);
+        if (!permissions.has(IMPORT_PERMISSION)) {
+          throw new CanonicalApiException(403, 'FORBIDDEN', 'Không có quyền xem lần nhập này');
+        }
+        // Malformed, unknown, foreign and out-of-scope ids are the same 404.
+        if (!UUID.test(importId)) throw notFound();
+        const scope = await this.scope(tx, actor);
+        const header = await tx.carrierStatementImport.findFirst({
+          where: { id: importId, merchant_id: actor.merchantId, carrier_account: scope },
+          select: {
+            id: true,
+            carrier_account_id: true,
+            revision: true,
+            status: true,
+            line_count: true,
+            error_line_count: true,
+            warning_line_count: true,
+            batches: true,
+          },
+        });
+        if (!header) throw notFound();
+        const [tally] = await this.tally(tx, header.id, actor.merchantId);
+        const groups = await this.issueGroups(tx, header.id, actor.merchantId);
+        return buildValidationReport(header, tally, groups);
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead }
+    );
+  }
+
+  /** The FEAT-IMP-04 account scope: a platform admin or missing member sees nothing. */
+  private async scope(tx: Tx, actor: StatementActor) {
+    const user = await tx.user.findFirst({
+      where: { id: actor.userId, merchant_id: actor.merchantId },
+      select: {
+        role: true,
+        custom_role_id: true,
+        store_scopes: true,
+        warehouse_scopes: true,
+        carrier_account_scopes: true,
+      },
+    });
+    if (!user || user.role === 'PLATFORM_ADMIN') throw notFound();
+    const { role, custom_role_id, ...scopes } = user;
+    return accountScope({ owner: role === 'OWNER' && !custom_role_id, ...scopes });
+  }
+
+  /** D3: line counts by status, by issue severity and the highest row number, in one pass. */
+  private tally(tx: Tx, importId: string, merchantId: string) {
+    return tx.$queryRaw<LineTally[]>`
+      SELECT COUNT(*)::int AS stored,
+        COUNT(*) FILTER (WHERE l.status = 'VALID')::int AS valid,
+        COUNT(*) FILTER (WHERE l.status = 'WARNING')::int AS warning,
+        COUNT(*) FILTER (WHERE l.status = 'ERROR')::int AS error,
+        COUNT(*) FILTER (WHERE l.status = 'ERROR' AND b.blocking)::int AS error_with_blocking,
+        COUNT(*) FILTER (WHERE b.blocking)::int AS blocking_lines,
+        COUNT(*) FILTER (WHERE b.warning)::int AS warning_lines,
+        COALESCE(MAX(l.row_number), 0)::int AS max_row
+      FROM carrier_statement_import_lines l
+      CROSS JOIN LATERAL (
+        SELECT COALESCE(bool_or(i->>'severity' = 'BLOCKING'), false) AS blocking,
+          COALESCE(bool_or(i->>'severity' = 'WARNING'), false) AS warning
+        FROM jsonb_array_elements(COALESCE(l.issues, '[]'::jsonb)) AS i
+      ) b
+      WHERE l.import_id = ${importId}::uuid AND l.merchant_id = ${merchantId}::uuid`;
+  }
+
+  /** D4: every stored issue grouped by severity, field and code, with its first FIRST_ROWS rows. */
+  private issueGroups(tx: Tx, importId: string, merchantId: string) {
+    return tx.$queryRaw<IssueGroupRow[]>`
+      SELECT i->>'severity' AS severity, i->>'field' AS field, i->>'code' AS code,
+        COUNT(*)::int AS issue_count,
+        COUNT(DISTINCT l.row_number)::int AS line_count,
+        (array_agg(DISTINCT l.row_number ORDER BY l.row_number))[1:5] AS first_rows
+      FROM carrier_statement_import_lines l
+      CROSS JOIN LATERAL jsonb_array_elements(l.issues) AS i
+      WHERE l.import_id = ${importId}::uuid AND l.merchant_id = ${merchantId}::uuid
+        AND l.issues IS NOT NULL
+      GROUP BY 1, 2, 3`;
+  }
+}
