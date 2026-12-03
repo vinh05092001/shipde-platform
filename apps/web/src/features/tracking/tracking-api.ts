@@ -1,4 +1,7 @@
 import type { ShipmentTracking } from '@shipde/contracts';
+import { isTimestamp } from './timestamp';
+
+export { isTimestamp };
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 
@@ -59,20 +62,6 @@ const isUuid = (v: unknown): v is string => typeof v === 'string' && UUID.test(v
 /** Same UUID whatever the hex letter case (A1 looks ids up lowercased); non-UUIDs never match. */
 const sameUuid = (a: unknown, b: unknown) =>
   isUuid(a) && isUuid(b) && a.toLowerCase() === b.toLowerCase();
-const TIMESTAMP =
-  /^(\d{4})-(\d{2})-(\d{2})T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/i;
-
-/** RFC 3339 date-time on a real calendar day with second < 60 (Date.parse accepts Feb 30). */
-export function isTimestamp(v: unknown): v is string {
-  const match = typeof v === 'string' ? TIMESTAMP.exec(v) : null;
-  if (!match) return false;
-  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
-  const date = new Date(Date.UTC(year, month - 1, day));
-  return (
-    date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
-  );
-}
-
 const EVENT_KEYS = [
   'id',
   'raw_status',

@@ -1,4 +1,5 @@
 import type { ShipmentTracking } from '@shipde/contracts';
+import { formatVietnamTime, parseTimestamp, wholeMinutesBetween } from './timestamp';
 
 type Status = ShipmentTracking['current_status'];
 type Freshness = ShipmentTracking['freshness']['state'];
@@ -40,25 +41,21 @@ const SOURCE_LABEL: Record<string, string> = {
 export const sourceLabel = (source: string) =>
   Object.hasOwn(SOURCE_LABEL, source) ? SOURCE_LABEL[source] : source;
 
-const BUSINESS_TIME = new Intl.DateTimeFormat('vi-VN', {
-  timeZone: 'Asia/Ho_Chi_Minh',
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-  hour: '2-digit',
-  minute: '2-digit',
-  hour12: false,
-});
-
-/** A recorded instant shown in the business timezone (Asia/Ho_Chi_Minh). */
-export const formatTime = (iso: string) => BUSINESS_TIME.format(new Date(iso));
+/**
+ * A recorded instant shown in the business timezone (Asia/Ho_Chi_Minh, UTC+07:00) as
+ * `HH:mm dd/MM/yyyy`, for every valid year (timestamp.ts; no Date or Intl).
+ */
+export const formatTime = (iso: string) => formatVietnamTime(iso);
 
 /**
- * How long before the server's read time (`evaluated_at`) the last carrier news arrived. The
- * browser clock is never used, so a wrong local clock cannot make old news look recent.
+ * How long before the server's read time (`evaluated_at`) the last carrier news arrived, exact
+ * whatever the year, offset or fraction digits. The browser clock is never used, so a wrong local
+ * clock cannot make old news look recent.
  */
 export function ageText(lastReceived: string, evaluatedAt: string): string {
-  const minutes = Math.floor((Date.parse(evaluatedAt) - Date.parse(lastReceived)) / 60000);
+  const [from, to] = [parseTimestamp(lastReceived), parseTimestamp(evaluatedAt)];
+  if (!from || !to) return '—';
+  const minutes = wholeMinutesBetween(from, to);
   if (minutes < 1) return 'vừa xong';
   if (minutes < 60) return `${minutes} phút trước`;
   const hours = Math.floor(minutes / 60);

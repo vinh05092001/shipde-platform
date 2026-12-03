@@ -1,7 +1,8 @@
 import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { decodeResponse, isTimestamp } from '@/features/tracking/tracking-api';
-import { ageText } from '@/features/tracking/labels';
+import { decodeResponse, isTimestamp, TrackingError } from '@/features/tracking/tracking-api';
+import { ageText, formatTime } from '@/features/tracking/labels';
+import { settleAnswer } from '@/features/tracking/useShipmentTracking';
 import {
   beginTrackingSession,
   holdSessionEnd,
@@ -103,6 +104,46 @@ test('timestamps need a real calendar day and second below 60', () => {
   assert.ok(!isTimestamp('2026-12-03T24:00:00Z'));
 });
 
+// D8.4 (review round 4): the date-time check is pure integers, so years 0000-0099 are real years.
+test('every RFC 3339 year 0000-9999 is judged on its own calendar', () => {
+  for (const ok of [
+    '0099-12-03T03:00:00Z',
+    '0000-02-29T00:00:00Z',
+    '0004-02-29T23:59:59.5+23:59',
+    '9999-12-31T23:59:59-00:00',
+    '2026-12-03t01:00:00.123456789z',
+  ])
+    assert.ok(isTimestamp(ok), ok);
+  for (const bad of [
+    '0100-02-29T00:00:00Z',
+    '0099-02-29T00:00:00Z',
+    '0099-13-01T00:00:00Z',
+    '0099-12-00T00:00:00Z',
+    '2026-12-03T00:60:00Z',
+    '2026-12-03T00:00:00+24:00',
+    '2026-12-03T00:00:00+07:60',
+    '2026-12-03T00:00:00.Z',
+    '10000-01-01T00:00:00Z',
+  ])
+    assert.ok(!isTimestamp(bad), bad);
+  const early = data({
+    current_status_at: '0099-12-03T03:00:00Z',
+    events: [
+      event(1, { occurred_at: '0099-12-03T03:00:00Z', received_at: '0000-01-01T00:00:00z' }),
+    ],
+  });
+  assert.ok(decodeResponse(body(early), SHIPMENT));
+});
+
+test('times render and age in Vietnam time for every valid year, never via Date or Intl', () => {
+  assert.equal(formatTime('0099-12-03T03:00:00Z'), '10:00 03/12/0099');
+  assert.equal(formatTime('0000-01-01T00:00:00Z'), '07:00 01/01/0000');
+  assert.equal(formatTime('2026-12-03t20:30:00.999999999+02:00'), '01:30 04/12/2026');
+  assert.equal(ageText('0099-12-03T02:15:00Z', '0099-12-03T03:00:00Z'), '45 phút trước');
+  assert.equal(ageText('0099-12-31T23:00:00z', '0100-01-01t07:00:00+07:00'), '1 giờ trước');
+  assert.equal(ageText('2026-12-03T02:14:00.000000001Z', '2026-12-03T03:00:00Z'), '45 phút trước');
+});
+
 test('age is measured against the server read time, not the browser clock', () => {
   assert.equal(ageText('2026-12-03T02:59:30Z', '2026-12-03T03:00:00Z'), 'vừa xong');
   assert.equal(ageText('2026-12-03T02:15:00Z', '2026-12-03T03:00:00Z'), '45 phút trước');
@@ -174,4 +215,53 @@ test('a remount keeps the record; leaving the page drops it', async () => {
   remounted();
   await new Promise((done) => setTimeout(done, 5));
   assert.equal(readSessionEnd(), null);
+});
+
+// D8.3 (review round 4): a stale answer is dropped whole; nothing from its response is shown.
+test('a stale answer of any kind shows session changed with no lookup code', () => {
+  storage.set('shipde_token', 'token-b');
+  const session = { token: 'token-a', generation: 1 };
+  const read = decodeResponse(body(), SHIPMENT);
+  assert.ok(read);
+  const never = () => assert.fail('a stale 401 must not reach the session handler');
+  const answers: [string, { read: NonNullable<typeof read> } | { caught: unknown }][] = [
+    ['success', { read }],
+    ['401', { caught: new TrackingError('session', 'corr-old') }],
+    ['403', { caught: new TrackingError('forbidden', 'corr-403') }],
+    ['404', { caught: new TrackingError('not_found', 'corr-404') }],
+    ['503', { caught: new TrackingError('unavailable', 'corr-503') }],
+    ['off-contract body', { caught: new TrackingError('unavailable', 'corr-late') }],
+    ['network', { caught: new TypeError('fetch failed') }],
+  ];
+  for (const [name, answer] of answers) {
+    const settled = settleAnswer(answer, session, never);
+    assert.equal(settled.read, null, name);
+    assert.equal(settled.error?.kind, 'session_changed', name);
+    assert.equal(settled.error?.correlationId, null, name);
+  }
+  // A 401 for an earlier sign-in of the stored token: refused by the handler, then dropped too.
+  storage.set('shipde_token', 'token-a');
+  const refused = settleAnswer(
+    { caught: new TrackingError('session', 'corr-old') },
+    session,
+    () => false
+  );
+  assert.equal(refused.error?.kind, 'session_changed');
+  assert.equal(refused.error?.correlationId, null);
+  // The current session's own answers keep their codes.
+  let handed: string | null = null;
+  const current = settleAnswer(
+    { caught: new TrackingError('session', 'corr-401') },
+    session,
+    (id) => ((handed = id), true)
+  );
+  assert.equal(current.error?.kind, 'session');
+  assert.equal(handed, 'corr-401');
+  const forbidden = settleAnswer(
+    { caught: new TrackingError('forbidden', 'corr-403') },
+    session,
+    never
+  );
+  assert.equal(forbidden.error?.correlationId, 'corr-403');
+  assert.equal(settleAnswer({ read }, session, never).read, read);
 });

@@ -9,7 +9,34 @@ import {
 } from './tracking-api';
 import { beginTrackingSession, type TrackingSession } from './session-end';
 
-type Outcome = { request: number; read: TrackingRead | null; error: TrackingError | null };
+type Settled = { read: TrackingRead | null; error: TrackingError | null };
+type Outcome = Settled & { request: number };
+type Answer = { read: TrackingRead } | { caught: unknown };
+
+/**
+ * A stale answer (FEAT-TRK-04 D8.3): the session that asked is no longer current. It is dropped
+ * whole: no data, no lookup code, nothing read from its response, only "session changed".
+ */
+const stale = (): Settled => ({ read: null, error: new TrackingError('session_changed') });
+
+/**
+ * What an answer to a request started under `session` shows. While the session that asked is no
+ * longer the stored one (another tab signed in or out), every answer (data, 401, 403, 404, error
+ * or late body) is stale and is not handed on. A 401 for an earlier sign-in of this tab, which
+ * `onSessionInvalid` refuses, is stale as well.
+ */
+export function settleAnswer(
+  answer: Answer,
+  session: TrackingSession,
+  onSessionInvalid: (correlationId: string | null, session: TrackingSession) => boolean
+): Settled {
+  if (storedSessionToken() !== session.token) return stale();
+  if ('read' in answer) return { read: answer.read, error: null };
+  const error =
+    answer.caught instanceof TrackingError ? answer.caught : new TrackingError('unavailable');
+  if (error.kind === 'session' && !onSessionInvalid(error.correlationId, session)) return stale();
+  return { read: null, error };
+}
 
 /**
  * Server state for one shipment's tracking. Mount with `key` = token + shipment id, so another
@@ -32,30 +59,13 @@ export function useShipmentTracking(
   useEffect(() => {
     const abort = new AbortController();
     const session = beginTrackingSession(token);
+    const settle = (answer: Answer) => {
+      if (abort.signal.aborted) return;
+      setOutcome({ request, ...settleAnswer(answer, session, sessionInvalid.current) });
+    };
     fetchTracking(token, shipmentId, abort.signal).then(
-      (read) => {
-        if (abort.signal.aborted) return;
-        if (storedSessionToken() !== token) {
-          setOutcome({ request, read: null, error: new TrackingError('session_changed') });
-          return;
-        }
-        setOutcome({ request, read, error: null });
-      },
-      (caught: unknown) => {
-        if (abort.signal.aborted) return;
-        let error = caught instanceof TrackingError ? caught : new TrackingError('unavailable');
-        if (storedSessionToken() !== token) {
-          // Another tab signed in or out: its newer session must not be cleared by this answer.
-          error = new TrackingError('session_changed', error.correlationId);
-        } else if (
-          error.kind === 'session' &&
-          !sessionInvalid.current(error.correlationId, session)
-        ) {
-          // A 401 for an earlier sign-in in this tab: the current one is left alone.
-          error = new TrackingError('session_changed', error.correlationId);
-        }
-        setOutcome({ request, read: null, error });
-      }
+      (read) => settle({ read }),
+      (caught: unknown) => settle({ caught })
     );
     return () => abort.abort();
   }, [token, shipmentId, request]);
