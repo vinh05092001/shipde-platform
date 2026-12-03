@@ -3,13 +3,13 @@ import { Reflector } from '@nestjs/core';
 import { RbacController } from './rbac.controller';
 import { RbacService } from './rbac.service';
 import { PermissionsGuard, RbacSeedGuard } from './rbac.guard';
-import { PrismaService } from '../prisma/prisma.service';
+import { PrismaModule } from '../prisma/prisma.module';
 import { SessionModule } from '../session/session.module';
 import { APP_CONFIG } from '../config.token';
 import { validateConfig, AppConfig } from '@shipde/config';
 
 @Module({
-  imports: [SessionModule],
+  imports: [PrismaModule, SessionModule],
   controllers: [RbacController],
   providers: [
     {
@@ -19,7 +19,6 @@ import { validateConfig, AppConfig } from '@shipde/config';
     RbacService,
     PermissionsGuard,
     RbacSeedGuard,
-    PrismaService,
     Reflector,
   ],
   exports: [RbacService, PermissionsGuard, RbacSeedGuard],

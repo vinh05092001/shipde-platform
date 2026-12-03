@@ -275,17 +275,23 @@ test.beforeEach(async ({ page }) => {
           : path.endsWith('/carrier-accounts')
             ? [
                 {
-                  id: 'account-fixture',
+                  id: '7c9e6679-7425-40de-944b-e07fc1f90ae7',
                   carrier_code: 'GHN',
                   alias: 'Test account',
                   environment: 'sandbox',
                   status: 'ACTIVE',
+                  ...{
+                    permission_profile: 'OBSERVE',
+                    scope: { shop_id: '7c9e6679-7425-40de-944b-e07fc1f90ae7', warehouse_id: null },
+                  },
+                  ...{ health: 'UNKNOWN', created_at: '2026-12-02T00:00:00.000Z' },
                 },
               ]
             : path.includes('/carriers/')
               ? MOCK_CARRIER_DETAIL.data
               : [];
-    return route.fulfill({ json: { catalog_revision: 'CATALOG-2026-10-31', data } });
+    const meta = { correlation_id: 'corr-catalog' }; // the A1 envelope carries meta
+    return route.fulfill({ json: { catalog_revision: 'CATALOG-2026-10-31', data, meta } });
   });
   await page.addStyleTag({ content: styles });
   await page.addScriptTag({ content: script });
@@ -453,7 +459,7 @@ for (const status of [500, 403]) {
     await expect(page.getByRole('dialog')).toContainText('BASE_FREIGHT');
   });
 }
-test('accounts expose no unfinished operations', async ({ page }) => {
+test('accounts expose only the connect operation', async ({ page }) => {
   await page.evaluate(() => {
     localStorage.setItem(
       'shipde_user',
@@ -463,8 +469,11 @@ test('accounts expose no unfinished operations', async ({ page }) => {
     localStorage.setItem('shipde_token', 'ui-test-fixture');
     (window as unknown as { mountCatalog: (settings: boolean) => void }).mountCatalog(true);
   });
-  await expect(page.getByTestId('carrier-account-account-fixture')).toBeVisible();
-  await expect(page.getByRole('button', { name: /Kết nối/ })).toHaveCount(0);
+  await expect(
+    page.getByTestId('carrier-account-7c9e6679-7425-40de-944b-e07fc1f90ae7')
+  ).toBeVisible();
+  // FEAT-CAR-02 Slice B adds Connect; test, edit and rotate stay with later CAR features.
+  await expect(page.getByRole('button', { name: /Kết nối/ })).toHaveCount(1);
   await expect(page.locator('button[title="Chỉnh sửa"], button[title="Kiểm tra"]')).toHaveCount(0);
   await page.getByTestId('tab-catalog').click();
   await page.getByTestId('input-search-carrier').fill('GHN');

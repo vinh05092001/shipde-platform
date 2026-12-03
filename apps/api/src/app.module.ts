@@ -1,7 +1,7 @@
 import { Module, MiddlewareConsumer, NestModule } from '@nestjs/common';
 import { HealthController } from './health/health.controller';
 import { HealthService } from './health/health.service';
-import { PrismaService } from './prisma/prisma.service';
+import { PrismaModule } from './prisma/prisma.module';
 import { RedisService } from './redis/redis.service';
 import { StorageService } from './storage/storage.service';
 import { OutboxService } from './outbox/outbox.service';
@@ -22,8 +22,10 @@ import { WarehousesModule } from './warehouses/warehouses.module';
 import { ImportsModule } from './imports/imports.module';
 import { RawImportsModule } from './raw-imports/raw-imports.module';
 import { ExportsModule } from './exports/exports.module';
+import { BankMatchesModule } from './bank-matches/bank-matches.module';
 import { BankStatementsModule } from './bank-statements/bank-statements.module';
 import { AttachmentsModule } from './attachments/attachments.module';
+import { ReturnIssueModule } from './return-issues/return-issue.module';
 import { OnboardingModule } from './onboarding/onboarding.module';
 import { SearchModule } from './search/search.module';
 import { CarrierCapabilitiesModule } from './carrier-capabilities/carrier-capabilities.module';
@@ -48,11 +50,13 @@ import { RateVersionsModule } from './rate-versions/rate-versions.module';
 import { AdminJobsModule } from './admin-jobs/admin-jobs.module';
 import { CarrierStatementsModule } from './carrier-statements/carrier-statements.module';
 import { AddressesModule } from './addresses/addresses.module';
+import { SettlementThresholdsModule } from './settlement-thresholds/settlement-thresholds.module';
 import { AuditLogModule } from './audit-log/audit-log.module';
 import { ShipmentCreateModule } from './shipment-create/shipment-create.module';
 import { ShipmentDraftsModule } from './shipment-drafts/shipment-drafts.module';
 import { ShipmentCancelModule } from './shipment-cancel/shipment-cancel.module';
 import { ShippingRecoveryModule } from './shipping-recovery/shipping-recovery.module';
+import { TrackingStatusMappingModule } from './tracking-status-mapping/tracking-status-mapping.module';
 import { WaybillLinkModule } from './shipment-waybill-link/waybill-link.module';
 import { ExceptionsModule } from './exceptions/exceptions.module';
 import { TrackingModule } from './tracking/tracking.module';
@@ -61,6 +65,7 @@ import { TrackingPollModule } from './tracking-poll/tracking-poll.module';
 
 @Module({
   imports: [
+    PrismaModule,
     AuthModule,
     SessionModule,
     RbacModule,
@@ -74,7 +79,9 @@ import { TrackingPollModule } from './tracking-poll/tracking-poll.module';
     RawImportsModule,
     ExportsModule,
     BankStatementsModule,
+    BankMatchesModule,
     AttachmentsModule,
+    ReturnIssueModule,
     OnboardingModule,
     SearchModule,
     CarrierCatalogModule,
@@ -98,12 +105,14 @@ import { TrackingPollModule } from './tracking-poll/tracking-poll.module';
     OrdersModule,
     DraftsModule,
     AddressesModule,
+    SettlementThresholdsModule,
     AuditLogModule,
     ShipmentDraftsModule,
     SettlementPoliciesModule,
     ShipmentCancelModule,
     ShipmentCreateModule,
     ShippingRecoveryModule,
+    TrackingStatusMappingModule,
     WaybillLinkModule,
     ExceptionsModule,
     TrackingModule,
@@ -116,13 +125,12 @@ import { TrackingPollModule } from './tracking-poll/tracking-poll.module';
       provide: APP_CONFIG,
       useFactory: (): AppConfig => validateConfig(),
     },
-    PrismaService,
     RedisService,
     StorageService,
     HealthService,
     OutboxService,
   ],
-  exports: [PrismaService, RedisService, StorageService, OutboxService],
+  exports: [PrismaModule, RedisService, StorageService, OutboxService],
 })
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer): void {

@@ -1,13 +1,13 @@
 import { Module } from '@nestjs/common';
-import { PrismaService } from '../prisma/prisma.service';
+import { PrismaModule } from '../prisma/prisma.module';
 import { RbacModule } from '../rbac/rbac.module';
 import { SessionModule } from '../session/session.module';
 import { ClaimTrackingController } from './claim-tracking.controller';
 import { ClaimTrackingService } from './claim-tracking.service';
 
 @Module({
-  imports: [RbacModule, SessionModule],
+  imports: [PrismaModule, RbacModule, SessionModule],
   controllers: [ClaimTrackingController],
-  providers: [PrismaService, ClaimTrackingService],
+  providers: [ClaimTrackingService],
 })
 export class ClaimTrackingModule {}

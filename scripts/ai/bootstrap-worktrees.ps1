@@ -55,14 +55,14 @@ if (Test-Path -LiteralPath $lefthookPackage) {
     # package resolves against this checkout.
     Push-Location $paths.Main
     try {
-        & npx --yes lefthook@1.11.3 install
+        & bunx lefthook@1.11.3 install
         if ($LASTEXITCODE -ne 0) {
             throw "Pinned Lefthook fallback installation failed for $($paths.Main)"
         }
     } finally {
         Pop-Location
     }
-    Write-Host "Installed Lefthook git hooks for $($paths.Main) via pinned npx lefthook@1.11.3"
+    Write-Host "Installed Lefthook git hooks for $($paths.Main) via pinned bunx lefthook@1.11.3"
 }
 
 $worktrees = @(
