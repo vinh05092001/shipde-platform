@@ -118,8 +118,10 @@ export async function mountBranches(page: Page, script: string) {
   await page.route(`${ORIGIN}/`, (route) =>
     route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' })
   );
-  await page.route('**/api/v1/branches', (route) =>
-    route.fulfill({
+  // The list is server-paged (FEAT-COM-02 B3): answer the page and limit that were asked for.
+  await page.route('**/api/v1/branches?*', (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    return route.fulfill({
       json: {
         success: true,
         data: {
@@ -129,9 +131,15 @@ export async function mountBranches(page: Page, script: string) {
           ],
           can_edit: false,
         },
+        meta: {
+          correlation_id: 'branch-list',
+          total: 2,
+          page: Number(query.get('page')),
+          limit: Number(query.get('limit')),
+        },
       },
-    })
-  );
+    });
+  });
   await page.goto(`${ORIGIN}/`);
   await page.evaluate(() => {
     localStorage.setItem(

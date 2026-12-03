@@ -1,0 +1,2 @@
+# FEAT-SET-01 Settlement policies
+bun test ./src/settlement-policies/settlement-policies.unit.spec.ts && bun test ./src/settlement-policies/settlement-policies.supertest.spec.ts

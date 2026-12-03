@@ -301,7 +301,7 @@ async function main() {
   // =========================================================================
   // AC-RBAC-01-03: Create custom role persists role, permissions, and audit log
   // =========================================================================
-  const testCorrelationId = 'test-corr-create-role-123';
+  const testCorrelationId = randomUUID();
   const createRes = await request(server)
     .post('/api/v1/roles')
     .set('Authorization', `Bearer ${ownerToken}`)
@@ -496,7 +496,7 @@ async function main() {
   // =========================================================================
   // AC-RBAC-01-08: Update custom role updates DB, permissions, and writes audit log
   // =========================================================================
-  const updateCorrelationId = 'test-corr-update-role-456';
+  const updateCorrelationId = randomUUID();
   const patchRes = await request(server)
     .patch(`/api/v1/roles/${createdRoleId}`)
     .set('Authorization', `Bearer ${ownerToken}`)
@@ -611,7 +611,7 @@ async function main() {
   // =========================================================================
   // AC-RBAC-01-10: Delete custom role removes role and writes audit log
   // =========================================================================
-  const deleteCorrelationId = 'test-corr-delete-role-789';
+  const deleteCorrelationId = randomUUID();
   const deleteRes = await request(server)
     .delete(`/api/v1/roles/${createdRoleId}`)
     .set('Authorization', `Bearer ${ownerToken}`)

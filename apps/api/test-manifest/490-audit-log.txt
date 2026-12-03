@@ -1,0 +1,2 @@
+# FEAT-ADM-03 Audit log list
+bun test ./src/audit-log/audit-log.unit.spec.ts && bun test ./src/audit-log/audit-log.supertest.spec.ts

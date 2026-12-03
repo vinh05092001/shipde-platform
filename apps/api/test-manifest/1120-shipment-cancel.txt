@@ -1,0 +1,5 @@
+# FEAT-SHP-06 Shipment cancel
+bun test ./src/shipment-cancel/shipment-cancel.unit.spec.ts
+bun test ./src/shipment-cancel/shipment-cancel.flight.unit.spec.ts
+bun test ./src/shipment-cancel/shipment-cancel.lock.unit.spec.ts
+bun test ./src/shipment-cancel/shipment-cancel.supertest.spec.ts

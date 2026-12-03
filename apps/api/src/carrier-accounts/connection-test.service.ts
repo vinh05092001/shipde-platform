@@ -9,7 +9,7 @@ import { RbacService } from '../rbac/rbac.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { accountScope, loadGrants } from './carrier-account-scope';
 import { keyHash } from './carrier-account-store';
-import { CARRIER_PROBE, type CarrierProbe, classify, type TestResult } from './carrier-probe';
+import { CARRIER_PROBE, type CarrierProbe, type ProbeRun, probeOnce } from './carrier-probe';
 import { CarrierVault } from './carrier-vault';
 import { recordProbeEvidence } from './connection-evidence';
 import {
@@ -19,6 +19,7 @@ import {
   testInput,
   view,
 } from './connection-test-input';
+import { auditCorrelationId } from '../audit/audit-correlation';
 
 /** D5: one new test per account in this window; a replay of the same key is never limited. */
 export const COOLDOWN_MS = 30_000;
@@ -187,29 +188,24 @@ export class ConnectionTestService {
   /** The provider call runs outside any transaction; only its classified outcome is stored. */
   private async run(caller: Caller, p: Prepared) {
     const started = performance.now();
-    let result: TestResult;
-    try {
-      const address = {
-        merchant_id: caller.merchantId,
-        account_id: p.account.id,
-        version_id: p.version.id,
-      };
-      const token = this.vault.open(address, p.version.ciphertext);
-      const outcome = await this.probe.probe(
-        {
-          environment: p.account.environment as string,
-          token,
-          shopId: p.account.external_account_ref ?? undefined,
-        },
-        AbortSignal.timeout(PROBE_TIMEOUT_MS)
-      );
-      result = classify(outcome, p.account.external_account_ref ?? '');
-    } catch {
-      result = classify({ kind: 'UNAVAILABLE' }, '');
-    }
+    const address = {
+      merchant_id: caller.merchantId,
+      account_id: p.account.id,
+      version_id: p.version.id,
+    };
+    const probed = await probeOnce(
+      this.probe,
+      () => this.vault.open(address, p.version.ciphertext),
+      {
+        environment: p.account.environment as string,
+        shopId: p.account.external_account_ref ?? undefined,
+      },
+      p.account.external_account_ref ?? '',
+      PROBE_TIMEOUT_MS
+    );
     const latency_ms = Math.round(performance.now() - started);
     try {
-      return await this.db.$transaction((tx) => this.record(tx, caller, p, result, latency_ms));
+      return await this.db.$transaction((tx) => this.record(tx, caller, p, probed, latency_ms));
     } catch {
       this.logger.warn(`carrier test record failed correlation_id=${caller.correlationId}`);
       throw new CanonicalApiException(503, 'SERVICE_UNAVAILABLE', NOT_RECORDED, true);
@@ -220,7 +216,7 @@ export class ConnectionTestService {
     tx: Prisma.TransactionClient,
     caller: Caller,
     p: Prepared,
-    result: TestResult,
+    { result, ran }: ProbeRun,
     latency_ms: number
   ) {
     const merchant_id = caller.merchantId;
@@ -241,7 +237,7 @@ export class ConnectionTestService {
     }
     const account = await tx.carrierAccount.findFirstOrThrow({
       where: { merchant_id, id: p.account.id },
-      select: { status: true, environment: true },
+      select: { status: true, environment: true, encrypted_credentials: true },
     });
     const checked_at = new Date();
     const row = await tx.carrierTestRequest.update({
@@ -249,8 +245,13 @@ export class ConnectionTestService {
       data: { ...outcome, latency_ms, checked_at, account_status: account.status },
       select: ROW,
     });
-    // FEAT-CAR-06 A2 (D8): evidence commits with the result, only for the probed environment.
-    if (account.environment === p.account.environment) {
+    // FEAT-CAR-06 A2 (D8): evidence commits with the result, only from a probe that ran, for the
+    // probed environment and while the tested credential is still current (CAR-04 D9.4).
+    if (
+      ran &&
+      account.environment === p.account.environment &&
+      account.encrypted_credentials === p.version.id
+    ) {
       const target = { merchant_id, account_id: p.account.id, environment: account.environment };
       await recordProbeEvidence(this.capabilities, tx, target, row.id, checked_at, result);
     }
@@ -263,7 +264,7 @@ export class ConnectionTestService {
         entity_type: 'carrier_account',
         entity_id: p.account.id,
         new_value: redactSensitiveData({
-          correlation_id: caller.correlationId,
+          correlation_id: auditCorrelationId(caller.correlationId),
           command_id: row.id,
           ...outcome,
           latency_ms,
@@ -285,7 +286,7 @@ export class ConnectionTestService {
           action: 'carrier.test.denied',
           entity_type: 'carrier_account',
           entity_id: 'test',
-          new_value: { correlation_id: caller.correlationId, outcome },
+          new_value: { correlation_id: auditCorrelationId(caller.correlationId), outcome },
         },
       });
     } catch {

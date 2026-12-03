@@ -1,0 +1,4 @@
+# FEAT-SHP-02 Create shipment
+bun test ./src/shipment-create/shipment-create.unit.spec.ts
+bun test ./src/shipment-create/shipment-create.supertest.spec.ts
+bun test ./src/shipment-create/shipment-create-reconcile.supertest.spec.ts

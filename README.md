@@ -89,7 +89,7 @@ bun run test:integration
 
 Repository không khai báo `preinstall`, `install`, `postinstall` hoặc `prepare` để gọi Prisma CLI. Prisma Client chỉ được sinh bằng `bun run db:generate` hoặc bước đầu của `bun run build`, sau khi dev dependencies đã được cài đầy đủ. CI phải chạy lệnh production-only trên clean checkout để ngăn lifecycle hook làm hỏng production image.
 
-Nhằm đảm bảo an toàn chuỗi cung ứng (supply chain security), toàn bộ dependency lifecycle scripts bị từ chối mặc định (`deny by default`). Chỉ có 6 gói phụ thuộc sau được phê duyệt rõ ràng trong `trustedDependencies` của `package.json` (Bun chỉ chạy install script cho các gói này; lefthook, msw, @ast-grep/cli... vẫn bị từ chối):
+Nhằm đảm bảo an toàn chuỗi cung ứng (supply chain security), toàn bộ dependency lifecycle scripts bị từ chối mặc định (`deny by default`). Chỉ có 5 gói phụ thuộc sau được phê duyệt rõ ràng trong `trustedDependencies` của `package.json` (Bun chỉ chạy install script cho các gói này; lefthook, msw, @ast-grep/cli... vẫn bị từ chối):
 
 | Gói phụ thuộc     | Lý do cụ thể                              | Tính năng yêu cầu                       | Kết quả thẩm định                    | Tính chấp nhận được                    |
 | ----------------- | ----------------------------------------- | --------------------------------------- | ------------------------------------ | -------------------------------------- |

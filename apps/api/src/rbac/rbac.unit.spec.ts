@@ -2898,7 +2898,12 @@ describe('FEAT-RBAC-01 — Roles and Permissions Unit Test Suite', () => {
 
     // 3. Attempt to delete role
     try {
-      await service.deleteRole(roleId, OWNER_ACTOR, '127.0.0.1', 'corr-r9-f4-delete');
+      await service.deleteRole(
+        roleId,
+        OWNER_ACTOR,
+        '127.0.0.1',
+        '9a4f0c2e-1b3d-4e5f-8a6b-7c8d9e0f1a2b'
+      );
       assert.fail('Should have blocked deletion due to inactive assignee widening');
     } catch (err: any) {
       assert.ok(err instanceof CanonicalApiException);
@@ -2934,7 +2939,10 @@ describe('FEAT-RBAC-01 — Roles and Permissions Unit Test Suite', () => {
       'Audit row merchant_id must never be empty string'
     );
     assert.strictEqual(wideningAudit.old_value.broader_user_count, 1);
-    assert.strictEqual(wideningAudit.old_value.correlation_id, 'corr-r9-f4-delete');
+    assert.strictEqual(
+      wideningAudit.old_value.correlation_id,
+      '9a4f0c2e-1b3d-4e5f-8a6b-7c8d9e0f1a2b'
+    );
     assert.ok(
       wideningAudit.old_value.broader_user_ids.includes(sensitiveInactiveUserId),
       'Audit log must retain user IDs for administrative traceability'
@@ -3028,7 +3036,7 @@ describe('FEAT-RBAC-01 — Roles and Permissions Unit Test Suite', () => {
       status: 'INACTIVE',
     });
 
-    const corrId = 'corr-r10-f1-detach';
+    const corrId = '5c6d7e8f-9a0b-4c1d-8e2f-3a4b5c6d7e8f';
     await service.deleteRole(roleId, OWNER_ACTOR, '127.0.0.1', corrId);
 
     const detachAudit = mockPrisma.auditLogs.find(

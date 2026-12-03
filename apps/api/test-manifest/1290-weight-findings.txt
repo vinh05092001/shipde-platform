@@ -1,0 +1,2 @@
+# FEAT-AUD-04 weight findings
+bun test ./src/carrier-statements/weight-check.unit.spec.ts && bun test ./src/carrier-statements/weight-check.supertest.spec.ts

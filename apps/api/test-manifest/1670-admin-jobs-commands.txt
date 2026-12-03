@@ -1,0 +1,2 @@
+# FEAT-ADM-02 A2 outbox requeue and discard commands
+bun test ./src/admin-jobs/outbox-command.unit.spec.ts && bun test ./src/admin-jobs/outbox-command.supertest.spec.ts

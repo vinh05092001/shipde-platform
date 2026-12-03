@@ -22,7 +22,7 @@ pnpm and tsx are gone: `bun install --frozen-lockfile` installs the workspaces f
 with `bun run <name>` (same names as before), and CI installs Bun 1.4.5 without `setup-node`. Bun is the runtime
 for repository scripts, the API and worker (`start`, `dev`, integration and k6 runs), every test runner
 (`bun test` for node:test files, including `test:brain`, `test:factory` and the new `test:guard`), Next.js
-build/start/dev, Playwright, Lighthouse CI, promptfoo and the TypeScript CLIs (`tsc`, `oxlint`, `biome`,
+build/start/dev, Playwright, Lighthouse CI, promptfoo and the TypeScript CLIs (`tsc`, `tsgo`, `oxlint`, `biome`,
 `prisma`, `turbo`). Node is no longer installed in CI; the few places that still need a real Node are listed below.
 
 ## Acceptance
@@ -76,6 +76,26 @@ build/start/dev, Playwright, Lighthouse CI, promptfoo and the TypeScript CLIs (`
   `--env-file-if-exists` but does not load the file, so it is not used.
 - The holdout `tests/holdout/carrier-focus.test.mjs` swaps `react` with `bun:test` `mock.module` under Bun and
   `node:module` `registerHooks` under Node; its `testBlob` in `verify-catalog.json` is updated.
+- Merge round 3 (main `14f13301`, 38 commits after `aaf4607c`): main moved typecheck and build to
+  `tsgo` (`@typescript/native-preview` `7.0.0-dev.20260707.2`) and replaced `@typescript-eslint/parser` with
+  `@typescript-eslint/typescript-estree`. Both sides are kept: `typecheck:scripts` runs `tsgo` and is invoked with
+  `bun run`, every workspace keeps main's `tsgo` commands, `js-yaml` stays declared, and `bun.lock` gains
+  `@typescript/native-preview` and drops ESLint (`bun install --frozen-lockfile` then reports no changes).
+  `tsgo`'s launcher is a node-shebang script, so it runs on Bun through `[run] bun = true` (checked:
+  `bun run build` in `packages/contracts`). Every test main added runs on Bun: 46 manifest lines in 29
+  `apps/api/test-manifest/*.txt` files (`tsx --test a b` becomes `bun test ./a && bun test ./b`, one process
+  per file; `node --test scripts/run-test-manifest.test.mjs` becomes `bun test ./scripts/run-test-manifest.test.mjs`),
+  five new web node:test files in `apps/web` `test` (`bun test ./src/tests/<file>`), and the CI typecheck step
+  (`bun run typecheck:scripts`). Six new e2e fixtures resolved esbuild through `tsx`; they now `require('esbuild')`
+  like the existing ones. Nothing new is kept on Node.
+- Decision (JSON.parse reviver `context.source`): `carrier-probe.ts` (`exactShopIds`) and
+  `rate-version-body-parser.ts` (`integerTokens`) check number literals on the reviver's `context.source` and fail
+  closed when it is missing. Bun 1.4.5 passes `context.source` exactly like Node 21+: a primitive gets its source
+  token (`12345.0000000000001`, `1e3`, `-7`, `"x"`, `null`), an object or array gets `{}`. Checked with a Bun
+  script that runs the same reviver logic (`15000` kept, `15000.0000000000001` and `1e3` become NaN), with a
+  `bun test` assertion, and with `rate-versions.unit.spec.ts` on Bun (7/7, including the `15000.0`,
+  `15000.0000000000001`, `1.5e4` and `15000E0` rejections). An earlier note that Bun's reviver had no
+  `context.source` was wrong. No spec has to stay on Node and no product code changed.
 - Merge guide for open feature branches: delete `pnpm-lock.yaml`, take main's `bun.lock`, run `bun install`,
   write new manifest lines as `bun test ./src/<file>.spec.ts`.
 

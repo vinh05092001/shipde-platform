@@ -1,10 +1,12 @@
 // Runs the API test commands listed in apps/api/test-manifest/ (TASK-AI-266).
 //
-// Each feature or area owns one file named NNN-<slug>.txt. Files run in sorted
-// filename order and their lines in order, one shell command per line; blank
-// lines and lines starting with # are skipped. Each command runs through the
-// platform shell the way package scripts run (cmd.exe on Windows,
-// sh elsewhere), with the inherited environment and apps/api as its directory.
+// Each feature or area owns one file named NNN-<slug>.txt or NNNN-<slug>.txt
+// (3- or 4-digit prefix, TASK-AI-273). Files run in ascending numeric prefix
+// order, so 1010-x runs after 985-y, ties broken by file name; lines run in
+// order, one shell command per line, and blank lines and lines starting with #
+// are skipped. Each command runs through the platform shell the way package
+// scripts run (cmd.exe on Windows, sh elsewhere), with the inherited
+// environment and apps/api as its directory.
 // The run stops at the first failing command and exits with its exit code.
 // `--list` prints the commands instead of running them.
 import { spawnSync } from 'node:child_process';
@@ -12,7 +14,14 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const FILE_NAME = /^\d{3}-[a-z0-9][a-z0-9-]*\.txt$/;
+const FILE_NAME = /^(\d{3,4})-[a-z0-9][a-z0-9-]*\.txt$/;
+
+// Ascending numeric prefix, then file name; only called on names FILE_NAME accepts.
+function byPrefix(a, b) {
+  const diff = Number(FILE_NAME.exec(a)[1]) - Number(FILE_NAME.exec(b)[1]);
+  if (diff) return diff;
+  return a < b ? -1 : a > b ? 1 : 0;
+}
 const packageDir = join(dirname(fileURLToPath(import.meta.url)), '..');
 const manifestDir = join(packageDir, 'test-manifest');
 
@@ -24,13 +33,18 @@ function fail(message) {
 function loadCommands() {
   let names;
   try {
-    names = readdirSync(manifestDir).sort();
+    names = readdirSync(manifestDir);
   } catch (error) {
     fail(`cannot read ${manifestDir}: ${error.code ?? 'unknown error'}`);
   }
   const unexpected = names.filter((name) => !FILE_NAME.test(name));
-  if (unexpected.length) fail(`unexpected entries (want NNN-slug.txt): ${unexpected.join(', ')}`);
+  if (unexpected.length) {
+    fail(
+      `unexpected entries (want NNN-slug.txt or NNNN-slug.txt): ${unexpected.sort().join(', ')}`
+    );
+  }
   if (!names.length) fail(`no manifest files in ${manifestDir}`);
+  names.sort(byPrefix);
 
   const commands = [];
   for (const name of names) {
