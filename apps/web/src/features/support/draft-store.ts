@@ -45,6 +45,16 @@ export function subscribeDraft(listener: () => void): () => void {
 
 const identityOf = (owner: DraftOwner) => `${owner.merchantId}:${owner.userId}`;
 
+/**
+ * The snapshot a form signed in as `merchant:user` may render (null: signed out, the kept text
+ * stays visible and locked). The store switches owner only after the commit (attachDraft runs in
+ * an effect), so another identity's text or offer is never returned, not even for one render (D8).
+ */
+export function ownedDraft(merchantId: string | null, userId: string | null): DraftSnapshot {
+  if (!merchantId || !userId) return state;
+  return state.identity === `${merchantId}:${userId}` ? state : EMPTY;
+}
+
 /** The session the next request would carry (AuthContext's stored token and shop). */
 function storedSession(): { token: string; merchantId: string } | null {
   try {
@@ -141,7 +151,14 @@ function run(effect: DraftEffect): void {
       return;
     case 'load': {
       if (effect.discardFirst) {
-        return request(discardDraft, (answer) => ({ type: 'preDiscarded', answer }));
+        // The post-create DELETE queued before this one may confirm the discard first: then no
+        // second DELETE goes out, as it could erase a draft another tab saved since (D8).
+        const identity = state.identity;
+        const retry = (token: string, signal: AbortSignal): Promise<DraftAnswer> =>
+          state.pendingDiscard === identity
+            ? discardDraft(token, signal)
+            : Promise.resolve({ kind: 'discarded' });
+        return request(retry, (answer) => ({ type: 'preDiscarded', answer }));
       }
       return request(readDraft, (answer) => ({ type: 'loaded', answer }));
     }
@@ -194,6 +211,7 @@ export const leaveDraft = () => dispatch({ type: 'leave' });
  * while `owner` is the stored session, checked right before the DELETE; until a 204 confirms it,
  * the next read for that user first retries the discard. A PUT whose connection was lost and that
  * lands after this DELETE is refused by the server's tombstone (D8), so it cannot recreate it.
+ * Its answer counts only while `owner` is still the stored session.
  */
 export function discardSubmittedDraft(owner: DraftOwner): void {
   const identity = identityOf(owner);
@@ -201,6 +219,8 @@ export function discardSubmittedDraft(owner: DraftOwner): void {
   chain = chain.then(async () => {
     if (!stored(owner)) return;
     const answer = await discardDraft(owner.token, new AbortController().signal).catch(() => null);
+    // Another tab's sign-in meanwhile: the answer is dropped and the next read retries (D8).
+    if (!stored(owner)) return;
     dispatch({ type: 'submitDiscarded', identity, answer });
   });
 }

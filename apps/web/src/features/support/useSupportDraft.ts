@@ -1,13 +1,13 @@
 'use client';
 
-import { useEffect, useLayoutEffect, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useSyncExternalStore } from 'react';
 import {
   attachDraft,
   enterDraft,
   flushDraft,
-  getDraftSnapshot,
   getServerDraftSnapshot,
   leaveDraft,
+  ownedDraft,
   pauseDraft,
   subscribeDraft,
   type DraftOwner,
@@ -25,10 +25,12 @@ export function useSupportDraft(
   onSignedOut: () => void,
   frozen: boolean
 ) {
-  const snapshot = useSyncExternalStore(subscribeDraft, getDraftSnapshot, getServerDraftSnapshot);
   const token = owner?.token ?? null;
   const merchantId = owner?.merchantId ?? null;
   const userId = owner?.userId ?? null;
+  // Checked during render: the store takes the new owner only in the effect below (D8).
+  const read = useCallback(() => ownedDraft(merchantId, userId), [merchantId, userId]);
+  const snapshot = useSyncExternalStore(subscribeDraft, read, getServerDraftSnapshot);
 
   useLayoutEffect(() => {
     holders += 1;
