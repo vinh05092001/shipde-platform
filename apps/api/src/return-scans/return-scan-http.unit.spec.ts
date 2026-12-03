@@ -79,10 +79,11 @@ describe('FEAT-RET-02 return scan HTTP edge', () => {
       ]),
       [413, 0, 'PAYLOAD_TOO_LARGE']
     );
-    assert.deepEqual(
-      await answer({ 'content-type': 'text/plain', 'content-length': '5000' }),
-      [413, 0, 'PAYLOAD_TOO_LARGE']
-    );
+    assert.deepEqual(await answer({ 'content-type': 'text/plain', 'content-length': '5000' }), [
+      413,
+      0,
+      'PAYLOAD_TOO_LARGE',
+    ]);
     assert.deepEqual(await answer({ ...json, 'content-length': '0x2' }, ['{}']), [
       400,
       0,
