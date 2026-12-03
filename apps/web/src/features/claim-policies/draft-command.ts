@@ -1,4 +1,4 @@
-import type { ClaimPolicy } from '@shipde/contracts';
+import type { ClaimPolicy, ClaimPolicyInput } from '@shipde/contracts';
 import {
   CARRIERS,
   CATEGORIES,
@@ -83,19 +83,8 @@ export function fieldProblems(v: DraftValues): FieldProblems {
   return bad;
 }
 
-type Body = Omit<
-  ClaimPolicy,
-  | 'id'
-  | 'version'
-  | 'status'
-  | 'created_by'
-  | 'created_at'
-  | 'submitted_by'
-  | 'submitted_at'
-  | 'reviewed_by'
-  | 'reviewed_at'
-  | 'review_note'
->;
+/** The published `ClaimPolicyInput`, with `effective_to` always sent (null when open-ended). */
+type Body = Required<ClaimPolicyInput>;
 
 /**
  * One create request, fixed when the user presses save. A retry after an unknown outcome sends
