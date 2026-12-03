@@ -13,6 +13,7 @@ import { registerCodLedgerBodyDrain } from './cod-ledger/cod-ledger-body-drain';
 import { registerDraftBodyParser } from './drafts/drafts-body-parser';
 import { registerExceptionsBodyGuard } from './exceptions/exceptions-body-guard';
 import { registerImportUploadParser } from './imports/import-body-parser';
+import { applyQueryParser } from './query-parser';
 import { registerShipmentDraftBodyParser } from './shipment-drafts/shipment-draft-body-parser';
 import { registerShipmentDraftPathGuard } from './shipment-drafts/shipment-draft-path-guard';
 import { registerRecoveryPathGuard } from './shipping-recovery/recovery-path-guard';
@@ -30,7 +31,8 @@ import { registerTrackingPathGuard } from './tracking/tracking-path-guard';
  * body-free exception workbox read FEAT-EXC-02), each answering malformed or oversized JSON with its
  * canonical envelope, then the global JSON parser. Nest's 100 KB default would answer 413 before
  * the attachment size check (FEAT-COM-06). An unset import limit falls back to the config default.
- * The audit log list (FEAT-ADM-03) reads none.
+ * The audit log list (FEAT-ADM-03) reads none. The query string parser without the 1000-key cap
+ * (TASK-AI-274) is installed here too, so main.ts and every HTTP spec parse `req.query` alike.
  */
 export function applyBodyParsers(
   app: NestExpressApplication,
@@ -38,6 +40,7 @@ export function applyBodyParsers(
   maxImportFileBytes?: number
 ): void {
   const importFileBytes = maxImportFileBytes ?? 10 * 1024 * 1024;
+  applyQueryParser(app);
   registerTrackingPathGuard(app);
   registerShipmentDraftPathGuard(app);
   registerRecoveryPathGuard(app);
