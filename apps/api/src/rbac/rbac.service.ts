@@ -39,6 +39,7 @@ import {
   CanonicalPermissionDefinition,
 } from './rbac.constants';
 import { CreateRoleDto, UpdateRoleDto, ActorContext } from './rbac.dto';
+import { auditCorrelationId } from '../audit/audit-correlation';
 export type { ActorContext } from './rbac.dto';
 
 const isRoleEnumValue = (code: string | null): code is RoleEnum => {
@@ -1399,7 +1400,7 @@ export class RbacService implements OnModuleInit, OnModuleDestroy {
               name: role.name,
               description: role.description,
               permissions: permissionsInDb.map((p) => p.code),
-              correlation_id: correlationId,
+              correlation_id: auditCorrelationId(correlationId),
             },
             ip_address: clientIp,
           },
@@ -1826,14 +1827,14 @@ export class RbacService implements OnModuleInit, OnModuleDestroy {
               name: lockedTargetRole.name,
               description: lockedTargetRole.description,
               permissions: beforePermissions,
-              correlation_id: correlationId,
+              correlation_id: auditCorrelationId(correlationId),
             },
             new_value: {
               id: updated.id,
               name: updated.name,
               description: updated.description,
               permissions: newPermissions,
-              correlation_id: correlationId,
+              correlation_id: auditCorrelationId(correlationId),
             },
             ip_address: clientIp,
           },
@@ -2102,12 +2103,12 @@ export class RbacService implements OnModuleInit, OnModuleDestroy {
                 old_value: {
                   custom_role_id: roleId,
                   role: u.role,
-                  correlation_id: correlationId,
+                  correlation_id: auditCorrelationId(correlationId),
                 },
                 new_value: {
                   custom_role_id: null,
                   role: u.role,
-                  correlation_id: correlationId,
+                  correlation_id: auditCorrelationId(correlationId),
                 },
                 ip_address: clientIp,
               },
@@ -2138,7 +2139,7 @@ export class RbacService implements OnModuleInit, OnModuleDestroy {
               name: lockedTargetRole.name,
               description: lockedTargetRole.description,
               permissions: currentRolePermCodes,
-              correlation_id: correlationId,
+              correlation_id: auditCorrelationId(correlationId),
             },
             ip_address: clientIp,
           },
@@ -2176,7 +2177,7 @@ export class RbacService implements OnModuleInit, OnModuleDestroy {
                     role_id: roleId,
                     broader_user_count: broaderUsers.length,
                     broader_user_ids: broaderUsers,
-                    correlation_id: correlationId,
+                    correlation_id: auditCorrelationId(correlationId),
                   },
                   ip_address: clientIp,
                 },

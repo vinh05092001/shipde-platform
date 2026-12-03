@@ -13,7 +13,7 @@
  *
  * DT-R02: after a worker commit and BEFORE review, the Controller runs a host-side
  *   format check on the worker's changed files only. If it fails, the item takes
- *   a bounded repair round and is refused while it stays unformatted; a prettier
+ *   a bounded repair round and is refused while it stays unformatted; a Biome
  *   the host cannot run is a recorded FORMAT_CHECK_UNAVAILABLE warning.
  *
  * DT-R03: tests cover title from outcome with exactly one ID, badly formatted worker
@@ -430,7 +430,7 @@ test('DT-R02: well-formatted worker file goes straight to review', async () => {
       );
       return { exitCode: 0, stdout: 'review pass' };
     }
-    // Simulate well-formatted file: single quotes match the repository .prettierrc
+    // Simulate well-formatted file: single quotes match the repository biome.json
     fs.writeFileSync(
       path.join(repo.dir, 'test.js'),
       "function test() {\n  console.log('good');\n}\n"
