@@ -4023,6 +4023,91 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /shipments/{id}/tracking/events:
+    get:
+      tags: [Tracking]
+      operationId: listTrackingEvents
+      summary: Page through one shipment's events, newest first, after a cursor
+      description: >-
+        FEAT-TRK-04 A2, read-only. Same permission, snapshot, scope, 404 and no-store rules as
+        getTracking. Events are in the timeline order (occurred_at, then received_at, then id, all
+        descending) and strictly older than the event named by before; without before the page
+        starts at the newest event. limit is 1 to 200 (default 50). next_cursor is the id to pass
+        as before for the next page, or null when this page reaches the oldest event. Raw payloads
+        are never returned. The permission is checked before the parameters: a malformed before or
+        limit, or a before naming no event of this shipment, is 400 VALIDATION_ERROR. A request
+        with a body gets 400 VALIDATION_ERROR.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - name: before
+          in: query
+          required: false
+          schema: { type: string, format: uuid }
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+      responses:
+        '200':
+          description: One page of the timeline
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShipmentTrackingEventPageResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /tracking/waybills/{waybill}:
+    get:
+      tags: [Tracking]
+      operationId: getTrackingByWaybill
+      summary: Read a shipment's timeline by the shop's waybill code
+      description: >-
+        FEAT-TRK-04 A2, read-only. Returns the getTracking view of the shop's shipment with this
+        waybill, with the same permission, snapshot, scope, freshness and no-store rules. The code
+        is matched in its stored form (NFC, whitespace removed, upper case); one that cannot be a
+        stored code (empty, over 128 characters, characters other than A-Z, 0-9, dot, hyphen and
+        underscore) is treated as unknown. The optional carrier accepts the canonical codes and
+        their aliases (VTP, JT_EXPRESS) in any case; a repeated or unknown carrier is 400
+        VALIDATION_ERROR, checked after the permission. Foreign, missing, out-of-scope,
+        other-carrier and malformed codes return the same 404, audited without the code.
+      parameters:
+        - name: waybill
+          in: path
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 128 }
+        - name: carrier
+          in: query
+          required: false
+          schema: { type: string, maxLength: 32 }
+      responses:
+        '200':
+          description: Canonical and raw-safe timeline
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShipmentTrackingResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /policies/settlement:
     get:
       tags: [Reconciliation]
@@ -10425,6 +10510,37 @@ components:
             evaluated_at:
               type: string
               format: date-time
+    ShipmentTrackingEventPage:
+      type: object
+      additionalProperties: false
+      required: [shipment_id, events, next_cursor]
+      properties:
+        shipment_id: { type: string, format: uuid }
+        events:
+          type: array
+          maxItems: 200
+          items:
+            $ref: '#/components/schemas/ShipmentTrackingEvent'
+        next_cursor:
+          type: [string, 'null']
+          format: uuid
+          description: Pass as before to read the next, older page; null at the oldest event.
+    ShipmentTrackingEventPageResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/ShipmentTrackingEventPage'
+        meta:
+          type: object
+          required: [correlation_id, page_size]
+          properties:
+            correlation_id:
+              type: string
+            page_size:
+              type: integer
+              minimum: 1
+              maximum: 200
     ShipmentCancelInput:
       type: object
       additionalProperties: false
