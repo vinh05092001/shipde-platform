@@ -124,7 +124,7 @@ function readLine(row: Record<string, string>, headers: string[], rowNumber: num
   const rawName = nameHeader ? (row[nameHeader] ?? '') : '';
   const name = rawName.trim();
   const badName = [...name].length > 255 || CONTROL.test(rawName);
-  if (name && badName) add('counterparty_name', 'INVALID_FORMAT', 'WARNING');
+  if (rawName && badName) add('counterparty_name', 'INVALID_FORMAT', 'WARNING');
   const masked = name && !badName && direction === 'CREDIT' ? maskName(name) : null;
   const raw_payload: Record<string, string> = {};
   for (const h of headers) {

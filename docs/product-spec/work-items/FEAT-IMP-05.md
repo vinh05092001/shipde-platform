@@ -186,7 +186,8 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/b
   - `Date.UTC` reads years 0-99 as 1900-1999, so `0099-01-01T10:00:00.123456Z` was `INVALID_DATE`. Fix: `setUTCFullYear`/`setUTCHours` (D5).
   - The counterparty was trimmed before the control-character check, so a quoted `"Alice<TAB>"` was kept as `A***` with no warning. Fix: the check reads the cell as written, the mask uses the trimmed name (D6, AC-IMP-05-02).
   - RED/GREEN: bun:test harness outside the repo, 0/3 at `55dbae12`, 3/3 after; the repo unit spec adds the "review round 4" test (CI runs it).
-- Round 5: pending.
+- Round 5 at `856636bf`: CHANGES_REQUIRED (1 × P1): a counterparty cell holding only a tab trimmed to empty, so the warning was skipped. Fix: the warning keys on the cell as written (`rawName && badName`); RED/GREEN in the bun harness and a "review round 5" unit test.
+- Round 6: pending.
 
 ## PR receipt metrics
 

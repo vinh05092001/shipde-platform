@@ -388,3 +388,14 @@ test('AC-IMP-05-02 review round 4: years 0001-0099, long zero runs and edge tabs
     { field: 'counterparty_name', code: 'INVALID_FORMAT', severity: 'WARNING' }
   );
 });
+
+test('AC-IMP-05-02 review round 5: a counterparty cell that is only a tab warns', () => {
+  const [line] = readBankStatement(
+    'transaction_id,posted_at,amount_vnd,direction,transfer_reference,counterparty_name
+' +
+      'TX1,2026-11-30T10:00:00Z,100,CREDIT,REF,"	"
+'
+  );
+  assert.equal(line.counterparty_name_masked, null);
+  assert.ok(line.issues.some((i) => i.field === 'counterparty_name' && i.severity === 'WARNING'));
+});
