@@ -43,11 +43,11 @@ each listed below with the failing command and error.
 | Playwright (a11y, visual, interactions) | `bun --bun playwright test --list` (apps/web) | `AggregateError: N errors building ".../e2e/*.spec.ts"`, 0 tests listed |
 | node:test files that use `mock` | `bun test ./src/support/support.controller.unit.spec.ts` (and 6 more unit specs) | `NotImplementedError: mock is not yet implemented in Bun ... oven-sh/bun#5090` |
 | node:test files with nested `t.test()` | factory runner tests, 4 API supertests | `NotImplementedError: test() inside another test() is not yet implemented in Bun ... #5090` |
-| `test:factory`, `test:brain`, ai-guard tests | `bun test <files>` | the two errors above, plus tests that spawn `process.execPath --test` and parse Node's test summary (`VERIFY_NO_COUNTS`) |
+| `test:factory`, `test:brain`, ai-guard tests | `bun test <17 factory files>`: 97 pass / 19 fail / 13 errors (Node: 204 pass); ai-guard: 108 pass / 7 fail | the two errors above; 27 of 245 ai-brain test files use `mock`/nested tests; runner tests spawn `process.execPath --test` and the factory gate parses Node's test summary (`VERIFY_NO_COUNTS`); verify-trivy tests: `error: preload not found "file:///.../tsx/dist/loader.mjs"` |
 | promptfoo (`test:prompts`) | not tried | installed with npm outside the workspace and run by Node as before; it depends on the `better-sqlite3` native addon, which Bun documents as unsupported (follow-up) |
 | Lighthouse CI | not tried | `lhci` keeps its Node shebang; its web server is now started with `bun run next start` (follow-up) |
 
-The 17 node:test files that use `mock` or nested `t.test()` keep their `tsx --test` line (Node) in the manifest;
+The 18 node:test files that use `mock` or nested `t.test()` keep their `tsx --test` line (Node) in the manifest;
 `scripts/test-local-db.mjs` applies the same rule automatically.
 
 ## Notes
@@ -68,11 +68,15 @@ The 17 node:test files that use `mock` or nested `t.test()` keep their `tsx --te
 
 ## WHERE (key files and lines)
 
-- `package.json` (`packageManager`, `workspaces`, `overrides`, `trustedDependencies`, scripts), `bunfig.toml`.
-- `.github/workflows/current-application.yml`, `ai-brain-tests.yml`, `security-baseline.yml`: `oven-sh/setup-bun@v2`.
-- `apps/api/test-manifest/*.txt`, `apps/*/package.json` and `packages/testkit/package.json` scripts.
-- `scripts/ai/prepush-check.mjs`, `lefthook.yml`, `tools/factory/verify-catalog.json`, `tools/ai-brain/isolation-launcher.js`.
-- `scripts/test-local-db.mjs` (per-suite runtime), `packages/testkit/src/integration.ts`.
+- `package.json:6` `packageManager: bun@1.3.12`; `package.json:7` workspaces; `package.json:75` overrides;
+  `package.json:85` trustedDependencies.
+- `bunfig.toml:17` `env = false`; `bunfig.toml:22` isolated linker; one `bunfig.toml` per workspace.
+- `.github/workflows/current-application.yml:76` `oven-sh/setup-bun@v2` (same in `ai-brain-tests.yml`, `security-baseline.yml`).
+- `scripts/ai/prepush-check.mjs:128` affected workspaces via `turbo ls --filter=...[merge-base]`.
+- `tools/ai-brain/isolation-launcher.js:746` worker dependency cache keyed on `bun.lock`.
+- `scripts/test-local-db.mjs:35` Node-only rule for node:test suites using `mock` or nested tests.
+- `scripts/bun-test-setup.mjs:7` per-test timeout for every `bun test`.
+- `apps/api/test-manifest/*.txt`, `apps/*/package.json`, `packages/testkit/package.json` test commands.
 
 ## Verification commands
 

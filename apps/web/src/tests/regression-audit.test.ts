@@ -915,7 +915,8 @@ async function runRegressionSuite() {
     );
     assert(
       rootPkg.scripts?.['db:generate'] === 'prisma generate --schema=prisma/schema.prisma' &&
-        rootPkg.scripts?.['build'] === 'bun run db:generate && turbo build --cache-dir=.turbo/cache',
+        rootPkg.scripts?.['build'] ===
+          'bun run db:generate && turbo build --cache-dir=.turbo/cache',
       'Root package.json must expose canonical db:generate and run it explicitly before Turbo build'
     );
     assert(

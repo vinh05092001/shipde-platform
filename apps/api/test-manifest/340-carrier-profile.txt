@@ -1,2 +1,2 @@
 # FEAT-CAR-03 Carrier profile
-tsx --tsconfig tsconfig.json --test src/carrier-accounts/carrier-profile.unit.spec.ts src/carrier-accounts/carrier-profile.supertest.spec.ts
+bun test ./src/carrier-accounts/carrier-profile.unit.spec.ts && tsx --tsconfig tsconfig.json --test src/carrier-accounts/carrier-profile.supertest.spec.ts

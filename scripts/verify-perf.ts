@@ -81,7 +81,9 @@ export function verifyPerformanceBudgets(options: PerfVerificationOptions = {}):
     return {
       passed: false,
       details,
-      errors: [`Next.js build-manifest.json not found at ${manifestPath}. Run 'bun run build' first.`],
+      errors: [
+        `Next.js build-manifest.json not found at ${manifestPath}. Run 'bun run build' first.`,
+      ],
       measuredSizes,
     };
   }

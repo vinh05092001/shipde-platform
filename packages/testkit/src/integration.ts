@@ -245,10 +245,13 @@ async function main() {
 
     if (!fs.existsSync(apiEntry) || !fs.existsSync(workerEntry)) {
       console.log('Build artifacts missing. Compiling API and Worker services...');
-      execSync('bun x turbo run build --cache-dir=.turbo/cache --filter=@shipde/api --filter=@shipde/worker', {
-        cwd: ROOT_DIR,
-        stdio: 'inherit',
-      });
+      execSync(
+        'bun x turbo run build --cache-dir=.turbo/cache --filter=@shipde/api --filter=@shipde/worker',
+        {
+          cwd: ROOT_DIR,
+          stdio: 'inherit',
+        }
+      );
     }
 
     // 2. Start API Service (capturing stdout/stderr for structured log verification - Finding 12)

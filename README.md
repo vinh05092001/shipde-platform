@@ -32,32 +32,32 @@ scripts/                # Tập lệnh kiểm tra tự động, bảo mật & đ
 
 Tất cả các lệnh được điều phối từ thư mục gốc qua `bun run` và `Turborepo`:
 
-| Lệnh                                    | Mô tả tác vụ                                                 |
-| --------------------------------------- | ------------------------------------------------------------ |
+| Lệnh                                         | Mô tả tác vụ                                                 |
+| -------------------------------------------- | ------------------------------------------------------------ |
 | `bun install --production --frozen-lockfile` | Kiểm chứng cài đặt production không chạy CLI chỉ có ở dev    |
-| `bun install --frozen-lockfile`         | Cài đặt chính xác toàn bộ phụ thuộc theo `bun.lock`            |
-| `bun run dev`                              | Khởi chạy máy chủ phát triển ứng dụng (`apps/web`)           |
-| `bun run build`                            | Sinh Prisma Client rồi biên dịch toàn bộ workspace           |
-| `bun run lint`                             | Kiểm tra quy tắc mã nguồn qua ESLint                         |
-| `bun run format:check`                     | Kiểm toán định dạng gia tăng với Prettier (Fail-Closed)      |
-| `bun run format:write`                     | Tự động định dạng toàn bộ mã nguồn                           |
-| `bun run typecheck`                        | Kiểm tra kiểu dữ liệu TypeScript trên toàn workspace         |
-| `bun run test`                             | Chạy bộ kiểm toán hồi quy & bất biến nghiệp vụ               |
-| `bun run test:audit`                       | Chạy kiểm toán hồi quy độc lập (tự động build prerequisite)  |
-| `bun run test:integration`                 | Kiểm thử tích hợp liveness, readiness, outbox & BullMQ queue |
-| `bun run test:e2e`                         | Chạy 12 kịch bản kiểm thử xuyên suốt (E2E Scenarios)         |
-| `bun run test:baseline`                    | Chạy bộ kiểm thử khói bảo toàn 10 bề mặt điều hành trọng yếu |
-| `bun run infra:up`                         | Khởi chạy Docker Compose (PostgreSQL 16, Redis, MinIO)       |
-| `bun run infra:wait`                       | Chờ tất cả container hạ tầng đạt trạng thái healthy          |
-| `bun run infra:down`                       | Dừng và thu hồi các container hạ tầng                        |
-| `bun run infra:reset`                      | Xóa toàn bộ container và named volumes hạ tầng               |
-| `bun run db:generate`                      | Sinh Prisma client từ schema gốc (prisma/schema.prisma)      |
-| `bun run db:migrate`                       | Triển khai các bản migration vào cơ sở dữ liệu PostgreSQL    |
-| `bun run db:migrate:status`                | Kiểm tra trạng thái đồng bộ migration của cơ sở dữ liệu      |
-| `bun run db:reset`                         | Reset toàn bộ cơ sở dữ liệu và tái thực thi migrations       |
-| `bun run security:secrets`                 | Quét kiểm tra rò rỉ bí mật với Gitleaks                      |
-| `bun run verify:inventory`                 | Kiểm tra tính toàn vẹn và phân loại danh mục tính năng       |
-| `bun run concierge:audit`                  | Thực thi kiểm toán thí nghiệm Concierge trên 3 shop mẫu      |
+| `bun install --frozen-lockfile`              | Cài đặt chính xác toàn bộ phụ thuộc theo `bun.lock`          |
+| `bun run dev`                                | Khởi chạy máy chủ phát triển ứng dụng (`apps/web`)           |
+| `bun run build`                              | Sinh Prisma Client rồi biên dịch toàn bộ workspace           |
+| `bun run lint`                               | Kiểm tra quy tắc mã nguồn qua ESLint                         |
+| `bun run format:check`                       | Kiểm toán định dạng gia tăng với Prettier (Fail-Closed)      |
+| `bun run format:write`                       | Tự động định dạng toàn bộ mã nguồn                           |
+| `bun run typecheck`                          | Kiểm tra kiểu dữ liệu TypeScript trên toàn workspace         |
+| `bun run test`                               | Chạy bộ kiểm toán hồi quy & bất biến nghiệp vụ               |
+| `bun run test:audit`                         | Chạy kiểm toán hồi quy độc lập (tự động build prerequisite)  |
+| `bun run test:integration`                   | Kiểm thử tích hợp liveness, readiness, outbox & BullMQ queue |
+| `bun run test:e2e`                           | Chạy 12 kịch bản kiểm thử xuyên suốt (E2E Scenarios)         |
+| `bun run test:baseline`                      | Chạy bộ kiểm thử khói bảo toàn 10 bề mặt điều hành trọng yếu |
+| `bun run infra:up`                           | Khởi chạy Docker Compose (PostgreSQL 16, Redis, MinIO)       |
+| `bun run infra:wait`                         | Chờ tất cả container hạ tầng đạt trạng thái healthy          |
+| `bun run infra:down`                         | Dừng và thu hồi các container hạ tầng                        |
+| `bun run infra:reset`                        | Xóa toàn bộ container và named volumes hạ tầng               |
+| `bun run db:generate`                        | Sinh Prisma client từ schema gốc (prisma/schema.prisma)      |
+| `bun run db:migrate`                         | Triển khai các bản migration vào cơ sở dữ liệu PostgreSQL    |
+| `bun run db:migrate:status`                  | Kiểm tra trạng thái đồng bộ migration của cơ sở dữ liệu      |
+| `bun run db:reset`                           | Reset toàn bộ cơ sở dữ liệu và tái thực thi migrations       |
+| `bun run security:secrets`                   | Quét kiểm tra rò rỉ bí mật với Gitleaks                      |
+| `bun run verify:inventory`                   | Kiểm tra tính toàn vẹn và phân loại danh mục tính năng       |
+| `bun run concierge:audit`                    | Thực thi kiểm toán thí nghiệm Concierge trên 3 shop mẫu      |
 
 ## 4. Hạ tầng Cục bộ & Cấu hình Môi trường (Local Infrastructure & Env)
 
@@ -91,14 +91,14 @@ Repository không khai báo `preinstall`, `install`, `postinstall` hoặc `prepa
 
 Nhằm đảm bảo an toàn chuỗi cung ứng (supply chain security), toàn bộ dependency lifecycle scripts bị từ chối mặc định (`deny by default`). Chỉ có 6 gói phụ thuộc sau được phê duyệt rõ ràng trong `trustedDependencies` của `package.json` (Bun chỉ chạy install script cho các gói này; lefthook, msw, @ast-grep/cli... vẫn bị từ chối):
 
-| Gói phụ thuộc     | Lý do cụ thể                              | Tính năng yêu cầu                       | Kết quả thẩm định                    | Tính chấp nhận được                  |
-| ----------------- | ----------------------------------------- | --------------------------------------- | ------------------------------------ | ------------------------------------ |
-| `@prisma/client`  | Sinh TypeScript client bindings từ schema | `apps/web/src/server/db.ts` & 17 models | Sinh mã local trong `.prisma/client` | Bắt buộc cho type-safe ORM           |
-| `@prisma/engines` | Tải pre-compiled query engine binaries    | CLI validation & client execution       | Binaries xác thực checksum           | Cần thiết cho Prisma query engine    |
-| `esbuild`         | Cài đặt native binary cho host OS         | `tsx` chạy root scripts & Turbo build   | Native binary đóng gói sẵn           | Bundler chuẩn cho TypeScript scripts |
-| `prisma`          | Thiết lập Prisma CLI command              | Schema generation & validation          | Local CLI wrapper                    | Tooling quản trị schema              |
-| `sharp`           | Cài đặt native libvips image processor    | Next.js Image optimization              | Xử lý ảnh pod/logo local             | Tối ưu hóa ảnh trong `apps/web`      |
-| `unrs-resolver`   | Native Rust module resolution             | ESLint / TypeScript linting resolver    | Phân giải import path static         | Cần thiết cho `bun run lint` workspace  |
+| Gói phụ thuộc     | Lý do cụ thể                              | Tính năng yêu cầu                       | Kết quả thẩm định                    | Tính chấp nhận được                    |
+| ----------------- | ----------------------------------------- | --------------------------------------- | ------------------------------------ | -------------------------------------- |
+| `@prisma/client`  | Sinh TypeScript client bindings từ schema | `apps/web/src/server/db.ts` & 17 models | Sinh mã local trong `.prisma/client` | Bắt buộc cho type-safe ORM             |
+| `@prisma/engines` | Tải pre-compiled query engine binaries    | CLI validation & client execution       | Binaries xác thực checksum           | Cần thiết cho Prisma query engine      |
+| `esbuild`         | Cài đặt native binary cho host OS         | `tsx` chạy root scripts & Turbo build   | Native binary đóng gói sẵn           | Bundler chuẩn cho TypeScript scripts   |
+| `prisma`          | Thiết lập Prisma CLI command              | Schema generation & validation          | Local CLI wrapper                    | Tooling quản trị schema                |
+| `sharp`           | Cài đặt native libvips image processor    | Next.js Image optimization              | Xử lý ảnh pod/logo local             | Tối ưu hóa ảnh trong `apps/web`        |
+| `unrs-resolver`   | Native Rust module resolution             | ESLint / TypeScript linting resolver    | Phân giải import path static         | Cần thiết cho `bun run lint` workspace |
 
 ## 6. Nguyên tắc Vận hành & Đóng góp
 

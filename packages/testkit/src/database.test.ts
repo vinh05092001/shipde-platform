@@ -95,11 +95,13 @@ test('local readiness failure omits caller credentials', () => {
   // The assertion must not depend on whether the caller happens to run in CI.
   delete childEnv.CI;
 
-  const res = spawnSync(
-    process.execPath,
-    ['src/auth/auth.login.supertest.spec.ts'],
-    { cwd: apiDir, env: childEnv, encoding: 'utf8', timeout: 180_000, windowsHide: true }
-  );
+  const res = spawnSync(process.execPath, ['src/auth/auth.login.supertest.spec.ts'], {
+    cwd: apiDir,
+    env: childEnv,
+    encoding: 'utf8',
+    timeout: 180_000,
+    windowsHide: true,
+  });
 
   assert.notEqual(res.status, 0, 'Readiness failure must remain a failure (BR-LOCAL-04)');
   const diagnostics = `${res.stdout || ''}\n${res.stderr || ''}`;
