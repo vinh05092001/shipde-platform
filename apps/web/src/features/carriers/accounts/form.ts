@@ -1,6 +1,6 @@
 /** FEAT-CAR-02 Slice B: pure form rules for the GHN OBSERVE connect form (A1 contract). */
 
-import type { Failure } from './api';
+import type { CarrierAccountSummary, Failure, Result } from './api';
 
 export type Environment = 'sandbox' | 'production';
 
@@ -118,4 +118,24 @@ export function failureText(kind: Failure['kind'], afterUnknown: boolean) {
   if (kind === 'forbidden')
     return `Bạn không còn quyền kết nối tài khoản hãng. ${MAYBE_SAVED}; hãy ${CHECK_LIST}`;
   return `Yêu cầu không được chấp nhận. ${MAYBE_SAVED}; hãy ${CHECK_LIST}`;
+}
+
+export type ListState =
+  | { phase: 'loading' }
+  | { phase: 'ready'; accounts: CarrierAccountSummary[] }
+  | { phase: 'failed'; failure: Failure };
+
+/**
+ * Next list state after GET /carrier-accounts answers. A silent refresh (after a connection
+ * test, FEAT-CAR-04 B decision 8) keeps the current rows on failure, so each row keeps its
+ * test result and cooldown; a normal load shows the failure.
+ */
+export function settleList(
+  prev: ListState,
+  result: Result<CarrierAccountSummary[]>,
+  opts: { silent: boolean }
+): ListState {
+  if (result.ok) return { phase: 'ready', accounts: result.data };
+  if (opts.silent && prev.phase === 'ready') return prev;
+  return { phase: 'failed', failure: result };
 }

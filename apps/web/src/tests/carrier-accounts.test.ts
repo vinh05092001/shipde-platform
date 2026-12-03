@@ -2,8 +2,10 @@ import * as assert from 'node:assert';
 import { connectAccount, listAccounts, newIdempotencyKey } from '@/features/carriers/accounts/api';
 import {
   EMPTY_DRAFT,
+  type ListState,
   connectBody,
   serverFieldErrors,
+  settleList,
   validateDraft,
 } from '@/features/carriers/accounts/form';
 
@@ -176,6 +178,25 @@ async function main() {
     const bad = await listAccounts('t');
     assert.strictEqual(!bad.ok && bad.kind, 'unknown', JSON.stringify(body));
   }
+
+  // FEAT-CAR-04 B decision 8: the refresh after a connection test keeps the rows (and each
+  // row's test result and cooldown) when the re-read fails; a normal load shows the failure.
+  assert.ok(list.ok);
+  const shown: ListState = { phase: 'ready', accounts: list.data };
+  for (const status of [503, 500, 401, 403]) {
+    reply(status, { meta });
+    const failed = await listAccounts('t');
+    assert.ok(!failed.ok);
+    assert.strictEqual(settleList(shown, failed, { silent: true }), shown, String(status));
+    assert.strictEqual(settleList(shown, failed, { silent: false }).phase, 'failed');
+    assert.strictEqual(settleList({ phase: 'loading' }, failed, { silent: true }).phase, 'failed');
+  }
+  reply(200, { data: [], meta });
+  const fresh = await listAccounts('t');
+  assert.deepStrictEqual(settleList(shown, fresh, { silent: true }), {
+    phase: 'ready',
+    accounts: [],
+  });
   console.log('carrier-accounts.test: all assertions passed');
 }
 

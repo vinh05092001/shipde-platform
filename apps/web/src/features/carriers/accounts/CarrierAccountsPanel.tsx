@@ -4,9 +4,9 @@ import Link from 'next/link';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ConnectionTestAction } from '@/features/carriers/connection-test';
 import { FallbackChecklistAction } from '@/features/carriers/fallback';
-import { listAccounts, type CarrierAccountSummary, type Failure } from './api';
+import { listAccounts, type Failure } from './api';
 import { ConnectAccountDialog } from './ConnectAccountDialog';
-import { ENVIRONMENT_LABEL, statusLabel } from './form';
+import { ENVIRONMENT_LABEL, type ListState, settleList, statusLabel } from './form';
 
 interface Props {
   /** True while the session is restored; loading waits so the list is fetched once, signed in. */
@@ -26,11 +26,6 @@ interface Props {
   onTestForbidden: (token: string | null) => void;
 }
 
-type ListState =
-  | { phase: 'loading' }
-  | { phase: 'ready'; accounts: CarrierAccountSummary[] }
-  | { phase: 'failed'; failure: Failure };
-
 /** FEAT-CAR-02 Slice B: the SCR-CAR-01 Accounts tab on the A1 list and connect API. */
 export function CarrierAccountsPanel(props: Props) {
   const { hydrating, token, shopId, shopName, onOpenCatalog, onSignIn, revision } = props;
@@ -39,16 +34,21 @@ export function CarrierAccountsPanel(props: Props) {
   const [notice, setNotice] = useState('');
   const request = useRef(0);
 
-  const load = useCallback(async () => {
-    const id = ++request.current;
-    // A refresh keeps the current rows (and the Connect button that owns focus) on screen.
-    setState((s) => (s.phase === 'ready' ? s : { phase: 'loading' }));
-    const result = await listAccounts(token);
-    if (id !== request.current) return;
-    setState(
-      result.ok ? { phase: 'ready', accounts: result.data } : { phase: 'failed', failure: result }
-    );
-  }, [token]);
+  const read = useCallback(
+    async (silent: boolean) => {
+      const id = ++request.current;
+      // A refresh keeps the current rows (and the Connect button that owns focus) on screen.
+      setState((s) => (s.phase === 'ready' ? s : { phase: 'loading' }));
+      const result = await listAccounts(token);
+      if (id !== request.current) return;
+      setState((s) => settleList(s, result, { silent }));
+    },
+    [token]
+  );
+  const load = useCallback(() => read(false), [read]);
+  // FEAT-CAR-04 B decision 8: after a connection test a failed re-read keeps the old list,
+  // so each row keeps its test result and cooldown.
+  const refreshSilently = useCallback(() => read(true), [read]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- initial accounts fetch
@@ -156,7 +156,7 @@ export function CarrierAccountsPanel(props: Props) {
                 locked={props.testLocked}
                 onForbidden={props.onTestForbidden}
                 onSignIn={onSignIn}
-                onSettled={load}
+                onSettled={refreshSilently}
               />
               <FallbackChecklistAction account={acc} token={token} onSignIn={onSignIn} />
             </li>
