@@ -8,7 +8,7 @@
 | Feature ID | `FEAT-LBL-03` |
 | Status | `IN_PROGRESS` |
 | Delivery order | 63, S04, Shipment, pickup and labels |
-| Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Stacked on the PASSed, unmerged `FEAT-SHP-06` A1 branch `feat/feat-shp-06-a1` (`2f285326`): the void is written where that branch records a carrier-confirmed cancel. Uses merged `shipments`/`shipment_events` and the `FEAT-TRK-04` `currentState` rule. Does not depend on the unmerged `FEAT-LBL-01`/`FEAT-LBL-02`/`FEAT-SHP-07` branches; they call this rule (D6). |
+| Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Builds on `FEAT-SHP-06` A1 (merged to main in `946d8afd`): the void is written where it records a carrier-confirmed cancel. Uses merged `shipments`/`shipment_events` and the `FEAT-TRK-04` `currentState` rule. Does not depend on the unmerged `FEAT-LBL-01`/`FEAT-LBL-02`/`FEAT-SHP-07` branches; they call this rule (D6). |
 | Assigned author | `CLAUDE` |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
@@ -33,7 +33,7 @@ When a shipment is cancelled, or moved to another carrier, the label printed for
 
 ## Preconditions and dependencies
 
-`shipments` carries one current waybill (`carrier_code`, `tracking_code`) and the canonical status; `shipment_events` carries carrier-reported statuses (a carrier may report `CANCELLED` itself). The cancel command (`FEAT-SHP-06`) is not on main yet, nor is any label read, print or switch endpoint.
+`shipments` carries one current waybill (`carrier_code`, `tracking_code`) and the canonical status; `shipment_events` carries carrier-reported statuses (a carrier may report `CANCELLED` itself). The cancel command (`FEAT-SHP-06`) is on main; no switch endpoint exists yet.
 
 ## Decisions and clarification markers
 
@@ -42,7 +42,7 @@ Decided by Claude under the Operator's standing authorization (2026-12-01); the 
 1. **D1 — Base and boundary.** A1 stacks on `feat/feat-shp-06-a1` and uses only what it and main provide. No label route exists on main, so A1 adds no endpoint: the label's validity is a read rule (`labelValidity`, `readLabelValidity`) that the label read and print services call, and the void write (`voidLabel`) is called by the cancel and, later, the switch command.
 2. **D2 — Void record.** Table `shipment_label_voids`: one row per voided waybill (shipment, carrier, tracking code, reason `SHIPMENT_CANCELLED` or `CARRIER_SWITCHED`, user, time), unique on (shipment, carrier, tracking code). `voidLabel` reads the shipment's current waybill in the caller's transaction and inserts with `ON CONFLICT DO NOTHING`, so a repeat writes nothing and returns false. A foreign or malformed shipment id writes nothing.
 3. **D3 — Read rule.** `label_status` is `VOID` when the stored status or the status `/tracking` reports (latest event by occurred_at, via `currentState`) is `CANCELLED` (reason `SHIPMENT_CANCELLED`, even with no void row, so a carrier-reported cancel is covered), or when a void row matches the current waybill (its reason; an unknown stored reason still voids). Otherwise `NOT_CREATED` for `DRAFT` and `VALID` for every other status, matching FEAT-LBL-01 D4 (delivered or returned shipments keep their label). `readLabelValidity` reads in the caller's snapshot, pinned to the merchant on every query (the event table has no tenant column, so its latest-event query joins `shipment: { merchant_id }`, as `/tracking` does); a foreign, missing or malformed id gives null. The caller authorises the actor and scope first.
-4. **D4 — Cancel path.** In `recordOutcome` (FEAT-SHP-06), when a carrier-confirmed outcome claims the request as `CANCELLED`, `voidLabel(SHIPMENT_CANCELLED)` runs in the same repeatable-read transaction as the status change, so the cancel and the void commit together. `REJECTED`, `MANUAL_REQUIRED` and `OUTCOME_UNKNOWN` void nothing: the shipment is still live at the carrier.
+4. **D4 — Cancel path.** In `recordOutcome` (FEAT-SHP-06), whenever a carrier-confirmed outcome records `CANCELLED` (FEAT-SHP-06 D7 applies a confirmation from any attempt), `voidLabel(SHIPMENT_CANCELLED)` runs in the same READ COMMITTED transaction, under the shipment row lock, as the status change, so the cancel and the void commit together. `REJECTED`, `MANUAL_REQUIRED` and `OUTCOME_UNKNOWN` void nothing: the shipment is still live at the carrier.
 5. **D5 — Switch path.** A switch voids the old waybill with `CARRIER_SWITCHED` before the shipment takes its new carrier and tracking code; the new waybill's label is valid. The switch command is FEAT-SHP-07 (not on main); it calls `voidLabel` in its own transaction (Slice A2 wiring).
 6. **D6 — Enforcement in the label routes.** The print and reprint refusal is enforced when this branch and FEAT-LBL-02 (which contains FEAT-LBL-01) are combined: their `assertLabelStatus` gate calls `labelValidity` with the statuses and waybill they already read plus the voids, and answers 409 `LABEL_NOT_AVAILABLE` (field `status`) for `VOID`. Until then those branches already refuse `CANCELLED`; the switched-waybill refusal needs the combination (AC-LBL-03-06).
 7. **D7 — Audit and privacy.** The first void writes one `SHIPMENT_LABEL_VOIDED` audit row with the void id, reason and the correlation id only when it is a UUID. No tracking code or recipient data in the audit.
@@ -64,7 +64,7 @@ No route or contract change. Migration `20261204110000_feat_lbl_03_shipment_labe
 ## WHERE (key files)
 
 - `apps/api/src/labels/label-validity.ts:29` — the read rule; `:56` snapshot reader; `:94` idempotent void write and audit.
-- `apps/api/src/shipment-cancel/cancel-store.ts:135` — void in the confirmed-cancel transaction.
+- `apps/api/src/shipment-cancel/cancel-store.ts:173` — void in the confirmed-cancel transaction.
 - `prisma/migrations/20261204110000_feat_lbl_03_shipment_label_voids/migration.sql:17` — one void per waybill; CHECK lists below it.
 
 ## Acceptance matrix
@@ -124,4 +124,4 @@ git diff --check origin/main...HEAD
 
 ## Residual limitations
 
-Until this branch is combined with FEAT-LBL-02 (D6), the label routes refuse only CANCELLED shipments, not a switched-away waybill; no switch command exists yet (D5). A carrier-reported cancel is void by the read rule but has no void row (no actor to record). The concurrency guarantee relies on the FEAT-SHP-06 repeatable-read snapshot (serialization failures retried by `inScopeSnapshot`), the single claim of the cancel request and the unique index.
+Until this branch is combined with FEAT-LBL-02 (D6), the label routes refuse only CANCELLED shipments, not a switched-away waybill; no switch command exists yet (D5). A carrier-reported cancel is void by the read rule but has no void row (no actor to record). The concurrency guarantee relies on the FEAT-SHP-06 shipment row lock (`lockShipment`, FOR UPDATE in a READ COMMITTED transaction) and the unique index, which makes a repeated void a no-op.

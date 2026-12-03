@@ -45,6 +45,8 @@ test('AC-LBL-03-01: a cancelled shipment or a voided waybill has no usable label
 function fakeTx(existingVoid = false) {
   const writes: string[] = [];
   const tx = {
+    // FEAT-SHP-06 recordOutcome takes the shipment row lock first (lockShipment).
+    $queryRaw: async () => [{ id: SHIPMENT, merchant_id: 'm' }],
     shipmentCancelRequest: { updateMany: async () => ({ count: 1 }) },
     shipment: {
       updateMany: async () => (writes.push('shipment'), { count: 1 }),

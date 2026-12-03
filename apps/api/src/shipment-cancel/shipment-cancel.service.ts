@@ -1,42 +1,49 @@
 import { randomUUID } from 'node:crypto';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { Prisma, type ShipmentCancelRequest } from '@prisma/client';
 import { CapabilityRegistry } from '../carrier-capabilities/capability-registry';
 import type { CapabilityRefusal } from '../carrier-capabilities/capability-check';
-import { inScopeSnapshot } from '../orders/order-scope';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
 import {
+  CARRIER_CALL_LIMIT_MS,
   CARRIER_CANCEL_GATEWAY,
+  CARRIER_DEADLINE_MS,
+  EXPIRED,
   normalizeCancel,
   normalizeState,
-  withDeadline,
+  settle,
+  within,
   type CancelOutcome,
   type CarrierCancelGateway,
   type CarrierCancelRequest,
   type FailureCode,
 } from './cancel-gateway';
 import {
-  CANCELLABLE,
   OPEN_STATUSES,
   cancelInput,
   cancelKey,
   requestHash,
   type CancelInput,
 } from './cancel-input';
+import { authorizeCancel, lockForCancel } from './cancel-access';
+import { locked } from './cancel-lock';
 import {
   MAX_ATTEMPTS,
   STALE_PENDING_MS,
+  assertCancellable,
   audit,
-  authorizedShipment,
+  carrierTarget as target,
+  type LockedShipment,
   conflict,
   recordOutcome,
   requestView,
 } from './cancel-store';
 
 type Tx = Prisma.TransactionClient;
-type Shipment = Awaited<ReturnType<typeof authorizedShipment>>;
+type Shipment = LockedShipment;
+type Live = Exclude<Plan, { kind: 'DONE' }>;
 type Plan =
   | { kind: 'DONE'; id: string }
   | {
@@ -44,8 +51,6 @@ type Plan =
       id: string;
       request: ShipmentCancelRequest;
       target: CarrierCancelRequest;
-      /** RECONCILE: what a live carrier state records when no cancel may be sent now. */
-      blocked?: CancelOutcome | null;
     };
 
 const UNKNOWN: CancelOutcome = Object.freeze({ kind: 'OUTCOME_UNKNOWN' });
@@ -63,14 +68,19 @@ function isUniqueViolation(error: unknown) {
 }
 
 /**
- * FEAT-SHP-06 A1: a confirmed cancel of one shipment (D1). Three steps, so no transaction is held
- * open across the carrier call: (1) one repeatable-read snapshot authorises, checks state and
- * capability and claims the request; (2) the carrier call, bounded by a deadline; (3) a second
- * snapshot records the outcome. A crash between them leaves a PENDING request that a same-key retry
- * reconciles against the carrier's own state before anything is sent again (D6).
+ * FEAT-SHP-06 A1: a confirmed cancel of one shipment (D1). Four steps, one transaction at a time and
+ * none held open across the carrier call: (1) the scope decision in its own repeatable-read
+ * snapshot; (2) one READ COMMITTED transaction locks the actor and the shipment, checks state and
+ * capability and claims the request; (3) the carrier phase, aborted at its limit; (4) a last one
+ * records its outcome under the lock when it settles. The caller waits at most the deadline;
+ * until the outcome is recorded the request stays PENDING, so nothing is sent for it again. A crash
+ * leaves a PENDING request that a same-key retry reconciles against the carrier's state, never
+ * sending the cancel again (D6).
  */
 @Injectable()
 export class ShipmentCancelService {
+  private readonly logger = new Logger(ShipmentCancelService.name);
+
   constructor(
     @Inject(PrismaService) private readonly db: PrismaService,
     @Inject(RbacService) private readonly rbac: RbacService,
@@ -83,17 +93,52 @@ export class ShipmentCancelService {
     const input = cancelInput(body);
     const plan = await this.begin(actor, id, idempotency_key, input, cid);
     if (plan.kind !== 'DONE') {
-      const outcome =
-        plan.kind === 'SEND'
-          ? await this.send(plan.target)
-          : await this.reconcile(plan.target, plan.blocked ?? null);
-      await inScopeSnapshot(this.db, (tx) => recordOutcome(tx, actor, plan.request, outcome, cid));
+      const recorded = this.dispatch(actor, plan, cid);
+      // Past the wait the call is still in flight: the answer shows PENDING and the outcome is
+      // recorded when the call settles, never discarded.
+      if ((await within(recorded, CARRIER_DEADLINE_MS)) === EXPIRED)
+        recorded.catch(() => undefined);
     }
     const data = await this.db.$transaction((tx) => requestView(tx, actor.merchantId, plan.id));
     return { data, meta: { correlation_id: cid } };
   }
 
-  /** A concurrent first cancel of the same shipment or key surfaces as P2002: run once more. */
+  /**
+   * D6: runs the carrier phase and records its outcome on the row still PENDING at this attempt. At
+   * the limit the call is aborted and OUTCOME_UNKNOWN recorded; a confirmation that still arrives
+   * afterwards is applied to the shipment and the open request (any attempt); its handler is attached
+   * before the OUTCOME_UNKNOWN write, so a failed write cannot drop it.
+   */
+  private async dispatch(actor: ActorContext, plan: Live, cid: string): Promise<void> {
+    const abort = new AbortController();
+    const record = (outcome: CancelOutcome) =>
+      locked(this.db, (tx) => recordOutcome(tx, actor, plan.request, outcome, cid));
+    const phase = Promise.resolve()
+      .then(() =>
+        plan.kind === 'SEND'
+          ? this.send(plan.target, abort.signal)
+          : this.reconcile(plan.target, abort.signal)
+      )
+      .catch(() => UNKNOWN);
+    const outcome = await within(phase, CARRIER_CALL_LIMIT_MS);
+    abort.abort();
+    if (outcome !== EXPIRED) return record(outcome);
+    phase
+      .then((late) => (late.kind === 'SUCCEEDED' ? record(late) : undefined))
+      .catch((error: unknown) => this.lost('late confirmation', plan, error));
+    await record(UNKNOWN).catch((error: unknown) => this.lost('OUTCOME_UNKNOWN', plan, error));
+  }
+
+  /** A failed write leaves the row PENDING; a same-key retry after 60 s reconciles it (D6). */
+  private lost(what: string, plan: Live, error: unknown) {
+    const name = error instanceof Error ? error.name : 'unknown';
+    this.logger.warn(`cancel request ${plan.id}: recording ${what} failed (${name})`);
+  }
+
+  /**
+   * Step 1 (authorisation) commits before step 2 (planning) opens; they never nest. A concurrent
+   * first use of the key on another shipment surfaces as P2002: planning runs once more.
+   */
   private async begin(
     actor: ActorContext,
     id: string,
@@ -101,9 +146,10 @@ export class ShipmentCancelService {
     input: CancelInput,
     cid: string
   ): Promise<Plan> {
+    const shipment_id = await authorizeCancel(this.db, this.rbac, actor, id);
     for (let attempt = 1; ; attempt++) {
       try {
-        return await inScopeSnapshot(this.db, (tx) => this.plan(tx, actor, id, key, input, cid));
+        return await locked(this.db, (tx) => this.plan(tx, actor, shipment_id, key, input, cid));
       } catch (error) {
         if (!isUniqueViolation(error)) throw error;
         if (attempt >= 2) throw inProgress('RETRY_LATER');
@@ -119,7 +165,8 @@ export class ShipmentCancelService {
     input: CancelInput,
     cid: string
   ): Promise<Plan> {
-    const shipment = await authorizedShipment(this.rbac, tx, actor, id);
+    // D4: one cancel step per shipment at a time; everything below is read under the row lock.
+    const shipment = await lockForCancel(this.rbac, tx, actor, id);
     const merchant_id = actor.merchantId;
     const request_hash = requestHash(shipment.id, input);
     const prior = await tx.shipmentCancelRequest.findFirst({
@@ -131,14 +178,9 @@ export class ShipmentCancelService {
       select: { id: true },
     });
     if (open) throw inProgress('RELOAD_SHIPMENT');
-    if (shipment.current_status === 'CANCELLED')
-      throw conflict('SHIPMENT_ALREADY_CANCELLED', 'Vận đơn đã được hủy', 'RELOAD_SHIPMENT');
-    if (!CANCELLABLE.includes(shipment.current_status))
-      throw conflict(
-        'SHIPMENT_NOT_CANCELLABLE',
-        'Vận đơn đã được lấy hàng, không thể hủy',
-        'CONTACT_CARRIER'
-      );
+    // D7: the stored status and the status tracking shows must both still allow a cancel; read in
+    // this transaction after the lock, so an event committed before the lock was granted counts.
+    await assertCancellable(tx, merchant_id, shipment.id, shipment.current_status);
     const { environment, refusal } = await this.decide(tx, shipment);
     const request = await tx.shipmentCancelRequest.create({
       data: {
@@ -167,7 +209,8 @@ export class ShipmentCancelService {
   /**
    * D4/D6: the key names one command. Another body is IDEMPOTENCY_CONFLICT; a settled request is
    * returned as recorded; an unknown outcome (or a PENDING one whose process died) is claimed for one
-   * reconciliation; a live PENDING one is still in flight.
+   * reconciliation (a carrier state read, never a resend); a live PENDING one is still in flight.
+   * The attempt saturates at the CHECK bound; a retry there still reads the carrier (AC-SHP-06-04).
    */
   private async replay(
     tx: Tx,
@@ -186,9 +229,8 @@ export class ShipmentCancelService {
     const stale =
       prior.status === 'PENDING' && Date.now() - prior.updated_at.getTime() > STALE_PENDING_MS;
     if (prior.status === 'PENDING' && !stale) throw inProgress('RETRY_SAME_KEY_LATER');
-    if ((prior.status !== 'OUTCOME_UNKNOWN' && !stale) || prior.attempt >= MAX_ATTEMPTS)
-      return { kind: 'DONE', id: prior.id };
-    const attempt = prior.attempt + 1;
+    if (prior.status !== 'OUTCOME_UNKNOWN' && !stale) return { kind: 'DONE', id: prior.id };
+    const attempt = Math.min(prior.attempt + 1, MAX_ATTEMPTS);
     const claimed = await tx.shipmentCancelRequest.updateMany({
       where: { id: prior.id, status: prior.status, attempt: prior.attempt },
       data: { status: 'PENDING', attempt, updated_at: new Date() },
@@ -196,15 +238,17 @@ export class ShipmentCancelService {
     if (claimed.count !== 1) throw inProgress('RETRY_SAME_KEY_LATER');
     const request = { ...prior, status: 'PENDING', attempt };
     await audit(tx, actor, 'SHIPMENT_CANCEL_RECONCILE', request, cid);
-    // A resend needs the same checks as a first send: before pickup, and the capability still allowed.
-    const { environment, refusal } = await this.decide(tx, shipment);
-    const blocked: CancelOutcome | null = !CANCELLABLE.includes(shipment.current_status)
-      ? { kind: 'REJECTED', failure_code: 'CARRIER_REJECTED' }
-      : refusal
-        ? { kind: 'NOT_SENT', failure_code: refusal }
-        : null;
-    const reconcile = target(shipment, environment, request);
-    return { kind: 'RECONCILE', id: prior.id, request, target: reconcile, blocked };
+    // Reconciliation only reads the carrier's state (it never resends), so no capability gates it.
+    const reconcile = target(shipment, await this.environment(tx, shipment), request);
+    return { kind: 'RECONCILE', id: prior.id, request, target: reconcile };
+  }
+
+  private async environment(tx: Tx, shipment: Shipment): Promise<string> {
+    const account = await tx.carrierAccount.findFirst({
+      where: { id: shipment.carrier_account_id, merchant_id: shipment.merchant_id },
+      select: { environment: true },
+    });
+    return account?.environment ?? '';
   }
 
   /**
@@ -214,11 +258,7 @@ export class ShipmentCancelService {
    */
   private async decide(tx: Tx, shipment: Shipment) {
     const merchant_id = shipment.merchant_id;
-    const account = await tx.carrierAccount.findFirst({
-      where: { id: shipment.carrier_account_id, merchant_id },
-      select: { environment: true },
-    });
-    const environment = account?.environment ?? '';
+    const environment = await this.environment(tx, shipment);
     if (!environment || !this.gateway.supportsCancel(shipment.carrier_code))
       return { environment, refusal: 'CARRIER_UNSUPPORTED' as FailureCode };
     const decision = await this.registry.check(tx, {
@@ -229,46 +269,30 @@ export class ShipmentCancelService {
     return { environment, refusal: decision.allowed ? null : REFUSAL[decision.outcome] };
   }
 
-  private send(request: CarrierCancelRequest): Promise<CancelOutcome> {
+  private send(request: CarrierCancelRequest, signal: AbortSignal): Promise<CancelOutcome> {
+    if (signal.aborted) return Promise.resolve(UNKNOWN);
     if (!this.gateway.supportsCancel(request.carrier_code))
       return Promise.resolve({ kind: 'NOT_SENT', failure_code: 'CARRIER_UNSUPPORTED' });
-    return withDeadline(() => this.gateway.cancel(request), normalizeCancel, UNKNOWN);
+    return settle(() => this.gateway.cancel(request, signal), normalizeCancel, UNKNOWN);
   }
 
   /**
-   * D6: never a blind resend. The carrier's state decides: cancelled there confirms the cancel,
-   * still live there proves the earlier call did not apply (so one cancel is sent, unless `blocked`:
-   * the shipment is past pickup or the capability is no longer allowed), anything else stays
-   * OUTCOME_UNKNOWN.
+   * D6: reconciliation never sends the cancel again. A cancel of this request may have reached the
+   * carrier, and CARRIER-ADAPTER permits a new attempt only after a known-safe rejection or a
+   * verified not-found; a waybill still live now does not prove the earlier command failed (it may
+   * yet apply). Cancelled at the carrier confirms the cancel; anything else stays OUTCOME_UNKNOWN
+   * (retry the same key later, or cancel on the carrier portal and retry to record it).
    */
   private async reconcile(
     request: CarrierCancelRequest,
-    blocked: CancelOutcome | null
+    signal: AbortSignal
   ): Promise<CancelOutcome> {
     if (!request.environment || !this.gateway.supportsLookup(request.carrier_code)) return UNKNOWN;
-    const state = await withDeadline(
-      () => this.gateway.lookup(request),
+    const state = await settle(
+      () => this.gateway.lookup(request, signal),
       normalizeState,
       normalizeState(null)
     );
-    if (state.kind === 'CANCELLED') return { kind: 'SUCCEEDED' };
-    if (state.kind === 'ACTIVE') return blocked ?? this.send(request);
-    return UNKNOWN;
+    return state.kind === 'CANCELLED' ? { kind: 'SUCCEEDED' } : UNKNOWN;
   }
-}
-
-/** Plain frozen data for the adapter; it never sees a Prisma row. */
-function target(
-  shipment: Shipment,
-  environment: string,
-  request: Pick<ShipmentCancelRequest, 'id'>
-): CarrierCancelRequest {
-  return Object.freeze({
-    merchant_id: shipment.merchant_id,
-    carrier_account_id: shipment.carrier_account_id,
-    carrier_code: shipment.carrier_code,
-    environment,
-    tracking_code: shipment.tracking_code,
-    client_reference: request.id,
-  });
 }

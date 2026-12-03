@@ -1,0 +1,3 @@
+# FEAT-DASH-04 Batch/COD dashboard
+tsx --tsconfig tsconfig.json --test src/cod-dashboard/cod-dashboard.unit.spec.ts
+tsx --tsconfig tsconfig.json --test --test-concurrency=1 src/cod-dashboard/cod-dashboard.supertest.spec.ts

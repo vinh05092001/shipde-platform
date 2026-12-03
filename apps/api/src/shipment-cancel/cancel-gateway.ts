@@ -37,8 +37,12 @@ export interface CarrierCancelGateway {
   supportsCancel(carrier_code: string): boolean;
   /** True only when the adapter can read the waybill's state back (reconciliation). */
   supportsLookup(carrier_code: string): boolean;
-  cancel(request: CarrierCancelRequest): Promise<unknown>;
-  lookup(request: CarrierCancelRequest): Promise<unknown>;
+  /**
+   * `signal` aborts when the call outlives CARRIER_CALL_LIMIT_MS; an adapter must stop then (D6),
+   * so no call of a request is still in flight once its PENDING row can be reclaimed.
+   */
+  cancel(request: CarrierCancelRequest, signal: AbortSignal): Promise<unknown>;
+  lookup(request: CarrierCancelRequest, signal: AbortSignal): Promise<unknown>;
 }
 
 /**
@@ -60,8 +64,15 @@ export class UnconfirmedCancelGateway implements CarrierCancelGateway {
   }
 }
 
-/** Bounded wait for one carrier call; past it the outcome is unknown, never assumed. */
+/** How long the caller waits for the carrier; past it the answer shows the request still PENDING. */
 export const CARRIER_DEADLINE_MS = 20_000;
+/**
+ * The life of one carrier phase (state read plus at most one cancel). Until it ends the request
+ * stays PENDING and is never sent again; at it the call is aborted and the outcome is unknown (D6).
+ */
+export const CARRIER_CALL_LIMIT_MS = 30_000;
+/** What `within` resolves to when the time ran out first. */
+export const EXPIRED = Symbol('EXPIRED');
 const FAILURES: readonly string[] = FAILURE_CODES;
 
 function field(value: unknown, key: string): unknown {
@@ -91,27 +102,27 @@ export function normalizeState(raw: unknown): CarrierState {
   return Object.freeze({ kind: 'UNKNOWN' });
 }
 
-/**
- * Runs one carrier call with a deadline. A throw, a rejection or the deadline all resolve to
- * `fallback` (the unknown outcome); the timer is cleared either way.
- */
-export async function withDeadline<T>(
-  call: () => Promise<unknown>,
-  normalize: (raw: unknown) => T,
-  fallback: T,
-  ms = CARRIER_DEADLINE_MS
-): Promise<T> {
+/** Settles with `work`, or with EXPIRED after `ms`; the timer is cleared either way. */
+export async function within<T>(work: Promise<T>, ms: number): Promise<T | typeof EXPIRED> {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const expired = new Promise<T>((resolve) => {
-    timer = setTimeout(() => resolve(fallback), ms);
+  const expired = new Promise<typeof EXPIRED>((resolve) => {
+    timer = setTimeout(() => resolve(EXPIRED), ms);
   });
   try {
-    const answered = Promise.resolve()
-      .then(call)
-      .then(normalize)
-      .catch(() => fallback);
-    return await Promise.race([answered, expired]);
+    return await Promise.race([work, expired]);
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** Runs one carrier call; a throw, a rejection or a malformed answer resolves to `fallback`. */
+export function settle<T>(
+  call: () => Promise<unknown>,
+  normalize: (raw: unknown) => T,
+  fallback: T
+): Promise<T> {
+  return Promise.resolve()
+    .then(call)
+    .then(normalize)
+    .catch(() => fallback);
 }
