@@ -6,18 +6,10 @@ import { accountScope, loadGrants } from '../carrier-accounts/carrier-account-sc
 import { PrismaService } from '../prisma/prisma.service';
 import { RbacService } from '../rbac/rbac.service';
 import type { ActorContext } from '../rbac/rbac.dto';
-import {
-  FAILURE_OUTCOMES,
-  HEALTH_POLICY,
-  NO_CALLS,
-  evaluate,
-  type CallStats,
-} from './health-policy';
+import { callStats, dbNow } from './call-stats';
+import { NO_CALLS, evaluate } from './health-policy';
 
 type Page = { page: number; page_size: number };
-type StatsRow = CallStats & { account_id: string };
-
-const MINUTE = 60000;
 
 /** Read-only connector health for the accounts the caller may list (FEAT-CAR-07 A1). */
 @Injectable()
@@ -57,10 +49,9 @@ export class CarrierHealthService {
       skip: (page.page - 1) * page.page_size,
       take: page.page_size,
     });
-    const [{ now }] = await tx.$queryRaw<{ now: Date }[]>`SELECT now() AS now`;
+    const now = await dbNow(tx);
     const ids = accounts.map((a) => a.id);
-    const stats = ids.length ? await this.stats(tx, actor.merchantId as string, ids, now) : [];
-    const byAccount = new Map(stats.map((s) => [s.account_id, s]));
+    const byAccount = await callStats(tx, actor.merchantId as string, ids, now);
     const items = accounts.map((a): CarrierHealth => ({
       carrier_account_id: a.id,
       carrier_code: a.carrier_code,
@@ -70,29 +61,5 @@ export class CarrierHealthService {
       ...evaluate(byAccount.get(a.id) ?? NO_CALLS, now),
     }));
     return { items, evaluated_at: now.toISOString() };
-  }
-
-  /** One bounded, tenant-qualified aggregate over the (merchant, account, time) index. */
-  private stats(tx: Prisma.TransactionClient, merchant: string, ids: string[], now: Date) {
-    const since = new Date(now.getTime() - HEALTH_POLICY.windowMinutes * MINUTE);
-    const lookback = new Date(now.getTime() - HEALTH_POLICY.lookbackHours * 60 * MINUTE);
-    const failed = [...FAILURE_OUTCOMES];
-    return tx.$queryRaw<StatsRow[]>`
-      SELECT account_id::text AS account_id,
-        count(*) FILTER (WHERE occurred_at > ${since})::int AS calls,
-        count(*) FILTER (WHERE occurred_at > ${since} AND outcome = ANY(${failed}))::int AS failures,
-        percentile_disc(0.5) WITHIN GROUP (ORDER BY latency_ms)
-          FILTER (WHERE occurred_at > ${since}) AS p50,
-        percentile_disc(0.95) WITHIN GROUP (ORDER BY latency_ms)
-          FILTER (WHERE occurred_at > ${since}) AS p95,
-        max(occurred_at) FILTER (WHERE outcome = 'SUCCEEDED') AS last_success_at,
-        max(occurred_at) FILTER (WHERE outcome = ANY(${failed})) AS last_failure_at,
-        max(occurred_at) AS last_call_at
-      FROM carrier_call_events
-      WHERE merchant_id = ${merchant}::uuid
-        AND account_id = ANY(${ids}::uuid[])
-        AND occurred_at > ${lookback}
-        AND occurred_at <= ${now}
-      GROUP BY account_id`;
   }
 }
