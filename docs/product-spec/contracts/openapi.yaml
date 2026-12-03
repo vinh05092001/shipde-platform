@@ -4513,9 +4513,51 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
   /audit-periods:
+    get:
+      tags: [Reconciliation]
+      operationId: listAuditPeriods
+      description: >-
+        FEAT-BAT-01. Settlement periods of the session shop, latest period_start first. Requires
+        reconciliation:run_review_audit.
+      parameters:
+        - name: carrier_account_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: page
+          in: query
+          description: Page number, 1-based.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100000
+            default: 1
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Settlement periods in the session shop
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettlementPeriodListResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
     post:
       tags: [Reconciliation]
       operationId: createAuditPeriod
+      description: >-
+        FEAT-BAT-01. Opens a settlement period (inclusive dates, at most 366 days) for a carrier
+        account of the session shop. Periods of one account never overlap (409 PERIOD_OVERLAP); a
+        foreign or unknown account is 404. Requires reconciliation:run_review_audit.
       requestBody:
         required: true
         content:
@@ -4524,7 +4566,25 @@ paths:
               $ref: '#/components/schemas/AuditPeriodInput'
       responses:
         '201':
-          description: Period created
+          description: Period opened
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettlementPeriodResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /audit-periods/{id}/runs:
     post:
       tags: [Reconciliation]
@@ -9646,6 +9706,7 @@ components:
                 type: string
     AuditPeriodInput:
       type: object
+      additionalProperties: false
       required: [carrier_account_id, period_start, period_end]
       properties:
         carrier_account_id:
@@ -9657,6 +9718,72 @@ components:
         period_end:
           type: string
           format: date
+          description: Inclusive; not before period_start and at most 365 days after it.
+    SettlementPeriod:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [id, carrier_account_id, period_start, period_end, status, created_by, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        carrier_account_id:
+          type: string
+          format: uuid
+        period_start:
+          type: string
+          format: date
+        period_end:
+          type: string
+          format: date
+        status:
+          type: string
+          enum: [OPEN]
+        created_by:
+          type: string
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
+    SettlementPeriodResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/SettlementPeriod'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id]
+          properties:
+            correlation_id:
+              type: string
+    SettlementPeriodListResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/SettlementPeriod'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id, page, page_size]
+          properties:
+            correlation_id:
+              type: string
+            page:
+              type: integer
+              minimum: 1
+              maximum: 100000
+            page_size:
+              type: integer
+              minimum: 1
+              maximum: 200
     BankStatementImportInput:
       type: object
       additionalProperties: false
