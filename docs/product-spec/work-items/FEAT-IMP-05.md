@@ -189,7 +189,8 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/b
 - Round 5 at `856636bf`: CHANGES_REQUIRED (1 × P1): a counterparty cell holding only a tab trimmed to empty, so the warning was skipped. Fix: the warning keys on the cell as written (`rawName && badName`); RED/GREEN in the bun harness and a "review round 5" unit test.
 - Round 6 at `7c53d9e1`: CHANGES_REQUIRED (1 × P1): `file_name` was trimmed before the control check, so `"\tstatement.csv"` was accepted. Fix: the control check reads the name as sent; same class swept: every required line cell is refused when the cell as written holds a control character (a tab trimmed off `"\tTX1"`), CRLF files unaffected. Also repaired the round-5 unit test, whose `\n` escapes had been written as raw newlines (unterminated string). RED 0/2 → GREEN 2/2 in the bun harness.
 - Round 7 at `4362e639`: CHANGES_REQUIRED (1 × P1): a blank record wider than the header (`,,,,` under four headers) was skipped as blank before the surplus check, so the import staged. Fix: with `keepEmptySurplus` the reader keeps a blank record wider than the header, which then blocks as `EXTRA_COLUMNS` (D12); a header-width blank record is still skipped and the default reader is unchanged. RED 1/2 → GREEN 2/2 in the bun harness; "review round 7" unit test.
-- Round 8: pending.
+- Round 8 at `c4310fde`: CHANGES_REQUIRED (1 × P1): the upload transaction inherited the database isolation level; under a `REPEATABLE READ` default a second upload waiting on the shop lock could miss the first (409 instead of the stored import). Fix: the transaction sets `isolationLevel: ReadCommitted` (D9).
+- Round 9: pending.
 
 ## PR receipt metrics
 

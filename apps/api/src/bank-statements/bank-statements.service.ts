@@ -171,7 +171,8 @@ export class BankStatementsService {
           });
           return { created: true, data: await this.view(tx, row) };
         },
-        { maxWait: 10_000, timeout: 120_000 }
+        // D9: READ COMMITTED explicitly, so a second upload waiting on the shop lock sees the first one.
+        { isolationLevel: 'ReadCommitted', maxWait: 10_000, timeout: 120_000 }
       );
     } catch (err) {
       if (storagePath) await this.discardUncommitted(merchantId, storagePath);
