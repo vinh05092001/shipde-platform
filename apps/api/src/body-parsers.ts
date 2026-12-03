@@ -10,6 +10,7 @@ import {
 } from './claim-policies/claim-policy-body-parser';
 import { registerDraftBodyParser } from './drafts/drafts-body-parser';
 import { registerImportUploadParser } from './imports/import-body-parser';
+import { registerConditionPathGuard } from './return-scans/return-condition-path-guard';
 import { registerReturnScanBodyParser } from './return-scans/return-scan-body-parser';
 import { registerShipmentDraftBodyParser } from './shipment-drafts/shipment-draft-body-parser';
 import { registerRecoveryPathGuard } from './shipping-recovery/recovery-path-guard';
@@ -19,13 +20,14 @@ import { registerTrackingPathGuard } from './tracking/tracking-path-guard';
 /**
  * Production body-parser order, shared by main.ts and HTTP specs: the tracking path guard first
  * (an undecodable shipment id becomes a fixed unknown id, FEAT-TRK-04 D6) and the same guard for the
- * shipment draft recovery read (FEAT-AVL-02 D7), then every route-scoped reader
- * (import upload FEAT-IMP, drafts, address preview FEAT-ADR-01, claim policy create FEAT-CLP-01,
- * carrier permission profile FEAT-CAR-03, shipment drafts FEAT-SHP-01, raw import upload FEAT-IMP-01
- * D2, the body-free shipment tracking read FEAT-TRK-04, carrier statement import FEAT-IMP-04, return
- * scans FEAT-RET-02), each answering malformed or oversized JSON with its canonical envelope, then the
- * global JSON parser. Nest's 100 KB default would answer 413 before the attachment size check
- * (FEAT-COM-06). An unset import limit falls back to the config default.
+ * shipment draft recovery read (FEAT-AVL-02 D7) and the return condition checklist (FEAT-RET-03 D8),
+ * then every route-scoped reader (import upload FEAT-IMP, drafts, address preview FEAT-ADR-01, claim
+ * policy create FEAT-CLP-01, carrier permission profile FEAT-CAR-03, shipment drafts FEAT-SHP-01,
+ * raw import upload FEAT-IMP-01 D2, the body-free shipment tracking read FEAT-TRK-04, carrier
+ * statement import FEAT-IMP-04, return scans FEAT-RET-02 and their checklists FEAT-RET-03), each
+ * answering malformed or oversized JSON with its canonical envelope, then the global JSON parser.
+ * Nest's 100 KB default would answer 413 before the attachment size check (FEAT-COM-06). An unset
+ * import limit falls back to the config default.
  */
 export function applyBodyParsers(
   app: NestExpressApplication,
@@ -35,6 +37,7 @@ export function applyBodyParsers(
   const importFileBytes = maxImportFileBytes ?? 10 * 1024 * 1024;
   registerTrackingPathGuard(app);
   registerRecoveryPathGuard(app);
+  registerConditionPathGuard(app);
   registerImportUploadParser(app, { MAX_IMPORT_FILE_SIZE_BYTES: importFileBytes });
   registerStatementBodyParser(app, importFileBytes);
   registerDraftBodyParser(app);

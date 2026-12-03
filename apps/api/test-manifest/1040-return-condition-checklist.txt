@@ -1,0 +1,3 @@
+# FEAT-RET-03 Return condition checklist
+tsx --tsconfig tsconfig.json --test src/return-scans/return-conditions.unit.spec.ts
+tsx --tsconfig tsconfig.json --test --test-concurrency=1 src/return-scans/return-conditions.supertest.spec.ts

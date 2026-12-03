@@ -9,12 +9,13 @@ export const RETURN_SCAN_BODY_LIMIT = 4 * 1024;
 const UTF8 = new TextDecoder('utf-8', { fatal: true });
 
 type ScanRequest = IncomingMessage & { body?: unknown };
-export type Problem = 'too_large' | 'invalid_json' | 'duplicate_key' | 'not_json';
+export type Problem = 'too_large' | 'invalid_json' | 'duplicate_key' | 'not_integer' | 'not_json';
 
 const ERRORS: Record<Problem, { status: number; code: string; message: string }> = {
   too_large: { status: 413, code: 'PAYLOAD_TOO_LARGE', message: 'Nội dung yêu cầu quá lớn' },
   invalid_json: { status: 400, code: 'VALIDATION_ERROR', message: 'Nội dung JSON không hợp lệ' },
   duplicate_key: { status: 400, code: 'VALIDATION_ERROR', message: 'Một trường bị gửi hai lần' },
+  not_integer: { status: 400, code: 'VALIDATION_ERROR', message: 'Số chỉ được là số nguyên' },
   not_json: {
     status: 415,
     code: 'UNSUPPORTED_MEDIA_TYPE',
@@ -43,7 +44,36 @@ export function declaredLength(value: string | undefined): number | null {
   return /^\d{1,15}$/.test(value) ? Number.parseInt(value, 10) : Number.NaN;
 }
 
-/** JSON.parse, refusing any object that repeats a key (the hidden first value is never validated). */
+/** A JSON number token at a given index (sticky). */
+const NUMBER = /-?\d*(?:\.\d*)?(?:[eE][+-]?\d*)?/y;
+
+/**
+ * FEAT-RET-03 D2: true when the JSON text holds a number written with a fraction or an exponent.
+ * JSON.parse turns `2.0` or `1e0` into an integer, so a count must be refused on its literal text.
+ */
+export function hasNonIntegerNumber(text: string): boolean {
+  let inString = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const char = text[i];
+    if (inString) {
+      if (char === '\\') i += 1;
+      else if (char === '"') inString = false;
+    } else if (char === '"') inString = true;
+    else if (char === '-' || (char >= '0' && char <= '9')) {
+      // A number token outside a string (`true`/`false` hold an `e` but are not numbers).
+      NUMBER.lastIndex = i;
+      const token = NUMBER.exec(text)?.[0] ?? char;
+      if (/[.eE]/.test(token)) return true;
+      i += Math.max(token.length, 1) - 1;
+    }
+  }
+  return false;
+}
+
+/**
+ * JSON.parse, refusing any object that repeats a key (the hidden first value is never validated) and
+ * any non-integer number literal (FEAT-RET-03 D2).
+ */
 export function parseScanJson(
   bytes: Buffer
 ): { ok: true; value: unknown } | { ok: false; problem: Problem } {
@@ -55,7 +85,8 @@ export function parseScanJson(
   } catch {
     return { ok: false, problem: 'invalid_json' };
   }
-  return hasDuplicateKey(text) ? { ok: false, problem: 'duplicate_key' } : { ok: true, value };
+  if (hasDuplicateKey(text)) return { ok: false, problem: 'duplicate_key' };
+  return hasNonIntegerNumber(text) ? { ok: false, problem: 'not_integer' } : { ok: true, value };
 }
 
 /**
