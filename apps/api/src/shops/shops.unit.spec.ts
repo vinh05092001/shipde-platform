@@ -282,7 +282,7 @@ describe('FEAT-ORG-01: Shop Profile Unit Test Suite', () => {
           contact_email: 'new-contact@gumac.vn',
         },
         '192.168.1.1',
-        'corr-update-legal'
+        '2e3f4a5b-6c7d-4e8f-9a0b-1c2d3e4f5a6b'
       );
 
       assert.strictEqual(res.success, true);
@@ -300,7 +300,7 @@ describe('FEAT-ORG-01: Shop Profile Unit Test Suite', () => {
       assert.strictEqual(audit.entity_id, 'm-tenant-1');
       assert.strictEqual(audit.actor, 'OWNER');
       assert.ok(audit.ip_address);
-      assert.ok(audit.reason.includes('corr-update-legal'));
+      assert.ok(audit.reason.includes('2e3f4a5b-6c7d-4e8f-9a0b-1c2d3e4f5a6b'));
       assert.deepStrictEqual(audit.new_value.name, 'Gumac Global Flagship');
     });
 
