@@ -1,0 +1,185 @@
+# FEAT-IMP-01 — Keep every uploaded statement file as immutable, checksummed evidence
+
+## Control
+
+| Field | Value |
+|---|---|
+| Work Item ID | `FEAT-IMP-01` |
+| Feature ID | `FEAT-IMP-01` |
+| Status | `IN_PROGRESS` |
+| Delivery order | 89, S07, Rate, policy and import governance |
+| Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses merged sessions, RBAC (`reconciliation:import_settlement_bank`), private object storage (`StorageService`, ADR-005) and the audit log. |
+| Assigned author | `CLAUDE` |
+| Difficulty | `L3` |
+| Reuse Decision | `IN_REPO` |
+| Risk | HIGH. Bank and carrier statements are Restricted data. A cross-tenant read, a silently replaced file or an audit row with an account number breaks financial lineage or privacy. |
+| Allowed paths | `apps/api/src/raw-imports/**`, one additive import in `apps/api/src/app.module.ts`, one parser registration in `applyBodyParsers` (`apps/api/src/body-parsers.ts`), its use in the raw-import supertest setup, `prisma/schema.prisma` (new model + Merchant relation), `prisma/migrations/20261202160000_feat_imp_01_raw_source_files/`, test registration in `apps/api/package.json`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts` (generated), `packages/contracts/src/index.ts`, `docs/product-spec/docs/00-control/TRACEABILITY.md`, this Work Item and its register row. Never `apps/api/src/imports/**` (FEAT-COM-04, open follow-up #718). |
+| Reviewer | `Codex — fresh independent task` |
+| Branch | `feat/feat-imp-01-a1` |
+| Pull Request | Pending. Proposed title `[FEAT-IMP-01] Keep uploaded statement files as immutable checksummed evidence`. |
+
+## Business outcome
+
+A finance user or shop owner uploads a carrier settlement statement or a bank statement. Ship Dễ keeps the exact bytes privately, with a SHA-256 checksum, size, safe original name, uploader and upload time that nobody can rewrite afterwards. Uploading the same file again returns the record already held instead of creating a second copy. Later import steps (FEAT-IMP-02..05) and audit runs can cite this record as the raw source of every normalized row. [Feature catalog, import governance](../docs/01-product/MASTER-FEATURE-CATALOG.md) · [Import lifecycle](../docs/04-data/DATA-LIFECYCLE-IMPORTS.md#import-lifecycle)
+
+## Source references
+
+| Authority | Applies here |
+|---|---|
+| [Feature catalog](../docs/01-product/MASTER-FEATURE-CATALOG.md) FEAT-IMP-01 | Hash, metadata, revision and lineage. FEAT-IMP-04/05 own parsing of carrier and bank statements. |
+| [Import lifecycle and Lineage](../docs/04-data/DATA-LIFECYCLE-IMPORTS.md#import-lifecycle) | UPLOADED: private object stored, malware check and hash. Normalized records later store `source_file_id`, revision, sheet, row and raw hash. |
+| [Domain model, Modeling rules](../docs/04-data/DOMAIN-MODEL-ERD.md#modeling-rules) | Entity `SourceFile`. Raw import payloads are immutable and stored separately from normalized fields. |
+| [ADR-005 and ADR-007](../docs/06-architecture/ADR.md) | S3-compatible private storage for raw files. Raw import is never overwritten. |
+| [Data classification](../docs/04-data/DATA-DICTIONARY.md#data-classification) | Bank statements and raw files are Restricted. |
+| [RBAC matrix](../docs/02-business/RBAC-APPROVAL-MATRIX.md) "Import settlement/bank" | Owner and Finance: full; Ship Dễ operator: scoped; everyone else denied. Maps to permission `reconciliation:import_settlement_bank` (OWNER, ACCOUNTANT, FINANCE). |
+| [UC-AUD-01](../docs/02-business/USE-CASES.md) and [STATE-MACHINES, Import and audit run](../docs/02-business/STATE-MACHINES.md) | Sources are validated before a snapshot. A1 creates only the UPLOADED evidence; VALIDATING onwards belongs to FEAT-IMP-02. |
+| [Internal API conventions](../docs/05-api-integrations/INTERNAL-API.md#api-conventions) | Session-derived tenant, pagination, canonical error envelope with `meta.correlation_id`. |
+| [TEST-STRATEGY](../docs/08-testing/TEST-STRATEGY.md) | Raw event/import/evidence is not overwritten. |
+| [SCR-IMPORT-01](../docs/03-ux/SCREEN-SPECIFICATIONS.md) | Data source cards show raw file hash/revision (Slice B). |
+
+## Preconditions and dependencies
+
+Sessions, RBAC seed, `StorageService.putObject/getObject` and `AuditLog` are on main (`7beca86c`). FEAT-COM-04 owns `apps/api/src/imports/**` and the `imports` table for branch CSV imports; this item adds a separate module and table and only imports the exported `scanBufferForMalware` helper, without editing it.
+
+## Ambiguity and clarification markers
+
+No `[NEEDS CLARIFICATION]` marker remains. The decisions below were made by the author under the Operator's standing authorization; the Operator may override any of them.
+
+1. **D1 — Separate SourceFile store, not the COM-04 `imports` table.** COM-04 rows carry branch-template parsing state and a mutable status; mixing Restricted statements into them would couple two features and an open PR. A1 adds `raw_source_files` (entity SourceFile) in its own module `apps/api/src/raw-imports/`.
+2. **D2 — Raw bytes body.** `POST /api/v1/raw-imports?source_type=…&file_name=…` with `Content-Type: application/octet-stream`. The checksum is computed over exactly the bytes received, with no base64 overhead. A dedicated bounded reader runs only for that exact method and path (as Express matches it), before the global JSON parser, following the FEAT-ADR-01 route-scoped reader. It consumes every body on that route, caps it at `MAX_IMPORT_FILE_SIZE_BYTES` (413 `FILE_TOO_LARGE`), and writes its errors in the canonical envelope with `meta.correlation_id`. Only exactly `application/octet-stream` (no parameters or `+suffix`) becomes a buffer; any other body, including malformed JSON, is drained and reaches the controller unset, so it gets the canonical 415 after authentication instead of a framework parse error.
+3. **D3 — Source types.** Closed enum `CARRIER_STATEMENT`, `BANK_STATEMENT` (DB CHECK and API validation). Source orders and contracts join when their features need raw retention.
+4. **D4 — Accepted files.** Extensions `.csv` and `.xlsx`; the stored content type is derived from the extension, never from the client. An `.xlsx` must start with the ZIP signature. Empty files are rejected. The existing COM-04 signature scan is reused and fails closed when `MALWARE_SCANNER_ENABLED` is false (503).
+5. **D5 — Name sanitization.** Keep only the final path segment, NFC-normalize, drop control and reserved characters (`<>:"/\|?*`), collapse whitespace, then check the extension on that full name. A name that becomes empty or has no allowed extension is rejected. Only then is it capped at 255 code points, cutting the stem and keeping `.csv`/`.xlsx`, so truncation can never change which extension was checked. The raw query value is limited to the published 1,024 characters before any path segment is dropped (400 `TOO_LONG`). The extension allowlist is a `Map`, so inherited object keys never match.
+6. **D6 — Duplicates and idempotency.** Unique `(merchant_id, source_type, sha256)`. A repeat upload returns 200 with the existing record and `duplicate: true` and keeps the original name and uploader. A concurrent loser hits the unique index and returns the winner the same way. The content checksum is the idempotency key; no `Idempotency-Key` header is needed for this command. The same bytes under the other source type or another tenant are distinct records.
+7. **D7 — Content-addressed, tenant-prefixed storage key.** `raw-imports/<merchant_id>/<source_type>/<sha256>.<csv|xlsx>`. The extension fixes the stored content type, so a retry or a race can only rewrite byte-identical content with the same metadata at that key, and no compensating delete is required. Concurrent uploads of the same bytes as `.csv` and `.xlsx` write different keys; the unique index picks one row, whose `storage_path` names its own object, and the loser's object is an unreferenced key like a failed commit (below). If storage fails nothing is committed (503 `STORAGE_UNAVAILABLE`, retryable). If the commit fails after storage, the object stays at its content key and the retry reuses it; a retention sweep of unreferenced keys belongs to a later slice.
+8. **D8 — Database immutability.** A trigger rejects any UPDATE that changes a content column (all columns in A1) and every DELETE unless the transaction sets `shipde.raw_import_purge = 'on'`. The flag is reserved for the approved retention/tenant purge path (DATA-LIFECYCLE Retention) and test cleanup; the API never sets it.
+9. **D9 — Audit.** One `RAW_IMPORT_UPLOADED` audit row per new record in the same transaction, with source type, size, checksum and a masked file name (runs of 4+ decimal digits in any script, Unicode `\p{Nd}` such as full-width digits, and e-mail addresses replaced). Duplicate replays write no audit row. IP is stored only as the existing truncated SHA-256 hash.
+10. **D10 — Error filter.** `RawImportsExceptionFilter` catches everything on this controller: a payload passes through only when `error` is an object with string `code` and `message`; any other `HttpException` (Nest built-ins put a string in `error`) keeps a 4xx status as `HTTP_ERROR` without its free-text message, and a 5xx becomes retryable 503 `SERVICE_UNAVAILABLE` (FEAT-CAR-07 pattern); non-HTTP errors become 500 `INTERNAL_ERROR` without internal detail. Every body has `meta.correlation_id`.
+
+## Author boundary
+
+Claude authors API, persistence, contract and tests within the allowed paths. Codex reviews. Product owner may override D1–D10.
+
+## Slice sizing rule
+
+Plan + Slice A1 is the API vertical (route → validation → private storage → immutable row → audit → contract), about 400 production lines. Slice B (SCR-IMPORT-01 upload card and raw file list) and Slice A2 (download with re-hash integrity check, logical revisions/supersede and lineage hand-off to FEAT-IMP-02) are ordered successors on this Work Item; neither A1 nor B declares the feature complete.
+
+## In scope
+
+- A1: upload, duplicate detection, list and detail of raw file metadata; DB-level immutability; tenant scope; RBAC; masked audit; OpenAPI and generated types.
+
+## Out of scope
+
+- Parsing, staging, validation, promotion (FEAT-IMP-02..05); revisions/supersede and lineage links (A2); download (A2); UI (B); retention purge job; real antivirus engine; changes to `apps/api/src/imports/**`.
+
+## Business rules and edge cases
+
+- Tenant comes from the session only; every query includes the session `merchant_id`. A foreign or malformed ID returns the same 404 `RAW_IMPORT_NOT_FOUND`.
+- Missing session 401; a session without `reconciliation:import_settlement_bank` 403 on every route; nothing is stored or read.
+- Invalid `source_type`, missing/unsafe name, disallowed extension, `.xlsx` without ZIP signature, empty file: 400 with field errors, nothing stored. Wrong content type 415. Oversize 413 before parsing.
+- Duplicate per D6; storage failure per D7; immutability per D8.
+- List is bounded: `limit` 1–100 (default 25), `offset` 0–10000, ordered newest first by `created_at DESC, id DESC`, optional `source_type` filter; `has_more` from a limit+1 read.
+
+## Constitution check
+
+- [x] **Tenant scope**: every read and write includes session `merchant_id`; storage key is tenant-prefixed.
+- [x] **RBAC & permissions**: `SessionGuard` + `PermissionsGuard` with `reconciliation:import_settlement_bank` on every route.
+- [x] **Audit & sensitive data**: masked file name in audit; storage path and IP never returned; errors carry no internal detail.
+- [x] **VND integer arithmetic**: no money handled.
+- [x] **Carrier reconciliation**: no carrier operation.
+- [x] **Tests at the lowest useful level**: unit for pure helpers and the parser/filter, HTTP + PostgreSQL for routes and the trigger.
+
+## UI states
+
+No UI in A1. Slice B: loading, empty list, validation error per field, 403, 413/415 messages, duplicate notice linking the existing record, storage retry.
+
+## API, event and data impact
+
+- `POST /api/v1/raw-imports` (octet-stream, query `source_type`, `file_name`) → 201 `{data:{raw_import, duplicate:false}}` or 200 with `duplicate:true`; 400/401/403/413/415/503.
+- `GET /api/v1/raw-imports?source_type&limit&offset` → `{data:{items, has_more}}`.
+- `GET /api/v1/raw-imports/{id}` → `{data:{raw_import}}`; 404 for foreign/missing.
+- `RawImport` fields: `id, source_type, file_name, content_type, size_bytes, sha256, uploaded_by_user_id, created_at`. Storage path is internal.
+- Migration: table `raw_source_files`, CHECKs on type, size and checksum format, unique `(merchant_id, source_type, sha256)`, index `(merchant_id, created_at DESC, id DESC)`, immutability trigger. Additive only. No event, job or worker.
+
+## Acceptance matrix
+
+| AC/Test ID | Scenario | Expected result | Evidence required |
+|---|---|---|---|
+| AC-IMP-01-01 | A finance-capable user uploads a carrier statement CSV whose name has a path and a phone-like number. | 201 with SHA-256 and size of the sent bytes, sanitized name, uploader and UTC time. Stored object under the tenant prefix equals the bytes. One audit row whose file name is masked. | integration, HTTP + PostgreSQL + storage |
+| AC-IMP-01-02 | The same bytes are uploaded again as the same type, then as the other type. | Repeat returns 200, `duplicate: true`, the original ID and name, and adds no row or audit. The other type creates a new record. | integration, HTTP + PostgreSQL |
+| AC-IMP-01-03 | The owner lists and opens records; another tenant's owner lists and opens the same ID. | Owner sees own records newest first with `has_more`. The other tenant gets 404 for the ID and an empty list. | integration, HTTP + PostgreSQL |
+| AC-IMP-01-04 | No session, or a role without the import permission, calls each route. | 401 and 403 canonical errors with `meta.correlation_id`; no record is written or returned. | integration, HTTP |
+| AC-IMP-01-05 | Bad type, unsafe name, disallowed extension, fake xlsx, empty body, JSON body or a body over the limit. | 400 with field error, 415 or 413 `FILE_TOO_LARGE`; every body has `meta.correlation_id`; no row or object is stored. | integration, table-driven HTTP |
+| AC-IMP-01-06 | A database client updates a content column or deletes a stored record, then deletes with the purge flag set. | UPDATE and DELETE are rejected by the trigger and the row is unchanged; deletion with the purge flag succeeds. | integration, PostgreSQL |
+| AC-IMP-01-07 | Storage write fails during upload. | 503 `STORAGE_UNAVAILABLE`, retryable, no internal detail, no row or audit. | integration, HTTP + PostgreSQL |
+| AC-IMP-01-08 | Pure helpers: name sanitizer, audit masking, parser on exact route and filter on a non-HTTP error. | Names reduce to the final safe segment; digits and e-mails are masked; other routes pass through; the filter returns 500 `INTERNAL_ERROR` with `meta.correlation_id`. | unit |
+
+## Task breakdown
+
+- [x] `T01` Plan, decisions D1–D10, register row and traceability.
+- [x] `T02` [P] Write failing unit tests (AC-08) and HTTP/PostgreSQL tests (AC-01..07).
+- [x] `T03` Implement migration, module, parser, filter, service and controller to pass `T02`.
+- [x] `T04` Update OpenAPI, regenerate contracts, run verification.
+- [ ] `T05` Slice B UI and Slice A2 (successors).
+
+## Author checklist
+
+- [ ] Run pnpm ai:check and paste its summary in the PR.
+
+## Verification commands
+
+```sh
+pnpm.cmd format:check
+pnpm.cmd lint
+pnpm.cmd typecheck
+pnpm.cmd contract:generate
+pnpm.cmd contract:check
+pnpm.cmd --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/raw-imports/raw-imports.unit.spec.ts
+pnpm.cmd --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/raw-imports/raw-imports.supertest.spec.ts
+python docs/product-spec/scripts/validate_docs.py
+node tools/ai-brain/validate-work-item.js --wi FEAT-IMP-01 --file docs/product-spec/work-items/FEAT-IMP-01.md --register docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv --strict
+pnpm.cmd test:specs
+pnpm.cmd ai:check
+git diff --check origin/main...HEAD
+```
+
+## WHERE (key files and lines)
+
+- `apps/api/src/storage/storage.service.ts:75` — `putObject` reused unchanged.
+- `apps/api/src/imports/import-file.ts:96` — `scanBufferForMalware` reused unchanged.
+- `apps/api/src/imports/import-body-parser.ts:37` — pattern for the bounded upload reader.
+- `apps/api/src/carrier-accounts/carrier-accounts-exception.filter.ts:11` — pattern for the canonical filter.
+- `apps/api/src/rbac/rbac.constants.ts:112` — `reconciliation:import_settlement_bank`.
+
+## Verify & RED
+
+Smallest RED command, run before T03: `pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/raw-imports/raw-imports.unit.spec.ts`. Expected failure signature: `ERR_MODULE_NOT_FOUND` for the raw-imports helpers.
+
+A1 writer receipt, 2026-12-02 (Claude), from `apps/api`:
+
+| AC | Test location | Observed evidence |
+|---|---|---|
+| AC-IMP-01-08 | `apps/api/src/raw-imports/raw-imports.unit.spec.ts` | RED — `Cannot find module './raw-import-input'`, 1 failed. GREEN — 1 passed, 0 failed. |
+| AC-IMP-01-01..07 | `apps/api/src/raw-imports/raw-imports.supertest.spec.ts` | Written before the implementation; not run by the writer (HTTP + PostgreSQL + object storage run in the controller's isolated gate). Registered in `apps/api/package.json` `test`. |
+
+Local checks passed: `pnpm.cmd format:check`, `pnpm.cmd lint`, `pnpm.cmd typecheck`, `pnpm.cmd contract:generate` then `contract:check` (OpenAPI 3.1.0, 93 paths, no drift), the documentation validator, strict Work Item validation and `git diff --check`. The migration SQL came from `prisma migrate diff` between the base and the new schema plus the hand-written CHECKs and trigger; it has not been applied to a database by the writer.
+
+## Codex review record
+
+| Review round | Commit | Verdict | Findings resolved |
+|---|---|---|---|
+| 1 | `72772824` | FAIL | 8 findings, fixed in the next commit: Unicode-digit masking (D9); extension in the storage key against the cross-extension race (D7); exact octet-stream reader that drains other bodies to a canonical 415 (D2); canonical-only filter pass-through (D10); extension checked before the code-point cap, `Map` allowlist and raw 1,024 cap (D5); AC-IMP-01-07 mocks the `StorageService` instance `RawImportsModule` injects (`strict: true`). |
+| 2 | `pending` | `pending` | — |
+
+## PR receipt metrics
+
+- `elapsed READY->merge`: pending
+- `repair rounds`: pending
+- `gate time`: pending
+- `cleanup disposition`: PENDING
+
+## Residual limitations
+
+- Download with integrity re-check, revisions/supersede and lineage links: Slice A2, owner Claude, next action after A1 merge.
+- Upload screen: Slice B.
+- Orphaned objects after a failed commit are not swept yet (D7); owner product/ops, retention slice.

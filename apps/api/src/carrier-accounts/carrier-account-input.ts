@@ -28,6 +28,14 @@ function id(value: unknown, field: string) {
   return value.toLowerCase();
 }
 
+export function profileInput(accountId: string, body: unknown): 'OBSERVE' | 'ACTION' {
+  id(accountId, 'id');
+  const { permission_profile } = record(body, ['permission_profile'], 'body');
+  if (permission_profile !== 'OBSERVE' && permission_profile !== 'ACTION')
+    invalid('permission_profile');
+  return permission_profile;
+}
+
 const CONNECT_FIELDS = [
   'carrier_code',
   'permission_profile',

@@ -47,6 +47,41 @@ test('lists versions with source, author, reviewer, status and range; detail tog
   await expect(detail).toBeHidden();
 });
 
+test('A2 review statuses show their label, submitter, reviewer and reject reason', async ({
+  page,
+}) => {
+  const submitted = {
+    submitted_by: '22222222-2222-4222-8222-222222222222',
+    submitted_at: '2026-12-02T04:00:00Z',
+  };
+  const reviewed = {
+    ...submitted,
+    reviewed_by: '33333333-3333-4333-8333-333333333333',
+    reviewed_at: '2026-12-02T05:00:00Z',
+  };
+  const rejected = policy(4, { ...reviewed, status: 'REJECTED', review_note: 'Sai phụ lục' });
+  await serve(page, () =>
+    list([
+      policy(3, { ...reviewed, status: 'APPROVED' }),
+      rejected,
+      policy(2, { ...submitted, status: 'PENDING_REVIEW' }),
+    ])
+  );
+  await expect(page.getByTestId(`policy-row-${policy(3).id}`)).toContainText('Đã duyệt');
+  await expect(page.getByTestId(`policy-row-${policy(2).id}`)).toContainText('Chờ duyệt');
+  const row = page.getByTestId(`policy-row-${rejected.id}`);
+  await expect(row).toContainText('Bị từ chối');
+  await row.getByRole('button', { name: /chi tiết/ }).click();
+  const detail = page.getByTestId(`policy-detail-${rejected.id}`);
+  await expect(detail).toContainText(submitted.submitted_by);
+  await expect(detail).toContainText(reviewed.reviewed_by);
+  await expect(detail).toContainText('Lý do từ chối');
+  await expect(detail).toContainText('Sai phụ lục');
+  // Display only: review actions belong to a later slice.
+  await expect(page.getByRole('button', { name: /Duyệt|Từ chối|Gửi duyệt/ })).toHaveCount(0);
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+});
+
 test('filters send carrier and category; filtered empty state clears filters', async ({ page }) => {
   const seen = await serve(page, (url) =>
     url.searchParams.get('claim_category') === 'LOST' ? list([]) : list([policy(1)])

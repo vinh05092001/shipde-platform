@@ -13,7 +13,7 @@
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. A double event overbills the shop; a missed one underbills Ship Dễ; a leaked event exposes another shop's usage. |
-| Allowed paths | `apps/api/src/billing/**`, one import and one module line in `apps/api/src/app.module.ts`, one import, one call and one comment line in `apps/api/src/body-parsers.ts`, the `BillableEvent` model and two back-relations in `prisma/schema.prisma`, `prisma/migrations/20261203120000_feat_bil_01_billable_events/**`, `apps/api/test-manifest/830-billable-events.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/billing/**`, one import and one module line in `apps/api/src/app.module.ts`, one import, one call and one comment line in `apps/api/src/body-parsers.ts`, the `BillableEvent` model and two back-relations in `prisma/schema.prisma`, `prisma/migrations/20261203140100_feat_bil_01_billable_events/**`, `apps/api/test-manifest/830-billable-events.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
 | Branch | `feat/feat-bil-01-a1` |
 | Implementation checkout | `.worktrees/bil01` from main `2aaac0b7`. |
@@ -76,7 +76,7 @@ New operation `recordBillableEvents` and schemas `BillableEventsRecordResult`, `
 - `apps/api/src/billing/billing.service.ts:76` — locks, session re-check, scope, conclusive check, insert and summary.
 - `apps/api/src/billing/billable-plan.ts:16` — one candidate per waybill and the replay-stable summary (pure).
 - `apps/api/src/billing/billing-request-guard.ts:38` — undecodable id and body refusal, registered in `applyBodyParsers`.
-- `prisma/migrations/20261203120000_feat_bil_01_billable_events/migration.sql:3` — table, unique key and foreign keys.
+- `prisma/migrations/20261203140100_feat_bil_01_billable_events/migration.sql:3` — table, unique key and foreign keys.
 
 ## Acceptance matrix
 
