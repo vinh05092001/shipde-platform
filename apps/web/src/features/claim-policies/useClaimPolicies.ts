@@ -5,6 +5,7 @@ import {
   ClaimPolicyApiError,
   clientRequestId,
   fetchClaimPolicies,
+  isStoredToken,
   type ClaimPolicyFilters,
   type ClaimPolicyPage,
 } from './claim-policies-api';
@@ -32,6 +33,14 @@ export function useClaimPolicies(token: string, onSessionInvalid: (correlationId
 
   useEffect(() => {
     const abort = new AbortController();
+    // Never read (or refresh after a create) with a token another tab has replaced.
+    if (!isStoredToken(token)) {
+      const replaced = new ClaimPolicyApiError('session', clientRequestId());
+      queueMicrotask(() => {
+        if (!abort.signal.aborted) setResult({ query, page: null, error: replaced });
+      });
+      return () => abort.abort();
+    }
     fetchClaimPolicies(token, query.filters, query.page, abort.signal).then(
       (page) => {
         if (!abort.signal.aborted) setResult({ query, page, error: null });
@@ -43,8 +52,10 @@ export function useClaimPolicies(token: string, onSessionInvalid: (correlationId
             ? caught
             : new ClaimPolicyApiError('unavailable', clientRequestId());
         setResult({ query, page: null, error });
-        // SESSION_INVALID or any other 401: drop the stored session before offering login.
-        if (error.kind === 'session') sessionInvalid.current(error.correlationId);
+        // SESSION_INVALID or any other 401 drops the stored session before offering login, but
+        // only while this token is still the stored one: a newer sign-in in another tab stays.
+        if (error.kind === 'session' && isStoredToken(token))
+          sessionInvalid.current(error.correlationId);
       }
     );
     return () => abort.abort();

@@ -56,6 +56,9 @@ export function DraftForm({
   const inputs = useRef<Partial<Record<DraftField, HTMLElement | null>>>({});
   const frozen = create.sending || create.uncertain || create.locked !== null;
   const { error } = create;
+  // A lock (403 status line, replaced session) shows at once, even while its body is pending.
+  const saving = create.sending && !create.locked;
+  const outcome = create.locked ?? (create.sending ? null : error);
   const problems: FieldProblems = { ...local };
   if (error?.kind === 'rejected')
     for (const field of error.fields) problems[field] = FIELD_MESSAGE[field];
@@ -125,7 +128,7 @@ export function DraftForm({
   );
 
   return (
-    <form noValidate onSubmit={submit} className="space-y-4 p-4" aria-busy={create.sending}>
+    <form noValidate onSubmit={submit} className="space-y-4 p-4" aria-busy={saving}>
       {listed.length > 0 && (
         <div
           role="alert"
@@ -234,19 +237,19 @@ export function DraftForm({
           ))}
         </div>
       </fieldset>
-      {create.sending && (
+      {saving && (
         <p role="status" className="text-sm text-(--text-secondary)">
           Đang lưu bản nháp…
         </p>
       )}
-      {!create.sending && (create.locked ?? error) && (
+      {outcome && (
         <div
           role="alert"
           data-testid="draft-outcome"
           className="space-y-2 rounded-lg border border-(--status-risk-border) bg-(--status-risk-bg) p-3 text-sm text-(--status-risk-text)"
         >
-          <p>{outcomeText((create.locked ?? error)!, create.uncertain)}</p>
-          <CorrelationId value={(create.locked ?? error)!.correlationId} />
+          <p>{outcomeText(outcome, create.uncertain)}</p>
+          <CorrelationId value={outcome.correlationId} />
           {create.uncertain && !create.locked && (
             <button type="button" className="btn-secondary" onClick={create.retry}>
               Thử lại
@@ -258,7 +261,7 @@ export function DraftForm({
         Bản nháp chưa dùng để tính hạn khiếu nại cho đến khi được duyệt.
       </p>
       <button type="submit" className="btn-primary" disabled={frozen}>
-        {create.sending ? 'Đang lưu…' : 'Lưu bản nháp'}
+        {saving ? 'Đang lưu…' : 'Lưu bản nháp'}
       </button>
     </form>
   );

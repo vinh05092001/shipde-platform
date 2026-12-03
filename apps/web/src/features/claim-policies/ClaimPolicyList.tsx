@@ -39,9 +39,6 @@ export function ClaimPolicyList({
       />
     );
   }
-  // The page swaps to the sign-in panel once the session is dropped.
-  if (error?.kind === 'session') return null;
-
   const clearFilters = () => setFilters(NO_FILTERS);
   let emptyTitle = 'Chưa có phiên bản chính sách khiếu nại nào';
   if (page > 1) emptyTitle = 'Trang này không còn phiên bản nào';
@@ -104,6 +101,18 @@ export function ClaimPolicyList({
 
       {loading ? (
         <LoadingPanel label="Đang tải chính sách khiếu nại" />
+      ) : error?.kind === 'session' ? (
+        // A 401 for the stored token swaps the page to sign-in; this shows only when another tab
+        // replaced the token, whose newer sign-in is kept.
+        <section
+          role="alert"
+          data-testid="state-session-replaced"
+          className="modern-card space-y-3 p-6"
+        >
+          <h2 className="font-semibold">Phiên này đã được thay bằng một lần đăng nhập khác</h2>
+          <p className="text-sm text-(--text-secondary)">Tải lại trang để tiếp tục.</p>
+          <CorrelationId value={error.correlationId} />
+        </section>
       ) : error?.kind === 'validation' ? (
         <section role="alert" data-testid="state-validation" className="modern-card space-y-3 p-6">
           <h2 className="flex items-center gap-2 font-semibold">

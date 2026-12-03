@@ -62,6 +62,14 @@ export function clientRequestId(): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
+/**
+ * Whether `token` is still the stored session. Another tab may have signed in since this screen
+ * mounted: a request must not start with a replaced token, and a 401 for one must not log out (D22).
+ */
+export function isStoredToken(token: string): boolean {
+  return typeof window !== 'undefined' && window.localStorage.getItem('shipde_token') === token;
+}
+
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 const oneOf = (list: readonly string[], v: unknown) => typeof v === 'string' && list.includes(v);

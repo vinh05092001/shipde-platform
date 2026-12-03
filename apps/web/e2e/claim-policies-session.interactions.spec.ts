@@ -1,0 +1,123 @@
+import { test, expect, type Locator, type Page } from '@playwright/test';
+import {
+  AUTHOR,
+  ORIGIN,
+  allow,
+  failure,
+  list,
+  policy,
+  registerClaimsHarness,
+  roles,
+  serve,
+} from './claim-policies-harness';
+
+registerClaimsHarness();
+
+// FEAT-CLP-01 Slice B2, round 2: a stale tab's 401 never drops a newer sign-in, no request starts
+// with a token that is no longer stored, and a 403 locks the open form at its status line.
+const TITLE = 'Tạo bản nháp chính sách khiếu nại';
+const stored = (page: Page) => page.evaluate(() => localStorage.getItem('shipde_token'));
+const swapToken = (page: Page) =>
+  page.evaluate(() => localStorage.setItem('shipde_token', 'newer-token'));
+
+async function openFilledForm(page: Page): Promise<Locator> {
+  await page.getByRole('button', { name: 'Tạo bản nháp' }).click();
+  const sheet = page.getByRole('dialog', { name: TITLE });
+  await sheet.getByLabel('Hãng vận chuyển').selectOption('GHTK');
+  await sheet.getByLabel('Loại khiếu nại').selectOption('LOST');
+  await sheet.getByLabel('Bắt đầu tính hạn từ').selectOption('PICKED_UP');
+  await sheet.getByLabel('Số ngày khiếu nại').fill('30');
+  await sheet.getByLabel('Video đóng gói').check();
+  await sheet.getByLabel('Nguồn chính sách').fill('Hợp đồng GHTK 2026, điều 7');
+  await sheet.getByLabel('Hiệu lực từ ngày').fill('2026-12-01');
+  return sheet;
+}
+
+test.beforeEach(async ({ page }) => {
+  await page.route(`${ORIGIN}/api/v1/roles`, (r) => r.fulfill({ json: roles(AUTHOR) }));
+});
+
+test('a create outcome never refreshes the list with a token another tab replaced', async ({
+  page,
+}) => {
+  allow(page, 503, 401);
+  let reads = 0;
+  await serve(page, async (_url, route) => {
+    if (route.request().method() === 'POST') {
+      await swapToken(page);
+      return failure(503, 'SERVICE_UNAVAILABLE');
+    }
+    reads += 1;
+    return reads === 1 ? list([policy(1)]) : failure(401, 'SESSION_INVALID');
+  });
+  const sheet = await openFilledForm(page);
+  await sheet.getByRole('button', { name: 'Lưu bản nháp' }).click();
+  await expect(sheet.getByTestId('draft-outcome')).toContainText('có thể đã được tạo');
+  await expect(page.getByTestId('state-session-replaced')).toContainText('lần đăng nhập khác');
+  expect(await stored(page)).toBe('newer-token');
+  expect(reads).toBe(1);
+  await expect(page.getByTestId('signed-out')).toHaveCount(0);
+});
+
+test('a list 401 for a token another tab replaced keeps the newer sign-in', async ({ page }) => {
+  allow(page, 401);
+  await serve(page, async () => {
+    await swapToken(page);
+    return failure(401, 'SESSION_INVALID');
+  });
+  await expect(page.getByTestId('state-session-replaced')).toContainText('corr-401');
+  expect(await stored(page)).toBe('newer-token');
+  await expect(page.getByTestId('signed-out')).toHaveCount(0);
+});
+
+test('a save after another tab replaced the token sends nothing', async ({ page }) => {
+  const posts: string[] = [];
+  await serve(page, (_url, route) => {
+    if (route.request().method() === 'POST') posts.push(route.request().url());
+    return list([policy(1)]);
+  });
+  const sheet = await openFilledForm(page);
+  await swapToken(page);
+  await sheet.getByRole('button', { name: 'Lưu bản nháp' }).click();
+  await expect(sheet.getByTestId('draft-outcome')).toContainText('lần đăng nhập khác');
+  await expect(sheet.getByRole('button', { name: 'Lưu bản nháp' })).toBeDisabled();
+  expect(posts).toEqual([]);
+  expect(await stored(page)).toBe('newer-token');
+});
+
+test('a 403 whose body stalls locks the open form at the status line', async ({ page }) => {
+  await serve(page, () => list([policy(1)]));
+  // Route.fulfill cannot hold a body open, so this in-page stub answers the POST with 403 headers
+  // and a body that arrives only when the test releases it.
+  await page.evaluate(() => {
+    const real = window.fetch.bind(window);
+    const w = window as unknown as { release403: (text: string) => void };
+    window.fetch = (input, init) => {
+      if (init?.method !== 'POST') return real(input, init);
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          w.release403 = (text) => {
+            controller.enqueue(new TextEncoder().encode(text));
+            controller.close();
+          };
+        },
+      });
+      const headers = { 'content-type': 'application/json', 'x-correlation-id': 'h-403' };
+      return Promise.resolve(new Response(body, { status: 403, headers }));
+    };
+  });
+  const sheet = await openFilledForm(page);
+  await sheet.getByRole('button', { name: 'Lưu bản nháp' }).click();
+  const outcome = sheet.getByTestId('draft-outcome');
+  await expect(outcome).toContainText('chưa được cấp quyền soạn');
+  await expect(outcome).toContainText('h-403');
+  await expect(sheet.getByText('Đang lưu bản nháp')).toHaveCount(0);
+  await expect(sheet.getByRole('button', { name: 'Lưu bản nháp' })).toBeDisabled();
+  await page.evaluate(() =>
+    (window as unknown as { release403: (text: string) => void }).release403(
+      JSON.stringify({ error: { code: 'FORBIDDEN' }, meta: { correlation_id: 'corr-403-body' } })
+    )
+  );
+  await expect(outcome).toContainText('corr-403-body');
+  await expect(outcome).not.toContainText('h-403');
+});

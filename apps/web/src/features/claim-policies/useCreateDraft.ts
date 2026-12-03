@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ClaimPolicy } from '@shipde/contracts';
+import { isStoredToken } from './claim-policies-api';
 import { CreateDraftError, postClaimPolicy } from './create-draft-api';
 import type { DraftCommand } from './draft-command';
 
@@ -51,6 +52,12 @@ export function useCreateDraft(
       // The ref, not rendered state, refuses a second submit (Enter) before React re-renders.
       if (busy.current || current.locked) return;
       if (current.command && current.command !== command) return;
+      // Another tab replaced this session: send nothing with the old token (D22).
+      if (!isStoredToken(token)) {
+        const replaced = new CreateDraftError('session', command.requestId);
+        setState((s) => ({ ...s, error: replaced, locked: replaced }));
+        return;
+      }
       const wasUncertain = current.uncertain;
       const controller = new AbortController();
       busy.current = controller;
@@ -58,11 +65,13 @@ export function useCreateDraft(
       const lock = (error: CreateDraftError) =>
         setState((s) => ({ ...s, locked: s.locked ?? error }));
       try {
-        const created = await postClaimPolicy(token, command, controller.signal, (status) => {
-          // A 403 locks as soon as its status line arrives, even if the body never does.
+        const onStatus = (status: number, header: string | null) => {
+          // A 403 locks as soon as its status line arrives, even if the body never does; the
+          // header correlation id shows until the body's id replaces it.
           if (status === 403 && alive.current)
-            lock(new CreateDraftError('forbidden', command.requestId));
-        });
+            lock(new CreateDraftError('forbidden', header ?? command.requestId));
+        };
+        const created = await postClaimPolicy(token, command, controller.signal, onStatus);
         if (controller.signal.aborted) return;
         setState({ ...FRESH, created });
         onWritten(true);
@@ -75,7 +84,7 @@ export function useCreateDraft(
         if (error.kind === 'session') {
           // Log out only if this tab's token is still the stored one; a 401 for a session
           // another tab already replaced must not drop that newer sign-in.
-          if (localStorage.getItem('shipde_token') === token) {
+          if (isStoredToken(token)) {
             onSessionInvalid(error.correlationId);
             return;
           }

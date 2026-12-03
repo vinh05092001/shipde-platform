@@ -60,7 +60,8 @@ export async function postClaimPolicy(
   token: string,
   command: DraftCommand,
   signal: AbortSignal,
-  onStatus: (status: number) => void
+  /** Gets the status and the header correlation id, if any, before the body is read. */
+  onStatus: (status: number, headerCorrelation: string | null) => void
 ): Promise<{ policy: ClaimPolicy; correlationId: string }> {
   let response: Response;
   try {
@@ -80,7 +81,7 @@ export async function postClaimPolicy(
     throw new CreateDraftError('unavailable', command.requestId);
   }
   const failure = failureOf(response.status);
-  onStatus(response.status);
+  onStatus(response.status, response.headers.get('x-correlation-id') || null);
   const body: unknown = await response.json().catch(() => null);
   if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
   const correlationId = correlationOf(body, response, command.requestId);
