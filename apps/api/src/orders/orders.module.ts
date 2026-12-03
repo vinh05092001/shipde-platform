@@ -1,6 +1,6 @@
 import { Module } from '@nestjs/common';
 import { APP_FILTER, HttpAdapterHost } from '@nestjs/core';
-import { PrismaService } from '../prisma/prisma.service';
+import { PrismaModule } from '../prisma/prisma.module';
 import { RbacModule } from '../rbac/rbac.module';
 import { SessionModule } from '../session/session.module';
 import { OrderBodyErrorFilter } from './order-error.filter';
@@ -12,10 +12,9 @@ import { OrdersReadService } from './orders.read.service';
 import { OrdersValidateService } from './orders.validate.service';
 
 @Module({
-  imports: [RbacModule, SessionModule],
+  imports: [PrismaModule, RbacModule, SessionModule],
   controllers: [OrdersController],
   providers: [
-    PrismaService,
     OrdersReadService,
     OrdersCreateService,
     OrdersListService,
