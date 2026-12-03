@@ -39,9 +39,12 @@ import { CarrierIsolationModule } from './carrier-isolation/carrier-isolation.mo
 import { ClaimPoliciesModule } from './claim-policies/claim-policies.module';
 import { ClaimDeadlinesModule } from './claim-deadlines/claim-deadlines.module';
 import { AdminJobsModule } from './admin-jobs/admin-jobs.module';
+import { CarrierStatementsModule } from './carrier-statements/carrier-statements.module';
 import { AddressesModule } from './addresses/addresses.module';
 import { ShipmentDraftsModule } from './shipment-drafts/shipment-drafts.module';
+import { ShippingRecoveryModule } from './shipping-recovery/shipping-recovery.module';
 import { TrackingModule } from './tracking/tracking.module';
+import { TrackingPollModule } from './tracking-poll/tracking-poll.module';
 
 @Module({
   imports: [
@@ -72,11 +75,14 @@ import { TrackingModule } from './tracking/tracking.module';
     ClaimPoliciesModule,
     ClaimDeadlinesModule,
     AdminJobsModule,
+    CarrierStatementsModule,
     OrdersModule,
     DraftsModule,
     AddressesModule,
     ShipmentDraftsModule,
+    ShippingRecoveryModule,
     TrackingModule,
+    TrackingPollModule,
   ],
   controllers: [HealthController],
   providers: [

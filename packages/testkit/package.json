@@ -16,7 +16,7 @@
   },
   "scripts": {
     "build": "tsc",
-    "lint": "eslint .",
+    "lint": "oxlint",
     "test": "tsc && tsx src/index.test.ts && tsx src/carriers/carrier-mock.test.ts && tsx src/msw/msw.test.ts && tsx src/quality-gates.test.ts && tsx --test src/database.test.ts src/notifications-migration.test.ts",
     "typecheck": "tsc --noEmit"
   },
@@ -25,8 +25,8 @@
     "@shipde/contracts": "workspace:*",
     "@shipde/ui": "workspace:*",
     "@types/node": "^20",
-    "@typescript-eslint/parser": "^8.68.0",
-    "eslint": "^9.39.5",
+    "oxlint": "1.96.0",
+    "oxlint-tsgolint": "7.0.2009",
     "tsx": "^4.21.0",
     "typescript": "^5"
   },
