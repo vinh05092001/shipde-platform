@@ -13,7 +13,7 @@
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A wrong batch schedule or transfer lag later flags paid COD as missing or hides a missing transfer; a leaked policy exposes negotiated contract terms of another shop. |
-| Allowed paths | `apps/api/src/settlement-policies/**`, one import and one module line in `apps/api/src/app.module.ts`, test registration in `apps/api/package.json`, one reader registration in `apps/api/src/body-parsers.ts`, the exported `isSessionExpired` helper in `apps/api/src/session/session.service.ts` (no behaviour change), `prisma/schema.prisma` (one model and one CarrierAccount relation line), `prisma/migrations/20261202160000_feat_set_01_settlement_policies/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/settlement-policies/**`, one import and one module line in `apps/api/src/app.module.ts`, test registration in `apps/api/package.json`, one reader registration in `apps/api/src/body-parsers.ts`, the exported `isSessionExpired` helper in `apps/api/src/session/session.service.ts` (no behaviour change), `prisma/schema.prisma` (one model and one CarrierAccount relation line), `prisma/migrations/20261203140200_feat_set_01_settlement_policies/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
 | Branch | `feat/feat-set-01-a1` |
 | Implementation checkout | `.worktrees/set01-a1`, rebased on main `6ccd8ad0` for review round 2. |
@@ -80,7 +80,7 @@ New table `settlement_policy_versions` (additive migration; unique `(merchant_id
 - `apps/api/src/settlement-policies/settlement-policy-scope.ts:62` — permission, tenant and carrier-account grants in one snapshot: locking writer, non-locking reader (D5).
 - `apps/api/src/settlement-policies/settlement-policy-body-parser.ts:80` — route-scoped body reader (D8), registered in `apps/api/src/body-parsers.ts`.
 - `apps/api/src/settlement-policies/settlement-policies.filter.ts:76` — catch-all canonical error envelope.
-- `prisma/migrations/20261202160000_feat_set_01_settlement_policies/migration.sql:1` — table, unique index, composite FK, CHECK constraints.
+- `prisma/migrations/20261203140200_feat_set_01_settlement_policies/migration.sql:1` — table, unique index, composite FK, CHECK constraints.
 - `docs/product-spec/contracts/openapi.yaml` — `/policies/settlement` paths and `SettlementPolicy*` schemas.
 
 ## Acceptance matrix
