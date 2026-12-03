@@ -171,3 +171,39 @@ test('AC-SEL-03-06 the body is the live-quote body plus a strategy and an option
   assert.deepEqual(fieldOf({ ...body, cod_amount_vnd: -1 }), ['cod_amount_vnd']);
   assert.deepEqual(fieldOf([body]), ['body']);
 });
+
+test('AC-SEL-03-10 with no holder of the requested badge the policy never claims POLICY', () => {
+  // SEL-01 gives an option without an SLA only the CHEAPEST badge.
+  const untimed = compareQuotes(
+    [result([option('ECO', 20000), option('SAVER', 15000)])],
+    NOW
+  ).options;
+  for (const strategy of ['FASTEST', 'BALANCED'] as const) {
+    const d = decideRoute(untimed, strategy, null);
+    assert.equal(d.selected?.badges.includes(strategy), false, strategy);
+    assert.deepEqual(
+      [d.source, d.reason_code, order(d)],
+      ['FALLBACK', 'NO_BADGE_HOLDER', ['SAVER', 'ECO']],
+      strategy
+    );
+  }
+  const cheapest = decideRoute(untimed, 'CHEAPEST', null);
+  assert.deepEqual([cheapest.source, cheapest.reason_code], ['POLICY', null]);
+  const rejected = decideRoute(untimed, 'FASTEST', {
+    carrier_account_id: randomUUID(),
+    service_code: 'ECO',
+  });
+  assert.deepEqual(
+    [rejected.source, rejected.reason_code, rejected.override?.status],
+    ['FALLBACK', 'NO_BADGE_HOLDER', 'REJECTED']
+  );
+  const eco = untimed.find((o) => o.service_code === 'ECO')!;
+  const applied = decideRoute(untimed, 'FASTEST', {
+    carrier_account_id: eco.carrier_account_id,
+    service_code: 'ECO',
+  });
+  assert.deepEqual(
+    [applied.source, applied.reason_code, order(applied)],
+    ['OVERRIDE', null, ['ECO', 'SAVER']]
+  );
+});

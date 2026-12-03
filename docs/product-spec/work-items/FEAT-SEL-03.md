@@ -42,7 +42,7 @@ SEL-01 A1 provides `compareQuotes`: the bookable options of one live fan-out wit
 No `[NEEDS CLARIFICATION]` marker remains. The author recorded these decisions under the Operator's standing authorization; each may be overridden in review.
 
 1. **D1 — Route and base.** `POST /api/v1/shipping-options/routing-decision` (`decideRoute`), synchronous 200: the `compareQuotes` read with the same body reader, guards, permission `shipment:quote_carrier`, account scope, budget and errors, plus a required `strategy` and an optional `override` in the body. Stacked on SEL-01 because the decision must route over the options SEL-01 already judged bookable; a separate eligibility rule would drift. The response keeps the per-account `results` so unavailable carriers stay explained.
-2. **D2 — Policy.** `strategy` is `CHEAPEST`, `FASTEST` or `BALANCED` and selects the option holding that SEL-01 badge. A1 takes the policy from the request; a stored per-shop policy that Owner/ops managers enable (RBAC "Enable auto-routing") and SEL-02 weights for BALANCED are Slice A2.
+2. **D2 — Policy.** `strategy` is `CHEAPEST`, `FASTEST` or `BALANCED` and selects the option holding that SEL-01 badge; only then is `source` `POLICY`. When options are eligible but none holds the requested badge (SEL-01 never gives FASTEST or BALANCED to an option without an SLA, so only untimed options under those strategies), the first option of the same D3 order (by fee) is selected with `source` `FALLBACK` and `reason_code` `NO_BADGE_HOLDER`: still deterministic and bookable, but never presented as the policy's choice. Decided in review round 1 (Codex P1) over returning `NONE`, which would hide a bookable option. A1 takes the policy from the request; a stored per-shop policy that Owner/ops managers enable (RBAC "Enable auto-routing") and SEL-02 weights for BALANCED are Slice A2.
 3. **D3 — Deterministic fallback.** Every other eligible option is ranked behind the selection with the strategy's SEL-01 tie-breaks (lower fee, shorter SLA, then account creation and carrier order). Options without an SLA can be selected under CHEAPEST but rank after every timed option, by fee, under FASTEST and BALANCED. The final key is the comparison position, so equal input always gives an equal decision.
 4. **D4 — Override.** `override { carrier_account_id, service_code }` is applied only when it names an eligible option of this request (UUID case-insensitive, service code exact); the policy order then stays as fallback. Anything else (unknown, another shop's, unavailable or expired) is reported `REJECTED` with `OPTION_NOT_ELIGIBLE` and the policy choice stands, so an override can never select what BR-AVL-03 excludes and is never silently ignored. With nothing eligible, `source` is `NONE`, `selected` null and `reason_code` `NO_ELIGIBLE_OPTION`.
 5. **D5 — A read.** Nothing is booked, stored or audited. Recording the chosen option and a manual override belongs with the selection snapshot (FEAT-QTE-03) and shipment create.
@@ -86,6 +86,7 @@ AC IDs are local to this plan. Each ID names one executable test.
 | AC-SEL-03-07 | A1. Owner, three ACTIVE accounts, one hangs; then an override. | 200 FASTEST selects EXP with fallback STD, ECO; the override selects ECO with fallback EXP, STD; no audit row. | integration, HTTP + PostgreSQL |
 | AC-SEL-03-08 | A1. Tenant B names tenant A's account in `account_ids` and `override`. | 200 with no results, `NONE`, override REJECTED; foreign account never asked. | integration, HTTP + PostgreSQL |
 | AC-SEL-03-09 | A1. No session, WAREHOUSE role, unknown strategy, malformed JSON. | 401, 403, 400 naming `strategy`, 400 canonical; no carrier asked. | integration, HTTP + PostgreSQL |
+| AC-SEL-03-10 | A1. Only untimed options under FASTEST and BALANCED, without, with a rejected and with an applied override; the same under CHEAPEST. | `FALLBACK` / `NO_BADGE_HOLDER` with the fee order, never `POLICY`; a rejected override keeps `FALLBACK`; an applied one is `OVERRIDE` with null reason; CHEAPEST stays `POLICY`. | unit |
 
 ## UI states
 
@@ -95,7 +96,7 @@ Slice B shows the routed option on SCR-QUOTE-01 with its policy, the fallback or
 
 | Slice | Deliverable and completion evidence |
 |---|---|
-| A1 — Routing decision API (this branch) | Route, pure decision, contract. AC-01 through AC-09. |
+| A1 — Routing decision API (this branch) | Route, pure decision, contract. AC-01 through AC-10. |
 | A2 — Shop policy | Stored, versioned policy enabled by Owner/ops managers; BALANCED with SEL-02 weights. |
 | B — SCR-QUOTE-01 | Needs its own matrix. |
 
@@ -124,6 +125,8 @@ pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/quotes/ro
 |---|---|---|
 | AC-SEL-03-01–06 | `apps/api/src/quotes/routing-decision.unit.spec.ts` | RED with `decideRoute` stubbed to keep input order and ignore the override: 5 of 6 failed (the input row, which the stub does not touch, passed). Logs `.sel03-red.log`, `.sel03-green.log` in the worktree. |
 | AC-SEL-03-01–06 | same file | GREEN: 6 passed, 0 failed; SEL-01/QTE-01 unit files still 10 passed. |
+| AC-SEL-03-10 | `apps/api/src/quotes/routing-decision.unit.spec.ts` | Round 1 RED on `ca3433c6`: 6 passed, 1 failed (`POLICY`, null where `FALLBACK`, `NO_BADGE_HOLDER` expected). Log `.sel03-r2-red.log`. |
+| AC-SEL-03-01–10 | same file | Round 1 GREEN: 7 passed, 0 failed; SEL-01 comparison unit file still 5 passed. Log `.sel03-r2-green.log`. |
 | AC-SEL-03-07–09 | `apps/api/src/quotes/routing-decision.supertest.spec.ts` | Written and type-checked, not run locally: needs the isolated PostgreSQL gate. |
 
 ## Verification commands
@@ -141,6 +144,8 @@ git diff --check
 
 - [ ] Attach the AC-to-test mapping, isolated supertest result and the `pnpm ai:check` summary.
 - [ ] Codex records an independent exact-head verdict. This document carries no approval.
+- Review round 1 (Codex, `018c9327..ca3433c6`): CHANGES_REQUIRED. P1: with eligible options but no holder of the requested badge (only an untimed option under FASTEST or BALANCED), the decision claimed `POLICY` for a non-badge-holder. Fix: the badge holder leads the chain by construction; without one the source is `FALLBACK` with `NO_BADGE_HOLDER` (D2), in code, OpenAPI and generated contracts; AC-SEL-03-10 RED then GREEN.
+- Review round 2: pending.
 - [ ] Record READY-to-merge time, repair rounds, gate time and cleanup in the PR receipt.
 
 ## Residual limitations

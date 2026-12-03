@@ -1818,7 +1818,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description FEAT-SEL-03. Runs the compareQuotes read (same reader, guards, permission shipment:quote_carrier, account scope, budget and errors) and applies the routing policy to the options it judged bookable: only AVAILABLE options that have not expired when the last carrier answered (BR-AVL-03). CHEAPEST, FASTEST and BALANCED select the option holding that comparison badge and rank the rest with the same tie-breaks as the fallback chain; options without an SLA come last under FASTEST and BALANCED. An override naming one of those options (account and exact service code) is selected instead; any other override is REJECTED with OPTION_NOT_ELIGIBLE and the policy choice stands. With nothing eligible, selected is null and reason_code NO_ELIGIBLE_OPTION. A read: no shipment is booked and nothing is stored. */
+    /** @description FEAT-SEL-03. Runs the compareQuotes read (same reader, guards, permission shipment:quote_carrier, account scope, budget and errors) and applies the routing policy to the options it judged bookable: only AVAILABLE options that have not expired when the last carrier answered (BR-AVL-03). CHEAPEST, FASTEST and BALANCED select the option holding that comparison badge and rank the rest with the same tie-breaks as the fallback chain; options without an SLA come last under FASTEST and BALANCED. When options are eligible but none holds the requested badge (only options without an SLA under FASTEST or BALANCED), the first option of that order is selected with source FALLBACK and reason_code NO_BADGE_HOLDER, never POLICY. An override naming one of those options (account and exact service code) is selected instead; any other override is REJECTED with OPTION_NOT_ELIGIBLE and the policy choice stands. With nothing eligible, selected is null and reason_code NO_ELIGIBLE_OPTION. A read: no shipment is booked and nothing is stored. */
     post: operations['decideRoute'];
     delete?: never;
     options?: never;
@@ -3619,16 +3619,19 @@ export interface components {
     RoutingDecision: {
       strategy: components['schemas']['RoutingStrategy'];
       /**
-       * @description OVERRIDE when an eligible override was applied; NONE when nothing is eligible.
+       * @description POLICY when the selection holds the requested SEL-01 badge; FALLBACK when options are eligible but none holds it; OVERRIDE when an eligible override was applied; NONE when nothing is eligible.
        * @enum {string}
        */
-      source: 'POLICY' | 'OVERRIDE' | 'NONE';
+      source: 'POLICY' | 'FALLBACK' | 'OVERRIDE' | 'NONE';
       selected: components['schemas']['ComparedQuoteOption'] | null;
       /** @description Every other eligible option, in the order a booking falls back to them. */
       fallback: components['schemas']['ComparedQuoteOption'][];
       override: components['schemas']['RoutingOverrideOutcome'] | null;
-      /** @enum {string|null} */
-      reason_code: 'NO_ELIGIBLE_OPTION' | null;
+      /**
+       * @description NO_ELIGIBLE_OPTION with source NONE; NO_BADGE_HOLDER with source FALLBACK; otherwise null.
+       * @enum {string|null}
+       */
+      reason_code: 'NO_ELIGIBLE_OPTION' | 'NO_BADGE_HOLDER' | null;
     };
     RoutingDecisionResponse: {
       data: {

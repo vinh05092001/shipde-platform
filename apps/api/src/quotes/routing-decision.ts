@@ -17,12 +17,13 @@ export interface OverrideOutcome extends RoutingOverride {
 
 export interface RoutingDecision {
   strategy: RoutingStrategy;
-  source: 'POLICY' | 'OVERRIDE' | 'NONE';
+  /** FALLBACK: options are eligible but none holds the requested SEL-01 badge (NO_BADGE_HOLDER). */
+  source: 'POLICY' | 'FALLBACK' | 'OVERRIDE' | 'NONE';
   selected: ComparedOption | null;
   /** D3: every other eligible option, in the order a booking would fall back to them. */
   fallback: ComparedOption[];
   override: OverrideOutcome | null;
-  reason_code: 'NO_ELIGIBLE_OPTION' | null;
+  reason_code: 'NO_ELIGIBLE_OPTION' | 'NO_BADGE_HOLDER' | null;
 }
 
 type Ranked = { option: ComparedOption; order: number };
@@ -59,8 +60,11 @@ const ORDERS: Record<RoutingStrategy, Before> = {
 /**
  * FEAT-SEL-03 A1: a pure routing decision over the options `compareQuotes` already judged bookable
  * (AVAILABLE and unexpired, BR-AVL-03). The policy ranks them; the first is selected and the rest
- * are the fallback chain. An override is applied only when it names one of those options; otherwise
- * it is reported REJECTED and the policy choice stands. Nothing is booked, stored or audited here.
+ * are the fallback chain. The policy claims `POLICY` only for the holder of the requested badge;
+ * when no option holds it (e.g. only untimed options under FASTEST or BALANCED), the first option
+ * of the same deterministic order is selected as `FALLBACK` with `NO_BADGE_HOLDER`. An override is
+ * applied only when it names one of those options; otherwise it is reported REJECTED and the policy
+ * choice stands. Nothing is booked, stored or audited here.
  */
 export function decideRoute(
   options: readonly ComparedOption[],
@@ -71,6 +75,9 @@ export function decideRoute(
     .map((option, order) => ({ option, order }))
     .sort(ORDERS[strategy])
     .map((r) => r.option);
+  // The badge holder leads the chain by construction, not only because the orders agree with SEL-01.
+  const holder = ranked.find((o) => o.badges.includes(strategy));
+  if (holder) ranked.unshift(...ranked.splice(ranked.indexOf(holder), 1));
   const chosen = override
     ? ranked.find(
         (o) =>
@@ -87,10 +94,10 @@ export function decideRoute(
   const selected = chosen ?? ranked[0] ?? null;
   return {
     strategy,
-    source: chosen ? 'OVERRIDE' : selected ? 'POLICY' : 'NONE',
+    source: chosen ? 'OVERRIDE' : !selected ? 'NONE' : holder ? 'POLICY' : 'FALLBACK',
     selected,
     fallback: ranked.filter((o) => o !== selected),
     override: outcome,
-    reason_code: selected ? null : 'NO_ELIGIBLE_OPTION',
+    reason_code: !selected ? 'NO_ELIGIBLE_OPTION' : chosen || holder ? null : 'NO_BADGE_HOLDER',
   };
 }
