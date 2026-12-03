@@ -2,6 +2,7 @@ import type { DraftAnswer, DraftFields } from './draft-api';
 import {
   AUTOSAVE_DELAY_MS,
   EMPTY,
+  NO_TEXT,
   type DraftChoice,
   type DraftEffect,
   type DraftEvent,
@@ -98,6 +99,13 @@ function saved(
     const { version, savedAt } = answer.draft;
     n = { ...n, version, savedAt, retry: 'ready', phase: 'saved' };
     n = { ...n, dirty: !same(n.values, sent) };
+  } else if (answer?.kind === 'tombstone' && n.creating && same(sent, n.creating)) {
+    // This text was sent in a create that may have committed and discarded its draft (D8): the
+    // tombstone ends it. It is never saved again; new text starts from the tombstone's version.
+    const ended = { ...n, creating: null, version: answer.version, retry: 'ready' as const };
+    if (!same(n.values, sent)) return resend({ ...ended, phase: 'idle' }, false, fx);
+    fx.push({ type: 'cancel' });
+    return { ...ended, values: NO_TEXT, dirty: false, savedAt: null, phase: 'idle', flush: 'none' };
   } else if (answer?.kind === 'tombstone' || answer?.kind === 'conflict') {
     // No live draft any more (expired, or discarded: then from the tombstone's version, D8).
     if (answer.kind === 'conflict' && answer.currentVersion !== null) {
@@ -191,6 +199,10 @@ function transition(s: DraftSnapshot, e: DraftEvent, fx: DraftEffect[]): DraftSn
     case 'pause':
       if (!e.frozen && s.dirty) fx.push({ type: 'schedule', delay: AUTOSAVE_DELAY_MS });
       return { ...s, paused: e.frozen };
+    case 'creating':
+      return { ...s, creating: s.values };
+    case 'not-created':
+      return { ...s, creating: null };
     case 'submitted':
       // The ticket exists (2xx): the server discarded its draft in the same transaction (D8).
       // Only the local text is cleared here; no request follows, and answers in flight drop.

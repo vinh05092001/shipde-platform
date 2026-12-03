@@ -79,10 +79,14 @@ function storedSession(): { token: string; merchantId: string } | null {
   }
 }
 
-const stored = (owner: DraftOwner) => {
+/** D8: `owner` is still the stored session (no other tab signed in since). The create uses it too. */
+export const isStoredSession = (owner: Pick<DraftOwner, 'token' | 'merchantId'>) => {
   const now = storedSession();
   return now?.token === owner.token && now.merchantId === owner.merchantId;
 };
+/** A 401 signs out only when the token that got it is still the stored one (D8). */
+export const isStoredToken = (token: string) => storedSession()?.token === token;
+const stored = isStoredSession;
 /** Still the attached session, still the stored one (no other tab signed in) and no reset since. */
 const current = (owner: DraftOwner, gen: number) =>
   gen === generation && session === owner && stored(owner);
@@ -145,7 +149,7 @@ function request(
   void enqueue(owner, (signal) => task(owner.token, signal), abortable).then((answer) => {
     if (gen !== generation) return;
     dispatch(event(answer));
-    if (answer?.kind === 'unauthenticated' && storedSession()?.token === owner.token) signOut?.();
+    if (answer?.kind === 'unauthenticated' && isStoredToken(owner.token)) signOut?.();
   });
 }
 
@@ -217,6 +221,20 @@ export const leaveDraft = () => dispatch({ type: 'leave' });
 export function draftClaim(owner: DraftOwner): { version: number | null; writer: string } {
   const own = state.identity === identityOf(owner);
   return { version: own ? state.version : null, writer };
+}
+
+/**
+ * `owner` sends a create of the text on screen (D8). Until it is proven not created, the text may
+ * be a ticket whose draft the create discarded: a DRAFT_DISCARDED answer ends it, never re-saves it.
+ * Kept in the store, not the form, so leaving and reopening the form still knows (round 8).
+ */
+export function draftCreating(owner: DraftOwner): void {
+  if (state.identity === identityOf(owner)) dispatch({ type: 'creating' });
+}
+
+/** The create was answered 400/409 (or 401 before any uncertain send): nothing was created. */
+export function draftNotCreated(owner: DraftOwner): void {
+  if (state.identity === identityOf(owner)) dispatch({ type: 'not-created' });
 }
 
 /**

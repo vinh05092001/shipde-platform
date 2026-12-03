@@ -1,6 +1,13 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  draftCreating,
+  draftNotCreated,
+  isStoredSession,
+  isStoredToken,
+  type DraftOwner,
+} from './draft-store';
 import { postSupportRequest, SupportRequestError } from './support-api';
 import type { SupportCreateCommand } from './support-command';
 
@@ -30,7 +37,34 @@ const fresh = (token: string | null): Stored => ({
   created: null,
 });
 
-export function useSupportCreate(token: string | null, onSignedOut: () => void) {
+/**
+ * The create under D8's session rule, as for every draft request: it discards the form's draft, so
+ * it is sent only while `owner` is still the stored session (null: another tab signed in, nothing
+ * is sent). Its 401 signs out only while the token that got it is still the stored one.
+ */
+export async function sendCreate(
+  owner: DraftOwner,
+  command: SupportCreateCommand,
+  signal: AbortSignal,
+  onSignedOut: () => void
+): Promise<{ id: string; correlationId: string } | null> {
+  if (!isStoredSession(owner)) return null;
+  draftCreating(owner);
+  try {
+    return await postSupportRequest(owner.token, command, signal);
+  } catch (caught) {
+    const expired = caught instanceof SupportRequestError && caught.kind === 'unauthenticated';
+    if (expired && !signal.aborted && isStoredToken(owner.token)) onSignedOut();
+    throw caught;
+  }
+}
+
+/** `owner` is the signed-in session (token, shop, user) the create and its draft belong to. */
+export function useSupportCreate(
+  token: string | null,
+  owner: DraftOwner | null,
+  onSignedOut: () => void
+) {
   const [stored, setStored] = useState<Stored>(() => fresh(token));
   const state = stored.token === token ? stored : fresh(token);
   const session = useRef(token);
@@ -53,18 +87,24 @@ export function useSupportCreate(token: string | null, onSignedOut: () => void) 
   }, []);
 
   const send = async (command: SupportCreateCommand) => {
-    const owner = token;
+    const by = owner;
     // The ref, not the rendered state, rejects a second submit (Enter) before React re-renders.
-    if (!owner || inFlight.current || state.locked || state.created) return;
+    if (!by || by.token !== token || inFlight.current || state.locked || state.created) return;
     if (state.command && state.command !== command) return;
     const wasUncertain = state.uncertain;
     const controller = new AbortController();
     inFlight.current = controller;
-    update(owner, (s) => ({ ...s, command, sending: true, error: null }));
+    const mine = by.token;
+    update(mine, (s) => ({ ...s, command, sending: true, error: null }));
     try {
-      const created = await postSupportRequest(owner, command, controller.signal);
+      const created = await sendCreate(by, command, controller.signal, onSignedOut);
       if (controller.signal.aborted) return;
-      update(owner, (s) => ({ ...s, command: null, sending: false, uncertain: false, created }));
+      if (!created) {
+        // Another tab holds the stored session now: nothing was sent; this tab's state stays.
+        update(mine, (s) => ({ ...s, command: s.uncertain ? command : null, sending: false }));
+        return;
+      }
+      update(mine, (s) => ({ ...s, command: null, sending: false, uncertain: false, created }));
     } catch (caught) {
       if (controller.signal.aborted) return;
       let error =
@@ -72,9 +112,9 @@ export function useSupportCreate(token: string | null, onSignedOut: () => void) 
           ? caught
           : new SupportRequestError('unavailable', command.requestId);
       if (error.kind === 'unauthenticated') {
-        // Signing out clears the token; the screen then shows its signed-out state.
-        update(owner, () => fresh(owner));
-        onSignedOut();
+        // sendCreate signed out if this token is still stored; the screen then shows that state.
+        if (!wasUncertain) draftNotCreated(by);
+        update(mine, () => fresh(mine));
         return;
       }
       // Only a 400 or 409 proves nothing was created. Any other answer (a 5xx, a 404 from a proxy)
@@ -84,7 +124,8 @@ export function useSupportCreate(token: string | null, onSignedOut: () => void) 
       const uncertain = forbidden ? wasUncertain : !settled;
       if (uncertain && !forbidden)
         error = new SupportRequestError('unavailable', error.correlationId);
-      update(owner, (s) => ({
+      if (!uncertain) draftNotCreated(by);
+      update(mine, (s) => ({
         ...s,
         command: uncertain ? command : null,
         sending: false,

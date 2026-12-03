@@ -36,6 +36,11 @@ export interface DraftSnapshot {
   readonly retry: 'ready' | 'used' | 'stopped';
   /** The read in flight was started by a 409. */
   readonly reread: boolean;
+  /**
+   * Text sent in a create that may have committed (D8). A DRAFT_DISCARDED answer to a save of
+   * exactly this text ends it (the create discarded its draft) instead of saving it again.
+   */
+  readonly creating: DraftFields | null;
 }
 
 export type DraftChoice = 'restore' | 'keep' | 'discard';
@@ -50,6 +55,8 @@ export type DraftEvent =
   | { type: 'choose'; choice: DraftChoice }
   | { type: 'discarded'; answer: DraftAnswer | null }
   | { type: 'pause'; frozen: boolean }
+  | { type: 'creating' }
+  | { type: 'not-created' }
   | { type: 'submitted'; identity: string }
   | { type: 'enter' }
   | { type: 'leave' };
@@ -83,4 +90,5 @@ export const EMPTY: DraftSnapshot = Object.freeze({
   left: false,
   retry: 'ready',
   reread: false,
+  creating: null,
 });

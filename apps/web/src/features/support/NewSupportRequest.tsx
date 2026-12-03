@@ -14,14 +14,14 @@ import { useSupportCreate } from './useSupportCreate';
  */
 export function NewSupportRequest() {
   const { token, user, merchant, isHydrating, logout } = useAuth();
-  const create = useSupportCreate(token, logout);
-  const created = create.created;
   const userId = user?.id;
   const merchantId = merchant?.id;
   const owner = useMemo(
     () => (token && userId && merchantId ? { token, merchantId, userId } : null),
     [token, userId, merchantId]
   );
+  const create = useSupportCreate(token, owner, logout);
+  const created = create.created;
   const discarded = useRef<string | null>(null);
 
   useEffect(() => {
