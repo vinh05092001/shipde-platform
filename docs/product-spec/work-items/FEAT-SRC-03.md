@@ -70,7 +70,7 @@ In scope (A1): `POST /api/v1/orders/validate`, the shared parser codes (D3), Ope
 
 ## API, event and data impact
 
-New `validateOrder` (`POST /orders/validate`) with `OrderValidationInput`, `OrderValidation`, `OrderValidationIssue` and `OrderValidationEnvelope`. `createOrder` is unchanged apart from `REQUIRED` field codes (D3). No migration and no event in A1. A2: `createOrder` takes `SourceOrderCreateInput` (recipient and address move into the shared `SourceOrderRecipientInput` and `SourceOrderAddressInput` schemas, same shape); `OrderValidationIssue` gains the `POSSIBLE_DUPLICATE` warning; migration `20261203120000_feat_src_03_prohibited_goods_ack` adds two nullable `orders` columns and a pair CHECK. No event.
+New `validateOrder` (`POST /orders/validate`) with `OrderValidationInput`, `OrderValidation`, `OrderValidationIssue` and `OrderValidationEnvelope`. `createOrder` is unchanged apart from `REQUIRED` field codes (D3). No migration and no event in A1. A2: `createOrder` takes `SourceOrderCreateInput` (recipient and address move into the shared `SourceOrderRecipientInput` and `SourceOrderAddressInput` schemas, same shape); `OrderValidationIssue` gains the `POSSIBLE_DUPLICATE` warning; migration `20261203123000_feat_src_03_prohibited_goods_ack` adds two nullable `orders` columns and a pair CHECK. No event.
 
 ## WHERE (key files)
 
