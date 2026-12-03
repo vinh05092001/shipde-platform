@@ -47,7 +47,8 @@ export function bankStatementInput(body: unknown): BankStatementInput {
   const { file_name: name, content_base64: content } = record;
   const trimmed = typeof name === 'string' ? name.trim() : '';
   if (
-    !trimmed ||
+    // OpenAPI minLength 5: at least one character before `.csv`.
+    [...trimmed].length < 5 ||
     [...trimmed].length > 255 ||
     CONTROL.test(trimmed) ||
     /[\\/]/.test(trimmed) ||

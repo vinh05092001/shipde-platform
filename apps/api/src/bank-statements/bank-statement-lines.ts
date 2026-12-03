@@ -60,7 +60,9 @@ export function readInstant(value: string): string | null {
     return null;
   }
   if (h > 23 || mi > 59 || s > 59) return null;
-  if (m[9] && (Number(m[10]) > 14 || Number(m[11]) > 59)) return null;
+  // D5: the offset is at most 14 hours, so +14:00 is the last valid value.
+  if (m[9] && Number(m[11]) > 59) return null;
+  if (m[9] && Number(m[10]) * 60 + Number(m[11]) > 14 * 60) return null;
   return new Date(value).toISOString();
 }
 
@@ -108,7 +110,8 @@ function readLine(row: Record<string, string>, headers: string[], rowNumber: num
     if (NEVER_STORED.has(key)) continue;
     raw_payload[key] = key === 'counterparty_name' ? (masked ?? '') : (row[h] ?? '');
   }
-  const complete = transaction_id && posted_at && amount_vnd !== null && direction;
+  // A rejected reference would hash as null: such a line never enters dedupe.
+  const complete = transaction_id && posted_at && amount_vnd !== null && direction && !badReference;
   return {
     row_number: rowNumber,
     status: 'VALID',
@@ -131,9 +134,8 @@ function readLine(row: Record<string, string>, headers: string[], rowNumber: num
 }
 
 /**
- * Parses template v1 and validates every line (pure). D7: a transaction id repeated in the file
- * with the same canonical content is a DUPLICATE_TRANSACTION warning; with other content it is a
- * blocking CONFLICTING_TRANSACTION on the later line.
+ * Parses template v1 and validates every line (pure). Dedupe (D7) runs once, in
+ * `settleBankStatement`, against earlier imports and earlier lines of the file together.
  */
 export function readBankStatement(text: string): BankLine[] {
   let parsed: ReturnType<typeof parseCsv>;
@@ -149,15 +151,7 @@ export function readBankStatement(text: string): BankLine[] {
   }
   if (REQUIRED.some((k) => !keys.includes(k))) throw new BankFileError('MISSING_COLUMN');
   if (!parsed.rows.length) throw new BankFileError('EMPTY_FILE');
-  const lines = parsed.rows.map((row, i) => readLine(row, parsed.headers, parsed.rowNumbers[i]));
-  const seen = new Map<string, Set<string>>();
-  for (const line of lines) {
-    if (!line.transaction_id || !line.canonical_sha256) continue;
-    const known = seen.get(line.transaction_id);
-    if (known) markRepeat(line, known);
-    else seen.set(line.transaction_id, new Set([line.canonical_sha256]));
-  }
-  return lines;
+  return parsed.rows.map((row, i) => readLine(row, parsed.headers, parsed.rowNumbers[i]));
 }
 
 function markRepeat(line: BankLine, known: Set<string>) {
@@ -178,15 +172,19 @@ function markRepeat(line: BankLine, known: Set<string>) {
 }
 
 /**
- * D7: checks lines against transactions already staged by earlier imports of the shop
- * (transaction id → canonical hashes), then sets each line status and the import status. No
- * silent partial import: one ERROR line blocks the whole file, and every line is kept.
+ * D7: one dedupe pass over the file, seeded with the transactions already staged by earlier
+ * imports of the shop (transaction id → canonical hashes). A line whose content is already known
+ * is a DUPLICATE_TRANSACTION warning; other content is a blocking CONFLICTING_TRANSACTION. A
+ * conflicting copy never becomes known, so it never vouches for a later line. Then sets each line status and the import status. No silent partial import: one ERROR line
+ * blocks the whole file, and every line is kept.
  */
 export function settleBankStatement(lines: BankLine[], earlier: Map<string, Set<string>>) {
+  const known = new Map(earlier);
   for (const line of lines) {
-    if (line.duplicate || !line.transaction_id || !line.canonical_sha256) continue;
-    const known = earlier.get(line.transaction_id);
-    if (known) markRepeat(line, known);
+    if (!line.transaction_id || !line.canonical_sha256) continue;
+    const hashes = known.get(line.transaction_id);
+    if (!hashes) known.set(line.transaction_id, new Set([line.canonical_sha256]));
+    else markRepeat(line, hashes);
   }
   for (const l of lines) {
     const blocking = l.issues.some((x) => x.severity === 'BLOCKING');

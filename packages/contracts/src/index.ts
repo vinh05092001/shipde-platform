@@ -1273,6 +1273,7 @@ export type SearchResponse = components['schemas']['SearchResponse'];
 export type BankStatementImportInput = components['schemas']['BankStatementImportInput'];
 export type BankStatementImport = components['schemas']['BankStatementImport'];
 export type BankStatementImportResponse = components['schemas']['BankStatementImportResponse'];
+export type BankStatementIssue = components['schemas']['BankStatementIssue'];
 export type CarrierHealth = components['schemas']['CarrierHealth'];
 export type CarrierHealthListResponse = components['schemas']['CarrierHealthListResponse'];
 export type ClaimPolicy = components['schemas']['ClaimPolicy'];

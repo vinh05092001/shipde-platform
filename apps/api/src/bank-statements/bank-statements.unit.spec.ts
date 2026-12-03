@@ -221,3 +221,57 @@ test('AC-IMP-05-06 the filter hides unexpected errors and never echoes submitted
   assert.deepEqual(field.json.error.fields, [{ field: 'file_name', code: 'INVALID_FORMAT' }]);
   assert.equal(session.json.error.next_action, 'LOGIN');
 });
+
+test('AC-IMP-05-04 review round 1: one dedupe pass seeded from earlier STAGED imports', () => {
+  const first = readBankStatement(csv(C1))[0];
+  const earlier = () => new Map([['FT001', new Set([first.canonical_sha256!])]]);
+  const changed = C1.replace('1500000', '1400000');
+  const issueCodes = (r: ReturnType<typeof stage>) =>
+    r.lines.map((l) => l.issues.map((i) => i.code));
+
+  // Both rows change a staged transaction: both block, neither is a duplicate of the other.
+  const both = stage(csv(changed, changed), earlier());
+  assert.deepEqual(issueCodes(both), [['CONFLICTING_TRANSACTION'], ['CONFLICTING_TRANSACTION']]);
+  assert.equal(both.summary.error_line_count, 2);
+  assert.equal(both.summary.warning_line_count, 0);
+  assert.equal(both.summary.duplicate_line_count, 0);
+
+  // Staged copy first, changed copy second: exactly one conflict on row 2, no doubled issue.
+  const keptThenChanged = stage(csv(C1, changed), earlier());
+  assert.deepEqual(issueCodes(keptThenChanged), [
+    ['DUPLICATE_TRANSACTION'],
+    ['CONFLICTING_TRANSACTION'],
+  ]);
+
+  // Changed copy first, staged copy second: row 2 is a plain duplicate of the staged one.
+  const changedThenKept = stage(csv(changed, C1), earlier());
+  assert.deepEqual(issueCodes(changedThenKept), [
+    ['CONFLICTING_TRANSACTION'],
+    ['DUPLICATE_TRANSACTION'],
+  ]);
+  assert.equal(changedThenKept.lines[1].status, 'WARNING');
+  assert.equal(changedThenKept.lines[1].duplicate, true);
+
+  // A line whose reference failed validation never enters dedupe.
+  const badRef = C1.replace('GHN-BATCH-7', `"${'R'.repeat(141)}"`);
+  const bad = stage(csv(C1, badRef));
+  assert.deepEqual(issueCodes(bad), [[], ['INVALID_FORMAT']]);
+  assert.equal(bad.lines[1].canonical_sha256, null);
+});
+
+test('AC-IMP-05-02/03 review round 1: offsets above 14:00 and a bare ".csv" name are refused', () => {
+  assert.equal(readInstant('2026-11-30T10:00:00+14:30'), null);
+  assert.equal(readInstant('2026-11-30T10:00:00-14:59'), null);
+  assert.equal(readInstant('2026-11-30T10:00:00+14:00'), '2026-11-29T20:00:00.000Z');
+  assert.equal(readInstant('2026-11-30T10:00:00-13:59'), '2026-11-30T23:59:00.000Z');
+  for (const file_name of ['.csv', ' .csv ', '.CSV']) {
+    assert.throws(
+      () => bankStatementInput({ file_name, content_base64: 'QUJD' }),
+      (e: unknown) => e instanceof CanonicalApiException
+    );
+  }
+  assert.equal(
+    bankStatementInput({ file_name: 'a.csv', content_base64: 'QUJD' }).file_name,
+    'a.csv'
+  );
+});
