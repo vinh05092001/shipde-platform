@@ -1,0 +1,3 @@
+# Missing statement re-evaluation history (FEAT-MIS-02)
+tsx --tsconfig tsconfig.json --test src/missing-statements/missing-statement-reevaluation.unit.spec.ts
+tsx --tsconfig tsconfig.json --test src/missing-statements/missing-statement-history.integration.spec.ts

@@ -51,21 +51,29 @@ test('BR-USR-07 requires a nonblank reason to deactivate', () => {
 });
 
 test('AC-COM-03-14 rejects unsupported entities and deferred actions', () => {
-  const entities = [
-    'orders',
-    'shipments',
-    'carrier_accounts',
-    'branches',
-    'warehouses',
-    'invoices',
-  ];
+  const entities = ['orders', 'shipments', 'carrier_accounts', 'invoices'];
   for (const entity_type of entities) {
     rejects({ ...request, entity_type }, 'UNSUPPORTED_BULK_ENTITY');
   }
-  // assign_scopes ships in Slice A2; export_csv stays deferred to A3.
+  // assign_scopes ships in Slice A2 and export_csv in A3; other actions stay unsupported.
   rejects(
-    { ...request, action: 'export_csv', params: { store_scopes: ['*'] } },
+    { ...request, action: 'delete', params: { store_scopes: ['*'] } },
     'VALIDATION_ERROR',
     'INVALID_ACTION'
   );
+});
+
+test('A4 accepts branches and warehouses without scope assignment or a reason', () => {
+  for (const entity_type of ['branches', 'warehouses']) {
+    const shop = { ...request, entity_type };
+    rejects({ ...shop, action: 'deactivate' }, 'CONFIRMATION_REQUIRED');
+    const dto = validateBulkActionDto({ ...shop, action: 'deactivate', confirm: true }, 2);
+    assert.equal(dto.entity_type, entity_type);
+    assert.equal(validateBulkActionDto({ ...shop, action: 'export_csv' }, 2).action, 'export_csv');
+    rejects(
+      { ...shop, action: 'assign_scopes', params: { store_scopes: ['*'] } },
+      'VALIDATION_ERROR',
+      'INVALID_ACTION'
+    );
+  }
 });
