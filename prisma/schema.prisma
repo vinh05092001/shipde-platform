@@ -121,85 +121,85 @@ enum InvitationStatusEnum {
 // ----------------------------------------------------------------------------
 
 model Merchant {
-  id         String   @id @default(uuid()) @db.Uuid
-  name       String   @db.VarChar(255)
-  code       String   @unique @db.VarChar(64)
-  status     String   @default("active") @db.VarChar(32)
-  created_at DateTime @default(now()) @db.Timestamptz
-  updated_at DateTime @updatedAt @db.Timestamptz
+  id                String            @id @default(uuid()) @db.Uuid
+  name              String            @db.VarChar(255)
+  code              String            @unique @db.VarChar(64)
+  status            String            @default("active") @db.VarChar(32)
+  created_at        DateTime          @default(now()) @db.Timestamptz
+  updated_at        DateTime          @updatedAt @db.Timestamptz
 
   // Shop profile (FEAT-ORG-01: legal, billing, and operating defaults)
-  legal_name           String? @db.VarChar(255)
-  tax_code             String? @db.VarChar(32)
-  contact_email        String? @db.VarChar(255)
-  contact_phone        String? @db.VarChar(32)
-  legal_address        String? @db.Text
-  billing_email        String? @db.VarChar(255)
-  billing_address      String? @db.Text
-  bank_name            String? @db.VarChar(128)
-  bank_account_number  String? @db.VarChar(64)
-  bank_account_name    String? @db.VarChar(255)
-  bank_branch          String? @db.VarChar(255)
-  timezone             String  @default("Asia/Ho_Chi_Minh") @db.VarChar(64)
-  currency             String  @default("VND") @db.VarChar(16)
-  default_fee_payer    String  @default("SHOP") @db.VarChar(32)
-  default_weight_unit  String  @default("g") @db.VarChar(16)
-  auto_routing_enabled Boolean @default(false)
-  operating_notes      String? @db.VarChar(1000)
+  legal_name          String?           @db.VarChar(255)
+  tax_code            String?           @db.VarChar(32)
+  contact_email       String?           @db.VarChar(255)
+  contact_phone       String?           @db.VarChar(32)
+  legal_address       String?           @db.Text
+  billing_email       String?           @db.VarChar(255)
+  billing_address     String?           @db.Text
+  bank_name           String?           @db.VarChar(128)
+  bank_account_number String?           @db.VarChar(64)
+  bank_account_name   String?           @db.VarChar(255)
+  bank_branch         String?           @db.VarChar(255)
+  timezone            String            @default("Asia/Ho_Chi_Minh") @db.VarChar(64)
+  currency            String            @default("VND") @db.VarChar(16)
+  default_fee_payer   String            @default("SHOP") @db.VarChar(32)
+  default_weight_unit String            @default("g") @db.VarChar(16)
+  auto_routing_enabled Boolean          @default(false)
+  operating_notes     String?           @db.VarChar(1000)
 
-  users                       User[]
-  carrier_accounts            CarrierAccount[]
-  rate_cards                  RateCard[]
-  support_requests            SupportRequest[]
-  form_drafts                 FormDraft[]
-  orders                      Order[]
-  shipment_drafts             ShipmentDraft[]
-  shipments                   Shipment[]
-  exception_cases             ExceptionCase[]
-  return_records              ReturnRecord[]
-  statements                  CarrierStatement[]
-  bank_statement_imports      BankStatementImport[]
-  bank_reference_matches      BankReferenceMatch[]
-  discrepancies               Discrepancy[]
-  claims                      Claim[]
-  claim_policy_versions       ClaimPolicyVersion[]
-  audit_logs                  AuditLog[]
-  device_sessions             DeviceSession[]
-  mfa_factors                 MfaFactor[]
-  mfa_challenges              MfaChallenge[]
+  users             User[]
+  carrier_accounts  CarrierAccount[]
+  rate_cards        RateCard[]
+  support_requests  SupportRequest[]
+  form_drafts       FormDraft[]
+  orders            Order[]
+  shipment_drafts   ShipmentDraft[]
+  shipments         Shipment[]
+  exception_cases   ExceptionCase[]
+  return_records    ReturnRecord[]
+  statements        CarrierStatement[]
+  bank_statement_imports BankStatementImport[]
+  bank_reference_matches BankReferenceMatch[]
+  discrepancies     Discrepancy[]
+  claims            Claim[]
+  claim_policy_versions ClaimPolicyVersion[]
+  audit_logs        AuditLog[]
+  device_sessions   DeviceSession[]
+  mfa_factors       MfaFactor[]
+  mfa_challenges    MfaChallenge[]
   mfa_admin_reset_idempotency MfaAdminResetIdempotency[]
-  invitations                 Invitation[]
-  roles                       Role[]
-  onboarding_state            OnboardingState?
-  branches                    Branch[]
-  warehouses                  Warehouse[]
-  imports                     Import[]
-  attachments                 Attachment[]
-  attachment_orphan_cleanups  AttachmentOrphanCleanup[]
-  bulk_action_batches         BulkActionBatch[]
-  notifications               Notification[]
-  export_jobs                 ExportJob[]
-  raw_source_files            RawSourceFile[]
-  statement_imports           CarrierStatementImport[]
+  invitations       Invitation[]
+  roles             Role[]
+  onboarding_state  OnboardingState?
+  branches          Branch[]
+  warehouses        Warehouse[]
+  imports           Import[]
+  attachments       Attachment[]
+  attachment_orphan_cleanups AttachmentOrphanCleanup[]
+  bulk_action_batches BulkActionBatch[]
+  notifications     Notification[]
+  export_jobs       ExportJob[]
+  raw_source_files  RawSourceFile[]
+  statement_imports CarrierStatementImport[]
 
   @@index([tax_code])
   @@map("merchants")
 }
 
 model OnboardingState {
-  id              String    @id @default(uuid()) @db.Uuid
-  merchant_id     String    @unique @db.Uuid
-  status          String    @default("IN_PROGRESS") @db.VarChar(32)
-  current_step    String    @default("SHOP_PROFILE") @db.VarChar(64)
-  completed_steps String[]  @default([])
-  skipped_steps   String[]  @default([])
-  step_data       Json?     @db.JsonB
-  reset_at        DateTime? @db.Timestamptz
-  completed_at    DateTime? @db.Timestamptz
-  created_at      DateTime  @default(now()) @db.Timestamptz
-  updated_at      DateTime  @updatedAt @db.Timestamptz
+  id              String            @id @default(uuid()) @db.Uuid
+  merchant_id     String            @unique @db.Uuid
+  status          String            @default("IN_PROGRESS") @db.VarChar(32)
+  current_step    String            @default("SHOP_PROFILE") @db.VarChar(64)
+  completed_steps String[]          @default([])
+  skipped_steps   String[]          @default([])
+  step_data       Json?             @db.JsonB
+  reset_at        DateTime?         @db.Timestamptz
+  completed_at    DateTime?         @db.Timestamptz
+  created_at      DateTime          @default(now()) @db.Timestamptz
+  updated_at      DateTime          @updatedAt @db.Timestamptz
 
-  merchant Merchant @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  merchant        Merchant          @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
 
   @@index([merchant_id, status])
   @@map("onboarding_states")
@@ -217,7 +217,7 @@ model Branch {
   created_at  DateTime @default(now()) @db.Timestamptz
   updated_at  DateTime @updatedAt @db.Timestamptz
 
-  merchant Merchant @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  merchant    Merchant @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
 
   @@unique([merchant_id, code])
   @@index([merchant_id, status])
@@ -225,22 +225,22 @@ model Branch {
 }
 
 model BulkActionBatch {
-  id              String   @id @default(uuid()) @db.Uuid
-  merchant_id     String   @db.Uuid
-  entity_type     String   @db.VarChar(64)
-  action          String   @db.VarChar(64)
-  idempotency_key String?  @db.VarChar(255)
-  request_hash    String?  @db.VarChar(64)
-  status          String   @default("COMPLETED") @db.VarChar(32)
+  id              String    @id @default(uuid()) @db.Uuid
+  merchant_id     String    @db.Uuid
+  entity_type     String    @db.VarChar(64)
+  action          String    @db.VarChar(64)
+  idempotency_key String?   @db.VarChar(255)
+  request_hash    String?   @db.VarChar(64)
+  status          String    @default("COMPLETED") @db.VarChar(32)
   total_count     Int
   success_count   Int
   failure_count   Int
-  results         Json     @db.JsonB
-  created_by      String   @db.Uuid
-  created_at      DateTime @default(now()) @db.Timestamptz
-  updated_at      DateTime @updatedAt @db.Timestamptz
+  results         Json      @db.JsonB
+  created_by      String    @db.Uuid
+  created_at      DateTime  @default(now()) @db.Timestamptz
+  updated_at      DateTime  @updatedAt @db.Timestamptz
 
-  merchant Merchant @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  merchant        Merchant  @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
 
   @@unique([merchant_id, idempotency_key])
   @@index([merchant_id, entity_type, action])
@@ -249,32 +249,32 @@ model BulkActionBatch {
 }
 
 model User {
-  id                       String    @id @default(uuid()) @db.Uuid
-  merchant_id              String?   @db.Uuid
-  email                    String?   @unique @db.VarChar(255)
-  phone                    String?   @unique @db.VarChar(32)
-  full_name                String    @db.VarChar(255)
-  password_hash            String    @db.VarChar(255)
-  role                     RoleEnum
-  store_scopes             String[]  @default([])
-  warehouse_scopes         String[]  @default([])
-  carrier_account_scopes   String[]  @default([])
-  status                   String    @default("pending_verification") @db.VarChar(32)
-  email_verified_at        DateTime? @db.Timestamptz
-  phone_verified_at        DateTime? @db.Timestamptz
-  terms_accepted_at        DateTime? @db.Timestamptz
-  terms_version            String?   @db.VarChar(32)
+  id                String            @id @default(uuid()) @db.Uuid
+  merchant_id       String?           @db.Uuid
+  email             String?           @unique @db.VarChar(255)
+  phone             String?           @unique @db.VarChar(32)
+  full_name         String            @db.VarChar(255)
+  password_hash     String            @db.VarChar(255)
+  role              RoleEnum
+  store_scopes            String[]          @default([])
+  warehouse_scopes        String[]          @default([])
+  carrier_account_scopes  String[]          @default([])
+  status            String            @default("pending_verification") @db.VarChar(32)
+  email_verified_at DateTime?         @db.Timestamptz
+  phone_verified_at DateTime?         @db.Timestamptz
+  terms_accepted_at DateTime?         @db.Timestamptz
+  terms_version     String?           @db.VarChar(32)
   // Database-ownership / BR-RBAC-04: FK users_custom_role_id_fkey is defined authoritatively in migration.sql as
   // ON DELETE NO ACTION DEFERRABLE INITIALLY DEFERRED (so merchant cascade and in-use role delete have one defined outcome).
   // Kept unmanaged by Prisma relation to ensure prisma db push / migrate diff cannot replace or drop the deferrable constraint.
-  custom_role_id           String?   @db.Uuid
-  avatar_url               String?   @db.VarChar(512)
-  language                 String    @default("vi") @db.VarChar(10)
-  timezone                 String    @default("Asia/Ho_Chi_Minh") @db.VarChar(64)
-  notification_preferences Json?     @db.JsonB
-  default_warehouse_id     String?   @db.Uuid
-  created_at               DateTime  @default(now()) @db.Timestamptz
-  updated_at               DateTime  @updatedAt @db.Timestamptz
+  custom_role_id    String?           @db.Uuid
+  avatar_url        String?           @db.VarChar(512)
+  language          String            @default("vi") @db.VarChar(10)
+  timezone          String            @default("Asia/Ho_Chi_Minh") @db.VarChar(64)
+  notification_preferences Json?          @db.JsonB
+  default_warehouse_id String?          @db.Uuid
+  created_at        DateTime          @default(now()) @db.Timestamptz
+  updated_at        DateTime          @updatedAt @db.Timestamptz
 
   merchant              Merchant?             @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
   support_requests      SupportRequest[]
@@ -326,7 +326,7 @@ model SupportRequest {
   merchant     Merchant                 @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
   creator      User                     @relation(fields: [creator_id], references: [id], onDelete: Restrict)
 
-  replays SupportCreateReplay[]
+  replays       SupportCreateReplay[]
 
   @@unique([merchant_id, id])
   @@index([merchant_id, status])
@@ -378,7 +378,7 @@ model VerificationToken {
   consumed_at DateTime? @db.Timestamptz
   created_at  DateTime  @default(now()) @db.Timestamptz
 
-  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  user        User      @relation(fields: [user_id], references: [id], onDelete: Cascade)
 
   @@index([user_id])
   @@index([identifier, channel])
@@ -387,16 +387,16 @@ model VerificationToken {
 }
 
 model PasswordResetToken {
-  id          String    @id @default(uuid()) @db.Uuid
-  user_id     String    @db.Uuid
-  token       String    @unique @db.VarChar(255)
-  channel     String    @db.VarChar(16)
-  identifier  String    @db.VarChar(255)
-  expires_at  DateTime  @db.Timestamptz
-  consumed_at DateTime? @db.Timestamptz
-  created_at  DateTime  @default(now()) @db.Timestamptz
+  id           String    @id @default(uuid()) @db.Uuid
+  user_id      String    @db.Uuid
+  token        String    @unique @db.VarChar(255)
+  channel      String    @db.VarChar(16)
+  identifier   String    @db.VarChar(255)
+  expires_at   DateTime  @db.Timestamptz
+  consumed_at  DateTime? @db.Timestamptz
+  created_at   DateTime  @default(now()) @db.Timestamptz
 
-  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  user         User      @relation(fields: [user_id], references: [id], onDelete: Cascade)
 
   @@index([user_id])
   @@index([identifier, channel])
@@ -404,24 +404,24 @@ model PasswordResetToken {
 }
 
 model Invitation {
-  id                     String               @id @default(uuid()) @db.Uuid
-  merchant_id            String               @db.Uuid
-  email                  String?              @db.VarChar(255)
-  phone                  String?              @db.VarChar(32)
-  role                   RoleEnum
-  store_scopes           String[]             @default([])
-  warehouse_scopes       String[]             @default([])
-  carrier_account_scopes String[]             @default([])
-  token_hash             String               @unique @db.VarChar(255)
-  status                 InvitationStatusEnum @default(PENDING)
-  invited_by_user_id     String?              @db.Uuid
-  expires_at             DateTime             @db.Timestamptz
-  consumed_at            DateTime?            @db.Timestamptz
-  created_at             DateTime             @default(now()) @db.Timestamptz
-  updated_at             DateTime             @updatedAt @db.Timestamptz
+  id                 String               @id @default(uuid()) @db.Uuid
+  merchant_id        String               @db.Uuid
+  email              String?              @db.VarChar(255)
+  phone              String?              @db.VarChar(32)
+  role               RoleEnum
+  store_scopes            String[]             @default([])
+  warehouse_scopes        String[]             @default([])
+  carrier_account_scopes  String[]             @default([])
+  token_hash         String               @unique @db.VarChar(255)
+  status             InvitationStatusEnum @default(PENDING)
+  invited_by_user_id String?              @db.Uuid
+  expires_at         DateTime             @db.Timestamptz
+  consumed_at        DateTime?            @db.Timestamptz
+  created_at         DateTime             @default(now()) @db.Timestamptz
+  updated_at         DateTime             @updatedAt @db.Timestamptz
 
-  merchant   Merchant @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
-  invited_by User?    @relation("InvitationsSent", fields: [invited_by_user_id], references: [id], onDelete: SetNull)
+  merchant           Merchant             @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  invited_by         User?                @relation("InvitationsSent", fields: [invited_by_user_id], references: [id], onDelete: SetNull)
 
   // Authoritative schema & migration path (Round 6 Finding 8 / BR-INV-08) (Round 10 Finding 1):
   // Partial unique indexes "invitations_merchant_pending_email_unique" and
@@ -456,8 +456,8 @@ model DeviceSession {
   auth_assurance     String            @default("PASSWORD") @db.VarChar(32)
   created_at         DateTime          @default(now()) @db.Timestamptz
 
-  user     User      @relation(fields: [user_id], references: [id], onDelete: Cascade)
-  merchant Merchant? @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  user               User              @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  merchant           Merchant?         @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
 
   @@index([merchant_id, user_id, status])
   @@index([user_id, status])
@@ -465,30 +465,31 @@ model DeviceSession {
   @@map("device_sessions")
 }
 
+
 // ----------------------------------------------------------------------------
 // 1b. Two-Factor Authentication (FEAT-AUTH-05: ENT-MFA-FACTOR, ENT-MFA-RECOVERY-CODE, ENT-MFA-CHALLENGE)
 // ----------------------------------------------------------------------------
 
 model MfaFactor {
-  id                 String    @id @default(uuid()) @db.Uuid
-  user_id            String    @db.Uuid
-  merchant_id        String    @db.Uuid
-  type               String    @default("TOTP") @db.VarChar(32)
-  status             String    @default("PENDING") @db.VarChar(32) // PENDING | ACTIVE | RESET
-  secret_ciphertext  String    @db.Text
-  key_version        Int       @default(1)
-  setup_expires_at   DateTime? @db.Timestamptz
-  activated_at       DateTime? @db.Timestamptz
-  reset_at           DateTime? @db.Timestamptz
+  id                 String            @id @default(uuid()) @db.Uuid
+  user_id            String            @db.Uuid
+  merchant_id        String            @db.Uuid
+  type               String            @default("TOTP") @db.VarChar(32)
+  status             String            @default("PENDING") @db.VarChar(32) // PENDING | ACTIVE | RESET
+  secret_ciphertext  String            @db.Text
+  key_version        Int               @default(1)
+  setup_expires_at   DateTime?         @db.Timestamptz
+  activated_at       DateTime?         @db.Timestamptz
+  reset_at           DateTime?         @db.Timestamptz
   last_accepted_step BigInt?
-  created_by         String?   @db.VarChar(255)
-  updated_by         String?   @db.VarChar(255)
-  created_at         DateTime  @default(now()) @db.Timestamptz
-  updated_at         DateTime  @updatedAt @db.Timestamptz
+  created_by         String?           @db.VarChar(255)
+  updated_by         String?           @db.VarChar(255)
+  created_at         DateTime          @default(now()) @db.Timestamptz
+  updated_at         DateTime          @updatedAt @db.Timestamptz
 
-  user           User              @relation(fields: [user_id], references: [id], onDelete: Cascade)
-  merchant       Merchant          @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
-  recovery_codes MfaRecoveryCode[]
+  user               User              @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  merchant           Merchant          @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  recovery_codes     MfaRecoveryCode[]
 
   @@index([user_id, status])
   @@index([merchant_id, user_id])
@@ -505,7 +506,7 @@ model MfaAdminResetIdempotency {
   response        Json
   created_at      DateTime @default(now()) @db.Timestamptz
 
-  merchant Merchant @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  merchant        Merchant @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
 
   @@unique([merchant_id, idempotency_key])
   @@map("mfa_admin_reset_idempotency")
@@ -520,7 +521,7 @@ model MfaRecoveryCode {
   consumed_correlation_id String?   @db.VarChar(255)
   created_at              DateTime  @default(now()) @db.Timestamptz
 
-  factor MfaFactor @relation(fields: [factor_id], references: [id], onDelete: Cascade)
+  factor                  MfaFactor @relation(fields: [factor_id], references: [id], onDelete: Cascade)
 
   @@index([factor_id, consumed_at])
   @@index([code_hash])
@@ -541,8 +542,8 @@ model MfaChallenge {
   correlation_id        String?   @db.VarChar(255)
   created_at            DateTime  @default(now()) @db.Timestamptz
 
-  user     User     @relation(fields: [user_id], references: [id], onDelete: Cascade)
-  merchant Merchant @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  user                  User      @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  merchant              Merchant  @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
 
   @@index([user_id, consumed_at, expires_at])
   @@index([challenge_hash])
@@ -554,18 +555,18 @@ model MfaChallenge {
 // ----------------------------------------------------------------------------
 
 model Role {
-  id          String   @id @default(uuid()) @db.Uuid
-  merchant_id String?  @db.Uuid
-  code        String?  @unique @db.VarChar(64)
-  name        String   @db.VarChar(255)
-  name_lower  String?  @db.VarChar(255)
-  description String?  @db.Text
-  is_system   Boolean  @default(false)
-  created_at  DateTime @default(now()) @db.Timestamptz
-  updated_at  DateTime @updatedAt @db.Timestamptz
+  id                String            @id @default(uuid()) @db.Uuid
+  merchant_id       String?           @db.Uuid
+  code              String?           @unique @db.VarChar(64)
+  name              String            @db.VarChar(255)
+  name_lower        String?           @db.VarChar(255)
+  description       String?           @db.Text
+  is_system         Boolean           @default(false)
+  created_at        DateTime          @default(now()) @db.Timestamptz
+  updated_at        DateTime          @updatedAt @db.Timestamptz
 
-  merchant    Merchant?        @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
-  permissions RolePermission[]
+  merchant          Merchant?         @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  permissions       RolePermission[]
 
   @@unique([merchant_id, name_lower])
   @@index([merchant_id, is_system])
@@ -573,27 +574,27 @@ model Role {
 }
 
 model Permission {
-  id          String   @id @default(uuid()) @db.Uuid
-  code        String   @unique @db.VarChar(128)
-  name        String   @db.VarChar(255)
-  description String?  @db.Text
-  category    String   @db.VarChar(64)
-  created_at  DateTime @default(now()) @db.Timestamptz
+  id                String            @id @default(uuid()) @db.Uuid
+  code              String            @unique @db.VarChar(128)
+  name              String            @db.VarChar(255)
+  description       String?           @db.Text
+  category          String            @db.VarChar(64)
+  created_at        DateTime          @default(now()) @db.Timestamptz
 
-  role_permissions RolePermission[]
+  role_permissions  RolePermission[]
 
   @@index([category])
   @@map("permissions")
 }
 
 model RolePermission {
-  id            String   @id @default(uuid()) @db.Uuid
-  role_id       String   @db.Uuid
-  permission_id String   @db.Uuid
-  created_at    DateTime @default(now()) @db.Timestamptz
+  id                String            @id @default(uuid()) @db.Uuid
+  role_id           String            @db.Uuid
+  permission_id     String            @db.Uuid
+  created_at        DateTime          @default(now()) @db.Timestamptz
 
-  role       Role       @relation(fields: [role_id], references: [id], onDelete: Cascade)
-  permission Permission @relation(fields: [permission_id], references: [id], onDelete: Cascade)
+  role              Role              @relation(fields: [role_id], references: [id], onDelete: Cascade)
+  permission        Permission        @relation(fields: [permission_id], references: [id], onDelete: Cascade)
 
   @@unique([role_id, permission_id])
   @@index([role_id])
@@ -606,55 +607,55 @@ model RolePermission {
 // ----------------------------------------------------------------------------
 
 model Warehouse {
-  id          String  @id @default(uuid()) @db.Uuid
-  merchant_id String  @db.Uuid
-  name        String  @db.VarChar(255)
-  code        String  @db.VarChar(64)
-  status      String  @default("active") @db.VarChar(32)
-  is_default  Boolean @default(false)
+  id                          String    @id @default(uuid()) @db.Uuid
+  merchant_id                 String    @db.Uuid
+  name                        String    @db.VarChar(255)
+  code                        String    @db.VarChar(64)
+  status                      String    @default("active") @db.VarChar(32)
+  is_default                  Boolean   @default(false)
 
   carrier_accounts CarrierAccount[]
 
   // Pickup address
-  contact_name  String  @db.VarChar(255)
-  contact_phone String  @db.VarChar(32)
-  contact_email String? @db.VarChar(255)
-  address_line  String  @db.Text
-  ward          String? @db.VarChar(128)
-  district      String  @db.VarChar(128)
-  city          String  @db.VarChar(128)
-  postal_code   String? @db.VarChar(32)
-  address_json  Json    @db.JsonB
+  contact_name                String    @db.VarChar(255)
+  contact_phone               String    @db.VarChar(32)
+  contact_email               String?   @db.VarChar(255)
+  address_line                String    @db.Text
+  ward                        String?   @db.VarChar(128)
+  district                    String    @db.VarChar(128)
+  city                        String    @db.VarChar(128)
+  postal_code                 String?   @db.VarChar(32)
+  address_json                Json      @db.JsonB
 
   // Return address (custom if use_different_return_address is true, else mirrors pickup)
-  use_different_return_address Boolean @default(false)
-  return_contact_name          String? @db.VarChar(255)
-  return_contact_phone         String? @db.VarChar(32)
-  return_address_line          String? @db.Text
-  return_ward                  String? @db.VarChar(128)
-  return_district              String? @db.VarChar(128)
-  return_city                  String? @db.VarChar(128)
-  return_address_json          Json?   @db.JsonB
+  use_different_return_address Boolean   @default(false)
+  return_contact_name         String?   @db.VarChar(255)
+  return_contact_phone        String?   @db.VarChar(32)
+  return_address_line         String?   @db.Text
+  return_ward                 String?   @db.VarChar(128)
+  return_district             String?   @db.VarChar(128)
+  return_city                 String?   @db.VarChar(128)
+  return_address_json         Json?     @db.JsonB
 
   // Schedule & operating hours
-  operating_hours Json?   @db.JsonB
-  cutoff_time     String? @db.VarChar(10)
-  schedule_notes  String? @db.VarChar(500)
+  operating_hours             Json?     @db.JsonB
+  cutoff_time                 String?   @db.VarChar(10)
+  schedule_notes              String?   @db.VarChar(500)
 
   // Contacts (secondary/escalation contacts)
-  contacts_json Json? @db.JsonB
+  contacts_json               Json?     @db.JsonB
 
   // Printer defaults
-  printer_paper_size String  @default("A6") @db.VarChar(32)
-  printer_dpi        Int     @default(203)
-  printer_name       String? @db.VarChar(255)
-  printer_auto_print Boolean @default(false)
-  printer_config     Json?   @db.JsonB
+  printer_paper_size          String    @default("A6") @db.VarChar(32)
+  printer_dpi                 Int       @default(203)
+  printer_name                String?   @db.VarChar(255)
+  printer_auto_print          Boolean   @default(false)
+  printer_config              Json?     @db.JsonB
 
-  created_at DateTime @default(now()) @db.Timestamptz
-  updated_at DateTime @updatedAt @db.Timestamptz
+  created_at                  DateTime  @default(now()) @db.Timestamptz
+  updated_at                  DateTime  @updatedAt @db.Timestamptz
 
-  merchant Merchant @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  merchant                    Merchant  @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
 
   @@unique([merchant_id, code])
   @@unique([id, merchant_id])
@@ -668,30 +669,30 @@ model Warehouse {
 // ----------------------------------------------------------------------------
 
 model Import {
-  id                 String   @id @default(uuid()) @db.Uuid
-  merchant_id        String   @db.Uuid
-  template_type      String   @db.VarChar(64)
-  file_name          String   @db.VarChar(255)
-  file_size          Int
-  file_hash          String   @db.VarChar(64)
-  mime_type          String   @db.VarChar(128)
-  storage_path       String?  @db.VarChar(512)
-  status             String   @default("UPLOADED") @db.VarChar(32)
-  revision           Int      @default(1)
-  idempotency_key    String?  @db.VarChar(255)
-  total_rows         Int      @default(0)
-  valid_rows         Int      @default(0)
-  error_rows         Int      @default(0)
-  warning_rows       Int      @default(0)
-  control_totals     Json?    @db.JsonB
-  header_mapping     Json?    @db.JsonB
-  created_by_user_id String?  @db.Uuid
-  created_at         DateTime @default(now()) @db.Timestamptz
-  updated_at         DateTime @updatedAt @db.Timestamptz
+  id                          String    @id @default(uuid()) @db.Uuid
+  merchant_id                 String    @db.Uuid
+  template_type               String    @db.VarChar(64)
+  file_name                   String    @db.VarChar(255)
+  file_size                   Int
+  file_hash                   String    @db.VarChar(64)
+  mime_type                   String    @db.VarChar(128)
+  storage_path                String?   @db.VarChar(512)
+  status                      String    @default("UPLOADED") @db.VarChar(32)
+  revision                    Int       @default(1)
+  idempotency_key             String?   @db.VarChar(255)
+  total_rows                  Int       @default(0)
+  valid_rows                  Int       @default(0)
+  error_rows                  Int       @default(0)
+  warning_rows                Int       @default(0)
+  control_totals              Json?     @db.JsonB
+  header_mapping              Json?     @db.JsonB
+  created_by_user_id          String?   @db.Uuid
+  created_at                  DateTime  @default(now()) @db.Timestamptz
+  updated_at                  DateTime  @updatedAt @db.Timestamptz
 
-  merchant    Merchant          @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
-  rows        ImportRow[]
-  replay_keys ImportReplayKey[]
+  merchant                    Merchant  @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  rows                        ImportRow[]
+  replay_keys                 ImportReplayKey[]
 
   @@unique([merchant_id, template_type, revision])
   @@unique([merchant_id, idempotency_key])
@@ -715,7 +716,7 @@ model RawSourceFile {
   uploaded_by_user_id String   @db.Uuid
   created_at          DateTime @default(now()) @db.Timestamptz
 
-  merchant Merchant @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  merchant            Merchant @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
 
   @@unique([merchant_id, source_type, sha256])
   @@index([merchant_id, created_at(sort: Desc), id(sort: Desc)])
@@ -724,12 +725,12 @@ model RawSourceFile {
 
 // A later idempotency key bound to an import by an identical-checksum replay.
 model ImportReplayKey {
-  merchant_id     String   @db.Uuid
-  idempotency_key String   @db.VarChar(255)
-  import_id       String   @db.Uuid
-  created_at      DateTime @default(now()) @db.Timestamptz
+  merchant_id                 String    @db.Uuid
+  idempotency_key             String    @db.VarChar(255)
+  import_id                   String    @db.Uuid
+  created_at                  DateTime  @default(now()) @db.Timestamptz
 
-  import Import @relation(fields: [import_id], references: [id], onDelete: Cascade)
+  import                      Import    @relation(fields: [import_id], references: [id], onDelete: Cascade)
 
   @@id([merchant_id, idempotency_key])
   @@index([import_id])
@@ -737,17 +738,17 @@ model ImportReplayKey {
 }
 
 model ImportRow {
-  id               String   @id @default(uuid()) @db.Uuid
-  import_id        String   @db.Uuid
-  row_number       Int
-  raw_data         Json     @db.JsonB
-  normalized_data  Json?    @db.JsonB
-  status           String   @db.VarChar(32)
-  scope_identifier String?  @db.VarChar(64)
-  issues_json      Json?    @db.JsonB
-  created_at       DateTime @default(now()) @db.Timestamptz
+  id                          String    @id @default(uuid()) @db.Uuid
+  import_id                   String    @db.Uuid
+  row_number                  Int
+  raw_data                    Json      @db.JsonB
+  normalized_data             Json?     @db.JsonB
+  status                      String    @db.VarChar(32)
+  scope_identifier            String?   @db.VarChar(64)
+  issues_json                 Json?     @db.JsonB
+  created_at                  DateTime  @default(now()) @db.Timestamptz
 
-  import Import @relation(fields: [import_id], references: [id], onDelete: Cascade)
+  import                      Import    @relation(fields: [import_id], references: [id], onDelete: Cascade)
 
   @@index([import_id, status])
   @@index([import_id, row_number])
@@ -759,27 +760,27 @@ model ImportRow {
 // ----------------------------------------------------------------------------
 
 model CarrierStatementImport {
-  id                    String   @id @default(uuid()) @db.Uuid
-  merchant_id           String   @db.Uuid
-  carrier_account_id    String   @db.Uuid
+  id                    String          @id @default(uuid()) @db.Uuid
+  merchant_id           String          @db.Uuid
+  carrier_account_id    String          @db.Uuid
   revision              Int
-  status                String   @db.VarChar(16)
-  file_name             String   @db.VarChar(255)
+  status                String          @db.VarChar(16)
+  file_name             String          @db.VarChar(255)
   file_size_bytes       Int
-  file_sha256           String   @db.Char(64)
-  storage_path          String   @db.VarChar(512)
+  file_sha256           String          @db.Char(64)
+  storage_path          String          @db.VarChar(512)
   mapping_version       Int
   normalization_version Int
   line_count            Int
   error_line_count      Int
   warning_line_count    Int
-  batches               Json     @db.JsonB
-  created_by            String   @db.Uuid
-  created_at            DateTime @default(now()) @db.Timestamptz
+  batches               Json            @db.JsonB
+  created_by            String          @db.Uuid
+  created_at            DateTime        @default(now()) @db.Timestamptz
 
-  merchant               Merchant                     @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
-  carrier_account        CarrierAccount               @relation(fields: [merchant_id, carrier_account_id], references: [merchant_id, id], onDelete: NoAction)
-  lines                  CarrierStatementImportLine[]
+  merchant              Merchant        @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  carrier_account       CarrierAccount  @relation(fields: [merchant_id, carrier_account_id], references: [merchant_id, id], onDelete: NoAction)
+  lines                 CarrierStatementImportLine[]
   bank_reference_matches BankReferenceMatch[]
 
   @@unique([id, merchant_id])
@@ -789,17 +790,17 @@ model CarrierStatementImport {
 }
 
 model CarrierStatementImportLine {
-  id                String    @id @default(uuid()) @db.Uuid
-  import_id         String    @db.Uuid
-  merchant_id       String    @db.Uuid
+  id                String                  @id @default(uuid()) @db.Uuid
+  import_id         String                  @db.Uuid
+  merchant_id       String                  @db.Uuid
   row_number        Int
-  status            String    @db.VarChar(16)
-  raw_payload       Json      @db.JsonB
-  raw_sha256        String    @db.Char(64)
-  waybill           String?   @db.VarChar(64)
-  source_order_id   String?   @db.VarChar(128)
-  batch_ref         String?   @db.VarChar(64)
-  reported_on       DateTime? @db.Date
+  status            String                  @db.VarChar(16)
+  raw_payload       Json                    @db.JsonB
+  raw_sha256        String                  @db.Char(64)
+  waybill           String?                 @db.VarChar(64)
+  source_order_id   String?                 @db.VarChar(128)
+  batch_ref         String?                 @db.VarChar(64)
+  reported_on       DateTime?               @db.Date
   cod_vnd           BigInt?
   fee_base_vnd      BigInt?
   fee_surcharge_vnd BigInt?
@@ -809,9 +810,9 @@ model CarrierStatementImportLine {
   fee_vat_vnd       BigInt?
   fee_total_vnd     BigInt?
   charged_weight_g  Int?
-  issues            Json?     @db.JsonB
+  issues            Json?                   @db.JsonB
 
-  import CarrierStatementImport @relation(fields: [import_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
+  import            CarrierStatementImport  @relation(fields: [import_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
 
   @@unique([import_id, row_number])
   @@index([merchant_id, waybill])
@@ -823,32 +824,32 @@ model CarrierStatementImportLine {
 // ----------------------------------------------------------------------------
 
 model CarrierAccount {
-  id                    String          @id @default(uuid()) @db.Uuid
-  merchant_id           String          @db.Uuid
-  carrier_code          CarrierCodeEnum
-  label                 String          @db.VarChar(128)
-  encrypted_credentials String          @db.Text // Encrypted with master key outside DB
-  tier                  CarrierTierEnum @default(L1_ASSIST)
-  status                String          @default("active") @db.VarChar(32)
-  created_at            DateTime        @default(now()) @db.Timestamptz
-  expires_at            DateTime?       @db.Timestamptz
+  id                String            @id @default(uuid()) @db.Uuid
+  merchant_id       String            @db.Uuid
+  carrier_code      CarrierCodeEnum
+  label             String            @db.VarChar(128)
+  encrypted_credentials String        @db.Text // Encrypted with master key outside DB
+  tier              CarrierTierEnum   @default(L1_ASSIST)
+  status            String            @default("active") @db.VarChar(32)
+  created_at        DateTime          @default(now()) @db.Timestamptz
+  expires_at        DateTime?         @db.Timestamptz
 
-  merchant         Merchant                @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
-  rate_cards       RateCard[]
-  shipments        Shipment[]
-  statements       CarrierStatement[]
-  call_events      CarrierCallEvent[]
-  outage_incidents CarrierOutageIncident[]
+  merchant          Merchant          @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  rate_cards        RateCard[]
+  shipments         Shipment[]
+  statements        CarrierStatement[]
+  call_events       CarrierCallEvent[]
+  outage_incidents  CarrierOutageIncident[]
 
   // FEAT-CAR-02: connected accounts keep only a vault version id in encrypted_credentials.
-  environment            String?                     @db.VarChar(16)
-  external_account_ref   String?                     @db.VarChar(32)
-  permission_profile     String?                     @db.VarChar(16)
-  warehouse_id           String?                     @db.Uuid
-  warehouse              Warehouse?                  @relation(fields: [warehouse_id, merchant_id], references: [id, merchant_id], onDelete: NoAction)
-  credential_versions    CarrierCredentialVersion[]
-  capability_evidence    CarrierCapabilityEvidence[]
-  statement_imports      CarrierStatementImport[]
+  environment          String?    @db.VarChar(16)
+  external_account_ref String?    @db.VarChar(32)
+  permission_profile   String?    @db.VarChar(16)
+  warehouse_id         String?    @db.Uuid
+  warehouse            Warehouse? @relation(fields: [warehouse_id, merchant_id], references: [id, merchant_id], onDelete: NoAction)
+  credential_versions  CarrierCredentialVersion[]
+  capability_evidence  CarrierCapabilityEvidence[]
+  statement_imports    CarrierStatementImport[]
   bank_reference_matches BankReferenceMatch[]
 
   @@unique([merchant_id, id])
@@ -932,36 +933,36 @@ model CarrierOutageIncident {
 }
 
 model RateCard {
-  id                  String    @id @default(uuid()) @db.Uuid
-  merchant_id         String    @db.Uuid
-  carrier_account_id  String    @db.Uuid
-  version             Int       @default(1)
-  effective_from      DateTime  @db.Date
-  effective_to        DateTime? @db.Date
-  volumetric_divisor  Int       @default(5000) // 5000 hoặc 6000
-  cod_payout_sla_days Int       @default(3) // Hạn chuyển COD (ngày)
-  checksum            String    @db.VarChar(64)
-  created_at          DateTime  @default(now()) @db.Timestamptz
+  id                   String         @id @default(uuid()) @db.Uuid
+  merchant_id          String         @db.Uuid
+  carrier_account_id   String         @db.Uuid
+  version              Int            @default(1)
+  effective_from       DateTime       @db.Date
+  effective_to         DateTime?      @db.Date
+  volumetric_divisor   Int            @default(5000) // 5000 hoặc 6000
+  cod_payout_sla_days  Int            @default(3)    // Hạn chuyển COD (ngày)
+  checksum             String         @db.VarChar(64)
+  created_at           DateTime       @default(now()) @db.Timestamptz
 
-  merchant        Merchant       @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
-  carrier_account CarrierAccount @relation(fields: [carrier_account_id], references: [id], onDelete: Cascade)
-  tiers           RateTier[]
+  merchant             Merchant       @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  carrier_account      CarrierAccount @relation(fields: [carrier_account_id], references: [id], onDelete: Cascade)
+  tiers                RateTier[]
 
   @@index([carrier_account_id, effective_from, effective_to])
   @@map("rate_cards")
 }
 
 model RateTier {
-  id            String @id @default(uuid()) @db.Uuid
-  rate_card_id  String @db.Uuid
-  route_type    String @db.VarChar(32) // INTRA_PROVINCE, INTER_PROVINCE, SPECIAL
-  weight_from_g Int
-  weight_to_g   Int
-  base_fee      BigInt // Đơn vị VNĐ
-  step_fee      BigInt @default(0)
-  step_weight_g Int    @default(0)
+  id                   String         @id @default(uuid()) @db.Uuid
+  rate_card_id         String         @db.Uuid
+  route_type           String         @db.VarChar(32) // INTRA_PROVINCE, INTER_PROVINCE, SPECIAL
+  weight_from_g        Int
+  weight_to_g          Int
+  base_fee             BigInt         // Đơn vị VNĐ
+  step_fee             BigInt         @default(0)
+  step_weight_g        Int            @default(0)
 
-  rate_card RateCard @relation(fields: [rate_card_id], references: [id], onDelete: Cascade)
+  rate_card            RateCard       @relation(fields: [rate_card_id], references: [id], onDelete: Cascade)
 
   @@index([rate_card_id, route_type, weight_from_g, weight_to_g])
   @@map("rate_tiers")
@@ -972,35 +973,35 @@ model RateTier {
 // ----------------------------------------------------------------------------
 
 model Order {
-  id                     String   @id @default(uuid()) @db.Uuid
-  merchant_id            String   @db.Uuid
-  branch_id              String?  @db.VarChar(128)
-  warehouse_id           String?  @db.VarChar(128)
-  source_type            String   @default("pancake") @db.VarChar(32)
-  order_code             String   @db.VarChar(128)
-  created_at             DateTime @db.Timestamptz
-  cod_amount             BigInt   @default(0)
-  declared_weight_g      Int      @default(0)
-  dimensions             Json? // { length, width, height }
-  recipient_name         String   @db.VarChar(255)
-  recipient_phone        String   @db.VarChar(32)
-  recipient_province     String   @db.VarChar(128)
-  recipient_address      String   @db.Text
-  item_value             BigInt?  @default(0)
+  id                   String         @id @default(uuid()) @db.Uuid
+  merchant_id          String         @db.Uuid
+  branch_id            String?        @db.VarChar(128)
+  warehouse_id         String?        @db.VarChar(128)
+  source_type          String         @default("pancake") @db.VarChar(32)
+  order_code           String         @db.VarChar(128)
+  created_at           DateTime       @db.Timestamptz
+  cod_amount           BigInt         @default(0)
+  declared_weight_g    Int            @default(0)
+  dimensions           Json?          // { length, width, height }
+  recipient_name       String         @db.VarChar(255)
+  recipient_phone      String         @db.VarChar(32)
+  recipient_province   String         @db.VarChar(128)
+  recipient_address    String         @db.Text
+  item_value           BigInt?        @default(0)
   // FEAT-SRC-01 manual source order: address parts as entered, payer, note and keyed create
-  recipient_district     String?  @db.VarChar(128)
-  recipient_ward         String?  @db.VarChar(128)
-  fee_payer              String?  @db.VarChar(16)
-  note                   String?  @db.VarChar(500)
-  created_by             String?  @db.Uuid
-  create_idempotency_key String?  @db.VarChar(128)
-  create_request_hash    String?  @db.Char(64)
+  recipient_district   String?        @db.VarChar(128)
+  recipient_ward       String?        @db.VarChar(128)
+  fee_payer            String?        @db.VarChar(16)
+  note                 String?        @db.VarChar(500)
+  created_by           String?        @db.Uuid
+  create_idempotency_key String?      @db.VarChar(128)
+  create_request_hash  String?        @db.Char(64)
 
-  merchant        Merchant        @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
-  shipments       Shipment[]
-  items           OrderItem[]
-  shipment_drafts ShipmentDraft[]
-  ingestion       OrderIngestion?
+  merchant             Merchant       @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  shipments            Shipment[]
+  items                OrderItem[]
+  shipment_drafts      ShipmentDraft[]
+  ingestion            OrderIngestion?
 
   @@unique([merchant_id, order_code])
   @@unique([id, merchant_id])
@@ -1098,38 +1099,38 @@ model OrderIngestion {
 }
 
 model Shipment {
-  id                 String             @id @default(uuid()) @db.Uuid
-  merchant_id        String             @db.Uuid
-  branch_id          String?            @db.VarChar(128)
-  warehouse_id       String?            @db.VarChar(128)
-  order_id           String             @db.Uuid
-  order_code         String             @db.VarChar(128)
-  carrier_code       CarrierCodeEnum
-  carrier_account_id String             @db.Uuid
-  tracking_code      String             @db.VarChar(128) // Chuẩn hóa viết hoa, không khoảng trắng
-  current_status     ShipmentStatusEnum @default(DRAFT)
-  declared_weight_g  Int                @default(0)
-  charged_weight_g   Int?
-  dimensions         Json?
-  quoted_fee         BigInt             @default(0)
-  charged_fee        BigInt?
-  cod_amount         BigInt             @default(0)
-  cod_collected      BigInt?
-  cod_paid_at        DateTime?          @db.Timestamptz
-  delivered_at       DateTime?          @db.Timestamptz
-  created_at         DateTime           @default(now()) @db.Timestamptz
-  version            Int                @default(1) // Khóa lạc quan BR-27
-  last_modified_by   String?            @db.VarChar(255)
+  id                   String             @id @default(uuid()) @db.Uuid
+  merchant_id          String             @db.Uuid
+  branch_id            String?            @db.VarChar(128)
+  warehouse_id         String?            @db.VarChar(128)
+  order_id             String             @db.Uuid
+  order_code           String             @db.VarChar(128)
+  carrier_code         CarrierCodeEnum
+  carrier_account_id   String             @db.Uuid
+  tracking_code        String             @db.VarChar(128) // Chuẩn hóa viết hoa, không khoảng trắng
+  current_status       ShipmentStatusEnum @default(DRAFT)
+  declared_weight_g    Int                @default(0)
+  charged_weight_g     Int?
+  dimensions           Json?
+  quoted_fee           BigInt             @default(0)
+  charged_fee          BigInt?
+  cod_amount           BigInt             @default(0)
+  cod_collected        BigInt?
+  cod_paid_at          DateTime?          @db.Timestamptz
+  delivered_at         DateTime?          @db.Timestamptz
+  created_at           DateTime           @default(now()) @db.Timestamptz
+  version              Int                @default(1) // Khóa lạc quan BR-27
+  last_modified_by     String?            @db.VarChar(255)
 
-  merchant        Merchant           @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
-  order           Order              @relation(fields: [order_id], references: [id], onDelete: Cascade)
-  carrier_account CarrierAccount     @relation(fields: [carrier_account_id], references: [id], onDelete: Cascade)
-  events          ShipmentEvent[]
-  exceptions      ExceptionCase[]
-  return_record   ReturnRecord?
-  discrepancies   Discrepancy[]
-  claims          Claim[]
-  poll_state      TrackingPollState?
+  merchant             Merchant           @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  order                Order              @relation(fields: [order_id], references: [id], onDelete: Cascade)
+  carrier_account      CarrierAccount     @relation(fields: [carrier_account_id], references: [id], onDelete: Cascade)
+  events               ShipmentEvent[]
+  exceptions           ExceptionCase[]
+  return_record        ReturnRecord?
+  discrepancies        Discrepancy[]
+  claims               Claim[]
+  poll_state           TrackingPollState?
 
   @@unique([merchant_id, tracking_code])
   @@index([merchant_id, current_status])
@@ -1138,16 +1139,16 @@ model Shipment {
 }
 
 model ShipmentEvent {
-  id                String             @id @default(uuid()) @db.Uuid
-  shipment_id       String             @db.Uuid
-  raw_status        String             @db.VarChar(128)
-  normalized_status ShipmentStatusEnum
-  occurred_at       DateTime           @db.Timestamptz // Cột quyết định trạng thái (BR-03, BR-32)
-  received_at       DateTime           @default(now()) @db.Timestamptz
-  source            String             @db.VarChar(32) // WEBHOOK, POLLING
-  raw_payload       Json?
+  id                   String             @id @default(uuid()) @db.Uuid
+  shipment_id          String             @db.Uuid
+  raw_status           String             @db.VarChar(128)
+  normalized_status    ShipmentStatusEnum
+  occurred_at          DateTime           @db.Timestamptz // Cột quyết định trạng thái (BR-03, BR-32)
+  received_at          DateTime           @default(now()) @db.Timestamptz
+  source               String             @db.VarChar(32) // WEBHOOK, POLLING
+  raw_payload          Json?
 
-  shipment Shipment @relation(fields: [shipment_id], references: [id], onDelete: Cascade)
+  shipment             Shipment           @relation(fields: [shipment_id], references: [id], onDelete: Cascade)
 
   @@unique([shipment_id, raw_status, occurred_at]) // Chống trùng sự kiện (BR-17)
   @@index([shipment_id, occurred_at])
@@ -1177,28 +1178,28 @@ model TrackingPollState {
 // ----------------------------------------------------------------------------
 
 model ExceptionCase {
-  id                 String                  @id @default(uuid()) @db.Uuid
-  merchant_id        String                  @db.Uuid
-  branch_id          String?                 @db.VarChar(128)
-  warehouse_id       String?                 @db.VarChar(128)
-  shipment_id        String                  @db.Uuid
-  tracking_code      String                  @db.VarChar(128)
-  exception_type     ExceptionTypeEnum
-  status             ExceptionCaseStatusEnum @default(OPEN)
-  assigned_to        String?                 @db.Uuid
-  locked_until       DateTime?               @db.Timestamptz // Khóa mềm 30 phút (CN-09)
-  deadline_at        DateTime                @db.Timestamptz // Tính từ occurred_at của hãng
-  priority_score     Int                     @default(0)
-  carrier_raw_reason String?                 @db.Text
-  standard_reason    String?                 @db.VarChar(255)
-  version            Int                     @default(1) // Khóa lạc quan
-  created_at         DateTime                @default(now()) @db.Timestamptz
-  updated_at         DateTime                @updatedAt @db.Timestamptz
+  id                   String                  @id @default(uuid()) @db.Uuid
+  merchant_id          String                  @db.Uuid
+  branch_id            String?                 @db.VarChar(128)
+  warehouse_id         String?                 @db.VarChar(128)
+  shipment_id          String                  @db.Uuid
+  tracking_code        String                  @db.VarChar(128)
+  exception_type       ExceptionTypeEnum
+  status               ExceptionCaseStatusEnum @default(OPEN)
+  assigned_to          String?                 @db.Uuid
+  locked_until         DateTime?               @db.Timestamptz // Khóa mềm 30 phút (CN-09)
+  deadline_at          DateTime                @db.Timestamptz // Tính từ occurred_at của hãng
+  priority_score       Int                     @default(0)
+  carrier_raw_reason   String?                 @db.Text
+  standard_reason      String?                 @db.VarChar(255)
+  version              Int                     @default(1)     // Khóa lạc quan
+  created_at           DateTime                @default(now()) @db.Timestamptz
+  updated_at           DateTime                @updatedAt @db.Timestamptz
 
-  merchant     Merchant              @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
-  shipment     Shipment              @relation(fields: [shipment_id], references: [id], onDelete: Cascade)
-  assignee     User?                 @relation("CaseAssignee", fields: [assigned_to], references: [id])
-  contact_logs ExceptionContactLog[]
+  merchant             Merchant                @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  shipment             Shipment                @relation(fields: [shipment_id], references: [id], onDelete: Cascade)
+  assignee             User?                   @relation("CaseAssignee", fields: [assigned_to], references: [id])
+  contact_logs         ExceptionContactLog[]
 
   @@unique([shipment_id, exception_type]) // Ràng buộc duy nhất 1 hồ sơ mở cho mỗi cặp (BR-31)
   @@index([merchant_id, status, deadline_at])
@@ -1206,16 +1207,16 @@ model ExceptionCase {
 }
 
 model ExceptionContactLog {
-  id         String   @id @default(uuid()) @db.Uuid
-  case_id    String   @db.Uuid
-  user_id    String   @db.Uuid
-  channel    String   @db.VarChar(32) // PHONE, ZALO, SMS
-  result     String   @db.VarChar(32) // ANSWERED, NO_ANSWER, WRONG_NUMBER, REFUSED
-  note       String   @db.Text
-  created_at DateTime @default(now()) @db.Timestamptz
+  id                   String            @id @default(uuid()) @db.Uuid
+  case_id              String            @db.Uuid
+  user_id              String            @db.Uuid
+  channel              String            @db.VarChar(32) // PHONE, ZALO, SMS
+  result               String            @db.VarChar(32) // ANSWERED, NO_ANSWER, WRONG_NUMBER, REFUSED
+  note                 String            @db.Text
+  created_at           DateTime          @default(now()) @db.Timestamptz
 
-  exception_case ExceptionCase @relation(fields: [case_id], references: [id], onDelete: Cascade)
-  user           User          @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  exception_case       ExceptionCase     @relation(fields: [case_id], references: [id], onDelete: Cascade)
+  user                 User              @relation(fields: [user_id], references: [id], onDelete: Cascade)
 
   @@index([case_id, created_at])
   @@map("exception_contact_logs")
@@ -1226,21 +1227,21 @@ model ExceptionContactLog {
 // ----------------------------------------------------------------------------
 
 model ReturnRecord {
-  id                  String    @id @default(uuid()) @db.Uuid
-  merchant_id         String    @db.Uuid
-  shipment_id         String    @unique @db.Uuid
-  tracking_code       String    @db.VarChar(128)
-  return_warehouse_id String?   @db.VarChar(128)
-  expected_return_at  DateTime? @db.Timestamptz
-  received_at         DateTime? @db.Timestamptz
-  condition           String?   @db.VarChar(32) // INTACT, DAMAGED, MISSING_ITEM
-  evidence_urls       String[]  @default([])
-  evidence_checksum   String?   @db.VarChar(64)
-  received_by         String?   @db.VarChar(255)
-  created_at          DateTime  @default(now()) @db.Timestamptz
+  id                   String            @id @default(uuid()) @db.Uuid
+  merchant_id          String            @db.Uuid
+  shipment_id          String            @unique @db.Uuid
+  tracking_code        String            @db.VarChar(128)
+  return_warehouse_id  String?           @db.VarChar(128)
+  expected_return_at   DateTime?         @db.Timestamptz
+  received_at          DateTime?         @db.Timestamptz
+  condition            String?           @db.VarChar(32) // INTACT, DAMAGED, MISSING_ITEM
+  evidence_urls        String[]          @default([])
+  evidence_checksum    String?           @db.VarChar(64)
+  received_by          String?           @db.VarChar(255)
+  created_at           DateTime          @default(now()) @db.Timestamptz
 
-  merchant Merchant @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
-  shipment Shipment @relation(fields: [shipment_id], references: [id], onDelete: Cascade)
+  merchant             Merchant          @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  shipment             Shipment          @relation(fields: [shipment_id], references: [id], onDelete: Cascade)
 
   @@index([merchant_id, expected_return_at])
   @@map("return_records")
@@ -1251,26 +1252,26 @@ model ReturnRecord {
 // ----------------------------------------------------------------------------
 
 model CarrierStatement {
-  id                  String    @id @default(uuid()) @db.Uuid
-  merchant_id         String    @db.Uuid
-  branch_id           String?   @db.VarChar(128)
-  warehouse_id        String?   @db.VarChar(128)
-  carrier_account_id  String    @db.Uuid
-  period_start        DateTime  @db.Date
-  period_end          DateTime  @db.Date
-  checksum            String    @db.VarChar(64) // SHA-256 file gốc (BR-02, CN-13)
-  file_storage_key    String    @db.VarChar(512)
-  total_rows          Int       @default(0)
-  total_cod_collected BigInt    @default(0)
-  total_fees          BigInt    @default(0)
-  status              String    @default("DRAFT") @db.VarChar(32) // DRAFT, RECONCILED, CLOSED
-  closed_at           DateTime? @db.Timestamptz
-  closed_by           String?   @db.VarChar(255)
-  created_at          DateTime  @default(now()) @db.Timestamptz
+  id                   String            @id @default(uuid()) @db.Uuid
+  merchant_id          String            @db.Uuid
+  branch_id            String?           @db.VarChar(128)
+  warehouse_id         String?           @db.VarChar(128)
+  carrier_account_id   String            @db.Uuid
+  period_start         DateTime          @db.Date
+  period_end           DateTime          @db.Date
+  checksum             String            @db.VarChar(64) // SHA-256 file gốc (BR-02, CN-13)
+  file_storage_key     String            @db.VarChar(512)
+  total_rows           Int               @default(0)
+  total_cod_collected  BigInt            @default(0)
+  total_fees           BigInt            @default(0)
+  status               String            @default("DRAFT") @db.VarChar(32) // DRAFT, RECONCILED, CLOSED
+  closed_at            DateTime?         @db.Timestamptz
+  closed_by            String?           @db.VarChar(255)
+  created_at           DateTime          @default(now()) @db.Timestamptz
 
-  merchant        Merchant       @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
-  carrier_account CarrierAccount @relation(fields: [carrier_account_id], references: [id], onDelete: Cascade)
-  rows            StatementRow[]
+  merchant             Merchant          @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  carrier_account      CarrierAccount    @relation(fields: [carrier_account_id], references: [id], onDelete: Cascade)
+  rows                 StatementRow[]
 
   @@unique([merchant_id, carrier_account_id, checksum]) // Từ chối file trùng (CN-13)
   @@index([merchant_id, period_start, period_end])
@@ -1278,49 +1279,49 @@ model CarrierStatement {
 }
 
 model StatementRow {
-  id                  String             @id @default(uuid()) @db.Uuid
-  statement_id        String             @db.Uuid
-  line_number         Int
-  tracking_code       String             @db.VarChar(128)
-  order_code          String?            @db.VarChar(128)
-  fee_type            String             @db.VarChar(64)
-  charged_weight_g    Int                @default(0)
-  charged_fee         BigInt             @default(0)
-  cod_collected       BigInt             @default(0)
-  cod_paid_at         DateTime?          @db.Date
-  raw_data            Json
-  match_status        MatchingStatusEnum @default(UNMATCHED)
-  matched_shipment_id String?            @db.Uuid
+  id                   String              @id @default(uuid()) @db.Uuid
+  statement_id         String              @db.Uuid
+  line_number          Int
+  tracking_code        String              @db.VarChar(128)
+  order_code           String?             @db.VarChar(128)
+  fee_type             String              @db.VarChar(64)
+  charged_weight_g     Int                 @default(0)
+  charged_fee          BigInt              @default(0)
+  cod_collected        BigInt              @default(0)
+  cod_paid_at          DateTime?           @db.Date
+  raw_data             Json
+  match_status         MatchingStatusEnum  @default(UNMATCHED)
+  matched_shipment_id  String?             @db.Uuid
 
-  statement     CarrierStatement @relation(fields: [statement_id], references: [id], onDelete: Cascade)
-  discrepancies Discrepancy[]
+  statement            CarrierStatement    @relation(fields: [statement_id], references: [id], onDelete: Cascade)
+  discrepancies        Discrepancy[]
 
   @@index([statement_id, tracking_code])
   @@map("statement_rows")
 }
 
 model Discrepancy {
-  id               String                @id @default(uuid()) @db.Uuid
-  merchant_id      String                @db.Uuid
-  branch_id        String?               @db.VarChar(128)
-  warehouse_id     String?               @db.VarChar(128)
-  statement_row_id String?               @db.Uuid
-  shipment_id      String                @db.Uuid
-  tracking_code    String                @db.VarChar(128)
-  type             DiscrepancyTypeEnum
-  amount           BigInt                @default(0) // Số tiền chênh lệch (VNĐ)
-  status           DiscrepancyStatusEnum @default(OPEN)
-  reason           String?               @db.Text // Bắt buộc khi waive/resolve (BR-22)
-  resolved_by      String?               @db.VarChar(255)
-  resolved_at      DateTime?             @db.Timestamptz
-  evidence_files   String[]              @default([])
-  version          Int                   @default(1)
-  created_at       DateTime              @default(now()) @db.Timestamptz
+  id                   String                @id @default(uuid()) @db.Uuid
+  merchant_id          String                @db.Uuid
+  branch_id            String?               @db.VarChar(128)
+  warehouse_id         String?               @db.VarChar(128)
+  statement_row_id     String?               @db.Uuid
+  shipment_id          String                @db.Uuid
+  tracking_code        String                @db.VarChar(128)
+  type                 DiscrepancyTypeEnum
+  amount               BigInt                @default(0) // Số tiền chênh lệch (VNĐ)
+  status               DiscrepancyStatusEnum @default(OPEN)
+  reason               String?               @db.Text   // Bắt buộc khi waive/resolve (BR-22)
+  resolved_by          String?               @db.VarChar(255)
+  resolved_at          DateTime?             @db.Timestamptz
+  evidence_files       String[]              @default([])
+  version              Int                   @default(1)
+  created_at           DateTime              @default(now()) @db.Timestamptz
 
-  merchant      Merchant      @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
-  statement_row StatementRow? @relation(fields: [statement_row_id], references: [id])
-  shipment      Shipment      @relation(fields: [shipment_id], references: [id], onDelete: Cascade)
-  claims        Claim[]
+  merchant             Merchant              @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  statement_row        StatementRow?         @relation(fields: [statement_row_id], references: [id])
+  shipment             Shipment              @relation(fields: [shipment_id], references: [id], onDelete: Cascade)
+  claims               Claim[]
 
   @@index([merchant_id, status, type])
   @@map("discrepancies")
@@ -1331,26 +1332,26 @@ model Discrepancy {
 // ----------------------------------------------------------------------------
 
 model Claim {
-  id                String          @id @default(uuid()) @db.Uuid
-  merchant_id       String          @db.Uuid
-  branch_id         String?         @db.VarChar(128)
-  warehouse_id      String?         @db.VarChar(128)
-  shipment_id       String          @db.Uuid
-  discrepancy_id    String?         @db.Uuid
-  claim_type        String          @db.VarChar(32) // LOST, DAMAGED, FEE, COD
-  carrier_ticket    String?         @db.VarChar(128)
-  requested_amount  BigInt          @default(0)
-  accepted_amount   BigInt          @default(0)
-  recovered_amount  BigInt          @default(0) // Chỉ ghi khi tiền thực về (Sổ 1)
-  status            ClaimStatusEnum @default(DRAFT)
-  deadline_at       DateTime        @db.Timestamptz
-  evidence_pack_url String?         @db.VarChar(512)
-  created_at        DateTime        @default(now()) @db.Timestamptz
-  updated_at        DateTime        @updatedAt @db.Timestamptz
+  id                   String            @id @default(uuid()) @db.Uuid
+  merchant_id          String            @db.Uuid
+  branch_id            String?           @db.VarChar(128)
+  warehouse_id         String?           @db.VarChar(128)
+  shipment_id          String            @db.Uuid
+  discrepancy_id       String?           @db.Uuid
+  claim_type           String            @db.VarChar(32) // LOST, DAMAGED, FEE, COD
+  carrier_ticket       String?           @db.VarChar(128)
+  requested_amount     BigInt            @default(0)
+  accepted_amount      BigInt            @default(0)
+  recovered_amount     BigInt            @default(0) // Chỉ ghi khi tiền thực về (Sổ 1)
+  status               ClaimStatusEnum   @default(DRAFT)
+  deadline_at          DateTime          @db.Timestamptz
+  evidence_pack_url    String?           @db.VarChar(512)
+  created_at           DateTime          @default(now()) @db.Timestamptz
+  updated_at           DateTime          @updatedAt @db.Timestamptz
 
-  merchant    Merchant     @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
-  shipment    Shipment     @relation(fields: [shipment_id], references: [id], onDelete: Cascade)
-  discrepancy Discrepancy? @relation(fields: [discrepancy_id], references: [id])
+  merchant             Merchant          @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  shipment             Shipment          @relation(fields: [shipment_id], references: [id], onDelete: Cascade)
+  discrepancy          Discrepancy?      @relation(fields: [discrepancy_id], references: [id])
 
   @@index([merchant_id, status, deadline_at])
   @@map("claims")
@@ -1379,7 +1380,7 @@ model ClaimPolicyVersion {
   reviewed_at           DateTime?       @db.Timestamptz
   review_note           String?         @db.VarChar(500)
 
-  merchant Merchant @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  merchant              Merchant        @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
 
   @@unique([merchant_id, carrier_code, claim_category, version])
   @@map("claim_policy_versions")
@@ -1390,28 +1391,28 @@ model ClaimPolicyVersion {
 // ----------------------------------------------------------------------------
 
 model Attachment {
-  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  merchant_id     String    @db.Uuid
-  file_name       String    @db.VarChar(255)
-  file_size       BigInt
-  mime_type       String    @db.VarChar(128)
-  checksum_sha256 String    @db.VarChar(64)
-  storage_key     String    @db.VarChar(512)
-  storage_bucket  String    @db.VarChar(128)
-  entity_type     String    @db.VarChar(64)
-  entity_id       String    @db.VarChar(255)
-  branch_id       String?   @db.VarChar(128)
-  warehouse_id    String?   @db.VarChar(128)
-  uploaded_by     String    @db.VarChar(255)
-  status          String    @default("ACTIVE") @db.VarChar(32) // ACTIVE, ARCHIVED, DELETED
-  retention_days  Int?
-  expires_at      DateTime? @db.Timestamptz
-  metadata        Json?
-  deleted_at      DateTime? @db.Timestamptz
-  created_at      DateTime  @default(now()) @db.Timestamptz
-  updated_at      DateTime  @default(now()) @updatedAt @db.Timestamptz
+  id                   String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  merchant_id          String            @db.Uuid
+  file_name            String            @db.VarChar(255)
+  file_size            BigInt
+  mime_type            String            @db.VarChar(128)
+  checksum_sha256      String            @db.VarChar(64)
+  storage_key          String            @db.VarChar(512)
+  storage_bucket       String            @db.VarChar(128)
+  entity_type          String            @db.VarChar(64)
+  entity_id            String            @db.VarChar(255)
+  branch_id            String?           @db.VarChar(128)
+  warehouse_id         String?           @db.VarChar(128)
+  uploaded_by          String            @db.VarChar(255)
+  status               String            @default("ACTIVE") @db.VarChar(32) // ACTIVE, ARCHIVED, DELETED
+  retention_days       Int?
+  expires_at           DateTime?         @db.Timestamptz
+  metadata             Json?
+  deleted_at           DateTime?         @db.Timestamptz
+  created_at           DateTime          @default(now()) @db.Timestamptz
+  updated_at           DateTime          @default(now()) @updatedAt @db.Timestamptz
 
-  merchant Merchant @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  merchant             Merchant          @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
 
   @@index([merchant_id, entity_type, entity_id])
   @@map("attachments")
@@ -1420,22 +1421,22 @@ model Attachment {
 // Persisted before S3 writes. Ambiguous outcomes retain the object key for cleanup.
 // For keyed uploads this row also reserves the merchant key and stores the committed result.
 model AttachmentOrphanCleanup {
-  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  merchant_id     String   @db.Uuid
-  storage_key     String   @db.VarChar(512)
-  storage_bucket  String   @db.VarChar(128)
-  reason          String   @default("UPLOAD_ROLLBACK") @db.VarChar(64)
-  status          String   @default("PENDING") @db.VarChar(32) // PENDING, DONE, ORPHANED
-  attempts        Int      @default(0)
-  idempotency_key String?  @db.VarChar(128)
-  request_hash    String?  @db.Char(64)
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  merchant_id    String   @db.Uuid
+  storage_key    String   @db.VarChar(512)
+  storage_bucket String   @db.VarChar(128)
+  reason         String   @default("UPLOAD_ROLLBACK") @db.VarChar(64)
+  status         String   @default("PENDING") @db.VarChar(32) // PENDING, DONE, ORPHANED
+  attempts        Int     @default(0)
+  idempotency_key String? @db.VarChar(128)
+  request_hash    String? @db.Char(64)
   result          Json?
-  error_code      String?  @db.VarChar(64)
-  correlation_id  String?  @db.VarChar(128)
-  created_at      DateTime @default(now()) @db.Timestamptz
-  updated_at      DateTime @default(now()) @updatedAt @db.Timestamptz
+  error_code      String? @db.VarChar(64)
+  correlation_id String?  @db.VarChar(128)
+  created_at     DateTime @default(now()) @db.Timestamptz
+  updated_at     DateTime @default(now()) @updatedAt @db.Timestamptz
 
-  merchant Merchant @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  merchant       Merchant @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
 
   @@unique([merchant_id, idempotency_key])
   @@map("attachment_orphan_cleanups")
@@ -1526,22 +1527,22 @@ model BankReferenceMatch {
 }
 
 model AuditLog {
-  id          String   @id @default(uuid()) @db.Uuid
+  id                   String            @id @default(uuid()) @db.Uuid
   // merchant_id is nullable strictly for platform-level system audit events (such as system role seed reconciliation).
   // All tenant-scoped actions (roles, users, sessions) strictly require and populate merchant_id (Finding 1 / Round 14 / BR-RBAC-07 / BR-RBAC-04).
-  merchant_id String?  @db.Uuid
-  user_id     String?  @db.VarChar(255)
-  actor       String?  @db.VarChar(255)
-  action      String   @db.VarChar(128)
-  entity_type String   @db.VarChar(64)
-  entity_id   String   @db.VarChar(255)
-  old_value   Json?
-  new_value   Json?
-  reason      String?  @db.Text
-  ip_address  String?  @db.VarChar(64)
-  created_at  DateTime @default(now()) @db.Timestamptz // Bất biến (BR-02, BR-21)
+  merchant_id          String?           @db.Uuid
+  user_id              String?           @db.VarChar(255)
+  actor                String?           @db.VarChar(255)
+  action               String            @db.VarChar(128)
+  entity_type          String            @db.VarChar(64)
+  entity_id            String            @db.VarChar(255)
+  old_value            Json?
+  new_value            Json?
+  reason               String?           @db.Text
+  ip_address           String?           @db.VarChar(64)
+  created_at           DateTime          @default(now()) @db.Timestamptz // Bất biến (BR-02, BR-21)
 
-  merchant Merchant? @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  merchant             Merchant?         @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
 
   @@index([merchant_id, entity_type, entity_id])
   @@index([merchant_id, created_at])
@@ -1560,17 +1561,17 @@ enum OutboxStatusEnum {
 }
 
 model OutboxEvent {
-  id              String           @id @default(uuid()) @db.Uuid
-  event_type      String           @db.VarChar(128)
+  id              String            @id @default(uuid()) @db.Uuid
+  event_type      String            @db.VarChar(128)
   payload         Json
-  correlation_id  String           @db.VarChar(128)
-  status          OutboxStatusEnum @default(PENDING)
-  attempts        Int              @default(0)
-  last_error      String?          @db.Text
-  idempotency_key String?          @unique @db.VarChar(512)
-  created_at      DateTime         @default(now()) @db.Timestamptz
-  scheduled_at    DateTime         @default(now()) @db.Timestamptz
-  published_at    DateTime?        @db.Timestamptz
+  correlation_id  String            @db.VarChar(128)
+  status          OutboxStatusEnum  @default(PENDING)
+  attempts        Int               @default(0)
+  last_error      String?           @db.Text
+  idempotency_key String?           @unique @db.VarChar(512)
+  created_at      DateTime          @default(now()) @db.Timestamptz
+  scheduled_at    DateTime          @default(now()) @db.Timestamptz
+  published_at    DateTime?         @db.Timestamptz
 
   @@index([status, scheduled_at])
   @@index([correlation_id])
@@ -1582,38 +1583,38 @@ model OutboxEvent {
 // ----------------------------------------------------------------------------
 
 model ExportJob {
-  id                  String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  merchant_id         String    @db.Uuid
-  user_id             String    @db.Uuid
-  resource            String    @db.VarChar(64)
-  format              String    @db.VarChar(16)
-  status              String    @default("pending") @db.VarChar(32)
-  filters             Json?     @db.JsonB
-  idempotency_key     String?   @db.VarChar(255)
-  request_hash        String?   @db.VarChar(64)
-  total_rows          Int       @default(0)
-  processed_rows      Int       @default(0)
-  succeeded_rows      Int       @default(0)
-  failed_rows         Int       @default(0)
-  row_results         Json?     @db.JsonB
+  id               String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  merchant_id      String       @db.Uuid
+  user_id          String       @db.Uuid
+  resource         String       @db.VarChar(64)
+  format           String       @db.VarChar(16)
+  status           String       @default("pending") @db.VarChar(32)
+  filters          Json?        @db.JsonB
+  idempotency_key  String?      @db.VarChar(255)
+  request_hash     String?      @db.VarChar(64)
+  total_rows       Int          @default(0)
+  processed_rows   Int          @default(0)
+  succeeded_rows   Int          @default(0)
+  failed_rows      Int          @default(0)
+  row_results      Json?        @db.JsonB
   generation_metadata Json?     @db.JsonB
-  file_name           String?   @db.VarChar(255)
-  file_size_bytes     Int?
-  checksum_sha256     String?   @db.VarChar(64)
-  file_data           Bytes?
-  error_code          String?   @db.VarChar(64)
-  error_message       String?   @db.VarChar(1024)
-  rule_version        String?   @db.VarChar(64)
-  created_at          DateTime  @default(now()) @db.Timestamptz(6)
-  completed_at        DateTime? @db.Timestamptz(6)
-  expires_at          DateTime? @db.Timestamptz(6)
+  file_name        String?      @db.VarChar(255)
+  file_size_bytes  Int?
+  checksum_sha256  String?      @db.VarChar(64)
+  file_data        Bytes?
+  error_code       String?      @db.VarChar(64)
+  error_message    String?      @db.VarChar(1024)
+  rule_version     String?      @db.VarChar(64)
+  created_at       DateTime     @default(now()) @db.Timestamptz(6)
+  completed_at     DateTime?    @db.Timestamptz(6)
+  expires_at       DateTime?    @db.Timestamptz(6)
 
-  merchant Merchant @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
-  user     User     @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  merchant         Merchant     @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  user             User         @relation(fields: [user_id], references: [id], onDelete: Cascade)
 
-  @@unique([merchant_id, idempotency_key])
   @@index([merchant_id, status])
   @@index([merchant_id, created_at])
+  @@unique([merchant_id, idempotency_key])
   @@map("export_jobs")
 }
 
@@ -1673,10 +1674,10 @@ model Notification {
   created_at                DateTime                 @default(now()) @db.Timestamptz
   updated_at                DateTime                 @updatedAt @db.Timestamptz
 
-  merchant             Merchant                         @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
-  recipient            User                             @relation("NotificationRecipient", fields: [recipient_user_id], references: [id], onDelete: Cascade)
-  deliveries           NotificationChannelDelivery[]
-  digest_contributions NotificationDigestContribution[]
+  merchant                  Merchant                         @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  recipient                 User                             @relation("NotificationRecipient", fields: [recipient_user_id], references: [id], onDelete: Cascade)
+  deliveries                NotificationChannelDelivery[]
+  digest_contributions      NotificationDigestContribution[]
 
   @@unique([merchant_id, event_type, group_key, recipient_user_id])
   @@index([merchant_id, recipient_user_id, status, severity, created_at])
@@ -1699,7 +1700,7 @@ model NotificationChannelDelivery {
   created_at             DateTime                      @default(now()) @db.Timestamptz
   updated_at             DateTime                      @updatedAt @db.Timestamptz
 
-  notification Notification @relation(fields: [notification_id], references: [id], onDelete: Cascade)
+  notification           Notification                  @relation(fields: [notification_id], references: [id], onDelete: Cascade)
 
   @@unique([notification_id, channel])
   @@index([channel, state, created_at])
@@ -1721,12 +1722,12 @@ model NotificationRedeliverIdempotency {
 }
 
 model NotificationDigestContribution {
-  id               String   @id @default(uuid()) @db.Uuid
-  notification_id  String   @db.Uuid
-  contribution_key String   @db.VarChar(255)
-  created_at       DateTime @default(now()) @db.Timestamptz
+  id               String       @id @default(uuid()) @db.Uuid
+  notification_id  String       @db.Uuid
+  contribution_key String       @db.VarChar(255)
+  created_at       DateTime     @default(now()) @db.Timestamptz
 
-  notification Notification @relation(fields: [notification_id], references: [id], onDelete: Cascade)
+  notification     Notification @relation(fields: [notification_id], references: [id], onDelete: Cascade)
 
   @@unique([notification_id, contribution_key])
   @@map("notification_digest_contributions")
