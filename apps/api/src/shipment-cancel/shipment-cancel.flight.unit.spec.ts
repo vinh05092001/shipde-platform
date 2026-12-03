@@ -244,3 +244,45 @@ test('D4: a cancel confirmed by another key meanwhile is seen under the shipment
   // The lock precedes the request reads of every attempt.
   assert.ok(log.indexOf('lock') < log.indexOf('shipmentCancelRequest.findFirst'));
 });
+
+test('D7/AC-SHP-06-05: a shipment tracking shows as picked up is not cancellable', async () => {
+  const log: string[] = [];
+  const shipment = {
+    id: S,
+    merchant_id: M,
+    branch_id: null,
+    warehouse_id: 'W1',
+    carrier_code: 'GHN',
+    carrier_account_id: M,
+    tracking_code: 'T1',
+    current_status: 'PICKING',
+  };
+  let eventWhere: unknown;
+  // The poller appended IN_TRANSIT; the stored status is still PICKING.
+  const db = fakeDb(log, {
+    'user.findFirst': () => ({ store_scopes: ['*'], warehouse_scopes: ['*'] }),
+    'shipment.findFirst': () => shipment,
+    'warehouse.findMany': () => [{ id: 'w-1', code: 'W1' }],
+    lock: () => [{ current_status: 'PICKING' }],
+    'shipmentEvent.findFirst': ((args: { where: unknown }) => (
+      (eventWhere = args.where),
+      { normalized_status: 'IN_TRANSIT', occurred_at: new Date(), received_at: new Date() }
+    )) as never,
+    'carrierAccount.findFirst': () => ({ environment: 'sandbox' }),
+    'shipmentCancelRequest.create': ((args: { data: object }) => ({
+      ...request,
+      ...args.data,
+    })) as never,
+  });
+  const cancel = mock.fn(async () => ({ kind: 'SUCCEEDED' }));
+  const svc = service(db, { cancel });
+  await assert.rejects(svc.cancel(actor, S, body, key, R), (error: never) => {
+    const response = (error as { getResponse(): { error: { code: string } } }).getResponse();
+    return response.error.code === 'SHIPMENT_NOT_CANCELLABLE';
+  });
+  assert.equal(cancel.mock.callCount(), 0);
+  assert.ok(!log.includes('shipmentCancelRequest.create'));
+  // Read under the lock, scoped to this merchant's shipment.
+  assert.ok(log.indexOf('lock') < log.indexOf('shipmentEvent.findFirst'));
+  assert.deepEqual(eventWhere, { shipment_id: S, shipment: { merchant_id: M } });
+});

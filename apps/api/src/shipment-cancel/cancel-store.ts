@@ -1,4 +1,4 @@
-import type { Prisma, ShipmentCancelRequest } from '@prisma/client';
+import type { Prisma, ShipmentCancelRequest, ShipmentStatusEnum } from '@prisma/client';
 import { redactSensitiveData } from '@shipde/config';
 import { CanonicalApiException } from '../auth/auth.service';
 import { isUuid } from '../orders/order-input';
@@ -6,13 +6,20 @@ import { orderScopes } from '../orders/order-scope';
 import type { ActorContext } from '../rbac/rbac.dto';
 import type { RbacService } from '../rbac/rbac.service';
 import { orderAccess } from '../shipment-drafts/shipment-draft-access';
+import { EVENT_ORDER, currentState } from '../tracking/tracking-view';
 import {
   CARRIER_CALL_LIMIT_MS,
   type CancelOutcome,
   type CarrierCancelRequest,
   type FailureCode,
 } from './cancel-gateway';
-import { CANCEL_PERMISSION, NEXT_ACTION, OPEN_STATUSES, type CancelStatus } from './cancel-input';
+import {
+  CANCELLABLE,
+  CANCEL_PERMISSION,
+  NEXT_ACTION,
+  OPEN_STATUSES,
+  type CancelStatus,
+} from './cancel-input';
 
 type Tx = Prisma.TransactionClient;
 
@@ -94,6 +101,42 @@ export async function lockShipment(tx: Tx, merchant_id: string, id: string): Pro
     SELECT current_status::text AS current_status FROM shipments
     WHERE id = ${id}::uuid AND merchant_id = ${merchant_id}::uuid FOR UPDATE`;
   return rows[0]?.current_status ?? notFound();
+}
+
+/**
+ * D7: a shipment is cancellable only while both its stored status and the status tracking shows
+ * (the latest event in EVENT_ORDER, derived by tracking's own `currentState`) are DRAFT/PICKING. The
+ * poller can append a pickup or transit event without moving `current_status`, and the merchant
+ * sees the event status. Called under the shipment row lock: an event insert takes FOR KEY SHARE on
+ * the shipment and waits for it. The event table has no tenant column; the join scopes it.
+ */
+export async function assertCancellable(
+  tx: Tx,
+  merchant_id: string,
+  shipment_id: string,
+  recorded: ShipmentStatusEnum
+) {
+  const latest = await tx.shipmentEvent.findFirst({
+    where: { shipment_id, shipment: { merchant_id } },
+    orderBy: EVENT_ORDER,
+    select: {
+      id: true,
+      raw_status: true,
+      normalized_status: true,
+      occurred_at: true,
+      received_at: true,
+      source: true,
+    },
+  });
+  const tracked = currentState(recorded, latest ?? undefined).status;
+  if (recorded === 'CANCELLED' || tracked === 'CANCELLED')
+    throw conflict('SHIPMENT_ALREADY_CANCELLED', 'Vận đơn đã được hủy', 'RELOAD_SHIPMENT');
+  if (!CANCELLABLE.includes(recorded) || !CANCELLABLE.includes(tracked))
+    throw conflict(
+      'SHIPMENT_NOT_CANCELLABLE',
+      'Vận đơn đã được lấy hàng, không thể hủy',
+      'CONTACT_CARRIER'
+    );
 }
 
 /** The status an outcome records; a carrier SUCCEEDED is the only path to CANCELLED. */

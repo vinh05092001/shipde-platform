@@ -22,7 +22,6 @@ import {
   type FailureCode,
 } from './cancel-gateway';
 import {
-  CANCELLABLE,
   OPEN_STATUSES,
   cancelInput,
   cancelKey,
@@ -32,6 +31,7 @@ import {
 import {
   MAX_ATTEMPTS,
   STALE_PENDING_MS,
+  assertCancellable,
   audit,
   authorizedShipment,
   carrierTarget as target,
@@ -175,14 +175,8 @@ export class ShipmentCancelService {
       select: { id: true },
     });
     if (open) throw inProgress('RELOAD_SHIPMENT');
-    if (shipment.current_status === 'CANCELLED')
-      throw conflict('SHIPMENT_ALREADY_CANCELLED', 'Vận đơn đã được hủy', 'RELOAD_SHIPMENT');
-    if (!CANCELLABLE.includes(shipment.current_status))
-      throw conflict(
-        'SHIPMENT_NOT_CANCELLABLE',
-        'Vận đơn đã được lấy hàng, không thể hủy',
-        'CONTACT_CARRIER'
-      );
+    // D7: the stored status and the status tracking shows must both still allow a cancel.
+    await assertCancellable(tx, merchant_id, shipment.id, shipment.current_status);
     const { environment, refusal } = await this.decide(tx, shipment);
     const request = await tx.shipmentCancelRequest.create({
       data: {
