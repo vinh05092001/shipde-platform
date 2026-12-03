@@ -13,7 +13,7 @@
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A threshold tested per waybill instead of per account flags held COD as missing (false alerts) or hides a real missing transfer; a leaked threshold exposes negotiated contract terms of another shop. |
-| Allowed paths | `apps/api/src/settlement-thresholds/**`, one import and one module line in `apps/api/src/app.module.ts`, one reader registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/880-settlement-thresholds.txt`, `prisma/schema.prisma` (one model and one CarrierAccount relation line), `prisma/migrations/20261203090000_feat_set_02_settlement_thresholds/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/settlement-thresholds/**`, one import and one module line in `apps/api/src/app.module.ts`, one reader registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/880-settlement-thresholds.txt`, `prisma/schema.prisma` (one model and one CarrierAccount relation line), `prisma/migrations/20261204203000_feat_set_02_settlement_thresholds/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
 | Branch | `feat/feat-set-02-a1` |
 | Implementation checkout | `.worktrees/set02` from main `89fca20e`. |
@@ -78,7 +78,7 @@ New table `settlement_threshold_versions` (additive migration; unique `(merchant
 - `apps/api/src/settlement-thresholds/settlement-threshold-input.ts:42` — strict body and query validation (D3).
 - `apps/api/src/settlement-thresholds/settlement-threshold-body-parser.ts:106` — strict JSON (repeated keys, integer literals) and the deferring route-scoped reader (D5, D8).
 - `apps/api/src/settlement-thresholds/settlement-thresholds.filter.ts:87` — catch-all canonical envelope.
-- `prisma/migrations/20261203090000_feat_set_02_settlement_thresholds/migration.sql:1` — table, unique index, composite FK and CHECK.
+- `prisma/migrations/20261204203000_feat_set_02_settlement_thresholds/migration.sql:1` — table, unique index, composite FK and CHECK.
 
 ## Acceptance matrix
 

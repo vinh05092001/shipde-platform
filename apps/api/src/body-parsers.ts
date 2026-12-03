@@ -1,8 +1,10 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { registerAddressBodyParser } from './addresses/address-body-parser';
 import { uploadBodyLimit } from './attachments/attachments.dto';
+import { registerAuditLogBodySkip } from './audit-log/audit-log-body';
 import { registerCarrierProfileBodyParser } from './carrier-accounts/carrier-profile-body-parser';
 import { registerStatementBodyParser } from './carrier-statements/statement-body-parser';
+import { registerWeightCheckGuard } from './carrier-statements/weight-check-guard';
 import { registerRawImportUploadParser } from './raw-imports/raw-import-body-parser';
 import {
   registerClaimPolicyBodyParser,
@@ -28,8 +30,10 @@ import { registerTrackingPathGuard } from './tracking/tracking-path-guard';
  * carrier permission profile FEAT-CAR-03, shipment drafts FEAT-SHP-01, raw import upload FEAT-IMP-01
  * D2, the body-free shipment tracking read FEAT-TRK-04, carrier statement import FEAT-IMP-04, the
  * body-free exception workbox read FEAT-EXC-02), each answering malformed or oversized JSON with its
- * canonical envelope, then the global JSON parser. Nest's 100 KB default would answer 413 before
+ * canonical envelope, and the body-free weight check (FEAT-AUD-04 D9, which also rewrites an
+ * undecodable import id), then the global JSON parser. Nest's 100 KB default would answer 413 before
  * the attachment size check (FEAT-COM-06). An unset import limit falls back to the config default.
+ * The audit log list (FEAT-ADM-03) reads none.
  */
 export function applyBodyParsers(
   app: NestExpressApplication,
@@ -47,6 +51,7 @@ export function applyBodyParsers(
   registerClaimPolicyBodyParser(app);
   registerCodLedgerBodyDrain(app);
   registerClaimPolicyReviewBodyParser(app);
+  registerAuditLogBodySkip(app);
   registerCarrierProfileBodyParser(app);
   registerShipmentDraftBodyParser(app);
   registerExceptionsBodyGuard(app);
@@ -54,5 +59,6 @@ export function applyBodyParsers(
   registerTrackingBodyGuard(app);
   // FEAT-SET-02 D8: settlement threshold create and list.
   registerSettlementThresholdBodyParser(app);
+  registerWeightCheckGuard(app);
   app.useBodyParser('json', { limit: uploadBodyLimit(maxAttachmentBytes) });
 }
