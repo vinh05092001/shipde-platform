@@ -1,0 +1,2 @@
+# Finding case money levels (FEAT-CAS-02)
+tsx --tsconfig tsconfig.json --test src/finding-cases/case-money.unit.spec.ts src/finding-cases/case-money.supertest.spec.ts

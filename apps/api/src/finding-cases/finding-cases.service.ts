@@ -8,6 +8,13 @@ import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
 import { authorizeCaseActor } from './case-actor';
+import {
+  CLOSED_STATES,
+  MONEY_LEVELS,
+  MONEY_PERMISSION,
+  type MoneyLevel,
+  type MoneyLevels,
+} from './case-money';
 import { CASE_SELECT, FINDING_SELECT, caseView, vnd, type FindingRow } from './case-view';
 
 type Tx = Prisma.TransactionClient;
@@ -57,6 +64,54 @@ export class FindingCasesService {
       if (!row)
         throw new CanonicalApiException(404, 'CASE_NOT_OPENED', 'Phát hiện này chưa có hồ sơ');
       return caseView(row, finding);
+    });
+  }
+
+  /**
+   * FEAT-CAS-02: record any of the verified, accepted and received levels of an open case. Each
+   * named level is set to its own amount and no level is derived from another (BR-CAS-02). Under
+   * the write rule and locks of the open (D3); a closed case is 409 (D5); an unchanged request
+   * writes nothing (D6). A concurrent update aborts the RepeatableRead snapshot, which
+   * inScopeSnapshot retries on fresh data, so the audit row always holds the true previous value.
+   */
+  async recordMoney(actor: ActorContext, findingId: string, levels: MoneyLevels) {
+    return inScopeSnapshot(this.db, async (tx) => {
+      const live = await authorizeCaseActor(tx, this.rbac, actor, true, [MONEY_PERMISSION]);
+      const { merchantId, userId } = live.actor;
+      const finding = await this.visibleFinding(tx, live, findingId, true);
+      const row = await tx.findingCase.findFirst({
+        where: { discrepancy_id: finding.id, merchant_id: merchantId },
+        select: CASE_SELECT,
+      });
+      if (!row)
+        throw new CanonicalApiException(404, 'CASE_NOT_OPENED', 'Phát hiện này chưa có hồ sơ');
+      if (CLOSED_STATES.has(row.status))
+        throw new CanonicalApiException(409, 'CASE_CLOSED', 'Hồ sơ đã đóng, không thể sửa số tiền');
+      const changed = MONEY_LEVELS.filter((k) => levels[k] !== undefined && levels[k] !== row[k]);
+      if (!changed.length) return caseView(row, finding);
+      const data: Prisma.FindingCaseUncheckedUpdateInput = {};
+      for (const k of changed) data[k] = levels[k];
+      const updated = await tx.findingCase.update({
+        where: { id: row.id },
+        data,
+        select: CASE_SELECT,
+      });
+      // D7: ids, level names and integer amounts only; never client text or a correlation id.
+      const amounts = (from: Record<MoneyLevel, bigint | null>) =>
+        Object.fromEntries(changed.map((k) => [k, from[k] === null ? null : Number(from[k])]));
+      await tx.auditLog.create({
+        data: {
+          merchant_id: merchantId,
+          user_id: userId,
+          actor: userId,
+          action: 'finding_case.money_recorded',
+          entity_type: 'finding_case',
+          entity_id: row.id,
+          old_value: { finding_id: finding.id, ...amounts(row) },
+          new_value: { finding_id: finding.id, ...amounts(updated) },
+        },
+      });
+      return caseView(updated, finding);
     });
   }
 

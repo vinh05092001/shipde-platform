@@ -1,0 +1,148 @@
+# FEAT-CAS-02 — A case keeps its suspected, verified, accepted and received money separately
+
+## Control
+
+| Field | Value |
+|---|---|
+| Work Item ID | `FEAT-CAS-02` |
+| Feature ID | `FEAT-CAS-02` |
+| Status | `IN_PROGRESS` |
+| Delivery order | 116, S10, Settlement, bank, cases and claims |
+| Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Stacked on `FEAT-CAS-01` A1 (branch `feat/feat-cas-01-a1-open-read-case`, PASSed, not yet merged), which provides the `finding_cases` table, the open/read operations and the case scope rule. |
+| Assigned author | `CLAUDE` (Slice A1, 2026-12-04, under the Operator's standing authorization) |
+| Difficulty | `L2` |
+| Reuse Decision | `IN_REPO` |
+| Risk | MEDIUM. A wrong or rounded amount misstates money owed or recovered; a leaked or foreign write changes another shop's case. No carrier call and no money movement. |
+| Allowed paths | `apps/api/src/finding-cases/**`, `prisma/schema.prisma`, one new migration, `apps/api/test-manifest/1110-finding-case-money.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Reviewer | Codex, fresh cross-family review of the exact implementation head |
+| Branch | `feat/feat-cas-02-a1` |
+| Implementation checkout | `.worktrees/cas02`, stacked on the FEAT-CAS-01 head `6ae1095d`. |
+| Pull Request | Pending. Proposed title `[FEAT-CAS-02] Slice A1: record the verified, accepted and received money of a case`. |
+
+## Business outcome
+
+A finding starts as a suspected amount. Finance then checks it (verified), the carrier agrees to some of it (accepted) and some money actually arrives (received). These four numbers are often different, and mixing them overstates what the shop has recovered. Each case now shows all four side by side, and finance records the last three one at a time. [Feature catalog](../docs/01-product/MASTER-FEATURE-CATALOG.md)
+
+## Source references
+
+| Authority | Applies here |
+|---|---|
+| [Feature catalog](../docs/01-product/MASTER-FEATURE-CATALOG.md) | FEAT-CAS-02: suspected, verified, accepted and received kept separately. |
+| [Business rules](../docs/02-business/BUSINESS-RULES-DECISION-TABLES.md) | BR-CAS-02: suspected, internally verified, carrier accepted and actually received values remain separate. |
+| [Data dictionary](../docs/04-data/DATA-DICTIONARY.md) | `DiscrepancyCase.internally_verified_vnd` (not carrier accepted), `carrier_accepted_vnd` (may be unpaid), `received_vnd` (bank/payment evidence), all integer VND. |
+| [State machines](../docs/02-business/STATE-MACHINES.md) | Discrepancy case: DISMISSED, CLOSED_RECOVERED and CLOSED_UNRECOVERED end the case. |
+| [RBAC matrix](../docs/02-business/RBAC-APPROVAL-MATRIX.md) | Run/review audit (see the case) and Verify/submit claim (record its money). |
+| [Data model](../docs/04-data/schema.dbml) | `discrepancy_cases` money columns. |
+
+## Preconditions and dependencies
+
+Cases exist only after FEAT-CAS-01 opens them; this slice reuses its scope rule, in-snapshot actor re-read, error filter, no-ETag responses and route guard. Transitions between case states are FEAT-CAS-03 and are not added here.
+
+## Decisions and clarification markers
+
+All decisions were taken by the author (Claude) on 2026-12-04 under the Operator's standing authorization; the reviewer may challenge any of them.
+
+1. **D1 — Levels and names.** `finding_cases` gains `verified_vnd`, `accepted_vnd` and `received_vnd` beside the existing `suspected_vnd` (shorter than the dictionary names, matching `suspected_vnd`). Only these three are writable; `suspected_vnd` stays the finding's amount. No level is derived from, capped by or copied into another: BR-CAS-02 keeps them separate, and a carrier can accept more than finance verified or pay before formally accepting.
+2. **D2 — Null until recorded.** The new columns are nullable (the dbml says not null): `null` means the level was not established yet, while `0` is a real recorded outcome (for example nothing received). A DB CHECK bounds each level to 0..9007199254740991 when present.
+3. **D3 — Operation, permission, scope.** `PATCH /api/v1/findings/{id}/case/money` takes any non-empty subset of the three levels. It needs `reconciliation:run_review_audit` (to see the case) and `claim:verify_submit` (RBAC "Verify/submit claim"), checked by the route guard and again live inside one RepeatableRead snapshot after `lockAndAuthorizeActor`'s actor row locks. Scope is the FEAT-CAS-01 open (write) rule: foreign, missing, out-of-scope and malformed ids are 404 `RESOURCE_NOT_FOUND`; a visible finding without a case is 404 `CASE_NOT_OPENED`.
+4. **D4 — Strict body.** The finding case guard reads the body itself before the global parser: at most 1024 bytes (else 413 `PAYLOAD_TOO_LARGE`), exactly `application/json` with optional `charset=utf-8`, valid UTF-8, no repeated top-level key, otherwise 400 `INVALID_JSON`. Every number must be an integer literal (JSON.parse source text; `1.0` and `1e3` are refused instead of rounded). Each level must be a safe integer ≥ 0 (`INVALID_AMOUNT`); any other key, including `suspected_vnd`, is `NOT_ALLOWED` under the field `body` so the submitted key is never echoed; `{}` is `REQUIRED`. The body is validated after the route guards, so 401/403 come first.
+5. **D5 — Closed cases.** A case in DISMISSED, CLOSED_RECOVERED or CLOSED_UNRECOVERED returns 409 `CASE_CLOSED` (not retryable) and nothing is written. Every other state accepts money, because FEAT-CAS-03 has not yet defined which transition records which level.
+6. **D6 — Writes and concurrency.** Only levels whose value changes are written; a request that changes nothing returns 200 with the case and writes no row. The update relies on REPEATABLE READ: a concurrent update of the same case aborts the snapshot with a serialization error, which `inScopeSnapshot` retries on fresh data, so two requests naming different levels both apply and the audit row always holds the true previous value. Two requests naming the same level end with the last committed value; both are audited.
+7. **D7 — Audit and privacy.** One `finding_case.money_recorded` audit row per changing request, holding the finding id and the changed levels as integers (old and new). No client text and no correlation id.
+8. **D8 — Responses.** 200 with the same `FindingCaseResponse` as open/read, now carrying all four levels (`null` when not recorded). Written with `res.end` and `Cache-Control: private, no-store`, no ETag; errors use the canonical `/orders` filter. The `%FF` id rewrite of FEAT-CAS-01 also covers `/case/money`.
+
+## Author boundary and scope
+
+In scope: the three columns and migration; `updateFindingCaseMoney`; the four levels in the case view; OpenAPI and generated contract types; unit and HTTP + PostgreSQL tests.
+
+Out of scope: state transitions and outcome rules (FEAT-CAS-03), recovery installments and bank-proven receipts (FEAT-CAS-03, BNK), carry-forward (FEAT-CAS-04), claims and every screen.
+
+## Business rules and edge cases
+
+- The tenant comes only from the session; another shop's case is indistinguishable from a missing one.
+- A level cannot be cleared back to `null` once recorded; a correction records the right amount.
+- Recording one level never changes another.
+
+## API, event and data impact
+
+New operation `updateFindingCaseMoney` with request schema `FindingCaseMoneyUpdate`; `FindingCase` gains required nullable `verified_vnd`, `accepted_vnd` and `received_vnd` (additive in the response of `openFindingCase` and `getFindingCase`). Additive migration on `finding_cases`. No event.
+
+## WHERE (key files)
+
+- `apps/api/src/finding-cases/finding-cases.service.ts:77` — record money: locks, scope, closed check, changed levels, update and audit.
+- `apps/api/src/finding-cases/case-money.ts:30` — strict body parsing and level validation.
+- `apps/api/src/finding-cases/finding-case-guard.ts:91` — route-scoped body reader and the `/case/money` id rewrite.
+- `apps/api/src/finding-cases/finding-cases.controller.ts:79` — route, guards and the no-ETag response.
+- `apps/api/src/finding-cases/case-view.ts:82` — the four levels in the view.
+- `prisma/migrations/20261204013000_feat_cas_02_case_money_levels/migration.sql:4` — columns and CHECK.
+
+## Acceptance matrix
+
+| AC/Test ID | Scenario | Expected result | Evidence required |
+|---|---|---|---|
+| AC-CAS-02-01 | A1. Finance records a verified amount, then accepted and received. | 200; each named level is stored as given, the others and suspected_vnd unchanged; the read returns the same four levels; one audit row per change with old and new integers only; no-store, no ETag. | unit + integration, HTTP + PostgreSQL |
+| AC-CAS-02-02 | A1. The same amount again; two requests on different levels at once. | 200 with nothing written or audited; both concurrent levels applied, two audit rows. | unit + integration |
+| AC-CAS-02-03 | A1. Closed case, unopened finding, out-of-scope, foreign, unknown, `%FF`, no session, no permission, revoked session. | 409 CASE_CLOSED; 404 CASE_NOT_OPENED; 404 RESOURCE_NOT_FOUND; 401 UNAUTHENTICATED; 403 FORBIDDEN; 401 SESSION_INVALID with LOGIN; nothing written. | unit + integration |
+| AC-CAS-02-04 | A1. Non-integer literal, negative, unsafe, string, suspected_vnd or unknown key, empty object, repeated key, malformed or non-JSON body, over 1024 bytes. | 400 VALIDATION_ERROR with INVALID_AMOUNT, NOT_ALLOWED, REQUIRED or INVALID_JSON; 413 PAYLOAD_TOO_LARGE; submitted text never echoed; nothing written. | unit + integration |
+
+## UI states
+
+No UI in A1. The case panel of FEAT-CAS-01 Slice B shows the four levels.
+
+## Slice plan and task breakdown
+
+| Slice | Deliverable |
+|---|---|
+| A1 — Money levels (this branch) | Columns, record operation, view, contract, AC-01…04. About 300 production lines incl. contract. |
+| B — Screen | The four levels and their entry form in the case panel. |
+
+- [x] T01 — Record D1–D8 and the A1 matrix.
+- [x] T02 — Write the A1 tests and observe RED on unit rows.
+- [x] T03 — Implement columns, operation and contract; unit rows GREEN.
+- [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
+
+## Constitution check
+
+- [x] Every query filters by the session `merchant_id`; the client cannot supply a tenant.
+- [x] Session, RBAC and permission guards on the route; cross-tenant negative test.
+- [x] The audit row holds ids and integers only; nothing sensitive is logged or returned.
+- [x] Money is integer VND; non-integer and unsafe values are refused, never rounded. No external call.
+
+## Verify & RED
+
+Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/finding-cases/case-money.unit.spec.ts src/finding-cases/finding-case-guard.unit.spec.ts`.
+
+| AC | Test location | Observed evidence |
+|---|---|---|
+| AC-CAS-02-04 | `apps/api/src/finding-cases/case-money.unit.spec.ts` | RED with the integer-literal check removed from the JSON.parse reviver: `{"verified_vnd":1.0}` and `1e3` were accepted. GREEN: 400 INVALID_AMOUNT. |
+| AC-CAS-02-03 | `apps/api/src/finding-cases/case-money.unit.spec.ts` | RED with the closed-state check removed: a DISMISSED case accepted money. GREEN: 409 CASE_CLOSED, nothing written. |
+| AC-CAS-02-01…04 | `apps/api/src/finding-cases/case-money.unit.spec.ts`, `apps/api/src/finding-cases/finding-case-guard.unit.spec.ts` | GREEN: 5 of 5 and 4 of 4 pass; the FEAT-CAS-01 unit rows still pass. |
+| AC-CAS-02-01…04 | `apps/api/src/finding-cases/case-money.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/1110-finding-case-money.txt` for the isolated gate. |
+
+## Verification commands
+
+```sh
+python docs/product-spec/scripts/validate_docs.py
+node tools/ai-brain/validate-work-item.js --wi FEAT-CAS-02 --file docs/product-spec/work-items/FEAT-CAS-02.md --register docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv --strict
+pnpm contract:check
+pnpm format:check
+pnpm lint
+pnpm typecheck
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/finding-cases/case-money.unit.spec.ts src/finding-cases/case-money.supertest.spec.ts
+pnpm ai:check
+git diff --check
+```
+
+## Author checklist, review record and receipt
+
+- [ ] Attach AC-to-test mapping, the isolated gate result for the HTTP suite and the `pnpm ai:check` summary.
+- [ ] Codex records an independent exact-head verdict. This document carries no approval.
+- [ ] Record READY-to-merge time, repair rounds, gate time and cleanup in the PR receipt.
+
+| Round | Head | Verdict | Findings and fixes |
+|---|---|---|---|
+| 1 | pending | pending | — |
+
+## Residual limitations
+
+Which state transition records which level is FEAT-CAS-03; until then money can be recorded in any open state. `received_vnd` is a recorded total, not yet tied to bank transactions or installments. The branch is stacked on FEAT-CAS-01 and merges after it. The HTTP + PostgreSQL suite was not executed locally.

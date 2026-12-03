@@ -1963,6 +1963,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/findings/{id}/case/money': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /**
+     * Record the verified, accepted or received amount of a case
+     * @description FEAT-CAS-02 A1. Requires reconciliation:run_review_audit and claim:verify_submit; the session, user, permissions and grants are re-read in one RepeatableRead snapshot after the actor rows are locked. The four money levels stay separate (BR-CAS-02): each level named in the body is set to its own amount and no level is derived from another; suspected_vnd is not writable. The finding must be in the caller's branch and warehouse scope (search:tenant_wide does not widen this write). Foreign, missing, out-of-scope and malformed ids return 404 RESOURCE_NOT_FOUND; a finding without a case returns 404 CASE_NOT_OPENED; a DISMISSED or CLOSED case returns 409 CASE_CLOSED. The body must be application/json (UTF-8) of at most 1024 bytes without repeated keys, and every amount an integer literal; otherwise 400 VALIDATION_ERROR (413 PAYLOAD_TOO_LARGE when larger). An unchanged request writes nothing. Responses are Cache-Control private, no-store and carry no ETag.
+     */
+    patch: operations['updateFindingCaseMoney'];
+    trace?: never;
+  };
   '/audit-periods': {
     parameters: {
       query?: never;
@@ -4242,6 +4262,12 @@ export interface components {
         | 'CLOSED_UNRECOVERED';
       /** @description Suspected amount in integer VND, taken from the finding when the case opened. */
       suspected_vnd: number;
+      /** @description FEAT-CAS-02. Internally verified amount in integer VND; null until recorded. Not carrier accepted. */
+      verified_vnd: number | null;
+      /** @description FEAT-CAS-02. Carrier accepted amount in integer VND; null until recorded. May be unpaid. */
+      accepted_vnd: number | null;
+      /** @description FEAT-CAS-02. Amount actually received in integer VND; null until recorded. */
+      received_vnd: number | null;
       /** Format: uuid */
       opened_by: string;
       /** Format: date-time */
@@ -4262,6 +4288,12 @@ export interface components {
         /** Format: uuid */
         shipment_id: string;
       };
+    };
+    /** @description FEAT-CAS-02. Any non-empty subset of the three recordable money levels, each an integer literal of VND in 0..9007199254740991. suspected_vnd is not writable. */
+    FindingCaseMoneyUpdate: {
+      verified_vnd?: number;
+      accepted_vnd?: number;
+      received_vnd?: number;
     };
     FindingCaseResponse: {
       data: components['schemas']['FindingCase'];
@@ -8609,6 +8641,40 @@ export interface operations {
       403: components['responses']['Error'];
       404: components['responses']['Error'];
       409: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  updateFindingCaseMoney: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['FindingCaseMoneyUpdate'];
+      };
+    };
+    responses: {
+      /** @description The case with its money levels */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FindingCaseResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
       500: components['responses']['Error'];
       503: components['responses']['Error'];
     };

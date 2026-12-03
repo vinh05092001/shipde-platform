@@ -20,6 +20,9 @@ export const CASE_SELECT = {
   discrepancy_id: true,
   status: true,
   suspected_vnd: true,
+  verified_vnd: true,
+  accepted_vnd: true,
+  received_vnd: true,
   opened_by: true,
   opened_at: true,
 } as const;
@@ -40,6 +43,9 @@ export type CaseRow = {
   discrepancy_id: string;
   status: string;
   suspected_vnd: bigint;
+  verified_vnd: bigint | null;
+  accepted_vnd: bigint | null;
+  received_vnd: bigint | null;
   opened_by: string;
   opened_at: Date;
 };
@@ -72,6 +78,10 @@ export function caseView(row: CaseRow, finding: FindingRow): FindingCase {
     finding_id: row.discrepancy_id,
     status: row.status as FindingCase['status'],
     suspected_vnd: vnd(row.suspected_vnd),
+    // FEAT-CAS-02: each level as stored, never derived from another; null = not established.
+    verified_vnd: row.verified_vnd === null ? null : vnd(row.verified_vnd),
+    accepted_vnd: row.accepted_vnd === null ? null : vnd(row.accepted_vnd),
+    received_vnd: row.received_vnd === null ? null : vnd(row.received_vnd),
     opened_by: row.opened_by,
     opened_at: row.opened_at.toISOString(),
     finding: {

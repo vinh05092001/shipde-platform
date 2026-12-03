@@ -1,18 +1,22 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { CORRELATION_ID_HEADER, normalizeCorrelationId } from '@shipde/config';
+import { parseCaseMoneyBody } from './case-money';
 
 /**
- * The case route as Express matches it: optional absolute-form origin, case-insensitive, optional
- * trailing slash. Groups: prefix, finding id, `/case` plus the rest of the target.
+ * The case routes as Express matches them: optional absolute-form origin, case-insensitive,
+ * optional trailing slash. Groups: prefix, finding id, `/case` or `/case/money` plus the rest.
  */
 const CASE_TARGET =
-  /^((?:[a-z][a-z\d+.-]*:\/\/[^/?#]*)?\/api\/v1\/findings\/)([^/?#]+)(\/case\/?(?:[?#].*)?)$/is;
-/** The routed pathname (no query). */
+  /^((?:[a-z][a-z\d+.-]*:\/\/[^/?#]*)?\/api\/v1\/findings\/)([^/?#]+)(\/case(?:\/money)?\/?(?:[?#].*)?)$/is;
+/** The routed pathnames (no query). */
 const CASE_PATH = /^\/api\/v1\/findings\/[^/]+\/case\/?$/i;
+const MONEY_PATH = /^\/api\/v1\/findings\/[^/]+\/case\/money\/?$/i;
+/** Three integer amounts fit many times over (FEAT-CAS-02 D4). */
+export const CASE_MONEY_BODY_LIMIT = 1024;
 /** Decodes cleanly and is not a UUID, so the service answers its canonical 404. */
 const UNKNOWN = 'invalid';
 
-type GuardRequest = IncomingMessage & { path?: string };
+type GuardRequest = IncomingMessage & { path?: string; body?: unknown; _body?: boolean };
 
 function decodable(segment: string): boolean {
   try {
@@ -45,11 +49,24 @@ export function hasBody(headers: IncomingMessage['headers']): boolean {
   return !/^\d+$/.test(length) || Number(length) !== 0;
 }
 
-function refuseBody(req: GuardRequest, res: ServerResponse) {
+const BODY_ERRORS = {
+  NOT_ALLOWED: [
+    400,
+    'VALIDATION_ERROR',
+    'Yêu cầu hồ sơ phát hiện không nhận nội dung',
+    'Bỏ nội dung yêu cầu',
+  ],
+  INVALID_JSON: [400, 'VALIDATION_ERROR', 'Nội dung yêu cầu không hợp lệ', 'Cần JSON hợp lệ'],
+  TOO_LONG: [413, 'PAYLOAD_TOO_LARGE', 'Nội dung yêu cầu quá lớn', 'Nội dung quá dài'],
+} as const;
+
+/** The canonical envelope for a refused body. The submitted text is never echoed. */
+function refuseBody(req: GuardRequest, res: ServerResponse, reason: keyof typeof BODY_ERRORS) {
   req.resume();
+  const [status, code, message, hint] = BODY_ERRORS[reason];
   const raw = req.headers[CORRELATION_ID_HEADER];
   const correlationId = normalizeCorrelationId(Array.isArray(raw) ? raw[0] : raw);
-  res.writeHead(400, {
+  res.writeHead(status, {
     [CORRELATION_ID_HEADER]: correlationId,
     'Cache-Control': 'private, no-store',
     'Content-Type': 'application/json; charset=utf-8',
@@ -57,10 +74,10 @@ function refuseBody(req: GuardRequest, res: ServerResponse) {
   res.end(
     JSON.stringify({
       error: {
-        code: 'VALIDATION_ERROR',
-        message: 'Yêu cầu hồ sơ phát hiện không nhận nội dung',
+        code,
+        message,
         retryable: false,
-        fields: [{ field: 'body', code: 'NOT_ALLOWED', message: 'Bỏ nội dung yêu cầu' }],
+        fields: [{ field: 'body', code: reason, message: hint }],
       },
       meta: { correlation_id: correlationId },
     })
@@ -68,16 +85,54 @@ function refuseBody(req: GuardRequest, res: ServerResponse) {
 }
 
 /**
- * Registered in `applyBodyParsers` before the global JSON parser. Both case operations take no
- * body (D8): a body is answered 400 without being read, so no parser error page, 413 or 415 exists.
+ * FEAT-CAS-02 D4: reads the money body (at most CASE_MONEY_BODY_LIMIT bytes) and parses it
+ * strictly; a malformed or oversized body gets the canonical 400/413 before the global parser.
+ */
+function readMoneyBody(req: GuardRequest, res: ServerResponse, next: () => void) {
+  const declared = req.headers['content-length'];
+  if (declared !== undefined && /^\d+$/.test(declared) && Number(declared) > CASE_MONEY_BODY_LIMIT)
+    return refuseBody(req, res, 'TOO_LONG');
+  const chunks: Buffer[] = [];
+  let size = 0;
+  let done = false;
+  req.on('data', (chunk: Buffer) => {
+    if (done) return;
+    size += chunk.length;
+    if (size <= CASE_MONEY_BODY_LIMIT) return void chunks.push(chunk);
+    done = true;
+    chunks.length = 0;
+    refuseBody(req, res, 'TOO_LONG');
+  });
+  req.on('end', () => {
+    if (done) return;
+    done = true;
+    try {
+      req.body = parseCaseMoneyBody(req.headers['content-type'], Buffer.concat(chunks));
+      req._body = true; // the global JSON parser must not read the consumed stream again
+    } catch {
+      return refuseBody(req, res, 'INVALID_JSON');
+    }
+    next();
+  });
+  req.on('error', () => {
+    if (done) return;
+    done = true;
+    refuseBody(req, res, 'INVALID_JSON');
+  });
+}
+
+/**
+ * Registered in `applyBodyParsers` before the global JSON parser. Open and read take no body (D8):
+ * a body is answered 400 without being read. The money update (FEAT-CAS-02) reads its own body.
  */
 export function registerFindingCaseGuard(app: { use: (...args: any[]) => unknown }): void {
   app.use(function findingCaseGuard(req: GuardRequest, res: ServerResponse, next: () => void) {
     if (req.url) req.url = rewriteCasePath(req.url);
     const pathname = req.path ?? (req.url ?? '').split('?')[0];
     const method = req.method;
+    if (method === 'PATCH' && MONEY_PATH.test(pathname)) return readMoneyBody(req, res, next);
     if ((method !== 'GET' && method !== 'POST') || !CASE_PATH.test(pathname)) return next();
-    if (hasBody(req.headers)) return refuseBody(req, res);
+    if (hasBody(req.headers)) return refuseBody(req, res, 'NOT_ALLOWED');
     next();
   });
 }

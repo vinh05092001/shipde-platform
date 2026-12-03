@@ -3,6 +3,7 @@ import {
   Get,
   Inject,
   Param,
+  Patch,
   Post,
   Req,
   Res,
@@ -18,9 +19,11 @@ import { PermissionsGuard, RbacSeedGuard, RequirePermissions } from '../rbac/rba
 import type { ActorContext } from '../rbac/rbac.dto';
 import { SessionGuard } from '../session/session.guard';
 import { CASE_PERMISSION } from './case-actor';
+import { MONEY_PERMISSION, moneyLevelsInput } from './case-money';
 import { FindingCasesService } from './finding-cases.service';
 
 type ShopRequest = Request & {
+  body?: unknown;
   merchantId?: string;
   correlationId?: string;
   actorContext?: ActorContext;
@@ -44,7 +47,10 @@ function send(res: Response, status: number, data: FindingCase, correlation_id: 
     .end(JSON.stringify(body));
 }
 
-/** FEAT-CAS-01 A1: openFindingCase and getFindingCase. The canonical /orders filter is reused. */
+/**
+ * FEAT-CAS-01 A1: openFindingCase and getFindingCase; FEAT-CAS-02 A1: updateFindingCaseMoney.
+ * The canonical /orders filter is reused.
+ */
 @Controller('api/v1/findings')
 @UseGuards(RbacSeedGuard, SessionGuard, PermissionsGuard)
 @UseFilters(OrderErrorFilter)
@@ -67,5 +73,15 @@ export class FindingCasesController {
     const actor = shopActor(req);
     const correlation_id = req.correlationId || normalizeCorrelationId();
     send(res, 200, await this.cases.read(actor, id), correlation_id);
+  }
+
+  /** FEAT-CAS-02: the body (read by the finding case guard) is validated after authorization. */
+  @Patch(':id/case/money')
+  @RequirePermissions(CASE_PERMISSION, MONEY_PERMISSION)
+  async money(@Req() req: ShopRequest, @Res() res: Response, @Param('id') id: string) {
+    const actor = shopActor(req);
+    const correlation_id = req.correlationId || normalizeCorrelationId();
+    const levels = moneyLevelsInput(req.body);
+    send(res, 200, await this.cases.recordMoney(actor, id, levels), correlation_id);
   }
 }
