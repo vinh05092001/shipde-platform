@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { ArrowLeft, Truck, Database, ShieldAlert, AlertTriangle } from 'lucide-react';
 import { CarrierCatalogView } from '@/features/carriers/catalog';
 import { ConnectionTestAction } from '@/features/carriers/connection-test';
+import { FallbackChecklistAction } from '@/features/carriers/fallback';
 import { useAuth } from '@/context/AuthContext';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
@@ -270,6 +271,7 @@ export default function CarriersSettingsPage({
                       onSignIn={logout}
                       onSettled={() => fetchAccounts(true)}
                     />
+                    <FallbackChecklistAction account={acc} token={token} onSignIn={logout} />
                   </div>
                 ))}
               </div>

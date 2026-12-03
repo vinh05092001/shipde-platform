@@ -1,0 +1,2 @@
+# FEAT-ADM-03 A2 audit log masked changes and date range
+tsx --tsconfig tsconfig.json --test src/audit-log/audit-log-a2.unit.spec.ts src/audit-log/audit-log-a2.supertest.spec.ts
