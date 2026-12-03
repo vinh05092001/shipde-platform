@@ -1,2 +1,2 @@
 # Carrier health
-tsx --tsconfig tsconfig.json --test src/carrier-health/carrier-health.unit.spec.ts src/carrier-health/carrier-health.supertest.spec.ts
+bun test ./src/carrier-health/carrier-health.unit.spec.ts && bun test ./src/carrier-health/carrier-health.supertest.spec.ts

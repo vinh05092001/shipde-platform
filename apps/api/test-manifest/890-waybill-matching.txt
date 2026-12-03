@@ -1,0 +1,2 @@
+# FEAT-MAT-01 Primary exact waybill match (Slice A1)
+tsx --tsconfig tsconfig.json --test src/waybill-matching/waybill-match.unit.spec.ts src/waybill-matching/waybill-match.supertest.spec.ts
