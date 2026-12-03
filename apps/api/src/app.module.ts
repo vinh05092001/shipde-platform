@@ -48,6 +48,7 @@ import { ClaimPoliciesModule } from './claim-policies/claim-policies.module';
 import { ClaimTrackingModule } from './claim-tracking/claim-tracking.module';
 import { RateVersionsModule } from './rate-versions/rate-versions.module';
 import { SettlementPeriodsModule } from './settlement-periods/settlement-periods.module';
+import { SettlementBatchesModule } from './settlement-batches/settlement-batches.module';
 import { AdminJobsModule } from './admin-jobs/admin-jobs.module';
 import { CarrierStatementsModule } from './carrier-statements/carrier-statements.module';
 import { AddressesModule } from './addresses/addresses.module';
@@ -63,6 +64,7 @@ import { ExceptionsModule } from './exceptions/exceptions.module';
 import { TrackingModule } from './tracking/tracking.module';
 import { LabelsModule } from './labels/labels.module';
 import { TrackingPollModule } from './tracking-poll/tracking-poll.module';
+import { BillingModule } from './billing/billing.module';
 
 @Module({
   imports: [
@@ -102,6 +104,7 @@ import { TrackingPollModule } from './tracking-poll/tracking-poll.module';
     ClaimTrackingModule,
     RateVersionsModule,
     SettlementPeriodsModule,
+    SettlementBatchesModule,
     AdminJobsModule,
     CarrierStatementsModule,
     OrdersModule,
@@ -120,6 +123,7 @@ import { TrackingPollModule } from './tracking-poll/tracking-poll.module';
     TrackingModule,
     LabelsModule,
     TrackingPollModule,
+    BillingModule,
   ],
   controllers: [HealthController],
   providers: [
