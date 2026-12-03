@@ -13,7 +13,7 @@
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. A wrong link attaches another parcel's waybill (tracking, COD) to the order, or books a second shipment for one order. |
-| Allowed paths | `apps/api/src/shipment-waybill-link/**`, `apps/api/src/shipment-drafts/shipment-draft-access.ts`, `apps/api/src/shipment-drafts/shipment-draft-body-parser.ts`, `apps/api/src/shipment-drafts/shipment-drafts.service.ts`, `apps/api/src/app.module.ts`, `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/1100-shipment-waybill-link.txt`, `prisma/schema.prisma`, `prisma/migrations/20261204004000_feat_shp_04_waybill_links/**`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and its TRACEABILITY row. |
+| Allowed paths | `apps/api/src/shipment-waybill-link/**`, `apps/api/src/shipment-drafts/shipment-draft-access.ts`, `apps/api/src/shipment-drafts/shipment-draft-body-parser.ts`, `apps/api/src/shipment-drafts/shipment-drafts.service.ts`, `apps/api/src/app.module.ts`, `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/715-shipment-waybill-link.txt`, `prisma/schema.prisma`, `prisma/migrations/20261204004000_feat_shp_04_waybill_links/**`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and its TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
 | Branch | `feat/feat-shp-04-a1` |
 | Pull Request | Pending. Proposed title `[FEAT-SHP-04] Slice A1: link a waybill booked in the carrier portal or by hand to its shipment draft, with audit`. |
