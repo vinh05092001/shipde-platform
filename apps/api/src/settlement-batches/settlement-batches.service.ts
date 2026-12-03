@@ -61,10 +61,10 @@ export class SettlementBatchesService {
   /**
    * D6: READ COMMITTED. The grant is re-read under row locks, then the shop's period row is locked
    * FOR SHARE: batch writes in one period run alongside each other, but a period close
-   * (FEAT-BAT-03, which must lock the period row for update) waits for them, and a closed period
-   * is 409. A foreign or unknown period is the same 404.
+   * (FEAT-BAT-03, which must lock the period row for update) waits for them. A foreign or unknown
+   * period is the same 404. The caller decides when a closed period is 409.
    */
-  private async openPeriod(tx: Tx, actor: PeriodActor, periodId: string, permission: string) {
+  private async lockPeriod(tx: Tx, actor: PeriodActor, periodId: string, permission: string) {
     const { permSet } = await this.rbac.lockAndAuthorizeActor(tx, actor, []);
     if (!permSet.has(permission)) throw forbidden();
     const [period] = await tx.$queryRaw<{ carrier_account_id: string; status: string }[]>`
@@ -72,8 +72,28 @@ export class SettlementBatchesService {
       WHERE id = ${periodId}::uuid AND merchant_id = ${actor.merchantId}::uuid
       FOR SHARE`;
     if (!period) throw notFound();
-    if (period.status !== 'OPEN') throw conflict('PERIOD_CLOSED', 'Kỳ đối soát đã đóng');
     return period;
+  }
+
+  private assertOpen(period: { status: string }) {
+    if (period.status !== 'OPEN') throw conflict('PERIOD_CLOSED', 'Kỳ đối soát đã đóng');
+  }
+
+  /**
+   * A batch write: the batch must belong to the period (else the canonical 404, AC-BAT-02-04)
+   * before a closed period is 409, so a wrong-period id never reads as a closed period.
+   */
+  private async lockBatchInOpenPeriod(
+    tx: Tx,
+    actor: PeriodActor,
+    periodId: string,
+    batchId: string,
+    permission: string
+  ) {
+    const period = await this.lockPeriod(tx, actor, periodId, permission);
+    const row = await this.lockBatch(tx, actor, periodId, batchId);
+    this.assertOpen(period);
+    return row;
   }
 
   /** Locks one batch of the period FOR UPDATE, so the two dimensions never race each other. */
@@ -115,7 +135,8 @@ export class SettlementBatchesService {
   async create(actor: PeriodActor, periodId: string, input: BatchInput, corr: string) {
     try {
       return await this.db.$transaction(async (tx) => {
-        const period = await this.openPeriod(tx, actor, periodId, BATCH_CARRIER_PERMISSION);
+        const period = await this.lockPeriod(tx, actor, periodId, BATCH_CARRIER_PERMISSION);
+        this.assertOpen(period);
         const row = await tx.settlementBatch.create({
           data: {
             merchant_id: actor.merchantId,
@@ -149,8 +170,13 @@ export class SettlementBatchesService {
     corr: string
   ) {
     return this.db.$transaction(async (tx) => {
-      await this.openPeriod(tx, actor, periodId, BATCH_CARRIER_PERMISSION);
-      const row = await this.lockBatch(tx, actor, periodId, batchId);
+      const row = await this.lockBatchInOpenPeriod(
+        tx,
+        actor,
+        periodId,
+        batchId,
+        BATCH_CARRIER_PERMISSION
+      );
       if (row.carrier_transfer_status === 'REPORTED') {
         if (row.carrier_reported_on?.getTime() === reportedOn.getTime()) return toBatch(row);
         throw conflict('ALREADY_REPORTED', 'Hãng đã báo chuyển tiền cho lô này');
@@ -181,8 +207,13 @@ export class SettlementBatchesService {
     corr: string
   ) {
     return this.db.$transaction(async (tx) => {
-      await this.openPeriod(tx, actor, periodId, BATCH_BANK_PERMISSION);
-      const row = await this.lockBatch(tx, actor, periodId, batchId);
+      const row = await this.lockBatchInOpenPeriod(
+        tx,
+        actor,
+        periodId,
+        batchId,
+        BATCH_BANK_PERMISSION
+      );
       if (row.bank_received_amount_vnd === BigInt(received)) return toBatch(row);
       const status = bankStatusFor(toVnd(row.carrier_reported_amount_vnd), received);
       const updated = await tx.settlementBatch.update({

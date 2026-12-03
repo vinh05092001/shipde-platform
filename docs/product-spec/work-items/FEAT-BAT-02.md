@@ -13,7 +13,7 @@
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. If one status could set or overwrite the other, a batch the carrier calls transferred would look paid while the bank has nothing, hiding missing COD money; a foreign batch write would leak or corrupt another shop's settlement. |
-| Allowed paths | `apps/api/src/settlement-batches/**`, `apps/api/src/settlement-periods/{period-body-parser,period-error.filter}.ts` (number-literal and path checks, fail-closed 500), one import and one module line in `apps/api/src/app.module.ts`, `apps/api/test-manifest/1430-settlement-batch-status.txt`, `prisma/schema.prisma` (one model, one relation and one unique on `AuditPeriod`), `prisma/migrations/20261205090000_feat_bat_02_settlement_batches/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/settlement-batches/**`, `apps/api/src/settlement-periods/{period-body-parser,period-error.filter,settlement-periods.controller}.ts` (number-literal and path checks, deferred body problems, fail-closed 500), one import and one module line in `apps/api/src/app.module.ts`, `apps/api/test-manifest/1430-settlement-batch-status.txt`, `prisma/schema.prisma` (one model, one relation and one unique on `AuditPeriod`), `prisma/migrations/20261205090000_feat_bat_02_settlement_batches/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
 | Branch | `feat/feat-bat-02-a1` |
 | Implementation checkout | `.worktrees/bat02` from `feat/feat-bat-01-a1` `ac73010e` |
@@ -47,8 +47,8 @@ All decisions were taken by the author (Claude) on 2026-12-03 under the Operator
 2. **D2 — The batch table is introduced here, minimal.** `settlement_batches` follows schema.dbml: external batch reference, carrier-reported control amount (BIGINT VND) and the two statuses. Registering a batch sets NOT_REPORTED and NO_DATA. FEAT-BAT-01 A2/A3 extend this table (waybill count, member waybills, period totals) instead of creating another.
 3. **D3 — Independence.** Each dimension has its own endpoint and its own columns, and each write updates only its own columns under a row lock. The bank status is a pure function of the bank total and the control amount (`bankStatusFor`), never of the carrier status; the carrier status follows only the report day. A database CHECK ties each status to its own columns (NULL-safe), so no write can store a contradictory pair.
 4. **D4 — Batch reference.** Same shape as the carrier statement import (`^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}$`), unique per shop and carrier account across all its periods (409 `BATCH_EXISTS`).
-5. **D5 — Permissions.** Registering a batch and recording the carrier transfer: `reconciliation:import_settlement_bank`. Recording the bank match: `reconciliation:allocate_bank_receipt`. Listing: `reconciliation:run_review_audit`. A session without a shop is 403 before any path or body check.
-6. **D6 — Concurrency.** Writes run in READ COMMITTED: `lockAndAuthorizeActor` re-reads the grant under row locks, the shop's period row is locked FOR SHARE (a later period close in FEAT-BAT-03 must lock it for update and so waits; a non-OPEN period is 409 `PERIOD_CLOSED`), and the batch row FOR UPDATE, so the two dimensions never race. The list is a RepeatableRead snapshot with ordinary reads.
+5. **D5 — Permissions.** Registering a batch and recording the carrier transfer: `reconciliation:import_settlement_bank`. Recording the bank match: `reconciliation:allocate_bank_receipt`. Listing: `reconciliation:run_review_audit`. A session without a shop is 403 before any path or body check. The body reader therefore only records a malformed, rounded, duplicate-key, non-JSON or oversized body; the guards and the handler's shop check answer first, then `periodBody` turns the recorded problem into the canonical 400/413. The FEAT-BAT-01 period routes take their body the same way, since FEAT-BAT-01 D6 states the same order.
+6. **D6 — Concurrency.** Writes run in READ COMMITTED: `lockAndAuthorizeActor` re-reads the grant under row locks, the shop's period row is locked FOR SHARE (a later period close in FEAT-BAT-03 must lock it for update and so waits; a non-OPEN period is 409 `PERIOD_CLOSED`), and the batch row FOR UPDATE, so the two dimensions never race. On a transfer or bank write the batch must belong to the period (canonical 404) before a closed period is 409, so a wrong-period id is never reported as a closed period. The list is a RepeatableRead snapshot with ordinary reads.
 7. **D7 — Transport and errors.** Routes live under `/audit-periods/{id}/settlement-batches`, so the FEAT-BAT-01 body reader guards every body. It now also rejects number literals with a fraction or exponent that JSON.parse would round (`1e3`, `5.0`) and rewrites an undecodable path segment (`%FF`) so the guards run and the answer is the canonical 404. A stored amount outside 0..2^53−1 fails closed as a non-retryable 500 (`INTERNAL_ERROR`); any other failure stays 503.
 8. **D8 — Masked audit.** Each state change writes one `AuditLog` row (`settlement_batch.registered`, `.carrier_transfer_reported`, `.bank_match_recorded`) with period id and both statuses; no batch reference or amount; the correlation ID only when it is a UUID.
 9. **D9 — Repeats.** The same report day again returns the batch unchanged with no audit row; another day is 409 `ALREADY_REPORTED`. The same bank total again is a no-op; a new total replaces the observation (bank data can arrive in parts). `received_amount_vnd` 0 means the bank data was reviewed and nothing matched (UNMATCHED). Once FEAT-BNK-03 allocations exist, the bank total is their sum through the same function.
@@ -75,7 +75,7 @@ New table `settlement_batches` (additive; composite FK `(merchant_id, period_id,
 
 - `apps/api/src/settlement-batches/batch-input.ts:87` — `bankStatusFor`, strict bodies, `toVnd`.
 - `apps/api/src/settlement-batches/settlement-batches.service.ts:67` — period FOR SHARE, batch FOR UPDATE, per-dimension updates, masked audit.
-- `apps/api/src/settlement-periods/period-body-parser.ts` — rounded number literals and `%FF` path rewrite.
+- `apps/api/src/settlement-periods/period-body-parser.ts` — rounded number literals, `%FF` path rewrite, deferred body problems (`periodBody`).
 - `prisma/migrations/20261205090000_feat_bat_02_settlement_batches/migration.sql:1` — table, FK and CHECK.
 
 ## Acceptance matrix
@@ -114,13 +114,15 @@ No UI in A1. SCR-BATCH-01 shows both statuses side by side in Slice B.
 
 ## Verify & RED
 
-Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/settlement-batches/settlement-batches.unit.spec.ts`.
+Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/settlement-batches/settlement-batches.unit.spec.ts src/settlement-batches/settlement-batches.order.unit.spec.ts`.
 
 | AC | Test location | Observed evidence |
 |---|---|---|
 | AC-BAT-02-01 | `apps/api/src/settlement-batches/settlement-batches.unit.spec.ts:33` | RED with the zero-total rule removed: `actual: 'RECEIVED_SHORT', expected: 'UNMATCHED'`. GREEN: pass. |
 | AC-BAT-02-04 | `apps/api/src/settlement-batches/settlement-batches.unit.spec.ts:86` | RED with the number-literal check removed: `actual: { body: { received_amount_vnd: 1000 } }, expected: 'non_integer_number'`. GREEN: pass. |
 | AC-BAT-02-06 | `apps/api/src/settlement-batches/settlement-batches.unit.spec.ts:137` | RED with the fail-closed branch removed: `actual: 503, expected: 500`. GREEN: pass. |
+| AC-BAT-02-05 (round 1) | `apps/api/src/settlement-batches/settlement-batches.order.unit.spec.ts:57` | RED before the fix: the reader answered `{"received_amount_vnd":1e3}` itself, `actual: 400, expected: null` (no answer before the handler). GREEN: the reader defers, a shopless session gets 403 on create, carrier-transfer, bank-match and the period create, and a shop session gets 400. |
+| AC-BAT-02-04 (round 1) | `apps/api/src/settlement-batches/settlement-batches.order.unit.spec.ts:125` | RED before the fix: a wrong-period batch in a CLOSED period, `actual: { status: 409, code: 'PERIOD_CLOSED' }, expected: { status: 404, code: 'NOT_FOUND' }`. GREEN: 404 on both write routes in CLOSED and OPEN periods, nothing written. Each RED was re-checked by restoring only that fix's production file. |
 | AC-BAT-02-01…05 | `apps/api/src/settlement-batches/settlement-batches.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Run in the isolated gate via `apps/api/test-manifest/1430-settlement-batch-status.txt`. |
 
 ## Verification commands
@@ -132,7 +134,7 @@ pnpm contract:check
 pnpm format:check
 pnpm lint
 pnpm typecheck
-pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/settlement-batches/settlement-batches.unit.spec.ts src/settlement-batches/settlement-batches.supertest.spec.ts
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/settlement-batches/settlement-batches.unit.spec.ts src/settlement-batches/settlement-batches.order.unit.spec.ts src/settlement-batches/settlement-batches.supertest.spec.ts
 pnpm ai:check
 git diff --check
 ```
@@ -142,6 +144,11 @@ git diff --check
 - [ ] Attach AC-to-test mapping, the isolated gate result for the HTTP suite and the `pnpm ai:check` summary.
 - [ ] Codex records an independent exact-head verdict. This document carries no approval.
 - [ ] Record READY-to-merge time, repair rounds, gate time and cleanup in the PR receipt.
+
+Review record:
+
+- Round 1 (Codex, `25affc2c`): CHANGES_REQUIRED. P1: the body reader answered 400 before the D5 403 for a shopless session; fixed by deferring body problems to `periodBody`, read by every handler after its 403 check (period routes too, FEAT-BAT-01 D6). P1: a wrong-period batch in a closed period was 409 PERIOD_CLOSED instead of 404; fixed by checking batch membership before the period status on both write routes.
+- Round 2: pending.
 
 ## Residual limitations
 

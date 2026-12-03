@@ -1,5 +1,4 @@
 import {
-  Body,
   Controller,
   Get,
   HttpCode,
@@ -19,6 +18,7 @@ import { CanonicalApiException } from '../auth/auth.service';
 import { PermissionsGuard, RbacSeedGuard, RequirePermissions } from '../rbac/rbac.guard';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { SessionGuard } from '../session/session.guard';
+import { periodBody } from '../settlement-periods/period-body-parser';
 import { PeriodErrorFilter } from '../settlement-periods/period-error.filter';
 import type { PeriodActor } from '../settlement-periods/settlement-periods.service';
 import { sendJson } from '../shipment-drafts/shipment-draft-http';
@@ -38,7 +38,8 @@ type BatchRequest = Request & {
 
 /**
  * FEAT-BAT-02 A1: settlement batches of a period. Mounted under /audit-periods, so the period
- * body reader (FEAT-BAT-01 D7) already guards every body sent here.
+ * body reader (FEAT-BAT-01 D7) reads every body sent here; each handler takes it through
+ * `periodBody` only after the 403 check (D5), so a refused body is 400/413 only for a shop session.
  */
 @Controller('api/v1/audit-periods/:periodId/settlement-batches')
 @UseGuards(RbacSeedGuard, SessionGuard, PermissionsGuard)
@@ -66,12 +67,11 @@ export class SettlementBatchesController {
   async create(
     @Req() req: BatchRequest,
     @Res() res: Response,
-    @Param('periodId') periodId: string,
-    @Body() body: unknown
+    @Param('periodId') periodId: string
   ) {
     const actor = this.actor(req);
     const period = pathId(periodId);
-    const input = batchInput(body);
+    const input = batchInput(periodBody(req));
     const corr = req.correlationId || normalizeCorrelationId();
     this.send(req, res, 201, await this.batches.create(actor, period, input, corr));
   }
@@ -83,12 +83,11 @@ export class SettlementBatchesController {
     @Req() req: BatchRequest,
     @Res() res: Response,
     @Param('periodId') periodId: string,
-    @Param('batchId') batchId: string,
-    @Body() body: unknown
+    @Param('batchId') batchId: string
   ) {
     const actor = this.actor(req);
     const [period, batch] = [pathId(periodId), pathId(batchId)];
-    const { reported_on } = carrierTransferInput(body);
+    const { reported_on } = carrierTransferInput(periodBody(req));
     const corr = req.correlationId || normalizeCorrelationId();
     const data = await this.batches.reportTransfer(actor, period, batch, reported_on, corr);
     this.send(req, res, 200, data);
@@ -101,12 +100,11 @@ export class SettlementBatchesController {
     @Req() req: BatchRequest,
     @Res() res: Response,
     @Param('periodId') periodId: string,
-    @Param('batchId') batchId: string,
-    @Body() body: unknown
+    @Param('batchId') batchId: string
   ) {
     const actor = this.actor(req);
     const [period, batch] = [pathId(periodId), pathId(batchId)];
-    const { received_amount_vnd } = bankMatchInput(body);
+    const { received_amount_vnd } = bankMatchInput(periodBody(req));
     const corr = req.correlationId || normalizeCorrelationId();
     const data = await this.batches.recordBankMatch(
       actor,
@@ -128,6 +126,7 @@ export class SettlementBatchesController {
   ) {
     const actor = this.actor(req);
     const period = pathId(periodId);
+    periodBody(req);
     const q = listInput((query ?? {}) as Record<string, unknown>);
     const correlation_id = req.correlationId || normalizeCorrelationId();
     const data = await this.batches.list(actor, period, q);

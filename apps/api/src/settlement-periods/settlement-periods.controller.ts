@@ -1,5 +1,4 @@
 import {
-  Body,
   Controller,
   Get,
   Inject,
@@ -18,6 +17,7 @@ import { PermissionsGuard, RbacSeedGuard, RequirePermissions } from '../rbac/rba
 import type { ActorContext } from '../rbac/rbac.dto';
 import { SessionGuard } from '../session/session.guard';
 import { sendJson } from '../shipment-drafts/shipment-draft-http';
+import { periodBody } from './period-body-parser';
 import { listInput, periodInput } from './period-input';
 import { PeriodErrorFilter } from './period-error.filter';
 import {
@@ -54,8 +54,9 @@ export class SettlementPeriodsController {
 
   @Post()
   @RequirePermissions(PERIOD_PERMISSION)
-  async create(@Req() req: PeriodRequest, @Res() res: Response, @Body() body: unknown) {
+  async create(@Req() req: PeriodRequest, @Res() res: Response) {
     const actor = this.actor(req);
+    const body = periodBody(req);
     const correlation_id = req.correlationId || normalizeCorrelationId();
     const data = await this.periods.create(actor, periodInput(body), correlation_id);
     const out: SettlementPeriodResponse = { data, meta: { correlation_id } };
@@ -66,6 +67,7 @@ export class SettlementPeriodsController {
   @RequirePermissions(PERIOD_PERMISSION)
   async list(@Req() req: PeriodRequest, @Res() res: Response, @Query() query: unknown) {
     const actor = this.actor(req);
+    periodBody(req);
     const correlation_id = req.correlationId || normalizeCorrelationId();
     const q = listInput((query ?? {}) as Record<string, unknown>);
     const data = await this.periods.list(actor, q);
