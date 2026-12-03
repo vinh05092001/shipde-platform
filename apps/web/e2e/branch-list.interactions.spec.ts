@@ -215,5 +215,8 @@ test('create, edit, default and status changes reload the same page; an emptied 
     `POST ${LIST}/${id(2)}/activate`,
   ]);
   expect(h.writes[2]).toContain('"is_default":true');
-  expect(h.lists.map((q) => q.page)).toEqual(['1', '2', '2', '2', '2', '3', '3', '2', '1', '1']);
+  // The success banner renders before the reload's request leaves, so wait for that request.
+  await expect
+    .poll(() => h.lists.map((q) => q.page))
+    .toEqual(['1', '2', '2', '2', '2', '3', '3', '2', '1', '1']);
 });
