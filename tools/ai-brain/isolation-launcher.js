@@ -982,8 +982,8 @@ function getIsolatedLauncher() {
       // DS-R02: validate that the source has an https endpoint (or http://127.0.0.1 / localhost) and credential.env
       const isKeyless = Boolean(
         selectedSource.opencodeBuiltin &&
-        selectedSource.credential &&
-        selectedSource.credential.type === 'none'
+          selectedSource.credential &&
+          selectedSource.credential.type === 'none'
       );
       const endpoint = selectedSource.endpoint;
       const credentialEnv =

@@ -89,35 +89,31 @@ const powershell = (script) =>
     windowsHide: true,
   });
 
-test(
-  'the scheduled-task query prints only task and state, never action arguments',
-  { skip: process.platform !== 'win32' && 'scheduled tasks are Windows-only' },
-  () => {
-    const canary = 'CANARY-SECRET-7f3a';
-    // A stand-in Get-ScheduledTask; PowerShell functions take precedence over cmdlets.
-    const prelude = [
-      'function Get-ScheduledTask {',
-      `  [pscustomobject]@{ TaskPath = '\\ShipDe\\'; TaskName = 'Old'; State = 'Ready'; Actions = @([pscustomobject]@{ Execute = 'node'; Arguments = 'tools\\ai-brain\\x.js --token ${canary}' }) }`,
-      `  [pscustomobject]@{ TaskPath = '\\'; TaskName = 'Other'; State = 'Ready'; Actions = @([pscustomobject]@{ Execute = 'node'; Arguments = 'other.js --token ${canary}' }) }`,
-      '}',
-    ].join('\n');
-    const r = powershell(`${prelude}\n${scheduledTaskScript()}`);
-    assert.equal(r.status, 0, r.stderr);
-    assert.doesNotMatch(r.stdout, new RegExp(canary));
-    assert.deepEqual([].concat(JSON.parse(r.stdout)), [{ task: '\\ShipDe\\Old', state: 'Ready' }]);
-  }
-);
+test('the scheduled-task query prints only task and state, never action arguments', {
+  skip: process.platform !== 'win32' && 'scheduled tasks are Windows-only',
+}, () => {
+  const canary = 'CANARY-SECRET-7f3a';
+  // A stand-in Get-ScheduledTask; PowerShell functions take precedence over cmdlets.
+  const prelude = [
+    'function Get-ScheduledTask {',
+    `  [pscustomobject]@{ TaskPath = '\\ShipDe\\'; TaskName = 'Old'; State = 'Ready'; Actions = @([pscustomobject]@{ Execute = 'node'; Arguments = 'tools\\ai-brain\\x.js --token ${canary}' }) }`,
+    `  [pscustomobject]@{ TaskPath = '\\'; TaskName = 'Other'; State = 'Ready'; Actions = @([pscustomobject]@{ Execute = 'node'; Arguments = 'other.js --token ${canary}' }) }`,
+    '}',
+  ].join('\n');
+  const r = powershell(`${prelude}\n${scheduledTaskScript()}`);
+  assert.equal(r.status, 0, r.stderr);
+  assert.doesNotMatch(r.stdout, new RegExp(canary));
+  assert.deepEqual([].concat(JSON.parse(r.stdout)), [{ task: '\\ShipDe\\Old', state: 'Ready' }]);
+});
 
-test(
-  'a failed scheduled-task query is an error, not an empty list',
-  { skip: process.platform !== 'win32' && 'scheduled tasks are Windows-only' },
-  () => {
-    const prelude = "function Get-ScheduledTask { Write-Error 'access denied' }";
-    const r = powershell(`${prelude}\n${scheduledTaskScript()}`);
-    assert.notEqual(r.status, 0);
-    assert.doesNotMatch(r.stdout, /\[\]/);
-  }
-);
+test('a failed scheduled-task query is an error, not an empty list', {
+  skip: process.platform !== 'win32' && 'scheduled tasks are Windows-only',
+}, () => {
+  const prelude = "function Get-ScheduledTask { Write-Error 'access denied' }";
+  const r = powershell(`${prelude}\n${scheduledTaskScript()}`);
+  assert.notEqual(r.status, 0);
+  assert.doesNotMatch(r.stdout, /\[\]/);
+});
 
 test('a scan started from a subdirectory still covers the whole repository', () => {
   const dir = repo({

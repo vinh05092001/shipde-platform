@@ -23,6 +23,11 @@ linker = "isolated"
 # Peer dependencies are installed automatically (was .npmrc auto-install-peers).
 peer = true
 
+[run]
+# Run node-shebang CLIs (turbo wrappers, oxlint, biome, lefthook, prisma) and
+# `node` calls from root scripts on Bun (TASK-AI-270: no Node runtime left).
+bun = true
+
 [test]
 # Same per-test timeout policy as node --test (see scripts/bun-test-setup.mjs).
 preload = ["./scripts/bun-test-setup.mjs"]

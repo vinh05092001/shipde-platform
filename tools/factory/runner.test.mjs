@@ -699,67 +699,66 @@ test('a secret printed by the writer is redacted in the kept log', async () => {
   assert.doesNotMatch(log, /sk-x{32}/);
 });
 
-test(
-  'a real restart: the runner dies mid-run, the writer stops, WIP stays and nothing runs twice',
-  { skip: process.platform !== 'win32' && 'job host is Windows-only', timeout: 120_000 },
-  async () => {
-    const repo = makeRepo();
-    const slotRoot = newSlotRoot();
-    const specFile = path.join(os.tmpdir(), `victim-${process.pid}-${Date.now()}.json`);
-    fs.writeFileSync(
-      specFile,
-      JSON.stringify({
-        repoRoot: repo.dir,
-        slotRoot,
-        item: item(repo.baseSha, { budget: { wallMinutes: fixtureWallMinutes, repairRounds: 0 } }),
-        adapters: adapters('wip-then-hang'),
-        catalog: CATALOG,
-        protectedPatterns: PROTECTED,
-      })
-    );
-    const { spawn } = await import('node:child_process');
-    const victim = spawn(
-      process.execPath,
-      [path.join(HERE, 'test-fixtures', 'runner-victim.mjs'), specFile],
-      {
-        stdio: 'ignore',
-      }
-    );
-    // Wait until the writer runs inside its job and the host is recorded.
-    let cp = null;
-    for (let i = 0; i < restartStartupPolls && !cp?.host?.childPid; i += 1) {
-      await new Promise((r) => setTimeout(r, 100));
-      cp = readCheckpoint(repo.dir, 'FEAT-TEST-01');
+test('a real restart: the runner dies mid-run, the writer stops, WIP stays and nothing runs twice', {
+  skip: process.platform !== 'win32' && 'job host is Windows-only',
+  timeout: 120_000,
+}, async () => {
+  const repo = makeRepo();
+  const slotRoot = newSlotRoot();
+  const specFile = path.join(os.tmpdir(), `victim-${process.pid}-${Date.now()}.json`);
+  fs.writeFileSync(
+    specFile,
+    JSON.stringify({
+      repoRoot: repo.dir,
+      slotRoot,
+      item: item(repo.baseSha, { budget: { wallMinutes: fixtureWallMinutes, repairRounds: 0 } }),
+      adapters: adapters('wip-then-hang'),
+      catalog: CATALOG,
+      protectedPatterns: PROTECTED,
+    })
+  );
+  const { spawn } = await import('node:child_process');
+  const victim = spawn(
+    process.execPath,
+    [path.join(HERE, 'test-fixtures', 'runner-victim.mjs'), specFile],
+    {
+      stdio: 'ignore',
     }
-    assert.ok(cp && cp.host && cp.host.childPid, 'host recorded in checkpoint');
-    for (let i = 0; i < 50 && !fs.existsSync(path.join(repo.dir, 'src', 'wip.txt')); i += 1)
-      await new Promise((r) => setTimeout(r, 100));
-
-    victim.kill(); // the runner process dies; its job host and writer are not killed by us
-    const { isAlive } = await import('./proc.mjs');
-    for (let i = 0; i < 100 && (isAlive(cp.host.childPid) || isAlive(cp.host.hostPid)); i += 1)
-      await new Promise((r) => setTimeout(r, 100));
-    assert.equal(isAlive(cp.host.childPid), false, 'writer stopped after the runner died');
-    assert.equal(isAlive(cp.host.hostPid), false, 'job host exited');
-
-    const repoActions = Object.fromEntries(reconcileClaims(repo.dir).map((r) => [r.id, r.action]));
-    const slotActions = Object.fromEntries(
-      reconcileClaims(slotRoot, { checkpointRoot: repo.dir }).map((r) => [r.id, r.action])
-    );
-    assert.equal(repoActions['FEAT-TEST-01'], 'FREED_STALE');
-    assert.equal(slotActions[WRITER_SLOT], 'FREED_STALE');
-    assert.equal(readCheckpoint(repo.dir, 'FEAT-TEST-01').status, Status.INTERRUPTED);
-    assert.equal(
-      fs.readFileSync(path.join(repo.dir, 'src', 'wip.txt'), 'utf8'),
-      'unfinished work\n',
-      'WIP is kept'
-    );
-
-    // Resuming does not start a second writer over the WIP.
-    const again = await run('good', {}, { repo, slotRoot });
-    assert.equal(again.result.status, Status.BLOCKED_WORKTREE);
+  );
+  // Wait until the writer runs inside its job and the host is recorded.
+  let cp = null;
+  for (let i = 0; i < restartStartupPolls && !cp?.host?.childPid; i += 1) {
+    await new Promise((r) => setTimeout(r, 100));
+    cp = readCheckpoint(repo.dir, 'FEAT-TEST-01');
   }
-);
+  assert.ok(cp && cp.host && cp.host.childPid, 'host recorded in checkpoint');
+  for (let i = 0; i < 50 && !fs.existsSync(path.join(repo.dir, 'src', 'wip.txt')); i += 1)
+    await new Promise((r) => setTimeout(r, 100));
+
+  victim.kill(); // the runner process dies; its job host and writer are not killed by us
+  const { isAlive } = await import('./proc.mjs');
+  for (let i = 0; i < 100 && (isAlive(cp.host.childPid) || isAlive(cp.host.hostPid)); i += 1)
+    await new Promise((r) => setTimeout(r, 100));
+  assert.equal(isAlive(cp.host.childPid), false, 'writer stopped after the runner died');
+  assert.equal(isAlive(cp.host.hostPid), false, 'job host exited');
+
+  const repoActions = Object.fromEntries(reconcileClaims(repo.dir).map((r) => [r.id, r.action]));
+  const slotActions = Object.fromEntries(
+    reconcileClaims(slotRoot, { checkpointRoot: repo.dir }).map((r) => [r.id, r.action])
+  );
+  assert.equal(repoActions['FEAT-TEST-01'], 'FREED_STALE');
+  assert.equal(slotActions[WRITER_SLOT], 'FREED_STALE');
+  assert.equal(readCheckpoint(repo.dir, 'FEAT-TEST-01').status, Status.INTERRUPTED);
+  assert.equal(
+    fs.readFileSync(path.join(repo.dir, 'src', 'wip.txt'), 'utf8'),
+    'unfinished work\n',
+    'WIP is kept'
+  );
+
+  // Resuming does not start a second writer over the WIP.
+  const again = await run('good', {}, { repo, slotRoot });
+  assert.equal(again.result.status, Status.BLOCKED_WORKTREE);
+});
 
 test('a worktree with uncommitted work is kept, not reused', async () => {
   const repo = makeRepo();
@@ -956,66 +955,65 @@ test('a crash between launch and spawn keeps the claim until a stop is proven', 
   );
 });
 
-test(
-  'a real restart during verify: the verifier stops and the claims follow its proof',
-  { skip: process.platform !== 'win32' && 'job host is Windows-only', timeout: 120_000 },
-  async () => {
-    const repo = makeRepo();
-    const slotRoot = newSlotRoot();
-    const catalog = {
-      steps: {
-        ...CATALOG.steps,
-        'hang-verify': {
-          command: process.execPath,
-          args: ['-e', 'setTimeout(()=>{},120000)'],
-          kind: 'exit',
-        },
+test('a real restart during verify: the verifier stops and the claims follow its proof', {
+  skip: process.platform !== 'win32' && 'job host is Windows-only',
+  timeout: 120_000,
+}, async () => {
+  const repo = makeRepo();
+  const slotRoot = newSlotRoot();
+  const catalog = {
+    steps: {
+      ...CATALOG.steps,
+      'hang-verify': {
+        command: process.execPath,
+        args: ['-e', 'setTimeout(()=>{},120000)'],
+        kind: 'exit',
       },
-    };
-    const specFile = path.join(os.tmpdir(), `victim-verify-${process.pid}-${Date.now()}.json`);
-    fs.writeFileSync(
-      specFile,
-      JSON.stringify({
-        repoRoot: repo.dir,
-        slotRoot,
-        item: item(repo.baseSha, {
-          verify: ['hang-verify'],
-          budget: { wallMinutes: fixtureWallMinutes, repairRounds: 0 },
-        }),
-        adapters: adapters('good'),
-        catalog,
-        protectedPatterns: PROTECTED,
-      })
-    );
-    const { spawn } = await import('node:child_process');
-    const victim = spawn(
-      process.execPath,
-      [path.join(HERE, 'test-fixtures', 'runner-victim.mjs'), specFile],
-      { stdio: 'ignore' }
-    );
-    let cp = null;
-    for (let i = 0; i < restartStartupPolls; i += 1) {
-      await new Promise((r) => setTimeout(r, 100));
-      cp = readCheckpoint(repo.dir, 'FEAT-TEST-01');
-      if (cp && cp.phase === 'VERIFY:hang-verify' && cp.launch && cp.launch.started) break;
-    }
-    assert.equal(cp.phase, 'VERIFY:hang-verify', 'checkpoint points at the verify launch');
-    const verifyChild = cp.launch.started.childPid;
-    const verifyHost = cp.launch.hostPid;
-    assert.ok(verifyChild && verifyHost);
-
-    victim.kill();
-    const { isAlive } = await import('./proc.mjs');
-    for (let i = 0; i < 100 && (isAlive(verifyChild) || isAlive(verifyHost)); i += 1)
-      await new Promise((r) => setTimeout(r, 100));
-    assert.equal(isAlive(verifyChild), false, 'verify child stopped after the runner died');
-
-    const repoActions = Object.fromEntries(reconcileClaims(repo.dir).map((r) => [r.id, r.action]));
-    const slotActions = Object.fromEntries(reconcileClaims(slotRoot).map((r) => [r.id, r.action]));
-    assert.equal(repoActions['FEAT-TEST-01'], 'FREED_STALE');
-    assert.equal(slotActions[WRITER_SLOT], 'FREED_STALE');
+    },
+  };
+  const specFile = path.join(os.tmpdir(), `victim-verify-${process.pid}-${Date.now()}.json`);
+  fs.writeFileSync(
+    specFile,
+    JSON.stringify({
+      repoRoot: repo.dir,
+      slotRoot,
+      item: item(repo.baseSha, {
+        verify: ['hang-verify'],
+        budget: { wallMinutes: fixtureWallMinutes, repairRounds: 0 },
+      }),
+      adapters: adapters('good'),
+      catalog,
+      protectedPatterns: PROTECTED,
+    })
+  );
+  const { spawn } = await import('node:child_process');
+  const victim = spawn(
+    process.execPath,
+    [path.join(HERE, 'test-fixtures', 'runner-victim.mjs'), specFile],
+    { stdio: 'ignore' }
+  );
+  let cp = null;
+  for (let i = 0; i < restartStartupPolls; i += 1) {
+    await new Promise((r) => setTimeout(r, 100));
+    cp = readCheckpoint(repo.dir, 'FEAT-TEST-01');
+    if (cp && cp.phase === 'VERIFY:hang-verify' && cp.launch && cp.launch.started) break;
   }
-);
+  assert.equal(cp.phase, 'VERIFY:hang-verify', 'checkpoint points at the verify launch');
+  const verifyChild = cp.launch.started.childPid;
+  const verifyHost = cp.launch.hostPid;
+  assert.ok(verifyChild && verifyHost);
+
+  victim.kill();
+  const { isAlive } = await import('./proc.mjs');
+  for (let i = 0; i < 100 && (isAlive(verifyChild) || isAlive(verifyHost)); i += 1)
+    await new Promise((r) => setTimeout(r, 100));
+  assert.equal(isAlive(verifyChild), false, 'verify child stopped after the runner died');
+
+  const repoActions = Object.fromEntries(reconcileClaims(repo.dir).map((r) => [r.id, r.action]));
+  const slotActions = Object.fromEntries(reconcileClaims(slotRoot).map((r) => [r.id, r.action]));
+  assert.equal(repoActions['FEAT-TEST-01'], 'FREED_STALE');
+  assert.equal(slotActions[WRITER_SLOT], 'FREED_STALE');
+});
 
 for (const phase of ['writer', 'verify']) {
   test(`a failure after the ${phase} launch keeps both claims and the launch on the checkpoint`, async () => {
@@ -1194,47 +1192,45 @@ test('stress: eight real processes race for the writer slot and exactly one wins
   }
 });
 
-test(
-  'stress: two real runners from different checkouts race; one writes, the other never launches',
-  { timeout: 180_000 },
-  async () => {
-    const slotRoot = newSlotRoot();
-    const startAt = Date.now() + 2500;
-    const repos = [makeRepo(), makeRepo()];
-    const results = await race(
-      repos.map((repo, i) => ({
-        mode: 'run',
-        slotRoot,
-        startAt,
-        run: {
-          repoRoot: repo.dir,
-          item: item(repo.baseSha, { id: `FEAT-RACE-0${i + 1}`, ...once }),
-          adapters: adapters('slow-good'),
-          catalog: CATALOG,
-          protectedPatterns: PROTECTED,
-        },
-      }))
-    );
-    const statuses = results.map((r) => r.status).sort();
-    assert.deepEqual(statuses, [Status.VERIFIED_LOCAL, Status.WRITER_SLOT_BUSY].sort());
-    for (const [i, repo] of repos.entries()) {
-      const id = `FEAT-RACE-0${i + 1}`;
-      const busy = results[i].status === Status.WRITER_SLOT_BUSY;
-      const telemetry = readTelemetry(repo.dir);
-      // The loser launched nothing: no telemetry round and no attempt directory.
-      if (busy) {
-        assert.equal(telemetry.length, 0, `${id} launched a writer`);
-        assert.equal(fs.existsSync(path.join(repo.dir, '.factory', 'items', id)), false);
-      } else {
-        assert.equal(telemetry.length, 1);
-        // State is well formed: the checkpoint parses and names one run.
-        assert.equal(readCheckpoint(repo.dir, id).status, Status.VERIFIED_LOCAL);
-      }
+test('stress: two real runners from different checkouts race; one writes, the other never launches', {
+  timeout: 180_000,
+}, async () => {
+  const slotRoot = newSlotRoot();
+  const startAt = Date.now() + 2500;
+  const repos = [makeRepo(), makeRepo()];
+  const results = await race(
+    repos.map((repo, i) => ({
+      mode: 'run',
+      slotRoot,
+      startAt,
+      run: {
+        repoRoot: repo.dir,
+        item: item(repo.baseSha, { id: `FEAT-RACE-0${i + 1}`, ...once }),
+        adapters: adapters('slow-good'),
+        catalog: CATALOG,
+        protectedPatterns: PROTECTED,
+      },
+    }))
+  );
+  const statuses = results.map((r) => r.status).sort();
+  assert.deepEqual(statuses, [Status.VERIFIED_LOCAL, Status.WRITER_SLOT_BUSY].sort());
+  for (const [i, repo] of repos.entries()) {
+    const id = `FEAT-RACE-0${i + 1}`;
+    const busy = results[i].status === Status.WRITER_SLOT_BUSY;
+    const telemetry = readTelemetry(repo.dir);
+    // The loser launched nothing: no telemetry round and no attempt directory.
+    if (busy) {
+      assert.equal(telemetry.length, 0, `${id} launched a writer`);
+      assert.equal(fs.existsSync(path.join(repo.dir, '.factory', 'items', id)), false);
+    } else {
+      assert.equal(telemetry.length, 1);
+      // State is well formed: the checkpoint parses and names one run.
+      assert.equal(readCheckpoint(repo.dir, id).status, Status.VERIFIED_LOCAL);
     }
-    // The slot is free again afterwards.
-    assert.equal(claim(slotRoot, WRITER_SLOT, { runId: 'after' }).ok, true);
   }
-);
+  // The slot is free again afterwards.
+  assert.equal(claim(slotRoot, WRITER_SLOT, { runId: 'after' }).ok, true);
+});
 
 test('L3 and L4 items need a top-tier writer', async () => {
   const standard = { fake: { ...adapters('good').fake, tier: 'standard' } };

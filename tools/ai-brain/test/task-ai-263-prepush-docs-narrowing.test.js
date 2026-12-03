@@ -10,8 +10,9 @@ let runChecks;
 let isIgnorableDoc;
 let isConfigFile;
 before(async () => {
-  ({ runChecks, isIgnorableDoc, isConfigFile } =
-    await import('../../../scripts/ai/prepush-check.mjs'));
+  ({ runChecks, isIgnorableDoc, isConfigFile } = await import(
+    '../../../scripts/ai/prepush-check.mjs'
+  ));
 });
 
 const base = 'b'.repeat(40);

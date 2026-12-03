@@ -22,6 +22,7 @@ Rather than forcing all work through AO (which destroys the ability to run quick
 When `git commit` is executed:
 
 1. The hook executes:
+
    ```sh
    bun tools/ai-guard/cli.js check
    ```
@@ -32,6 +33,7 @@ When `git commit` is executed:
      - If yes: logs conflicting sessions and exits with code `1` to abort the commit.
      - If no: exits with code `0` to allow the commit.
 3. If an intentional exception is needed, the hook can be bypassed:
+
    ```sh
    git commit --no-verify
    ```

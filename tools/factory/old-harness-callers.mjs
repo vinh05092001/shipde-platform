@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 // Lists every tracked file outside the old harness that still refers to it
 // (tools/ai-brain, scripts/ai/control.ps1, and the dashboard and controller-eval
 // tools retired with it), split into three groups:

@@ -63,7 +63,7 @@ export function collectChanges(workdir, baseSha) {
   const symlinks = new Set();
   const raw = git(workdir, ['diff', '--raw', '-z', '--find-renames', '--find-copies', baseSha]);
   const fields = raw.split('\0').filter((f) => f !== '');
-  for (let i = 0; i < fields.length;) {
+  for (let i = 0; i < fields.length; ) {
     const meta = fields[i].split(' ');
     const newMode = meta[1];
     const status = meta[4] || '';

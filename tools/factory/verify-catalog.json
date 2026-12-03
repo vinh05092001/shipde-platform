@@ -49,7 +49,7 @@
     "carrier-focus-return": {
       "acId": "AC-CAR-01-11",
       "testFile": "tests/holdout/carrier-focus.test.mjs",
-      "testBlob": "810b86ebe010e7817017a9cec7e3627233f9dd68",
+      "testBlob": "8044d2d1f403ca2e6e89d8b8b5b86303e047b931",
       "testName": "carrier dialog returns focus to its connected opener after Escape",
       "assertion": "carrier dialog did not restore opener focus"
     }

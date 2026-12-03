@@ -531,8 +531,8 @@ function validateWorkItem({ workItemId, filePath, registerPath, strict = false }
       ),
       hasVerifyRedSection: Boolean(
         verifyRedSection.present &&
-        verifyRedSection.body &&
-        hasVerifyRedEvidence(verifyRedSection.body)
+          verifyRedSection.body &&
+          hasVerifyRedEvidence(verifyRedSection.body)
       ),
     },
     errors,

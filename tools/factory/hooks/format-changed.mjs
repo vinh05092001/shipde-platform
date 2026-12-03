@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 // Claude Code PostToolUse hook: run Biome on the file the writer just edited.
 // Formatting is the machine's job, not something the writer has to remember.
 // It never blocks: a formatter failure is reported and the gate catches the rest.

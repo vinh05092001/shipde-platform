@@ -53,8 +53,9 @@ test('carrier dialog returns focus to its connected opener after Escape', async 
   };
   const restoreReact = await mockReact(globalThis.factoryHoldoutHooks);
   try {
-    const { useDialogFocus } =
-      await import('../../apps/web/src/features/carriers/catalog/useDialogFocus.ts');
+    const { useDialogFocus } = await import(
+      '../../apps/web/src/features/carriers/catalog/useDialogFocus.ts'
+    );
     useDialogFocus(true, () => cleanups.findLast((fn) => typeof fn === 'function')());
     assert.equal(document.activeElement, dialog, 'focus enters dialog');
     listeners.get('keydown')({ key: 'Escape', preventDefault() {} });

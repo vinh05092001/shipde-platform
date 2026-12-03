@@ -634,8 +634,9 @@ async function runApiTests() {
   // 8. OpenTelemetry Distributed Tracing Foundation Tests (Finding 10)
   console.log('Testing OpenTelemetry distributed tracing foundation...');
   {
-    const { initTelemetry, withSpan, extractTraceContext, injectTraceContext } =
-      await import('@shipde/config');
+    const { initTelemetry, withSpan, extractTraceContext, injectTraceContext } = await import(
+      '@shipde/config'
+    );
 
     // Test production telemetry does not retain spans indefinitely (Finding 4)
     const prodTelemetry = initTelemetry('test-prod-api');
