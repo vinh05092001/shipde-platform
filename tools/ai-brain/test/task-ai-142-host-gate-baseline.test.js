@@ -410,7 +410,7 @@ test('TASK-AI-142: a full-suite failure that passes alone remains a new failure 
   const baseSha = 'e'.repeat(40);
   const head = { status: 1, stdout: 'not ok 1 - old\nnot ok 2 - racy\n' };
   const base = { status: 1, stdout: 'not ok 1 - old\n' };
-  const rerunPass = { status: 0, stdout: 'ℹ pass 1\nℹ fail 0\n' };
+  const rerunPass = { status: 0, stdout: 'ℹ tests 1\nℹ pass 1\nℹ fail 0\n' };
   const { spawnSync, calls } = gateMocks(baseSha, head, base, rerunPass);
   const r = runHostBrainGate({ baseSha }, { spawnSync, baseCache: new Map() });
   assert.equal(r.pass, false);
@@ -430,6 +430,52 @@ test('TASK-AI-142: an unreadable confirmation rerun keeps the candidate (fail cl
   const r = runHostBrainGate({ baseSha }, { spawnSync, baseCache: new Map() });
   assert.equal(r.pass, false);
   assert.deepEqual(r.newFailures, ['racy']);
+});
+
+test('TASK-AI-270: a confirmation rerun that ran no test is not flaky (fail closed)', () => {
+  const baseSha = '2'.repeat(40);
+  const head = { status: 1, stdout: 'not ok 1 - old\nnot ok 2 - racy\n' };
+  const base = { status: 1, stdout: 'not ok 1 - old\n' };
+  const zero = { status: 0, stdout: 'ℹ tests 0\nℹ pass 0\nℹ fail 0\n' };
+  const { spawnSync } = gateMocks(baseSha, head, base, zero);
+  const r = runHostBrainGate({ baseSha }, { spawnSync, baseCache: new Map() });
+  assert.equal(r.pass, false);
+  assert.deepEqual(r.newFailures, ['racy']);
+  assert.deepEqual(r.flakyRecovered, []);
+});
+
+test('TASK-AI-270: a Bun describe failure "outer > inner" is rerun as "outer inner"; 0 matched stays confirmed', () => {
+  const { rerunNamePattern, confirmNewFailures } = require('../orchestrate/host-gate');
+  const bun = path.join('bin', process.platform === 'win32' ? 'bun.exe' : 'bun');
+  assert.equal(rerunNamePattern(bun, 'outer > inner (x)'), '^outer inner \\(x\\)$');
+  assert.equal(rerunNamePattern('node', 'outer > inner'), '^outer > inner$');
+  assert.ok(new RegExp(rerunNamePattern(bun, 'grp > leaf')).test('grp leaf'));
+
+  const seen = [];
+  const ctx = (out) => ({
+    cwd: '.',
+    node: bun,
+    suiteFiles: ['tools/ai-brain/test/a.test.js'],
+    env: {},
+    run: (_cmd, args) => {
+      seen.push(args.find((a) => a.startsWith('--test-name-pattern=')));
+      return out;
+    },
+  });
+  const zero = { status: 1, stdout: '', stderr: 'error: regex "^grp leaf$" matched 0 tests.' };
+  assert.deepEqual(confirmNewFailures(['grp > leaf'], ctx(zero)), {
+    confirmed: ['grp > leaf'],
+    flaky: [],
+  });
+  assert.equal(seen[0], '--test-name-pattern=^grp leaf$');
+  // Two candidates but only one test ran: the other filter matched nothing.
+  const partial = { status: 0, stdout: ' 1 pass\n 0 fail\nRan 1 test across 1 file. [5ms]\n' };
+  assert.deepEqual(confirmNewFailures(['grp > leaf', 'gone'], ctx(partial)).flaky, []);
+  const both = { status: 0, stdout: ' 2 pass\n 0 fail\nRan 2 tests across 1 file. [5ms]\n' };
+  assert.deepEqual(confirmNewFailures(['grp > leaf', 'other'], ctx(both)).flaky, [
+    'grp > leaf',
+    'other',
+  ]);
 });
 
 test('TASK-AI-142: baseline unavailable fails closed with a distinct reason', () => {

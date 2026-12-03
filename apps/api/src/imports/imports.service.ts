@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Injectable, HttpStatus, Inject, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
-import { AppConfig } from '@shipde/config';
+import { type AppConfig } from '@shipde/config';
 import { APP_CONFIG } from '../config.token';
 import { CanonicalApiException } from '../auth/auth.service';
 import type { ActorContext } from '../rbac/rbac.dto';
