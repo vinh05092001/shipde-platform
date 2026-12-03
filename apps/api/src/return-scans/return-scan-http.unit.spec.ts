@@ -130,6 +130,18 @@ describe('FEAT-RET-02 return scan HTTP edge', () => {
       ),
       [400, 'VALIDATION_ERROR', 'received_quantity:NOT_INTEGER']
     );
+    // An empty top-level key is still a field name: the fraction under "" is NOT_INTEGER, not a
+    // dropped note followed by UNKNOWN_FIELD.
+    const empty = await read(
+      '{"package":"INTACT","seal":"INTACT","item":"MATCHES","received_quantity":3,"damage":"NONE","":1.5}'
+    );
+    assert.equal(nonIntegerFieldOf(empty), '');
+    assert.deepEqual(
+      await failure(() =>
+        conditions.record(asShop(empty, 'm1'), res as any, W1, empty.body, 'k'.repeat(16))
+      ),
+      [400, 'VALIDATION_ERROR', ':NOT_INTEGER']
+    );
     // FEAT-RET-02 ignores the note: its own validator names waybill INVALID, as before.
     const scans = new ReturnScansController(rbac, new ReturnScansService(db, rbac));
     const scan = await read('{"waybill":1.5}');

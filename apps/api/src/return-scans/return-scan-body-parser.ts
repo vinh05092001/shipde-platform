@@ -157,7 +157,8 @@ export function registerReturnScanBodyParser(app: { use: (...args: any[]) => unk
           const parsed = parseScanJson(Buffer.concat(chunks));
           if (!parsed.ok) return fail(parsed.problem);
           req.body = parsed.value;
-          if (parsed.nonIntegerField) NON_INTEGER.set(req, parsed.nonIntegerField);
+          // `""` is a field name too: test for presence, never truthiness.
+          if (parsed.nonIntegerField !== undefined) NON_INTEGER.set(req, parsed.nonIntegerField);
         }
         done = true;
         next();

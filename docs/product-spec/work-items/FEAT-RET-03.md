@@ -127,6 +127,7 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/r
 | AC-RET-03-03 (round 1 fix) | `return-conditions.unit.spec.ts` | RED with the receipt id hashed as sent: the upper-case spelling of a recorded receipt with the same key and answers got 409 `IDEMPOTENCY_CONFLICT`. GREEN: replays the checklist. |
 | AC-RET-03-05 (round 1 fix) | `return-conditions.unit.spec.ts`, `return-scan-http.unit.spec.ts` | RED with the reader's field naming removed: `received_quantity: 3.0` and RET-02 `{"waybill":1.5}` were reported as `body`. GREEN: they name `received_quantity` and `waybill`. |
 | AC-RET-03-05 (round 2 fix) | `return-scan-http.unit.spec.ts`, `return-conditions.unit.spec.ts` | RED with the round-1 reader: RET-02 `{"waybill":1.5}` was answered 400 `waybill` `NOT_INTEGER` by the reader (before any guard) instead of continuing; the checklist controller never reached its shop check. GREEN: the reader passes the body on; a shop-less session gets 403 before the fraction; an authorized checklist gets 400 `received_quantity` `NOT_INTEGER`; an authorized RET-02 scan gets 400 `waybill` `INVALID`. Supertests add no-session 401 for both fraction bodies. |
+| AC-RET-03-05 (round 3 fix) | `return-scan-http.unit.spec.ts` | RED with the truthiness check on the noted field: a checklist with an extra top-level `"":1.5` lost the note (`nonIntegerFieldOf` gave `null`) and got `UNKNOWN_FIELD` for `""`. GREEN: the note is kept on presence (`!== undefined`) and the authorized checklist gets 400 `""` `NOT_INTEGER`. |
 | AC-RET-03-01…05 | `return-conditions.unit.spec.ts` with the RET-02 unit files | GREEN: 13 of 13 pass (5 RET-03, 8 RET-02 incl. the RET-03 D2 wiring case). |
 | AC-RET-03-01…05 | `return-conditions.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/1040-return-condition-checklist.txt` for the isolated gate. |
 
@@ -150,7 +151,8 @@ git diff --check
 - [ ] Codex records an independent exact-head verdict. This document carries no approval.
 - Review round 1 (Codex): CHANGES_REQUIRED. P1 an upper-case receipt id replay was a 409 conflict; fixed by hashing and comparing the lower-cased id (D4). P1 a fraction or exponent literal named `body`, not the field, on both routes; fixed by the reader naming the top-level key (D2, FEAT-RET-02 D2 restored).
 - Review round 2 (Codex): CHANGES_REQUIRED. P1 the shared reader refused `{"waybill":1.5}` with 400 before the session guard (FEAT-RET-02 D4) and changed RET-02's `waybill` code from `INVALID` to `NOT_INTEGER` (FEAT-RET-02 D2); fixed by the reader only noting the non-integer field and passing the body on, RET-03 raising `NOT_INTEGER` in its validator after the guards, and RET-02 ignoring the note (its reader responses are back to the RET-02 base) (D2, D8).
-- Review round 3: pending.
+- Review round 3 (Codex): CHANGES_REQUIRED. P1 the reader stored the non-integer note with a truthiness check, so a fraction under the empty top-level key `""` was dropped and answered `UNKNOWN_FIELD` instead of `NOT_INTEGER` naming `""`; fixed by storing the note on presence (`!== undefined`). The reader, the note lookup, the controller and `conditionInput` were checked for other truthiness tests on field names; none remained (D2).
+- Review round 4: pending.
 - [ ] Record READY-to-merge time, repair rounds, gate time and cleanup in the PR receipt.
 
 ## Residual limitations
