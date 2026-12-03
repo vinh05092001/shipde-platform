@@ -73,7 +73,11 @@ test('AC-IMP-01-08 sanitizes names, masks audit names, parses only the upload ro
   }
 
   let sent: any;
-  const res = { status: (s: number) => ({ json: (j: any) => (sent = { s, j }) }) };
+  const res: any = {
+    status: (s: number) => ((res.s = s), res),
+    setHeader: () => res,
+    end: (body: string) => (sent = { s: res.s, j: JSON.parse(body) }),
+  };
   const host = {
     switchToHttp: () => ({ getRequest: () => ({ correlationId: 'c-2' }), getResponse: () => res }),
   } as unknown as ArgumentsHost;

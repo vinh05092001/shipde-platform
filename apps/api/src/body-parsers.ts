@@ -7,6 +7,7 @@ import { registerCarrierProfileBodyParser } from './carrier-accounts/carrier-pro
 import { registerStatementBodyParser } from './carrier-statements/statement-body-parser';
 import { registerWeightCheckGuard } from './carrier-statements/weight-check-guard';
 import { registerRawImportUploadParser } from './raw-imports/raw-import-body-parser';
+import { registerRawImportPathGuard } from './raw-imports/raw-import-path-guard';
 import {
   registerClaimPolicyBodyParser,
   registerClaimPolicyReviewBodyParser,
@@ -28,7 +29,8 @@ import { registerTrackingPathGuard } from './tracking/tracking-path-guard';
  * Production body-parser order, shared by main.ts and HTTP specs: the tracking path guard first
  * (an undecodable shipment id becomes a fixed unknown id, FEAT-TRK-04 D6), the shipment draft path
  * guard (the same for a draft id, FEAT-SHP-01 D11) and the same guard for the shipment draft
- * recovery read (FEAT-AVL-02 D7) and waybill link (FEAT-SHP-04 D7), then every route-scoped reader
+ * recovery read (FEAT-AVL-02 D7), waybill link (FEAT-SHP-04 D7) and the raw import id (FEAT-IMP-01
+ * D13), then every route-scoped reader
  * (import upload FEAT-IMP, drafts, address preview FEAT-ADR-01, claim policy create FEAT-CLP-01,
  * carrier permission profile FEAT-CAR-03, shipment drafts FEAT-SHP-01, settlement policy routes
  * FEAT-SET-01, raw import upload FEAT-IMP-01 D2, the body-free shipment tracking read FEAT-TRK-04,
@@ -51,6 +53,7 @@ export function applyBodyParsers(
   registerRecoveryPathGuard(app);
   registerOutboxCommandBodyReader(app);
   registerWaybillLinkPathGuard(app);
+  registerRawImportPathGuard(app);
   registerImportUploadParser(app, { MAX_IMPORT_FILE_SIZE_BYTES: importFileBytes });
   registerStatementBodyParser(app, importFileBytes);
   registerDraftBodyParser(app);
