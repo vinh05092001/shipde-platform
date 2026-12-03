@@ -26,7 +26,8 @@ const invalidState = () =>
 
 /**
  * D3, the tracking transitions on the merged claim states (PR-06 steps 6 and 7):
- * - CARRIER_REFERENCE: SUBMITTED without a ticket -> IN_REVIEW, storing the carrier's ticket.
+ * - CARRIER_REFERENCE: SUBMITTED without a ticket -> IN_REVIEW, storing the carrier's ticket; any
+ *   claim that already has a ticket gets CLAIM_REFERENCE_ALREADY_SET.
  * - CARRIER_RESPONSE: SUBMITTED or IN_REVIEW with a ticket -> ACCEPTED (full or partial total)
  *   or REJECTED.
  * - SUPPLEMENT: REJECTED, or ACCEPTED below the requested amount -> SUBMITTED (re-filed).
@@ -35,9 +36,11 @@ const invalidState = () =>
  */
 export function nextState(claim: ClaimFacts, command: TrackingCommand): Transition {
   if (command.kind === 'CARRIER_REFERENCE') {
-    if (claim.status !== 'SUBMITTED') invalidState();
+    // AC-CLM-04-01: a claim that already holds a carrier reference answers ALREADY_SET whatever
+    // its later status (recording moves it to IN_REVIEW), so this check precedes the status check.
     if (claim.carrier_ticket !== null)
       conflict('CLAIM_REFERENCE_ALREADY_SET', 'Hồ sơ khiếu nại đã có mã tiếp nhận của hãng');
+    if (claim.status !== 'SUBMITTED') invalidState();
     return { status_after: 'IN_REVIEW', accepted_amount: null };
   }
   if (command.kind === 'SUPPLEMENT') {

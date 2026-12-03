@@ -26,6 +26,8 @@ ALTER TABLE "claim_tracking_events" ADD CONSTRAINT "claim_tracking_events_mercha
 ALTER TABLE "claim_tracking_events" ADD CONSTRAINT "claim_tracking_events_claim_id_fkey" FOREIGN KEY ("claim_id") REFERENCES "claims"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- D2/D3: closed value sets, and each kind carries exactly its own fields.
+-- NULL-safe: a CHECK passes on UNKNOWN, so every nullable column is tested with IS [NOT] NULL
+-- before any IN or comparison (`NULL IN (...)` alone would let a NULL outcome through).
 ALTER TABLE "claim_tracking_events" ADD CONSTRAINT "claim_tracking_events_values_check" CHECK (
   "idempotency_key" <> ''
   AND "request_hash" ~ '^[0-9a-f]{64}$'
@@ -36,6 +38,7 @@ ALTER TABLE "claim_tracking_events" ADD CONSTRAINT "claim_tracking_events_values
       AND "status_after" IN ('IN_REVIEW'))
     OR ("kind" IN ('CARRIER_RESPONSE')
       AND "carrier_reference" IS NULL
+      AND "outcome" IS NOT NULL
       AND "outcome" IN ('ACCEPTED_FULL', 'ACCEPTED_PARTIAL', 'REJECTED')
       AND "accepted_amount" IS NOT NULL AND "accepted_amount" >= 0
       AND "status_after" IN ('ACCEPTED', 'REJECTED'))

@@ -196,7 +196,10 @@ test('AC-CLM-04-01 a carrier reference moves the claim to IN_REVIEW and is audit
   assert.equal(audits.length, 1);
   assert.equal((audits[0].new_value as Record<string, unknown>).event_id, body.data.event_id);
   assert.doesNotMatch(JSON.stringify(audits[0]), new RegExp(`${idemKey}|${REF.carrier_reference}`));
-  fail(await record(owner, id, REF), 409, 'INVALID_STATE_TRANSITION');
+  // AC-CLM-04-01: a second, different reference on the now IN_REVIEW claim is ALREADY_SET.
+  const second = { ...REF, carrier_reference: `GHN-${runKey}-2` };
+  fail(await record(owner, id, second), 409, 'CLAIM_REFERENCE_ALREADY_SET');
+  assert.equal((await claimOf(id)).carrier_ticket, REF.carrier_reference);
 });
 
 test('AC-CLM-04-02 responses record the carrier outcome and accepted total', async () => {

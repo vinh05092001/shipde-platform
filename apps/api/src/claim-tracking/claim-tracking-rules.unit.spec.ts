@@ -61,6 +61,8 @@ describe('FEAT-CLM-04 A1 claim tracking rules', () => {
       [facts('SUBMITTED', null), REF, 'IN_REVIEW -'],
       [facts('SUBMITTED', 'T'), REF, '409 CLAIM_REFERENCE_ALREADY_SET'],
       [facts('DRAFT', null), REF, '409 INVALID_STATE_TRANSITION'],
+      [facts('IN_REVIEW', 'T'), REF, '409 CLAIM_REFERENCE_ALREADY_SET'],
+      [facts('ACCEPTED', 'T'), REF, '409 CLAIM_REFERENCE_ALREADY_SET'],
       [facts('IN_REVIEW', 'T'), FULL, 'ACCEPTED 500000'],
       [facts('IN_REVIEW', 'T'), partial(200_000), 'ACCEPTED 200000'],
       [facts('SUBMITTED', 'T'), REJECT, 'REJECTED 0'],
