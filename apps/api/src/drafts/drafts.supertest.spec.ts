@@ -239,17 +239,17 @@ describe('FEAT-COM-08 draft recovery', () => {
     await user.put({ version: 1, fields: { subject: 'tab 1' } }).expect(200);
     const stale = await user.put({ version: 1, fields }).expect(409);
     assert.equal(stale.body.error.current_version, 2);
-    // Another tab discards and starts over: versions continue, so the older reads still conflict.
+    // Another tab discards and starts over from the tombstone's version (D8): versions continue.
     await user.del().expect(204);
-    await user.put({ version: 1, fields }).expect(409);
-    const recreated = await user.put({ version: null, fields: { subject: 'tab 2' } }).expect(200);
-    assert.equal(recreated.body.data.version, 3);
-    for (const version of [1, 2]) {
+    const held = (await user.put({ version: null, fields }).expect(409)).body.error;
+    assert.deepEqual([held.code, held.discarded_version], ['DRAFT_DISCARDED', 3]);
+    await user.put({ version: 3, fields: { subject: 'tab 2' } }).expect(200);
+    for (const version of [1, 2, 3]) {
       const late = await user.put({ version, fields }).expect(409);
-      assert.equal(late.body.error.current_version, 3);
+      assert.equal(late.body.error.current_version, 4);
     }
     const row = await stored(merchantId, user.id);
-    assert.deepEqual([row?.version, row?.fields], [3, { subject: 'tab 2' }]);
+    assert.deepEqual([row?.version, row?.fields], [4, { subject: 'tab 2' }]);
   });
 
   it('AC-COM-08-07 an expired draft is not recovered and a new save continues the version', async () => {

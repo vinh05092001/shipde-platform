@@ -14,13 +14,15 @@ export interface ServerDraft {
 
 /**
  * A read's 404 is "no draft", a discard's 204 (or 404) is "discarded"; a 409 carries the stored
- * version (null when no live draft exists). Every error body is decoded strictly first.
+ * version (null when no live draft exists), or `tombstone`: the draft was discarded and only its
+ * `discarded_version` starts a new one (D8). Every error body is decoded strictly first.
  */
 export type DraftAnswer =
   | { kind: 'draft'; draft: ServerDraft }
   | { kind: 'none' }
   | { kind: 'discarded' }
   | { kind: 'conflict'; currentVersion: number | null }
+  | { kind: 'tombstone'; version: number }
   | { kind: 'unauthenticated' }
   | { kind: 'forbidden' }
   | { kind: 'failed' };
@@ -101,12 +103,19 @@ export function decodeErrorBody(body: unknown): Json | null {
   return error;
 }
 
-/** FormDraftConflict: a strict CONFLICT envelope with `current_version` (integer >= 1 or null). */
-function conflictVersion(body: unknown): number | null | undefined {
+/**
+ * FormDraftConflict: a strict envelope with `current_version` (integer >= 1 or null). CONFLICT, or
+ * DRAFT_DISCARDED with `current_version` null and an integer `discarded_version`.
+ */
+function conflict(body: unknown): DraftAnswer {
   const error = decodeErrorBody(body);
-  if (error?.code !== 'CONFLICT' || !Object.hasOwn(error, 'current_version')) return undefined;
+  if (!error || !Object.hasOwn(error, 'current_version')) return { kind: 'failed' };
   const value = error.current_version;
-  return value === null || isVersion(value) ? value : undefined;
+  if (error.code === 'DRAFT_DISCARDED' && value === null && isVersion(error.discarded_version)) {
+    return { kind: 'tombstone', version: error.discarded_version };
+  }
+  const valid = error.code === 'CONFLICT' && (value === null || isVersion(value));
+  return valid ? { kind: 'conflict', currentVersion: value } : { kind: 'failed' };
 }
 
 /**
@@ -136,10 +145,7 @@ async function call(token: string, init: RequestInit): Promise<DraftAnswer> {
     if (!decodeErrorBody(body)) return { kind: 'failed' };
     return discard ? { kind: 'discarded' } : { kind: 'none' };
   }
-  if (response.status === 409 && init.method === 'PUT') {
-    const currentVersion = conflictVersion(body);
-    return currentVersion === undefined ? { kind: 'failed' } : { kind: 'conflict', currentVersion };
-  }
+  if (response.status === 409 && init.method === 'PUT') return conflict(body);
   const draft = response.status === 200 && !discard ? decodeDraft(body) : null;
   return draft ? { kind: 'draft', draft } : { kind: 'failed' };
 }

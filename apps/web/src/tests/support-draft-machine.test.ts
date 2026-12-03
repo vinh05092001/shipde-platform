@@ -186,7 +186,7 @@ test('saved 200: version moves; newer text is debounced, or sent at once after a
   });
 });
 
-test('saved 409: null starts a new draft once; otherwise the newer draft is read', () => {
+test('saved 409: null or DRAFT_DISCARDED starts a new draft once; otherwise a read', () => {
   const sent = text('mine');
   const nul: DraftAnswer = { kind: 'conflict', currentVersion: null };
   const once = run(typed({ inFlight: true }), { type: 'saved', sent, answer: nul });
@@ -202,6 +202,12 @@ test('saved 409: null starts a new draft once; otherwise the newer draft is read
   });
   assert.equal(conflict.s.version, 1, 'the base waits for the user');
   assert.deepEqual(conflict.fx, [{ type: 'load', discardFirst: false }]);
+  // DRAFT_DISCARDED: no read; the new draft starts from the tombstone's version, once.
+  const tmb: DraftAnswer = { kind: 'tombstone', version: 4 };
+  const held = run(typed({ inFlight: true }), { type: 'saved', sent, answer: tmb });
+  assert.deepEqual([held.s.version, held.fx], [4, [{ type: 'schedule', delay: 0 }]]);
+  const again = run(typed({ inFlight: true, retry: 'used' }), { type: 'saved', sent, answer: tmb });
+  assert.equal(again.s.retry, 'stopped');
 });
 
 test('saved failure, 401 or dropped: the text and its base stay, nothing more is sent', () => {

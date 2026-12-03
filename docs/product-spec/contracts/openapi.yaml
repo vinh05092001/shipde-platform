@@ -231,7 +231,7 @@ paths:
       tags: [Drafts]
       operationId: saveFormDraft
       summary: Save the caller's draft of a form
-      description: Send version null when no unexpired draft exists, otherwise the version last read. Each save sets expiry to FORM_DRAFT_TTL_DAYS days after that save (server configuration, 1-90, default 7); read expires_at for the actual expiry.
+      description: Send version null when no unexpired draft exists, otherwise the version last read. For the draft lifetime after a discard, only a save sending the discarded_version from a DRAFT_DISCARDED answer starts a new draft (any other save gets 409 DRAFT_DISCARDED), so a save sent before the discard cannot recreate it. Each save sets expiry to FORM_DRAFT_TTL_DAYS days after that save (server configuration, 1-90, default 7); read expires_at for the actual expiry.
       requestBody:
         required: true
         content:
@@ -247,7 +247,7 @@ paths:
         '401': { $ref: '#/components/responses/SessionInvalid' }
         '403': { $ref: '#/components/responses/Error' }
         '409':
-          description: CONFLICT when version does not match the stored draft. error.current_version gives the stored version, or null when none exists.
+          description: CONFLICT when version does not match the stored draft; error.current_version gives the stored version, or null when none exists. DRAFT_DISCARDED when the draft was discarded within its lifetime and version is not that discard's; error.current_version is null and error.discarded_version is the version that starts a new draft.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/FormDraftConflict' }
@@ -257,7 +257,7 @@ paths:
       tags: [Drafts]
       operationId: discardFormDraft
       summary: Discard the caller's draft of a form
-      description: Returns 204 whether or not a draft existed.
+      description: Returns 204 whether or not a draft existed. Keeps a tombstone for the draft lifetime that refuses saves not based on its version (409 DRAFT_DISCARDED).
       responses:
         '204': { description: No draft remains }
         '400': { $ref: '#/components/responses/Error' }
@@ -4941,7 +4941,7 @@ components:
       additionalProperties: false
       required: [version, fields]
       properties:
-        version: { type: [integer, 'null'], minimum: 1, description: 'Version last read, or null for a new draft. Required so every save states what it was based on.' }
+        version: { type: [integer, 'null'], minimum: 1, description: 'Version last read, or null for a new draft (the discarded_version of a DRAFT_DISCARDED answer after a discard). Required so every save states what it was based on.' }
         fields: { $ref: '#/components/schemas/SupportRequestDraftFields' }
     SupportRequestDraftFields:
       type: object
@@ -4973,6 +4973,7 @@ components:
               required: [current_version]
               properties:
                 current_version: { type: [integer, 'null'], minimum: 1, description: 'Version of the unexpired draft, or null when none exists.' }
+                discarded_version: { type: integer, minimum: 1, description: 'DRAFT_DISCARDED only: send it as version to start a new draft.' }
     FormDraftResponse:
       type: object
       required: [data, meta]

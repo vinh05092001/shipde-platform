@@ -5,7 +5,7 @@ import type { DraftAnswer, DraftFields, ServerDraft } from './draft-api';
  * next snapshot and the effects (timers, requests) that draft-store.ts runs. Invariants:
  * - text that the server has not confirmed is never erased (only a created ticket clears it);
  * - `version` (the base the text is sent with) moves only on a 200 echoing the text sent, a strict
- *   409 null (one automatic retry per user action), a read
+ *   409 null or tombstone (one automatic retry per user action), a read
  *   that matches the text, a confirmed discard or the user's own choice;
  * - only a decoded success counts as saved or discarded; anything else keeps the state.
  */
@@ -175,20 +175,23 @@ function saved(
     const { version, savedAt } = answer.draft;
     n = { ...n, version, savedAt, retry: 'ready', phase: 'saved' };
     n = { ...n, dirty: !same(n.values, sent) };
-  } else if (answer?.kind === 'conflict' && answer.currentVersion === null) {
-    // No live draft any more (expired or discarded elsewhere): start a new one, once per action.
+  } else if (answer?.kind === 'tombstone' || answer?.kind === 'conflict') {
+    // No live draft any more (expired, or discarded: then from the tombstone's version, D8).
+    if (answer.kind === 'conflict' && answer.currentVersion !== null) {
+      // Another tab or device saved since this text was read: read it and let the user pick.
+      fx.push({ type: 'load', discardFirst: false });
+      return { ...n, known: false, loading: true, reread: true, phase: 'idle' };
+    }
     if (n.retry !== 'ready') return { ...n, retry: 'stopped', phase: 'failed', flush: 'none' };
-    n = { ...n, retry: 'used', version: null, phase: 'idle' };
-  } else if (answer?.kind === 'conflict') {
-    // Another tab or device saved since this text was read: read it and let the user pick.
-    fx.push({ type: 'load', discardFirst: false });
-    return { ...n, known: false, loading: true, reread: true, phase: 'idle' };
+    const version = answer.kind === 'tombstone' ? answer.version : null;
+    n = { ...n, retry: 'used', version, phase: 'idle' };
   } else {
     return { ...n, phase: answer?.kind === 'failed' ? 'failed' : 'idle' };
   }
   if (!n.dirty) return n;
   if (n.flush !== 'none') return startSave(n, fx, n.flush === 'keepalive');
-  fx.push({ type: 'schedule', delay: n.version === null ? 0 : AUTOSAVE_DELAY_MS });
+  // The resend after a 409 null or a tombstone goes at once; any other save waits for typing.
+  fx.push({ type: 'schedule', delay: n.retry === 'used' ? 0 : AUTOSAVE_DELAY_MS });
   return n;
 }
 

@@ -115,13 +115,13 @@ export interface paths {
     get: operations['getFormDraft'];
     /**
      * Save the caller's draft of a form
-     * @description Send version null when no unexpired draft exists, otherwise the version last read. Each save sets expiry to FORM_DRAFT_TTL_DAYS days after that save (server configuration, 1-90, default 7); read expires_at for the actual expiry.
+     * @description Send version null when no unexpired draft exists, otherwise the version last read. For the draft lifetime after a discard, only a save sending the discarded_version from a DRAFT_DISCARDED answer starts a new draft (any other save gets 409 DRAFT_DISCARDED), so a save sent before the discard cannot recreate it. Each save sets expiry to FORM_DRAFT_TTL_DAYS days after that save (server configuration, 1-90, default 7); read expires_at for the actual expiry.
      */
     put: operations['saveFormDraft'];
     post?: never;
     /**
      * Discard the caller's draft of a form
-     * @description Returns 204 whether or not a draft existed.
+     * @description Returns 204 whether or not a draft existed. Keeps a tombstone for the draft lifetime that refuses saves not based on its version (409 DRAFT_DISCARDED).
      */
     delete: operations['discardFormDraft'];
     options?: never;
@@ -2577,7 +2577,7 @@ export interface components {
     /** @enum {string} */
     SupportContext: 'NONE' | 'ORDER' | 'SHIPMENT' | 'STATEMENT' | 'CLAIM' | 'DISCREPANCY';
     FormDraftSave: {
-      /** @description Version last read, or null for a new draft. Required so every save states what it was based on. */
+      /** @description Version last read, or null for a new draft (the discarded_version of a DRAFT_DISCARDED answer after a discard). Required so every save states what it was based on. */
       version: number | null;
       fields: components['schemas']['SupportRequestDraftFields'];
     };
@@ -2602,6 +2602,8 @@ export interface components {
       error: {
         /** @description Version of the unexpired draft, or null when none exists. */
         current_version: number | null;
+        /** @description DRAFT_DISCARDED only: send it as version to start a new draft. */
+        discarded_version?: number;
       };
     };
     FormDraftResponse: {
@@ -5832,7 +5834,7 @@ export interface operations {
       400: components['responses']['Error'];
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
-      /** @description CONFLICT when version does not match the stored draft. error.current_version gives the stored version, or null when none exists. */
+      /** @description CONFLICT when version does not match the stored draft; error.current_version gives the stored version, or null when none exists. DRAFT_DISCARDED when the draft was discarded within its lifetime and version is not that discard's; error.current_version is null and error.discarded_version is the version that starts a new draft. */
       409: {
         headers: {
           [name: string]: unknown;

@@ -12,7 +12,6 @@ import {
   type DraftEvent,
   type DraftSnapshot,
 } from './draft-machine';
-import { rememberSubmitted, resetSubmittedGuard, wasSubmitted } from './submitted-guard';
 
 export type { DraftOffer, DraftSnapshot } from './draft-machine';
 export { AUTOSAVE_DELAY_MS } from './draft-machine';
@@ -35,9 +34,6 @@ let chain: Promise<void> = Promise.resolve();
 let timer: ReturnType<typeof setTimeout> | null = null;
 let signOut: (() => void) | null = null;
 const controllers = new Set<AbortController>();
-/** PUT texts whose answer never arrived: the server may still apply them (D8, round 3). */
-let unsettled: Array<{ identity: string; values: DraftFields }> = [];
-const rechecks = new Set<ReturnType<typeof setTimeout>>();
 const listeners = new Set<() => void>();
 
 export const getDraftSnapshot = (): DraftSnapshot => state;
@@ -48,29 +44,6 @@ export function subscribeDraft(listener: () => void): () => void {
 }
 
 const identityOf = (owner: DraftOwner) => `${owner.merchantId}:${owner.userId}`;
-
-/** The PUT texts of `identity` that may still land on the server; taken once. */
-function takeUnsettled(identity: string): DraftFields[] {
-  const mine = unsettled.filter((u) => u.identity === identity).map((u) => u.values);
-  unsettled = unsettled.filter((u) => u.identity !== identity);
-  return mine;
-}
-
-/**
- * A read that never offers a created ticket's text (AC-COM-08-10): such a draft was recreated by
- * a PUT that landed after the post-create DELETE, so it is deleted in the same queue slot and the
- * answer is "no draft". A refused DELETE answers as itself (failed, 401, 403): nothing is offered.
- */
-async function readUnlessSubmitted(
-  identity: string,
-  token: string,
-  signal: AbortSignal
-): Promise<DraftAnswer> {
-  const answer = await readDraft(token, signal);
-  if (answer.kind !== 'draft' || !wasSubmitted(identity, answer.draft.fields)) return answer;
-  const removed = await discardDraft(token, signal);
-  return removed.kind === 'discarded' ? { kind: 'none' } : removed;
-}
 
 /** The session the next request would carry (AuthContext's stored token and shop). */
 function storedSession(): { token: string; merchantId: string } | null {
@@ -107,9 +80,10 @@ function dispatch(event: DraftEvent): void {
 
 /**
  * Draft requests run one at a time, so a discard always follows the save before it. A PUT is
- * never aborted: aborting only stops the browser waiting, not the server, so a DELETE sent after
- * the abort could land first and the PUT recreate the draft. The next request waits for the
- * PUT's answer (or its network failure); a reset only drops that answer.
+ * never aborted: aborting only stops the browser waiting, not the server. The next request waits
+ * for the PUT's answer (or its network failure); a reset only drops that answer. Each task sends
+ * exactly one request, right after the stored session was checked. A PUT whose connection failed
+ * and that lands after a DELETE is refused by the server's tombstone (D8, DRAFT_DISCARDED).
  */
 function enqueue(
   owner: DraftOwner,
@@ -169,22 +143,12 @@ function run(effect: DraftEffect): void {
       if (effect.discardFirst) {
         return request(discardDraft, (answer) => ({ type: 'preDiscarded', answer }));
       }
-      const identity = session ? identityOf(session) : '';
-      return request(
-        (token, signal) => readUnlessSubmitted(identity, token, signal),
-        (answer) => ({ type: 'loaded', answer })
-      );
+      return request(readDraft, (answer) => ({ type: 'loaded', answer }));
     }
     case 'save': {
       const { version, values, keepalive } = effect;
-      const identity = session ? identityOf(session) : '';
       return request(
-        async (token, signal) => {
-          const answer = await saveDraft(token, version, values, signal, keepalive);
-          // No answer (a lost connection or an off-contract reply): it may still be applied.
-          if (answer.kind === 'failed') unsettled = [...unsettled, { identity, values }].slice(-10);
-          return answer;
-        },
+        (token, signal) => saveDraft(token, version, values, signal, keepalive),
         (answer) => ({ type: 'saved', sent: values, answer }),
         false
       );
@@ -224,56 +188,26 @@ export const enterDraft = () => dispatch({ type: 'enter' });
 /** The form left the page: the text is flushed and forgotten once the server holds it. */
 export const leaveDraft = () => dispatch({ type: 'leave' });
 
-/** Delay of the one follow-up read after a post-create DELETE that followed a lost PUT. */
-export const SUBMIT_RECHECK_MS = 3000;
-
 /**
  * The ticket was created by `owner` (AC-COM-08-10): forget the text and discard that session's
  * server draft once the PUT already sent has its answer (unsent saves are dropped). Sent only
- * while `owner` is the stored session; until a 204 confirms it, the next read for that user first
- * retries the discard. A PUT whose connection was lost may still land after the DELETE and
- * recreate the draft, so the ticket's text and those PUT texts are remembered (submitted-guard)
- * and never offered, and one follow-up read deletes such a draft. Returns the follow-up's cancel.
+ * while `owner` is the stored session, checked right before the DELETE; until a 204 confirms it,
+ * the next read for that user first retries the discard. A PUT whose connection was lost and that
+ * lands after this DELETE is refused by the server's tombstone (D8), so it cannot recreate it.
  */
-export function discardSubmittedDraft(owner: DraftOwner): () => void {
+export function discardSubmittedDraft(owner: DraftOwner): void {
   const identity = identityOf(owner);
-  if (state.identity === identity) rememberSubmitted(identity, [state.values]);
   dispatch({ type: 'submitted', identity });
-  let cancelled = false;
-  let recheck: ReturnType<typeof setTimeout> | null = null;
-  const cancel = () => {
-    cancelled = true;
-    if (recheck) rechecks.delete(recheck);
-    if (recheck) clearTimeout(recheck);
-  };
   chain = chain.then(async () => {
-    // Taken here, after the PUT in flight at submit time has its answer.
-    const lost = takeUnsettled(identity);
-    rememberSubmitted(identity, lost);
     if (!stored(owner)) return;
     const answer = await discardDraft(owner.token, new AbortController().signal).catch(() => null);
     dispatch({ type: 'submitDiscarded', identity, answer });
-    if (lost.length === 0 || cancelled) return;
-    recheck = setTimeout(() => {
-      if (recheck) rechecks.delete(recheck);
-      chain = chain.then(async () => {
-        if (cancelled || !stored(owner)) return;
-        const signal = new AbortController().signal;
-        await readUnlessSubmitted(identity, owner.token, signal).catch(() => null);
-      });
-    }, SUBMIT_RECHECK_MS);
-    rechecks.add(recheck);
   });
-  return cancel;
 }
 
 /** Test seam: a fresh store. */
 export function resetDraftStore(): void {
   run({ type: 'forget' });
-  rechecks.forEach(clearTimeout);
-  rechecks.clear();
-  unsettled = [];
-  resetSubmittedGuard();
   chain = Promise.resolve();
   signOut = null;
   state = EMPTY;
