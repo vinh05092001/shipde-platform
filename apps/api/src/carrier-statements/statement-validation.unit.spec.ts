@@ -70,7 +70,7 @@ test('AC-IMP-02-02 blocking and non-blocking issues are counted apart, blocking 
   assert.equal(mismatch.promotable, false);
 });
 
-test('AC-IMP-02-03 a line missing from storage or a demoted error is never silent', () => {
+test('AC-IMP-02-03/04 a line missing from storage or a demoted error is never silent', () => {
   const csv = [HEADER, L1, L2].join('\r\n');
   const lost = report(stage(csv, (l) => l.row_number !== 2));
   assert.equal(lost.status, 'STAGED');

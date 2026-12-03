@@ -171,8 +171,8 @@ New operation `getCarrierStatementValidation` and schemas `CarrierStatementValid
 |---|---|---|---|
 | AC-IMP-02-01 | A1. A STAGED statement has only warnings and a blank record between lines. | 200: promotable, no blocking reason, non-blocking line and issue counts, warning group with its rows, every line accounted, one blank row skipped; Cache-Control private, no-store, no ETag. | unit + integration, HTTP + PostgreSQL |
 | AC-IMP-02-02 | A1. A BLOCKED statement has line errors and a repeated waybill, or a batch that does not add up. | Blocking and non-blocking counted apart; groups blocking first with complete counts and the first 5 rows; reasons LINE_ERRORS and BATCH_UNVERIFIABLE, or BATCH_MISMATCH; not promotable. | unit + integration |
-| AC-IMP-02-03 | A1. A stored line is missing, or an ERROR line carries no blocking issue. | lines.accounted false, LINES_UNACCOUNTED, not promotable even when STAGED. | unit + integration |
-| AC-IMP-02-04 | A1. Stored data has an unknown status, control status, severity or count. | Fails closed (500 INTERNAL_ERROR through the filter), never guessed. | unit |
+| AC-IMP-02-03 | A1. Stored lines are missing from a writer output (D3, round 8: lost lines only). | lines.accounted false, LINES_UNACCOUNTED, not promotable even when STAGED. | unit + integration |
+| AC-IMP-02-04 | A1. Stored data has an unknown status, control status, severity or count, or a value the writer cannot derive, e.g. an ERROR line carrying no blocking issue (D6, round 7). | Fails closed (500 INTERNAL_ERROR through the filter), never guessed. | unit |
 | AC-IMP-02-05 | A1. No session, a role without the grant, another shop's owner, an unknown, malformed or undecodable id, a GET with a body. | 401, 403, the same canonical 404 for foreign, unknown and malformed ids (401 first without a session), 400 for a body; a decimal-zero length is no body (unit). | unit + integration, HTTP + PostgreSQL |
 
 ## Task breakdown
@@ -285,7 +285,8 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/c
   2. `blank_rows_skipped` counted a proven missing data row as a skipped blank record. Fix: the gaps below the highest stored row, less the placed lost rows that lie there (D3 round 11). Same class: the oracle now derives the whole report and compares every field, not only 200/500. It also runs every case in boundary mode at the row limit. On the round 10 code it finds 600 disagreements, and after the fix 0 in 7 890 cases.
 - Round 11 (Codex, `a5f666c4`): CHANGES_REQUIRED, one P1, fixed by a strict batch-record shape check on every path:
   1. A batch with a missing line bypassed the stored-record shape check. A two-line MATCHED batch with its second line lost and `unexpected_count: 1` added to the batch JSON read as 200 `LINES_UNACCOUNTED`: `batchRecord` dropped the extra key, and the replay skips `sameRecord` for a batch with lost lines. Fix: `batchRecord` requires exactly the seven `BatchTotals` keys (typed against `BatchTotals`), independent of the lost-line path, else 500 (D6 round 12).
-- Round 12: pending.
+- Round 12: CHANGES_REQUIRED (agy15 on `3323771f`). Prior finding resolved. 1 P1 (spec consistency): AC-IMP-02-03 still said an ERROR line with no blocking issue reads as `LINES_UNACCOUNTED`, while D3/D6 round 7 make it 500. Fix: AC-IMP-02-03 now covers lost lines only (D3 round 8); the underivable ERROR line moved to AC-IMP-02-04 (500). Code unchanged; the tests citing both cases are labelled AC-IMP-02-03/04.
+- Round 13: pending.
 
 ## PR receipt metrics
 

@@ -200,7 +200,7 @@ test('AC-IMP-02-03 a stored line that disappears is reported, never hidden', asy
   assert.equal(data.promotable, false);
 });
 
-test('AC-IMP-02-03 a missing batch record or an emptied WARNING line fails closed', async () => {
+test('AC-IMP-02-03/04 a missing batch record or an emptied WARNING line fails closed', async () => {
   const one = L1.replace('GH123', 'GH901').replace('150000,48950', '150000,28600');
   const noBatch = await upload([HEADER, one].join('\r\n'));
   await db.carrierStatementImport.update({ where: { id: noBatch }, data: { batches: [] } });
