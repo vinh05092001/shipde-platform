@@ -252,6 +252,17 @@ test('AC-RET-05-08 stored custody events cannot be rewritten', async () => {
   );
 });
 
+test('AC-RET-05-05 an event cannot pair one shop with a return of another shop', async () => {
+  // This shop's first event (seq 1) moved onto the other shop's return: only the composite key fails.
+  const { id: _id, ...event } = (await rows())[0];
+  assert.equal(event.seq, 1);
+  await assert.rejects(
+    db.returnCustodyEvent.create({ data: { ...event, return_record_id: foreignReturn } }),
+    (e: unknown) => (e as { code?: string }).code === 'P2003'
+  );
+  assert.equal((await rows(foreignReturn)).length, 0);
+});
+
 test('AC-RET-05-01 D11 pages under as_of_seq stay fixed while reads append', async () => {
   const first = await read(who.accountant, returnId, '?page_size=1');
   assert.equal(first.status, 200);

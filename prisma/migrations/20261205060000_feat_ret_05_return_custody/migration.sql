@@ -40,7 +40,10 @@ CREATE UNIQUE INDEX "return_custody_events_merchant_id_idempotency_key_key" ON "
 CREATE INDEX "return_custody_events_return_record_id_event_type_seq_idx" ON "return_custody_events"("return_record_id", "event_type", "seq");
 
 ALTER TABLE "return_custody_events" ADD CONSTRAINT "return_custody_events_merchant_id_fkey" FOREIGN KEY ("merchant_id") REFERENCES "merchants"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-ALTER TABLE "return_custody_events" ADD CONSTRAINT "return_custody_events_return_record_id_fkey" FOREIGN KEY ("return_record_id") REFERENCES "return_records"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+-- The event's return must belong to the event's shop: a composite key, so no row can pair one
+-- shop's merchant_id with another shop's return_record_id.
+CREATE UNIQUE INDEX "return_records_merchant_id_id_key" ON "return_records"("merchant_id", "id");
+ALTER TABLE "return_custody_events" ADD CONSTRAINT "return_custody_events_merchant_id_return_record_id_fkey" FOREIGN KEY ("merchant_id", "return_record_id") REFERENCES "return_records"("merchant_id", "id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- Append-only: a recorded event is never rewritten (rows leave only with their return record).
 CREATE OR REPLACE FUNCTION return_custody_events_no_update() RETURNS TRIGGER AS $$

@@ -179,8 +179,9 @@ export class ReturnCustodyService {
       request_hash?: string;
     }
   ) {
+    // The chain head of this shop's return only: an event of another shop never links in.
     const head = await tx.returnCustodyEvent.findFirst({
-      where: { return_record_id },
+      where: { return_record_id, merchant_id: actor.merchantId },
       orderBy: { seq: 'desc' },
       select: { seq: true, event_hash: true },
     });

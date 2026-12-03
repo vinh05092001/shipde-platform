@@ -1272,6 +1272,7 @@ model ReturnRecord {
   merchant             Merchant          @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
   shipment             Shipment          @relation(fields: [shipment_id], references: [id], onDelete: Cascade)
 
+  @@unique([merchant_id, id]) // FEAT-RET-05: target of the custody events' composite key
   @@index([merchant_id, expected_return_at])
   @@map("return_records")
 }
@@ -1871,8 +1872,9 @@ model CarrierAddressMapping {
 }
 
 // FEAT-RET-05: append-only chain of custody of a return record (handovers and custody reads), each
-// event sealed by a SHA-256 hash over its predecessor. Foreign keys to merchants and return_records
-// live in the migration; no relation fields, so the shared models stay untouched.
+// event sealed by a SHA-256 hash over its predecessor. Foreign keys to merchants and, as a composite
+// (merchant_id, return_record_id), to return_records live in the migration; no relation fields, so
+// the shared models only gain ReturnRecord's @@unique([merchant_id, id]).
 model ReturnCustodyEvent {
   id               String   @id @default(uuid()) @db.Uuid
   merchant_id      String   @db.Uuid

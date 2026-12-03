@@ -31,8 +31,9 @@ const USERS: Record<string, User> = {
 function world(opts: { sessionIdleDays?: number } = {}) {
   const events: any[] = [];
   const isolation: unknown[] = [];
+  const wheres: any[] = [];
   const pick = (where: any) =>
-    events
+    (wheres.push(where), events)
       .filter((e) =>
         Object.entries(where).every(([k, v]: [string, any]) =>
           v && typeof v === 'object' && 'lte' in v ? e[k] <= v.lte : e[k] === v
@@ -97,7 +98,7 @@ function world(opts: { sessionIdleDays?: number } = {}) {
       permSet: new Set(perms(a)),
     }),
   } as unknown as RbacService;
-  return { svc: new ReturnCustodyService(db, rbac), events, isolation };
+  return { svc: new ReturnCustodyService(db, rbac), events, isolation, wheres };
 }
 
 const actor = (userId: string): ActorContext => ({ userId, merchantId: M, sessionId: 'sess-1' });
@@ -254,22 +255,17 @@ test('AC-RET-05-05 scope: unknown or out-of-scope is 404, read-only scope cannot
 
 test('AC-RET-05-06 custody passes only to an eligible staff member', async () => {
   const { svc, events } = world();
-  for (const to of [W3, ACC, uid(42)]) {
-    await rejects(
+  const refused = (to: string) =>
+    rejects(
       svc.handover(actor(W1), RETURN_ID, { to_user_id: to }, KEY),
       400,
       'VALIDATION_ERROR',
       'to_user_id'
     );
-  }
+  for (const to of [W3, ACC, uid(42)]) await refused(to);
   USERS[W2].status = 'LOCKED';
   try {
-    await rejects(
-      svc.handover(actor(W1), RETURN_ID, { to_user_id: W2 }, KEY),
-      400,
-      'VALIDATION_ERROR',
-      'to_user_id'
-    );
+    await refused(W2);
   } finally {
     delete USERS[W2].status;
   }
@@ -296,4 +292,16 @@ test('AC-RET-05-08 a rewritten stored event breaks the page chain check', async 
   events[0].to_user_id = W3;
   const { data } = await svc.history(actor(W1), RETURN_ID, {});
   assert.equal(data.page_chain_intact, false);
+});
+
+test('AC-RET-05-05 every custody event query is scoped to the session shop', async () => {
+  const { svc, events, wheres } = world();
+  const other = { merchant_id: uid(99), return_record_id: RETURN_ID, event_hash: 'f'.repeat(64) };
+  events.push({ id: 'foreign', ...other, seq: 9, event_type: 'ACCESS' });
+  await svc.handover(actor(W1), RETURN_ID, { to_user_id: W2 }, KEY);
+  const { data } = await svc.history(actor(W1), RETURN_ID, {});
+  // A foreign shop's event on the same return id never becomes this chain's head.
+  assert.deepEqual(seqs(data), [2, 1]);
+  assert.equal(data.events[1].prev_hash, null);
+  assert.ok(wheres.length > 0 && wheres.every((w) => w.merchant_id === M));
 });
