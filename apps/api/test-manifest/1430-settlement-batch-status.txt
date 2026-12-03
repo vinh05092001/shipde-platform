@@ -1,0 +1,2 @@
+# Settlement batch dual status (FEAT-BAT-02)
+bun test ./src/settlement-batches/settlement-batches.unit.spec.ts && bun test ./src/settlement-batches/settlement-batches.order.unit.spec.ts && bun test ./src/settlement-batches/settlement-batches.supertest.spec.ts

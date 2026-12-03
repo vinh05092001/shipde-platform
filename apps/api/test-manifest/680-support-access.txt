@@ -1,3 +1,3 @@
 # FEAT-SEC-02 Support access grants
-tsx --tsconfig tsconfig.json --test src/support-access/support-access.unit.spec.ts
-tsx --tsconfig tsconfig.json --test src/support-access/support-access.supertest.spec.ts
+bun test ./src/support-access/support-access.unit.spec.ts
+bun test ./src/support-access/support-access.supertest.spec.ts
