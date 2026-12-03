@@ -29,11 +29,6 @@ const VALID: Record<string, string> = {
   // time-hour 00-23, time-minute 00-59, time-second 00-59
   '2026-12-01T00:00:00Z': '2026-12-01T00:00:00.000Z',
   '2026-12-01T23:59:59Z': '2026-12-01T23:59:59.000Z',
-  // time-second 60 (leap second, §5.7): only at 23:59 UTC; clamped to 23:59:59.999 UTC
-  '1990-12-31T23:59:60Z': '1990-12-31T23:59:59.999Z',
-  '1990-12-31t15:59:60-08:00': '1990-12-31T23:59:59.999Z',
-  '1990-12-31T23:59:60.5z': '1990-12-31T23:59:59.999Z',
-  '2016-12-31T23:59:60.000+00:00': '2016-12-31T23:59:59.999Z',
   // date-mday 01-28/29/30/31 by month and Gregorian leap year; date-fullyear 0000-9999 exact
   '2026-01-31T00:00:00Z': '2026-01-31T00:00:00.000Z',
   '2026-04-30T00:00:00Z': '2026-04-30T00:00:00.000Z',
@@ -70,16 +65,27 @@ const INVALID = [
   '2026-12-01T01:02:03.Z',
   '2026-12-01T01:02:03,5Z',
   '2026-12-01T01:02:03.5.5Z',
-  // partial-time: exactly two digits each; hour 00-23, minute 00-59, second 00-60
+  // partial-time: exactly two digits each; hour 00-23, minute 00-59, second 00-59
   '2026-12-01T24:00:00Z',
   '2026-12-01T01:60:00Z',
+  '2026-12-01T01:02:60Z',
   '2026-12-01T01:02:61Z',
   '2026-12-01T01:02:99Z',
   '2026-12-01T1:02:03Z',
   '2026-12-01T01:2:03Z',
   '2026-12-01T01:02:3Z',
   '2026-12-01T01:02Z',
-  // leap second anywhere but 23:59 UTC
+  // time-second 60 (leap second) is refused everywhere (D10, §5.7 lets an application restrict
+  // leap seconds): checking one needs the IERS table, and none has been inserted since 2016.
+  // The 23:59:60 UTC forms are refused too, also on real leap-second dates (1990, 2016) by design.
+  '2026-12-01T23:59:60Z',
+  '2026-12-01t15:59:60-08:00',
+  '2026-12-01T23:59:60.5z',
+  '1990-12-31T23:59:60Z',
+  '1990-12-31t15:59:60-08:00',
+  '1990-12-31T23:59:60.5z',
+  '2016-12-31T23:59:60Z',
+  '2016-12-31T23:59:60.000+00:00',
   '2026-12-01T00:00:60Z',
   '1990-12-31T23:58:60Z',
   '1990-12-31T23:59:60+01:00',
