@@ -6,6 +6,7 @@ import type {
 } from '@prisma/client';
 import { redactSensitiveData } from '@shipde/config';
 import { CanonicalApiException } from '../auth/auth.service';
+import { voidLabel } from '../labels/label-validity';
 import { isUuid } from '../orders/order-input';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { EVENT_ORDER, currentState } from '../tracking/tracking-view';
@@ -168,6 +169,14 @@ export async function recordOutcome(
         },
       });
     }
+    // FEAT-LBL-03 D2: the cancelled waybill's label is void in the same transaction (idempotent).
+    await voidLabel(tx, {
+      merchant_id: request.merchant_id,
+      shipment_id: request.shipment_id,
+      reason: 'SHIPMENT_CANCELLED',
+      user_id: actor.userId,
+      correlation_id: cid,
+    });
   }
   if (applied) await audit(tx, actor, `SHIPMENT_CANCEL_${status}`, request, cid, { failure_code });
 }
