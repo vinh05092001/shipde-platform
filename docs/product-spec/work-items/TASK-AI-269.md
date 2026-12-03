@@ -10,11 +10,11 @@
 | Base | `89fca20e` |
 | Difficulty | L3 |
 | Risk | Tier B gate change, approved by the owner on 2026-12-03 ("đổi hết. lỗi ở đâu fix ở đó"): replaces the lint and format tools behind `pnpm lint`, `pnpm format:check`, `contract:generate`, the pre-push `ai:check`, the Controller format gate and the factory format hook. No check is dropped or weakened; no new required check, merge queue or gate is added. |
-| Reuse Decision | APPROVED_DEP: `oxlint` 1.96.0 and `oxlint-tsgolint` 7.0.2009 (MIT, oxc-project/oxc), `@biomejs/biome` 2.6.9 (MIT OR Apache-2.0, biomejs/biome), pinned exactly. Removed: `eslint`, `eslint-config-next`, `typescript-eslint`, `prettier`, and `@typescript-eslint/parser` from every workspace except the root, where it stays only as the AST parser of `scripts/ai/check-no-hardcode.mjs` (no ESLint runs). |
+| Reuse Decision | APPROVED_DEP: `oxlint` 1.96.0 and `oxlint-tsgolint` 7.0.2009 (MIT, oxc-project/oxc), `@biomejs/biome` 2.6.9 (MIT OR Apache-2.0, biomejs/biome), pinned exactly. Removed: `eslint`, `eslint-config-next`, `typescript-eslint`, `prettier`, and `@typescript-eslint/parser` (its `eslint` peer pulled ESLint back into the install); `scripts/ai/check-no-hardcode.mjs` now parses with `@typescript-eslint/typescript-estree` 8.68.0, the same ESTree producer without an ESLint peer. |
 | Assigned author | Claude, with Codex completing the handoff |
 | Reviewer | AGY 08, independent, exact head |
 | Branch | `chore/toolchain-oxlint-biome` |
-| Allowed paths | lint/format configs (`biome.json`, `.oxlintrc.json`, `apps/*/.oxlintrc.json`, `packages/*/.oxlintrc.json`, `packages/config/oxlint.base.json`, `tools/biome/`), removed ESLint/Prettier configs, `package.json` files and `pnpm-lock.yaml`, `apps/api/tsconfig.json`, `apps/worker/tsconfig.json`, `apps/web/src/features/carriers/catalog/CarrierCatalogView.tsx`, `turbo.json`, `.github/workflows/current-application.yml`, `scripts/verify-formatting.ts`, `scripts/verify-contracts.ts`, `scripts/ai/prepush-check.mjs`, `scripts/ai/install-ecosystem.ps1`, `packages/contracts/src/openapi.ts` (regenerated), `tools/ai-brain/orchestrate/gates.js` and its callers/tests, `tools/factory/hooks/format-changed.mjs`, `tools/factory/protected-paths.*`, tool manifests and their tests, the repo-integration evidence docs, README rows, this Work Item and its register row |
+| Allowed paths | lint/format configs (`biome.json`, `.oxlintrc.json`, `apps/*/.oxlintrc.json`, `packages/*/.oxlintrc.json`, `packages/config/oxlint.base.json`, `tools/biome/`), removed ESLint/Prettier configs, `package.json` files and `pnpm-lock.yaml`, `apps/api/tsconfig.json`, `apps/worker/tsconfig.json`, `apps/web/src/features/carriers/catalog/CarrierCatalogView.tsx`, `turbo.json`, `.github/workflows/current-application.yml`, `scripts/verify-formatting.ts`, `scripts/verify-contracts.ts`, `scripts/ai/prepush-check.mjs`, `scripts/ai/install-ecosystem.ps1`, `packages/contracts/src/openapi.ts` (regenerated), `tools/ai-brain/orchestrate/gates.js` and its callers/tests, `tools/factory/hooks/format-changed.mjs`, `tools/factory/protected-paths.*`, tool manifests and their tests, the repo-integration evidence docs, README rows, this Work Item and its register row; follow-up: `scripts/ai/check-no-hardcode.mjs`, the `pnpm-workspace.yaml` `allowBuilds` list and its audit in `apps/web/src/tests/regression-audit.test.ts` |
 
 ## Outcome
 
@@ -81,6 +81,13 @@ Use `pnpm exec biome format --reporter=json --max-diagnostics=none .` to reprodu
   config files that force the full test run, as ESLint/Prettier configs did.
 - `GOAL-AUTOCLAW-REPOS-5` AC-6 ("no Oxc beside Biome") is superseded by the owner's 2026-12-03 decision; the
   GROUP-4 evidence document records the migration.
+- Follow-up (branch `chore/drop-ts-eslint-parser`): ESLint is no longer installed at all. The root
+  `@typescript-eslint/parser` devDependency, kept for the AST guard, pulled `eslint` 9 and its `@eslint/*`
+  tree back in as an auto-installed peer; the guard now imports `parse` from
+  `@typescript-eslint/typescript-estree` 8.68.0, which has no ESLint peer. The `unrs-resolver` build
+  approval, needed only by the `eslint-config-next` import resolver, is removed from `pnpm-workspace.yaml`,
+  its audit list and the README table. After `pnpm install`, `pnpm-lock.yaml` and `node_modules` contain no
+  `eslint`, `@eslint/*`, `eslint-config-next`, `typescript-eslint` or `@typescript-eslint/parser`.
 - Open branches that touch `packages/contracts/src/openapi.ts` must run `pnpm contract:generate` after merging main;
   branches that touch a residual-difference file run `pnpm exec biome format --write <file>` on it.
 
@@ -112,7 +119,19 @@ node tools/ai-brain/validate-work-item.js --wi TASK-AI-269 --file docs/product-s
   now declare the original `src` output root explicitly and pass lint and typecheck.
 - Worker negative probes exited 1 with the intended diagnostics for an unused ESLint directive and a
   floating promise. Biome rejects a deprecated `react-dom` named import and accepts the same name from an
-  unrelated module. A dedicated negative fixture for every migrated rule remains pending.
+  unrelated module.
+- Negative-fixture sweep (temporary files, removed after the run): worker `no-floating-promises`,
+  `no-misused-promises` and an unused `eslint-disable` directive; api controller `no-restricted-imports` for
+  `@prisma/client` and `../prisma/prisma.service`; web `no-restricted-imports`, `react/` `display-name`,
+  `jsx-key`, `jsx-no-comment-textnodes`, `jsx-no-duplicate-props`, `jsx-no-undef`, `no-children-prop`,
+  `no-danger-with-children`, `no-direct-mutation-state`, `no-find-dom-node`, `no-is-mounted`,
+  `no-render-return-value`, `no-string-refs`, `no-unescaped-entities`, `require-render-return`, `rules-of-hooks`,
+  `static-components`, `immutability`, `globals`, `refs`, `set-state-in-effect`, `set-state-in-render`,
+  `error-boundaries`, `purity`, `next/inline-script-id`, `no-assign-module-variable`, `no-document-import-in-page`,
+  `no-duplicate-head`, `no-head-import-in-document`, `no-script-component-in-head`, and the GritQL
+  `react/no-deprecated` import and lifecycle cases: each reported as an error, exit 1. `use-memo` and
+  `preserve-manual-memoization` stay enabled; the probe fixtures for them were flagged by neither ESLint on
+  main nor Oxlint, so they are parity-checked but not exercised.
 - Incremental formatting caught seven out-of-format files before repair. Its negative fixture and an
   unparsable TypeScript probe exit 1. An invalid `BASE_SHA` exits 2.
 - The focused migrated Controller and factory tests passed 69 of 69 on Windows.
