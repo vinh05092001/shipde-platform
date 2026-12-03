@@ -273,6 +273,11 @@ test('FEAT-RET-03 return condition checklist over HTTP + PostgreSQL', async (t) 
       JSON.stringify(CLEAN).replace('"received_quantity":3', `"received_quantity":${q}`);
     for (const body of [text('3.0'), text('3e0'), { ...CLEAN, item: 'EMPTY' }])
       refused(await ownerA.check(r, body, key()), 400, 'VALIDATION_ERROR');
+    const fraction = await ownerA.check(r, text('3.0'), key());
+    assert.deepEqual(
+      fraction.body.error.fields.map((f: { field: string; code: string }) => [f.field, f.code]),
+      [['received_quantity', 'NOT_INTEGER']]
+    );
     refused(await ownerA.check(r, CLEAN), 400, 'VALIDATION_ERROR');
     const big = { ...CLEAN, pad: 'x'.repeat(5000) };
     refused(await ownerA.check(r, big, key()), 413, 'PAYLOAD_TOO_LARGE');
@@ -284,6 +289,13 @@ test('FEAT-RET-03 return condition checklist over HTTP + PostgreSQL', async (t) 
     const r = await receipt();
     const none = await request(app.getHttpServer()).post(route(r)).send(CLEAN).expect(401);
     assert.ok(none.body.meta.correlation_id);
+    // D2/D5: a fraction is raised after the guards, so no session is still 401.
+    const text = JSON.stringify(CLEAN).replace('"received_quantity":3', '"received_quantity":3.0');
+    await request(app.getHttpServer())
+      .post(route(r))
+      .type('application/json')
+      .send(text)
+      .expect(401);
     const finance = await member(A.merchantId, 'ACCOUNTANT');
     const denied = await finance.check(r, { not: 'validated' }, 'short').expect(403);
     assert.equal(denied.body.error.code, 'FORBIDDEN');

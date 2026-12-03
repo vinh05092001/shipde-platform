@@ -57,17 +57,19 @@ export class ReturnConditionsService {
   /**
    * Records the condition checklist of a scanned return, or replays the checklist this key already
    * names (D4). A receipt has at most one checklist: a second one is CONDITION_ALREADY_RECORDED.
+   * `nonInteger` is the body reader's non-integer literal field, raised here after the guards (D2).
    */
   async record(
     actor: ActorContext,
     rawReceiptId: string,
     body: unknown,
     key: unknown,
-    cid: string
+    cid: string,
+    nonInteger: string | null = null
   ) {
     // One spelling of the receipt id for the lookup, the hash and the comparison (D4).
     const receiptId = canonicalReceiptId(rawReceiptId);
-    const input = conditionInput(body);
+    const input = conditionInput(body, nonInteger);
     const keyed = keyedCondition(key, receiptId, input);
     for (let attempt = 1; ; attempt++) {
       try {

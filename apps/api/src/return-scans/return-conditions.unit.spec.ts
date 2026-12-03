@@ -7,7 +7,7 @@ import type { ActorContext } from '../rbac/rbac.dto';
 import type { RbacService } from '../rbac/rbac.service';
 import { conditionInput } from './return-condition-input';
 import { rewriteConditionPath } from './return-condition-path-guard';
-import { hasNonIntegerNumber, parseScanJson } from './return-scan-body-parser';
+import { hasNonIntegerNumber, nonIntegerField, parseScanJson } from './return-scan-body-parser';
 import { ReturnConditionsService } from './return-conditions.service';
 
 const W1 = '6f1c2a5e-0b1d-4c55-9a4f-2d7e8b9c0a11';
@@ -272,20 +272,31 @@ describe('FEAT-RET-03 return condition checklist', () => {
     ]);
     assert.deepEqual(fields([]), ['body:INVALID']);
     assert.ok(!JSON.stringify(fields({ ...CLEAN, package: '0901234567' })).includes('0901234567'));
-    // JSON.parse would turn 3.0 and 3e0 into 3: the literal text is refused.
-    // The refusal names the field holding the literal, not the whole body.
+    // JSON.parse would turn 3.0 and 3e0 into 3: the literal text is noted by the reader, which
+    // still passes the body on (the guards answer first), naming the field holding the literal.
     const qty = (n: string) => `{"package":"INTACT","received_quantity":${n},"damage":"NONE"}`;
     for (const [text, field] of [
       [qty('3.0'), 'received_quantity'],
       [qty('3e0'), 'received_quantity'],
       ['{"a":"x","b":{"c":[1,2.5]}}', 'b'],
       ['[1,-0.5]', 'body'],
-    ])
+    ]) {
+      assert.equal(nonIntegerField(text), field);
       assert.deepEqual(parseScanJson(Buffer.from(text)), {
-        ok: false,
-        problem: 'not_integer',
-        field,
+        ok: true,
+        value: JSON.parse(text),
+        nonIntegerField: field,
       });
+    }
+    // The route raises it after its guards as NOT_INTEGER, though the parsed 3 alone would pass.
+    assert.deepEqual(conditionInput(CLEAN, null), CLEAN);
+    assert.throws(
+      () => conditionInput(CLEAN, 'received_quantity'),
+      (e: unknown) =>
+        e instanceof CanonicalApiException &&
+        JSON.stringify(e.fields?.map((f) => [f.field, f.code])) ===
+          '[["received_quantity","NOT_INTEGER"]]'
+    );
     assert.equal(hasNonIntegerNumber('{"a":true,"b":false,"c":-3,"d":"1.5e\\"2.0"}'), false);
     assert.equal(
       rewriteConditionPath('/api/v1/returns/scans/%FF/condition'),

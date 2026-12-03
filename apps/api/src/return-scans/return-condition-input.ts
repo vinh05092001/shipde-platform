@@ -50,8 +50,15 @@ const oneOf = (list: readonly string[], value: unknown): value is string =>
 /**
  * D2: the body is exactly the five answers. Types are checked before membership, every bad field is
  * named and no submitted value is echoed. An empty parcel and a zero count must agree (D3).
+ * `nonInteger` is the field the body reader found holding a fraction or exponent literal (`3.0`),
+ * which JSON.parse would have turned into an integer: it is refused as NOT_INTEGER, here, after the
+ * guards, never by the reader.
  */
-export function conditionInput(body: unknown): ConditionInput {
+export function conditionInput(body: unknown, nonInteger: string | null = null): ConditionInput {
+  if (nonInteger !== null)
+    return invalid([
+      { field: nonInteger, code: 'NOT_INTEGER', message: 'Số chỉ được là số nguyên' },
+    ]);
   if (!body || typeof body !== 'object' || Array.isArray(body))
     return invalid([{ field: 'body', code: 'INVALID', message: 'Phải là một đối tượng JSON' }]);
   const raw = body as Record<string, unknown>;

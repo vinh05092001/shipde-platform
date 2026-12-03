@@ -9,13 +9,12 @@ export const RETURN_SCAN_BODY_LIMIT = 4 * 1024;
 const UTF8 = new TextDecoder('utf-8', { fatal: true });
 
 type ScanRequest = IncomingMessage & { body?: unknown };
-export type Problem = 'too_large' | 'invalid_json' | 'duplicate_key' | 'not_integer' | 'not_json';
+export type Problem = 'too_large' | 'invalid_json' | 'duplicate_key' | 'not_json';
 
 const ERRORS: Record<Problem, { status: number; code: string; message: string }> = {
   too_large: { status: 413, code: 'PAYLOAD_TOO_LARGE', message: 'Nội dung yêu cầu quá lớn' },
   invalid_json: { status: 400, code: 'VALIDATION_ERROR', message: 'Nội dung JSON không hợp lệ' },
   duplicate_key: { status: 400, code: 'VALIDATION_ERROR', message: 'Một trường bị gửi hai lần' },
-  not_integer: { status: 400, code: 'VALIDATION_ERROR', message: 'Số chỉ được là số nguyên' },
   not_json: {
     status: 415,
     code: 'UNSUPPORTED_MEDIA_TYPE',
@@ -23,16 +22,15 @@ const ERRORS: Record<Problem, { status: number; code: string; message: string }>
   },
 };
 
-/** `field` names the offending top-level key when one is known; otherwise the whole body. */
-function reject(req: ScanRequest, res: ServerResponse, problem: Problem, field = 'body') {
+function reject(req: ScanRequest, res: ServerResponse, problem: Problem) {
   req.resume();
   const { status, code, message } = ERRORS[problem];
-  // The submitted text is never echoed; only a key the client sent names the field.
+  // The submitted text is never echoed.
   sendError(req, res, status, {
     code,
     message,
     retryable: false,
-    fields: [{ field, code: problem.toUpperCase(), message }],
+    fields: [{ field: 'body', code: problem.toUpperCase(), message }],
   });
 }
 
@@ -52,7 +50,7 @@ const NUMBER = /-?\d*(?:\.\d*)?(?:[eE][+-]?\d*)?/y;
  * FEAT-RET-03 D2: the field holding a number written with a fraction or an exponent, or `null` when
  * there is none. JSON.parse turns `2.0` or `1e0` into an integer, so a count must be refused on its
  * literal text. The field is the top-level key whose value holds the literal (`received_quantity`
- * for a checklist, `waybill` for a scan), or `body` when the literal is not under a top-level key.
+ * for a checklist), or `body` when the literal is not under a top-level key.
  * Called on text JSON.parse accepted, so a key slice is a valid JSON string.
  */
 export function nonIntegerField(text: string): string | null {
@@ -86,11 +84,14 @@ export function nonIntegerField(text: string): string | null {
 /** True when the JSON text holds a non-integer number literal (D2). */
 export const hasNonIntegerNumber = (text: string): boolean => nonIntegerField(text) !== null;
 
-type Parsed = { ok: true; value: unknown } | { ok: false; problem: Problem; field?: string };
+type Parsed =
+  | { ok: true; value: unknown; nonIntegerField?: string }
+  | { ok: false; problem: Problem };
 
 /**
- * JSON.parse, refusing any object that repeats a key (the hidden first value is never validated) and
- * any non-integer number literal (FEAT-RET-03 D2), which names the field that holds it.
+ * JSON.parse, refusing any object that repeats a key (the hidden first value is never validated).
+ * Valid JSON with a non-integer number literal is not refused here: the reader runs before the
+ * guards, so it only notes the field holding it (FEAT-RET-03 D2) for a route to raise after them.
  */
 export function parseScanJson(bytes: Buffer): Parsed {
   let text: string;
@@ -103,8 +104,18 @@ export function parseScanJson(bytes: Buffer): Parsed {
   }
   if (hasDuplicateKey(text)) return { ok: false, problem: 'duplicate_key' };
   const field = nonIntegerField(text);
-  return field === null ? { ok: true, value } : { ok: false, problem: 'not_integer', field };
+  return field === null ? { ok: true, value } : { ok: true, value, nonIntegerField: field };
 }
+
+/** The non-integer literal the reader noted on a request, by request object (FEAT-RET-03 D2). */
+const NON_INTEGER = new WeakMap<object, string>();
+
+/**
+ * The top-level field holding a non-integer number literal in this request's body, or `null`. A
+ * route that needs integers raises it after its guards; FEAT-RET-02 ignores it, so a scan keeps its
+ * own validation (`waybill` INVALID) and its guard order (401/403 first).
+ */
+export const nonIntegerFieldOf = (req: object): string | null => NON_INTEGER.get(req) ?? null;
 
 /**
  * Route-scoped reader for /returns/scans (D6). Registered before the global JSON parser, it consumes
@@ -128,11 +139,11 @@ export function registerReturnScanBodyParser(app: { use: (...args: any[]) => unk
       const chunks: Buffer[] = [];
       let size = 0;
       let done = false;
-      const fail = (problem: Problem, field?: string) => {
+      const fail = (problem: Problem) => {
         if (done) return;
         done = true;
         chunks.length = 0;
-        reject(req, res, problem, field);
+        reject(req, res, problem);
       };
       req.on('data', (chunk: Buffer) => {
         if (done) return;
@@ -144,8 +155,9 @@ export function registerReturnScanBodyParser(app: { use: (...args: any[]) => unk
         if (done) return;
         if (post) {
           const parsed = parseScanJson(Buffer.concat(chunks));
-          if (!parsed.ok) return fail(parsed.problem, parsed.field);
+          if (!parsed.ok) return fail(parsed.problem);
           req.body = parsed.value;
+          if (parsed.nonIntegerField) NON_INTEGER.set(req, parsed.nonIntegerField);
         }
         done = true;
         next();

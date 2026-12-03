@@ -18,6 +18,7 @@ import { RbacService } from '../rbac/rbac.service';
 import { SessionGuard } from '../session/session.guard';
 import { correlationOf, sendJson } from '../shipment-drafts/shipment-draft-http';
 import { RETURN_SCAN_PERMISSION } from './return-scan-access';
+import { nonIntegerFieldOf } from './return-scan-body-parser';
 import { ReturnScanErrorFilter } from './return-scan-error.filter';
 import { ReturnConditionsService } from './return-conditions.service';
 
@@ -59,6 +60,7 @@ export class ReturnConditionsController {
     )
       throw new CanonicalApiException(403, 'FORBIDDEN', 'Cần phiên làm việc của cửa hàng');
     const cid = correlationOf(req, res);
-    sendJson(res, 201, await this.conditions.record(actor, receiptId, body, key, cid));
+    const nonInteger = nonIntegerFieldOf(req);
+    sendJson(res, 201, await this.conditions.record(actor, receiptId, body, key, cid, nonInteger));
   }
 }
