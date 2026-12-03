@@ -153,7 +153,8 @@ git diff --check
 | Round | Head | Verdict | Findings and fixes |
 |---|---|---|---|
 | 1 | `0e6c3ab1` | CHANGES_REQUIRED | P0: create and list ignored the actor's carrier-account and warehouse grants (D6 said tenant-wide, against the binding RBAC matrix). Fixed: D6 rewritten; `grantedAccounts` applies FEAT-CAR-02 `accountScope`; the list is filtered to granted accounts and a create for an ungranted account is the canonical 404. P1: the body reader answered malformed bodies before the guards (401/403 lost to 400). Fixed: the reader only records the problem (custody pattern) and the controller raises it after the session and shop checks (D7). P1: create locked the shared role rows before the account, so creates for different accounts serialized. Fixed: plain grant re-read, only the account row is locked (D5). Unit and Supertest rows added; Bun harness RED/GREEN. |
-| 2 | pending | pending | Fresh Codex review of the round-1 head. |
+| 2 | `55e0c727` | CHANGES_REQUIRED (Codex mq2) | P1: a POST with `Content-Length: 0` kept its length header, so the global JSON parser judged the charset (415) before the session guard (401). Fix: the reader drops the length header of a declared empty body, so the parser skips it (D7). Bun harness RED 4/5 → GREEN 5/5; unit case added. |
+| 3 | pending | pending | — |
 
 ## Residual limitations
 

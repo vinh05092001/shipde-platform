@@ -128,6 +128,11 @@ test('AC-BAT-01-04 a malformed or oversized body is only recorded, so 401/403 de
   const ok = await readPost('{"a":1}');
   assert.deepEqual(ok.req.body, { a: 1 });
   assert.equal(recordedPeriodBodyProblem(ok.req), null);
+  // Review mq2: a declared empty body drops its length header, so the global JSON parser skips it
+  // instead of answering 415 for its charset before the guards.
+  const empty = await readPost('');
+  assert.deepEqual([empty.answered, empty.next], [false, true]);
+  assert.equal(empty.req.headers['content-length'], undefined);
 });
 
 function run(exception: unknown) {

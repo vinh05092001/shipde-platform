@@ -126,7 +126,12 @@ export function registerPeriodBodyParser(app: { use: (...args: any[]) => unknown
     function periodBodyParser(req: PeriodRequest, _res: unknown, next: () => void) {
       const length = contentLength(req.headers['content-length']);
       const chunked = req.headers['transfer-encoding'] !== undefined;
-      if (!chunked && length === 0) return next();
+      if (!chunked && length === 0) {
+        // A declared empty body still reaches the global parser through its length header, which
+        // would judge the media type (415) before the guards; without it the parser skips (review mq2).
+        delete req.headers['content-length'];
+        return next();
+      }
       if (!chunked && length === null) return next();
       if (length !== null && !(length <= PERIOD_BODY_LIMIT))
         return defer(req, next, Number.isNaN(length) ? 'invalid_json' : 'too_large');
