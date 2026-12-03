@@ -28,13 +28,14 @@ async function readBody(req: BankRequest): Promise<unknown> {
   } catch (error) {
     const tooLarge = error instanceof BankBodyError && error.code === 'TOO_LONG';
     const code = tooLarge ? 'TOO_LONG' : 'INVALID_JSON';
+    const message = 'Nội dung yêu cầu không hợp lệ';
     throw new CanonicalApiException(
       tooLarge ? 413 : 400,
       tooLarge ? 'PAYLOAD_TOO_LARGE' : 'VALIDATION_ERROR',
-      'Nội dung yêu cầu không hợp lệ',
+      message,
       false,
       undefined,
-      [{ field: 'body', code }]
+      [{ field: 'body', code, message }]
     );
   }
 }
