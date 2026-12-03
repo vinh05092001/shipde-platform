@@ -1,0 +1,177 @@
+# FEAT-IMP-04 — Import a carrier statement with fee components, batches and control totals
+
+## Control
+
+| Field | Value |
+|---|---|
+| Work Item ID | `FEAT-IMP-04` |
+| Feature ID | `FEAT-IMP-04` |
+| Status | `IN_PROGRESS` |
+| Delivery order | 92, S07, Rate, policy and import governance |
+| Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses merged sessions and RBAC (`FEAT-RBAC-01`), carrier accounts and their scope filter (`FEAT-CAR-02`), private storage and the shared CSV reader and file checks of the import framework (`FEAT-COM-04` A1a). Does not depend on the unmerged `FEAT-IMP-01` raw file register (PR #748). |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03, under the Operator's standing authorization) |
+| Difficulty | `L3` |
+| Reuse Decision | `IN_REPO` |
+| Risk | HIGH. Carrier statements carry the amounts a shop will claim back; a dropped line, a rounded amount or a statement counted twice changes money, and another shop's statement is confidential. |
+| Allowed paths | `apps/api/src/carrier-statements/**`, one import line in `apps/api/src/app.module.ts`, the statement body reader registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/730-carrier-statement-import.txt`, `prisma/schema.prisma` (two models, one Merchant and one CarrierAccount relation line), `prisma/migrations/20261203090000_feat_imp_04_carrier_statement_imports/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Reviewer | Codex, fresh cross-family review of the exact implementation head |
+| Branch | `feat/feat-imp-04-a1-carrier-statement` |
+| Implementation checkout | `.worktrees/imp04` from main `5ef8dff3` |
+| Pull Request | pending, proposed title `[FEAT-IMP-04] Slice A1: stage a carrier statement with fee components, batch totals and line lineage` |
+
+## Business outcome
+
+A shop's accountant uploads the settlement statement a carrier sent for one carrier account and sees at once whether it can be used: every line with its COD, each fee component and charged weight in whole VND, every batch with the line sums next to the totals the carrier declared, and every problem by row and field. A file with a bad line or a batch that does not add up is kept but BLOCKED, never partly imported; the same file is never counted twice. [Feature catalog](../docs/01-product/MASTER-FEATURE-CATALOG.md) · [SCR-IMPORT-01 Data sources](../docs/03-ux/SCREEN-SPECIFICATIONS.md)
+
+## Source references
+
+| Authority | Applies here |
+|---|---|
+| [Feature catalog](../docs/01-product/MASTER-FEATURE-CATALOG.md) | FEAT-IMP-04: fee components, batch and totals. FEAT-IMP-02: blocking vs non-blocking errors, no silent loss. |
+| [Data lifecycle and imports](../docs/04-data/DATA-LIFECYCLE-IMPORTS.md) | Carrier statement fields (account, waybill, source order, batch reference, COD, fee components, charged weight, batch totals, report dates); lifecycle UPLOADED → VALIDATING → BLOCKED/STAGED; no silent partial import; line lineage (file, revision, row, raw payload/hash, mapping and normalization versions). |
+| [Business rules](../docs/02-business/BUSINESS-RULES-DECISION-TABLES.md) | BR-AUD-01 (each fee component is compared, so components are kept apart), BR-AUD-02 (missing data affects only dependent checks). |
+| [State machines](../docs/02-business/STATE-MACHINES.md) | Import and audit run states. |
+| [RBAC matrix](../docs/02-business/RBAC-APPROVAL-MATRIX.md) | "Import settlement/bank": Owner and Finance roles. |
+| [Domain model](../docs/04-data/DOMAIN-MODEL-ERD.md) | SourceFile, ImportBatch, ImportRow, ImportIssue; SettlementBatch/SettlementLine come later; integer VND; carrier waybill unique per carrier account. |
+| [Prototype gaps](../evidence/PROTOTYPE-GAPS-AND-RISKS.md) | Raw statement files must be archived to private object storage. |
+| [Test data](../docs/08-testing/TEST-DATA-MOCKS.md) | Duplicate deduction is a statement scenario the audit must later detect, so it is evidence, not an import error. |
+
+## Preconditions and dependencies
+
+`imports`/`import_rows` (FEAT-COM-04) are built for branch and warehouse master data behind `iam:shop_config`, with branch-specific validation, an asynchronous worker and two open PRs (#718 promotion, #770 screen) on those files. The legacy `carrier_statements`/`statement_rows` tables have no batch reference, no fee components, no lineage and no issue records, and are read by search and support. FEAT-IMP-01 (raw file register) is still an open PR. This item therefore adds its own module and two tables, reuses the shared CSV reader, file checks (size, type, malware scan, SHA-256), private storage and carrier account scope filter without changing them, and leaves the legacy tables untouched.
+
+## Ambiguity and clarification markers
+
+All decisions were taken by the author (Claude) on 2026-12-03 under the Operator's standing authorization; the reviewer may challenge any of them.
+
+1. **D1 — A1 stages, it does not promote.** A1 uploads, validates and stores the statement as STAGED or BLOCKED with every line. Promotion to SettlementBatch/SettlementLine, supersede, waybill matching and the screen are later slices. Nothing reads staged lines yet, so a BLOCKED file can never reach an audit snapshot.
+2. **D2 — Permission and scope.** `reconciliation:import_settlement_bank` (Owner, Accountant, Finance). After the shop lock the grant is re-read with `RbacService.lockAndAuthorizeActor`, then the carrier account is read with the CAR-02 `accountScope` filter in the same transaction. A foreign, unknown, unconnected (no environment) or out-of-scope account is the same `400 carrier_account_id NOT_FOUND`. A session without its own shop gets 403 before the body is read.
+3. **D3 — Template v1.** One canonical CSV header (exact names, any letter case): `waybill`, `source_order_id` (optional value), `batch_ref`, `reported_on`, `cod_vnd`, one column per `FeeComponentCategory` (`fee_base_vnd`, `fee_surcharge_vnd`, `fee_cod_vnd`, `fee_insurance_vnd`, `fee_return_vnd`, `fee_vat_vnd`), `charged_weight_g`, `batch_total_cod_vnd`, `batch_total_fee_vnd`. Carrier-specific layouts become mapping versions later; `mapping_version` and `normalization_version` (both 1) are stored on every import.
+4. **D4 — Money.** Amounts are whole VND: 1 to 10 digits, no sign, separator or decimal point (`1.5`, `1,000` and `-5` are line errors, never rounded). Ten digits keep every per-batch sum of at most 50 000 lines exact in a JavaScript number; a sum that is not a safe integer fails closed (500). Lines store BIGINT; the response never reads BIGINT back. Negative adjustments are out of scope for v1.
+5. **D5 — File errors vs line errors.** A file that is not template v1 (unparseable CSV, unknown or duplicate column, missing column, no data line) is rejected with `400 VALIDATION_ERROR` (`content` + code) and nothing is stored, because no line can be read reliably. An unknown column is rejected rather than ignored: it may be a fee component the template does not know. Every other problem is a line issue `{field, code, severity}` stored on the line; values are never echoed.
+6. **D6 — Lines and batches.** Blocking: missing or malformed waybill or batch reference, impossible date, invalid amount, invalid weight, too long source order id, cells beyond the header, and a line whose declared batch totals differ from the batch's first line. Warning only: missing charged weight (`DATA_INCOMPLETE`, BR-AUD-02) and a waybill repeated in the same batch (`DUPLICATE_WAYBILL`; a carrier's duplicate deduction is audit evidence). Per batch, the sum of line COD and of line fee totals must equal the declared totals: `MATCHED`, `MISMATCH`, or `UNVERIFIABLE` when a line of the batch has a blocking issue. The import is STAGED only when no line is an ERROR and every batch is MATCHED; otherwise BLOCKED, with every line kept.
+7. **D7 — Request.** `POST /api/v1/carrier-statements/imports` with JSON `{carrier_account_id, file_name, content}` (CSV text). A route-scoped reader registered in `applyBodyParsers` before the global JSON parser accepts only `application/json` (optional `charset=utf-8`), valid UTF-8, no duplicate top-level key, at most twice the configured import file size plus 64 KiB, and answers anything else with the canonical 400/413 envelope. Unknown keys, a non-UUID account, a file name that is not `.csv`, has a path separator, a control character or more than 255 characters, and content with U+0000 or a lone surrogate are field errors. File size, type and the malware scan reuse the FEAT-COM-04 checks on the UTF-8 bytes.
+8. **D8 — Errors.** Own catch-all filter: canonical errors pass with `code`, `message`, `retryable`, a string `next_action` and `fields` rebuilt from string `field`/`code`/`message` only; a 401 SESSION_INVALID always carries `next_action: LOGIN`; other HTTP errors get a generic code (5xx → 503); non-HTTP errors are 500 INTERNAL_ERROR without detail. Every 5xx writes one structured stderr line with the class name; a non-UUID correlation id is logged as `withheld:<uuid>`. All answers are `Cache-Control: private, no-store`, written with `res.end` (no ETag).
+9. **D9 — Data.** `carrier_statement_imports` (revision per shop and account, status STAGED/BLOCKED, file name, size, SHA-256, private storage path, rule versions, counts, batch totals as JSON, author) and `carrier_statement_import_lines` (row number, status, raw payload, raw SHA-256, normalized waybill, source order id, batch reference, report date, COD, six fee components and their total, charged weight, issues). Lines reference `(import_id, merchant_id)` so they cannot change tenant. The account foreign key is `(merchant_id, carrier_account_id)`. CHECK constraints: closed status lists, SHA-256 format, non-empty text, non-negative amounts and counts, a BLOCKED status whenever an error line exists, complete keys and amounts with `fee_total = sum of components` on every non-ERROR line, and issues present exactly on non-VALID lines.
+10. **D10 — Revisions, duplicates, concurrency.** The upload runs in one READ COMMITTED transaction that first locks the shop row (`FOR NO KEY UPDATE`); each later statement therefore sees imports committed while it waited. The same SHA-256 for the same account returns the stored import with 200 (no new revision, line or audit row); otherwise the next revision is taken. Unique indexes back both; a residual collision is 409 CONFLICT (retryable). The exact uploaded bytes are written to private storage under a fresh key inside the transaction; if the transaction fails, the object is deleted unless a committed import references it. A storage failure is 503 STORAGE_UNAVAILABLE (retryable) with nothing written.
+11. **D11 — Audit.** One `AuditLog` row per new import in the same transaction: account, revision, status, SHA-256, size, counts, batch count and rule versions. No file name, batch reference or line content; the correlation id is recorded only when it is a UUID.
+12. **D12 — Tests.** The HTTP + PostgreSQL suite overrides `StorageService` with an in-memory store, so it needs no object store and can assert the exact stored bytes and the storage-failure path. It uses the injected `DATABASE_URL`, falls back to the CI runner URL only when `GITHUB_ACTIONS` is `true`, and otherwise fails closed unless the URL is PostgreSQL with a host and database name.
+13. **D13 — Response.** The import with its batches and the issues of the first 100 lines that have any, in row order, plus `issues_truncated`. Every issue stays stored on its line for the later lines read (A2).
+
+## Author boundary
+
+Claude authors the plan and Slice A1 only. Codex reviews independently. No change to the FEAT-COM-04 imports module, the legacy statement tables, `.github/`, gate configs or the lockfile.
+
+## Slice sizing rule
+
+| Slice | Deliverable |
+|---|---|
+| A1 — Stage a statement (this branch) | Tables, upload API, contract, AC-01…06. About 680 production lines (one endpoint: module ~600 including its route-scoped reader and filter, migration, OpenAPI). |
+| A2 — Read imports and lines | List imports per account, one import, its lines with filters (status, batch, issue code) and paging. |
+| A3 — Promote and supersede | Promote a STAGED import into SettlementBatch/SettlementLine with actor and time; a newer revision for the same batches supersedes; link the FEAT-IMP-01 source file once merged. |
+| B — SCR-IMPORT-01 statement card | Upload, validation counts, control totals, issues, hash and revision history. |
+
+## In scope
+
+The two tables and migration, `POST /api/v1/carrier-statements/imports`, OpenAPI and generated contract types, unit and HTTP + PostgreSQL tests.
+
+## Out of scope
+
+Reading imports and lines, promotion, supersede, carrier-specific layouts and XLSX, negative adjustments, waybill matching (FEAT-MAT-01), the screen, bank statements (FEAT-IMP-05) and any change to the legacy `carrier_statements` tables.
+
+## Business rules and edge cases
+
+- The tenant comes only from the session; a body with `merchant_id` or any other unknown key is rejected.
+- A waybill is normalized to upper case; the raw cell stays in the raw payload.
+- Blank lines are skipped by the shared reader; row numbers count data records after the header.
+- A file with only warnings is STAGED; one blocking line or one unmatched batch blocks the whole file.
+- Re-uploading the same bytes for another carrier account is a separate import.
+
+## Constitution check
+
+- [x] Every query filters by the session `merchant_id`; the client cannot supply a tenant.
+- [x] Session, RBAC and permission guards on the route, the grant re-read in the write transaction; cross-tenant negative test.
+- [x] Money is integer VND; invalid amounts are errors, never rounded.
+- [x] Raw file bytes in private storage and the raw payload and hash of every line are kept (lineage).
+- [x] Audit metadata is structured; no file name, batch reference, line content or non-UUID correlation.
+- [x] No silent partial import; every excluded line has a visible issue.
+
+## UI states
+
+No UI in A1. Slice B (SCR-IMPORT-01 statement card) covers upload, validating, STAGED, BLOCKED with issues and control totals, duplicate file, forbidden, session expired and retryable errors.
+
+## API, event and data impact
+
+New tables `carrier_statement_imports` and `carrier_statement_import_lines` (additive migration). New operation `importCarrierStatement` and schemas `CarrierStatementImport*`, `CarrierStatementBatch`, `CarrierStatementIssue`; generated types exported from `@shipde/contracts`. No outbox event, job or change to an existing operation.
+
+## Acceptance matrix
+
+| AC/Test ID | Scenario | Expected result | Evidence required |
+|---|---|---|---|
+| AC-IMP-04-01 | A1. An accountant imports a clean statement for an account in scope. | 201 STAGED, revision 1, file SHA-256, batch totals equal to the declared totals in integer VND; exact bytes in private storage; each line stored with row number, raw payload, raw hash and fee components; one audit row without file name, batch or line content. | unit + integration, HTTP + PostgreSQL |
+| AC-IMP-04-02 | A1. A statement has an invalid amount, impossible date, bad key, extra cell, inconsistent or unmatched batch total, a missing weight or a repeated waybill. | Blocking issues make the import BLOCKED with every line kept; issues name row, field, code and severity without values; a missing weight or repeated waybill only warns. | unit + integration |
+| AC-IMP-04-03 | A1. The file is not template v1, or the body is malformed, has a duplicate or unknown key, a bad id, name or content, or is too large. | 400 or 413 canonical error with meta.correlation_id; nothing is stored. | unit + integration |
+| AC-IMP-04-04 | A1. The same file is uploaded again for the same account, then a changed file. | The same import is returned with 200 and no new revision, line or audit row; the changed file is the next revision. | integration, HTTP + PostgreSQL |
+| AC-IMP-04-05 | A1. No session, a role without the grant, and another shop's owner naming this shop's account. | 401, 403, and a 400 carrier_account_id NOT_FOUND identical to an unknown id; nothing is written in either shop. | integration, HTTP + PostgreSQL |
+| AC-IMP-04-06 | A1. A handler fails with a non-HTTP error, or private storage is down. | 500 INTERNAL_ERROR without detail and one structured log line; storage down is 503 retryable with no import left. | unit filter + integration |
+
+## Task breakdown
+
+- [x] T01 — Record D1–D13 and the A1 matrix.
+- [x] T02 — Write the unit tests and observe causal RED.
+- [x] T03 — Implement module, migration and contract; unit rows GREEN.
+- [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
+
+## Author checklist
+
+- [ ] Attach AC-to-test mapping, the isolated gate result for the HTTP suite and the `pnpm ai:check` summary.
+- [ ] Codex records an independent exact-head verdict. This document carries no approval.
+
+## Verification commands
+
+```sh
+python docs/product-spec/scripts/validate_docs.py
+node tools/ai-brain/validate-work-item.js --wi FEAT-IMP-04 --file docs/product-spec/work-items/FEAT-IMP-04.md --register docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv --strict
+pnpm contract:generate
+pnpm contract:check
+pnpm format:check
+pnpm lint
+pnpm typecheck
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/carrier-statements/carrier-statements.unit.spec.ts src/carrier-statements/carrier-statements.supertest.spec.ts
+pnpm ai:check
+git diff --check
+```
+
+## WHERE (key files and lines)
+
+- `apps/api/src/carrier-statements/carrier-statements.controller.ts:19` — route, guards, permission and the shop-session check before the body.
+- `apps/api/src/carrier-statements/carrier-statements.service.ts:89` — shop lock, in-transaction grant and account scope, duplicate file, revision, private storage, lines and audit.
+- `apps/api/src/carrier-statements/statement-lines.ts:144` — template v1, line validation and batch control totals (pure).
+- `apps/api/src/carrier-statements/statement-input.ts:31` — strict body validation.
+- `apps/api/src/carrier-statements/statement-body-parser.ts:90` — route-scoped body reader with duplicate-key check.
+- `apps/api/src/carrier-statements/carrier-statements.filter.ts:53` — catch-all canonical error envelope.
+- `prisma/migrations/20261203090000_feat_imp_04_carrier_statement_imports/migration.sql:1` — tables, keys, CHECK constraints.
+
+## Verify & RED
+
+Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/carrier-statements/carrier-statements.unit.spec.ts` — 4 pass.
+
+| AC | Test location | Observed evidence |
+|---|---|---|
+| AC-IMP-04-03 | `apps/api/src/carrier-statements/carrier-statements.unit.spec.ts` | RED with the unknown-column check removed: the extra `vat_extra_vnd` column is accepted (AC-IMP-04-03 fails). GREEN: pass. |
+| AC-IMP-04-02 | same | RED with the batch MISMATCH status removed: the unmatched batch stays MATCHED (AC-IMP-04-02 fails). GREEN: pass. |
+| AC-IMP-04-06 | same | RED with the filter forwarding `fields` unchanged: the submitted `value` reaches the body (AC-IMP-04-06 fails). GREEN: pass. |
+| AC-IMP-04-01 | same | GREEN: fee components, line total, batch totals and raw hash. |
+| AC-IMP-04-01…06 | `apps/api/src/carrier-statements/carrier-statements.supertest.spec.ts` | Written and type-checked with a temporary tsconfig; not run locally (no database by rule). Run in the isolated gate with an injected `DATABASE_URL`. |
+
+## Codex review record
+
+- Pending: first review queued.
+
+## PR receipt metrics
+
+Recorded in the PR receipt after merge: READY-to-merge time, repair rounds, gate time and cleanup.
+
+## Residual limitations
+
+Imports and lines cannot be listed or read yet (A2), and nothing is promoted (A3), so staged data has no consumer. Only the canonical template v1 is accepted: carrier exports must be mapped to it until carrier layouts exist. Negative adjustments are rejected. The upload is synchronous and holds the shop lock while the file is stored and its lines inserted (at most 50 000 lines per file). The HTTP + PostgreSQL suite and the migration were not executed locally.

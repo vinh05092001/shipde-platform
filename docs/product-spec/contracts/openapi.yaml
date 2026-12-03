@@ -3420,6 +3420,50 @@ paths:
           description: Case transition recorded
         '409':
           $ref: '#/components/responses/Error'
+  /carrier-statements/imports:
+    post:
+      tags: [Reconciliation]
+      operationId: importCarrierStatement
+      description: >-
+        FEAT-IMP-04. Validates a carrier statement CSV (template v1) for one carrier account of the
+        session shop and stages it with line lineage: raw payload, hash and row number per line,
+        fee components and batch control totals in integer VND. Any blocking line issue or
+        unmatched batch total makes the whole import BLOCKED; nothing is promoted to settlement data.
+        The same file for the same account returns the stored import with 200. Requires
+        reconciliation:import_settlement_bank.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CarrierStatementImportInput'
+      responses:
+        '200':
+          description: The same file was already imported for this carrier account
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CarrierStatementImportResponse'
+        '201':
+          description: Statement validated and staged (STAGED or BLOCKED)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CarrierStatementImportResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /policies/claims:
     get:
       tags: [Claims]
@@ -6785,6 +6829,137 @@ components:
         effective_to:
           type: [string, 'null']
           format: date
+    CarrierStatementImportInput:
+      type: object
+      additionalProperties: false
+      required: [carrier_account_id, file_name, content]
+      properties:
+        carrier_account_id:
+          type: string
+          format: uuid
+        file_name:
+          type: string
+          minLength: 5
+          maxLength: 255
+          description: Ends with .csv; no path separators or control characters.
+        content:
+          type: string
+          minLength: 1
+          description: >-
+            UTF-8 CSV text with the header row waybill, source_order_id (optional), batch_ref,
+            reported_on, cod_vnd, fee_base_vnd, fee_surcharge_vnd, fee_cod_vnd, fee_insurance_vnd,
+            fee_return_vnd, fee_vat_vnd, charged_weight_g, batch_total_cod_vnd, batch_total_fee_vnd.
+            Amounts are whole VND without separators (at most 10 digits).
+    CarrierStatementBatch:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [batch_ref, line_count, cod_total_vnd, fee_total_vnd, declared_cod_total_vnd, declared_fee_total_vnd, control_status]
+      properties:
+        batch_ref:
+          type: string
+        line_count:
+          type: integer
+          minimum: 1
+        cod_total_vnd:
+          type: integer
+          minimum: 0
+          description: Sum of the readable line COD amounts, integer VND.
+        fee_total_vnd:
+          type: integer
+          minimum: 0
+          description: Sum of the readable line fee totals (all components), integer VND.
+        declared_cod_total_vnd:
+          type: [integer, 'null']
+          minimum: 0
+        declared_fee_total_vnd:
+          type: [integer, 'null']
+          minimum: 0
+        control_status:
+          type: string
+          enum: [MATCHED, MISMATCH, UNVERIFIABLE]
+    CarrierStatementIssue:
+      type: object
+      additionalProperties: false
+      required: [row_number, field, code, severity]
+      properties:
+        row_number:
+          type: integer
+          minimum: 1
+        field:
+          type: string
+        code:
+          type: string
+        severity:
+          type: string
+          enum: [BLOCKING, WARNING]
+    CarrierStatementImport:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [id, carrier_account_id, revision, status, file_name, file_size_bytes, file_sha256, mapping_version, normalization_version, line_count, error_line_count, warning_line_count, batches, issues, issues_truncated, created_by, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        carrier_account_id:
+          type: string
+          format: uuid
+        revision:
+          type: integer
+          minimum: 1
+        status:
+          type: string
+          enum: [STAGED, BLOCKED]
+        file_name:
+          type: string
+        file_size_bytes:
+          type: integer
+          minimum: 1
+        file_sha256:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+        mapping_version:
+          type: integer
+          minimum: 1
+        normalization_version:
+          type: integer
+          minimum: 1
+        line_count:
+          type: integer
+          minimum: 1
+        error_line_count:
+          type: integer
+          minimum: 0
+        warning_line_count:
+          type: integer
+          minimum: 0
+        batches:
+          type: array
+          items:
+            $ref: '#/components/schemas/CarrierStatementBatch'
+        issues:
+          type: array
+          description: Issues of the first 100 lines that have any, in row order.
+          items:
+            $ref: '#/components/schemas/CarrierStatementIssue'
+        issues_truncated:
+          type: boolean
+        created_by:
+          type: string
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
+    CarrierStatementImportResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/CarrierStatementImport'
+        meta:
+          $ref: '#/components/schemas/Meta'
     ClaimPolicy:
       type: object
       additionalProperties: false
