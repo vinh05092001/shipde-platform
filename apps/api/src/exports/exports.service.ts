@@ -23,6 +23,7 @@ import type { ActorContext } from '../rbac/rbac.dto';
 import { CanonicalApiException } from '../auth/auth.service';
 import { isUuid } from '../branches/branches.service';
 import { assertWarehouseDownloadScope, redactWarehouseRowResults } from './warehouse-export.rows';
+import { auditCorrelationId } from '../audit/audit-correlation';
 
 /** The capability each exportable resource requires, checked on create, inspect and download. */
 const EXPORT_PERMISSIONS: Record<string, string> = {
@@ -111,7 +112,7 @@ export class ExportsService {
             filters: dto.filters,
             rule_version: ruleVersion,
             sync: true,
-            correlation_id: correlationId,
+            correlation_id: auditCorrelationId(correlationId),
           }
         ),
       });

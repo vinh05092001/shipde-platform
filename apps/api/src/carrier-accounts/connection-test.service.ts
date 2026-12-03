@@ -19,6 +19,7 @@ import {
   testInput,
   view,
 } from './connection-test-input';
+import { auditCorrelationId } from '../audit/audit-correlation';
 
 /** D5: one new test per account in this window; a replay of the same key is never limited. */
 export const COOLDOWN_MS = 30_000;
@@ -263,7 +264,7 @@ export class ConnectionTestService {
         entity_type: 'carrier_account',
         entity_id: p.account.id,
         new_value: redactSensitiveData({
-          correlation_id: caller.correlationId,
+          correlation_id: auditCorrelationId(caller.correlationId),
           command_id: row.id,
           ...outcome,
           latency_ms,
@@ -285,7 +286,7 @@ export class ConnectionTestService {
           action: 'carrier.test.denied',
           entity_type: 'carrier_account',
           entity_id: 'test',
-          new_value: { correlation_id: caller.correlationId, outcome },
+          new_value: { correlation_id: auditCorrelationId(caller.correlationId), outcome },
         },
       });
     } catch {
