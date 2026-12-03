@@ -245,7 +245,7 @@ test('D4: a cancel confirmed by another key meanwhile is seen under the shipment
   assert.ok(log.indexOf('lock') < log.indexOf('shipmentCancelRequest.findFirst'));
 });
 
-test('D7/AC-SHP-06-05: a shipment tracking shows as picked up is not cancellable', async () => {
+test('D7/AC-SHP-06-05: a pickup committed after the snapshot but before the lock blocks the cancel', async () => {
   const log: string[] = [];
   const shipment = {
     id: S,
@@ -257,16 +257,26 @@ test('D7/AC-SHP-06-05: a shipment tracking shows as picked up is not cancellable
     tracking_code: 'T1',
     current_status: 'PICKING',
   };
+  const inTransit = {
+    normalized_status: 'IN_TRANSIT',
+    occurred_at: new Date(),
+    received_at: new Date(),
+  };
+  // Ordering: the repeatable-read snapshot is taken at authorization (no event yet); the poller
+  // then commits IN_TRANSIT without touching the shipment row (stored status stays PICKING, no
+  // 40001); the cancel's row lock is granted after that commit.
+  let committed = false;
   let eventWhere: unknown;
-  // The poller appended IN_TRANSIT; the stored status is still PICKING.
   const db = fakeDb(log, {
     'user.findFirst': () => ({ store_scopes: ['*'], warehouse_scopes: ['*'] }),
     'shipment.findFirst': () => shipment,
     'warehouse.findMany': () => [{ id: 'w-1', code: 'W1' }],
-    lock: () => [{ current_status: 'PICKING' }],
-    'shipmentEvent.findFirst': ((args: { where: unknown }) => (
-      (eventWhere = args.where),
-      { normalized_status: 'IN_TRANSIT', occurred_at: new Date(), received_at: new Date() }
+    lock: () => ((committed = true), [{ current_status: 'PICKING' }]),
+    // The snapshot never sees the event: it was committed after the snapshot was taken.
+    'shipmentEvent.findFirst': () => null,
+    // A fresh read (outside the snapshot) sees every committed event.
+    'db.shipmentEvent.findFirst': ((args: { where: unknown }) => (
+      (eventWhere = args.where), committed ? inTransit : null
     )) as never,
     'carrierAccount.findFirst': () => ({ environment: 'sandbox' }),
     'shipmentCancelRequest.create': ((args: { data: object }) => ({
@@ -277,12 +287,12 @@ test('D7/AC-SHP-06-05: a shipment tracking shows as picked up is not cancellable
   const cancel = mock.fn(async () => ({ kind: 'SUCCEEDED' }));
   const svc = service(db, { cancel });
   await assert.rejects(svc.cancel(actor, S, body, key, R), (error: never) => {
-    const response = (error as { getResponse(): { error: { code: string } } }).getResponse();
-    return response.error.code === 'SHIPMENT_NOT_CANCELLABLE';
+    const response = (error as { getResponse?(): { error: { code: string } } }).getResponse?.();
+    return response?.error.code === 'SHIPMENT_NOT_CANCELLABLE';
   });
   assert.equal(cancel.mock.callCount(), 0);
   assert.ok(!log.includes('shipmentCancelRequest.create'));
-  // Read under the lock, scoped to this merchant's shipment.
-  assert.ok(log.indexOf('lock') < log.indexOf('shipmentEvent.findFirst'));
+  // Read fresh after the lock is held, scoped to this merchant's shipment.
+  assert.ok(log.indexOf('lock') < log.indexOf('db.shipmentEvent.findFirst'));
   assert.deepEqual(eventWhere, { shipment_id: S, shipment: { merchant_id: M } });
 });

@@ -103,20 +103,28 @@ export async function lockShipment(tx: Tx, merchant_id: string, id: string): Pro
   return rows[0]?.current_status ?? notFound();
 }
 
+/** Reads events outside the caller's snapshot: the root client, never the transaction. */
+export type EventReader = Pick<Prisma.TransactionClient, 'shipmentEvent'>;
+
 /**
  * D7: a shipment is cancellable only while both its stored status and the status tracking shows
  * (the latest event in EVENT_ORDER, derived by tracking's own `currentState`) are DRAFT/PICKING. The
  * poller can append a pickup or transit event without moving `current_status`, and the merchant
- * sees the event status. Called under the shipment row lock: an event insert takes FOR KEY SHARE on
- * the shipment and waits for it. The event table has no tenant column; the join scopes it.
+ * sees the event status. Called after the shipment row lock is held, with `fresh` the root client:
+ * a READ COMMITTED read on its own connection, outside the repeatable-read snapshot taken at
+ * authorization. An event insert takes FOR KEY SHARE on the shipment, so an insert in flight when
+ * the lock was requested has committed before the lock is granted and a later one waits for the
+ * cancel to commit; the fresh read therefore sees every event committed before the cancel holds the
+ * lock (the snapshot does not: the insert never touches the shipment row, so no 40001 is raised).
+ * The event table has no tenant column; the join scopes it.
  */
 export async function assertCancellable(
-  tx: Tx,
+  fresh: EventReader,
   merchant_id: string,
   shipment_id: string,
   recorded: ShipmentStatusEnum
 ) {
-  const latest = await tx.shipmentEvent.findFirst({
+  const latest = await fresh.shipmentEvent.findFirst({
     where: { shipment_id, shipment: { merchant_id } },
     orderBy: EVENT_ORDER,
     select: {

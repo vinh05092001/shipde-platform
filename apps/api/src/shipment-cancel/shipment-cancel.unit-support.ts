@@ -13,7 +13,7 @@ export const flush = () => new Promise((resolve) => setImmediate(resolve));
 
 export type Answers = Record<string, (args: never) => unknown>;
 
-/** A transaction client that logs `model.method` calls and answers from `answers`. */
+/** A client whose transactions log `model.method` calls and answer from `answers`. */
 export function fakeDb(log: string[], answers: Answers) {
   const call = (name: string) => async (args: never) => {
     log.push(name);
@@ -30,7 +30,14 @@ export function fakeDb(log: string[], answers: Answers) {
     }
   );
   const run = (fn: (t: unknown) => unknown) => fn(tx);
-  return { extended: { $transaction: run }, $transaction: run };
+  // The root client (outside any snapshot) logs and answers as `db.model.method`.
+  const root: Record<string, unknown> = { extended: { $transaction: run }, $transaction: run };
+  return new Proxy(root, {
+    get: (target, model: string) =>
+      model in target
+        ? target[model]
+        : new Proxy({}, { get: (__, method: string) => call(`db.${model}.${method}`) }),
+  });
 }
 
 export function deferred<T>() {

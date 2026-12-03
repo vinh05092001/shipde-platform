@@ -175,8 +175,10 @@ export class ShipmentCancelService {
       select: { id: true },
     });
     if (open) throw inProgress('RELOAD_SHIPMENT');
-    // D7: the stored status and the status tracking shows must both still allow a cancel.
-    await assertCancellable(tx, merchant_id, shipment.id, shipment.current_status);
+    // D7: the stored status and the status tracking shows must both still allow a cancel. The
+    // events are read fresh (root client), not in this snapshot: one committed after the snapshot
+    // but before the lock is granted must still block the cancel.
+    await assertCancellable(this.db, merchant_id, shipment.id, shipment.current_status);
     const { environment, refusal } = await this.decide(tx, shipment);
     const request = await tx.shipmentCancelRequest.create({
       data: {
