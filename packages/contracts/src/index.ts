@@ -1331,6 +1331,8 @@ export type ExceptionWorkItem = components['schemas']['ExceptionWorkItem'];
 export type ExceptionWorkboxResponse = components['schemas']['ExceptionWorkboxResponse'];
 export type ShipmentTracking = components['schemas']['ShipmentTracking'];
 export type ShipmentTrackingResponse = components['schemas']['ShipmentTrackingResponse'];
+export type ShipmentTrackingEventPageResponse =
+  components['schemas']['ShipmentTrackingEventPageResponse'];
 export type CarrierPerformanceRow = components['schemas']['CarrierPerformanceRow'];
 export type CarrierPerformance = components['schemas']['CarrierPerformance'];
 export type CarrierPerformanceResponse = components['schemas']['CarrierPerformanceResponse'];
