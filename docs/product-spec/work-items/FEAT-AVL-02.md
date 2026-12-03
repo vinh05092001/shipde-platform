@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 45, S03, Orders, addresses and quotes |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). A1 reads shipment drafts from merged `FEAT-SHP-01` code, carrier accounts from merged `FEAT-CAR-02`, the account decision of merged `FEAT-CAR-09`, order scopes of `FEAT-RBAC-02` and sessions of `FEAT-AUTH-06`. It does not depend on `FEAT-AVL-01` (not merged); A2 consumes its live serviceability outcomes. |
-| Assigned author | `CLAUDE` |
+| Assigned author | `CLAUDE` (A1 and Slice B, 2026-12-03, under the Operator's standing authorization) |
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. An outage shown as "unsupported" breaks BR-AVL-02. A cross-tenant or out-of-scope probe could reveal another shop's draft or accounts. Recipient address values must not leak into the plan. |
-| Allowed paths | A1 API, tests and contracts listed under Author boundary and scope, this Work Item, its delivery register row and its traceability row. |
+| Allowed paths | A1 API, tests and contracts, and the Slice B web paths, listed under Author boundary and scope; this Work Item, its delivery register row and its traceability row. |
 | Reviewer | Codex, fresh independent review of the exact implementation head |
-| Branch | `feat/feat-avl-02-a1` |
-| Implementation checkout | `.worktrees/avl02` on main `89fca20e`. |
-| Pull Request | Pending. Proposed title `[FEAT-AVL-02] Explain why a shipment draft has no carrier option and offer the recovery actions`. |
+| Branch | `feat/feat-avl-02-b` |
+| Implementation checkout | A1 `.worktrees/avl02` on main `89fca20e`; Slice B `.worktrees/avl02b` on main `8d8962ce`. |
+| Pull Request | A1 #781 merged (`6260c05d`). B pending, proposed title `[FEAT-AVL-02] Slice B: show why a shipment draft has no carrier option and the way forward`. |
 
 ## Business outcome
 
@@ -52,12 +52,22 @@ Each decision was taken by the author (Claude) under the Operator's standing aut
 6. **D6 — Accounts considered.** The accounts the user may use (the CAR-02 `accountScope` filter, imported unchanged) that are bound to no warehouse or to the draft's sender warehouse, oldest first, at most 100 (a shop has a handful). Account ids and carrier codes are returned; labels, credentials and references are not.
 7. **D7 — Malformed ids.** Foreign, missing, out-of-scope, non-UUID and undecodable ids all return the same 404 RESOURCE_NOT_FOUND. As in FEAT-TRK-04 D6, a path guard registered in `applyBodyParsers` replaces an undecodable id segment before Express decodes it, so `%FF` never becomes Express's bare 400; the guards still answer 401/403 first.
 8. **D8 — No write, no audit.** The read changes nothing and writes no audit row; a repeated read returns the same plan.
+9. **D9 — Slice B panel (2026-12-03, Claude).**
+   1. *Placement.* SCR-QUOTE-01 is not on main (FEAT-QTE-01 #754 is open), so the panel is the standalone `ShipmentRecoveryPanel` (`apps/web/src/features/shipment-recovery/`) on its own route `/shipments/drafts/{id}/recovery`. SCR-QUOTE-01 mounts the same component when its list is empty; no screen of another feature is edited.
+   2. *Actions.* Each action of the plan, in the API order. RETRY (and "Kiểm tra lại" when RETRY is absent) re-reads the plan; CONNECT_CARRIER and FIX_CONNECTION open the carrier accounts screen; KEEP_DRAFT returns to the shipments view, the draft being already saved. EDIT_INPUT and CHECK_OPTIONS need the draft editor or SCR-QUOTE-01: a host passes `host` callbacks (also for KEEP_DRAFT and MANUAL_CARRIER); without a host they are an instruction, never a fake button. MANUAL_CARRIER (round-1 fix): the FEAT-CAR-09 manual checklist screen is not on main (CAR-09 B is open; `/settings/carriers/capabilities` is CAR-06 evidence and cannot do it), and its A1 read `GET /carrier-accounts/{id}/fallback` gives only channels, needs another permission (`iam:carrier_catalog:read`) and has no steps, so without a host MANUAL_CARRIER is an instruction naming the plan's portal carriers (log in to the carrier portal, create the waybill from this draft; the draft is kept), never a link. CAR-09 B or SCR-QUOTE-01 takes it over through `host.MANUAL_CARRIER`.
+   3. *Wording.* The reasons use the five Vietnamese groups of the UI states; an outage reads "Hãng đang gián đoạn" with a temporary-incident reason and never unsupported wording.
+   4. *Decoding.* Closed ShipmentRecoveryEnvelope: exact keys, the draft asked for, known enums, actions unique in the fixed order, a real calendar `evidence_date`, at most 100 accounts and a safe `meta.correlation_id`. Anything else is a failure with its lookup code.
+   5. *Session.* No permission pre-gate: the API decides and a 403 locks the panel from the status line, bound to the token that got it. A 401 signs out only when it answered the token still stored, so a stale tab never wipes a newer sign-in. No module memory is kept.
+   6. *Pending.* While a re-read is pending the last plan stays shown, the re-check buttons are disabled and Enter does nothing; an older answer is dropped.
+   7. *Lookup codes (round-1 fix).* Every state shows one: loading shows this read's client request id (`web-…`, the same code a lost answer then reports; the API's CORS accepts no request correlation header, so it is not sent); a 403 shows the `x-correlation-id` header of its status line as soon as it locks, replaced by the body's `meta.correlation_id` once read; not found and failure show the body's code, else the header's, else the request id; a plan shows its `meta.correlation_id`. A 401 leaves the panel for the signed-out notice.
 
 ## Author boundary and scope
 
 A1 paths: `apps/api/src/shipping-recovery/**`, one import and one module entry in `apps/api/src/app.module.ts`, one guard registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/900-shipping-recovery.txt`, `docs/product-spec/contracts/openapi.yaml`, generated `packages/contracts/src/openapi.ts`, type aliases in `packages/contracts/src/index.ts`, this Work Item, register row 45 and its traceability row.
 
 In scope for A1: the scoped read, input and account reasons, the action list, canonical errors and contracts. Out of scope: calling carriers (FEAT-AVL-01), quotes, saving a manual-carrier shipment, the retry command itself and the UI.
+
+Slice B paths: `apps/web/src/features/shipment-recovery/**`, `apps/web/src/app/shipments/drafts/[id]/recovery/page.tsx`, `apps/web/src/tests/shipment-recovery.test.ts` with its `apps/web/package.json` test entry, `apps/web/e2e/shipment-recovery*.ts` with its `apps/web/playwright.interactions.config.ts` match, and the docs above. No API, contract or schema change.
 
 ## Business rules and edge cases
 
@@ -77,6 +87,7 @@ New read `GET /api/v1/shipment-drafts/{id}/recovery` returning `ShipmentRecovery
 - `apps/api/src/shipping-recovery/shipping-recovery.controller.ts:31` — guarded route.
 - `apps/api/src/shipping-recovery/recovery-path-guard.ts:25` — undecodable id rewrite.
 - `docs/product-spec/contracts/openapi.yaml:3352` — `getShipmentDraftRecovery`; `openapi.yaml:6614` the `ShipmentRecovery*` schemas.
+- `apps/web/src/features/shipment-recovery/api.ts` — closed decoding and the status-line hook; `ShipmentRecoveryPanel.tsx` the states, 403 lock and 401 rule; `RecoveryPlanView.tsx` the reasons and actions.
 
 ## Acceptance matrix
 
@@ -89,7 +100,7 @@ New read `GET /api/v1/shipment-drafts/{id}/recovery` returning `ShipmentRecovery
 | AC-AVL-02-05 | A1. Another shop's owner, an operator scoped to another warehouse, a random, a non-UUID and an undecodable id probe the plan. | The same 404 RESOURCE_NOT_FOUND with meta.correlation_id and without the probed value. | unit (path guard), integration |
 | AC-AVL-02-06 | A1. No session (also with an undecodable id), a role without the permission, an operator granted one account, an operator granted none. | 401; 403; only the granted account is listed; no account and CONNECT_CARRIER. | integration, HTTP + PostgreSQL |
 | AC-AVL-02-07 | A2. FEAT-AVL-01 returns UNSUPPORTED or INPUT_REQUIRED for an account. | The plan shows the carrier's reason with EDIT_INPUT, still never converting a timeout. | integration |
-| AC-AVL-02-08 | B. The operator opens shipping options with no option. | The screen explains each reason in Vietnamese and every action works by keyboard; editing keeps entered data. | e2e, browser |
+| AC-AVL-02-08 | B. The operator opens shipping options with no option. | The screen explains each reason in Vietnamese and every action works by keyboard; editing keeps entered data. | unit (decoder), interactions (stubbed transport) |
 
 ## UI states
 
@@ -106,7 +117,8 @@ B. On SCR-QUOTE-01, when `no_option` is true, list the reasons ("Thiếu thông 
 - [x] T01 — Record D1–D8 and the acceptance matrix.
 - [x] T02 — Write the A1 tests and observe RED on the decision table, action list, input reasons and path guard.
 - [x] T03 — Implement the route, decision and contract; tests GREEN.
-- [ ] T04 — A2 and B.
+- [ ] T04 — A2.
+- [x] T05 — B panel with decoder unit tests and stubbed-transport interactions (D9).
 
 ## Constitution check
 
@@ -126,6 +138,9 @@ A1 writer receipt, 2026-12-03, from `apps/api`: `npx tsx --tsconfig tsconfig.jso
 | AC-AVL-02-03 | `shipping-recovery.unit.spec.ts` | RED with KEEP_DRAFT never offered: 1 failed. GREEN: pass. |
 | AC-AVL-02-05 | `shipping-recovery.unit.spec.ts` | RED with the path guard disabled: 1 failed. GREEN: pass. |
 | AC-AVL-02-04–06 | `shipping-recovery.supertest.spec.ts` | Written, type-checked, not run locally (no private database by rule). The controller runs it in the isolated gate. |
+| AC-AVL-02-08 | `apps/web/src/tests/shipment-recovery.test.ts` | RED with duplicate actions accepted: pass 2, fail 1. GREEN: pass 3. |
+| AC-AVL-02-08 | `apps/web/e2e/shipment-recovery.interactions.spec.ts` | RED with unsupported wording on an outage and with a 401 signing out a newer token: 6 passed, 2 failed. GREEN: 8 passed, 0 failed, 0 skipped; axe clean. |
+| AC-AVL-02-08 | `apps/web/e2e/shipment-recovery.interactions.spec.ts` (round 1) | RED on `ed48ef88` with MANUAL_CARRIER linking to the capabilities screen, a code-less loading state and a 403 whose body stalls: 6 passed, 4 failed. GREEN: 10 passed, 0 failed, 0 skipped. |
 
 ## Verification commands
 
@@ -148,6 +163,11 @@ git diff --check
 - [ ] Codex records an independent exact-head verdict. This document carries no approval.
 - [ ] Record READY-to-merge time, repair rounds, gate time and cleanup in the PR receipt.
 
+Review rounds:
+
+- Round 1 (Codex, `ed48ef88`): CHANGES_REQUIRED. P1 MANUAL_CARRIER opened the CAR-06 capability evidence screen, not a CAR-09 manual checklist: now an instruction naming the portal carriers, no link (D9.2). P1 the loading state and a 403 with a stalled body showed no lookup code: loading shows the client request id and the 403 lock shows the header's `x-correlation-id` at once (D9.7).
+- Round 2: pending.
+
 ## Residual limitations
 
-A1 knows only the reasons that need no carrier call; a CHECKABLE account may still reject the route when FEAT-AVL-01 asks it (A2). Account health comes from the account status only; CAR-07 health and CAR-08 breaker state are not consulted yet. The manual-carrier path is offered as an action; recording a shipment created on a carrier portal belongs to the shipment features.
+Slice B is proven against a stubbed transport on its own route; EDIT_INPUT and CHECK_OPTIONS become buttons once the draft editor and SCR-QUOTE-01 mount the panel with `host` callbacks. A1 knows only the reasons that need no carrier call; a CHECKABLE account may still reject the route when FEAT-AVL-01 asks it (A2). Account health comes from the account status only; CAR-07 health and CAR-08 breaker state are not consulted yet. The manual-carrier path is an instruction until CAR-09 B or SCR-QUOTE-01 mounts the panel with `host.MANUAL_CARRIER`; recording a shipment created on a carrier portal belongs to the shipment features.

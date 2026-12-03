@@ -17,7 +17,8 @@ const TIME = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 export const MAX_HOLIDAYS = 60;
 export const MAX_SOURCE_CODE_POINTS = 512;
 
-// Field names only: submitted values never enter an error body.
+// Field names only: submitted values never enter an error body. An unknown key is reported as
+// `body`, since a property name can itself carry PII (an e-mail address as a key).
 export function invalid(field: string, code = 'INVALID_VALUE'): never {
   throw new CanonicalApiException(
     400,
@@ -74,7 +75,7 @@ export function policyInput(body: unknown) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) invalid('body');
   const raw = body as Record<string, unknown>;
   for (const key of Object.keys(raw)) {
-    if (!FIELDS.has(key)) invalid(key === '' ? 'body' : key, 'UNKNOWN_FIELD');
+    if (!FIELDS.has(key)) invalid('body', 'UNKNOWN_FIELD');
   }
   const b = (key: string) => (Object.hasOwn(raw, key) ? raw[key] : undefined);
   const account = b('carrier_account_id');
