@@ -1,5 +1,7 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { test } from 'node:test';
 import { CanonicalApiException } from '../auth/auth.service';
 import { UsersController } from '../users/users.controller';
@@ -151,4 +153,19 @@ test('AC-COM-02-10 the controller refuses a shopless session, then validates bef
   assert.equal(reads, 0);
   await controller.listUsers({ merchantId: 'm-1', query: { page: '2' }, correlationId: 'c' });
   assert.equal(reads, 1);
+});
+
+test('AC-COM-02-10 the published search schema admits every value the parser accepts (D15)', () => {
+  const yaml = readFileSync(
+    resolve(__dirname, '../../../../docs/product-spec/contracts/openapi.yaml'),
+    'utf8'
+  );
+  const operation = yaml.slice(yaml.indexOf('      operationId: listUsers'));
+  const params = operation.slice(0, operation.indexOf('      responses:'));
+  const search = params.slice(params.indexOf('        - name: search'));
+  // The limit applies after trimming, so the raw parameter carries no maxLength of its own.
+  assert.doesNotMatch(search, /maxLength/);
+  assert.match(search, /at most 100 Unicode code points after trimming/);
+  const padded = ` ${'a'.repeat(100)} `;
+  assert.equal(parseUserListQuery({ search: padded }).search, 'a'.repeat(100));
 });

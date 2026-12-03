@@ -35,14 +35,18 @@ function user(merchant_id: string, key: string, full_name: string, role: RoleEnu
 async function ownerToken() {
   const row = await user(shop, 'owner', 'Zulu owner', 'OWNER', 'active');
   ids.owner = row.id;
+  return sessionToken(row.id, 'OWNER');
+}
+
+async function sessionToken(userId: string, role: RoleEnum) {
   const sid = randomUUID();
   const { token } = signAccessToken(
-    { sub: row.id, sid, mid: shop, role: 'OWNER', st: 'ACTIVE' },
+    { sub: userId, sid, mid: shop, role, st: 'ACTIVE' },
     resolveAccessTokenSecret(process.env.AUTH_TOKEN_SECRET),
     3600
   );
   const { SessionService } = await import('../session/session.service.js');
-  await app.get(SessionService).create({ sessionId: sid, userId: row.id, merchantId: shop, token });
+  await app.get(SessionService).create({ sessionId: sid, userId, merchantId: shop, token });
   return token;
 }
 
@@ -174,4 +178,42 @@ test('AC-COM-02-10 never counts or returns users of another shop', async () => {
   assert.equal(all.meta.total, 5);
   const alpha = (await list({ search: 'Alpha' }).expect(200)).body;
   assert.deepEqual([idsOf(alpha), alpha.meta.total], [[ids.b], 1]);
+});
+
+test('AC-COM-02-10 D16 session and permission checks answer first, then input, before any users read', async () => {
+  // OPS_CSKH holds no iam:manage_users. The guard reads only the caller's own user row.
+  // It runs last: the extra shop user would change the totals asserted above.
+  const ops = await user(shop, 'ops', 'Ops no permission', 'OPS_CSKH', 'active');
+  const opsToken = await sessionToken(ops.id, 'OPS_CSKH');
+  const { UsersService } = await import('../users/users.service.js');
+  const service = app.get(UsersService);
+  const original = service.listUsers;
+  let reads = 0;
+  service.listUsers = (async (...args: Parameters<typeof original>) => {
+    reads += 1;
+    return original.apply(service, args);
+  }) as typeof original;
+  try {
+    const invalid = '/api/v1/users?page=0&limit=500&sort=phone';
+    const anonymous = await request(app.getHttpServer()).get(invalid).expect(401);
+    assert.equal(anonymous.body.error.code, 'UNAUTHENTICATED');
+    const denied = await request(app.getHttpServer())
+      .get(invalid)
+      .set('Authorization', `Bearer ${opsToken}`)
+      .expect(403);
+    assert.equal(denied.body.error.code, 'FORBIDDEN');
+    const rejected = await request(app.getHttpServer())
+      .get(invalid)
+      .set('Authorization', `Bearer ${owner}`)
+      .expect(400);
+    assert.equal(rejected.body.error.code, 'VALIDATION_ERROR');
+    const fields = rejected.body.error.fields.map((f: { field: string }) => f.field).sort();
+    assert.deepEqual(fields, ['limit', 'page', 'sort']);
+    assert.equal(rejected.body.data, undefined);
+    assert.equal(reads, 0);
+    await list({ page: 1 }).expect(200);
+    assert.equal(reads, 1);
+  } finally {
+    service.listUsers = original;
+  }
 });

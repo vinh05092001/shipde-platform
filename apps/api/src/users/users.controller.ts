@@ -65,7 +65,7 @@ export class UsersController {
         false
       );
     }
-    // Validate before any read: a rejected query never touches users.
+    // The guards read only the caller's own user row. Validate before any read of the listed users.
     const query = parseUserListQuery((req.query ?? {}) as Record<string, unknown>);
     const correlationId = this.extractCorrelationId(req);
     return this.usersService.listUsers(merchantId, query, correlationId);

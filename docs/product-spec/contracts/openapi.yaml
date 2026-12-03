@@ -991,10 +991,9 @@ paths:
             enum: [ACTIVE, SUSPENDED, DISABLED, PENDING_VERIFICATION, INVITED]
         - name: search
           in: query
-          description: Case-insensitive match on full name, email or phone; blank is ignored.
+          description: Case-insensitive match on full name, email or phone. The value must be at most 100 Unicode code points after trimming leading and trailing whitespace (longer gives 400 VALIDATION_ERROR); blank is ignored.
           schema:
             type: string
-            maxLength: 100
       responses:
         '200':
           description: One page of tenant users

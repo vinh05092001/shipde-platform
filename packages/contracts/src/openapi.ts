@@ -6623,7 +6623,7 @@ export interface operations {
         sort?: 'full_name' | '-full_name' | 'email' | '-email' | 'created_at' | '-created_at';
         role?: 'OWNER' | 'OPS_CSKH' | 'WAREHOUSE' | 'ACCOUNTANT';
         status?: 'ACTIVE' | 'SUSPENDED' | 'DISABLED' | 'PENDING_VERIFICATION' | 'INVITED';
-        /** @description Case-insensitive match on full name, email or phone; blank is ignored. */
+        /** @description Case-insensitive match on full name, email or phone. The value must be at most 100 Unicode code points after trimming leading and trailing whitespace (longer gives 400 VALIDATION_ERROR); blank is ignored. */
         search?: string;
       };
       header?: never;
