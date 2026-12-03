@@ -1,14 +1,20 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { ArgumentsHost, ExecutionContext } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { CanonicalApiException } from '../auth/auth.service';
+import { resolveAccessTokenSecret, signAccessToken } from '../auth/token.util';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { RbacService } from '../rbac/rbac.service';
+import { SessionGuard } from '../session/session.guard';
+import type { SessionService } from '../session/session.service';
 import {
   ALLOCATE_PERMISSION,
   BankMatchSuggestionsService,
   safeVnd,
 } from './bank-match-suggestions.service';
+import { SuggestionExceptionFilter } from './suggestion-exception.filter';
 import { hasBody, rewriteSuggestionPath } from './suggestion-route-guard';
 import { counterpartySignal, suggestBatches, type BatchFacts } from './suggestion-rules';
 
@@ -265,4 +271,62 @@ test('AC-BNK-02-06 the route takes no body and an undecodable id reaches the can
   );
   const ok = `/api/v1/bank-statements/imports/${IMPORT}/match-suggestions`;
   assert.equal(rewriteSuggestionPath(ok), ok);
+});
+
+test('D8 a database outage in the session check before the service is a retryable 503', async () => {
+  const outage = new Prisma.PrismaClientKnownRequestError("Can't reach database server", {
+    code: 'P1001',
+    clientVersion: 'test',
+  });
+  const sessions = {
+    validateSession: async () => {
+      throw outage;
+    },
+  };
+  const { token } = signAccessToken(
+    { sub: USER, sid: 'sess-1', mid: SHOP, role: 'OWNER', st: 'ACTIVE' } as never,
+    resolveAccessTokenSecret(process.env.AUTH_TOKEN_SECRET),
+    3600
+  );
+  const req = { headers: { authorization: `Bearer ${token}` }, correlationId: 'c-1' };
+  const ctx = { switchToHttp: () => ({ getRequest: () => req }) } as unknown as ExecutionContext;
+  const guard = new SessionGuard(sessions as unknown as SessionService);
+  const raised = await guard.canActivate(ctx).then(
+    () => assert.fail('the guard must not pass'),
+    (err: unknown) => err
+  );
+  assert.equal(raised, outage);
+
+  const answer = (exception: unknown) => {
+    const out: { status?: number; body?: string } = {};
+    const res = {
+      status: (s: number) => ((out.status = s), res),
+      setHeader: () => res,
+      end: (b: string) => ((out.body = b), res),
+    };
+    const host = {
+      switchToHttp: () => ({ getRequest: () => req, getResponse: () => res }),
+    } as unknown as ArgumentsHost;
+    const logged = console.error;
+    console.error = () => {};
+    try {
+      new SuggestionExceptionFilter().catch(exception, host);
+    } finally {
+      console.error = logged;
+    }
+    return { status: out.status, error: JSON.parse(out.body ?? '{}').error };
+  };
+  assert.deepEqual(answer(raised), {
+    status: 503,
+    error: {
+      code: 'SERVICE_UNAVAILABLE',
+      message: 'Chưa tải được gợi ý khớp, hãy thử lại',
+      retryable: true,
+    },
+  });
+  // A defect that is not a connectivity failure stays FEAT-IMP-05's 500.
+  assert.equal(answer(new TypeError('defect')).status, 500);
+  // Canonical errors pass through unchanged.
+  const expired = new CanonicalApiException(401, 'SESSION_INVALID', 'Phiên hết hạn');
+  assert.equal(answer(expired).error.next_action, 'LOGIN');
 });

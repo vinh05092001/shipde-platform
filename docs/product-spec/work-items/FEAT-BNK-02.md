@@ -51,9 +51,10 @@ All decisions were taken by the author (Claude) on 2026-12-03 under the Operator
 5. **D5 — Counterparty.** FEAT-IMP-05 keeps only the first character of each word of an inbound payer name. A fixed v1 table names each carrier's payer phrases (GHN: Giao Hang Nhanh; GHTK: Giao Hang Tiet Kiem; Viettel Post: Buu Chinh Viettel, Viettel Post; J&T: J&T Express); the counterparty is `MATCH` when the initials of one phrase appear as consecutive words of the masked name, `NO_MATCH` otherwise, `UNKNOWN` without a name. It only raises confidence (`HIGH` with a match, else `MEDIUM`); initials are a weak signal, which is why it never decides alone. Table lookups use `Object.hasOwn`.
 6. **D6 — Batch identity and scope.** A batch is (carrier account, batch reference) over the shop's STAGED carrier statements, one row from the latest revision. Only accounts inside the caller's grants (the same `accountScope` as the carrier statement import) are read; out-of-scope batches are never queried, so no account, reference or count of them leaks. An empty scope reads no batch.
 7. **D7 — Exact references stay exact; ranking.** A batch whose reference equals the line's transfer reference exactly belongs to the exact-reference match (FEAT-BNK-01) and is not offered as a suggestion, so the two states stay distinguishable (AC-BNK-01). Candidates are ordered HIGH first, then fewest days after the batch, then account id and reference in code-unit order; at most 5 per line with `candidates_truncated`.
-8. **D8 — Permission and snapshot.** `reconciliation:allocate_bank_receipt`, the grant of the person who will confirm. A session without its own shop gets 403 before the import id is looked at. Read-only route: one RepeatableRead transaction re-reads the session (ACTIVE, not revoked, absolute expiry and the inactivity limit through `isSessionExpired`; 401 `SESSION_INVALID` with `next_action: LOGIN`), the user, permissions and grants with ordinary reads (no `FOR UPDATE`, which would deadlock with role deletion), then the import, lines and batches, so all agree. A malformed, unknown or foreign import id is the same 404 after authorization. Unexpected failures are 503 (retryable).
+8. **D8 — Permission and snapshot.** `reconciliation:allocate_bank_receipt`, the grant of the person who will confirm. A session without its own shop gets 403 before the import id is looked at. Read-only route: one RepeatableRead transaction re-reads the session (ACTIVE, not revoked, absolute expiry and the inactivity limit through `isSessionExpired`; 401 `SESSION_INVALID` with `next_action: LOGIN`), the user, permissions and grants with ordinary reads (no `FOR UPDATE`, which would deadlock with role deletion), then the import, lines and batches, so all agree. A malformed, unknown or foreign import id is the same 404 after authorization. Unexpected failures are 503 (retryable). Before the service runs, the shared `SessionGuard` looks up the session; a database connectivity failure there (`isDatabaseConnectivityError`) is mapped by the route's filter to the same retryable 503, as the RBAC boundary does; any other non-HTTP error before the service is a defect and stays FEAT-IMP-05's 500 `INTERNAL_ERROR`.
+   *Session housekeeping (round 1 decision).* "Read-only" and AC-BNK-02-03 cover what this feature writes: no link, allocation, audit, import, line or batch row. They do not cover the app-wide `SessionGuard`, which on a request with a session that is still `ACTIVE` but past its absolute or inactivity limit persists `ACTIVE → EXPIRED` (`deviceSession.updateMany`, `session.service.ts:209`, BR-SESS-03/04 in FEAT-AUTH-06) and answers 401 `SESSION_INVALID`. Evidence: `apps/api/src/session/` is identical on base 53ced3d8 and origin/main 8e68ee76; that guard runs on 33 controllers with GET routes on origin/main, every one of which makes the same transition. The request is refused before the route runs, and the write records a state the session already has by rule. Skipping it on this route alone would change session behaviour outside this feature and is not done.
 9. **D9 — Response and money.** Counts of eligible and suggested lines, then the first 100 suggested lines in row order (`lines_truncated`), each with transaction id, instant, amount, masked payer name and candidates (account, carrier, carrier statement import, reference, batch date, days after, counterparty, confidence). BIGINT amounts are converted only inside 0…MAX_SAFE_INTEGER; anything else fails closed with 500 `INTERNAL_ERROR` (not retryable). SQL is tagged `$queryRaw` with bound arrays.
-10. **D10 — Transport.** The read takes no body: a route guard registered before every reader answers any GET body with the canonical 400 `NOT_ALLOWED` without reading it (`Content-Length: 00` is no body), and rewrites an undecodable import id (`%FF`) to a fixed unknown value so the guards answer 401/403 first and the service the canonical 404. Errors reuse FEAT-IMP-05's catch-all filter. Responses are written with `res.end` and `Cache-Control: private, no-store` (no ETag, no 304).
+10. **D10 — Transport.** The read takes no body: a route guard registered before every reader answers any GET body with the canonical 400 `NOT_ALLOWED` without reading it (`Content-Length: 00` is no body), and rewrites an undecodable import id (`%FF`) to a fixed unknown value so the guards answer 401/403 first and the service the canonical 404. Errors reuse FEAT-IMP-05's catch-all filter through a thin route filter that only adds the D8 connectivity 503. Responses are written with `res.end` and `Cache-Control: private, no-store` (no ETag, no 304).
 
 ## Author boundary
 
@@ -63,7 +64,7 @@ Claude authors the plan and Slice A1 only. Codex reviews independently. No chang
 
 | Slice | Deliverable |
 |---|---|
-| A1 — Suggest (this branch) | Read-only suggestion API, contract, AC-BNK-02-01…06. Module 515 production lines (service 167, rules 122, actor reader 88, route guard 77, controller 48, module 13), OpenAPI 150, no migration. Above the 400-line target as one cohesive endpoint whose guard and snapshot reader cannot ship separately. |
+| A1 — Suggest (this branch) | Read-only suggestion API, contract, AC-BNK-02-01…06. Module 542 production lines (service 167, rules 122, actor reader 88, route guard 77, controller 48, route filter 27, module 13), OpenAPI 150, no migration. Above the 400-line target as one cohesive endpoint whose guard and snapshot reader cannot ship separately. |
 | A2 — Confirm or reject | Record a person's confirmation (creating a link of kind `SUGGESTED` next to FEAT-BNK-01's `EXACT_REFERENCE`) or rejection, with audit; hide lines already linked. |
 | A3 — Promoted sources | Read promoted `bank_transactions` and `settlement_batches` once FEAT-IMP-05 A3 and FEAT-IMP-04 A3 merge; versioned payer-name table per shop. |
 | B — SCR-BATCH-01 | Show suggestions with their signals and confirm or reject them. |
@@ -106,7 +107,7 @@ New operation `listBankMatchSuggestions` and schemas `BankMatchSuggestionCandida
 |---|---|---|---|
 | AC-BNK-02-01 | A1. An inbound transaction's amount equals a batch's net transfer and it was posted within the window. | 200 with the batch as a candidate; HIGH when the masked payer names the carrier, MEDIUM otherwise or without a name; best first. | unit + integration, HTTP + PostgreSQL |
 | AC-BNK-02-02 | A1. Another amount; posted before the batch day or after 14 days; the reference equals the batch reference exactly; an outbound line. | No suggestion for that batch; outbound lines are not eligible. | unit + integration |
-| AC-BNK-02-03 | A1. Suggestions are read. | `requires_confirmation: true`; no link, audit or other row is written. | unit + integration |
+| AC-BNK-02-03 | A1. Suggestions are read. | `requires_confirmation: true`; no link, audit or other feature row is written (the shared session guard's expiry housekeeping is outside, see D8). | unit + integration |
 | AC-BNK-02-04 | A1. The caller's grants exclude an account. | That account's batches are never read or shown; an empty scope reads none. | unit + integration |
 | AC-BNK-02-05 | A1. Expired session, no session, a role without the grant, another shop's import, a malformed or unknown id, a BLOCKED import, an out-of-range amount. | 401 SESSION_INVALID with LOGIN, 401, 403, 404, 404, 404, 409 IMPORT_NOT_STAGED, 500; canonical envelope. | unit + integration |
 | AC-BNK-02-06 | A1. A request body, `Content-Length: 00`, an undecodable id. | Body is 400 NOT_ALLOWED unread; `00` is no body; `%FF` is 401 without a session and the canonical 404 with one. | unit + integration |
@@ -145,21 +146,24 @@ git diff --check
 - `apps/api/src/bank-match-suggestions/suggestion-actor.ts:20` — non-locking session, user, permission and scope reads.
 - `apps/api/src/bank-match-suggestions/suggestion-rules.ts:91` — amount, window, exact-reference exclusion and ranking (pure); `counterpartySignal` at line 76.
 - `apps/api/src/bank-match-suggestions/suggestion-route-guard.ts:52` — body refusal and `%FF` rewrite.
+- `apps/api/src/bank-match-suggestions/suggestion-exception.filter.ts:12` — D8 connectivity 503 before the service, then FEAT-IMP-05's filter.
 
 ## Verify & RED
 
-Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/bank-match-suggestions/bank-match-suggestions.unit.spec.ts` — 6 pass.
+Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/bank-match-suggestions/bank-match-suggestions.unit.spec.ts` — 7 pass.
 
 | AC | Test location | Observed evidence |
 |---|---|---|
 | AC-BNK-02-02 | `apps/api/src/bank-match-suggestions/bank-match-suggestions.unit.spec.ts` | RED with the 14-day upper bound removed: a transaction 15 days after the batch is suggested (AC-BNK-02-02 fails). RED with the exact-reference exclusion removed: the exactly named batch is offered (AC-BNK-02-02 fails). GREEN: pass. |
 | AC-BNK-02-04 | same | RED with the scope filter dropped from the account read: an out-of-scope account's batches are queried (AC-BNK-02-04 fails). GREEN: pass. |
+| D8 (round 1) | same | RED with the route filter's connectivity mapping disabled: a P1001 raised by `SessionGuard`'s session lookup answers 500 `INTERNAL_ERROR` (expected 503). GREEN: 503 `SERVICE_UNAVAILABLE` retryable; a non-connectivity defect stays 500; 401 `SESSION_INVALID` passes through with `next_action: LOGIN`. |
 | AC-BNK-02-01, 03, 05, 06 | same | GREEN: ranking and signals, no writes, ordered denials and fail-closed amount, route guard. |
 | AC-BNK-02-01…06 | `apps/api/src/bank-match-suggestions/bank-match-suggestions.supertest.spec.ts` | Written and type-checked with a temporary tsconfig; not run locally (no database by rule). Run in the isolated gate with an injected `DATABASE_URL`. |
 
 ## Codex review record
 
-- Round 1: pending.
+- Round 1: CHANGES_REQUIRED (Codex, head 701efd3b). P1 expired-session GET writes `deviceSession.updateMany`: verified as the app-wide `SessionGuard` housekeeping, unchanged from origin/main; resolved by the evidenced D8 decision and the precise AC-BNK-02-03 wording, no session change. P1 database failure in session validation is 500, not D8's 503: verified; fixed with `SuggestionExceptionFilter` (connectivity errors to 503), RED→GREEN unit row above.
+- Round 2: pending.
 
 ## PR receipt metrics
 

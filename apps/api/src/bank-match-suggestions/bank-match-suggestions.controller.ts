@@ -2,7 +2,6 @@ import { Controller, Get, Inject, Param, Req, Res, UseFilters, UseGuards } from 
 import type { Request, Response } from 'express';
 import { normalizeCorrelationId } from '@shipde/config';
 import { CanonicalApiException } from '../auth/auth.service';
-import { BankStatementsExceptionFilter } from '../bank-statements/bank-statements.filter';
 import { PermissionsGuard, RbacSeedGuard, RequirePermissions } from '../rbac/rbac.guard';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { SessionGuard } from '../session/session.guard';
@@ -11,13 +10,14 @@ import {
   BankMatchSuggestionsService,
   type SuggestionActor,
 } from './bank-match-suggestions.service';
+import { SuggestionExceptionFilter } from './suggestion-exception.filter';
 
 type SuggestionRequest = Request & { correlationId?: string; actorContext?: ActorContext };
 
 /** FEAT-BNK-02 A1: listBankMatchSuggestions. */
 @Controller('api/v1/bank-statements/imports')
 @UseGuards(RbacSeedGuard, SessionGuard, PermissionsGuard)
-@UseFilters(BankStatementsExceptionFilter)
+@UseFilters(SuggestionExceptionFilter)
 export class BankMatchSuggestionsController {
   constructor(
     @Inject(BankMatchSuggestionsService) private readonly suggestions: BankMatchSuggestionsService
