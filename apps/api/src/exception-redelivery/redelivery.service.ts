@@ -8,7 +8,7 @@ import { inScopeSnapshot, orderInScope, orderOrigin, orderScopes } from '../orde
 import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
-import { caseId, keyHash, redeliveryInput, requestHash } from './redelivery-input';
+import { MAX_VERSION, caseId, keyHash, redeliveryInput, requestHash } from './redelivery-input';
 import {
   MANUAL_CHECKLIST,
   OPEN_STATUSES,
@@ -169,6 +169,16 @@ export class RedeliveryService {
       });
     const carrier_account_id = row.shipment.carrier_account_id;
     const chosen = choosePath(await this.capability(tx, merchant_id, carrier_account_id));
+    // D9: exception_cases.version is a PostgreSQL integer; a case at its maximum cannot take the
+    // carrier command's version + 1, so it is refused before any write (never an overflow 503).
+    if (chosen.path === 'CARRIER_COMMAND' && row.version >= MAX_VERSION)
+      throw new CanonicalApiException(
+        409,
+        'CASE_VERSION_EXHAUSTED',
+        'Ca ngoại lệ đã đạt số phiên bản tối đa, không thể yêu cầu giao lại',
+        false,
+        'CONTACT_SUPPORT'
+      );
     const created = await tx.exceptionRedeliveryRequest.create({
       data: {
         merchant_id,

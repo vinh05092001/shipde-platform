@@ -6,7 +6,10 @@ export type RedeliveryInput = { version: number; confirmed: true };
 type FieldError = { field: string; code: string; message: string };
 
 const KEYS = new Set(['version', 'confirmed']);
-/** exception_cases.version is a PostgreSQL integer. */
+/**
+ * exception_cases.version is a PostgreSQL integer. A stored case may hold this value, so the request
+ * accepts it; the carrier command refuses a case at it (D9) instead of overflowing on version + 1.
+ */
 export const MAX_VERSION = 2_147_483_647;
 
 function invalid(fields: FieldError[]): never {

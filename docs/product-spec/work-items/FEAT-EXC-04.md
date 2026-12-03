@@ -51,6 +51,7 @@ All decisions were taken by the author (Claude) on 2026-12-03 under the Operator
 6. **D6 — Manual checklist.** Four fixed steps with stable codes (CONTACT_CARRIER, CONFIRM_RECIPIENT, RECORD_CARRIER_REFERENCE, MONITOR_NEXT_ATTEMPT), derived from the path, not stored. Ticking steps and closing the checklist are A2.
 7. **D7 — Audit.** One `EXCEPTION_REDELIVERY_REQUEST` row per new request with ids, path, status, refusal, case status and version only: no idempotency key, free text or client correlation id. A replay writes nothing.
 8. **D8 — Transport.** A route-scoped reader before the global JSON parser accepts only uncompressed `application/json` up to 4 KiB and rejects malformed JSON, repeated keys and non-integer number literals (400 naming `body`), oversized bodies (413); Content-Length is read as a decimal; it matches Express's `req.path`, so an absolute-form target is read strictly. An undecodable path id (`%FF`) is rewritten to a fixed non-UUID and reaches the canonical 404. A catch-all filter rebuilds canonical errors from known members only and maps anything else to 503 with one structured log line naming the error class. Responses use `res.end` with `private, no-store`, so no ETag exists. The migration's CHECK lists equal the TypeScript unions `RedeliveryPath`, `RedeliveryStatus` and `CapabilityRefusal`.
+9. **D9 — Version maximum.** `exception_cases.version` is a PostgreSQL `integer`. The request accepts `version` 1..2147483647 because a stored case may hold the maximum (the manual path does not change the version). A CARRIER_COMMAND on a case already at 2147483647 cannot take version + 1, so it is refused after the path choice and before any write with 409 `CASE_VERSION_EXHAUSTED` (`retryable: false`, `next_action: CONTACT_SUPPORT`), never an overflow that rolls back as a retryable 503. No module on main handles an optimistic-lock version at the integer maximum (searched `apps/api` and `openapi.yaml`); capping the request at 2147483646 was rejected because a case at the maximum would then answer VERSION_CONFLICT forever and block the manual path too. This is the only version increment in the module.
 
 ## Author boundary and scope
 
@@ -85,7 +86,7 @@ New operation `requestExceptionRedelivery`; schemas `ExceptionRedeliveryInput`, 
 | AC-EXC-04-01 | A1. The carrier account has REDELIVERY verified; the owner confirms redelivery. | 201; CARRIER_COMMAND, PENDING_DISPATCH, no refusal; case REATTEMPT_REQUESTED, version +1; one audit row without key or correlation id; no-store, no ETag. | unit + integration, HTTP + PostgreSQL |
 | AC-EXC-04-02 | A1. The capability is refused (production without account proof, or no environment). | 201; MANUAL_CHECKLIST, CHECKLIST_OPEN with the refusal and four checklist steps; case unchanged. | unit + integration |
 | AC-EXC-04-03 | A1. Same key and body again; same key with another body; a new key while one is open; a concurrent insert. | 200 replay with the same id and no second row or audit; 409 IDEMPOTENCY_CONFLICT; 409 REDELIVERY_ALREADY_OPEN with request_id. | unit + integration |
-| AC-EXC-04-04 | A1. Not DELIVERY_FAIL, closed or returning case, reattempt under way, delivered shipment, stale version. | 409 REDELIVERY_NOT_APPLICABLE, CASE_CLOSED, REDELIVERY_ALREADY_OPEN, VERSION_CONFLICT with current_version; nothing written. | unit + integration |
+| AC-EXC-04-04 | A1. Not DELIVERY_FAIL, closed or returning case, reattempt under way, delivered shipment, stale version; a carrier command on a case at version 2147483647. | 409 REDELIVERY_NOT_APPLICABLE, CASE_CLOSED, REDELIVERY_ALREADY_OPEN, VERSION_CONFLICT with current_version, CASE_VERSION_EXHAUSTED (D9); nothing written. | unit + integration |
 | AC-EXC-04-05 | A1. Other shop, unreadable or placeless case for a scoped user, malformed ids, no permission, no session, unconfirmed, bad key, repeated keys, `1.0`, malformed or oversized JSON, unknown key, revoked session. | 404, 403, 401, 400 naming the field without echo, 413, 401 SESSION_INVALID with LOGIN; all canonical with meta.correlation_id. | unit + integration |
 
 ## UI states
@@ -120,6 +121,7 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/e
 |---|---|---|
 | AC-EXC-04-03 | `apps/api/src/exception-redelivery/redelivery.unit.spec.ts` | RED with the open-request check removed from `refusal`: a second key was accepted (AC-EXC-04-03 failed, 5 of 6 pass). GREEN: pass. |
 | AC-EXC-04-05 | `apps/api/src/exception-redelivery/redelivery.unit.spec.ts` | RED with confirmation accepted unless `false`: the unconfirmed command was recorded (actual `ok`, expected 400 CONFIRMATION_REQUIRED). GREEN: pass. |
+| AC-EXC-04-04 (D9, round 1 fix) | `apps/api/src/exception-redelivery/redelivery.unit.spec.ts` | RED before the service check: a verified carrier command on a case at version 2147483647 was accepted (actual `ok`, expected 409 CASE_VERSION_EXHAUSTED; in PostgreSQL the increment overflows and answers 503). GREEN: pass, no request or audit row. |
 | AC-EXC-04-01…05 | `apps/api/src/exception-redelivery/redelivery.unit.spec.ts` | GREEN: 6 of 6 pass. |
 | AC-EXC-04-01…05 | `apps/api/src/exception-redelivery/redelivery.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/1140-exception-redelivery.txt` for the isolated gate. |
 
@@ -141,7 +143,8 @@ git diff --check
 
 - [ ] Attach AC-to-test mapping, the isolated gate result for the HTTP suite and the `pnpm ai:check` summary.
 - [ ] Codex records an independent exact-head verdict. This document carries no approval.
-- Review round 1: pending.
+- Review round 1 (Codex, merge head `7e5465e2`): CHANGES_REQUIRED. P1: the input and OpenAPI accept version 2147483647 and the carrier command incremented the PostgreSQL integer to 2147483648, rolling back as a retryable 503 forever. Fix: D9, 409 `CASE_VERSION_EXHAUSTED` (not retryable) before any write; OpenAPI description and contracts regenerated; unit RED→GREEN.
+- Review round 2: pending.
 - [ ] Record READY-to-merge time, repair rounds, gate time and cleanup in the PR receipt.
 
 ## Residual limitations

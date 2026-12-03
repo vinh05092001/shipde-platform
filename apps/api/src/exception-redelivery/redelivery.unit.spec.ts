@@ -9,7 +9,7 @@ import type { PrismaService } from '../prisma/prisma.service';
 import type { RbacService } from '../rbac/rbac.service';
 import { parseRedeliveryBody, rewriteRedeliveryPath } from './redelivery-body';
 import { canonicalPayload } from './redelivery.filter';
-import { keyHash, redeliveryInput } from './redelivery-input';
+import { MAX_VERSION, keyHash, redeliveryInput } from './redelivery-input';
 import { MANUAL_CHECKLIST, caseWritable } from './redelivery-rules';
 import { RedeliveryService } from './redelivery.service';
 
@@ -223,7 +223,8 @@ test('AC-EXC-04-03: the same key replays; another body under it conflicts; a new
 });
 
 test('AC-EXC-04-04: state checks refuse and change nothing', async () => {
-  const cases: [Record<string, unknown>, string][] = [
+  const AT_MAX = { version: MAX_VERSION, confirmed: true };
+  const cases: [Record<string, unknown>, string, unknown?][] = [
     [{ exception_type: 'STUCK_IN_TRANSIT' }, '409 REDELIVERY_NOT_APPLICABLE'],
     [{ status: 'RETURNING' }, '409 CASE_CLOSED'],
     [{ status: 'RESCUED' }, '409 CASE_CLOSED'],
@@ -233,10 +234,11 @@ test('AC-EXC-04-04: state checks refuse and change nothing', async () => {
       '409 REDELIVERY_NOT_APPLICABLE',
     ],
     [{ version: 5 }, '409 VERSION_CONFLICT'],
+    [{ version: MAX_VERSION }, '409 CASE_VERSION_EXHAUSTED', AT_MAX],
   ];
-  for (const [caseRow, expected] of cases) {
+  for (const [caseRow, expected, body = BODY] of cases) {
     const f = fixture({ caseRow, decision: { allowed: true } });
-    assert.equal(await failure(f.service.request(as(OWNER), CASE, BODY, KEY, 'c')), expected);
+    assert.equal(await failure(f.service.request(as(OWNER), CASE, body, KEY, 'c')), expected);
     assert.equal(f.requests.length + f.audits.length, 0);
   }
 });
