@@ -3,14 +3,14 @@ import { UsersController } from './users.controller';
 import { UsersService } from './users.service';
 import { MeController } from './me.controller';
 import { MeService } from './me.service';
-import { PrismaService } from '../prisma/prisma.service';
+import { PrismaModule } from '../prisma/prisma.module';
 import { SessionModule } from '../session/session.module';
 import { RbacModule } from '../rbac/rbac.module';
 
 @Module({
-  imports: [SessionModule, RbacModule],
+  imports: [PrismaModule, SessionModule, RbacModule],
   controllers: [UsersController, MeController],
-  providers: [PrismaService, UsersService, MeService],
+  providers: [UsersService, MeService],
   exports: [UsersService, MeService],
 })
 export class UsersModule {}
