@@ -202,7 +202,7 @@ test('AC-IMP-04-12 JSONB text is read without rounding: a fraction or exponent f
     const batches = text.replace(/"cod_total_vnd":\d+/, `"cod_total_vnd":${literal}`);
     internal(() => importSummary({ ...row, batches: storedJson(batches) }), `batches ${literal}`);
     const tx = fakeTx([{ id: IMPORT, merchant_id: SHOP, batches }]);
-    const read = async () => (await withImportJson(tx, [row])).map(importSummary);
+    const read = async () => (await withImportJson(tx, SHOP, [row])).map(importSummary);
     await assert.rejects(read, isInternal, `loaded batches ${literal}`);
     const bad = issues.replace('"WARNING"', `"WARNING","n":${literal}`);
     internal(() => storedJson(bad), `issues ${literal}`);
@@ -213,13 +213,13 @@ test('AC-IMP-04-12 JSONB text is read without rounding: a fraction or exponent f
   for (const broken of [null, undefined, '', '{', 1])
     internal(() => storedJson(broken), `text ${String(broken)}`);
   // Exact integers and the stored strings read back unchanged through the loaders.
-  const [loaded] = await withImportJson(fakeTx([{ id: IMPORT, batches: text }]), [row]);
+  const [loaded] = await withImportJson(fakeTx([{ id: IMPORT, batches: text }]), SHOP, [row]);
   assert.deepEqual(importSummary(loaded).batches, row.batches);
   const lineTx = fakeTx([{ row_number: warn.row_number, issues, raw_payload: raw }]);
   const [line] = await withLineJson(lineTx, SHOP, IMPORT, [warn]);
   assert.deepEqual(lineView(line), lineView(warn));
   // A row the text query did not return is corrupt, never shown from Prisma's rounded value.
-  await assert.rejects(withImportJson(fakeTx([]), [row]), isInternal);
+  await assert.rejects(withImportJson(fakeTx([]), SHOP, [row]), isInternal);
   await assert.rejects(withLineJson(fakeTx([]), SHOP, IMPORT, [warn]), isInternal);
 });
 
@@ -235,4 +235,42 @@ test('AC-IMP-04-12 dates outside 0000..9999 fail closed; in range they keep the 
   assert.equal(importSummary({ ...row, created_at: year0 }).created_at, '0000-01-02T03:04:05.006Z');
   const last = new Date('9999-12-31T23:59:59.999Z');
   assert.equal(importSummary({ ...row, created_at: last }).created_at, '9999-12-31T23:59:59.999Z');
+});
+
+/**
+ * D17: a transaction that answers the text query the way PostgreSQL would for a table holding
+ * `rows`: a row comes back only if every `<column> = $n` in the WHERE matches its bound value.
+ */
+function tenantTx(rows: Record<string, unknown>[], sql: string[]) {
+  const $queryRaw = async (strings: TemplateStringsArray, ...values: unknown[]) => {
+    sql.push(strings.join('$'));
+    const where = strings.map((s, i) => [/(\w+) = $/.exec(s)?.[1], values[i]] as const);
+    const bound = where.filter(([column]) => column !== undefined);
+    return rows.filter((r) => bound.every(([column, value]) => r[column!] === value));
+  };
+  return { $queryRaw } as never;
+}
+
+test('AC-IMP-04-12 the JSONB text reads bind the merchant next to the entity id', async () => {
+  const { row, lines } = base();
+  const warn = lines.find((l) => l.status === 'WARNING')!;
+  const OTHER = '4f5a6b7c-8d9e-4f0a-9b1c-2d3e4f5a6b7c';
+  const batches = JSON.stringify(row.batches);
+  const issues = JSON.stringify(warn.issues);
+  const raw = JSON.stringify(warn.raw_payload);
+  const importRows = [{ id: IMPORT, merchant_id: SHOP, batches }];
+  const lineRows = [{ import_id: IMPORT, merchant_id: SHOP, ...warn, issues, raw_payload: raw }];
+  const sql: string[] = [];
+  // Given the owner's merchant id, both reads return the stored text.
+  const [own] = await withImportJson(tenantTx(importRows, sql), SHOP, [row]);
+  assert.deepEqual(importSummary(own).batches, row.batches);
+  const [ownLine] = await withLineJson(tenantTx(lineRows, sql), SHOP, IMPORT, [warn]);
+  assert.deepEqual(lineView(ownLine), lineView(warn));
+  // Every query carries merchant_id in the same WHERE as the entity id.
+  assert.equal(sql.length, 2);
+  for (const q of sql) assert.match(q, /WHERE[\s\S]*merchant_id = \$::uuid/, q);
+  // Given another merchant's id, the same entity ids return nothing and the read fails closed.
+  await assert.rejects(withImportJson(tenantTx(importRows, []), OTHER, [row]), isInternal);
+  const other = withLineJson(tenantTx(lineRows, []), OTHER, IMPORT, [warn]);
+  await assert.rejects(other, isInternal);
 });

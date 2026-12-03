@@ -67,7 +67,7 @@ export class StatementReadsService {
       const page = rows.slice(0, query.limit);
       const last = page.at(-1);
       return {
-        items: (await withImportJson(tx, page)).map(importSummary),
+        items: (await withImportJson(tx, actor.merchantId, page)).map(importSummary),
         next_cursor:
           rows.length > query.limit && last ? encodeCursor(binding, last.revision) : null,
       };
@@ -84,7 +84,7 @@ export class StatementReadsService {
         take: ISSUE_LINES,
         select: ISSUE_LINE_SELECT,
       });
-      const [stored] = await withImportJson(tx, [row]);
+      const [stored] = await withImportJson(tx, actor.merchantId, [row]);
       return toImport(stored, await withLineJson(tx, actor.merchantId, row.id, issueLines));
     });
   }

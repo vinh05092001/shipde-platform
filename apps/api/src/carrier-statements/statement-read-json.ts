@@ -6,17 +6,20 @@ type Tx = Prisma.TransactionClient;
 /**
  * D17: Prisma hands JSONB back through JSON.parse, which rounds `1.00000000000000001` to 1. The
  * read path therefore selects every JSONB column it shows as PostgreSQL text and decodes it with
- * the strict reader; a row the text query does not return is corrupt.
+ * the strict reader; a row the text query does not return is corrupt. Like every tenant-owned
+ * query, each text read binds the authenticated merchant in the same WHERE as the entity ids.
  */
 export async function withImportJson<T extends { id: string; batches: unknown }>(
   tx: Tx,
+  merchantId: string,
   rows: T[]
 ): Promise<T[]> {
   if (!rows.length) return rows;
   const ids = rows.map((r) => r.id);
   const texts = await tx.$queryRaw<{ id: string; batches: string | null }[]>`
     SELECT id::text AS id, batches::text AS batches
-    FROM carrier_statement_imports WHERE id = ANY(${ids}::uuid[])`;
+    FROM carrier_statement_imports
+    WHERE merchant_id = ${merchantId}::uuid AND id = ANY(${ids}::uuid[])`;
   const byId = new Map(texts.map((t) => [t.id, t.batches]));
   return rows.map((r) => {
     if (!byId.has(r.id)) corrupt();

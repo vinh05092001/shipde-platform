@@ -107,7 +107,7 @@ export class CarrierStatementsService {
           const same = await tx.carrierStatementImport.findFirst({
             where: { ...where, file_sha256: hash },
           });
-          if (same) return { created: false, data: await this.view(tx, same) };
+          if (same) return { created: false, data: await this.view(tx, merchantId, same) };
           const last = await tx.carrierStatementImport.findFirst({
             where,
             orderBy: { revision: 'desc' },
@@ -168,7 +168,7 @@ export class CarrierStatementsService {
               reason: UUID.test(correlationId) ? `correlation_id:${correlationId}` : null,
             },
           });
-          return { created: true, data: await this.view(tx, row) };
+          return { created: true, data: await this.view(tx, merchantId, row) };
         },
         { maxWait: 10_000, timeout: 120_000 }
       );
@@ -210,15 +210,15 @@ export class CarrierStatementsService {
     if (!account) notFound();
   }
 
-  private async view(tx: Tx, row: ImportRow) {
+  private async view(tx: Tx, merchantId: string, row: ImportRow) {
     const issueLines = await tx.carrierStatementImportLine.findMany({
-      where: { import_id: row.id, merchant_id: row.merchant_id, status: { not: 'VALID' } },
+      where: { import_id: row.id, merchant_id: merchantId, status: { not: 'VALID' } },
       orderBy: { row_number: 'asc' },
       take: ISSUE_LINES,
       select: ISSUE_LINE_SELECT,
     });
-    const [stored] = await withImportJson(tx, [row]);
-    return toImport(stored, await withLineJson(tx, row.merchant_id, row.id, issueLines));
+    const [stored] = await withImportJson(tx, merchantId, [row]);
+    return toImport(stored, await withLineJson(tx, merchantId, row.id, issueLines));
   }
 
   /** The commit outcome can be uncertain: delete only an object no committed import references. */
