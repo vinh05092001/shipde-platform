@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { Prisma } from '@prisma/client';
 import { hasRequestBody, rewriteValidationPath } from './statement-read-guard';
 import { validateStatement, type StatementLine } from './statement-lines';
 import {
+  type BatchLineRow,
   buildValidationReport,
   StoredValidationError,
   type IssueGroupRow,
@@ -14,6 +16,7 @@ const HEADER =
   'fee_insurance_vnd,fee_return_vnd,fee_vat_vnd,charged_weight_g,batch_total_cod_vnd,batch_total_fee_vnd';
 const L1 = 'GH123,SO-1,B1,2026-11-30,150000,22000,1000,3000,0,0,2600,500,150000,48950';
 const L2 = 'GH124,,B1,2026-11-30,0,18000,0,0,500,0,1850,1200,150000,48950';
+const ONE = L1.replace('150000,48950', '150000,28600');
 const ID = '6f1c1c2e-8f5e-4a59-9a43-2c1d7f0b9e11';
 const ACCOUNT = '0b8f9d6a-3c2e-4f1b-8a7d-5e6f7a8b9c0d';
 
@@ -39,6 +42,9 @@ function stage(csv: string, keep = (_l: StatementLine) => true) {
     warning: lines.filter((l) => l.status === 'WARNING').length,
     error: lines.filter((l) => l.status === 'ERROR').length,
     error_with_blocking: lines.filter((l) => l.status === 'ERROR' && has(l, 'BLOCKING')).length,
+    warning_with_warning_only: lines.filter(
+      (l) => l.status === 'WARNING' && has(l, 'WARNING') && !has(l, 'BLOCKING')
+    ).length,
     blocking_lines: lines.filter((l) => has(l, 'BLOCKING')).length,
     warning_lines: lines.filter((l) => has(l, 'WARNING')).length,
     max_row: Math.max(0, ...lines.map((l) => l.row_number)),
@@ -63,9 +69,18 @@ function stage(csv: string, keep = (_l: StatementLine) => true) {
     const sorted = [...r].sort((a, b) => a - b);
     return { ...g, line_count: sorted.length, first_rows: sorted.slice(0, 5) };
   });
-  return { header, tally, groups: rows.reverse() };
+  const perBatch = new Map<string, number>();
+  for (const l of lines) {
+    if (l.batch_ref) perBatch.set(l.batch_ref, (perBatch.get(l.batch_ref) ?? 0) + 1);
+  }
+  const lineBatches: BatchLineRow[] = [...perBatch].map(([batch_ref, line_count]) => ({
+    batch_ref,
+    line_count,
+  }));
+  return { header, tally, groups: rows.reverse(), lineBatches };
 }
-const report = (s: ReturnType<typeof stage>) => buildValidationReport(s.header, s.tally, s.groups);
+const report = (s: ReturnType<typeof stage>) =>
+  buildValidationReport(s.header, s.tally, s.groups, s.lineBatches);
 
 test('AC-IMP-02-01 a STAGED import with warnings only is promotable; warnings are non-blocking', () => {
   // Row 2 has no weight (DATA_INCOMPLETE), a blank record sits between rows 2 and 4.
@@ -135,6 +150,82 @@ test('AC-IMP-02-03 a line missing from storage or a demoted error is never silen
   const s = stage([HEADER, L1.replace('GH123', ''), L2].join('\r\n'));
   s.tally.error_with_blocking = 0;
   assert.equal(report(s).lines.accounted, false, 'an ERROR line must carry a blocking issue');
+});
+
+test('AC-IMP-02-03 a line whose batch record is missing blocks promotion', () => {
+  const s = stage([HEADER, ONE].join('\r\n'));
+  assert.equal(report(s).promotable, true);
+  const noRecord = structuredClone(s);
+  noRecord.header.batches = [];
+  const r = report(noRecord);
+  assert.equal(r.lines.accounted, false);
+  assert.deepEqual(r.blocking_reasons, ['LINES_UNACCOUNTED']);
+  assert.equal(r.promotable, false, 'a line without its batch control result cannot be promoted');
+  const short = structuredClone(s);
+  short.lineBatches[0].line_count = 2;
+  assert.equal(report(short).promotable, false, 'batch line counts must agree');
+  const extra = structuredClone(s);
+  extra.lineBatches = [];
+  assert.equal(report(extra).promotable, false, 'a batch record without lines is unaccounted');
+});
+
+test('AC-IMP-02-03 a WARNING line with no warning issue is never silent', () => {
+  const s = stage([HEADER, ONE.replace(',500,', ',,')].join('\r\n'));
+  assert.equal(report(s).promotable, true);
+  // The stored issues of the WARNING line were replaced with [].
+  s.tally.warning_lines = 0;
+  s.tally.warning_with_warning_only = 0;
+  s.groups = [];
+  const r = report(s);
+  assert.equal(r.lines.warning, 1);
+  assert.equal(r.lines.accounted, false);
+  assert.deepEqual(r.blocking_reasons, ['LINES_UNACCOUNTED']);
+  assert.equal(r.promotable, false);
+});
+
+test('AC-IMP-02-02 blocking.line_count counts the lines carrying a blocking issue (D4)', () => {
+  // A stored WARNING line carries a BLOCKING issue: unaccounted, and the tally says so.
+  const s = stage([HEADER, ONE.replace(',500,', ',,')].join('\r\n'));
+  s.tally.blocking_lines = 1;
+  s.tally.warning_with_warning_only = 0;
+  s.groups.push({
+    severity: 'BLOCKING',
+    field: 'cod_vnd',
+    code: 'INVALID_AMOUNT',
+    issue_count: 1,
+    line_count: 1,
+    first_rows: [1],
+  });
+  const r = report(s);
+  assert.deepEqual(r.blocking_reasons, ['LINES_UNACCOUNTED']);
+  assert.deepEqual(r.blocking, { line_count: 1, issue_count: 1 });
+});
+
+test('AC-IMP-02-04 issue fields that are not JSON strings read as NULL and fail closed', async () => {
+  const { StatementValidationService } = await import('./statement-validation.service');
+  let sql: Prisma.Sql | undefined;
+  const tx = {
+    $queryRaw: (q: TemplateStringsArray, ...values: unknown[]) => {
+      sql = Prisma.sql(q, ...values);
+      return Promise.resolve([]);
+    },
+  };
+  const service = Object.create(StatementValidationService.prototype) as {
+    issueGroups: (t: unknown, i: string, m: string) => Promise<unknown>;
+  };
+  await service.issueGroups(tx, ID, ACCOUNT);
+  const text = sql?.sql.replace(/\s+/g, ' ') ?? '';
+  for (const key of ['severity', 'field', 'code']) {
+    assert.ok(
+      text.includes(
+        `CASE WHEN jsonb_typeof(i->'${key}') = 'string' THEN i->>'${key}' END AS ${key}`
+      ),
+      `${key} must be type-checked before ->> turns 123 or true into text`
+    );
+  }
+  const broken = stage([HEADER, ONE.replace(',500,', ',,')].join('\r\n'));
+  broken.groups[0].field = null;
+  assert.throws(() => report(broken), StoredValidationError);
 });
 
 test('AC-IMP-02-04 stored data of an unknown shape fails closed instead of being guessed', () => {

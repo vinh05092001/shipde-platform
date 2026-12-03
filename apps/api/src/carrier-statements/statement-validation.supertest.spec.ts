@@ -200,6 +200,41 @@ test('AC-IMP-02-03 a stored line that disappears is reported, never hidden', asy
   assert.equal(data.promotable, false);
 });
 
+test('AC-IMP-02-03 a missing batch record or an emptied WARNING line blocks promotion', async () => {
+  const one = L1.replace('GH123', 'GH901').replace('150000,48950', '150000,28600');
+  const noBatch = await upload([HEADER, one].join('\r\n'));
+  await db.carrierStatementImport.update({ where: { id: noBatch }, data: { batches: [] } });
+  const a = ((await read(owner, noBatch)).body as CarrierStatementValidationResponse).data;
+  assert.equal(a.status, 'STAGED');
+  assert.deepEqual(a.blocking_reasons, ['LINES_UNACCOUNTED']);
+  assert.equal(a.promotable, false);
+
+  const warned = await upload(
+    [HEADER, one.replace('GH901', 'GH902').replace(',500,', ',,')].join('\r\n')
+  );
+  await db.carrierStatementImportLine.updateMany({
+    where: { import_id: warned, merchant_id: shop },
+    data: { issues: [] },
+  });
+  const b = ((await read(owner, warned)).body as CarrierStatementValidationResponse).data;
+  assert.equal(b.lines.warning, 1);
+  assert.equal(b.lines.accounted, false);
+  assert.equal(b.promotable, false);
+});
+
+test('AC-IMP-02-04 a stored issue field that is not a JSON string fails closed with 500', async () => {
+  const one = L1.replace('GH123', 'GH903').replace('150000,48950', '150000,28600');
+  const id = await upload([HEADER, one.replace(',500,', ',,')].join('\r\n'));
+  await db.carrierStatementImportLine.updateMany({
+    where: { import_id: id, merchant_id: shop },
+    data: { issues: [{ severity: 'WARNING', field: 123, code: true }] },
+  });
+  const res = await read(owner, id);
+  assert.equal(res.status, 500);
+  assert.equal(res.body.error.code, 'INTERNAL_ERROR');
+  assert.equal(res.body.data, undefined);
+});
+
 test('AC-IMP-02-05 sessions, grants, shops and malformed requests get canonical errors', async () => {
   const id = await upload([HEADER, L1.replace('GH123', 'GH555')].join('\r\n'));
   denied(await read(null, id), 401, 'UNAUTHENTICATED');

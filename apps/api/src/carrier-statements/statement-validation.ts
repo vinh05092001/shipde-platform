@@ -28,9 +28,16 @@ export interface LineTally {
   warning: unknown;
   error: unknown;
   error_with_blocking: unknown;
+  warning_with_warning_only: unknown;
   blocking_lines: unknown;
   warning_lines: unknown;
   max_row: unknown;
+}
+
+/** The stored lines of one batch reference (lines without a batch reference are not listed). */
+export interface BatchLineRow {
+  batch_ref: unknown;
+  line_count: unknown;
 }
 
 /** One `(severity, field, code)` group over every stored issue (D4). */
@@ -78,6 +85,31 @@ function issueGroup(row: IssueGroupRow) {
 }
 
 /**
+ * Every batch reference on a stored line has exactly one batch record (its control result) with
+ * the same line count, and every batch record has its lines. A record of an unknown shape fails
+ * closed; a missing or extra record is a line that is not accounted for.
+ */
+function batchControl(records: unknown, lineBatches: BatchLineRow[]) {
+  if (!Array.isArray(records)) throw new StoredValidationError();
+  const byRef = new Map<string, number>();
+  const control = records.map((b: unknown) => {
+    const record = (b ?? {}) as {
+      batch_ref?: unknown;
+      line_count?: unknown;
+      control_status?: unknown;
+    };
+    const ref = text(record.batch_ref);
+    if (byRef.has(ref)) throw new StoredValidationError();
+    byRef.set(ref, count(record.line_count));
+    return oneOf(record.control_status, CONTROL);
+  });
+  const accounted =
+    lineBatches.length === byRef.size &&
+    lineBatches.every((row) => byRef.get(text(row.batch_ref)) === count(row.line_count));
+  return { control, accounted };
+}
+
+/**
  * FEAT-IMP-02 A1: the staging validation report of one carrier statement import (pure).
  * Blocking and non-blocking issues are counted apart; every stored line is accounted for against
  * the counts recorded at import, and a gap in row numbers (blank records the reader skipped) is
@@ -86,28 +118,30 @@ function issueGroup(row: IssueGroupRow) {
 export function buildValidationReport(
   header: ValidationHeader,
   tally: LineTally,
-  groups: IssueGroupRow[]
+  groups: IssueGroupRow[],
+  lineBatches: BatchLineRow[]
 ): CarrierStatementValidation {
   const status = oneOf(header.status, ['STAGED', 'BLOCKED'] as const);
-  if (!Array.isArray(header.batches)) throw new StoredValidationError();
-  const control = header.batches.map((b: unknown) =>
-    oneOf((b as { control_status?: unknown } | null)?.control_status, CONTROL)
-  );
+  const { control, accounted: batchesAccounted } = batchControl(header.batches, lineBatches);
   const batchCount = (s: ControlStatus) => control.filter((c) => c === s).length;
   const stored = count(tally.stored);
   const valid = count(tally.valid);
   const warning = count(tally.warning);
   const error = count(tally.error);
   const maxRow = count(tally.max_row);
-  // Every declared line is stored with the recorded status, and the ERROR lines are exactly the
-  // lines that carry a blocking issue. Anything else is reported, never smoothed over.
+  const blockingLines = count(tally.blocking_lines);
+  // Every declared line is stored with the recorded status, the ERROR lines are exactly the lines
+  // that carry a blocking issue, every WARNING line carries a warning and no blocking issue, and
+  // every batch reference has its control result. Anything else is reported, never smoothed over.
   const accounted =
     stored === header.line_count &&
     valid + warning + error === stored &&
     error === header.error_line_count &&
     warning === header.warning_line_count &&
-    count(tally.blocking_lines) === error &&
-    count(tally.error_with_blocking) === error;
+    blockingLines === error &&
+    count(tally.error_with_blocking) === error &&
+    count(tally.warning_with_warning_only) === warning &&
+    batchesAccounted;
   const key = (i: { severity: Severity; field: string; code: string }) =>
     `${SEVERITIES.indexOf(i.severity)}\u0000${i.field}\u0000${i.code}`;
   // Blocking groups first, then by field and code (code-unit order, locale independent).
@@ -141,7 +175,7 @@ export function buildValidationReport(
       mismatch: batchCount('MISMATCH'),
       unverifiable: batchCount('UNVERIFIABLE'),
     },
-    blocking: { line_count: error, issue_count: issueTotal('BLOCKING') },
+    blocking: { line_count: blockingLines, issue_count: issueTotal('BLOCKING') },
     non_blocking: { line_count: count(tally.warning_lines), issue_count: issueTotal('WARNING') },
     issues,
   };

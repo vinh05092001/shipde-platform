@@ -7,7 +7,12 @@ import { PrismaService } from '../prisma/prisma.service';
 import { RbacService } from '../rbac/rbac.service';
 import { IMPORT_PERMISSION, type StatementActor } from './carrier-statements.service';
 import { UUID } from './statement-input';
-import { buildValidationReport, type IssueGroupRow, type LineTally } from './statement-validation';
+import {
+  type BatchLineRow,
+  buildValidationReport,
+  type IssueGroupRow,
+  type LineTally,
+} from './statement-validation';
 
 type Tx = Prisma.TransactionClient;
 
@@ -53,7 +58,8 @@ export class StatementValidationService {
         if (!header) throw notFound();
         const [tally] = await this.tally(tx, header.id, actor.merchantId);
         const groups = await this.issueGroups(tx, header.id, actor.merchantId);
-        return buildValidationReport(header, tally, groups);
+        const lineBatches = await this.lineBatches(tx, header.id, actor.merchantId);
+        return buildValidationReport(header, tally, groups, lineBatches);
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead }
     );
@@ -84,6 +90,8 @@ export class StatementValidationService {
         COUNT(*) FILTER (WHERE l.status = 'WARNING')::int AS warning,
         COUNT(*) FILTER (WHERE l.status = 'ERROR')::int AS error,
         COUNT(*) FILTER (WHERE l.status = 'ERROR' AND b.blocking)::int AS error_with_blocking,
+        COUNT(*) FILTER (WHERE l.status = 'WARNING' AND b.warning AND NOT b.blocking)::int
+          AS warning_with_warning_only,
         COUNT(*) FILTER (WHERE b.blocking)::int AS blocking_lines,
         COUNT(*) FILTER (WHERE b.warning)::int AS warning_lines,
         COALESCE(MAX(l.row_number), 0)::int AS max_row
@@ -96,10 +104,17 @@ export class StatementValidationService {
       WHERE l.import_id = ${importId}::uuid AND l.merchant_id = ${merchantId}::uuid`;
   }
 
-  /** D4: every stored issue grouped by severity, field and code, with its first FIRST_ROWS rows. */
+  /**
+   * D4: every stored issue grouped by severity, field and code, with its first FIRST_ROWS rows.
+   * D6: a field that is not a JSON string reads as NULL (`->>` would turn 123 or true into text),
+   * so the report fails closed on it.
+   */
   private issueGroups(tx: Tx, importId: string, merchantId: string) {
     return tx.$queryRaw<IssueGroupRow[]>`
-      SELECT i->>'severity' AS severity, i->>'field' AS field, i->>'code' AS code,
+      SELECT
+        CASE WHEN jsonb_typeof(i->'severity') = 'string' THEN i->>'severity' END AS severity,
+        CASE WHEN jsonb_typeof(i->'field') = 'string' THEN i->>'field' END AS field,
+        CASE WHEN jsonb_typeof(i->'code') = 'string' THEN i->>'code' END AS code,
         COUNT(*)::int AS issue_count,
         COUNT(DISTINCT l.row_number)::int AS line_count,
         (array_agg(DISTINCT l.row_number ORDER BY l.row_number))[1:5] AS first_rows
@@ -108,5 +123,15 @@ export class StatementValidationService {
       WHERE l.import_id = ${importId}::uuid AND l.merchant_id = ${merchantId}::uuid
         AND l.issues IS NOT NULL
       GROUP BY 1, 2, 3`;
+  }
+
+  /** D3: the stored line count of every batch reference, checked against the batch records. */
+  private lineBatches(tx: Tx, importId: string, merchantId: string) {
+    return tx.$queryRaw<BatchLineRow[]>`
+      SELECT l.batch_ref, COUNT(*)::int AS line_count
+      FROM carrier_statement_import_lines l
+      WHERE l.import_id = ${importId}::uuid AND l.merchant_id = ${merchantId}::uuid
+        AND l.batch_ref IS NOT NULL
+      GROUP BY l.batch_ref`;
   }
 }

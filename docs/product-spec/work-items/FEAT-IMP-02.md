@@ -44,10 +44,10 @@ All decisions were taken by the author (Claude) on 2026-12-03 under the Operator
 
 1. **D1 — A1 is a read on carrier statements.** `GET /api/v1/carrier-statements/imports/{id}/validation`. Source order and bank imports (FEAT-IMP-03/05) are not on main; they can reuse the same report shape later. No migration: everything comes from the FEAT-IMP-04 tables.
 2. **D2 — Permission, scope, snapshot.** `reconciliation:import_settlement_bank`, the grant of the people who import. A session without its own shop gets 403 before the path id is read. One REPEATABLE READ transaction with ordinary reads (no locks on a read) re-checks session validity (status, expiry, inactivity, via the shared reader), the grant, the member's carrier account scope (the FEAT-IMP-04 filter) and then reads the header, the tally and the issue groups, so all counts come from the same snapshot. Malformed, unknown, foreign and out-of-scope ids are the same 404; a platform admin sees nothing.
-3. **D3 — No silent loss.** One aggregate counts the stored lines by status, the lines carrying a blocking and a warning issue, and the highest row number. `lines.accounted` is true only when the stored lines equal the count recorded at import, their statuses add up and match the recorded error and warning counts, and the ERROR lines are exactly the lines with a blocking issue. Otherwise the report says `LINES_UNACCOUNTED` and the import is not promotable, even if STAGED. Blank records between data lines (skipped by the shared CSV reader, row numbers keep counting them) are reported as `blank_rows_skipped`.
-4. **D4 — Blocking vs non-blocking.** Every stored issue is grouped by severity, field and code with its issue count, line count and first 5 row numbers; blocking groups come first. `blocking` and `non_blocking` give line and issue totals. `blocking_reasons` lists `LINE_ERRORS`, `BATCH_MISMATCH`, `BATCH_UNVERIFIABLE` and `LINES_UNACCOUNTED` as they apply; `promotable` is true only for a STAGED import with none. Issue values are never echoed (FEAT-IMP-04 stores none).
+3. **D3 — No silent loss.** One aggregate counts the stored lines by status, the lines carrying a blocking and a warning issue, and the highest row number. `lines.accounted` is true only when the stored lines equal the count recorded at import, their statuses add up and match the recorded error and warning counts, the ERROR lines are exactly the lines with a blocking issue, every WARNING line carries a warning and no blocking issue, and every batch reference on a stored line has exactly one batch record (its control result) with the same line count, and every batch record has its lines. Otherwise the report says `LINES_UNACCOUNTED` and the import is not promotable, even if STAGED. Blank records between data lines (skipped by the shared CSV reader, row numbers keep counting them) are reported as `blank_rows_skipped`.
+4. **D4 — Blocking vs non-blocking.** Every stored issue is grouped by severity, field and code with its issue count, line count and first 5 row numbers; blocking groups come first. `blocking` and `non_blocking` give line and issue totals; `blocking.line_count` is the number of lines carrying a blocking issue, `non_blocking.line_count` the number carrying a warning. `blocking_reasons` lists `LINE_ERRORS`, `BATCH_MISMATCH`, `BATCH_UNVERIFIABLE` and `LINES_UNACCOUNTED` as they apply; `promotable` is true only for a STAGED import with none. Issue values are never echoed (FEAT-IMP-04 stores none).
 5. **D5 — Request shape.** The read takes no body and no query: a GET with a body (any transfer coding or a Content-Length that is not a decimal zero) gets the canonical 400 without being read. An undecodable id (`%FF`) is rewritten to a fixed unknown id before Express decodes it, so it reaches 401/403 first and then the canonical 404, never Express's own 400. Both guards are registered in `applyBodyParsers` before the global JSON parser.
-6. **D6 — Fail closed on stored data.** A stored status, control status, severity or count outside the known values is not guessed: the request ends as 500 INTERNAL_ERROR without detail and one structured log line (the FEAT-IMP-04 filter).
+6. **D6 — Fail closed on stored data.** A stored status, control status, severity, batch record or count outside the known values, or an issue severity, field or code that is not a JSON string (read with `jsonb_typeof`, since `->>` would turn 123 or true into text), is not guessed: the request ends as 500 INTERNAL_ERROR without detail and one structured log line (the FEAT-IMP-04 filter).
 7. **D7 — Errors and caching.** The FEAT-IMP-04 catch-all filter answers every error with the canonical envelope and `meta.correlation_id`; 401 SESSION_INVALID carries `next_action: LOGIN`. Every answer is `Cache-Control: private, no-store` written with `res.end` (no ETag, no 304).
 
 ## Author boundary
@@ -139,7 +139,7 @@ git diff --check
 
 ## Verify & RED
 
-Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/carrier-statements/statement-validation.unit.spec.ts` — 5 pass.
+Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/carrier-statements/statement-validation.unit.spec.ts` — 9 pass.
 
 | AC | Test location | Observed evidence |
 |---|---|---|
@@ -148,11 +148,20 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/c
 | AC-IMP-02-02 | same | RED with the group sort removed: the warning group comes before the blocking one. GREEN: pass. |
 | AC-IMP-02-05 | same | RED with the path rewrite removed: `%FF` stays undecodable. GREEN: pass. |
 | AC-IMP-02-04 | same | GREEN: unknown status, control status, severity, negative count and empty row list each throw. |
+| AC-IMP-02-03 (round 1 fix) | same | RED with the batch-record check removed: a line whose batch record is missing (`batches: []`) reads as promotable. GREEN: `LINES_UNACCOUNTED`, not promotable; a line count that differs or a record without lines is unaccounted too. |
+| AC-IMP-02-03 (round 1 fix) | same | RED with the WARNING-line issue check removed: a WARNING line whose issues are `[]` reads as accounted and promotable. GREEN: `LINES_UNACCOUNTED`. |
+| AC-IMP-02-02 (round 1 fix) | same | RED with `blocking.line_count` taken from the ERROR count: a WARNING line carrying a blocking issue gives 0. GREEN: 1, from the tally of lines carrying a blocking issue. |
+| AC-IMP-02-04 (round 1 fix) | same | RED with the issue-group SQL back on bare `->>`: severity, field and code are not type-checked. GREEN: each is read through `jsonb_typeof(...) = 'string'`, and a NULL field throws. The supertest adds the stored-data cases (`batches: []`, emptied WARNING issues, `{field:123, code:true}` → 500) for the database run. |
 | AC-IMP-02-01, 02, 03, 05 | `apps/api/src/carrier-statements/statement-validation.supertest.spec.ts` | Written and type-checked with a temporary tsconfig; not run locally (no database by rule). Run in the isolated gate with an injected `DATABASE_URL`. |
 
 ## Codex review record
 
-- Round 1: pending.
+- Round 1 (Codex, `a4fa85f0`): CHANGES_REQUIRED, four P1s, all fixed:
+  1. A line whose batch record is missing (`batches: []`) still read as promotable. Fix: a fourth snapshot read counts stored lines per batch reference; each must match exactly one batch record with the same line count (and each record must have lines), else `LINES_UNACCOUNTED`. A malformed or duplicate batch record fails closed.
+  2. A WARNING line with `issues: []` passed accounting. Fix: the tally counts WARNING lines carrying a warning and no blocking issue; it must equal the WARNING count.
+  3. `->>` turned non-string issue fields into text, so `{field:123, code:true}` passed. Fix: severity, field and code are read through `jsonb_typeof(...) = 'string'`, so anything else is NULL and fails closed (500, D6).
+  4. `blocking.line_count` used the ERROR count. Fix: it is the tally of lines carrying a blocking issue (D4).
+- Round 2: pending.
 
 ## PR receipt metrics
 
