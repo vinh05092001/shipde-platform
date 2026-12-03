@@ -1169,6 +1169,9 @@ export type ShipmentDraftUpdateInput = components['schemas']['ShipmentDraftUpdat
 export type ShipmentDraftExistsError = components['schemas']['ShipmentDraftExistsError'];
 export type ShipmentDraftVersionConflictError =
   components['schemas']['ShipmentDraftVersionConflictError'];
+export type ShipmentCreateInput = components['schemas']['ShipmentCreateInput'];
+export type ShipmentCreateCommand = components['schemas']['ShipmentCreateCommand'];
+export type ShipmentCreateCommandEnvelope = components['schemas']['ShipmentCreateCommandEnvelope'];
 export type ShipmentRecoveryEnvelope = components['schemas']['ShipmentRecoveryEnvelope'];
 export type ShipmentRecoveryPlan = components['schemas']['ShipmentRecoveryPlan'];
 export type ShipmentRecoveryIssue = components['schemas']['ShipmentRecoveryIssue'];
