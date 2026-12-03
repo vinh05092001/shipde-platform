@@ -881,6 +881,7 @@ model CarrierAccount {
   credential_versions  CarrierCredentialVersion[]
   settlement_policy_versions SettlementPolicyVersion[]
   capability_evidence  CarrierCapabilityEvidence[]
+  rate_contract_versions RateContractVersion[]
   statement_imports    CarrierStatementImport[]
   quote_snapshots      QuoteSnapshot[]
 
@@ -1004,6 +1005,51 @@ model RateTier {
 
   @@index([rate_card_id, route_type, weight_from_g, weight_to_g])
   @@map("rate_tiers")
+}
+
+// FEAT-RATE-02 A1: structured contract rate versions per carrier account and service (DRAFT only).
+model RateContractVersion {
+  id                     String         @id @default(uuid()) @db.Uuid
+  merchant_id            String         @db.Uuid
+  carrier_account_id     String         @db.Uuid
+  service_code           String         @db.VarChar(64)
+  version                Int
+  status                 String         @default("DRAFT") @db.VarChar(16)
+  effective_from         DateTime       @db.Date
+  effective_to           DateTime?      @db.Date
+  source_reference       String         @db.VarChar(512)
+  volumetric_divisor     Int?
+  weight_rounding_step_g Int
+  vat_rate_bps           Int
+  prices_include_vat     Boolean
+  vat_rounding           String         @db.VarChar(16)
+  created_by             String         @db.Uuid
+  created_at             DateTime       @default(now()) @db.Timestamptz
+
+  carrier_account        CarrierAccount @relation(fields: [merchant_id, carrier_account_id], references: [merchant_id, id], onDelete: Cascade)
+  rules                  RateRule[]
+
+  @@unique([merchant_id, id])
+  @@unique([merchant_id, carrier_account_id, service_code, version])
+  @@map("rate_contract_versions")
+}
+
+// One weight bracket of one zone; the zone's last bracket may carry the extra step (FEAT-RATE-02 D4).
+model RateRule {
+  id             String              @id @default(uuid()) @db.Uuid
+  merchant_id    String              @db.Uuid
+  version_id     String              @db.Uuid
+  zone           String              @db.VarChar(32)
+  weight_from_g  Int
+  weight_to_g    Int
+  fee_vnd        BigInt
+  step_g         Int?
+  step_fee_vnd   BigInt?
+
+  rate_version   RateContractVersion @relation(fields: [merchant_id, version_id], references: [merchant_id, id], onDelete: Cascade)
+
+  @@unique([version_id, zone, weight_from_g])
+  @@map("rate_rules")
 }
 
 // ----------------------------------------------------------------------------
@@ -1264,10 +1310,12 @@ model Shipment {
   discrepancies        Discrepancy[]
   claims               Claim[]
   poll_state           TrackingPollState?
+  missing_statement_evaluations MissingStatementEvaluation[]
   waybill_link         ShipmentWaybillLink?
   cancel_requests      ShipmentCancelRequest[]
 
   @@unique([merchant_id, tracking_code])
+  @@unique([merchant_id, id]) // FEAT-MIS-02: target of tenant-pinned composite foreign keys
   @@index([merchant_id, current_status])
   @@index([merchant_id, delivered_at])
   @@map("shipments")
@@ -1332,6 +1380,33 @@ model ShipmentEvent {
   @@unique([shipment_id, raw_status, occurred_at]) // Chống trùng sự kiện (BR-17)
   @@index([shipment_id, occurred_at])
   @@map("shipment_events")
+}
+
+// FEAT-MIS-02 A1: append-only re-evaluation history of one waybill's missing-statement
+// classification. A new row per changed result or input fact; rows are never updated (DB trigger).
+// No money amount, PII or free text: states, reason codes, instants and the policy version id.
+model MissingStatementEvaluation {
+  id                 String    @id @default(uuid()) @db.Uuid
+  merchant_id        String    @db.Uuid
+  shipment_id        String    @db.Uuid
+  sequence           Int
+  evaluated_at       DateTime  @db.Timestamptz
+  outcome            String    @db.VarChar(40)
+  reason_code        String?   @db.VarChar(32)
+  policy_version_id  String?   @db.VarChar(128)
+  milestone_a        DateTime? @db.Timestamptz
+  milestone_b        DateTime? @db.Timestamptz
+  milestone_c        DateTime? @db.Timestamptz
+  delivered_at       DateTime? @db.Timestamptz
+  has_statement_line Boolean
+  valid_exclusion    Boolean
+  causes             String[]
+  created_at         DateTime  @default(now()) @db.Timestamptz
+
+  shipment Shipment @relation(fields: [merchant_id, shipment_id], references: [merchant_id, id], onDelete: Cascade)
+
+  @@unique([merchant_id, shipment_id, sequence])
+  @@map("missing_statement_evaluations")
 }
 
 // FEAT-TRK-02: polling/backfill schedule of one shipment. System job state; the tenant is the
@@ -1678,6 +1753,8 @@ enum OutboxStatusEnum {
   PROCESSING
   PUBLISHED
   FAILED
+  // FEAT-ADM-02 A2: a dead letter an operator discarded; no dispatcher or worker picks it up.
+  DISCARDED
 }
 
 model OutboxEvent {
@@ -1687,6 +1764,8 @@ model OutboxEvent {
   correlation_id  String            @db.VarChar(128)
   status          OutboxStatusEnum  @default(PENDING)
   attempts        Int               @default(0)
+  /// FEAT-ADM-02 D8: row version; a BEFORE UPDATE trigger sets it to the old value + 1 on every update. Never written by code.
+  version         BigInt            @default(0)
   last_error      String?           @db.Text
   idempotency_key String?           @unique @db.VarChar(512)
   created_at      DateTime          @default(now()) @db.Timestamptz
