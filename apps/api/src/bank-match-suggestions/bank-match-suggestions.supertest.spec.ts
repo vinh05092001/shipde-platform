@@ -249,6 +249,11 @@ test('AC-BNK-02-05/06 denials, foreign and malformed ids, blocked imports and bo
   assert.equal(withBody.body.error.fields[0].code, 'NOT_ALLOWED');
   const zero = await suggestions(owner, statement.id).set('Content-Length', '00');
   assert.equal(zero.status, 200);
+  // Review mq3: a decimal-zero length with a charset the JSON parser refuses is still body-free.
+  const zeroCharset = await suggestions(owner, statement.id)
+    .set('Content-Length', '00')
+    .set('Content-Type', 'application/json; charset=iso-8859-1');
+  assert.equal(zeroCharset.status, 200);
   const blocked = await bankStatement([`FT${run}7,2026-12-01T09:00:00+07:00,1.5,CREDIT,X,`]);
   assert.equal(blocked.status, 'BLOCKED');
   denied(await suggestions(owner, blocked.id), 409, 'IMPORT_NOT_STAGED');

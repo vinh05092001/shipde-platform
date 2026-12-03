@@ -53,7 +53,12 @@ export function registerSuggestionRouteGuard(app: { use: (...args: any[]) => unk
   app.use(function suggestionRouteGuard(req: GuardRequest, res: ServerResponse, next: () => void) {
     if (req.url) req.url = rewriteSuggestionPath(req.url);
     const pathname = (req.url ?? '').split('?')[0].replace(/^[a-z][a-z\d+.-]*:\/\/[^/]*/i, '');
-    if (req.method !== 'GET' || !PATH.test(pathname) || !hasBody(req.headers)) return next();
+    if (req.method !== 'GET' || !PATH.test(pathname)) return next();
+    if (!hasBody(req.headers)) {
+      // A decimal-zero length (`00`) is body-free (D10): drop it so no later parser reads a body.
+      delete req.headers['content-length'];
+      return next();
+    }
     req.resume();
     const raw = req.headers[CORRELATION_ID_HEADER];
     const correlationId = normalizeCorrelationId(Array.isArray(raw) ? raw[0] : raw);
