@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { Prisma, type ShipmentCancelRequest } from '@prisma/client';
 import { CapabilityRegistry } from '../carrier-capabilities/capability-registry';
 import type { CapabilityRefusal } from '../carrier-capabilities/capability-check';
@@ -78,6 +78,8 @@ function isUniqueViolation(error: unknown) {
  */
 @Injectable()
 export class ShipmentCancelService {
+  private readonly logger = new Logger(ShipmentCancelService.name);
+
   constructor(
     @Inject(PrismaService) private readonly db: PrismaService,
     @Inject(RbacService) private readonly rbac: RbacService,
@@ -103,8 +105,8 @@ export class ShipmentCancelService {
   /**
    * D6: runs the carrier phase and records its outcome on the row still PENDING at this attempt. At
    * the limit the call is aborted and OUTCOME_UNKNOWN recorded; a confirmation that still arrives
-   * afterwards (an adapter ignoring the abort) is applied to the shipment, and to the request while it
-   * is still open, even when a same-key retry has claimed it for a later attempt meanwhile.
+   * afterwards is applied to the shipment and the open request (any attempt); its handler is attached
+   * before the OUTCOME_UNKNOWN write, so a failed write cannot drop it.
    */
   private async dispatch(actor: ActorContext, plan: Live, cid: string): Promise<void> {
     const abort = new AbortController();
@@ -120,10 +122,16 @@ export class ShipmentCancelService {
     const outcome = await within(phase, CARRIER_CALL_LIMIT_MS);
     abort.abort();
     if (outcome !== EXPIRED) return record(outcome);
-    await record(UNKNOWN);
     phase
       .then((late) => (late.kind === 'SUCCEEDED' ? record(late) : undefined))
-      .catch(() => undefined);
+      .catch((error: unknown) => this.lost('late confirmation', plan, error));
+    await record(UNKNOWN).catch((error: unknown) => this.lost('OUTCOME_UNKNOWN', plan, error));
+  }
+
+  /** A failed write leaves the row PENDING; a same-key retry after 60 s reconciles it (D6). */
+  private lost(what: string, plan: Live, error: unknown) {
+    const name = error instanceof Error ? error.name : 'unknown';
+    this.logger.warn(`cancel request ${plan.id}: recording ${what} failed (${name})`);
   }
 
   /** A concurrent first cancel of the same shipment or key surfaces as P2002: run once more. */
@@ -204,6 +212,7 @@ export class ShipmentCancelService {
    * D4/D6: the key names one command. Another body is IDEMPOTENCY_CONFLICT; a settled request is
    * returned as recorded; an unknown outcome (or a PENDING one whose process died) is claimed for one
    * reconciliation (a carrier state read, never a resend); a live PENDING one is still in flight.
+   * The attempt saturates at the CHECK bound; a retry there still reads the carrier (AC-SHP-06-04).
    */
   private async replay(
     tx: Tx,
@@ -222,9 +231,8 @@ export class ShipmentCancelService {
     const stale =
       prior.status === 'PENDING' && Date.now() - prior.updated_at.getTime() > STALE_PENDING_MS;
     if (prior.status === 'PENDING' && !stale) throw inProgress('RETRY_SAME_KEY_LATER');
-    if ((prior.status !== 'OUTCOME_UNKNOWN' && !stale) || prior.attempt >= MAX_ATTEMPTS)
-      return { kind: 'DONE', id: prior.id };
-    const attempt = prior.attempt + 1;
+    if (prior.status !== 'OUTCOME_UNKNOWN' && !stale) return { kind: 'DONE', id: prior.id };
+    const attempt = Math.min(prior.attempt + 1, MAX_ATTEMPTS);
     const claimed = await tx.shipmentCancelRequest.updateMany({
       where: { id: prior.id, status: prior.status, attempt: prior.attempt },
       data: { status: 'PENDING', attempt, updated_at: new Date() },

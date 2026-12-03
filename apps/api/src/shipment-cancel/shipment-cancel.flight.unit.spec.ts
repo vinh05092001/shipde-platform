@@ -1,110 +1,24 @@
 import 'reflect-metadata';
 import { strict as assert } from 'node:assert';
 import { mock, test } from 'node:test';
-import { CANCEL_PERMISSION } from './cancel-input';
-import { ShipmentCancelService } from './shipment-cancel.service';
+import { requestHash } from './cancel-input';
+import {
+  M,
+  R,
+  S,
+  actor,
+  body,
+  deferred,
+  fakeDb,
+  flush,
+  key,
+  plan,
+  recorder,
+  request,
+  service,
+} from './shipment-cancel.unit-support';
 
 /** FEAT-SHP-06 D4/D6: one carrier call in flight per request, one cancel step per shipment. */
-
-const M = '11111111-1111-4111-8111-111111111111';
-const S = '22222222-2222-4222-8222-222222222222';
-const R = '33333333-3333-4333-8333-333333333333';
-const actor = { merchantId: M, userId: 'u1', role: 'OWNER' } as never;
-const body = { confirm: true, reason_code: 'OTHER' };
-const key = 'k'.repeat(16);
-const flush = () => new Promise((resolve) => setImmediate(resolve));
-
-type Answers = Record<string, (args: never) => unknown>;
-
-/** A transaction client that logs `model.method` calls and answers from `answers`. */
-function fakeDb(log: string[], answers: Answers) {
-  const call = (name: string) => async (args: never) => {
-    log.push(name);
-    const answer = answers[name];
-    return answer ? answer(args) : null;
-  };
-  const tx = new Proxy(
-    {},
-    {
-      get: (_, model: string) =>
-        model === '$queryRaw'
-          ? call('lock')
-          : new Proxy({}, { get: (__, method: string) => call(`${model}.${method}`) }),
-    }
-  );
-  const run = (fn: (t: unknown) => unknown) => fn(tx);
-  return { extended: { $transaction: run }, $transaction: run };
-}
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((r) => (resolve = r));
-  return { promise, resolve };
-}
-
-function service(db: unknown, gateway: object) {
-  const rbac = {
-    lockAndAuthorizeActor: async () => ({
-      actorSnapshot: { merchantId: M, userId: 'u1', role: 'OWNER' },
-      permSet: new Set([CANCEL_PERMISSION]),
-    }),
-  };
-  const registry = { check: async () => ({ allowed: true }) };
-  return new ShipmentCancelService(
-    db as never,
-    rbac as never,
-    registry as never,
-    {
-      supportsCancel: () => true,
-      supportsLookup: () => true,
-      lookup: async () => ({ kind: 'ACTIVE' }),
-      ...gateway,
-    } as never
-  );
-}
-
-const request = {
-  id: R,
-  merchant_id: M,
-  shipment_id: S,
-  reason_code: 'OTHER',
-  status: 'PENDING',
-  attempt: 1,
-  created_at: new Date(),
-  updated_at: new Date(),
-};
-const plan = {
-  kind: 'SEND',
-  id: R,
-  request,
-  target: Object.freeze({ merchant_id: M, carrier_code: 'GHN', environment: 'sandbox' }),
-};
-
-/** Records the statuses written to the request row (`from→to`) and answers its current view. */
-function recorder(log: string[], row = { ...request }) {
-  const answers: Answers = {
-    lock: () => [{ current_status: 'PICKING' }],
-    'shipmentCancelRequest.updateMany': ((args: {
-      where: { status: string | { in: string[] }; attempt?: number };
-      data: { status: string };
-    }) => {
-      const { status, attempt } = args.where;
-      const matches =
-        typeof status === 'string' ? status === row.status : status.in.includes(row.status);
-      if (!matches || (attempt !== undefined && attempt !== row.attempt)) return { count: 0 };
-      log.push(`${row.status}->${args.data.status}`);
-      row.status = args.data.status;
-      return { count: 1 };
-    }) as never,
-    'shipment.updateMany': () => (log.push('shipment->CANCELLED'), { count: 1 }),
-    'shipmentCancelRequest.findFirstOrThrow': () => ({
-      ...row,
-      failure_code: null,
-      shipment: { current_status: row.status === 'CANCELLED' ? 'CANCELLED' : 'PICKING' },
-    }),
-  };
-  return answers;
-}
 
 test('D6: past the 20 s wait the call stays in flight and its late result is recorded', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
@@ -179,6 +93,84 @@ test('D6: a late confirmation reaches the shipment even after a retry claimed th
     'PENDING->CANCELLED',
     'shipment->CANCELLED',
   ]);
+});
+
+test('D6: a failed OUTCOME_UNKNOWN write at the limit does not drop a later confirmation', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const writes: string[] = [];
+  const answers = recorder(writes);
+  const claim = answers['shipmentCancelRequest.updateMany'];
+  let failed = 0;
+  answers['shipmentCancelRequest.updateMany'] = ((args: { data: { status: string } }) => {
+    if (args.data.status === 'OUTCOME_UNKNOWN' && failed++ === 0)
+      throw new Error('connection lost');
+    return claim(args as never);
+  }) as never;
+  const carrier = deferred<unknown>();
+  const svc = service(fakeDb([], answers), { cancel: () => carrier.promise });
+  (svc as unknown as { begin: () => unknown }).begin = async () => plan;
+  const answered = svc.cancel(actor, S, body, key, R);
+  await flush();
+  t.mock.timers.tick(20_000);
+  await answered;
+  await flush();
+  t.mock.timers.tick(10_000);
+  for (let i = 0; i < 5; i++) await flush();
+  assert.equal(failed, 1);
+  assert.deepEqual(writes, []);
+  carrier.resolve({ kind: 'SUCCEEDED' });
+  for (let i = 0; i < 5; i++) await flush();
+  assert.deepEqual(writes, ['PENDING->CANCELLED', 'shipment->CANCELLED']);
+});
+
+test('AC-SHP-06-04: a same-key retry past the attempt cap still reads the carrier and records the cancel', async () => {
+  const writes: string[] = [];
+  const log: string[] = [];
+  const row = {
+    ...request,
+    status: 'OUTCOME_UNKNOWN',
+    attempt: 1000,
+    idempotency_key: key,
+    request_hash: requestHash(S, { reason_code: 'OTHER' } as never),
+  };
+  const shipment = {
+    id: S,
+    merchant_id: M,
+    branch_id: null,
+    warehouse_id: 'W1',
+    carrier_code: 'GHN',
+    carrier_account_id: M,
+    tracking_code: 'T1',
+    current_status: 'PICKING',
+  };
+  const answers = recorder(writes, row);
+  const claim = answers['shipmentCancelRequest.updateMany'];
+  const attempts: number[] = [];
+  Object.assign(answers, {
+    'user.findFirst': () => ({ store_scopes: ['*'], warehouse_scopes: ['*'] }),
+    'shipment.findFirst': () => shipment,
+    'warehouse.findMany': () => [{ id: 'w-1', code: 'W1' }],
+    'carrierAccount.findFirst': () => ({ environment: 'sandbox' }),
+    'shipmentCancelRequest.findFirst': () => ({ ...row }),
+    'shipmentCancelRequest.updateMany': ((args: { data: { attempt?: number } }) => {
+      if (args.data.attempt !== undefined) attempts.push(args.data.attempt);
+      return claim(args as never);
+    }) as never,
+  });
+  const cancel = mock.fn(async () => ({ kind: 'SUCCEEDED' }));
+  const lookup = mock.fn(async () => ({ kind: 'CANCELLED' }));
+  const svc = service(fakeDb(log, answers), { cancel, lookup });
+  const answered = await svc.cancel(actor, S, body, key, R);
+  assert.equal(lookup.mock.callCount(), 1);
+  assert.equal(cancel.mock.callCount(), 0);
+  // The attempt stays at the migration's CHECK bound instead of passing it.
+  assert.deepEqual(attempts, [1000]);
+  assert.deepEqual(writes, [
+    'OUTCOME_UNKNOWN->PENDING',
+    'PENDING->CANCELLED',
+    'shipment->CANCELLED',
+  ]);
+  assert.equal(answered.data.status, 'CANCELLED');
 });
 
 test('D6: reconciling an unknown outcome never resends the cancel on a live carrier state', async () => {
