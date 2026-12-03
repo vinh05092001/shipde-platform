@@ -27,6 +27,7 @@ tags:
   - name: Attachments
   - name: Drafts
   - name: Admin
+  - name: Billing
 paths:
   /exports:
     post:
@@ -3468,6 +3469,68 @@ paths:
           description: Routing decision persisted
         '409':
           $ref: '#/components/responses/Error'
+  /shipping-options/live-quotes:
+    post:
+      tags: [Shipping]
+      operationId: getLiveQuotes
+      description: >-
+        FEAT-QTE-01. Asks every ACTIVE connected carrier account in the caller's live account scope
+        for a quote at once, each with its own timeout, so one slow carrier never delays the others'
+        answers. A timeout or provider failure is UNKNOWN_ERROR, never UNSUPPORTED (BR-AVL-02). A
+        read: no Idempotency-Key and nothing is persisted (snapshots belong to FEAT-QTE-03). Accounts
+        outside the caller's tenant or scope, including any named in account_ids, are silently
+        absent. The body must be uncompressed application/json of at most 16 KiB: a malformed,
+        empty, non-JSON or compressed body is 400 VALIDATION_ERROR and an oversized one 413
+        PAYLOAD_TOO_LARGE, both checked before authentication. Errors raised before the controller
+        runs (body reader, session and permission guards) keep their own status and code
+        regardless of elapsed time; QUOTE_BUDGET_EXHAUSTED is only produced by the quote handler.
+        The quote budget (default 8 s) is measured from request receipt, before the body is read,
+        and bounds the eligibility transaction and the carrier fan-out; body reading and the guards
+        count against it but cannot be interrupted. When the guards allow the request, the handler
+        validates the body first (400 VALIDATION_ERROR whatever the time left); if the budget is
+        then spent (nothing left), it answers 503 QUOTE_BUDGET_EXHAUSTED with no carrier call. A
+        non-4xx failure of the eligibility transaction is the same 503 once that transaction's own
+        timeout or the receipt deadline has passed, or when it stems from an expired transaction;
+        any earlier failure is 503 SERVICE_UNAVAILABLE. A budget that runs out after the
+        transaction marks each unanswered account UNKNOWN_ERROR TIMEOUT.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LiveQuoteRequest'
+      responses:
+        '200':
+          description: One result per eligible account, in account creation order
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LiveQuoteResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          description: >-
+            Errors raised before the controller runs (body reader, session and permission guards)
+            keep their own status and code regardless of elapsed time; QUOTE_BUDGET_EXHAUSTED is
+            only produced by the quote handler. SERVICE_UNAVAILABLE: the permission catalog is
+            initializing, or a guard's permission read failed (at any elapsed time), or the
+            eligibility transaction failed with a non-4xx error (database or driver error included)
+            before its own timeout and the receipt deadline. QUOTE_BUDGET_EXHAUSTED (retryable):
+            the guards allowed the request and the body was valid but the budget, measured from
+            receipt before the body is read, was spent (nothing left); or the eligibility
+            transaction failed with a non-4xx error once its timeout or the receipt deadline had
+            passed, or because it expired. No carrier is called in either case.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
   /shipment-drafts:
     get:
       tags: [Shipping]
@@ -4086,6 +4149,54 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /waybill-matches:
+    get:
+      tags: [Reconciliation]
+      operationId: matchWaybill
+      summary: Primary exact match of one waybill within one carrier account (FEAT-MAT-01)
+      description: >-
+        FEAT-MAT-01 A1, read-only. Requires reconciliation:run_review_audit; the session,
+        permission, account grants and branch/warehouse grants are re-read in one snapshot. The
+        waybill is normalized (version 1: surrounding whitespace dropped, ASCII letters upper-cased)
+        and compared with the shipments of the given carrier account only, never another account or
+        shop. Exactly one shipment whose stored code normalizes to the same value is MATCHED; none
+        is NO_MATCH; two or more (or more than 20 candidates) is AMBIGUOUS with no shipment. A
+        foreign, missing or out-of-scope account, and a match on a shipment outside the caller's
+        branch/warehouse scope, return the same 404. Responses are Cache-Control private, no-store
+        and carry no ETag. A request with a body, an unknown or repeated parameter, or a malformed
+        value gets 400 VALIDATION_ERROR without echoing the value.
+      parameters:
+        - name: carrier_account_id
+          in: query
+          required: true
+          schema: { type: string, format: uuid }
+        - name: waybill
+          in: query
+          required: true
+          description: >-
+            1-64 characters of letters, digits, '.', '_', '/' or '-', starting with a letter or
+            digit, after trimming surrounding whitespace. The 64-character limit applies to the
+            trimmed value, so the schema sets no maxLength on the submitted value.
+          schema: { type: string, minLength: 1 }
+      responses:
+        '200':
+          description: Match decision for the waybill
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WaybillMatchResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /shipments/{id}/tracking/events:
     get:
       tags: [Tracking]
@@ -4166,6 +4277,164 @@ paths:
         '403':
           $ref: '#/components/responses/Error'
         '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /billing/carrier-statements/{id}/billable-events:
+    post:
+      tags: [Billing]
+      operationId: recordBillableEvents
+      summary: Record one billable event per waybill from a concluded carrier statement audit
+      description: >-
+        FEAT-BIL-01 A1. Requires reconciliation:run_review_audit; the session, permission and
+        branch/warehouse grants are re-checked under row locks. The statement must be RECONCILED or
+        CLOSED (else 409 CONFLICT). Each waybill (the matched shipment's tracking code) with an
+        exactly matched row on a shipment of the same shop and carrier account gets one event, keyed
+        by shop + carrier account + waybill; a waybill already billed from any statement is never
+        billed again. Fuzzy, ambiguous and unmatched rows are not billable. Repeating the command
+        records nothing new and returns the same counts with recorded 0. No body is accepted (400).
+        Foreign, missing, out-of-scope and malformed ids return the same 404. Responses are
+        Cache-Control private, no-store and carry no ETag.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: The statement's billing state after the command
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BillableEventsRecordResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /tracking/status-mappings/resolve:
+    get:
+      tags: [Tracking]
+      operationId: resolveTrackingStatusMapping
+      summary: Map one raw carrier tracking status to the canonical shipment status (FEAT-TRK-03)
+      description: >-
+        Requires shipment:track_exceptions in the session's shop. Reads platform reference data only;
+        nothing is persisted and no carrier is called. The carrier's mapping version in force at `at`
+        (default: now) is the one with the latest effective_from at or before it. Only an exact key of
+        that version maps; anything else is UNMAPPED with a null canonical_status and the raw status
+        returned unchanged (BR-TRK-03), never guessed or taken from another version or carrier.
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: carrier_code, in: query, required: true, description: Canonical code or boundary alias VTP or JT_EXPRESS., schema: { type: string, enum: [GHN, GHTK, VIETTEL_POST, JT, VTP, JT_EXPRESS] } }
+        - name: raw_status
+          in: query
+          required: true
+          description: >-
+            Raw carrier status exactly as received, 1–100 code points, not blank, without control
+            characters. Matched case-sensitively and never trimmed or normalized.
+          schema: { type: string, minLength: 1, maxLength: 100 }
+        - name: at
+          in: query
+          required: false
+          description: >-
+            RFC 3339 instant with seconds, at most millisecond precision and an explicit zone (Z or ±hh:mm);
+            impossible calendar values such as 2026-02-30 are rejected. Defaults to the request time.
+          schema:
+            type: string
+            format: date-time
+            pattern: '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?(Z|[+-]\d{2}:\d{2})$'
+      responses:
+        '200':
+          description: >-
+            MAPPED or UNMAPPED; a valid request that finds no mapping is not an error. Never cached: no
+            ETag is sent and a conditional request never yields 304.
+          headers:
+            Cache-Control: { schema: { type: string, const: 'private, no-store' } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TrackingStatusResolutionResponse' }
+        '400':
+          description: >-
+            VALIDATION_ERROR; fields carry REQUIRED, INVALID_TYPE, INVALID_FORMAT or UNKNOWN_FIELD (one query
+            entry, no names), or body/NOT_ALLOWED before authentication when a request body is sent.
+            Submitted values are never echoed.
+          headers:
+            Cache-Control: { schema: { type: string, const: 'private, no-store' } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403':
+          description: FORBIDDEN without a shop session or without shipment:track_exceptions
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '503':
+          description: >-
+            Retryable SERVICE_UNAVAILABLE while the permission catalog is initializing or on any unexpected
+            failure, without detail
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+  /billing/usage-statement:
+    get:
+      tags: [Billing]
+      operationId: getUsageStatement
+      summary: Read the shop's usage statement for one month, one explained line per ledger entry
+      description: >-
+        FEAT-BIL-02 A1. Requires reconciliation:run_review_audit and a shop-wide reader (the system
+        Owner, search:tenant_wide, or grants on every branch and every warehouse); anyone else gets
+        403. The session, permission and grants are re-read in the same snapshot as the ledger.
+        `period` is a calendar month in Vietnam time (UTC+07:00). The ledger holds every billable
+        event recorded in the period (kind CHARGE, +1 unit, reason FIRST_CONCLUSIVE_AUDIT) and every
+        adjustment made in it (WAIVER -1 or REINSTATEMENT +1 unit, with its reason), ordered by
+        occurred_at then id; each line repeats the charge's evidence (statement, row, line number
+        while the row exists, shipment and billing time). Totals cover the whole period; lines are
+        paged. No body is accepted (400). Responses are Cache-Control private, no-store and carry
+        no ETag.
+      parameters:
+        - name: period
+          in: query
+          required: true
+          schema:
+            type: string
+            pattern: '^[2-9][0-9]{3}-(0[1-9]|1[0-2])$'
+            example: '2026-12'
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100000
+            default: 1
+        - name: page_size
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+      responses:
+        '200':
+          description: The usage statement of the period
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UsageStatementResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
           $ref: '#/components/responses/Error'
         '500':
           $ref: '#/components/responses/Error'
@@ -4413,9 +4682,51 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
   /audit-periods:
+    get:
+      tags: [Reconciliation]
+      operationId: listAuditPeriods
+      description: >-
+        FEAT-BAT-01. Settlement periods of the session shop, latest period_start first. Requires
+        reconciliation:run_review_audit.
+      parameters:
+        - name: carrier_account_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: page
+          in: query
+          description: Page number, 1-based.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100000
+            default: 1
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Settlement periods in the session shop
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettlementPeriodListResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
     post:
       tags: [Reconciliation]
       operationId: createAuditPeriod
+      description: >-
+        FEAT-BAT-01. Opens a settlement period (inclusive dates, at most 366 days) for a carrier
+        account of the session shop. Periods of one account never overlap (409 PERIOD_OVERLAP); a
+        foreign or unknown account is 404. Requires reconciliation:run_review_audit.
       requestBody:
         required: true
         content:
@@ -4424,7 +4735,292 @@ paths:
               $ref: '#/components/schemas/AuditPeriodInput'
       responses:
         '201':
-          description: Period created
+          description: Period opened
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettlementPeriodResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /audit-periods/{id}/settlement-batches:
+    get:
+      tags: [Reconciliation]
+      operationId: listSettlementBatches
+      description: >-
+        FEAT-BAT-02. Batches of a period of the session shop, newest first, each with its
+        independent carrier transfer and bank statuses. Requires reconciliation:run_review_audit.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Settlement period id; a malformed or foreign id is 404.
+          schema:
+            type: string
+        - name: page
+          in: query
+          description: Page number, 1-based.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100000
+            default: 1
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Settlement batches of the period
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettlementBatchListResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+    post:
+      tags: [Reconciliation]
+      operationId: createSettlementBatch
+      description: >-
+        FEAT-BAT-02. Registers a carrier batch with its control amount in an open period:
+        carrier_transfer_status NOT_REPORTED and bank_status NO_DATA. A batch reference is unique per
+        carrier account (409 BATCH_EXISTS); a closed period is 409 PERIOD_CLOSED. Requires
+        reconciliation:import_settlement_bank.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Settlement period id; a malformed or foreign id is 404.
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SettlementBatchInput'
+      responses:
+        '201':
+          description: Batch registered
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettlementBatchResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /audit-periods/{id}/settlement-batches/{batchId}/carrier-transfer:
+    post:
+      tags: [Reconciliation]
+      operationId: reportSettlementBatchTransfer
+      description: >-
+        FEAT-BAT-02. Carrier dimension only: NOT_REPORTED to REPORTED with the report day; the bank
+        status is not changed. The same day again returns the batch unchanged; another day is 409
+        ALREADY_REPORTED. Requires reconciliation:import_settlement_bank.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Settlement period id; a malformed or foreign id is 404.
+          schema:
+            type: string
+        - name: batchId
+          in: path
+          required: true
+          description: Settlement batch id in that period; a malformed or foreign id is 404.
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SettlementBatchTransferInput'
+      responses:
+        '200':
+          description: Carrier transfer recorded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettlementBatchResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /audit-periods/{id}/settlement-batches/{batchId}/bank-match:
+    post:
+      tags: [Reconciliation]
+      operationId: recordSettlementBatchBankMatch
+      description: >-
+        FEAT-BAT-02. Bank dimension only: records the bank total for the batch. 0 is UNMATCHED;
+        otherwise MATCHED_FULL, RECEIVED_SHORT or RECEIVED_OVER against carrier_reported_amount_vnd,
+        whatever the carrier transfer status. The carrier status is not changed. Requires
+        reconciliation:allocate_bank_receipt.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Settlement period id; a malformed or foreign id is 404.
+          schema:
+            type: string
+        - name: batchId
+          in: path
+          required: true
+          description: Settlement batch id in that period; a malformed or foreign id is 404.
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SettlementBatchBankMatchInput'
+      responses:
+        '200':
+          description: Bank match recorded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettlementBatchResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /audit-periods/{id}/close:
+    post:
+      tags: [Reconciliation]
+      operationId: closeAuditPeriod
+      description: >-
+        FEAT-BAT-03. Closes an OPEN settlement period of the session shop (409 PERIOD_CLOSED when it
+        is already closed). The same Idempotency-Key with the same command returns the first answer;
+        with another command it is 409 IDEMPOTENCY_CONFLICT. A foreign, unknown or malformed id is
+        404. Requires reconciliation:run_review_audit. The body is absent or an empty object.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+      responses:
+        '200':
+          description: Period closed, or the stored answer to the same command
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettlementPeriodResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /audit-periods/{id}/reopen:
+    post:
+      tags: [Reconciliation]
+      operationId: reopenAuditPeriod
+      description: >-
+        FEAT-BAT-03. Reopens a CLOSED settlement period of the session shop with a reason code and a
+        note (409 PERIOD_NOT_CLOSED when it is open). Idempotency and 404 as for close. Requires the
+        finance approver grant reconciliation:approve_rate_policy.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuditPeriodReopenInput'
+      responses:
+        '200':
+          description: Period reopened, or the stored answer to the same command
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettlementPeriodResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /audit-periods/{id}/runs:
     post:
       tags: [Reconciliation]
@@ -4521,6 +5117,47 @@ paths:
         '409':
           $ref: '#/components/responses/Error'
         '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /bank-statements/imports/{import_id}/exact-matches:
+    post:
+      tags: [Reconciliation]
+      operationId: runBankExactMatch
+      description: >-
+        FEAT-BNK-01. Links each inbound transaction of a STAGED bank statement import to the carrier
+        settlement batch whose reference equals its transfer reference exactly (BR-BNK-01): no
+        trimming, case folding or substring search. A link is made only when exactly one batch of
+        the shop's STAGED carrier statements carries the reference and its carrier account is in the
+        caller's scope; two or more batches are AMBIGUOUS and left for review; none, or one outside
+        the caller's scope, is NO_MATCH. Error, duplicate, outbound and reference-less lines are not
+        eligible. A transaction already linked is ALREADY_MATCHED, so a re-run creates no second
+        link. The link carries no amount (allocation is FEAT-BNK-03). The command takes no body.
+        Requires reconciliation:allocate_bank_receipt.
+      parameters:
+        - name: import_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Outcome of every eligible line; new links stored
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BankExactMatchRunResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
           $ref: '#/components/responses/Error'
         '500':
           $ref: '#/components/responses/Error'
@@ -4882,6 +5519,55 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
   /carrier-statements/imports:
+    get:
+      tags: [Reconciliation]
+      operationId: listCarrierStatementImports
+      description: >-
+        FEAT-IMP-04 A2. Statement imports of one carrier account of the session shop, newest
+        revision first, with their batch control totals and line counts. An unknown, foreign or
+        out-of-scope account is 400 carrier_account_id NOT_FOUND. Every query parameter may appear
+        at most once; an unknown or repeated parameter is 400. Requires
+        reconciliation:import_settlement_bank and the carrier account scope. The request takes no
+        body (400). Responses are Cache-Control private, no-store and carry no ETag.
+      parameters:
+        - name: carrier_account_id
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+        - name: cursor
+          in: query
+          description: >-
+            next_cursor of the previous page of the same listing; any other value is 400
+            INVALID_CURSOR.
+          schema:
+            type: string
+            pattern: '^[A-Za-z0-9_-]{1,512}$'
+      responses:
+        '200':
+          description: One page of imports
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CarrierStatementImportListResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
     post:
       tags: [Reconciliation]
       operationId: importCarrierStatement
@@ -4970,6 +5656,109 @@ paths:
         '409':
           $ref: '#/components/responses/Error'
         '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /carrier-statements/imports/{import_id}:
+    get:
+      tags: [Reconciliation]
+      operationId: getCarrierStatementImport
+      description: >-
+        FEAT-IMP-04 A2. One statement import with its batches and the issues of its first 100 lines
+        that have any, as the upload answered it. Malformed, unknown, foreign and
+        out-of-account-scope ids return the same 404. Takes no query parameter. Every query
+        parameter may appear at most once; an unknown or repeated parameter is 400. Requires
+        reconciliation:import_settlement_bank and the carrier account scope. The request takes no
+        body (400). Responses are Cache-Control private, no-store and carry no ETag.
+      parameters:
+        - name: import_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The import
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CarrierStatementImportResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /carrier-statements/imports/{import_id}/lines:
+    get:
+      tags: [Reconciliation]
+      operationId: listCarrierStatementImportLines
+      description: >-
+        FEAT-IMP-04 A2. Stored lines of one statement import in row order, with normalized values in
+        integer VND, the raw cells, the raw hash and every issue of the line. Filters combine with
+        AND: line status, exact batch reference, and an issue code the line carries. Malformed,
+        unknown, foreign and out-of-account-scope ids return the same 404. Every query parameter may
+        appear at most once; an unknown or repeated parameter is 400. Requires
+        reconciliation:import_settlement_bank and the carrier account scope. The request takes no
+        body (400). Responses are Cache-Control private, no-store and carry no ETag.
+      parameters:
+        - name: import_id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [VALID, WARNING, ERROR]
+        - name: batch_ref
+          in: query
+          schema:
+            type: string
+            pattern: '^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}$'
+        - name: issue_code
+          in: query
+          schema:
+            type: string
+            pattern: '^[A-Z][A-Z0-9_]{0,63}$'
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+        - name: cursor
+          in: query
+          description: >-
+            next_cursor of the previous page of the same listing; any other value is 400
+            INVALID_CURSOR.
+          schema:
+            type: string
+            pattern: '^[A-Za-z0-9_-]{1,512}$'
+      responses:
+        '200':
+          description: One page of lines
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CarrierStatementLineListResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
           $ref: '#/components/responses/Error'
         '500':
           $ref: '#/components/responses/Error'
@@ -5327,6 +6116,85 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /policies/settlement-thresholds:
+    get:
+      tags: [Reconciliation]
+      operationId: listSettlementThresholds
+      description: >-
+        FEAT-SET-02. Minimum remittance threshold versions of the session shop's carrier accounts
+        inside the caller's carrier-account grants, newest version first within each carrier
+        account. Requires reconciliation:view_contract_rates. A request body is 400.
+      parameters:
+        - name: carrier_account_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100000
+            default: 1
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Threshold versions in the session shop
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettlementThresholdListResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+    post:
+      tags: [Reconciliation]
+      operationId: createSettlementThreshold
+      description: >-
+        FEAT-SET-02. Records the next DRAFT minimum remittance threshold version for a carrier
+        account of the session shop. The threshold applies to the account's batch total plus its
+        opening carry-forward, never to one waybill. The account must be inside the caller's
+        carrier-account grants; a foreign, unknown or out-of-grant account is 400. Requires
+        reconciliation:author_rate_policy. Malformed JSON, a repeated key or a number literal with
+        a fraction or exponent is 400, a body over 8 KiB is 413 and another media type, charset or
+        content encoding is 415, each in the canonical envelope.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SettlementThresholdInput'
+      responses:
+        '201':
+          description: Draft version created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettlementThresholdResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '415':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /policies/claims/{id}/submit:
     post:
       tags: [Claims]
@@ -5428,6 +6296,64 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ClaimPolicyResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /returns/{return_id}/issue-cases:
+    post:
+      tags: [Attachments]
+      summary: Open a return issue case (FEAT-RET-06)
+      description: >-
+        Records missing, wrong or damaged goods found on a received return. The case opens one
+        discrepancy (type R1_RETURN_GOODS, amount 0) and snapshots the ids of the return's stored
+        evidence attachments; the server fixes the waybill, actor, time and evidence. One case per
+        return and issue type: a repeat returns the stored case with 200, showing only the evidence ids
+        inside the caller's scope (possibly none). Requires
+        shipment:receive_return or iam:shop_config and the return's warehouse or branch scope.
+        Unknown, malformed or other-shop return ids give 404 RETURN_NOT_FOUND. 409 codes are
+        RETURN_NOT_RECEIVED, WAYBILL_MISSING, EVIDENCE_REQUIRED and ISSUE_CASE_CONFLICT.
+      operationId: openReturnIssueCase
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: return_id
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OpenReturnIssueCaseRequest'
+      responses:
+        '200':
+          description: >-
+            The stored case for this return and issue type. Its evidence ids are only those
+            inside the replaying actor's warehouse and branch scope, so the list may be empty.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReturnIssueCaseReplayResponse'
+        '201':
+          description: Case and discrepancy opened
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReturnIssueCaseResponse'
         '400':
           $ref: '#/components/responses/Error'
         '401':
@@ -7776,6 +8702,31 @@ components:
               minimum: 1
               maximum: 100
               description: Rows per page, or null when the request did not ask for paging.
+    TrackingCanonicalStatus:
+      type: string
+      enum: [READY_TO_PICK, PICKING, PICKED, IN_TRANSIT, OUT_FOR_DELIVERY, DELIVERED, DELIVERY_FAILED, RETURNING, RETURNED, CANCELLED, LOST, DAMAGED]
+      description: Operational canonical status a carrier observation may map to (FEAT-CAR-01); never DRAFT or a command state.
+    TrackingStatusResolution:
+      type: object
+      additionalProperties: false
+      required: [carrier_code, raw_status, disposition, canonical_status, reason, mapping_version, effective_from, resolved_at]
+      properties:
+        carrier_code: { $ref: '#/components/schemas/CarrierCode' }
+        raw_status: { type: string, description: The raw status exactly as submitted; kept for every disposition. }
+        disposition: { type: string, enum: [MAPPED, UNMAPPED] }
+        canonical_status:
+          description: Null when UNMAPPED; never a guessed or default status.
+          oneOf: [{ $ref: '#/components/schemas/TrackingCanonicalStatus' }, { type: 'null' }]
+        reason: { type: [string, 'null'], enum: [NO_EFFECTIVE_VERSION, RAW_STATUS_NOT_MAPPED, null] }
+        mapping_version: { type: [string, 'null'], description: Null when no version is in force. }
+        effective_from: { type: [string, 'null'], format: date-time }
+        resolved_at: { type: string, format: date-time, description: Instant the version was selected for. }
+    TrackingStatusResolutionResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data: { $ref: '#/components/schemas/TrackingStatusResolution' }
+        meta: { $ref: '#/components/schemas/Meta' }
     CarrierAddressLevelMapping:
       type: object
       additionalProperties: false
@@ -8238,6 +9189,94 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/CarrierAccountSummary'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    AdministrativeCodes:
+      type: object
+      additionalProperties: false
+      required: [province_code, district_code, ward_code]
+      properties:
+        province_code: { type: string, pattern: '^[A-Za-z0-9_-]{1,32}$' }
+        district_code: { type: string, pattern: '^[A-Za-z0-9_-]{1,32}$' }
+        ward_code: { type: string, pattern: '^[A-Za-z0-9_-]{1,32}$' }
+    LiveQuoteRequest:
+      type: object
+      additionalProperties: false
+      required: [origin, destination, parcel, cod_amount_vnd]
+      properties:
+        origin: { $ref: '#/components/schemas/AdministrativeCodes' }
+        destination: { $ref: '#/components/schemas/AdministrativeCodes' }
+        parcel:
+          type: object
+          additionalProperties: false
+          required: [weight_gram, declared_value_vnd]
+          description: Dimensions are optional but must be given together.
+          dependentRequired:
+            length_cm: [width_cm, height_cm]
+            width_cm: [length_cm, height_cm]
+            height_cm: [length_cm, width_cm]
+          properties:
+            weight_gram: { type: integer, minimum: 1, maximum: 1000000 }
+            length_cm: { type: integer, minimum: 1, maximum: 1000 }
+            width_cm: { type: integer, minimum: 1, maximum: 1000 }
+            height_cm: { type: integer, minimum: 1, maximum: 1000 }
+            declared_value_vnd: { type: integer, minimum: 0, maximum: 1000000000000 }
+        cod_amount_vnd: { type: integer, minimum: 0, maximum: 1000000000000 }
+        service_codes:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items: { type: string, pattern: '^[A-Za-z0-9_-]{1,32}$' }
+        account_ids:
+          type: array
+          minItems: 1
+          maxItems: 25
+          items: { type: string, format: uuid }
+    LiveQuoteOption:
+      type: object
+      additionalProperties: false
+      required: [service_code, total_fee_vnd, expires_at]
+      properties:
+        service_code: { type: string }
+        total_fee_vnd: { type: integer, minimum: 0 }
+        expires_at: { type: [string, 'null'], format: date-time }
+    LiveQuoteResult:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [carrier_account_id, carrier_code, availability, reason_code, latency_ms, options]
+      properties:
+        carrier_account_id: { type: string, format: uuid }
+        carrier_code: { type: string, enum: [GHN, GHTK, VIETTEL_POST, JT] }
+        availability:
+          type: string
+          enum: [AVAILABLE, UNSUPPORTED, UNKNOWN_ERROR, ACCOUNT_ACTION_REQUIRED]
+        reason_code:
+          type: [string, 'null']
+          pattern: '^[A-Za-z0-9_-]{1,32}$'
+          description: >-
+            Null when AVAILABLE. TIMEOUT, PROVIDER_ERROR, INVALID_RESPONSE or ADAPTER_UNAVAILABLE
+            for UNKNOWN_ERROR; NO_MATCHING_SERVICE or the carrier reason otherwise.
+        latency_ms: { type: integer, minimum: 0 }
+        options:
+          type: array
+          items: { $ref: '#/components/schemas/LiveQuoteOption' }
+    LiveQuoteResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [results, truncated]
+          properties:
+            results:
+              type: array
+              maxItems: 25
+              items: { $ref: '#/components/schemas/LiveQuoteResult' }
+            truncated:
+              type: boolean
+              description: True when more than 25 accounts were eligible and only the first 25 were asked.
         meta:
           $ref: '#/components/schemas/Meta'
     CarrierCircuitState:
@@ -9389,6 +10428,7 @@ components:
                 type: string
     AuditPeriodInput:
       type: object
+      additionalProperties: false
       required: [carrier_account_id, period_start, period_end]
       properties:
         carrier_account_id:
@@ -9400,6 +10440,201 @@ components:
         period_end:
           type: string
           format: date
+          description: Inclusive; not before period_start and at most 365 days after it.
+    SettlementPeriod:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [id, carrier_account_id, period_start, period_end, status, closed_at, closed_by, created_by, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        carrier_account_id:
+          type: string
+          format: uuid
+        period_start:
+          type: string
+          format: date
+        period_end:
+          type: string
+          format: date
+        status:
+          type: string
+          enum: [OPEN, CLOSED]
+        closed_at:
+          type: [string, 'null']
+          format: date-time
+          description: Set while CLOSED; null while OPEN (a reopen clears it).
+        closed_by:
+          type: [string, 'null']
+          format: uuid
+        created_by:
+          type: string
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
+    AuditPeriodReopenInput:
+      type: object
+      additionalProperties: false
+      required: [reason_code, note]
+      properties:
+        reason_code:
+          type: string
+          enum: [LATE_CARRIER_DATA, BANK_CORRECTION, AUDIT_CORRECTION, OTHER]
+        note:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: Not blank, no control characters; at most 500 code points after NFC.
+    SettlementPeriodResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/SettlementPeriod'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id]
+          properties:
+            correlation_id:
+              type: string
+    SettlementPeriodListResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/SettlementPeriod'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id, page, page_size]
+          properties:
+            correlation_id:
+              type: string
+            page:
+              type: integer
+              minimum: 1
+              maximum: 100000
+            page_size:
+              type: integer
+              minimum: 1
+              maximum: 200
+    SettlementBatchInput:
+      type: object
+      additionalProperties: false
+      required: [external_batch_ref, carrier_reported_amount_vnd]
+      properties:
+        external_batch_ref:
+          type: string
+          pattern: '^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}$'
+        carrier_reported_amount_vnd:
+          description: Integer VND; a fraction or exponent literal is 400.
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+    SettlementBatchTransferInput:
+      type: object
+      additionalProperties: false
+      required: [reported_on]
+      properties:
+        reported_on:
+          type: string
+          format: date
+    SettlementBatchBankMatchInput:
+      type: object
+      additionalProperties: false
+      required: [received_amount_vnd]
+      properties:
+        received_amount_vnd:
+          description: Integer VND the bank shows received for the batch; 0 means nothing matched.
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+    SettlementBatch:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [id, period_id, carrier_account_id, external_batch_ref, carrier_reported_amount_vnd, carrier_transfer_status, carrier_reported_on, bank_status, bank_received_amount_vnd, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        period_id:
+          type: string
+          format: uuid
+        carrier_account_id:
+          type: string
+          format: uuid
+        external_batch_ref:
+          type: string
+        carrier_reported_amount_vnd:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        carrier_transfer_status:
+          type: string
+          enum: [NOT_REPORTED, REPORTED]
+        carrier_reported_on:
+          type: [string, 'null']
+          format: date
+        bank_status:
+          type: string
+          enum: [NO_DATA, UNMATCHED, MATCHED_FULL, RECEIVED_SHORT, RECEIVED_OVER]
+        bank_received_amount_vnd:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 9007199254740991
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    SettlementBatchResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/SettlementBatch'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id]
+          properties:
+            correlation_id:
+              type: string
+    SettlementBatchListResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/SettlementBatch'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id, page, page_size]
+          properties:
+            correlation_id:
+              type: string
+            page:
+              type: integer
+              minimum: 1
+              maximum: 100000
+            page_size:
+              type: integer
+              minimum: 1
+              maximum: 200
     BankMatchSuggestionCandidate:
       type: object
       additionalProperties: false
@@ -9604,6 +10839,86 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/BankStatementImport'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    BankExactMatchBatch:
+      type: object
+      additionalProperties: false
+      required: [carrier_account_id, carrier_statement_import_id, batch_ref]
+      properties:
+        carrier_account_id:
+          type: string
+          format: uuid
+        carrier_statement_import_id:
+          type: string
+          format: uuid
+          description: Latest STAGED carrier statement import of the account that carries the batch.
+        batch_ref:
+          type: string
+          minLength: 1
+          maxLength: 64
+    BankExactMatchOutcome:
+      type: object
+      additionalProperties: false
+      required: [row_number, transaction_id, outcome, batch]
+      properties:
+        row_number:
+          type: integer
+          minimum: 1
+        transaction_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+        outcome:
+          type: string
+          enum: [MATCHED, ALREADY_MATCHED, AMBIGUOUS, NO_MATCH]
+        batch:
+          description: The new link for MATCHED; null for every other outcome.
+          oneOf:
+            - $ref: '#/components/schemas/BankExactMatchBatch'
+            - type: 'null'
+    BankExactMatchRun:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [import_id, match_kind, eligible_count, matched_count, already_matched_count, ambiguous_count, no_match_count, outcomes, outcomes_truncated]
+      properties:
+        import_id:
+          type: string
+          format: uuid
+        match_kind:
+          type: string
+          enum: [EXACT_REFERENCE]
+        eligible_count:
+          type: integer
+          minimum: 0
+        matched_count:
+          type: integer
+          minimum: 0
+        already_matched_count:
+          type: integer
+          minimum: 0
+        ambiguous_count:
+          type: integer
+          minimum: 0
+        no_match_count:
+          type: integer
+          minimum: 0
+        outcomes:
+          type: array
+          maxItems: 100
+          description: The first 100 eligible lines in row order.
+          items:
+            $ref: '#/components/schemas/BankExactMatchOutcome'
+        outcomes_truncated:
+          type: boolean
+    BankExactMatchRunResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/BankExactMatchRun'
         meta:
           $ref: '#/components/schemas/Meta'
     BankAllocationInput:
@@ -10047,6 +11362,179 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/CarrierStatementImport'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    CarrierStatementImportSummary:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [id, carrier_account_id, revision, status, file_name, file_size_bytes, file_sha256, mapping_version, normalization_version, line_count, error_line_count, warning_line_count, batches, created_by, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        carrier_account_id:
+          type: string
+          format: uuid
+        revision:
+          type: integer
+          minimum: 1
+        status:
+          type: string
+          enum: [STAGED, BLOCKED]
+        file_name:
+          type: string
+        file_size_bytes:
+          type: integer
+          minimum: 1
+        file_sha256:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+        mapping_version:
+          type: integer
+          minimum: 1
+        normalization_version:
+          type: integer
+          minimum: 1
+        line_count:
+          type: integer
+          minimum: 1
+        error_line_count:
+          type: integer
+          minimum: 0
+        warning_line_count:
+          type: integer
+          minimum: 0
+        batches:
+          type: array
+          items:
+            $ref: '#/components/schemas/CarrierStatementBatch'
+        created_by:
+          type: string
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
+    CarrierStatementImportListResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [items, next_cursor]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/CarrierStatementImportSummary'
+            next_cursor:
+              type: [string, 'null']
+              description: Null on the final or empty page.
+        meta:
+          $ref: '#/components/schemas/Meta'
+    CarrierStatementLineIssue:
+      type: object
+      additionalProperties: false
+      required: [field, code, severity]
+      properties:
+        field:
+          type: string
+        code:
+          type: string
+        severity:
+          type: string
+          enum: [BLOCKING, WARNING]
+    CarrierStatementLine:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [row_number, status, waybill, source_order_id, batch_ref, reported_on, cod_vnd, fee_base_vnd, fee_surcharge_vnd, fee_cod_vnd, fee_insurance_vnd, fee_return_vnd, fee_vat_vnd, fee_total_vnd, charged_weight_g, raw_sha256, raw_payload, issues]
+      properties:
+        row_number:
+          type: integer
+          minimum: 1
+        status:
+          type: string
+          enum: [VALID, WARNING, ERROR]
+        waybill:
+          type: [string, 'null']
+        source_order_id:
+          type: [string, 'null']
+        batch_ref:
+          type: [string, 'null']
+        reported_on:
+          type: [string, 'null']
+          format: date
+        cod_vnd:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 9007199254740991
+        fee_base_vnd:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 9007199254740991
+        fee_surcharge_vnd:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 9007199254740991
+        fee_cod_vnd:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 9007199254740991
+        fee_insurance_vnd:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 9007199254740991
+        fee_return_vnd:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 9007199254740991
+        fee_vat_vnd:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 9007199254740991
+        fee_total_vnd:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 9007199254740991
+        charged_weight_g:
+          type: [integer, 'null']
+          minimum: 0
+        raw_sha256:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+        raw_payload:
+          type: object
+          description: The line's cells as read from the file, by header name.
+          additionalProperties:
+            type: string
+        issues:
+          type: array
+          description: Every stored issue of the line; empty on a VALID line.
+          items:
+            $ref: '#/components/schemas/CarrierStatementLineIssue'
+    CarrierStatementLineListResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [import_id, items, next_cursor]
+          properties:
+            import_id:
+              type: string
+              format: uuid
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/CarrierStatementLine'
+            next_cursor:
+              type: [string, 'null']
+              description: Null on the final or empty page.
         meta:
           $ref: '#/components/schemas/Meta'
     WeightFinding:
@@ -10781,6 +12269,97 @@ components:
           $ref: '#/components/schemas/RateVersion'
         meta:
           $ref: '#/components/schemas/Meta'
+    SettlementThresholdInput:
+      type: object
+      additionalProperties: false
+      required: [carrier_account_id, minimum_remittance_vnd, source_reference, effective_from]
+      properties:
+        carrier_account_id:
+          type: string
+          format: uuid
+          description: A carrier account of the session shop inside the caller's grants.
+        minimum_remittance_vnd:
+          type: integer
+          minimum: 0
+          maximum: 1000000000000
+          description: >-
+            Whole VND. Below it the carrier remits nothing and the account's due amount carries
+            forward. Written as a plain integer literal (no fraction or exponent).
+        source_reference:
+          type: string
+          minLength: 1
+          maxLength: 512
+          pattern: '^[^\x00-\x1F\x7F-\x9F]*[^\s\x00-\x1F\x7F-\x9F][^\x00-\x1F\x7F-\x9F]*$'
+          description: >-
+            Contract or carrier document and clause the threshold comes from. Leading and trailing
+            whitespace is removed; at most 512 Unicode code points and no control characters
+            (U+0000-U+001F, U+007F-U+009F) anywhere, with at least one other non-whitespace character.
+        effective_from:
+          type: string
+          format: date
+    SettlementThreshold:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [id, carrier_account_id, version, status, minimum_remittance_vnd, source_reference, effective_from, created_by, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        carrier_account_id:
+          type: string
+          format: uuid
+        version:
+          type: integer
+          minimum: 1
+        status:
+          type: string
+          enum: [DRAFT]
+        minimum_remittance_vnd:
+          type: integer
+          minimum: 0
+          maximum: 1000000000000
+        source_reference:
+          type: string
+        effective_from:
+          type: string
+          format: date
+        created_by:
+          type: string
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
+    SettlementThresholdResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/SettlementThreshold'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    SettlementThresholdListResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/SettlementThreshold'
+        meta:
+          type: object
+          required: [correlation_id, page, page_size]
+          properties:
+            correlation_id:
+              type: string
+            page:
+              type: integer
+              minimum: 1
+              maximum: 100000
+            page_size:
+              type: integer
+              minimum: 1
+              maximum: 200
     RawSourceType:
       type: string
       enum: [CARRIER_STATEMENT, BANK_STATEMENT]
@@ -11258,6 +12837,55 @@ components:
             evaluated_at:
               type: string
               format: date-time
+    WaybillMatch:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          carrier_account_id,
+          normalized_waybill,
+          normalization_version,
+          rule,
+          status,
+          shipment,
+        ]
+      properties:
+        carrier_account_id: { type: string, format: uuid }
+        normalized_waybill: { type: string }
+        normalization_version: { type: integer, enum: [1] }
+        rule: { type: string, enum: [PRIMARY_EXACT] }
+        status:
+          type: string
+          enum: [MATCHED, NO_MATCH, AMBIGUOUS]
+          description: Only MATCHED carries a shipment.
+        shipment:
+          oneOf:
+            - type: 'null'
+            - type: object
+              additionalProperties: false
+              required: [id, order_id, order_code, carrier_code, tracking_code, current_status]
+              properties:
+                id: { type: string, format: uuid }
+                order_id: { type: string, format: uuid }
+                order_code: { type: string }
+                carrier_code:
+                  $ref: '#/components/schemas/CarrierCode'
+                tracking_code: { type: string, description: The code as stored on the shipment. }
+                current_status:
+                  $ref: '#/components/schemas/ShipmentStatus'
+    WaybillMatchResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/WaybillMatch'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id]
+          properties:
+            correlation_id: { type: string }
     ShipmentTrackingEventPage:
       type: object
       additionalProperties: false
@@ -11289,6 +12917,169 @@ components:
               type: integer
               minimum: 1
               maximum: 200
+    BillableEventsRecordResult:
+      type: object
+      additionalProperties: false
+      required:
+        [statement_id, billed_waybills, already_billed_waybills, not_billable_rows, recorded]
+      properties:
+        statement_id:
+          type: string
+          format: uuid
+        billed_waybills:
+          type: integer
+          minimum: 0
+          description: Waybills whose billable event was recorded from this statement
+        already_billed_waybills:
+          type: integer
+          minimum: 0
+          description: Billable waybills of this statement already billed from another statement
+        not_billable_rows:
+          type: integer
+          minimum: 0
+          description: Statement rows that are not an exact match on a shipment of this account
+        recorded:
+          type: integer
+          minimum: 0
+          description: Events recorded by this request; 0 when repeated
+    BillableEventsRecordResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/BillableEventsRecordResult'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id]
+          properties:
+            correlation_id:
+              type: string
+    UsageStatementLine:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          kind,
+          id,
+          occurred_at,
+          units,
+          reason_code,
+          waybill,
+          carrier_account_id,
+          billable_event_id,
+          evidence,
+        ]
+      properties:
+        kind:
+          type: string
+          enum: [CHARGE, WAIVER, REINSTATEMENT]
+        id:
+          type: string
+          format: uuid
+          description: The billable event id for a CHARGE, the adjustment id otherwise
+        occurred_at:
+          type: string
+          format: date-time
+        units:
+          type: integer
+          enum: [-1, 1]
+        reason_code:
+          type: string
+          enum: [FIRST_CONCLUSIVE_AUDIT, AUDIT_REVERSED, DUPLICATE_WAYBILL, GOODWILL, CORRECTION]
+        waybill:
+          type: string
+        carrier_account_id:
+          type: string
+          format: uuid
+        billable_event_id:
+          type: string
+          format: uuid
+          description: The charge this line is or adjusts
+        evidence:
+          type: object
+          additionalProperties: false
+          required: [statement_id, statement_row_id, line_number, shipment_id, billed_at]
+          properties:
+            statement_id:
+              type: string
+              format: uuid
+            statement_row_id:
+              type: string
+              format: uuid
+            line_number:
+              type: [integer, 'null']
+              description: Null once the evidence row no longer exists
+            shipment_id:
+              type: string
+              format: uuid
+            billed_at:
+              type: string
+              format: date-time
+              description: When the charge was recorded, possibly in an earlier period
+    UsageStatement:
+      type: object
+      additionalProperties: false
+      required: [period, timezone, period_start, period_end, totals, lines]
+      properties:
+        period:
+          type: string
+        timezone:
+          type: string
+          enum: [Asia/Ho_Chi_Minh]
+        period_start:
+          type: string
+          format: date-time
+        period_end:
+          type: string
+          format: date-time
+          description: Exclusive
+        totals:
+          type: object
+          additionalProperties: false
+          required: [charged_waybills, waived, reinstated, net_units]
+          properties:
+            charged_waybills:
+              type: integer
+              minimum: 0
+            waived:
+              type: integer
+              minimum: 0
+            reinstated:
+              type: integer
+              minimum: 0
+            net_units:
+              type: integer
+              description: charged_waybills - waived + reinstated; negative when older charges are waived
+        lines:
+          type: array
+          items:
+            $ref: '#/components/schemas/UsageStatementLine'
+    UsageStatementResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/UsageStatement'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id, page, page_size, total]
+          properties:
+            correlation_id:
+              type: string
+            page:
+              type: integer
+              minimum: 1
+            page_size:
+              type: integer
+              minimum: 1
+            total:
+              type: integer
+              minimum: 0
+              description: Ledger lines in the period across all pages
     ShipmentCancelInput:
       type: object
       additionalProperties: false
@@ -13082,6 +14873,77 @@ components:
               nullable: true
         meta:
           $ref: '#/components/schemas/Meta'
+    OpenReturnIssueCaseRequest:
+      type: object
+      additionalProperties: false
+      required: [issue_type]
+      properties:
+        issue_type: { type: string, enum: [MISSING_ITEM, WRONG_ITEM, DAMAGED] }
+    ReturnIssueCase:
+      type: object
+      additionalProperties: false
+      required:
+        [id, return_id, discrepancy_id, issue_type, waybill, evidence_attachment_ids, opened_by, opened_at]
+      properties:
+        id: { type: string, format: uuid }
+        return_id: { type: string, format: uuid }
+        discrepancy_id: { type: string, format: uuid, description: The R1_RETURN_GOODS discrepancy this case opened }
+        issue_type: { type: string, enum: [MISSING_ITEM, WRONG_ITEM, DAMAGED] }
+        waybill: { type: string, minLength: 1, maxLength: 128, description: The return's tracking code when the case opened }
+        evidence_attachment_ids:
+          type: array
+          minItems: 1
+          description: FEAT-COM-06 attachments of the return when the case opened, oldest first
+          items: { type: string, format: uuid }
+        opened_by: { type: string, format: uuid }
+        opened_at: { type: string, format: date-time }
+    ReturnIssueCaseResponse:
+      type: object
+      additionalProperties: false
+      required: [success, data, meta]
+      properties:
+        success: { type: boolean, const: true }
+        data:
+          $ref: '#/components/schemas/ReturnIssueCase'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id]
+          properties:
+            correlation_id: { type: string }
+    ReturnIssueCaseReplay:
+      type: object
+      additionalProperties: false
+      required:
+        [id, return_id, discrepancy_id, issue_type, waybill, evidence_attachment_ids, opened_by, opened_at]
+      properties:
+        id: { type: string, format: uuid }
+        return_id: { type: string, format: uuid }
+        discrepancy_id: { type: string, format: uuid, description: The R1_RETURN_GOODS discrepancy this case opened }
+        issue_type: { type: string, enum: [MISSING_ITEM, WRONG_ITEM, DAMAGED] }
+        waybill: { type: string, minLength: 1, maxLength: 128, description: The return's tracking code when the case opened }
+        evidence_attachment_ids:
+          type: array
+          description: >-
+            The case's stored evidence ids, oldest first, that lie inside the replaying actor's
+            warehouse and branch scope (BR-COM06-05); empty when none does
+          items: { type: string, format: uuid }
+        opened_by: { type: string, format: uuid }
+        opened_at: { type: string, format: date-time }
+    ReturnIssueCaseReplayResponse:
+      type: object
+      additionalProperties: false
+      required: [success, data, meta]
+      properties:
+        success: { type: boolean, const: true }
+        data:
+          $ref: '#/components/schemas/ReturnIssueCaseReplay'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id]
+          properties:
+            correlation_id: { type: string }
     FormattedAttachment:
       type: object
       required:

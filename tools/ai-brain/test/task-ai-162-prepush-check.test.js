@@ -10,14 +10,17 @@ before(async () => {
 });
 
 const gates = [
-  'pnpm format:check',
-  'pnpm lint',
-  'pnpm typecheck',
-  'pnpm security:secrets',
+  'bun run format:check',
+  'bun run lint',
+  'bun run typecheck',
+  'bun run security:secrets',
   'git diff --check origin/main...HEAD',
-  'pnpm test',
+  'bun run test',
 ];
 const base = 'a'.repeat(40);
+// `turbo ls --output=json` shape: repository-relative workspace paths and a count.
+const turboList = (items, count = items.length) =>
+  '• turbo 2.10.12\n' + JSON.stringify({ packageManager: 'bun', packages: { count, items } });
 
 function fixture(overrides = {}) {
   const calls = [];
@@ -31,7 +34,7 @@ function fixture(overrides = {}) {
       return value;
     }
     if (args[0] === 'merge-base') return { status: 0, stdout: base };
-    if (args.includes('list')) return { status: 0, stdout: '[]' };
+    if (args.includes('ls')) return { status: 0, stdout: turboList([]) };
     if (args.includes('--dry-run=json')) return { status: 1, stdout: '' };
     if (args.includes('--name-only') && args.includes(base)) {
       return { status: 0, stdout: 'apps/api/src/api.test.ts\0' };
@@ -97,15 +100,15 @@ test('spawn errors, signals and thrown errors fail closed without error text', (
   }
 });
 
-const probe = `pnpm --filter ...[${base}] list --depth -1 --json`;
-// TASK-AI-263: root `pnpm test` also runs test:audit, so the narrowed run does too, on
+const probe = `bun run turbo ls --filter=...[${base}] --output=json`;
+// TASK-AI-263: root `bun run test` also runs test:audit, so the narrowed run does too, on
 // the named workspaces plus @shipde/config and @shipde/testkit.
 const turboRun =
-  'pnpm exec turbo run test test:audit --filter=@shipde/api --filter=@shipde/config --filter=@shipde/testkit';
+  'bun run turbo run test test:audit --filter=@shipde/api --filter=@shipde/config --filter=@shipde/testkit';
 const turboProbe = `${turboRun} --dry-run=json`;
 const workspaceSelection = {
   status: 0,
-  stdout: JSON.stringify([{ name: '@shipde/api', path: join(process.cwd(), 'apps/api') }]),
+  stdout: turboList([{ name: '@shipde/api', path: 'apps/api' }]),
 };
 const turboSelection = {
   status: 0,
@@ -121,7 +124,7 @@ test('selects workspace tests and dependents from the merge-base, not the moving
   assert.equal(code, 0);
   assert.ok(calls.some((c) => c.name === probe));
   assert.equal(calls.at(-1).name, turboRun);
-  assert.equal(lines.at(-2), 'PASS pnpm test (affected workspaces)');
+  assert.equal(lines.at(-2), 'PASS bun run test (affected workspaces)');
 });
 
 test('unsupported filtering, root changes, untracked files or malformed metadata use full tests', () => {
@@ -129,7 +132,10 @@ test('unsupported filtering, root changes, untracked files or malformed metadata
     { [probe]: { status: 1 } },
     { [probe]: { status: 0, stdout: 'invalid JSON' } },
     { [probe]: { status: 0, stdout: '[{}]' } },
-    { [probe]: { status: 0, stdout: JSON.stringify([{ path: process.cwd() }]) } },
+    { [probe]: { status: 0, stdout: turboList([{}]) } },
+    { [probe]: { status: 0, stdout: turboList([{ name: '//', path: '.' }]) } },
+    // A truncated listing (count disagrees with items) cannot narrow tests.
+    { [probe]: { status: 0, stdout: turboList([{ name: '@shipde/api', path: 'apps/api' }], 2) } },
     {
       'git ls-files --others --exclude-standard -z': {
         status: 0,
@@ -140,7 +146,7 @@ test('unsupported filtering, root changes, untracked files or malformed metadata
   ]) {
     const result = fixture(overrides);
     assert.equal(result.code, 0);
-    assert.equal(result.calls.at(-1).name, 'pnpm test');
+    assert.equal(result.calls.at(-1).name, 'bun run test');
   }
 });
 
@@ -156,20 +162,20 @@ test('uses turborepo affected test runner when turbo can compute the affected se
     });
     assert.equal(code, 0);
     assert.equal(calls.at(-1).name, turboRun);
-    assert.equal(lines.at(-2), 'PASS pnpm test (affected workspaces)');
+    assert.equal(lines.at(-2), 'PASS bun run test (affected workspaces)');
     assert.equal(calls.at(-1).options.env.TURBO_SCM_BASE, 'origin/main');
   }
 });
 
-// TASK-AI-263 AC3 (intended change): a failed Turbo probe now runs full tests, not the pnpm filter.
+// TASK-AI-263 AC3 (intended change): a failed Turbo probe now runs full tests, not a package-manager filter.
 test('falls back from a turbo error to full tests', () => {
   const { calls, lines, code } = fixture({
     [turboProbe]: { status: 1, stdout: 'shallow clone' },
     [probe]: workspaceSelection,
   });
   assert.equal(code, 0);
-  assert.equal(calls.at(-1).name, 'pnpm test');
-  assert.equal(lines.at(-2), 'PASS pnpm test');
+  assert.equal(calls.at(-1).name, 'bun run test');
+  assert.equal(lines.at(-2), 'PASS bun run test');
 });
 
 test('empty or non-runnable Turbo task selections run full tests, never an empty success', () => {
@@ -186,7 +192,7 @@ test('empty or non-runnable Turbo task selections run full tests, never an empty
       [probe]: workspaceSelection,
       [turboProbe]: { status: 0, stdout: JSON.stringify({ tasks }) },
     });
-    assert.equal(result.calls.at(-1).name, 'pnpm test');
+    assert.equal(result.calls.at(-1).name, 'bun run test');
     assert.equal(result.code, 0);
   }
 });
@@ -208,11 +214,11 @@ test('successful Turbo probes with missing or malformed task metadata require fu
     const result = fixture({
       [probe]: workspaceSelection,
       [turboProbe]: { status: 0, stdout },
-      'pnpm test': { status: 1, stderr: 'private full-test output' },
+      'bun run test': { status: 1, stderr: 'private full-test output' },
     });
-    assert.equal(result.calls.at(-1).name, 'pnpm test');
+    assert.equal(result.calls.at(-1).name, 'bun run test');
     assert.equal(result.code, 1);
-    assert.deepEqual(result.lines.slice(-2), ['FAIL pnpm test', 'FAIL ai:check']);
+    assert.deepEqual(result.lines.slice(-2), ['FAIL bun run test', 'FAIL ai:check']);
   }
 });
 
@@ -226,11 +232,11 @@ test('Turbo JSON fragments surrounded by unexpected output cannot narrow tests',
     const result = fixture({
       [probe]: workspaceSelection,
       [turboProbe]: { status: 0, stdout },
-      'pnpm test': { status: 1, stderr: 'private full-test output' },
+      'bun run test': { status: 1, stderr: 'private full-test output' },
     });
-    assert.equal(result.calls.at(-1).name, 'pnpm test');
+    assert.equal(result.calls.at(-1).name, 'bun run test');
     assert.equal(result.code, 1);
-    assert.deepEqual(result.lines.slice(-2), ['FAIL pnpm test', 'FAIL ai:check']);
+    assert.deepEqual(result.lines.slice(-2), ['FAIL bun run test', 'FAIL ai:check']);
   }
 });
 
@@ -238,9 +244,9 @@ test('Turbo cannot omit an affected dependent from the verified workspace select
   const result = fixture({
     [probe]: {
       status: 0,
-      stdout: JSON.stringify([
-        { name: '@shipde/api', path: join(process.cwd(), 'apps/api') },
-        { name: '@shipde/worker', path: join(process.cwd(), 'apps/worker') },
+      stdout: turboList([
+        { name: '@shipde/api', path: 'apps/api' },
+        { name: '@shipde/worker', path: 'apps/worker' },
       ]),
     },
     [turboProbe.replace(
@@ -249,23 +255,24 @@ test('Turbo cannot omit an affected dependent from the verified workspace select
     )]: turboSelection,
   });
   assert.ok(result.calls.some((c) => c.name.endsWith('--filter=@shipde/worker --dry-run=json')));
-  assert.equal(result.calls.at(-1).name, 'pnpm test');
+  assert.equal(result.calls.at(-1).name, 'bun run test');
 });
 
 test('root, empty and unknown workspace selections cannot be overridden by a Turbo success', () => {
   for (const packages of [
     [],
-    [{ path: process.cwd() }],
-    [{ path: join(process.cwd(), '..', 'another-worktree') }],
+    [{ path: '.' }],
+    [{ path: '../another-worktree' }],
+    [{ name: '@shipde/api', path: join(process.cwd(), 'apps/api') }],
     [{ path: 'apps/api' }],
     [{ path: '' }],
     [null],
   ]) {
     const result = fixture({
-      [probe]: { status: 0, stdout: JSON.stringify(packages) },
+      [probe]: { status: 0, stdout: turboList(packages) },
       [turboProbe]: turboSelection,
     });
-    assert.equal(result.calls.at(-1).name, 'pnpm test');
+    assert.equal(result.calls.at(-1).name, 'bun run test');
     assert.ok(!result.calls.some((c) => c.name === turboProbe));
   }
 });
@@ -296,7 +303,7 @@ test('shared, deleted and uncovered files in commits, index or worktree require 
         [turboProbe]: turboSelection,
         [diff]: { status: 0, stdout: `${path}\0` },
       });
-      assert.equal(result.calls.at(-1).name, 'pnpm test', `${diff}: ${path}`);
+      assert.equal(result.calls.at(-1).name, 'bun run test', `${diff}: ${path}`);
     }
   }
 });
@@ -308,7 +315,7 @@ test('empty or truncated changed-file evidence requires full tests', () => {
       [turboProbe]: turboSelection,
       [trackedDiffs[0]]: { status: 0, stdout },
     });
-    assert.equal(result.calls.at(-1).name, 'pnpm test');
+    assert.equal(result.calls.at(-1).name, 'bun run test');
   }
 });
 
@@ -331,17 +338,18 @@ test('failed or incomplete scope probes cannot narrow tests or expose their outp
         [turboProbe]: turboSelection,
         [name]: failure,
       });
-      assert.equal(result.calls.at(-1).name, 'pnpm test', name);
+      assert.equal(result.calls.at(-1).name, 'bun run test', name);
       assert.deepEqual(result.lines, [...gates.map((gate) => `PASS ${gate}`), 'PASS ai:check']);
     }
   }
 });
 
-test('malformed pnpm metadata with a JSON fragment requires full tests', () => {
+test('malformed workspace metadata with a JSON fragment requires full tests', () => {
+  const metadata = workspaceSelection.stdout.slice(workspaceSelection.stdout.indexOf('{'));
   const result = fixture({
-    [probe]: { status: 0, stdout: `private diagnostic\n${workspaceSelection.stdout}` },
+    [probe]: { status: 0, stdout: `private diagnostic\n${metadata}` },
   });
-  assert.equal(result.calls.at(-1).name, 'pnpm test');
+  assert.equal(result.calls.at(-1).name, 'bun run test');
   assert.ok(result.lines.every((line) => !line.includes('private diagnostic')));
 });
 
@@ -352,12 +360,12 @@ test('Turbo spawn errors or signals run full tests (TASK-AI-263 AC3)', () => {
     new Error('private turbo exception'),
   ]) {
     const result = fixture({ [probe]: workspaceSelection, [turboProbe]: failure });
-    assert.equal(result.calls.at(-1).name, 'pnpm test');
-    assert.equal(result.lines.at(-2), 'PASS pnpm test');
+    assert.equal(result.calls.at(-1).name, 'bun run test');
+    assert.equal(result.lines.at(-2), 'PASS bun run test');
   }
 });
 
-test('a Turbo test failure remains a failure without rerunning full or pnpm-filtered tests', () => {
+test('a Turbo test failure remains a failure without rerunning full or filtered tests', () => {
   const result = fixture({
     [probe]: workspaceSelection,
     [turboProbe]: turboSelection,
@@ -365,20 +373,20 @@ test('a Turbo test failure remains a failure without rerunning full or pnpm-filt
   });
   assert.equal(result.code, 1);
   assert.deepEqual(result.lines.slice(-2), [
-    'FAIL pnpm test (affected workspaces)',
+    'FAIL bun run test (affected workspaces)',
     'FAIL ai:check',
   ]);
   assert.ok(
     !result.calls.some(
-      (c) => c.name === 'pnpm test' || c.name === `pnpm --filter ...[${base}] test`
+      (c) => c.name === 'bun run test' || c.name.includes(`--filter=...[${base}] run`)
     )
   );
 });
 
 test('the hook invokes ai:check and its skip command requires the exact explicit variable', () => {
   const hook = readFileSync(join(__dirname, '../../../lefthook.yml'), 'utf8');
-  const command = hook.match(/- run: node -e "([^"]+)"/)[1];
-  assert.match(hook, /run: pnpm ai:check/);
+  const command = hook.match(/- run: bun -e "([^"]+)"/)[1];
+  assert.match(hook, /run: bun run ai:check/);
   for (const value of [undefined, '', '0', 'true', '1']) {
     const env = { ...process.env };
     delete env.SHIPDE_SKIP_AI_CHECK;
@@ -393,7 +401,7 @@ test('the direct command cannot be skipped using the hook exception', () => {
   const previous = process.env.SHIPDE_SKIP_AI_CHECK;
   process.env.SHIPDE_SKIP_AI_CHECK = '1';
   try {
-    const result = fixture({ 'pnpm format:check': { status: 1 } });
+    const result = fixture({ 'bun run format:check': { status: 1 } });
     assert.equal(result.code, 1);
     assert.equal(result.calls.length, 1);
   } finally {
