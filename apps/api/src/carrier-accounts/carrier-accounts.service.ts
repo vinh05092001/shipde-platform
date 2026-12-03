@@ -8,6 +8,7 @@ import { RbacService } from '../rbac/rbac.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { isDatabaseConnectivityError } from '../rbac/db-connectivity';
 import {
+  aliasTooLong,
   connectRequest,
   credentialToken,
   type ConnectRequest,
@@ -171,6 +172,7 @@ export class CarrierAccountsService {
           const legacyPrint = legacy && this.fingerprint(merchantId, legacy);
           return replay(prior, this.fingerprint(merchantId, sealed), legacyPrint);
         }
+        if (request.replay_only) aliasTooLong();
         if (!this.queue.canService(intent.carrier_code, intent.environment)) {
           throw new CanonicalApiException(
             503,

@@ -337,3 +337,62 @@ test('AC-CAR-02-04 (D19) a command accepted by A1 replays an identical retry; a 
   }
   assert.deepEqual(h.writes, []);
 });
+
+test('AC-CAR-02-04 (D19) an A1 alias that NFC expands past 128 replays, but no new command takes it', async () => {
+  const vault = new CarrierVault(randomBytes(32));
+  // 65 x U+0344: 65 UTF-16 units under A1's limit, 130 code points once NFC-normalized.
+  const alias = '̈́'.repeat(65);
+  assert.equal(alias.normalize('NFC').length, 130);
+  const a1Intent = {
+    alias,
+    environment: 'sandbox',
+    external_account_ref: '12345',
+    shop_id: actor.merchantId,
+    warehouse_id: null,
+    token: 'synthetic-token-value',
+  };
+  const stored = {
+    id: randomUUID(),
+    account_id: randomUUID(),
+    fingerprint: vault.fingerprint(actor.merchantId, JSON.stringify(a1Intent)),
+  };
+  const withPrior = async (h: ReturnType<typeof harness>, prior: typeof stored | null) => {
+    const tx = await h.db.$transaction(async (client) => client);
+    (tx as { carrierTestRequest: { findUnique: unknown } }).carrierTestRequest.findUnique =
+      async () => prior;
+    return h;
+  };
+  const key = randomUUID();
+  const replayed = await withPrior(
+    harness(vault, () => true),
+    stored
+  );
+  assert.deepEqual(await replayed.service.connect(actor, body({ alias }), key, randomUUID()), {
+    command_id: stored.id,
+    resource_id: stored.account_id,
+    status: 'PENDING',
+  });
+  assert.deepEqual(replayed.writes, []);
+  const fresh = await withPrior(
+    harness(vault, () => true),
+    null
+  );
+  const action = await withPrior(
+    harness(vault, () => true, new Set([CONNECT, 'iam:grant_action_permission'])),
+    stored
+  );
+  for (const [h, b] of [
+    [fresh, body({ alias })],
+    [action, body({ alias, permission_profile: 'ACTION' })],
+  ] as const) {
+    await assert.rejects(h.service.connect(actor, b, key, randomUUID()), (err) => {
+      assert.ok(rejectsWith(400, 'VALIDATION_ERROR')(err));
+      assert.deepEqual(
+        (err as CanonicalApiException).fields?.map((f) => f.field),
+        ['alias']
+      );
+      return true;
+    });
+    assert.deepEqual(h.writes, []);
+  }
+});

@@ -66,7 +66,14 @@ function carrierOf(body: unknown) {
 
 export type ConnectRequest =
   | { partner: string }
-  | { key: string; intent: ConnectIntent; credential: unknown; legacy_alias: string };
+  | {
+      key: string;
+      intent: ConnectIntent;
+      credential: unknown;
+      legacy_alias: string;
+      /** D19: only an A1 replay may carry an alias longer than 128 code points once NFC. */
+      replay_only: boolean;
+    };
 
 /**
  * A partner-only carrier is answered before any other field, including the credential, is read.
@@ -86,7 +93,8 @@ export function connectRequest(body: unknown, key: unknown): ConnectRequest {
   const credential = raw && typeof raw === 'object' && !Array.isArray(raw) ? { ...raw } : raw;
   // Main's A1 fingerprinted the alias trimmed but not NFC-normalized (legacyFingerprint).
   const legacy_alias = ((body as Record<string, unknown>).alias as string).trim();
-  return { key: idempotencyKey(key), intent, credential, legacy_alias };
+  const replay_only = codePoints(intent.alias) > 128;
+  return { key: idempotencyKey(key), intent, credential, legacy_alias, replay_only };
 }
 
 function idempotencyKey(key: unknown): string {
@@ -110,8 +118,12 @@ function connectInput(body: unknown) {
   const profile = b.permission_profile;
   const permission_profile =
     profile === 'OBSERVE' || profile === 'ACTION' ? profile : invalid('permission_profile');
-  const alias = typeof b.alias === 'string' ? b.alias.trim().normalize('NFC') : '';
-  if (!alias || codePoints(alias) > 128 || /\p{Cc}/u.test(alias)) invalid('alias');
+  const trimmed = typeof b.alias === 'string' ? b.alias.trim() : '';
+  const alias = trimmed.normalize('NFC');
+  // D19: A1 limited the trimmed alias to 128 UTF-16 units before NFC; such a GHN OBSERVE request
+  // must reach the replay lookup, and is refused there (aliasTooLong) if it is not a replay.
+  const a1 = carrier_code === 'GHN' && permission_profile === 'OBSERVE' && trimmed.length <= 128;
+  if (!alias || (codePoints(alias) > 128 && !a1) || /\p{Cc}/u.test(alias)) invalid('alias');
   if (b.environment !== 'sandbox' && b.environment !== 'production') invalid('environment');
   const ref = b.external_account_ref;
   if (carrier_code === 'GHTK' ? ref !== null : !isGhnShopId(ref)) invalid('external_account_ref');
@@ -126,6 +138,11 @@ function connectInput(body: unknown) {
     shop_id: id(scope.shop_id, 'scope.shop_id'),
     warehouse_id: scope.warehouse_id === null ? null : id(scope.warehouse_id, 'scope.warehouse_id'),
   };
+}
+
+/** D19: a new command's alias must fit 128 code points once NFC-normalized. */
+export function aliasTooLong(): never {
+  invalid('alias');
 }
 
 /** The credential is validated only after authorization, so a denial never depends on it. */
