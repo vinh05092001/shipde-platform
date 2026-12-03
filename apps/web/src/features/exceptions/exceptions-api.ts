@@ -24,12 +24,18 @@ const MESSAGES: Record<FailureKind, string> = {
   unavailable: 'Chưa tải được hộp việc ngoại lệ. Dữ liệu không thay đổi.',
 };
 
-/** Carries only a kind and a lookup code; `server` says the code came from the server. */
+/**
+ * Where a lookup code came from, in D10's precedence order (lowest first): the request's own
+ * client fallback, the `x-correlation-id` header, the body's `meta.correlation_id`.
+ */
+export type LookupSource = 'client' | 'header' | 'body';
+
+/** Carries only a kind and a lookup code; `source` says where the code came from (D10). */
 export class WorkboxError extends Error {
   constructor(
     readonly kind: FailureKind,
     readonly correlationId: string,
-    readonly server = false
+    readonly source: LookupSource = 'client'
   ) {
     super(MESSAGES[kind]);
     this.name = 'WorkboxError';
@@ -150,17 +156,20 @@ export function headerCorrelation(response: Response): string | null {
 }
 
 /**
- * The server's lookup code (body, then header), or the request's client fallback marked as such.
- * Every error and unavailable state of the workbox gets its code here (review round 6).
+ * The request's lookup code with its source (D10): the body's `meta.correlation_id`, then the
+ * `x-correlation-id` header, then the request's own client fallback. Every error and unavailable
+ * state of the workbox gets its code here (review round 6).
  */
 export function correlationOf(
   body: unknown,
   response: Response,
   fallback: string = clientRequestId()
-): { id: string; server: boolean } {
+): { id: string; source: LookupSource } {
   const meta = isRecord(body) && isRecord(body.meta) ? body.meta : null;
-  const sent = lookupCode(meta?.correlation_id) ?? headerCorrelation(response);
-  return sent ? { id: sent, server: true } : { id: fallback, server: false };
+  const fromBody = lookupCode(meta?.correlation_id);
+  if (fromBody) return { id: fromBody, source: 'body' };
+  const fromHeader = headerCorrelation(response);
+  return fromHeader ? { id: fromHeader, source: 'header' } : { id: fallback, source: 'client' };
 }
 
 export type OnStatus = (status: number, correlationId: string | null) => void;
@@ -217,9 +226,9 @@ export async function fetchWorkbox(
   const lookup = correlationOf(body, response);
   if (response.status !== 200) {
     const kind = response.ok ? 'unavailable' : kindForStatus(response.status);
-    throw new WorkboxError(kind, lookup.id, lookup.server);
+    throw new WorkboxError(kind, lookup.id, lookup.source);
   }
   const decoded = decodeWorkbox(body, page, filters);
-  if (!decoded) throw new WorkboxError('unavailable', lookup.id, lookup.server);
+  if (!decoded) throw new WorkboxError('unavailable', lookup.id, lookup.source);
   return { ...decoded, page };
 }

@@ -1,6 +1,7 @@
 import * as assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 import { loadAccess } from '@/features/exceptions/access-check';
+import { ME_BODY, rolesBody } from './exception-access-fixtures';
 import {
   type Lookup,
   readSessionEnd,
@@ -41,7 +42,8 @@ function recorder() {
     (request: string, fallback: string | null) => (status: number, header: string | null) => {
       if (status !== 401 && status !== 403) return;
       const correlationId = header ?? (status === 401 ? fallback : null);
-      const report = { request, correlationId, server: header !== null };
+      const source = header !== null ? 'header' : 'client';
+      const report: Lookup = { request, correlationId, source };
       reports.push(report);
       if (status === 401) reportSessionEnd('tok-a', report, () => storage.delete('shipde_token'));
     };
@@ -67,7 +69,7 @@ test('a later /roles 401 cannot replace the fallback code of /me’s first 401',
   const record = readSessionEnd();
   assert.equal(record?.request, me.request);
   assert.equal(record?.correlationId, me.correlationId);
-  assert.equal(record?.server, false);
+  assert.equal(record?.source, 'client');
 });
 
 test('a later /roles 403 cannot fill the missing code of /me’s first 403', async () => {
@@ -97,22 +99,8 @@ test('each request gets a distinct fallback code', async () => {
 // with the list's precedence (body meta.correlation_id, then x-correlation-id, then that request's
 // own client fallback), and a 401/403 body must be able to fill the status-line report.
 type Reply = { status: number; body?: unknown; header?: string } | 'network';
-const ME_OK = { status: 200, body: { data: { role: 'OPS_CSKH' } } };
-const ROLES_OK = {
-  status: 200,
-  body: {
-    data: {
-      roles: [
-        {
-          id: 'r1',
-          code: 'OPS_CSKH',
-          is_system: true,
-          permissions: [{ code: 'shipment:track_exceptions' }],
-        },
-      ],
-    },
-  },
-};
+const ME_OK = { status: 200, body: ME_BODY };
+const ROLES_OK = { status: 200, body: rolesBody(['shipment:track_exceptions']) };
 
 function stubEach(me: Reply, roles: Reply) {
   globalThis.fetch = (async (url: string) => {
@@ -139,7 +127,7 @@ test('a /me 500 keeps the server header code; /roles 200', async () => {
   const { result, me } = await check();
   assert.equal(result.answer, 'unavailable');
   assert.equal(result.error?.correlationId, 'corr-me');
-  assert.equal(result.error?.server, true);
+  assert.equal(result.error?.source, 'header');
   assert.equal(result.request, me.request);
 });
 
@@ -159,7 +147,7 @@ test('with no server code the failed request’s own client fallback is shown', 
   stubEach({ status: 500, body: { meta: { correlation_id: '  ' } } }, ROLES_OK);
   const { result, me } = await check();
   assert.equal(result.error?.correlationId, me.fallback);
-  assert.equal(result.error?.server, false);
+  assert.equal(result.error?.source, 'client');
   stubEach(ME_OK, 'network');
   const net = await check();
   assert.equal(net.result.answer, 'unavailable');
@@ -189,7 +177,7 @@ test('a 403 or 401 body fills the code its status line lacked, for that request 
 });
 
 test('no permission is forbidden with no error code; granted is allowed', async () => {
-  stubEach(ME_OK, { ...ROLES_OK, body: { data: { roles: [] } } });
+  stubEach(ME_OK, { ...ROLES_OK, body: { data: { roles: [] }, meta: { correlation_id: 'c' } } });
   assert.equal((await check()).result.answer, 'forbidden');
   stubEach(ME_OK, ROLES_OK);
   const ok = await check();
@@ -213,16 +201,16 @@ test('a /me 401 body code reaches the session-end record while /roles stalls', a
   stallRoles(DENIED(401));
   const { reports, reportFor } = recorder();
   void loadAccess('tok-a', new AbortController().signal, reportFor, (status, request, error) => {
-    const { correlationId, server } = error;
+    const { correlationId, source } = error;
     if (status === 401)
-      reportSessionEnd('tok-a', { request, correlationId, server }, () => undefined);
+      reportSessionEnd('tok-a', { request, correlationId, source }, () => undefined);
   });
   await tick();
   assert.equal(reports.length, 1, 'only /me answered');
   const record = readSessionEnd();
   assert.equal(record?.request, reports[0].request);
   assert.equal(record?.correlationId, 'corr-me');
-  assert.equal(record?.server, true);
+  assert.equal(record?.source, 'body');
 });
 
 test('a /me 403 body code fills the lock while /roles stalls', async () => {
@@ -233,14 +221,15 @@ test('a /me 403 body code fills the lock while /roles stalls', async () => {
     if (lock.held === null || replacesLookup(lock.held, next)) lock.held = next;
   };
   const reportFor = (request: string) => (status: number, header: string | null) => {
-    if (status === 403) take({ request, correlationId: header, server: header !== null });
+    if (status === 403)
+      take({ request, correlationId: header, source: header !== null ? 'header' : 'client' });
   };
   const result = loadAccess('tok-a', new AbortController().signal, reportFor, (_s, request, e) =>
-    take({ request, correlationId: e.correlationId, server: e.server })
+    take({ request, correlationId: e.correlationId, source: e.source })
   );
   const done = await Promise.race([result, tick().then(() => null)]);
   assert.equal(lock.held?.correlationId, 'corr-me');
-  assert.equal(lock.held?.server, true);
+  assert.equal(lock.held?.source, 'body');
   assert.equal(done?.answer, 'forbidden', 'the check decides without /roles');
   assert.equal(done?.error?.correlationId, 'corr-me');
 });

@@ -49,10 +49,13 @@ export function useExceptionWorkbox(
 
   // A ref, not a dependency: locking must not supersede the request whose body names the lookup code.
   const lockedRef = useRef(false);
-  /** The first 403 owns the lock's lookup code; see `replacesLookup` for what may change it. */
+  /**
+   * The first 403 owns the lock; its lookup code changes only as `replacesLookup` allows (D10: same
+   * request, body over header over client fallback), so the body's id replaces the status line's.
+   */
   const lock = useCallback((request: string, error: WorkboxError) => {
     lockedRef.current = true;
-    const lookup = { request, correlationId: error.correlationId || null, server: error.server };
+    const lookup = { request, correlationId: error.correlationId || null, source: error.source };
     setLocked((held) => (held && !replacesLookup(held.lookup, lookup) ? held : { error, lookup }));
   }, []);
   /**
@@ -62,10 +65,12 @@ export function useExceptionWorkbox(
   const statusFor = useCallback(
     (request: string, fallback: string | null = null) =>
       (status: number, header: string | null) => {
-        if (status === 403) lock(request, new WorkboxError('forbidden', header ?? '', !!header));
+        if (status === 403)
+          lock(request, new WorkboxError('forbidden', header ?? '', header ? 'header' : 'client'));
         if (status === 401) {
           const correlationId = header ?? fallback;
-          sessionInvalid.current(token, { request, correlationId, server: header !== null });
+          const source = header !== null ? 'header' : 'client';
+          sessionInvalid.current(token, { request, correlationId, source });
         }
       },
     [token, lock]
@@ -77,9 +82,9 @@ export function useExceptionWorkbox(
     // Like the list, a 401 or 403 body applies to its own request even when stale (D9, D10), as
     // soon as that request's body is read, never after the other request (review round 7).
     const deny = (status: 401 | 403, request: string, error: WorkboxError) => {
-      const { correlationId, server } = error;
+      const { correlationId, source } = error;
       if (status === 403) lock(request, error);
-      else sessionInvalid.current(token, { request, correlationId, server });
+      else sessionInvalid.current(token, { request, correlationId, source });
     };
     loadAccess(token, stale.signal, statusFor, deny).then(({ answer, error }) => {
       if (!stale.signal.aborted) setChecked({ attempt: accessAttempt, answer, error });
@@ -101,8 +106,8 @@ export function useExceptionWorkbox(
           return;
         }
         if (caught instanceof WorkboxError && caught.kind === 'session') {
-          const { correlationId, server } = caught;
-          sessionInvalid.current(token, { request, correlationId, server });
+          const { correlationId, source } = caught;
+          sessionInvalid.current(token, { request, correlationId, source });
           return;
         }
         if (stale.signal.aborted) return;

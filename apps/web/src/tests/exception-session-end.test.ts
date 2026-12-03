@@ -2,6 +2,7 @@ import * as assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 import {
   forgetOtherSessionEnd,
+  type Lookup,
   readSessionEnd,
   replacesLookup,
   reportSessionEnd,
@@ -20,17 +21,23 @@ Object.assign(globalThis, {
   },
 });
 
-/** A report whose id the server sent (null: the status line carried none yet). */
-const server = (correlationId: string | null, request: string) => ({
+/** A report whose id the server sent in the body (null: the status line carried none yet). */
+const server = (correlationId: string | null, request: string): Lookup => ({
   request,
   correlationId,
-  server: correlationId !== null,
+  source: correlationId !== null ? 'body' : 'client',
+});
+/** A report whose id came from the status line's `x-correlation-id` header. */
+const header = (correlationId: string, request: string): Lookup => ({
+  request,
+  correlationId,
+  source: 'header',
 });
 /** A report whose id the client generated because the answer carried none. */
-const fallback = (correlationId: string, request: string) => ({
+const fallback = (correlationId: string, request: string): Lookup => ({
   request,
   correlationId,
-  server: false,
+  source: 'client',
 });
 
 let logouts = 0;
@@ -67,7 +74,7 @@ test("session A's late 401 body cannot erase session B's correlation id", () => 
     token: 'token-b',
     request: 'req-b',
     correlationId: 'corr-b',
-    server: true,
+    source: 'body',
     stale: false,
   });
   assert.equal(logouts, 2);
@@ -86,7 +93,7 @@ test('a late 401 status line from an older session is dropped and signs nobody o
     token: 'token-b',
     request: 'req-b',
     correlationId: null,
-    server: false,
+    source: 'client',
     stale: false,
   });
 });
@@ -100,7 +107,7 @@ test('the body of the same session fills in the correlation id after the status 
     token: 'token-a',
     request: 'req-a',
     correlationId: 'corr-a',
-    server: true,
+    source: 'body',
     stale: false,
   });
   assert.equal(logouts, 1);
@@ -114,7 +121,7 @@ test("a stale tab's 401 keeps the newer stored session and is recorded as stale"
     token: 'token-a',
     request: 'req-a',
     correlationId: 'corr-a',
-    server: true,
+    source: 'body',
     stale: true,
   });
   assert.equal(storage.get('shipde_token'), 'token-newer');
@@ -152,7 +159,7 @@ test("another request's code never fills the owner's missing id", () => {
   assert.equal(readSessionEnd()?.correlationId, 'corr-new');
 });
 
-test('the same request upgrades its client fallback to the server id, never the reverse', () => {
+test('the same request upgrades its client fallback to the body id, never the reverse', () => {
   signIn('token-a');
   reportSessionEnd('token-a', fallback('5b0c2f0e-0000-4000-8000-000000000003', 'req-1'), logout);
   reportSessionEnd('token-a', server('corr-1', 'req-1'), logout);
@@ -160,7 +167,7 @@ test('the same request upgrades its client fallback to the server id, never the 
     token: 'token-a',
     request: 'req-1',
     correlationId: 'corr-1',
-    server: true,
+    source: 'body',
     stale: false,
   });
   reportSessionEnd('token-a', fallback('5b0c2f0e-0000-4000-8000-000000000004', 'req-1'), logout);
@@ -168,18 +175,40 @@ test('the same request upgrades its client fallback to the server id, never the 
   assert.equal(readSessionEnd()?.correlationId, 'corr-1');
 });
 
-test('replacesLookup: only the same request, only to fill or upgrade', () => {
-  const held = { request: 'r', correlationId: null, server: false };
+test('replacesLookup: only the same request, only to fill or to take a higher source', () => {
+  const held: Lookup = { request: 'r', correlationId: null, source: 'client' };
   assert.equal(replacesLookup(held, fallback('c', 'r')), true);
   assert.equal(replacesLookup(held, server('s', 'other')), false);
   assert.equal(replacesLookup(held, server(null, 'r')), false);
-  const client = { request: 'r', correlationId: 'c', server: false };
+  const client: Lookup = { request: 'r', correlationId: 'c', source: 'client' };
   assert.equal(replacesLookup(client, server('s', 'r')), true);
   assert.equal(replacesLookup(client, fallback('c2', 'r')), false);
   assert.equal(replacesLookup(client, server('s', 'other')), false);
-  const sent = { request: 'r', correlationId: 's', server: true };
+  assert.equal(replacesLookup(client, header('h', 'r')), true);
+  const fromHeader = header('h', 'r');
+  assert.equal(replacesLookup(fromHeader, server('b', 'r')), true, 'body replaces header');
+  assert.equal(replacesLookup(fromHeader, header('h2', 'r')), false);
+  assert.equal(replacesLookup(fromHeader, fallback('c', 'r')), false);
+  assert.equal(replacesLookup(fromHeader, server('b', 'other')), false);
+  const sent = server('s', 'r');
   assert.equal(replacesLookup(sent, server('s2', 'r')), false);
+  assert.equal(replacesLookup(sent, header('h', 'r')), false, 'header never replaces body');
   assert.equal(replacesLookup(sent, fallback('c', 'r')), false);
+});
+
+// Review round 9 (D10 precedence): the status line reports the header's id, then the same
+// request's body names its own; the body's id must replace the header's.
+test("the same request's body code replaces its header code; another request's never does", () => {
+  signIn('token-a');
+  reportSessionEnd('token-a', header('corr-header', 'req-1'), logout);
+  reportSessionEnd('token-a', server('corr-other', 'req-2'), logout);
+  assert.equal(readSessionEnd()?.correlationId, 'corr-header');
+  reportSessionEnd('token-a', server('corr-body', 'req-1'), logout);
+  assert.equal(readSessionEnd()?.correlationId, 'corr-body');
+  assert.equal(readSessionEnd()?.source, 'body');
+  reportSessionEnd('token-a', header('corr-late', 'req-1'), logout);
+  assert.equal(readSessionEnd()?.correlationId, 'corr-body');
+  assert.equal(logouts, 1);
 });
 
 // Coordinator item (round 4): A gets a 401 on /exceptions; B signs in on the login page (only

@@ -2,6 +2,7 @@ import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { test, expect, type Page, type Route } from '@playwright/test';
 import type { ExceptionWorkItem } from '@shipde/contracts';
+import { ME_BODY, rolesBody } from '../src/tests/exception-access-fixtures';
 
 // FEAT-EXC-02 Slice B: the real /exceptions page, AuthProvider and decoding run in Chromium; only
 // the HTTP answers of /me, /roles and /exceptions are stubbed through page.route.
@@ -47,20 +48,8 @@ export const failure = (status: number, code: string) => ({
     meta: { correlation_id: `corr-${status}` },
   },
 });
-export const roles = (codes: string[]) => ({
-  json: {
-    data: {
-      roles: [
-        {
-          id: 'r1',
-          code: 'OPS_CSKH',
-          is_system: true,
-          permissions: codes.map((code) => ({ code })),
-        },
-      ],
-    },
-  },
-});
+/** On-contract /roles (RolesResponse): the access check decodes every field (review round 9). */
+export const roles = (codes: string[]) => ({ json: rolesBody(codes) });
 
 // Next's router hooks read the browser address, so the real AppShell runs outside Next.
 const navigationStub = `export const usePathname = () => window.location.pathname;
@@ -193,7 +182,7 @@ export async function serve(page: Page, stubs: Stubs, shell = false) {
     auth(route);
     const reply = stubs.me?.();
     if (reply === null) return;
-    return route.fulfill(reply ?? { json: { data: { role: 'OPS_CSKH' } } });
+    return route.fulfill(reply ?? { json: ME_BODY });
   });
   await page.route(`${ORIGIN}/api/v1/roles`, (route) => {
     auth(route);
