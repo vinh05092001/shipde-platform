@@ -53,13 +53,14 @@ Decided by Claude under the Operator's standing authorization (2026-12-01); the 
 8. **D8 — Warnings.** A1 has one warning: `DIMENSIONS_MISSING` on `parcels[0]` when no dimensions are given, since volumetric pricing needs them (data dictionary "Conditional"). It is emitted whatever other parcel errors block. Warnings never change `valid`.
 9. **D9 — Test database.** The supertest takes `DATABASE_URL`, falls back to the `.env.example` URL only when `GITHUB_ACTIONS` is `'true'`, otherwise fails fast; fixtures use per-run unique keys.
 
-10. **D10 — Create enforces the acknowledgement (A2).** `POST /orders` now takes `SourceOrderCreateInput`: the FEAT-SRC-01 fields plus `prohibited_goods_acknowledged`, which must be the JSON value `true`. A missing or non-true value is one more field error, `prohibited_goods_acknowledged` with code `PROHIBITED_GOODS_ACK_REQUIRED`, inside the usual 400 `VALIDATION_ERROR`, reported together with every other field error, so the form gets all problems at once. The acknowledgement is not part of the idempotency hash (only the parsed order is), so a retry with the same key that adds it replays the original order. The order stores `prohibited_goods_ack_by` (the session user) and `prohibited_goods_ack_at`; a CHECK keeps the pair both set or both null. The audit entry records `prohibited_goods_acknowledged: true` and the time, never recipient data. OMS ingestion (FEAT-SRC-02) has no operator to acknowledge and keeps its parser; its orders store no acknowledgement. Rationale: one contract change, shipped with its migration (D1).
-11. **D11 — Similar-order warning (A2).** Validate adds a `POSSIBLE_DUPLICATE` warning on `recipient.phone` when an order of the shop with the same recipient phone and the same COD was created in the last 24 hours. The phone matches in either stored prefix (`0` or `+84`), since the parser keeps the prefix as typed. The candidate must be inside the caller's read scope (the FEAT-SRC-01 read rule) and the caller must hold `order:view`; like the code lookup it runs only for a resolved origin the caller may write to, and only when the phone and COD parsed. The warning names the field only, never which order or any value. Create does not repeat the warning: it has no warning channel and a warning never blocks.
-12. **D12 — Bounded similar lookup.** The lookup reads at most the 50 most recent candidates (index `merchant_id, created_at`) and resolves each distinct origin once. More than 50 same-phone, same-COD orders in one day that are all out of scope could hide an in-scope one; accepted as a warning-only limit.
+10. **D10 — Create enforces the acknowledgement (A2).** `POST /orders` now takes `SourceOrderCreateInput`: the FEAT-SRC-01 fields plus `prohibited_goods_acknowledged`, which must be the JSON value `true`. A missing or non-true value is one more field error, `prohibited_goods_acknowledged` with code `PROHIBITED_GOODS_ACK_REQUIRED`, inside the usual 400 `VALIDATION_ERROR`, reported together with every other field error, so the form gets all problems at once. A body with parse errors is refused with the acknowledgement error among them; a body whose only parse problem is the acknowledgement is refused after the sender origin check, together with a missing warehouse or branch (`NOT_FOUND`), exactly as validate reports them; an origin outside the write scope stays 403 `SCOPE_FORBIDDEN` (review round 1). The acknowledgement is not part of the idempotency hash (only the parsed order is), so a retry with the same key that adds it replays the original order. The order stores `prohibited_goods_ack_by` (the session user) and `prohibited_goods_ack_at`; a CHECK keeps the pair both set or both null. The audit entry records `prohibited_goods_acknowledged: true` and the time, never recipient data. OMS ingestion (FEAT-SRC-02) has no operator to acknowledge and keeps its parser; its orders store no acknowledgement. Rationale: one contract change, shipped with its migration (D1).
+11. **D11 — Similar-order warning (A2).** Validate adds a `POSSIBLE_DUPLICATE` warning on `recipient.phone` when an order of the shop with the same recipient phone and the same COD was created in the last 24 hours. The phone matches in either stored prefix (`0` or `+84`), since the parser keeps the prefix as typed. The candidate must be inside the caller's read scope (the FEAT-SRC-01 read rule) and the caller must hold `order:view` and `pii:unmask` (D13); like the code lookup it runs only for a resolved origin the caller may write to, and only when the phone and COD parsed. The warning names the field only, never which order or any value. Create does not repeat the warning: it has no warning channel and a warning never blocks.
+12. **D12 — Scope inside the similar lookup (revised in review round 1).** The read scope narrows the query itself: a scoped caller's query keeps only orders whose stored warehouse (and branch) is empty or equals the id or code of a granted row, and never orders with neither; a tenant-wide caller needs no filter. The query has no row limit; it returns the distinct stored origins, each then checked exactly with the read rule. Out-of-scope orders are never read, so they can neither add nor hide a warning. The first version took the 50 newest candidates before the scope check, so 50 newer out-of-scope matches hid an in-scope one (P0).
+13. **D13 — The phone warning needs `pii:unmask` (review round 1).** A match confirms that a typed phone number belongs to a recent order. Order detail masks the phone for callers without `pii:unmask` (FEAT-SRC-01), so the warning is computed only for callers who hold it; for everyone else validation is silent about similar orders.
 
 ## Author boundary and scope
 
-In scope (A1): `POST /api/v1/orders/validate`, the shared parser codes (D3), OpenAPI and generated contracts, unit tests and an HTTP + PostgreSQL test. In scope (A2): create enforcement and stored acknowledgement (D10), the similar-order warning (D11, D12), migration, OpenAPI and generated contracts, unit tests and an HTTP + PostgreSQL test. Out of scope: import validation (FEAT-SRC-02), carrier eligibility (FEAT-AVL-01), web form (B).
+In scope (A1): `POST /api/v1/orders/validate`, the shared parser codes (D3), OpenAPI and generated contracts, unit tests and an HTTP + PostgreSQL test. In scope (A2): create enforcement and stored acknowledgement (D10), the similar-order warning (D11 to D13), migration, OpenAPI and generated contracts, unit tests and an HTTP + PostgreSQL test. Out of scope: import validation (FEAT-SRC-02), carrier eligibility (FEAT-AVL-01), web form (B).
 
 ## Business rules and edge cases
 
@@ -78,9 +79,11 @@ New `validateOrder` (`POST /orders/validate`) with `OrderValidationInput`, `Orde
 - `apps/api/src/orders/orders.validate.service.ts:27` — snapshot with permission, origin, scope and duplicate lookup.
 - `apps/api/src/orders/order-input.ts:124` — `parseManualOrder` returns errors with `REQUIRED`/`INVALID`.
 - `docs/product-spec/contracts/openapi.yaml` — `validateOrder` and its schemas; A2 `SourceOrderCreateInput`.
-- `apps/api/src/orders/order-input.ts` — A2 `createOrderInput`: the acknowledgement as one more field error (D10).
+- `apps/api/src/orders/order-input.ts` — A2 `createOrderInput`: parse errors with the acknowledgement error, or the parsed order and `acknowledged` (D10).
+- `apps/api/src/orders/orders.create.service.ts` — `checkOrigin` reports missing origin rows with the acknowledgement error (D10).
 - `apps/api/src/orders/orders.create.service.ts` — A2 stores `prohibited_goods_ack_by` and `prohibited_goods_ack_at` and audits them.
-- `apps/api/src/orders/order-similar.ts` — A2 `similarOrderExists` (D11, D12).
+- `apps/api/src/orders/order-similar.ts` — A2 `similarOrderExists`, scope in the query (D11, D12).
+- `apps/api/src/orders/orders.validate.service.ts` — the warning gate on `order:view` and `pii:unmask` (D13).
 
 ## Acceptance matrix
 
@@ -108,7 +111,8 @@ New `validateOrder` (`POST /orders/validate`) with `OrderValidationInput`, `Orde
 - [x] T02 A1 tests per AC; causal RED on the unit tests.
 - [x] T03 A1 implementation and contracts.
 - [ ] T04 Isolated PostgreSQL run of the supertest (controller gate), cross-family review.
-- [x] T05 A2 decisions D10 to D12, unit tests with causal RED, implementation, migration and contracts.
+- [x] T05 A2 decisions D10 to D13, unit tests with causal RED, implementation, migration and contracts.
+- [x] T07 Review round 1 (Codex, `8aca82a9`): CHANGES_REQUIRED, 2 P0 and 1 P1, fixed: P0 out-of-scope candidates counted against the 50-row limit (D12: scope in the query, no limit); P0 the warning confirmed a phone a masked reader cannot see (D13: `pii:unmask`); P1 create dropped `warehouse_id:NOT_FOUND` when the acknowledgement was missing (D10: reported together). Round 2 pending.
 - [ ] T06 A2 isolated PostgreSQL run of `orders.ack.supertest.spec.ts` and the updated FEAT-SRC-01 supertest; cross-family review.
 
 ## Constitution check
@@ -133,6 +137,7 @@ pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test --test-concur
 | AC-SRC-03-01 to 05 | `apps/api/src/orders/orders.validation.unit.spec.ts` | RED (Claude, 2026-12-02): with the REQUIRED code, the strict `=== true` acknowledgement, the dimension warning, the sort and the duplicate push disabled, 1 pass / 4 fail. GREEN: 5 pass / 0 fail; FEAT-SRC-01 unit spec still 4 pass. |
 | AC-SRC-03-01 to 06 | `apps/api/src/orders/orders.validation.supertest.spec.ts` | Written, not run by the author (no local database by rule). Run in the isolated gate with an injected `DATABASE_URL`. |
 | AC-SRC-03-07, 08 | `apps/api/src/orders/orders.ack.unit.spec.ts` | RED (Claude, 2026-12-03): with the create acknowledgement check and the POSSIBLE_DUPLICATE push disabled, 1 pass / 2 fail. GREEN: 3 pass / 0 fail; the FEAT-SRC-01, FEAT-SRC-02 and A1 unit specs still pass (16 in total). |
+| AC-SRC-03-07, 08 (round 1 fixes) | `apps/api/src/orders/orders.ack.unit.spec.ts` | RED (Claude, 2026-12-03): with the scope filter dropped from the query, the `pii:unmask` gate removed and the acknowledgement thrown before the origin errors, 1 pass / 3 fail. GREEN: 4 pass / 0 fail; all orders unit specs 17/17. |
 | AC-SRC-03-07, 08 | `apps/api/src/orders/orders.ack.supertest.spec.ts` | Written and type-checked, not run by the author (no local database by rule). |
 
 ## Verification commands
@@ -152,4 +157,4 @@ git diff --check origin/main...HEAD
 
 ## Residual limitations
 
-Since A2, `createOrder` requires the acknowledgement; a client can still skip the validate call, and create does not repeat its warnings. Every client of `POST /orders` must now send `prohibited_goods_acknowledged: true` (the SCR-ORD-02 form of FEAT-SRC-01 Slice B and Slice B here). The similar-order lookup is bounded (D12). The acknowledgement is a shop declaration, not a goods classifier.
+Since A2, `createOrder` requires the acknowledgement; a client can still skip the validate call, and create does not repeat its warnings. Every client of `POST /orders` must now send `prohibited_goods_acknowledged: true` (the SCR-ORD-02 form of FEAT-SRC-01 Slice B and Slice B here). The similar-order warning reaches only callers with `pii:unmask` (D13). The acknowledgement is a shop declaration, not a goods classifier.

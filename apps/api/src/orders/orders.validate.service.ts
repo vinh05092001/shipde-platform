@@ -13,6 +13,7 @@ import {
   orderWritable,
 } from './order-scope';
 import { similarOrderExists } from './order-similar';
+import { PII_UNMASK } from './order-view';
 import { issue, localChecks, validationResult, type LocalChecks } from './order-validation';
 
 function forbidden(code: string, message: string): never {
@@ -54,11 +55,12 @@ export class OrdersValidateService {
           });
           if (taken) blocking.push(issue('source_order_code', 'DUPLICATE_ORDER_CODE'));
         }
-        // D11: a similar recent order warns only an actor who may read orders, and only from orders
-        // inside the read scope; like the code lookup it needs an origin the actor may write to.
+        // D11: a similar recent order warns only an actor who may read orders and see recipient
+        // phones unmasked (pii:unmask), since a match confirms a stored phone; only orders inside the
+        // read scope count, and like the code lookup it needs an origin the actor may write to.
         const { failed, input } = local;
         const comparable = !failed.has('recipient.phone') && !failed.has('expected_cod_vnd');
-        if (writable && comparable && permSet.has(ORDER_VIEW)) {
+        if (writable && comparable && permSet.has(ORDER_VIEW) && permSet.has(PII_UNMASK)) {
           const match = { phone: input.recipient.phone, cod_vnd: input.expected_cod_vnd };
           if (await similarOrderExists(tx, merchant_id, match, scopes))
             warnings.push(issue('recipient.phone', 'POSSIBLE_DUPLICATE'));

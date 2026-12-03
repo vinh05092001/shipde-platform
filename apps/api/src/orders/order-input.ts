@@ -197,22 +197,29 @@ export function splitAcknowledgement(raw: unknown): { body: unknown; acknowledge
   return { body: Object.fromEntries(body), acknowledged };
 }
 
+/** The field error of a missing or non-true acknowledgement (FEAT-SRC-03 D10). */
+export const ACK_REQUIRED_ERROR: CanonicalFieldError = Object.freeze({
+  field: PROHIBITED_GOODS_ACK,
+  code: 'PROHIBITED_GOODS_ACK_REQUIRED',
+  message: ACK_REQUIRED_MESSAGE,
+});
+
 /**
- * FEAT-SRC-03 A2 (D10): POST /orders runs the same parser plus the acknowledgement. A missing or
- * non-true acknowledgement is one more field error in the same 400, so every problem arrives at once.
- * OMS ingestion keeps `manualOrderInput`, because a feed has no operator to acknowledge.
+ * FEAT-SRC-03 A2 (D10): POST /orders runs the same parser plus the acknowledgement. A body with field
+ * errors is refused here with the acknowledgement error among them. A body whose only problem is the
+ * acknowledgement returns `acknowledged: false`, so create can check the sender origin first and report
+ * its errors in the same 400, as validate does. OMS ingestion keeps `manualOrderInput`.
  */
-export function createOrderInput(raw: unknown): ManualOrderInput {
+export function createOrderInput(raw: unknown): { input: ManualOrderInput; acknowledged: boolean } {
   const { body, acknowledged } = splitAcknowledgement(raw);
   const { input, errors } = parseManualOrder(body);
-  if (!acknowledged)
-    errors.push({
-      field: PROHIBITED_GOODS_ACK,
-      code: 'PROHIBITED_GOODS_ACK_REQUIRED',
-      message: ACK_REQUIRED_MESSAGE,
-    });
-  if (errors.length) throw invalid(errors);
-  return input;
+  if (errors.length) throw invalid(acknowledged ? errors : [...errors, { ...ACK_REQUIRED_ERROR }]);
+  return { input, acknowledged };
+}
+
+/** The canonical 400 for a list of order field errors. */
+export function orderFieldErrors(fields: CanonicalFieldError[]) {
+  return invalid(fields);
 }
 
 function invalid(fields: CanonicalFieldError[]) {

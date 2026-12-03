@@ -180,6 +180,12 @@ test('FEAT-SRC-03 A2 create acknowledgement and similar orders over HTTP', async
         'prohibited_goods_acknowledged:PROHIBITED_GOODS_ACK_REQUIRED',
       ]);
       assert.ok(refused.body.meta.correlation_id);
+      // Reported together with the origin's own errors, as validate reports them.
+      const nowhere = await owner.create({ ...without, warehouse_id: randomUUID() }).expect(400);
+      assert.deepEqual(codes(nowhere.body.error.fields), [
+        'prohibited_goods_acknowledged:PROHIBITED_GOODS_ACK_REQUIRED',
+        'warehouse_id:NOT_FOUND',
+      ]);
       assert.equal(await db.order.count({ where: { merchant_id: merchantId } }), 0);
 
       const before = Date.now();
@@ -219,10 +225,19 @@ test('FEAT-SRC-03 A2 create acknowledgement and similar orders over HTTP', async
       assert.deepEqual(codes(similar.body.data.warnings), ['recipient.phone:POSSIBLE_DUPLICATE']);
       assert.equal(JSON.stringify(similar.body).includes(phone.slice(1)), false);
 
-      // A warehouse user scoped to W1 never learns of the order in the other warehouse.
-      const scoped = await member(merchantId, 'WAREHOUSE', [warehouseId]);
+      // An Ops user scoped to W1 never learns of the order in the other warehouse.
+      const scoped = await member(merchantId, 'OPS_CSKH', [warehouseId]);
       const blind = await scoped.validate(body(warehouseId, phone)).expect(200);
       assert.deepEqual(codes(blind.body.data.warnings), []);
+      // Many newer out-of-scope matches never hide the caller's own in-scope one.
+      await existing(merchantId, warehouseId, phone, 500000);
+      for (let i = 0; i < 51; i++) await existing(merchantId, otherWarehouse, phone, 500000);
+      const own = await scoped.validate(body(warehouseId, phone)).expect(200);
+      assert.deepEqual(codes(own.body.data.warnings), ['recipient.phone:POSSIBLE_DUPLICATE']);
+      // A warehouse user sees phones masked, so the warning never confirms one (no pii:unmask).
+      const masked = await member(merchantId, 'WAREHOUSE', [warehouseId]);
+      const quiet = await masked.validate(body(warehouseId, phone)).expect(200);
+      assert.deepEqual(codes(quiet.body.data.warnings), []);
 
       // Another COD, or another shop with the same phone and COD, is not similar.
       const otherCod = await owner.validate({ ...body(warehouseId, phone), expected_cod_vnd: 1 });
