@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { CanonicalApiException } from '../auth/auth.service';
-import { body, png, checksum, fixture } from './upload.unit-support';
+import { body, png, checksum, fixture, UPLOAD_CORRELATION } from './upload.unit-support';
 
 test('AC-COM-06-01 stores return PNG bytes, metadata and an upload audit', async () => {
   const f = fixture();
@@ -16,7 +16,7 @@ test('AC-COM-06-01 stores return PNG bytes, metadata and an upload audit', async
   assert.deepEqual(f.counts(), [1, 1, 1, 1]);
   assert.equal(f.audits[0].action, 'ATTACHMENT_UPLOADED');
   assert.equal(f.audits[0].entity_id, result.id);
-  assert.match(f.audits[0].reason, /corr-upload/);
+  assert.equal(f.audits[0].reason, `correlation_id:${UPLOAD_CORRELATION}`);
 });
 test('AC-COM-06-02 accepts a matching client checksum', async () => {
   const f = fixture();

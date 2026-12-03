@@ -7,7 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const cp = require('node:child_process');
 
-const { prettierCheck, prettierEntry } = require('../orchestrate/gates');
+const { biomeCheck, biomeEntry } = require('../orchestrate/gates');
 const { carryOverSave, carryRef } = require('../isolation/carryover-exercise');
 const { orchestrateCommand } = require('../cli/commands');
 
@@ -27,15 +27,15 @@ function initTempRepo(t) {
   return dir;
 }
 
-test('TASK-AI-190 AC1: prettierCheck verifies raw Git blob LF bytes even when disk has CRLF', (t) => {
-  let hasPrettier = true;
+test('TASK-AI-190 AC1: biomeCheck verifies raw Git blob LF bytes even when disk has CRLF', (t) => {
+  let hasBiome = true;
   try {
-    prettierEntry();
+    biomeEntry();
   } catch {
-    hasPrettier = false;
+    hasBiome = false;
   }
-  if (!hasPrettier) {
-    t.skip('prettier not installed in this checkout');
+  if (!hasBiome) {
+    t.skip('biome not installed in this checkout');
     return;
   }
 
@@ -50,11 +50,11 @@ test('TASK-AI-190 AC1: prettierCheck verifies raw Git blob LF bytes even when di
   // Simulate Windows core.autocrlf=true checkout on disk (CRLF)
   fs.writeFileSync(filePath, cleanLf.replace(/\n/g, '\r\n'), 'utf8');
 
-  const diskCheck = prettierCheck([filePath]);
-  assert.equal(diskCheck.status, 'FAILED', 'disk CRLF file should fail default LF prettier check');
+  const diskCheck = biomeCheck([filePath]);
+  assert.equal(diskCheck.status, 'FAILED', 'disk CRLF file should fail the LF biome check');
 
-  const blobCheck = prettierCheck([filePath], { workerRoot: repo, sha: cleanSha });
-  assert.equal(blobCheck.status, 'PASSED', 'committed LF blob should pass prettierCheck');
+  const blobCheck = biomeCheck([filePath], { workerRoot: repo, sha: cleanSha });
+  assert.equal(blobCheck.status, 'PASSED', 'committed LF blob should pass biomeCheck');
 
   // Verify a genuinely unformatted committed blob still fails closed
   fs.writeFileSync(filePath, "'use strict';\nconst   y=   2\nmodule.exports={y}\n", 'utf8');
@@ -62,18 +62,18 @@ test('TASK-AI-190 AC1: prettierCheck verifies raw Git blob LF bytes even when di
   git(repo, ['commit', '-m', 'unformatted commit']);
   const badSha = git(repo, ['rev-parse', 'HEAD']);
 
-  const badCheck = prettierCheck([filePath], { workerRoot: repo, sha: badSha });
+  const badCheck = biomeCheck([filePath], { workerRoot: repo, sha: badSha });
   assert.equal(badCheck.status, 'FAILED', 'unformatted committed blob must still fail');
   assert.deepEqual(badCheck.files, [filePath]);
 
-  // Verify a syntax error in a committed blob also fails closed (Prettier --check --stdin-filepath
-  // prints [error] to stderr even when exiting 0).
+  // Verify a syntax error in a committed blob also fails closed (biome format
+  // --stdin-file-path exits non-zero on a parse error).
   fs.writeFileSync(filePath, 'function broken( {\n', 'utf8');
   git(repo, ['add', 'sample.js']);
   git(repo, ['commit', '-m', 'syntax error commit']);
   const syntaxSha = git(repo, ['rev-parse', 'HEAD']);
 
-  const syntaxCheck = prettierCheck([filePath], { workerRoot: repo, sha: syntaxSha });
+  const syntaxCheck = biomeCheck([filePath], { workerRoot: repo, sha: syntaxSha });
   assert.equal(syntaxCheck.status, 'FAILED', 'syntax-error committed blob must fail closed');
   assert.deepEqual(syntaxCheck.files, [filePath]);
 });

@@ -110,7 +110,7 @@ function commitIn(repo, name, content) {
 }
 
 /**
- * A full run around one work item: the worker commits a non-prettier file
+ * A full run around one work item: the worker commits a non-formattable file
  * (so the format gate stays inert), the fake spawn answers every
  * `pnpm run <script>` gate invocation with `gateResult`, and git plus the
  * whole review lane run for real.
@@ -232,7 +232,7 @@ test('TM-R05: a UI file change gets the playwright/axe lines and a pure backend 
   const backendTools = toolsFromPrompt(backendPrompt);
   assert.ok(backendTools.length > 0, 'the backend prompt still lists its own tools');
   assert.ok(
-    backendTools.includes('eslint'),
+    backendTools.includes('oxlint'),
     'the backend prompt lists the backend tools: ' + backendTools
   );
   assert.ok(
@@ -380,7 +380,7 @@ test('TM-R05: the decision entries record the offered tools and the gate results
     (r) => r.stage === 'prompt_tools' && r.workItemId === 'TASK-AI-129'
   );
   assert.ok(offered.length > 0, 'which tools the prompt offered is recorded');
-  const authorOffer = offered.find((r) => Array.isArray(r.tools) && r.tools.includes('eslint'));
+  const authorOffer = offered.find((r) => Array.isArray(r.tools) && r.tools.includes('oxlint'));
   assert.ok(
     authorOffer,
     'the author prompt entry names the tools it offered: ' + JSON.stringify(offered)
