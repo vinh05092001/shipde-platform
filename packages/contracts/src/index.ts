@@ -1294,6 +1294,8 @@ export type CarrierStatementImportInput = components['schemas']['CarrierStatemen
 export type CarrierStatementImport = components['schemas']['CarrierStatementImport'];
 export type CarrierStatementImportResponse =
   components['schemas']['CarrierStatementImportResponse'];
+export type ExceptionWorkItem = components['schemas']['ExceptionWorkItem'];
+export type ExceptionWorkboxResponse = components['schemas']['ExceptionWorkboxResponse'];
 export type AuditPeriodInput = components['schemas']['AuditPeriodInput'];
 export type SettlementPeriod = components['schemas']['SettlementPeriod'];
 export type SettlementPeriodResponse = components['schemas']['SettlementPeriodResponse'];
