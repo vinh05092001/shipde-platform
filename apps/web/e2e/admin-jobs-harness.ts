@@ -18,6 +18,7 @@ export function event(n: number, over: Partial<OutboxEventSummary> = {}): Outbox
     event_type: 'shipment.created',
     status: 'FAILED',
     attempts: 5,
+    version: 7,
     has_error: true,
     correlation_id: '11111111-2222-4333-8444-555555555555',
     created_at: '2026-12-02T03:00:00.000Z',

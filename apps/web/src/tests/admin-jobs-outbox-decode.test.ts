@@ -10,6 +10,7 @@ function item(n: number, over: Record<string, unknown> = {}) {
     event_type: 'shipment.created',
     status: 'FAILED',
     attempts: 5,
+    version: 7,
     has_error: true,
     correlation_id: null,
     created_at: '2026-12-02T03:00:00Z',

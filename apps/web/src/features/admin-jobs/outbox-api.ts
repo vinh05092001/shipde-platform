@@ -70,6 +70,7 @@ const ITEM_KEYS = [
   'event_type',
   'status',
   'attempts',
+  'version',
   'has_error',
   'correlation_id',
   'created_at',
@@ -88,6 +89,7 @@ function isItem(v: unknown, status: OutboxStatus): v is OutboxEventSummary {
       (typeof v.event_type === 'string' && EVENT_TYPE.test(v.event_type))) &&
     v.status === status &&
     isCount(v.attempts) &&
+    isCount(v.version) &&
     typeof v.has_error === 'boolean' &&
     (v.correlation_id === null || isUuid(v.correlation_id)) &&
     isDateTime(v.created_at) &&
