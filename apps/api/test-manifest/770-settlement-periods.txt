@@ -1,0 +1,2 @@
+# Settlement periods (FEAT-BAT-01)
+tsx --tsconfig tsconfig.json --test src/settlement-periods/settlement-periods.unit.spec.ts src/settlement-periods/settlement-periods.supertest.spec.ts
