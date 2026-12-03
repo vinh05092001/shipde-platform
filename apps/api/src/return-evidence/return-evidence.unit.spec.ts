@@ -280,3 +280,42 @@ test('AC-RET-04-03 an out-of-scope return whose tracking code is the path ID can
   assert.equal(s.createData[0].warehouse_id, 'in-scope');
   assert.equal(s.objects.size, 1);
 });
+
+test('AC-RET-04-03 a whitespace-padded return ID is not found and never reaches the database', async () => {
+  const s = setup();
+  const prisma = s.prisma as any;
+  const lookup = prisma.returnRecord.findFirst;
+  // Prisma rejects a malformed UUID with an error (a 500), so the ID must be refused first.
+  prisma.returnRecord.findFirst = async (args: any) => {
+    const id = args.where.id ?? args.where.OR?.find((o: any) => o.id)?.id;
+    if (id !== undefined && !/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(id))
+      throw new Error('malformed UUID sent to the database');
+    return lookup(args);
+  };
+  for (const id of [` ${s.returnId}`, `${s.returnId}\n`, `\t${s.returnId}`, `${s.returnId} `])
+    await assert.rejects(s.capture(media, undefined, id), rejects(404, 'RETURN_NOT_FOUND'));
+  assert.deepEqual(s.counts(), [0, 0, 0, 0]);
+});
+
+test('AC-RET-04-02 only the exact media type is accepted and only the canonical one is stored', async () => {
+  const s = setup();
+  const types: string[] = [];
+  const put = s.storage.putObject;
+  // S3 refuses a Content-Type that is not a valid header value (a 503 to the client).
+  (s.storage as any).putObject = async (key: string, bytes: Buffer, type: string) => {
+    types.push(type);
+    if (/[\s]/.test(type)) throw new Error('invalid Content-Type header');
+    return put(key, bytes);
+  };
+  for (const mime_type of ['image/png\n', ' image/png', 'image/png\t', 'IMAGE/PNG ', 'Image/Png'])
+    await assert.rejects(s.capture({ ...media, mime_type }), rejects(400, 'INVALID_FILE_TYPE'));
+  for (const checksum_sha256 of [` ${checksum}`, `${checksum}\n`])
+    await assert.rejects(
+      s.capture({ ...media, checksum_sha256 }),
+      rejects(400, 'VALIDATION_ERROR')
+    );
+  assert.deepEqual(types, []);
+  assert.deepEqual(s.counts(), [0, 0, 0, 0]);
+  await s.capture({ ...media, checksum_sha256: checksum });
+  assert.deepEqual(types, ['image/png']);
+});

@@ -10,6 +10,7 @@ export type EvidenceMimeType = typeof EVIDENCE_MIME_TYPE;
 
 /** The client sends the media only: return, waybill, actor and time come from the server (D2). */
 const BODY_KEYS = new Set(['file_name', 'mime_type', 'content_base64', 'checksum_sha256']);
+const SHA256 = /^[\da-f]{64}$/i;
 
 export function returnNotFound(): CanonicalApiException {
   return new CanonicalApiException(404, 'RETURN_NOT_FOUND', 'Không tìm thấy hồ sơ hàng hoàn.');
@@ -49,9 +50,10 @@ export function evidenceUpload(
       fields.push({ field, code: 'INVALID_TYPE', message: 'Giá trị phải là chuỗi.' });
   }
   if (fields.length) throw invalid(fields);
-  // Checked here so the shared validator never quotes a client-chosen media type back.
+  // Checked here so the shared validator never quotes a client-chosen media type back. Exact
+  // match, no trimming or case folding: only the canonical value is forwarded to storage.
   const mime = input.mime_type;
-  if (typeof mime === 'string' && mime.trim().toLowerCase() !== EVIDENCE_MIME_TYPE)
+  if (typeof mime === 'string' && mime !== EVIDENCE_MIME_TYPE)
     throw new CanonicalApiException(
       400,
       'INVALID_FILE_TYPE',
@@ -60,9 +62,20 @@ export function evidenceUpload(
       undefined,
       [{ field: 'mime_type', code: 'INVALID_MIME_TYPE', message: 'Chỉ chấp nhận image/png.' }]
     );
+  // The shared validator trims the checksum; capture accepts only the exact 64-hex value.
+  const sum = input.checksum_sha256;
+  if (typeof sum === 'string' && !SHA256.test(sum))
+    throw invalid([
+      {
+        field: 'checksum_sha256',
+        code: 'INVALID_HASH_FORMAT',
+        message: 'Mã kiểm tra checksum_sha256 phải là chuỗi 64 ký tự hex.',
+      },
+    ]);
   const dto: UploadAttachmentDto = {
     file_name: input.file_name as string,
-    mime_type: input.mime_type as string,
+    // Exactly EVIDENCE_MIME_TYPE here, or absent so the shared validator reports REQUIRED.
+    mime_type: mime as string,
     content_base64: input.content_base64 as string,
     ...(input.checksum_sha256 !== undefined && {
       checksum_sha256: input.checksum_sha256 as string,

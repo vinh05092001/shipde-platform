@@ -9,8 +9,9 @@ import { AttachmentsService } from '../attachments/attachments.service';
 import { resolveReturnScope, returnScopes } from '../attachments/return-scope';
 import { auditCorrelationId, auditCorrelationReason } from '../audit/audit-correlation';
 import { CanonicalApiException } from '../auth/auth.service';
-import { isUuid } from '../branches/branches.service';
 import { APP_CONFIG } from '../config.token';
+// Strict (no trimming): the exact path value checked here is the value every query uses.
+import { isUuid } from '../orders/order-input';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
