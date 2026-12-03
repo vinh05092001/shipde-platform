@@ -2683,6 +2683,32 @@ paths:
           $ref: '#/components/responses/SessionInvalid'
         '403':
           $ref: '#/components/responses/Error'
+  /admin/carrier-catalog/revisions:
+    get:
+      tags: [Carrier Catalog]
+      operationId: listAdminCarrierCatalogRevisions
+      summary: Phiên bản danh mục hãng vận chuyển (quản trị nền tảng)
+      description: >-
+        FEAT-ADM-01. Read-only inventory of carrier catalog revisions for Ship Dễ platform
+        operators (an active PLATFORM_ADMIN user without a shop). Lists every revision present in
+        any catalog table, newest identifier first (descending database order), at most 100, with
+        row counts per table and the live revision tenants read. A request body is ignored.
+        Responses carry Cache-Control private, no-store.
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Catalog revisions with row counts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CarrierCatalogRevisionListResponse'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /carrier-address-mappings/resolve:
     get:
       tags: [Carrier Catalog]
@@ -4156,6 +4182,185 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+  /returns/{return_id}/custody:
+    get:
+      tags: [Shipping]
+      operationId: getReturnCustody
+      description: >-
+        FEAT-RET-05 A1. Chain of custody of one return record of the session shop: every handover
+        and every read of this history, newest first, each sealed by a SHA-256 hash linking it to the
+        event before it. Reading it appends the caller's own ACCESS event. Pages count only events
+        with seq up to as_of_seq; without it the anchor is the caller's own new event, so page 1
+        shows it first. meta.as_of_seq names the anchor used: pass it back for the following pages
+        so they do not shift while reads keep appending. Requires shipment:receive_return or
+        audit:view; branch and warehouse scopes of the return's shipment apply as for orders. Never
+        cached (no ETag, never 304). A request body is rejected with 400, after authorization.
+      parameters:
+        - $ref: '#/components/parameters/ReturnId'
+        - name: page
+          in: query
+          description: Page number, 1-based.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100000
+            default: 1
+        - $ref: '#/components/parameters/PageSize'
+        - name: as_of_seq
+          in: query
+          description: >-
+            Paging anchor: only events with seq up to this value are paged (capped at this read's own
+            event). Pass the meta.as_of_seq of the first page to keep later pages fixed.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 2147483647
+      responses:
+        '200':
+          description: The custody history page
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: 'private, no-store'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReturnCustodyResponse'
+        '400':
+          description: >-
+            VALIDATION_ERROR naming the field (page, page_size, as_of_seq, query for an unknown
+            parameter, or body when a body is sent); submitted values are never echoed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          description: FORBIDDEN without a shop session or without a read permission
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: RESOURCE_NOT_FOUND for an unknown, malformed or out-of-scope return id
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: INTERNAL_ERROR on an unexpected failure, without detail
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Retryable SERVICE_UNAVAILABLE while the permission catalog is initializing or a permission read fails
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /returns/{return_id}/custody/handovers:
+    post:
+      tags: [Shipping]
+      operationId: recordReturnHandover
+      description: >-
+        FEAT-RET-05 A1. Records that the return passes from its current holder (null before the first
+        handover) to another staff member of the shop. The receiver must be an active user holding
+        shipment:receive_return whose own scopes allow writing this return. Requires
+        shipment:receive_return and write scope (warehouse and branch grants) on the return. One
+        Idempotency-Key names one handover per shop forever: the same request replays it (200),
+        another request with the key is 409 IDEMPOTENCY_CONFLICT.
+      parameters:
+        - $ref: '#/components/parameters/ReturnId'
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string, minLength: 16, maxLength: 128 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [to_user_id]
+              properties:
+                to_user_id:
+                  type: string
+                  format: uuid
+      responses:
+        '200':
+          description: Replay of the handover this Idempotency-Key already recorded
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: 'private, no-store'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReturnCustodyHandoverResponse'
+        '201':
+          description: The handover was recorded
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: 'private, no-store'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReturnCustodyHandoverResponse'
+        '400':
+          description: >-
+            VALIDATION_ERROR naming the field (body, to_user_id, Idempotency-Key); to_user_id
+            NOT_ELIGIBLE when the receiver cannot hold this return. Values are never echoed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          description: >-
+            FORBIDDEN without a shop session or shipment:receive_return; SCOPE_FORBIDDEN when the
+            caller may read but not write this return.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: RESOURCE_NOT_FOUND for an unknown, malformed or out-of-scope return id
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: IDEMPOTENCY_CONFLICT (key reused for another request) or CUSTODY_SAME_HOLDER
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '413':
+          description: PAYLOAD_TOO_LARGE when the body exceeds 1024 bytes (checked after authorization)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: INTERNAL_ERROR on an unexpected failure, without detail
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Retryable SERVICE_UNAVAILABLE while the permission catalog is initializing or a permission read fails
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /cod-ledger/dashboard:
     get:
       tags: [Reconciliation]
@@ -5201,6 +5406,13 @@ components:
         type: integer
         minimum: 1
         default: 1
+    ReturnId:
+      name: return_id
+      in: path
+      required: true
+      description: Return record id (UUID); any other value is RESOURCE_NOT_FOUND.
+      schema:
+        type: string
     PageSize:
       name: page_size
       in: query
@@ -7285,6 +7497,62 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/CompatibilityMappingResponse'
+    CarrierCatalogRevisionSummary:
+      type: object
+      additionalProperties: false
+      required: [catalog_revision, live, counts]
+      properties:
+        catalog_revision:
+          type: string
+        live:
+          type: boolean
+          description: True for the revision tenant catalog reads currently serve.
+        counts:
+          type: object
+          additionalProperties: false
+          # prettier-ignore
+          required: [carriers, services, statuses, fee_components, mappings, unmapped_mappings]
+          properties:
+            carriers:
+              type: integer
+              minimum: 0
+            services:
+              type: integer
+              minimum: 0
+            statuses:
+              type: integer
+              minimum: 0
+            fee_components:
+              type: integer
+              minimum: 0
+            mappings:
+              type: integer
+              minimum: 0
+            unmapped_mappings:
+              type: integer
+              minimum: 0
+              description: Compatibility rows with disposition UNMAPPED.
+    CarrierCatalogRevisionListResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/CarrierCatalogRevisionSummary'
+        meta:
+          type: object
+          required: [correlation_id, live_revision, truncated]
+          properties:
+            correlation_id:
+              type: string
+            live_revision:
+              type: string
+              description: The revision tenant reads serve; it may be absent from data if no rows exist.
+            truncated:
+              type: boolean
+              description: True when more than 100 revisions exist and older ones were left out.
     CarrierAccountInput:
       type: object
       # prettier-ignore
@@ -8965,6 +9233,99 @@ components:
               type: integer
               minimum: 1
               maximum: 200
+    ReturnCustodyEvent:
+      type: object
+      additionalProperties: false
+      required: [seq, event_type, actor_user_id, from_user_id, to_user_id, occurred_at, prev_hash, event_hash]
+      properties:
+        seq:
+          type: integer
+          minimum: 1
+        event_type:
+          type: string
+          enum: [HANDOVER, ACCESS]
+        actor_user_id:
+          type: string
+          format: uuid
+        from_user_id:
+          type: [string, 'null']
+          format: uuid
+          description: Holder before a handover (null for the first handover and for ACCESS).
+        to_user_id:
+          type: [string, 'null']
+          format: uuid
+          description: Receiver of a handover (null for ACCESS).
+        occurred_at:
+          type: string
+          format: date-time
+          description: Server time, millisecond precision.
+        prev_hash:
+          type: [string, 'null']
+          pattern: '^[0-9a-f]{64}$'
+          description: event_hash of the previous event; null only for seq 1.
+        event_hash:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+    ReturnCustody:
+      type: object
+      additionalProperties: false
+      required: [return_id, current_holder_user_id, page_chain_intact, events]
+      properties:
+        return_id:
+          type: string
+          format: uuid
+        current_holder_user_id:
+          type: [string, 'null']
+          format: uuid
+          description: Receiver of the newest handover; null before the first handover.
+        page_chain_intact:
+          type: boolean
+          description: >-
+            Every event on the page matches its seal, numbers are consecutive and each names the hash
+            of the event before it (including the event just older than the page).
+        events:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReturnCustodyEvent'
+    ReturnCustodyResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/ReturnCustody'
+        meta:
+          type: object
+          required: [correlation_id, page, page_size, as_of_seq]
+          properties:
+            correlation_id:
+              type: string
+            page:
+              type: integer
+              minimum: 1
+              maximum: 100000
+            page_size:
+              type: integer
+              minimum: 1
+              maximum: 200
+            as_of_seq:
+              type: integer
+              minimum: 1
+              maximum: 2147483647
+              description: The paging anchor this page was counted under.
+    ReturnCustodyHandoverResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/ReturnCustodyEvent'
+        meta:
+          type: object
+          required: [correlation_id, replayed]
+          properties:
+            correlation_id:
+              type: string
+            replayed:
+              type: boolean
     CodBankStatus:
       type: string
       enum: [NO_EVIDENCE]
