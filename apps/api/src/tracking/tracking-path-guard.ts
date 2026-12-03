@@ -1,10 +1,11 @@
 /**
- * The tracking, expected-fee (FEAT-AUD-01) and audit run (FEAT-AUD-08) routes as Express matches
- * them: optional absolute-form origin, case-insensitive, optional trailing slash. Groups: prefix,
- * the shipment or run id, then the rest of the target.
+ * The tracking and label routes (FEAT-LBL-01), the FEAT-SHP-06 cancel route, the expected-fee
+ * (FEAT-AUD-01) and audit run (FEAT-AUD-08) routes as Express matches them: optional absolute-form
+ * origin, case-insensitive, optional trailing slash. Groups: prefix, the shipment or run id, then the
+ * rest of the target.
  */
 const TARGETS = [
-  /^((?:[a-z][a-z\d+.-]*:\/\/[^/?#]*)?\/api\/v1\/shipments\/)([^/?#]+)(\/(?:tracking|expected-fee|audit-runs)\/?(?:[?#].*)?)$/is,
+  /^((?:[a-z][a-z\d+.-]*:\/\/[^/?#]*)?\/api\/v1\/shipments\/)([^/?#]+)(\/(?:tracking|label|cancel|expected-fee|audit-runs)\/?(?:[?#].*)?)$/is,
   /^((?:[a-z][a-z\d+.-]*:\/\/[^/?#]*)?\/api\/v1\/audit-runs\/)([^/?#]+)(\/?(?:[?#].*)?)$/is,
 ];
 /** Decodes cleanly and is not a UUID, so the service answers its audited 404. */
