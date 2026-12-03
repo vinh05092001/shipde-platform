@@ -1,4 +1,5 @@
 import {
+  Body,
   Controller,
   Get,
   Inject,
@@ -17,7 +18,7 @@ import { PermissionsGuard, RbacSeedGuard, RequirePermissions } from '../rbac/rba
 import type { ActorContext } from '../rbac/rbac.dto';
 import { SessionGuard } from '../session/session.guard';
 import { sendJson } from '../shipment-drafts/shipment-draft-http';
-import { periodBody } from './period-body-parser';
+import { recordedPeriodBodyProblem } from './period-body-parser';
 import { listInput, periodInput } from './period-input';
 import { PeriodErrorFilter } from './period-error.filter';
 import {
@@ -43,20 +44,21 @@ export class SettlementPeriodsController {
 
   /**
    * The tenant comes only from the session actor. A session without a shop is denied before the
-   * body or query is looked at.
+   * body or query is looked at; only then is a body problem the reader recorded raised (D7).
    */
   private actor(req: PeriodRequest): PeriodActor {
     const actor = req.actorContext;
     if (!actor?.merchantId || !actor.userId)
       throw new CanonicalApiException(403, 'FORBIDDEN', 'Cần phiên làm việc của cửa hàng');
+    const bodyProblem = recordedPeriodBodyProblem(req);
+    if (bodyProblem) throw bodyProblem;
     return { ...actor, merchantId: actor.merchantId, userId: actor.userId };
   }
 
   @Post()
   @RequirePermissions(PERIOD_PERMISSION)
-  async create(@Req() req: PeriodRequest, @Res() res: Response) {
+  async create(@Req() req: PeriodRequest, @Res() res: Response, @Body() body: unknown) {
     const actor = this.actor(req);
-    const body = periodBody(req);
     const correlation_id = req.correlationId || normalizeCorrelationId();
     const data = await this.periods.create(actor, periodInput(body), correlation_id);
     const out: SettlementPeriodResponse = { data, meta: { correlation_id } };
@@ -67,7 +69,6 @@ export class SettlementPeriodsController {
   @RequirePermissions(PERIOD_PERMISSION)
   async list(@Req() req: PeriodRequest, @Res() res: Response, @Query() query: unknown) {
     const actor = this.actor(req);
-    periodBody(req);
     const correlation_id = req.correlationId || normalizeCorrelationId();
     const q = listInput((query ?? {}) as Record<string, unknown>);
     const data = await this.periods.list(actor, q);

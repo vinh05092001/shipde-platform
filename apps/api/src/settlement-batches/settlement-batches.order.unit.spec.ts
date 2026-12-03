@@ -78,7 +78,7 @@ test('AC-BAT-02-05 a session without a shop is 403 before a malformed body is ju
     });
     // FEAT-BAT-01 D6 states the same order for the period create.
     const periods = new SettlementPeriodsController({} as never);
-    assert.deepEqual(await run(() => periods.create(shopless as never, res)), {
+    assert.deepEqual(await run(() => periods.create(shopless as never, res, undefined)), {
       status: 403,
       code: 'FORBIDDEN',
     });

@@ -17,6 +17,8 @@ let app: NestExpressApplication;
 let db: PrismaService;
 let owner: string;
 let accountant: string;
+let scoped: string;
+let scopedUser: string;
 let warehouse: string;
 let otherOwner: string;
 let ghn: string;
@@ -30,7 +32,7 @@ const range = (period_start: string, period_end: string, carrier_account_id = gh
   period_end,
 });
 
-async function session(merchant: string, role: RoleEnum) {
+async function session(merchant: string, role: RoleEnum, onUser?: (id: string) => void) {
   const user = await db.user.create({
     data: {
       merchant_id: merchant,
@@ -39,8 +41,11 @@ async function session(merchant: string, role: RoleEnum) {
       role,
       status: 'active',
       store_scopes: ['*'],
+      warehouse_scopes: ['*'],
+      carrier_account_scopes: ['*'],
     },
   });
+  onUser?.(user.id);
   const sid = randomUUID();
   const { token } = signAccessToken(
     { sub: user.id, sid, mid: merchant, role, st: 'ACTIVE' },
@@ -122,11 +127,16 @@ before(async () => {
   owner = await session(shop, 'OWNER');
   // ACCOUNTANT holds reconciliation:run_review_audit; WAREHOUSE holds no reconciliation grant.
   accountant = await session(shop, 'ACCOUNTANT');
+  // An accountant whose carrier account grant is narrowed to GHTK after the accounts exist (D6).
+  scoped = await session(shop, 'ACCOUNTANT', (id) => {
+    scopedUser = id;
+  });
   warehouse = await session(shop, 'WAREHOUSE');
   otherOwner = await session(other, 'OWNER');
   ghn = await account(shop, 'GHN');
   ghtk = await account(shop, 'GHTK');
   foreignAccount = await account(other, 'GHN');
+  await db.user.update({ where: { id: scopedUser }, data: { carrier_account_scopes: [ghtk] } });
 });
 
 after(async () => {
@@ -197,6 +207,16 @@ test('AC-BAT-01-04 sessions, grants and tenants are enforced on every route', as
     401,
     'UNAUTHENTICATED'
   );
+  // D7: a malformed or oversized body never answers before the session and grant checks.
+  const raw = (token: string | null, text: string) => {
+    const req = request(server()).post(PATH).set('Content-Type', 'application/json');
+    return (token === null ? req : req.set('Authorization', `Bearer ${token}`)).send(text);
+  };
+  denied(await raw(null, '{"carrier_account_id":'), 401, 'UNAUTHENTICATED');
+  denied(await raw(null, `{"x":"${'a'.repeat(5000)}"}`), 401, 'UNAUTHENTICATED');
+  denied(await raw(warehouse, '{"carrier_account_id":'), 403, 'FORBIDDEN');
+  denied(await raw(owner, '{"carrier_account_id":'), 400, 'VALIDATION_ERROR');
+  denied(await raw(owner, `{"x":"${'a'.repeat(5000)}"}`), 413, 'PAYLOAD_TOO_LARGE');
   denied(await post(warehouse, range('2027-01-01', '2027-01-31')), 403, 'FORBIDDEN');
   denied(await get(warehouse), 403, 'FORBIDDEN');
   // Another shop's account is the same 404 as an unknown one, and nothing is written.
@@ -233,4 +253,23 @@ test('AC-BAT-01-05 list filters by account, orders latest first and validates pa
   assert.equal(page.body.meta.page_size, 2);
   denied(await get(owner, '?page_size=201'), 400, 'VALIDATION_ERROR');
   denied(await get(owner, '?carrier_account_id=nope'), 400, 'VALIDATION_ERROR');
+});
+
+test('AC-BAT-01-04 an accountant scoped to one carrier account sees and opens only that account', async () => {
+  const list = await get(scoped);
+  assert.equal(list.status, 200);
+  const data = (list.body as SettlementPeriodListResponse).data;
+  assert.ok(data.length > 0);
+  assert.ok(data.every((p) => p.carrier_account_id === ghtk));
+  assert.deepEqual((await get(scoped, `?carrier_account_id=${ghn}`)).body.data, []);
+  // An ungranted account of the shop is the same 404 as an unknown one, and nothing is written.
+  const before = await count(shop);
+  const ungranted = await post(scoped, range('2027-03-01', '2027-03-31', ghn));
+  denied(ungranted, 404, 'NOT_FOUND');
+  const unknown = await post(scoped, range('2027-03-01', '2027-03-31', randomUUID()));
+  assert.deepEqual(ungranted.body.error, unknown.body.error);
+  assert.equal(await count(shop), before);
+  // The account's own accountant can still open exactly those dates.
+  assert.equal((await post(accountant, range('2027-03-01', '2027-03-31'))).status, 201);
+  assert.equal((await post(scoped, range('2027-03-01', '2027-03-31', ghtk))).status, 201);
 });
