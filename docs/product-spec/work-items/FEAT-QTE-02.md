@@ -8,7 +8,7 @@
 | Feature ID | `FEAT-QTE-02` |
 | Status | `IN_PROGRESS` |
 | Delivery order | 47, S03, Orders, addresses and quotes |
-| Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses the merged FEAT-CAR-01 fee component catalog vocabulary (revision `2026-10-31`). Does not use the unmerged FEAT-QTE-01 branch (PR #754); see D1. |
+| Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses the merged FEAT-CAR-01 fee component catalog vocabulary (revision `CATALOG-2026-10-31`, the `CATALOG_REVISION` exported by `@shipde/contracts`). Does not use the unmerged FEAT-QTE-01 branch (PR #754); see D1. |
 | Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03, under the Operator's standing authorization) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |

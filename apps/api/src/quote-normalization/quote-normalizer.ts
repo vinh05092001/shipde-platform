@@ -1,3 +1,4 @@
+import { CATALOG_REVISION } from '@shipde/contracts';
 import {
   QuoteShapeError,
   readCode,
@@ -9,7 +10,7 @@ import {
 } from './quote-wire';
 
 /** FEAT-CAR-01 fee component catalog this vocabulary mirrors, in display order. */
-export const FEE_CATALOG_REVISION = '2026-10-31';
+export const FEE_CATALOG_REVISION = CATALOG_REVISION;
 
 export type FeeCategory = 'BASE' | 'SURCHARGE' | 'COD' | 'INSURANCE' | 'RETURN' | 'VAT';
 

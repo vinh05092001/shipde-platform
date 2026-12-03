@@ -67,7 +67,7 @@ test('AC-QTE-02-01 components, VAT, SLA, pickup window and expiry are normalized
       ['VAT', 'VAT', 6400, false],
     ]
   );
-  assert.equal(quote.fee_catalog_revision, '2026-10-31');
+  assert.equal(quote.fee_catalog_revision, 'CATALOG-2026-10-31');
   assert.equal(quote.subtotal_excl_vat_vnd, 64000);
   assert.deepEqual(quote.vat, { state: 'SEPARATE', amount_vnd: 6400 });
   assert.equal(quote.total_payable_vnd, 70400);
