@@ -5,6 +5,7 @@ import { CanonicalApiException } from '../auth/auth.service';
 import type { CarrierVault } from './carrier-vault';
 import type { SealIntent } from './carrier-account-input';
 import type { VerificationQueue } from './verification-queue';
+import { auditCorrelationId } from '../audit/audit-correlation';
 
 export interface Caller {
   merchantId: string;
@@ -99,7 +100,7 @@ export async function createAccount(
       entity_type: 'carrier_account',
       entity_id: account_id,
       new_value: redactSensitiveData({
-        correlation_id: caller.correlationId,
+        correlation_id: auditCorrelationId(caller.correlationId),
         command_id: job.id,
         carrier_code: intent.carrier_code,
         environment: intent.environment,

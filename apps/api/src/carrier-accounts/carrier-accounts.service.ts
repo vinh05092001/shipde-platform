@@ -19,6 +19,7 @@ import { createAccount, findPrior, keyHash, replay, type Caller } from './carrie
 import { logFailure as log } from './carrier-accounts-exception.filter';
 import { CarrierVault } from './carrier-vault';
 import { VerificationQueue } from './verification-queue';
+import { auditCorrelationId } from '../audit/audit-correlation';
 
 const RETRY = 'Thử lại sau với cùng Idempotency-Key';
 /** A lost acknowledgement is also an error path, so the outcome is unknown, not "nothing saved". */
@@ -195,7 +196,7 @@ export class CarrierAccountsService {
           entity_type: 'carrier_account',
           entity_id: 'connect',
           new_value: redactSensitiveData({
-            correlation_id: caller.correlationId,
+            correlation_id: auditCorrelationId(caller.correlationId),
             outcome: 'FORBIDDEN',
           }) as Prisma.InputJsonObject,
         },
