@@ -4981,12 +4981,20 @@ components:
           required: [error]
           properties:
             error:
-              type: object
-              required: [current_version]
-              properties:
-                current_version: { type: [integer, 'null'], minimum: 1, description: 'Version of the unexpired draft, or null when none exists.' }
-                discarded_version: { type: integer, minimum: 1, description: 'DRAFT_DISCARDED only: send it as version to start a new draft.' }
-                discarded_by_create: { type: [string, 'null'], format: uuid, description: 'DRAFT_DISCARDED only (always present there): the draft_create_id of the support request create whose transaction wrote this tombstone, or null when a DELETE ended the draft. A form ends its unsent text only when this equals the id of its own create (FEAT-COM-08 D8).' }
+              description: 'FEAT-COM-08 D8: one variant per code. A DRAFT_DISCARDED answer without discarded_version or discarded_by_create is invalid.'
+              oneOf:
+                - type: object
+                  required: [code, current_version]
+                  properties:
+                    code: { type: string, const: CONFLICT }
+                    current_version: { type: [integer, 'null'], minimum: 1, description: 'Version of the unexpired draft, or null when none exists.' }
+                - type: object
+                  required: [code, current_version, discarded_version, discarded_by_create]
+                  properties:
+                    code: { type: string, const: DRAFT_DISCARDED }
+                    current_version: { type: 'null', description: 'Always null: no unexpired draft exists.' }
+                    discarded_version: { type: integer, minimum: 1, description: 'Send it as version to start a new draft.' }
+                    discarded_by_create: { type: [string, 'null'], format: uuid, description: 'The draft_create_id of the support request create whose transaction wrote this tombstone, or null when a DELETE ended the draft. Always present. A form ends its unsent text only when this equals the id of its own create (FEAT-COM-08 D8).' }
     FormDraftResponse:
       type: object
       required: [data, meta]

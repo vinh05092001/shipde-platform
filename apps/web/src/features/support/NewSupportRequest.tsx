@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useRef } from 'react';
 import { useAuth } from '@/context/AuthContext';
-import { draftSubmitted } from './draft-store';
+import { isStoredSession } from './draft-store';
 import { SupportRequestDetail } from './SupportRequestDetail';
 import { SupportRequestForm } from './SupportRequestForm';
 import { SignedOutNotice } from './SignedOutNotice';
@@ -26,11 +26,11 @@ export function NewSupportRequest() {
 
   useEffect(() => {
     if (!created || discarded.current === created.id) return;
+    // sendCreate already cleared the local draft text when the 201 arrived (round 10). The address
+    // bar moves only while this session is still the stored one at this moment (D8): another tab
+    // may have signed in after the answer was committed.
+    if (!owner || !isStoredSession(owner)) return;
     discarded.current = created.id;
-    // The request exists now and the API discarded this form's draft in the same transaction
-    // (AC-COM-08-10, D8): only the local text is cleared. `created` belongs to the current token
-    // only (useSupportCreate drops it on any token change).
-    if (owner) draftSubmitted(owner);
     window.history.replaceState(null, '', `/support/${encodeURIComponent(created.id)}`);
   }, [created, owner]);
 

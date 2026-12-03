@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   draftCreating,
   draftNotCreated,
+  draftSubmitted,
   isStoredSession,
   isStoredToken,
   type DraftOwner,
@@ -43,6 +44,8 @@ const fresh = (token: string | null): Stored => ({
  * `owner` still is (round 9): null means nothing this tab may show (not sent, or another tab signed
  * in meanwhile; the server already holds the right state). Its 401 signs out only while the token
  * that got it is still the stored one. A thrown error always belongs to the stored session.
+ * A 2xx clears the local draft text here, in the same synchronous step as the session check
+ * (round 10): no React render runs between the check and the effect.
  */
 export async function sendCreate(
   owner: DraftOwner,
@@ -62,7 +65,11 @@ export async function sendCreate(
     if (!signal.aborted && !isStoredSession(owner)) return null;
     throw caught;
   }
-  return isStoredSession(owner) ? created : null;
+  if (!isStoredSession(owner)) return null;
+  // The request exists and the API discarded this form's draft in the same transaction
+  // (AC-COM-08-10, D8): only the local text is cleared, and the next form gets a new writer id.
+  draftSubmitted(owner);
+  return created;
 }
 
 /** `owner` is the signed-in session (token, shop, user) the create and its draft belong to. */
@@ -111,7 +118,13 @@ export function useSupportCreate(
         update(mine, (s) => ({ ...s, command: s.uncertain ? command : null, sending: false }));
         return;
       }
-      update(mine, (s) => ({ ...s, command: null, sending: false, uncertain: false, created }));
+      // Applied only while `by` is still the stored session when React commits it (round 10):
+      // another tab may sign in between the answer and the render.
+      update(mine, (s) =>
+        isStoredSession(by)
+          ? { ...s, command: null, sending: false, uncertain: false, created }
+          : { ...s, command: null, sending: false, uncertain: false }
+      );
     } catch (caught) {
       if (controller.signal.aborted) return;
       let error =

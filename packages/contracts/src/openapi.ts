@@ -2604,17 +2604,27 @@ export interface components {
       expires_at: string;
     };
     FormDraftConflict: components['schemas']['ErrorResponse'] & {
-      error: {
-        /** @description Version of the unexpired draft, or null when none exists. */
-        current_version: number | null;
-        /** @description DRAFT_DISCARDED only: send it as version to start a new draft. */
-        discarded_version?: number;
-        /**
-         * Format: uuid
-         * @description DRAFT_DISCARDED only (always present there): the draft_create_id of the support request create whose transaction wrote this tombstone, or null when a DELETE ended the draft. A form ends its unsent text only when this equals the id of its own create (FEAT-COM-08 D8).
-         */
-        discarded_by_create?: string | null;
-      };
+      /** @description FEAT-COM-08 D8: one variant per code. A DRAFT_DISCARDED answer without discarded_version or discarded_by_create is invalid. */
+      error:
+        | {
+            /** @constant */
+            code: 'CONFLICT';
+            /** @description Version of the unexpired draft, or null when none exists. */
+            current_version: number | null;
+          }
+        | {
+            /** @constant */
+            code: 'DRAFT_DISCARDED';
+            /** @description Always null: no unexpired draft exists. */
+            current_version: null;
+            /** @description Send it as version to start a new draft. */
+            discarded_version: number;
+            /**
+             * Format: uuid
+             * @description The draft_create_id of the support request create whose transaction wrote this tombstone, or null when a DELETE ended the draft. Always present. A form ends its unsent text only when this equals the id of its own create (FEAT-COM-08 D8).
+             */
+            discarded_by_create: string | null;
+          };
     };
     FormDraftResponse: {
       data: components['schemas']['FormDraft'];
