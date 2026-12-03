@@ -38,8 +38,11 @@ export function codResult(carrierCod: bigint, shipment: ShipmentSnapshot | undef
     };
   }
   const status = shipment.current_status;
-  const expected =
-    status === COLLECTED && shipment.cod_amount >= 0n
+  // D2: a negative stored COD is unusable whatever the status, so the line is never compared.
+  const usable = shipment.cod_amount >= 0n;
+  const expected = !usable
+    ? null
+    : status === COLLECTED
       ? shipment.cod_amount
       : NO_COLLECTION.has(status)
         ? 0n
@@ -84,10 +87,38 @@ export type StoredFinding = {
   created_at: Date;
 };
 
-function findingView(f: StoredFinding): CodFindingView {
-  if (f.shipment_id === null || f.expected_cod_vnd === null || f.difference_vnd === null) {
-    throw new CanonicalApiException(500, 'INTERNAL_ERROR', 'Kết quả kiểm tra COD hỏng', false);
-  }
+type ComparedFinding = StoredFinding & {
+  shipment_id: string;
+  expected_cod_vnd: bigint;
+  difference_vnd: bigint;
+};
+
+const SIGN: Record<string, bigint> = { MATCHED: 0n, COD_SHORT: -1n, COD_OVER: 1n };
+
+/**
+ * D4: a stored compared row is trusted only when its arithmetic holds (the CHECK enforces it; this
+ * guards rows written before it). A broken row fails closed: it is counted UNVERIFIABLE and never
+ * shown as a COD amount, instead of failing the whole response.
+ */
+function isCompared(f: StoredFinding): f is ComparedFinding {
+  const sign = SIGN[f.outcome];
+  if (sign === undefined || f.shipment_id === null || f.shipment_status === null) return false;
+  if (f.expected_cod_vnd === null || f.difference_vnd === null) return false;
+  const d = f.difference_vnd;
+  return (
+    f.expected_cod_vnd >= 0n &&
+    d === f.carrier_cod_vnd - f.expected_cod_vnd &&
+    f.suspected_amount_vnd === (d < 0n ? -d : d) &&
+    (d === 0n ? 0n : d < 0n ? -1n : 1n) === sign
+  );
+}
+
+/** The outcome a stored row is reported under: a compared outcome only when it is consistent. */
+function reportedOutcome(f: StoredFinding): string {
+  return Object.hasOwn(SIGN, f.outcome) && !isCompared(f) ? 'UNVERIFIABLE' : f.outcome;
+}
+
+function findingView(f: ComparedFinding): CodFindingView {
   return {
     row_number: f.row_number,
     waybill: f.waybill,
@@ -111,13 +142,15 @@ export function codCheckView(
     throw new CanonicalApiException(500, 'INTERNAL_ERROR', 'Kết quả kiểm tra COD hỏng', false);
   }
   const counts = Object.fromEntries(COD_OUTCOMES.map((o) => [o, 0])) as CodCheck['counts'];
+  const findings: ComparedFinding[] = [];
   for (const r of rows) {
-    if (!Object.hasOwn(counts, r.outcome)) {
+    const outcome = reportedOutcome(r);
+    if (!Object.hasOwn(counts, outcome)) {
       throw new CanonicalApiException(500, 'INTERNAL_ERROR', 'Kết quả kiểm tra COD hỏng', false);
     }
-    counts[r.outcome as CodOutcome] += 1;
+    counts[outcome as CodOutcome] += 1;
+    if ((outcome === 'COD_SHORT' || outcome === 'COD_OVER') && isCompared(r)) findings.push(r);
   }
-  const findings = rows.filter((r) => r.outcome === 'COD_SHORT' || r.outcome === 'COD_OVER');
   return {
     import_id: statement.id,
     carrier_account_id: statement.carrier_account_id,

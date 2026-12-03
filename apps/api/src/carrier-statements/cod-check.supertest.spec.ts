@@ -254,6 +254,12 @@ test('AC-AUD-02-03 an accountant checks a staged statement once; the results are
   assert.equal(again.status, 200);
   assert.deepEqual(again.body.data, data, 'the stored results come back unchanged');
   assert.equal(await db.codFinding.count({ where: { import_id: id, merchant_id: shop } }), 5);
+  // D4: the CHECK refuses a compared result whose difference is missing (NULL must not pass).
+  await assert.rejects(
+    db.$executeRaw`UPDATE "cod_findings" SET "difference_vnd" = NULL, "suspected_amount_vnd" = 0
+      WHERE "import_id" = ${id}::uuid AND "merchant_id" = ${shop}::uuid AND "row_number" = 2`,
+    /cod_findings_compared_check/
+  );
 });
 
 test('AC-AUD-02-04 BLOCKED, foreign, unknown and malformed imports are refused', async () => {

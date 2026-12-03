@@ -32,7 +32,8 @@ ALTER TABLE "cod_findings" ADD CONSTRAINT "cod_findings_import_id_merchant_id_fk
 -- AddForeignKey
 ALTER TABLE "cod_findings" ADD CONSTRAINT "cod_findings_import_id_row_number_fkey" FOREIGN KEY ("import_id", "row_number") REFERENCES "carrier_statement_import_lines"("import_id", "row_number") ON DELETE CASCADE ON UPDATE CASCADE;
 
--- Closed outcome vocabulary and the arithmetic of each outcome (FEAT-AUD-02 D3, D4).
+-- Closed outcome vocabulary and the arithmetic of each outcome (FEAT-AUD-02 D3, D4). A NULL inside
+-- `=` or sign() would make a CHECK pass, so each column a compared outcome needs is named NOT NULL.
 ALTER TABLE "cod_findings"
     ADD CONSTRAINT "cod_findings_outcome_check" CHECK (
         "outcome" IN ('MATCHED', 'COD_SHORT', 'COD_OVER', 'NO_SHIPMENT', 'UNVERIFIABLE')
@@ -54,7 +55,10 @@ ALTER TABLE "cod_findings"
     ADD CONSTRAINT "cod_findings_compared_check" CHECK (
         CASE
             WHEN "outcome" IN ('MATCHED', 'COD_SHORT', 'COD_OVER') THEN
-                "expected_cod_vnd" IS NOT NULL
+                "shipment_id" IS NOT NULL
+                AND "shipment_status" IS NOT NULL
+                AND "expected_cod_vnd" IS NOT NULL
+                AND "difference_vnd" IS NOT NULL
                 AND "difference_vnd" = "carrier_cod_vnd" - "expected_cod_vnd"
                 AND "suspected_amount_vnd" = abs("difference_vnd")
                 AND sign("difference_vnd") = CASE "outcome"

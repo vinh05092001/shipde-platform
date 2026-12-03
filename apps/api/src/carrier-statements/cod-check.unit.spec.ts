@@ -56,6 +56,13 @@ test('AC-AUD-02-02 missing or not-final shipments are never compared (BR-AUD-02)
   }
   const corrupt = { id: SHIP(3), current_status: 'DELIVERED', cod_amount: -1n };
   assert.equal(codResult(0n, corrupt).outcome, 'UNVERIFIABLE', 'a negative stored COD is unusable');
+  // Review round 2: a negative stored COD is unusable for every status, not only DELIVERED.
+  for (const status of ['RETURNED', 'CANCELLED']) {
+    const r = codResult(10000n, { ...corrupt, current_status: status });
+    assert.equal(r.outcome, 'UNVERIFIABLE', status);
+    assert.equal(r.expected_cod_vnd, null, status);
+    assert.equal(r.suspected_amount_vnd, 0n, status);
+  }
 });
 
 test('AC-AUD-02-01 view counts every outcome, lists only COD findings and fails closed on money', () => {
@@ -75,7 +82,7 @@ test('AC-AUD-02-01 view counts every outcome, lists only COD findings and fails 
     ...extra,
   });
   const rows = [
-    row(1, 'MATCHED'),
+    row(1, 'MATCHED', { carrier_cod_vnd: 5n, difference_vnd: 0n, suspected_amount_vnd: 0n }),
     ...Array.from({ length: 101 }, (_, i) => row(i + 2, 'COD_SHORT')),
   ];
   rows.push(row(200, 'NO_SHIPMENT', { shipment_id: null }));
@@ -98,6 +105,48 @@ test('AC-AUD-02-01 view counts every outcome, lists only COD findings and fails 
   );
   assert.throws(() => vnd(-1n), CanonicalApiException);
   assert.equal(vnd(-7n, true), -7);
+});
+
+test('AC-AUD-02-02 a stored finding with broken arithmetic is never shown as a COD amount', () => {
+  const at = new Date('2026-12-03T09:00:00.000Z');
+  const row = (n: number, extra: Partial<StoredFinding>): StoredFinding => ({
+    row_number: n,
+    waybill: `GH${n}`,
+    shipment_id: SHIP(n),
+    shipment_status: 'DELIVERED',
+    outcome: 'COD_OVER',
+    carrier_cod_vnd: 100n,
+    expected_cod_vnd: 90n,
+    difference_vnd: 10n,
+    suspected_amount_vnd: 10n,
+    created_by: USER,
+    created_at: at,
+    ...extra,
+  });
+  const rows = [
+    row(1, {}),
+    row(2, { difference_vnd: null, suspected_amount_vnd: 0n }),
+    row(3, { expected_cod_vnd: null }),
+    row(4, { shipment_id: null }),
+    row(5, { difference_vnd: 20n, suspected_amount_vnd: 20n }),
+    row(6, { suspected_amount_vnd: 0n }),
+    row(7, { outcome: 'COD_SHORT' }),
+    row(8, { outcome: 'MATCHED' }),
+  ];
+  const view = codCheckView({ id: IMPORT, carrier_account_id: ACCOUNT }, rows);
+  assert.deepEqual(view.counts, {
+    MATCHED: 0,
+    COD_SHORT: 0,
+    COD_OVER: 1,
+    NO_SHIPMENT: 0,
+    UNVERIFIABLE: 7,
+  });
+  assert.equal(view.line_count, 8);
+  assert.deepEqual(
+    view.findings.map((f) => f.row_number),
+    [1]
+  );
+  assert.equal(view.findings_truncated, false);
 });
 
 test('AC-AUD-02-05 the path guard rewrites an undecodable id and refuses any body', () => {

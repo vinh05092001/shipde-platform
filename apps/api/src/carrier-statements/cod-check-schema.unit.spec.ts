@@ -35,3 +35,16 @@ test('AC-AUD-02-04 an import with no stored result fails closed instead of crash
     (e: CanonicalApiException) => e.getStatus() === 500 && !e.retryable
   );
 });
+
+test('AC-AUD-02-02 the arithmetic CHECK names every column a compared outcome needs', () => {
+  // A NULL inside `=` or sign() makes the CHECK pass (NULL is not FALSE), so the compared branch
+  // must require each column explicitly (review round 2: COD_OVER with difference_vnd NULL).
+  const sql = readFileSync(MIGRATION, 'utf8');
+  const m = /WHEN "outcome" IN \('MATCHED', 'COD_SHORT', 'COD_OVER'\) THEN([\s\S]*?)\bELSE\b/.exec(
+    sql
+  );
+  assert.ok(m, 'no compared branch in cod_findings_compared_check');
+  for (const column of ['shipment_id', 'shipment_status', 'expected_cod_vnd', 'difference_vnd']) {
+    assert.match(m[1], new RegExp(`"${column}" IS NOT NULL`), column);
+  }
+});
