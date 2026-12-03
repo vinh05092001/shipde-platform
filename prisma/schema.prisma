@@ -1451,6 +1451,7 @@ model Attachment {
 }
 
 // FEAT-RET-04: direct evidence for a return; append-only (an UPDATE trigger refuses changes).
+// Deletes follow the merchant or return only; the attachment FK is NO ACTION.
 model ReturnDirectEvidence {
   id                 String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   merchant_id        String       @db.Uuid
@@ -1465,7 +1466,7 @@ model ReturnDirectEvidence {
 
   merchant           Merchant     @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
   return_record      ReturnRecord @relation(fields: [return_record_id], references: [id], onDelete: Cascade)
-  attachment         Attachment   @relation(fields: [attachment_id], references: [id], onDelete: Cascade)
+  attachment         Attachment   @relation(fields: [attachment_id], references: [id], onDelete: NoAction)
 
   @@index([merchant_id, return_record_id])
   @@map("return_direct_evidence")

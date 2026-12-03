@@ -1,7 +1,8 @@
 -- FEAT-RET-04 A1: direct evidence captured for a return. Each row links one stored original
 -- (COM-06 attachment) to the return with the waybill, actor, server time and SHA-256 fixed by the
 -- server at capture. Rows are append-only: an UPDATE is refused; deletes follow the merchant or
--- return only.
+-- return only. The attachment FK is NO ACTION (checked at statement end), so an attachment that
+-- holds evidence cannot be deleted on its own, while a merchant delete still cascades through both.
 CREATE TABLE "return_direct_evidence" (
     "id" UUID NOT NULL DEFAULT gen_random_uuid(),
     "merchant_id" UUID NOT NULL,
@@ -20,7 +21,7 @@ CREATE TABLE "return_direct_evidence" (
     CONSTRAINT "return_direct_evidence_return_record_id_fkey" FOREIGN KEY ("return_record_id")
         REFERENCES "return_records"("id") ON DELETE CASCADE ON UPDATE CASCADE,
     CONSTRAINT "return_direct_evidence_attachment_id_fkey" FOREIGN KEY ("attachment_id")
-        REFERENCES "attachments"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+        REFERENCES "attachments"("id") ON DELETE NO ACTION ON UPDATE CASCADE,
     CONSTRAINT "return_direct_evidence_waybill_check" CHECK ("waybill" <> ''),
     CONSTRAINT "return_direct_evidence_checksum_check" CHECK ("checksum_sha256" ~ '^[0-9a-f]{64}$'),
     CONSTRAINT "return_direct_evidence_file_size_check" CHECK ("file_size" > 0),

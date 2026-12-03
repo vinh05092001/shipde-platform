@@ -61,6 +61,9 @@ test('AC-RET-04-01/05 captures direct evidence over HTTP and PostgreSQL; rows ar
       await assert.rejects(
         db.$executeRaw`UPDATE return_direct_evidence SET waybill = 'changed' WHERE id = ${data.id}::uuid`
       );
+      // D5: evidence goes only with its merchant or return; its attachment cannot be deleted alone.
+      await assert.rejects(db.attachment.delete({ where: { id: data.attachment_id } }));
+      assert.equal(await db.returnDirectEvidence.count({ where: { id: data.id } }), 1);
     }
   );
 });
