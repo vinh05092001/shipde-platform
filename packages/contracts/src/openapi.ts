@@ -3253,10 +3253,10 @@ export interface components {
       /** @description Account state; TESTING until CAR-04 records a verification outcome. */
       status: string;
       /**
-       * @description No health evidence exists before CAR-07.
+       * @description Connector health status from FEAT-CAR-07, equal to `status` in listCarrierHealth for the same account at the same evaluation time. UNKNOWN when no call is recorded.
        * @enum {string}
        */
-      health: 'UNKNOWN';
+      health: 'HEALTHY' | 'DEGRADED' | 'DOWN' | 'STALE' | 'UNKNOWN';
       /** Format: date-time */
       created_at: string;
     };
