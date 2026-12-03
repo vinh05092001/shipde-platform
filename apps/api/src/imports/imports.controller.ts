@@ -13,7 +13,7 @@ import {
   UseFilters,
   Inject,
 } from '@nestjs/common';
-import { Request, Response } from 'express';
+import { type Request, type Response } from 'express';
 import { ImportsService } from './imports.service';
 import { validateUploadImportDto } from './imports.dto';
 import { SessionGuard } from '../session/session.guard';

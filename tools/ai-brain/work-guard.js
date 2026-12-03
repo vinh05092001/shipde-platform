@@ -663,7 +663,10 @@ function lockGenerations(file) {
     const m = /^(\d+)(\.released)?$/.exec(n.slice(base.length));
     if (m) gens.push({ gen: Number(m[1]), released: Boolean(m[2]), path: path.join(dir, n) });
   }
-  return gens.sort((x, y) => x.gen - y.gen);
+  // readdir order is not portable (Node's libuv sorts names, Bun on Linux returns raw
+  // getdents order), so break the tie explicitly: a `.released` tombstone outranks a
+  // same-generation file created late, keeping that generation released (TASK-AI-270).
+  return gens.sort((x, y) => x.gen - y.gen || Number(x.released) - Number(y.released));
 }
 
 function lockHolder(file) {

@@ -26,8 +26,8 @@ These are five worktrees of one Git repository, not five independent copies. Bra
 | ------------------------------------------------------------------- | -------------------------- | ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
 | [Git](https://github.com/git-for-windows/git)                       | `git`                      | Existing installation                                               | No shared credential file in the repository                                               |
 | [GitHub CLI](https://github.com/cli/cli)                            | `gh`                       | Existing installation                                               | Browser OAuth for `vinh05092001`                                                          |
-| [Node.js](https://github.com/nodejs/node) and npm                   | `node`, `npm`              | Existing Node 24 installation                                       | Runtime for agent CLIs only until foundation migration                                    |
-| [pnpm](https://github.com/pnpm/pnpm)                                | `pnpm`                     | Install major 11 now; project pins exact version in `TASK-FOUND-02` | Requires Node 22+; do not use against the current npm prototype before migration          |
+| [Node.js](https://github.com/nodejs/node) and npm                   | `node`, `npm`              | Existing Node 24 installation                                       | Runtime only where Bun fails (TASK-AI-270): Next.js, Playwright, Lighthouse, promptfoo, node:test suites that use `mock` or nested tests, agent CLIs |
+| [Bun](https://github.com/oven-sh/bun)                               | `bun`                      | Install `1.4.5`; project pins it in `packageManager` (TASK-AI-270)  | Package manager (`bun install --frozen-lockfile`, `bun.lock`), script runner (`bun run`) and runtime for scripts, API, worker and tests; replaces pnpm |
 | [Docker Desktop](https://github.com/docker/compose) / Compose       | `docker`, `docker compose` | Install now through Windows Package Manager                         | Native Windows/Hyper-V or Docker backend; no Ubuntu worktree is required                  |
 | [9Router](https://github.com/decolua/9router)                       | `9router`                  | Install if missing; never auto-upgrade during an active Work Item   | Bind to localhost; prompt injection and request logging off                               |
 | [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) | `dsh`                      | Pin `@deepseek-ai/dsh@0.1.1-rc.2`                                   | Only the `shipde-dsh` worktree; credential kept outside Git                               |
@@ -59,7 +59,7 @@ These repositories become versioned dependencies inside `shipde-platform`; they 
 | `TASK-FOUND-04` | [openapi-typescript](https://github.com/openapi-ts/openapi-typescript) and OpenAPI validation                                                                                                              | Generated frontend contract types and drift detection                                         |
 | `TASK-FOUND-04` | [Lighthouse CI](https://github.com/GoogleChrome/lighthouse-ci)                                                                                                                                             | Targeted performance budgets for approved critical routes, not every page on every local edit |
 
-Nest, Prisma, Turbo, Playwright, Storybook and test CLIs must run through root package scripts (`pnpm ...`). Global copies are prohibited because agents could otherwise use different versions.
+Nest, Prisma, Turbo, Playwright, Storybook and test CLIs must run through root package scripts (`bun run ...`; pnpm until TASK-AI-270). Global copies are prohibited because agents could otherwise use different versions.
 
 ## Local service and MCP layer
 
@@ -105,7 +105,7 @@ Do not install all skills from a public collection. Do not install remote skills
 Repository and CLI preparation is complete only when:
 
 1. all five Ship Dễ worktrees are clean and point to the intended parked branches;
-2. `git`, `gh`, `node`, `npm`, `pnpm`, `docker`, `9router`, `dsh`, `codex`, `claude` and at least one authenticated Gemini client (`agy` preferred, `gemini` fallback) resolve from a new PowerShell window;
+2. `git`, `gh`, `node`, `npm`, `bun`, `docker`, `9router`, `dsh`, `codex`, `claude` and at least one authenticated Gemini client (`agy` preferred, `gemini` fallback) resolve from a new PowerShell window;
 3. `docker compose version`, `gh auth status`, Gemini/Antigravity sign-in, Codex ChatGPT sign-in and the Claude/AgentRouter launcher succeed;
 4. 9Router and DSH complete the approved `SHIPDE_OK` model smoke test without exposing the key;
 5. installed versions are recorded by `doctor.ps1`, and no CLI is auto-upgraded during an active Work Item;

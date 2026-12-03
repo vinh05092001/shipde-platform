@@ -1,7 +1,7 @@
 # Current user, users and user scopes
-tsx --test src/users/me.unit.spec.ts
-tsx --tsconfig tsconfig.json src/users/me.supertest.spec.ts
-tsx --test src/users/users.unit.spec.ts
-tsx --tsconfig tsconfig.json src/users/users.supertest.spec.ts
-tsx --test src/users/users.scopes.unit.spec.ts
-tsx --tsconfig tsconfig.json src/users/users.scopes.supertest.spec.ts
+bun test ./src/users/me.unit.spec.ts
+bun src/users/me.supertest.spec.ts
+bun test ./src/users/users.unit.spec.ts
+bun src/users/users.supertest.spec.ts
+bun test ./src/users/users.scopes.unit.spec.ts
+bun src/users/users.scopes.supertest.spec.ts

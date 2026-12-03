@@ -28,7 +28,7 @@
 1. **5-line Design Plan before JSX:** State the primary task, table/filter layout, reused `globals.css` tokens, and required UI states.
 2. **Visual & automated checks:**
    - Optional polish pass with `Impeccable` (distill excess borders/badges, verify contrast).
-   - Mandatory automated gates: `pnpm --filter @shipde/web test:a11y` (`axe-core` WCAG 2.1 A/AA) and `Lighthouse CI`.
+   - Mandatory automated gates: `bun run --cwd apps/web test:a11y` (`axe-core` WCAG 2.1 A/AA) and `Lighthouse CI`.
    - Real **Playwright screenshots** on desktop and mobile with long Vietnamese strings, empty state, and error state, plus keyboard navigation / visible focus check.
 3. **Evaluate UX by task completion:** Measure steps, completion reliability, and error recovery — not visual polish alone.
 

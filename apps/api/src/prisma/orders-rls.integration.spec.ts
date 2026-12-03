@@ -74,7 +74,7 @@ async function main(): Promise<void> {
     !rlsFlags[0]?.relforcerowsecurity ||
     policyRows.length === 0
   ) {
-    if (process.env.CI) throw new Error('orders RLS DDL missing in CI; run pnpm db:migrate');
+    if (process.env.CI) throw new Error('orders RLS DDL missing in CI; run bun run db:migrate');
     console.warn('orders RLS DDL not applied locally. Skipping.');
     await admin.$disconnect().catch(() => {});
     return;
