@@ -253,7 +253,12 @@ test('AC-EXC-03-05: strict body and input validation never echo values', () => {
 });
 
 /** Runs the strict assignment reader as Express mounts it: url keeps an absolute-form origin, path does not. */
-function runAssignmentReader(url: string, path: string, body: string) {
+function runAssignmentReader(
+  url: string,
+  path: string,
+  body: string,
+  headers: Record<string, string> = {}
+) {
   const layers: any[] = [];
   registerExceptionTaskParsers({ use: (...args: any[]) => layers.push(args.at(-1)) });
   const req: any = Readable.from([Buffer.from(body)]);
@@ -261,11 +266,20 @@ function runAssignmentReader(url: string, path: string, body: string) {
     method: 'POST',
     url,
     path,
-    headers: { 'content-type': 'application/json', 'content-length': String(body.length) },
+    headers: {
+      'content-type': 'application/json',
+      'content-length': String(body.length),
+      ...headers,
+    },
   });
   const res: any = { statusCode: 200, headersSent: false, setHeader() {}, end() {} };
-  return new Promise<{ status: number; next: boolean; body?: unknown }>((resolve) => {
-    res.end = () => resolve({ status: res.statusCode, next: false });
+  return new Promise<{ status: number; next: boolean; body?: unknown; sent?: any }>((resolve) => {
+    res.end = (payload?: unknown) =>
+      resolve({
+        status: res.statusCode,
+        next: false,
+        ...(payload === undefined ? {} : { sent: JSON.parse(String(payload)) }),
+      });
     layers[1](req, res, () => resolve({ status: res.statusCode, next: true, body: req.body }));
   });
 }
@@ -290,4 +304,25 @@ test('AC-EXC-03-05: an absolute-form assignment request still gets the strict bo
     (await runAssignmentReader(`http://shop.example/${CASE}`, `/${CASE}`, '{"version":1.0}')).next,
     true
   );
+});
+
+test('AC-EXC-03-05: an empty compressed assignment body gets the canonical 400, not the global parser', async () => {
+  const path = `/${CASE}/assignment`;
+  for (const encoding of ['br', 'gzip', 'deflate']) {
+    const out = await runAssignmentReader(path, path, '', { 'content-encoding': encoding });
+    assert.equal(out.next, false, encoding);
+    assert.equal(out.status, 400, encoding);
+    assert.equal(out.sent.error.code, 'VALIDATION_ERROR');
+    assert.deepEqual(
+      out.sent.error.fields.map((f: any) => `${f.field}:${f.code}`),
+      ['body:NOT_JSON']
+    );
+    assert.equal(typeof out.sent.meta.correlation_id, 'string');
+  }
+  // An empty identity body still reaches the route, whose input check answers it.
+  assert.equal(
+    (await runAssignmentReader(path, path, '', { 'content-encoding': 'identity' })).next,
+    true
+  );
+  assert.equal((await runAssignmentReader(path, path, '')).next, true);
 });

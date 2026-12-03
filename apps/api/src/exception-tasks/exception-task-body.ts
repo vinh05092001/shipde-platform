@@ -120,7 +120,7 @@ function readBody(req: BodyRequest, res: ServerResponse, next: () => void) {
 /**
  * Route-scoped reader for POST /exceptions/{id}/assignment, registered before the global JSON parser:
  * it consumes the body, so that parser never sees it, and answers a malformed, duplicate-key,
- * non-integer, non-JSON, compressed or oversized body in the canonical envelope. Other routes under
+ * non-integer, non-JSON, compressed (even empty) or oversized body in the canonical envelope. Other routes under
  * /exceptions pass untouched. Content-Length is read as a decimal (`00` is an empty body).
  */
 export function registerExceptionTaskParsers(app: { use: (...args: any[]) => unknown }): void {
@@ -138,11 +138,13 @@ export function registerExceptionTaskParsers(app: { use: (...args: any[]) => unk
       const length = typeof raw === 'string' && DECIMAL.test(raw) ? Number(raw) : NaN;
       if (!chunked && raw !== undefined && Number.isNaN(length))
         return reject(req, res, 'invalid_json');
+      // A content coding is refused even on an empty body: the global parser would try to inflate it
+      // and answer outside the canonical envelope.
+      const encoding = String(req.headers['content-encoding'] ?? 'identity').toLowerCase();
+      if (encoding !== 'identity') return reject(req, res, 'not_json');
       if (!chunked && !(length > 0)) return next();
       if (length > ASSIGNMENT_BODY_LIMIT) return reject(req, res, 'too_large');
-      const encoding = String(req.headers['content-encoding'] ?? 'identity').toLowerCase();
-      if (encoding !== 'identity' || !isJsonMediaType(req.headers['content-type']))
-        return reject(req, res, 'not_json');
+      if (!isJsonMediaType(req.headers['content-type'])) return reject(req, res, 'not_json');
       readBody(req, res, next);
     }
   );
