@@ -19,6 +19,7 @@ import { SessionGuard } from '../session/session.guard';
 import { SHIPMENT_DRAFT_PERMISSION } from '../shipment-drafts/shipment-draft-access';
 import { ShipmentDraftErrorFilter } from '../shipment-drafts/shipment-draft-error.filter';
 import { correlationOf, sendJson } from '../shipment-drafts/shipment-draft-http';
+import { ShipmentBulkCreateService } from './shipment-bulk-create.service';
 import { ShipmentCreateService } from './shipment-create.service';
 
 type ShopRequest = IncomingMessage & {
@@ -37,8 +38,23 @@ type ShopRequest = IncomingMessage & {
 export class ShipmentCreateController {
   constructor(
     @Inject(RbacService) private readonly rbac: RbacService,
-    @Inject(ShipmentCreateService) private readonly commands: ShipmentCreateService
+    @Inject(ShipmentCreateService) private readonly commands: ShipmentCreateService,
+    @Inject(ShipmentBulkCreateService) private readonly bulk: ShipmentBulkCreateService
   ) {}
+
+  /** FEAT-SHP-03: many drafts in one request, one outcome per row (no all-or-nothing answer). */
+  @Post('bulk-create')
+  @RequirePermissions(SHIPMENT_DRAFT_PERMISSION)
+  async bulkCreate(
+    @Req() req: ShopRequest,
+    @Res() res: ServerResponse,
+    @Body() body: unknown,
+    @Headers('idempotency-key') key: unknown
+  ) {
+    const actor = await this.shopActor(req);
+    const cid = correlationOf(req, res);
+    sendJson(res, 200, await this.bulk.create(actor, body, key, cid));
+  }
 
   @Post(':id/create')
   @RequirePermissions(SHIPMENT_DRAFT_PERMISSION)
@@ -49,10 +65,15 @@ export class ShipmentCreateController {
     @Body() body: unknown,
     @Headers('idempotency-key') key: unknown
   ) {
+    const actor = await this.shopActor(req);
+    const cid = correlationOf(req, res);
+    sendJson(res, 200, await this.commands.create(actor, id, body, key, cid));
+  }
+
+  private async shopActor(req: ShopRequest) {
     const actor = req.actorContext ?? (await this.rbac.resolveActorFromSession(req));
     if (!req.merchantId || actor.merchantId !== req.merchantId || actor.role === 'PLATFORM_ADMIN')
       throw new CanonicalApiException(403, 'FORBIDDEN', 'Cần phiên làm việc của cửa hàng');
-    const cid = correlationOf(req, res);
-    sendJson(res, 200, await this.commands.create(actor, id, body, key, cid));
+    return actor;
   }
 }

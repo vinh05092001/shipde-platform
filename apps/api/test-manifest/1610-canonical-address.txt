@@ -1,10 +1,10 @@
 # Canonical address on save (FEAT-ADR-01 A2)
-tsx --tsconfig tsconfig.json --test src/addresses/canonical-address.unit.spec.ts
-tsx --tsconfig tsconfig.json --test --test-concurrency=1 src/addresses/canonical-address.supertest.spec.ts
-tsx --tsconfig tsconfig.json --test src/addresses/canonical-address.races.unit.spec.ts
-tsx --tsconfig tsconfig.json --test src/warehouses/warehouse-default-lock.unit.spec.ts
-tsx --tsconfig tsconfig.json --test src/addresses/canonical-address.lock-order.unit.spec.ts
-tsx --tsconfig tsconfig.json --test --test-concurrency=1 src/addresses/reference-hold.integration.spec.ts
-tsx --tsconfig tsconfig.json --test src/addresses/reference-hold.unit.spec.ts
-tsx --tsconfig tsconfig.json --test src/addresses/reference-deadlock.unit.spec.ts
-tsx --tsconfig tsconfig.json --test src/addresses/create-replay.unit.spec.ts
+bun test ./src/addresses/canonical-address.unit.spec.ts
+bun test ./src/addresses/canonical-address.supertest.spec.ts
+bun test ./src/addresses/canonical-address.races.unit.spec.ts
+bun test ./src/warehouses/warehouse-default-lock.unit.spec.ts
+bun test ./src/addresses/canonical-address.lock-order.unit.spec.ts
+bun test ./src/addresses/reference-hold.integration.spec.ts
+bun test ./src/addresses/reference-hold.unit.spec.ts
+bun test ./src/addresses/reference-deadlock.unit.spec.ts
+bun test ./src/addresses/create-replay.unit.spec.ts

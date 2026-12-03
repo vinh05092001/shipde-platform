@@ -265,7 +265,7 @@ function defaultOwner(env) {
 }
 
 // TASK-AI-36 moved hook definition and installation to Lefthook: the pre-commit
-// guard is declared in lefthook.yml and `pnpm lefthook install` writes a hook
+// guard is declared in lefthook.yml and `bun run lefthook install` writes a hook
 // that delegates to the pinned binary into the repository's common hooks
 // directory. The bespoke `core.hooksPath = .githooks` wiring is retired — while
 // that override is set, the hook Git executes is the one behind it, so the
@@ -357,7 +357,7 @@ function hookRemediation(status) {
     // the common hooks directory where Lefthook installs, so it must go first.
     commands.push('git config --unset core.hooksPath');
   }
-  commands.push('pnpm lefthook install');
+  commands.push('bun run lefthook install');
   return commands;
 }
 
@@ -396,8 +396,8 @@ function retireHooksPathOverride(cwd) {
  * The runners `install` may use, best evidence first: the repository's own
  * pinned Lefthook, then the pinned copy this tool ships beside (both execute
  * the JS shim that resolves the platform binary from the lockfile — never a
- * bare `npx lefthook`, which could fetch an unpinned version under AI-TOOL-11),
- * then the package-manager paths, with `npx` pinned to the same 1.11.3 the
+ * bare `bunx lefthook`, which could fetch an unpinned version under AI-TOOL-11),
+ * then the package-manager paths, with `bunx` pinned to the same 1.11.3 the
  * workspace declares.
  */
 function lefthookRunners(topLevel) {
@@ -407,7 +407,7 @@ function lefthookRunners(topLevel) {
   for (const shim of [shimFor(topLevel), shimFor(toolCopy)]) {
     if (fs.existsSync(shim)) {
       runners.push({
-        label: 'node ' + shim + ' install',
+        label: path.basename(process.execPath, '.exe') + ' ' + shim + ' install',
         run: () =>
           spawnSync(process.execPath, [shim, 'install'], {
             cwd: topLevel,
@@ -417,7 +417,7 @@ function lefthookRunners(topLevel) {
       });
     }
   }
-  for (const command of ['pnpm exec lefthook install', 'npx --yes lefthook@1.11.3 install']) {
+  for (const command of ['bun run lefthook install', 'bunx lefthook@1.11.3 install']) {
     runners.push({
       label: command,
       run: () =>
