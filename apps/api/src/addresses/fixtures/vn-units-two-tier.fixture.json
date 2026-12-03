@@ -1,0 +1,80 @@
+{
+  "provinces": [
+    {
+      "code": "01",
+      "name": "Hà Nội",
+      "full_name": "Thành phố Hà Nội"
+    },
+    {
+      "code": "48",
+      "name": "Đà Nẵng",
+      "full_name": "Thành phố Đà Nẵng"
+    },
+    {
+      "code": "68",
+      "name": "Lâm Đồng",
+      "full_name": "Tỉnh Lâm Đồng"
+    },
+    {
+      "code": "79",
+      "name": "Hồ Chí Minh",
+      "full_name": "Thành phố Hồ Chí Minh"
+    }
+  ],
+  "wards": [
+    {
+      "code": "00004",
+      "name": "Ba Đình",
+      "full_name": "Phường Ba Đình",
+      "province_code": "01"
+    },
+    {
+      "code": "00008",
+      "name": "Ngọc Hà",
+      "full_name": "Phường Ngọc Hà",
+      "province_code": "01"
+    },
+    {
+      "code": "20194",
+      "name": "Hải Châu",
+      "full_name": "Phường Hải Châu",
+      "province_code": "48"
+    },
+    {
+      "code": "24778",
+      "name": "Lâm Hà",
+      "full_name": "Xã Lâm Hà",
+      "province_code": "68"
+    },
+    {
+      "code": "26734",
+      "name": "Sài Gòn",
+      "full_name": "Phường Sài Gòn",
+      "province_code": "79"
+    },
+    {
+      "code": "26743",
+      "name": "Bến Thành",
+      "full_name": "Phường Bến Thành",
+      "province_code": "79"
+    },
+    {
+      "code": "27496",
+      "name": "Củ Chi",
+      "full_name": "Xã Củ Chi",
+      "province_code": "79"
+    },
+    {
+      "code": "27499",
+      "name": "Củ Chi",
+      "full_name": "Phường Củ Chi",
+      "province_code": "79"
+    },
+    {
+      "code": "26968",
+      "name": "Côn Đảo",
+      "full_name": "Đặc khu Côn Đảo",
+      "province_code": "79"
+    }
+  ]
+}
