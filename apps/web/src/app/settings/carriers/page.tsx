@@ -4,6 +4,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, Truck, Database, ShieldAlert } from 'lucide-react';
 import { CarrierCatalogView } from '@/features/carriers/catalog';
+import { ConnectionTestAction } from '@/features/carriers/connection-test';
 import { useAuth } from '@/context/AuthContext';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
@@ -23,7 +24,7 @@ export default function CarriersSettingsPage({
   initialForbidden = false,
   initialCorrelationId = null,
 }: CarriersSettingsPageProps) {
-  const { token } = useAuth();
+  const { token, logout } = useAuth();
   const [activeTab, setActiveTab] = useState<'accounts' | 'catalog'>('accounts');
 
   const [carrierCode, setCarrierCode] = useState<string | null>(null);
@@ -52,30 +53,40 @@ export default function CarriersSettingsPage({
   const [accountsLoading, setAccountsLoading] = useState<boolean>(true);
   const [accountsError, setAccountsError] = useState<string | null>(null);
   const [accountsForbidden, setAccountsForbidden] = useState(false);
+  // FEAT-CAR-04 B: a 403 from a connection test locks every row, bound to the token that got it.
+  const [testLockedFor, setTestLockedFor] = useState<{ token: string | null } | null>(null);
 
-  const fetchAccounts = useCallback(async () => {
-    if (accountsForbidden) return;
-    setAccountsLoading(true);
-    setAccountsError(null);
-    try {
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (token) headers['Authorization'] = `Bearer ${token}`;
-      const res = await fetch(`${API_BASE}/api/v1/carrier-accounts`, { headers });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        if (res.status === 403) {
-          setAccountsForbidden(true);
-          throw new Error('Bạn không có quyền xem tài khoản hãng vận chuyển.');
-        }
-        throw new Error(data.error?.message || 'Không thể tải danh sách tài khoản');
+  // `silent` re-reads after a connection test without unmounting the rows or replacing the list
+  // with an error, so the test result stays on screen next to the refreshed account state.
+  const loadAccounts = useCallback(
+    async (silent: boolean) => {
+      if (accountsForbidden) return;
+      if (!silent) {
+        setAccountsLoading(true);
+        setAccountsError(null);
       }
-      setAccounts(data.data || []);
-    } catch (err: any) {
-      setAccountsError(err.message || 'Lỗi khi tải tài khoản hãng vận chuyển');
-    } finally {
-      setAccountsLoading(false);
-    }
-  }, [token, accountsForbidden]);
+      try {
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (token) headers['Authorization'] = `Bearer ${token}`;
+        const res = await fetch(`${API_BASE}/api/v1/carrier-accounts`, { headers });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          if (res.status === 403) {
+            setAccountsForbidden(true);
+            throw new Error('Bạn không có quyền xem tài khoản hãng vận chuyển.');
+          }
+          throw new Error(data.error?.message || 'Không thể tải danh sách tài khoản');
+        }
+        setAccounts(data.data || []);
+      } catch (err: any) {
+        if (!silent) setAccountsError(err.message || 'Lỗi khi tải tài khoản hãng vận chuyển');
+      } finally {
+        if (!silent) setAccountsLoading(false);
+      }
+    },
+    [token, accountsForbidden]
+  );
+  const fetchAccounts = useCallback(() => loadAccounts(false), [loadAccounts]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- initial accounts fetch
@@ -267,6 +278,14 @@ export default function CarriersSettingsPage({
                         </p>
                       </div>
                     </div>
+                    <ConnectionTestAction
+                      account={acc}
+                      token={token}
+                      locked={testLockedFor !== null && testLockedFor.token === token}
+                      onForbidden={(owner) => setTestLockedFor({ token: owner })}
+                      onSignIn={logout}
+                      onSettled={() => loadAccounts(true)}
+                    />
                   </div>
                 ))}
               </div>
