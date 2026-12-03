@@ -2259,6 +2259,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/audit-periods/{id}/close': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description FEAT-BAT-03. Closes an OPEN settlement period of the session shop (409 PERIOD_CLOSED when it is already closed). The same Idempotency-Key with the same command returns the first answer; with another command it is 409 IDEMPOTENCY_CONFLICT. A foreign, unknown or malformed id is 404. Requires reconciliation:run_review_audit. The body is absent or an empty object. */
+    post: operations['closeAuditPeriod'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/audit-periods/{id}/reopen': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description FEAT-BAT-03. Reopens a CLOSED settlement period of the session shop with a reason code and a note (409 PERIOD_NOT_CLOSED when it is open). Idempotency and 404 as for close. Requires the finance approver grant reconciliation:approve_rate_policy. */
+    post: operations['reopenAuditPeriod'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/audit-periods/{id}/runs': {
     parameters: {
       query?: never;
@@ -4820,11 +4854,24 @@ export interface components {
       /** Format: date */
       period_end: string;
       /** @enum {string} */
-      status: 'OPEN';
+      status: 'OPEN' | 'CLOSED';
+      /**
+       * Format: date-time
+       * @description Set while CLOSED; null while OPEN (a reopen clears it).
+       */
+      closed_at: string | null;
+      /** Format: uuid */
+      closed_by: string | null;
       /** Format: uuid */
       created_by: string;
       /** Format: date-time */
       created_at: string;
+    };
+    AuditPeriodReopenInput: {
+      /** @enum {string} */
+      reason_code: 'LATE_CARRIER_DATA' | 'BANK_CORRECTION' | 'AUDIT_CORRECTION' | 'OTHER';
+      /** @description Not blank, no control characters; at most 500 code points after NFC. */
+      note: string;
     };
     SettlementPeriodResponse: {
       data: components['schemas']['SettlementPeriod'];
@@ -11129,6 +11176,76 @@ export interface operations {
     responses: {
       /** @description Period opened */
       201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SettlementPeriodResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  closeAuditPeriod: {
+    parameters: {
+      query?: never;
+      header: {
+        'Idempotency-Key': components['parameters']['IdempotencyKey'];
+      };
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': Record<string, never>;
+      };
+    };
+    responses: {
+      /** @description Period closed, or the stored answer to the same command */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SettlementPeriodResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  reopenAuditPeriod: {
+    parameters: {
+      query?: never;
+      header: {
+        'Idempotency-Key': components['parameters']['IdempotencyKey'];
+      };
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AuditPeriodReopenInput'];
+      };
+    };
+    responses: {
+      /** @description Period reopened, or the stored answer to the same command */
+      200: {
         headers: {
           [name: string]: unknown;
         };

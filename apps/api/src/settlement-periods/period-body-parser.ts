@@ -42,6 +42,29 @@ export function parsePeriodBody(raw: Buffer): { body: unknown } | Problem {
 }
 
 /**
+ * A period command target as Express matches it: optional absolute-form origin, case-insensitive,
+ * optional trailing slash. Groups: prefix, period id, the command plus the rest of the target.
+ */
+const COMMAND_TARGET =
+  /^((?:[a-z][a-z\d+.-]*:\/\/[^/?#]*)?\/api\/v1\/audit-periods\/)([^/?#]+)(\/(?:close|reopen)\/?(?:[?#].*)?)$/is;
+
+/**
+ * FEAT-BAT-03 D7: Express decodes `:id` before Nest runs, and an undecodable segment (`%FF`) would
+ * become its own non-canonical 400. Such a segment becomes a fixed non-UUID value, so the request
+ * still passes the session guards (401/403 first) and then gets the canonical 404.
+ */
+export function rewritePeriodPath(url: string): string {
+  const m = COMMAND_TARGET.exec(url);
+  if (!m) return url;
+  try {
+    decodeURIComponent(m[2]);
+    return url;
+  } catch {
+    return `${m[1]}invalid${m[3]}`;
+  }
+}
+
+/**
  * The global JSON parser reads any request that declares a length or transfer coding, so the
  * headers go once this reader has taken the body (FEAT-RET-05 custody pattern).
  */
@@ -116,11 +139,15 @@ export function recordedPeriodBodyProblem(req: unknown): CanonicalApiException |
  * Route-scoped body reader for /audit-periods (FEAT-BAT-01 D7). Registered in `applyBodyParsers`
  * before the global JSON parser, it consumes every body sent on the path, so that parser never sees
  * one. A malformed, duplicate-key, non-JSON, compressed or oversized body is only recorded: the
- * guards answer 401/403 first and the controller raises the canonical 400/413 after them. A body
- * sent with a read is drained unparsed. Requests without a body continue untouched; the create
- * validator turns a missing body into a field error.
+ * guards answer 401/403 first and the controller raises the canonical 400/413 after them (close and
+ * reopen bodies too, FEAT-BAT-03). A body sent with a read is drained unparsed. Requests without a
+ * body continue untouched; the create validator turns a missing body into a field error.
  */
 export function registerPeriodBodyParser(app: { use: (...args: any[]) => unknown }): void {
+  app.use(function periodPathGuard(req: PeriodRequest, _res: unknown, next: () => void) {
+    if (req.url) req.url = rewritePeriodPath(req.url);
+    next();
+  });
   app.use(
     PERIOD_PATH,
     function periodBodyParser(req: PeriodRequest, _res: unknown, next: () => void) {

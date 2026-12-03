@@ -160,6 +160,9 @@ test('AC-BAT-01-01 an accountant opens a period with a masked audit row', async 
     {
       ...range('2026-11-01', '2026-11-15'),
       status: 'OPEN',
+      // FEAT-BAT-03: an open period reports no close yet.
+      closed_at: null,
+      closed_by: null,
       id: undefined,
       created_by: undefined,
       created_at: undefined,

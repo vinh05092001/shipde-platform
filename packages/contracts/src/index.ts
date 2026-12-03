@@ -1372,6 +1372,7 @@ export type AuditPeriodInput = components['schemas']['AuditPeriodInput'];
 export type SettlementPeriod = components['schemas']['SettlementPeriod'];
 export type SettlementPeriodResponse = components['schemas']['SettlementPeriodResponse'];
 export type SettlementPeriodListResponse = components['schemas']['SettlementPeriodListResponse'];
+export type AuditPeriodReopenInput = components['schemas']['AuditPeriodReopenInput'];
 export type ShipmentTracking = components['schemas']['ShipmentTracking'];
 export type ShipmentTrackingResponse = components['schemas']['ShipmentTrackingResponse'];
 export type ShipmentTrackingEventPageResponse =
