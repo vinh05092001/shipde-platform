@@ -30,6 +30,7 @@ import { registerShipmentDraftBodyParser } from './shipment-drafts/shipment-draf
 import { registerReturnIssueBodyParser } from './return-issues/return-issue-body-parser';
 import { registerShipmentDraftPathGuard } from './shipment-drafts/shipment-draft-path-guard';
 import { registerRecoveryPathGuard } from './shipping-recovery/recovery-path-guard';
+import { registerStatusResolveBodyGuard } from './tracking-status-mapping/resolve-body-guard';
 import { registerWaybillLinkPathGuard } from './shipment-waybill-link/waybill-link-transport';
 import { registerTrackingBodyGuard } from './tracking/tracking-body-guard';
 import { registerTrackingPathGuard } from './tracking/tracking-path-guard';
@@ -53,6 +54,7 @@ import { registerTrackingPathGuard } from './tracking/tracking-path-guard';
  * import limit falls back to the config default. The catalog revision list (FEAT-ADM-01) and the
  * audit log list (FEAT-ADM-03) read none. The outbox requeue/discard reader (FEAT-ADM-02 D9) also
  * rewrites an undecodable event id.
+ * The tracking status resolve route takes no body and rejects one canonically (FEAT-TRK-03).
  */
 export function applyBodyParsers(
   app: NestExpressApplication,
@@ -86,6 +88,7 @@ export function applyBodyParsers(
   registerShipmentCancelBodyParser(app);
   registerExceptionsBodyGuard(app);
   registerRawImportUploadParser(app, { MAX_IMPORT_FILE_SIZE_BYTES: importFileBytes });
+  registerStatusResolveBodyGuard(app);
   registerTrackingBodyGuard(app);
   // FEAT-SET-02 D8: settlement threshold create and list.
   registerSettlementThresholdBodyParser(app);
