@@ -15,8 +15,8 @@
 | Risk | HIGH — authorization, tenant isolation, privilege ceiling and destructive action safety |
 | Allowed paths | `apps/api/src/` relevant bulk and action modules and tests; `apps/web/src/` relevant components, pages and tests; `apps/web/package.json`; `packages/contracts/src/`; `packages/config/src/`; `prisma/schema.prisma` and migrations; `docs/product-spec/contracts/openapi.yaml`; this Work Item and its register row |
 | Reviewer | Claude reviews Codex-written code and Codex reviews Claude-written fixes (cross-family, exact head); L4 also needs the Operator's explicit sign-off |
-| Branch | `feat/feat-com-03-a3-users-csv-export` |
-| Pull Request | Slice A1: #705 (merged from `feat/feat-com-03-a1-user-bulk`); Slice A2: #746 (merged); Slice A3: new PR; #468 (Slice B) |
+| Branch | `feat/feat-com-03-a4-branch-warehouse-bulk` |
+| Pull Request | Slice A1: #705 (merged from `feat/feat-com-03-a1-user-bulk`); Slice A2: #746 (merged); Slice A3: #831 (merged); Slice A4: new PR; #468 (Slice B) |
 
 ## Slice A (API)
 
@@ -63,13 +63,33 @@ Decisions (Claude, 2026-12-03, under the Operator's standing authorization; reco
 4. **Audit per export, not per row.** Export mutates nothing, so AC-COM-03-13's per-item rule does not apply. One row per delivered export records who exported which users; a replay delivers the data again and is audited too.
 5. **`Cache-Control: private, no-store`** on every 200 from this endpoint, because export responses carry user rows.
 
+### A4 — branches and warehouses: activate, deactivate and export
+
+- **Allowed paths**: `apps/api/src/bulk/` (new `bulk-shop.executor.ts`, `bulk-shop-export.ts`, their unit and Supertest specs, wiring in `bulk.dto.ts` and `bulk.service.ts`, the A1 DTO spec), `apps/api/test-manifest/1730-bulk-shop.txt`, `packages/contracts/src/index.ts` (`BulkEntityType.BRANCHES`, `WAREHOUSES`, `WarehouseAuditEvent.WAREHOUSE_ACTIVATED`), `packages/contracts/src/openapi.ts` (generated), `docs/product-spec/contracts/openapi.yaml`, this Work Item, its register row and its `TRACEABILITY.md` row.
+- `POST /api/v1/bulk-actions` accepts `branches` and `warehouses` with `activate`, `deactivate` and `export_csv`; `assign_scopes` stays users only (`INVALID_ACTION`). It reuses the A1 request validation, confirmation, tenant lock, caller re-check, idempotency reservation, replay and per-item savepoints unchanged (AC-COM-03-01, 02, 06 through 09, 14).
+- Both entities need `iam:shop_config`, the permission their single-row endpoints need; `iam:manage_users` alone gets 403 before any read (AC-COM-03-04).
+- Per item, under the target row lock: tenant (`ITEM_NOT_FOUND` for foreign and missing IDs alike), then scope. The caller's store (branches) or warehouse (warehouses) grant is decided by `orders/order-scope.ts` `orderScopes`: the system Owner is unscoped; other grants resolve to rows by ID or code; an empty grant denies (`SCOPE_FORBIDDEN`) (AC-COM-03-03, 05).
+- `deactivate` never touches the default row (`CANNOT_DEACTIVATE_DEFAULT_BRANCH` / `CANNOT_DEACTIVATE_DEFAULT_WAREHOUSE`, BR-COM03-09). A row already in the requested status succeeds with `note` `ALREADY_ACTIVE` or `ALREADY_INACTIVE` and no audit. Each changed row writes one tenant-scoped `BRANCH_ACTIVATED`, `BRANCH_DEACTIVATED`, `WAREHOUSE_ACTIVATED` or `WAREHOUSE_DEACTIVATED` audit with the actor and a UUID-only correlation reason (AC-COM-03-13).
+- `export_csv`: one tenant-scoped read, the same per-item checks, RFC 4180 CSV through the A3 `csvCell` (formula guard). Branches: `id,name,code,phone_masked,status,is_default,created_at`. Warehouses: `id,name,code,contact_name_masked,contact_phone_masked,district,city,status,is_default,created_at`. One `BRANCHES_BULK_EXPORTED` or `WAREHOUSES_BULK_EXPORTED` audit per delivered export (UUIDs and counts only); a keyed replay rebuilds the CSV from current rows under the current scope (AC-COM-03-12).
+
+Decisions (Claude, 2026-12-03, under the Operator's standing authorization; recorded for review):
+
+1. **`iam:shop_config`, not `iam:manage_users`.** Bulk must not grant more than the single-row `POST /branches/{id}/deactivate` and `PATCH /warehouses/{id}` routes, which require `iam:shop_config`.
+2. **Order scope, not the older single-row helpers.** `checkActorBranchScope` and `hasWarehouseAccess` match a grant against both ID and code; `orderScopes` resolves each grant to exactly one row, so a code that looks like another row's ID never reaches that row. Bulk follows the stricter rule the brief requires.
+3. **No reason for shop deactivation.** BR-USR-07 is a user rule and the single-row branch and warehouse routes take none; `confirm: true` is still required (BR-COM03-06).
+4. **Unchanged rows succeed.** Branches and warehouses have exactly two statuses, so a row already in the target status is a no-op success with a note (as A1 does for already active users) and writes no audit.
+5. **Export columns.** Shop names, codes, district and city are business data and stay readable; phone numbers use the bulk contact mask, the warehouse contact person's name keeps one initial per word, and street addresses are left out (AC-COM-03-12 masked PII).
+6. **Isolation.** The batch runs at READ COMMITTED under the merchant row lock (`FOR NO KEY UPDATE`), which branch create and update also take. Each target row is locked `FOR UPDATE` before it is read, so its status and default flag are current when checked; a statement after a lock wait sees rows committed while waiting. Warehouse code renames do not take the merchant lock, so a code grant resolves against the codes committed when the batch reads the caller's grants, as the single-row warehouse routes do.
+
+Slice A4 RED (2026-12-03): with the new `bulk-shop.unit.spec.ts` and the updated `bulk-dto.unit.spec.ts` against `origin/main`'s `bulk.service.ts` and `bulk.dto.ts`, 7 of 11 tests fail: every branch and warehouse request returns 400 `UNSUPPORTED_BULK_ENTITY`. With this branch all pass.
+
 ### Subsequent API PRs
 
 | Slice | Scope | Acceptance |
 | --- | --- | --- |
 | A2 | User `assign_scopes` with the actor's privilege ceiling (#746) | AC-COM-03-11 and shared scope and audit criteria 05, 13 |
-| A3 | `export_csv` for users, with masked identifiers, RFC 4180 escaping, formula protection and scope filtering on replay (this PR) | AC-COM-03-12 and replay criteria 05, 06 |
-| A4 | Branch and warehouse actions, including default-entity safeguards and export | Shared AC-COM-03-01 through 09, 12 through 14 and BR-COM03-09 |
+| A3 | `export_csv` for users, with masked identifiers, RFC 4180 escaping, formula protection and scope filtering on replay (#831) | AC-COM-03-12 and replay criteria 05, 06 |
+| A4 | Branch and warehouse actions, including default-entity safeguards and export (this PR) | Shared AC-COM-03-01 through 09, 12 through 14 and BR-COM03-09 |
 
 ### What Remains for Slice B (UI Slice)
 - **Branch / PR**: `feat/feat-com-03` / PR #468.
@@ -85,6 +105,7 @@ Decisions (Claude, 2026-12-03, under the Operator's standing authorization; reco
 - `apps/api/src/bulk/bulk-audit.ts:10` — one masked audit row per mutated user.
 - `apps/api/src/bulk/bulk-scope.executor.ts:17` — A2 scope params validation; `:72` per-item scope assignment (target lock, scope, owner, ceiling, audit).
 - `apps/api/src/bulk/bulk-export.ts:34` — A3 CSV cell (formula guard, RFC 4180); `:76` tenant-scoped export with per-item scope check and replay re-check; `:108` export audit.
+- `apps/api/src/bulk/bulk-shop.executor.ts` — A4 shop scope (`shopGrant` over `orderScopes`), per-item branch and warehouse status with default guard and audit, replay; `bulk-shop-export.ts` — A4 CSV and export audit.
 - `apps/api/src/users/users.service.ts:1044` and `:1208` — single-user suspend (owner count under the shared merchant lock) and activate rules (BR-USR-04, BR-USR-05); the bulk rules must match them.
 
 ## Verify & RED
@@ -92,8 +113,8 @@ Decisions (Claude, 2026-12-03, under the Operator's standing authorization; reco
 Slice A1 adds `POST /api/v1/bulk-actions`, which does not exist on `main`. RED is the Supertest suite run with only the test present: the authenticated request must reach the router and fail its `200` assertion with `404`. A failed login or setup is not RED. Record the command and output in the PR.
 
 ```sh
-pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test --test-concurrency=1 src/bulk/bulk-owner-races.supertest.spec.ts src/bulk/bulk-requests.supertest.spec.ts src/bulk/bulk-users.supertest.spec.ts src/bulk/bulk-batches.supertest.spec.ts src/bulk/bulk-scopes.supertest.spec.ts src/bulk/bulk-export.supertest.spec.ts
-pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/bulk/bulk-dto.unit.spec.ts src/bulk/bulk-batch.unit.spec.ts src/bulk/bulk-users.unit.spec.ts src/bulk/bulk-errors.unit.spec.ts src/bulk/bulk-scopes.unit.spec.ts src/bulk/bulk-export.unit.spec.ts src/users/users.suspend-lock.unit.spec.ts
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test --test-concurrency=1 src/bulk/bulk-owner-races.supertest.spec.ts src/bulk/bulk-requests.supertest.spec.ts src/bulk/bulk-users.supertest.spec.ts src/bulk/bulk-batches.supertest.spec.ts src/bulk/bulk-scopes.supertest.spec.ts src/bulk/bulk-export.supertest.spec.ts src/bulk/bulk-shop.supertest.spec.ts
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/bulk/bulk-dto.unit.spec.ts src/bulk/bulk-batch.unit.spec.ts src/bulk/bulk-users.unit.spec.ts src/bulk/bulk-errors.unit.spec.ts src/bulk/bulk-scopes.unit.spec.ts src/bulk/bulk-export.unit.spec.ts src/bulk/bulk-shop.unit.spec.ts src/users/users.suspend-lock.unit.spec.ts
 ```
 
 Slice A2 RED: on `main` the A1 DTO test asserted that `assign_scopes` returns 400 `INVALID_ACTION`; that assertion is removed here because the action now exists. With the new `bulk-scopes.unit.spec.ts` against `main`'s `bulk.dto.ts` and `bulk.service.ts` (2026-12-02), all 4 tests fail: the service rejects `assign_scopes` with 400 `VALIDATION_ERROR` and the DTO with `INVALID_ACTION`. With this branch they pass.
@@ -250,6 +271,7 @@ pnpm --filter @shipde/web test
 | Round 4 | Current | READY_FOR_CODEX | Fix review findings P0/P1: restore origin/main ORG-02 atomic default branch and ci-gate; add atomic bulk idempotency reservation upfront; move last-owner count and default branch/warehouse check inside transaction with row lock; fix supertest cleanup, IDEMPOTENCY_CONFLICT, SELF_SUSPENSION_PROHIBITED, export_csv RFC 4180 format, branch/warehouse fixture schemas; remove hardcoded roles from UserManagementTab and bulk.service; fetch live tenant branches and warehouses with fallback; fix default store flag to boolean; link real settings pages for warehouse creation and branch/warehouse edit; fix scope overlap rejection on empty scopes and enforce carrier_account_scopes ceiling; fix assign scopes modal and optimistic status; remove duplicate matrix bulk bar. |
 | A3 round 1 | dea72231 | CHANGES_REQUIRED | P1 plain `full_name` in the export (AC-COM-03-12): name masked, scope names masked, header `full_name_masked`. P1 zero-width set missed U+034F and other default-ignorables: guard now skips `\s`, `Cc`, `Cf` and every `Default_Ignorable_Code_Point`. |
 | A3 round 2 | pending | READY_FOR_CODEX | Pending review |
+| A4 round 1 | pending | READY_FOR_CODEX | Pending review |
 
 ## PR #480 review repair evidence (2026-11-02)
 
