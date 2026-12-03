@@ -66,11 +66,18 @@
     "evidenceRef": "docs/product-spec/docs/10-ai-collaboration/REPOSITORY-CLI-MANIFEST.md"
   },
   {
-    "id": "eslint",
-    "repo": "eslint/eslint",
+    "id": "oxlint",
+    "repo": "oxc-project/oxc",
     "purpose": "Static code analysis for JavaScript and TypeScript",
     "roles": ["author", "reviewer"],
-    "triggers": ["**/*.js", "**/*.ts", "**/*.jsx", "**/*.tsx", "**/.eslintrc*", "eslint.config.*"],
+    "triggers": [
+      "**/*.js",
+      "**/*.ts",
+      "**/*.jsx",
+      "**/*.tsx",
+      "**/.oxlintrc.json",
+      "**/oxlint.*.json"
+    ],
     "gate": false,
     "command": "lint",
     "installed": true,
@@ -275,9 +282,9 @@
     "evidenceRef": "package.json:packageManager"
   },
   {
-    "id": "prettier",
-    "repo": "prettier/prettier",
-    "purpose": "Opinionated code formatter for consistent styling",
+    "id": "biome",
+    "repo": "biomejs/biome",
+    "purpose": "Code formatter for consistent styling",
     "roles": ["author"],
     "triggers": ["**/*.js", "**/*.ts", "**/*.jsx", "**/*.tsx", "**/*.json", "**/*.md", "**/*.css"],
     "gate": false,
