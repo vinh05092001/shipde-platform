@@ -63,7 +63,6 @@ async function warehouse(merchant: string, code: string) {
   return row.id;
 }
 
-/** A shipment and one D1 finding on it, stored at warehouse `ref`. */
 async function finding(merchant: string, key: string, ref: string | null) {
   const account = await db.carrierAccount.create({
     data: { merchant_id: merchant, carrier_code: 'GHN', label: key, encrypted_credentials: 'x' },
@@ -105,7 +104,6 @@ async function finding(merchant: string, key: string, ref: string | null) {
   findings[key] = row.id;
 }
 
-/** Each request is built only when awaited. */
 const move = (token: string | null, id: string, body: unknown, type = 'application/json') => {
   const req = request(app.getHttpServer())
     .post(`/api/v1/findings/${id}/case/transitions`)
@@ -118,7 +116,6 @@ const openCase = (key: string) =>
   request(app.getHttpServer())
     .post(`/api/v1/findings/${findings[key]}/case`)
     .set('Authorization', `Bearer ${owner}`);
-/** Fixture shortcut: put the opened case of `key` straight into `status`. */
 const setState = (key: string, status: string) =>
   db.findingCase.updateMany({
     where: { merchant_id: shop, discrepancy_id: findings[key] },
@@ -145,8 +142,7 @@ function denied(res: request.Response, status: number, code: string) {
 }
 
 before(async () => {
-  // DATABASE_URL first; the CI runner's own database only when GITHUB_ACTIONS is 'true'
-  // (CI copies .env.example and does not export DATABASE_URL). Never on CI=1 alone; else fail fast.
+  // DATABASE_URL, else the CI runner database only when GITHUB_ACTIONS is true; else fail closed.
   const url =
     previousUrl
       ?.trim()
@@ -170,7 +166,6 @@ before(async () => {
   const { RbacService } = await import('../rbac/rbac.service.js');
   const fixture = await Test.createTestingModule({ imports: [AppModule] }).compile();
   app = fixture.createNestApplication<NestExpressApplication>();
-  // Production order (body-parsers.ts): route-scoped readers run before Nest's global JSON parser.
   const { applyBodyParsers } = await import('../body-parsers.js');
   applyBodyParsers(app, 5 * 1024 * 1024);
   await app.init();
@@ -184,10 +179,9 @@ before(async () => {
   owner = (await session(shop, 'OWNER')).token;
   // ACCOUNTANT holds run_review_audit and claim:verify_submit; granted the first warehouse only.
   scoped = (await session(shop, 'ACCOUNTANT', [granted])).token;
-  // WAREHOUSE holds neither permission.
   warehouseRole = (await session(shop, 'WAREHOUSE')).token;
   otherOwner = (await session(other, 'OWNER')).token;
-  for (const key of ['walk', 'stale', 'raced', 'repeat', 'checks', 'unopened'])
+  for (const key of ['walk', 'stale', 'raced', 'checks', 'unopened'])
     await finding(shop, key, granted);
   await finding(shop, 'elsewhere', hidden);
   await finding(other, 'foreign', null);
@@ -233,7 +227,7 @@ test('AC-CAS-03-01 a case reaches a carrier outcome, supplements and becomes acc
   }
 });
 
-test('AC-CAS-03-03 stale, illegal and concurrent decisions: one applies, the rest are 409', async () => {
+test('AC-CAS-03-03/04 stale, illegal, concurrent and repeated decisions', async () => {
   await openCase('stale');
   await setState('stale', 'CARRIER_REJECTED');
   const full = { from: 'SUBMITTED', to: 'CARRIER_ACCEPTED_FULL' };
@@ -253,17 +247,10 @@ test('AC-CAS-03-03 stale, illegal and concurrent decisions: one applies, the res
   const winner = raced.find((r) => r.status === 200)?.body as FindingCaseResponse;
   assert.equal(await stateOf('raced'), winner.data.status);
   assert.equal((await audits('raced')).length, 1);
-});
-
-test('AC-CAS-03-04 repeating a decision returns the case and writes nothing more', async () => {
-  await openCase('repeat');
-  await setState('repeat', 'SUBMITTED');
-  const decision = { from: 'SUBMITTED', to: 'CARRIER_REJECTED' };
-  assert.equal((await move(owner, findings.repeat, decision)).status, 200);
-  const again = await move(scoped, findings.repeat, decision);
-  assert.equal(again.status, 200);
-  assert.equal((again.body as FindingCaseResponse).data.status, 'CARRIER_REJECTED');
-  assert.equal((await audits('repeat')).length, 1);
+  // AC-CAS-03-04: the same decision again returns the case and writes nothing more.
+  const again = await move(scoped, findings.stale, close);
+  assert.equal((again.body as FindingCaseResponse).data.status, 'CLOSED_UNRECOVERED');
+  assert.equal((await audits('stale')).length, 1);
 });
 
 test('AC-CAS-03-05 session, permission, scope and tenant are checked before any write', async () => {
