@@ -2,7 +2,11 @@ import * as assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 import type { CodLedgerEntry } from '@shipde/contracts';
 import { emitAuthTokenChange } from '@/context/auth-events';
-import { isLedgerEntry } from '@/features/cod-ledger/cod-ledger-api';
+import {
+  CodLedgerApiError,
+  fetchCodLedger,
+  isLedgerEntry,
+} from '@/features/cod-ledger/cod-ledger-api';
 import {
   beginLedgerSession,
   isCurrentSession,
@@ -199,4 +203,27 @@ test('MULTIPLE_STATEMENTS needs more than one distinct statement, ordered by id'
     ),
     false
   );
+});
+
+test('D13: a 2xx other than 200 (206 Partial Content) is off-contract, never a page', async () => {
+  const realFetch = globalThis.fetch;
+  const meta = { correlation_id: 'corr-206', page: 1, page_size: 50, total: 0 };
+  try {
+    for (const status of [206, 203]) {
+      globalThis.fetch = async () =>
+        new Response(JSON.stringify({ data: [], meta }), {
+          status,
+          headers: { 'content-type': 'application/json', 'x-correlation-id': 'hdr' },
+        });
+      await assert.rejects(
+        fetchCodLedger('t', '', 1, new AbortController().signal),
+        (error: unknown) =>
+          error instanceof CodLedgerApiError &&
+          error.kind === 'unavailable' &&
+          error.correlationId === 'corr-206'
+      );
+    }
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 });

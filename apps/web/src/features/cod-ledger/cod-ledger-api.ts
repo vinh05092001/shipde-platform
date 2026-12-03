@@ -166,6 +166,12 @@ export async function fetchCodLedger(
       details.then((id) => id ?? fallback)
     );
   }
+  // D13: only 200 is the contract's answer; any other 2xx (e.g. 206 Partial Content) is off-contract
+  // even when its JSON decodes, and is never shown as a complete page.
+  if (response.status !== 200) {
+    const body: unknown = await response.json().catch(() => null);
+    throw new CodLedgerApiError('unavailable', metaId(body) || header || clientRequestId());
+  }
   const body: unknown = await response.json().catch(() => null);
   const correlationId = metaId(body) || header || clientRequestId();
   const items = decodeLedger(body, page);
