@@ -154,7 +154,8 @@ git diff --check
 | 1 | `0332d847` | CHANGES_REQUIRED | Six P1. (1) Tenant-wide search bypassed the claim's own warehouse: records now use `recordVisible` (tenant-wide ignored). (2) A hidden discrepancy supplied a statement row: the discrepancy's branch and warehouse must be granted. (3) Hidden rows filled the 21-row limit: scope moved into the upload and statement queries (`recordScopeWhere`, D5). (4) An upload matched two returns when a tracking code equals another return's id: the code counts only when no other return holds it as code or id. (5) Session, user and claim-shipment reads were not pinned: `readShopActor` and `shipment: { merchant_id }` (D7). (6) The OpenAPI success envelope and its `meta` were open: `additionalProperties: false`. |
 | 2 | `95e44517` | PASS | Merge preservation. |
 | 3 | `16c3bf97` | CHANGES_REQUIRED | One P1: the return id matched case-insensitively, so an upload stored for return A under a tracking code equal to `upper(B.id)` was attributed to B. Fix: the id matches exactly and only when no other return of the shop holds it as its tracking code; an ambiguous reference counts for neither (D3). Same-class sweep: events, statement rows and the discrepancy are matched by foreign key, not by a free-text reference; only uploads were affected. |
-| 4 | pending | pending | |
+| 4 | `9807b67f` | CHANGES_REQUIRED (Codex mq2) | P1: the code-vs-id clash lowercased a UUID-shaped tracking code, so return A with code `BBBB…` lost its own upload because return B has id `bbbb…`. Fix: a code clashes with an id only when it equals it exactly (lowercase UUID; the uuid column compares case-insensitively, so the case test is explicit). Unit case added; bun harness RED 11/12 → GREEN 12/12. |
+| 5 | pending | pending | |
 - [ ] Record READY-to-merge time, repair rounds, gate time and cleanup in the PR receipt.
 
 ## Residual limitations

@@ -141,6 +141,14 @@ test('AC-CLM-02-01 an upload whose reference is ambiguous between a code and an 
   assert.equal((await read(B, B)).available, false, 'ambiguous reference');
   // The exact, unambiguous id still matches.
   assert.equal((await read('TRK-A', B)).sources[0].ref_id, uuid(70));
+  // Review mq2: the claim's own return has code upper(B.id); its upload under that code is its own,
+  // because an id matches only exactly.
+  const own = fixture({
+    returns: [returnRow(A, B.toUpperCase()), { ...returnRow(B, 'TRK-B'), shipment_id: uuid(60) }],
+    attachments: [upload(uuid(70), B.toUpperCase(), 1)],
+  });
+  const mine = (await own.service.read(own.actor, CLAIM)).view.items[RECEIPT];
+  assert.equal(mine.sources[0]?.ref_id, uuid(70), 'upper-case code belongs to its own return');
 });
 
 test('AC-CLM-02-05 a role without claim:verify_submit is refused before the claim is read', async () => {

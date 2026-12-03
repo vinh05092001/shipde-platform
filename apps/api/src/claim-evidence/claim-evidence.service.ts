@@ -133,8 +133,12 @@ export class ClaimEvidenceService {
     const code = ret.tracking_code;
     const others = (where: Prisma.ReturnRecordWhereInput) =>
       tx.returnRecord.count({ where: { merchant_id, NOT: { id: ret.id }, ...where } });
+    // A code clashes with another return's id only when it equals that id exactly: ids are stored
+    // as lowercase UUIDs and matched without case folding, so `BBBB…` never names return `bbbb…`
+    // (the uuid column itself compares case-insensitively, hence the explicit lowercase test).
+    const idShaped = isUuid(code) && code === code.toLowerCase();
     const codeClash = await others({
-      OR: [{ tracking_code: code }, ...(isUuid(code) ? [{ id: code.toLowerCase() }] : [])],
+      OR: [{ tracking_code: code }, ...(idShaped ? [{ id: code }] : [])],
     });
     const idClash = await others({ tracking_code: ret.id });
     const refs = [...(idClash > 0 ? [] : [ret.id]), ...(codeClash > 0 ? [] : [code])];
