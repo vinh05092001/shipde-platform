@@ -35,9 +35,6 @@ const SERVICE = /^[A-Z0-9][A-Z0-9_]{0,63}$/;
 const ZONE_KEYS = ['zone', 'brackets', 'extra_step'];
 const BRACKET_KEYS = ['up_to_g', 'fee_vnd'];
 const STEP_KEYS = ['step_g', 'fee_vnd'];
-const ZONE_AT = /^zones\[\d{1,3}\]\.([a-z_]+)$/;
-const BRACKET_AT = /^zones\[\d{1,3}\]\.brackets\[\d{1,3}\]\.([a-z_]+)$/;
-const STEP_AT = /^zones\[\d{1,3}\]\.extra_step\.([a-z_]+)$/;
 
 // Field names only: submitted values never enter an error body.
 function invalid(field: string, code = 'INVALID_VALUE'): never {
@@ -154,11 +151,49 @@ export function rateVersionInput(body: unknown) {
   };
 }
 
-/** True only for a field path of the published create body (closed key sets at every level). */
-export function isContractPath(path: string): boolean {
-  if (FIELDS.includes(path)) return true;
-  const at = (re: RegExp, keys: string[]) => keys.includes(re.exec(path)?.[1] ?? '');
-  return at(ZONE_AT, ZONE_KEYS) || at(BRACKET_AT, BRACKET_KEYS) || at(STEP_AT, STEP_KEYS);
+/** One step into a parsed body: an object property name or an array position. */
+export type PathSegment = { key: string } | { index: number };
+
+/** A closed object level of the create body: its keys, and the level each key's value opens. */
+type ListLevel = { max: number; item: Level };
+type Level = {
+  keys: readonly string[];
+  next?: Record<string, ListLevel | Level>;
+};
+const BRACKET_LEVEL: Level = { keys: BRACKET_KEYS };
+const ZONE_LEVEL: Level = {
+  keys: ZONE_KEYS,
+  next: { brackets: { max: MAX_BRACKETS, item: BRACKET_LEVEL }, extra_step: { keys: STEP_KEYS } },
+};
+const BODY_LEVEL: Level = {
+  keys: FIELDS,
+  next: { zones: { max: ZONES.length, item: ZONE_LEVEL } },
+};
+
+/**
+ * The contract field path for a structured location in the body, or null. Every segment must be
+ * the right kind (key or index) and a member of the closed key set at its depth, with indexes
+ * inside the contract's bounds, so a client key that merely spells a path ("zones[0].zone") is
+ * never mistaken for one and never echoed (D4).
+ */
+export function contractFieldOf(path: readonly PathSegment[]): string | null {
+  let level: Level | undefined = BODY_LEVEL;
+  let text = '';
+  for (let i = 0; i < path.length; i += 1) {
+    const segment = path[i];
+    if (!level || !('key' in segment) || !level.keys.includes(segment.key)) return null;
+    text += text ? `.${segment.key}` : segment.key;
+    const child: Level | ListLevel | undefined = level.next?.[segment.key];
+    if (child && 'max' in child) {
+      const item = path[i + 1];
+      if (item === undefined) break;
+      if (!('index' in item) || item.index >= child.max) return null;
+      text += `[${item.index}]`;
+      i += 1;
+      level = child.item;
+    } else level = child;
+  }
+  return text || null;
 }
 
 export function isUuid(value: string): boolean {

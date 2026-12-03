@@ -1,7 +1,8 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { isJsonMediaType } from '../shipment-drafts/shipment-draft-body-parser';
 import { sendError } from '../shipment-drafts/shipment-draft-http';
-import { isContractPath } from './rate-version-input';
+import { contractFieldOf } from './rate-version-input';
+import type { PathSegment } from './rate-version-input';
 
 export const RATE_VERSIONS_PATH = '/api/v1/rates/versions';
 /** Five zones of fifty brackets each fit in well under 32 KiB of JSON. */
@@ -40,20 +41,22 @@ export class DuplicateKeyError extends Error {
 
 type Frame = { keys: Set<string>; key: string | null } | { index: number };
 
-function pathOf(stack: Frame[]): string | null {
-  let path = '';
+/** The structured location of the current key: object keys and array indexes stay distinct. */
+function pathOf(stack: Frame[]): PathSegment[] | null {
+  const path: PathSegment[] = [];
   for (const frame of stack) {
-    if ('index' in frame) path += `[${frame.index}]`;
+    if ('index' in frame) path.push({ index: frame.index });
     else if (frame.key === null) return null;
-    else path += path ? `.${frame.key}` : frame.key;
+    else path.push({ key: frame.key });
   }
-  return isContractPath(path) ? path : null;
+  return path;
 }
 
 /**
  * JSON.parse keeps only the last of a repeated key, so a hidden first value would never be
  * validated. Scans text JSON.parse already accepted, tracking the object key and array index of
- * every enclosing container, and returns the path of the first repeated key (decoded comparison).
+ * every enclosing container as separate segments, and returns the contract field of the first
+ * repeated key (decoded comparison), or `body` when its location is not a contract field.
  */
 export function duplicateKeyPath(text: string): string | null {
   const stack: Frame[] = [];
@@ -72,7 +75,10 @@ export function duplicateKeyPath(text: string): string | null {
       if (top && 'keys' in top && text[next] === ':') {
         const key = JSON.parse(text.slice(i, end + 1)) as string;
         top.key = key;
-        if (top.keys.has(key)) return pathOf(stack) ?? 'body';
+        if (top.keys.has(key)) {
+          const path = pathOf(stack);
+          return (path && contractFieldOf(path)) ?? 'body';
+        }
         top.keys.add(key);
       }
       i = end;

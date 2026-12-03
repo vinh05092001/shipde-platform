@@ -152,6 +152,29 @@ test('AC-RATE-02-02 the body reader rejects non-integer literals and repeated ke
   assert.equal(repeatedAt('{"private_note":1,"private_note":2}'), 'body');
   assert.equal(repeatedAt('{"zone":1,"zone":2}'), 'body');
   assert.equal(repeatedAt('{"zones":[{"brackets":[{"up_to_g":1,"note":1,"note":2}]}]}'), 'body');
+  // The path is checked segment by segment (object key vs array index), never as formatted text:
+  // a literal key that spells a nested path is an unknown top-level key.
+  for (const text of [
+    '{"zones[0].zone":1,"zones[0].zone":2}',
+    '{"zones[0].brackets[0].fee_vnd":1,"zones[0].brackets[0].fee_vnd":2}',
+    '{"zones":[{"brackets[0].fee_vnd":1,"brackets[0].fee_vnd":2}]}',
+    '{"zones":[{"extra_step.step_g":1,"extra_step.step_g":2}]}',
+    '{"zones\\u005b0].zone":1,"zones[0].zone":2}',
+    '{"zones":{"zone":1,"zone":2}}',
+    '{"zones":{"0":{"zone":1,"zone":2}}}',
+    '{"zones":[[{"zone":1,"zone":2}]]}',
+    '{"zones":[{"brackets":{"0":{"fee_vnd":1,"fee_vnd":2}}}]}',
+    '{"zones":[{"extra_step":[{"step_g":1,"step_g":2}]}]}',
+    '{"zones":[{"zone":{"zone":1,"zone":2}}]}',
+    '{"vat_rate_bps":{"zone":1,"zone":2}}',
+    '{"zones":[{},{},{},{},{},{"zone":1,"zone":2}]}',
+    `{"zones":[{"brackets":[${'{},'.repeat(50)}{"fee_vnd":1,"fee_vnd":2}]}]}`,
+  ])
+    assert.equal(repeatedAt(text), 'body', text);
+  assert.equal(repeatedAt('{"zones":[{"zone":1,"zone":2}]}'), 'zones[0].zone');
+  assert.equal(repeatedAt('{"zones":[{},{},{},{},{"zone":1,"zone":2}]}'), 'zones[4].zone');
+  const last = `{"zones":[{"brackets":[${'{},'.repeat(49)}{"fee_vnd":1,"fee_vnd":2}]}]}`;
+  assert.equal(repeatedAt(last), 'zones[0].brackets[49].fee_vnd');
   // The code follows the detected error, whatever field is shown.
   for (const text of ['{"private_note":1,"private_note":2}', '{"x-y":1,"x-y":2}', fee]) {
     let caught: unknown;
