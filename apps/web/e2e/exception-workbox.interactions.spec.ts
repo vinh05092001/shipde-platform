@@ -133,7 +133,14 @@ test('inside the real AppShell a 401 signs out at its status line and keeps the 
   // Signed out before the body was read: the shell is gone and the token is cleared.
   await expect(page.getByTestId('state-unauthenticated')).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBeNull();
-  await expect(page.getByTestId('signed-out')).not.toContainText('Mã tra cứu');
+  // D10 (review round 10): the status line already shows this request's own client fallback
+  // code (no x-correlation-id header here), never empty; the body's code replaces it later.
+  const signedOut = page.getByTestId('signed-out');
+  const statusLineCode = signedOut.locator('code');
+  await expect(statusLineCode).toHaveText(
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+  );
+  const fallback = await statusLineCode.textContent();
   await page.evaluate(
     (json) => {
       (window as unknown as { releaseBody: (text: string) => void }).releaseBody(json);
@@ -141,7 +148,8 @@ test('inside the real AppShell a 401 signs out at its status line and keeps the 
     JSON.stringify(failure(401, 'SESSION_INVALID').json)
   );
   // The page was remounted by AppShell's sign-out swap and still shows the 401's correlation id.
-  await expect(page.getByTestId('signed-out')).toContainText('corr-401');
+  await expect(statusLineCode).toHaveText('corr-401');
+  await expect(signedOut).not.toContainText(fallback ?? '');
   await expect(page.getByText(SECRET)).toHaveCount(0);
   expect(await page.evaluate(() => (window as unknown as { listCalls: number }).listCalls)).toBe(1);
 });
