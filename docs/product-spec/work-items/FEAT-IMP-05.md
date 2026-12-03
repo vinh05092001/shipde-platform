@@ -187,8 +187,7 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/b
   - The counterparty was trimmed before the control-character check, so a quoted `"Alice<TAB>"` was kept as `A***` with no warning. Fix: the check reads the cell as written, the mask uses the trimmed name (D6, AC-IMP-05-02).
   - RED/GREEN: bun:test harness outside the repo, 0/3 at `55dbae12`, 3/3 after; the repo unit spec adds the "review round 4" test (CI runs it).
 - Round 5 at `856636bf`: CHANGES_REQUIRED (1 × P1): a counterparty cell holding only a tab trimmed to empty, so the warning was skipped. Fix: the warning keys on the cell as written (`rawName && badName`); RED/GREEN in the bun harness and a "review round 5" unit test.
-- Round 6 at `7c53d9e1`: CHANGES_REQUIRED (1 × P1): `file_name` was trimmed before the control check, so `"	statement.csv"` was accepted. Fix: the control check reads the name as sent; same class swept: every required line cell is refused when the cell as written holds a control character (a tab trimmed off `"	TX1"`), CRLF files unaffected. Also repaired the round-5 unit test, whose `
-` escapes had been written as raw newlines (unterminated string). RED 0/2 → GREEN 2/2 in the bun harness.
+- Round 6 at `7c53d9e1`: CHANGES_REQUIRED (1 × P1): `file_name` was trimmed before the control check, so `"\tstatement.csv"` was accepted. Fix: the control check reads the name as sent; same class swept: every required line cell is refused when the cell as written holds a control character (a tab trimmed off `"\tTX1"`), CRLF files unaffected. Also repaired the round-5 unit test, whose `\n` escapes had been written as raw newlines (unterminated string). RED 0/2 → GREEN 2/2 in the bun harness.
 - Round 7: pending.
 
 ## PR receipt metrics
