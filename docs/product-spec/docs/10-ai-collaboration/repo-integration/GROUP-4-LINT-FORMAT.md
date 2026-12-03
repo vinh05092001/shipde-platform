@@ -10,27 +10,21 @@ The spec references REPO-INTEGRATION-APPENDIX-20261013.md, absent on this baseli
 
 ## Migration inventory and parity matrix
 
-Candidate: `biomejs/biome`, package `@biomejs/biome`. State: DECLARED in this Work Item only;
-version/ref unresolved, execution UNAVAILABLE. No repository dependency, config or manifest id exists.
-Consequently no contract evidence record with a fabricated toolId is emitted. A later allowed manifest
-change must register Biome before promotion; this item does not modify the shared inventory.
-Capability target: lint + format + imports. No Oxc is installed alongside it.
+Superseded on 2026-12-03 by TASK-AI-269 (owner-approved migration). ESLint and Prettier are removed.
+Oxlint `1.96.0` (with `oxlint-tsgolint` `7.0.2009` for type-aware rules) lints; Biome `2.6.9` formats
+and runs one GritQL plugin for the only enforced rule Oxlint lacks. The rule-by-rule port, the negative
+fixtures and the residual formatter differences are recorded in `docs/product-spec/work-items/TASK-AI-269.md`.
+Both Biome and Oxc are now installed, which supersedes this item's AC-6 by the owner's 2026-12-03 decision.
 
-| Trigger / scope            | Existing caller / evidence                                                                                | Biome parity                                                              | Decision           |
-| -------------------------- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- | ------------------ |
-| scripts and workspace lint | package.json:scripts.lint; eslint.config.mjs; packages/config/eslint.base.mjs                             | NOT_RUN; TypeScript parser, ignores and workspace rules not compared      | KEEP ESLint        |
-| Next.js rules/plugins      | apps/web/eslint.config.mjs imports eslint-config-next                                                     | NOT_RUN; framework rules not mapped                                       | KEEP ESLint        |
-| formatting                 | package.json:scripts.format:check; scripts/verify-formatting.ts; .prettierignore                          | NOT_RUN; syntax, ignore, negative fixture and diff semantics not compared | KEEP Prettier      |
-| generated output           | scripts/verify-contracts.ts:generateOpenApiTypes calls prettier.format; packages/contracts/src/openapi.ts | NOT_RUN; parser/typescript and resolved config output parity missing      | KEEP Prettier      |
-| CI                         | .github/workflows/current-application.yml runs pnpm lint and pnpm format:check                            | NOT_RUN; no Biome CI result at any SHA                                    | KEEP current gates |
-| hooks                      | lefthook.yml writer-claim, staged-secret-scan, no-hardcode                                                | NOT_APPLICABLE; no lint/format hook to replace                            | KEEP safety hooks  |
-| import organization        | no Biome config or command                                                                                | NOT_RUN; ordering/side effects not compared                               | No migration       |
-
-Input: each current rules/plugin/config/format call plus positive and negative fixtures.
-Required output before removal: per-case diagnostics, formatting/import diff, exit codes, artifact paths
-and exact commit SHA with CI result. Migration is incremental, never a repository-wide rewrite.
-No scope has parity, so neither ESLint nor Prettier may be removed. Current versions are repository
-constraints `eslint ^9.39.5`, `prettier ^3.9.6`; these are not claims about resolved machine versions.
+| Trigger / scope            | Existing caller / evidence                                                         | Parity                                                                         | Decision           |
+| -------------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ | ------------------ |
+| scripts and workspace lint | package.json:scripts.lint; .oxlintrc.json; packages/config/oxlint.base.json        | Rule-by-rule port with negative fixtures in TASK-AI-269                        | MIGRATED to Oxlint |
+| Next.js rules/plugins      | apps/web/.oxlintrc.json; tools/biome/react-no-deprecated.grit                      | Every eslint-config-next rule ported; react/no-deprecated via GritQL           | MIGRATED to Oxlint |
+| formatting                 | package.json:scripts.format:check; scripts/verify-formatting.ts; biome.json        | Prettier options mirrored; residual differences listed in TASK-AI-269          | MIGRATED to Biome  |
+| generated output           | scripts/verify-contracts.ts:generateOpenApiTypes calls biome format; openapi.ts    | Generated types regenerated with Biome                                         | MIGRATED to Biome  |
+| CI                         | .github/workflows/current-application.yml runs pnpm lint, oxlint scripts, format   | Same steps, new tools                                                          | KEEP current gates |
+| hooks                      | lefthook.yml pre-push runs pnpm ai:check (format:check, lint)                      | NOT_APPLICABLE; no lint/format hook to replace                                 | KEEP safety hooks  |
+| import organization        | biome.json assist disabled                                                         | Not enabled; no import reordering                                              | No migration       |
 
 ## Contract evidence records
 
@@ -38,35 +32,35 @@ constraints `eslint ^9.39.5`, `prettier ^3.9.6`; these are not claims about reso
 [
   {
     "workItemId": "GOAL-AUTOCLAW-REPOS-5",
-    "toolId": "eslint",
-    "repo": "eslint/eslint",
+    "toolId": "oxlint",
+    "repo": "oxc-project/oxc",
     "state": "WIRED",
     "evidenceRef": "package.json:devDependencies",
     "command": "lint",
     "blocked": false,
     "blockedReason": null,
-    "verifiedAt": "2026-10-16T17:26:01.000Z",
-    "verifiedBy": "codex",
-    "versionRef": "^9.39.5",
+    "verifiedAt": "2026-12-03T02:00:00.000Z",
+    "verifiedBy": "claude",
+    "versionRef": "1.96.0",
     "execution": "NOT_RUN",
     "acceptance": "PENDING",
-    "baselineSha": "c69b59a3d71bd94376342248d331a3c9b33c2d6a"
+    "baselineSha": "89fca20e2b667db8e85f23c14b2d0b3ff57b3786"
   },
   {
     "workItemId": "GOAL-AUTOCLAW-REPOS-5",
-    "toolId": "prettier",
-    "repo": "prettier/prettier",
+    "toolId": "biome",
+    "repo": "biomejs/biome",
     "state": "WIRED",
     "evidenceRef": "package.json:devDependencies",
     "command": "format:check",
     "blocked": false,
     "blockedReason": null,
-    "verifiedAt": "2026-10-16T17:26:01.000Z",
-    "verifiedBy": "codex",
-    "versionRef": "^3.9.6",
+    "verifiedAt": "2026-12-03T02:00:00.000Z",
+    "verifiedBy": "claude",
+    "versionRef": "2.6.9",
     "execution": "NOT_RUN",
     "acceptance": "PENDING",
-    "baselineSha": "c69b59a3d71bd94376342248d331a3c9b33c2d6a"
+    "baselineSha": "89fca20e2b667db8e85f23c14b2d0b3ff57b3786"
   }
 ]
 ```
