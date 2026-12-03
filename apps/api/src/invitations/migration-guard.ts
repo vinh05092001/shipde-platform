@@ -142,7 +142,7 @@ export function assertRealPrismaMigrateDiffSafety(databaseUrl?: string): void {
 
   try {
     const diffSql = execSync(
-      `pnpm exec prisma migrate diff --from-schema-datasource "${schemaPath}" --to-schema-datamodel "${schemaPath}" --script`,
+      `bun run prisma migrate diff --from-schema-datasource "${schemaPath}" --to-schema-datamodel "${schemaPath}" --script`,
       {
         env: { ...process.env, DATABASE_URL: dbUrl },
         encoding: 'utf8',

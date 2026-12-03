@@ -497,7 +497,7 @@ test('H2-27: cli.js reports GOAL_MODULE_UNAVAILABLE on H1 load/sync failures wit
     );
   } finally {
     console.error = origErr;
-    process.exitCode = origExitCode;
+    process.exitCode = origExitCode ?? 0; // Bun keeps a set exitCode when assigned undefined
   }
 });
 
