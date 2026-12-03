@@ -121,6 +121,11 @@ test('TASK-AI-270 mq2: node-only executables (tsx, node --test, npx) become thei
         'node --test --test-name-pattern="MERGED without a merge commit is an error" tools/ai-brain/test/reconcile.test.js',
         'bun test --test-name-pattern="MERGED without a merge commit is an error" ./tools/ai-brain/test/reconcile.test.js',
       ],
+      // Review mq11: an operator inside quotes belongs to the word, not the command line.
+      [
+        'node --test --test-name-pattern="MERGED|CLEANED" tools/ai-brain/test/reconcile.test.js',
+        'bun test --test-name-pattern="MERGED|CLEANED" ./tools/ai-brain/test/reconcile.test.js',
+      ],
       ['node --import tsx --test ./a.spec.ts', 'bun test ./a.spec.ts'],
       ['node scripts/run-test-manifest.mjs', 'bun scripts/run-test-manifest.mjs'],
       ['npx tsx --test a.spec.ts', 'bun test ./a.spec.ts'],

@@ -265,10 +265,25 @@ function pnpmSegmentToBun(segment, root) {
  */
 function toBunCommand(command, options) {
   const root = (options && options.cwd) || process.cwd();
-  return String(command || '')
-    .split(/(\s*(?:&&|\|\||;|\|)\s*)/)
+  return splitOnOperators(String(command || ''))
     .map((part, i) => (i % 2 === 1 ? part : pnpmSegmentToBun(part, root)))
     .join('');
+}
+
+const OPERATOR = /^\s*(?:&&|\|\||;|\|)\s*$/;
+
+/**
+ * Splits a command on &&, ||, ; and | outside quotes, keeping each operator
+ * (with its spaces) at the odd indexes, like String#split with a capture group.
+ */
+function splitOnOperators(text) {
+  const parts = [''];
+  for (const piece of text.match(/"[^"]*"|'[^']*'|\s*(?:&&|\|\||;|\|)\s*|\s+|[^\s"'&|;]+|./g) ||
+    []) {
+    if (OPERATOR.test(piece)) parts.push(piece, '');
+    else parts[parts.length - 1] += piece;
+  }
+  return parts;
 }
 
 /**
