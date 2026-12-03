@@ -58,6 +58,7 @@
 | FEAT-CAR-03 | UC-SHIP-01 (consumer) | BR-AUTH-18, BR-EXC-02 | SCR-CAR-01 | PUT /carrier-accounts/{id}/permission-profile | CarrierAccount, AuditLog | ST-CARRIER-ACCOUNT | AC-CAR-03-01…03 (Slice A1) | EPIC-CAR |
 | FEAT-QTE-01  | UC-SHIP-01 | BR-AVL-01, BR-AVL-02 | SCR-QUOTE-01 (Slice B) | POST /shipping-options/live-quotes | ENT-QUOTE | ST-QUOTE | AC-QTE-01-01…09 (Slice A1) | EPIC-QUOTE |
 | FEAT-SEL-01  | UC-SHIP-02 | BR-SEL-01, BR-SEL-03, D1–D6 (FEAT-SEL-01.md) | SCR-QUOTE-01 (Slice B) | POST /shipping-options/comparison | ENT-QUOTE | ST-QUOTE | AC-SEL-01-01…07 (Slice A1) | EPIC-QUOTE |
+| FEAT-SEL-03  | UC-SHIP-02 | BR-AVL-03, BR-SEL-01, DEC-006, D1–D6 (FEAT-SEL-03.md) | SCR-QUOTE-01 (Slice B) | POST /shipping-options/routing-decision | ENT-ROUTING-DECISION | ST-QUOTE | AC-SEL-03-01…09 (Slice A1) | EPIC-QUOTE |
 | FEAT-CAR-04  | —          | BR-AVL-02 | SCR-CAR-01 | POST /carrier-accounts/{id}/test | — | ST-CARRIER-ACCOUNT | AC-CAR-04-01…07 (Slice A1) | EPIC-CAR |
 | FEAT-ADR-02  | UC-SHIP-01 | BR-ADR-01, D1–D9 (FEAT-ADR-02.md) | — | GET /carrier-address-mappings/resolve; operator snapshot import CLI (Slice A2) | ENT-CARRIER-ADDRESS-MAPPING | — | AC-ADR-02-01…07 (Slice A1), AC-ADR-02-08 (Slice A2) | EPIC-ORDER |
 | FEAT-CAR-07  | —          | D1–D10 (FEAT-CAR-07.md) | SCR-CAR-01 (Slice B) | GET /carrier-health; GET /carrier-accounts health; outage and retention job (EVT-COM-09-04) | ENT-CARRIER-CALL-EVENT; ENT-CARRIER-OUTAGE-INCIDENT | — | AC-CAR-07-01…05 (Slice A1); AC-CAR-07-06…08 (Slice A2) | EPIC-CAR |

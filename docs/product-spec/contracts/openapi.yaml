@@ -3393,6 +3393,49 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
+  /shipping-options/routing-decision:
+    post:
+      tags: [Shipping]
+      operationId: decideRoute
+      description: >-
+        FEAT-SEL-03. Runs the compareQuotes read (same reader, guards, permission
+        shipment:quote_carrier, account scope, budget and errors) and applies the routing policy to
+        the options it judged bookable: only AVAILABLE options that have not expired when the last
+        carrier answered (BR-AVL-03). CHEAPEST, FASTEST and BALANCED select the option holding that
+        comparison badge and rank the rest with the same tie-breaks as the fallback chain; options
+        without an SLA come last under FASTEST and BALANCED. An override naming one of those options
+        (account and exact service code) is selected instead; any other override is REJECTED with
+        OPTION_NOT_ELIGIBLE and the policy choice stands. With nothing eligible, selected is null and
+        reason_code NO_ELIGIBLE_OPTION. A read: no shipment is booked and nothing is stored.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RoutingDecisionRequest'
+      responses:
+        '200':
+          description: The live-quote results plus the routing decision
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoutingDecisionResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          description: >-
+            As getLiveQuotes: SERVICE_UNAVAILABLE or QUOTE_BUDGET_EXHAUSTED, with no carrier called.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
   /shipment-drafts:
     post:
       tags: [Shipping]
@@ -6646,6 +6689,113 @@ components:
               properties:
                 available: { type: boolean, const: false }
                 reason_code: { type: string, enum: [PERFORMANCE_SOURCE_UNAVAILABLE] }
+        meta:
+          $ref: '#/components/schemas/Meta'
+    RoutingDecisionRequest:
+      type: object
+      additionalProperties: false
+      description: The LiveQuoteRequest body plus the routing policy and an optional override.
+      required: [origin, destination, parcel, cod_amount_vnd, strategy]
+      properties:
+        origin: { $ref: '#/components/schemas/AdministrativeCodes' }
+        destination: { $ref: '#/components/schemas/AdministrativeCodes' }
+        parcel:
+          type: object
+          additionalProperties: false
+          required: [weight_gram, declared_value_vnd]
+          description: Dimensions are optional but must be given together.
+          dependentRequired:
+            length_cm: [width_cm, height_cm]
+            width_cm: [length_cm, height_cm]
+            height_cm: [length_cm, width_cm]
+          properties:
+            weight_gram: { type: integer, minimum: 1, maximum: 1000000 }
+            length_cm: { type: integer, minimum: 1, maximum: 1000 }
+            width_cm: { type: integer, minimum: 1, maximum: 1000 }
+            height_cm: { type: integer, minimum: 1, maximum: 1000 }
+            declared_value_vnd: { type: integer, minimum: 0, maximum: 1000000000000 }
+        cod_amount_vnd: { type: integer, minimum: 0, maximum: 1000000000000 }
+        service_codes:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items: { type: string, pattern: '^[A-Za-z0-9_-]{1,32}$' }
+        account_ids:
+          type: array
+          minItems: 1
+          maxItems: 25
+          items: { type: string, format: uuid }
+        strategy: { $ref: '#/components/schemas/RoutingStrategy' }
+        override:
+          oneOf:
+            - $ref: '#/components/schemas/RoutingOverride'
+            - type: 'null'
+    RoutingStrategy:
+      type: string
+      enum: [CHEAPEST, FASTEST, BALANCED]
+    RoutingOverride:
+      type: object
+      additionalProperties: false
+      required: [carrier_account_id, service_code]
+      properties:
+        carrier_account_id: { type: string, format: uuid }
+        service_code: { type: string, pattern: '^[A-Za-z0-9_-]{1,32}$' }
+    RoutingOverrideOutcome:
+      type: object
+      additionalProperties: false
+      required: [carrier_account_id, service_code, status, reason_code]
+      properties:
+        carrier_account_id: { type: string, format: uuid }
+        service_code: { type: string }
+        status: { type: string, enum: [APPLIED, REJECTED] }
+        reason_code:
+          type: [string, 'null']
+          enum: [OPTION_NOT_ELIGIBLE, null]
+          description: OPTION_NOT_ELIGIBLE when the override names no AVAILABLE, unexpired option.
+    RoutingDecision:
+      type: object
+      additionalProperties: false
+      required: [strategy, source, selected, fallback, override, reason_code]
+      properties:
+        strategy: { $ref: '#/components/schemas/RoutingStrategy' }
+        source:
+          type: string
+          enum: [POLICY, OVERRIDE, NONE]
+          description: OVERRIDE when an eligible override was applied; NONE when nothing is eligible.
+        selected:
+          oneOf:
+            - $ref: '#/components/schemas/ComparedQuoteOption'
+            - type: 'null'
+        fallback:
+          type: array
+          description: Every other eligible option, in the order a booking falls back to them.
+          items: { $ref: '#/components/schemas/ComparedQuoteOption' }
+        override:
+          oneOf:
+            - $ref: '#/components/schemas/RoutingOverrideOutcome'
+            - type: 'null'
+        reason_code:
+          type: [string, 'null']
+          enum: [NO_ELIGIBLE_OPTION, null]
+    RoutingDecisionResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [results, truncated, compared_at, decision]
+          properties:
+            results:
+              type: array
+              maxItems: 25
+              items: { $ref: '#/components/schemas/LiveQuoteResult' }
+            truncated: { type: boolean }
+            compared_at:
+              type: string
+              format: date-time
+              description: Options expiring at or before this instant are not eligible.
+            decision: { $ref: '#/components/schemas/RoutingDecision' }
         meta:
           $ref: '#/components/schemas/Meta'
     CarrierCircuitState:
