@@ -10,6 +10,7 @@ import { readTrackingActor } from './tracking-actor';
 import { eventsPage } from './tracking-events';
 import { eventPage, normalizeWaybill, trackingCarrier } from './tracking-lookup';
 import { EVENT_ORDER, MAX_EVENTS, eventView, trackingView } from './tracking-view';
+import { auditCorrelationId } from '../audit/audit-correlation';
 
 /** RBAC matrix "Track/view exceptions"; no new permission. */
 export const TRACK_PERMISSION = 'shipment:track_exceptions';
@@ -159,7 +160,7 @@ export class TrackingService {
         action: 'TRACKING_READ_DENIED',
         entity_type: 'Shipment',
         entity_id: entityId,
-        new_value: isUuid(correlationId) ? { correlation_id: correlationId } : {},
+        new_value: { correlation_id: auditCorrelationId(correlationId) },
       },
     });
     throw new CanonicalApiException(

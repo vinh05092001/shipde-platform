@@ -834,7 +834,7 @@ async function runBranchesSupertestSuite() {
         },
       });
       const service = new BranchesService(db, app.get(RbacService));
-      const correlationId = `race-${operation}-${testSuffix}`;
+      const correlationId = randomUUID();
       let result!: Promise<unknown>;
       await prisma.$transaction(async (tx) => {
         await tx.$queryRaw`SELECT id FROM merchants WHERE id = ${merchantIdA}::uuid FOR NO KEY UPDATE`;
@@ -942,7 +942,7 @@ async function runBranchesSupertestSuite() {
         },
       });
       const service = new BranchesService(db, app.get(RbacService));
-      const correlationId = `race-${operation}-${testSuffix}`;
+      const correlationId = randomUUID();
       const expectedCode =
         operation === 'deactivate'
           ? 'CANNOT_DEACTIVATE_DEFAULT_BRANCH'

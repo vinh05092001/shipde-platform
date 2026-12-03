@@ -144,7 +144,7 @@ test('AC-TRK-04-07 other carrier, unknown and impossible codes are one 404 audit
     );
     assert.equal(f.audits.length, 1);
     assert.equal(f.audits[0].data.entity_id, 'waybill');
-    assert.deepEqual(f.audits[0].data.new_value, {});
+    assert.deepEqual(f.audits[0].data.new_value, { correlation_id: null });
     assert.doesNotMatch(JSON.stringify(f.audits), /GHN|invalid|0912/);
   }
 });
