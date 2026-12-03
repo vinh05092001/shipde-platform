@@ -1,4 +1,4 @@
-// FEAT-IMP-02 D6 (rounds 8-9): the stored import is replayed through the real FEAT-IMP-04 writer.
+// FEAT-IMP-02 D6 (rounds 8-10): the stored import is replayed through the real FEAT-IMP-04 writer.
 // Every coupling the writer creates between a stored value and a stored issue (the D6 coupling
 // table) is enforced in both directions by one construction: from the stored lines, `replayInput`
 // builds the canonical CSV whose cells carry exactly the stored values and the stored issues (a
@@ -230,8 +230,9 @@ export interface ReplayHeader {
  * warning counts) and every batch record (order and all seven fields) must equal the writer's
  * too. When lines are lost (D3), only batches with all their lines stored are compared as records
  * (the others only by their declared totals); the replay adds exactly the lost rows the stored
- * flags need (`lostRowAnchors`, else 500), and `lostLines` (statement-validation-lines.ts) checks
- * the sums and status counts.
+ * flags and the recorded batch order need (`lostRowAnchors`, else 500), the record order is
+ * compared in every case, and `lostLines` (statement-validation-lines.ts) checks the sums and
+ * status counts.
  * Returns the batches with lost lines.
  */
 export function replayStored(h: ReplayHeader, rawRecords: unknown[], lines: ReplayedLine[]) {
@@ -254,8 +255,7 @@ export function replayStored(h: ReplayHeader, rawRecords: unknown[], lines: Repl
   }
   check(!full || anchored.size === 0);
   if (!lines.length) return anchored;
-  const lineCount = new Map(h.records.map((r) => [r.batch_ref, r.line_count]));
-  const anchors = lostRowAnchors(lines, lineCount, h.declared - lines.length);
+  const anchors = lostRowAnchors(lines, h.records, h.declared - lines.length);
   const { csv, origin } = replayInput(lines, records, anchors);
   let out: ReturnType<typeof validateStatement>;
   try {
@@ -279,13 +279,15 @@ export function replayStored(h: ReplayHeader, rawRecords: unknown[], lines: Repl
         b.declared_fee_total_vnd === r.declared_fee_total_vnd
     );
   }
+  // Every batch occurs in the replay (a batch with every line lost through its first-row anchor),
+  // so the writer's record order must be the recorded one, lines lost or not (round 9).
+  check(out.batches.length === h.records.length);
+  out.batches.forEach((b, i) => check(b.batch_ref === h.records[i].batch_ref));
   if (full) {
     const n = (s: string) => out.lines.filter((l) => l.status === s).length;
     check(
       out.status === h.status && n('ERROR') === h.errorLines && n('WARNING') === h.warningLines
     );
-    check(out.batches.length === h.records.length);
-    out.batches.forEach((b, i) => check(b.batch_ref === h.records[i].batch_ref));
   }
   return anchored;
 }

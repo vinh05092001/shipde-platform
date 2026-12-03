@@ -87,6 +87,30 @@ test('AC-IMP-02-03 one lost row serves as the batch first line and an earlier wa
   });
 });
 
+test('AC-IMP-02-04 a batch order the lost rows cannot produce fails closed (round 9 finding)', () => {
+  // The writer records batches in first-occurrence order. STAGED, three declared lines, one
+  // warning, zero totals, batches [A, B] (A two lines, B one). Rows 2 (B) and 3 (A, a duplicate)
+  // stored: the lost row 1 is the first A, so [A, B] is what the writer recorded (D3, 200).
+  const csv = [HEADER, line('W').replace(',B1,', ',A,'), line('X').replace(',B1,', ',B,')];
+  const base = stage(
+    [...csv, line('W').replace(',B1,', ',A,')].join('\n'),
+    (l) => l.row_number > 1
+  );
+  assert.equal(base.header.status, 'STAGED');
+  assert.deepEqual(
+    (base.header.batches as Array<{ batch_ref: string }>).map((b) => b.batch_ref),
+    ['A', 'B']
+  );
+  assert.ok(lost(base));
+  failsClosed(base, {
+    // Exact repro: B stored at row 1, A's duplicate at row 3, row 2 lost. Whatever row 2 was, B
+    // occurs first, so the writer would have recorded [B, A].
+    'B moved to row 1, the lost row 2 after it': rows((lines) => {
+      lines[0].row_number = 1;
+    }),
+  });
+});
+
 const SEEDS = Number(process.env.IMP02_SEEDS ?? 300);
 
 test('AC-IMP-02-03/04 lost subsets read as D3; duplicate flags beyond the lost rows are 500 (property)', () => {
