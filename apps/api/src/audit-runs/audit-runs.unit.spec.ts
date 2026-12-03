@@ -262,3 +262,28 @@ test('AC-AUD-08-05 a used key on a malformed, unknown or out-of-scope id is the 
   ]);
   assert.equal(g.audits[0].data.action, 'AUDIT_RUN_CREATE_DENIED');
 });
+
+test('AC-AUD-08-05 the shipment is resolved before the key: 404 whatever the key', async () => {
+  // Well-formed unknown, foreign/out-of-scope ids with an invalid or missing key.
+  for (const [id, key] of [
+    [randomUUID(), 'short'],
+    [randomUUID(), undefined],
+    [SHIPMENT, 'short'],
+  ] as const) {
+    const f = fixture({ wh: id === SHIPMENT ? 'HCM-01' : WH_A });
+    assert.deepEqual(await status(f.service.create(f.actor, id, key, 'c')), [
+      404,
+      'RESOURCE_NOT_FOUND',
+    ]);
+    assert.equal(f.runs.length, 0);
+    const denied = f.audits.filter((a) => a.data.action === 'AUDIT_RUN_CREATE_DENIED');
+    assert.equal(denied.length, 1, `${id} ${key}`);
+  }
+  // An in-scope shipment with a bad key is still 400.
+  const f = fixture();
+  assert.deepEqual(await status(f.service.create(f.actor, SHIPMENT, 'short', 'c')), [
+    400,
+    'VALIDATION_ERROR',
+  ]);
+  assert.equal(f.audits.length, 0);
+});

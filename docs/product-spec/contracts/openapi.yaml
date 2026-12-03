@@ -3596,21 +3596,22 @@ paths:
       operationId: createShipmentAuditRun
       summary: Run an immutable audit of one shipment's expected fee
       description: >-
-        FEAT-AUD-08 A1. Requires reconciliation:run_review_audit and
-        reconciliation:view_contract_rates, re-read under the actor locks with every session rule
-        in one snapshot; visibility follows the order read rule (as getShipmentExpectedFee).
-        Foreign, missing, out-of-scope and malformed ids return the same 404. The run stores the
-        inputs (shipment weights, dimensions, origin and destination provinces, route) and rules
-        (rule set and version, rate date, rate cards and tiers) it read, and the expected-fee
-        result calculated from that snapshot alone; the stored run is never rewritten. Every run
-        with a new Idempotency-Key is a new run: run_number is the shipment's next number and
-        previous_run_id links the latest earlier run. Replaying a key on its own shipment returns
-        its run with 200. A key already used for a different shipment is 409 IDEMPOTENCY_CONFLICT
-        only when the shipment in this request exists and passes the actor's order read rule; when
-        the requested shipment id is foreign, missing, out-of-scope or malformed the response is
-        the same audited 404 RESOURCE_NOT_FOUND whatever the key (the requested id is checked
-        before the key conflict); losing a concurrent run twice is 409 AUDIT_RUN_CONFLICT
-        (retryable). A request with a body gets 400 VALIDATION_ERROR.
+        FEAT-AUD-08 A1. The run stores the inputs (shipment weights, dimensions, origin and
+        destination provinces, route) and rules (rule set and version, rate date, rate cards and
+        tiers) it read, and the expected-fee result calculated from that snapshot alone; the stored
+        run is never rewritten. Every run with a new Idempotency-Key is a new run: run_number is
+        the shipment's next number and previous_run_id links the latest earlier run. The request
+        is checked in this order: 1. a request with a body is 400 VALIDATION_ERROR, unread (D9);
+        2. the session and both reconciliation:run_review_audit and
+        reconciliation:view_contract_rates are re-read under the actor locks with every session
+        rule in one snapshot (401 / 403); 3. the shipment in this request is resolved by the order
+        read rule (as getShipmentExpectedFee): a foreign, missing, out-of-scope or malformed id is
+        the same audited 404 RESOURCE_NOT_FOUND whatever the Idempotency-Key, absent or invalid
+        included; 4. the Idempotency-Key is validated (400 VALIDATION_ERROR); 5. a key already
+        used replays its run with 200 when it names this shipment, and is 409
+        IDEMPOTENCY_CONFLICT when it names a different shipment; 6. otherwise a new run is
+        created with 201, and losing a concurrent run twice is 409 AUDIT_RUN_CONFLICT
+        (retryable).
         Responses are Cache-Control private, no-store and carry no ETag.
       parameters:
         - $ref: '#/components/parameters/Id'
@@ -3641,17 +3642,17 @@ paths:
           $ref: '#/components/responses/Error'
         '404':
           description: >-
-            RESOURCE_NOT_FOUND when the shipment id in this request is foreign, missing,
-            out-of-scope or malformed, also when the Idempotency-Key was already used for another
-            shipment; the denial is audited
+            RESOURCE_NOT_FOUND (step 3) when the shipment id in this request is foreign, missing,
+            out-of-scope or malformed, whatever the Idempotency-Key (absent, invalid or already
+            used); the denial is audited
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
         '409':
           description: >-
-            IDEMPOTENCY_CONFLICT when the key was used for a different shipment and the shipment in
-            this request exists and is readable by the actor (otherwise the audited 404);
-            AUDIT_RUN_CONFLICT (retryable) after losing a concurrent run twice
+            IDEMPOTENCY_CONFLICT (step 5) when the key was used for a different shipment; reached
+            only after the shipment in this request resolved in scope (step 3) and the key is valid
+            (step 4); AUDIT_RUN_CONFLICT (retryable) after losing a concurrent run twice
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }

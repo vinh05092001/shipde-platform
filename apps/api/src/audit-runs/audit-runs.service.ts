@@ -140,7 +140,7 @@ export class AuditRunsService {
     rawKey: unknown,
     correlationId: string
   ): Promise<Outcome> {
-    // D2: a write, so the actor, role and grants are locked; then every session rule is re-read.
+    // 1. D2: a write, so the actor, role and grants are locked; then every session rule is re-read.
     const { actorSnapshot: actor, permSet } = await this.rbac.lockAndAuthorizeActor(
       tx,
       sessionActor,
@@ -154,18 +154,18 @@ export class AuditRunsService {
     )
       forbidden();
     const merchant_id = actor.merchantId;
-    // D8: a malformed id is the audited 404 whatever key it carries.
-    if (!isUuid(shipmentId)) return null;
-    // D7: authorization first, then the key; a key names one run of one shipment forever.
+    // D7/D8 order: 2. the requested shipment is resolved by the order read rule; a malformed,
+    // unknown, foreign or out-of-scope id is the audited 404 whatever key it carries.
+    const requested = await shipmentInScope(tx, actor, permSet, shipmentId);
+    if (!requested) return null;
+    // 3. the key; 4. a key names one run of one shipment forever (replay or 409).
     const idempotency_key = runKey(rawKey);
     const prior = await tx.auditRun.findFirst({
       where: { merchant_id, idempotency_key },
       select: RUN_SELECT,
     });
     if (prior) {
-      if (prior.shipment_id !== shipmentId.toLowerCase()) {
-        // D8: the requested shipment passes the order read rule before the key conflict shows.
-        if (!(await shipmentInScope(tx, actor, permSet, shipmentId))) return null;
+      if (prior.shipment_id !== requested.shipment.id) {
         throw new CanonicalApiException(
           409,
           'IDEMPOTENCY_CONFLICT',
@@ -174,8 +174,8 @@ export class AuditRunsService {
           'Tạo khóa mới cho lần chạy mới'
         );
       }
-      const visible = await shipmentInScope(tx, actor, permSet, prior.shipment_id);
-      return visible ? { run: prior, created: false } : null;
+      // Same shipment, already resolved in scope above: the replay returns its run.
+      return { run: prior, created: false };
     }
     const read = await readFeeInputs(tx, actor, permSet, shipmentId);
     if (!read) return null;
