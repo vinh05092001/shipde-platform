@@ -32,6 +32,8 @@ test('pages through server rows with explicit paging, by mouse and keyboard', as
   await expect(status(page)).toHaveText('Trang 2/3 · 45 chi nhánh');
   await page.getByTestId('refresh-branches-button').click();
   await expect(status(page)).toHaveText('Trang 2/3 · 45 chi nhánh');
+  // The status reads the same before and after the refresh, so wait for its request first.
+  await expect.poll(() => h.lists.length).toBe(5);
   expect(h.lists.map((q) => q.page)).toEqual(['1', '2', '3', '2', '2']);
 });
 
@@ -55,6 +57,8 @@ test('status tabs, sort and page size each send one request from page 1', async 
   await expect(status(page)).toHaveText('Trang 1/1 · 45 chi nhánh');
   await page.getByTestId('filter-tab-all').click();
   await expect(status(page)).toHaveText('Trang 1/1 · 45 chi nhánh');
+  // The status reads the same for the active and all tabs, so wait for the last request first.
+  await expect.poll(() => h.lists.length).toBe(7);
   expect(h.lists.slice(2)).toEqual([
     { page: '1', limit: '20', status: 'INACTIVE' },
     { page: '1', limit: '20', sort: '-name', status: 'INACTIVE' },
@@ -215,8 +219,7 @@ test('create, edit, default and status changes reload the same page; an emptied 
     `POST ${LIST}/${id(2)}/activate`,
   ]);
   expect(h.writes[2]).toContain('"is_default":true');
-  // The success banner renders before the reload's request leaves, so wait for that request.
-  await expect
-    .poll(() => h.lists.map((q) => q.page))
-    .toEqual(['1', '2', '2', '2', '2', '3', '3', '2', '1', '1']);
+  // The banner shows before the reload after activate is sent, so wait for that request first.
+  await expect.poll(() => h.lists.length).toBe(10);
+  expect(h.lists.map((q) => q.page)).toEqual(['1', '2', '2', '2', '2', '3', '3', '2', '1', '1']);
 });
