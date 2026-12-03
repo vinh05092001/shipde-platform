@@ -1,2 +1,4 @@
 # Saved list views (FEAT-COM-02 A2)
-tsx --tsconfig tsconfig.json --test src/lists/saved-views.unit.spec.ts src/lists/saved-views-scope.unit.spec.ts src/lists/saved-views.supertest.spec.ts
+bun test ./src/lists/saved-views.unit.spec.ts
+bun test ./src/lists/saved-views-scope.unit.spec.ts
+bun test ./src/lists/saved-views.supertest.spec.ts

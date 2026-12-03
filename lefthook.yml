@@ -7,10 +7,10 @@
 # so no developer-specific or untracked file can silently change what runs.
 #
 # Installation is explicit, never implicit. Repository supply-chain policy
-# forbids install lifecycle scripts (AI-36-R02), so neither `pnpm install` nor
+# forbids install lifecycle scripts (AI-36-R02), so neither `bun install` nor
 # the lefthook package's own postinstall registers hooks here (the postinstall
-# is denied in pnpm-workspace.yaml). Run `pnpm lefthook install` after a frozen
-# install; scripts/ai/doctor.ps1 verifies the result.
+# is not in package.json trustedDependencies). Run `bun run lefthook install`
+# after a frozen install; scripts/ai/doctor.ps1 verifies the result.
 #
 # A deliberate exception stays available and auditable: `git commit --no-verify`
 # or LEFTHOOK=0 (AI-36-R07). Lefthook does not tamper with Git's own flags.
@@ -27,25 +27,25 @@ pre-commit:
     # Fail-closed single-writer guard (AI-36-R04). Runs the same command the
     # bespoke `.githooks/pre-commit` ran, so behaviour is unchanged.
     writer-claim:
-      run: node tools/ai-guard/cli.js check
+      run: bun tools/ai-guard/cli.js check
     # Local defense-in-depth staged secret scan (AI-36-R05). Reads the git
     # index rather than the working tree, and evaluates `.gitleaks.toml` rules
-    # in Node, so a clean workstation without the Gitleaks binary still gets a
-    # real scan instead of `pnpm security:secrets`' operational exit code 2.
+    # in-process, so a clean workstation without the Gitleaks binary still gets a
+    # real scan instead of `bun run security:secrets`' operational exit code 2.
     # The authoritative secret gate remains Gitleaks 8.24.0 in CI.
     staged-secret-scan:
-      run: node tools/ai-guard/cli.js staged-secrets
+      run: bun tools/ai-guard/cli.js staged-secrets
     # Guard against new hardcoded models, scores, and numeric caps (TASK-AI-142).
     # Model IDs, benchmark scores, and probe/attempt caps must come from live sources.
     no-hardcode:
-      run: node scripts/ai/check-no-hardcode.mjs --staged
+      run: bun scripts/ai/check-no-hardcode.mjs --staged
 
 pre-push:
   commands:
     # Optional local guard; CI remains authoritative. Explicit hook-only opt-out.
     ai-check:
       skip:
-        - run: node -e "process.exit(Number(process.env.SHIPDE_SKIP_AI_CHECK !== '1'))"
-      run: pnpm ai:check
+        - run: bun -e "process.exit(Number(process.env.SHIPDE_SKIP_AI_CHECK !== '1'))"
+      run: bun run ai:check
     no-hardcode:
-      run: node scripts/ai/check-no-hardcode.mjs
+      run: bun scripts/ai/check-no-hardcode.mjs

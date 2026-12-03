@@ -13,11 +13,11 @@
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A list query can leak another tenant's or another scope's rows or counts, or accept an arbitrary predicate. |
-| Allowed paths | B3 adds `apps/web/src/features/branch-list/*`, `apps/web/src/app/settings/branches/page.tsx`, `apps/web/src/components/BranchManagementView.tsx` (server-list mode only), `apps/web/e2e/branch-list.interactions.spec.ts`, `apps/web/e2e/branch-list-recovery.interactions.spec.ts`, `apps/web/e2e/branch-list-fixtures.ts`, `apps/web/e2e/branch-list-harness.ts` and `apps/web/playwright.interactions.config.ts` (test match). A3a adds `apps/api/src/branches/branch-list.policy.ts`, `apps/api/src/branches/branches.controller.ts`, `apps/api/src/branches/branches.service.ts` and `apps/api/src/branches/branches.unit.spec.ts` (call sites and mock only). A1 and A2: `apps/api/src/lists/*`, `apps/api/src/warehouses/warehouse-list.policy.ts`, `apps/api/src/warehouses/warehouses.controller.ts`, `apps/api/src/warehouses/warehouses.service.ts`, `apps/api/src/warehouses/warehouses.unit.spec.ts` (mock only), `apps/api/package.json`, A2: `prisma/schema.prisma`, `prisma/migrations/20261202230000_feat_com_02_saved_list_views/migration.sql`, `apps/api/src/app.module.ts`, `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/630-saved-list-views.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, `docs/product-spec/docs/00-control/TRACEABILITY.md`, `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`, this file |
+| Allowed paths | A3b adds `apps/api/src/users/user-list.policy.ts`, `apps/api/src/users/users.controller.ts`, `apps/api/src/users/users.service.ts` (list method only), `apps/api/src/users/users.dto.ts` (drops the list DTO), `apps/api/src/users/users.unit.spec.ts` (list calls and mock only), `apps/api/src/lists/user-list.unit.spec.ts`, `apps/api/src/lists/user-list.supertest.spec.ts` and `apps/api/test-manifest/1710-user-list.txt`. B3 adds `apps/web/src/features/branch-list/*`, `apps/web/src/app/settings/branches/page.tsx`, `apps/web/src/components/BranchManagementView.tsx` (server-list mode only), `apps/web/e2e/branch-list.interactions.spec.ts`, `apps/web/e2e/branch-list-recovery.interactions.spec.ts`, `apps/web/e2e/branch-list-fixtures.ts`, `apps/web/e2e/branch-list-harness.ts` and `apps/web/playwright.interactions.config.ts` (test match). A3a adds `apps/api/src/branches/branch-list.policy.ts`, `apps/api/src/branches/branches.controller.ts`, `apps/api/src/branches/branches.service.ts` and `apps/api/src/branches/branches.unit.spec.ts` (call sites and mock only). A1 and A2: `apps/api/src/lists/*`, `apps/api/src/warehouses/warehouse-list.policy.ts`, `apps/api/src/warehouses/warehouses.controller.ts`, `apps/api/src/warehouses/warehouses.service.ts`, `apps/api/src/warehouses/warehouses.unit.spec.ts` (mock only), `apps/api/package.json`, A2: `prisma/schema.prisma`, `prisma/migrations/20261202230000_feat_com_02_saved_list_views/migration.sql`, `apps/api/src/app.module.ts`, `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/630-saved-list-views.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, `docs/product-spec/docs/00-control/TRACEABILITY.md`, `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`, this file |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
 | Branch | `feat/feat-com-02-a2` |
 | Base | `origin/main` `c2b8da3d3798ac63def3447068edfde206a23475` (A2) |
-| Pull Request | A1 merged as #712 from `feat/feat-com-02-a1`. A3a merged as #737 from `feat/feat-com-02-a3`. B3 merged as #773 from `feat/feat-com-02-b3-branch-list`. A2 pending, proposed title `[FEAT-COM-02] Slice A2: save, apply and delete own list views`. |
+| Pull Request | A1 merged as #712 from `feat/feat-com-02-a1`. A3a merged as #737 from `feat/feat-com-02-a3`. B3 merged as #773 from `feat/feat-com-02-b3-branch-list`. A3b merged as #871 from `feat/feat-com-02-a3b-users-list`. A2 pending, proposed title `[FEAT-COM-02] Slice A2: save, apply and delete own list views`. |
 
 ## Business outcome
 
@@ -34,7 +34,7 @@ A shop user working through a long list reads one page at a time. They can narro
 | [FEAT-WH-01](FEAT-WH-01.md) | Warehouse list, `warehouse_scopes` and the merchant boundary of the first consumer. |
 | [Current implementation inventory](../evidence/CURRENT-IMPLEMENTATION-INVENTORY.md) | Lists were filtered and paged only on the client. No server query existed. |
 
-No BR, SCR or UC ID is assigned to FEAT-COM-02. Decisions D1–D19 below fill the gap for the API.
+No BR, SCR or UC ID is assigned to FEAT-COM-02. Decisions D1–D19 below fill the gap for the API. Slice A3b numbers its own decisions D13 to D16 in its section; references to those name Slice A3b.
 
 ## Decisions
 
@@ -66,9 +66,18 @@ Claude adopted these on 2026-12-02 under the Operator's standing delivery author
 | A1, merged | Shared list-query parser, ordering and metadata. `GET /api/v1/warehouses` gains `page`, `limit`, `sort` and `status`, with canonical errors. | AC-COM-02-01 through 06 |
 | A2, this branch | Saved views API with migration: create, list, apply and delete views (filters, sort, limit, columns), owned per tenant, user and list. | 07 through 09 |
 | A3a, merged | Adopt the shared parser on the Branches list, keeping its response shape (D9 to D11). | 10 (Branches) |
-| A3b | Adopt the shared parser on the Users list, keeping its response shape. | 10 (Users) |
+| A3b, merged | Adopt the shared parser on the Users list, keeping its response shape (Slice A3b decisions D13 to D16). | 10 (Users) |
 | B | Warehouses settings screen drives page, filter and sort through the API. Saved view and column controls, with loading, empty, error and forbidden states. | 11, 12 |
 | B3, merged | Branches settings screen (SCR-WH-01 branches tab) drives page, status filter and sort through the A3a API, with loading, empty, error and forbidden states (D12). | 11 (Branches) |
+
+## Slice A3b decisions
+
+Claude adopted these on 2026-12-03 under the Operator's standing delivery authorization.
+
+1. **D13 — Users list stays paged.** `GET /api/v1/users` was always paged (limit 20 when none was sent), so it keeps that instead of D3's unpaged fallback: `meta.limit` is always a number and `meta.total_pages` remains. The response shape (`data`, `meta.page`, `limit`, `total`, `total_pages`, `correlation_id`) is unchanged. Rows and `meta.total` share one predicate in one repeatable-read batch.
+2. **D14 — Filters and sort.** `role` accepts `OWNER`, `OPS_CSKH`, `WAREHOUSE` and `ACCOUNTANT`; `status` accepts the published upper-case values `ACTIVE`, `SUSPENDED`, `DISABLED`, `PENDING_VERIFICATION` and `INVITED`, still matched case-insensitively against the stored value. `FINANCE` is dropped from the contract enum: it is not a stored role and used to fail with a server error; it is now a 400. Sort fields are `full_name`, `email` and `created_at`; without `sort` the newest user comes first, and every order ends with `id` ascending.
+3. **D15 — Search stays and is checked.** The existing `search` parameter (case-insensitive match on name, email or phone) stays beside the shared parameters until FEAT-COM-01. It must be one string of at most 100 code points after trimming; blank is ignored as before; a repeated or longer value is a field error reported together with any shared-parameter errors. Because the limit applies after trimming, the OpenAPI parameter has no raw `maxLength` and its description states the after-trim limit, so every value the API accepts is schema-valid.
+4. **D16 — Guards first, then input.** Session and permission checks (which read only the caller's own user row) run first: no or invalid session gives 401, a caller without `iam:manage_users` gives 403, and a session without a shop gets 403 before the query is parsed. All query parameters are then validated before any read of the users being listed: unknown, repeated or malformed parameters (previously coerced, such as `page=0` or `limit=500`) return one aggregated 400 `VALIDATION_ERROR`. This follows the repo-wide guards-first rule; the actor lookup is authorization, not a read of the listed users. The route uses `ListErrorFilter`, so errors carry `meta.correlation_id` and unexpected failures become 503. The users screen sends only `role`, `status` and `search`; its `STORE_MANAGER` role option, which matches no stored role and already failed, now gets a 400 instead of a server error.
 
 ## Slice B3 decisions
 
@@ -133,6 +142,9 @@ The UI (Slice B), Users and Branches lists (A3), sharing views between users, de
 - `apps/api/src/lists/saved-views.filter.ts:52` — canonical error envelope.
 - `apps/api/src/lists/saved-view-body-parser.ts:43` — route-scoped create body reader.
 - `prisma/migrations/20261202230000_feat_com_02_saved_list_views/migration.sql:1` — `saved_list_views` table.
+- `apps/api/src/users/user-list.policy.ts` — A3b users list policy, `search` check and shared predicate (Slice A3b D13 to D15).
+- `apps/api/src/users/users.controller.ts` `listUsers` — after the guards, shopless 403, then validation before any read of the listed users (Slice A3b D16).
+- `apps/api/src/users/users.service.ts` `listUsers` — rows and total in one repeatable-read batch.
 
 ## Verify & RED
 
@@ -155,6 +167,10 @@ A3a: with `branches.service.ts` and `branches.controller.ts` reverted to the bas
 
 A3a CI fix (job 143571899187): RED in CI, where "omitted parameters keep the previous branch response" got branch 3 and the UUID-coded branch in swapped order. The API order is deterministic and is the D5 order: default first, then `created_at` ascending, then `id`. The fixtures were created one after another without an explicit `created_at`, so two rows could share a millisecond and fall back to their random UUIDs. The fixtures in both list Supertests now get distinct `created_at` values, one second apart in creation order. The warehouse fallback test had the same latent race. GREEN cannot be shown locally because the Supertests need the isolated database. The expected order is now fixed by the fixture data, not by timing.
 
+A3b: with `users.service.ts` and `users.controller.ts` reverted to the base and the new files present, `src/lists/user-list.unit.spec.ts` failed 3 of 4 (no shared order or repeatable-read batch, no shopless 403 or validation before the read); the parser test passed because it exercises only the new policy. All 4 pass on this head. `users.unit.spec.ts` passes with its list calls on a parsed query and its mock accepting the batch `$transaction`. `user-list.supertest.spec.ts` is written and type-checked for the isolated database gate and was not run locally.
+
+A3b round 1 Codex review: CHANGES_REQUIRED (head `9b630e7c`). (1) D16 said "validation before any user read" while `PermissionsGuard` reads the caller's own user row first; per the guards-first rule the order is kept and D16 now states it precisely. A new Supertest through the real guards proves no session gives 401, an `OPS_CSKH` caller gives 403, and then `page=0&limit=500&sort=phone` gives one 400 naming `limit`, `page` and `sort`, with `UsersService.listUsers` never called before a valid query (type-checked locally; runs in the isolated database gate). (2) The OpenAPI `search` parameter had `maxLength: 100` on the raw value, rejecting values D15 accepts (a leading space plus 100 letters); the raw `maxLength` is removed and the description states the after-trim limit. RED: the new unit test `the published search schema admits every value the parser accepts` failed on `9b630e7c` (`maxLength` present); GREEN on the repaired head, 5 of 5. Round 2: pending.
+
 ## Verification commands
 
 From `apps/api`:
@@ -168,6 +184,8 @@ pnpm.cmd exec tsx --tsconfig tsconfig.json --test src/lists/saved-views-scope.un
 pnpm.cmd exec tsx --tsconfig tsconfig.json --test src/lists/saved-views.supertest.spec.ts
 pnpm.cmd exec tsx --tsconfig tsconfig.json --test src/lists/branch-list.unit.spec.ts src/branches/branches.unit.spec.ts
 pnpm.cmd exec tsx --tsconfig tsconfig.json --test src/lists/branch-list.supertest.spec.ts
+pnpm.cmd exec tsx --tsconfig tsconfig.json --test src/lists/user-list.unit.spec.ts src/users/users.unit.spec.ts
+pnpm.cmd exec tsx --tsconfig tsconfig.json --test src/lists/user-list.supertest.spec.ts
 ```
 
 The supertest commands need an injected `DATABASE_URL` with migrations applied. From the repository root:
@@ -209,4 +227,4 @@ Verify on the round-2 head: API typecheck, lint, `format:check`, `contract:check
 
 ## Residual limitations
 
-An unpaged request still returns every authorized warehouse, as before; Slice B moves the screen to explicit paging. After A3a the branch list behaves the same way. The Users list and the warehouses UI remain in A3b and B. A saved view keeps its query and columns as JSON validated by the API; the database checks only their shape and list key. B3 is proven against a stubbed transport; a live-API browser journey is pending. The branches screen hides free-text search until FEAT-COM-01.
+An unpaged request still returns every authorized warehouse, as before; Slice B moves the screen to explicit paging. After A3a the branch list behaves the same way. Column settings and the warehouses UI remain in B. A3b gives the users list the shared parameters; the users screen does not page or sort yet and its `STORE_MANAGER` filter option gets a 400 (Slice A3b D16). A saved view keeps its query and columns as JSON validated by the API; the database checks only their shape and list key. B3 is proven against a stubbed transport; a live-API browser journey is pending. The branches screen hides free-text search until FEAT-COM-01.
