@@ -1819,6 +1819,26 @@ export interface paths {
     patch: operations['updateShipmentDraft'];
     trace?: never;
   };
+  '/shipment-drafts/{id}/create': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Send the carrier create command for a shipment draft (FEAT-SHP-02)
+     * @description Requires shipment:create_update, write scope over the source order and use of the carrier account (the Owner, or the account in the user's carrier account grants; an account bound to a warehouse ships only from it). `version` must be the draft's current version. One Idempotency-Key names one command of this shop: the same key and body return the command's current state, another body IDEMPOTENCY_CONFLICT. Repeating the request for a command whose outcome is unknown first looks the order up at the carrier by client_reference; create is sent again only after a verified not-found once the reconciliation window has passed, never blindly. Every recorded command state, unknown included, is a 200 with the state in the body. A body with a repeated key or a non-integer number literal is 400. Responses are not cacheable.
+     */
+    post: operations['createShipmentFromDraft'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/shipment-drafts/{id}/recovery': {
     parameters: {
       query?: never;
@@ -3667,6 +3687,53 @@ export interface components {
         current_version?: number;
       };
     };
+    ShipmentCreateInput: {
+      /** @description The draft version being booked; it must be the current one. */
+      version: number;
+      /** Format: uuid */
+      carrier_account_id: string;
+    };
+    ShipmentCreateCommandEnvelope: {
+      data: components['schemas']['ShipmentCreateCommand'];
+      meta: components['schemas']['Meta'];
+    };
+    ShipmentCreateCommand: {
+      /** Format: uuid */
+      command_id: string;
+      /** Format: uuid */
+      draft_id: string;
+      draft_version: number;
+      /** Format: uuid */
+      carrier_account_id: string;
+      /** @description Sent to the carrier on every attempt; the key for lookup by client reference. */
+      client_reference: string;
+      /** @enum {string} */
+      status: 'CREATING' | 'CREATED' | 'CREATE_FAILED' | 'CREATE_OUTCOME_UNKNOWN';
+      attempt: number;
+      /** @description The carrier waybill; set exactly when status is CREATED. */
+      waybill_code: string | null;
+      /** @enum {string|null} */
+      failure_code:
+        | 'CARRIER_REJECTED'
+        | 'CARRIER_AUTH_REQUIRED'
+        | 'CARRIER_UNSUPPORTED'
+        | 'CARRIER_UNAVAILABLE'
+        | null;
+      /**
+       * @description WAIT_FOR_RESULT while an attempt runs; REMOTE_RECONCILIATION when the outcome is unknown and repeating the request (same key and body) reconciles it; MANUAL_RECONCILIATION when only a person can settle it; CREATE_NEW_DRAFT after a failure; null when created.
+       * @enum {string|null}
+       */
+      next_action:
+        | 'WAIT_FOR_RESULT'
+        | 'REMOTE_RECONCILIATION'
+        | 'MANUAL_RECONCILIATION'
+        | 'CREATE_NEW_DRAFT'
+        | null;
+      /** Format: date-time */
+      created_at: string;
+      /** Format: date-time */
+      updated_at: string;
+    };
     ShipmentDraftEnvelope: {
       data: components['schemas']['ShipmentDraft'];
       meta: components['schemas']['Meta'];
@@ -3676,8 +3743,11 @@ export interface components {
       id: string;
       /** Format: uuid */
       source_order_id: string;
-      /** @enum {string} */
-      status: 'DRAFT';
+      /**
+       * @description ST-SHIPMENT state; the draft is editable only in DRAFT.
+       * @enum {string}
+       */
+      status: 'DRAFT' | 'CREATING' | 'CREATED' | 'CREATE_FAILED' | 'CREATE_OUTCOME_UNKNOWN';
       version: number;
       weight_gram: number;
       length_cm: number | null;
@@ -8377,7 +8447,7 @@ export interface operations {
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
       404: components['responses']['Error'];
-      /** @description VERSION_CONFLICT with current_version when the draft was saved since `version` */
+      /** @description VERSION_CONFLICT with current_version when the draft was saved since `version`; SHIPMENT_NOT_EDITABLE once the draft was sent to the carrier */
       409: {
         headers: {
           [name: string]: unknown;
@@ -8387,6 +8457,58 @@ export interface operations {
         };
       };
       413: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  createShipmentFromDraft: {
+    parameters: {
+      query?: never;
+      header: {
+        'Idempotency-Key': components['parameters']['IdempotencyKey'];
+      };
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ShipmentCreateInput'];
+      };
+    };
+    responses: {
+      /** @description The create command in its current state */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShipmentCreateCommandEnvelope'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      /** @description VERSION_CONFLICT (with current_version when it was read) for a stale version; IDEMPOTENCY_CONFLICT for a reused key with another body; SHIPMENT_CREATE_EXISTS when the draft already has a create command */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShipmentDraftVersionConflictError'];
+        };
+      };
+      413: components['responses']['Error'];
+      /** @description CARRIER_UNSUPPORTED when no confirmed create capability exists for the account (partner confirmation required), CARRIER_UNAVAILABLE (retryable) when the carrier is temporarily unavailable. Nothing was sent and the draft is unchanged. */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
       503: components['responses']['Error'];
     };
   };
