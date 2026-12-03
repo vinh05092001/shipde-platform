@@ -1,0 +1,179 @@
+# FEAT-ADM-02 — Ship Dễ operators can see stuck and dead-letter background jobs
+
+## Control
+
+| Field | Value |
+|---|---|
+| Work Item ID | `FEAT-ADM-02` |
+| Feature ID | `FEAT-ADM-02` |
+| Status | `IN_PROGRESS` |
+| Delivery order | 131, S11, EPIC-REPORT (Reporting, billing and administration) |
+| Dependencies | `TASK-FOUND-04` (MERGED). Uses the merged outbox (`outbox_events`, TASK-FOUND-04), sessions (`FEAT-AUTH-06`) and the PLATFORM_ADMIN role (`FEAT-AUTH-02`). Depends on no open branch. |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-02, under the Operator's standing authorization) |
+| Difficulty | `L3` |
+| Reuse Decision | `IN_REPO` |
+| Risk | `MEDIUM` — cross-tenant platform data; read-only, no payload, money or carrier side effect |
+| Allowed paths | Listed under Author boundary. |
+| Reviewer | Codex — fresh independent cross-family review of the exact implementation head |
+| Branch | `feat/feat-adm-02-a1` |
+| Pull Request | Not yet opened. Proposed title `[FEAT-ADM-02] Let platform operators inspect the outbox queue and its dead letters`. |
+
+Authored in `.worktrees/adm02-a1` on base `d5d495ed` (origin/main).
+
+## Business outcome
+
+A Ship Dễ platform operator handling an incident can see how much background work is waiting, in flight or exhausted (dead letter), and which events failed, oldest first, with their attempt count and originating correlation ID. They can tell a growing backlog from a handful of poisoned events and hand the correlation ID to engineering, without reading any shop's business data. Safe retry and dead-letter recovery build on this view in A2. [Catalog §11 FEAT-ADM-02](../docs/01-product/MASTER-FEATURE-CATALOG.md#11-reporting-billing-and-administration) · [Primary navigation: Quản trị Ship Dễ → Job/queue](../docs/03-ux/INFORMATION-ARCHITECTURE.md#primary-navigation)
+
+## Source references
+
+| Authority | Requirement used here |
+|---|---|
+| [Feature catalog §11](../docs/01-product/MASTER-FEATURE-CATALOG.md#11-reporting-billing-and-administration) | FEAT-ADM-02: inspect, retry safely and dead-letter recovery. |
+| [Information architecture](../docs/03-ux/INFORMATION-ARCHITECTURE.md#primary-navigation) | "Quản trị Ship Dễ → Job/queue" is a platform area, separate from shop configuration. |
+| [Actors](../docs/01-product/ACTORS-PERSONAS.md) | SYSTEM_ADMIN: platform configuration and incident response; no default business-data browsing. |
+| [Observability](../docs/06-architecture/SECURITY-NFR-OBSERVABILITY.md#observability) | Metrics: queue depth, retries, dead-letter count. Alerts: queue backlog/dead-letter. Logs: no unmasked PII. |
+| [Retry policy](../docs/05-api-integrations/ERROR-IDEMPOTENCY-RETRY.md#retry-policy) | Safe retry and bounded attempts; recovery commands are A2. |
+| [FEAT-COM-09 D5](FEAT-COM-09.md) | Notification email recovery has its own screen `SCR-COM-09-JOBS`; FEAT-ADM-02 owns the other job/queue operations. |
+| [Admin shops (FEAT-AUTH-02)](FEAT-AUTH-02.md) | Precedent: platform operations are authorized by the PLATFORM_ADMIN role, not by a tenant permission. |
+
+## Preconditions and dependencies
+
+`outbox_events` (status PENDING / PROCESSING / PUBLISHED / FAILED, attempts, last_error, correlation_id, index `(status, scheduled_at)`) and `OutboxService.recordFailure`, which moves an event to FAILED once attempts are exhausted, are on main. Sessions with the inactivity rule and the PLATFORM_ADMIN user role are on main. No other open branch is required.
+
+## Ambiguity and clarification markers
+
+No `[NEEDS CLARIFICATION]` marker remains. The sources leave the following open; Claude decided them under the Operator's standing authorization (2026-12-02). The Operator may override; the dependent rows then change before A2.
+
+1. **D1 — Audience.** An active PLATFORM_ADMIN user without a shop (`merchant_id` null). `SessionGuard` proves the session; the service then re-reads the session (ACTIVE, not revoked, before expiry and the `inactivityThreshold` exported by `SessionService`) and the user role and status with ordinary reads inside the read transaction. No `PermissionsGuard`: the tenant permission catalog has no platform capability and the outbox has no tenant, as in FEAT-AUTH-02. Shop users, including owners, get 403. Rationale: the queue is platform data; the RBAC matrix's Ship Dễ operator column covers shop data under consent, which this view does not show. Read-only, so no FOR UPDATE locks.
+2. **D2 — Consistency.** Counts and the page are read in one RepeatableRead transaction after authorization, so `meta.total` equals the count for the requested status.
+3. **D3 — Statuses.** PENDING, PROCESSING and FAILED are inspectable; FAILED is the dead letter (attempts exhausted). PUBLISHED is history, not queue work, and is rejected. Default FAILED. Oldest `scheduled_at` first, then id.
+4. **D4 — Disclosure.** A closed item: id, event_type, status, attempts, `has_error`, correlation_id, created_at, scheduled_at. Payload and `last_error` are never returned (they can hold recipient or provider text). `event_type` is returned only when it is a plain name, else null. A stored correlation ID is returned only in UUID form, else null, because a client may have sent a phone number as its correlation ID.
+5. **D5 — Validation.** Query values are type-checked before any pattern, validated only after authorization, and errors name fields only. `page` 1..100000 (documented inline), `page_size` 1..200 default 50 (shared `PageSize`).
+6. **D6 — Placement and transport.** New `admin-jobs` module, route `GET /api/v1/admin/jobs/outbox-events`, its own catch-all filter. Success and error bodies are written with `res.end` and `Cache-Control: private, no-store`, so no ETag or 304. Failures log only the error class, with the correlation ID only in UUID form (`withheld:<uuid>` otherwise).
+
+## Author boundary
+
+Claude authors A1: a bounded read on merged code with no side effect; Codex reviews. A1 paths:
+
+- `apps/api/src/admin-jobs/**`, one module registration in `apps/api/src/app.module.ts`, test registration in `apps/api/package.json`, the exported `inactivityThreshold` helper in `apps/api/src/session/session.service.ts`.
+- `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts` (generated), `packages/contracts/src/index.ts`.
+- This Work Item, its register row and the FEAT-ADM-02 row of `docs/product-spec/docs/00-control/TRACEABILITY.md`.
+
+A2 adds a guarded requeue command in `apps/api/src/admin-jobs/**` and an audit row. B adds `apps/web/src/app/admin/jobs/**` and its tests.
+
+## Slice sizing rule
+
+A1 is about 330 hand-written production lines (module about 230, OpenAPI about 110, wiring and helper about 10); generated contracts are outside the estimate. Every file stays under 300 lines.
+
+## In scope
+
+A1: the guarded read with per-status counts, one status page, closed projection, field-only validation, canonical errors with `meta.correlation_id`, OpenAPI and generated types, unit tests and Supertests.
+
+## Out of scope
+
+Requeue, discard or edit of an event (A2); audit of operator commands (A2); worker or dispatcher changes; BullMQ queues; notification delivery recovery (FEAT-COM-09); UI (B); alerts and metrics export.
+
+## Business rules and edge cases
+
+- Every request re-reads the session and role in the read snapshot; a session revoked, expired or idle past the limit gets 401 `SESSION_INVALID` with `next_action: LOGIN`.
+- Shop users and suspended operators get 403 without data, before query validation.
+- Payload, error text, non-UUID correlation and odd event types never leave the server, in bodies or logs.
+- An empty status returns an empty page with zero total. A page past the end returns an empty page.
+- Repeated GETs are safe and change no event.
+
+## Constitution check
+
+- [x] **Tenant scope**: no tenant data is returned; the outbox is platform-owned and the view excludes payloads. Shop sessions are denied.
+- [x] **RBAC & permissions**: `SessionGuard` plus a live PLATFORM_ADMIN re-read in the transaction (D1).
+- [x] **Audit & sensitive data**: no PII in responses or logs; a read is not a sensitive action, so no audit row (A2 audits commands).
+- [x] **VND integer arithmetic**: no money.
+- [x] **Carrier reconciliation**: no carrier operation.
+- [x] **Tests at the lowest useful level**: projection, validation and error mapping by unit tests; HTTP + PostgreSQL for authorization and ordering.
+
+## UI states
+
+Slice B at `/admin/jobs`: loading, empty queue, counts per status, dead-letter list with local times, forbidden for non-operators, session-expired sign-in, 503 retry with correlation ID.
+
+## API, event and data impact
+
+- `GET /api/v1/admin/jobs/outbox-events?status&page&page_size` → `data[]` of `OutboxEventSummary`, `meta { correlation_id, status, page, page_size, total, counts { PENDING, PROCESSING, FAILED } }`. 400, 401, 403, 503. Additive.
+- No schema change, migration, event or job.
+
+## Acceptance matrix
+
+| AC/Test ID | Scenario | Expected result | Evidence required |
+|---|---|---|---|
+| AC-ADM-02-01 | A1. Operator lists FAILED with two dead letters (one with a phone-number correlation) and a PENDING event, then lists PENDING | 200 oldest first, counts and total, closed fields only, correlation null for the phone one, no payload or error text, no ETag; PENDING list shows the pending event; rows unchanged | integration, HTTP + PostgreSQL |
+| AC-ADM-02-02 | A1. No token, and an operator session idle past the limit | 401 UNAUTHENTICATED without next_action; 401 SESSION_INVALID with LOGIN and matching correlation; no data | integration, HTTP + PostgreSQL |
+| AC-ADM-02-03 | A1. A shop owner and a suspended operator send an invalid status | 403 FORBIDDEN without data, before validation | integration, HTTP + PostgreSQL |
+| AC-ADM-02-04 | A1. Invalid status, page or page size, arrays and bounds | 400 VALIDATION_ERROR naming only the fields; defaults FAILED/1/50; a corrected request succeeds | unit and integration |
+| AC-ADM-02-05 | A1. Project a row with error text, an odd event type and a non-UUID correlation | Closed DTO; marker text and phone number absent; UUID correlation lower-cased | unit |
+| AC-ADM-02-06 | A1. Map guard and service errors | Typed fields pass through; SESSION_INVALID always has LOGIN; non-canonical bodies are rejected; logs keep only UUID correlation | unit |
+| AC-ADM-02-07 | A2. Operator requeues a FAILED event with the attempt count it saw, then repeats it | One PENDING transition with an audit row; the stale repeat gets 409 | integration, HTTP + PostgreSQL |
+| AC-ADM-02-08 | B. Operator opens Job/queue with dead letters, then loses access | Accessible counts and list from the live API; forbidden and expired states clear data | e2e, browser + live API |
+
+## Task breakdown
+
+- [x] `T01` [P] Write the A1 unit tests (AC-04 to AC-06) and Supertests (AC-01 to AC-04).
+- [x] `T02` Implement module, service, filter and contract to pass `T01`.
+- [ ] `T03` A2: failing test for AC-07, then the requeue command and audit.
+- [ ] `T04` B: failing journey for AC-08, then the Job/queue screen; run the full verification suite.
+
+## Author checklist
+
+- [ ] Run pnpm ai:check and paste its summary in the PR (controller runs it in the isolated gate).
+
+## Verification commands
+
+```text
+python docs/product-spec/scripts/validate_docs.py
+node tools/ai-brain/validate-work-item.js --wi FEAT-ADM-02 --file docs/product-spec/work-items/FEAT-ADM-02.md --register docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv --strict
+pnpm contract:generate
+pnpm contract:check
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/admin-jobs/admin-jobs.unit.spec.ts
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/admin-jobs/admin-jobs.supertest.spec.ts
+pnpm lint
+pnpm format:check
+pnpm typecheck
+pnpm ai:check
+git diff --check
+```
+
+## WHERE (key files and lines)
+
+- `apps/api/src/admin-jobs/admin-jobs.service.ts:82` — D1 session and role re-read; counts at `:47`, ordered page at `:70`.
+- `apps/api/src/admin-jobs/outbox-view.ts:74` — D4 closed projection; D5 validation at `:42`.
+- `apps/api/src/admin-jobs/admin-jobs-exception.filter.ts:56` — catch-all filter; pass-through at `:28`, log correlation at `:23`.
+- `apps/api/src/admin-jobs/admin-jobs.controller.ts:19` — guarded GET.
+- `apps/api/src/session/session.service.ts:21` — shared inactivity threshold.
+- `docs/product-spec/contracts/openapi.yaml:3339` — listAdminOutboxEvents; schemas at `:5972`.
+- `prisma/schema.prisma:1263` — existing OutboxEvent model.
+
+## Verify & RED
+
+Unit: `pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/admin-jobs/admin-jobs.unit.spec.ts`.
+
+- RED (2026-12-02, projection returning the stored correlation unchanged and `page_size` bound 1000): pass 1, fail 2. AC-05 `actual correlation_id 'A1B2…' expected 'a1b2…'`; AC-04 `Missing expected exception`.
+- GREEN: pass 3, fail 0, skipped 0.
+
+Supertest: `pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/admin-jobs/admin-jobs.supertest.spec.ts` with an injected `DATABASE_URL`. Not run by the author (no Docker in the writer environment); the controller runs it in the isolated gate. Expected RED on the base: 404 for every request. The spec type-checks under a temporary tsconfig that includes it.
+
+## Codex review record
+
+| Review round | Commit | Verdict | Findings resolved |
+|---|---|---|---|
+| 1 | pending | pending | pending |
+
+## PR receipt metrics
+
+- `elapsed READY->merge`: pending
+- `repair rounds`: pending
+- `gate time`: pending
+- `cleanup disposition`: PENDING
+
+## Residual limitations
+
+- Inspection only: requeue and dead-letter recovery are A2 (AC-07); the screen is B (AC-08). Owner: this Work Item.
+- `last_error` text is withheld entirely; a sanitized error class needs the dispatcher to store one. Owner: A2.
+- Offset paging over a large FAILED backlog costs more on deep pages; the bound is 100000 pages. Owner: A2 if dead letters grow.
+- Supertests were written but not executed by the author; the isolated gate result is pending.
