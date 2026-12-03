@@ -124,6 +124,8 @@ export function registerJobsHarness() {
     await page.goto(`${ORIGIN}/`);
     await page.evaluate(() => {
       localStorage.setItem('shipde_user', JSON.stringify({ id: 'u1', full_name: 'Vận hành' }));
+      // A platform operator has no shop: login stores the merchant as JSON null.
+      localStorage.setItem('shipde_merchant', 'null');
       localStorage.setItem('shipde_token', 'operator-token');
     });
   });

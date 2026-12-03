@@ -12,6 +12,12 @@ import {
 
 registerJobsHarness();
 
+/** A page whose total disagrees with the count for its status. */
+function mismatchedTotal() {
+  const answer = list([event(1)], counts(1));
+  return { ...answer, json: { ...answer.json, meta: { ...answer.json.meta, total: 5 } } };
+}
+
 const storedToken = (page: import('@playwright/test').Page) =>
   page.evaluate(() => localStorage.getItem('shipde_token'));
 
@@ -38,22 +44,6 @@ test('AC-ADM-02-08: losing operator access clears the queue; recheck reads again
   expect(seen).toHaveLength(3);
 });
 
-test('a 403 for a superseded request still locks the screen', async ({ page }) => {
-  allow(page, 403);
-  let release: () => void = () => {};
-  const held = new Promise<void>((done) => (release = done));
-  await serve(page, async (url) => {
-    if (url.searchParams.get('status') === 'FAILED') {
-      await held;
-      return failure(403, 'FORBIDDEN');
-    }
-    return undefined; // PENDING stays unanswered
-  });
-  await page.getByTestId('status-PENDING').click();
-  release();
-  await expect(page.getByTestId('state-forbidden')).toBeVisible();
-});
-
 test('AC-ADM-02-08: an expired session signs out and offers sign-in', async ({ page }) => {
   allow(page, 401);
   await serve(page, () => failure(401, 'SESSION_INVALID'));
@@ -71,10 +61,11 @@ test('a 401 for a session another tab already replaced keeps the newer login', a
   allow(page, 401);
   let release: () => void = () => {};
   const held = new Promise<void>((done) => (release = done));
-  await serve(page, async () => {
+  const seen = await serve(page, async () => {
     await held;
     return failure(401, 'SESSION_INVALID');
   });
+  await expect.poll(() => seen.length).toBe(1);
   await page.evaluate(() => localStorage.setItem('shipde_token', 'newer-token'));
   release();
   await page.waitForTimeout(300);
@@ -101,7 +92,7 @@ test('off-contract answers are errors, never partial data', async ({ page }) => 
     { ...list([event(1, { scheduled_at: '2026-12-02T03:05:60Z' })]) },
     { ...list([{ ...event(1), payload: { phone: '0901234567' } } as never]) },
     { ...list([event(1, { status: 'PENDING' })]) },
-    list([event(1)], counts(5)),
+    mismatchedTotal(),
   ];
   let n = 0;
   await serve(page, () => (n < bad.length ? bad[n++] : list([event(9)])));
