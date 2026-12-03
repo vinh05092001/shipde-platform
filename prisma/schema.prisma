@@ -811,10 +811,36 @@ model CarrierStatementImportLine {
   issues            Json?                   @db.JsonB
 
   import            CarrierStatementImport  @relation(fields: [import_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
+  manual_matches    CarrierStatementLineMatch[]
 
+  @@unique([id, merchant_id])
   @@unique([import_id, row_number])
   @@index([merchant_id, waybill])
   @@map("carrier_statement_import_lines")
+}
+
+// FEAT-MAT-03: a manual link of one statement line to one shipment of the same shop and carrier
+// account, with who/when/why for the link and the unlink. History is kept; the migration adds a
+// partial unique index so a line has at most one LINKED row.
+model CarrierStatementLineMatch {
+  id            String                     @id @default(uuid()) @db.Uuid
+  merchant_id   String                     @db.Uuid
+  line_id       String                     @db.Uuid
+  shipment_id   String                     @db.Uuid
+  status        String                     @db.VarChar(16)
+  link_reason   String                     @db.VarChar(500)
+  linked_by     String                     @db.Uuid
+  linked_at     DateTime                   @default(now()) @db.Timestamptz
+  unlink_reason String?                    @db.VarChar(500)
+  unlinked_by   String?                    @db.Uuid
+  unlinked_at   DateTime?                  @db.Timestamptz
+
+  line          CarrierStatementImportLine @relation(fields: [line_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
+  shipment      Shipment                   @relation(fields: [shipment_id, merchant_id], references: [id, merchant_id], onDelete: NoAction)
+
+  @@index([merchant_id, line_id])
+  @@index([merchant_id, shipment_id])
+  @@map("carrier_statement_line_matches")
 }
 
 // ----------------------------------------------------------------------------
@@ -1160,7 +1186,9 @@ model Shipment {
   discrepancies        Discrepancy[]
   claims               Claim[]
   poll_state           TrackingPollState?
+  statement_line_matches CarrierStatementLineMatch[]
 
+  @@unique([id, merchant_id])
   @@unique([merchant_id, tracking_code])
   @@index([merchant_id, current_status])
   @@index([merchant_id, delivered_at])
