@@ -14,8 +14,6 @@ const UTF8 = new TextDecoder('utf-8', { fatal: true });
 export type CustodyBodyRequest = IncomingMessage & {
   body?: unknown;
   path?: string;
-  /** Marks the body as read, so the global JSON parser skips the request. */
-  _body?: boolean;
   /** Set when the body is unusable; the service raises it after authorization (D6). */
   custodyBodyProblem?: BodyProblem;
 };
@@ -45,13 +43,24 @@ export function declaresBody(headers: IncomingMessage['headers']): boolean {
 }
 
 /**
+ * Makes the request bodiless for every later parser: body-parser 2 ignores `_body` and reads any
+ * request that declares a length or transfer coding, so the headers go (FEAT-MAT-04/LBL-02 pattern).
+ */
+function dropBodyHeaders(req: CustodyBodyRequest) {
+  delete req.headers['content-length'];
+  delete req.headers['transfer-encoding'];
+}
+
+/**
  * D6: authorization decides before any input is judged, so a body problem is never answered here.
- * It is recorded on the request, the rest of the body is discarded unread, and routing continues to
- * the guards; the service raises it as the canonical 400/413 once the caller is authorized.
+ * It is recorded on the request, the body headers are dropped so the global JSON parser cannot
+ * answer 400/413/415 either, the rest of the body is drained unread, and routing continues to the
+ * guards; the service raises it as the canonical 400/413 once the caller is authorized.
  */
 function defer(req: CustodyBodyRequest, next: () => void, problem: BodyProblem) {
   req.custodyBodyProblem = problem;
   req.body = undefined;
+  dropBodyHeaders(req);
   req.resume();
   next();
 }
@@ -92,6 +101,7 @@ function readHandover(req: CustodyBodyRequest, next: () => void) {
     if (jsonProblem(text) === 'duplicate_key') return fail('DUPLICATE_KEY');
     done = true;
     req.body = body;
+    dropBodyHeaders(req);
     next();
   });
   req.on('error', () => fail('INVALID_JSON'));
@@ -100,8 +110,8 @@ function readHandover(req: CustodyBodyRequest, next: () => void) {
 /**
  * Registered in `applyBodyParsers` before the global JSON parser (D6): rewrites an undecodable return
  * id, records (never reads) any body sent with the custody read as NOT_ALLOWED, and reads the
- * handover body itself, marking the body read so the global parser never answers these routes with a
- * non-canonical 400/413/415. No problem is answered here: session and permission decide first and
+ * handover body itself, dropping the body headers so the global parser never answers these routes
+ * with a non-canonical 400/413/415. No problem is answered here: session and permission decide first and
  * the service raises it afterwards. A request without a body continues; the service turns that into
  * a field error.
  */
@@ -112,7 +122,6 @@ export function registerReturnCustodyHttp(app: { use: (...args: any[]) => unknow
     if (!declaresBody(req.headers) || req.readableEnded) return next();
     const read = req.method === 'GET' && READ_PATH.test(pathname);
     if (!read && !(req.method === 'POST' && HANDOVER_PATH.test(pathname))) return next();
-    req._body = true;
     if (read) return defer(req, next, 'NOT_ALLOWED');
     readHandover(req, next);
   });

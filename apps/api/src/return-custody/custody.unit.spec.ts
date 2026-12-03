@@ -1,9 +1,13 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
+import { createServer, request } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { test } from 'node:test';
 import type { ArgumentsHost } from '@nestjs/common';
+import { ExpressAdapter } from '@nestjs/platform-express';
 import { CanonicalApiException } from '../auth/auth.service';
+import { applyBodyParsers } from '../body-parsers';
 import { nextEvent, pageIntact, sealEvent } from './custody-chain';
 import { declaresBody, registerReturnCustodyHttp, rewriteCustodyPath } from './custody-http';
 import { bodyRejected, custodyQuery, handoverBody, handoverKey, returnId } from './custody-input';
@@ -117,7 +121,12 @@ type Fake = EventEmitter & Record<string, any>;
 function run(method: string, url: string, headers: Record<string, string>, chunks: string[]) {
   let mw: any;
   registerReturnCustodyHttp({ use: (fn: unknown) => (mw = fn) });
-  const req: Fake = Object.assign(new EventEmitter(), { method, url, headers, resume() {} });
+  const req: Fake = Object.assign(new EventEmitter(), {
+    method,
+    url,
+    headers: { ...headers },
+    resume() {},
+  });
   const res: Fake = Object.assign(new EventEmitter(), {
     status: 0,
     body: '',
@@ -142,14 +151,14 @@ test('AC-RET-05-04/09 D6 body problems are recorded for after authorization, nev
     assert.equal(r.passed, true);
     assert.equal(r.res.status, 0);
     assert.equal(r.req.custodyBodyProblem, problem);
-    assert.equal(r.req._body, true);
+    assert.equal(r.req.headers['content-length'], undefined);
     assert.equal(r.req.body, undefined);
   };
   deferred(run('GET', `/api/v1/returns/${R}/custody`, json, ['{}']), 'NOT_ALLOWED');
   const ok = run('POST', `/api/v1/returns/${R}/custody/handovers`, json, [`{"to_user_id":"${U}"}`]);
   assert.equal(ok.passed, true);
   assert.equal(ok.req.custodyBodyProblem, undefined);
-  assert.equal(ok.req._body, true);
+  assert.equal(ok.req.headers['content-length'], undefined);
   assert.deepEqual(ok.req.body, { to_user_id: U });
   const post = (headers: Record<string, string>, chunks: string[]) =>
     run('POST', `/api/v1/returns/${R}/custody/handovers`, headers, chunks);
@@ -213,5 +222,62 @@ test('AC-RET-05-10 D8 the filter keeps canonical errors and never leaks others',
     assert.ok(!JSON.stringify(crash.body).includes('secret-value'));
   } finally {
     console.error = original;
+  }
+});
+
+/** The production parser chain on a real socket; the last handler stands in for the guards. */
+async function throughChain(method: string, headers: Record<string, string>, body?: string) {
+  const adapter = new ExpressAdapter();
+  const app = {
+    use: (...args: unknown[]) => adapter.use(...args),
+    useBodyParser: (type: string, options: object) => adapter.useBodyParser(type, false, options),
+  };
+  applyBodyParsers(app as never, 1024 * 1024);
+  adapter.use((req: any, res: any) =>
+    res.status(200).json({ problem: req.custodyBodyProblem ?? null, body: req.body ?? null })
+  );
+  const server = createServer(adapter.getInstance());
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  try {
+    const { port } = server.address() as AddressInfo;
+    const path = `/api/v1/returns/${R}/custody${method === 'POST' ? '/handovers' : ''}`;
+    return await new Promise<{ status: number; text: string }>((done, fail) => {
+      const req = request({ host: '127.0.0.1', port, path, method, headers }, (res) => {
+        let text = '';
+        res.on('data', (c) => (text += c));
+        res.on('end', () => done({ status: res.statusCode ?? 0, text }));
+      });
+      req.on('error', fail);
+      req.end(body);
+    });
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+}
+
+test('AC-RET-05-04 D6 the global JSON parser never answers a custody body before the guards', async () => {
+  const handover = `{"to_user_id":"${U}"}`;
+  const cases: [string, Record<string, string>, string, string | null][] = [
+    ['POST', { 'content-type': 'application/json; charset=iso-8859-1' }, handover, 'NOT_JSON'],
+    ['POST', { 'content-type': 'application/json', 'content-encoding': 'gzip' }, '{}', 'NOT_JSON'],
+    ['POST', { 'content-type': 'application/json' }, '{"secret-value', 'INVALID_JSON'],
+    ['POST', { 'content-type': 'application/json' }, `{"a":"${'x'.repeat(2000)}"}`, 'TOO_LONG'],
+    [
+      'POST',
+      { 'content-type': 'application/json', 'transfer-encoding': 'chunked' },
+      `{"a":"${'x'.repeat(2000)}"}`,
+      'TOO_LONG',
+    ],
+    // Node frames no GET body by default, so the length is declared.
+    ['GET', { 'content-type': 'text/plain', 'content-length': '4' }, '{"x"', 'NOT_ALLOWED'],
+    ['POST', { 'content-type': 'application/json' }, handover, null],
+  ];
+  for (const [method, headers, body, problem] of cases) {
+    const r = await throughChain(method, headers, body);
+    assert.equal(r.status, 200, `${method} ${JSON.stringify(headers)} reached the guards`);
+    const json = JSON.parse(r.text);
+    assert.equal(json.problem, problem);
+    assert.deepEqual(json.body, problem ? null : { to_user_id: U });
   }
 });
