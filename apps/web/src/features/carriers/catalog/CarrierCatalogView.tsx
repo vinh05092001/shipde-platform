@@ -37,7 +37,14 @@ export interface CarrierCatalogViewProps {
 }
 
 export type CarrierCatalogUIState =
-  'loading' | 'empty' | 'validation' | 'error' | 'forbidden' | 'partial' | 'success' | 'recovery';
+  | 'loading'
+  | 'empty'
+  | 'validation'
+  | 'error'
+  | 'forbidden'
+  | 'partial'
+  | 'success'
+  | 'recovery';
 
 export const EVIDENCE_LEVEL_OPTIONS = [
   { value: 'ALL', label: 'Tất cả mức độ' },
@@ -268,7 +275,10 @@ export const CarrierCatalogView: React.FC<CarrierCatalogViewProps> = ({
   useEffect(() => {
     if (carrierCode === null) return undefined;
     const requests = detailRequestId;
-    void loadDetail(carrierCode, ++requests.current);
+    const requestId = ++requests.current;
+    queueMicrotask(() => {
+      if (requestId === requests.current) void loadDetail(carrierCode, requestId);
+    });
     return () => {
       ++requests.current;
     };
