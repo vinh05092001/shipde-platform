@@ -42,23 +42,41 @@ const corrupt = (): never => {
   throw new CanonicalApiException(500, 'INTERNAL_ERROR', 'Kết quả kiểm tra giao trễ hỏng', false);
 };
 
+/** Strict percent-decoding: a malformed escape is null; `+` stays a literal `+`. */
+function decoded(part: string): string | null {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    return null;
+  }
+}
+
 /**
  * D2: `reference_hours` is the only query parameter, given exactly once as a decimal integer
- * 1..720 without leading zeros. Field errors never echo the submitted value.
+ * 1..720 without leading zeros. The raw query (after the first `?`, before `#`) is split by hand on
+ * `&` and the first `=`, because URLSearchParams strips a second leading `?`, skips empty pairs and
+ * reads `+` as a space. Field errors never echo the submitted value.
  */
 export function referenceHours(url: string): number {
-  const query = url.split('#')[0].split('?').slice(1).join('?');
-  const params = new URLSearchParams(query);
-  if ([...params.keys()].some((k) => k !== 'reference_hours')) {
-    invalid([{ field: 'query', code: 'UNKNOWN_PARAMETER', message: 'Có tham số không hỗ trợ' }]);
+  const target = url.split('#')[0];
+  const start = target.indexOf('?');
+  const query = start < 0 ? '' : target.slice(start + 1);
+  const values: (string | null)[] = [];
+  for (const pair of query ? query.split('&') : []) {
+    const eq = pair.indexOf('=');
+    const key = decoded(eq < 0 ? pair : pair.slice(0, eq));
+    if (key !== 'reference_hours') {
+      invalid([{ field: 'query', code: 'UNKNOWN_PARAMETER', message: 'Có tham số không hỗ trợ' }]);
+    }
+    values.push(decoded(eq < 0 ? '' : pair.slice(eq + 1)));
   }
-  const values = params.getAll('reference_hours');
   if (values.length !== 1) {
     invalid([
       { field: 'reference_hours', code: 'REQUIRED', message: 'Cần đúng một số giờ tham chiếu' },
     ]);
   }
-  const hours = /^[1-9]\d{0,2}$/.test(values[0]) ? Number(values[0]) : 0;
+  const value = values[0];
+  const hours = value !== null && /^[1-9][0-9]{0,2}$/.test(value) ? Number(value) : 0;
   if (hours < 1 || hours > MAX_REFERENCE_HOURS) {
     invalid([
       { field: 'reference_hours', code: 'OUT_OF_RANGE', message: 'Số giờ tham chiếu từ 1 đến 720' },

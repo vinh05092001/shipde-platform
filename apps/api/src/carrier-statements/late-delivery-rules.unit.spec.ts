@@ -151,6 +151,39 @@ test('AC-AUD-06-05 reference_hours is required once, 1..720, and nothing else is
   assert.equal(code('?reference_hours=48&page=1'), 'UNKNOWN_PARAMETER');
 });
 
+test('AC-AUD-06-05 the raw query is split by hand: no second `?`, `+`, bad escapes or empty pairs', () => {
+  const url = (q: string) =>
+    `/api/v1/carrier-statements/imports/${IMPORT}/late-delivery-findings${q}`;
+  const code = (q: string) => {
+    try {
+      return referenceHours(url(q));
+    } catch (e) {
+      const err = e as CanonicalApiException;
+      assert.equal(err.getStatus(), 400, q);
+      assert.equal((err.getResponse() as any).error.code, 'VALIDATION_ERROR', q);
+      return (err.getResponse() as any).error.fields[0].code;
+    }
+  };
+  // The key is `?reference_hours`: URLSearchParams would strip the second `?` and accept it.
+  assert.equal(code('??reference_hours=24'), 'UNKNOWN_PARAMETER');
+  assert.equal(code('?reference_hours=24&?reference_hours=24'), 'UNKNOWN_PARAMETER');
+  assert.equal(code('?reference_hours=24?x=1'), 'OUT_OF_RANGE');
+  for (const q of ['?reference_hours=24&', '?&reference_hours=24', '?reference_hours=24&&'])
+    assert.equal(code(q), 'UNKNOWN_PARAMETER', q);
+  assert.equal(code('?reference%5Fhours=24'), 24, 'a percent-encoded key decodes strictly');
+  assert.equal(code('?reference_hours=%32%34'), 24, 'percent-encoded ASCII digits');
+  assert.equal(code('?reference+hours=24'), 'UNKNOWN_PARAMETER', '`+` is not a space');
+  assert.equal(code('?reference_hours%FF=24'), 'UNKNOWN_PARAMETER');
+  assert.equal(code('?reference_hours=%FF'), 'OUT_OF_RANGE');
+  assert.equal(code('?reference_hours=24%'), 'OUT_OF_RANGE');
+  assert.equal(code('?reference_hours=+48'), 'OUT_OF_RANGE');
+  assert.equal(code('?reference_hours=%EF%BC%94%EF%BC%98'), 'OUT_OF_RANGE', 'fullwidth digits');
+  assert.equal(code('?reference_hours=%D9%A4%D9%A8'), 'OUT_OF_RANGE', 'Arabic-Indic digits');
+  assert.equal(code('?reference_hours=24&reference%5Fhours=24'), 'REQUIRED', 'repeated');
+  assert.equal(code('?reference_hours'), 'OUT_OF_RANGE');
+  assert.equal(code('?'), 'REQUIRED');
+});
+
 test('AC-AUD-06-05 the path guard rewrites an undecodable id and refuses any body', () => {
   const path = (id: string) => `/api/v1/carrier-statements/imports/${id}/late-delivery-findings`;
   assert.equal(
