@@ -12,7 +12,7 @@ export type OutboxRow = {
   event_type: string;
   status: InspectableStatus;
   attempts: number;
-  prior_attempts: number;
+  version: bigint;
   last_error: string | null;
   correlation_id: string;
   created_at: Date;
@@ -68,6 +68,16 @@ export function outboxQuery(raw: { status?: unknown; page?: unknown; page_size?:
 }
 
 /**
+ * D8: the row version the database trigger bumps on every update. A value outside 0..2^53-1 is a
+ * data fault, so the request fails closed (the module filter answers 503) instead of rounding.
+ */
+export function outboxVersion(value: bigint): number {
+  if (value < 0n || value > BigInt(Number.MAX_SAFE_INTEGER))
+    throw new Error('outbox version outside the safe integer range');
+  return Number(value);
+}
+
+/**
  * D4: a closed projection. Payload and last_error are never read into the response: they can carry
  * recipient or provider text. A stored correlation ID is shown only in UUID form, because a client
  * may have supplied a phone number as its correlation ID.
@@ -77,8 +87,9 @@ export function outboxView(row: OutboxRow): OutboxEventSummary {
     id: row.id,
     event_type: EVENT_TYPE.test(row.event_type) ? row.event_type : null,
     status: row.status,
-    // D8: every attempt across operator requeues, so the count a command must match only grows.
-    attempts: row.prior_attempts + row.attempts,
+    // D8: the stored count of the current dispatch round; a requeue starts a new round at 0.
+    attempts: row.attempts,
+    version: outboxVersion(row.version),
     has_error: typeof row.last_error === 'string' && row.last_error.length > 0,
     correlation_id: UUID.test(row.correlation_id) ? row.correlation_id.toLowerCase() : null,
     created_at: row.created_at.toISOString(),

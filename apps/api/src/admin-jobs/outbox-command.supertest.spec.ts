@@ -4,7 +4,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import { Test } from '@nestjs/testing';
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import type { RoleEnum } from '@prisma/client';
+import type { Prisma, RoleEnum } from '@prisma/client';
 import { NOTIFICATION_EVENT, QUEUE_SMOKE_EVENT_TYPE } from '@shipde/contracts';
 import request from 'supertest';
 import type { PrismaService } from '../prisma/prisma.service';
@@ -121,7 +121,7 @@ function command(
   token: string | null,
   id: string,
   kind: 'requeue' | 'discard',
-  body: string | null = '{"expected_attempts":3}',
+  body: string | null = '{"expected_version":0}',
   type = 'application/json'
 ) {
   let req = request(app.getHttpServer()).post(base + id + '/' + kind);
@@ -133,6 +133,14 @@ function audits(id: string) {
   return db.auditLog.findMany({ where: { entity_type: 'OutboxEvent', entity_id: id } });
 }
 
+/** Any dispatcher or worker write: a plain Prisma update, so only the trigger moves the version. */
+async function touch(id: string, data: Prisma.OutboxEventUpdateInput) {
+  const row = await db.outboxEvent.update({ where: { id }, data, select: { version: true } });
+  return row.version;
+}
+
+const at = (version: bigint | number) => `{"expected_version":${version}}`;
+
 test('AC-ADM-02-07 operator requeues a dead letter once; the stale repeat gets 409', async () => {
   const admin = await login();
   const id = await deadLetter();
@@ -141,39 +149,79 @@ test('AC-ADM-02-07 operator requeues a dead letter once; the stale repeat gets 4
   assert.equal(res.status, 200);
   assert.equal(res.headers['cache-control'], 'private, no-store');
   assert.equal(res.headers.etag, undefined);
-  assert.deepEqual(Object.keys(res.body.data).sort(), ['attempts', 'id', 'scheduled_at', 'status']);
-  assert.equal(res.body.data.status, 'PENDING');
-  assert.equal(res.body.data.attempts, 3);
+  assert.equal(Object.keys(res.body.data).sort().join(), 'attempts,id,scheduled_at,status,version');
+  // D8: a requeue starts a new round; the trigger bumped the version from 0 to 1.
+  const { status, attempts, version } = res.body.data;
+  assert.deepEqual([status, attempts, version], ['PENDING', 0, 1]);
   assert.equal(res.body.meta.correlation_id, correlation);
   assert.ok(!res.text.includes(MARKER));
   const stored = await db.outboxEvent.findUniqueOrThrow({ where: { id } });
-  assert.equal(stored.status, 'PENDING');
+  assert.deepEqual([stored.status, stored.attempts, stored.version], ['PENDING', 0, 1n]);
   assert.ok(stored.scheduled_at.getTime() > Date.UTC(2020, 0, 1));
   const [audit, ...extra] = await audits(id);
   assert.equal(extra.length, 0);
-  assert.equal(audit.action, 'OUTBOX_EVENT_REQUEUED');
-  assert.equal(audit.merchant_id, null);
-  assert.equal(audit.user_id, admin.userId);
-  assert.deepEqual(audit.old_value, { status: 'FAILED', attempts: 3 });
-  assert.deepEqual(audit.new_value, { status: 'PENDING', attempts: 3 });
+  assert.deepEqual(
+    [audit.action, audit.merchant_id, audit.user_id],
+    ['OUTBOX_EVENT_REQUEUED', null, admin.userId]
+  );
+  assert.deepEqual(audit.old_value, { status: 'FAILED', attempts: 3, version: 0 });
+  assert.deepEqual(audit.new_value, { status: 'PENDING', attempts: 0, version: 1 });
   assert.equal(audit.reason, 'correlation_id:' + correlation);
   assert.ok(!JSON.stringify(audit).includes(MARKER));
   const repeat = await command(admin.token, id, 'requeue');
   assert.equal(repeat.status, 409);
   assert.equal(repeat.body.error.code, 'STALE_OUTBOX_EVENT');
   assert.equal((await audits(id)).length, 1);
-  assert.deepEqual([stored.prior_attempts, stored.attempts], [3, 0]);
-  // D8: the new smoke job fails its three BullMQ attempts; the worker writes attemptsMade
-  // (smoke.worker.ts handleJobFailure). The replayed command must not match this dead letter.
-  await db.outboxEvent.update({ where: { id }, data: { status: 'FAILED', attempts: 3 } });
-  const replay = await command(admin.token, id, 'requeue');
-  assert.equal(replay.status, 409);
-  assert.equal(replay.body.error.code, 'STALE_OUTBOX_EVENT');
+  // D8 r1: the dispatcher claims the event and the new smoke job fails its three BullMQ attempts;
+  // the worker writes attemptsMade (smoke.worker.ts handleJobFailure). FAILED/3 again, version 5.
+  await touch(id, { status: 'PROCESSING' });
+  for (const made of [1, 2]) await touch(id, { attempts: made });
+  const old = new Date(Date.UTC(2000, 0, 1));
+  assert.equal(await touch(id, { status: 'FAILED', attempts: 3, scheduled_at: old }), 5n);
+  for (const replay of [0, 1]) {
+    const { status, body } = await command(admin.token, id, 'requeue', at(replay));
+    assert.deepEqual([status, body.error.code], [409, 'STALE_OUTBOX_EVENT']);
+  }
   assert.equal((await audits(id)).length, 1);
-  const again = await command(admin.token, id, 'discard', '{"expected_attempts":6}');
+  // The list shows the current version; that command applies once.
+  const listed = await request(app.getHttpServer())
+    .get('/api/v1/admin/jobs/outbox-events?status=FAILED&page_size=200')
+    .set('Authorization', 'Bearer ' + admin.token);
+  const item = listed.body.data.find((e: { id: string }) => e.id === id);
+  assert.deepEqual([item.attempts, item.version], [3, 5]);
+  const again = await command(admin.token, id, 'discard', at(5));
   assert.equal(again.status, 200);
-  assert.equal(again.body.data.attempts, 6);
+  assert.deepEqual([again.body.data.attempts, again.body.data.version], [3, 6]);
   assert.equal((await audits(id)).length, 2);
+  assert.equal((await command(admin.token, id, 'discard', at(5))).status, 409);
+  assert.equal((await audits(id)).length, 2);
+});
+
+test('AC-ADM-02-07 D8 r2: mixed enqueue and worker failures never bring back an old version', async () => {
+  const admin = await login();
+  const id = await deadLetter();
+  assert.equal((await command(admin.token, id, 'requeue')).status, 200);
+  // Two failed enqueues (claim, then PENDING with attempts 1 and 2), an enqueue that succeeds, and
+  // a worker failure that overwrites attempts with 1: the count drops, the version only grows.
+  const seen = [1n];
+  for (const attempts of [1, 2]) {
+    seen.push(await touch(id, { status: 'PROCESSING' }));
+    seen.push(await touch(id, { status: 'PENDING', attempts }));
+  }
+  seen.push(await touch(id, { status: 'PROCESSING' }));
+  seen.push(await touch(id, { attempts: 1 }));
+  seen.push(await touch(id, { attempts: 2 }));
+  const last = await touch(id, { status: 'FAILED', attempts: 3 });
+  assert.ok([...seen, last].every((v, i, all) => i === 0 || v === all[i - 1] + 1n));
+  // An update that sets the version itself is overridden by the trigger.
+  assert.equal(await touch(id, { version: 0n }), last + 1n);
+  for (const replay of [0n, ...seen, last]) {
+    const { status, body } = await command(admin.token, id, 'requeue', at(replay));
+    assert.deepEqual([status, body.error.code], [409, 'STALE_OUTBOX_EVENT'], String(replay));
+  }
+  assert.equal((await audits(id)).length, 1);
+  const stored = await db.outboxEvent.findUniqueOrThrow({ where: { id } });
+  assert.deepEqual([stored.status, stored.attempts], ['FAILED', 3]);
 });
 
 test('AC-ADM-02-09 discard any dead letter; notification events are not requeueable', async () => {
@@ -182,7 +230,7 @@ test('AC-ADM-02-09 discard any dead letter; notification events are not requeuea
   const refused = await command(admin.token, notification, 'requeue');
   assert.equal(refused.status, 409);
   assert.equal(refused.body.error.code, 'OUTBOX_EVENT_NOT_REQUEUEABLE');
-  const stale = await command(admin.token, notification, 'discard', '{"expected_attempts":2}');
+  const stale = await command(admin.token, notification, 'discard', '{"expected_version":1}');
   assert.equal(stale.status, 409);
   assert.equal(stale.body.error.code, 'STALE_OUTBOX_EVENT');
   assert.equal((await audits(notification)).length, 0);
@@ -213,19 +261,20 @@ test('AC-ADM-02-10 401 and 403 come before validation; bodies are strict after i
   assert.equal(none.status, 401);
   const owner = await login('OWNER', true);
   for (const target of [id, '%FF']) {
-    const res = await command(owner.token, target, 'discard', '{"expected_attempts":3.0}');
+    const res = await command(owner.token, target, 'discard', '{"expected_version":0.0}');
     assert.equal(res.status, 403);
     assert.equal(res.body.error.code, 'FORBIDDEN');
   }
   const admin = await login();
   const bad: [string | null, string?][] = [
     [null],
-    ['{"expected_attempts":3.0}'],
-    ['{"expected_attempts":3e0}'],
-    ['{"expected_attempts":2,"expected_attempts":3}'],
-    ['{"expected_attempts":3,"note":"' + MARKER + '"}'],
-    ['{"expected_attempts":"3"}'],
-    ['{"expected_attempts":3}', 'text/plain'],
+    ['{"expected_version":0.0}'],
+    ['{"expected_version":0e0}'],
+    ['{"expected_version":1,"expected_version":0}'],
+    ['{"expected_version":0,"note":"' + MARKER + '"}'],
+    ['{"expected_version":"0"}'],
+    ['{"expected_attempts":0}'],
+    ['{"expected_version":0}', 'text/plain'],
   ];
   for (const [body, type] of bad) {
     const res = await command(admin.token, id, 'requeue', body, type);
@@ -233,7 +282,7 @@ test('AC-ADM-02-10 401 and 403 come before validation; bodies are strict after i
     assert.equal(res.body.error.code, 'VALIDATION_ERROR');
     assert.deepEqual(
       res.body.error.fields.map((f: { field: string }) => f.field),
-      ['expected_attempts']
+      ['expected_version']
     );
     assert.ok(!res.text.includes(MARKER));
   }

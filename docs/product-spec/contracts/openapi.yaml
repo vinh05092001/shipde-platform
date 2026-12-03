@@ -4617,7 +4617,7 @@ paths:
       tags: [Admin]
       operationId: requeueAdminOutboxEvent
       description: >-
-        FEAT-ADM-02 A2. Returns a dead-lettered outbox event to PENDING, due now, for one more dispatch round under the dispatcher's own retry limit. The reported attempt count is kept and only grows: every later dead letter of the event reports more attempts, so an old command never matches it. Only event types whose worker is safe to run again are requeueable (409 OUTBOX_EVENT_NOT_REQUEUEABLE otherwise; notification email recovery is FEAT-COM-09). Only an active PLATFORM_ADMIN user without a shop. The event must still be FAILED with expected_attempts attempts; otherwise 409 STALE_OUTBOX_EVENT, so a repeated command changes nothing. One audit row per command. The body is exactly {"expected_attempts": integer} and is validated after authorization; an id that is not a known event gets 404. Responses carry Cache-Control private, no-store.
+        FEAT-ADM-02 A2. Returns a dead-lettered outbox event to PENDING, due now, for one more dispatch round under the dispatcher's own retry limit; attempts restarts at 0 for that round. Only event types whose worker is safe to run again are requeueable (409 OUTBOX_EVENT_NOT_REQUEUEABLE otherwise; notification email recovery is FEAT-COM-09). Only an active PLATFORM_ADMIN user without a shop. The event must still be FAILED at expected_version; otherwise 409 STALE_OUTBOX_EVENT, so a repeated command, or one made before any later change to the event, changes nothing. One audit row per command. The body is exactly {"expected_version": integer} and is validated after authorization; an id that is not a known event gets 404. Responses carry Cache-Control private, no-store.
       parameters:
         - $ref: '#/components/parameters/Id'
       requestBody:
@@ -4652,7 +4652,7 @@ paths:
       tags: [Admin]
       operationId: discardAdminOutboxEvent
       description: >-
-        FEAT-ADM-02 A2. Marks a dead-lettered outbox event DISCARDED; no dispatcher or worker picks it up again and it leaves the dead-letter count. Only an active PLATFORM_ADMIN user without a shop. The event must still be FAILED with expected_attempts attempts; otherwise 409 STALE_OUTBOX_EVENT, so a repeated command changes nothing. One audit row per command. The body is exactly {"expected_attempts": integer} and is validated after authorization; an id that is not a known event gets 404. Responses carry Cache-Control private, no-store.
+        FEAT-ADM-02 A2. Marks a dead-lettered outbox event DISCARDED; no dispatcher or worker picks it up again and it leaves the dead-letter count. Only an active PLATFORM_ADMIN user without a shop. The event must still be FAILED at expected_version; otherwise 409 STALE_OUTBOX_EVENT, so a repeated command, or one made before any later change to the event, changes nothing. One audit row per command. The body is exactly {"expected_version": integer} and is validated after authorization; an id that is not a known event gets 404. Responses carry Cache-Control private, no-store.
       parameters:
         - $ref: '#/components/parameters/Id'
       requestBody:
@@ -8628,7 +8628,7 @@ components:
       type: object
       additionalProperties: false
       # prettier-ignore
-      required: [id, event_type, status, attempts, has_error, correlation_id, created_at, scheduled_at]
+      required: [id, event_type, status, attempts, version, has_error, correlation_id, created_at, scheduled_at]
       properties:
         id:
           type: string
@@ -8642,7 +8642,12 @@ components:
         attempts:
           type: integer
           minimum: 0
-          description: Every attempt so far, including those before earlier operator requeues; it only grows.
+          description: Attempts in the current dispatch round as stored; an operator requeue starts a new round at 0, so it is not cumulative.
+        version:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+          description: Row version. Every change to the event (dispatcher, worker or operator command) increases it by one; requeue and discard take it as expected_version.
         has_error:
           type: boolean
           description: True when a delivery error was recorded; its text is withheld.
@@ -8697,13 +8702,13 @@ components:
     OutboxEventCommandRequest:
       type: object
       additionalProperties: false
-      required: [expected_attempts]
+      required: [expected_version]
       properties:
-        expected_attempts:
+        expected_version:
           type: integer
           minimum: 0
-          maximum: 999999999
-          description: The attempt count the operator saw on the dead letter (all attempts, including those before earlier requeues).
+          maximum: 999999999999999
+          description: The version the operator saw on the dead letter (OutboxEventSummary.version).
     OutboxEventCommandResponse:
       type: object
       additionalProperties: false
@@ -8712,7 +8717,7 @@ components:
         data:
           type: object
           additionalProperties: false
-          required: [id, status, attempts, scheduled_at]
+          required: [id, status, attempts, version, scheduled_at]
           properties:
             id:
               type: string
@@ -8723,6 +8728,12 @@ components:
             attempts:
               type: integer
               minimum: 0
+              description: Attempts in the current dispatch round after the command; 0 after a requeue.
+            version:
+              type: integer
+              minimum: 0
+              maximum: 9007199254740991
+              description: The event's version after the command.
             scheduled_at:
               type: string
               format: date-time

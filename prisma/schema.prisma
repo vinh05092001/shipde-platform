@@ -1607,8 +1607,8 @@ model OutboxEvent {
   correlation_id  String            @db.VarChar(128)
   status          OutboxStatusEnum  @default(PENDING)
   attempts        Int               @default(0)
-  /// FEAT-ADM-02 D8: attempts carried over by operator requeues; the operator count is prior_attempts + attempts.
-  prior_attempts  Int               @default(0)
+  /// FEAT-ADM-02 D8: row version; a BEFORE UPDATE trigger sets it to the old value + 1 on every update. Never written by code.
+  version         BigInt            @default(0)
   last_error      String?           @db.Text
   idempotency_key String?           @unique @db.VarChar(512)
   created_at      DateTime          @default(now()) @db.Timestamptz

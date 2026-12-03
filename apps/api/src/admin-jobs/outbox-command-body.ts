@@ -10,7 +10,7 @@ const COMMAND_TARGET =
 const COMMAND_PATH = /^\/api\/v1\/admin\/jobs\/outbox-events\/[^/]+\/(?:requeue|discard)\/?$/i;
 /** Decodes cleanly and is not a UUID, so the service answers its canonical 404 after the guards. */
 const UNKNOWN = 'invalid';
-/** `{"expected_attempts": 123456789}` fits many times over. */
+/** `{"expected_version": 999999999999999}` fits many times over. */
 export const OUTBOX_COMMAND_BODY_LIMIT = 1024;
 const DECIMAL = /^[0-9]+$/;
 

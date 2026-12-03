@@ -11,9 +11,9 @@ export type OutboxCommandKind = 'requeue' | 'discard';
  */
 export const REQUEUEABLE_EVENT_TYPES: readonly string[] = [QUEUE_SMOKE_EVENT_TYPE];
 
-/** At most nine digits: far above any attempt count, and below 2^31 for the Int column. */
+/** At most fifteen digits: far above any version, and inside the safe integer range of the API. */
 const COMMAND =
-  /^[ \t\r\n]*\{[ \t\r\n]*"expected_attempts"[ \t\r\n]*:[ \t\r\n]*(0|[1-9][0-9]{0,8})[ \t\r\n]*\}[ \t\r\n]*$/;
+  /^[ \t\r\n]*\{[ \t\r\n]*"expected_version"[ \t\r\n]*:[ \t\r\n]*(0|[1-9][0-9]{0,14})[ \t\r\n]*\}[ \t\r\n]*$/;
 
 function invalid(field: string) {
   return new CanonicalApiException(
@@ -27,14 +27,14 @@ function invalid(field: string) {
 }
 
 /**
- * D7: the body is exactly `{"expected_attempts": <integer>}`, read from the raw text so a fraction,
+ * D7: the body is exactly `{"expected_version": <integer>}`, read from the raw text so a fraction,
  * an exponent, a duplicate key or any other key is rejected instead of being rounded or ignored by
  * JSON.parse. Only the field name is reported, never the submitted text.
  */
-export function expectedAttempts(text: string | null | undefined): number {
+export function expectedVersion(text: string | null | undefined): bigint {
   const m = typeof text === 'string' ? COMMAND.exec(text) : null;
-  if (!m) throw invalid('expected_attempts');
-  return Number(m[1]);
+  if (!m) throw invalid('expected_version');
+  return BigInt(m[1]);
 }
 
 export function notFound() {
@@ -47,7 +47,7 @@ export function eventId(raw: unknown): string {
   return raw.toLowerCase();
 }
 
-/** The event is no longer the dead letter the operator saw (status or attempt count moved). */
+/** The event is no longer the dead letter the operator saw (its status or version moved). */
 export function staleEvent() {
   return new CanonicalApiException(
     409,
