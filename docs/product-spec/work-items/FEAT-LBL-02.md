@@ -42,7 +42,7 @@ FEAT-LBL-01 A1 provides the label builder; this slice moves its per-shipment par
 
 All decisions were taken by the author (Claude) on 2026-12-03 under the Operator's standing authorization; the reviewer may challenge any of them.
 
-1. **D1 — Operation and permission.** `POST /api/v1/shipments/labels/print` (`printShipmentLabels`), permission `shipment:print_handover` as for the read. It writes, so the actor, role and permissions are locked with `lockAndAuthorizeActor` and re-read, with the full session check (`assertLiveSession`: ACTIVE, not revoked, expiry and inactivity), the grants and every shipment, in one RepeatableRead snapshot (`inScopeSnapshot`). A session without a shop is refused before the body is read.
+1. **D1 — Operation and permission.** `POST /api/v1/shipments/labels/print` (`printShipmentLabels`), permission `shipment:print_handover` as for the read. It writes, so the actor, role and permissions are locked with `lockAndAuthorizeActor` and re-read, with the full session check (`assertLiveSession`: ACTIVE, not revoked, expiry and inactivity), the grants and every shipment, in one RepeatableRead snapshot (`inScopeSnapshot`). A session without a shop is refused before the body is judged: the route-scoped reader never answers itself; it records a malformed, duplicate-key, encoded or oversized body (an oversized one is drained unread and its body headers dropped, so no later parser reads it) and the controller answers the same 400/413 envelope only after SessionGuard, PermissionsGuard and the shop check, so 401/403 always come first.
 2. **D2 — Request.** `{ shipment_ids: [1..50 UUIDs], paper_size?: A6|A5|A4|K80 }`, strict: no other key, no repeated id (compared lower-case), no null. A route-scoped reader answers an empty, non-JSON, compressed, malformed or duplicate-key body with 400 and a body over 8 KiB with 413, in the canonical envelope. Submitted values are never echoed.
 3. **D3 — Size and printer preference.** The requested paper size wins (`REQUEST`); else the sender warehouse's `printer_paper_size` (`WAREHOUSE`); else A6 (`DEFAULT`) when the stored value is outside the supported list. dpi is the warehouse's 203 or 300 (else 203); `printer_name` is the warehouse's (empty means none). Each item reports what was applied.
 4. **D4 — Print numbers and concurrency.** Each printed label gets the next `print_number` of its shipment (1 = first print; `reprint` is true after that), stored in `shipment_label_prints` with a unique (shipment_id, print_number). Under RepeatableRead two concurrent prints of one shipment can read the same maximum; the second insert then fails on the unique index (or with a serialization failure), the whole snapshot is retried (up to 3 times) and sees the first print; after that 409 `PRINT_IN_PROGRESS`, retryable. Rows are inserted in shipment id order so overlapping bulk prints lock alike. No idempotency key: each successful call is a physical print and is recorded as one.
@@ -70,7 +70,8 @@ New operation `printShipmentLabels` (200/400/401/403/404/409/413/500/503) and sc
 - `apps/api/src/labels/label-print.controller.ts:27` — route, guards, shop-session check, no-ETag response.
 - `apps/api/src/labels/label-print.service.ts:99`, `:116` — snapshot, numbering retry, inserts and audits, denial audit.
 - `apps/api/src/labels/label-print-input.ts:37`, `:77` — strict body and the size/printer resolution.
-- `apps/api/src/labels/label-print-body-parser.ts:40` — route-scoped JSON reader.
+- `apps/api/src/labels/label-print-body-parser.ts:57` — route-scoped JSON reader that records, never answers (D1).
+- `apps/api/src/labels/label-print-body-parser.ts:24` — the recorded 400/413 envelope, answered by the controller at `label-print.controller.ts:36` after the shop check (D1).
 - `apps/api/src/labels/label.service.ts:126` — shared `loadLabel` and `dbNow`.
 
 ## Acceptance matrix
@@ -115,7 +116,8 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/l
 | AC-LBL-02-01 | `apps/api/src/labels/label-print.unit.spec.ts` | RED with the number fixed at 1: the second print was not a reprint. GREEN: pass. |
 | AC-LBL-02-05 | `apps/api/src/labels/label-print.unit.spec.ts` | RED with the unique-violation retry removed: the concurrent case failed with P2002. GREEN: pass. |
 | AC-LBL-02-05 | `apps/api/src/labels/label-print.unit.spec.ts` | RED with the in-snapshot permission check removed: shipments were read and printed. GREEN: pass. |
-| AC-LBL-02-01…05 | `apps/api/src/labels/label-print.unit.spec.ts` | GREEN: 7 of 7; the FEAT-LBL-01 unit suite still passes 9 of 9. |
+| AC-LBL-02-04/05 | `apps/api/src/labels/label-print.unit.spec.ts` | Round 1 fix (body judged before 401/403). RED with the reader still answering itself: it answered `[400, not passed, nothing recorded]` instead of `[0, passed, 400]`, and the controller row wrote nothing after the shop check. GREEN: pass. |
+| AC-LBL-02-01…05 | `apps/api/src/labels/label-print.unit.spec.ts` | GREEN: 8 of 8; the FEAT-LBL-01 unit suite still passes 9 of 9. |
 | AC-LBL-02-01…05 | `apps/api/src/labels/label-print.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/1070-shipment-label-print.txt` for the isolated gate. |
 
 ## Verification commands
@@ -136,6 +138,8 @@ git diff --check
 
 - [ ] Attach AC-to-test mapping, the isolated gate result for the HTTP suite and the `pnpm ai:check` summary.
 - [ ] Codex records an independent exact-head verdict. This document carries no approval.
+- Review round 1: CHANGES_REQUIRED. P1: the pre-routing body reader answered 400/413 before the session (401), permission and shop (403) checks, against D1 and AC-LBL-02-05. Fix: the reader records the refusal on the request and passes on; the controller answers the same envelope after the shop check; supertest rows added for no session / no permission with malformed, duplicate-key and oversized bodies (401/403).
+- Review round 2: pending.
 - Round 1: pending.
 - [ ] Record READY-to-merge time, repair rounds, gate time and cleanup in the PR receipt.
 

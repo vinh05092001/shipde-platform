@@ -4,7 +4,8 @@ import { EventEmitter } from 'node:events';
 import { test } from 'node:test';
 import { Prisma } from '@prisma/client';
 import { CanonicalApiException } from '../auth/auth.service';
-import { registerLabelPrintBodyParser } from './label-print-body-parser';
+import { bodyError, registerLabelPrintBodyParser } from './label-print-body-parser';
+import { LabelPrintController } from './label-print.controller';
 import { LabelPrintService } from './label-print.service';
 
 const SHOP = '2a2a2a2a-2a2a-4a2a-8a2a-2a2a2a2a2a2a';
@@ -264,34 +265,92 @@ test('AC-LBL-02-05 a number taken by a concurrent print is retried, then refused
   assert.deepEqual(always.prints, []);
 });
 
-/** Drives the route-scoped reader with a fake request; returns the status it answered, or 0. */
+/**
+ * Drives the route-scoped reader with a fake request. It never answers itself: it returns whether it
+ * passed on, the status it answered (always 0), the error it recorded and the parsed body.
+ */
 async function parse(body: string, headers: Record<string, string> = {}) {
   let handler: (req: unknown, res: unknown, next: () => void) => void = () => {};
   registerLabelPrintBodyParser({ use: (fn: typeof handler) => (handler = fn) });
   const req = Object.assign(new EventEmitter(), {
     method: 'POST',
     url: '/api/v1/shipments/labels/print',
-    headers: { 'content-type': 'application/json', ...headers },
+    headers: { 'content-type': 'application/json', ...headers } as Record<string, string>,
     resume() {},
-  }) as EventEmitter & { body?: unknown };
+  }) as EventEmitter & { body?: unknown; headers: Record<string, string> };
   let status = 0;
+  let nexts = 0;
   const res = { writeHead: (s: number) => (status = s), end() {} };
-  const passed = new Promise<boolean>((resolve) => {
-    handler(req, res, () => resolve(true));
-    req.emit('data', Buffer.from(body));
-    req.emit('end');
-    resolve(false);
-  });
-  return { status, passed: await passed, body: req.body };
+  handler(req, res, () => nexts++);
+  req.emit('data', Buffer.from(body));
+  req.emit('end');
+  await new Promise((resolve) => setImmediate(resolve));
+  return { status, passed: nexts === 1, error: bodyError(req), body: req.body, req };
 }
 
-test('AC-LBL-02-04 malformed, duplicate-key, encoded and oversized bodies get the envelope', async () => {
+test('AC-LBL-02-04 malformed, duplicate-key, encoded and oversized bodies are recorded, not answered', async () => {
   const ok = await parse(`{"shipment_ids":["${S1}"]}`);
-  assert.deepEqual([ok.passed, ok.body], [true, { shipment_ids: [S1] }]);
-  assert.equal((await parse(`{"shipment_ids":["${S1}"],"shipment_ids":[]}`)).status, 400);
-  assert.equal((await parse('{"shipment_ids":')).status, 400);
-  assert.equal((await parse('{}', { 'content-encoding': 'gzip' })).status, 400);
-  assert.equal((await parse('{}', { 'content-type': 'text/plain' })).status, 400);
-  assert.equal((await parse('x'.repeat(9000))).status, 413);
-  assert.equal((await parse('{}', { 'content-length': '9000' })).status, 413);
+  assert.deepEqual([ok.passed, ok.error, ok.body], [true, undefined, { shipment_ids: [S1] }]);
+  const cases: Array<[string, Record<string, string>, 400 | 413]> = [
+    [`{"shipment_ids":["${S1}"],"shipment_ids":[]}`, {}, 400],
+    ['{"shipment_ids":', {}, 400],
+    ['{}', { 'content-encoding': 'gzip' }, 400],
+    ['{}', { 'content-type': 'text/plain' }, 400],
+    ['x'.repeat(9000), {}, 413],
+    ['{}', { 'content-length': '9000' }, 413],
+  ];
+  for (const [body, headers, expected] of cases) {
+    const r = await parse(body, headers);
+    // D1: the reader only records; 401/403 from the guards and the shop check come first.
+    assert.deepEqual([r.status, r.passed, r.error], [0, true, expected], body.slice(0, 20));
+    assert.equal(r.body, undefined);
+    if (expected === 413) {
+      // No later parser sees a body to read, so none can answer before the guards.
+      assert.equal(r.req.headers['content-length'], undefined);
+      assert.equal(r.req.headers['transfer-encoding'], undefined);
+    }
+  }
+});
+
+test('AC-LBL-02-05 a recorded body error is answered only after the shop check, in the same envelope', async () => {
+  let prints = 0;
+  const controller = new LabelPrintController({
+    print: async () => {
+      prints++;
+      return { items: [], printed_at: NOW.toISOString() };
+    },
+  } as never);
+  for (const expected of [400, 413] as const) {
+    const req = await parse(expected === 413 ? 'x'.repeat(9000) : '{', {
+      'x-correlation-id': CID,
+    });
+    // A session without a shop: 403 before the body is judged.
+    const noShop = Object.assign(req.req, {
+      actorContext: { merchantId: null, userId: USER },
+      merchantId: SHOP,
+    });
+    const refused = await failure(controller.print(noShop as never, {} as never, undefined));
+    assert.deepEqual([refused.status, refused.code], [403, 'FORBIDDEN']);
+    let status = 0;
+    let headers: Record<string, string> = {};
+    let text = '';
+    const res = {
+      writeHead: (s: number, h: Record<string, string>) => ((status = s), (headers = h)),
+      end: (t: string) => (text = t),
+    };
+    const shop = Object.assign(req.req, { actorContext: { merchantId: SHOP, userId: USER } });
+    await controller.print(shop as never, res as never, undefined);
+    assert.equal(status, expected);
+    assert.equal(headers['Cache-Control'], 'private, no-store');
+    assert.deepEqual(JSON.parse(text), {
+      error: {
+        code: expected === 413 ? 'PAYLOAD_TOO_LARGE' : 'VALIDATION_ERROR',
+        message: 'Nội dung yêu cầu không hợp lệ',
+        retryable: false,
+        fields: [{ field: 'body', code: expected === 413 ? 'TOO_LONG' : 'INVALID_JSON' }],
+      },
+      meta: { correlation_id: CID },
+    });
+  }
+  assert.equal(prints, 0);
 });

@@ -264,6 +264,12 @@ test('AC-LBL-02-05 no session, no permission or a revoked session are refused', 
   const body = { shipment_ids: [shipments.ready] };
   denied(await print(null, body), 401, 'UNAUTHENTICATED');
   denied(await print(ops, body), 403, 'FORBIDDEN');
+  // D1: a malformed, duplicate-key or oversized body is judged only after 401/403.
+  const twice = `{"shipment_ids":[],"shipment_ids":[]}`;
+  for (const bad of ['{', twice, `{"x":"${'a'.repeat(9000)}"}`]) {
+    denied(await print(null, bad), 401, 'UNAUTHENTICATED');
+    denied(await print(ops, bad), 403, 'FORBIDDEN');
+  }
   const ended = await session(shop, 'OWNER');
   await db.deviceSession.updateMany({
     where: { id: ended.sid, merchant_id: shop },

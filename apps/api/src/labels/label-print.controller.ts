@@ -7,6 +7,7 @@ import { OrderErrorFilter } from '../orders/order-error.filter';
 import { PermissionsGuard, RbacSeedGuard, RequirePermissions } from '../rbac/rbac.guard';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { SessionGuard } from '../session/session.guard';
+import { answerBodyError } from './label-print-body-parser';
 import { LabelPrintService } from './label-print.service';
 import { LABEL_PERMISSION } from './label.service';
 
@@ -28,9 +29,11 @@ export class LabelPrintController {
   @RequirePermissions(LABEL_PERMISSION)
   async print(@Req() req: ShopRequest, @Res() res: Response, @Body() body: unknown) {
     const actor = req.actorContext;
-    // The shop session is checked before the body is looked at.
+    // The shop session is checked before the body is judged.
     if (!actor?.merchantId || !actor.userId || actor.merchantId !== req.merchantId)
       throw new CanonicalApiException(403, 'FORBIDDEN', 'Cần phiên làm việc của cửa hàng');
+    // D1: a malformed or oversized body the reader recorded is answered only now, after 401/403.
+    if (answerBodyError(req, res)) return;
     const correlation_id = req.correlationId || normalizeCorrelationId();
     const { items, printed_at } = await this.prints.print(actor, body, correlation_id);
     const payload: ShipmentLabelPrintResponse = {
