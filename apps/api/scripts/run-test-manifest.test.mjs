@@ -50,3 +50,17 @@ for (const name of ['10-short.txt', '12345-long.txt', '1010_x.txt', '1010-Upper.
     assert.match(result.stderr, new RegExp(`unexpected entries .*${name.replace('.', '\.')}`));
   });
 }
+
+test('TASK-AI-270: a tsx --test line runs as one bun test per spec; other lines are unchanged', (t) => {
+  const result = list(t, {
+    '100-legacy.txt':
+      'tsx --tsconfig tsconfig.json --test --test-concurrency=1 src/a.unit.spec.ts ./src/b.supertest.spec.ts\n',
+    '200-bun.txt': 'bun test ./src/c.unit.spec.ts\necho tsx --test kept\n',
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(result.stdout.trim().split(/\r?\n/), [
+    'bun test ./src/a.unit.spec.ts && bun test ./src/b.supertest.spec.ts',
+    'bun test ./src/c.unit.spec.ts',
+    'echo tsx --test kept',
+  ]);
+});

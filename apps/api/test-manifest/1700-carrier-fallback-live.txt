@@ -1,2 +1,2 @@
 # Carrier fallback live availability (FEAT-CAR-09 B)
-tsx --tsconfig tsconfig.json --test src/carrier-fallback/carrier-fallback-live.unit.spec.ts src/carrier-fallback/carrier-fallback-contract.unit.spec.ts src/carrier-fallback/carrier-fallback-live.supertest.spec.ts
+bun test ./src/carrier-fallback/carrier-fallback-live.unit.spec.ts && bun test ./src/carrier-fallback/carrier-fallback-contract.unit.spec.ts && bun test ./src/carrier-fallback/carrier-fallback-live.supertest.spec.ts
