@@ -209,6 +209,7 @@ test('AC-IMP-04-12 JSONB text is read without rounding: a fraction or exponent f
     const lineTx = fakeTx([{ row_number: warn.row_number, issues, raw_payload: `[${literal}]` }]);
     await assert.rejects(withLineJson(lineTx, SHOP, IMPORT, [warn]), isInternal, `raw ${literal}`);
   }
+  internal(() => storedJson('{"a":{"b":1,"b":1}}'), 'duplicate key at any depth');
   for (const broken of [null, undefined, '', '{', 1])
     internal(() => storedJson(broken), `text ${String(broken)}`);
   // Exact integers and the stored strings read back unchanged through the loaders.

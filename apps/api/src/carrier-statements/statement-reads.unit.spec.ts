@@ -136,6 +136,33 @@ test('AC-IMP-04-10 the cursor is strict and bound to its listing', () => {
   assert.equal(bad(Buffer.from('not json').toString('base64url')), 'cursor:INVALID_CURSOR');
 });
 
+test('AC-IMP-04-10 round 3: a cursor whose key JSON.parse would round, or any other spelling, is 400', () => {
+  const binding = ['lines', SHOP, IMPORT, null, null, null];
+  const text = Buffer.from(encodeCursor(binding, 1), 'base64url').toString('utf8');
+  assert.ok(text.endsWith(',1]'));
+  const spelled = (t: string) => Buffer.from(t).toString('base64url');
+  // Codex round 3 repro: the last key rounds to 1 and used to continue after row 1.
+  const fractional = spelled(text.replace(/,1\]$/, ',1.00000000000000001]'));
+  assert.equal(
+    field(() => decodeCursor(fractional, binding)),
+    'cursor:INVALID_CURSOR'
+  );
+  const respelled = [
+    text.replace(/,1\]$/, ',1.0]'),
+    text.replace(/,1\]$/, ',1e0]'),
+    text.replace(/,1\]$/, ', 1]'),
+    text.replace('"lines"', '"\\u006cines"'),
+    ` ${text}`,
+  ];
+  for (const t of respelled)
+    assert.equal(
+      field(() => decodeCursor(spelled(t), binding)),
+      'cursor:INVALID_CURSOR',
+      t
+    );
+  assert.equal(decodeCursor(spelled(text), binding), 1, 'the canonical text still continues');
+});
+
 const line = (over: Partial<CarrierStatementImportLine> = {}): CarrierStatementImportLine => ({
   id: IMPORT,
   import_id: IMPORT,

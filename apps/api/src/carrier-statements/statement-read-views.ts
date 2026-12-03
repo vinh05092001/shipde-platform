@@ -5,6 +5,7 @@ import type {
 import type { CarrierStatementImportSummary, CarrierStatementLine } from '@shipde/contracts';
 import { CanonicalApiException } from '../auth/auth.service';
 import { FEE_COLUMNS } from './statement-lines';
+import { strictJson } from './strict-json';
 
 type LineIssue = CarrierStatementLine['issues'][number];
 type CarrierStatementBatch = CarrierStatementImportSummary['batches'][number];
@@ -44,26 +45,15 @@ function int(value: unknown, min: number): number {
   return value;
 }
 
-/** A JSON number literal that is exactly an integer: no fraction, exponent or `-0`. */
-const INTEGER_LITERAL = /^(0|-?[1-9][0-9]*)$/;
-
 /**
- * JSONB text as PostgreSQL outputs it, decoded without rounding: JSON.parse turns
- * `1.00000000000000001` into 1, so every number is checked on its source literal (Node >= 21
- * reviver context) and anything but a plain integer literal is corrupt. A missing source fails
- * closed the same way, and so does an integer beyond MAX_SAFE_INTEGER (it would round too).
+ * JSONB text as PostgreSQL outputs it, decoded by the module's one strict reader (`strictJson`):
+ * JSON.parse turns `1.00000000000000001` into 1, so anything but a plain safe-integer literal, a
+ * duplicate key or text that is not JSON is corrupt.
  */
 export function storedJson(text: unknown): unknown {
   if (typeof text !== 'string') corrupt();
   try {
-    return JSON.parse(text, (_key, value: unknown, context?: { source?: string }) => {
-      if (typeof value !== 'number') return value;
-      const source = context?.source;
-      if (source === undefined || !INTEGER_LITERAL.test(source) || !Number.isSafeInteger(value)) {
-        throw new SyntaxError('non-integer number');
-      }
-      return value;
-    });
+    return strictJson(text);
   } catch {
     return corrupt();
   }

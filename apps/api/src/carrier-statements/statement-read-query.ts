@@ -1,5 +1,6 @@
 import { CanonicalApiException } from '../auth/auth.service';
 import { UUID } from './statement-input';
+import { strictJson } from './strict-json';
 
 /** D15: page size default and maximum. */
 export const DEFAULT_LIMIT = 50;
@@ -126,14 +127,17 @@ export function encodeCursor(binding: Array<string | null>, last: number): strin
   return Buffer.from(JSON.stringify([...binding, last])).toString('base64url');
 }
 
-/** Strict: canonical base64url, exact JSON shape, same binding, and a positive int32 key. */
+/**
+ * Strict (D16): the text goes through the module's one strict JSON reader (`strictJson`: a number
+ * only as a plain safe-integer literal, no duplicate key), then must be exactly the listing's
+ * array and re-encode to the very same base64url text, so no fraction, exponent, whitespace,
+ * escape or other spelling of a cursor is ever continued.
+ */
 export function decodeCursor(cursor: string | null, binding: Array<string | null>): number | null {
   if (cursor === null) return null;
-  const bytes = Buffer.from(cursor, 'base64url');
-  if (bytes.toString('base64url') !== cursor) invalidQuery('cursor', 'INVALID_CURSOR');
   let value: unknown;
   try {
-    value = JSON.parse(bytes.toString('utf8'));
+    value = strictJson(Buffer.from(cursor, 'base64url').toString('utf8'));
   } catch {
     invalidQuery('cursor', 'INVALID_CURSOR');
   }
@@ -146,5 +150,6 @@ export function decodeCursor(cursor: string | null, binding: Array<string | null
   if (typeof last !== 'number' || !Number.isInteger(last) || last < 1 || last > MAX_KEY) {
     invalidQuery('cursor', 'INVALID_CURSOR');
   }
-  return last as number;
+  if (encodeCursor(binding, last) !== cursor) invalidQuery('cursor', 'INVALID_CURSOR');
+  return last;
 }
