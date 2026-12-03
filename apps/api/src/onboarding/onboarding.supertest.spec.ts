@@ -79,7 +79,7 @@ async function runOnboardingSupertestSuite() {
       );
     }
     console.warn(
-      "⚠️ PostgreSQL is not reachable. Skipping live Onboarding Supertest tests (run 'pnpm infra:up' to enable)."
+      "⚠️ PostgreSQL is not reachable. Skipping live Onboarding Supertest tests (run 'bun run infra:up' to enable)."
     );
     await app.close();
     console.log('🎉 Onboarding Supertest suite skipped offline safely!');

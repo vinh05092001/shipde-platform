@@ -88,6 +88,7 @@ async function runFixture(databaseUrl: string, run: (fixture: Fixture) => Promis
   const { AppModule } = await import('../app.module');
   const { AttachmentsModule } = await import('./attachments.module');
   const { PrismaService } = await import('../prisma/prisma.service');
+  const { PrismaModule } = await import('../prisma/prisma.module');
   const { StorageService } = await import('../storage/storage.service');
   const { RbacService } = await import('../rbac/rbac.service');
   const { APP_CONFIG } = await import('../config.token');
@@ -107,7 +108,8 @@ async function runFixture(databaseUrl: string, run: (fixture: Fixture) => Promis
   // reaches the size check and a parser rejection still carries the CORS headers.
   enableWebCors(app, defaults.FRONTEND_URL);
   applyBodyParsers(app, defaults.MAX_ATTACHMENT_SIZE_BYTES);
-  const db = app.select(AttachmentsModule).get(PrismaService, { strict: true });
+  // One shared PrismaService lives in PrismaModule; feature modules import it.
+  const db = app.select(PrismaModule).get(PrismaService, { strict: true });
   const storage = app.select(AttachmentsModule).get(StorageService, { strict: true });
   const merchant = randomUUID(),
     other = randomUUID();

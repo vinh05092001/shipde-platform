@@ -12,17 +12,17 @@ import {
   UseFilters,
   Inject,
 } from '@nestjs/common';
-import { Request, Response } from 'express';
+import { Request, type Response } from 'express';
 import { AttachmentsService } from './attachments.service';
 import { AttachmentReadService } from './attachment-read.service';
 import { attachmentListQuery } from './read-query';
-import { UploadAttachmentDto, validateUploadAttachmentDto } from './attachments.dto';
+import { type UploadAttachmentDto, validateUploadAttachmentDto } from './attachments.dto';
 import { SessionGuard } from '../session/session.guard';
 import { RbacSeedGuard, PermissionsGuard } from '../rbac/rbac.guard';
 import { AttachmentsExceptionFilter } from './attachments-exception.filter';
 import { RbacService } from '../rbac/rbac.service';
 import type { ActorContext } from '../rbac/rbac.dto';
-import { normalizeCorrelationId, AppConfig } from '@shipde/config';
+import { normalizeCorrelationId, type AppConfig } from '@shipde/config';
 import { extractClientIp } from '../utils/ip.util';
 import { CanonicalApiException } from '../auth/auth.service';
 import { APP_CONFIG } from '../config.token';

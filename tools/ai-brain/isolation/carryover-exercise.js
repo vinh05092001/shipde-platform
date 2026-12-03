@@ -5,6 +5,7 @@ const path = require('path');
 const os = require('os');
 const cp = require('child_process');
 const { parseCsvRecords } = require('../reconcile');
+const { toBunCommand } = require('../verification-split');
 const {
   WORKER_USERNAME,
   WORKER_ROOT,
@@ -370,8 +371,18 @@ function captureFailBefore(workerRoot, options) {
     }
   }
 
-  const command =
-    (o.verification && o.verification.command) || o.exerciseCommand || `node --test ${runnerPosix}`;
+  // The default runner is the runtime running this module: `bun test ./file` under Bun
+  // (bun has no --test flag), `node --test file` under Node.
+  const execPath = o.nodePath || process.execPath;
+  const onBun = /^bun(?:\.exe)?$/i.test(path.basename(String(execPath)));
+  const runnerArgs = onBun ? ['test', './' + runnerPosix] : ['--test', runnerPosix];
+  // TASK-AI-270: a pnpm/tsx/node verification command runs as its Bun equivalent (a
+  // node-only one with no Bun form throws NODE_ONLY_COMMAND). The default runner line
+  // describes the runtime spawned below, so it is not translated.
+  const explicit = (o.verification && o.verification.command) || o.exerciseCommand;
+  const command = explicit
+    ? toBunCommand(explicit, { cwd: workerRoot })
+    : (onBun ? 'bun test ./' : 'node --test ') + runnerPosix;
 
   const childEnv = Object.assign({}, process.env, o.env || {});
   delete childEnv.NODE_TEST_CONTEXT;
@@ -379,8 +390,7 @@ function captureFailBefore(workerRoot, options) {
 
   let res;
   if (!o.verification && !o.exerciseCommand) {
-    const execPath = o.nodePath || process.execPath;
-    res = spawn(execPath, ['--test', runnerPosix], {
+    res = spawn(execPath, runnerArgs, {
       cwd: workerRoot,
       env: childEnv,
       encoding: 'utf8',
@@ -554,21 +564,13 @@ function recordWorkerDepsUnavailable(opts, workerRoot, err) {
   }
 }
 
-function resolvePnpmCommand() {
-  if (process.platform !== 'win32') return 'pnpm';
-  const appData = process.env.APPDATA;
-  if (appData) {
-    const native = path.join(appData, 'npm', 'node_modules', 'pnpm', 'pnpm.exe');
-    if (fs.existsSync(native)) return native;
-  }
-  return 'pnpm.exe';
-}
-
-function offlineStoreMiss(error) {
-  const message = String((error && error.message) || '').toLowerCase();
-  return /offline|no matching version|not found in.*store|missing.*store|store.*missing/.test(
-    message
-  );
+function resolveBunCommand() {
+  if (process.platform !== 'win32') return 'bun';
+  // The official installer puts a native bun.exe here; PATH is the fallback.
+  const home = process.env.BUN_INSTALL || path.join(process.env.USERPROFILE || '', '.bun');
+  const native = path.join(home, 'bin', 'bun.exe');
+  if (fs.existsSync(native)) return native;
+  return 'bun.exe';
 }
 
 function enforceTokenBudget(launchResult, tokenBudget, usageFile) {
@@ -636,7 +638,6 @@ module.exports = {
   captureFailBefore,
   materialiseExercise,
   recordWorkerDepsUnavailable,
-  resolvePnpmCommand,
-  offlineStoreMiss,
+  resolveBunCommand,
   enforceTokenBudget,
 };

@@ -33,6 +33,8 @@ test('holdout, workflows, gate configs and the factory itself are protected', ()
     'tools/biome/react-no-deprecated.grit',
     'tools/factory/protected-paths.json',
     'pnpm-lock.yaml',
+    'bun.lock',
+    'bunfig.toml',
     'apps/web/package.json',
   ];
   const hits = findProtected(changed, policy.protected).map((h) => h.path);

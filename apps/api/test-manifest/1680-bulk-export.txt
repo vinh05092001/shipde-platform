@@ -1,3 +1,3 @@
 # FEAT-COM-03 Slice A3 bulk users CSV export
-tsx --tsconfig tsconfig.json --test src/bulk/bulk-export.unit.spec.ts
-tsx --tsconfig tsconfig.json --test --test-concurrency=1 src/bulk/bulk-export.supertest.spec.ts
+bun test ./src/bulk/bulk-export.unit.spec.ts
+bun test ./src/bulk/bulk-export.supertest.spec.ts

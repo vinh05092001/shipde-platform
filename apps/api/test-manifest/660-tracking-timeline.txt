@@ -1,2 +1,2 @@
 # Shipment tracking timeline (FEAT-TRK-04)
-tsx --tsconfig tsconfig.json --test src/tracking/tracking.unit.spec.ts src/tracking/tracking.supertest.spec.ts
+bun test ./src/tracking/tracking.unit.spec.ts && bun test ./src/tracking/tracking.supertest.spec.ts
