@@ -133,12 +133,12 @@ function Get-ShipDeCommandVersion {
                 $out = (& gh --version 2>$null) -join " "
                 if ($out -match '(\d+\.\d+\.\d+)') { return $matches[1] }
             }
-            "eslint" {
-                $out = (& pnpm eslint --version 2>$null) -join " "
+            "oxlint" {
+                $out = (& pnpm oxlint --version 2>$null) -join " "
                 if ($out -match 'v?(\d+\.\d+\.\d+)') { return $matches[1] }
             }
-            "prettier" {
-                $out = (& pnpm prettier --version 2>$null) -join " "
+            "biome" {
+                $out = (& pnpm biome --version 2>$null) -join " "
                 if ($out -match '(\d+\.\d+\.\d+)') { return $matches[1] }
             }
             "turborepo" {
