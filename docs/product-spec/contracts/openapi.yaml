@@ -3399,6 +3399,46 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /shipment-drafts/{id}/versions:
+    get:
+      tags: [Shipping]
+      operationId: listShipmentDraftVersions
+      summary: List the saved versions of a shipment draft, newest first (FEAT-SHP-01 Slice A2a)
+      description: >-
+        Requires shipment:create_update and read scope over the source order, as getShipmentDraft.
+        Each saved version is returned once with its full content, author and time; versions are
+        never changed after they are saved. Permission is checked before the paging parameters;
+        foreign, missing, malformed and out-of-scope drafts return the same 404. A request body is
+        drained unread; one over 16 KiB is 413, and a body stream that fails while being drained is
+        400. Responses are private, no-store and carry no ETag.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100000
+            default: 1
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: One page of the draft's versions, newest first
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShipmentDraftVersionListResponse' }
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /shipments:
     post:
       tags: [Shipping]
@@ -6664,6 +6704,72 @@ components:
         updated_at:
           type: string
           format: date-time
+    ShipmentDraftVersion:
+      type: object
+      description: One saved version of a draft with its full content, author and time.
+      # prettier-ignore
+      required: [version, weight_gram, length_cm, width_cm, height_cm, declared_value_vnd, cod_vnd, fee_payer, note, created_by, created_at]
+      properties:
+        version:
+          type: integer
+          minimum: 1
+        weight_gram:
+          type: integer
+        length_cm:
+          type: [integer, 'null']
+        width_cm:
+          type: [integer, 'null']
+        height_cm:
+          type: [integer, 'null']
+        declared_value_vnd:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        cod_vnd:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        fee_payer:
+          type: string
+          enum: [SHOP, RECIPIENT, OTHER]
+        note:
+          type: [string, 'null']
+        created_by:
+          type: string
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
+    ShipmentDraftVersionListResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/ShipmentDraftVersion'
+        meta:
+          type: object
+          required: [correlation_id, page, page_size, total, current_version]
+          properties:
+            correlation_id:
+              type: string
+            page:
+              type: integer
+              minimum: 1
+              maximum: 100000
+            page_size:
+              type: integer
+              minimum: 1
+              maximum: 200
+            total:
+              type: integer
+              minimum: 1
+              description: Number of saved versions of the draft.
+            current_version:
+              type: integer
+              minimum: 1
+              description: The version the draft currently points to (the newest).
     OrderIngestionInput:
       type: object
       additionalProperties: false
