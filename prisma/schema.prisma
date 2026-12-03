@@ -180,6 +180,7 @@ model Merchant {
   export_jobs       ExportJob[]
   raw_source_files  RawSourceFile[]
   statement_imports CarrierStatementImport[]
+  quote_snapshots   QuoteSnapshot[]
 
   @@index([tax_code])
   @@map("merchants")
@@ -849,6 +850,7 @@ model CarrierAccount {
   credential_versions  CarrierCredentialVersion[]
   capability_evidence  CarrierCapabilityEvidence[]
   statement_imports    CarrierStatementImport[]
+  quote_snapshots      QuoteSnapshot[]
 
   @@unique([merchant_id, id])
   @@unique([merchant_id, label])
@@ -1000,6 +1002,7 @@ model Order {
   items                OrderItem[]
   shipment_drafts      ShipmentDraft[]
   ingestion            OrderIngestion?
+  quote_snapshots      QuoteSnapshot[]
 
   @@unique([merchant_id, order_code])
   @@unique([id, merchant_id])
@@ -1072,6 +1075,43 @@ model ShipmentDraftVersion {
   @@unique([draft_id, version])
   @@index([merchant_id, draft_id])
   @@map("shipment_draft_versions")
+}
+
+// FEAT-QTE-03: immutable snapshot of the chosen carrier quote, its exact request and response
+// bodies with SHA-256 digests, the normalized view and evidence metadata. A trigger rejects every
+// update and deletes outside the approved purge path (shipde.quote_snapshot_purge).
+model QuoteSnapshot {
+  id                   String          @id @default(uuid()) @db.Uuid
+  merchant_id          String          @db.Uuid
+  order_id             String          @db.Uuid
+  carrier_account_id   String          @db.Uuid
+  carrier_code         CarrierCodeEnum
+  service_code         String          @db.VarChar(64)
+  capture_key          String          @db.VarChar(128)
+  content_sha256       String          @db.Char(64)
+  request_body         String          @db.Text
+  request_sha256       String          @db.Char(64)
+  response_body        String          @db.Text
+  response_sha256      String          @db.Char(64)
+  normalized           Json
+  total_payable_vnd    BigInt
+  fee_catalog_revision String          @db.VarChar(32)
+  adapter_version      String          @db.VarChar(64)
+  received_at          DateTime        @db.Timestamptz
+  expires_at           DateTime        @db.Timestamptz
+  expiry_source        String          @db.VarChar(16)
+  captured_by          String          @db.Uuid
+  correlation_id       String?         @db.Uuid
+  captured_at          DateTime        @default(now()) @db.Timestamptz
+
+  merchant        Merchant       @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  order           Order          @relation(fields: [order_id, merchant_id], references: [id, merchant_id], onDelete: NoAction)
+  carrier_account CarrierAccount @relation(fields: [merchant_id, carrier_account_id], references: [merchant_id, id], onDelete: NoAction)
+
+  @@unique([id, merchant_id])
+  @@unique([merchant_id, capture_key])
+  @@index([merchant_id, order_id])
+  @@map("quote_snapshots")
 }
 
 // FEAT-SHP-02: the carrier create command of one draft (D1). The draft row carries the shipment
