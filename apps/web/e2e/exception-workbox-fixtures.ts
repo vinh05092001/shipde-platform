@@ -8,6 +8,8 @@ import type { ExceptionWorkItem } from '@shipde/contracts';
 export const ORIGIN = 'http://exceptions.test';
 export const SECRET = 'internal detail: relation exception_cases on db-host-7';
 export const TOKEN = 'session-token';
+/** The session a test signs in with in the same tab after TOKEN's session ended. */
+export const NEXT_TOKEN = 'next-session-token';
 
 export const item = (n: number, over: Partial<ExceptionWorkItem> = {}): ExceptionWorkItem => ({
   id: `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`,
@@ -80,11 +82,17 @@ export function registerWorkboxHarness() {
         contents: `import React from 'react';
         import { createRoot } from 'react-dom/client';
         import Page from './src/app/exceptions/page';
-        import { AuthProvider } from './src/context/AuthContext';
+        import { AuthProvider, useAuth } from './src/context/AuthContext';
         import { AppShell } from './src/components/shell/AppShell';
+        // Lets a spec sign in again in the same tab through the real AuthContext login().
+        const SignInBridge = () => {
+          const { login } = useAuth();
+          window.signIn = () => login('cskh@shop.test', 'pw');
+          return null;
+        };
         window.mountWorkbox = (shell) => {
           window.history.replaceState(null, '', '/exceptions');
-          createRoot(document.getElementById('root')).render(<AuthProvider>
+          createRoot(document.getElementById('root')).render(<AuthProvider><SignInBridge />
             {shell ? <AppShell defaultOpen><Page /></AppShell> : <Page />}</AuthProvider>);
         };`,
         resolveDir: resolve(process.cwd()),
@@ -166,7 +174,20 @@ interface Stubs {
 export async function serve(page: Page, stubs: Stubs, shell = false) {
   const seen: URL[] = [];
   const auth = (route: Route) =>
-    expect(route.request().headers().authorization).toBe(`Bearer ${TOKEN}`);
+    expect([`Bearer ${TOKEN}`, `Bearer ${NEXT_TOKEN}`]).toContain(
+      route.request().headers().authorization
+    );
+  await page.route(`${ORIGIN}/auth/login`, (route) =>
+    route.fulfill({
+      json: {
+        data: {
+          access_token: NEXT_TOKEN,
+          user: { id: 'u1', full_name: 'CSKH' },
+          merchant: { id: 'm1', name: 'Shop' },
+        },
+      },
+    })
+  );
   await page.route(`${ORIGIN}/api/v1/me`, (route) => {
     auth(route);
     return route.fulfill(stubs.me?.() ?? { json: { data: { role: 'OPS_CSKH' } } });

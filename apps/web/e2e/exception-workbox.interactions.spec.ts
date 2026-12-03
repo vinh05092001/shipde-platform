@@ -1,8 +1,10 @@
 import AxeBuilder from '@axe-core/playwright';
 import { test, expect } from '@playwright/test';
 import {
+  NEXT_TOKEN,
   ORIGIN,
   SECRET,
+  TOKEN,
   allow,
   failure,
   item,
@@ -142,6 +144,62 @@ test('inside the real AppShell a 401 signs out at its status line and keeps the 
   await expect(page.getByTestId('signed-out')).toContainText('corr-401');
   await expect(page.getByText(SECRET)).toHaveCount(0);
   expect(await page.evaluate(() => (window as unknown as { listCalls: number }).listCalls)).toBe(1);
+});
+
+test("an older session's late 401 body cannot erase the newer session's correlation id", async ({
+  page,
+}) => {
+  // Every 401 status line arrives at once; each body is held until the test releases it.
+  await page.evaluate((origin) => {
+    const real = window.fetch.bind(window);
+    const w = window as unknown as { release: ((text: string) => void)[]; listAuth: string[] };
+    w.release = [];
+    w.listAuth = [];
+    window.fetch = (input, init) => {
+      if (!String(input).startsWith(`${origin}/api/v1/exceptions`)) return real(input, init);
+      w.listAuth.push(new Headers(init?.headers).get('Authorization') ?? '');
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          w.release.push((text) => {
+            controller.enqueue(new TextEncoder().encode(text));
+            controller.close();
+          });
+        },
+      });
+      return Promise.resolve(
+        new Response(body, { status: 401, headers: { 'content-type': 'application/json' } })
+      );
+    };
+  }, ORIGIN);
+  await serve(page, { list: () => list([]) }, true);
+  // Session A is signed out at its status line; its body is still held.
+  await expect(page.getByTestId('state-unauthenticated')).toBeVisible();
+  // Session B signs in in the same tab, returns to /exceptions and also gets a 401.
+  await page.evaluate(() => (window as unknown as { signIn: () => Promise<unknown> }).signIn());
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { listAuth: string[] }).listAuth))
+    .toEqual([`Bearer ${TOKEN}`, `Bearer ${NEXT_TOKEN}`]);
+  await expect(page.getByTestId('state-unauthenticated')).toBeVisible();
+  const release = (index: number, correlationId: string) =>
+    page.evaluate(
+      ([i, json]) =>
+        (window as unknown as { release: ((text: string) => void)[] }).release[Number(i)](json),
+      [
+        String(index),
+        JSON.stringify({
+          error: { code: 'SESSION_INVALID', message: SECRET, retryable: false },
+          meta: { correlation_id: correlationId },
+        }),
+      ]
+    );
+  await release(1, 'corr-session-b');
+  await expect(page.getByTestId('signed-out')).toContainText('corr-session-b');
+  // A's body finally arrives: it is dropped and B's correlation id stays.
+  await release(0, 'corr-session-a');
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 100)));
+  await expect(page.getByTestId('signed-out')).toContainText('corr-session-b');
+  await expect(page.getByTestId('signed-out')).not.toContainText('corr-session-a');
+  expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBeNull();
 });
 
 test('a stale tab 401 keeps the newer stored session and offers a reload', async ({ page }) => {
