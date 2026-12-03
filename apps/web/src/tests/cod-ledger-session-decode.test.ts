@@ -235,6 +235,19 @@ test('D13: a 2xx other than 200 (206 Partial Content) is off-contract, never a p
     ]);
     assert.ok(stalled instanceof CodLedgerApiError, 'a stalled 206 body must not hold the state');
     assert.equal(stalled.correlationId, 'corr-hdr');
+    // Round 6: without a header the request's own id shows at once; a stalled body never blanks it.
+    for (const status of [206, 503, 403]) {
+      globalThis.fetch = async () => new Response(new ReadableStream({ start() {} }), { status });
+      const bare = await Promise.race([
+        fetchCodLedger('t', '', 1, new AbortController().signal).catch((e: unknown) => e),
+        new Promise((resolve) => setTimeout(() => resolve('stalled'), 200)),
+      ]);
+      assert.ok(
+        bare instanceof CodLedgerApiError,
+        `a stalled ${status} body must not hold the state`
+      );
+      assert.ok(typeof bare.correlationId === 'string' && bare.correlationId.trim() !== '');
+    }
   } finally {
     globalThis.fetch = realFetch;
   }

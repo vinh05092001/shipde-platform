@@ -157,12 +157,13 @@ export async function fetchCodLedger(
       kind = storedSessionToken() === token ? 'session' : 'stale-session';
     else if (response.status === 403) kind = 'forbidden';
     else if (response.status === 400) kind = 'validation';
-    // The screen already shows the state; the body's id replaces the first one when it arrives.
+    // The screen shows the state at once with the header id, or this request's own id when the
+    // header is missing, so a stalled body never leaves it without a code; the body's id replaces it.
     const fallback = header || clientRequestId();
     const details = response.json().then(metaId, () => null);
     throw new CodLedgerApiError(
       kind,
-      header,
+      fallback,
       details.then((id) => id ?? fallback)
     );
   }
@@ -174,7 +175,7 @@ export async function fetchCodLedger(
     const details = response.json().then(metaId, () => null);
     throw new CodLedgerApiError(
       'unavailable',
-      header,
+      fallback,
       details.then((id) => id ?? fallback)
     );
   }
