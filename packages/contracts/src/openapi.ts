@@ -1954,6 +1954,10 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /**
+     * Read one shipment's approved normalized label
+     * @description FEAT-LBL-01 A1, read-only. Requires shipment:print_handover; the session, permission and branch/warehouse grants are re-read in one snapshot. Visibility follows the getTracking rule; foreign, missing, out-of-scope and malformed ids return the same 404. The status is the getTracking current_status (the latest event's canonical status, else the stored one). A DRAFT shipment (no waybill yet) or a CANCELLED one (BR-LBL-01), by that status or by the stored one, returns 409 LABEL_NOT_AVAILABLE with field status (NOT_CREATED or CANCELLED) before any recipient data is read; a shipment whose warehouse resolves to no row of the shop returns 409 LABEL_NOT_AVAILABLE with field warehouse_id (MISSING_SENDER). The label is rendered by Ship Dễ from stored data (source SHIPDE_NORMALIZED); the sender is the shipment's pickup warehouse; the barcode encodes the tracking code in CODE128; the recipient address is complete and the recipient phone is masked unless the reader holds pii:unmask. cod_amount is integer VND; a stored amount that is not a safe integer returns a non-retryable 500. Responses are Cache-Control private, no-store and carry no ETag. A request with a body gets 400 VALIDATION_ERROR.
+     */
     get: operations['getShipmentLabel'];
     put?: never;
     post?: never;
@@ -4746,6 +4750,60 @@ export interface components {
         correlation_id: string;
         /** Format: date-time */
         evaluated_at: string;
+      };
+    };
+    ShipmentLabel: {
+      /** Format: uuid */
+      shipment_id: string;
+      /** Format: uuid */
+      order_id: string;
+      order_code: string;
+      carrier_code: components['schemas']['CarrierCode'];
+      tracking_code: string;
+      /** @description Current status as getTracking reports it (latest event, else stored). */
+      status: components['schemas']['ShipmentStatus'];
+      /**
+       * @description Rendered by Ship Dễ from stored shipment, order and warehouse data.
+       * @enum {string}
+       */
+      source: 'SHIPDE_NORMALIZED';
+      barcode: {
+        /** @enum {string} */
+        symbology: 'CODE128';
+        value: string;
+      };
+      sender: {
+        /** @description Warehouse name */
+        name: string;
+        contact_name: string;
+        phone: string;
+        address_line: string;
+        ward: string | null;
+        district: string;
+        province: string;
+      };
+      recipient: {
+        name: string;
+        /** @description Masked unless the reader holds pii:unmask */
+        phone: string;
+        phone_masked: boolean;
+        address_line: string;
+        ward: string | null;
+        district: string | null;
+        province: string;
+      };
+      /** @description Integer VND */
+      cod_amount: number;
+      declared_weight_g: number;
+      /** Format: date-time */
+      shipment_created_at: string;
+    };
+    ShipmentLabelResponse: {
+      data: components['schemas']['ShipmentLabel'];
+      meta: {
+        correlation_id: string;
+        /** Format: date-time */
+        generated_at: string;
       };
     };
     LivenessResponse: {
@@ -9164,13 +9222,22 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description Private label download reference or bytes */
+      /** @description Approved normalized label */
       200: {
         headers: {
           [name: string]: unknown;
         };
-        content?: never;
+        content: {
+          'application/json': components['schemas']['ShipmentLabelResponse'];
+        };
       };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   requestRedelivery: {
