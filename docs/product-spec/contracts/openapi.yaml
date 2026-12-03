@@ -7420,12 +7420,14 @@ components:
             $ref: '#/components/schemas/ClaimEvidenceItem'
     ClaimEvidenceChecklistResponse:
       type: object
+      additionalProperties: false
       required: [data, meta]
       properties:
         data:
           $ref: '#/components/schemas/ClaimEvidenceChecklist'
         meta:
           type: object
+          additionalProperties: false
           required: [correlation_id, evaluated_at]
           properties:
             correlation_id:

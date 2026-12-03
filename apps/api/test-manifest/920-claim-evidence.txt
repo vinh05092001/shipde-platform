@@ -1,2 +1,2 @@
 # Claim evidence checklist (FEAT-CLM-02)
-tsx --tsconfig tsconfig.json --test src/claim-evidence/claim-evidence.unit.spec.ts src/claim-evidence/claim-evidence.supertest.spec.ts
+tsx --tsconfig tsconfig.json --test src/claim-evidence/claim-evidence.unit.spec.ts src/claim-evidence/claim-evidence-scope.unit.spec.ts src/claim-evidence/claim-evidence.supertest.spec.ts
