@@ -2,6 +2,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { registerAddressBodyParser } from './addresses/address-body-parser';
 import { uploadBodyLimit } from './attachments/attachments.dto';
 import { registerCarrierProfileBodyParser } from './carrier-accounts/carrier-profile-body-parser';
+import { registerCodCheckGuard } from './carrier-statements/cod-check-guard';
 import { registerStatementBodyParser } from './carrier-statements/statement-body-parser';
 import { registerRawImportUploadParser } from './raw-imports/raw-import-body-parser';
 import {
@@ -22,7 +23,8 @@ import { registerTrackingPathGuard } from './tracking/tracking-path-guard';
  * (import upload FEAT-IMP, drafts, address preview FEAT-ADR-01, claim policy create FEAT-CLP-01,
  * carrier permission profile FEAT-CAR-03, shipment drafts FEAT-SHP-01, raw import upload FEAT-IMP-01
  * D2, the body-free shipment tracking read FEAT-TRK-04, carrier statement import FEAT-IMP-04), each
- * answering malformed or oversized JSON with its canonical envelope, then the global JSON parser.
+ * answering malformed or oversized JSON with its canonical envelope, and the body-free COD check
+ * (FEAT-AUD-02 D8, which also rewrites an undecodable import id), then the global JSON parser.
  * Nest's 100 KB default would answer 413 before the attachment size check (FEAT-COM-06). An unset
  * import limit falls back to the config default.
  */
@@ -44,5 +46,6 @@ export function applyBodyParsers(
   registerShipmentDraftBodyParser(app);
   registerRawImportUploadParser(app, { MAX_IMPORT_FILE_SIZE_BYTES: importFileBytes });
   registerTrackingBodyGuard(app);
+  registerCodCheckGuard(app);
   app.useBodyParser('json', { limit: uploadBodyLimit(maxAttachmentBytes) });
 }

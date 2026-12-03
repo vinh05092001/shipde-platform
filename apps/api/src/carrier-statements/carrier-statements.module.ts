@@ -7,14 +7,17 @@ import { SessionModule } from '../session/session.module';
 import { StorageService } from '../storage/storage.service';
 import { CarrierStatementsController } from './carrier-statements.controller';
 import { CarrierStatementsService } from './carrier-statements.service';
+import { CodCheckController } from './cod-check.controller';
+import { CodCheckService } from './cod-check.service';
 
 @Module({
   imports: [RbacModule, SessionModule],
-  controllers: [CarrierStatementsController],
+  controllers: [CarrierStatementsController, CodCheckController],
   providers: [
     PrismaService,
     StorageService,
     CarrierStatementsService,
+    CodCheckService,
     { provide: APP_CONFIG, useFactory: () => validateConfig() },
   ],
 })
