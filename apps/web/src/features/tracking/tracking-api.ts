@@ -56,6 +56,9 @@ const hasKeys = (v: Record<string, unknown>, keys: readonly string[]) =>
   Object.keys(v).length === keys.length && keys.every((key) => Object.hasOwn(v, key));
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const isUuid = (v: unknown): v is string => typeof v === 'string' && UUID.test(v);
+/** Same UUID whatever the hex letter case (A1 looks ids up lowercased); non-UUIDs never match. */
+const sameUuid = (a: unknown, b: unknown) =>
+  isUuid(a) && isUuid(b) && a.toLowerCase() === b.toLowerCase();
 const TIMESTAMP =
   /^(\d{4})-(\d{2})-(\d{2})T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/i;
 
@@ -118,12 +121,13 @@ export function decodeTracking(v: unknown, shipmentId: string): ShipmentTracking
   if (!isRecord(v) || !hasKeys(v, TRACKING_KEYS)) return null;
   const events = v.events;
   if (!Array.isArray(events) || events.length > MAX_EVENTS || !events.every(isEvent)) return null;
-  if (new Set(events.map((event: { id: string }) => event.id)).size !== events.length) return null;
+  const ids = new Set(events.map((event: { id: string }) => event.id.toLowerCase()));
+  if (ids.size !== events.length) return null;
   const total = v.events_total;
   if (!Number.isSafeInteger(total) || (total as number) < events.length) return null;
   const fromEvent = v.current_status_source === 'EVENT';
   const valid =
-    v.shipment_id === shipmentId &&
+    sameUuid(v.shipment_id, shipmentId) &&
     isUuid(v.order_id) &&
     oneOf(CARRIERS, v.carrier_code) &&
     typeof v.tracking_code === 'string' &&

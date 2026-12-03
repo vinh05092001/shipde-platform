@@ -51,6 +51,17 @@ test('a published answer decodes with its correlation id and server clock', () =
   assert.ok(decodeResponse(body(truncated), SHIPMENT));
 });
 
+test('the shipment binding compares canonical UUIDs, not the URL spelling', () => {
+  // A1 looks the id up case-insensitively and answers with the stored lowercase UUID.
+  const lower = '8f3e2a1b-c4d5-4e6f-a7b8-c9d0e1f2a3b4';
+  const stored = body(data({ shipment_id: lower }));
+  assert.ok(decodeResponse(stored, lower.toUpperCase()));
+  assert.ok(decodeResponse(stored, '8F3E2A1B-c4d5-4E6F-a7b8-C9D0E1F2A3B4'));
+  assert.equal(decodeResponse(stored, '8f3e2a1b-c4d5-4e6f-a7b8-c9d0e1f2a3b5'), null);
+  assert.equal(decodeResponse(body(), `${SHIPMENT} `), null);
+  assert.equal(decodeResponse(body(data({ shipment_id: 'not-a-uuid' })), 'not-a-uuid'), null);
+});
+
 test('off-contract answers are refused, never shown in part', () => {
   const refused: [string, unknown][] = [
     ['extra data key', body(data({ raw_payload: {} }))],

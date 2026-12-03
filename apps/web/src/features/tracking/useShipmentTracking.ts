@@ -19,7 +19,7 @@ type Outcome = { request: number; read: TrackingRead | null; error: TrackingErro
 export function useShipmentTracking(
   token: string,
   shipmentId: string,
-  onSessionInvalid: (correlationId: string | null) => void
+  onSessionInvalid: (correlationId: string | null, token: string) => void
 ) {
   const [request, setRequest] = useState(0);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
@@ -46,7 +46,7 @@ export function useShipmentTracking(
           // Another tab signed in or out: its newer session must not be cleared by this answer.
           error = new TrackingError('session_changed', error.correlationId);
         } else if (error.kind === 'session') {
-          sessionInvalid.current(error.correlationId);
+          sessionInvalid.current(error.correlationId, token);
         }
         setOutcome({ request, read: null, error });
       }

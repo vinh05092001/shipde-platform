@@ -14,7 +14,7 @@ import {
   freshnessNote,
   STATUS_LABEL,
 } from './labels';
-import type { TrackingError, TrackingRead } from './tracking-api';
+import { storedSessionToken, type TrackingError, type TrackingRead } from './tracking-api';
 import { TrackingTimeline } from './TrackingTimeline';
 import { useShipmentTracking } from './useShipmentTracking';
 
@@ -23,7 +23,7 @@ function SignIn({
   onSignIn,
 }: {
   correlationId: string | null;
-  onSignIn: () => void;
+  onSignIn: (event: React.MouseEvent<HTMLAnchorElement>) => void;
 }) {
   return (
     <section role="alert" data-testid="tracking-session" className="modern-card space-y-3 p-6">
@@ -173,7 +173,7 @@ function TrackingBody({
 }: {
   token: string;
   shipmentId: string;
-  onSessionInvalid: (correlationId: string | null) => void;
+  onSessionInvalid: (correlationId: string | null, token: string) => void;
 }) {
   const { pending, read, error, refresh } = useShipmentTracking(
     token,
@@ -218,14 +218,31 @@ function TrackingBody({
 /** SCR-TRACK-01 "Hành trình" for one shipment (FEAT-TRK-04 Slice B), read from getTracking. */
 export function ShipmentTrackingScreen({ shipmentId }: { shipmentId: string }) {
   const { token, isHydrating, logout } = useAuth();
-  // The body unmounts once logout drops the token, so the 401 correlation id lives here.
-  const [sessionCorrelation, setSessionCorrelation] = useState<string | null>(null);
+  // The body unmounts once logout drops the token, so the 401 correlation id and the token that
+  // got the 401 live here.
+  const [invalid, setInvalid] = useState<{ correlationId: string | null; token: string } | null>(
+    null
+  );
   const onSessionInvalid = useCallback(
-    (correlationId: string | null) => {
-      setSessionCorrelation(correlationId);
+    (correlationId: string | null, invalidToken: string) => {
+      setInvalid({ correlationId, token: invalidToken });
       logout();
     },
     [logout]
+  );
+  // Another tab may have signed in since the 401: only the session that got the 401 (or none) is
+  // signed out; a newer stored session is kept and the page reloads to pick it up.
+  const onSignIn = useCallback(
+    (event: React.MouseEvent<HTMLAnchorElement>) => {
+      const stored = storedSessionToken();
+      if (stored === null || stored === invalid?.token) {
+        logout();
+        return;
+      }
+      event.preventDefault();
+      window.location.assign('/');
+    },
+    [invalid, logout]
   );
   if (isHydrating) return null;
   return (
@@ -245,7 +262,7 @@ export function ShipmentTrackingScreen({ shipmentId }: { shipmentId: string }) {
           onSessionInvalid={onSessionInvalid}
         />
       ) : (
-        <SignIn correlationId={sessionCorrelation} onSignIn={logout} />
+        <SignIn correlationId={invalid?.correlationId ?? null} onSignIn={onSignIn} />
       )}
     </main>
   );

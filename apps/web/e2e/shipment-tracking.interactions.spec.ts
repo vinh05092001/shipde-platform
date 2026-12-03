@@ -149,6 +149,26 @@ test('401 signs out the session that asked and offers sign-in', async ({ page })
   expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBeNull();
 });
 
+test('sign-in after a 401 keeps a newer session signed in from another tab', async ({ page }) => {
+  allow(page, 401);
+  allowAbort(page);
+  await serve(page, () => failure(401));
+  const panel = page.getByTestId('tracking-session');
+  await expect(panel).toContainText('corr-401');
+  expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBeNull();
+  // Another tab signs in while this one still offers "Đăng nhập lại".
+  await page.evaluate(() => {
+    localStorage.setItem('shipde_user', JSON.stringify({ id: 'u2', full_name: 'Tab khác' }));
+    localStorage.setItem('shipde_merchant', JSON.stringify({ id: 'm1', name: 'Shop' }));
+    localStorage.setItem('shipde_token', 'newer-token');
+  });
+  await panel.getByRole('link', { name: 'Đăng nhập lại' }).click();
+  await expect(page).toHaveURL('http://tracking.test/');
+  await expect(page.getByTestId('tracking-session')).toHaveCount(0);
+  expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBe('newer-token');
+  expect(await page.evaluate(() => localStorage.getItem('shipde_user'))).not.toBeNull();
+});
+
 test('an answer for a session replaced in another tab is hidden and clears nothing', async ({
   page,
 }) => {
@@ -173,6 +193,8 @@ test('an answer for a session replaced in another tab is hidden and clears nothi
 
 test('server errors and off-contract answers show an error with retry', async ({ page }) => {
   allow(page, 503);
+  // The 503 body is never read; "Thử lại" aborts that request, which Chromium may report as failed.
+  allowAbort(page);
   const seen = await serve(page, (n) =>
     n === 1
       ? failure(503)

@@ -52,8 +52,8 @@ All decisions were taken by the author (Claude) on 2026-12-02 under the Operator
 8. **D8 — Slice B, SCR-TRACK-01 by shipment id (2026-12-03, Claude).** Recorded under the Operator's standing authorization; rationale in each point.
    1. *Route.* `/shipments/{id}/tracking` (`apps/web/src/app/shipments/[id]/tracking/page.tsx`) mirrors the A1 operation. The IA path `/tracking/:waybill` needs the A2 waybill lookup, which is not on main; it will reuse the same screen. The SCR-SHIP-01 timeline panel is a separate slice and is untouched here.
    2. *Access.* No client-side permission gate: the page shows only what `getTracking` returns, and the server decides (D5, D6). 401, 403 and 404 are decided on the status line before any body is read, so the journey is hidden even if the body never arrives; 403 and 404 offer no retry. Server text is never shown, only the `x-correlation-id`.
-   3. *Session binding.* The screen is keyed by token and shipment id and keeps nothing in module memory. An answer is applied only while the token that asked is still the stored one; otherwise it is hidden as "session changed in another tab" and nothing is cleared. A 401 for the current token calls `logout()` before offering sign-in, and the sign-in link calls `logout()` again before navigating.
-   4. *Decoding.* `ShipmentTracking` and its event are closed: exact keys, the requested `shipment_id`, known carrier and statuses, unique event ids, at most 200 events, `events_total` not below the events shown, `events_truncated` equal to `events_total > events.length`, `current_status_at` present exactly when the source is EVENT, `NO_EVENTS` exactly when `last_received_at` is null, strict RFC 3339 date-times (real calendar day, second below 60) and a non-empty `meta.correlation_id` with `meta.evaluated_at`. The response envelope and `meta` are open in the contract, so extra keys there are ignored. Anything else is shown as an error with retry, never in part.
+   3. *Session binding.* The screen is keyed by token and shipment id and keeps nothing in module memory. An answer is applied only while the token that asked is still the stored one; otherwise it is hidden as "session changed in another tab" and nothing is cleared. A 401 for the current token calls `logout()` before offering sign-in. The sign-in link calls `logout()` again before navigating only while the stored token is still the one that got the 401, or none; if another tab has stored a newer session since, nothing is cleared and the page reloads at `/` with that session (review round 1).
+   4. *Decoding.* `ShipmentTracking` and its event are closed: exact keys, the requested `shipment_id` (both valid UUIDs compared case-insensitively, as A1 looks ids up lowercased; review round 1), known carrier and statuses, unique event ids, at most 200 events, `events_total` not below the events shown, `events_truncated` equal to `events_total > events.length`, `current_status_at` present exactly when the source is EVENT, `NO_EVENTS` exactly when `last_received_at` is null, strict RFC 3339 date-times (real calendar day, second below 60) and a non-empty `meta.correlation_id` with `meta.evaluated_at`. The response envelope and `meta` are open in the contract, so extra keys there are ignored. Anything else is shown as an error with retry, never in part.
    5. *Freshness.* The badge and note follow the A1 state; the age of the last carrier news is measured against `meta.evaluated_at` (the database clock), never the browser clock. A disagreement between the derived and the stored status is shown beside the current state.
    6. *Refresh.* "Làm mới" re-reads; it is disabled (click and Enter) while a read is pending, and the shown journey stays until the new answer replaces it.
 
@@ -147,7 +147,9 @@ pnpm exec playwright test -c playwright.interactions.config.ts shipment-tracking
 |---|---|---|
 | AC-TRK-04-07 | `apps/web/src/tests/shipment-tracking.test.ts` | RED (2026-12-03) with the `shipment_id` binding removed from `decodeTracking`: pass 3, fail 1 ("another shipment"). GREEN: pass 4, fail 0. |
 | AC-TRK-04-07 | `apps/web/e2e/shipment-tracking.interactions.spec.ts` | RED with the stored-token check removed from `useShipmentTracking`: the replaced-session test failed (the 401 signed out the newer session). GREEN restored. |
-| AC-TRK-04-06, 07 | `apps/web/e2e/shipment-tracking.interactions.spec.ts` | Stubbed transport, real screen bundle inside AuthProvider: 7 passed, 0 failed, 0 skipped; axe clean on data, stale/empty, 403 and 404. |
+| AC-TRK-04-07 | `apps/web/src/tests/shipment-tracking.test.ts` | Review round 1: RED with the verbatim `shipment_id` comparison: an uppercase URL id for the stored lowercase UUID was refused (pass 4, fail 1). GREEN: canonical comparison, pass 5, fail 0; another UUID, a padded id and a non-UUID stay refused. |
+| AC-TRK-04-07 | `apps/web/e2e/shipment-tracking.interactions.spec.ts` | Review round 1: RED with the unconditional second `logout()` on "Đăng nhập lại": after a 401, a session stored by another tab was wiped (token `null`). GREEN: the newer token and user are kept. |
+| AC-TRK-04-06, 07 | `apps/web/e2e/shipment-tracking.interactions.spec.ts` | Stubbed transport, real screen bundle inside AuthProvider: 8 passed, 0 failed, 0 skipped; axe clean on data, stale/empty, 403 and 404. The retry test now allows the abort of the unread 503 body (a pre-existing flake, 4 of 6 runs at the round-1 head). |
 
 ## Verification commands
 
@@ -168,6 +170,11 @@ git diff --check
 - [ ] Attach AC-to-test mapping, the isolated gate result for the HTTP suite and the `pnpm ai:check` summary.
 - [ ] Codex records an independent exact-head verdict. This document carries no approval.
 - [ ] Record READY-to-merge time, repair rounds, gate time and cleanup in the PR receipt.
+
+Slice B review record:
+
+- Round 1 (Codex, `6e57bdde`): CHANGES_REQUIRED, two P1. (1) "Đăng nhập lại" called `logout()` unconditionally and could clear a session signed in from another tab: it now signs out only the token that got the 401 (or none) and otherwise reloads with the newer session (D8.3). (2) The decoder compared `shipment_id` verbatim, so an uppercase URL UUID refused A1's lowercase answer: UUIDs are now compared canonically (D8.4).
+- Round 2: pending.
 
 ## Residual limitations
 
