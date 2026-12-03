@@ -1294,6 +1294,8 @@ export type CarrierStatementImportInput = components['schemas']['CarrierStatemen
 export type CarrierStatementImport = components['schemas']['CarrierStatementImport'];
 export type CarrierStatementImportResponse =
   components['schemas']['CarrierStatementImportResponse'];
+export type ExceptionWorkItem = components['schemas']['ExceptionWorkItem'];
+export type ExceptionWorkboxResponse = components['schemas']['ExceptionWorkboxResponse'];
 export type CarrierStatementDeductionEntry =
   components['schemas']['CarrierStatementDeductionEntry'];
 export type CarrierStatementDeductionFinding =
