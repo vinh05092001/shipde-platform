@@ -9,14 +9,14 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 131, S11, EPIC-REPORT (Reporting, billing and administration) |
 | Dependencies | `TASK-FOUND-04` (MERGED). Uses the merged outbox (`outbox_events`, TASK-FOUND-04), sessions (`FEAT-AUTH-06`) and the PLATFORM_ADMIN role (`FEAT-AUTH-02`). Depends on no open branch. |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-02, under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-02; Slice B, 2026-12-03; under the Operator's standing authorization) |
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | `MEDIUM` — cross-tenant platform data; read-only, no payload, money or carrier side effect |
 | Allowed paths | Listed under Author boundary. |
 | Reviewer | Codex — fresh independent cross-family review of the exact implementation head |
-| Branch | `feat/feat-adm-02-a1` |
-| Pull Request | Not yet opened. Proposed title `[FEAT-ADM-02] Let platform operators inspect the outbox queue and its dead letters`. |
+| Branch | `feat/feat-adm-02-b` |
+| Pull Request | A1 merged (#738). Slice B not yet opened; proposed title `[FEAT-ADM-02] Slice B: platform operators read the outbox queue and its dead letters at /admin/jobs`. |
 
 Authored in `.worktrees/adm02-a1` on base `d5d495ed` (origin/main).
 
@@ -59,7 +59,7 @@ Claude authors A1: a bounded read on merged code with no side effect; Codex revi
 - `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts` (generated), `packages/contracts/src/index.ts`.
 - This Work Item, its register row and the FEAT-ADM-02 row of `docs/product-spec/docs/00-control/TRACEABILITY.md`.
 
-A2 adds a guarded requeue command in `apps/api/src/admin-jobs/**` and an audit row. B adds `apps/web/src/app/admin/jobs/**` and its tests.
+A2 adds a guarded requeue command in `apps/api/src/admin-jobs/**` and an audit row. B adds `apps/web/src/app/admin/jobs/page.tsx`, `apps/web/src/features/admin-jobs/**`, `apps/web/e2e/admin-jobs*.ts`, the test match in `apps/web/playwright.interactions.config.ts`, and this Work Item, its register row and traceability row.
 
 ## Slice sizing rule
 
@@ -94,6 +94,16 @@ Requeue, discard or edit of an event (A2); audit of operator commands (A2); work
 
 Slice B at `/admin/jobs`: loading, empty queue, counts per status, dead-letter list with local times, forbidden for non-operators, session-expired sign-in, 503 retry with correlation ID.
 
+## Slice B — Job/queue screen (2026-12-03)
+
+Base `ac11a2e6` (origin/main, A1 merged in #738). Read only: no button changes an event.
+
+- **B1 Access.** The screen does not guess access from the login profile: a PLATFORM_ADMIN has no shop permission for the shell to resolve, so the API (D1) decides and the screen shows its answer. 403 shows the forbidden panel with the correlation ID and a "Kiểm tra lại quyền" re-read. No navigation entry is added: `getNavigation` hides every target from a session without shop permissions, so the existing "Job/queue" link stays as it is and the page links to the notification recovery screen.
+- **B2 Status first.** 401 and 403 are decided on the status line, without reading the body (the exposed `x-correlation-id` header gives the ID). They apply even when the request was superseded or aborted after its status arrived, clear the list and the counts at once, and lock until a re-read.
+- **B3 Session.** A 401 logs out only when the stored token is still the one that asked; a stale tab's 401 never wipes a newer login. The list is keyed to the stored token (re-read on `storage` events), so a sign-in elsewhere drops the previous answers. Nothing about the 401 is kept in memory, so an AppShell remount loses nothing. The sign-in link calls `logout()` (when no newer token is stored) before navigating.
+- **B4 Strict decode.** Items and `meta` are closed; `meta.status`, `page` and `page_size` must echo the request, `total` must equal the count for the status, every item status must match, date-times are RFC 3339 on a real calendar day with seconds below 60, `correlation_id` is a UUID or null. Anything else is the 503-style error, never partial data.
+- **B5 Display.** Counts per status as toggle buttons (`aria-pressed`), FAILED first and default. Times in Asia/Ho_Chi_Minh. A null `event_type` or `correlation_id` shows a plain "not shown"/"no valid ID" text. `has_error` shows "Có lỗi (ẩn nội dung)"; error text never reaches the browser. Paging by `total`; a page past the end offers "Về trang đầu". A 400 offers "Về danh sách mặc định".
+
 ## API, event and data impact
 
 - `GET /api/v1/admin/jobs/outbox-events?status&page&page_size` → `data[]` of `OutboxEventSummary`, `meta { correlation_id, status, page, page_size, total, counts { PENDING, PROCESSING, FAILED } }`. 400, 401, 403, 503. Additive.
@@ -117,7 +127,7 @@ Slice B at `/admin/jobs`: loading, empty queue, counts per status, dead-letter l
 - [x] `T01` [P] Write the A1 unit tests (AC-04 to AC-06) and Supertests (AC-01 to AC-04).
 - [x] `T02` Implement module, service, filter and contract to pass `T01`.
 - [ ] `T03` A2: failing test for AC-07, then the requeue command and audit.
-- [ ] `T04` B: failing journey for AC-08, then the Job/queue screen; run the full verification suite.
+- [x] `T04` B: failing journey for AC-08, then the Job/queue screen (stubbed interaction suites; the live-API journey runs in the isolated gate).
 
 ## Author checklist
 
@@ -148,6 +158,10 @@ git diff --check
 - `apps/api/src/session/session.service.ts:21` — shared inactivity threshold.
 - `docs/product-spec/contracts/openapi.yaml:3339` — listAdminOutboxEvents; schemas at `:5972`.
 - `prisma/schema.prisma:1263` — existing OutboxEvent model.
+- `apps/web/src/features/admin-jobs/outbox-api.ts` — B2 status-first fetch, B4 strict decode.
+- `apps/web/src/features/admin-jobs/useOutboxEvents.ts` — B2 lock and B3 stored-token guard.
+- `apps/web/src/features/admin-jobs/OutboxQueue.tsx`, `OutboxRow.tsx` — B5 states and table.
+- `apps/web/src/app/admin/jobs/page.tsx` — B3 logout only for the current token.
 
 ## Verify & RED
 
@@ -157,6 +171,8 @@ Unit: `pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/ad
 - GREEN: pass 3, fail 0, skipped 0.
 
 Supertest: `pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/admin-jobs/admin-jobs.supertest.spec.ts` with an injected `DATABASE_URL`. Not run by the author (no Docker in the writer environment); the controller runs it in the isolated gate. Expected RED on the base: 404 for every request. The spec type-checks under a temporary tsconfig that includes it.
+
+Slice B, from `apps/web`: `pnpm test:interactions --workers=1` runs `admin-jobs.interactions.spec.ts` and `admin-jobs-access.interactions.spec.ts` (10 tests) with the other stubbed suites. RED/GREEN evidence is recorded in the PR body.
 
 ## Codex review record
 
@@ -173,7 +189,8 @@ Supertest: `pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test s
 
 ## Residual limitations
 
-- Inspection only: requeue and dead-letter recovery are A2 (AC-07); the screen is B (AC-08). Owner: this Work Item.
+- Inspection only: requeue and dead-letter recovery are A2 (AC-07). Owner: this Work Item.
+- AC-08 is proven against stubbed HTTP answers in Chromium; a browser run against the live API needs the isolated stack. Owner: controller gate.
 - `last_error` text is withheld entirely; a sanitized error class needs the dispatcher to store one. Owner: A2.
 - Offset paging over a large FAILED backlog costs more on deep pages; the bound is 100000 pages. Owner: A2 if dead letters grow.
 - Supertests were written but not executed by the author; the isolated gate result is pending.
