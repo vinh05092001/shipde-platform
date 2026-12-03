@@ -101,13 +101,15 @@ export function registerReturnScanBodyParser(app: { use: (...args: any[]) => unk
         if (problem) problems.set(req, problem);
         next();
       };
+      // Bytes are counted even after another problem is recorded: an oversized body is 413 whatever
+      // else is wrong with it (D6), chunked or declared.
       req.on('data', (chunk: Buffer) => {
-        if (done || problem) return;
+        if (done || problem === 'too_large') return;
         size += chunk.length;
         if (size > RETURN_SCAN_BODY_LIMIT) {
           problem = 'too_large';
           chunks.length = 0;
-        } else if (post) chunks.push(chunk);
+        } else if (post && !problem) chunks.push(chunk);
       });
       req.on('end', finish);
       req.on('error', () => {

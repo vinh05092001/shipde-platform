@@ -71,6 +71,18 @@ describe('FEAT-RET-02 return scan HTTP edge', () => {
       await answer({ 'content-type': 'text/plain', 'content-length': '2' }, ['{}']),
       [415, 0, 'UNSUPPORTED_MEDIA_TYPE']
     );
+    // Merge review m2: an oversized non-JSON body is 413 chunked as well as declared (D6).
+    assert.deepEqual(
+      await answer({ 'content-type': 'text/plain', 'transfer-encoding': 'chunked' }, [
+        'x'.repeat(3000),
+        'x'.repeat(2000),
+      ]),
+      [413, 0, 'PAYLOAD_TOO_LARGE']
+    );
+    assert.deepEqual(
+      await answer({ 'content-type': 'text/plain', 'content-length': '5000' }),
+      [413, 0, 'PAYLOAD_TOO_LARGE']
+    );
     assert.deepEqual(await answer({ ...json, 'content-length': '0x2' }, ['{}']), [
       400,
       0,
