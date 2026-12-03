@@ -18,7 +18,7 @@ import { PermissionsGuard, RbacSeedGuard, RequirePermissions } from '../rbac/rba
 import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
 import { SessionGuard } from '../session/session.guard';
-import type { CsvBody } from './source-order-body-reader';
+import { csvBodyError, type CsvBody } from './source-order-body-reader';
 import { profileSourceOrders } from './source-order-profile';
 
 type ProfileEnvelope = components['schemas']['SourceOrderImportProfileEnvelope'];
@@ -50,13 +50,9 @@ export class SourceOrderImportsController {
     const actor = req.actorContext ?? (await this.rbac.resolveActorFromSession(req));
     if (!req.merchantId || actor.merchantId !== req.merchantId || actor.role === 'PLATFORM_ADMIN')
       throw new CanonicalApiException(403, 'FORBIDDEN', 'Cần phiên làm việc của cửa hàng');
-    const csv = req.sourceOrderCsv;
-    if (!csv)
-      throw new CanonicalApiException(
-        415,
-        'UNSUPPORTED_MEDIA_TYPE',
-        'Nội dung phải là text/csv UTF-8'
-      );
+    // Only now is the body's own problem, if any, answered (D2, D7).
+    const csv = req.sourceOrderCsv ?? { problem: 'not_csv' as const };
+    if (csv.problem) throw csvBodyError(csv.problem);
     const profile = profileSourceOrders(csv.text);
     return {
       data: {

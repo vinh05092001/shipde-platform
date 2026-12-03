@@ -1284,7 +1284,7 @@ export interface paths {
     put?: never;
     /**
      * Profile a source-order CSV against the canonical template (FEAT-IMP-03 Slice A1)
-     * @description Requires a shop session with order:view_create. Reads the file against template v1 and returns per-field completeness, row counts, the expected COD total of valid cells and the first 200 issues in row order; nothing is stored. An issue names the row, the field and a code, never the submitted value. A file that is not template v1 (unreadable CSV, unknown, duplicate or missing required column, no data row) returns 400 VALIDATION_ERROR with a content field code. A body that is not text/csv (optionally charset=utf-8) or is compressed returns 415, invalid UTF-8 400, and a file above the import size limit 413, all in the canonical envelope.
+     * @description Requires a shop session with order:view_create. Reads the file against template v1 and returns per-field completeness, row counts, the expected COD total of valid cells and the first 200 issues in row order; nothing is stored. An issue names the row, the field and a code, never the submitted value. A file that is not template v1 (unreadable CSV, unknown, duplicate or missing required column, no data row) returns 400 VALIDATION_ERROR with a content field code. A body that is not text/csv (optionally charset=utf-8) or is compressed returns 415, invalid UTF-8 400, and a file above the import size limit 413, all in the canonical envelope. Session and access are decided first: 401 and 403 are answered before any problem with the body.
      */
     post: operations['profileSourceOrderImport'];
     delete?: never;

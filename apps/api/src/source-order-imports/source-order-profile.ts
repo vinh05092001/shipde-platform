@@ -62,13 +62,12 @@ function readCsv(text: string) {
   }
 }
 
-/** Maps the header to template columns by exact name in any letter case; empty header cells are skipped. */
+/** Maps the header to template columns by exact name in any letter case; an unnamed column is unknown. */
 function headerColumns(headers: string[]) {
   const known = new Map<string, ColumnKey>(COLUMN_KEYS.map((k) => [k, k]));
   const columns = new Map<string, ColumnKey>();
   const seen = new Set<ColumnKey>();
   for (const header of headers) {
-    if (header === '') continue;
     const key = known.get(header.toLowerCase());
     if (!key) fileError('UNKNOWN_COLUMN');
     seen.add(key);
@@ -80,7 +79,7 @@ function headerColumns(headers: string[]) {
 
 /**
  * Profiles a source-order CSV against template v1 without storing anything (D1): every row is
- * checked, a repeated source_order_id is an ERROR on each later row, and the result carries per-field
+ * checked, a repeated source_order_id (valid or not) is an ERROR on each later row, and the result carries per-field
  * completeness, row counts, the expected COD total of valid cells and the first issues in row order.
  */
 export function profileSourceOrders(text: string) {
@@ -114,8 +113,9 @@ export function profileSourceOrders(text: string) {
     const { issues: found, valid, invalid } = checkRow(cells);
     const rowIssues: ProfileIssue[] = found.map((i) => ({ row, ...i }));
     if (extra) rowIssues.push({ row, field: 'row', code: 'EXTRA_CELLS', severity: 'ERROR' });
-    const id = valid.source_order_id;
-    if (id !== undefined) {
+    // Every present id is compared as written, valid or not, so each later copy is reported.
+    const id = cells.source_order_id ?? '';
+    if (id !== '') {
       if (firstRowOf.has(id))
         rowIssues.push({ row, field: 'source_order_id', code: 'DUPLICATE', severity: 'ERROR' });
       else firstRowOf.set(id, row);

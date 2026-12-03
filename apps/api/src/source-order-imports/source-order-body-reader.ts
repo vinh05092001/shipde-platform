@@ -1,15 +1,18 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { sendError } from '../shipment-drafts/shipment-draft-http';
+import { CanonicalApiException } from '../auth/auth.service';
 
 export const SOURCE_ORDER_PROFILE_PATH = '/api/v1/imports/source-orders/profile';
 const UTF8_CHARSET = /^charset=(?:utf-8|"utf-8")$/i;
 const UTF8 = new TextDecoder('utf-8', { fatal: true });
 const DECIMAL = /^\d+$/;
 
-/** The raw CSV the profile reads, as exact bytes and their strict UTF-8 text. */
-export type CsvBody = { bytes: Buffer; text: string };
-type CsvRequest = IncomingMessage & { body?: unknown; sourceOrderCsv?: CsvBody };
 type Problem = 'too_large' | 'not_csv' | 'not_utf8';
+/**
+ * What the reader leaves for the route: the exact bytes and their strict UTF-8 text, or the reason
+ * the body cannot be read. The route answers the reason only after the session and access checks.
+ */
+export type CsvBody = { bytes: Buffer; text: string; problem?: undefined } | { problem: Problem };
+type CsvRequest = IncomingMessage & { body?: unknown; _body?: boolean; sourceOrderCsv?: CsvBody };
 
 const PROBLEMS: Record<Problem, { status: number; code: string; message: string }> = {
   too_large: {
@@ -25,31 +28,29 @@ const PROBLEMS: Record<Problem, { status: number; code: string; message: string 
   not_utf8: { status: 400, code: 'VALIDATION_ERROR', message: 'Tệp phải được mã hoá UTF-8' },
 };
 
+/** The canonical error for a body the reader could not read; the submitted bytes are never echoed. */
+export function csvBodyError(problem: Problem): CanonicalApiException {
+  const { status, code, message } = PROBLEMS[problem];
+  return new CanonicalApiException(status, code, message, false, undefined, [
+    { field: 'content', code: problem.toUpperCase(), message },
+  ]);
+}
+
 /** Exactly `text/csv`, optionally with one `charset=utf-8` parameter. */
 export function isCsvMediaType(contentType: unknown): boolean {
   if (typeof contentType !== 'string') return false;
-  const [type, ...params] = contentType.split(';').map((p) => p.replace(/^[ \t]+|[ \t]+$/g, ''));
+  const [type, ...params] = contentType.split(';').map((p) => p.replace(/^[ 	]+|[ 	]+$/g, ''));
   if (type.toLowerCase() !== 'text/csv' || params.length > 1) return false;
   return params.every((param) => UTF8_CHARSET.test(param));
 }
 
-function reject(req: CsvRequest, res: ServerResponse, problem: Problem) {
-  req.resume();
-  const { status, code, message } = PROBLEMS[problem];
-  // The submitted bytes are never echoed.
-  sendError(req, res, status, {
-    code,
-    message,
-    retryable: false,
-    fields: [{ field: 'content', code: problem.toUpperCase(), message }],
-  });
-}
-
 /**
  * Route-scoped reader for the source-order profile (D7). Registered before the global JSON parser,
- * it consumes every body sent on the path, so that parser never sees one, and answers an oversized,
- * non-CSV, compressed or non-UTF-8 body in the canonical envelope. The decimal Content-Length is
- * checked before reading; the streamed size is checked again while reading.
+ * it consumes every body sent on the path and marks it parsed, so that parser never reads one. It
+ * never answers itself: an oversized, non-CSV, compressed or non-UTF-8 body is recorded as a problem
+ * and passed on, so the session, permission and shop checks answer first (D2). The decimal
+ * Content-Length is checked before reading; the streamed size is checked again while reading, and an
+ * oversized body is drained without being kept.
  */
 export function registerSourceOrderProfileReader(
   app: { use: (...args: any[]) => unknown },
@@ -57,45 +58,52 @@ export function registerSourceOrderProfileReader(
 ): void {
   app.use(
     SOURCE_ORDER_PROFILE_PATH,
-    function sourceOrderCsvReader(req: CsvRequest, res: ServerResponse, next: () => void) {
+    function sourceOrderCsvReader(req: CsvRequest, _res: ServerResponse, next: () => void) {
       // Only POST is routed here; other methods fall through to the router's canonical 404.
       if (req.method !== 'POST') return next();
+      req._body = true;
+      req.body = {};
+      const pass = (problem: Problem) => {
+        req.sourceOrderCsv = { problem };
+        req.resume();
+        next();
+      };
       const declared = req.headers['content-length'];
       if (declared !== undefined && (!DECIMAL.test(declared) || Number(declared) > maxFileBytes))
-        return reject(req, res, 'too_large');
+        return pass('too_large');
       const encoding = String(req.headers['content-encoding'] ?? 'identity').toLowerCase();
       if (encoding !== 'identity' || !isCsvMediaType(req.headers['content-type']))
-        return reject(req, res, 'not_csv');
+        return pass('not_csv');
       const chunks: Buffer[] = [];
       let size = 0;
       let done = false;
-      const fail = (problem: Problem) => {
+      const finish = (read: CsvBody) => {
         if (done) return;
         done = true;
         chunks.length = 0;
-        reject(req, res, problem);
+        req.sourceOrderCsv = read;
+        next();
       };
       req.on('data', (chunk: Buffer) => {
         if (done) return;
         size += chunk.length;
-        if (size > maxFileBytes) return fail('too_large');
-        chunks.push(chunk);
+        // Keep draining so the route can still answer; nothing more is kept.
+        if (size > maxFileBytes) chunks.length = 0;
+        else chunks.push(chunk);
       });
       req.on('end', () => {
-        if (done) return;
+        if (size > maxFileBytes) return finish({ problem: 'too_large' });
         const bytes = Buffer.concat(chunks);
         let text: string;
         try {
           text = UTF8.decode(bytes);
         } catch {
-          return fail('not_utf8');
+          return finish({ problem: 'not_utf8' });
         }
-        done = true;
-        req.sourceOrderCsv = { bytes, text };
-        req.body = {};
-        next();
+        finish({ bytes, text });
       });
-      req.on('error', () => fail('not_utf8'));
+      // An aborted upload has no complete body to read.
+      req.on('error', () => finish({ problem: 'not_utf8' }));
     }
   );
 }

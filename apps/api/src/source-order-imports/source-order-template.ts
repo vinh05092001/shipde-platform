@@ -11,12 +11,13 @@ export type Severity = 'ERROR' | 'WARNING';
 export type Cells = Partial<Record<ColumnKey, string>>;
 
 const ORDER_ID = /^[\x21-\x7e]{1,128}$/;
-const WAYBILL = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+const WAYBILL = /^[A-Za-z0-9._-]{1,64}$/;
 const VND = /^(?:0|[1-9]\d{0,9})$/;
 const GRAMS = /^[1-9]\d{0,6}$/;
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+// RFC 3339 date-time: any number of fractional digits, `T` and `Z` in either letter case.
 const DATE_TIME =
-  /^(\d{4}-\d{2}-\d{2})T([01]\d|2[0-3]):([0-5]\d):([0-5]\d)(?:\.\d{1,9})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/;
+  /^(\d{4}-\d{2}-\d{2})T([01]\d|2[0-3]):([0-5]\d):([0-5]\d)(?:\.\d+)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/i;
 
 /** Shipment states a source system can report once a shipment exists (STATE-MACHINES "Shipment"). */
 export const DELIVERY_STATUSES = new Set([
@@ -30,23 +31,18 @@ export const DELIVERY_STATUSES = new Set([
   'RETURNED',
   'CANCELLED',
 ]);
-/** States in which the parcel has left the shop, so a waybill is expected (warning only). */
-const HANDED_OVER = new Set([
-  'PICKED',
-  'IN_TRANSIT',
-  'DELIVERY_FAILED',
-  'DELIVERED',
-  'RETURNING',
-  'RETURNED',
-]);
 const FEE_PAYERS = new Set(['SHOP', 'RECIPIENT', 'OTHER']);
 
-/** A real calendar date: the parts must survive a UTC round trip (rejects 2026-02-30). */
+/**
+ * A real calendar date: the parts must survive a UTC round trip (rejects 2026-02-30). The year is set
+ * with setUTCFullYear, because Date.UTC maps years 0-99 to 1900-1999.
+ */
 function calendarDate(value: string): boolean {
   const m = DATE.exec(value);
   if (!m) return false;
   const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
-  const at = new Date(Date.UTC(y, mo - 1, d));
+  const at = new Date(0);
+  at.setUTCFullYear(y, mo - 1, d);
   return at.getUTCFullYear() === y && at.getUTCMonth() === mo - 1 && at.getUTCDate() === d;
 }
 
@@ -84,6 +80,14 @@ export type ColumnKey = keyof typeof COLUMNS;
 export const COLUMN_KEYS = Object.keys(COLUMNS) as ColumnKey[];
 export const REQUIRED_COLUMNS = COLUMN_KEYS.filter((k) => COLUMNS[k].required);
 
+/** Cells that only a row about an existing shipment carries. */
+const SHIPMENT_EVIDENCE: ColumnKey[] = [
+  'waybill',
+  'delivery_status',
+  'status_as_of',
+  'delivered_on',
+];
+
 export interface CellIssue {
   field: ColumnKey;
   code: 'REQUIRED' | 'INVALID' | 'DATA_INCOMPLETE';
@@ -112,16 +116,17 @@ export function checkRow(cells: Cells) {
     } else valid[key] = value;
   }
   const absent = (key: ColumnKey) => (cells[key] ?? '') === '';
-  // A waybill only identifies a shipment together with its carrier.
-  if (!absent('waybill') && absent('carrier_code'))
+  // A shipment exists once the row carries a waybill or any shipment state, time or delivery date;
+  // it is then identified only by carrier and waybill together (DATA-LIFECYCLE-IMPORTS).
+  const shipment = SHIPMENT_EVIDENCE.some((key) => !absent(key));
+  if (shipment && absent('carrier_code'))
     issues.push({ field: 'carrier_code', code: 'REQUIRED', severity: 'ERROR' });
+  if (shipment && absent('waybill'))
+    issues.push({ field: 'waybill', code: 'REQUIRED', severity: 'ERROR' });
   // A status without its time cannot be compared with carrier tracking.
   if (!absent('delivery_status') && absent('status_as_of'))
     issues.push({ field: 'status_as_of', code: 'REQUIRED', severity: 'ERROR' });
-  const status = valid.delivery_status;
-  if (status && HANDED_OVER.has(status) && absent('waybill'))
-    issues.push({ field: 'waybill', code: 'DATA_INCOMPLETE', severity: 'WARNING' });
-  if (status === 'DELIVERED' && absent('delivered_on'))
+  if (valid.delivery_status === 'DELIVERED' && absent('delivered_on'))
     issues.push({ field: 'delivered_on', code: 'DATA_INCOMPLETE', severity: 'WARNING' });
   return { issues, valid, invalid };
 }

@@ -162,6 +162,14 @@ test('FEAT-IMP-03 source-order profile over HTTP', async (t) => {
     const accountant = await member('ACCOUNTANT');
     const denied = await accountant.post(file).expect(403);
     assert.ok(denied.body.meta.correlation_id);
+    // Access is decided before the file is looked at (D2): no file problem is answered first.
+    const deniedLatin = await accountant.post(Buffer.from([0x41, 0xff, 0x0a])).expect(403);
+    assert.equal(deniedLatin.body.error.code, 'FORBIDDEN');
+    const anonymousBig = await request(app.getHttpServer())
+      .post(route)
+      .set('Content-Type', 'application/json')
+      .send('x'.repeat(FILE_LIMIT + 1));
+    assert.equal(anonymousBig.status, 401);
     const scoped = await member('WAREHOUSE');
     await scoped.post(file).expect(200);
   });

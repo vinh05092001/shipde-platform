@@ -2268,7 +2268,8 @@ paths:
         submitted value. A file that is not template v1 (unreadable CSV, unknown, duplicate or missing
         required column, no data row) returns 400 VALIDATION_ERROR with a content field code. A body that
         is not text/csv (optionally charset=utf-8) or is compressed returns 415, invalid UTF-8 400, and a
-        file above the import size limit 413, all in the canonical envelope.
+        file above the import size limit 413, all in the canonical envelope. Session and access are
+        decided first: 401 and 403 are answered before any problem with the body.
       requestBody:
         required: true
         content:
