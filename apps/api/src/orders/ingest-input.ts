@@ -97,8 +97,11 @@ function parseRow(raw: unknown, i: number): ParsedRow {
       input = manualOrderInput(row.order);
     } catch (error) {
       if (!(error instanceof CanonicalApiException)) throw error;
-      for (const f of error.fields ?? [])
+      for (const f of error.fields ?? []) {
+        // The key itself is already refused above; its value is not checked again.
+        if (f.field === 'address.canonical' || f.field.startsWith('address.canonical.')) continue;
         fields.push({ ...f, field: f.field === 'body' ? `${at}.order` : `${at}.order.${f.field}` });
+      }
     }
   if (fields.length || !input || external_order_id === null) {
     const message = 'Dòng đơn hàng chưa hợp lệ';

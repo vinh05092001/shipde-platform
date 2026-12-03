@@ -106,7 +106,13 @@ test('AC-ADR-01-09: one match is stored, no match keeps the text only, the seed 
 
 test('D12.1: a choice is a closed object of codes, never echoed', () => {
   assert.deepEqual(parseCanonicalChoice(undefined, 'c'), { choice: null, errors: [] });
-  assert.deepEqual(parseCanonicalChoice(null, 'c'), { choice: null, errors: [] });
+  // Round 10: explicit null is "no choice" only where the schema is nullable (warehouse bodies);
+  // the order address schema is not, so null there is a field error (D12.1).
+  assert.deepEqual(parseCanonicalChoice(null, 'c', true), { choice: null, errors: [] });
+  assert.deepEqual(
+    parseCanonicalChoice(null, 'address.canonical').errors.map((e) => `${e.field}:${e.code}`),
+    ['address.canonical:INVALID']
+  );
   const codes = (value: unknown) =>
     parseCanonicalChoice(value, 'c').errors.map((e) => `${e.field}:${e.code}`);
   assert.deepEqual(codes({ ...choice('27002'), phone: '0901234567' }), ['c:UNKNOWN_FIELD']);

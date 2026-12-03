@@ -39,18 +39,22 @@ export const NO_CODES: CanonicalCodes = Object.freeze({
 });
 
 /**
- * Reads an optional confirmed choice. Absent or null means "no choice". Field errors never carry a
- * submitted value or an unknown key name.
+ * Reads an optional confirmed choice. Absent means "no choice"; an explicit null means the same only
+ * where the request schema allows it (`nullable`: the warehouse bodies). The order address schema
+ * does not, so there null is a field error (D12.1). Field errors never carry a submitted value or an
+ * unknown key name.
  */
 export function parseCanonicalChoice(
   value: unknown,
-  field: string
+  field: string,
+  nullable = false
 ): { choice: CanonicalChoice | null; errors: CanonicalFieldError[] } {
-  if (value === undefined || value === null) return { choice: null, errors: [] };
   const bad = (code: string, at = field) => ({
     choice: null,
     errors: [{ field: at, code, message: 'Địa chỉ đã xác nhận không hợp lệ' }],
   });
+  if (value === undefined) return { choice: null, errors: [] };
+  if (value === null) return nullable ? { choice: null, errors: [] } : bad('INVALID');
   if (typeof value !== 'object' || Array.isArray(value)) return bad('INVALID');
   const body = value as Record<string, unknown>;
   if (Object.keys(body).some((key) => !KEYS.includes(key))) return bad('UNKNOWN_FIELD');

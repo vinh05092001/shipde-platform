@@ -194,7 +194,8 @@ Persisting addresses before Slice A2, warehouse return-address codes, carrier id
 - [x] T17 — A2 review round 7 (Codex FAIL, 1 finding, CHANGES_REQUIRED) addressed under D15.6; causal RED and GREEN below.
 - [x] T18 — Review round 8 (Codex, 5fde7747): CHANGES_REQUIRED. P1 when the follow-up same-key lookup itself failed (database unreachable) its raw error escaped as 500 and replaced D12.8's retryable 503: fixed, a failing follow-up lookup is ignored and the original canonical refusal answers; `create-replay.unit.spec.ts` RED 5/1 on 5fde7747 -> GREEN 6/6.
 - [x] T19 — Review round 9 (Codex, c29de076): CHANGES_REQUIRED. P1 the round-8 catch also swallowed the replay's own 409 `IDEMPOTENCY_CONFLICT` (a different-body same-key order), returning the 400 refusal: fixed, only the follow-up database lookup falls back to the original refusal; the replay answer always propagates. `create-replay.unit.spec.ts` RED 6/1 on c29de076 -> GREEN 7/7.
-- [ ] T20 — Isolated gate runs the A2 HTTP and PostgreSQL hold specs and `pnpm ai:check`; cross-family review round 10 of the exact head (pending).
+- [x] T20 — Review round 10 (Codex, 98de0e54): CHANGES_REQUIRED. P1 `POST /orders` treated an explicit `"canonical": null` as omission although the order address schema is not nullable: fixed, `parseCanonicalChoice(value, field, nullable)` refuses null with `address.canonical` INVALID unless the schema allows null (the warehouse bodies pass `nullable`); an OMS row still reports only `UNKNOWN_FIELD` for the key (D12.1, D12.5). Unit RED 3/1 on 98de0e54 -> GREEN; addresses, warehouses and orders unit specs pass.
+- [ ] T21 — Isolated gate runs the A2 HTTP and PostgreSQL hold specs and `pnpm ai:check`; cross-family review round 11 of the exact head (pending).
 
 ## Verify & RED
 

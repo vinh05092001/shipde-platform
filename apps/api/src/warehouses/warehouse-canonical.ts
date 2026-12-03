@@ -23,7 +23,7 @@ type StoredCodes = {
 };
 
 export function warehouseCanonicalChoice(dto: { canonical_address?: unknown }) {
-  return parseCanonicalChoice(dto.canonical_address, WAREHOUSE_CANONICAL_FIELD);
+  return parseCanonicalChoice(dto.canonical_address, WAREHOUSE_CANONICAL_FIELD, true);
 }
 
 function columns(codes: CanonicalCodes): StoredCodes {
