@@ -260,3 +260,26 @@ test('AC-IMP-04-11 sessions, grants, account scope and shops are enforced', asyn
   assert.deepEqual(foreignRead.body.error, unknownRead.body.error);
   denied(await get(`${one}/lines`, otherOwner), 404, 'RESOURCE_NOT_FOUND');
 });
+
+test('AC-IMP-04-12 a fractional JSONB amount or a year past 9999 is a non-retryable 500', async () => {
+  const id = uploaded[0].id;
+  // JSONB keeps the literal; JSON.parse would round it to 1 and show it with 200.
+  await db.$executeRaw`UPDATE carrier_statement_imports
+    SET batches = jsonb_set(batches, '{0,cod_total_vnd}', '1.00000000000000001'::jsonb)
+    WHERE id = ${id}::uuid`;
+  await db.$executeRaw`UPDATE carrier_statement_import_lines SET reported_on = DATE '10000-01-01'
+    WHERE import_id = ${uploaded[1].id}::uuid AND row_number = 1`;
+  try {
+    for (const path of [`${BASE}/${id}`, `${BASE}?carrier_account_id=${account}`]) {
+      const res = await get(path);
+      denied(res, 500, 'INTERNAL_ERROR');
+      assert.equal(res.body.error.retryable, false, path);
+    }
+    denied(await get(`${BASE}/${uploaded[1].id}/lines?limit=1`), 500, 'INTERNAL_ERROR');
+  } finally {
+    await db.$executeRaw`UPDATE carrier_statement_imports
+      SET batches = ${JSON.stringify(uploaded[0].body.batches)}::jsonb WHERE id = ${id}::uuid`;
+    await db.$executeRaw`UPDATE carrier_statement_import_lines SET reported_on = DATE '2026-11-30'
+      WHERE import_id = ${uploaded[1].id}::uuid AND row_number = 1`;
+  }
+});

@@ -44,6 +44,31 @@ function int(value: unknown, min: number): number {
   return value;
 }
 
+/** A JSON number literal that is exactly an integer: no fraction, exponent or `-0`. */
+const INTEGER_LITERAL = /^(0|-?[1-9][0-9]*)$/;
+
+/**
+ * JSONB text as PostgreSQL outputs it, decoded without rounding: JSON.parse turns
+ * `1.00000000000000001` into 1, so every number is checked on its source literal (Node >= 21
+ * reviver context) and anything but a plain integer literal is corrupt. A missing source fails
+ * closed the same way, and so does an integer beyond MAX_SAFE_INTEGER (it would round too).
+ */
+export function storedJson(text: unknown): unknown {
+  if (typeof text !== 'string') corrupt();
+  try {
+    return JSON.parse(text, (_key, value: unknown, context?: { source?: string }) => {
+      if (typeof value !== 'number') return value;
+      const source = context?.source;
+      if (source === undefined || !INTEGER_LITERAL.test(source) || !Number.isSafeInteger(value)) {
+        throw new SyntaxError('non-integer number');
+      }
+      return value;
+    });
+  } catch {
+    return corrupt();
+  }
+}
+
 function text(value: unknown): string {
   if (typeof value !== 'string' || value === '') corrupt();
   return value;
@@ -54,9 +79,21 @@ function oneOf<T extends string>(value: unknown, allowed: Set<string>): T {
   return value as T;
 }
 
-function iso(value: Date, length = 24): string {
+const pad = (n: number, width = 2) => String(n).padStart(width, '0');
+
+/** RFC 3339 full-date (YYYY-MM-DD); a year outside 0000..9999 has no contract form (D17). */
+function isoDate(value: Date): string {
   if (!(value instanceof Date) || Number.isNaN(value.getTime())) corrupt();
-  return value.toISOString().slice(0, length);
+  const year = value.getUTCFullYear();
+  if (year < 0 || year > 9999) corrupt();
+  return `${pad(year, 4)}-${pad(value.getUTCMonth() + 1)}-${pad(value.getUTCDate())}`;
+}
+
+/** RFC 3339 date-time in UTC with milliseconds and `Z`, as the upload answered it. */
+function isoDateTime(value: Date): string {
+  const date = isoDate(value);
+  const time = `${pad(value.getUTCHours())}:${pad(value.getUTCMinutes())}:${pad(value.getUTCSeconds())}`;
+  return `${date}T${time}.${pad(value.getUTCMilliseconds(), 3)}Z`;
 }
 
 /** A plain JSON object whose keys are exactly `keys` (closed response schemas). */
@@ -130,7 +167,7 @@ export function lineView(row: LineRow): CarrierStatementLine {
     waybill: row.waybill,
     source_order_id: row.source_order_id,
     batch_ref: row.batch_ref,
-    reported_on: row.reported_on ? iso(row.reported_on, 10) : null,
+    reported_on: row.reported_on ? isoDate(row.reported_on) : null,
     cod_vnd: vnd(row.cod_vnd),
     ...fees,
     fee_total_vnd: vnd(row.fee_total_vnd),
@@ -162,6 +199,6 @@ export function importSummary(row: ImportRow): CarrierStatementImportSummary {
     warning_line_count: int(row.warning_line_count, 0),
     batches: storedBatches(row.batches),
     created_by: row.created_by,
-    created_at: iso(row.created_at),
+    created_at: isoDateTime(row.created_at),
   };
 }

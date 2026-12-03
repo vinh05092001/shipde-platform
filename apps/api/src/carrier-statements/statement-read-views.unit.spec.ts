@@ -8,7 +8,8 @@ import type {
 import { CanonicalApiException } from '../auth/auth.service';
 import { lineRow, toImport } from './carrier-statements.service';
 import { STATEMENT_RULE_VERSIONS, validateStatement } from './statement-lines';
-import { importSummary, lineView } from './statement-read-views';
+import { withImportJson, withLineJson } from './statement-read-json';
+import { importSummary, lineView, storedJson } from './statement-read-views';
 
 const SHOP = '1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f';
 const ACCOUNT = '0b6d7c1e-8f4a-4c2b-9a1d-3e5f6a7b8c9d';
@@ -83,6 +84,10 @@ function internal(fn: () => unknown, label: string) {
   }
   assert.fail(`${label}: expected a non-retryable 500`);
 }
+const isInternal = (e: unknown) =>
+  e instanceof CanonicalApiException && e.getStatus() === 500 && !e.retryable;
+/** A transaction whose text query answers `rows` (what `::text` selects from PostgreSQL). */
+const fakeTx = (rows: unknown[]) => ({ $queryRaw: async () => rows }) as never;
 
 test('AC-IMP-04-12 every shape the A1 writer stores reads back through the strict decoders', () => {
   for (const [name, csv] of Object.entries(FILES)) {
@@ -183,4 +188,50 @@ test('AC-IMP-04-12 one malformed stored value per field fails closed on every re
     internal(() => lineView({ ...warn, ...over }), String(Object.keys(over)));
   const valid = base().lines.find((l) => l.status === 'VALID')!;
   internal(() => lineView({ ...valid, issues: [ISSUE] }), 'VALID line with issues');
+});
+
+test('AC-IMP-04-12 JSONB text is read without rounding: a fraction or exponent fails closed', async () => {
+  const { row, lines } = base();
+  const text = JSON.stringify(row.batches);
+  const warn = lines.find((l) => l.status === 'WARNING')!;
+  const issues = JSON.stringify(warn.issues);
+  const raw = JSON.stringify(warn.raw_payload);
+  // What PostgreSQL keeps in JSONB and Prisma would hand back already rounded to 1 or 100.
+  const hidden = ['1.00000000000000001', '1.0', '1e2', '1E+2', '-0', '9007199254740993'];
+  for (const literal of hidden) {
+    const batches = text.replace(/"cod_total_vnd":\d+/, `"cod_total_vnd":${literal}`);
+    internal(() => importSummary({ ...row, batches: storedJson(batches) }), `batches ${literal}`);
+    const tx = fakeTx([{ id: IMPORT, merchant_id: SHOP, batches }]);
+    const read = async () => (await withImportJson(tx, [row])).map(importSummary);
+    await assert.rejects(read, isInternal, `loaded batches ${literal}`);
+    const bad = issues.replace('"WARNING"', `"WARNING","n":${literal}`);
+    internal(() => storedJson(bad), `issues ${literal}`);
+    const lineTx = fakeTx([{ row_number: warn.row_number, issues, raw_payload: `[${literal}]` }]);
+    await assert.rejects(withLineJson(lineTx, SHOP, IMPORT, [warn]), isInternal, `raw ${literal}`);
+  }
+  for (const broken of [null, undefined, '', '{', 1])
+    internal(() => storedJson(broken), `text ${String(broken)}`);
+  // Exact integers and the stored strings read back unchanged through the loaders.
+  const [loaded] = await withImportJson(fakeTx([{ id: IMPORT, batches: text }]), [row]);
+  assert.deepEqual(importSummary(loaded).batches, row.batches);
+  const lineTx = fakeTx([{ row_number: warn.row_number, issues, raw_payload: raw }]);
+  const [line] = await withLineJson(lineTx, SHOP, IMPORT, [warn]);
+  assert.deepEqual(lineView(line), lineView(warn));
+  // A row the text query did not return is corrupt, never shown from Prisma's rounded value.
+  await assert.rejects(withImportJson(fakeTx([]), [row]), isInternal);
+  await assert.rejects(withLineJson(fakeTx([]), SHOP, IMPORT, [warn]), isInternal);
+});
+
+test('AC-IMP-04-12 dates outside 0000..9999 fail closed; in range they keep the contract format', () => {
+  const { row, lines } = base();
+  const line = lines[0];
+  for (const at of ['+010000-01-01T00:00:00.000Z', '-000001-12-31T00:00:00.000Z']) {
+    internal(() => lineView({ ...line, reported_on: new Date(at) }), `reported_on ${at}`);
+    internal(() => importSummary({ ...row, created_at: new Date(at) }), `created_at ${at}`);
+  }
+  const year0 = new Date('0000-01-02T03:04:05.006Z');
+  assert.equal(lineView({ ...line, reported_on: year0 }).reported_on, '0000-01-02');
+  assert.equal(importSummary({ ...row, created_at: year0 }).created_at, '0000-01-02T03:04:05.006Z');
+  const last = new Date('9999-12-31T23:59:59.999Z');
+  assert.equal(importSummary({ ...row, created_at: last }).created_at, '9999-12-31T23:59:59.999Z');
 });

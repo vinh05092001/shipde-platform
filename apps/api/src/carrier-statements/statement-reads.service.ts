@@ -21,6 +21,7 @@ import {
   invalidQuery,
   lineListQuery,
 } from './statement-read-query';
+import { withImportJson, withLineJson } from './statement-read-json';
 import { importSummary, lineView } from './statement-read-views';
 
 type Tx = Prisma.TransactionClient;
@@ -66,7 +67,7 @@ export class StatementReadsService {
       const page = rows.slice(0, query.limit);
       const last = page.at(-1);
       return {
-        items: page.map(importSummary),
+        items: (await withImportJson(tx, page)).map(importSummary),
         next_cursor:
           rows.length > query.limit && last ? encodeCursor(binding, last.revision) : null,
       };
@@ -83,7 +84,8 @@ export class StatementReadsService {
         take: ISSUE_LINES,
         select: ISSUE_LINE_SELECT,
       });
-      return toImport(row, issueLines);
+      const [stored] = await withImportJson(tx, [row]);
+      return toImport(stored, await withLineJson(tx, actor.merchantId, row.id, issueLines));
     });
   }
 
@@ -119,7 +121,7 @@ export class StatementReadsService {
       const last = page.at(-1);
       return {
         import_id: row.id,
-        items: page.map(lineView),
+        items: (await withLineJson(tx, actor.merchantId, row.id, page)).map(lineView),
         next_cursor:
           lines.length > query.limit && last ? encodeCursor(binding, last.row_number) : null,
       };

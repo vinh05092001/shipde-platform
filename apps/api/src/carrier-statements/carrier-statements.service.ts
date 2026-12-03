@@ -19,6 +19,7 @@ import {
   validateStatement,
   type StatementLine,
 } from './statement-lines';
+import { withImportJson, withLineJson } from './statement-read-json';
 import { corrupt, importSummary, storedIssues } from './statement-read-views';
 
 /** D2: the RBAC matrix "Import settlement/bank" grant (Owner, Accountant, Finance). */
@@ -216,7 +217,8 @@ export class CarrierStatementsService {
       take: ISSUE_LINES,
       select: ISSUE_LINE_SELECT,
     });
-    return toImport(row, issueLines);
+    const [stored] = await withImportJson(tx, [row]);
+    return toImport(stored, await withLineJson(tx, row.merchant_id, row.id, issueLines));
   }
 
   /** The commit outcome can be uncertain: delete only an object no committed import references. */
