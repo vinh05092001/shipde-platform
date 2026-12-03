@@ -1163,6 +1163,9 @@ export type ShipmentDraftUpdateInput = components['schemas']['ShipmentDraftUpdat
 export type ShipmentDraftExistsError = components['schemas']['ShipmentDraftExistsError'];
 export type ShipmentDraftVersionConflictError =
   components['schemas']['ShipmentDraftVersionConflictError'];
+export type ShipmentDraftVersion = components['schemas']['ShipmentDraftVersion'];
+export type ShipmentDraftVersionListResponse =
+  components['schemas']['ShipmentDraftVersionListResponse'];
 export type ShipmentCreateInput = components['schemas']['ShipmentCreateInput'];
 export type ShipmentCreateCommand = components['schemas']['ShipmentCreateCommand'];
 export type ShipmentCreateCommandEnvelope = components['schemas']['ShipmentCreateCommandEnvelope'];
@@ -1184,6 +1187,8 @@ export type ListBranchesQuery = NonNullable<operations['listBranches']['paramete
 export type BranchActivityItem = components['schemas']['BranchActivityItem'];
 export type BranchActivityState = components['schemas']['BranchActivityState'];
 export type BranchActivityResponse = components['schemas']['BranchActivityResponse'];
+export type AuditLogItem = components['schemas']['AuditLogItem'];
+export type AuditLogListResponse = components['schemas']['AuditLogListResponse'];
 export type CarrierFallbackItem = components['schemas']['CarrierFallbackItem'];
 export type CarrierFallbackPlan = components['schemas']['CarrierFallbackPlan'];
 export type CarrierFallbackResponse = components['schemas']['CarrierFallbackResponse'];
@@ -1294,6 +1299,9 @@ export type CarrierStatementImportInput = components['schemas']['CarrierStatemen
 export type CarrierStatementImport = components['schemas']['CarrierStatementImport'];
 export type CarrierStatementImportResponse =
   components['schemas']['CarrierStatementImportResponse'];
+export type WeightFinding = components['schemas']['WeightFinding'];
+export type WeightCheck = components['schemas']['WeightCheck'];
+export type WeightCheckResponse = components['schemas']['WeightCheckResponse'];
 export type ExceptionWorkItem = components['schemas']['ExceptionWorkItem'];
 export type ExceptionWorkboxResponse = components['schemas']['ExceptionWorkboxResponse'];
 export type ShipmentTracking = components['schemas']['ShipmentTracking'];
