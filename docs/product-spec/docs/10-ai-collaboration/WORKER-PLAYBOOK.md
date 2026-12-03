@@ -175,7 +175,7 @@ quality scores, provider or account lists, and numeric attempt or probe caps und
 | Formatting | `npx prettier@3.9.6 --check <changed files>` |
 | No hardcode | `node scripts/ai/check-no-hardcode.mjs` |
 | Focused tests | `node --test <changed and named test files>` (brain); `npx tsx <test>` (web) |
-| Types and lint for apps | `npx tsc --noEmit -p apps/<app>`; `pnpm lint` |
+| Types and lint for apps | `pnpm --filter @shipde/<app> typecheck` (tsgo); `pnpm lint` |
 | Size | under about 400 changed lines; split by acceptance criterion otherwise |
 | Work Item | append a section to the Work Item file (the contract check requires it) |
 | PR body | the ten sections of `.github` contract: Work Item, Source requirements, Scope integrity, Implementation, Acceptance evidence, Verification, Safety and recovery, Documentation and traceability, Risks and limitations, Codex review |
