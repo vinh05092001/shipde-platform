@@ -101,6 +101,7 @@ test('AC-MAT-01-04 a key past the 1000th pair is still refused; a repeated key s
   assert.deepEqual(matchQuery(rawQuery(`/x?carrier_account_id=${ACCOUNT}&waybill=+ghn1+`)), {
     carrierAccountId: ACCOUNT,
     waybill: 'GHN1',
+    sourceOrderId: null,
   });
   // Review round 3: a second `?` is part of the first key, never stripped.
   assert.ok(
