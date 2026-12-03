@@ -41,8 +41,8 @@ export default function WarehousesSettingsPage({
       ? initialCanEdit
       : Boolean(
           user &&
-          Array.isArray((user as any).permissions) &&
-          (user as any).permissions.includes('iam:shop_config')
+            Array.isArray((user as any).permissions) &&
+            (user as any).permissions.includes('iam:shop_config')
         );
 
   const derivedScopedWarehouses =
