@@ -10,9 +10,9 @@ export const DEFAULT_WINDOW_DAYS = 30;
 export const MAX_WINDOW_DAYS = 92;
 const KEYS = new Set(['from', 'to']);
 
-/** RFC 3339 date-time with an explicit offset; any number of fractional digits. */
+/** RFC 3339 date-time with an explicit offset; any number of fractional digits; `t`/`z` in either case (RFC 3339 §5.6). */
 const RFC3339 =
-  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(Z|([+-])(\d{2}):(\d{2}))$/;
+  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(Z|([+-])(\d{2}):(\d{2}))$/i;
 
 type Field = { field: string; code: string; message: string };
 /**
@@ -57,8 +57,8 @@ export function parseInstant(text: string): Instant | null {
   const [year, month, day, hour, minute, second] = m.slice(1, 7).map(Number);
   const fraction = m[7] ?? '';
   const monthDays = month === 2 && isLeap(year) ? 29 : MONTH_DAYS[month - 1];
-  const offsetH = m[8] === 'Z' ? 0 : Number(m[10]);
-  const offsetM = m[8] === 'Z' ? 0 : Number(m[11]);
+  const offsetH = m[8].toUpperCase() === 'Z' ? 0 : Number(m[10]);
+  const offsetM = m[8].toUpperCase() === 'Z' ? 0 : Number(m[11]);
   if (month < 1 || month > 12 || day < 1 || day > monthDays) return null;
   if (hour > 23 || minute > 59 || second > 59 || offsetH > 23 || offsetM > 59) return null;
   const sign = m[9] === '-' ? -1 : 1;

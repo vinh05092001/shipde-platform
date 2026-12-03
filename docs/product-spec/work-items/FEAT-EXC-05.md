@@ -157,7 +157,8 @@ git diff --check
 | 1 | `ef15cc67` | CHANGES_REQUIRED | (1) sub-millisecond `from` truncated → microsecond bounds, rounded up (D5). (2) >9 fractional digits and years 0000–0099 refused → unbounded fraction, own Gregorian day count. (3) `'*'` grant counted unknown references against this document → document aligned with `orderInScope` (D6), unit row pins it. (4) Finance template lacked the permission → added (D8). (5) unchecked `resolved`/`cases` sums → `addSafe`. (6) float rate rounded up → BigInt quotient. (7) supertest carrier-account label collision → unique labels. |
 | 2 | `9e51c882` | CHANGES_REQUIRED | (1) bounds rounded before the order and width checks → exact checks on the requested instants, rounding only for the SQL predicates (D5). (2) shop Finance roles from the earlier template still got 403 → one-time data migration grants the view to roles holding the whole earlier template, audited (D8). |
 | 3 | `32b1ff5b` | CHANGES_REQUIRED | (1) P0: the 5000-group limit ran before scope, so hidden cases switched 200 to `WINDOW_TOO_BROAD` → scope applied inside the grouped query before the limit (D6), `orderInScope` still re-decides each group. (2) P0: the Finance backfill widened any shop role holding the earlier template → migration grants only the `FINANCE` system role; shop roles never widened (D8). (3) P1: year range checked after rounding, a valid `to` in 9999 got 400 → range checked on requested instants, SQL upper bound `<= last`, window restated exactly (D5). |
-| 4 | pending | pending | — |
+| 4 | `8f3105af` | CHANGES_REQUIRED (Codex mq2) | P1: the instant parser accepted only uppercase `T`/`Z`; RFC 3339 §5.6 allows lowercase. Fix: the pattern is case-insensitive and the `Z` offset test folds case. Unit row added; bun RED 0/1 → GREEN 1/1, unit spec 14/14. |
+| 5 | pending | pending | — |
 
 ## Residual limitations
 

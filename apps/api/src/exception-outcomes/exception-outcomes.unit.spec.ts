@@ -327,6 +327,14 @@ test('AC-EXC-05-04 scope is applied in the grouped read, before the group limit'
   assert.doesNotMatch(grouped(owner).text, /ANY\(|IS NULL/);
 });
 
+test('AC-EXC-05-03 RFC 3339 allows lowercase t and z (review round 4)', () => {
+  const win = (q: string) => resolveWindow(parseWindowQuery(`${PATH}?${q}`), NOW_US);
+  const lower = win('from=2026-11-01t00:00:00z&to=2026-12-01t07:00:00%2B07:00');
+  const upper = win('from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z');
+  assert.equal(lower.from, upper.from);
+  assert.equal(lower.to, upper.to);
+});
+
 test('AC-EXC-05-03 the year range is checked on the requested instants, before rounding', async () => {
   const win = (q: string) => resolveWindow(parseWindowQuery(`${PATH}?${q}`), NOW_US);
   const END = BigInt(Date.UTC(10000, 0, 1)) * 1000n;
