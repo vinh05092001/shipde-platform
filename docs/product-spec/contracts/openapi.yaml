@@ -3648,6 +3648,112 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /policies/settlement:
+    get:
+      tags: [Reconciliation]
+      operationId: listSettlementPolicies
+      description: >-
+        FEAT-SET-01. Settlement policy versions of the session shop's carrier accounts inside the
+        caller's carrier-account grants, newest version first within each carrier account.
+        Requires reconciliation:view_contract_rates.
+      parameters:
+        - name: carrier_account_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100000
+            default: 1
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Settlement policy versions in the session shop
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettlementPolicyListResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+    post:
+      tags: [Reconciliation]
+      operationId: createSettlementPolicy
+      description: >-
+        FEAT-SET-01. Records the next DRAFT version for a carrier account of the session shop with
+        its source, eligibility lag, batch schedule, holidays and transfer lag. A draft is never
+        used to predict settlement milestones. The account must be inside the caller's
+        carrier-account grants. Requires reconciliation:author_rate_policy. The body is read by a
+        route-scoped reader: malformed JSON is 400, a body over 32 KiB is 413 and another media
+        type, charset or content encoding is 415, each in the canonical envelope.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SettlementPolicyInput'
+      responses:
+        '201':
+          description: Draft version created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettlementPolicyResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '415':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /policies/settlement/{id}:
+    get:
+      tags: [Reconciliation]
+      operationId: getSettlementPolicy
+      description: >-
+        FEAT-SET-01. One version of the session shop; a foreign, unknown or out-of-grant id is
+        404. Requires reconciliation:view_contract_rates.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Settlement policy version
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettlementPolicyResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /audit-periods:
     post:
       tags: [Reconciliation]
@@ -9947,6 +10053,140 @@ components:
               type: string
         meta:
           $ref: '#/components/schemas/Meta'
+    SettlementPolicyInput:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [carrier_account_id, eligibility_days_after_delivery, batch_weekdays, batch_cutoff_time, transfer_lag_business_days, source_reference, effective_from]
+      properties:
+        carrier_account_id:
+          type: string
+          format: uuid
+          description: A carrier account of the session shop; a foreign or unknown id is 400.
+        eligibility_days_after_delivery:
+          type: integer
+          minimum: 0
+          maximum: 90
+          description: Calendar days after delivery until COD becomes eligible for a batch.
+        batch_weekdays:
+          type: array
+          minItems: 1
+          maxItems: 7
+          uniqueItems: true
+          description: ISO weekdays (1 = Monday) on which the carrier closes a settlement batch.
+          items:
+            type: integer
+            minimum: 1
+            maximum: 7
+        batch_cutoff_time:
+          type: string
+          pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$'
+          description: Batch close time, HH:MM in Asia/Ho_Chi_Minh.
+        transfer_lag_business_days:
+          type: integer
+          minimum: 0
+          maximum: 30
+          description: Business days (Monday to Friday, not a listed holiday) from batch close to transfer.
+        holidays:
+          type: array
+          maxItems: 60
+          uniqueItems: true
+          description: Dates on which no batch closes and no transfer day is counted.
+          items:
+            type: string
+            format: date
+        source_reference:
+          type: string
+          minLength: 1
+          maxLength: 512
+          pattern: '^[^\x00-\x1F\x7F-\x9F]*\S[^\x00-\x1F\x7F-\x9F]*$'
+          description: >-
+            Contract or carrier document and clause the policy comes from. Leading and trailing
+            whitespace is removed; at most 512 Unicode code points, at least one non-space
+            character and no control characters.
+        effective_from:
+          type: string
+          format: date
+        effective_to:
+          type: [string, 'null']
+          format: date
+    SettlementPolicy:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [id, carrier_account_id, version, status, eligibility_days_after_delivery, batch_weekdays, batch_cutoff_time, transfer_lag_business_days, holidays, source_reference, effective_from, effective_to, created_by, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        carrier_account_id:
+          type: string
+          format: uuid
+        version:
+          type: integer
+          minimum: 1
+        status:
+          type: string
+          enum: [DRAFT]
+        eligibility_days_after_delivery:
+          type: integer
+        batch_weekdays:
+          type: array
+          items:
+            type: integer
+        batch_cutoff_time:
+          type: string
+        transfer_lag_business_days:
+          type: integer
+        holidays:
+          type: array
+          items:
+            type: string
+            format: date
+        source_reference:
+          type: string
+        effective_from:
+          type: string
+          format: date
+        effective_to:
+          type: [string, 'null']
+          format: date
+        created_by:
+          type: string
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
+    SettlementPolicyResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/SettlementPolicy'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    SettlementPolicyListResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/SettlementPolicy'
+        meta:
+          type: object
+          required: [correlation_id, page, page_size]
+          properties:
+            correlation_id:
+              type: string
+            page:
+              type: integer
+              minimum: 1
+              maximum: 100000
+            page_size:
+              type: integer
+              minimum: 1
+              maximum: 200
     SearchResultItem:
       type: object
       required:
