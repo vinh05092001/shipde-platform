@@ -3880,6 +3880,79 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+  /cod-ledger/dashboard:
+    get:
+      tags: [Reconciliation]
+      operationId: getCodDashboard
+      description: >-
+        FEAT-DASH-04 A1. Batch/COD dashboard of the session shop over DELIVERED shipments carrying
+        COD whose delivery falls in the window: expected COD against carrier-reported COD (FEAT-COD-01
+        ledger states), per carrier and per carrier statement (batch), with the bank leg stated
+        separately. No bank evidence is stored yet, so bank status is NO_EVIDENCE and bank amounts
+        are null: a carrier report alone never counts as money received. Requires
+        reconciliation:run_review_audit; branch and warehouse scopes apply as for orders. Read-only;
+        never cached (no ETag, never 304). A request body is ignored.
+      parameters:
+        - name: from
+          in: query
+          description: First Vietnam (UTC+7) delivery date, inclusive. Default 29 days before `to`.
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          description: Last Vietnam (UTC+7) delivery date, inclusive. Default today; at most 92 days.
+          schema:
+            type: string
+            format: date
+        - name: carrier_code
+          in: query
+          description: >-
+            Carrier filter: a canonical CarrierCode or a legacy alias (VTP for VIETTEL_POST,
+            JT_EXPRESS for JT), normalized before filtering; matching is case-sensitive.
+          schema:
+            type: string
+            enum: [GHN, GHTK, VIETTEL_POST, JT, VTP, JT_EXPRESS]
+      responses:
+        '200':
+          description: Batch/COD dashboard of the session shop
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: 'private, no-store'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CodDashboardResponse'
+        '400':
+          description: >-
+            VALIDATION_ERROR naming the field (from, to, carrier_code, or query for an unknown
+            parameter); submitted values are never echoed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          description: FORBIDDEN without a shop session or without reconciliation:run_review_audit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: INTERNAL_ERROR on an unexpected failure, without detail
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Retryable SERVICE_UNAVAILABLE while the permission catalog is initializing or a permission read fails
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /carrier-statements/imports:
     post:
       tags: [Reconciliation]
@@ -8273,6 +8346,172 @@ components:
               type: integer
               minimum: 1
               maximum: 200
+    CodBankStatus:
+      type: string
+      enum: [NO_EVIDENCE]
+      description: >-
+        Bank leg status, independent of the carrier report (BR-BAT-01). NO_EVIDENCE: no bank
+        transaction is allocated, so nothing is shown as received (DEC-009, BR-BNK-04).
+    CodDashboardAmounts:
+      type: object
+      additionalProperties: false
+      required: [shipment_count, expected_cod_vnd, carrier_reported_cod_vnd, difference_vnd, awaiting_report_count]
+      properties:
+        shipment_count:
+          type: integer
+          minimum: 0
+        expected_cod_vnd:
+          type: integer
+          minimum: 0
+          description: Sum of the shipments' expected COD, integer VND.
+        carrier_reported_cod_vnd:
+          type: integer
+          description: >-
+            Carrier-reported COD summed over shipments one statement reports (MATCHED, SHORT,
+            OVER), integer VND; MULTIPLE_STATEMENTS shipments are never summed.
+        difference_vnd:
+          type: integer
+          description: >-
+            carrier_reported_cod_vnd minus the expected COD of those same shipments, integer VND.
+        awaiting_report_count:
+          type: integer
+          minimum: 0
+          description: Shipments without an exact-matched carrier statement row.
+    CodDashboardCarrier:
+      type: object
+      additionalProperties: false
+      required: [carrier_code, shipment_count, expected_cod_vnd, carrier_reported_cod_vnd, difference_vnd, awaiting_report_count]
+      properties:
+        carrier_code:
+          $ref: '#/components/schemas/CarrierCode'
+        shipment_count:
+          type: integer
+          minimum: 0
+        expected_cod_vnd:
+          type: integer
+          minimum: 0
+          description: Sum of the shipments' expected COD, integer VND.
+        carrier_reported_cod_vnd:
+          type: integer
+          description: >-
+            Carrier-reported COD summed over shipments one statement reports (MATCHED, SHORT,
+            OVER), integer VND; MULTIPLE_STATEMENTS shipments are never summed.
+        difference_vnd:
+          type: integer
+          description: >-
+            carrier_reported_cod_vnd minus the expected COD of those same shipments, integer VND.
+        awaiting_report_count:
+          type: integer
+          minimum: 0
+          description: Shipments without an exact-matched carrier statement row.
+    CodDashboardStateCount:
+      type: object
+      additionalProperties: false
+      required: [state, shipment_count, expected_cod_vnd]
+      properties:
+        state:
+          $ref: '#/components/schemas/CodLedgerState'
+        shipment_count:
+          type: integer
+          minimum: 0
+        expected_cod_vnd:
+          type: integer
+          minimum: 0
+    CodDashboardBatch:
+      type: object
+      additionalProperties: false
+      required: [statement_id, carrier_code, period_start, period_end, statement_status, shipment_count, carrier_reported_cod_vnd, bank_status, bank_received_vnd]
+      properties:
+        statement_id:
+          type: string
+          format: uuid
+        carrier_code:
+          $ref: '#/components/schemas/CarrierCode'
+        period_start:
+          type: string
+          format: date
+        period_end:
+          type: string
+          format: date
+        statement_status:
+          type: string
+          description: The carrier statement's own processing status as stored (DRAFT, RECONCILED, CLOSED).
+        shipment_count:
+          type: integer
+          minimum: 1
+          description: In-scope window shipments this statement reports on exact-matched rows.
+        carrier_reported_cod_vnd:
+          type: integer
+          description: >-
+            COD this statement reports for those shipments only (never the statement header total,
+            which may cover shipments outside the caller's scope or window), integer VND.
+        bank_status:
+          $ref: '#/components/schemas/CodBankStatus'
+        bank_received_vnd:
+          type: [integer, 'null']
+          description: Bank-evidenced amount, integer VND; null while bank_status is NO_EVIDENCE.
+    CodDashboard:
+      type: object
+      additionalProperties: false
+      required: [from, to, carrier_code, totals, bank, states, carriers, batch_count, batches]
+      properties:
+        from:
+          type: string
+          format: date
+        to:
+          type: string
+          format: date
+        carrier_code:
+          oneOf:
+            - $ref: '#/components/schemas/CarrierCode'
+            - type: 'null'
+          description: The normalized carrier filter, or null for all carriers.
+        totals:
+          $ref: '#/components/schemas/CodDashboardAmounts'
+        bank:
+          type: object
+          additionalProperties: false
+          required: [status, received_cod_vnd]
+          properties:
+            status:
+              $ref: '#/components/schemas/CodBankStatus'
+            received_cod_vnd:
+              type: [integer, 'null']
+              description: Bank-evidenced COD, integer VND; null while status is NO_EVIDENCE.
+        states:
+          type: array
+          description: One entry per CodLedgerState, in the enum's order, zero counts included.
+          items:
+            $ref: '#/components/schemas/CodDashboardStateCount'
+        carriers:
+          type: array
+          description: One entry per carrier with at least one shipment, ordered by carrier_code.
+          items:
+            $ref: '#/components/schemas/CodDashboardCarrier'
+        batch_count:
+          type: integer
+          minimum: 0
+          description: Carrier statements reporting at least one shipment of the dashboard.
+        batches:
+          type: array
+          maxItems: 100
+          description: The 100 most recent of those statements, newest period_end first, then statement_id.
+          items:
+            $ref: '#/components/schemas/CodDashboardBatch'
+    CodDashboardResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/CodDashboard'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id]
+          properties:
+            correlation_id:
+              type: string
     ClaimPolicyListResponse:
       type: object
       required: [data, meta]
