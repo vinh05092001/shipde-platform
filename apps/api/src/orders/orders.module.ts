@@ -6,6 +6,7 @@ import { SessionModule } from '../session/session.module';
 import { OrderBodyErrorFilter } from './order-error.filter';
 import { OrdersController } from './orders.controller';
 import { OrdersCreateService } from './orders.create.service';
+import { OrdersListService } from './orders.list.service';
 import { OrdersIngestService } from './orders.ingest.service';
 import { OrdersReadService } from './orders.read.service';
 import { OrdersValidateService } from './orders.validate.service';
@@ -17,6 +18,7 @@ import { OrdersValidateService } from './orders.validate.service';
     PrismaService,
     OrdersReadService,
     OrdersCreateService,
+    OrdersListService,
     OrdersValidateService,
     OrdersIngestService,
     {
