@@ -4363,18 +4363,26 @@ export interface components {
         evaluated_at: string;
       };
     };
+    RecipientActionRescheduleRequest: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: 'RESCHEDULE';
+      /** Format: date */
+      delivery_date: string;
+    };
+    RecipientActionDeliveryInstructionsRequest: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: 'DELIVERY_INSTRUCTIONS';
+      instructions: string;
+    };
     RecipientActionRequest:
-      | {
-          /** @constant */
-          type: 'RESCHEDULE';
-          /** Format: date */
-          delivery_date: string;
-        }
-      | {
-          /** @constant */
-          type: 'DELIVERY_INSTRUCTIONS';
-          instructions: string;
-        };
+      | components['schemas']['RecipientActionRescheduleRequest']
+      | components['schemas']['RecipientActionDeliveryInstructionsRequest'];
     RecipientAction: {
       /** Format: uuid */
       action_id: string;

@@ -66,7 +66,7 @@ Out of scope: the carrier command and its outcome (A2), staff listing or cancell
 
 ## API, event and data impact
 
-New operation `createRecipientAction` (`security: []`, inline `Idempotency-Key`, 200/201/400/404/409/413/422/429/500/503), schemas `RecipientActionRequest` (oneOf by `type`), `RecipientAction`, `RecipientActionResponse`; generated types exported from `@shipde/contracts`. New table `recipient_actions` (merchant, shipment and link FKs with cascade; unique (link_id, key_hash); CHECKs: type IN ('RESCHEDULE','DELIVERY_INSTRUCTIONS'), status IN ('RECORDED'), payload per type, instructions 1-200 characters, both hashes 64 lowercase hex). No event. No change to another operation.
+New operation `createRecipientAction` (`security: []`, inline `Idempotency-Key`, 200/201/400/404/409/413/422/429/500/503), schemas `RecipientActionRequest` (oneOf of the named `RecipientActionRescheduleRequest` and `RecipientActionDeliveryInstructionsRequest`, discriminator `type` with an explicit mapping for both values; review round 2), `RecipientAction`, `RecipientActionResponse`; generated types exported from `@shipde/contracts`. New table `recipient_actions` (merchant, shipment and link FKs with cascade; unique (link_id, key_hash); CHECKs: type IN ('RESCHEDULE','DELIVERY_INSTRUCTIONS'), status IN ('RECORDED'), payload per type, instructions 1-200 characters, both hashes 64 lowercase hex). No event. No change to another operation.
 
 ## WHERE (key files)
 
@@ -124,7 +124,8 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/r
 | AC-RECIP-02-04 (round 1, D5) | `apps/api/src/recipient/recipient-action-controller.unit.spec.ts` | RED with the round-1 reader: it wrote the 400/413 itself and never passed on, so no IP slot was consumed (2 tests fail); RED with the controller's body-problem check removed: malformed bodies reached the service. GREEN: 20 malformed bodies are 400, the 21st is 429, none reaches the service; an oversized one is 413. |
 | AC-RECIP-02-04 (round 1, D7) | `apps/api/src/recipient/recipient-action.unit.spec.ts` | RED with the round-1 service (liveness from transaction-start `now()`): a link expiring between transaction start and the lock answered `ok` instead of `404 RESOURCE_NOT_FOUND`. GREEN: the clock is read after the lock and the request is the same 404. |
 | AC-RECIP-02-04 (round 1, D8) | `apps/api/src/recipient/recipient-action-controller.unit.spec.ts` | RED with the client correlation id reused: the Idempotency-Key and the token were echoed and passed to the audit. GREEN: a fresh server UUID in body, header, error filter and audit. |
-| AC-RECIP-02-01, 04 | `apps/api/src/recipient/recipient-action.unit.spec.ts`, `recipient-action-controller.unit.spec.ts` | GREEN: 10 of 10 pass, with the FEAT-RECIP-01 unit specs still 12 of 12. |
+| AC-RECIP-02-01 (round 2, contract) | `apps/api/src/recipient/recipient-action.unit.spec.ts` | RED with the round-2 contract (inline oneOf alternatives, discriminator without mapping): `no inline oneOf alternative` fails. GREEN: both alternatives are `$ref` to named schemas, the mapping sends RESCHEDULE and DELIVERY_INSTRUCTIONS to them, each declares its `type` value, and the parser accepts the matching body; `pnpm contract:check` no drift. |
+| AC-RECIP-02-01, 04 | `apps/api/src/recipient/recipient-action.unit.spec.ts`, `recipient-action-controller.unit.spec.ts` | GREEN: 11 of 11 pass, with the FEAT-RECIP-01 unit specs still 12 of 12. |
 | AC-RECIP-02-01…04 | `apps/api/src/recipient/recipient-action.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/1160-recipient-action.txt` for the isolated gate. |
 
 ## Verification commands
@@ -151,7 +152,8 @@ Review rounds:
 | Round | Head | Verdict | Findings and fixes |
 |---|---|---|---|
 | 1 | `813a32aa` | CHANGES_REQUIRED (Codex) | P1 malformed bodies bypassed the per-IP limit → the reader records the problem and the controller answers it after consuming the slot. P1 liveness used transaction-start `now()` → `clock_timestamp()` read after the link lock. P1 client correlation id echoed and audited → fresh server UUID for response, header and audit. |
-| 2 | pending | pending | — |
+| 2 | `99bba381` | CHANGES_REQUIRED (Codex) | P1 the `RecipientActionRequest` discriminator could not resolve either variant (inline oneOf alternatives, no mapping) → named schemas `RecipientActionRescheduleRequest` and `RecipientActionDeliveryInstructionsRequest` referenced by `$ref`, discriminator mapping for both `type` values, contracts regenerated with type aliases. No other discriminator in openapi.yaml has inline alternatives. |
+| 3 | pending | pending | — |
 - [ ] Record READY-to-merge time, repair rounds, gate time and cleanup in the PR receipt.
 
 ## Residual limitations

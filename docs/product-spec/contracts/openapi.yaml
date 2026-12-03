@@ -8179,22 +8179,29 @@ components:
           properties:
             correlation_id: { type: string }
             evaluated_at: { type: string, format: date-time }
+    RecipientActionRescheduleRequest:
+      type: object
+      additionalProperties: false
+      required: [type, delivery_date]
+      properties:
+        type: { type: string, enum: [RESCHEDULE] }
+        delivery_date: { type: string, format: date }
+    RecipientActionDeliveryInstructionsRequest:
+      type: object
+      additionalProperties: false
+      required: [type, instructions]
+      properties:
+        type: { type: string, enum: [DELIVERY_INSTRUCTIONS] }
+        instructions: { type: string, minLength: 1, maxLength: 200 }
     RecipientActionRequest:
       oneOf:
-        - type: object
-          additionalProperties: false
-          required: [type, delivery_date]
-          properties:
-            type: { type: string, const: RESCHEDULE }
-            delivery_date: { type: string, format: date }
-        - type: object
-          additionalProperties: false
-          required: [type, instructions]
-          properties:
-            type: { type: string, const: DELIVERY_INSTRUCTIONS }
-            instructions: { type: string, minLength: 1, maxLength: 200 }
+        - $ref: '#/components/schemas/RecipientActionRescheduleRequest'
+        - $ref: '#/components/schemas/RecipientActionDeliveryInstructionsRequest'
       discriminator:
         propertyName: type
+        mapping:
+          RESCHEDULE: '#/components/schemas/RecipientActionRescheduleRequest'
+          DELIVERY_INSTRUCTIONS: '#/components/schemas/RecipientActionDeliveryInstructionsRequest'
     RecipientAction:
       type: object
       additionalProperties: false

@@ -1,5 +1,7 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { test } from 'node:test';
 import type { ShipmentStatusEnum } from '@prisma/client';
 import { CanonicalApiException } from '../auth/auth.service';
@@ -266,4 +268,36 @@ test('AC-RECIP-02-04 a link that expired while the request waited for its lock i
   );
   assert.deepEqual(waited.calls, ['link', 'clock'], 'the clock is read after the row lock');
   assert.equal(waited.created.length + waited.audits.length, 0);
+});
+
+test('AC-RECIP-02 OpenAPI discriminator resolves every request variant by a named schema and mapping', () => {
+  const yaml = readFileSync(
+    resolve(__dirname, '../../../../docs/product-spec/contracts/openapi.yaml'),
+    'utf8'
+  );
+  const schema = (name: string): string => {
+    const start = yaml.indexOf(`\n    ${name}:\n`);
+    assert.ok(start >= 0, `components.schemas.${name} exists`);
+    const rest = yaml.slice(start + 1);
+    const end = rest.slice(1).search(/\n {4}[A-Za-z]/);
+    return end < 0 ? rest : rest.slice(0, end + 1);
+  };
+  const request = schema('RecipientActionRequest');
+  const alternatives = request.slice(request.indexOf('oneOf:'), request.indexOf('discriminator:'));
+  assert.doesNotMatch(alternatives, /- type: object/, 'no inline oneOf alternative');
+  const refs = [...alternatives.matchAll(/- \$ref: '#\/components\/schemas\/(\w+)'/g)].map(
+    (m) => m[1]
+  );
+  assert.equal(refs.length, 2);
+  const mapping = request.slice(request.indexOf('mapping:'));
+  for (const [value, body] of [
+    ['RESCHEDULE', RESCHEDULE],
+    ['DELIVERY_INSTRUCTIONS', NOTE],
+  ] as const) {
+    const target = mapping.match(new RegExp(`${value}: '#/components/schemas/(\\w+)'`))?.[1];
+    assert.ok(target, `mapping for ${value}`);
+    assert.ok(refs.includes(target), `${value} maps to a oneOf alternative`);
+    assert.match(schema(target), new RegExp(`type: \\{ type: string, enum: \\[${value}\\] \\}`));
+    assert.equal(parseCommand(body).type, value);
+  }
 });
