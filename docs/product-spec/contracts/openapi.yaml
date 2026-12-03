@@ -4049,6 +4049,55 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /exceptions:
+    get:
+      tags: [Tracking]
+      operationId: listExceptionWorkbox
+      description: >-
+        FEAT-EXC-02 A1. The prioritized exception workbox (SCR-EXC-01) for the caller's shop,
+        read-only. Requires shipment:track_exceptions; the session, permission and branch/warehouse
+        grants are re-read in one snapshot. A case is visible tenant-wide (Owner or
+        search:tenant_wide) or when every branch or warehouse it names is granted; a case naming
+        neither is visible tenant-wide only. Without status, finished cases (RESCUED, RETURNED,
+        UNRESOLVED) are left out. Order is earliest deadline first, then higher COD, then older
+        case, then id. due_state is OVERDUE once deadline_at has passed, DUE_SOON within 4 hours,
+        else ON_TRACK, at meta.evaluated_at. Responses are Cache-Control private, no-store and
+        carry no ETag. A request with a body gets 400 VALIDATION_ERROR.
+      parameters:
+        - name: page
+          in: query
+          description: Page number, at most 100000.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100000
+            default: 1
+        - $ref: '#/components/parameters/PageSize'
+        - name: type
+          in: query
+          schema:
+            $ref: '#/components/schemas/ExceptionType'
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/ExceptionCaseStatus'
+      responses:
+        '200':
+          description: One page of the exception workbox in the caller's scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExceptionWorkboxResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /notifications:
     get:
       tags: [Notifications]
@@ -7869,6 +7918,109 @@ components:
             page_size:
               type: integer
             window_minutes:
+              type: integer
+            evaluated_at:
+              type: string
+              format: date-time
+    ExceptionType:
+      type: string
+      enum: [PICKUP_DELAY, STUCK_IN_TRANSIT, DELIVERY_FAIL, STATUS_MISMATCH]
+    ExceptionCaseStatus:
+      type: string
+      enum:
+        [
+          OPEN,
+          ASSIGNED,
+          CONTACTING,
+          WAITING_CUSTOMER,
+          REATTEMPT_REQUESTED,
+          WAITING_REATTEMPT,
+          RESCUED,
+          RETURNING,
+          RETURNED,
+          UNRESOLVED,
+        ]
+    ExceptionWorkItem:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          id,
+          shipment_id,
+          tracking_code,
+          carrier_code,
+          shipment_status,
+          exception_type,
+          status,
+          cod_amount,
+          assigned_to,
+          warehouse_id,
+          branch_id,
+          priority_score,
+          deadline_at,
+          due_state,
+          created_at,
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        shipment_id: { type: string, format: uuid }
+        tracking_code: { type: string }
+        carrier_code: { type: string, enum: [GHN, GHTK, VIETTEL_POST, JT] }
+        shipment_status:
+          type: string
+          enum:
+            [
+              DRAFT,
+              PICKING,
+              IN_TRANSIT,
+              OUT_FOR_DELIVERY,
+              DELIVERED,
+              RETURNING,
+              RETURNED,
+              CANCELLED,
+              LOST,
+              DAMAGED,
+            ]
+        exception_type:
+          $ref: '#/components/schemas/ExceptionType'
+        status:
+          $ref: '#/components/schemas/ExceptionCaseStatus'
+        cod_amount:
+          type: integer
+          minimum: 0
+          description: Shipment COD in integer VND.
+        assigned_to:
+          type: [string, 'null']
+          format: uuid
+        warehouse_id:
+          type: [string, 'null']
+          description: The warehouse reference stored on the case (row id or code).
+        branch_id:
+          type: [string, 'null']
+          description: The branch reference stored on the case (row id or code).
+        priority_score:
+          type: integer
+          description: Score stored by exception detection; shown, not used for ordering in A1.
+        deadline_at: { type: string, format: date-time }
+        due_state: { type: string, enum: [OVERDUE, DUE_SOON, ON_TRACK] }
+        created_at: { type: string, format: date-time }
+    ExceptionWorkboxResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/ExceptionWorkItem'
+        meta:
+          type: object
+          required: [correlation_id, page, page_size, evaluated_at]
+          properties:
+            correlation_id:
+              type: string
+            page:
+              type: integer
+            page_size:
               type: integer
             evaluated_at:
               type: string
