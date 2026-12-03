@@ -27,8 +27,9 @@ test('FEAT-TRK-01 carrier webhook ingestion over HTTP + PostgreSQL', async (t) =
   });
 
   const { CarrierVault } = await import('../carrier-accounts/carrier-vault');
-  const { EVENT_ID_HEADER, SIGNATURE_HEADER, TIMESTAMP_HEADER, sign } =
-    await import('./webhook-signature');
+  const { EVENT_ID_HEADER, SIGNATURE_HEADER, TIMESTAMP_HEADER, sign } = await import(
+    './webhook-signature'
+  );
   const vault = new CarrierVault(randomBytes(32));
   const { Test } = await import('@nestjs/testing');
   const { CorrelationMiddleware } = await import('../correlation/correlation.middleware');

@@ -28,7 +28,8 @@ function isField(value: unknown): value is Field {
  */
 function canonical(payload: unknown): Payload | null {
   const error = (payload as { error?: unknown } | null)?.error as
-    Record<string, unknown> | undefined;
+    | Record<string, unknown>
+    | undefined;
   if (!error || typeof error !== 'object') return null;
   const { code, message, retryable, next_action, fields } = error;
   if (typeof code !== 'string' || typeof message !== 'string' || typeof retryable !== 'boolean') {
