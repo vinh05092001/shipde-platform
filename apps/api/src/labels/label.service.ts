@@ -8,6 +8,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
 import { readTrackingActor } from '../tracking/tracking-actor';
+import { currentState, EVENT_ORDER } from '../tracking/tracking-view';
 import { assertLabelStatus, assertSender, labelView } from './label-view';
 
 /** RBAC matrix "Print labels/handover"; no new permission (D1). */
@@ -26,6 +27,15 @@ const SHIPMENT_SELECT = {
   created_at: true,
   branch_id: true,
   warehouse_id: true,
+} as const;
+
+const EVENT_SELECT = {
+  id: true,
+  raw_status: true,
+  normalized_status: true,
+  occurred_at: true,
+  received_at: true,
+  source: true,
 } as const;
 
 const ORDER_SELECT = {
@@ -98,7 +108,15 @@ export class LabelService {
     const scopes = await orderScopes(tx, actor, permissions);
     const origin = await orderOrigin(tx, merchant_id, shipment);
     if (!orderInScope(scopes, origin)) return null;
-    assertLabelStatus(shipment.current_status);
+    // D4: the status /tracking reports (latest event, else the stored row) and the stored row
+    // must both allow a label; the event table has no tenant column, the join pins it to the shop.
+    const latest = await tx.shipmentEvent.findFirst({
+      where: { shipment_id: shipment.id, shipment: { merchant_id } },
+      orderBy: EVENT_ORDER,
+      select: EVENT_SELECT,
+    });
+    const status = currentState(shipment.current_status, latest ?? undefined).status;
+    assertLabelStatus(status, shipment.current_status);
     const order = await tx.order.findFirst({
       where: { id: shipment.order_id, merchant_id },
       select: ORDER_SELECT,
@@ -113,7 +131,12 @@ export class LabelService {
       : null;
     const [{ now }] = await tx.$queryRaw<{ now: Date }[]>`SELECT now() AS now`;
     return {
-      view: labelView(shipment, order, assertSender(sender), permissions.has(PII_UNMASK)),
+      view: labelView(
+        { ...shipment, current_status: status },
+        order,
+        assertSender(sender),
+        permissions.has(PII_UNMASK)
+      ),
       generated_at: now.toISOString(),
     };
   }

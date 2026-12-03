@@ -56,10 +56,15 @@ function unavailable(field: string, code: string, message: string): never {
   );
 }
 
-/** D4: refuses a shipment that has no printable label, before any recipient data is read. */
-export function assertLabelStatus(status: ShipmentStatusEnum): void {
-  const reason = Object.hasOwn(NO_LABEL, status) ? NO_LABEL[status] : undefined;
-  if (reason) unavailable('status', reason.code, reason.message);
+/**
+ * D4: refuses a shipment that has no printable label, before any recipient data is read. Every
+ * given status must allow a label (fail closed); CANCELLED wins over DRAFT when both appear.
+ */
+export function assertLabelStatus(...statuses: ShipmentStatusEnum[]): void {
+  for (const status of ['CANCELLED', 'DRAFT'] as const) {
+    const reason = NO_LABEL[status];
+    if (reason && statuses.includes(status)) unavailable('status', reason.code, reason.message);
+  }
 }
 
 /** D5: a label without its pickup warehouse names no sender and must not be printed. */

@@ -165,6 +165,17 @@ before(async () => {
   await shipment(shop, 'ready', grantedCode);
   await shipment(shop, 'draft', granted, 'DRAFT');
   await shipment(shop, 'cancelled', granted, 'CANCELLED');
+  // Stored PICKING, but the latest carrier event cancelled it: /tracking reports CANCELLED.
+  await shipment(shop, 'eventcancelled', granted);
+  await db.shipmentEvent.create({
+    data: {
+      shipment_id: shipments.eventcancelled,
+      raw_status: 'raw-CANCELLED',
+      normalized_status: 'CANCELLED',
+      occurred_at: new Date(),
+      source: 'WEBHOOK',
+    },
+  });
   await shipment(shop, 'elsewhere', hidden);
   await shipment(shop, 'nosender', null);
   await shipment(other, 'foreign', null);
@@ -209,6 +220,9 @@ test('AC-LBL-01-02 DRAFT and CANCELLED shipments have no label', async () => {
   const cancelled = await read(owner, shipments.cancelled);
   denied(cancelled, 409, 'LABEL_NOT_AVAILABLE');
   assert.equal(cancelled.body.error.fields[0].code, 'CANCELLED');
+  const byEvent = await read(owner, shipments.eventcancelled);
+  denied(byEvent, 409, 'LABEL_NOT_AVAILABLE');
+  assert.equal(byEvent.body.error.fields[0].code, 'CANCELLED');
 });
 
 test('AC-LBL-01-03 a shipment without a pickup warehouse names no sender: 409', async () => {

@@ -45,7 +45,7 @@ All decisions were taken by the author (Claude) on 2026-12-03 under the Operator
 1. **D1 — A1 is the read; permission.** The contract already names `getShipmentLabel`; A1 fills it. Permission `shipment:print_handover` (matrix "Print/hand over"; no new permission). Session, user, role, permissions and grants are re-read with ordinary reads in one RepeatableRead snapshot (`readTrackingActor`, now taking the denial message); 401 `SESSION_INVALID` carries `next_action: LOGIN`. Permission is decided before the id is looked at.
 2. **D2 — Approved normalized rendering.** The label is rendered by Ship Dễ from stored data and marked `source: SHIPDE_NORMALIZED`. The response is structured data, not bytes; the print screen (Slice B) draws it. Carrier-sourced labels (`CARRIER`) need FEAT-SHP-02 adapters and are a later slice.
 3. **D3 — Barcode.** CODE128 of the stored tracking code (already upper-case, no spaces).
-4. **D4 — No label for DRAFT or CANCELLED.** 409 `LABEL_NOT_AVAILABLE` with field `status`, code `NOT_CREATED` (no waybill yet) or `CANCELLED` (BR-LBL-01). Decided before any recipient data is read. Switch-carrier invalidation is FEAT-LBL-03.
+4. **D4 — No label for DRAFT or CANCELLED.** 409 `LABEL_NOT_AVAILABLE` with field `status`, code `NOT_CREATED` (no waybill yet) or `CANCELLED` (BR-LBL-01). Decided before any recipient data is read. The status checked is the one `/tracking` reports (the canonical status of the latest event by occurred_at, else the stored row, via the shared `currentState`), read in the same snapshot; the stored status is checked too, so either one being DRAFT or CANCELLED refuses the label (fail closed; CANCELLED wins). The label's `status` field is that tracking status. Switch-carrier invalidation is FEAT-LBL-03.
 5. **D5 — Sender.** The shipment's pickup warehouse, resolved from its stored id or code to a row of the shop exactly as the scope rule resolves it. None (null, or no matching row) gives 409 `LABEL_NOT_AVAILABLE`, field `warehouse_id`, code `MISSING_SENDER`; the default warehouse is never substituted.
 6. **D6 — Personal data.** The recipient address is printed in full (the parcel cannot be delivered otherwise). The recipient phone is masked (`091****678`, the shared `maskIdentifier`) unless the reader holds `pii:unmask`, as in getOrder; `phone_masked` says which.
 7. **D7 — Scope.** The merged order read rule on the shipment's own branch and warehouse. Foreign, missing, out-of-scope and malformed ids give the same 404 `RESOURCE_NOT_FOUND` with one `LABEL_READ_DENIED` audit row naming only the requested id (or `invalid-id`) and the correlation id only when it is a UUID. The order is read pinned to the session tenant.
@@ -70,8 +70,8 @@ Operation `getShipmentLabel` gains its description, responses (200/400/401/403/4
 ## WHERE (key files)
 
 - `apps/api/src/labels/label.controller.ts:28` — route, guards, permission and no-ETag response.
-- `apps/api/src/labels/label.service.ts:58` — one snapshot, denial audit and 404.
-- `apps/api/src/labels/label.service.ts:81` — live actor, scope, status gate, order and sender reads, clock.
+- `apps/api/src/labels/label.service.ts:68` — one snapshot, denial audit and 404.
+- `apps/api/src/labels/label.service.ts:91` — live actor, scope, tracking-status gate, order and sender reads, clock.
 - `apps/api/src/labels/label-view.ts` — status gate, sender check, safe COD and the label view.
 - `apps/api/src/tracking/tracking-path-guard.ts`, `tracking-body-guard.ts` — `/label` added to the route patterns.
 
@@ -119,7 +119,8 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/l
 | AC-LBL-01-01 | `apps/api/src/labels/label.unit.spec.ts` | RED with the phone always unmasked: `0912345678` returned without pii:unmask. GREEN: pass. |
 | AC-LBL-01-04 | `apps/api/src/labels/label.unit.spec.ts` | RED with the scope check removed: the other warehouse's shipment returned a label. GREEN: pass. |
 | AC-LBL-01-05 | `apps/api/src/labels/label.unit.spec.ts` | RED with `/label` left out of the body guard: a GET with a body passed through. GREEN: pass. |
-| AC-LBL-01-01…05 | `apps/api/src/labels/label.unit.spec.ts` | GREEN: 8 of 8 pass; the tracking unit suite still passes 10 of 10. |
+| AC-LBL-01-02 | `apps/api/src/labels/label.unit.spec.ts` | Round 1 fix. RED on `ef161a7b`: a PICKING row whose latest event is CANCELLED returned 200 with the recipient read. GREEN: 409 CANCELLED for event-cancelled and row-cancelled shipments, no recipient read; `status` reports IN_TRANSIT from the latest event. |
+| AC-LBL-01-01…05 | `apps/api/src/labels/label.unit.spec.ts` | GREEN: 9 of 9 pass; the tracking unit suite still passes. |
 | AC-LBL-01-01…05 | `apps/api/src/labels/label.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/870-shipment-label.txt` for the isolated gate. |
 
 ## Verification commands
@@ -140,6 +141,8 @@ git diff --check
 
 - [ ] Attach AC-to-test mapping, the isolated gate result for the HTTP suite and the `pnpm ai:check` summary.
 - [ ] Codex records an independent exact-head verdict. This document carries no approval.
+- Round 1 (`ef161a7b`): CHANGES_REQUIRED. P1: the cancel gate read only the stored status, so a shipment cancelled by its latest carrier event still returned a label. Fixed: the gate uses the `/tracking` current status read in the same snapshot, plus the stored status (D4); unit and HTTP cases added.
+- Round 2: pending.
 - [ ] Record READY-to-merge time, repair rounds, gate time and cleanup in the PR receipt.
 
 ## Residual limitations

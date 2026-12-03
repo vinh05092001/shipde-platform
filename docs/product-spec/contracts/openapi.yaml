@@ -3413,9 +3413,11 @@ paths:
       description: >-
         FEAT-LBL-01 A1, read-only. Requires shipment:print_handover; the session, permission and
         branch/warehouse grants are re-read in one snapshot. Visibility follows the getTracking
-        rule; foreign, missing, out-of-scope and malformed ids return the same 404. A DRAFT
-        shipment (no waybill yet) or a CANCELLED one (BR-LBL-01) returns 409 LABEL_NOT_AVAILABLE
-        with field status (NOT_CREATED or CANCELLED); a shipment whose warehouse resolves to no
+        rule; foreign, missing, out-of-scope and malformed ids return the same 404. The status
+        is the getTracking current_status (the latest event's canonical status, else the stored
+        one). A DRAFT shipment (no waybill yet) or a CANCELLED one (BR-LBL-01), by that status or
+        by the stored one, returns 409 LABEL_NOT_AVAILABLE with field status (NOT_CREATED or
+        CANCELLED) before any recipient data is read; a shipment whose warehouse resolves to no
         row of the shop returns 409 LABEL_NOT_AVAILABLE with field warehouse_id (MISSING_SENDER).
         The label is rendered by Ship Dễ from stored data (source SHIPDE_NORMALIZED); the sender
         is the shipment's pickup warehouse; the barcode encodes the tracking code in CODE128; the
@@ -7278,6 +7280,7 @@ components:
         tracking_code: { type: string }
         status:
           $ref: '#/components/schemas/ShipmentStatus'
+          description: Current status as getTracking reports it (latest event, else stored).
         source:
           type: string
           enum: [SHIPDE_NORMALIZED]

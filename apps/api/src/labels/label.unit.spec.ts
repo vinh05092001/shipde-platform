@@ -44,7 +44,13 @@ const senderRow = {
   city: 'Hà Nội',
 };
 
-type Opts = { wh?: string | null; status?: string; permissions?: string[]; sender?: boolean };
+type Opts = {
+  wh?: string | null;
+  status?: string;
+  event?: string;
+  permissions?: string[];
+  sender?: boolean;
+};
 
 /** A one-shop database: a WAREHOUSE user granted WH_A, one shipment stored at `wh`. */
 function fixture(opts: Opts = {}) {
@@ -95,6 +101,19 @@ function fixture(opts: Opts = {}) {
               current_status: opts.status ?? 'PICKING',
               branch_id: null,
               warehouse_id: wh,
+            }
+          : null,
+    },
+    shipmentEvent: {
+      findFirst: async ({ where }: { where: { shipment_id: string } }) =>
+        opts.event && where.shipment_id === SHIPMENT
+          ? {
+              id: 'e1',
+              raw_status: 'x',
+              normalized_status: opts.event,
+              occurred_at: NOW,
+              received_at: NOW,
+              source: 'WEBHOOK',
             }
           : null,
     },
@@ -164,6 +183,25 @@ test('AC-LBL-01-02 a DRAFT or CANCELLED shipment has no label and no recipient i
     );
     assert.deepEqual(f.reads, []);
   }
+});
+
+test('AC-LBL-01-02 the latest event decides: a cancel event voids the label, as /tracking reports', async () => {
+  for (const [status, event] of [
+    ['PICKING', 'CANCELLED'],
+    ['CANCELLED', 'PICKING'],
+  ]) {
+    const f = fixture({ status, event });
+    const out = await failure(f.service.read(f.actor, SHIPMENT, 'c1'));
+    assert.equal(out.status, 409);
+    assert.deepEqual(
+      (out.fields as Array<{ field: string; code: string }>).map((x) => [x.field, x.code]),
+      [['status', 'CANCELLED']]
+    );
+    assert.deepEqual(f.reads, []);
+  }
+  const moved = fixture({ status: 'PICKING', event: 'IN_TRANSIT' });
+  const { view } = await moved.service.read(moved.actor, SHIPMENT, 'c1');
+  assert.equal(view.status, 'IN_TRANSIT');
 });
 
 test('AC-LBL-01-03 the sender resolves by warehouse code; no warehouse row is a 409', async () => {
