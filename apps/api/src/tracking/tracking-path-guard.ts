@@ -1,9 +1,10 @@
 /**
- * The tracking route as Express matches it: optional absolute-form origin, case-insensitive,
- * optional trailing slash. Groups: prefix, shipment id, `/tracking` plus the rest of the target.
+ * The tracking and label routes (FEAT-LBL-01) as Express matches them: optional absolute-form origin,
+ * case-insensitive, optional trailing slash. Groups: prefix, shipment id, `/tracking` or `/label`
+ * plus the rest of the target.
  */
 const TRACKING_TARGET =
-  /^((?:[a-z][a-z\d+.-]*:\/\/[^/?#]*)?\/api\/v1\/shipments\/)([^/?#]+)(\/tracking\/?(?:[?#].*)?)$/is;
+  /^((?:[a-z][a-z\d+.-]*:\/\/[^/?#]*)?\/api\/v1\/shipments\/)([^/?#]+)(\/(?:tracking|label)\/?(?:[?#].*)?)$/is;
 /** Decodes cleanly and is not a UUID, so the service answers its audited 404. */
 const UNKNOWN = 'invalid';
 

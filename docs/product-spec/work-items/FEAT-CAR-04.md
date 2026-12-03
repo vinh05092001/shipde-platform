@@ -9,14 +9,14 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 33, S02, EPIC-CAR |
 | Dependencies | `TASK-FOUND-04` (MERGED). Consumes merged FEAT-CAR-02 Slice A1 (#709): GHN OBSERVE accounts, vault versions and `carrier_test_requests`. Independent of the open FEAT-CAR-03 branch. |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-02; Slice A2, 2026-12-03; under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-02; Slice A2 and Slice B, 2026-12-03; under the Operator's standing authorization) |
 | Difficulty | `L4` |
 | Reuse Decision | `IN_REPO` |
 | Risk | `HIGH` — a stored carrier credential is decrypted and sent to the provider; a wrong outcome could activate an unusable account or invalidate a good one |
 | Allowed paths | Listed under Author boundary. Planning: this Work Item, its register row (33) and its TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family exact-head review |
 | Branch | `feat/feat-car-04-a2-connect-queue-consumer` |
-| Pull Request | A1 #726 merged. A2 pending, proposed title `[FEAT-CAR-04] Slice A2: test connect-queued GHN accounts automatically and open connect`. |
+| Pull Request | A1 #726 merged. B #799 merged. A2 pending, proposed title `[FEAT-CAR-04] Slice A2: test connect-queued GHN accounts automatically and open connect`. |
 
 Authored in `.worktrees/car04-a1` on base `7beca86cdd8c4f75fdd4d1c4a5a24a734391d875` (`origin/main`).
 
@@ -53,6 +53,15 @@ All decisions were taken by Claude on 2026-12-02 under the Operator's standing a
 5. **D5 — State and rate limiting.** Only TESTING transitions, and only while the tested credential version is still current. ACTIVE accounts may be re-tested; the result is recorded but the state is unchanged (DEGRADED belongs to CAR-07). INVALID and other states return 409 CARRIER_ACCOUNT_STATE_CONFLICT (new credentials are CAR-05). One new test per account per 30 s returns 429 CARRIER_TEST_RATE_LIMITED with Retry-After, serialized by an account row lock. A replay is never limited.
 6. **D6 — Storage.** Additive columns on `carrier_test_requests` (`operation`, `checked_at`, `latency_ms`, `error_code`, `capabilities`, `account_status`) and one index. `account_status` is the state recorded with the outcome, so a replay returns the original body even after the account later changes. Existing rows become `operation = CONNECT`. The key namespace is shared with connect, and the fingerprint binds operation and account, so a connect key reused for a test conflicts. The receipt holds operation and account, so a replay is matched on them without the vault: a completed result stays replayable when the vault key is unavailable. A concurrent insert that loses the key's unique constraint re-reads the receipt once and answers the replay or 409 IDEMPOTENCY_CONFLICT, never 503.
 7. **D7 — Connect stays closed.** `CAN_SERVICE_TEST` is unchanged. Enabling connect and consuming the connect-queued requests automatically is A2.
+8. **D8 — Slice B screen (2026-12-03, Claude).** Recorded under the Operator's standing authorization; rationale in each point.
+   1. *Placement.* Each row of the SCR-CAR-01 accounts tab gets its own `ConnectionTestAction` (`apps/web/src/features/carriers/connection-test/`). The button shows only for GHN accounts in TESTING or ACTIVE, the states A1 can test (D5); other rows say why. The page edit is limited to wiring, so the parallel CAR-03/CAR-07 screens merge cleanly.
+   2. *Audience.* The list and the test share one audience (D2: whoever may connect in scope), so a row the list returns may offer the test; the server decides. A 403 locks every row as soon as the status line arrives, before the body, bound to the token that received it.
+   3. *Idempotency.* A 128-bit key (`crypto.getRandomValues`, usable outside a secure context) is frozen per attempt and bound to the token. A decoded 202 (SUCCEEDED, FAILED or PENDING), 400, 404 and 409 settle it; any other answer (network, timeout, 5xx, 429, malformed 202) keeps it, so "Thử lại" replays the recorded test instead of probing again. 409 IDEMPOTENCY_CONFLICT starts afresh with a new key.
+   4. *No module memory.* The key and outcome live in the row only. A remount or another sign-in drops them; the worst case is a second read-only probe, which the 30 s server cooldown answers with 429. This avoids keeping state across tokens or merchants.
+   5. *Decoding.* The 202 is decoded against the closed CarrierConnectionTestResponse: exact keys, `resource_id` equal to the tested account, SUCCEEDED without and FAILED with a known `error_code`, PENDING only with a null result, unique known capabilities, strict RFC 3339 `checked_at` and required `meta.correlation_id`. Anything else is "no answer" and keeps the key. Server error text is never shown; only the kind and the correlation ID.
+   6. *Cooldown.* After a recorded test the button waits 30 s (D5); after 429 it waits `Retry-After` (1–3600 s, else 30). The countdown re-reads the clock each tick.
+   7. *No confirmation dialog.* The probe is a read-only provider call that creates, cancels or charges nothing; it can only settle a TESTING account. DESIGN.md §2.4 confirmation is for destructive or chargeable carrier actions.
+   8. *Refresh.* A recorded outcome, 404 or state conflict re-reads the list silently (rows stay mounted, a failed refresh keeps the old list) so the new account state appears next to the result.
 
 ## Author boundary
 
@@ -63,11 +72,13 @@ Claude authors Plan + A1; Codex reviews the exact head. Allowed paths for A1:
 - Contracts: `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts` (generated).
 - Docs: this Work Item, register row 33, TRACEABILITY row.
 
+Slice B (Claude authors, Codex reviews the exact head): `apps/web/src/features/carriers/connection-test/**`, wiring in `apps/web/src/app/settings/carriers/page.tsx`, `apps/web/src/tests/carrier-connection-test.test.ts` with its `apps/web/package.json` test entry, `apps/web/e2e/carrier-connection-test.interactions.spec.ts` with its `apps/web/playwright.interactions.config.ts` match, and the docs above. No API, contract or schema change.
+
 The existing CAR-02 controller, service and input files are untouched so the open CAR-03 branch merges cleanly.
 
 ### Out of scope
 
-Background consumer for connect-queued requests and enabling connect (A2). GHTK, Viettel Post and J&T probes. Rotation and re-entry after INVALID (CAR-05). Capability registry and evidence levels (CAR-06). Health polling, DEGRADED and last-successful-call display (CAR-07). Circuit breaking (CAR-08). The SCR-CAR-01 test button and result display (B).
+Background consumer for connect-queued requests and enabling connect (A2). GHTK, Viettel Post and J&T probes. Rotation and re-entry after INVALID (CAR-05). Capability registry and evidence levels (CAR-06). Health polling, DEGRADED and last-successful-call display (CAR-07). Circuit breaking (CAR-08). The SCR-CAR-01 test button and result display are Slice B (D8).
 
 ## Business rules and edge cases
 
@@ -117,7 +128,7 @@ IDs are local to this Work Item. Each row names one executable test. A1 covers A
 - [x] T01 Write the A1 unit tests and capture RED.
 - [x] T02 Implement A1 and the contract; unit tests GREEN; supertests written for the isolated gate.
 - [x] T03 A2 consumer and connect enablement (D9).
-- [ ] T04 B screen with browser evidence.
+- [x] T04 B screen with stubbed-transport browser evidence (`apps/web/e2e/carrier-connection-test.interactions.spec.ts`, 7 passed) and decoder unit tests.
 
 ## Constitution check
 
@@ -138,6 +149,16 @@ pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/carrier-a
 - RED (2026-12-02): `classify` treating REJECTED as transient and `GhnProbe` without the 401/403 branch → pass 0, fail 2 (AC-06 INVALID expected, got null; AC-07 REJECTED expected, got INVALID_RESPONSE).
 - GREEN: pass 2, fail 0. Existing CAR-02 unit specs: pass 4, fail 0.
 - Supertests (`connection-test.supertest.spec.ts`, AC-01–05) are written but not run by the writer; the controller runs them against isolated PostgreSQL.
+
+Slice B (AC-CAR-04-09), from `apps/web`:
+
+```text
+pnpm exec tsx src/tests/carrier-connection-test.test.ts
+pnpm exec playwright test -c playwright.interactions.config.ts e2e/carrier-connection-test.interactions.spec.ts --workers=1
+```
+
+- RED (2026-12-03): `decodeAccepted` without the `resource_id` binding → pass 3, fail 1 ("any doubtful 202 is not a result"). GREEN: pass 4, fail 0.
+- Interactions (stubbed transport, real component bundle): 7 passed, 0 failed, 0 skipped — pending and Enter lock, success with capabilities and cooldown, invalid versus transient failure, same-key retry after a lost answer and a malformed 202, new key after 409 IDEMPOTENCY_CONFLICT, 429 with Retry-After, 403 locking every row, 401 sign-in that clears the session, 404/state-conflict refresh and 503 not configured; axe clean.
 
 ## Verification commands
 
