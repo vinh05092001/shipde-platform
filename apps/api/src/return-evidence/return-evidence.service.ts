@@ -91,7 +91,8 @@ export class ReturnEvidenceService {
       ipAddress,
       correlationId,
       key,
-      link
+      link,
+      { exactId: true }
     );
     if (captured) return formatEvidence(captured);
     // A keyed replay: the stored attachment must be this endpoint's evidence for this return.

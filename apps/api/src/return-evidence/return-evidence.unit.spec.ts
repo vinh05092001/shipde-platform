@@ -2,7 +2,13 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { AttachmentsService } from '../attachments/attachments.service';
-import { checksum, fixture, png, UPLOAD_CORRELATION } from '../attachments/upload.unit-support';
+import {
+  ATTACHMENT_COLUMNS,
+  checksum,
+  fixture,
+  png,
+  UPLOAD_CORRELATION,
+} from '../attachments/upload.unit-support';
 import { CanonicalApiException } from '../auth/auth.service';
 import { ReturnEvidenceService } from './return-evidence.service';
 
@@ -228,4 +234,34 @@ test('AC-RET-04-04 the commit re-check authorizes the exact return it writes', a
   await assert.rejects(s.capture(), rejects(403, 'SCOPE_FORBIDDEN'));
   assert.equal(s.evidence.length, 0);
   assert.equal(s.objects.size, 0);
+});
+
+test('AC-RET-04-01 the attachment create data holds only Attachment columns for the exact return', async () => {
+  const s = setup();
+  const data = await s.capture();
+  assert.equal(s.createData.length, 1);
+  const written = s.createData[0];
+  assert.deepEqual(
+    Object.keys(written).filter((k) => !ATTACHMENT_COLUMNS.includes(k)),
+    []
+  );
+  assert.equal(written.id, data.attachment_id);
+  assert.equal(written.entity_type, 'RETURN');
+  assert.equal(written.entity_id, s.returnId);
+  assert.equal(written.warehouse_id, 'warehouse');
+  assert.equal(written.branch_id, 'branch');
+  assert.ok(!('return_id' in written));
+});
+
+test('AC-RET-04-03 an out-of-scope return whose tracking code is the path ID cannot block capture', async () => {
+  const s = setup();
+  s.state.scopes = ['in-scope'];
+  // A (the path ID) is in scope; out-of-scope B carries A's UUID as its tracking code and is
+  // listed first, so any ID-or-tracking-code lookup in the upload path would pick B and 403.
+  collision(s, { warehouse: 'in-scope' }, { tracking: s.returnId, warehouse: 'out-of-scope' });
+  const data = await s.capture();
+  assert.equal(data.return_id, s.returnId);
+  assert.equal(s.evidence.length, 1);
+  assert.equal(s.createData[0].warehouse_id, 'in-scope');
+  assert.equal(s.objects.size, 1);
 });
