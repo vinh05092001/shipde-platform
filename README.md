@@ -89,7 +89,7 @@ pnpm test:integration
 
 Repository không khai báo `preinstall`, `install`, `postinstall` hoặc `prepare` để gọi Prisma CLI. Prisma Client chỉ được sinh bằng `pnpm db:generate` hoặc bước đầu của `pnpm build`, sau khi dev dependencies đã được cài đầy đủ. CI phải chạy lệnh production-only trên clean checkout để ngăn lifecycle hook làm hỏng production image.
 
-Nhằm đảm bảo an toàn chuỗi cung ứng (supply chain security), toàn bộ dependency lifecycle scripts bị từ chối mặc định (`deny by default`). Chỉ có 6 gói phụ thuộc sau được phê duyệt rõ ràng trong `pnpm-workspace.yaml`:
+Nhằm đảm bảo an toàn chuỗi cung ứng (supply chain security), toàn bộ dependency lifecycle scripts bị từ chối mặc định (`deny by default`). Chỉ có 5 gói phụ thuộc sau được phê duyệt rõ ràng trong `pnpm-workspace.yaml`:
 
 | Gói phụ thuộc     | Lý do cụ thể                              | Tính năng yêu cầu                       | Kết quả thẩm định                    | Tính chấp nhận được                  |
 | ----------------- | ----------------------------------------- | --------------------------------------- | ------------------------------------ | ------------------------------------ |
@@ -98,7 +98,6 @@ Nhằm đảm bảo an toàn chuỗi cung ứng (supply chain security), toàn b
 | `esbuild`         | Cài đặt native binary cho host OS         | `tsx` chạy root scripts & Turbo build   | Native binary đóng gói sẵn           | Bundler chuẩn cho TypeScript scripts |
 | `prisma`          | Thiết lập Prisma CLI command              | Schema generation & validation          | Local CLI wrapper                    | Tooling quản trị schema              |
 | `sharp`           | Cài đặt native libvips image processor    | Next.js Image optimization              | Xử lý ảnh pod/logo local             | Tối ưu hóa ảnh trong `apps/web`      |
-| `unrs-resolver`   | Native Rust module resolution             | ESLint / TypeScript linting resolver    | Phân giải import path static         | Cần thiết cho `pnpm lint` workspace  |
 
 ## 6. Nguyên tắc Vận hành & Đóng góp
 
