@@ -122,7 +122,9 @@ export class OrdersCreateService {
     if (!merchant_id || !actor.sessionId) forbidden('FORBIDDEN', 'Cần phiên làm việc của cửa hàng');
     const keyed: Keyed = { merchant_id, create_idempotency_key, create_request_hash };
 
-    const earlier = await this.replay(keyed, actor, correlationId);
+    // D10: a request without the acknowledgement is refused even when its key and hash match an
+    // order already created, so a replay never skips the check (insert reports it with the rest).
+    const earlier = acknowledged ? await this.replay(keyed, actor, correlationId) : null;
     if (earlier) return earlier;
     let id: string;
     try {

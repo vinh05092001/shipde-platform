@@ -112,7 +112,8 @@ New `validateOrder` (`POST /orders/validate`) with `OrderValidationInput`, `Orde
 - [x] T03 A1 implementation and contracts.
 - [ ] T04 Isolated PostgreSQL run of the supertest (controller gate), cross-family review.
 - [x] T05 A2 decisions D10 to D13, unit tests with causal RED, implementation, migration and contracts.
-- [x] T07 Review round 1 (Codex, `8aca82a9`): CHANGES_REQUIRED, 2 P0 and 1 P1, fixed: P0 out-of-scope candidates counted against the 50-row limit (D12: scope in the query, no limit); P0 the warning confirmed a phone a masked reader cannot see (D13: `pii:unmask`); P1 create dropped `warehouse_id:NOT_FOUND` when the acknowledgement was missing (D10: reported together). Round 2 pending.
+- [x] T07 Review round 1 (Codex, `8aca82a9`): CHANGES_REQUIRED, 2 P0 and 1 P1, fixed: P0 out-of-scope candidates counted against the 50-row limit (D12: scope in the query, no limit); P0 the warning confirmed a phone a masked reader cannot see (D13: `pii:unmask`); P1 create dropped `warehouse_id:NOT_FOUND` when the acknowledgement was missing (D10: reported together). Round 2 PASS (`30ea83c2`).
+- [x] T08 Review round mq4 (Codex, `12ffa0fb`): CHANGES_REQUIRED, 1 P1, fixed: an idempotent replay with the same key and order returned the stored order before the acknowledgement was checked (D10). Create now replays only an acknowledged request; an unacknowledged one is refused with `PROHIBITED_GOODS_ACK_REQUIRED` together with its other errors. Supertest case added. Round mq5 pending.
 - [ ] T06 A2 isolated PostgreSQL run of `orders.ack.supertest.spec.ts` and the updated FEAT-SRC-01 supertest; cross-family review.
 
 ## Constitution check

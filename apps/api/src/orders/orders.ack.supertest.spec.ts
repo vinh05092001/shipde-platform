@@ -122,11 +122,11 @@ test('FEAT-SRC-03 A2 create acknowledgement and similar orders over HTTP', async
     // Built only when awaited, one request at a time.
     return {
       userId,
-      create: (body: object) =>
+      create: (body: object, key: string = randomUUID()) =>
         request(app.getHttpServer())
           .post('/api/v1/orders')
           .set('Authorization', auth)
-          .set('Idempotency-Key', randomUUID())
+          .set('Idempotency-Key', key)
           .send(body),
       validate: (body: object) =>
         request(app.getHttpServer())
@@ -206,6 +206,15 @@ test('FEAT-SRC-03 A2 create acknowledgement and similar orders over HTTP', async
       assert.ok(trail.includes('"prohibited_goods_acknowledged":true'));
       assert.ok(trail.includes(row.prohibited_goods_ack_at.toISOString()));
       assert.equal(trail.includes('0901234567') || trail.includes('Lê Lợi'), false);
+      // Review mq4: replaying the same key and order without the acknowledgement is still refused.
+      const key = randomUUID();
+      const order = body(warehouseId);
+      await owner.create(order, key).expect(201);
+      const { prohibited_goods_acknowledged: _gone, ...unacknowledged } = order;
+      const replay = await owner.create(unacknowledged, key).expect(400);
+      assert.deepEqual(codes(replay.body.error.fields), [
+        'prohibited_goods_acknowledged:PROHIBITED_GOODS_ACK_REQUIRED',
+      ]);
     }
   );
 
