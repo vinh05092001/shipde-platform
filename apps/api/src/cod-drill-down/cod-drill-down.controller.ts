@@ -20,7 +20,24 @@ import { PermissionsGuard, RbacSeedGuard, RequirePermissions } from '../rbac/rba
 import { SessionGuard } from '../session/session.guard';
 import { CodDrillDownService } from './cod-drill-down.service';
 
-type DrillRequest = { correlationId?: string; actorContext?: ActorContext };
+type DrillRequest = {
+  correlationId?: string;
+  actorContext?: ActorContext;
+  originalUrl?: string;
+  url?: string;
+};
+
+/**
+ * D8: whether the request target sends a query parameter. Read from the raw target, not the parsed
+ * object: node:querystring keeps only the first 1000 `&` pieces, so a parameter after 1000
+ * separators parses to {}. As Express, the query ends at `#` and empty pieces are no parameter.
+ */
+export function sendsQueryParameter(target: string): boolean {
+  const start = target.indexOf('?');
+  if (start < 0) return false;
+  const end = target.indexOf('#', start);
+  return /[^&]/.test(target.slice(start + 1, end < 0 ? undefined : end));
+}
 
 /** FEAT-REP-01 A1: getCodLedgerDrillDown, from one COD ledger line to its source rows. */
 @Controller('api/v1/cod-ledger')
@@ -43,7 +60,7 @@ export class CodDrillDownController {
       throw new CanonicalApiException(403, 'FORBIDDEN', 'Cần phiên làm việc của cửa hàng');
     }
     // The operation takes no query parameters; names and values are never echoed.
-    if (Object.keys(raw).length > 0) {
+    if (Object.keys(raw).length > 0 || sendsQueryParameter(req.originalUrl ?? req.url ?? '')) {
       throw new CanonicalApiException(
         400,
         'VALIDATION_ERROR',

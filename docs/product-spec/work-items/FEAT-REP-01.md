@@ -48,7 +48,7 @@ All decisions were taken by the author (Claude) on 2026-12-03 under the Operator
 5. **D5 — Summary equals the ledger.** `summary` is built by the same `ledgerEntry` from the same grouped exact sums, so it is byte-for-byte the line the list shows. At most 200 source rows are returned (oldest statement first, then line number); `source_rows_truncated` says when more exist, and summary and counts still cover all.
 6. **D6 — Evidence, not payload.** Each row carries its statement id, line number, carrier account, period, statement status, import time and the SHA-256 of the imported file. The raw carrier payload (`raw_data`, may hold recipient names and phones) and the storage key are never returned.
 7. **D7 — One snapshot.** The FEAT-COD-01 D6 non-locking re-authorization, the ledger line, the rule counts and the rows are read in one RepeatableRead transaction, so the summary always equals the counted rows shown even while a statement lands.
-8. **D8 — Errors and caching.** The FEAT-COD-01 catch-all filter (canonical pass-through, 5xx to 503, non-HTTP to 500 with one class-name log). Any query parameter is 400 VALIDATION_ERROR on `query` without echo. Responses are `Cache-Control: private, no-store` via `res.end` (no ETag, never 304). A route-scoped guard registered in `applyBodyParsers` turns an undecodable id (`%FF`) into a fixed unknown id, so guards answer 401/403 first and the service the canonical 404, and drains any body unread.
+8. **D8 — Errors and caching.** The FEAT-COD-01 catch-all filter (canonical pass-through, 5xx to 503, non-HTTP to 500 with one class-name log). Any query parameter is 400 VALIDATION_ERROR on `query` without echo, decided from the raw request target as well as the parsed query (node:querystring keeps only the first 1000 `&` pieces, so a parameter after 1000 separators parses to `{}`); an empty query (`?`, `?&&`) sends no parameter. Responses are `Cache-Control: private, no-store` via `res.end` (no ETag, never 304). A route-scoped guard registered in `applyBodyParsers` turns an undecodable id (`%FF`) into a fixed unknown id, so guards answer 401/403 first and the service the canonical 404, and drains any body unread.
 
 ## Author boundary and scope
 
@@ -115,6 +115,7 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/c
 | AC-REP-01-01, 02 | `apps/api/src/cod-drill-down/cod-drill-down.unit.spec.ts` | RED with the statement `merchant_id` filter removed from the linked-row query: the row query no longer names the shop. GREEN: pass. |
 | AC-REP-01-03 | `apps/api/src/cod-drill-down/cod-drill-down.unit.spec.ts` | RED with the id check moved before re-authorization: a caller without the permission got 404 instead of 403. GREEN: pass. |
 | AC-REP-01-01, 04 | `apps/api/src/cod-drill-down/cod-drill-down.unit.spec.ts` | GREEN: pass. |
+| AC-REP-01-05 | `apps/api/src/cod-drill-down/cod-drill-down.unit.spec.ts` | Round 1 fix. RED before the raw-target check: `?` + 1000 `&` + `merchant_id=m2` parsed to `{}` and the controller answered 200 (missing expected rejection). GREEN: 400 VALIDATION_ERROR; 6/6 pass. |
 | AC-REP-01-01…05 | `apps/api/src/cod-drill-down/cod-drill-down.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Runs from `apps/api/test-manifest/1340-cod-drill-down.txt` in the isolated gate. |
 
 ## Verification commands
@@ -137,6 +138,7 @@ git diff --check
 - [ ] Attach AC-to-test mapping, the isolated gate result for the HTTP suite and the `pnpm ai:check` summary.
 - [ ] Codex records an independent exact-head verdict. This document carries no approval.
 - [ ] Record READY-to-merge time, repair rounds, gate time and cleanup in the PR receipt.
+- Round 1 (Codex, `b9be6b29`): CHANGES_REQUIRED, one P1: query rejection relied on the parsed query, which drops keys past node:querystring's 1000-piece limit. Fixed: the controller also checks the raw request target (`sendsQueryParameter`), RED/GREEN above. Round 2: pending.
 
 ## Residual limitations
 

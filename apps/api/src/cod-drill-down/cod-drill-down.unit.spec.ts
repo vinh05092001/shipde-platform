@@ -7,6 +7,7 @@ import type { ActorContext } from '../rbac/rbac.dto';
 import type { RbacService } from '../rbac/rbac.service';
 import { drillRule, sourceRow, type SourceRecord } from './cod-drill-down-view';
 import { rewriteDrillDownPath } from './cod-drill-down-path-guard';
+import { CodDrillDownController } from './cod-drill-down.controller';
 import { CodDrillDownService } from './cod-drill-down.service';
 
 const SHIPMENT = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -199,4 +200,26 @@ test('AC-REP-01-03 authorization comes before the id; unknown and malformed ids 
   assert.equal(malformed.calls.shipment.length, 0);
   await rejects(service({ shipment: null }).svc.drill(actor, SHIPMENT), 404, 'NOT_FOUND');
   await rejects(service({ role: 'PLATFORM_ADMIN' }).svc.drill(actor, SHIPMENT), 403, 'FORBIDDEN');
+});
+
+test('AC-REP-01-05 a query parameter is 400 even past the parser key limit', async () => {
+  let drilled = 0;
+  const drill = { drill: async () => (drilled++, {}) } as unknown as CodDrillDownService;
+  const ctl = new CodDrillDownController(drill);
+  const res = { status: () => res, setHeader: () => res, end: () => res } as never;
+  const call = (query: string, parsed: Record<string, unknown> = {}) =>
+    ctl.get(
+      { actorContext: actor, originalUrl: `/api/v1/cod-ledger/${SHIPMENT}/drill-down${query}` },
+      res,
+      SHIPMENT,
+      parsed
+    );
+  // node:querystring keeps only the first 1000 `&` pieces, so Express parses this to {}.
+  await rejects(call(`?${'&'.repeat(1000)}merchant_id=m2`), 400, 'VALIDATION_ERROR');
+  await rejects(call('?x'), 400, 'VALIDATION_ERROR');
+  await rejects(call('', { x: '1' }), 400, 'VALIDATION_ERROR');
+  assert.equal(drilled, 0);
+  // An empty query sends no parameter.
+  for (const q of ['', '?', '?&&', '?#x=1']) await call(q);
+  assert.equal(drilled, 4);
 });
