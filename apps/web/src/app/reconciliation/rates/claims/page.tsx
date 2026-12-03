@@ -22,8 +22,8 @@ export default function ClaimPoliciesPage() {
       <header>
         <h1 className="text-2xl font-bold">Chính sách khiếu nại</h1>
         <p className="mt-1 text-sm text-(--text-secondary)">
-          Các phiên bản hạn khiếu nại theo hãng và loại khiếu nại. Bản nháp chưa được duyệt nên
-          không dùng để tính hạn.
+          Các phiên bản hạn khiếu nại theo hãng và loại khiếu nại. Chỉ phiên bản đã duyệt mới dùng
+          để tính hạn.
         </p>
       </header>
       {token ? (
