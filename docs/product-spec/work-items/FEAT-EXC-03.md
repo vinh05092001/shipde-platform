@@ -94,7 +94,7 @@ No UI in A1. The SCR-EXC-01 drawer's owner control is Slice B.
 
 | Slice | Deliverable |
 |---|---|
-| A1 — Assign and acknowledge (this branch) | Assignment command, contract, AC-01…05. About 590 production lines with the generated contract. |
+| A1 — Assign and acknowledge (this branch) | Assignment command, contract, AC-01…05. About 600 API lines plus 205 OpenAPI and generated contract lines. |
 | A2 — Snooze, note, resolve, reopen | Enum aligned with the state machine (one migration), note table, transitions and audit. |
 | B — Drawer actions | SCR-EXC-01 owner, snooze, note and resolve controls. |
 
