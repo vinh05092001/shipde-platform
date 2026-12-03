@@ -49,6 +49,7 @@
 | FEAT-SUP-01  | UC-SUP-01  | BR-SUP-01, BR-SUP-02 | SCR-SUP-02, SCR-SUP-03 (Slice B1) | POST /support/requests, GET /support/requests, GET /support/requests/{id} | ENT-SUP-01 | ST-SUP-01 | AC-SUP-01…03, 05, 06, 10, 13 (Slice A1), AC-SUP-02, 03, 11 UI parts (Slice B1) | EPIC-FND |
 | FEAT-SRC-01  | UC-SHIP-01 | BR-IDEM-01, BR-ADR-01 | SCR-ORD-02 | API-ORDERS-CREATE, API-ORDERS-GET | ENT-SOURCE-ORDER, ENT-ORDER-ITEM, ENT-PARCEL | N/A | AC-SRC-01-01 .. AC-SRC-01-12 | EPIC-ORDER |
 | FEAT-SRC-02  | UC-SHIP-01 | BR-IDEM-01 | N/A | API-ORDERS-INGEST | ENT-SOURCE-ORDER, ENT-ORDER-INGESTION | N/A | AC-SRC-02-01 .. AC-SRC-02-08 | EPIC-ORDER |
+| FEAT-SRC-03  | UC-SHIP-01 | —          | SCR-ORD-02 | API-ORDERS-VALIDATE | ENT-SOURCE-ORDER | N/A | AC-SRC-03-01 .. AC-SRC-03-09 | EPIC-ORDER |
 | FEAT-SHP-01  | UC-SHIP-03 | BR-IDEM-01, BR-SHP-01 | SCR-SHIP-01 | API-SHIPMENT-DRAFT-CREATE, API-SHIPMENT-DRAFT-GET, API-SHIPMENT-DRAFT-UPDATE | ENT-SHIPMENT-DRAFT, ENT-SHIPMENT-DRAFT-VERSION | ST-SHIPMENT | AC-SHP-01-01 .. AC-SHP-01-09 | EPIC-SHIP |
 | FEAT-CAR-02  | —          | BR-AUTH-18, BR-AVL-01, BR-AVL-02 | SCR-CAR-01 | GET /carrier-accounts, POST /carrier-accounts | — | ST-CARRIER-ACCOUNT | AC-CAR-02-01…05 (Slice A1) | EPIC-CAR |
 | FEAT-CAR-04  | —          | BR-AVL-02 | SCR-CAR-01 | POST /carrier-accounts/{id}/test | — | ST-CARRIER-ACCOUNT | AC-CAR-04-01…07 (Slice A1) | EPIC-CAR |
@@ -57,6 +58,7 @@
 | FEAT-CAR-08  | —          | BR-AVL-02 | — | GET /carrier-isolation/circuits | — | — | AC-CAR-08-01…07 (Slice A1) | EPIC-CAR |
 | FEAT-CAR-09  | —          | BR-AVL-02 | SCR-CAR-01, SCR-SHIP-01 (Slice B) | GET /carrier-accounts/{id}/fallback | — | ST-CARRIER-ACCOUNT | AC-CAR-09-01…06 (Slice A1) | EPIC-CAR |
 | FEAT-CLP-01  | —          | BR-CLM-01 | SCR-RATE-01 `/reconciliation/rates/claims` (B1 read, B2 create) | GET /policies/claims, POST /policies/claims, GET /policies/claims/{id} | ENT-CLAIM-POLICY-VERSION | — | AC-CLP-01-01…06 (Slice A1), AC-CLP-01-07…09 (Slice B1) | EPIC-RULE |
+| FEAT-TRK-04  | —          | BR-TRK-01, BR-TRK-03, D1–D7 (FEAT-TRK-04.md) | SCR-TRACK-01, SCR-SHIP-01 (Slice B) | GET /shipments/{id}/tracking | ENT-TRACK-EVENT, ENT-SHIPMENT | ST-SHIPMENT | AC-TRK-04-01…05 (Slice A1) | EPIC-TRACK |
 | FEAT-SEC-02  | —          | D1–D8 (FEAT-SEC-02.md) | Shop settings (Slice B) | POST /support/access-grants, POST /support/access-grants/revoke-active | ENT-SUPPORT-ACCESS-GRANT | — | AC-SEC-02-01…06 (Slice A1) | EPIC-SEC |
 | FEAT-RBAC-01-F1 | —        | BR-RBAC-01, BR-RBAC-02 | — | Every permission check (getActorPermissions, lockAndAuthorizeActor), POST /carrier-accounts errors | ENT-ROLE, ENT-DEVICE-SESSION | — | AC-RBAC-01-F1-01…04 | EPIC-FND |
 | FEAT-RBAC-01-F2 | —        | BR-RBAC-04 | — | Every shop-scoped route resolving its actor through resolveActorFromSession (PermissionsGuard, controllers) | ENT-USER, ENT-DEVICE-SESSION | — | AC-RBAC-01-F2-01…03 | EPIC-FND |
