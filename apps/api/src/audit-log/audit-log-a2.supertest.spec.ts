@@ -178,3 +178,22 @@ test('AC-ADM-03-15 a date range lists only the shop rows recorded inside it, pag
   const impossible = await list({ from: '2026-02-30T00:00:00Z' }).expect(400);
   assert.equal(impossible.body.error.fields[0].code, 'INVALID_DATE_TIME');
 });
+
+test('AC-ADM-03-15 every offset and four-digit year the parser accepts filters at the database', async () => {
+  const type = `Fy${randomBytes(8).toString('hex')}`;
+  const row = await event({ entity_type: type, created_at: new Date('2026-11-30T08:30:00.000Z') });
+  const ids = async (query: Record<string, string>) =>
+    (await list({ entity_type: type, ...query }).expect(200)).body.data.items.map(
+      (item: AuditLogItem) => item.id
+    );
+  // +16:00 is a valid RFC 3339 offset that a raw PostgreSQL timestamptz cast rejects.
+  assert.deepEqual(await ids({ from: '2026-12-01T00:00:00+16:00', to: '2026-11-30T09:00:00Z' }), [
+    row.id,
+  ]);
+  assert.deepEqual(await ids({ from: '2026-11-30T08:30:00.000001Z' }), []);
+  assert.deepEqual(await ids({ from: '0999-01-01T00:00:00Z' }), [row.id]);
+  assert.deepEqual(
+    await ids({ from: '0000-01-01T00:00:00+01:00', to: '0999-01-01T00:00:00Z' }),
+    []
+  );
+});

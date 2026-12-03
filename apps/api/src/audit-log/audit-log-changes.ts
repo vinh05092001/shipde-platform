@@ -1,4 +1,6 @@
-import type { AuditLogItem } from '@shipde/contracts';
+import { RoleEnum } from '@prisma/client';
+import { UserStatus, type AuditLogItem, type components } from '@shipde/contracts';
+import type { FormattedBranch } from '../branches/branches.dto';
 import { PLATFORM_PERMISSIONS } from '../rbac/rbac.constants';
 import { isUuid } from './audit-log-query';
 
@@ -10,9 +12,12 @@ type Rule = (value: unknown) => Value | undefined;
 
 /** A closed set of server-defined names, matched exactly as recorded. */
 const oneOf =
-  (...names: string[]): Rule =>
+  (names: readonly string[]): Rule =>
   (value) =>
     typeof value === 'string' && names.includes(value) ? value : undefined;
+
+/** Every key of a value union, checked by the compiler so the list follows the writers' type. */
+const members = <T extends string>(all: Record<T, true>) => Object.keys(all) as T[];
 
 const flag: Rule = (value) => (typeof value === 'boolean' ? value : undefined);
 
@@ -35,14 +40,19 @@ const permissions: Rule = (value) =>
 const roleId: Rule = (value) =>
   value === null ? null : isUuid(value) ? value.toLowerCase() : undefined;
 
-const userStatus = oneOf(
-  'active',
-  'suspended',
-  'pending_verification',
-  'ACTIVE',
-  'SUSPENDED',
-  'PENDING_VERIFICATION'
-);
+/**
+ * Values the writers record, derived from their sources: User status is the shared UserStatus set,
+ * stored lower case (bulk-audit) and upper-cased by users.service (`status.toUpperCase()`, DISABLED);
+ * role is the Prisma RoleEnum of the user row; branch status and carrier permission profile are the
+ * DTO and contract unions the services write.
+ */
+const USER_STATUSES = Object.values(UserStatus).flatMap((status) => [status, status.toUpperCase()]);
+const ROLES = Object.values(RoleEnum);
+const BRANCH_STATUSES = members<FormattedBranch['status']>({ ACTIVE: true, INACTIVE: true });
+const CARRIER_PROFILES = members<components['schemas']['CarrierPermissionProfile']>({
+  OBSERVE: true,
+  ACTION: true,
+});
 
 /**
  * Per-type field allowlist (A2 D8). Only state names, flags and the shop's own UUID references are
@@ -53,15 +63,15 @@ const ALLOWLIST = new Map<string, Map<string, Rule>>([
   [
     'branch',
     new Map([
-      ['status', oneOf('ACTIVE', 'INACTIVE')],
+      ['status', oneOf(BRANCH_STATUSES)],
       ['is_default', flag],
     ]),
   ],
   [
     'User',
     new Map([
-      ['status', userStatus],
-      ['role', oneOf('OWNER', 'OPS_CSKH', 'WAREHOUSE', 'ACCOUNTANT')],
+      ['status', oneOf(USER_STATUSES)],
+      ['role', oneOf(ROLES)],
       ['store_scopes', scopes],
       ['warehouse_scopes', scopes],
       ['carrier_account_scopes', scopes],
@@ -69,7 +79,7 @@ const ALLOWLIST = new Map<string, Map<string, Rule>>([
     ]),
   ],
   ['Role', new Map([['permissions', permissions]])],
-  ['carrier_account', new Map([['permission_profile', oneOf('OBSERVE', 'ACTION')]])],
+  ['carrier_account', new Map([['permission_profile', oneOf(CARRIER_PROFILES)]])],
 ]);
 
 /** Metadata stored beside the change, never a changed field: not counted as withheld. */

@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { RoleEnum } from '@prisma/client';
+import { UserStatus } from '@shipde/contracts';
 import { CanonicalApiException } from '../auth/auth.service';
 import { projectChanges } from './audit-log-changes';
 import { decodeCursor, encodeCursor, instantMicros, parseAuditLogQuery } from './audit-log-query';
@@ -55,7 +57,7 @@ test('AC-ADM-03-11 withholds free text, off-shape values and unlisted types', ()
   const cases: [string, unknown, unknown][] = [
     // Off-shape values of allowlisted fields: a phone in a status, a name in a scope list.
     ['branch', { status: marker }, { is_default: 'yes' }],
-    ['User', { store_scopes: ['*', marker] }, { role: 'PLATFORM_ADMIN' }],
+    ['User', { store_scopes: ['*', marker] }, { role: 'SUPERUSER' }],
     ['Role', { permissions: ['audit:view', marker] }, { name: marker, description: marker }],
     ['carrier_account', { permission_profile: { nested: marker } }, 'raw string'],
     // Types are exact (no case folding) and unlisted types disclose nothing.
@@ -80,7 +82,10 @@ test('AC-ADM-03-12 accepts RFC 3339 bounds and rejects impossible or reversed ra
     from: '2026-12-01T00:00:00+07:00',
     to: '2026-12-01T00:00:00.000001Z',
   });
-  assert.deepEqual([ok.from, ok.to], ['2026-12-01T00:00:00+07:00', '2026-12-01T00:00:00.000001Z']);
+  assert.deepEqual(
+    [ok.from?.text, ok.to?.text],
+    ['2026-12-01T00:00:00+07:00', '2026-12-01T00:00:00.000001Z']
+  );
   assert.equal(instantMicros('2026-12-01T07:00:00+07:00'), instantMicros('2026-12-01T00:00:00Z'));
   assert.equal(instantMicros('2026-11-30T19:30:00-04:30'), instantMicros('2026-12-01T00:00:00Z'));
   for (const [raw, expected] of [
@@ -101,7 +106,7 @@ test('AC-ADM-03-12 accepts RFC 3339 bounds and rejects impossible or reversed ra
       `400 VALIDATION_ERROR ${expected}`
     );
   }
-  assert.equal(parseAuditLogQuery({ from: '2028-02-29T23:59:59.999999Z' }).from?.length, 27);
+  assert.equal(parseAuditLogQuery({ from: '2028-02-29T23:59:59.999999Z' }).from?.text.length, 27);
 });
 
 test('AC-ADM-03-13 binds a continuation to the date range it was issued for', () => {
@@ -111,8 +116,8 @@ test('AC-ADM-03-13 binds a continuation to the date range it was issued for', ()
   assert.deepEqual(decodeCursor(shop, { ...query, cursor }), last);
   for (const moved of [
     { ...query, from: null },
-    { ...query, to: '2026-12-03T00:00:00Z' },
-    { ...query, from: '2026-12-01T07:00:00+07:00' },
+    { ...query, to: parseAuditLogQuery({ to: '2026-12-03T00:00:00Z' }).to },
+    { ...query, from: parseAuditLogQuery({ from: '2026-12-01T07:00:00+07:00' }).from },
   ]) {
     assert.equal(
       failure(() => decodeCursor(shop, { ...moved, cursor })),
@@ -128,4 +133,49 @@ test('AC-ADM-03-13 binds a continuation to the date range it was issued for', ()
     failure(() => decodeCursor(shop, { ...plain, cursor: legacy })),
     '400 VALIDATION_ERROR cursor INVALID_CURSOR'
   );
+});
+
+test('AC-ADM-03-10 shows every User status the audit writers record, in both casings', () => {
+  // users.service writes `status.toUpperCase()` and DISABLED; bulk-audit writes the stored lower case.
+  for (const status of ['DISABLED', 'disabled', 'INVITED', 'invited', 'ACTIVE', 'suspended']) {
+    assert.deepEqual(
+      projectChanges('User', { status: 'ACTIVE' }, { status }),
+      { before: { status: 'ACTIVE' }, after: { status }, protected_changes: false },
+      status
+    );
+  }
+  // Every other enumerated value a writer records: User role (RoleEnum), branch status, profile.
+  const recorded: [string, string, string[]][] = [
+    ['User', 'role', Object.values(RoleEnum)],
+    ['User', 'status', Object.values(UserStatus).flatMap((v) => [v, v.toUpperCase()])],
+    ['branch', 'status', ['ACTIVE', 'INACTIVE']],
+    ['carrier_account', 'permission_profile', ['OBSERVE', 'ACTION']],
+  ];
+  for (const [type, field, values] of recorded) {
+    for (const value of values) {
+      assert.deepEqual(
+        projectChanges(type, null, { [field]: value }),
+        { before: null, after: { [field]: value }, protected_changes: false },
+        `${type}.${field}=${value}`
+      );
+    }
+  }
+});
+
+test('AC-ADM-03-12 accepts any offset and four-digit year the parser allows', () => {
+  for (const value of [
+    '2026-12-01T00:00:00+16:00',
+    '2026-12-01T00:00:00-23:59',
+    '0999-01-01T00:00:00Z',
+    '0000-01-01T00:00:00+01:00',
+    '0048-02-29T00:00:00Z',
+  ]) {
+    assert.ok(parseAuditLogQuery({ from: value }).from, value);
+  }
+  assert.equal(instantMicros('2026-12-01T00:00:00+16:00'), instantMicros('2026-11-30T08:00:00Z'));
+  assert.equal(instantMicros('1969-12-31T23:59:59.999999Z'), -1n);
+  // Years below 100 are not shifted into the 1900s (Date.UTC would map 0050 to 1950).
+  assert.equal(instantMicros('0050-01-01T00:00:00Z'), -60589296000000000n);
+  assert.equal(instantMicros('0000-01-01T00:00:00Z'), -62167219200000000n);
+  assert.equal(instantMicros('0051-02-29T00:00:00Z'), undefined);
 });

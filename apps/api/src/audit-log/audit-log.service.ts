@@ -10,6 +10,7 @@ import {
   decodeCursor,
   encodeCursor,
   isUuid,
+  type AuditInstant,
   type AuditLogBoundary,
   type AuditLogQuery,
 } from './audit-log-query';
@@ -50,6 +51,17 @@ export function projectAuditRow(row: RecordedAuditRow): AuditLogItem {
   };
 }
 
+/**
+ * A range bound as a UTC timestamptz built from whole epoch seconds plus microseconds (A2 D9). The
+ * request text never reaches SQL: PostgreSQL rejects offsets beyond 15 hours and BC/low-year text
+ * that RFC 3339 allows, while to_timestamp of a whole number is exact for every accepted instant.
+ */
+function utcInstant({ micros }: AuditInstant) {
+  const fraction = ((micros % 1_000_000n) + 1_000_000n) % 1_000_000n;
+  const seconds = (micros - fraction) / 1_000_000n;
+  return Prisma.sql`(to_timestamp(${seconds}::bigint) + ${fraction}::integer * interval '1 microsecond')`;
+}
+
 function boundaryClause(after: AuditLogBoundary | null) {
   if (!after) return Prisma.empty;
   return Prisma.sql`AND (created_at, id) < (${after.time}::timestamptz, ${after.id}::uuid)`;
@@ -84,9 +96,9 @@ export async function readPage(
     query.entityType === null ? Prisma.empty : Prisma.sql`AND entity_type = ${query.entityType}`;
   const action = query.action === null ? Prisma.empty : Prisma.sql`AND action = ${query.action}`;
   const from =
-    query.from === null ? Prisma.empty : Prisma.sql`AND created_at >= ${query.from}::timestamptz`;
+    query.from === null ? Prisma.empty : Prisma.sql`AND created_at >= ${utcInstant(query.from)}`;
   const to =
-    query.to === null ? Prisma.empty : Prisma.sql`AND created_at < ${query.to}::timestamptz`;
+    query.to === null ? Prisma.empty : Prisma.sql`AND created_at < ${utcInstant(query.to)}`;
   // Platform rows (null merchant) never match. timestamptz keeps microseconds, so the cursor carries
   // them: a millisecond boundary could skip a row. (merchant_id, created_at) serves the order (D4).
   const rows = await tx.$queryRaw<RecordedAuditRow[]>`

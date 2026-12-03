@@ -4532,8 +4532,9 @@ paths:
         - name: from
           in: query
           description: >-
-            Inclusive lower bound on the recorded time. RFC 3339 date-time with `Z` or a numeric
-            offset and at most six fraction digits, for example `2026-12-01T00:00:00+07:00`.
+            Inclusive lower bound on the recorded time. RFC 3339 date-time with a four-digit year
+            (0000-9999), `Z` or a numeric offset up to ±23:59 and at most six fraction digits, for
+            example `2026-12-01T00:00:00+07:00`.
           schema: { type: string, format: date-time, maxLength: 32 }
         - name: to
           in: query

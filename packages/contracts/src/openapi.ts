@@ -9809,7 +9809,7 @@ export interface operations {
         entity_type?: string;
         /** @description Exact recorded action, for example `BRANCH_DEACTIVATED` or `carrier.connect.accepted`. */
         action?: string;
-        /** @description Inclusive lower bound on the recorded time. RFC 3339 date-time with `Z` or a numeric offset and at most six fraction digits, for example `2026-12-01T00:00:00+07:00`. */
+        /** @description Inclusive lower bound on the recorded time. RFC 3339 date-time with a four-digit year (0000-9999), `Z` or a numeric offset up to ±23:59 and at most six fraction digits, for example `2026-12-01T00:00:00+07:00`. */
         from?: string;
         /** @description Exclusive upper bound on the recorded time, same format as `from`; must be later than `from`. */
         to?: string;
