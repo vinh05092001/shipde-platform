@@ -53,8 +53,7 @@ const {
   captureFailBefore,
   materialiseExercise,
   recordWorkerDepsUnavailable,
-  resolvePnpmCommand,
-  offlineStoreMiss,
+  resolveBunCommand,
   enforceTokenBudget,
 } = require('./isolation/carryover-exercise');
 
@@ -743,9 +742,9 @@ function getIsolatedLauncher() {
       }
     }
 
-    // WD-R01, WD-R02, WD-R03: Shared dependency directory for pnpm
-    const pnpmLockPath = path.join(workerRoot, 'pnpm-lock.yaml');
-    if (fs.existsSync(pnpmLockPath)) {
+    // WD-R01, WD-R02, WD-R03: Shared dependency directory for Bun installs
+    const bunLockPath = path.join(workerRoot, 'bun.lock');
+    if (fs.existsSync(bunLockPath)) {
       try {
         const findPackageJsons = (dir, results = []) => {
           if (!fs.existsSync(dir)) return results;
@@ -763,8 +762,12 @@ function getIsolatedLauncher() {
         // The hash mixes each file's repo-relative name with its content and a
         // delimiter, so distinct file sets cannot collide on a bare content
         // concatenation and the value does not depend on where the clone sits.
+        // bunfig.toml carries the install policy (isolated linker), so it is
+        // part of the cache identity whenever the checkout has one.
+        const bunfigPath = path.join(workerRoot, 'bunfig.toml');
         const hashEntries = [
-          { rel: 'pnpm-lock.yaml', file: pnpmLockPath },
+          { rel: 'bun.lock', file: bunLockPath },
+          ...(fs.existsSync(bunfigPath) ? [{ rel: 'bunfig.toml', file: bunfigPath }] : []),
           ...pkgJsons.map((f) => ({
             rel: path.relative(workerRoot, f).split(path.sep).join('/'),
             file: f,
@@ -783,14 +786,14 @@ function getIsolatedLauncher() {
         const markerFile = path.join(depsDir, '.shipde-deps-ready');
         const cacheReady = () => fs.existsSync(markerFile) && fs.existsSync(depsNodeModules);
         // Populate ONCE (WD-R01): stage only the lockfile/workspace manifests,
-        // install from the host pnpm store, mark the completed tree, then
-        // rename it into place. pnpm creates Windows junctions/hard links
+        // install from the host Bun cache, mark the completed tree, then
+        // rename it into place. Bun creates Windows junctions/hard links
         // without requiring the symlink privilege needed by recursive copies.
         if (!cacheReady()) {
           const targetDir =
             depsDir + '.staging-' + process.pid + '-' + Math.random().toString(36).slice(2, 8);
           fs.mkdirSync(targetDir, { recursive: true });
-          let failedPath = 'pnpm-lock.yaml';
+          let failedPath = 'bun.lock';
           try {
             for (const entry of hashEntries) {
               failedPath = entry.rel;
@@ -804,53 +807,32 @@ function getIsolatedLauncher() {
               fs.mkdirSync(path.dirname(stagedManifest), { recursive: true });
               fs.copyFileSync(hostManifest, stagedManifest);
             }
-            const hostWorkspaceFile = path.join(hostCwd, 'pnpm-workspace.yaml');
-            if (fs.existsSync(hostWorkspaceFile)) {
-              failedPath = 'pnpm-workspace.yaml';
-              fs.copyFileSync(hostWorkspaceFile, path.join(targetDir, 'pnpm-workspace.yaml'));
-            }
-
             failedPath = 'node_modules';
-            const runPnpmInstall = (offline) => {
-              // Keep pnpm's virtual store inside this staging tree. A user or
-              // global pnpm config may set virtualStoreDir to another checkout;
-              // the cache would then link outside itself and every launch
-              // would lose its dependencies (WORKER_DEPS_LINK_OUTSIDE_CACHE).
-              const args = [
-                'install',
-                '--frozen-lockfile',
-                '--virtual-store-dir=node_modules/.pnpm',
-              ];
-              if (offline) args.push('--offline');
-              const pnpmExecutable = resolvePnpmCommand();
-              const result = cp.spawnSync(pnpmExecutable, args, {
-                cwd: targetDir,
-                encoding: 'utf8',
-                windowsHide: true,
-                timeout: 600000,
-                maxBuffer: 10 * 1024 * 1024,
-              });
-              if (result.error) throw result.error;
-              if (result.status !== 0) {
-                const detail = (result.stderr || result.stdout || 'pnpm install failed').trim();
-                const error = new Error(detail.slice(-4000));
-                error.code = 'PNPM_INSTALL_FAILED';
-                error.offline = offline;
-                error.relativePath = failedPath;
-                throw error;
-              }
-            };
-
-            try {
-              runPnpmInstall(true);
-            } catch (offlineError) {
-              if (!offlineError.offline || !offlineStoreMiss(offlineError)) throw offlineError;
-              // An incomplete local store is the only reason to retry online.
-              runPnpmInstall(false);
+            // Keep Bun's package store (node_modules/.bun) inside this staging
+            // tree: --linker=isolated pins the layout whatever a user or global
+            // bunfig says, so the cache never links outside itself
+            // (WORKER_DEPS_LINK_OUTSIDE_CACHE). Bun installs from its host
+            // cache and only fetches what that cache is missing.
+            const args = ['install', '--frozen-lockfile', '--linker=isolated'];
+            const bunExecutable = resolveBunCommand();
+            const result = cp.spawnSync(bunExecutable, args, {
+              cwd: targetDir,
+              encoding: 'utf8',
+              windowsHide: true,
+              timeout: 600000,
+              maxBuffer: 10 * 1024 * 1024,
+            });
+            if (result.error) throw result.error;
+            if (result.status !== 0) {
+              const detail = (result.stderr || result.stdout || 'bun install failed').trim();
+              const error = new Error(detail.slice(-4000));
+              error.code = 'BUN_INSTALL_FAILED';
+              error.relativePath = failedPath;
+              throw error;
             }
 
             if (!fs.existsSync(path.join(targetDir, 'node_modules'))) {
-              const error = new Error('pnpm install completed without node_modules');
+              const error = new Error('bun install completed without node_modules');
               error.code = 'WORKER_DEPS_SOURCE_MISSING';
               throw error;
             }
@@ -873,7 +855,7 @@ function getIsolatedLauncher() {
         }
 
         // Provision the entire graph into this checkout. No worker path may
-        // resolve through shared pnpm workspace links or mutable cache files.
+        // resolve through shared workspace links or mutable cache files.
         const excluded = retargetSharedDepsWorkspaceLinks(depsDir, workerRoot);
         if (excluded.length > 0) appendGitInfoExclude(workerRoot, excluded);
 
@@ -1000,8 +982,8 @@ function getIsolatedLauncher() {
       // DS-R02: validate that the source has an https endpoint (or http://127.0.0.1 / localhost) and credential.env
       const isKeyless = Boolean(
         selectedSource.opencodeBuiltin &&
-        selectedSource.credential &&
-        selectedSource.credential.type === 'none'
+          selectedSource.credential &&
+          selectedSource.credential.type === 'none'
       );
       const endpoint = selectedSource.endpoint;
       const credentialEnv =
