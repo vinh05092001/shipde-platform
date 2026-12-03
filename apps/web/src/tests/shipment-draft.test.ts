@@ -144,4 +144,10 @@ test('the note is counted in NFC code points, as the API counts it', () => {
   assert.equal(over.patch, null);
   assert.match(over.problems.note ?? '', /500/);
   assert.equal(buildPatch({ ...values, note: 'x'.repeat(501) }, draft).patch, null);
+  // Round 6: 501 spaces over an existing note is an error, never a PATCH that clears the note.
+  const blank = buildPatch({ ...values, note: ' '.repeat(501) }, draft);
+  assert.equal(blank.patch, null);
+  assert.match(blank.problems.note ?? '', /500/);
+  // A blank note within the limit still clears it.
+  assert.equal(buildPatch({ ...values, note: '   ' }, draft).problems.note, undefined);
 });

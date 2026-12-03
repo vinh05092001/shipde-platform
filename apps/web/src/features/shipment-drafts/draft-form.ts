@@ -82,8 +82,9 @@ export function parseValues(values: DraftValues): {
   if (!payer) problems.fee_payer = 'Chọn người trả phí';
   else next.fee_payer = payer;
   const note = values.note;
-  if (note.trim() === '') next.note = null;
-  else if (noteLength(note) > NOTE_MAX) problems.note = `Ghi chú tối đa ${NOTE_MAX} ký tự`;
+  // The limit is checked on the text as typed, before a blank note becomes null (D12(c)).
+  if (noteLength(note) > NOTE_MAX) problems.note = `Ghi chú tối đa ${NOTE_MAX} ký tự`;
+  else if (note.trim() === '') next.note = null;
   else next.note = note;
   if (Object.keys(problems).length > 0) return { problems, content: null };
   return { problems, content: next as DraftContent };
