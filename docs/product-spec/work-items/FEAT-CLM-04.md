@@ -1,0 +1,156 @@
+# FEAT-CLM-04 — Claim tracking: carrier reference, responses and supplements
+
+## Control
+
+| Field | Value |
+|---|---|
+| Work Item ID | `FEAT-CLM-04` |
+| Feature ID | `FEAT-CLM-04` |
+| Status | `IN_PROGRESS` |
+| Delivery order | 122, S10, Settlement, bank, cases and claims |
+| Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses the foundation `claims` table (`carrier_ticket`, `requested_amount`, `accepted_amount`, `ClaimStatusEnum`), sessions and RBAC (`FEAT-RBAC-01`, `FEAT-RBAC-02` grants), the actor lock (`lockAndAuthorizeActor`), the order scope rule (`FEAT-SRC-01`), the UUID-only audit correlation (`TASK-AI-268`) and the strict JSON reading of `FEAT-IMP-04`. It does not import `FEAT-CLM-03` (submission): it starts from a claim in `SUBMITTED`, whoever moved it there. |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03, under the Operator's standing authorization) |
+| Difficulty | `L2` |
+| Reuse Decision | `IN_REPO` |
+| Risk | HIGH. A wrong outcome misstates what the carrier owes the shop: an accepted amount erased by a later rejection, a claim marked accepted without a carrier reference, or a step recorded twice by a retry. A1 never calls a carrier. |
+| Allowed paths | `apps/api/src/claim-tracking/**`, one import and one module line in `apps/api/src/app.module.ts`, one registration in `apps/api/src/body-parsers.ts`, `prisma/schema.prisma` (`ClaimTrackingEvent` and its two back-relations), `prisma/migrations/20261204210100_feat_clm_04_claim_tracking_events/**`, `apps/api/test-manifest/1310-claim-tracking.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Reviewer | Codex, fresh cross-family review of the exact implementation head |
+| Branch | `feat/feat-clm-04-a1` |
+| Implementation checkout | `.worktrees/clm04` from main `68f2e76d` |
+| Pull Request | Pending. Proposed title `[FEAT-CLM-04] Slice A1: record the carrier's claim reference, response and supplements`. |
+
+## Business outcome
+
+After a claim is filed, a finance user records what the carrier did with it: the ticket number the carrier gave, whether it accepted the claim in full, in part or rejected it, and when the shop sends a supplement. ShipDe keeps each step as an append-only record, so the shop knows where every claim stands and how much the carrier has accepted, separate from money actually received. [Feature catalog](../docs/01-product/MASTER-FEATURE-CATALOG.md) · [PR-06 Manage a claim](../docs/02-business/END-TO-END-PROCESSES.md)
+
+## Source references
+
+| Authority | Applies here |
+|---|---|
+| [Feature catalog](../docs/01-product/MASTER-FEATURE-CATALOG.md) | FEAT-CLM-04 Claim tracking: reference, responses, supplements, outcome and aging. |
+| [PR-06 Manage a claim](../docs/02-business/END-TO-END-PROCESSES.md) | Step 6 store carrier reference/response; step 7 track full/partial acceptance, rejection, supplement and unpaid state. |
+| [State machines, Discrepancy case](../docs/02-business/STATE-MACHINES.md) | SUBMITTED to accepted full/partial or rejected; partial or rejected to supplementing to submitted. |
+| [Business rules BR-CAS-02](../docs/02-business/BUSINESS-RULES-DECISION-TABLES.md) | Carrier-accepted and actually received values stay separate. |
+| [Errors, idempotency and retry](../docs/05-api-integrations/ERROR-IDEMPOTENCY-RETRY.md) | Same key and request replays, a different request conflicts. |
+| [RBAC matrix](../docs/02-business/RBAC-APPROVAL-MATRIX.md) | "Verify/submit claim" (`claim:verify_submit`) covers following the claim up. |
+
+## Preconditions and dependencies
+
+`claims` exists on main with `carrier_ticket`, `requested_amount`, `accepted_amount` and the states `DRAFT`, `SUBMITTED`, `IN_REVIEW`, `ACCEPTED`, `REJECTED`, `CLOSED`; no API writes the tracking fields. No carrier claim adapter exists, so every step is entered by a person.
+
+## Decisions and clarification markers
+
+No `[NEEDS CLARIFICATION]` marker remains. The author (Claude) decided the following on 2026-12-03 under the Operator's standing authorization; the reviewer may challenge any of them.
+
+1. **D1 — Authorization and scope.** `claim:verify_submit` (OWNER, ACCOUNTANT, FINANCE; no new grant) is checked by the guard and again under `lockAndAuthorizeActor` inside the write transaction; a session ended meanwhile is 401 `SESSION_INVALID` with `next_action: LOGIN`; a session without a shop is 403 before the id, key or body is read. A write needs a warehouse or branch grant on the claim's shipment and on every branch or warehouse the claim names (merged order scope rule, tenant-wide search switched off); an unscoped grant on both dimensions passes. Foreign, missing, out-of-scope and malformed ids give the same 404 `RESOURCE_NOT_FOUND`.
+2. **D2 — Commands.** `POST /api/v1/claims/{id}/tracking-events` takes one closed body per `kind`: `CARRIER_REFERENCE` with `carrier_reference` (1–64 of letters, digits, `.`, `_`, `/`, `-`, starting with a letter or digit), `CARRIER_RESPONSE` with `outcome` `ACCEPTED_FULL` or `REJECTED`, or `ACCEPTED_PARTIAL` with a positive safe-integer VND `accepted_amount`, and `SUPPLEMENT` alone. Unknown keys, a missing or extra amount, and a missing or malformed `Idempotency-Key` (16–128 printable ASCII) are 400 with field names and codes only.
+3. **D3 — Transitions.** `CARRIER_REFERENCE`: `SUBMITTED` without a ticket to `IN_REVIEW`, storing the ticket on the claim (a second reference is 409 `CLAIM_REFERENCE_ALREADY_SET` whatever the claim's later status, so the ticket check runs before the status check). `CARRIER_RESPONSE`: `SUBMITTED` or `IN_REVIEW` with a ticket (else 409 `CLAIM_REFERENCE_REQUIRED`) and a positive requested amount (else 409 `CLAIM_INCOMPLETE`) to `ACCEPTED` (full sets the accepted total to the requested amount; a partial total must be below it, else 400 `OUT_OF_RANGE`) or `REJECTED` (total 0). `SUPPLEMENT`: `REJECTED`, or `ACCEPTED` below the requested amount, back to `SUBMITTED` (re-filed with the same ticket). Anything else is 409 `INVALID_STATE_TRANSITION`. The supplement is not deadline-gated: supplement windows are carrier-specific and not in a verified policy yet.
+4. **D4 — Idempotency and concurrency.** Each step row is its own idempotency record: shop, key and a SHA-256 hash of the claim and the whole command; `UNIQUE(merchant_id, idempotency_key)`. The same key and command on the same claim replays the recorded step with `meta.replayed: true` and no new row or audit; anything else is 409 `IDEMPOTENCY_CONFLICT`. The decision runs in one RepeatableRead transaction (`inScopeSnapshot`, retried on serialization failure) with the claim row locked `FOR UPDATE`, and the claim update is conditional on the status read. A unique violation reruns the whole decision once, then answers 409 `CONFLICT` (retryable).
+5. **D5 — The accepted total never decreases.** Carrier acceptance is not withdrawn by a later step: after a supplement, a response below the total already accepted (including `REJECTED` after a partial acceptance) is 409 `CLAIM_ACCEPTANCE_DECREASE`; the user records the partial total again instead. `recovered_amount` (money received) is never touched (BR-CAS-02).
+6. **D6 — Money.** Amounts are integer VND in `BIGINT`; the JSON text must hold plain integer literals (`1.0` and `1e3` are 400), and a stored amount outside 0..2^53-1 fails closed (500 `INTERNAL_ERROR`, not retryable, one structured log, transaction rolled back).
+7. **D7 — Route hygiene.** A path guard registered in `applyBodyParsers` turns an undecodable id (`%FF`) into a fixed unknown id (401/403 first, then the canonical 404). A route-scoped 1 KB reader answers non-JSON, invalid UTF-8, a duplicated key, a non-integer number or an oversized body with the canonical 400/413 envelope; an empty body becomes `{}` so auth still answers first.
+8. **D8 — Audit and errors.** One `CLAIM_TRACKING_RECORDED` audit row per step with ids and closed codes only (old and new status, event id, kind, outcome, correlation id only when it is a UUID); the key, the carrier reference and amounts stay out. The merged `OrderErrorFilter` writes every error as the canonical envelope with `meta.correlation_id`.
+
+## Author boundary and scope
+
+In scope (A1): the write operation with D1–D8, the `claim_tracking_events` table, the transition function, the OpenAPI operation and schemas with generated types, unit specs and an HTTP + PostgreSQL spec.
+
+Out of scope: the tracking timeline and aging read (A2), closing a claim and linking recovery to bank evidence (`FEAT-CAS-03`), the accepted-but-unpaid notification (`EVT-COM-09-14`, A2), carrier claim adapters, and the SCR-CASE-01 section (Slice B).
+
+## Business rules and edge cases
+
+- The tenant is the session's; the claim and its shipment are both read with the session `merchant_id`.
+- A replay after the claim moved on still returns the recorded step; it never records again.
+- A refused step leaves the claim unchanged with no event row and no audit row.
+
+## API, event and data impact
+
+New write operation `recordClaimTrackingEvent` and schemas `ClaimTrackingInput` (four closed variants), `ClaimTrackingEvent`, `ClaimTrackingEventResponse` with generated types. Migration `20261204210100_feat_clm_04_claim_tracking_events` adds `claim_tracking_events` (additive; NULL-safe per-kind CHECK where every nullable column is tested with `IS [NOT] NULL` before `IN` or a comparison, non-empty key, hex hash, non-negative amount). No event or job.
+
+## WHERE (key files)
+
+- `apps/api/src/claim-tracking/claim-tracking.controller.ts:32` — route, guards, shop session check.
+- `apps/api/src/claim-tracking/claim-tracking.service.ts:130` — transaction, scope, idempotency, write and audit.
+- `apps/api/src/claim-tracking/claim-tracking-state.ts:36` — D3 transitions and D5 non-decreasing total.
+- `apps/api/src/claim-tracking/claim-tracking-input.ts:66` — closed bodies, key and request hash.
+- `apps/api/src/claim-tracking/claim-tracking-http.ts:54` — integer literals, path guard and body reader.
+- `prisma/migrations/20261204210100_feat_clm_04_claim_tracking_events/migration.sql:4` — table, unique key, CHECK.
+
+## Acceptance matrix
+
+| AC/Test ID | Scenario | Expected result | Evidence required |
+|---|---|---|---|
+| AC-CLM-04-01 | A1. A scoped finance user records the carrier ticket on a SUBMITTED claim; a second ticket; a DRAFT claim. | 200, claim `IN_REVIEW` with the ticket, one event and one audit row without key or ticket; 409 `CLAIM_REFERENCE_ALREADY_SET`; 409 `INVALID_STATE_TRANSITION`. | unit + integration |
+| AC-CLM-04-02 | A1. Full, partial and rejected responses; no ticket; a partial total at or above the requested amount. | `ACCEPTED` with the requested or partial total, `REJECTED` with 0; 409 `CLAIM_REFERENCE_REQUIRED`; 400 `VALIDATION_ERROR`; nothing written on refusal. | unit + integration |
+| AC-CLM-04-03 | A1. Supplement after a rejection or a partial acceptance; after a full acceptance; a lower total after a supplement. | Back to `SUBMITTED`; 409 `INVALID_STATE_TRANSITION`; 409 `CLAIM_ACCEPTANCE_DECREASE` with the accepted total unchanged. | unit + integration |
+| AC-CLM-04-04 | A1. The same key and command again, the same key with another command or claim, two concurrent requests with one key. | Replay with `replayed: true`, no new row; 409 `IDEMPOTENCY_CONFLICT`; exactly one step. | unit + integration |
+| AC-CLM-04-05 | A1. Out-of-scope warehouse, another shop, unknown, malformed and undecodable ids. | The same 404; no write. | unit + integration |
+| AC-CLM-04-06 | A1. No session, a role without `claim:verify_submit`, a revoked session. | 401, 403, 401 `SESSION_INVALID` with LOGIN; canonical envelope; no write. | integration |
+| AC-CLM-04-07 | A1. Missing key, unknown kind or field, a non-integer amount, a duplicated key, malformed or oversized JSON; an amount outside the safe range on output. | 400 or 413 canonical envelope, claim unchanged; 500 fail-closed. | unit + integration |
+
+## UI states
+
+No UI in A1. Slice B adds the tracking section of SCR-CASE-01 (reference, response, supplement, accepted total, aging, forbidden, session expired, retryable error).
+
+## Slice plan and task breakdown
+
+| Slice | Deliverable |
+|---|---|
+| A1 — Record steps (this branch) | Write API, table, contract, AC-01…07. About 660 TypeScript production lines (module, strict route reader, transitions), 72 schema and migration lines, and the generated contract. |
+| A2 — Timeline and aging | `GET` of a claim's steps with the current state, days since submission, since the last carrier response and accepted-but-unpaid aging; emits `EVT-COM-09-14`. |
+| B — Screen | SCR-CASE-01 tracking section. |
+
+- [x] T01 — Record D1–D8 and the A1 matrix.
+- [x] T02 — Write the A1 tests and observe RED on unit rows.
+- [x] T03 — Implement the module, migration and contract; unit rows GREEN.
+- [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
+
+## Constitution check
+
+- [x] Every query filters by the session `merchant_id`; the client cannot supply a tenant.
+- [x] Session, RBAC and permission guards on the route; cross-tenant negative test.
+- [x] Idempotency key with a unique constraint; no external call.
+- [x] Audit holds ids and closed codes only; no money value or client text is logged.
+
+## Verify & RED
+
+Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/claim-tracking/claim-tracking-rules.unit.spec.ts src/claim-tracking/claim-tracking.unit.spec.ts`.
+
+| AC | Test location | Observed evidence |
+|---|---|---|
+| AC-CLM-04-03 | `apps/api/src/claim-tracking/claim-tracking-rules.unit.spec.ts` | RED with the non-decreasing check removed: a rejection after a partial acceptance set the total to 0. GREEN: 409 `CLAIM_ACCEPTANCE_DECREASE`. |
+| AC-CLM-04-05 | `apps/api/src/claim-tracking/claim-tracking.unit.spec.ts` | RED with the shipment scope check removed: an HN-01 user recorded a step on an HCM-01 claim. GREEN: 404. |
+| AC-CLM-04-01 | `apps/api/src/claim-tracking/claim-tracking-rules.unit.spec.ts` | Round 2 fix. RED with the status check before the ticket check: a reference on an `IN_REVIEW` claim with a ticket gave 409 `INVALID_STATE_TRANSITION`. GREEN: 409 `CLAIM_REFERENCE_ALREADY_SET` (also for `ACCEPTED`); the supertest now sends a second, different reference after `IN_REVIEW`. |
+| D2 / migration CHECK | migration SQL applied to an in-memory PGlite (author scratch check, not a repo test) | Round 2 fix. RED on the round-2 migration: a `CARRIER_RESPONSE` row with `outcome` NULL was accepted (`NULL IN (...)` is unknown). GREEN: rejected; valid reference, response and supplement rows still accepted; a NULL reference or response amount still rejected. |
+| AC-CLM-04-01…07 | both unit files | GREEN: 7 of 7 pass. |
+| AC-CLM-04-01…07 | `apps/api/src/claim-tracking/claim-tracking.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/1310-claim-tracking.txt` for the isolated gate. |
+
+## Verification commands
+
+```sh
+python docs/product-spec/scripts/validate_docs.py
+node tools/ai-brain/validate-work-item.js --wi FEAT-CLM-04 --file docs/product-spec/work-items/FEAT-CLM-04.md --register docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv --strict
+pnpm contract:check
+pnpm format:check
+pnpm lint
+pnpm typecheck
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/claim-tracking/claim-tracking-rules.unit.spec.ts src/claim-tracking/claim-tracking.unit.spec.ts src/claim-tracking/claim-tracking.supertest.spec.ts
+pnpm ai:check
+git diff --check
+```
+
+## Author checklist, review record and receipt
+
+- [ ] Attach AC-to-test mapping, the isolated gate result for the HTTP suite and the `pnpm ai:check` summary.
+- [ ] Codex records an independent exact-head verdict. This document carries no approval.
+
+| Round | Head | Verdict | Notes |
+|---|---|---|---|
+| 1 | `041596577c96826805fb07697a9e2ba6ae1bdf07` | PASS (Claude) | No P0/P1. |
+| 2 | `4e7557bdb8b1a099bdfe46bec5b33a1e4ab27b5d` | CHANGES_REQUIRED (Codex) | P1 second reference after `IN_REVIEW` gave `INVALID_STATE_TRANSITION`: ticket check moved before the status check. P1 migration CHECK accepted a response with NULL `outcome`: explicit `outcome IS NOT NULL`; other clauses already NULL-safe. |
+| 3 | pending | pending | |
+- [ ] Record READY-to-merge time, repair rounds, gate time and cleanup in the PR receipt.
+
+## Residual limitations
+
+Aging and the timeline read are A2; closing a claim and recovery receipts belong to `FEAT-CAS-03`. A supplement is not checked against a deadline (D3). Steps are entered by a person; no carrier response is fetched. The HTTP + PostgreSQL suite was not executed locally.
