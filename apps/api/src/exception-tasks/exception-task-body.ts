@@ -18,7 +18,11 @@ const UTF8 = new TextDecoder('utf-8', { fatal: true });
 type BodyRequest = IncomingMessage & { body?: unknown; path?: string };
 type UrlRequest = { url?: string };
 export type BodyProblem =
-  'too_large' | 'not_json' | 'invalid_json' | 'duplicate_key' | 'not_integer';
+  | 'too_large'
+  | 'not_json'
+  | 'invalid_json'
+  | 'duplicate_key'
+  | 'not_integer';
 
 const MESSAGES: Record<BodyProblem, string> = {
   too_large: 'Nội dung yêu cầu quá lớn',

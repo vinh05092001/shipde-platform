@@ -70,6 +70,12 @@ test('500 with no correlation anywhere shows a client request id', async ({ page
   await expect(page.getByText(SECRET)).toHaveCount(0);
 });
 
+const envelope = (item: object) => ({
+  data: [item],
+  meta: { correlation_id: 'c', page: 1, page_size: 50 },
+});
+const withoutNote = ({ review_note: _omitted, ...rest }: ReturnType<typeof policy>) => rest;
+
 for (const [name, body] of [
   [
     'an unknown status',
@@ -77,6 +83,10 @@ for (const [name, body] of [
   ],
   ['a page mismatch', { data: [policy(1)], meta: { correlation_id: 'c', page: 2, page_size: 50 } }],
   ['a missing data array', { meta: { correlation_id: 'c', page: 1, page_size: 50 } }],
+  ['an unknown policy field', envelope({ ...policy(1), approved_by: null })],
+  ['a malformed reviewed_at', envelope(policy(1, { reviewed_at: '2026-02-30T00:00:00Z' }))],
+  ['a 501-character review_note', envelope(policy(1, { review_note: 'x'.repeat(501) }))],
+  ['a missing review_note', envelope(withoutNote(policy(1)))],
 ] as const) {
   test(`a 200 envelope with ${name} is an error, never partial data`, async ({ page }) => {
     await serve(page, () => ({ json: body }));
