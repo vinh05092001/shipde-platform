@@ -1,0 +1,3 @@
+# FEAT-COM-03 Slice A4 bulk actions for branches and warehouses
+tsx --tsconfig tsconfig.json --test src/bulk/bulk-shop.unit.spec.ts
+tsx --tsconfig tsconfig.json --test --test-concurrency=1 src/bulk/bulk-shop.supertest.spec.ts
