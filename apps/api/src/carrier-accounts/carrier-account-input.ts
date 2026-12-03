@@ -66,7 +66,7 @@ function carrierOf(body: unknown) {
 
 export type ConnectRequest =
   | { partner: string }
-  | { key: string; intent: ConnectIntent; credential: unknown };
+  | { key: string; intent: ConnectIntent; credential: unknown; legacy_alias: string };
 
 /**
  * A partner-only carrier is answered before any other field, including the credential, is read.
@@ -84,7 +84,9 @@ export function connectRequest(body: unknown, key: unknown): ConnectRequest {
   // caller is authorized (credentialToken), so a denied caller gets 403 whatever it holds.
   const raw = (body as Record<string, unknown>).credential;
   const credential = raw && typeof raw === 'object' && !Array.isArray(raw) ? { ...raw } : raw;
-  return { key: idempotencyKey(key), intent, credential };
+  // Main's A1 fingerprinted the alias trimmed but not NFC-normalized (legacyFingerprint).
+  const legacy_alias = ((body as Record<string, unknown>).alias as string).trim();
+  return { key: idempotencyKey(key), intent, credential, legacy_alias };
 }
 
 function idempotencyKey(key: unknown): string {

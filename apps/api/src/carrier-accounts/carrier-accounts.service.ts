@@ -7,7 +7,12 @@ import { PrismaService } from '../prisma/prisma.service';
 import { RbacService } from '../rbac/rbac.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { isDatabaseConnectivityError } from '../rbac/db-connectivity';
-import { connectRequest, credentialToken, type ConnectRequest } from './carrier-account-input';
+import {
+  connectRequest,
+  credentialToken,
+  type ConnectRequest,
+  type SealIntent,
+} from './carrier-account-input';
 import {
   accountScope,
   assertLiveSession,
@@ -161,7 +166,11 @@ export class CarrierAccountsService {
         const key_hash = keyHash(request.key);
         const prior = await findPrior(tx, merchantId, key_hash);
         // An accepted command stays replayable even when the consumer is down (D1).
-        if (prior) return replay(prior, this.fingerprint(merchantId, sealed));
+        if (prior) {
+          const legacy = legacyFingerprint(request, sealed);
+          const legacyPrint = legacy && this.fingerprint(merchantId, legacy);
+          return replay(prior, this.fingerprint(merchantId, sealed), legacyPrint);
+        }
         if (!this.queue.canService(intent.carrier_code, intent.environment)) {
           throw new CanonicalApiException(
             503,
@@ -205,6 +214,26 @@ export class CarrierAccountsService {
       log('carrier connect denial audit failed', caller.correlationId, err);
     }
   }
+}
+
+/**
+ * D19: A1 (main before this slice) accepted only GHN OBSERVE and fingerprinted this body, without
+ * carrier_code and permission_profile and with the alias only trimmed. An identical retry of such
+ * a command must replay it; any other shape has no legacy form.
+ */
+function legacyFingerprint(
+  request: { legacy_alias: string },
+  sealed: SealIntent
+): object | undefined {
+  if (sealed.carrier_code !== 'GHN' || sealed.permission_profile !== 'OBSERVE') return undefined;
+  return {
+    alias: request.legacy_alias,
+    environment: sealed.environment,
+    external_account_ref: sealed.external_account_ref,
+    shop_id: sealed.shop_id,
+    warehouse_id: sealed.warehouse_id,
+    token: sealed.token,
+  };
 }
 
 /** OI-001/002: Viettel Post and J&T stay manual until partner confirmation (AC-08). */

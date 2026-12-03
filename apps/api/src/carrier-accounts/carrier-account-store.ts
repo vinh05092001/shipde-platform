@@ -28,12 +28,16 @@ export function findPrior(tx: Prisma.TransactionClient, merchant_id: string, key
   });
 }
 
-/** Returns the original command for an exact replay; a changed intent under the key conflicts. */
+/**
+ * Returns the original command for an exact replay; a changed intent under the key conflicts.
+ * `legacy` is the same request in A1's fingerprint format, for commands main accepted (D19).
+ */
 export function replay(
   prior: { id: string; account_id: string; fingerprint: string },
-  fingerprint: string
+  fingerprint: string,
+  legacy?: string
 ): Accepted {
-  if (prior.fingerprint !== fingerprint) {
+  if (prior.fingerprint !== fingerprint && (legacy === undefined || prior.fingerprint !== legacy)) {
     throw new CanonicalApiException(
       409,
       'IDEMPOTENCY_CONFLICT',

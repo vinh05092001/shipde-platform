@@ -291,3 +291,49 @@ test('AC-RBAC-01-F1-04 a failed authorization read is not reported as an unknown
   });
   assert.deepEqual(h.writes, []);
 });
+
+test('AC-CAR-02-04 (D19) a command accepted by A1 replays an identical retry; a changed body is 409', async () => {
+  const vault = new CarrierVault(randomBytes(32));
+  // A decomposed alias with a trailing space: A1 fingerprinted it trimmed but not NFC-normalized.
+  const alias = 'Kho chính ';
+  const a1Intent = {
+    alias: alias.trim(),
+    environment: 'sandbox',
+    external_account_ref: '12345',
+    shop_id: actor.merchantId,
+    warehouse_id: null,
+    token: 'synthetic-token-value',
+  };
+  const prior = {
+    id: randomUUID(),
+    account_id: randomUUID(),
+    fingerprint: vault.fingerprint(actor.merchantId, JSON.stringify(a1Intent)),
+  };
+  const h = harness(vault, () => true);
+  const findUnique = async () => prior;
+  const tx = await h.db.$transaction(async (client) => client);
+  (tx as { carrierTestRequest: { findUnique: unknown } }).carrierTestRequest.findUnique =
+    findUnique;
+  const key = randomUUID();
+  const retry = (b: unknown) => h.service.connect(actor, b, key, randomUUID());
+  assert.deepEqual(await retry(body({ alias })), {
+    command_id: prior.id,
+    resource_id: prior.account_id,
+    status: 'PENDING',
+  });
+  for (const changed of [
+    body({ alias, credential: { token: 'other-synthetic-token' } }),
+    body({ alias, permission_profile: 'ACTION' }),
+  ]) {
+    const granted = harness(vault, () => true, new Set([CONNECT, 'iam:grant_action_permission']));
+    const t = await granted.db.$transaction(async (client) => client);
+    (t as { carrierTestRequest: { findUnique: unknown } }).carrierTestRequest.findUnique =
+      findUnique;
+    await assert.rejects(
+      granted.service.connect(actor, changed, key, randomUUID()),
+      rejectsWith(409, 'IDEMPOTENCY_CONFLICT')
+    );
+    assert.deepEqual(granted.writes, []);
+  }
+  assert.deepEqual(h.writes, []);
+});
