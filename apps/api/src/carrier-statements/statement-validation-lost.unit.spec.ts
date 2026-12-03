@@ -155,3 +155,45 @@ test('AC-IMP-02-03/04 lost subsets read as D3; duplicate flags beyond the lost r
   }
   assert.ok(flaggedBeyond > SEEDS / 4, `only ${flaggedBeyond} batches flagged beyond their loss`);
 });
+
+// Round 11 (round 10 findings): the writer's row numbers are INT4 (schema.prisma `row_number Int`,
+// the only fixed bound: blank records do not count toward the parser's 50 000 records), and a
+// row the replay proves to be a lost data line is not a skipped blank record.
+const MAX_ROW = 2 ** 31 - 1;
+const lineOf = (ref: string, waybill: string) =>
+  `${waybill},,${ref},2026-11-30,0,0,0,0,0,0,0,500,0,0`;
+const moveRows = (s: Staged, to: (row: number) => number) => {
+  const x = structuredClone(s);
+  for (const l of x.lines) l.row_number = to(l.row_number as number);
+  return stageStored(x.header, x.lines);
+};
+
+test('AC-IMP-02-04 a lost row past the INT4 row limit is no explanation: 500 (round 10 finding 1)', () => {
+  // Batches [A, B], one line each, all amounts zero; only A's line is stored, at row 2^31 - 1.
+  const base = stage(
+    [HEADER, lineOf('A', 'X'), lineOf('B', 'Y')].join('\n'),
+    (l) => l.row_number === 1
+  );
+  assert.ok(lost(base), 'A at row 1 with B lost reads as D3');
+  const atLimit = moveRows(base, () => MAX_ROW);
+  assert.throws(() => report(atLimit), StoredValidationError);
+  // One row below the limit leaves row 2^31 - 1 for B: still D3.
+  assert.ok(lost(moveRows(base, () => MAX_ROW - 1)));
+});
+
+test('AC-IMP-02-03 a proven lost data row is not a skipped blank record (round 10 finding 2)', () => {
+  // Batches [A, B]; A's W line (row 1) lost; B at row 2; A's duplicate W at row 3.
+  const s = stage(
+    [HEADER, lineOf('A', 'W'), lineOf('B', 'Y'), lineOf('A', 'W')].join('\n'),
+    (l) => l.row_number !== 1
+  );
+  const r = report(s);
+  assert.ok(r.blocking_reasons.includes('LINES_UNACCOUNTED'));
+  assert.equal(r.lines.blank_rows_skipped, 0);
+  // A real blank record in front of the same file is still reported.
+  const blank = stage(
+    [HEADER, '', lineOf('A', 'W'), lineOf('B', 'Y'), lineOf('A', 'W')].join('\n'),
+    (l) => l.row_number !== 2
+  );
+  assert.equal(report(blank).lines.blank_rows_skipped, 1);
+});

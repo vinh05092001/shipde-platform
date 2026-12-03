@@ -59,6 +59,7 @@ export function buildValidationReport(
     t,
     lines,
     issues: checked,
+    blankRows,
   } = validateStored(header, tally, groups, lineBatches, lineShapes, storedLines);
   const control = h.records.map((r) => r.control_status);
   const batchCount = (s: ControlStatus) => control.filter((c) => c === s).length;
@@ -93,7 +94,7 @@ export function buildValidationReport(
       valid: t.valid,
       warning: t.warning,
       error: t.error,
-      blank_rows_skipped: t.maxRow - t.stored,
+      blank_rows_skipped: blankRows,
       accounted,
     },
     batches: {

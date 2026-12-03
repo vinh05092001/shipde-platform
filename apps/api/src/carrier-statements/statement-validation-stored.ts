@@ -290,8 +290,11 @@ export function validateStored(
   const issues = groups.map((g) => issueGroup(g, t));
   check(new Set(issues.map(groupKey)).size === issues.length);
   const replayed = replayedLines(storedLines);
-  const anchored = replayStored(h, header.batches as unknown[], replayed);
+  const { anchored, lost } = replayStored(h, header.batches as unknown[], replayed);
   pinAggregates(replayed, t, lines, lineShapes, issues);
   if (replayed.length < h.declared) lostLines(h, replayed, anchored);
-  return { h, t, lines, issues };
+  // D3 round 11: the gaps below the highest stored row are skipped blank records, except the lost
+  // data rows that must lie there (the placement keeps every lost row as high as it can).
+  const lostBelow = lost.filter((a) => a.row < t.maxRow).length;
+  return { h, t, lines, issues, blankRows: t.maxRow - t.stored - lostBelow };
 }

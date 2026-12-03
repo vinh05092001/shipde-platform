@@ -125,8 +125,9 @@ const quote = (s: string) => `"${s.replaceAll('"', '""')}"`;
 
 /**
  * The canonical input of the stored lines (row order). Each anchor (a lost row the stored lines
- * need, `lostRowAnchors` in statement-validation-anchors.ts) is inserted at its row number: it
- * declares its batch's recorded totals and carries its waybill; anchors are not compared. So the
+ * need, `lostRowAnchors` in statement-validation-anchors.ts; round 11: every lost row of a batch)
+ * is inserted at its row number: it declares its batch's recorded totals and carries its waybill
+ * (none for a row no flag needs); anchors are not compared. So the
  * input holds at most the declared lines. `rowGaps` adds the blank records that reproduce the
  * stored row numbers (property-test witness).
  */
@@ -233,7 +234,7 @@ export interface ReplayHeader {
  * flags and the recorded batch order need (`lostRowAnchors`, else 500), the record order is
  * compared in every case, and `lostLines` (statement-validation-lines.ts) checks the sums and
  * status counts.
- * Returns the batches with lost lines.
+ * Returns the batches with lost lines and where every lost row lies (round 11).
  */
 export function replayStored(h: ReplayHeader, rawRecords: unknown[], lines: ReplayedLine[]) {
   check(lines.length <= h.declared);
@@ -254,8 +255,10 @@ export function replayStored(h: ReplayHeader, rawRecords: unknown[], lines: Repl
     if (n < r.line_count) anchored.add(r.batch_ref);
   }
   check(!full || anchored.size === 0);
-  if (!lines.length) return anchored;
-  const anchors = lostRowAnchors(lines, h.records, h.declared - lines.length);
+  if (!lines.length) return { anchored, lost: [] as Anchor[] };
+  const lost = lostRowAnchors(lines, h.records, h.declared - lines.length);
+  // A lost line without a batch affects no stored line: it is placed, not replayed.
+  const anchors = lost.filter((a) => a.batch !== '');
   const { csv, origin } = replayInput(lines, records, anchors);
   let out: ReturnType<typeof validateStatement>;
   try {
@@ -289,5 +292,5 @@ export function replayStored(h: ReplayHeader, rawRecords: unknown[], lines: Repl
       out.status === h.status && n('ERROR') === h.errorLines && n('WARNING') === h.warningLines
     );
   }
-  return anchored;
+  return { anchored, lost };
 }
