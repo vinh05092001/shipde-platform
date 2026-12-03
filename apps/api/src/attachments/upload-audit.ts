@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { Attachment, Prisma } from '@prisma/client';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { maskIdentifier } from '../invitations/invitations.service';
+import { auditCorrelationId, auditCorrelationReason } from '../audit/audit-correlation';
 const sensitiveKey =
   /phone|email|secret|token|password|passphrase|credential|api_key|auth|file_?name|storage_key|^(file_path|filepath)$/i;
 
@@ -78,15 +79,15 @@ export function writeUploadAudit(
         warehouse_id: created.warehouse_id,
         branch_id: created.branch_id,
         retention_days: created.retention_days,
-        correlation_id: correlationId,
+        correlation_id: auditCorrelationId(correlationId),
       }) as Prisma.InputJsonValue,
       ip_address: createHash('sha256')
         .update(ipAddress || '127.0.0.1')
         .digest('hex')
         .slice(0, 16),
-      reason: correlationId
-        ? `correlation_id:${correlationId}`
-        : `Uploaded attachment ${created.id} (${Number(created.file_size)} bytes)`,
+      reason:
+        auditCorrelationReason(correlationId) ??
+        `Uploaded attachment ${created.id} (${Number(created.file_size)} bytes)`,
     },
   });
 }
