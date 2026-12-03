@@ -208,7 +208,12 @@ export class SessionService implements OnApplicationBootstrap {
     if (isSessionExpired(session, now)) {
       // BR-SESS-03 / BR-SESS-04: Persist EXPIRED status to DB at guard time (Finding 6)
       await this.prisma.deviceSession.updateMany({
-        where: { id: session.id, status: SessionStatusEnum.ACTIVE },
+        // The shop predicate rides with the id on every tenant-owned write (FEAT-DASH-01 review mq3).
+        where: {
+          id: session.id,
+          merchant_id: session.merchant_id,
+          status: SessionStatusEnum.ACTIVE,
+        },
         data: { status: SessionStatusEnum.EXPIRED },
       });
       return null;

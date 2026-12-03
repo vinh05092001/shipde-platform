@@ -13,7 +13,7 @@
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A count that includes another shop's or an ungranted warehouse's orders leaks business volume; a wrong day boundary shows yesterday's work as today's. Read-only: no write, no external call, no money field. |
-| Allowed paths | `apps/api/src/reports/**`, one import line and one module entry in `apps/api/src/app.module.ts`, the body guard registration in `apps/api/src/body-parsers.ts`, the additive `orderOrigins` export in `apps/api/src/orders/order-scope.ts`, the optional denial message and the tenant-pinned permission re-read in `apps/api/src/tracking/tracking-actor.ts`, the opt-in `tenantPinned` option of `getActorPermissions` in `apps/api/src/rbac/rbac.service.ts` (default unchanged), the `hasBody` export in `apps/api/src/tracking/tracking-body-guard.ts`, `apps/api/test-manifest/820-role-dashboard.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/reports/**`, the shop predicate on the expiry write in `apps/api/src/session/session.service.ts` (review mq3), one import line and one module entry in `apps/api/src/app.module.ts`, the body guard registration in `apps/api/src/body-parsers.ts`, the additive `orderOrigins` export in `apps/api/src/orders/order-scope.ts`, the optional denial message and the tenant-pinned permission re-read in `apps/api/src/tracking/tracking-actor.ts`, the opt-in `tenantPinned` option of `getActorPermissions` in `apps/api/src/rbac/rbac.service.ts` (default unchanged), the `hasBody` export in `apps/api/src/tracking/tracking-body-guard.ts`, `apps/api/test-manifest/820-role-dashboard.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
 | Branch | `feat/feat-dash-01-a1-role-dashboard` |
 | Implementation checkout | `.worktrees/dash01` from main `2aaac0b7`. |
@@ -146,7 +146,8 @@ Review record:
 
 - Round 1 (`63349fbf`): CHANGES_REQUIRED, 3 P1, fixed in `ba100ce6` (see D2, D5).
 - Round 2 (`216571e5`): CHANGES_REQUIRED, 1 P1: the route's shared `PermissionsGuard` read the user and device session by id without a shop predicate. Fixed: the route drops `PermissionsGuard` and authorizes only through the shop-pinned snapshot reads (D4, D5); non-blocking: allowed paths now list `rbac.service.ts`, and HTTP fixtures stay inside today just after Ho Chi Minh midnight.
-- Round 3: pending.
+- Round 3 (merge review mq3 at `c91ca824`): CHANGES_REQUIRED (1 × P1): `SessionGuard`'s expiry branch (`session.service.ts`, merged code the dashboard route runs) wrote the EXPIRED status by `id` and `status` only. Fix: `merchant_id: session.merchant_id` joins the same `where` (writer rule: shop predicate on every tenant-owned write). The existing session unit mocks do not assert the `where` shape; CI runs the session supertests.
+- Round 4: pending.
 
 ## Residual limitations
 
