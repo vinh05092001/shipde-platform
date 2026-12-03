@@ -1,0 +1,245 @@
+'use client';
+
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useAuth } from '@/context/AuthContext';
+import {
+  CorrelationId,
+  ErrorPanel,
+  ForbiddenPanel,
+  LoadingPanel,
+} from '@/components/notifications/StatePanels';
+import {
+  loadUploadAccess,
+  type EvidenceError,
+  type EvidenceFailure,
+  type RejectCode,
+  type UploadAccess,
+} from './evidence-api';
+import { createEvidenceCommand, type EvidenceProblem } from './evidence-command';
+import { useReturnEvidence } from './useReturnEvidence';
+
+const PROBLEM_TEXT: Record<EvidenceProblem, string> = {
+  ref_empty: 'Nhập mã vận đơn hoặc mã hồ sơ hàng hoàn.',
+  ref_invalid: 'Mã tối đa 255 ký tự và không chứa ký tự điều khiển.',
+  file_missing: 'Chọn một ảnh PNG.',
+  not_png: 'Chỉ nhận ảnh PNG: tên tệp đuôi .png và nội dung là ảnh PNG.',
+  file_empty: 'Tệp rỗng (0 byte).',
+  too_large: 'Ảnh vượt quá 10 MB.',
+};
+
+/** Our own copy per failure kind; server messages are never shown. */
+const FAILURE_TEXT: Record<EvidenceFailure, string> = {
+  unauthenticated: 'Phiên đăng nhập đã hết hạn.',
+  forbidden:
+    'Bạn không có quyền tải bằng chứng cho hồ sơ hàng hoàn này (403). Chưa lưu ảnh nào. Việc tải ảnh đã bị khóa trong phiên này.',
+  rejected:
+    'Không lưu được: mã hồ sơ hàng hoàn không có trong cửa hàng hoặc dữ liệu không hợp lệ. Chưa lưu ảnh nào.',
+  conflict:
+    'Yêu cầu tải lên đã hết hạn hoặc mã yêu cầu bị dùng lại (409). Chưa lưu ảnh nào, hãy tải lại.',
+  failed: 'Kho lưu trữ không nhận ảnh ở lần tải này. Chưa lưu ảnh nào, hãy tải lại.',
+  unavailable: 'Chưa nhận được kết quả từ máy chủ.',
+};
+
+const REJECT_TEXT: Record<RejectCode, string> = {
+  EMPTY_FILE: 'Máy chủ nhận được tệp rỗng. Chưa lưu ảnh nào.',
+  FILE_TOO_LARGE: 'Ảnh vượt giới hạn dung lượng của máy chủ. Chưa lưu ảnh nào.',
+  INVALID_FILE_TYPE: 'Máy chủ không chấp nhận tệp này là ảnh PNG an toàn. Chưa lưu ảnh nào.',
+  CHECKSUM_MISMATCH: 'Mã kiểm tra SHA-256 không khớp: ảnh bị thay đổi khi gửi. Chưa lưu ảnh nào.',
+};
+
+const ACCESS_TEXT = 'Tải bằng chứng hàng hoàn cần quyền nhận hàng hoàn hoặc cấu hình cửa hàng.';
+
+function ErrorNote({ error }: { error: EvidenceError }) {
+  return (
+    <div
+      role="alert"
+      data-testid="evidence-error"
+      className="space-y-1 rounded-lg border border-(--status-risk-border) bg-(--status-risk-bg) p-3 text-(--status-risk-text)"
+    >
+      <p>{error.detail ? REJECT_TEXT[error.detail] : FAILURE_TEXT[error.kind]}</p>
+      <CorrelationId value={error.correlationId} />
+    </div>
+  );
+}
+
+const sizeText = (bytes: number) => `${bytes.toLocaleString('vi-VN')} byte`;
+const dateText = (iso: string) =>
+  new Date(iso).toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
+
+export function ReturnEvidencePanel() {
+  const { user, merchant, token, logout, isHydrating } = useAuth();
+  const owner = user ? `${merchant?.id ?? user.merchant_id ?? ''}:${user.id}` : null;
+  // logout is a new function on every render; read it through a ref so effects do not refire.
+  const signOut = useRef(logout);
+  useEffect(() => {
+    signOut.current = logout;
+  });
+  const onSignedOut = useCallback(() => signOut.current(), []);
+  const { state, submit, retry, dismissDone } = useReturnEvidence(owner, token, onSignedOut);
+  const [access, setAccess] = useState<{ token: string; value: UploadAccess } | null>(null);
+  const [check, setCheck] = useState(0);
+  const [returnRef, setReturnRef] = useState('');
+  const [file, setFile] = useState<File | null>(null);
+  const [problem, setProblem] = useState<EvidenceProblem | null>(null);
+  const [preparing, setPreparing] = useState(false);
+  const preparingNow = useRef(false);
+
+  useEffect(() => {
+    if (!token) return;
+    const abort = new AbortController();
+    loadUploadAccess(token, abort.signal).then(
+      (value) => {
+        if (abort.signal.aborted) return;
+        setAccess({ token, value });
+        if (value === 'unauthenticated') signOut.current();
+      },
+      () => undefined
+    );
+    return () => abort.abort();
+  }, [token, check]);
+
+  // Signed out, the console route shows the sign-in view; an unanswered upload stays in memory.
+  if (isHydrating || !token || !owner) return null;
+  const known = access?.token === token ? access.value : null;
+  if (!known || known === 'unauthenticated') return <LoadingPanel label="Đang kiểm tra quyền" />;
+  if (known === 'forbidden') {
+    return (
+      <ForbiddenPanel message={ACCESS_TEXT} links={[]} onRetry={() => setCheck((n) => n + 1)} />
+    );
+  }
+  if (known === 'unavailable') {
+    return (
+      <ErrorPanel
+        title="Không kiểm tra được quyền tải bằng chứng"
+        error={{
+          message: 'Kiểm tra kết nối rồi thử lại. Chưa có thay đổi nào.',
+          correlationId: null,
+        }}
+        onRetry={() => setCheck((n) => n + 1)}
+      />
+    );
+  }
+
+  const frozen = state.command;
+  const busy = state.sending || preparing;
+  const editable = !frozen && !busy && !state.locked;
+
+  const onSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (busy || preparingNow.current || state.locked) return;
+    if (frozen) return retry();
+    // The command belongs to the session that clicked; the store refuses it in any other.
+    const origin = { owner, token };
+    preparingNow.current = true;
+    setPreparing(true);
+    try {
+      const result = await createEvidenceCommand(returnRef, file);
+      if ('problem' in result) return setProblem(result.problem);
+      setProblem(null);
+      submit(result.command, origin);
+    } catch {
+      setProblem('file_missing');
+    } finally {
+      preparingNow.current = false;
+      setPreparing(false);
+    }
+  };
+
+  return (
+    <section data-testid="evidence-panel" className="modern-card space-y-4 p-4 text-sm">
+      <h2 className="text-base font-semibold">Ảnh bằng chứng hàng hoàn</h2>
+      <p className="text-(--text-secondary)">
+        Gắn ảnh PNG tình trạng hàng hoàn (tối đa 10 MB) vào hồ sơ theo mã vận đơn hoặc mã hồ sơ. Ảnh
+        được lưu riêng tư và có mã SHA-256 để đối chiếu khi khiếu nại.
+      </p>
+      <form onSubmit={onSubmit} noValidate className="space-y-3">
+        <fieldset disabled={!editable} className="grid gap-3 md:grid-cols-2">
+          <label className="block space-y-1">
+            <span className="font-semibold">Mã vận đơn hoặc mã hồ sơ hàng hoàn</span>
+            <input
+              className="modern-input w-full font-mono"
+              data-testid="evidence-ref"
+              value={frozen ? frozen.returnRef : returnRef}
+              onChange={(event) => setReturnRef(event.target.value)}
+            />
+          </label>
+          <label className="block space-y-1">
+            <span className="font-semibold">Ảnh PNG</span>
+            <input
+              type="file"
+              accept="image/png,.png"
+              className="modern-input w-full"
+              data-testid="evidence-file"
+              onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+            />
+            {frozen && (
+              <p className="break-all text-(--text-secondary)" data-testid="evidence-frozen-file">
+                Đang giữ ảnh: {frozen.fileName}
+              </p>
+            )}
+          </label>
+        </fieldset>
+        {problem && editable && (
+          <p role="alert" className="text-(--status-risk-text)">
+            {PROBLEM_TEXT[problem]}
+          </p>
+        )}
+        {state.locked ? (
+          <ErrorNote error={state.locked} />
+        ) : (
+          state.error && !state.uncertain && <ErrorNote error={state.error} />
+        )}
+        {state.uncertain && !state.sending && (
+          <div
+            role="alert"
+            data-testid="evidence-uncertain"
+            className="space-y-1 rounded-lg border border-(--status-warn-border) bg-(--status-warn-bg) p-3"
+          >
+            <p className="font-semibold">Chưa rõ ảnh đã được lưu hay chưa</p>
+            <p>
+              {state.locked
+                ? 'Ảnh có thể đã được lưu. Sau khi đăng nhập lại, bạn có thể gửi lại đúng ảnh này với cùng mã yêu cầu.'
+                : 'Ảnh có thể đã được lưu. Nút bên dưới gửi lại đúng ảnh này với cùng mã yêu cầu, nên không lưu hai lần.'}
+            </p>
+            {!state.locked && <CorrelationId value={state.error?.correlationId ?? null} />}
+          </div>
+        )}
+        <div className="flex justify-end">
+          <button
+            type="submit"
+            className="btn-primary"
+            data-testid="evidence-submit"
+            disabled={!!state.locked}
+            aria-disabled={busy}
+          >
+            {busy ? 'Đang tải ảnh…' : frozen ? 'Gửi lại đúng ảnh này' : 'Tải ảnh bằng chứng'}
+          </button>
+        </div>
+      </form>
+      {state.done && (
+        <div
+          role="status"
+          data-testid="evidence-done"
+          className="space-y-1 rounded-lg border border-(--status-ok-border) bg-(--status-ok-bg) p-3 text-(--status-ok-text)"
+        >
+          <p>
+            Đã lưu ảnh <strong className="break-all">{state.done.fileName}</strong> (
+            <span className="tabular-nums">{sizeText(state.done.size)}</span>) vào hồ sơ{' '}
+            <code className="font-mono break-all">{state.done.returnRef}</code>
+            {state.done.expiresAt ? `, lưu đến ${dateText(state.done.expiresAt)}` : ''}.
+          </p>
+          <p className="break-all">
+            SHA-256: <code className="font-mono">{state.done.checksum}</code>
+          </p>
+          <p>
+            Mã tệp: <code className="font-mono">{state.done.attachmentId}</code>
+          </p>
+          <CorrelationId value={state.done.correlationId} />
+          <button type="button" className="btn-secondary" onClick={dismissDone}>
+            Đã hiểu
+          </button>
+        </div>
+      )}
+    </section>
+  );
+}
