@@ -13,6 +13,13 @@ import {
   validateUpdateBranchDto,
 } from './branches.dto';
 import { maskIdentifier } from '../invitations/invitations.service';
+import { listMeta, listOrderBy } from '../lists/list-query';
+import {
+  BRANCH_FALLBACK_ORDER,
+  branchScopeMatch,
+  type BranchListQuery,
+} from './branch-list.policy';
+import { auditCorrelationReason } from '../audit/audit-correlation';
 
 export const SENSITIVE_AUDIT_FIELDS = ['phone'];
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -137,18 +144,19 @@ export class BranchesService {
   }
 
   /**
-   * GET /api/v1/branches (AC-ORG-02-01, AC-ORG-02-02)
-   * Lists branches for the caller's merchant tenant, filtered by store_scopes if scoped.
+   * GET /api/v1/branches (AC-ORG-02-01, AC-ORG-02-02; FEAT-COM-02 A3a paging, filter and sort)
+   * Lists branches for the caller's merchant tenant, filtered by store_scopes if scoped. Rows and
+   * meta.total share one tenant, scope and filter predicate and one repeatable-read snapshot.
    */
   async listBranches(
     merchantId: string,
     actor: ActorContext,
-    query: { status?: 'ACTIVE' | 'INACTIVE' },
+    query: BranchListQuery,
     correlationId: string
   ): Promise<{
     success: boolean;
     data: { branches: FormattedBranch[]; can_edit: boolean };
-    meta: { correlation_id: string };
+    meta: ReturnType<typeof listMeta>;
   }> {
     if (!merchantId) {
       throw new CanonicalApiException(
@@ -160,56 +168,26 @@ export class BranchesService {
     }
 
     const scopedIdentifiers = await this.getActorStoreScopes(actor);
-
-    const whereClause: any = {
-      merchant_id: merchantId,
-    };
-
-    if (query?.status) {
-      if (query.status !== 'ACTIVE' && query.status !== 'INACTIVE') {
-        throw new CanonicalApiException(
-          HttpStatus.BAD_REQUEST,
-          'VALIDATION_ERROR',
-          'Trạng thái chi nhánh không hợp lệ. Chỉ chấp nhận ACTIVE hoặc INACTIVE',
-          false,
-          'Vui lòng chỉ định trạng thái ACTIVE hoặc INACTIVE',
-          [
-            {
-              field: 'status',
-              code: 'INVALID_VALUE',
-              message: 'Trạng thái chi nhánh chỉ có thể là ACTIVE hoặc INACTIVE',
-            },
-          ]
-        );
-      }
-      whereClause.status = query.status;
+    let total = 0;
+    let branches: any[] = [];
+    if (scopedIdentifiers === null || scopedIdentifiers.length > 0) {
+      const where: Prisma.BranchWhereInput = {
+        merchant_id: merchantId,
+        ...(scopedIdentifiers === null ? {} : { OR: branchScopeMatch(scopedIdentifiers) }),
+        ...(query.filters.status ? { status: query.filters.status } : {}),
+      };
+      [total, branches] = await this.prisma.$transaction(
+        [
+          this.prisma.branch.count({ where }),
+          this.prisma.branch.findMany({
+            where,
+            orderBy: listOrderBy(query.sort, BRANCH_FALLBACK_ORDER),
+            ...(query.paged ? { skip: query.skip, take: query.limit } : {}),
+          }),
+        ],
+        { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead }
+      );
     }
-
-    if (scopedIdentifiers !== null) {
-      const isUuid = (val: string) =>
-        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val);
-      const uuidScopes = scopedIdentifiers.filter(isUuid);
-      const codeScopes = scopedIdentifiers.filter((s) => !isUuid(s));
-
-      const orConditions: any[] = [];
-      if (uuidScopes.length > 0) {
-        orConditions.push({ id: { in: uuidScopes } });
-      }
-      if (codeScopes.length > 0) {
-        orConditions.push({ code: { in: codeScopes } });
-      }
-
-      if (orConditions.length > 0) {
-        whereClause.OR = orConditions;
-      } else {
-        whereClause.id = '00000000-0000-0000-0000-000000000000';
-      }
-    }
-
-    const branches = await this.prisma.branch.findMany({
-      where: whereClause,
-      orderBy: [{ is_default: 'desc' }, { created_at: 'asc' }],
-    });
 
     const canEdit = await this.canActorEditBranches(actor);
 
@@ -219,7 +197,7 @@ export class BranchesService {
         branches: branches.map((b) => this.formatBranch(b)),
         can_edit: canEdit,
       },
-      meta: { correlation_id: correlationId },
+      meta: listMeta(query, total, correlationId),
     };
   }
 
@@ -438,7 +416,7 @@ export class BranchesService {
               is_default: newBranch.is_default,
               status: newBranch.status,
             },
-            reason: correlationId ? `correlation_id:${correlationId}` : null,
+            reason: auditCorrelationReason(correlationId),
             ip_address: this.hashIp(clientIp),
           },
         });
@@ -661,7 +639,7 @@ export class BranchesService {
             entity_id: branchId.toLowerCase(),
             old_value: beforeDiff,
             new_value: afterDiff,
-            reason: correlationId ? `correlation_id:${correlationId}` : null,
+            reason: auditCorrelationReason(correlationId),
             ip_address: this.hashIp(clientIp),
           },
         });
@@ -753,7 +731,7 @@ export class BranchesService {
           entity_id: branchId.toLowerCase(),
           old_value: { status: existing.status },
           new_value: { status: 'ACTIVE' },
-          reason: correlationId ? `correlation_id:${correlationId}` : null,
+          reason: auditCorrelationReason(correlationId),
           ip_address: this.hashIp(clientIp),
         },
       });
@@ -842,7 +820,7 @@ export class BranchesService {
           entity_id: branchId.toLowerCase(),
           old_value: { status: existing.status },
           new_value: { status: 'INACTIVE' },
-          reason: correlationId ? `correlation_id:${correlationId}` : null,
+          reason: auditCorrelationReason(correlationId),
           ip_address: this.hashIp(clientIp),
         },
       });
@@ -938,7 +916,7 @@ export class BranchesService {
             status: existing.status,
           },
           new_value: Prisma.DbNull,
-          reason: correlationId ? `correlation_id:${correlationId}` : null,
+          reason: auditCorrelationReason(correlationId),
           ip_address: this.hashIp(clientIp),
         },
       });

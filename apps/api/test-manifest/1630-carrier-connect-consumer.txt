@@ -1,0 +1,2 @@
+# Carrier connect queue consumer (FEAT-CAR-04 A2)
+tsx --tsconfig tsconfig.json --test src/carrier-accounts/connect-consumer.unit.spec.ts src/carrier-accounts/connect-consumer.supertest.spec.ts

@@ -3,6 +3,7 @@ import {
   Controller,
   Get,
   Headers,
+  HttpCode,
   Inject,
   Param,
   Post,
@@ -19,7 +20,9 @@ import { SessionGuard } from '../session/session.guard';
 import { OrderErrorFilter } from './order-error.filter';
 import { ORDER_CREATE, ORDER_VIEW } from './order-scope';
 import { OrdersCreateService } from './orders.create.service';
+import { OrdersIngestService } from './orders.ingest.service';
 import { OrdersReadService } from './orders.read.service';
+import { OrdersValidateService } from './orders.validate.service';
 
 type ShopRequest = {
   userId?: string;
@@ -29,7 +32,7 @@ type ShopRequest = {
   actorContext?: ActorContext;
 };
 
-/** FEAT-SRC-01 manual source orders. Every route needs a shop session; create and read differ in permission. */
+/** FEAT-SRC-01 manual source orders, FEAT-SRC-02 ingestion and FEAT-SRC-03 validation. Every route needs a shop session; create and read differ in permission. */
 @Controller('api/v1/orders')
 @UseGuards(RbacSeedGuard, SessionGuard, PermissionsGuard)
 @UseFilters(OrderErrorFilter)
@@ -37,7 +40,9 @@ export class OrdersController {
   constructor(
     @Inject(RbacService) private readonly rbac: RbacService,
     @Inject(OrdersCreateService) private readonly creation: OrdersCreateService,
-    @Inject(OrdersReadService) private readonly reads: OrdersReadService
+    @Inject(OrdersReadService) private readonly reads: OrdersReadService,
+    @Inject(OrdersValidateService) private readonly validation: OrdersValidateService,
+    @Inject(OrdersIngestService) private readonly ingestion: OrdersIngestService
   ) {}
 
   private async shopActor(req: ShopRequest): Promise<ActorContext> {
@@ -56,6 +61,24 @@ export class OrdersController {
   ) {
     const actor = await this.shopActor(req);
     return this.creation.create(actor, body, key, normalizeCorrelationId(req.correlationId));
+  }
+
+  /** FEAT-SRC-03: checks an order body without saving it. Same permission as create. */
+  @Post('validate')
+  @HttpCode(200)
+  @RequirePermissions(ORDER_CREATE)
+  async validate(@Req() req: ShopRequest, @Body() body: unknown) {
+    const actor = await this.shopActor(req);
+    return this.validation.validate(actor, body, normalizeCorrelationId(req.correlationId));
+  }
+
+  /** FEAT-SRC-02: a batch of OMS/POS orders, each idempotent by its external id; 200 with per-row outcomes. */
+  @Post('ingestions')
+  @HttpCode(200)
+  @RequirePermissions(ORDER_CREATE)
+  async ingest(@Req() req: ShopRequest, @Body() body: unknown) {
+    const actor = await this.shopActor(req);
+    return this.ingestion.ingest(actor, body, normalizeCorrelationId(req.correlationId));
   }
 
   @Get(':id')

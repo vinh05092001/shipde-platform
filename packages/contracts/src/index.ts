@@ -243,6 +243,11 @@ export const CarrierCapabilityTier = {
 export type CarrierCapabilityTier =
   (typeof CarrierCapabilityTier)[keyof typeof CarrierCapabilityTier];
 
+// --- Carrier Capability Registry (FEAT-CAR-06) ---
+export type CarrierCapability = components['schemas']['CarrierCapability'];
+export type CarrierAccountCapabilities = components['schemas']['CarrierAccountCapabilities'];
+export type CarrierCapabilityListResponse = components['schemas']['CarrierCapabilityListResponse'];
+
 // --- Shipment Status ---
 export const ShipmentStatus = {
   DRAFT: 'draft',
@@ -350,6 +355,7 @@ export const OutboxStatus = {
   PROCESSING: 'PROCESSING',
   PUBLISHED: 'PUBLISHED',
   FAILED: 'FAILED',
+  DISCARDED: 'DISCARDED',
 } as const;
 
 export type OutboxStatus = (typeof OutboxStatus)[keyof typeof OutboxStatus];
@@ -559,6 +565,7 @@ export const WarehouseAuditEvent = {
   WAREHOUSE_CREATED: 'WAREHOUSE_CREATED',
   WAREHOUSE_UPDATED: 'WAREHOUSE_UPDATED',
   WAREHOUSE_DEACTIVATED: 'WAREHOUSE_DEACTIVATED',
+  WAREHOUSE_ACTIVATED: 'WAREHOUSE_ACTIVATED',
   WAREHOUSE_SET_DEFAULT: 'WAREHOUSE_SET_DEFAULT',
 } as const;
 
@@ -878,6 +885,7 @@ export type ExportFormat = (typeof ExportFormat)[keyof typeof ExportFormat];
 
 export const ExportResource = {
   USERS: 'users',
+  WAREHOUSES: 'warehouses',
 } as const;
 
 export type ExportResource = (typeof ExportResource)[keyof typeof ExportResource];
@@ -972,12 +980,10 @@ export interface ExportJobItem {
   completed_at?: string;
 }
 
-export interface CreateExportJobRequest {
-  resource: ExportResource;
-  format: ExportFormat;
-  filters?: Record<string, unknown>;
-  sync?: true;
-}
+/** The POST /exports body, generated from OpenAPI: a warehouse request accepts no role filter. */
+export type CreateExportJobRequest = NonNullable<
+  operations['createUserCsvExport']['requestBody']
+>['content']['application/json'];
 
 export interface CreateExportJobResponse {
   data: ExportJobItem;
@@ -999,12 +1005,16 @@ export type FormDraftConflict = components['schemas']['FormDraftConflict'];
 // --- Shared Bulk Actions Framework (FEAT-COM-03) ---
 export const BulkEntityType = {
   USERS: 'users',
+  BRANCHES: 'branches',
+  WAREHOUSES: 'warehouses',
 } as const;
 export type BulkEntityType = (typeof BulkEntityType)[keyof typeof BulkEntityType];
 
 export const BulkActionType = {
   ACTIVATE: 'activate',
   DEACTIVATE: 'deactivate',
+  ASSIGN_SCOPES: 'assign_scopes',
+  EXPORT_CSV: 'export_csv',
 } as const;
 export type BulkActionType = (typeof BulkActionType)[keyof typeof BulkActionType];
 
@@ -1038,6 +1048,8 @@ export interface BulkActionResponseData {
   results: BulkActionItemResult[];
   succeeded_ids: string[];
   failed_ids: string[];
+  /** export_csv only: RFC 4180 CSV (CRLF) of the succeeded rows, personal contacts masked. */
+  csv?: string;
 }
 
 export interface BulkActionResponse {
@@ -1156,15 +1168,52 @@ export type BranchErrorCode = (typeof BranchErrorCode)[keyof typeof BranchErrorC
 
 export type SourceOrderInput = components['schemas']['SourceOrderInput'];
 export type SourceOrder = components['schemas']['SourceOrder'];
+export type OrderValidationIssue = components['schemas']['OrderValidationIssue'];
+export type OrderValidation = components['schemas']['OrderValidation'];
+export type ShipmentDraft = components['schemas']['ShipmentDraft'];
+export type ShipmentDraftEnvelope = components['schemas']['ShipmentDraftEnvelope'];
+export type ShipmentDraftCreateInput = components['schemas']['ShipmentDraftCreateInput'];
+export type ShipmentDraftUpdateInput = components['schemas']['ShipmentDraftUpdateInput'];
+export type ShipmentDraftExistsError = components['schemas']['ShipmentDraftExistsError'];
+export type ShipmentDraftVersionConflictError =
+  components['schemas']['ShipmentDraftVersionConflictError'];
+export type ShipmentDraftVersion = components['schemas']['ShipmentDraftVersion'];
+export type ShipmentDraftVersionListResponse =
+  components['schemas']['ShipmentDraftVersionListResponse'];
+export type ShipmentDraftDiscardInput = components['schemas']['ShipmentDraftDiscardInput'];
+export type ShipmentDraftListResponse = components['schemas']['ShipmentDraftListResponse'];
+export type ShipmentWaybillLinkInput = components['schemas']['ShipmentWaybillLinkInput'];
+export type ShipmentWaybillLinkEnvelope = components['schemas']['ShipmentWaybillLinkEnvelope'];
+export type ShipmentWaybillLink = components['schemas']['ShipmentWaybillLink'];
+export type ShipmentCreateInput = components['schemas']['ShipmentCreateInput'];
+export type ShipmentCreateCommand = components['schemas']['ShipmentCreateCommand'];
+export type ShipmentCreateCommandEnvelope = components['schemas']['ShipmentCreateCommandEnvelope'];
+export type ShipmentRecoveryEnvelope = components['schemas']['ShipmentRecoveryEnvelope'];
+export type ShipmentRecoveryPlan = components['schemas']['ShipmentRecoveryPlan'];
+export type ShipmentRecoveryIssue = components['schemas']['ShipmentRecoveryIssue'];
+export type ShipmentRecoveryAccount = components['schemas']['ShipmentRecoveryAccount'];
+export type OrderIngestionInput = components['schemas']['OrderIngestionInput'];
+export type OrderIngestionResult = components['schemas']['OrderIngestionResult'];
+export type OrderIngestionRow = components['schemas']['OrderIngestionRow'];
 export type Branch = components['schemas']['Branch'];
 export type CreateBranchInput = components['schemas']['CreateBranchInput'];
 export type UpdateBranchInput = components['schemas']['UpdateBranchInput'];
 export type BranchResponse = components['schemas']['BranchResponse'];
 export type ListBranchesResponse = components['schemas']['ListBranchesResponse'];
+export type CarrierAccountCircuits = components['schemas']['CarrierAccountCircuits'];
+/** FEAT-COM-02 A3a shared-list parameters of GET /branches. */
+export type ListBranchesQuery = NonNullable<operations['listBranches']['parameters']['query']>;
 export type BranchActivityItem = components['schemas']['BranchActivityItem'];
 export type BranchActivityState = components['schemas']['BranchActivityState'];
 export type BranchActivityResponse = components['schemas']['BranchActivityResponse'];
+export type AuditLogItem = components['schemas']['AuditLogItem'];
+export type AuditLogListResponse = components['schemas']['AuditLogListResponse'];
+export type CarrierFallbackItem = components['schemas']['CarrierFallbackItem'];
+export type CarrierFallbackPlan = components['schemas']['CarrierFallbackPlan'];
+export type CarrierFallbackResponse = components['schemas']['CarrierFallbackResponse'];
 export type DeleteBranchResponse = components['schemas']['DeleteBranchResponse'];
+export type RawSourceType = components['schemas']['RawSourceType'];
+export type RawImport = components['schemas']['RawImport'];
 export type AddressNormalizeInput = components['schemas']['AddressNormalizeInput'];
 export type AddressNormalizeResult = components['schemas']['AddressNormalizeResult'];
 export type AddressNormalizeResponse = components['schemas']['AddressNormalizeResponse'];
@@ -1254,8 +1303,54 @@ export type SearchErrorCode = (typeof SearchErrorCode)[keyof typeof SearchErrorC
 export type SearchResultItem = components['schemas']['SearchResultItem'];
 export type SearchResponseData = components['schemas']['SearchResponseData'];
 export type SearchResponse = components['schemas']['SearchResponse'];
+export type SettlementPolicy = components['schemas']['SettlementPolicy'];
+export type SettlementPolicyInput = components['schemas']['SettlementPolicyInput'];
+export type SettlementPolicyResponse = components['schemas']['SettlementPolicyResponse'];
+export type SettlementPolicyListResponse = components['schemas']['SettlementPolicyListResponse'];
 export type CarrierHealth = components['schemas']['CarrierHealth'];
 export type CarrierHealthListResponse = components['schemas']['CarrierHealthListResponse'];
+export type OutboxEventSummary = components['schemas']['OutboxEventSummary'];
+export type OutboxEventListResponse = components['schemas']['OutboxEventListResponse'];
+export type OutboxEventCommandResponse = components['schemas']['OutboxEventCommandResponse'];
+export type ClaimPolicy = components['schemas']['ClaimPolicy'];
+export type ClaimPolicyStatus = components['schemas']['ClaimPolicyStatus'];
+export type ClaimPolicyInput = components['schemas']['ClaimPolicyInput'];
+export type ClaimPolicyEmptyActionInput = components['schemas']['ClaimPolicyEmptyActionInput'];
+export type ClaimPolicyRejectInput = components['schemas']['ClaimPolicyRejectInput'];
+export type ClaimPolicyResponse = components['schemas']['ClaimPolicyResponse'];
+export type ClaimPolicyListResponse = components['schemas']['ClaimPolicyListResponse'];
+export type CarrierStatementImportInput = components['schemas']['CarrierStatementImportInput'];
+export type CarrierStatementImport = components['schemas']['CarrierStatementImport'];
+export type CarrierStatementImportResponse =
+  components['schemas']['CarrierStatementImportResponse'];
+export type WeightFinding = components['schemas']['WeightFinding'];
+export type WeightCheck = components['schemas']['WeightCheck'];
+export type WeightCheckResponse = components['schemas']['WeightCheckResponse'];
+export type ExceptionWorkItem = components['schemas']['ExceptionWorkItem'];
+export type ExceptionWorkboxResponse = components['schemas']['ExceptionWorkboxResponse'];
+export type ShipmentTracking = components['schemas']['ShipmentTracking'];
+export type ShipmentTrackingResponse = components['schemas']['ShipmentTrackingResponse'];
+export type ShipmentLabel = components['schemas']['ShipmentLabel'];
+export type ShipmentLabelResponse = components['schemas']['ShipmentLabelResponse'];
+export type ShipmentCancelInput = components['schemas']['ShipmentCancelInput'];
+export type ShipmentCancelResponse = components['schemas']['ShipmentCancelResponse'];
+export type CodLedgerState = components['schemas']['CodLedgerState'];
+export type CodLedgerEntry = components['schemas']['CodLedgerEntry'];
+export type CodLedgerStatementReport = components['schemas']['CodLedgerStatementReport'];
+export type CodLedgerListResponse = components['schemas']['CodLedgerListResponse'];
+export type CodBankStatus = components['schemas']['CodBankStatus'];
+export type CodDashboardAmounts = components['schemas']['CodDashboardAmounts'];
+export type CodDashboardCarrier = components['schemas']['CodDashboardCarrier'];
+export type CodDashboardStateCount = components['schemas']['CodDashboardStateCount'];
+export type CodDashboardBatch = components['schemas']['CodDashboardBatch'];
+export type CodDashboard = components['schemas']['CodDashboard'];
+export type CodDashboardResponse = components['schemas']['CodDashboardResponse'];
+
+// FEAT-ADR-02: carrier address mapping resolution.
+export type CarrierAddressLevelMapping = components['schemas']['CarrierAddressLevelMapping'];
+export type CarrierAddressResolution = components['schemas']['CarrierAddressResolution'];
+export type CarrierAddressResolutionResponse =
+  components['schemas']['CarrierAddressResolutionResponse'];
 
 // --- Notification Center Contracts (FEAT-COM-09) ---
 /**

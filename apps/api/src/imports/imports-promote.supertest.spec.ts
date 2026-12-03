@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import type { ImportsSuite } from './imports.supertest-support.spec';
 
@@ -17,7 +18,7 @@ test('COM-04-07/08/09: an owner promotes without grants, audit failure rolls bac
   const s: ImportsSuite = await startImportsSuite();
   suite = s;
   const tenant = { merchant_id: s.merchantId };
-  const corr = `promote-${s.suffix}`;
+  const corr = randomUUID();
   const stage = async (lines: string[]) => {
     const upload = await s.upload(s.owner.token, lines);
     assert.equal(upload.status, 202);

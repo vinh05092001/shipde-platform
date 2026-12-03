@@ -16,6 +16,7 @@ import {
   WORKSPACE_ENV,
 } from '@shipde/config';
 import { APP_CONFIG } from '../config.token';
+import { isDatabaseConnectivityError } from './db-connectivity';
 
 export class CanonicalApiException extends BaseCanonicalApiException {
   constructor(
@@ -38,6 +39,7 @@ import {
   CanonicalPermissionDefinition,
 } from './rbac.constants';
 import { CreateRoleDto, UpdateRoleDto, ActorContext } from './rbac.dto';
+import { auditCorrelationId } from '../audit/audit-correlation';
 export type { ActorContext } from './rbac.dto';
 
 const isRoleEnumValue = (code: string | null): code is RoleEnum => {
@@ -93,6 +95,32 @@ export function createConcurrencyConflictException(): CanonicalApiException {
     'Xung đột giao dịch đồng thời khi xử lý vai trò phân quyền',
     true,
     'Vui lòng thử lại thao tác'
+  );
+}
+
+/**
+ * Maps a failed permission read to a canonical error at the RBAC boundary, so every guard,
+ * controller and filter renders the envelope: a database connectivity failure becomes a
+ * retryable 503, anything else (a defect) a non-retryable 500 INTERNAL_ERROR.
+ */
+function permissionReadFailure(
+  err: unknown,
+  unavailableMessage: string
+): BaseCanonicalApiException {
+  if (err instanceof BaseCanonicalApiException) return err;
+  if (isDatabaseConnectivityError(err)) {
+    return new CanonicalApiException(
+      HttpStatus.SERVICE_UNAVAILABLE,
+      'SERVICE_UNAVAILABLE',
+      unavailableMessage,
+      true
+    );
+  }
+  return new CanonicalApiException(
+    HttpStatus.INTERNAL_SERVER_ERROR,
+    'INTERNAL_ERROR',
+    'Không thể kiểm tra quyền truy cập lúc này',
+    false
   );
 }
 
@@ -619,7 +647,9 @@ export class RbacService implements OnModuleInit, OnModuleDestroy {
       );
     }
 
-    if (req.merchantId && user.merchant_id !== req.merchantId) {
+    // FEAT-RBAC-01-F2: the actor's shop is the session's shop. A session with no shop (a platform admin or
+    // setup session, or one issued before the user joined a shop) never borrows the user's current shop.
+    if (typeof req.merchantId !== 'string' || user.merchant_id !== req.merchantId) {
       throw new CanonicalApiException(
         HttpStatus.FORBIDDEN,
         'FORBIDDEN',
@@ -698,13 +728,7 @@ export class RbacService implements OnModuleInit, OnModuleDestroy {
         customRoleId = user.custom_role_id ?? undefined;
         merchantId = user.merchant_id || merchantId;
       } catch (err) {
-        if (err instanceof CanonicalApiException) throw err;
-        throw new CanonicalApiException(
-          HttpStatus.SERVICE_UNAVAILABLE,
-          'SERVICE_UNAVAILABLE',
-          'Không thể tải thông tin người dùng lúc này',
-          true
-        );
+        throw permissionReadFailure(err, 'Không thể tải thông tin người dùng lúc này');
       }
     }
 
@@ -721,13 +745,7 @@ export class RbacService implements OnModuleInit, OnModuleDestroy {
           },
         });
       } catch (err) {
-        if (err instanceof CanonicalApiException) throw err;
-        throw new CanonicalApiException(
-          HttpStatus.SERVICE_UNAVAILABLE,
-          'SERVICE_UNAVAILABLE',
-          'Không thể tải thông tin vai trò tùy chỉnh lúc này',
-          true
-        );
+        throw permissionReadFailure(err, 'Không thể tải thông tin vai trò tùy chỉnh lúc này');
       }
       if (!customRole) {
         return [];
@@ -748,13 +766,7 @@ export class RbacService implements OnModuleInit, OnModuleDestroy {
           },
         });
       } catch (err) {
-        if (err instanceof CanonicalApiException) throw err;
-        throw new CanonicalApiException(
-          HttpStatus.SERVICE_UNAVAILABLE,
-          'SERVICE_UNAVAILABLE',
-          'Không thể tải thông tin vai trò hệ thống lúc này',
-          true
-        );
+        throw permissionReadFailure(err, 'Không thể tải thông tin vai trò hệ thống lúc này');
       }
       if (sysRole) {
         return sysRole.permissions.map((rp: any) => rp.permission.code);
@@ -852,7 +864,9 @@ export class RbacService implements OnModuleInit, OnModuleDestroy {
           throw new CanonicalApiException(
             HttpStatus.UNAUTHORIZED,
             'SESSION_INVALID',
-            'Phiên làm việc đã hết hạn hoặc bị thu hồi'
+            'Phiên làm việc đã hết hạn hoặc bị thu hồi',
+            false,
+            'LOGIN'
           );
         }
         authAssurance = s.auth_assurance;
@@ -861,7 +875,9 @@ export class RbacService implements OnModuleInit, OnModuleDestroy {
         throw new CanonicalApiException(
           HttpStatus.UNAUTHORIZED,
           'SESSION_INVALID',
-          'Phiên làm việc không tồn tại hoặc đã bị thu hồi'
+          'Phiên làm việc không tồn tại hoặc đã bị thu hồi',
+          false,
+          'LOGIN'
         );
       }
     }
@@ -1384,7 +1400,7 @@ export class RbacService implements OnModuleInit, OnModuleDestroy {
               name: role.name,
               description: role.description,
               permissions: permissionsInDb.map((p) => p.code),
-              correlation_id: correlationId,
+              correlation_id: auditCorrelationId(correlationId),
             },
             ip_address: clientIp,
           },
@@ -1811,14 +1827,14 @@ export class RbacService implements OnModuleInit, OnModuleDestroy {
               name: lockedTargetRole.name,
               description: lockedTargetRole.description,
               permissions: beforePermissions,
-              correlation_id: correlationId,
+              correlation_id: auditCorrelationId(correlationId),
             },
             new_value: {
               id: updated.id,
               name: updated.name,
               description: updated.description,
               permissions: newPermissions,
-              correlation_id: correlationId,
+              correlation_id: auditCorrelationId(correlationId),
             },
             ip_address: clientIp,
           },
@@ -2087,12 +2103,12 @@ export class RbacService implements OnModuleInit, OnModuleDestroy {
                 old_value: {
                   custom_role_id: roleId,
                   role: u.role,
-                  correlation_id: correlationId,
+                  correlation_id: auditCorrelationId(correlationId),
                 },
                 new_value: {
                   custom_role_id: null,
                   role: u.role,
-                  correlation_id: correlationId,
+                  correlation_id: auditCorrelationId(correlationId),
                 },
                 ip_address: clientIp,
               },
@@ -2123,7 +2139,7 @@ export class RbacService implements OnModuleInit, OnModuleDestroy {
               name: lockedTargetRole.name,
               description: lockedTargetRole.description,
               permissions: currentRolePermCodes,
-              correlation_id: correlationId,
+              correlation_id: auditCorrelationId(correlationId),
             },
             ip_address: clientIp,
           },
@@ -2161,7 +2177,7 @@ export class RbacService implements OnModuleInit, OnModuleDestroy {
                     role_id: roleId,
                     broader_user_count: broaderUsers.length,
                     broader_user_ids: broaderUsers,
-                    correlation_id: correlationId,
+                    correlation_id: auditCorrelationId(correlationId),
                   },
                   ip_address: clientIp,
                 },

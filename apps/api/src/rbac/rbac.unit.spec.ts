@@ -1,4 +1,5 @@
 import * as assert from 'node:assert';
+import { Prisma } from '@prisma/client';
 import { test, describe, beforeEach } from 'node:test';
 import type { ActorContext } from './rbac.dto';
 import { RbacService, SYSTEM_ROLE_IDS, hasForbiddenRoleTextCharacters } from './rbac.service';
@@ -27,6 +28,7 @@ class MockPrismaService {
   deviceSessions: any[] = [];
   shouldFailAudit = false;
   shouldFailRoleFindFirst = false;
+  roleFindFirstError: unknown = null;
   shouldFailPermissionFindMany = false;
   shouldFailUserCount = false;
   shouldFailRolePermissionUnique = false;
@@ -131,6 +133,7 @@ class MockPrismaService {
     ];
     this.shouldFailAudit = false;
     this.shouldFailRoleFindFirst = false;
+    this.roleFindFirstError = null;
     this.shouldFailPermissionFindMany = false;
     this.shouldFailRolePermissionUnique = false;
   }
@@ -195,7 +198,11 @@ class MockPrismaService {
     },
     findFirst: async (args: any) => {
       if (this.shouldFailRoleFindFirst) {
-        throw new Error('Database connection failed during role lookup');
+        if (this.roleFindFirstError) throw this.roleFindFirstError;
+        throw new Prisma.PrismaClientKnownRequestError('Database connection failed', {
+          code: 'P1001',
+          clientVersion: 'test',
+        });
       }
       const r = this.roles.find((r) => {
         if (args?.where?.id && r.id !== args.where.id) return false;
@@ -1437,12 +1444,14 @@ describe('FEAT-RBAC-01 — Roles and Permissions Unit Test Suite', () => {
     const mockHost: any = {
       switchToHttp: () => ({
         getResponse: () => mockResponse,
+        getRequest: () => ({ correlationId: 'corr-1' }),
       }),
     };
 
     filter.catch(authException, mockHost);
     assert.strictEqual(sentStatus, 400);
     assert.deepStrictEqual(sentJson.error.details, authPayload.error.fields);
+    assert.deepStrictEqual(sentJson.meta, { correlation_id: 'corr-1' });
   });
 
   // Finding 3 Proving Test (Round 4): Non-role-name unique constraint failures stay 500
@@ -1913,11 +1922,31 @@ describe('FEAT-RBAC-01 — Roles and Permissions Unit Test Suite', () => {
       },
       (err: any) => {
         assert.ok(err instanceof CanonicalApiException);
-        assert.ok(err.getStatus() === 500 || err.getStatus() === 503);
-        assert.ok(err.code === 'INTERNAL_SERVER_ERROR' || err.code === 'SERVICE_UNAVAILABLE');
+        assert.strictEqual(err.getStatus(), 503);
+        assert.strictEqual(err.code, 'SERVICE_UNAVAILABLE');
+        assert.strictEqual(err.retryable, true);
         return true;
       }
     );
+
+    // A non-connectivity failure is a defect: a canonical non-retryable 500, never 503.
+    const defects = [
+      new TypeError('unexpected row shape'),
+      new Prisma.PrismaClientKnownRequestError('constraint', {
+        code: 'P2002',
+        clientVersion: 'test',
+      }),
+    ];
+    for (const defect of defects) {
+      mockPrisma.roleFindFirstError = defect;
+      await assert.rejects(service.getActorPermissions(actorWithCustomRole), (err: any) => {
+        assert.ok(err instanceof CanonicalApiException);
+        assert.strictEqual(err.getStatus(), 500);
+        assert.strictEqual(err.code, 'INTERNAL_ERROR');
+        assert.strictEqual(err.retryable, false);
+        return true;
+      });
+    }
   });
 
   // Finding 3 (P1): Platform seed and queries do not substitute fake static rows on DB failure
@@ -2126,6 +2155,65 @@ describe('FEAT-RBAC-01 — Roles and Permissions Unit Test Suite', () => {
         assert.strictEqual(err.code, 'FORBIDDEN');
         return true;
       }
+    );
+  });
+
+  // FEAT-RBAC-01-F2: a session acts only for the shop it was issued for, never for the user's current shop
+  test('AC-RBAC-01-F2-01..03: a shopless or other-shop session cannot resolve a shop actor; a matching session can', async () => {
+    mockPrisma.users.push({
+      id: 'user-joined-shop-later',
+      merchant_id: MERCHANT_A,
+      role: 'OWNER',
+      custom_role_id: null,
+      status: 'ACTIVE',
+    });
+    const refusedAsForeignShop = (err: any) => {
+      assert.ok(err instanceof CanonicalApiException);
+      assert.strictEqual(err.getStatus(), 403);
+      assert.strictEqual(err.code, 'FORBIDDEN');
+      return true;
+    };
+
+    // AC-RBAC-01-F2-01: the session has no shop (null, undefined or empty) but the user now has one
+    for (const merchantId of [null, undefined, '']) {
+      await assert.rejects(
+        service.resolveActorFromSession({
+          userId: 'user-joined-shop-later',
+          merchantId: merchantId as any,
+          sessionId: 'session-shopless',
+        }),
+        refusedAsForeignShop,
+        `session merchantId ${JSON.stringify(merchantId)} must not borrow the user's shop`
+      );
+    }
+    // AC-RBAC-01-F2-02: the session belongs to another shop
+    await assert.rejects(
+      service.resolveActorFromSession({ userId: 'user-joined-shop-later', merchantId: MERCHANT_B }),
+      refusedAsForeignShop
+    );
+
+    // AC-RBAC-01-F2-03: the session's shop matches the user's shop
+    const actor = await service.resolveActorFromSession({
+      userId: 'user-joined-shop-later',
+      merchantId: MERCHANT_A,
+    });
+    assert.strictEqual(actor.merchantId, MERCHANT_A);
+    assert.strictEqual(actor.role, 'OWNER');
+
+    // Platform admin without a shop: still refused here (platform routes use AdminAuthGuard, not this resolver)
+    mockPrisma.users.push({
+      id: 'user-platform-admin-f2',
+      merchant_id: null,
+      role: 'PLATFORM_ADMIN',
+      custom_role_id: null,
+      status: 'ACTIVE',
+    });
+    await assert.rejects(
+      service.resolveActorFromSession({
+        userId: 'user-platform-admin-f2',
+        merchantId: null as any,
+      }),
+      refusedAsForeignShop
     );
   });
 
@@ -2810,7 +2898,12 @@ describe('FEAT-RBAC-01 — Roles and Permissions Unit Test Suite', () => {
 
     // 3. Attempt to delete role
     try {
-      await service.deleteRole(roleId, OWNER_ACTOR, '127.0.0.1', 'corr-r9-f4-delete');
+      await service.deleteRole(
+        roleId,
+        OWNER_ACTOR,
+        '127.0.0.1',
+        '9a4f0c2e-1b3d-4e5f-8a6b-7c8d9e0f1a2b'
+      );
       assert.fail('Should have blocked deletion due to inactive assignee widening');
     } catch (err: any) {
       assert.ok(err instanceof CanonicalApiException);
@@ -2846,7 +2939,10 @@ describe('FEAT-RBAC-01 — Roles and Permissions Unit Test Suite', () => {
       'Audit row merchant_id must never be empty string'
     );
     assert.strictEqual(wideningAudit.old_value.broader_user_count, 1);
-    assert.strictEqual(wideningAudit.old_value.correlation_id, 'corr-r9-f4-delete');
+    assert.strictEqual(
+      wideningAudit.old_value.correlation_id,
+      '9a4f0c2e-1b3d-4e5f-8a6b-7c8d9e0f1a2b'
+    );
     assert.ok(
       wideningAudit.old_value.broader_user_ids.includes(sensitiveInactiveUserId),
       'Audit log must retain user IDs for administrative traceability'
@@ -2940,7 +3036,7 @@ describe('FEAT-RBAC-01 — Roles and Permissions Unit Test Suite', () => {
       status: 'INACTIVE',
     });
 
-    const corrId = 'corr-r10-f1-detach';
+    const corrId = '5c6d7e8f-9a0b-4c1d-8e2f-3a4b5c6d7e8f';
     await service.deleteRole(roleId, OWNER_ACTOR, '127.0.0.1', corrId);
 
     const detachAudit = mockPrisma.auditLogs.find(
@@ -3482,6 +3578,7 @@ describe('FEAT-RBAC-01 — Roles and Permissions Unit Test Suite', () => {
         assert.ok(err instanceof CanonicalApiException);
         assert.strictEqual(err.getStatus(), 401);
         assert.strictEqual(err.code, 'SESSION_INVALID');
+        assert.strictEqual(err.next_action, 'LOGIN');
         return true;
       }
     );
@@ -3510,6 +3607,7 @@ describe('FEAT-RBAC-01 — Roles and Permissions Unit Test Suite', () => {
         assert.ok(err instanceof CanonicalApiException);
         assert.strictEqual(err.getStatus(), 401);
         assert.strictEqual(err.code, 'SESSION_INVALID');
+        assert.strictEqual(err.next_action, 'LOGIN');
         return true;
       }
     );

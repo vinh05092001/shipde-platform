@@ -3,6 +3,7 @@ import type { Prisma } from '@prisma/client';
 import { maskIdentifier } from '../invitations/invitations.service';
 import { SENSITIVE_IMPORT_AUDIT_FIELDS } from './imports.constants';
 import type { ActorContext } from '../rbac/rbac.dto';
+import { auditCorrelationReason } from '../audit/audit-correlation';
 export function maskAuditData(data: Record<string, any>): Record<string, any> {
   const masked: Record<string, any> = {};
   for (const [key, val] of Object.entries(data)) {
@@ -39,7 +40,7 @@ export function auditImport(
       action,
       entity_type: entity,
       entity_id: id,
-      reason: correlationId ? 'correlation_id:' + correlationId : null,
+      reason: auditCorrelationReason(correlationId),
       ip_address: clientIp
         ? createHash('sha256').update(clientIp).digest('hex').substring(0, 16)
         : null,

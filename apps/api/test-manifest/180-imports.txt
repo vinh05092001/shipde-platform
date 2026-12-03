@@ -1,0 +1,4 @@
+# Imports
+tsx --tsconfig tsconfig.json --test src/imports/*.unit.spec.ts
+tsx --tsconfig tsconfig.json --test src/imports/imports-upload.supertest.spec.ts
+tsx --tsconfig tsconfig.json --test src/imports/imports-promote.supertest.spec.ts

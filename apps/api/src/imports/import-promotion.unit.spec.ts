@@ -32,7 +32,11 @@ test('COM-04-07: revoked permission, empty and partial grants reject; an owner i
 test('COM-04-08/09: apply normalized rows and audit once, then supersede on the next promotion', async () => {
   const f = importsFixture();
   const first = (await f.upload(csv(row('br-a'), row('BR-B')))).record;
-  const result = await f.service.promoteImport(first.id, f.actor, 'corr-promote');
+  const result = await f.service.promoteImport(
+    first.id,
+    f.actor,
+    '4f1c2b7e-9d3a-4c5b-8e6f-0a1b2c3d4e5f'
+  );
   assert.equal(result.data.promoted_rows_count, 2);
   const [a, b] = f.branches.rows;
   assert.deepEqual([a.code, a.is_default, b.is_default], ['BR-A', true, false]);
@@ -42,7 +46,7 @@ test('COM-04-08/09: apply normalized rows and audit once, then supersede on the 
     code: 'IMPORT_ALREADY_PROMOTED',
   });
   const audit = f.audits.find((e) => e.action === 'BRANCH_CREATED' && e.entity_id === a.id)!;
-  assert.equal(audit.reason, 'correlation_id:corr-promote');
+  assert.equal(audit.reason, 'correlation_id:4f1c2b7e-9d3a-4c5b-8e6f-0a1b2c3d4e5f');
   assert.equal(audit.new_value.row_number, 1);
   assert.match(audit.new_value.contact_phone, /\*/);
   assert.doesNotMatch(JSON.stringify(f.audits), /0900000000|Sample road/);

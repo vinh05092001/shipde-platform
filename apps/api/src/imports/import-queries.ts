@@ -128,7 +128,7 @@ export async function exportIssuesCsv(
 
   const exportRows: Record<string, string>[] = [];
   // Page through issue rows, reading only the report columns (no raw or normalized payloads).
-  for (let afterRow = 0; ;) {
+  for (let afterRow = 0; ; ) {
     const page = await db.importRow.findMany({
       where: {
         import_id: importId,
