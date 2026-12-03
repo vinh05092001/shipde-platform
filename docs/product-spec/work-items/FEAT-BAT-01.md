@@ -13,7 +13,7 @@
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. Periods scope every later batch, audit run and period close; an overlapping or foreign period would double-count or leak another shop's settlement money. |
-| Allowed paths | `apps/api/src/settlement-periods/**`, one import and one module line in `apps/api/src/app.module.ts`, the body reader registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/770-settlement-periods.txt`, `prisma/schema.prisma` (one model, a Merchant and a CarrierAccount relation line), `prisma/migrations/20261203090000_feat_bat_01_settlement_periods/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/settlement-periods/**`, one import and one module line in `apps/api/src/app.module.ts`, the body reader registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/770-settlement-periods.txt`, `prisma/schema.prisma` (one model, a Merchant and a CarrierAccount relation line), `prisma/migrations/20261203130000_feat_bat_01_settlement_periods/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
 | Branch | `feat/feat-bat-01-a1` |
 | Implementation checkout | `.worktrees/bat01` from main `5ef8dff3` |
@@ -79,7 +79,7 @@ New table `audit_periods` (additive migration; FK to `merchants` with cascade an
 - `apps/api/src/settlement-periods/period-input.ts:39` — strict body and query validation.
 - `apps/api/src/settlement-periods/period-body-parser.ts:91` — route-scoped body reader.
 - `apps/api/src/settlement-periods/period-error.filter.ts:62` — catch-all canonical envelope.
-- `prisma/migrations/20261203090000_feat_bat_01_settlement_periods/migration.sql:1` — table, FKs and CHECK.
+- `prisma/migrations/20261203130000_feat_bat_01_settlement_periods/migration.sql:1` — table, FKs and CHECK.
 
 ## Acceptance matrix
 
