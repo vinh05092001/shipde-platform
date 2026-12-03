@@ -3264,12 +3264,85 @@ paths:
     get:
       tags: [Orders]
       operationId: listOrders
+      summary: List the shop's source orders inside the reader's scope (FEAT-SRC-01 A2)
+      description: >-
+        Requires order:view. Only orders of the session's shop inside the reader's warehouse and branch
+        scope are listed, newest first (created_at, then id); scope applies before paging and an empty
+        scope gives an empty page. Page numbers are offsets into the current result, so pages are
+        consistent only while the set of matching orders is unchanged: an order created or deleted
+        between two requests shifts later pages, so a row can repeat or be skipped, whatever the
+        filters (created_to does not freeze today's orders). Phones are masked unless the reader holds
+        pii:unmask; the address line is never listed. Unknown, repeated or malformed parameters return
+        400 VALIDATION_ERROR without echoing values. Sent with Cache-Control private, no-store and no
+        ETag. A request body is not read: an oversized one returns 413 PAYLOAD_TOO_LARGE and an
+        unsupported charset 415 UNSUPPORTED_MEDIA_TYPE, in the same envelope.
       parameters:
-        - $ref: '#/components/parameters/Page'
+        - name: page
+          in: query
+          description: Page number, at most 100000.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100000
+            default: 1
         - $ref: '#/components/parameters/PageSize'
+        - name: source_order_code
+          in: query
+          description: Exact, case-sensitive order code.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+        - name: recipient_phone
+          in: query
+          description: >-
+            Exact phone, at most 32 characters as sent; spaces, dots and dashes are then ignored and
+            the 0 and +84 forms of one number both match. Requires pii:unmask (403 FORBIDDEN
+            otherwise), since a match would confirm a masked number.
+          schema:
+            type: string
+            maxLength: 32
+        - name: recipient_name
+          in: query
+          description: Case-insensitive part of the recipient name, 2 to 255 characters, without %, _ or backslash.
+          schema:
+            type: string
+            minLength: 2
+            maxLength: 255
+        - name: created_from
+          in: query
+          description: First creation day (YYYY-MM-DD, years 0001 to 9999, Vietnam time UTC+07:00), inclusive.
+          schema:
+            type: string
+            format: date
+        - name: created_to
+          in: query
+          description: Last creation day (YYYY-MM-DD, years 0001 to 9999, Vietnam time UTC+07:00), inclusive; not before created_from.
+          schema:
+            type: string
+            format: date
       responses:
         '200':
-          description: Paged source orders
+          description: One page of source orders
+          headers:
+            Cache-Control: { schema: { type: string, const: 'private, no-store' } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SourceOrderListResponse' }
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '415':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
     post:
       tags: [Orders]
       operationId: createOrder
@@ -8061,6 +8134,68 @@ components:
           type: [string, 'null']
         created_by:
           type: [string, 'null']
+        created_at:
+          type: string
+          format: date-time
+        pii_masked:
+          type: boolean
+    SourceOrderListResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/SourceOrderSummary'
+        meta:
+          type: object
+          required: [correlation_id, page, page_size, has_more]
+          properties:
+            correlation_id:
+              type: string
+            page:
+              type: integer
+            page_size:
+              type: integer
+            has_more:
+              type: boolean
+              description: True when a later page holds at least one more order.
+    SourceOrderSummary:
+      type: object
+      # prettier-ignore
+      required: [id, source_system, source_order_code, warehouse_id, branch_id, recipient, province, district, ward, expected_cod_vnd, fee_payer, created_at, pii_masked]
+      properties:
+        id:
+          type: string
+          format: uuid
+        source_system:
+          type: string
+        source_order_code:
+          type: string
+        warehouse_id:
+          type: [string, 'null']
+        branch_id:
+          type: [string, 'null']
+        recipient:
+          type: object
+          required: [name, phone]
+          properties:
+            name:
+              type: string
+            phone:
+              type: string
+              description: Masked unless the reader holds pii:unmask.
+        province:
+          type: string
+        district:
+          type: [string, 'null']
+        ward:
+          type: [string, 'null']
+        expected_cod_vnd:
+          type: integer
+        fee_payer:
+          type: [string, 'null']
+          enum: [SHOP, RECIPIENT, OTHER, null]
         created_at:
           type: string
           format: date-time
