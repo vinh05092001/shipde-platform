@@ -3734,6 +3734,174 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+  /returns/{return_id}/custody:
+    get:
+      tags: [Shipping]
+      operationId: getReturnCustody
+      description: >-
+        FEAT-RET-05 A1. Chain of custody of one return record of the session shop: every handover
+        and every read of this history, newest first, each sealed by a SHA-256 hash linking it to the
+        event before it. Reading it appends the caller's own ACCESS event first, so the page already
+        shows it. Requires shipment:receive_return or audit:view; branch and warehouse scopes of the
+        return's shipment apply as for orders. Never cached (no ETag, never 304). A request body is
+        rejected with 400.
+      parameters:
+        - $ref: '#/components/parameters/ReturnId'
+        - name: page
+          in: query
+          description: Page number, 1-based.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100000
+            default: 1
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: The custody history page
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: 'private, no-store'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReturnCustodyResponse'
+        '400':
+          description: >-
+            VALIDATION_ERROR naming the field (page, page_size, query for an unknown parameter, or
+            body when a body is sent); submitted values are never echoed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          description: FORBIDDEN without a shop session or without a read permission
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: RESOURCE_NOT_FOUND for an unknown, malformed or out-of-scope return id
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: INTERNAL_ERROR on an unexpected failure, without detail
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Retryable SERVICE_UNAVAILABLE while the permission catalog is initializing or a permission read fails
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /returns/{return_id}/custody/handovers:
+    post:
+      tags: [Shipping]
+      operationId: recordReturnHandover
+      description: >-
+        FEAT-RET-05 A1. Records that the return passes from its current holder (null before the first
+        handover) to another staff member of the shop. The receiver must be an active user holding
+        shipment:receive_return whose own scopes allow writing this return. Requires
+        shipment:receive_return and write scope (warehouse and branch grants) on the return. One
+        Idempotency-Key names one handover per shop forever: the same request replays it (200),
+        another request with the key is 409 IDEMPOTENCY_CONFLICT.
+      parameters:
+        - $ref: '#/components/parameters/ReturnId'
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string, minLength: 16, maxLength: 128 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [to_user_id]
+              properties:
+                to_user_id:
+                  type: string
+                  format: uuid
+      responses:
+        '200':
+          description: Replay of the handover this Idempotency-Key already recorded
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: 'private, no-store'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReturnCustodyHandoverResponse'
+        '201':
+          description: The handover was recorded
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: 'private, no-store'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReturnCustodyHandoverResponse'
+        '400':
+          description: >-
+            VALIDATION_ERROR naming the field (body, to_user_id, Idempotency-Key); to_user_id
+            NOT_ELIGIBLE when the receiver cannot hold this return. Values are never echoed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          description: >-
+            FORBIDDEN without a shop session or shipment:receive_return; SCOPE_FORBIDDEN when the
+            caller may read but not write this return.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: RESOURCE_NOT_FOUND for an unknown, malformed or out-of-scope return id
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: IDEMPOTENCY_CONFLICT (key reused for another request) or CUSTODY_SAME_HOLDER
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '413':
+          description: PAYLOAD_TOO_LARGE when the body exceeds 1024 bytes
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: INTERNAL_ERROR on an unexpected failure, without detail
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Retryable SERVICE_UNAVAILABLE while the permission catalog is initializing or a permission read fails
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /carrier-statements/imports:
     post:
       tags: [Reconciliation]
@@ -4380,6 +4548,13 @@ components:
         type: integer
         minimum: 1
         default: 1
+    ReturnId:
+      name: return_id
+      in: path
+      required: true
+      description: Return record id (UUID); any other value is RESOURCE_NOT_FOUND.
+      schema:
+        type: string
     PageSize:
       name: page_size
       in: query
@@ -7812,6 +7987,94 @@ components:
               type: integer
               minimum: 1
               maximum: 200
+    ReturnCustodyEvent:
+      type: object
+      additionalProperties: false
+      required: [seq, event_type, actor_user_id, from_user_id, to_user_id, occurred_at, prev_hash, event_hash]
+      properties:
+        seq:
+          type: integer
+          minimum: 1
+        event_type:
+          type: string
+          enum: [HANDOVER, ACCESS]
+        actor_user_id:
+          type: string
+          format: uuid
+        from_user_id:
+          type: [string, 'null']
+          format: uuid
+          description: Holder before a handover (null for the first handover and for ACCESS).
+        to_user_id:
+          type: [string, 'null']
+          format: uuid
+          description: Receiver of a handover (null for ACCESS).
+        occurred_at:
+          type: string
+          format: date-time
+          description: Server time, millisecond precision.
+        prev_hash:
+          type: [string, 'null']
+          pattern: '^[0-9a-f]{64}$'
+          description: event_hash of the previous event; null only for seq 1.
+        event_hash:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+    ReturnCustody:
+      type: object
+      additionalProperties: false
+      required: [return_id, current_holder_user_id, page_chain_intact, events]
+      properties:
+        return_id:
+          type: string
+          format: uuid
+        current_holder_user_id:
+          type: [string, 'null']
+          format: uuid
+          description: Receiver of the newest handover; null before the first handover.
+        page_chain_intact:
+          type: boolean
+          description: >-
+            Every event on the page matches its seal, numbers are consecutive and each names the hash
+            of the event before it (including the event just older than the page).
+        events:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReturnCustodyEvent'
+    ReturnCustodyResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/ReturnCustody'
+        meta:
+          type: object
+          required: [correlation_id, page, page_size]
+          properties:
+            correlation_id:
+              type: string
+            page:
+              type: integer
+              minimum: 1
+              maximum: 100000
+            page_size:
+              type: integer
+              minimum: 1
+              maximum: 200
+    ReturnCustodyHandoverResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/ReturnCustodyEvent'
+        meta:
+          type: object
+          required: [correlation_id, replayed]
+          properties:
+            correlation_id:
+              type: string
+            replayed:
+              type: boolean
     ClaimPolicyListResponse:
       type: object
       required: [data, meta]

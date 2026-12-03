@@ -9,6 +9,7 @@ import {
   registerClaimPolicyReviewBodyParser,
 } from './claim-policies/claim-policy-body-parser';
 import { registerCodLedgerBodyDrain } from './cod-ledger/cod-ledger-body-drain';
+import { registerReturnCustodyHttp } from './return-custody/custody-http';
 import { registerDraftBodyParser } from './drafts/drafts-body-parser';
 import { registerExceptionsBodyGuard } from './exceptions/exceptions-body-guard';
 import { registerImportUploadParser } from './imports/import-body-parser';
@@ -42,6 +43,7 @@ export function applyBodyParsers(
   registerAddressBodyParser(app);
   registerClaimPolicyBodyParser(app);
   registerCodLedgerBodyDrain(app);
+  registerReturnCustodyHttp(app);
   registerClaimPolicyReviewBodyParser(app);
   registerCarrierProfileBodyParser(app);
   registerShipmentDraftBodyParser(app);

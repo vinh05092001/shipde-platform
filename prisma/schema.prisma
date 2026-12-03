@@ -1869,3 +1869,27 @@ model CarrierAddressMapping {
   @@unique([versionId, level, canonicalCode])
   @@map("carrier_address_mappings")
 }
+
+// FEAT-RET-05: append-only chain of custody of a return record (handovers and custody reads), each
+// event sealed by a SHA-256 hash over its predecessor. Foreign keys to merchants and return_records
+// live in the migration; no relation fields, so the shared models stay untouched.
+model ReturnCustodyEvent {
+  id               String   @id @default(uuid()) @db.Uuid
+  merchant_id      String   @db.Uuid
+  return_record_id String   @db.Uuid
+  seq              Int
+  event_type       String   @db.VarChar(16) // HANDOVER, ACCESS
+  actor_user_id    String   @db.Uuid
+  from_user_id     String?  @db.Uuid
+  to_user_id       String?  @db.Uuid
+  occurred_at      DateTime @db.Timestamptz(3)
+  prev_hash        String?  @db.Char(64)
+  event_hash       String   @db.Char(64)
+  idempotency_key  String?  @db.VarChar(128)
+  request_hash     String?  @db.Char(64)
+
+  @@unique([return_record_id, seq])
+  @@unique([merchant_id, idempotency_key])
+  @@index([return_record_id, event_type, seq])
+  @@map("return_custody_events")
+}
