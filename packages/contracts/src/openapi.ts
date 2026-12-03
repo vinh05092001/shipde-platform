@@ -2057,6 +2057,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/claims/{id}/tracking-events': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description FEAT-CLM-04 A1. Records one follow-up step on a submitted claim. CARRIER_REFERENCE stores the carrier's ticket on a SUBMITTED claim without one (SUBMITTED -> IN_REVIEW). CARRIER_RESPONSE records the carrier's outcome on a SUBMITTED or IN_REVIEW claim that has a ticket: ACCEPTED_FULL (accepted total = requested amount) or ACCEPTED_PARTIAL with accepted_amount, an integer VND total below the requested amount (-> ACCEPTED), or REJECTED (-> REJECTED). SUPPLEMENT re-files a REJECTED claim or one accepted below its requested amount (-> SUBMITTED). The carrier-accepted total never decreases (409 CLAIM_ACCEPTANCE_DECREASE). Requires claim:verify_submit and a warehouse or branch grant on the claim's shipment and on any branch or warehouse the claim names. The same Idempotency-Key with the same command on the same claim replays the recorded step (meta.replayed true); with anything else it is 409 IDEMPOTENCY_CONFLICT. Other 409 codes: INVALID_STATE_TRANSITION, CLAIM_REFERENCE_ALREADY_SET, CLAIM_REFERENCE_REQUIRED, CLAIM_INCOMPLETE and CONFLICT (retryable). Nothing is sent to a carrier. */
+    post: operations['recordClaimTrackingEvent'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/policies/claims': {
     parameters: {
       query?: never;
@@ -3973,6 +3990,58 @@ export interface components {
         next_action?: string;
       };
       meta: components['schemas']['Meta'];
+    };
+    ClaimTrackingInput:
+      | components['schemas']['ClaimTrackingReferenceInput']
+      | components['schemas']['ClaimTrackingOutcomeInput']
+      | components['schemas']['ClaimTrackingPartialInput']
+      | components['schemas']['ClaimTrackingSupplementInput'];
+    ClaimTrackingReferenceInput: {
+      /** @constant */
+      kind: 'CARRIER_REFERENCE';
+      carrier_reference: string;
+    };
+    ClaimTrackingOutcomeInput: {
+      /** @constant */
+      kind: 'CARRIER_RESPONSE';
+      /** @enum {string} */
+      outcome: 'ACCEPTED_FULL' | 'REJECTED';
+    };
+    ClaimTrackingPartialInput: {
+      /** @constant */
+      kind: 'CARRIER_RESPONSE';
+      /** @constant */
+      outcome: 'ACCEPTED_PARTIAL';
+      accepted_amount: number;
+    };
+    ClaimTrackingSupplementInput: {
+      /** @constant */
+      kind: 'SUPPLEMENT';
+    };
+    ClaimTrackingEvent: {
+      /** Format: uuid */
+      event_id: string;
+      /** Format: uuid */
+      claim_id: string;
+      /** @enum {string} */
+      kind: 'CARRIER_REFERENCE' | 'CARRIER_RESPONSE' | 'SUPPLEMENT';
+      carrier_reference: string | null;
+      /** @enum {string|null} */
+      outcome: 'ACCEPTED_FULL' | 'ACCEPTED_PARTIAL' | 'REJECTED' | null;
+      accepted_amount: number | null;
+      /** @enum {string} */
+      claim_status: 'SUBMITTED' | 'IN_REVIEW' | 'ACCEPTED' | 'REJECTED';
+      /** Format: uuid */
+      recorded_by: string;
+      /** Format: date-time */
+      recorded_at: string;
+    };
+    ClaimTrackingEventResponse: {
+      data: components['schemas']['ClaimTrackingEvent'];
+      meta: {
+        correlation_id: string;
+        replayed: boolean;
+      };
     };
     /** @enum {string} */
     ClaimPolicyCarrier: 'GHN' | 'GHTK' | 'VIETTEL_POST' | 'JT';
@@ -8921,6 +8990,42 @@ export interface operations {
       400: components['responses']['Error'];
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  recordClaimTrackingEvent: {
+    parameters: {
+      query?: never;
+      header: {
+        'Idempotency-Key': components['parameters']['IdempotencyKey'];
+      };
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ClaimTrackingInput'];
+      };
+    };
+    responses: {
+      /** @description Step recorded, or the recorded step replayed */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ClaimTrackingEventResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
       409: components['responses']['Error'];
       413: components['responses']['Error'];
       500: components['responses']['Error'];

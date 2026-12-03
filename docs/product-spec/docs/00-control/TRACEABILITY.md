@@ -70,6 +70,7 @@
 | FEAT-ADM-02  | —          | D1–D6 (FEAT-ADM-02.md) | Job/queue (Slice B) | GET /admin/jobs/outbox-events | ENT-OUTBOX-EVENT | — | AC-ADM-02-01…06 (Slice A1) | EPIC-REPORT |
 | FEAT-AVL-02  | UC-SHIP-01 | BR-AVL-02, D1–D8 (FEAT-AVL-02.md) | SCR-QUOTE-01 (Slice B) | GET /shipment-drafts/{id}/recovery | ENT-SHIPMENT-DRAFT | ST-QUOTE | AC-AVL-02-01…06 (Slice A1) | EPIC-QUOTE |
 | FEAT-EXC-02  | —          | BR-EXC-01, D1–D7 (FEAT-EXC-02.md) | SCR-EXC-01 (Slice B) | GET /exceptions | ENT-OPERATIONAL-EXCEPTION | — | AC-EXC-02-01…05 (Slice A1) | EPIC-TRACK |
+| FEAT-CLM-04  | —          | BR-CAS-02, D1–D8 (FEAT-CLM-04.md) | SCR-CASE-01 (Slice B) | POST /claims/{id}/tracking-events | ENT-CLAIM | ST-CASE | AC-CLM-04-01…07 (Slice A1) | EPIC-CLAIM |
 | FEAT-RBAC-01-F1 | —        | BR-RBAC-01, BR-RBAC-02 | — | Every permission check (getActorPermissions, lockAndAuthorizeActor), POST /carrier-accounts errors | ENT-ROLE, ENT-DEVICE-SESSION | — | AC-RBAC-01-F1-01…04 | EPIC-FND |
 | FEAT-RBAC-01-F2 | —        | BR-RBAC-04 | — | Every shop-scoped route resolving its actor through resolveActorFromSession (PermissionsGuard, controllers) | ENT-USER, ENT-DEVICE-SESSION | — | AC-RBAC-01-F2-01…03 | EPIC-FND |
 

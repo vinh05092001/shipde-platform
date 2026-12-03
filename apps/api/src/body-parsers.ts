@@ -8,6 +8,7 @@ import {
   registerClaimPolicyBodyParser,
   registerClaimPolicyReviewBodyParser,
 } from './claim-policies/claim-policy-body-parser';
+import { registerClaimTrackingHttp } from './claim-tracking/claim-tracking-http';
 import { registerCodLedgerBodyDrain } from './cod-ledger/cod-ledger-body-drain';
 import { registerDraftBodyParser } from './drafts/drafts-body-parser';
 import { registerExceptionsBodyGuard } from './exceptions/exceptions-body-guard';
@@ -24,7 +25,8 @@ import { registerTrackingPathGuard } from './tracking/tracking-path-guard';
  * (import upload FEAT-IMP, drafts, address preview FEAT-ADR-01, claim policy create FEAT-CLP-01,
  * carrier permission profile FEAT-CAR-03, shipment drafts FEAT-SHP-01, raw import upload FEAT-IMP-01
  * D2, the body-free shipment tracking read FEAT-TRK-04, carrier statement import FEAT-IMP-04, the
- * body-free exception workbox read FEAT-EXC-02), each answering malformed or oversized JSON with its
+ * body-free exception workbox read FEAT-EXC-02, the claim tracking path guard and reader FEAT-CLM-04
+ * D7), each answering malformed or oversized JSON with its
  * canonical envelope, then the global JSON parser. Nest's 100 KB default would answer 413 before
  * the attachment size check (FEAT-COM-06). An unset import limit falls back to the config default.
  */
@@ -43,6 +45,7 @@ export function applyBodyParsers(
   registerClaimPolicyBodyParser(app);
   registerCodLedgerBodyDrain(app);
   registerClaimPolicyReviewBodyParser(app);
+  registerClaimTrackingHttp(app);
   registerCarrierProfileBodyParser(app);
   registerShipmentDraftBodyParser(app);
   registerExceptionsBodyGuard(app);
