@@ -1,3 +1,3 @@
 # Carrier catalog
-tsx --tsconfig tsconfig.json --test src/carrier-catalog/carrier-catalog.unit.spec.ts
-tsx --tsconfig tsconfig.json src/carrier-catalog/carrier-catalog.supertest.spec.ts
+bun test ./src/carrier-catalog/carrier-catalog.unit.spec.ts
+bun src/carrier-catalog/carrier-catalog.supertest.spec.ts

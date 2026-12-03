@@ -3,20 +3,14 @@ import {
   OnboardingStepId,
   OnboardingStepStatus,
   OnboardingOverallStatus,
-  OnboardingStepDto,
-  OnboardingStateResponseDto,
-  CompleteStepDto,
+  type OnboardingStepDto,
+  type OnboardingStateResponseDto,
+  type CompleteStepDto,
   isValidTimeZone,
 } from '@shipde/contracts';
 
-export {
-  OnboardingStepId,
-  OnboardingStepStatus,
-  OnboardingOverallStatus,
-  OnboardingStepDto,
-  OnboardingStateResponseDto,
-  CompleteStepDto,
-};
+export { OnboardingStepId, OnboardingStepStatus, OnboardingOverallStatus };
+export type { OnboardingStepDto, OnboardingStateResponseDto, CompleteStepDto };
 
 export interface StepDefinition {
   id: OnboardingStepId;

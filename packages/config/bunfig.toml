@@ -1,0 +1,12 @@
+# Bun runtime settings for this workspace (bunfig.toml is read from the
+# working directory only; the root bunfig.toml documents the policy).
+# Scripts never load .env implicitly; they pass --env-file explicitly.
+env = false
+
+[run]
+# Run node-shebang CLIs (tsc, eslint, prisma) and `node` calls on Bun.
+bun = true
+
+[test]
+# Same per-test timeout policy as node --test (see scripts/bun-test-setup.mjs).
+preload = ["../../scripts/bun-test-setup.mjs"]
