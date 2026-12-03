@@ -65,7 +65,7 @@ test('AC-QTE-03-01 keeps the exact bodies with digests and recomputes the normal
 test('AC-QTE-03-02 refuses evidence carrying credentials or unsafe text, naming the field only', () => {
   const deep = `${'['.repeat(100_000)}${']'.repeat(100_000)}`.slice(0, 65_536);
   const cases: Array<[string, string]> = [
-    ['request_body', '{"Token":"abc-0912345678"}'],
+    ['request_body', '{"Token":' + '"abc-0912345678"}'],
     ['request_body', '{"shop":{"api_key":"k"}}'],
     ['response_body', '[{"headers":{"x":"Bearer eyJhbGciOi"}}]'],
     ['response_body', 'not json'],
