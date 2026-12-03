@@ -1,6 +1,8 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { test } from 'node:test';
 import { rfc3339 } from './ghn-tracking-answer';
 import { GhnTrackingSource } from './ghn-tracking-source';
@@ -27,6 +29,20 @@ type Setup = {
   openThrows?: boolean;
   fetchThrows?: boolean;
   response?: Response;
+  pointer?: string | null;
+  fetcher?: (url: string, init: RequestInit) => Promise<Response>;
+};
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** Postgres rejects a non-UUID text compared with a uuid column; the fake does the same. */
+const uuidOnly = (where: Record<string, unknown>) => {
+  for (const key of ['id', 'merchant_id', 'account_id']) {
+    const value = where[key];
+    if (typeof value === 'string' && !UUID.test(value)) {
+      return Promise.reject(new Error(`invalid input syntax for type uuid: "${value}"`));
+    }
+  }
+  return null;
 };
 
 function setup(options: Setup = {}) {
@@ -36,12 +52,16 @@ function setup(options: Setup = {}) {
     carrierAccount: {
       findFirst: (args: { where: Record<string, unknown> }) => {
         reads.push(args.where);
-        const row = { id: ACCOUNT, environment: 'sandbox', encrypted_credentials: VERSION };
+        const refused = uuidOnly(args.where);
+        if (refused) return refused;
+        const pointer = options.pointer === undefined ? VERSION : options.pointer;
+        const row = { id: ACCOUNT, environment: 'sandbox', encrypted_credentials: pointer };
         return Promise.resolve(options.account === false ? null : row);
       },
     },
     carrierCredentialVersion: {
-      findFirst: () => Promise.resolve({ id: VERSION, ciphertext: 'sealed' }),
+      findFirst: (args: { where: Record<string, unknown> }) =>
+        uuidOnly(args.where) ?? Promise.resolve({ id: VERSION, ciphertext: 'sealed' }),
     },
   };
   const db = { $transaction: (run: (t: typeof tx) => unknown) => run(tx) };
@@ -65,6 +85,7 @@ function setup(options: Setup = {}) {
   };
   const fetcher = (url: string, init: RequestInit) => {
     sent.push({ url, init });
+    if (options.fetcher) return options.fetcher(url, init);
     if (options.fetchThrows) return Promise.reject(new Error(`echo ${JSON.stringify(init)}`));
     return Promise.resolve(options.response ?? json(200, answer([])));
   };
@@ -123,7 +144,7 @@ test('AC-TRK-02-08 GHN detail log becomes scans; unknown raw statuses stay unmap
     Token: `token-${VERSION}`,
   });
   assert.equal(sent[0].init.body, JSON.stringify({ order_code: 'LBK7XQ' }));
-  assert.equal(sent[0].init.redirect, 'error');
+  assert.equal(sent[0].init.redirect, 'manual');
   assert.deepEqual(checks, [
     { merchant_id: MERCHANT, account_id: ACCOUNT, capability: 'TRACKING_POLL' },
   ]);
@@ -134,6 +155,16 @@ test('AC-TRK-02-09 no call without the shop own active account, capability and c
     const { src, sent } = setup(options);
     assert.equal(await src.prepare(target), null, JSON.stringify(options));
     assert.equal(sent.length, 0);
+  }
+  for (const pointer of ['', null, 'not-a-uuid', ` ${VERSION}`]) {
+    const { src, sent } = setup({ pointer });
+    assert.equal(await src.prepare(target), null, `credential pointer ${JSON.stringify(pointer)}`);
+    assert.equal(sent.length, 0);
+  }
+  for (const bad of [{ merchant_id: '' }, { carrier_account_id: 'x' }]) {
+    const { src, reads } = setup();
+    assert.equal(await src.prepare({ ...target, ...bad }), null, JSON.stringify(bad));
+    assert.equal(reads.length, 0, 'a malformed id never reaches a uuid lookup');
   }
   const { src, reads } = setup();
   await src.prepare(target);
@@ -201,8 +232,48 @@ test('AC-TRK-02-10 HTTP refusals, malformed or foreign answers and transport err
   assert.deepEqual(await call(new AbortController().signal), { kind: 'UNAVAILABLE' });
 });
 
+test('AC-TRK-02-09 an empty credential pointer defers the shipment 6 hours, no lease retry', async () => {
+  const { src, sent } = setup({ pointer: '' });
+  const fake = fakeDb([shipment(randomUUID(), 'LBK7XQ')]);
+  const { poller: p, health } = poller(src, fake.db);
+  const out = await p.run();
+  assert.deepEqual(out.outcomes, { DEFERRED: 1 });
+  assert.deepEqual(sent, []);
+  assert.deepEqual(health, []);
+  assert.ok(fake.schedules[0].includes(6 * 60 * 60_000), 'deferred for the 6-hour cap');
+});
+
+test('AC-TRK-02-10 a real fetch 302 is INVALID_RESPONSE and is never followed', async () => {
+  const hits: string[] = [];
+  const server = createServer((req, res) => {
+    hits.push(req.url ?? '');
+    if (req.url === '/elsewhere') return res.end('{}');
+    res.writeHead(302, { Location: '/elsewhere' }).end();
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const { port } = server.address() as AddressInfo;
+    // The production init (method, headers, redirect mode) goes to the real global fetch.
+    const local = (_url: string, init: RequestInit) => fetch(`http://127.0.0.1:${port}/d`, init);
+    const { src } = setup({ fetcher: local });
+    const call = await src.prepare(target);
+    assert.ok(call);
+    assert.deepEqual(await call(new AbortController().signal), { kind: 'INVALID_RESPONSE' });
+    assert.deepEqual(hits, ['/d'], 'the redirect target is never requested');
+  } finally {
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
 test('AC-TRK-02-10 RFC 3339 instants are strict', () => {
   assert.equal(rfc3339('2026-12-01T01:02:03+07:00')?.toISOString(), '2026-11-30T18:02:03.000Z');
+  assert.equal(
+    rfc3339('2026-12-01T01:02:03.1234567890Z')?.toISOString(),
+    '2026-12-01T01:02:03.123Z',
+    'RFC 3339 allows any number of fractional digits'
+  );
+  assert.equal(rfc3339('2026-12-01T01:02:03.9999999999999999999999Z')?.getUTCMilliseconds(), 999);
   for (const bad of [
     '2026-02-29T00:00:00Z',
     '2026-12-01T24:00:00Z',
@@ -210,6 +281,7 @@ test('AC-TRK-02-10 RFC 3339 instants are strict', () => {
     '2026-12-01 00:00:00Z',
     '2026-12-01T00:00:00+24:00',
     '2026-12-01T00:00:00',
+    '2026-12-01T00:00:00.Z',
   ]) {
     assert.equal(rfc3339(bad), null, bad);
   }

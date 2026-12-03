@@ -39,7 +39,7 @@ function field(value: unknown, key: string): unknown {
 }
 
 const RFC3339 =
-  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?(Z|[+-](\d{2}):(\d{2}))$/;
+  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(Z|[+-](\d{2}):(\d{2}))$/;
 
 /**
  * Strict RFC 3339 instant with a real calendar date, second < 60 and offset within ±23:59
@@ -58,7 +58,8 @@ export function rfc3339(value: string): Date | null {
     if (oh > 23 || om > 59) return null;
     offset = (m[8].startsWith('-') ? -1 : 1) * (oh * 60 + om);
   }
-  const millis = Number((m[7] ?? '').padEnd(3, '0').slice(0, 3));
+  // RFC 3339 allows any number of fractional digits; Date keeps milliseconds, so truncate.
+  const millis = Number((m[7] ?? '').slice(0, 3).padEnd(3, '0'));
   const utc = Date.UTC(year, month - 1, day, hour, minute, second, millis) - offset * 60_000;
   return Number.isFinite(utc) ? new Date(utc) : null;
 }

@@ -16,6 +16,9 @@ const CAPABILITY = 'TRACKING_POLL';
 const ENVIRONMENTS = ['sandbox', 'production'];
 /** GHN order codes are short alphanumerics; anything else is never sent (D9). */
 const ORDER_CODE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+/** Every id compared with a uuid column; anything else would make PostgreSQL throw (D9). */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const isUuid = (value: unknown): value is string => typeof value === 'string' && UUID.test(value);
 
 /** D12: the order detail endpoint under a configured https base without credentials, else null. */
 export function ghnDetailUrl(base: string | undefined): string | null {
@@ -75,6 +78,8 @@ export class GhnTrackingSource implements TrackingSource {
 
   private async ready(target: PollTarget): Promise<Ready | null> {
     if (target.carrier_code !== 'GHN' || !ORDER_CODE.test(target.tracking_code)) return null;
+    // D9: a malformed id is a refusal (6-hour deferral), never a query error (lease retry).
+    if (!isUuid(target.merchant_id) || !isUuid(target.carrier_account_id)) return null;
     const merchant_id = target.merchant_id;
     const found = await this.db.$transaction(
       async (tx) => {
@@ -95,6 +100,8 @@ export class GhnTrackingSource implements TrackingSource {
           capability: CAPABILITY,
         });
         if (!decision.allowed) return null;
+        // D9: a missing or malformed credential pointer is a missing credential.
+        if (!isUuid(account.encrypted_credentials)) return null;
         const version = await tx.carrierCredentialVersion.findFirst({
           where: { merchant_id, account_id: account.id, id: account.encrypted_credentials },
           select: { id: true, ciphertext: true },
@@ -115,17 +122,24 @@ export class GhnTrackingSource implements TrackingSource {
     }
   }
 
-  /** One POST; transport failures are UNAVAILABLE and never echoed (the request holds the token). */
+  /**
+   * One POST; transport failures are UNAVAILABLE and never echoed (the request holds the token).
+   * Redirects are never followed (the token would go elsewhere) and any 3xx, or an opaque redirect
+   * (status 0), is INVALID_RESPONSE (D10), not an outage.
+   */
   private async call(ready: Ready, signal: AbortSignal): Promise<PollResult> {
     try {
       const res = await this.fetcher(ready.url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Token: ready.token },
         body: JSON.stringify({ order_code: ready.order_code }),
-        redirect: 'error',
+        redirect: 'manual',
         signal,
       });
-      const refusal = refusalOf(res.status);
+      const refusal =
+        res.type === 'opaqueredirect'
+          ? { kind: 'INVALID_RESPONSE' as const }
+          : refusalOf(res.status);
       if (refusal) {
         await res.body?.cancel().catch(() => undefined);
         return refusal;
@@ -145,7 +159,7 @@ export class GhnTrackingSource implements TrackingSource {
   }
 }
 
-/** D10: HTTP status to outcome; null only for 200, whose body is then read. */
+/** D10: HTTP status to outcome; null only for 200, whose body is then read (3xx/0: invalid). */
 function refusalOf(status: number): PollResult | null {
   if (status === 200) return null;
   if (status === 401 || status === 403) return { kind: 'REJECTED' };
