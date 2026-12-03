@@ -7063,10 +7063,11 @@ components:
           type: string
           minLength: 1
           maxLength: 512
-          pattern: '^[^\x00-\x1F\x7F-\x9F]*\S[^\x00-\x1F\x7F-\x9F]*$'
+          pattern: '^[^\x00-\x1F\x7F-\x9F]*[^\s\x00-\x1F\x7F-\x9F][^\x00-\x1F\x7F-\x9F]*$'
           description: >-
             Contract or carrier document and clause the threshold comes from. Leading and trailing
-            whitespace is removed; at most 512 Unicode code points and no control characters.
+            whitespace is removed; at most 512 Unicode code points and no control characters
+            (U+0000-U+001F, U+007F-U+009F) anywhere, with at least one other non-whitespace character.
         effective_from:
           type: string
           format: date

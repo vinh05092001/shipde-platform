@@ -139,6 +139,12 @@ test('AC-SET-02-06 the threshold is tested on the account batch total plus carry
       }),
     RangeError
   );
+  // A waybill whose amount is missing (an empty slot) stops the decision; reduce would skip it.
+  const sparse = { waybill_cod_vnd: new Array<number>(1), opening_carry_vnd: 500 };
+  assert.throws(
+    () => evaluateAccountRemittance({ ...sparse, minimum_remittance_vnd: 500 }),
+    RangeError
+  );
 });
 
 function run(exception: unknown) {

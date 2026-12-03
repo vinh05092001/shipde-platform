@@ -184,7 +184,9 @@ test('AC-SET-02-02 invalid, foreign or non-integer bodies are rejected and write
   );
   denied(await postRaw(owner, fraction), 400, 'VALIDATION_ERROR');
   const repeated = JSON.stringify(body(accountA)).replace('{', '{"minimum_remittance_vnd":1,');
-  denied(await postRaw(owner, repeated), 400, 'VALIDATION_ERROR');
+  const twice = await postRaw(owner, repeated);
+  denied(twice, 400, 'VALIDATION_ERROR');
+  assert.equal(twice.body.error.fields[0].field, 'minimum_remittance_vnd');
   denied(await postRaw(owner, '{"a":'), 400, 'VALIDATION_ERROR');
   assert.equal(await count(shop), before);
   assert.equal(await count(other), 0);

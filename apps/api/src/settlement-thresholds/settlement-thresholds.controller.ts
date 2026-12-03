@@ -20,6 +20,7 @@ import { CanonicalApiException } from '../auth/auth.service';
 import { PermissionsGuard, RbacSeedGuard, RequirePermissions } from '../rbac/rbac.guard';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { SessionGuard } from '../session/session.guard';
+import { type BodyRequest, throwBodyProblem } from './settlement-threshold-body-parser';
 import { listInput, thresholdInput } from './settlement-threshold-input';
 import { SettlementThresholdsExceptionFilter } from './settlement-thresholds.filter';
 import {
@@ -28,7 +29,8 @@ import {
   VIEW_PERMISSION,
 } from './settlement-thresholds.service';
 
-type ThresholdRequest = Request & { correlationId?: string; actorContext?: ActorContext };
+type ThresholdRequest = Request &
+  BodyRequest & { correlationId?: string; actorContext?: ActorContext };
 
 /** FEAT-SET-02 A1: createSettlementThreshold and listSettlementThresholds. */
 @Controller('api/v1/policies/settlement-thresholds')
@@ -41,14 +43,16 @@ export class SettlementThresholdsController {
 
   /**
    * The tenant comes only from the session; a session without a shop is 403 before any input is
-   * read. The guard's permission check is a first filter: the service re-reads session,
-   * permission, tenant and grants in one snapshot (D5).
+   * judged, including a body problem the route-scoped reader recorded (400/413/415), which is
+   * thrown only after this check. The guard's permission check is a first filter: the service
+   * re-reads session, permission, tenant and grants in one snapshot (D5).
    */
   private actor(req: ThresholdRequest): ActorContext {
     const actor = req.actorContext;
     if (!actor?.merchantId || !actor.userId) {
       throw new CanonicalApiException(403, 'FORBIDDEN', 'Cần phiên làm việc của cửa hàng');
     }
+    throwBodyProblem(req);
     return actor;
   }
 

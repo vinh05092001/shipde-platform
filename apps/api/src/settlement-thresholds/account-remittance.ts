@@ -39,10 +39,12 @@ function add(a: number, b: number): number {
 
 export function evaluateAccountRemittance(input: AccountRemittanceInput): AccountRemittance {
   if (!Array.isArray(input.waybill_cod_vnd)) throw new RangeError('waybill_cod_vnd must be a list');
-  const batch = input.waybill_cod_vnd.reduce<number>(
-    (total, cod, i) => add(total, amount(cod, `waybill_cod_vnd[${i}]`)),
-    0
-  );
+  // An index loop, not reduce: reduce skips an empty slot, and a waybill whose amount is missing
+  // must stop the decision instead of being left out of the total.
+  let batch = 0;
+  for (let i = 0; i < input.waybill_cod_vnd.length; i += 1) {
+    batch = add(batch, amount(input.waybill_cod_vnd[i], `waybill_cod_vnd[${i}]`));
+  }
   const due = add(batch, amount(input.opening_carry_vnd, 'opening_carry_vnd'));
   const minimum = amount(input.minimum_remittance_vnd, 'minimum_remittance_vnd');
   const remit = due >= minimum;

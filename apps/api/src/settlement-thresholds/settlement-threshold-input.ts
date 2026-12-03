@@ -1,6 +1,7 @@
 import { CanonicalApiException } from '../auth/auth.service';
 
-const FIELDS = new Set([
+/** The create body's closed key set (D3). */
+export const THRESHOLD_FIELDS: ReadonlySet<string> = new Set([
   'carrier_account_id',
   'minimum_remittance_vnd',
   'source_reference',
@@ -42,7 +43,7 @@ export function thresholdInput(body: unknown) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) invalid('body');
   const raw = body as Record<string, unknown>;
   for (const key of Object.keys(raw)) {
-    if (!FIELDS.has(key)) invalid(key === '' ? 'body' : key, 'UNKNOWN_FIELD');
+    if (!THRESHOLD_FIELDS.has(key)) invalid(key === '' ? 'body' : key, 'UNKNOWN_FIELD');
   }
   const b = (key: string) => (Object.hasOwn(raw, key) ? raw[key] : undefined);
   const account = b('carrier_account_id');

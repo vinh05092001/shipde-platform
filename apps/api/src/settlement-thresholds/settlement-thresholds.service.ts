@@ -29,6 +29,20 @@ const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const isKnown = (err: unknown, code: string) =>
   err instanceof Prisma.PrismaClientKnownRequestError && err.code === code;
 
+/** PostgreSQL serialization_failure and deadlock_detected: the transaction may be retried. */
+const RETRYABLE_SQLSTATE = new Set(['40001', '40P01']);
+
+/**
+ * A transaction conflict, whether Prisma reports it as P2034 or, for the raw `FOR NO KEY UPDATE`
+ * account lock, as P2010 carrying the PostgreSQL SQLSTATE in `meta.code` (D5: retryable 503).
+ */
+export function isTransactionConflict(err: unknown): boolean {
+  if (isKnown(err, 'P2034')) return true;
+  if (!isKnown(err, 'P2010')) return false;
+  const sqlState = (err as Prisma.PrismaClientKnownRequestError).meta?.code;
+  return typeof sqlState === 'string' && RETRYABLE_SQLSTATE.has(sqlState);
+}
+
 /**
  * BIGINT to number only inside the range the CHECK constraint allows; anything else means the
  * stored row is corrupt, so the read fails closed (non-retryable 500) instead of rounding money.
@@ -78,7 +92,7 @@ export class SettlementThresholdsService {
         { isolationLevel: 'RepeatableRead' }
       );
     } catch (err) {
-      if (isKnown(err, 'P2034')) {
+      if (isTransactionConflict(err)) {
         throw new CanonicalApiException(503, 'SERVICE_UNAVAILABLE', 'Hệ thống đang bận', true);
       }
       throw err;
