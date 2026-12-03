@@ -2,6 +2,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { registerAddressBodyParser } from './addresses/address-body-parser';
 import { uploadBodyLimit } from './attachments/attachments.dto';
 import { registerAuditLogBodySkip } from './audit-log/audit-log-body';
+import { registerCredentialBodyParser } from './carrier-credentials/credential-body-parser';
 import { registerCarrierProfileBodyParser } from './carrier-accounts/carrier-profile-body-parser';
 import { registerStatementBodyParser } from './carrier-statements/statement-body-parser';
 import { registerWeightCheckGuard } from './carrier-statements/weight-check-guard';
@@ -26,13 +27,13 @@ import { registerTrackingPathGuard } from './tracking/tracking-path-guard';
  * guard (the same for a draft id, FEAT-SHP-01 D11) and the same guard for the shipment draft
  * recovery read (FEAT-AVL-02 D7), then every route-scoped reader
  * (import upload FEAT-IMP, drafts, address preview FEAT-ADR-01, claim policy create FEAT-CLP-01,
- * carrier permission profile FEAT-CAR-03, shipment drafts FEAT-SHP-01, raw import upload FEAT-IMP-01
- * D2, the body-free shipment tracking read FEAT-TRK-04, carrier statement import FEAT-IMP-04, the
- * body-free exception workbox read FEAT-EXC-02), each answering malformed or oversized JSON with its
- * canonical envelope, and the body-free weight check (FEAT-AUD-04 D9, which also rewrites an
- * undecodable import id), then the global JSON parser. Nest's 100 KB default would answer 413 before
- * the attachment size check (FEAT-COM-06). An unset import limit falls back to the config default.
- * The audit log list (FEAT-ADM-03) reads none.
+ * carrier permission profile FEAT-CAR-03, credentials FEAT-CAR-05, shipment drafts FEAT-SHP-01, raw
+ * import upload FEAT-IMP-01 D2, the body-free shipment tracking read FEAT-TRK-04, carrier statement
+ * import FEAT-IMP-04, the body-free exception workbox read FEAT-EXC-02), each answering malformed or
+ * oversized JSON with its canonical envelope, and the body-free weight check (FEAT-AUD-04 D9, which
+ * also rewrites an undecodable import id), then the global JSON parser. Nest's 100 KB default would
+ * answer 413 before the attachment size check (FEAT-COM-06). An unset import limit falls back to the
+ * config default. The audit log list (FEAT-ADM-03) reads none.
  */
 export function applyBodyParsers(
   app: NestExpressApplication,
@@ -48,6 +49,7 @@ export function applyBodyParsers(
   registerDraftBodyParser(app);
   registerAddressBodyParser(app);
   registerClaimPolicyBodyParser(app);
+  registerCredentialBodyParser(app);
   registerCodLedgerBodyDrain(app);
   registerClaimPolicyReviewBodyParser(app);
   registerAuditLogBodySkip(app);

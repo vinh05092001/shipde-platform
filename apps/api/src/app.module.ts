@@ -31,6 +31,7 @@ import { OrdersModule } from './orders/orders.module';
 import { DraftsModule } from './drafts/drafts.module';
 import { CarrierCatalogModule } from './carrier-catalog/carrier-catalog.module';
 import { CarrierAccountsModule } from './carrier-accounts/carrier-accounts.module';
+import { CarrierCredentialsModule } from './carrier-credentials/carrier-credentials.module';
 import { CarrierAddressMappingModule } from './carrier-address-mapping/carrier-address-mapping.module';
 import { CarrierFallbackModule } from './carrier-fallback/carrier-fallback.module';
 import { CarrierHealthModule } from './carrier-health/carrier-health.module';
@@ -68,6 +69,7 @@ import { TrackingPollModule } from './tracking-poll/tracking-poll.module';
     SearchModule,
     CarrierCatalogModule,
     CarrierAccountsModule,
+    CarrierCredentialsModule,
     CarrierAddressMappingModule,
     CarrierFallbackModule,
     CarrierHealthModule,

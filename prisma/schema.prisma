@@ -891,11 +891,18 @@ model CarrierCredentialVersion {
   version     Int
   ciphertext  String   @db.Text
   created_at  DateTime @default(now()) @db.Timestamptz
+  // FEAT-CAR-05: CURRENT, SUPERSEDED or REVOKED; a retired version keeps no ciphertext.
+  status      String    @default("CURRENT") @db.VarChar(16)
+  retired_at  DateTime? @db.Timestamptz
+  // Rotation replay receipt: SHA-256 of the Idempotency-Key and keyed HMAC of the request.
+  key_hash    String?   @db.Char(64)
+  fingerprint String?   @db.Char(64)
 
   account  CarrierAccount       @relation(fields: [merchant_id, account_id], references: [merchant_id, id], onDelete: Cascade)
   requests CarrierTestRequest[]
 
   @@unique([merchant_id, account_id, version])
+  @@unique([merchant_id, key_hash])
   @@map("carrier_credential_versions")
 }
 
