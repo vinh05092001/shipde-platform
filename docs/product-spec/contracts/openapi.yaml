@@ -2779,6 +2779,55 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /carrier-accounts/{id}/permission-profile:
+    put:
+      tags: [Carriers]
+      operationId: setCarrierPermissionProfile
+      description: >-
+        Set the shop's requested profile for this connected account. Requires a built-in
+        owner with grant-action permission and fresh MFA. Repeating the current profile
+        has no effect. Carrier verification and command authorization are independent.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CarrierPermissionProfileInput'
+      responses:
+        '200':
+          description: Committed carrier account permission profile
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required: [id, permission_profile]
+                    properties:
+                      id:
+                        type: string
+                        format: uuid
+                      permission_profile:
+                        $ref: '#/components/schemas/CarrierPermissionProfile'
+                  meta:
+                    $ref: '#/components/schemas/Meta'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /carrier-accounts/{id}/test:
     post:
       tags: [Carriers]
@@ -6024,6 +6073,16 @@ components:
           format: uuid
           nullable: true
           description: Null for an explicit whole-shop account (D4).
+    CarrierPermissionProfile:
+      type: string
+      enum: [OBSERVE, ACTION]
+    CarrierPermissionProfileInput:
+      type: object
+      additionalProperties: false
+      required: [permission_profile]
+      properties:
+        permission_profile:
+          $ref: '#/components/schemas/CarrierPermissionProfile'
     CarrierAccountSummary:
       type: object
       # prettier-ignore
