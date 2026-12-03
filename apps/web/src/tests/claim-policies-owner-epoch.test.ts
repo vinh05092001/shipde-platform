@@ -12,6 +12,7 @@ import {
 import { loadAuthorAccess } from '@/features/claim-policies/create-draft-api';
 import { createDraftCommand } from '@/features/claim-policies/draft-command';
 import { sessionRequest, type SessionAnswer } from '@/features/claim-policies/session-request';
+import { deriveDraftView } from '@/features/claim-policies/draft-view';
 
 // FEAT-CLP-01 Slice B2, review round 8 (D22): another tab switches to shop B (or token T2) and back
 // to A before this tab handles either `storage` event. Both handlers then see A stored, but an
@@ -223,4 +224,77 @@ test('control: a storage event with the same owner (shop renamed) keeps the 201'
   off();
   assert.deepEqual(written, [true]);
   assert.equal(draftSnapshot(A).created?.correlationId, 'c-201');
+});
+
+// Review round 9 (D22): the POST fails before any response headers (fetch rejects) after an
+// A→B→A switch. The epoch moved, so the outcome is a replaced session with the draft possibly
+// created, never `unavailable` with a "Thử lại" for a command the store no longer holds.
+const retryOffered = (state: CreateState) =>
+  deriveDraftView({ state, permission: 'allowed', ownerMatch: true, open: true }).canRetry;
+/** A POST that stays pending until the test settles it (resolve or reject). */
+function heldFetch() {
+  const held = { settle: (_: Response | Error) => {} };
+  globalThis.fetch = () =>
+    new Promise<Response>((ok, fail) => {
+      held.settle = (r) => (r instanceof Error ? fail(r) : ok(r));
+    });
+  return held;
+}
+const senderLog = (detached: CreateState[], written: boolean[] = []): DraftHandlers => ({
+  onSessionInvalid: () => assert.fail('no logout'),
+  onWritten: (w) => written.push(w),
+  onDetached: (s) => detached.push(s),
+});
+
+for (const kind of ['shop', 'token'] as const) {
+  test(`sessionRequest: ${kind} A→B→A then a network failure is replaced (sent)`, async () => {
+    globalThis.fetch = async () => {
+      switchAwayAndBack(kind);
+      deliver();
+      throw new TypeError('Failed to fetch');
+    };
+    const answer = await sessionRequest(A, '/x', { signal: new AbortController().signal });
+    assert.deepEqual([answer.outcome, answer.status, answer.sent], ['replaced', null, true]);
+  });
+
+  test(`store: ${kind} A→B→A then a network failure locks as replaced, no retry`, async () => {
+    const held = heldFetch();
+    const [detached, written]: [CreateState[], boolean[]] = [[], []];
+    const sender = senderLog(detached, written);
+    const off = registerDraftScreen(A, sender);
+    const sending = submitDraft(A, command, FRESH, sender);
+    await new Promise((r) => setTimeout(r, 20));
+    switchAwayAndBack(kind);
+    deliver();
+    held.settle(new TypeError('Failed to fetch'));
+    await sending;
+    off();
+    assert.deepEqual(written, []);
+    assert.equal(draftSnapshot(A), FRESH);
+    const shown = detached.at(-1);
+    assert.ok(shown);
+    assert.deepEqual(
+      [shown.locked?.kind, shown.error?.kind, shown.uncertain],
+      ['replaced', 'replaced', true]
+    );
+    assert.equal(retryOffered(shown), false);
+  });
+}
+
+test('store: a detached outcome that still holds a command never offers a retry', async () => {
+  // Same class: the slot is dropped without an owner change (the reset seam) while the POST is in
+  // flight, then a 503 arrives for the still-stored owner: the store no longer holds the command.
+  const held = heldFetch();
+  const detached: CreateState[] = [];
+  const sender = senderLog(detached);
+  registerDraftScreen(A, sender);
+  const sending = submitDraft(A, command, FRESH, sender);
+  await new Promise((r) => setTimeout(r, 20));
+  resetDraftStore();
+  registerDraftScreen(A, sender);
+  held.settle(new Response('{}', { status: 503 }));
+  await sending;
+  const shown = detached.at(-1);
+  assert.ok(shown);
+  assert.equal(retryOffered(shown), false);
 });

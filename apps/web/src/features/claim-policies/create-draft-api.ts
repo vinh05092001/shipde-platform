@@ -78,6 +78,8 @@ export async function postClaimPolicy(
   /** Gets the status and the header correlation id, if any, before the body is read. */
   onStatus: (status: number, headerCorrelation: string | null) => void
 ): Promise<{ policy: ClaimPolicy; correlationId: string }> {
+  // Taken before sending: a failure after any owner change since (even A→B→A) is `replaced`.
+  const since = ownerEpoch();
   let answer: SessionAnswer;
   try {
     answer = await sessionRequest(owner, '/api/v1/policies/claims', {
@@ -88,11 +90,20 @@ export async function postClaimPolicy(
     });
   } catch (error) {
     if (signal.aborted) throw error;
+    // The POST may have gone out: after an owner change it is a replaced session, never a plain
+    // `unavailable` whose retry the store (which dropped the command) could not send (round 9).
+    if (!stillOwns(owner, since))
+      throw new CreateDraftError('replaced', command.requestId, [], true);
     throw new CreateDraftError('unavailable', command.requestId);
   }
   const correlationId = correlationOf(answer, command.requestId);
   if (answer.outcome === 'replaced')
-    throw new CreateDraftError('replaced', correlationId, [], answer.status !== null);
+    throw new CreateDraftError(
+      'replaced',
+      correlationId,
+      [],
+      answer.status !== null || answer.sent === true
+    );
   if (answer.outcome === 'expired') throw new CreateDraftError('session', correlationId);
   const failure = failureOf(answer.status ?? 0);
   if (failure) {

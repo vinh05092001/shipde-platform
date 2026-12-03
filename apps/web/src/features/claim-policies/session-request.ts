@@ -87,8 +87,11 @@ export function screenOwner(token: string): SessionOwner | null {
 }
 
 /**
- * - `replaced`: the owner (token or shop) is no longer the stored one. `status` is null when nothing was sent;
- *   otherwise it is the status of an answer for a replaced session, whose body is never read.
+ * - `replaced`: the owner (token or shop) is no longer the stored one, or it changed at all
+ *   since the request started (the owner epoch). `status` is null when no status line came:
+ *   nothing was sent, or (`sent`) the request failed before its headers after an owner change,
+ *   so it may have reached the API. Otherwise it is the status of an answer for a replaced
+ *   session, whose body is never read.
  * - `expired`: a 401 while the owner is still stored; the caller drops the session.
  * - `answered`: any other answer for the still-stored owner.
  */
@@ -97,6 +100,8 @@ export interface SessionAnswer {
   status: number | null;
   body: unknown;
   headerCorrelation: string | null;
+  /** Only on a `replaced` answer without a status line: the request went out before it failed. */
+  sent?: true;
 }
 
 /**
@@ -184,8 +189,10 @@ function readBodyUnlessReplaced(
 /**
  * The only way the claim policy feature talks to the API (D22). It sends nothing unless `owner`
  * is the stored session, and judges the answer by `stepAtStatusLine`, so no answer is used, and
- * no 401 logs out, for a session another tab replaced. Network failures and aborts reject as
- * `fetch` does.
+ * no 401 logs out, for a session another tab replaced. Every outcome is judged by the owner epoch,
+ * however the request ended: a network failure (fetch rejects before any headers) after an owner
+ * change, even A→B→A, is `replaced` with `sent`, never a plain failure (review round 9). Other
+ * network failures, and aborts by the caller, reject as `fetch` does.
  */
 export async function sessionRequest(
   owner: SessionOwner | null,
@@ -201,13 +208,19 @@ export async function sessionRequest(
     Accept: 'application/json',
   };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
-  const response = await fetch(`${API_BASE}${path}`, {
-    method,
-    cache: 'no-store',
-    signal,
-    headers,
-    body,
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE}${path}`, {
+      method,
+      cache: 'no-store',
+      signal,
+      headers,
+      body,
+    });
+  } catch (error) {
+    if (signal.aborted || stillOwns(owner, since)) throw error;
+    return { outcome: 'replaced', status: null, body: null, headerCorrelation: null, sent: true };
+  }
   const status = response.status;
   const headerCorrelation = response.headers.get('x-correlation-id') || null;
   const replaced: SessionAnswer = { outcome: 'replaced', status, body: null, headerCorrelation };

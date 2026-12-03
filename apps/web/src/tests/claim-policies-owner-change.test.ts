@@ -179,8 +179,9 @@ for (const change of ['shop', 'token'] as const)
           assert.equal(shown.created, null);
           assert.equal(shown.command, command);
           assert.equal(shown.uncertain, true);
-          if (outcome === 'network') assert.equal(shown.error?.kind, 'unavailable');
-          else assert.equal(shown.locked?.kind, 'replaced');
+          // A network failure after the change is a replaced session too (round 9): no retry.
+          assert.equal(shown.locked?.kind, 'replaced');
+          assert.equal(shown.error?.kind, 'replaced');
         });
 
 // The control rows: with no owner change the store keeps the outcome and the latest screen of the

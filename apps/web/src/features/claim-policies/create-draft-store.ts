@@ -199,7 +199,8 @@ async function send(
    * Updates the slot while its owner is still stored and returns who hears the outcome's side
    * effects (refresh, logout): the latest screen of that exact owner, else the mounted sender.
    * After any owner change nothing in the store changes, only the mounted sender is shown the
-   * outcome (`onDetached`), and null is returned so no screen refreshes or logs out (D22).
+   * outcome (`onDetached`), and null is returned so no screen refreshes or logs out (D22). A
+   * command the store no longer holds is shown locked as replaced, never with a retry (round 9).
    */
   const apply = (change: (s: CreateState) => CreateState): DraftHandlers | null => {
     syncOwner();
@@ -210,6 +211,7 @@ async function send(
       return screenOf(owner) ?? sender();
     }
     last = change(last);
+    if (last.command && !last.locked) last = replacedView({ ...last, uncertain: true }, command);
     sender()?.onDetached(last);
     return null;
   };
@@ -235,8 +237,7 @@ async function send(
       return;
     }
     if (error.kind === 'replaced') {
-      // Another tab signed in: lock creating and keep its newer session. If the POST went out
-      // first, the draft may exist, so the sending screen keeps showing the command.
+      // Another tab signed in: lock creating; if the POST went out, the draft may exist (kept).
       const uncertain = error.sent || wasUncertain;
       const hears = apply((s) => ({
         ...s,
@@ -249,8 +250,7 @@ async function send(
       if (error.sent) hears?.onWritten(false);
       return;
     }
-    // Only 400 and 409 prove nothing was written. A 403 does not settle an earlier uncertain
-    // send; anything else leaves the draft possibly created.
+    // Only 400/409 prove nothing was written; a 403 keeps an earlier uncertain send unsettled.
     const settled = error.kind === 'rejected' || error.kind === 'conflict';
     const uncertain = error.kind === 'forbidden' ? wasUncertain : !settled;
     const hears = apply((s) => ({

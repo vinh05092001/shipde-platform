@@ -56,7 +56,9 @@ test('a create outcome never refreshes the list with a token another tab replace
   const sheet = await openFilledForm(page);
   await sheet.getByRole('button', { name: 'Lưu bản nháp' }).click();
   await expect(sheet.getByTestId('draft-outcome')).toContainText('có thể đã được tạo');
-  await expect(page.getByTestId('state-session-replaced')).toContainText('lần đăng nhập khác');
+  // Since round 7 an outcome after an owner change refreshes nothing: only the sending form shows
+  // the replaced session (the list keeps its earlier read).
+  await expect(sheet.getByTestId('draft-outcome')).toContainText('lần đăng nhập khác');
   expect(await stored(page)).toBe('newer-token');
   expect(reads).toBe(1);
   await expect(page.getByTestId('signed-out')).toHaveCount(0);
@@ -237,4 +239,39 @@ test('a list 403 after an unknown create outcome keeps the held command and its 
   await expect(page.getByTestId('draft-created')).toContainText('corr-retry');
   expect(bodies).toHaveLength(2);
   expect(bodies[1]).toBe(bodies[0]);
+});
+
+test('a save that fails at the network layer after another tab switched shop and back locks as replaced', async ({
+  page,
+}) => {
+  // Round 9: shop A→B→A in another tab, then the POST fails before any headers. The store dropped
+  // the command, so the form shows the replaced session (the draft may exist, reload), never
+  // "Thử lại" for a command nothing could resend.
+  problems.get(page)!.aborts = true;
+  const posts: string[] = [];
+  await serve(page, async (_url, route) => {
+    if (route.request().method() !== 'POST') return list([policy(1)]);
+    posts.push(route.request().postData() ?? '');
+    await page.evaluate(() => {
+      const shop = (id: string) => JSON.stringify({ id, name: 'Shop' });
+      const hop = (oldValue: string, newValue: string) => {
+        localStorage.setItem('shipde_merchant', newValue);
+        const init = { key: 'shipde_merchant', oldValue, newValue };
+        window.dispatchEvent(new StorageEvent('storage', init));
+      };
+      hop(shop('m1'), shop('m2'));
+      hop(shop('m2'), shop('m1'));
+    });
+    await route.abort('aborted');
+  });
+  const sheet = await openFilledForm(page);
+  await sheet.getByRole('button', { name: 'Lưu bản nháp' }).click();
+  const outcome = sheet.getByTestId('draft-outcome');
+  await expect(outcome).toContainText('lần đăng nhập khác');
+  await expect(outcome).toContainText('có thể đã được tạo');
+  await expect(sheet.getByRole('button', { name: 'Thử lại' })).toHaveCount(0);
+  await expect(sheet.getByRole('button', { name: 'Lưu bản nháp' })).toBeDisabled();
+  expect(posts).toHaveLength(1);
+  expect(await stored(page)).toBe('session-token');
+  await expect(page.getByTestId('signed-out')).toHaveCount(0);
 });
