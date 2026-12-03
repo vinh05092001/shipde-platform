@@ -1,6 +1,7 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { registerAddressBodyParser } from './addresses/address-body-parser';
 import { uploadBodyLimit } from './attachments/attachments.dto';
+import { registerClaimDeadlineBodyGuard } from './claim-deadlines/claim-deadline-body-guard';
 import { registerClaimPolicyBodyParser } from './claim-policies/claim-policy-body-parser';
 import { registerDraftBodyParser } from './drafts/drafts-body-parser';
 import { registerImportUploadParser } from './imports/import-body-parser';
@@ -12,7 +13,8 @@ import { registerTrackingPathGuard } from './tracking/tracking-path-guard';
  * Production body-parser order, shared by main.ts and HTTP specs: the tracking path guard first
  * (an undecodable shipment id becomes a fixed unknown id, FEAT-TRK-04 D6), then every route-scoped reader
  * (import upload FEAT-IMP, drafts, address preview FEAT-ADR-01, claim policy create FEAT-CLP-01,
- * shipment drafts FEAT-SHP-01, the body-free shipment tracking read FEAT-TRK-04),
+ * shipment drafts FEAT-SHP-01, the body-free shipment tracking read FEAT-TRK-04 and claim
+ * deadline read FEAT-CLM-01),
  * each answering malformed or oversized JSON with its canonical envelope, then the global JSON
  * parser. Nest's 100 KB default would answer 413 before the attachment size check (FEAT-COM-06).
  * An unset import limit falls back to the import reader's default.
@@ -31,5 +33,6 @@ export function applyBodyParsers(
   registerClaimPolicyBodyParser(app);
   registerShipmentDraftBodyParser(app);
   registerTrackingBodyGuard(app);
+  registerClaimDeadlineBodyGuard(app);
   app.useBodyParser('json', { limit: uploadBodyLimit(maxAttachmentBytes) });
 }

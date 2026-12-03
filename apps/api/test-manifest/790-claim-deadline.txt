@@ -1,0 +1,2 @@
+# Claim deadline calculation (FEAT-CLM-01)
+tsx --tsconfig tsconfig.json --test src/claim-deadlines/claim-deadline-golden.spec.ts src/claim-deadlines/claim-deadlines.unit.spec.ts src/claim-deadlines/claim-deadlines.supertest.spec.ts
