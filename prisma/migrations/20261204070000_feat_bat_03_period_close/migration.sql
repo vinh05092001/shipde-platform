@@ -46,11 +46,13 @@ ALTER TABLE "audit_periods" ADD CONSTRAINT "audit_periods_close_check" CHECK (
 
 -- FEAT-BAT-03 D4/D5: a close carries no reason; a reopen carries a listed reason code and a
 -- non-blank note of at most 500 code points. Keys follow the 16-128 character convention.
+-- IS NOT NULL guards each IN: IN over NULL is unknown, and a CHECK passes an unknown result.
 ALTER TABLE "audit_period_transitions" ADD CONSTRAINT "audit_period_transitions_values_check" CHECK (
   (
     ("action" = 'CLOSE' AND "reason_code" IS NULL AND "note" IS NULL)
     OR (
       "action" = 'REOPEN'
+      AND "reason_code" IS NOT NULL
       AND "reason_code" IN ('LATE_CARRIER_DATA', 'BANK_CORRECTION', 'AUDIT_CORRECTION', 'OTHER')
       AND "note" IS NOT NULL
       AND btrim("note") <> ''

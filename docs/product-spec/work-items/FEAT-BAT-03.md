@@ -13,7 +13,7 @@
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A closed period is the frozen scope of a settlement; a close that can be undone without approval, or a reopen that leaks across shops, would let settled money be re-counted. |
-| Allowed paths | `apps/api/src/settlement-periods/**`, `apps/api/test-manifest/1170-settlement-period-close.txt`, `prisma/schema.prisma` (the `AuditPeriod` model and one new model), `prisma/migrations/20261204070000_feat_bat_03_period_close/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/settlement-periods/**`, `apps/api/test-manifest/1170-settlement-period-close.txt`, `prisma/schema.prisma` (the `AuditPeriod` model and one new model), `prisma/migrations/20261204070000_feat_bat_03_period_close/`, `packages/testkit/src/period-close-migration.test.ts` and its line in `packages/testkit/package.json`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
 | Branch | `feat/feat-bat-03-a1` |
 | Implementation checkout | `.worktrees/bat03`, stacked on `feat/feat-bat-01-a1` `9709fb95` |
@@ -118,6 +118,7 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/s
 | AC-BAT-03-01 | `apps/api/src/settlement-periods/period-transitions.unit.spec.ts` | RED with the status rule removed: `expected a rejection` (a second close succeeded). GREEN: pass. |
 | AC-BAT-03-02 | same file | RED with the hash comparison removed (a changed reopen replayed) and with reopen using the close permission (the accountant reopened). GREEN: pass. |
 | AC-BAT-03-04 | same file | RED with the note length counted in UTF-16 units: the 500-emoji note was rejected. GREEN: pass. |
+| AC-BAT-03-02 (D4 persistence) | `packages/testkit/src/period-close-migration.test.ts` | Applies every migration in PGlite, then inserts transition rows. RED before the round-1 fix: `Missing expected rejection: reopen without a reason code` (`IN` over NULL is unknown and passes the CHECK). GREEN with `"reason_code" IS NOT NULL` in the REOPEN branch: pass. |
 | AC-BAT-03-01…04 | `apps/api/src/settlement-periods/period-transitions.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Run in the isolated gate via `apps/api/test-manifest/1170-settlement-period-close.txt`. |
 
 ## Verification commands
@@ -140,6 +141,11 @@ git diff --check
 - [ ] Codex records an independent exact-head verdict. This document carries no approval.
 - [ ] Record READY-to-merge time, repair rounds, gate time and cleanup in the PR receipt.
 
+Review rounds:
+
+- Round 1 (Codex, head `033965fe`): CHANGES_REQUIRED. P1: the REOPEN branch of `audit_period_transitions_values_check` used `reason_code IN (...)` only, which is unknown for a NULL reason code, so a reopen row without a reason passed. Fix: the branch also requires `"reason_code" IS NOT NULL`; the other CHECK branches were rechecked (every other comparison is on a NOT NULL column or already pairs with `IS NOT NULL`). New PGlite migration test `packages/testkit/src/period-close-migration.test.ts`, run by `@shipde/testkit` `test`.
+- Round 2: pending.
+
 ## Residual limitations
 
-A reopen is a single finance approver's action, not a two-person request and approval (D3). Nothing attaches to periods yet, so the closed-period guard for batches and audit runs comes with them (D8). Transition rows are append-only by code, not by a database trigger. The HTTP + PostgreSQL suite and the migration were not executed locally. The branch is stacked on FEAT-BAT-01 A1 and merges after it.
+A reopen is a single finance approver's action, not a two-person request and approval (D3). Nothing attaches to periods yet, so the closed-period guard for batches and audit runs comes with them (D8). Transition rows are append-only by code, not by a database trigger. The HTTP + PostgreSQL suite was not executed locally; the migration runs in PGlite in the testkit migration test. The branch is stacked on FEAT-BAT-01 A1 and merges after it.
