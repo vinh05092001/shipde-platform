@@ -7,6 +7,7 @@ import { RbacService } from '../rbac/rbac.service';
 import { isUuid } from './order-input';
 import { ORDER_VIEW, inScopeSnapshot, orderInScope, orderOrigin, orderScopes } from './order-scope';
 import { PII_UNMASK, orderView } from './order-view';
+import { auditCorrelationId } from '../audit/audit-correlation';
 
 @Injectable()
 export class OrdersReadService {
@@ -47,7 +48,7 @@ export class OrdersReadService {
         action: 'ORDER_READ_DENIED',
         entity_type: 'Order',
         entity_id: isUuid(id) ? id.toLowerCase() : 'invalid-id',
-        new_value: { correlation_id: correlationId },
+        new_value: { correlation_id: auditCorrelationId(correlationId) },
       },
     });
     throw new CanonicalApiException(
