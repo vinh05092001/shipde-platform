@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 86, S07, Rate, policy and import governance |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses merged sessions, RBAC (`FEAT-RBAC-01`) and carrier accounts (`FEAT-CAR-02`). |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-02, under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-02; Slice A2, 2026-12-03; under the Operator's standing authorization) |
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A wrong batch schedule or transfer lag later flags paid COD as missing or hides a missing transfer; a leaked policy exposes negotiated contract terms of another shop. |
-| Allowed paths | `apps/api/src/settlement-policies/**`, one import and one module line in `apps/api/src/app.module.ts`, test registration in `apps/api/package.json`, one reader registration in `apps/api/src/body-parsers.ts`, the exported `isSessionExpired` helper in `apps/api/src/session/session.service.ts` (no behaviour change), `prisma/schema.prisma` (one model and one CarrierAccount relation line), `prisma/migrations/20261203140200_feat_set_01_settlement_policies/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/settlement-policies/**`, one import and one module line in `apps/api/src/app.module.ts`, test registration in `apps/api/package.json`, one reader registration in `apps/api/src/body-parsers.ts`, the exported `isSessionExpired` helper in `apps/api/src/session/session.service.ts` (no behaviour change), `prisma/schema.prisma` (one model and one CarrierAccount relation line), `prisma/migrations/20261203140200_feat_set_01_settlement_policies/`, A2: five review columns on the same model and `prisma/migrations/20261204201500_feat_set_01_settlement_policy_review/`, the test manifest `apps/api/test-manifest/1640-settlement-policy-review.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-set-01-a1` |
-| Implementation checkout | `.worktrees/set01-a1`, rebased on main `6ccd8ad0` for review round 2. |
-| Pull Request | Pending. Proposed title `[FEAT-SET-01] Record versioned settlement policies per carrier account`. |
+| Branch | `feat/feat-set-01-a2` |
+| Implementation checkout | `.worktrees/set01a2`, from main `7279d0f3`. |
+| Pull Request | A1 #730 (merged). A2 pending, proposed title `[FEAT-SET-01] Slice A2: submit, approve by a different user or reject a settlement policy`. |
 
 ## Business outcome
 
@@ -51,13 +51,16 @@ All decisions were taken by the author (Claude) on 2026-12-02 under the Operator
 6. **D6 — Foreign account.** A carrier account id that is unknown, belongs to another shop or lies outside the caller's grants gives the same 400 `VALIDATION_ERROR` on `carrier_account_id` with code `NOT_FOUND`, so account ids of other shops cannot be probed. A malformed, unknown, foreign or out-of-grant policy id on `GET /{id}` returns the same 404.
 7. **D7 — Masked audit.** Each create writes an `AuditLog` row in the same transaction with the structured fields, holiday count and correlation ID, passed through `redactSensitiveData`. The free-text `source_reference` is excluded because it can contain contract or contact details.
 8. **D8 — Errors.** The module has its own catch-all filter. A payload passes through only when its `error` is an object with string `code`, string `message`, boolean `retryable`, an absent or string `next_action` and absent or well-formed `fields` (an array whose entries are rebuilt from `field`, `code` and `message` only); the passed error is rebuilt from those keys, and a 401 SESSION_INVALID without an action (as `lockAndAuthorizeActor` raises it on the create path) gets `next_action: LOGIN`, which the contract requires; any other HTTP error is rebuilt by status (4xx keeps a generic code, 5xx becomes 503 SERVICE_UNAVAILABLE, retryable), and any non-HTTP error becomes 500 INTERNAL_ERROR without detail. Production runs Nest with `logger: false`, so the filter writes one `formatStructuredLog` line to `console.error` with the correlation ID and only the constructor name. A route-scoped body reader, registered in `applyBodyParsers` before the global JSON parser, answers malformed JSON or invalid UTF-8 with 400, a body over 32 KiB with 413, another media type, charset or content encoding with 415, and a body sent to a read route with 400, all before authentication. Every error carries `meta.correlation_id` and `Cache-Control: private, no-store`; success and error bodies are written with `res.end` and the same header, so no ETag or 304 is produced. 503 (RBAC seed not ready or serialization failure) is declared on all three operations.
-9. **D9 — No Idempotency-Key.** Creating a draft has no external effect; a retried POST creates another visible draft version. The API convention requires the key only for external-effect commands.
+9. **D9 — No Idempotency-Key.** Creating a draft has no external effect; a retried POST creates another visible draft version. The API convention requires the key only for external-effect commands. The A2 transitions need none either: a repeated call meets the new status and gets 409 INVALID_STATE_TRANSITION.
+10. **D10 — A2 lifecycle and maker-checker (DEC-013).** DRAFT → PENDING_REVIEW (`submit`, `reconciliation:author_rate_policy`), PENDING_REVIEW → APPROVED (`approve`) or REJECTED (`reject`, reason required), both with `reconciliation:approve_rate_policy`. The reviewer must differ from `created_by` and from `submitted_by` (403 `SELF_REVIEW_FORBIDDEN`), also enforced by a database CHECK. Any other start status is 409 `INVALID_STATE_TRANSITION`. APPROVED and REJECTED are final in A2; a correction is a new version. The pattern copies FEAT-CLP-01 A2 (#785).
+11. **D11 — Non-overlapping approved ranges per carrier account, under the account lock.** An approval fails with 409 `EFFECTIVE_RANGE_OVERLAP` when an APPROVED version of the same shop and carrier account shares a day with it (inclusive dates, a null `effective_to` is open). Transitions run in READ COMMITTED: after `lockAndAuthorizeActor` and a plain grant read (so an out-of-grant id takes no lock, D6), the carrier account row is locked `FOR NO KEY UPDATE` (the same lock the A1 create takes, so the lock order is actor, account, version on both paths), the grant is re-read, the version row is locked `FOR UPDATE`, and the overlap read runs in SQL on the stored DATE columns. Each statement after the lock sees every approval committed while this call waited; a RepeatableRead snapshot would be fixed before the wait ends. Deadlocks and serialization failures are retried up to three times, then 503 `SERVICE_UNAVAILABLE` (retryable), as in D5.
+12. **D12 — A2 bodies, audit and correlation.** Submit and approve take no body or `{}`; reject takes `{ reason }` only: a string, NFC-normalized, 1–500 code points, no control characters, not blank, stored untrimmed as `review_note` (VARCHAR(500)); the wire bound is 2000. The settlement body reader also reads the review routes (none or JSON; 400/413/415 as in D8). Each transition writes one audit row (`settlement_policy.submitted|approved|rejected`) with ids, version, from/to status and `reason_present`, never the reason or `source_reference`. Audit rows keep the correlation id only when it is a UUID, else null, also for the A1 create; the filter logs a non-UUID correlation id as `withheld:<uuid>` and now also logs the 5xx HTTP path.
 
 ## Author boundary and scope
 
-In scope: the table and migration, `POST /api/v1/policies/settlement`, `GET /api/v1/policies/settlement` (filter `carrier_account_id`, page/page_size) and `GET /api/v1/policies/settlement/{id}`, OpenAPI and generated contract types, unit and HTTP + PostgreSQL tests.
+In scope: the table and migration, `POST /api/v1/policies/settlement`, `GET /api/v1/policies/settlement` (filter `carrier_account_id`, page/page_size) and `GET /api/v1/policies/settlement/{id}`, OpenAPI and generated contract types, unit and HTTP + PostgreSQL tests. A2: `POST /api/v1/policies/settlement/{id}/submit`, `/approve` and `/reject`, review columns and CHECKs, the overlap rule (D10–D12).
 
-Out of scope: editing or deleting a draft, approval and activation, overlap checks between approved ranges, milestone prediction and missing-statement classification, threshold and carry-forward (FEAT-SET-02), the SCR-RATE-01 settlement tab, and any carrier call.
+Out of scope: editing or deleting a draft, withdrawing or superseding an approved version, effective-version selection, milestone prediction and missing-statement classification, threshold and carry-forward (FEAT-SET-02), the SCR-RATE-01 settlement tab, and any carrier call.
 
 ## Business rules and edge cases
 
@@ -70,7 +73,7 @@ Out of scope: editing or deleting a draft, approval and activation, overlap chec
 
 ## API, event and data impact
 
-New table `settlement_policy_versions` (additive migration; unique `(merchant_id, carrier_account_id, version)` which also serves the list order; composite FK to `carrier_accounts(merchant_id, id)` with cascade; CHECK constraints mirror D3: both lists NOT NULL, one-dimensional, free of NULL elements and duplicates through the IMMUTABLE `settlement_policy_list_is_set` function, weekdays within the explicit list 1–7, a non-blank source). New operations `createSettlementPolicy`, `listSettlementPolicies`, `getSettlementPolicy` and schemas `SettlementPolicy*` in OpenAPI; generated types exported from `@shipde/contracts`. No outbox event, job or change to an existing operation.
+A2 adds nullable `submitted_by`, `submitted_at`, `reviewed_by`, `reviewed_at` and `review_note` (additive), widens the status CHECK to DRAFT/PENDING_REVIEW/APPROVED/REJECTED and adds a per-status review CHECK; new operations `submitSettlementPolicy`, `approveSettlementPolicy`, `rejectSettlementPolicy`, schemas `SettlementPolicyEmptyActionInput`, `SettlementPolicyRejectInput`, and the five review fields on `SettlementPolicy` (required, nullable). A1: new table `settlement_policy_versions` (additive migration; unique `(merchant_id, carrier_account_id, version)` which also serves the list order; composite FK to `carrier_accounts(merchant_id, id)` with cascade; CHECK constraints mirror D3: both lists NOT NULL, one-dimensional, free of NULL elements and duplicates through the IMMUTABLE `settlement_policy_list_is_set` function, weekdays within the explicit list 1–7, a non-blank source). New operations `createSettlementPolicy`, `listSettlementPolicies`, `getSettlementPolicy` and schemas `SettlementPolicy*` in OpenAPI; generated types exported from `@shipde/contracts`. No outbox event, job or change to an existing operation.
 
 ## WHERE (key files)
 
@@ -82,6 +85,9 @@ New table `settlement_policy_versions` (additive migration; unique `(merchant_id
 - `apps/api/src/settlement-policies/settlement-policies.filter.ts:76` — catch-all canonical error envelope.
 - `prisma/migrations/20261203140200_feat_set_01_settlement_policies/migration.sql:1` — table, unique index, composite FK, CHECK constraints.
 - `docs/product-spec/contracts/openapi.yaml` — `/policies/settlement` paths and `SettlementPolicy*` schemas.
+- `apps/api/src/settlement-policies/settlement-policy-review.service.ts` — A2 transitions: READ COMMITTED, account lock, self-review and overlap checks, masked audit (D10–D12).
+- `apps/api/src/settlement-policies/settlement-policy-review-input.ts` — closed review bodies, reject reason rules, UUID-only audit correlation.
+- `prisma/migrations/20261204201500_feat_set_01_settlement_policy_review/migration.sql:1` — review columns, widened status CHECK, per-status review CHECK.
 
 ## Acceptance matrix
 
@@ -93,6 +99,12 @@ New table `settlement_policy_versions` (additive migration; unique `(merchant_id
 | AC-SET-01-04 | A1. Another shop's owner reads a policy id of this shop, lists, and creates on its own account. | Foreign, unknown and malformed ids give the same 404; its list holds no rows of this shop; its versions start at 1 and stay invisible to this shop. | integration, HTTP + PostgreSQL |
 | AC-SET-01-05 | A1. Filtered and paged list, a reader granted one carrier account, invalid page size or filter, then detail read. | Rows filtered by carrier account and by the reader's grants, newest version first; an out-of-grant id is 404; paging honoured; invalid values give 400; detail returns the stored version. | integration, HTTP + PostgreSQL |
 | AC-SET-01-06 | A1. A handler fails with a non-HTTP error such as a database error. | 500 INTERNAL_ERROR with meta.correlation_id and no message, stack or driver detail. | unit, exception filter |
+| AC-SET-01-07 | A2. The author submits a draft and a different user with the approve grant approves it. | 200 PENDING_REVIEW with submitter, then 200 APPROVED with reviewer; one audit row per transition with a UUID-only correlation and no source text. | unit + integration, HTTP + PostgreSQL |
+| AC-SET-01-08 | A2. A reviewer rejects with a reason; bodies with unknown keys, a blank, too long or control-character reason, malformed JSON, over 32 KiB or another media type. | 200 REJECTED with the untrimmed NFC reason as review_note, kept out of the audit; bad bodies 400/413/415 without echo and no change. | unit + integration |
+| AC-SET-01-09 | A2. The author or the submitter tries to approve or reject. | 403 SELF_REVIEW_FORBIDDEN; status unchanged; no review audit row. | unit + integration |
+| AC-SET-01-10 | A2. Approve or reject a draft, submit twice, act on an approved version. | 409 INVALID_STATE_TRANSITION; nothing written. | unit + integration |
+| AC-SET-01-11 | A2. Approve a version whose range shares a day with an approved version of the same account; open-ended ranges; another account. | 409 EFFECTIVE_RANGE_OVERLAP and the version stays PENDING_REVIEW; another account is independent; the overlap read runs after the account lock in READ COMMITTED. | unit + integration |
+| AC-SET-01-12 | A2. No session, missing grant, another shop's owner, unknown or malformed id, a reviewer outside the account's grants. | 401/403 canonical errors; foreign, unknown, malformed and out-of-grant ids give the same 404; nothing changes. | integration, HTTP + PostgreSQL |
 
 ## UI states
 
@@ -103,7 +115,7 @@ No UI in A1. The SCR-RATE-01 settlement policy tab (list per account, create dra
 | Slice | Deliverable |
 |---|---|
 | A1 — Draft versions (this branch) | Table, create/list/get API, contract, AC-01…06. About 410 lines in the module. |
-| A2 — Review and activation | Submit, approve by a different user with `reconciliation:approve_rate_policy` (DEC-013), reject; non-overlapping approved effective ranges per account; masked audit per transition. |
+| A2 — Review and activation (branch `feat/feat-set-01-a2`) | Submit, approve by a different user with `reconciliation:approve_rate_policy` (DEC-013), reject; non-overlapping approved effective ranges per account; masked audit per transition. AC-07…12. |
 | A3 — Milestones | Resolve the effective approved version for an account and date; predict milestones A, B and C with the D3 business-day rule; DATA_INCOMPLETE when no version applies. |
 | B — Screen | SCR-RATE-01 settlement policy tab with version history. |
 
@@ -111,6 +123,10 @@ No UI in A1. The SCR-RATE-01 settlement policy tab (list per account, create dra
 - [x] T02 — Write the A1 tests and observe RED on the unit rows.
 - [x] T03 — Implement the module, migration and contract; unit rows GREEN.
 - [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
+- [x] T05 — Record D10–D12 and the A2 matrix.
+- [x] T06 — Write the A2 unit and HTTP tests; observe causal RED on the unit rows.
+- [x] T07 — Implement the A2 transitions, migration and contract; unit rows GREEN.
+- [ ] T08 — Run the A2 HTTP + PostgreSQL suite in CI.
 
 ## Constitution check
 
@@ -127,6 +143,10 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/s
 |---|---|---|
 | AC-SET-01-02 | `apps/api/src/settlement-policies/settlement-policies.unit.spec.ts:33` | RED with the unknown-key check removed: `actual: undefined, expected: 'merchant_id'`. GREEN: pass. |
 | AC-SET-01-06 | `apps/api/src/settlement-policies/settlement-policies.unit.spec.ts:87` | RED with the error text placed in the 500 message: marker found in the body. GREEN: pass. |
+| AC-SET-01-11 | `apps/api/src/settlement-policies/settlement-policy-review.unit.spec.ts:113` | RED with the transaction in RepeatableRead: isolation `['RepeatableRead']` differs from `['ReadCommitted']`. GREEN: pass. |
+| AC-SET-01-09 | `apps/api/src/settlement-policies/settlement-policy-review.unit.spec.ts:140` | RED with the submitter check removed: the submitter's approve resolves instead of 403. GREEN: pass. |
+| AC-SET-01-07 | `apps/api/src/settlement-policies/settlement-policy-review.unit.spec.ts:176` | RED with the raw correlation id in the audit: `0912345678` kept. GREEN: pass. |
+| AC-SET-01-07…12 | `apps/api/src/settlement-policies/settlement-policy-review.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule); runs in CI from `apps/api/test-manifest/1640-settlement-policy-review.txt`. |
 | AC-SET-01-01…05 | `apps/api/src/settlement-policies/settlement-policies.supertest.spec.ts` | Written, not run locally (no database by rule). Run: `pnpm exec tsx --tsconfig tsconfig.json --test src/settlement-policies/settlement-policies.supertest.spec.ts` with an injected DATABASE_URL in the isolated gate. |
 
 ## Verification commands
@@ -158,7 +178,8 @@ git diff --check
 | 1 | `39c8f025` | Codex FAIL, 10 findings | Carrier-account grants (D5 changed); permission, tenant and grants in one RepeatableRead snapshot via `lockAndAuthorizeActor`; supertest DB fallback only on `GITHUB_ACTIONS=true`; filter passes only well-formed payloads and logs the constructor name; route-scoped body reader with 400/413/415; 503 declared; empty-key allowlist with `Object.hasOwn`; NOT NULL, set and explicit-list CHECKs; inline page maximum and list `meta` page/page_size; code-point length. Rebased on main `6ccd8ad0`. |
 | 2 | `72c76a16` | Codex FAIL, 4 findings | Structured `console.error` log in the filter (Nest logger is off in production); grant read before the account lock; `fields` validated and rebuilt; source length checked before trimming. Also: read-only list and get no longer take `lockAndAuthorizeActor` row locks; error bodies via `res.end`; supertest viewer fixture uses `ACCOUNTANT` (a `RoleEnum` value). Merged main `10c316ce`. |
 | 3 | `0dcc6890` | Codex FAIL, 2 findings | The reader's session check applies SessionService's inactivity limit through the exported `isSessionExpired`; the filter adds `next_action: LOGIN` to a 401 SESSION_INVALID that lacks it. |
+| A2-1 | pending | Review queued | — |
 
 ## Residual limitations
 
-Drafts cannot be edited, approved or used yet (A2/A3). The HTTP + PostgreSQL suite and the migration were not executed locally. Holidays are entered per version, not shared as a national calendar; a shared calendar can be added when a second consumer needs it. Policy values are shop-entered and sourced; Ship Dễ does not verify them against the carrier.
+Drafts cannot be edited; approved versions are not yet used for milestones (A3) and cannot be withdrawn. The HTTP + PostgreSQL suite and the migration were not executed locally. Holidays are entered per version, not shared as a national calendar; a shared calendar can be added when a second consumer needs it. Policy values are shop-entered and sourced; Ship Dễ does not verify them against the carrier.
