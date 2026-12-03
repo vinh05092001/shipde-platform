@@ -2003,6 +2003,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/carrier-statements/imports': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description FEAT-IMP-04. Validates a carrier statement CSV (template v1) for one carrier account of the session shop and stages it with line lineage: raw payload, hash and row number per line, fee components and batch control totals in integer VND. Any blocking line issue or unmatched batch total makes the whole import BLOCKED; nothing is promoted to settlement data. The same file for the same account returns the stored import with 200. Requires reconciliation:import_settlement_bank. */
+    post: operations['importCarrierStatement'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/policies/claims': {
     parameters: {
       query?: never;
@@ -3887,6 +3904,62 @@ export interface components {
       effective_from: string;
       /** Format: date */
       effective_to?: string | null;
+    };
+    CarrierStatementImportInput: {
+      /** Format: uuid */
+      carrier_account_id: string;
+      /** @description At least one character before .csv (after trimming); no path separators, control characters or lone surrogates. */
+      file_name: string;
+      /** @description UTF-8 CSV text with the header row waybill, source_order_id (optional), batch_ref, reported_on, cod_vnd, fee_base_vnd, fee_surcharge_vnd, fee_cod_vnd, fee_insurance_vnd, fee_return_vnd, fee_vat_vnd, charged_weight_g, batch_total_cod_vnd, batch_total_fee_vnd. Amounts are whole VND without separators: line amounts at most 10 digits, declared batch totals any non-negative safe integer. */
+      content: string;
+    };
+    CarrierStatementBatch: {
+      batch_ref: string;
+      line_count: number;
+      /** @description Sum of the readable line COD amounts, integer VND. */
+      cod_total_vnd: number;
+      /** @description Sum of the readable line fee totals (all components), integer VND. */
+      fee_total_vnd: number;
+      declared_cod_total_vnd: number | null;
+      declared_fee_total_vnd: number | null;
+      /** @enum {string} */
+      control_status: 'MATCHED' | 'MISMATCH' | 'UNVERIFIABLE';
+    };
+    CarrierStatementIssue: {
+      row_number: number;
+      field: string;
+      code: string;
+      /** @enum {string} */
+      severity: 'BLOCKING' | 'WARNING';
+    };
+    CarrierStatementImport: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      carrier_account_id: string;
+      revision: number;
+      /** @enum {string} */
+      status: 'STAGED' | 'BLOCKED';
+      file_name: string;
+      file_size_bytes: number;
+      file_sha256: string;
+      mapping_version: number;
+      normalization_version: number;
+      line_count: number;
+      error_line_count: number;
+      warning_line_count: number;
+      batches: components['schemas']['CarrierStatementBatch'][];
+      /** @description Issues of the first 100 lines that have any, in row order. */
+      issues: components['schemas']['CarrierStatementIssue'][];
+      issues_truncated: boolean;
+      /** Format: uuid */
+      created_by: string;
+      /** Format: date-time */
+      created_at: string;
+    };
+    CarrierStatementImportResponse: {
+      data: components['schemas']['CarrierStatementImport'];
+      meta: components['schemas']['Meta'];
     };
     ClaimPolicy: {
       /** Format: uuid */
@@ -8486,6 +8559,46 @@ export interface operations {
         content?: never;
       };
       409: components['responses']['Error'];
+    };
+  };
+  importCarrierStatement: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CarrierStatementImportInput'];
+      };
+    };
+    responses: {
+      /** @description The same file was already imported for this carrier account */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CarrierStatementImportResponse'];
+        };
+      };
+      /** @description Statement validated and staged (STAGED or BLOCKED) */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CarrierStatementImportResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   listClaimPolicies: {

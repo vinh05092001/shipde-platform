@@ -1287,6 +1287,10 @@ export type ClaimPolicyEmptyActionInput = components['schemas']['ClaimPolicyEmpt
 export type ClaimPolicyRejectInput = components['schemas']['ClaimPolicyRejectInput'];
 export type ClaimPolicyResponse = components['schemas']['ClaimPolicyResponse'];
 export type ClaimPolicyListResponse = components['schemas']['ClaimPolicyListResponse'];
+export type CarrierStatementImportInput = components['schemas']['CarrierStatementImportInput'];
+export type CarrierStatementImport = components['schemas']['CarrierStatementImport'];
+export type CarrierStatementImportResponse =
+  components['schemas']['CarrierStatementImportResponse'];
 export type ShipmentTracking = components['schemas']['ShipmentTracking'];
 export type ShipmentTrackingResponse = components['schemas']['ShipmentTrackingResponse'];
 
