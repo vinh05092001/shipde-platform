@@ -1279,6 +1279,11 @@ export type ClaimPolicyListResponse = components['schemas']['ClaimPolicyListResp
 export type ShipmentTracking = components['schemas']['ShipmentTracking'];
 export type ShipmentTrackingResponse = components['schemas']['ShipmentTrackingResponse'];
 
+// FEAT-RECIP-01: protected recipient tracking link and view.
+export type RecipientTrackingLinkResponse = components['schemas']['RecipientTrackingLinkResponse'];
+export type RecipientTracking = components['schemas']['RecipientTracking'];
+export type RecipientTrackingResponse = components['schemas']['RecipientTrackingResponse'];
+
 // FEAT-ADR-02: carrier address mapping resolution.
 export type CarrierAddressLevelMapping = components['schemas']['CarrierAddressLevelMapping'];
 export type CarrierAddressResolution = components['schemas']['CarrierAddressResolution'];

@@ -1,0 +1,2 @@
+# Protected recipient tracking links (FEAT-RECIP-01)
+tsx --tsconfig tsconfig.json --test src/recipient/recipient.unit.spec.ts src/recipient/recipient.supertest.spec.ts
