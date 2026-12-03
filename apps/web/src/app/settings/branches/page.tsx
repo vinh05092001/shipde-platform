@@ -4,6 +4,8 @@ import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, Store, GitBranch, Users, Shield } from 'lucide-react';
 import { BranchManagementView } from '@/components/BranchManagementView';
+import { BranchActivityPanel } from '@/features/branch-activity/BranchActivityPanel';
+import { useStoredSessionToken } from '@/features/branch-activity/useBranchActivity';
 import { useAuth } from '@/context/AuthContext';
 import type { Branch, CreateBranchInput, UpdateBranchInput } from '@shipde/contracts';
 
@@ -24,8 +26,26 @@ export default function BranchesSettingsPage({
   initialError = null,
   initialScopedStores = null,
 }: BranchesSettingsPageProps) {
-  const { user } = useAuth();
+  const { user, logout } = useAuth();
   const token = typeof window !== 'undefined' ? localStorage.getItem('shipde_token') : null;
+  const storedToken = useStoredSessionToken();
+  // Each open and each successful list refresh (every mutation ends with one) reads history again.
+  const [listRevision, setListRevision] = useState(0);
+  const [activity, setActivity] = useState<{ branch: Branch; seq: number; revision: number }>();
+  const activityBranch = activity?.branch;
+  const openActivity = (branch: Branch) =>
+    setActivity((prev) => ({ branch, seq: (prev?.seq ?? 0) + 1, revision: listRevision }));
+
+  const closeActivity = () => {
+    const id = activityBranch?.id;
+    setActivity(undefined);
+    // Return keyboard focus to the control that opened the history.
+    if (id) {
+      requestAnimationFrame(() =>
+        document.querySelector<HTMLElement>(`[data-testid="view-activity-button-${id}"]`)?.focus()
+      );
+    }
+  };
 
   // Edit rights are server-authoritative: the branches list endpoint returns
   // `can_edit`, derived from the actor's `iam:shop_config` permission. We never
@@ -65,6 +85,7 @@ export default function BranchesSettingsPage({
       const json = await res.json();
       if (json.success && json.data?.branches) {
         setBranches(json.data.branches);
+        setListRevision((value) => value + 1);
         setCanEdit(Boolean(json.data.can_edit));
       }
     } catch (err: any) {
@@ -233,7 +254,19 @@ export default function BranchesSettingsPage({
           onUpdate={handleUpdate}
           onActivate={handleActivate}
           onDeactivate={handleDeactivate}
+          onViewActivity={openActivity}
         />
+
+        {activity && (
+          <BranchActivityPanel
+            key={`${storedToken ?? ''}:${activity.branch.id}:${activity.seq}:${listRevision}`}
+            token={storedToken}
+            branch={activity.branch}
+            autoFocus={activity.revision === listRevision}
+            onClose={closeActivity}
+            onSignIn={logout}
+          />
+        )}
       </div>
     </div>
   );
