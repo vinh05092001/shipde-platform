@@ -22,6 +22,7 @@ import {
 } from './bulk-batch.store';
 import { executeUserItem, type BulkActor } from './bulk-user.executor';
 import { executeScopeItem } from './bulk-scope.executor';
+import { auditUserExport, exportUsers } from './bulk-export';
 
 @Injectable()
 export class BulkService {
@@ -76,15 +77,21 @@ export class BulkService {
           select: { store_scopes: true, warehouse_scopes: true, role: true },
         });
         const caller = { merchantId, userId, grants };
+        const meta = { correlation_id: correlationId, timestamp: new Date().toISOString() };
+        if (dto.action === BulkActionType.EXPORT_CSV) {
+          const exported = await exportUsers(tx, caller, ids, batch.cached);
+          const data = batchResult(batch.id, dto, exported.results);
+          // The stored batch keeps outcomes only; the CSV is rebuilt from current rows on replay.
+          if (key && !batch.cached) await finishBatch(tx, merchantId, data);
+          await auditUserExport(tx, caller, data, !!batch.cached, clientIp, correlationId);
+          return { data: { ...data, csv: exported.csv }, meta };
+        }
         const results = batch.cached
           ? await replayItems(tx, caller, batch.cached)
           : await this.executeItems(tx, caller, dto, ids, clientIp, correlationId);
         const data = batchResult(batch.id, dto, results);
         if (key && !batch.cached) await finishBatch(tx, merchantId, data);
-        return {
-          data,
-          meta: { correlation_id: correlationId, timestamp: new Date().toISOString() },
-        };
+        return { data, meta };
       });
     } catch (err) {
       if (err instanceof CanonicalApiException) throw err;
