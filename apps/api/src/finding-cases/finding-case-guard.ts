@@ -106,14 +106,20 @@ export function raiseMoneyBodyError(req: { caseMoneyBodyError?: MoneyBodyError }
 /**
  * FEAT-CAS-02 D4: reads the money body (at most CASE_MONEY_BODY_LIMIT bytes) and parses it
  * strictly. A malformed or oversized body is not answered here: the reason is recorded on the
- * request (an oversized body is drained, never buffered) and the request goes on to the guards.
+ * request (an oversized body is drained, never buffered, and its body headers are dropped so no later
+ * parser reads it) and the request goes on to the guards.
  */
 function readMoneyBody(req: MoneyRequest, next: () => void) {
   let done = false;
   const refuse = (reason: MoneyBodyError) => {
     done = true;
     req.caseMoneyBodyError = reason;
-    req._body = true; // the global JSON parser must not read the stream
+    req.body = undefined;
+    req._body = true;
+    // body-parser 2.4 ignores `_body`: while the stream is unfinished a later parser would still
+    // read it (and answer 400/413/415 before the guards), so the request no longer declares a body.
+    delete req.headers['content-length'];
+    delete req.headers['transfer-encoding'];
     req.resume();
     next();
   };
