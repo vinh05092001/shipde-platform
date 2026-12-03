@@ -1,0 +1,85 @@
+import { Inject, Injectable } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
+import type { OrderValidation } from '@shipde/contracts';
+import { CanonicalApiException } from '../auth/auth.service';
+import { PrismaService } from '../prisma/prisma.service';
+import type { ActorContext } from '../rbac/rbac.dto';
+import { RbacService } from '../rbac/rbac.service';
+import { ORDER_CREATE, inScopeSnapshot, orderScopes, orderWritable } from './order-scope';
+import { issue, localChecks, validationResult, type LocalChecks } from './order-validation';
+
+function forbidden(code: string, message: string): never {
+  throw new CanonicalApiException(403, code, message);
+}
+
+/**
+ * FEAT-SRC-03 order validation. Nothing is written: no order, no audit row. Permission, scope, the
+ * sender origin and the duplicate lookup all come from one repeatable-read snapshot, so the result
+ * describes one consistent state of the shop.
+ */
+@Injectable()
+export class OrdersValidateService {
+  constructor(
+    @Inject(PrismaService) private readonly db: PrismaService,
+    @Inject(RbacService) private readonly rbac: RbacService
+  ) {}
+
+  async validate(actor: ActorContext, body: unknown, correlationId: string) {
+    const merchant_id = actor.merchantId;
+    if (!merchant_id || !actor.sessionId) forbidden('FORBIDDEN', 'Cần phiên làm việc của cửa hàng');
+    const local = localChecks(body);
+    const data: OrderValidation = await inScopeSnapshot(
+      this.db,
+      async (tx: Prisma.TransactionClient) => {
+        const { actorSnapshot, permSet } = await this.rbac.lockAndAuthorizeActor(tx, actor, []);
+        if (actorSnapshot.role === 'PLATFORM_ADMIN' || !permSet.has(ORDER_CREATE))
+          forbidden('FORBIDDEN_PERMISSION_REQUIRED', 'Bạn không có quyền tạo đơn hàng');
+        const blocking = [...local.blocking];
+        const writable = await this.origin(tx, merchant_id, local, blocking, async (origin) =>
+          orderWritable(await orderScopes(tx, actorSnapshot, permSet), origin)
+        );
+        if (writable && !local.failed.has('source_order_code')) {
+          const taken = await tx.order.findFirst({
+            where: { merchant_id, order_code: local.input.source_order_code },
+            select: { id: true },
+          });
+          if (taken) blocking.push(issue('source_order_code', 'DUPLICATE_ORDER_CODE'));
+        }
+        return validationResult(blocking, local.warnings);
+      }
+    );
+    return { data, meta: { correlation_id: correlationId } };
+  }
+
+  /**
+   * Resolves the sender warehouse and optional branch as create does (active rows of this shop) and
+   * reports a missing one as a blocking issue. An origin outside the actor's write scope is refused
+   * with 403, as create refuses it. Returns true only for a resolved origin the actor may write to;
+   * the duplicate lookup runs only then, so it never answers more than a create would.
+   */
+  private async origin(
+    tx: Prisma.TransactionClient,
+    merchant_id: string,
+    { input, failed }: LocalChecks,
+    blocking: LocalChecks['blocking'],
+    allowed: (origin: { branch_id: string | null; warehouse_id: string }) => Promise<boolean>
+  ) {
+    if (failed.has('warehouse_id') || failed.has('branch_id')) return false;
+    const warehouse = await tx.warehouse.findFirst({
+      where: { id: input.warehouse_id, merchant_id, status: 'active' },
+      select: { id: true },
+    });
+    if (!warehouse) blocking.push(issue('warehouse_id', 'NOT_FOUND'));
+    const branch =
+      input.branch_id &&
+      (await tx.branch.findFirst({
+        where: { id: input.branch_id, merchant_id, status: 'ACTIVE' },
+        select: { id: true },
+      }));
+    if (input.branch_id && !branch) blocking.push(issue('branch_id', 'NOT_FOUND'));
+    if (!warehouse || (input.branch_id && !branch)) return false;
+    if (!(await allowed({ branch_id: branch ? branch.id : null, warehouse_id: warehouse.id })))
+      forbidden('SCOPE_FORBIDDEN', 'Bạn không được tạo đơn cho kho hoặc chi nhánh này');
+    return true;
+  }
+}

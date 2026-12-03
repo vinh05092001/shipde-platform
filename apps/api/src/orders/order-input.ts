@@ -29,19 +29,31 @@ export function isUuid(value: unknown): value is string {
 }
 
 /**
+ * FEAT-SRC-03 D3: a value is `REQUIRED` when absent, null or blank text (trimmed here only to
+ * classify), and `INVALID` when something non-blank was submitted. Classify the value as submitted,
+ * before any normalization.
+ */
+export function missing(value: unknown): 'INVALID' | 'REQUIRED' {
+  return value === undefined || value === null || (typeof value === 'string' && !value.trim())
+    ? 'REQUIRED'
+    : 'INVALID';
+}
+
+/**
  * Collects every field error so the form can mark them all at once. A failed read returns a
  * placeholder that is never persisted, because any recorded error rejects the whole request.
  */
 class Reader {
   readonly errors: CanonicalFieldError[] = [];
 
-  fail(field: string, message: string) {
-    this.errors.push({ field, code: 'INVALID', message });
+  /** `REQUIRED` marks an absent value, `INVALID` one that is present but wrong (FEAT-SRC-03 D3). */
+  fail(field: string, message: string, code: 'INVALID' | 'REQUIRED' = 'INVALID') {
+    this.errors.push({ field, code, message });
   }
 
   object(value: unknown, field: string, keys: string[]): Body {
     if (!value || typeof value !== 'object' || Array.isArray(value)) {
-      this.fail(field, 'Phải là một đối tượng');
+      this.fail(field, 'Phải là một đối tượng', missing(value));
       return {};
     }
     // The unknown key is never echoed: a client may have mapped personal data into a property name.
@@ -50,11 +62,21 @@ class Reader {
     return value as Body;
   }
 
-  /** Blank text is missing. `asTyped` keeps the value exactly as entered instead of trimmed. */
-  text(value: unknown, field: string, max: number, pattern?: RegExp, asTyped = false): string {
+  /**
+   * Blank text is missing. `asTyped` keeps the value exactly as entered instead of trimmed.
+   * `submitted` is the value before any normalization; it decides REQUIRED versus INVALID.
+   */
+  text(
+    value: unknown,
+    field: string,
+    max: number,
+    pattern?: RegExp,
+    asTyped = false,
+    submitted: unknown = value
+  ): string {
     const raw = typeof value === 'string' ? value : '';
     const out = asTyped ? raw : raw.trim();
-    if (!raw.trim()) this.fail(field, 'Bắt buộc nhập');
+    if (!raw.trim()) this.fail(field, 'Bắt buộc nhập', missing(submitted));
     else if ([...out].length > max) this.fail(field, `Tối đa ${max} ký tự`);
     else if (out.includes('\u0000') || LONE_SURROGATE.test(out))
       this.fail(field, 'Có ký tự không hợp lệ');
@@ -69,19 +91,20 @@ class Reader {
   int(value: unknown, field: string, min: number, max = Number.MAX_SAFE_INTEGER): number {
     if (typeof value === 'number' && Number.isSafeInteger(value) && value >= min && value <= max)
       return value;
-    this.fail(field, `Phải là số nguyên từ ${min} đến ${max}`);
+    this.fail(field, `Phải là số nguyên từ ${min} đến ${max}`, missing(value));
     return 0;
   }
 
   uuid(value: unknown, field: string): string {
     if (isUuid(value)) return value.toLowerCase();
-    this.fail(field, 'Phải là UUID');
+    this.fail(field, 'Phải là UUID', missing(value));
     return '';
   }
 }
 
 function parcelInput(r: Reader, raw: unknown) {
-  if (!Array.isArray(raw) || raw.length !== 1) r.fail('parcels', 'Cần đúng một kiện hàng');
+  if (!Array.isArray(raw) || raw.length !== 1)
+    r.fail('parcels', 'Cần đúng một kiện hàng', missing(raw));
   const p = r.object(Array.isArray(raw) ? raw[0] : undefined, 'parcels[0]', PARCEL);
   const [length_cm, width_cm, height_cm] = DIMENSIONS.map((key) =>
     p[key] === undefined || p[key] === null ? null : r.int(p[key], `parcels[0].${key}`, 1, 1000)
@@ -100,7 +123,8 @@ function parcelInput(r: Reader, raw: unknown) {
 
 function itemsInput(r: Reader, raw: unknown) {
   const list = Array.isArray(raw) ? raw : [];
-  if (list.length < 1 || list.length > 50) r.fail('items', 'Cần từ 1 đến 50 mặt hàng');
+  if (list.length < 1 || list.length > 50)
+    r.fail('items', 'Cần từ 1 đến 50 mặt hàng', missing(raw));
   return list.slice(0, 50).map((value, i) => {
     const item = r.object(value, `items[${i}]`, ['name', 'sku', 'quantity']);
     return {
@@ -112,15 +136,18 @@ function itemsInput(r: Reader, raw: unknown) {
   });
 }
 
-/** Parses POST /orders. The address stays as the user typed it; canonical matching is a later slice. */
-export function manualOrderInput(raw: unknown) {
+/**
+ * Parses an order body and returns every field error instead of throwing, so FEAT-SRC-03 validation
+ * can report them as blocking issues. The address stays as typed; canonical matching is a later slice.
+ */
+export function parseManualOrder(raw: unknown) {
   const r = new Reader();
   const body = r.object(raw, 'body', TOP);
   const recipient = r.object(body.recipient, 'recipient', ['name', 'phone']);
   const address = r.object(body.address, 'address', ['line1', 'province', 'district', 'ward']);
   const phone = typeof recipient.phone === 'string' ? recipient.phone.replace(/[\s.-]/g, '') : '';
   const fee_payer = FEE_PAYERS.find((payer) => payer === body.fee_payer);
-  if (!fee_payer) r.fail('fee_payer', 'Chọn SHOP, RECIPIENT hoặc OTHER');
+  if (!fee_payer) r.fail('fee_payer', 'Chọn SHOP, RECIPIENT hoặc OTHER', missing(body.fee_payer));
   const input = {
     source_order_code: r.text(body.source_order_code, 'source_order_code', 64, ORDER_CODE),
     warehouse_id: r.uuid(body.warehouse_id, 'warehouse_id'),
@@ -130,7 +157,7 @@ export function manualOrderInput(raw: unknown) {
         : r.uuid(body.branch_id, 'branch_id'),
     recipient: {
       name: r.text(recipient.name, 'recipient.name', 255),
-      phone: r.text(phone, 'recipient.phone', 13, PHONE),
+      phone: r.text(phone, 'recipient.phone', 13, PHONE, false, recipient.phone),
     },
     address: {
       line1: r.text(address.line1, 'address.line1', 500, undefined, true),
@@ -144,7 +171,13 @@ export function manualOrderInput(raw: unknown) {
     fee_payer: fee_payer ?? 'SHOP',
     note: r.optionalText(body.note, 'note', 500),
   };
-  if (r.errors.length) throw invalid(r.errors);
+  return { input, errors: r.errors };
+}
+
+/** Parses POST /orders; any field error rejects the whole request. */
+export function manualOrderInput(raw: unknown) {
+  const { input, errors } = parseManualOrder(raw);
+  if (errors.length) throw invalid(errors);
   return input;
 }
 
