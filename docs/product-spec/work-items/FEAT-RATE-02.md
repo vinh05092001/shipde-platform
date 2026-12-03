@@ -47,7 +47,7 @@ No open `[NEEDS CLARIFICATION]` marker. Decisions taken by the author (Claude) o
 1. **D1 — A1 is draft authoring of base freight.** A1 creates and reads DRAFT versions. Approval (FEAT-RATE-03), effective selection (FEAT-RATE-04) and the calculation (FEAT-RATE-05) come later; a draft is never used for a finding (BR-RATE-01/02). Add-on components (COD, insurance, return, remote-area surcharge) are Slice A2, since each has its own basis (fixed, percent of COD or declared value, min/max).
 2. **D2 — Version key, scope and locking.** A version belongs to one carrier account and one service code and is numbered from 1 per `(shop, account, service)`. Owners (system OWNER without a custom role) and `*` grants see every account; others only the account ids in `carrier_account_scopes`; an empty grant sees nothing (the RATE-01 D2 rule). The create runs in READ COMMITTED on purpose, set explicitly on the transaction so a REPEATABLE READ database default cannot keep the pre-lock snapshot: `lockAndAuthorizeActor` re-reads the author grant under row locks, the session is rechecked with SessionService's own expiry rule, the carrier account row is then locked `FOR NO KEY UPDATE` (tenant and grant checked first), and the next statement takes a fresh snapshot, so a create that waited sees the version committed before it. The unique index is the backstop; a collision is 409 CONFLICT (retryable). The read uses plain reads in one RepeatableRead transaction (no locks).
 3. **D3 — Closed vocabularies.** Zones: `INTRA_PROVINCE` (nội tỉnh), `INTRA_REGION` (nội miền), `ADJACENT_REGION` (cận miền), `INTER_REGION` (liên miền), `SPECIAL` (tuyến đặc biệt). Mapping an address pair to a zone is a later item. Service code is an upper-case token (`^[A-Z0-9][A-Z0-9_]{0,63}$`); checking it against the carrier service catalog is part of approval (FEAT-RATE-03). VAT rounding: `HALF_UP`, `UP`, `DOWN`.
-4. **D4 — Rule shape and integer money.** Per zone: 1–50 brackets with strictly ascending inclusive `up_to_g` (the first starts above 0 g) and `fee_vnd`, plus an optional `extra_step {step_g, fee_vnd}` above the last bracket; without it, heavier parcels are uncovered (data-incomplete, BR-RATE-02). Amounts are whole VND 0–1,000,000,000, weights 1–1,000,000 g, rounding step 1–10,000 g, divisor 1,000–20,000 cm³/kg or null (actual weight only), VAT 0–10,000 basis points. Every number must be a plain integer literal: the body reader checks each number's source token, so `15000.0`, `1.5e4` or `15000.0000000000001` (which JSON.parse would round) fail by field name. A repeated key at any level is rejected with the field path of the repeated key (for example `zones[0].brackets[0].fee_vnd`, code `DUPLICATE_KEY`); a path through a key name outside `[a-z_]` is reported as `body`. Stored `BIGINT` amounts outside 0..2^53−1 fail the read closed with a non-retryable 500.
+4. **D4 — Rule shape and integer money.** Per zone: 1–50 brackets with strictly ascending inclusive `up_to_g` (the first starts above 0 g) and `fee_vnd`, plus an optional `extra_step {step_g, fee_vnd}` above the last bracket; without it, heavier parcels are uncovered (data-incomplete, BR-RATE-02). Amounts are whole VND 0–1,000,000,000, weights 1–1,000,000 g, rounding step 1–10,000 g, divisor 1,000–20,000 cm³/kg or null (actual weight only), VAT 0–10,000 basis points. Every number must be a plain integer literal: the body reader checks each number's source token, so `15000.0`, `1.5e4` or `15000.0000000000001` (which JSON.parse would round) fail by field name. A repeated key at any level is rejected with the field path of the repeated key (for example `zones[0].brackets[0].fee_vnd`, code `DUPLICATE_KEY`); the code is always `DUPLICATE_KEY`, and a repeated key whose path is not a field of the published create body is shown as `body`, so a client-chosen key name is never echoed. Stored `BIGINT` amounts outside 0..2^53−1 fail the read closed with a non-retryable 500.
 5. **D5 — Permissions.** Read: `reconciliation:view_contract_rates`; create: `reconciliation:author_rate_policy`. No new permission or role change. A session without a shop (or a platform admin) is 403 before any shop read.
 6. **D6 — Masked audit.** One `rate_version.draft_created` audit row per create in the same transaction: account, service, version, status, zones and bracket count. The free-text source is excluded; the correlation id is recorded only when it is a UUID.
 7. **D7 — Errors and transport.** A route-scoped reader in `applyBodyParsers` consumes every body on `/api/v1/rates/versions`: the create body must be identity-encoded UTF-8 `application/json` up to 32 KiB (Content-Length parsed as decimal), other bodies are drained unread. The module's catch-all filter rebuilds canonical errors from string code/message, boolean retryable and string next_action, adds `next_action: LOGIN` to a 401 SESSION_INVALID, maps other HTTP errors by status (5xx to 503) and anything else to 500 INTERNAL_ERROR with one structured log (class name only). Every answer is written with `res.end` and `Cache-Control: private, no-store`, so no ETag and no 304.
@@ -98,8 +98,8 @@ Editing or deleting a draft, approval, effective selection, the rate calculation
 
 ## Business rules and edge cases
 
-- Tenant from the session only; `merchant_id` or any unknown key at any level is 400 and nothing is written.
-- Validation errors name the field (for example `zones[0].brackets[1].up_to_g`) and never echo values.
+- Tenant from the session only; `merchant_id` or any unknown key at any level is 400 `UNKNOWN_FIELD` reported on its container (`body`, `zones[0]`, …), never by its own name, and nothing is written.
+- Validation errors name the contract field (for example `zones[0].brackets[1].up_to_g`) and never echo values or client-chosen key names.
 - Impossible dates and `effective_to` before `effective_from` are rejected; duplicate zones, empty or non-ascending brackets are rejected.
 - `source_reference` is required, trimmed, at most 512 code points and free of control characters.
 - A version is immutable once written (no update route).
@@ -126,7 +126,7 @@ New additive tables `rate_contract_versions` (unique `(merchant_id, carrier_acco
 | AC/Test ID | Scenario | Expected result | Evidence required |
 |---|---|---|---|
 | AC-RATE-02-01 | An author records GOLD-1 twice and once for another service, then reads it. | 201 DRAFT versions 1, 2 and 1; the read returns the same zones, brackets and extra steps; five rule rows; one masked audit row with the UUID correlation and no source text; no ETag, `private, no-store`. | unit (stored rows round trip) + integration, HTTP + PostgreSQL |
-| AC-RATE-02-02 | A body has an unknown key, a bad zone or vocabulary, non-ascending or empty brackets, an out-of-range or non-integer amount (also as a decimal or exponent literal), a repeated key, blank source, bad dates, or exceeds 32 KiB. | 400 VALIDATION_ERROR naming the field without echoing values, or 413; nothing written in any shop. | unit table + integration |
+| AC-RATE-02-02 | A body has an unknown key, a bad zone or vocabulary, non-ascending or empty brackets, an out-of-range or non-integer amount (also as a decimal or exponent literal), a repeated key, blank source, bad dates, or exceeds 32 KiB. | 400 VALIDATION_ERROR naming the contract field (or `body`/the container for unknown or non-contract keys) with the code of the detected error, without echoing values or key names, or 413; nothing written in any shop. | unit table + integration |
 | AC-RATE-02-03 | No session; create without the author grant; read without the view grant. | 401 or 403 canonical error with meta.correlation_id and no data; a viewer gets 200. | integration, HTTP |
 | AC-RATE-02-04 | Another shop reads or creates on this shop's account; an accountant granted only account B reads account A's version; malformed and `%FF` ids. | The same 404 everywhere, no row written; the account-B version reads 200. | unit (path rewrite) + integration, HTTP + PostgreSQL |
 | AC-RATE-02-05 | Two creates race for the same account and service. | Distinct consecutive versions, or 409 CONFLICT (retryable) from the unique index; never a duplicate. | test not applicable: race timing is not deterministic in the HTTP suite; covered by the account row lock, READ COMMITTED (D2) and the unique index in the migration |
@@ -160,8 +160,8 @@ git diff --check
 ## WHERE (key files and lines)
 
 - `apps/api/src/rate-versions/rate-versions.service.ts:104` — locked create, version numbering, rules and masked audit.
-- `apps/api/src/rate-versions/rate-version-input.ts:114` — strict body validation.
-- `apps/api/src/rate-versions/rate-version-body-parser.ts:23` — integer-literal and repeated-key checks.
+- `apps/api/src/rate-versions/rate-version-input.ts:121` — strict body validation.
+- `apps/api/src/rate-versions/rate-version-body-parser.ts:24` — integer-literal and repeated-key checks.
 - `apps/api/src/rate-versions/rate-versions.filter.ts:56` — canonical error envelope.
 - `prisma/migrations/20261203120000_feat_rate_02_rate_versions/migration.sql:1` — tables, FKs and CHECK constraints.
 
@@ -171,7 +171,7 @@ From `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/rate-version
 
 | AC | Test location | Observed evidence |
 |---|---|---|
-| AC-RATE-02-02 | `rate-versions.unit.spec.ts` body reader test | RED with the integer-token reviver disabled (`15000.0` accepted); RED with the repeated-key check disabled; RED with the duplicate path replaced by `body` (round 1 P1-4). GREEN: pass. |
+| AC-RATE-02-02 | `rate-versions.unit.spec.ts` body reader test | RED with the integer-token reviver disabled (`15000.0` accepted); RED with the repeated-key check disabled; RED with the duplicate path replaced by `body` (round 1 P1-4); RED with non-contract paths shown (round 2 P1-2); RED with the code chosen by the shown field (round 2 P1-3); RED with the unknown key name echoed. GREEN: pass. |
 | AC-RATE-02-01 | `rate-versions.unit.spec.ts` absolute-form test; supertest absolute-form request via `node:http` | RED with the create matcher reading the mount-stripped `req.url` instead of `originalUrl` (round 1 P1-3). GREEN: pass. |
 | AC-RATE-02-02 | `rate-versions.unit.spec.ts` field table | RED with the ascending-bracket check removed. GREEN: pass. |
 | AC-RATE-02-06 | `rate-versions.unit.spec.ts` safe-integer test | RED with the 0..2^53−1 bound removed. GREEN: pass. |
@@ -182,7 +182,8 @@ From `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/rate-version
 | Review round | Commit | Verdict | Findings resolved |
 |---|---|---|---|
 | 1 | `1583eb6b` | CHANGES_REQUIRED | P1-1 extra-step CHECK accepted a half-NULL step → explicit `IS NOT NULL`. P1-2 create inherited DB isolation → `isolationLevel: 'ReadCommitted'`. P1-3 absolute-form POST lost its body → create matcher uses the routed pathname of `originalUrl`. P1-4 repeated key reported as `body` → field path kept. P1-5 rules readback lacked `merchant_id` → added. |
-| 2 | pending | pending | — |
+| 2 | `9ddf39e6` | CHANGES_REQUIRED | P1-1 absolute-form supertest wrapped `server()` in a second server with no handler → the Express instance is the request listener. P1-2 non-contract duplicate key names (`private_note`) were echoed → only published create-body paths are shown, else `body`; the same class fixed for unknown keys, now reported on their container. P1-3 `body` fallback lost `DUPLICATE_KEY` → `bodyRejection` takes the code from the error type. |
+| 3 | pending | pending | — |
 
 ## PR receipt metrics
 

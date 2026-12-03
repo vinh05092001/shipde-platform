@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { isJsonMediaType } from '../shipment-drafts/shipment-draft-body-parser';
 import { sendError } from '../shipment-drafts/shipment-draft-http';
+import { isContractPath } from './rate-version-input';
 
 export const RATE_VERSIONS_PATH = '/api/v1/rates/versions';
 /** Five zones of fifty brackets each fit in well under 32 KiB of JSON. */
@@ -26,10 +27,11 @@ function integerTokens(_key: string, value: unknown, context?: { source?: string
 }
 
 const JSON_SPACE = new Set([' ', '\t', '\n', '\r']);
-/** Only contract-shaped key names may appear in an error field path; anything else is `body`. */
-const KEY_NAME = /^[a-z_]{1,64}$/;
 
-/** A repeated key, reported with the field path the validator would use (D4, AC-RATE-02-02). */
+/**
+ * A repeated key (D4, AC-RATE-02-02). `field` is the contract field path the validator would use,
+ * or `body` when the path is not a contract field, so a client key name is never echoed.
+ */
 export class DuplicateKeyError extends Error {
   constructor(readonly field: string) {
     super('duplicate key');
@@ -42,10 +44,10 @@ function pathOf(stack: Frame[]): string | null {
   let path = '';
   for (const frame of stack) {
     if ('index' in frame) path += `[${frame.index}]`;
-    else if (frame.key === null || !KEY_NAME.test(frame.key)) return null;
+    else if (frame.key === null) return null;
     else path += path ? `.${frame.key}` : frame.key;
   }
-  return path;
+  return isContractPath(path) ? path : null;
 }
 
 /**
@@ -88,10 +90,21 @@ export function parseRateVersionBody(raw: Buffer): unknown {
   return body;
 }
 
-function reject(req: BodyRequest, res: ServerResponse, problem: Problem, field = 'body') {
+/** The code follows the detected error; the field only says where it is shown (D4). */
+export function bodyRejection(err: unknown): { field: string; code: string } {
+  if (err instanceof DuplicateKeyError) return { field: err.field, code: 'DUPLICATE_KEY' };
+  return { field: 'body', code: 'INVALID_JSON' };
+}
+
+function reject(
+  req: BodyRequest,
+  res: ServerResponse,
+  problem: Problem,
+  field = 'body',
+  code: string = problem.toUpperCase()
+) {
   req.resume();
   // The submitted text is never echoed: the parser's own message can quote it.
-  const code = field === 'body' ? problem.toUpperCase() : 'DUPLICATE_KEY';
   sendError(req, res, problem === 'too_large' ? 413 : 400, {
     code: problem === 'too_large' ? 'PAYLOAD_TOO_LARGE' : 'VALIDATION_ERROR',
     message: 'Nội dung yêu cầu không hợp lệ',
@@ -150,11 +163,11 @@ export function registerRateVersionBodyParser(app: { use: (...args: any[]) => un
       const chunks: Buffer[] = [];
       let size = 0;
       let done = false;
-      const fail = (problem: Problem, field?: string) => {
+      const fail = (problem: Problem, field?: string, code?: string) => {
         if (done) return;
         done = true;
         chunks.length = 0;
-        reject(req, res, problem, field);
+        reject(req, res, problem, field, code);
       };
       req.on('data', (chunk: Buffer) => {
         if (done) return;
@@ -168,7 +181,8 @@ export function registerRateVersionBodyParser(app: { use: (...args: any[]) => un
           try {
             req.body = parseRateVersionBody(Buffer.concat(chunks));
           } catch (err) {
-            return fail('invalid_json', err instanceof DuplicateKeyError ? err.field : undefined);
+            const { field, code } = bodyRejection(err);
+            return fail('invalid_json', field, code);
           }
         }
         done = true;

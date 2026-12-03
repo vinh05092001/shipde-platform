@@ -205,7 +205,8 @@ test('AC-RATE-02-02 an invalid body is rejected over HTTP and creates nothing', 
   const before = await countRows(shop);
   const unknownKey = await post(owner, { ...body, merchant_id: other });
   denied(unknownKey, 400, 'VALIDATION_ERROR');
-  assert.equal(unknownKey.body.error.fields[0].field, 'merchant_id');
+  assert.equal(unknownKey.body.error.fields[0].field, 'body');
+  assert.equal(unknownKey.body.error.fields[0].code, 'UNKNOWN_FIELD');
   const text = JSON.stringify(body);
   const decimal = await post(
     owner,
@@ -225,6 +226,17 @@ test('AC-RATE-02-02 an invalid body is rejected over HTTP and creates nothing', 
   );
   denied(repeatedFee, 400, 'VALIDATION_ERROR');
   assert.equal(repeatedFee.body.error.fields[0].field, 'zones[0].brackets[0].fee_vnd');
+  assert.equal(repeatedFee.body.error.fields[0].code, 'DUPLICATE_KEY');
+  const hidden = await post(
+    owner,
+    text.replace('{"carrier_account_id"', '{"private_note":1,"private_note":2,"carrier_account_id"')
+  );
+  denied(hidden, 400, 'VALIDATION_ERROR');
+  assert.deepEqual(
+    [hidden.body.error.fields[0].field, hidden.body.error.fields[0].code],
+    ['body', 'DUPLICATE_KEY']
+  );
+  assert.doesNotMatch(hidden.text, /private_note/);
   denied(await post(owner, `{"pad":"${'x'.repeat(40 * 1024)}"}`), 413, 'PAYLOAD_TOO_LARGE');
   assert.equal(await countRows(shop), before);
   assert.equal(await countRows(other), 0);
@@ -232,24 +244,17 @@ test('AC-RATE-02-02 an invalid body is rejected over HTTP and creates nothing', 
 
 test('AC-RATE-02-01 an absolute-form create target keeps its body', async () => {
   // supertest always sends origin-form, so the request line is written with node:http.
-  const listener = http.createServer(server());
+  // The Express instance is the request listener; a bare server() wrapper would never answer.
+  const listener = http.createServer(app.getHttpAdapter().getInstance());
   await new Promise<void>((done) => listener.listen(0, '127.0.0.1', done));
   try {
     const { port } = listener.address() as AddressInfo;
     const payload = JSON.stringify({ ...body, service_code: 'ABSOLUTE' });
+    const headers = { Authorization: `Bearer ${owner}`, 'Content-Type': 'application/json' };
+    const path = 'http://shipde.test/api/v1/rates/versions';
     const answer = await new Promise<{ status: number; text: string }>((done, fail) => {
       const req = http.request(
-        {
-          host: '127.0.0.1',
-          port,
-          method: 'POST',
-          path: 'http://shipde.test/api/v1/rates/versions',
-          headers: {
-            Authorization: `Bearer ${owner}`,
-            'Content-Type': 'application/json',
-            'Content-Length': Buffer.byteLength(payload),
-          },
-        },
+        { host: '127.0.0.1', port, method: 'POST', path, headers },
         (res) => {
           let text = '';
           res.on('data', (chunk) => (text += chunk));

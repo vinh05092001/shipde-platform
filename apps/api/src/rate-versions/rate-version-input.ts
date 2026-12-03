@@ -32,6 +32,12 @@ const FIELDS = [
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const SERVICE = /^[A-Z0-9][A-Z0-9_]{0,63}$/;
+const ZONE_KEYS = ['zone', 'brackets', 'extra_step'];
+const BRACKET_KEYS = ['up_to_g', 'fee_vnd'];
+const STEP_KEYS = ['step_g', 'fee_vnd'];
+const ZONE_AT = /^zones\[\d{1,3}\]\.([a-z_]+)$/;
+const BRACKET_AT = /^zones\[\d{1,3}\]\.brackets\[\d{1,3}\]\.([a-z_]+)$/;
+const STEP_AT = /^zones\[\d{1,3}\]\.extra_step\.([a-z_]+)$/;
 
 // Field names only: submitted values never enter an error body.
 function invalid(field: string, code = 'INVALID_VALUE'): never {
@@ -50,7 +56,8 @@ function record(value: unknown, field: string, keys: readonly string[]) {
   const r = value as Record<string, unknown>;
   // `!== undefined`: an empty property name ("") is falsy but still an unknown key.
   const unknownKey = Object.keys(r).find((key) => !keys.includes(key));
-  if (unknownKey !== undefined) invalid(field === 'body' ? unknownKey : field, 'UNKNOWN_FIELD');
+  // Reported on its container: a client-chosen key name is never echoed (D4).
+  if (unknownKey !== undefined) invalid(field, 'UNKNOWN_FIELD');
   return r;
 }
 
@@ -86,14 +93,14 @@ export interface ZoneInput {
 /** D4: brackets ascend strictly from 0 g; the optional extra step prices weight above the last. */
 function zoneInput(value: unknown, i: number): ZoneInput {
   const at = `zones[${i}]`;
-  const z = record(value, at, ['zone', 'brackets', 'extra_step']);
+  const z = record(value, at, ZONE_KEYS);
   const list = z.brackets;
   if (!Array.isArray(list) || list.length === 0 || list.length > MAX_BRACKETS)
     invalid(`${at}.brackets`);
   let previous = 0;
   const brackets = list.map((raw, j) => {
     const bAt = `${at}.brackets[${j}]`;
-    const b = record(raw, bAt, ['up_to_g', 'fee_vnd']);
+    const b = record(raw, bAt, BRACKET_KEYS);
     const up_to_g = int(b.up_to_g, 1, MAX_WEIGHT_G, `${bAt}.up_to_g`);
     if (up_to_g <= previous) invalid(`${bAt}.up_to_g`, 'NOT_ASCENDING');
     previous = up_to_g;
@@ -101,7 +108,7 @@ function zoneInput(value: unknown, i: number): ZoneInput {
   });
   let extra_step: ZoneInput['extra_step'] = null;
   if (z.extra_step !== null && z.extra_step !== undefined) {
-    const e = record(z.extra_step, `${at}.extra_step`, ['step_g', 'fee_vnd']);
+    const e = record(z.extra_step, `${at}.extra_step`, STEP_KEYS);
     extra_step = {
       step_g: int(e.step_g, 1, MAX_WEIGHT_G, `${at}.extra_step.step_g`),
       fee_vnd: int(e.fee_vnd, 0, MAX_FEE_VND, `${at}.extra_step.fee_vnd`),
@@ -145,6 +152,13 @@ export function rateVersionInput(body: unknown) {
     vat_rounding: oneOf(b.vat_rounding, VAT_ROUNDING, 'vat_rounding'),
     zones,
   };
+}
+
+/** True only for a field path of the published create body (closed key sets at every level). */
+export function isContractPath(path: string): boolean {
+  if (FIELDS.includes(path)) return true;
+  const at = (re: RegExp, keys: string[]) => keys.includes(re.exec(path)?.[1] ?? '');
+  return at(ZONE_AT, ZONE_KEYS) || at(BRACKET_AT, BRACKET_KEYS) || at(STEP_AT, STEP_KEYS);
 }
 
 export function isUuid(value: string): boolean {

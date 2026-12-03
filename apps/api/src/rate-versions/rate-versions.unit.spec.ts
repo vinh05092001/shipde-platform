@@ -6,6 +6,7 @@ import type { RateContractVersion, RateRule } from '@prisma/client';
 import { CanonicalApiException } from '../auth/auth.service';
 import {
   DuplicateKeyError,
+  bodyRejection,
   isCreateTarget,
   parseRateVersionBody,
   rewriteRateVersionPath,
@@ -67,7 +68,7 @@ const withZone0 = (patch: Record<string, unknown>) => ({
 
 test('AC-RATE-02-02 rejects each invalid create body by field name without echoing values', () => {
   const cases: [Record<string, unknown>, string][] = [
-    [{ ...GOLD_1, merchant_id: 'SECRET-MARKER' }, 'merchant_id'],
+    [{ ...GOLD_1, merchant_id: 'SECRET-MARKER' }, 'body'],
     [{ ...GOLD_1, carrier_account_id: 'SECRET-MARKER' }, 'carrier_account_id'],
     [{ ...GOLD_1, service_code: 'standard' }, 'service_code'],
     [{ ...GOLD_1, source_reference: '   ' }, 'source_reference'],
@@ -97,7 +98,20 @@ test('AC-RATE-02-02 rejects each invalid create body by field name without echoi
   ];
   for (const [body, field] of cases) assert.equal(fieldOf(body), field, field);
   assert.equal(fieldOf([]), 'body');
-  assert.equal(fieldOf({ ...GOLD_1, '': 1 }), '');
+  assert.equal(fieldOf({ ...GOLD_1, '': 1 }), 'body');
+  // An unknown key is reported on its container with UNKNOWN_FIELD; its name is never echoed.
+  try {
+    rateVersionInput({ ...GOLD_1, private_note: 1 });
+    assert.fail('accepted an unknown key');
+  } catch (err) {
+    assert.ok(err instanceof CanonicalApiException);
+    assert.deepEqual(err.fields?.[0], {
+      field: 'body',
+      code: 'UNKNOWN_FIELD',
+      message: 'Kiểm tra trường này',
+    });
+    assert.doesNotMatch(JSON.stringify(err.getResponse()), /private_note/);
+  }
 
   const parsed = rateVersionInput({ ...GOLD_1, source_reference: '  Muc 2.1 ' });
   assert.equal(parsed.source_reference, 'Muc 2.1');
@@ -134,6 +148,21 @@ test('AC-RATE-02-02 the body reader rejects non-integer literals and repeated ke
   assert.equal(repeatedAt(later), 'zones[1].brackets[1].fee_vnd');
   assert.equal(repeatedAt('{"x\u00e9":{"a":1,"a":2}}'), 'body');
   assert.equal(repeatedAt('{"a":'), 'not-a-duplicate');
+  // A path that is not a contract field is shown as `body`, never by its client-chosen name.
+  assert.equal(repeatedAt('{"private_note":1,"private_note":2}'), 'body');
+  assert.equal(repeatedAt('{"zone":1,"zone":2}'), 'body');
+  assert.equal(repeatedAt('{"zones":[{"brackets":[{"up_to_g":1,"note":1,"note":2}]}]}'), 'body');
+  // The code follows the detected error, whatever field is shown.
+  for (const text of ['{"private_note":1,"private_note":2}', '{"x-y":1,"x-y":2}', fee]) {
+    let caught: unknown;
+    try {
+      body(text);
+    } catch (err) {
+      caught = err;
+    }
+    assert.equal(bodyRejection(caught).code, 'DUPLICATE_KEY', text);
+  }
+  assert.deepEqual(bodyRejection(new SyntaxError('x')), { field: 'body', code: 'INVALID_JSON' });
 });
 
 test('AC-RATE-02-01 an absolute-form create target is still read as the create body', () => {
