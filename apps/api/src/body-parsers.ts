@@ -1,6 +1,7 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { registerAddressBodyParser } from './addresses/address-body-parser';
 import { uploadBodyLimit } from './attachments/attachments.dto';
+import { registerSuggestionRouteGuard } from './bank-match-suggestions/suggestion-route-guard';
 import { registerBankStatementBodyParser } from './bank-statements/bank-statement-body-parser';
 import { registerCarrierProfileBodyParser } from './carrier-accounts/carrier-profile-body-parser';
 import { registerStatementBodyParser } from './carrier-statements/statement-body-parser';
@@ -20,7 +21,8 @@ import { registerTrackingPathGuard } from './tracking/tracking-path-guard';
 /**
  * Production body-parser order, shared by main.ts and HTTP specs: the tracking path guard first
  * (an undecodable shipment id becomes a fixed unknown id, FEAT-TRK-04 D6) and the same guard for the
- * shipment draft recovery read (FEAT-AVL-02 D7), then every route-scoped reader
+ * shipment draft recovery read (FEAT-AVL-02 D7) and the body-free bank match suggestion read
+ * (FEAT-BNK-02 D10), then every route-scoped reader
  * (import upload FEAT-IMP, drafts, address preview FEAT-ADR-01, claim policy create FEAT-CLP-01,
  * carrier permission profile FEAT-CAR-03, shipment drafts FEAT-SHP-01, raw import upload FEAT-IMP-01
  * D2, the body-free shipment tracking read FEAT-TRK-04, carrier statement import FEAT-IMP-04, the
@@ -36,6 +38,7 @@ export function applyBodyParsers(
   const importFileBytes = maxImportFileBytes ?? 10 * 1024 * 1024;
   registerTrackingPathGuard(app);
   registerRecoveryPathGuard(app);
+  registerSuggestionRouteGuard(app);
   registerImportUploadParser(app, { MAX_IMPORT_FILE_SIZE_BYTES: importFileBytes });
   registerStatementBodyParser(app, importFileBytes);
   registerDraftBodyParser(app);

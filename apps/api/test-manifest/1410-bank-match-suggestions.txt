@@ -1,0 +1,2 @@
+# FEAT-BNK-02 Suggested bank match
+tsx --tsconfig tsconfig.json --test src/bank-match-suggestions/bank-match-suggestions.unit.spec.ts src/bank-match-suggestions/bank-match-suggestions.supertest.spec.ts
