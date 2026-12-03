@@ -170,7 +170,7 @@ function fakeDb(opts: {
 
 const actor = { merchantId: SHOP, userId: USER, sessionId: 'sess-1' };
 
-test('AC-BNK-02-03 suggestions require confirmation and the read writes nothing', async () => {
+test('AC-BNK-02-03 suggestions require confirmation and the read writes no feature row', async () => {
   const { service, calls } = fakeDb({});
   const data = await service.list(actor, IMPORT);
   assert.equal(data.requires_confirmation, true);

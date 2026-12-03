@@ -218,7 +218,7 @@ test('AC-BNK-02-01/02/03 amount, date and payer suggest batches that still need 
   ]);
   // The exact reference belongs to the exact-reference match, so only the other batch is offered.
   assert.deepEqual(view(1), [[accountB, REF_B, 1, 'UNKNOWN', 'MEDIUM']]);
-  assert.equal(await audits(), before, 'reading suggestions writes nothing');
+  assert.equal(await audits(), before, 'reading suggestions writes no feature row');
 });
 
 test('AC-BNK-02-04 a caller sees only batches of carrier accounts in scope', async () => {

@@ -23,7 +23,10 @@ export class BankMatchSuggestionsController {
     @Inject(BankMatchSuggestionsService) private readonly suggestions: BankMatchSuggestionsService
   ) {}
 
-  /** 200 with suggestions to confirm; reading writes nothing and links nothing. */
+  /**
+   * 200 with suggestions to confirm; the route writes no feature row and links nothing. The shared
+   * SessionGuard may still persist ACTIVE -> EXPIRED for an expired session before its 401 (D8).
+   */
   @Get(':import_id/match-suggestions')
   @RequirePermissions(ALLOCATE_PERMISSION)
   async list(

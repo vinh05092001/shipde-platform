@@ -157,7 +157,7 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/b
 | AC-BNK-02-02 | `apps/api/src/bank-match-suggestions/bank-match-suggestions.unit.spec.ts` | RED with the 14-day upper bound removed: a transaction 15 days after the batch is suggested (AC-BNK-02-02 fails). RED with the exact-reference exclusion removed: the exactly named batch is offered (AC-BNK-02-02 fails). GREEN: pass. |
 | AC-BNK-02-04 | same | RED with the scope filter dropped from the account read: an out-of-scope account's batches are queried (AC-BNK-02-04 fails). GREEN: pass. |
 | D8 (round 1) | same | RED with the route filter's connectivity mapping disabled: a P1001 raised by `SessionGuard`'s session lookup answers 500 `INTERNAL_ERROR` (expected 503). GREEN: 503 `SERVICE_UNAVAILABLE` retryable; a non-connectivity defect stays 500; 401 `SESSION_INVALID` passes through with `next_action: LOGIN`. |
-| AC-BNK-02-01, 03, 05, 06 | same | GREEN: ranking and signals, no writes, ordered denials and fail-closed amount, route guard. |
+| AC-BNK-02-01, 03, 05, 06 | same | GREEN: ranking and signals, no feature-row writes (session expiry housekeeping excepted, D8), ordered denials and fail-closed amount, route guard. |
 | AC-BNK-02-01…06 | `apps/api/src/bank-match-suggestions/bank-match-suggestions.supertest.spec.ts` | Written and type-checked with a temporary tsconfig; not run locally (no database by rule). Run in the isolated gate with an injected `DATABASE_URL`. |
 
 ## Codex review record
