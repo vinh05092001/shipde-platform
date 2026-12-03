@@ -2488,6 +2488,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/admin/jobs/outbox-events/{id}/requeue': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description FEAT-ADM-02 A2. Returns a dead-lettered outbox event to PENDING, due now, for one more dispatch round under the dispatcher's own retry limit; attempts restarts at 0 for that round. Only event types whose worker is safe to run again are requeueable (409 OUTBOX_EVENT_NOT_REQUEUEABLE otherwise; notification email recovery is FEAT-COM-09). Only an active PLATFORM_ADMIN user without a shop. The event must still be FAILED at expected_version; otherwise 409 STALE_OUTBOX_EVENT, so a repeated command, or one made before any later change to the event, changes nothing. One audit row per command. The body is exactly {"expected_version": integer} and is validated after authorization; an id that is not a known event gets 404. Responses carry Cache-Control private, no-store. */
+    post: operations['requeueAdminOutboxEvent'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/admin/jobs/outbox-events/{id}/discard': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description FEAT-ADM-02 A2. Marks a dead-lettered outbox event DISCARDED; no dispatcher or worker picks it up again and it leaves the dead-letter count. Only an active PLATFORM_ADMIN user without a shop. The event must still be FAILED at expected_version; otherwise 409 STALE_OUTBOX_EVENT, so a repeated command, or one made before any later change to the event, changes nothing. One audit row per command. The body is exactly {"expected_version": integer} and is validated after authorization; an id that is not a known event gets 404. Responses carry Cache-Control private, no-store. */
+    post: operations['discardAdminOutboxEvent'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -4736,7 +4770,10 @@ export interface components {
       event_type: string | null;
       /** @enum {string} */
       status: 'PENDING' | 'PROCESSING' | 'FAILED';
+      /** @description Attempts in the current dispatch round as stored; an operator requeue starts a new round at 0, so it is not cumulative. */
       attempts: number;
+      /** @description Row version. Every change to the event (dispatcher, worker or operator command) increases it by one; requeue and discard take it as expected_version. */
+      version: number;
       /** @description True when a delivery error was recorded; its text is withheld. */
       has_error: boolean;
       /**
@@ -4764,6 +4801,27 @@ export interface components {
           PROCESSING: number;
           FAILED: number;
         };
+      };
+    };
+    OutboxEventCommandRequest: {
+      /** @description The version the operator saw on the dead letter (OutboxEventSummary.version). */
+      expected_version: number;
+    };
+    OutboxEventCommandResponse: {
+      data: {
+        /** Format: uuid */
+        id: string;
+        /** @enum {string} */
+        status: 'PENDING' | 'DISCARDED';
+        /** @description Attempts in the current dispatch round after the command; 0 after a requeue. */
+        attempts: number;
+        /** @description The event's version after the command. */
+        version: number;
+        /** Format: date-time */
+        scheduled_at: string;
+      };
+      meta: {
+        correlation_id: string;
       };
     };
     /** @enum {string} */
@@ -10533,6 +10591,72 @@ export interface operations {
       400: components['responses']['Error'];
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  requeueAdminOutboxEvent: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['OutboxEventCommandRequest'];
+      };
+    };
+    responses: {
+      /** @description The event after the command */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['OutboxEventCommandResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  discardAdminOutboxEvent: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['OutboxEventCommandRequest'];
+      };
+    };
+    responses: {
+      /** @description The event after the command */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['OutboxEventCommandResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
       503: components['responses']['Error'];
     };
   };
