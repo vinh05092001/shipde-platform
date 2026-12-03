@@ -57,7 +57,8 @@ const MAX_VND = BigInt(Number.MAX_SAFE_INTEGER);
  * exactly in JSON, so the request fails closed (non-retryable 500) instead of rounding.
  */
 export function vnd(value: bigint): number {
-  if (value < 0n || value > MAX_VND) {
+  // A missing column (undefined) would otherwise become NaN in the JSON; fail closed instead.
+  if (typeof value !== 'bigint' || value < 0n || value > MAX_VND) {
     console.error(
       formatStructuredLog({
         level: 'error',
