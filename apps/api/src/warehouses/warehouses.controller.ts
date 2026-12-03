@@ -13,9 +13,9 @@ import {
   UseFilters,
   Inject,
 } from '@nestjs/common';
-import { Request, Response } from 'express';
+import { type Request, type Response } from 'express';
 import { WarehousesService } from './warehouses.service';
-import { CreateWarehouseDto, UpdateWarehouseDto } from './warehouses.dto';
+import { type CreateWarehouseDto, type UpdateWarehouseDto } from './warehouses.dto';
 import { SessionGuard } from '../session/session.guard';
 import { RbacSeedGuard, PermissionsGuard, RequirePermissions } from '../rbac/rbac.guard';
 import { CanonicalExceptionFilter } from '../auth/canonical-exception.filter';

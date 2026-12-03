@@ -9,17 +9,25 @@ import { CarrierStatementsController } from './carrier-statements.controller';
 import { CarrierStatementsService } from './carrier-statements.service';
 import { CodCheckController } from './cod-check.controller';
 import { CodCheckService } from './cod-check.service';
+import { StatementReadsController } from './statement-reads.controller';
+import { StatementReadsService } from './statement-reads.service';
 import { WeightCheckController } from './weight-check.controller';
 import { WeightCheckService } from './weight-check.service';
 
 @Module({
   imports: [PrismaModule, RbacModule, SessionModule],
-  controllers: [CarrierStatementsController, CodCheckController, WeightCheckController],
+  controllers: [
+    CarrierStatementsController,
+    CodCheckController,
+    WeightCheckController,
+    StatementReadsController,
+  ],
   providers: [
     StorageService,
     CarrierStatementsService,
     CodCheckService,
     WeightCheckService,
+    StatementReadsService,
     { provide: APP_CONFIG, useFactory: () => validateConfig() },
   ],
 })
