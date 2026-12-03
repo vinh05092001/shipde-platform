@@ -18,6 +18,7 @@ import { SessionGuard } from '../session/session.guard';
 import { AddressExceptionFilter } from './address-exception.filter';
 import { parseAddressInput } from './address-input';
 import { normalizeAddress } from './normalize';
+import { AddressReferenceStore } from './reference-store';
 
 type ShopSession = {
   merchantId: string;
@@ -33,9 +34,12 @@ export const ADDRESS_PREVIEW_PERMISSION = 'order:view_create';
 @UseGuards(SessionGuard, RbacSeedGuard)
 @UseFilters(AddressExceptionFilter)
 export class AddressesController {
-  constructor(@Inject(RbacService) private readonly rbac: RbacService) {}
+  constructor(
+    @Inject(RbacService) private readonly rbac: RbacService,
+    @Inject(AddressReferenceStore) private readonly reference: AddressReferenceStore
+  ) {}
 
-  /** Read-only preview: matches the input against reference data and persists nothing. */
+  /** Read-only preview: matches the input against the active reference version; writes nothing. */
   @Post('normalize/preview')
   @HttpCode(200)
   @Header('Cache-Control', 'private, no-store')
@@ -67,8 +71,17 @@ export class AddressesController {
         parsed.fields
       );
     }
+    const { units, version } = await this.reference.active().catch(() => {
+      // The declared retryable 503, never an undeclared 500, when reference data cannot be read.
+      throw new CanonicalApiException(
+        503,
+        'SERVICE_UNAVAILABLE',
+        'Dữ liệu hành chính đang tạm thời không sẵn sàng',
+        true
+      );
+    });
     return {
-      data: normalizeAddress(parsed.input),
+      data: normalizeAddress(parsed.input, units, version),
       meta: { correlation_id: normalizeCorrelationId(session.correlationId) },
     };
   }
