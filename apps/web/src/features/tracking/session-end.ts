@@ -4,7 +4,7 @@ import { useSyncExternalStore } from 'react';
 import { storedSessionToken } from './tracking-api';
 
 /**
- * How the tracking session ended (FEAT-TRK-04 D8.3), kept in module memory so the 401 correlation
+ * How the tracking session ended (FEAT-TRK-04 D11.3), kept in module memory so the 401 correlation
  * id survives AppShell remounting the screen when logout clears the token. Never persisted.
  *
  * Bound to the exact token that got the 401 and to the sign-in generation it was written in. The

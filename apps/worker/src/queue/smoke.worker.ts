@@ -3,7 +3,7 @@ import { Worker, Job } from 'bullmq';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
 import {
-  AppConfig,
+  type AppConfig,
   formatStructuredLog,
   normalizeCorrelationId,
   redactSensitiveData,

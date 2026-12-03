@@ -14,7 +14,7 @@ type Outcome = Settled & { request: number };
 type Answer = { read: TrackingRead } | { caught: unknown };
 
 /**
- * A stale answer (FEAT-TRK-04 D8.3): the session that asked is no longer current. It is dropped
+ * A stale answer (FEAT-TRK-04 D11.3): the session that asked is no longer current. It is dropped
  * whole: no data, no lookup code, nothing read from its response, only "session changed".
  */
 const stale = (): Settled => ({ read: null, error: new TrackingError('session_changed') });

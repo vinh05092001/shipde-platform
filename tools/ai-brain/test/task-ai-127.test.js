@@ -36,7 +36,8 @@ function expectedDepsHash(workerRoot) {
     }
   };
   walk(workerRoot);
-  const entries = ['pnpm-lock.yaml', ...rels].sort();
+  const bunfig = fs.existsSync(path.join(workerRoot, 'bunfig.toml')) ? ['bunfig.toml'] : [];
+  const entries = ['bun.lock', ...bunfig, ...rels].sort();
   const hash = crypto.createHash('sha256');
   for (const rel of entries) {
     hash.update(rel, 'utf8');
@@ -81,8 +82,10 @@ function installLaunchMocks(t, workerRoots) {
     if (cmd === 'git' && args.some((arg) => String(arg).startsWith('refs/shipde/carry/')))
       return { status: 1, stdout: '' };
     if (
-      (String(cmd).toLowerCase().endsWith('pnpm.exe') || cmd === 'pnpm.cmd' || cmd === 'pnpm') &&
-      args[0] === 'install'
+      /(^|[\\/])bun(\.exe)?$/i.test(String(cmd)) &&
+      args[0] === 'install' &&
+      args.includes('--frozen-lockfile') &&
+      args.includes('--linker=isolated')
     ) {
       fs.mkdirSync(path.join(options.cwd, 'node_modules'), { recursive: true });
       fs.writeFileSync(path.join(options.cwd, 'node_modules', 'root-dep.js'), 'root');
@@ -148,13 +151,13 @@ test('WD-R01, WD-R02, WD-R03, WD-R04 dependencies provisioning', (t) => {
   // Should exclude .env
   fs.writeFileSync(path.join(hostCwd, 'node_modules', '.env'), 'secret');
 
-  // Set up base files in workerRoot (pnpm-lock.yaml)
-  fs.writeFileSync(path.join(workerRoot, 'pnpm-lock.yaml'), 'lock');
+  // Set up base files in workerRoot (bun.lock)
+  fs.writeFileSync(path.join(workerRoot, 'bun.lock'), 'lock');
   fs.writeFileSync(path.join(workerRoot, 'package.json'), 'pkg');
   fs.mkdirSync(path.join(workerRoot, 'apps', 'web'), { recursive: true });
   fs.writeFileSync(path.join(workerRoot, 'apps', 'web', 'package.json'), 'pkg-web');
   fs.mkdirSync(path.join(hostCwd, 'apps', 'web'), { recursive: true });
-  fs.copyFileSync(path.join(workerRoot, 'pnpm-lock.yaml'), path.join(hostCwd, 'pnpm-lock.yaml'));
+  fs.copyFileSync(path.join(workerRoot, 'bun.lock'), path.join(hostCwd, 'bun.lock'));
   fs.copyFileSync(path.join(workerRoot, 'package.json'), path.join(hostCwd, 'package.json'));
   fs.copyFileSync(
     path.join(workerRoot, 'apps', 'web', 'package.json'),
@@ -180,8 +183,10 @@ test('WD-R01, WD-R02, WD-R03, WD-R04 dependencies provisioning', (t) => {
   t.mock.method(fs, 'rmSync', () => {});
   t.mock.method(cp, 'spawnSync', (cmd, args, options) => {
     if (
-      (String(cmd).toLowerCase().endsWith('pnpm.exe') || cmd === 'pnpm.cmd' || cmd === 'pnpm') &&
-      args[0] === 'install'
+      /(^|[\\/])bun(\.exe)?$/i.test(String(cmd)) &&
+      args[0] === 'install' &&
+      args.includes('--frozen-lockfile') &&
+      args.includes('--linker=isolated')
     ) {
       fs.mkdirSync(path.join(options.cwd, 'node_modules'), { recursive: true });
       fs.writeFileSync(path.join(options.cwd, 'node_modules', 'root-dep.js'), 'root');
@@ -265,7 +270,7 @@ test('WD-R01, WD-R02, WD-R03, WD-R04 dependencies provisioning', (t) => {
   assert.ok(excludeData.includes('apps/web/node_modules/'), 'web nm excluded');
 });
 
-test('WD-R01: the shared deps directory name is the sha256 of pnpm-lock.yaml + package.json files', (t) => {
+test('WD-R01: the shared deps directory name is the sha256 of bun.lock + bunfig.toml + package.json files', (t) => {
   const area = tmpDir('area-hash-');
   const hostCwd = path.join(area, 'host');
   fs.mkdirSync(path.join(hostCwd, 'node_modules'), { recursive: true });
@@ -274,11 +279,11 @@ test('WD-R01: the shared deps directory name is the sha256 of pnpm-lock.yaml + p
   const makeWorker = (name, rootPkg, webPkg) => {
     const workerRoot = path.join(area, name);
     fs.mkdirSync(path.join(workerRoot, 'apps', 'web'), { recursive: true });
-    fs.writeFileSync(path.join(workerRoot, 'pnpm-lock.yaml'), 'lock');
+    fs.writeFileSync(path.join(workerRoot, 'bun.lock'), 'lock');
     fs.writeFileSync(path.join(workerRoot, 'package.json'), rootPkg);
     fs.writeFileSync(path.join(workerRoot, 'apps', 'web', 'package.json'), webPkg);
     fs.mkdirSync(path.join(hostCwd, 'apps', 'web'), { recursive: true });
-    fs.copyFileSync(path.join(workerRoot, 'pnpm-lock.yaml'), path.join(hostCwd, 'pnpm-lock.yaml'));
+    fs.copyFileSync(path.join(workerRoot, 'bun.lock'), path.join(hostCwd, 'bun.lock'));
     fs.copyFileSync(path.join(workerRoot, 'package.json'), path.join(hostCwd, 'package.json'));
     fs.copyFileSync(
       path.join(workerRoot, 'apps', 'web', 'package.json'),
@@ -291,8 +296,12 @@ test('WD-R01: the shared deps directory name is the sha256 of pnpm-lock.yaml + p
   const workerB = makeWorker('worker-b', 'pkg', 'pkg-web-changed');
   // Same total bytes as worker A, distributed differently across files.
   const workerC = makeWorker('worker-c', 'pkg-web', 'pkg');
+  // bunfig.toml carries the install policy, so it is part of the cache identity.
+  const workerD = makeWorker('worker-d', 'pkg', 'pkg-web');
+  fs.writeFileSync(path.join(workerD, 'bunfig.toml'), 'linker = "isolated"');
+  fs.copyFileSync(path.join(workerD, 'bunfig.toml'), path.join(hostCwd, 'bunfig.toml'));
 
-  installLaunchMocks(t, [workerA, workerB, workerC]);
+  installLaunchMocks(t, [workerA, workerB, workerC, workerD]);
   const verdictPath = writeVerdict(hostCwd);
   const decisionDir = path.join(area, 'decisions');
   const launcher = getIsolatedLauncher();
@@ -307,6 +316,8 @@ test('WD-R01: the shared deps directory name is the sha256 of pnpm-lock.yaml + p
   const hashA = expectedDepsHash(workerA);
   const hashB = expectedDepsHash(workerB);
   const hashC = expectedDepsHash(workerC);
+  const hashD = expectedDepsHash(workerD);
+  assert.notEqual(hashA, hashD, 'adding bunfig.toml must change the hash');
   assert.match(hashA, /^[0-9a-f]{16}$/, 'first 16 hex of the sha256');
   assert.notEqual(hashA, hashB, 'changing a package.json must change the hash');
   assert.notEqual(
@@ -325,6 +336,13 @@ test('WD-R01: the shared deps directory name is the sha256 of pnpm-lock.yaml + p
 
   assert.equal(launch(workerB).exitCode, 0);
   assert.deepEqual(fs.readdirSync(depsBase).sort(), [hashA, hashB].sort());
+
+  assert.equal(launch(workerD).exitCode, 0);
+  assert.deepEqual(fs.readdirSync(depsBase).sort(), [hashA, hashB, hashD].sort());
+  assert.ok(
+    fs.existsSync(path.join(depsBase, hashD, 'bunfig.toml')),
+    'the install policy is staged next to the lockfile'
+  );
 });
 
 test('WD-R01: shared deps are copied once, then reused via the ready marker', (t) => {
@@ -344,11 +362,11 @@ test('WD-R01: shared deps are copied once, then reused via the ready marker', (t
   fs.writeFileSync(path.join(hostCwd, 'apps', 'web', 'node_modules', 'web-dep.js'), 'web');
 
   fs.mkdirSync(path.join(workerRoot, 'apps', 'web'), { recursive: true });
-  fs.writeFileSync(path.join(workerRoot, 'pnpm-lock.yaml'), 'lock');
+  fs.writeFileSync(path.join(workerRoot, 'bun.lock'), 'lock');
   fs.writeFileSync(path.join(workerRoot, 'package.json'), 'pkg');
   fs.writeFileSync(path.join(workerRoot, 'apps', 'web', 'package.json'), 'pkg-web');
   fs.mkdirSync(path.join(hostCwd, 'apps', 'web'), { recursive: true });
-  fs.copyFileSync(path.join(workerRoot, 'pnpm-lock.yaml'), path.join(hostCwd, 'pnpm-lock.yaml'));
+  fs.copyFileSync(path.join(workerRoot, 'bun.lock'), path.join(hostCwd, 'bun.lock'));
   fs.copyFileSync(path.join(workerRoot, 'package.json'), path.join(hostCwd, 'package.json'));
   fs.copyFileSync(
     path.join(workerRoot, 'apps', 'web', 'package.json'),
@@ -413,7 +431,7 @@ test('WD-R03: a deps failure warns WORKER_DEPS_UNAVAILABLE in the decision log a
   fs.mkdirSync(hostCwd, { recursive: true });
   // No host node_modules on purpose: provisioning cannot succeed.
   fs.mkdirSync(path.join(workerRoot, 'apps', 'web'), { recursive: true });
-  fs.writeFileSync(path.join(workerRoot, 'pnpm-lock.yaml'), 'lock');
+  fs.writeFileSync(path.join(workerRoot, 'bun.lock'), 'lock');
   fs.writeFileSync(path.join(workerRoot, 'package.json'), 'pkg');
   fs.writeFileSync(path.join(workerRoot, 'apps', 'web', 'package.json'), 'pkg-web');
 

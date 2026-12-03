@@ -12,7 +12,7 @@ import {
   resetSessionEnd,
 } from '@/features/tracking/session-end';
 
-// FEAT-TRK-04 Slice B (AC-TRK-04-06/07): the closed getTracking decoder and the server-clock age.
+// FEAT-TRK-04 Slice B (AC-TRK-04-09/10): the closed getTracking decoder and the server-clock age.
 const SHIPMENT = '00000000-0000-4000-8000-000000000001';
 const event = (n: number, extra: object = {}) => ({
   id: `00000000-0000-4000-8000-0000000001${String(n).padStart(2, '0')}`,
@@ -104,7 +104,7 @@ test('timestamps need a real calendar day and second below 60', () => {
   assert.ok(!isTimestamp('2026-12-03T24:00:00Z'));
 });
 
-// D8.4 (review round 4): the date-time check is pure integers, so years 0000-0099 are real years.
+// D11.4 (review round 4): the date-time check is pure integers, so years 0000-0099 are real years.
 test('every RFC 3339 year 0000-9999 is judged on its own calendar', () => {
   for (const ok of [
     '0099-12-03T03:00:00Z',
@@ -153,7 +153,7 @@ test('age is measured against the server read time, not the browser clock', () =
   assert.equal(ageText('2026-12-03T03:05:00Z', '2026-12-03T03:00:00Z'), 'vừa xong');
 });
 
-// D8.3 (review round 3): the 401 correlation id outlives AppShell remounting the screen on logout.
+// D11.3 (review round 3): the 401 correlation id outlives AppShell remounting the screen on logout.
 const storage = new Map<string, string>();
 Object.assign(globalThis, {
   window: globalThis,
@@ -217,7 +217,7 @@ test('a remount keeps the record; leaving the page drops it', async () => {
   assert.equal(readSessionEnd(), null);
 });
 
-// D8.3 (review round 4): a stale answer is dropped whole; nothing from its response is shown.
+// D11.3 (review round 4): a stale answer is dropped whole; nothing from its response is shown.
 test('a stale answer of any kind shows session changed with no lookup code', () => {
   storage.set('shipde_token', 'token-b');
   const session = { token: 'token-a', generation: 1 };

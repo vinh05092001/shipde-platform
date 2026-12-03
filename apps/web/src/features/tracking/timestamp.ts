@@ -1,11 +1,11 @@
 /**
- * The one RFC 3339 date-time parser and renderer of the tracking feature (FEAT-TRK-04 D8.4, review
+ * The one RFC 3339 date-time parser and renderer of the tracking feature (FEAT-TRK-04 D11.4, review
  * round 4; a slice-local copy of the exceptions feature's parser). Pure integer arithmetic, no Date
  * or Intl: `Date.UTC` maps years 0000-0099 to 19xx, and Intl shows two-digit or era years and the
  * zone's pre-1906 local mean time, so neither can judge or show every contract-valid value.
  *
  * Accepted: `YYYY-MM-DDTHH:MM:SS[.fraction](Z|±HH:MM)`, year 0000-9999, a real calendar day
- * (Gregorian leap years), hour 00-23, minute 00-59, second 00-59 (no leap second, D8.4), offset
+ * (Gregorian leap years), hour 00-23, minute 00-59, second 00-59 (no leap second, D11.4), offset
  * hours 00-23 and minutes 00-59; `T` and `Z` in either case.
  */
 const RFC3339 =

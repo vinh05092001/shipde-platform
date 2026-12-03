@@ -186,7 +186,7 @@ test('an answer for a session replaced in another tab is hidden and clears nothi
   release();
   const panel = page.getByTestId('tracking-session_changed');
   await expect(panel).toContainText('Phiên đăng nhập đã thay đổi ở tab khác');
-  // D8.3 (review round 4): nothing from the stale answer is shown, not even its lookup code.
+  // D11.3 (review round 4): nothing from the stale answer is shown, not even its lookup code.
   await expect(panel).not.toContainText('corr-401');
   await expect(panel).not.toContainText('Mã tra cứu');
   expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBe('newer-token');
