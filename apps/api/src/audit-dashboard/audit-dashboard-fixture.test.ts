@@ -164,6 +164,22 @@ export function fixtures(app: NestExpressApplication, db: PrismaService) {
         status,
         raw_payload: {},
         raw_sha256: '0'.repeat(64),
+        // A non-ERROR line carries every reported value (FEAT-IMP-04 complete check).
+        ...(status === 'ERROR'
+          ? {}
+          : {
+              waybill: `DQ-${i + 1}`,
+              batch_ref: 'DQ',
+              reported_on: new Date('2026-12-01T00:00:00Z'),
+              cod_vnd: 0n,
+              fee_base_vnd: 0n,
+              fee_surcharge_vnd: 0n,
+              fee_cod_vnd: 0n,
+              fee_insurance_vnd: 0n,
+              fee_return_vnd: 0n,
+              fee_vat_vnd: 0n,
+              fee_total_vnd: 0n,
+            }),
       })),
     });
   }
