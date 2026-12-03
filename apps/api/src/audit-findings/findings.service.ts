@@ -35,19 +35,20 @@ const FINDING_SELECT = {
   status: true,
   created_at: true,
   resolved_at: true,
-  statement_row: {
-    select: {
-      statement_id: true,
-      line_number: true,
-      tracking_code: true,
-      fee_type: true,
-      charged_weight_g: true,
-      charged_fee: true,
-      cod_collected: true,
-      matched_shipment_id: true,
-      statement: { select: { merchant_id: true } },
-    },
-  },
+  statement_row_id: true,
+} as const;
+
+const ROW_SELECT = {
+  id: true,
+  statement_id: true,
+  line_number: true,
+  tracking_code: true,
+  fee_type: true,
+  charged_weight_g: true,
+  charged_fee: true,
+  cod_collected: true,
+  matched_shipment_id: true,
+  statement: { select: { merchant_id: true } },
 } as const;
 
 const notFound = () =>
@@ -100,6 +101,22 @@ export class FindingsService {
       select: FINDING_SELECT,
     });
     const total = await tx.discrepancy.count({ where });
-    return shipmentFindings(merchant_id, shipment, records, total);
+    // D2: cited rows are read only through a statement of this shop, so another shop's figures
+    // never leave the database (a nested relation select cannot carry that filter).
+    const rowIds = [
+      ...new Set(records.flatMap((r) => (r.statement_row_id ? [r.statement_row_id] : []))),
+    ];
+    const rows = rowIds.length
+      ? await tx.statementRow.findMany({
+          where: { id: { in: rowIds }, statement: { merchant_id } },
+          select: ROW_SELECT,
+        })
+      : [];
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    const cited = records.map(({ statement_row_id, ...r }) => ({
+      ...r,
+      statement_row: (statement_row_id && byId.get(statement_row_id)) || null,
+    }));
+    return shipmentFindings(merchant_id, shipment, cited, total);
   }
 }

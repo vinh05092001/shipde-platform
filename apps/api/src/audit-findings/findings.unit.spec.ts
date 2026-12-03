@@ -68,8 +68,16 @@ function fixture(opts: {
   role?: string;
 }) {
   const findingWheres: unknown[] = [];
+  const rowWheres: unknown[] = [];
   const calls: string[] = [];
-  const records = opts.records ?? [];
+  // Stored as the database keeps them: a finding holds only its cited row's id.
+  const stored = new Map<string, FindingRow & { id: string }>();
+  const records = (opts.records ?? []).map(({ statement_row, ...r }, i) => {
+    if (!statement_row) return { ...r, statement_row_id: null };
+    const id = `row-${i}`;
+    stored.set(id, { id, ...statement_row });
+    return { ...r, statement_row_id: id };
+  });
   const userRow = {
     role: opts.role ?? 'WAREHOUSE',
     custom_role_id: null,
@@ -115,6 +123,19 @@ function fixture(opts: {
         return opts.total ?? records.length;
       },
     },
+    statementRow: {
+      findMany: async ({
+        where,
+      }: {
+        where: { id: { in: string[] }; statement: { merchant_id: string } };
+      }) => {
+        rowWheres.push(where);
+        return where.id.in.flatMap((id) => {
+          const r = stored.get(id);
+          return r && r.statement.merchant_id === where.statement.merchant_id ? [r] : [];
+        });
+      },
+    },
   };
   const db = { extended: { $transaction: async (run: (t: unknown) => unknown) => run(tx) } };
   const rbac = {
@@ -122,7 +143,7 @@ function fixture(opts: {
   };
   const service = new FindingsService(db as never, rbac as never);
   const actor = { userId: USER, merchantId: SHOP, role: 'WAREHOUSE', sessionId: 's1' };
-  return { service, actor, findingWheres, calls };
+  return { service, actor, findingWheres, rowWheres, calls };
 }
 
 async function failure(run: Promise<unknown>) {
@@ -207,6 +228,49 @@ test('AC-AUD-07-02 a row of another shop or another waybill is never shown as ev
       shipment_id: SHIPMENT,
       shipment: { merchant_id: SHOP },
     });
+});
+
+test('AC-AUD-07-02 cited rows are read only through a statement of the session shop', async () => {
+  const records = [
+    finding('1', 'D2_FREIGHT', { statement_row: row() }),
+    finding('2', 'D2_FREIGHT', { statement_row: row({ statement: { merchant_id: OTHER_SHOP } }) }),
+  ];
+  const f = fixture({ records });
+  const view = await f.service.read(f.actor, SHIPMENT);
+  assert.deepEqual(f.rowWheres, [
+    { id: { in: ['row-0', 'row-1'] }, statement: { merchant_id: SHOP } },
+  ]);
+  assert.equal(view.findings[0].evidence.statement_row?.line_number, 7);
+  assert.equal(view.findings[1].evidence.statement_row, null);
+  // No cited row: no statement row read at all.
+  const none = fixture({ records: [finding('1', 'D7_MISSING')] });
+  await none.service.read(none.actor, SHIPMENT);
+  assert.deepEqual(none.rowWheres, []);
+});
+
+test('D3 every rule takes observed from the eligible cited row, else from the shipment', async () => {
+  const cited = row({ charged_fee: 47000n, cod_collected: 0n });
+  const records = [
+    finding('1', 'D6_OVERDUE_COD', { statement_row: cited }),
+    finding('2', 'D4_DUPLICATE'),
+    finding('3', 'D4_DUPLICATE', {
+      statement_row: row({ statement: { merchant_id: OTHER_SHOP } }),
+    }),
+    finding('4', 'D4_DUPLICATE', { statement_row: cited }),
+  ];
+  const f = fixture({ records });
+  const view = await f.service.read(f.actor, SHIPMENT);
+  const ev = view.findings.map((x) => [
+    x.evidence.expected,
+    x.evidence.observed,
+    x.evidence.observed_source,
+  ]);
+  assert.deepEqual(ev, [
+    [250000, 0, 'STATEMENT_ROW'],
+    [null, 42000, 'SHIPMENT'],
+    [null, 42000, 'SHIPMENT'],
+    [null, 47000, 'STATEMENT_ROW'],
+  ]);
 });
 
 test('AC-AUD-07-02 another warehouse, an unknown or a malformed id is the same 404', async () => {

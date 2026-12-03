@@ -109,7 +109,10 @@ function citedRow(merchant_id: string, s: FindingShipment, row: FindingRow | nul
   return row.matched_shipment_id === s.id || row.tracking_code === s.tracking_code ? row : null;
 }
 
-/** D3: expected comes from the shipment; observed from the cited row, else the shipment record. */
+/**
+ * D3: expected comes from the shipment; observed from the eligible cited row, else the shipment
+ * record, for every rule that has an observed figure (D7, missing from statements, has none).
+ */
 function figures(type: DiscrepancyTypeEnum, s: FindingShipment, row: FindingRow | null) {
   const pick = (fromRow: bigint | number | undefined, fromShipment: bigint | number | null) =>
     fromRow !== undefined
@@ -128,11 +131,11 @@ function figures(type: DiscrepancyTypeEnum, s: FindingShipment, row: FindingRow 
     case 'D3_SURCHARGE':
       return { expected: safeInt(s.quoted_fee), ...pick(row?.charged_fee, s.charged_fee) };
     case 'D4_DUPLICATE':
-      return { expected: null, ...pick(row?.charged_fee, null) };
+      return { expected: null, ...pick(row?.charged_fee, s.charged_fee) };
     case 'D5_COD_MISMATCH':
       return { expected: safeInt(s.cod_amount), ...pick(row?.cod_collected, s.cod_collected) };
     case 'D6_OVERDUE_COD':
-      return { expected: safeInt(s.cod_amount), ...pick(undefined, s.cod_collected) };
+      return { expected: safeInt(s.cod_amount), ...pick(row?.cod_collected, s.cod_collected) };
     default:
       return { expected: null, observed: null, source: null };
   }
