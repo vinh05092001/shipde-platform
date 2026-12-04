@@ -8,16 +8,16 @@
 | Feature ID | `FEAT-AUD-01` |
 | Status | `IN_PROGRESS` |
 | Delivery order | 98, S08, Matching and audit |
-| Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses merged sessions, RBAC (`FEAT-RBAC-01`, `FEAT-RBAC-02` branch/warehouse grants), the order read scope rule (`FEAT-SRC-01`), the address folding and province reference (`FEAT-ADR-01`), the session re-read and body/path guards of `FEAT-TRK-04`, and the foundation `shipments`, `orders`, `warehouses`, `rate_cards` and `rate_tiers` tables. The approved rate versions of `FEAT-RATE-02`/`FEAT-RATE-03` are not on main (D1). |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03, under the Operator's standing authorization) |
+| Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses merged sessions, RBAC (`FEAT-RBAC-01`, `FEAT-RBAC-02` branch/warehouse grants), the order read scope rule (`FEAT-SRC-01`), the address folding and province reference (`FEAT-ADR-01`), the session re-read and body/path guards of `FEAT-TRK-04`, and the foundation `shipments`, `orders`, `warehouses`, `rate_cards` and `rate_tiers` tables. A1 was written before approved rate versions existed (D1). Slice A2 uses the merged `FEAT-RATE-02` versions and rules, `FEAT-RATE-03` approval, `FEAT-RATE-04` effective selection (#861), the `FEAT-RATE-05` calculation and the `FEAT-QTE-03` quote snapshots (service code). |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04; under the Operator's standing authorization) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A leaked result exposes another shop's or warehouse's parcels and contract prices; a wrong amount shown as authoritative could make Finance dispute a correct carrier charge. Read-only: no write except the denial audit row, no carrier call. |
-| Allowed paths | `apps/api/src/expected-fees/**`, the shared guards in `apps/api/src/tracking/{tracking-actor,tracking-body-guard,tracking-path-guard}.ts` (generalized, tracking behaviour unchanged), one import line in `apps/api/src/app.module.ts`, the guard registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/940-expected-fee.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/expected-fees/**`, the shared guards in `apps/api/src/tracking/{tracking-actor,tracking-body-guard,tracking-path-guard}.ts` (generalized, tracking behaviour unchanged), one import line in `apps/api/src/app.module.ts`, the guard registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/940-expected-fee.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. Slice A2 adds `apps/api/src/expected-fees/expected-fee-approved*.ts`, the shared approved-coverage filter in `apps/api/src/rate-versions/rate-effective.service.ts` (behaviour unchanged) and `apps/api/test-manifest/942-expected-fee-approved.txt`. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-aud-01-a1-expected-fee` |
-| Implementation checkout | `.worktrees/aud01` from main `2316e7a7`. |
-| Pull Request | Pending. Proposed title `[FEAT-AUD-01] Slice A1: calculate a shipment's expected base freight from the shop's rate card`. |
+| Branch | `feat/feat-aud-01-a2` |
+| Implementation checkout | A1 `.worktrees/aud01` on `feat/feat-aud-01-a1-expected-fee` from main `2316e7a7` (merged, #804); A2 `.worktrees/aud01a2` from main `4784e59e`. |
+| Pull Request | A1 #804 (merged). A2 pending, proposed title `[FEAT-AUD-01] Slice A2: price a shipment from the approved contract rate version, base freight and VAT, as an authoritative result`. |
 
 ## Business outcome
 
@@ -51,11 +51,21 @@ All decisions were taken by the author (Claude) on 2026-12-03 under the Operator
 8. **D8 — Status and money.** The first failing input sets `status`; `reasons` lists every one found — a missing card does not hide a weight that no input could give (no carrier, declared or usable dimensions), and a missing weight or an unusable divisor does not hide an invalid tier table (review round 2). Only `CALCULATED` carries `components` and `expected_total`. Money is computed in BigInt and leaves it only inside 0…MAX_SAFE_INTEGER; anything else is a non-retryable 500, never a rounded number.
 9. **D9 — Scope, errors and caching.** As FEAT-TRK-04: the merged order read rule on the shipment's branch and warehouse; foreign, missing, out-of-scope and malformed ids give the same 404 with one `EXPECTED_FEE_READ_DENIED` audit row naming only the requested id and the correlation id when it is a UUID (any other client value, which may be a phone number, is stored as null; review round 1); the `/orders` catch-all filter; `res.end` with `Cache-Control: private, no-store` (no ETag); a GET body gets 400 unread; an undecodable id is rewritten before routing. The tracking guards are generalized to serve both routes. Rate rows are read only through the shop's own card (`rate_card: { merchant_id }`).
 
+Slice A2 decisions (Claude, 2026-12-04, same authorization; the reviewer may challenge any of them):
+
+10. **D10 — Approved version first, never mixed.** In the same RepeatableRead snapshot, after the A1 reads: when the actor's carrier account grant (FEAT-RATE-02 D2 `accountFilter`) covers the shipment's account, the service is resolved (D11) and the `APPROVED` version of (shop, account, service) whose inclusive range holds the shipment's Vietnam date is read with the FEAT-RATE-04 filter (two covering rows fail closed with a non-retryable 500). When such a version exists the result is computed from it alone: `rate_card` is null and the foundation card is ignored. Otherwise the A1 card result is returned unchanged (`authoritative: false`). `rate_version_status` says which: `APPLIED`, `NOT_GRANTED`, `SERVICE_UNRESOLVED`, `SERVICE_AMBIGUOUS` or `UNCOVERED`. Versions, rules and quote snapshots are read only with `merchant_id` of the session.
+11. **D11 — Service.** Shipments carry no service code. The service is the one distinct `service_code` of the order's quote snapshots (FEAT-QTE-03) for the shipment's carrier account: none is `SERVICE_UNRESOLVED`, two or more is `SERVICE_AMBIGUOUS`. It is never guessed from which services happen to have an approved version.
+12. **D12 — Zone.** An `INTRA_PROVINCE` route (D6) is zone `INTRA_PROVINCE`. An inter-province route needs the region mapping (nội miền, cận miền, liên miền), which FEAT-RATE-02 D3 defers and no merged item defines: `DATA_INCOMPLETE` / `ZONE_UNRESOLVED`, no amount and no fallback to the card. An unresolved route stays `ROUTE_UNRESOLVED`. `SPECIAL` is never chosen.
+13. **D13 — Weight and calculation.** The A1 weight rule (D5) with the version's divisor gives the chargeable weight; a null divisor means actual weight only, so dimensions are ignored. The FEAT-RATE-05 `calculateRate` then rounds it up to the version's step, picks the bracket or the started extra steps and applies VAT, with the chargeable weight passed as its actual weight and no dimensions, so the volumetric rule is applied once. `ZONE_NOT_PRICED` and `ABOVE_LAST_BRACKET` are `NO_RATE`; `AMOUNT_OUT_OF_RANGE` is `DATA_INCOMPLETE`; no weight is `WEIGHT_MISSING`.
+14. **D14 — Components and authority.** A `CALCULATED` approved result lists `BASE_FREIGHT` (the pre-tax freight, with bracket, extra steps and rounded weight) and `VAT` (amount, rate in basis points, whether prices include VAT, rounding); `expected_total` is their sum (the FEAT-RATE-05 total). Uncovered: `SURCHARGE`, `REMOTE_AREA_SURCHARGE`, `COD_FEE`, `INSURANCE_FEE`, `RETURN_FEE`, `OTHER_FEE`. `authoritative` is true only for a `CALCULATED` approved result (BR-RATE-01). The response adds `rate_version` (id, version, service code, dates, zone) and `rate_version_status`; both are optional in the schema because FEAT-AUD-03 and stored FEAT-AUD-08 runs keep the A1 shape until a later slice moves them.
+
 ## Author boundary and scope
 
 In scope: `GET /api/v1/shipments/{id}/expected-fee`; OpenAPI and generated contract types; unit and HTTP + PostgreSQL tests.
 
-Out of scope: approved rate versions, surcharges, COD/insurance/return fees and VAT, comparison with carrier statements and findings, the audit run, any write, and the SCR-AUD-01 screen.
+Out of scope for A1: approved rate versions, surcharges, COD/insurance/return fees and VAT, comparison with carrier statements and findings, the audit run, any write, and the SCR-AUD-01 screen.
+
+Slice A2 scope: the same route prices from the approved effective rate version (D10–D14): base freight and VAT, authoritative. Deferred to Slice A3: the inter-province zone mapping (region table), surcharges, remote-area, COD, insurance and return fees, and moving FEAT-AUD-03 discrepancies and FEAT-AUD-08 audit runs onto the approved result. No migration, no write, no new permission.
 
 ## Business rules and edge cases
 
@@ -65,7 +75,7 @@ Out of scope: approved rate versions, surcharges, COD/insurance/return fees and 
 
 ## API, event and data impact
 
-New operation `getShipmentExpectedFee` with schemas `ShipmentExpectedFee` and `ShipmentExpectedFeeResponse`; generated types exported from `@shipde/contracts`. No table, migration or event. `readTrackingActor` gains an optional denial message; the tracking body guard becomes `registerBodyFreeGuard` (tracking keeps its message); the tracking path guard also matches `/expected-fee`.
+New operation `getShipmentExpectedFee` with schemas `ShipmentExpectedFee` and `ShipmentExpectedFeeResponse`; generated types exported from `@shipde/contracts`. A2: `ShipmentExpectedFee` gains optional `rate_version` and `rate_version_status`, `authoritative` becomes a boolean, components may be `BASE_FREIGHT` (card tier or approved bracket) and `VAT`, and the reasons gain `ZONE_UNRESOLVED`, `ZONE_NOT_PRICED`, `ABOVE_LAST_BRACKET` and `AMOUNT_OUT_OF_RANGE`. No table, migration or event. `readTrackingActor` gains an optional denial message; the tracking body guard becomes `registerBodyFreeGuard` (tracking keeps its message); the tracking path guard also matches `/expected-fee`.
 
 ## WHERE (key files)
 
@@ -74,6 +84,9 @@ New operation `getShipmentExpectedFee` with schemas `ShipmentExpectedFee` and `S
 - `apps/api/src/expected-fees/expected-fee.service.ts:80` — permissions, scope, route, card and tiers.
 - `apps/api/src/expected-fees/expected-fee-calc.ts` — weight, route, tier and money rules.
 - `apps/api/src/expected-fees/expected-fee-view.ts` — status, reasons and the response.
+- `apps/api/src/expected-fees/expected-fee-approved.ts` — A2 grant, quoted service and approved version reads (D10, D11).
+- `apps/api/src/expected-fees/expected-fee-approved-view.ts` — A2 zone, weight, calculation, components and authority (D12–D14).
+- `apps/api/src/rate-versions/rate-effective.service.ts` — `approvedOn`, the FEAT-RATE-04 coverage filter shared with A2.
 
 ## Acceptance matrix
 
@@ -85,6 +98,10 @@ New operation `getShipmentExpectedFee` with schemas `ShipmentExpectedFee` and `S
 | AC-AUD-01-04 | A1. No card, two cards, no route, no weight, no tier, overlapping or invalid tiers. | NO_RATE, RATE_AMBIGUOUS or DATA_INCOMPLETE with the reason; no amount. | unit + integration |
 | AC-AUD-01-05 | A1. A warehouse-scoped accountant, another shop's owner, unknown and malformed ids. | Granted warehouse readable; other warehouse, other shop, unknown and malformed ids the same audited 404. | unit + integration |
 | AC-AUD-01-06 | A1. No session, a role without either permission, a body on the GET, a revoked session. | 401 UNAUTHENTICATED, 403 FORBIDDEN, 400 VALIDATION_ERROR, 401 SESSION_INVALID with next_action LOGIN; all with meta.correlation_id and no-store. | unit + integration |
+| AC-AUD-01-07 | A2. An approved version covers the shipment's date for the quoted service; same-province route. | 200 CALCULATED, `authoritative: true`, `rate_version_status: APPLIED`, `rate_card: null`; BASE_FREIGHT with bracket and rounded weight and VAT, both with VAT on top and VAT included (FEAT-RATE-02 golden examples); six uncovered components. | unit + integration, HTTP + PostgreSQL |
+| AC-AUD-01-08 | A2. Carrier weight; declared against volumetric with the version divisor; a null divisor; above the last bracket with and without an extra step; a zone without prices; no weight. | Carrier weight counts; otherwise the larger of declared and volumetric (dimensions ignored without a divisor), rounded to the step; extra steps priced; NO_RATE `ABOVE_LAST_BRACKET` / `ZONE_NOT_PRICED`; DATA_INCOMPLETE `WEIGHT_MISSING`; no amount, not authoritative. | unit |
+| AC-AUD-01-09 | A2. An approved version exists but the route is inter-province or unresolved. | DATA_INCOMPLETE `ZONE_UNRESOLVED` or `ROUTE_UNRESOLVED`, no amount, `rate_card: null` (the card is not used). | unit + integration |
+| AC-AUD-01-10 | A2. Only a draft or submitted version, another service, no quote snapshot, two quoted services, an account outside the actor's grant, another shop's approved version. | Approved path not used: the A1 card result with `rate_version_status` `UNCOVERED`, `SERVICE_UNRESOLVED`, `SERVICE_AMBIGUOUS` or `NOT_GRANTED`; every read pinned to the session shop; never a version of another shop. | unit (query shape) + integration |
 
 ## UI states
 
@@ -95,13 +112,17 @@ No UI in A1. SCR-AUD-01 shows the result in a later slice (loading, not authorit
 | Slice | Deliverable |
 |---|---|
 | A1 — Expected base freight (this branch) | Read-only calculation from the foundation rate card, contract, AC-01…06. About 575 hand-written production lines plus 269 OpenAPI and generated contract lines. |
-| A2 — Approved versions and components | Calculate from approved FEAT-RATE versions (authoritative), surcharges, COD, insurance, return and VAT. |
+| A2 — Approved version, base freight and VAT (branch `feat/feat-aud-01-a2`) | Price from the approved effective FEAT-RATE version for the quoted service (authoritative), BASE_FREIGHT and VAT, same-province zone; AC-07…10. |
+| A3 — Zones and add-on components (later) | Inter-province zone mapping, surcharges, remote-area, COD, insurance and return fees; FEAT-AUD-03 and FEAT-AUD-08 on the approved result. |
 | B — Screen | Expected fee panel in SCR-AUD-01 / shipment detail. |
 
 - [x] T01 — Record D1–D9 and the A1 matrix.
 - [x] T02 — Write the A1 tests.
 - [x] T03 — Implement the module and contract; unit rows GREEN; causal RED recorded.
 - [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
+- [x] T05 — Record D10–D14 and the A2 matrix (AC-07…10).
+- [x] T06 — A2 tests and implementation; unit rows GREEN.
+- [ ] T07 — A2 HTTP + PostgreSQL suite in the isolated gate.
 
 ## Constitution check
 
@@ -128,6 +149,10 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/e
 | AC-AUD-01-04 | `apps/api/src/expected-fees/expected-fee-edge.unit.spec.ts` | Review round 2: RED at `b58133d3`: one card, known route, no weight and an empty band `[500, 500]` gave `DATA_INCOMPLETE` with only `WEIGHT_MISSING`. GREEN: `DATA_INCOMPLETE` with `WEIGHT_MISSING` and `TIER_INVALID`, no amount; also `TOO_MANY_TIERS` without a weight and `TIER_INVALID` after `RATE_CARD_INVALID`. |
 | AC-AUD-01-01…06 | both unit specs, plus `src/tracking/tracking.unit.spec.ts` (guards shared) | GREEN: 15 of 15 and 12 of 12 pass. |
 | AC-AUD-01-01…06 | `apps/api/src/expected-fees/expected-fee.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/940-expected-fee.txt` for the isolated gate. |
+| AC-AUD-01-07…10 | `apps/api/src/expected-fees/expected-fee-approved.unit.spec.ts` | GREEN: 4 of 4 pass; with the A1 specs, `fee-discrepancy`, `audit-runs`, `rate-effective` and `rate-simulation` unit specs 46 of 46. |
+| AC-AUD-01-10 | same | RED with the carrier account grant check removed: an account outside the grant read quotes and versions (`NOT_GRANTED` expected). GREEN: pass. |
+| AC-AUD-01-09 | same | RED with an inter-province route mapped to `INTRA_PROVINCE`: a priced result instead of `ZONE_UNRESOLVED`. GREEN: pass. |
+| AC-AUD-01-07, 09, 10 | `apps/api/src/expected-fees/expected-fee-approved.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/942-expected-fee-approved.txt`. AC-08 is unit-only (pure weight and bracket rules). |
 
 ## Verification commands
 
@@ -155,4 +180,4 @@ git diff --check
 
 ## Residual limitations
 
-Results are never authoritative until approved rate versions exist (D1). Only base freight is calculated (D4). Provinces outside the FEAT-ADR-01 seed reference compare by folded name, so an unusual spelling of the same province reads as inter-province (D6). The HTTP + PostgreSQL suite was not executed locally.
+A1 card results are never authoritative (D1); since A2 only a calculated approved-version result is. Inter-province shipments with an approved version are data-incomplete until the region mapping lands (D12, Slice A3). Only base freight is calculated (D4). Provinces outside the FEAT-ADR-01 seed reference compare by folded name, so an unusual spelling of the same province reads as inter-province (D6). The HTTP + PostgreSQL suite was not executed locally.

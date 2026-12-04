@@ -1007,6 +1007,8 @@ export type ReturnIssueCaseDiscrepancy = components['schemas']['ReturnIssueCaseD
 export type ReturnIssueCaseEvidence = components['schemas']['ReturnIssueCaseEvidence'];
 export type ReturnIssueCaseListResponse = components['schemas']['ReturnIssueCaseListResponse'];
 export type ReturnIssueCaseDetailResponse = components['schemas']['ReturnIssueCaseDetailResponse'];
+export type ReturnIssueLookup = components['schemas']['ReturnIssueLookup'];
+export type ReturnIssueLookupResponse = components['schemas']['ReturnIssueLookupResponse'];
 
 // --- Draft recovery (FEAT-COM-08 Slice A1) ---
 export type FormDraft = components['schemas']['FormDraft'];
@@ -1541,6 +1543,9 @@ export type SupportAccessGrantResponse = components['schemas']['SupportAccessGra
 export type RecommendationWeights = components['schemas']['RecommendationWeights'];
 export type RecommendationWeightsInput = components['schemas']['RecommendationWeightsInput'];
 export type RecommendationWeightsResponse = components['schemas']['RecommendationWeightsResponse'];
+export type RoutingPolicy = components['schemas']['RoutingPolicy'];
+export type RoutingPolicyInput = components['schemas']['RoutingPolicyInput'];
+export type RoutingPolicyResponse = components['schemas']['RoutingPolicyResponse'];
 export type WaybillMatch = components['schemas']['WaybillMatch'];
 export type WaybillMatchResponse = components['schemas']['WaybillMatchResponse'];
 export type WaybillProcessingStatus = components['schemas']['WaybillProcessingStatus'];
@@ -1602,6 +1607,7 @@ export type CodBankStatus = components['schemas']['CodBankStatus'];
 export type CodDashboardAmounts = components['schemas']['CodDashboardAmounts'];
 export type CodDashboardCarrier = components['schemas']['CodDashboardCarrier'];
 export type CodDashboardStateCount = components['schemas']['CodDashboardStateCount'];
+export type CodDashboardBankStatusCount = components['schemas']['CodDashboardBankStatusCount'];
 export type CodDashboardBatch = components['schemas']['CodDashboardBatch'];
 export type CodDashboard = components['schemas']['CodDashboard'];
 export type CodDashboardResponse = components['schemas']['CodDashboardResponse'];

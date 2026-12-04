@@ -2124,7 +2124,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description FEAT-SEL-03. Runs the compareQuotes read (same reader, guards, permission shipment:quote_carrier, account scope, budget and errors) and applies the routing policy to the options it judged bookable: only AVAILABLE options that have not expired when the last carrier answered (BR-AVL-03). CHEAPEST, FASTEST and BALANCED select the option holding that comparison badge and rank the rest with the same tie-breaks as the fallback chain; options without an SLA come last under FASTEST and BALANCED. When options are eligible but none holds the requested badge (only options without an SLA under FASTEST or BALANCED), the first option of that order is selected with source FALLBACK and reason_code NO_BADGE_HOLDER, never POLICY. An override naming one of those options (account and exact service code) is selected instead; any other override is REJECTED with OPTION_NOT_ELIGIBLE and the policy choice stands. With nothing eligible, selected is null and reason_code NO_ELIGIBLE_OPTION. A read: no shipment is booked and nothing is stored. */
+    /** @description FEAT-SEL-03. Runs the compareQuotes read (same reader, guards, permission shipment:quote_carrier, account scope, budget and errors) and applies the routing policy to the options it judged bookable: only AVAILABLE options that have not expired when the last carrier answered (BR-AVL-03). CHEAPEST, FASTEST and BALANCED select the option holding that comparison badge and rank the rest with the same tie-breaks as the fallback chain; options without an SLA come last under FASTEST and BALANCED. When options are eligible but none holds the requested badge (only options without an SLA under FASTEST or BALANCED), the first option of that order is selected with source FALLBACK and reason_code NO_BADGE_HOLDER, never POLICY. An override naming one of those options (account and exact service code) is selected instead; any other override is REJECTED with OPTION_NOT_ELIGIBLE and the policy choice stands. With nothing eligible, selected is null and reason_code NO_ELIGIBLE_OPTION. A read: no shipment is booked and nothing is stored. Slice A2: without strategy the shop's routing policy (getRoutingPolicy) decides when it is enabled, else 409 AUTO_ROUTING_DISABLED naming strategy with no carrier called; the BALANCED badge is scored with the shop's recommendation weights (cost and speed, renormalised; reliability is not applied without a performance source). Policy and weights are read in the eligibility snapshot and echoed in decision.policy and decision.weights. */
     post: operations['decideRoute'];
     delete?: never;
     options?: never;
@@ -2457,7 +2457,7 @@ export interface paths {
     };
     /**
      * Explain why a shipment draft has no carrier option yet and list the recovery actions
-     * @description FEAT-AVL-02 A1, read-only. Requires shipment:create_update and read scope over the source order; the session, permission and grants are re-read in one snapshot. Foreign, missing, out-of-scope and malformed ids return the same 404. input_issues names the inputs every serviceability check needs that the draft lacks (sender warehouse, recipient province, district, ward), never their values. accounts lists the carrier accounts the user may use that are bound to no warehouse or to the sender warehouse, oldest first, at most 100: an outage is UNKNOWN_ERROR and never unsupported, an account to repair is ACCOUNT_ACTION_REQUIRED, and a carrier whose serviceability or create API is not verified is MANUAL_ONLY. no_option is true when an input is missing or no account is CHECKABLE; then KEEP_DRAFT and MANUAL_CARRIER are always offered. Responses are Cache-Control private, no-store and carry no ETag. A request body is drained unread; one over 16 KiB is 413.
+     * @description FEAT-AVL-02 A1, read-only. Requires shipment:create_update and read scope over the source order; the session, permission and grants are re-read in one snapshot. Foreign, missing, out-of-scope and malformed ids return the same 404. input_issues names the inputs every serviceability check needs that the draft lacks (sender warehouse, recipient province, district, ward), never their values. accounts lists the carrier accounts the user may use that are bound to no warehouse or to the sender warehouse, oldest first, at most 100: an outage is UNKNOWN_ERROR and never unsupported, an account to repair is ACCOUNT_ACTION_REQUIRED, and a carrier whose serviceability or create API is not verified is MANUAL_ONLY. no_option is true when an input is missing or no account is CHECKABLE; then KEEP_DRAFT and MANUAL_CARRIER are always offered. A2: when the input is complete and the caller also holds shipment:quote_carrier, the first 20 CHECKABLE accounts are asked through the FEAT-AVL-01 check; an account becomes UNSUPPORTED or INPUT_REQUIRED, with the carrier's reason and EDIT_INPUT, only when every service of it says so. A timeout, carrier error or missing adapter leaves it CHECKABLE and is never reported as unsupported. Responses are Cache-Control private, no-store and carry no ETag. A request body is drained unread; one over 16 KiB is 413.
      */
     get: operations['getShipmentDraftRecovery'];
     put?: never;
@@ -2528,8 +2528,8 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * Read one shipment's approved normalized label
-     * @description FEAT-LBL-01 A1, read-only. Requires shipment:print_handover; the session, permission and branch/warehouse grants are re-read in one snapshot. Visibility follows the getTracking rule; foreign, missing, out-of-scope and malformed ids return the same 404. The status is the getTracking current_status (the latest event's canonical status, else the stored one). A DRAFT shipment (no waybill yet) or a CANCELLED one (BR-LBL-01), by that status or by the stored one, returns 409 LABEL_NOT_AVAILABLE with field status (NOT_CREATED or CANCELLED) before any recipient data is read; a shipment whose warehouse resolves to no row of the shop returns 409 LABEL_NOT_AVAILABLE with field warehouse_id (MISSING_SENDER). The label is rendered by Ship Dễ from stored data (source SHIPDE_NORMALIZED); the sender is the shipment's pickup warehouse; the barcode encodes the tracking code in CODE128; the recipient address is complete and the recipient phone is masked unless the reader holds pii:unmask. cod_amount is integer VND; a stored amount that is not a safe integer returns a non-retryable 500. Responses are Cache-Control private, no-store and carry no ETag. A request with a body gets 400 VALIDATION_ERROR.
+     * Read one shipment's label (carrier label, else the approved normalized one)
+     * @description FEAT-LBL-01 A1 and A2, read-only. Requires shipment:print_handover; the session, permission and branch/warehouse grants are re-read in one snapshot. Visibility follows the getTracking rule; foreign, missing, out-of-scope and malformed ids return the same 404. The status is the getTracking current_status (the latest event's canonical status, else the stored one). A DRAFT shipment (no waybill yet) or a CANCELLED one (BR-LBL-01), by that status or by the stored one, returns 409 LABEL_NOT_AVAILABLE with field status (NOT_CREATED or CANCELLED) before any recipient data is read; a shipment whose warehouse resolves to no row of the shop returns 409 LABEL_NOT_AVAILABLE with field warehouse_id (MISSING_SENDER). The label is rendered by Ship Dễ from stored data (source SHIPDE_NORMALIZED); the sender is the shipment's pickup warehouse; the barcode encodes the tracking code in CODE128; the recipient address is complete and the recipient phone is masked unless the reader holds pii:unmask. cod_amount is integer VND; a stored amount that is not a safe integer returns a non-retryable 500. Responses are Cache-Control private, no-store and carry no ETag. A request with a body gets 400 VALIDATION_ERROR. A2: after every check above has passed, and only when a label adapter is wired for the carrier, the shipment's carrier account has an environment and its LABEL capability is allowed, the carrier is asked for its own label (CARRIER-ADAPTER getLabel) for at most 8 seconds. A well-formed PDF, ZPL or PNG label of the same tracking code (at most 1 MiB) is returned with source CARRIER and carrier_document; anything else (no adapter, refusal, error, timeout, unusable answer) returns the normalized label unchanged. No adapter is wired yet.
      */
     get: operations['getShipmentLabel'];
     put?: never;
@@ -2684,8 +2684,8 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * Calculate one shipment's expected base freight from the shop's rate card
-     * @description FEAT-AUD-01 A1, read-only. Requires reconciliation:run_review_audit and reconciliation:view_contract_rates, re-read with the session and branch/warehouse grants in one snapshot; visibility follows the order read rule (as getTracking). Foreign, missing, out-of-scope and malformed ids return the same 404. The rate card is the shop's card for the shipment's carrier account in force on the shipment's Vietnam calendar date; two such cards are RATE_AMBIGUOUS, none is NO_RATE. The route is INTRA_PROVINCE when the warehouse province equals the recipient province, else INTER_PROVINCE; unknown is DATA_INCOMPLETE. Weight is the carrier charged weight when reported, else the larger of the declared and volumetric (L x W x H cm x 1000 / divisor, rounded up) weights. A tier covers weights above weight_from_g up to weight_to_g; its fee is base_fee plus step_fee per started step_weight_g above weight_from_g. Only CALCULATED carries an amount (integer VND). authoritative is always false: rate card approval is not recorded yet, so the result cannot declare a carrier charge wrong (BR-RATE-01). Responses are Cache-Control private, no-store and carry no ETag. A request with a body gets 400 VALIDATION_ERROR.
+     * Calculate one shipment's expected freight from its approved rate version or rate card
+     * @description FEAT-AUD-01 A1, read-only. Requires reconciliation:run_review_audit and reconciliation:view_contract_rates, re-read with the session and branch/warehouse grants in one snapshot; visibility follows the order read rule (as getTracking). Foreign, missing, out-of-scope and malformed ids return the same 404. The rate card is the shop's card for the shipment's carrier account in force on the shipment's Vietnam calendar date; two such cards are RATE_AMBIGUOUS, none is NO_RATE. The route is INTRA_PROVINCE when the warehouse province equals the recipient province, else INTER_PROVINCE; unknown is DATA_INCOMPLETE. Weight is the carrier charged weight when reported, else the larger of the declared and volumetric (L x W x H cm x 1000 / divisor, rounded up) weights. A tier covers weights above weight_from_g up to weight_to_g; its fee is base_fee plus step_fee per started step_weight_g above weight_from_g. Only CALCULATED carries an amount (integer VND). A foundation rate card result is never authoritative (BR-RATE-01). Slice A2: when the caller's carrier account grant covers the shipment's account, the service is the one service code of the order's quote snapshots for that account, and an APPROVED rate version of that account and service covers the Vietnam date, the result is computed from that version alone (FEAT-RATE-05 calculation; zone INTRA_PROVINCE for a same-province route, else ZONE_UNRESOLVED) with BASE_FREIGHT and VAT components, rate_card null and authoritative true when CALCULATED. Otherwise the rate card result is returned and rate_version_status says why no approved version applied. Responses are Cache-Control private, no-store and carry no ETag. A request with a body gets 400 VALIDATION_ERROR.
      */
     get: operations['getShipmentExpectedFee'];
     put?: never;
@@ -2745,7 +2745,7 @@ export interface paths {
     };
     /**
      * Compare each fee component a carrier statement charged for one shipment with the expected fee
-     * @description FEAT-AUD-03 A1, read-only. Same permissions, snapshot, order read rule and audited 404 as getShipmentExpectedFee; the shipment's carrier account must also be inside the actor's carrier account grants, otherwise the same 404. Lines are the shop's lines (not ERROR) of STAGED carrier statement imports on the shipment's carrier account whose normalized waybill equals the tracking code, ordered by import revision then row number; at most 50 are returned (lines_truncated) and counts and suspected amounts cover the returned lines. Each line compares FREIGHT, SURCHARGE, COD_FEE, INSURANCE, RETURN and VAT separately. FREIGHT expects the getShipmentExpectedFee base freight computed with the weight the line charged (else the shipment's own weight); RETURN expects 0 for a DELIVERED shipment; any other component has no rule yet and is UNVERIFIABLE (NO_RULE). difference_vnd is charged minus expected (integer VND). Overcharges and undercharges are summed separately, never netted. authoritative is always false (BR-RATE-01): findings are suspected only. Responses are Cache-Control private, no-store and carry no ETag. A request with a body gets 400 VALIDATION_ERROR.
+     * @description FEAT-AUD-03 A1, read-only. Same permissions, snapshot, order read rule and audited 404 as getShipmentExpectedFee; the shipment's carrier account must also be inside the actor's carrier account grants, otherwise the same 404. Lines are the shop's lines (not ERROR) of STAGED carrier statement imports on the shipment's carrier account whose normalized waybill equals the tracking code, ordered by import revision then row number; at most 50 are returned (lines_truncated) and counts and suspected amounts cover the returned lines. Each line compares FREIGHT, SURCHARGE, COD_FEE, INSURANCE, RETURN and VAT separately. FREIGHT expects the getShipmentExpectedFee base freight computed with the weight the line charged (else the shipment's own weight); RETURN expects 0 for a DELIVERED shipment. A2: VAT expects the VAT of the line's five charged non-VAT columns under the VAT terms of the shop's APPROVED rate versions on the shipment's carrier account covering its Vietnam calendar date (every service; vat_rule). Exclusive prices: base x bps / 10000; inclusive prices: base - base x 10000 / (10000 + bps); rounded as vat_rounding says. No covering approved version is NO_APPROVED_RATE, versions disagreeing on VAT terms are RATE_VERSION_AMBIGUOUS, a null non-VAT column is VAT_BASE_INCOMPLETE (all UNVERIFIABLE). SURCHARGE, COD_FEE, INSURANCE and RETURN outside DELIVERED have no rule yet and are UNVERIFIABLE (NO_RULE). difference_vnd is charged minus expected (integer VND). Overcharges and undercharges are summed separately, never netted. authoritative is always false (BR-RATE-01): findings are suspected only. Responses are Cache-Control private, no-store and carry no ETag. A request with a body gets 400 VALIDATION_ERROR.
      */
     get: operations['getShipmentFeeDiscrepancies'];
     put?: never;
@@ -3582,7 +3582,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description FEAT-DASH-04 A1. Batch/COD dashboard of the session shop over DELIVERED shipments carrying COD whose delivery falls in the window: expected COD against carrier-reported COD (FEAT-COD-01 ledger states), per carrier and per carrier statement (batch), with the bank leg stated separately. No bank evidence is stored yet, so bank status is NO_EVIDENCE and bank amounts are null: a carrier report alone never counts as money received. Requires reconciliation:run_review_audit; branch and warehouse scopes apply as for orders. Read-only; never cached (no ETag, never 304). A request body is ignored. */
+    /** @description FEAT-DASH-04 A1/A2. Batch/COD dashboard of the session shop over DELIVERED shipments carrying COD whose delivery falls in the window: expected COD against carrier-reported COD (FEAT-COD-01 ledger states), per carrier and per carrier statement (batch), with the bank leg stated separately. The bank leg comes from each shipment's FEAT-COD-01 bank leg (confirmed bank allocations against its settlement batch's net, the caller's carrier account grants applied): a carrier report alone never counts as money received. Requires reconciliation:run_review_audit; branch and warehouse scopes apply as for orders. Read-only; never cached (no ETag, never 304). A request body is ignored. */
     get: operations['getCodDashboard'];
     put?: never;
     post?: never;
@@ -4043,6 +4043,24 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/shipping-options/routing-policy': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-SEL-03 A2. The session shop's current auto-routing policy, or the default (version 0, source DEFAULT, disabled, BALANCED) when the shop has not saved one. Requires shipment:quote_carrier. A request body is rejected. Sent with Cache-Control private, no-store and no ETag. */
+    get: operations['getRoutingPolicy'];
+    put?: never;
+    /** @description FEAT-SEL-03 A2. Saves the next version of the shop's auto-routing policy (enable or disable it, choose its strategy). Applies only when expected_version equals the current version (0 before the first save); otherwise 409 CONFLICT and nothing is written. Requires iam:shop_config (Owner, ops manager). Each save writes an audit row. */
+    post: operations['saveRoutingPolicy'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/policies/claims/{id}/submit': {
     parameters: {
       query?: never;
@@ -4105,6 +4123,26 @@ export interface paths {
     put?: never;
     /** @description FEAT-CLM-03 A1. Confirm-first submission of a DRAFT claim (DRAFT -> SUBMITTED). Requires claim:verify_submit and a warehouse or branch grant on the claim's shipment and on any branch or warehouse the claim names (tenant-wide search does not grant a write). The body must be exactly {"confirm": true}. No carrier adapter is wired, so the carrier step is recorded as MANUAL_REQUIRED and nothing is sent to the carrier. The same Idempotency-Key for the same claim replays the recorded submission (meta.replayed true); for another claim it is 409 IDEMPOTENCY_CONFLICT. A claim is submitted at most once: another key gives 409 CLAIM_ALREADY_SUBMITTED. A claim that is not DRAFT, past its deadline or without a requested amount gives 409 INVALID_STATE_TRANSITION, CLAIM_DEADLINE_PASSED or CLAIM_INCOMPLETE. A2: the claim's evidence checklist (getClaimEvidence) must then be COMPLETE for the submitter: verdict UNKNOWN gives 409 CLAIM_POLICY_NOT_APPROVED with field policy (the completeness reason) and INCOMPLETE gives 409 CLAIM_EVIDENCE_INCOMPLETE with one field evidence per missing code. A replay is never re-checked. Automatic submission is not offered. */
     post: operations['submitClaim'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/returns/issue-lookup': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Find the return of one waybill for its issue cases (FEAT-RET-06 B2)
+     * @description Read-only. Returns the session shop's return record for the shipment whose waybill is exactly `waybill` (matched upper-case), so the issue step can list and open its cases. Requires shipment:receive_return or iam:shop_config (403 first), then the query: exactly one `waybill` of visible ASCII, at most 128 characters; a missing, repeated, unknown or malformed key is 400 VALIDATION_ERROR naming the field, never the value. An unknown or other-shop waybill, or a shipment without a return record, is one 404 RETURN_NOT_FOUND. The found return must be inside the caller's warehouse or branch scope (403 SCOPE_FORBIDDEN). Nothing is written. Responses are private, no-store.
+     */
+    get: operations['lookupReturnForIssue'];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -4407,6 +4445,26 @@ export interface paths {
     put?: never;
     /** @description FEAT-TRK-02 A2b. Reconciles one shop's carrier tracking now (runbook webhook backlog). Only an active PLATFORM_ADMIN user without a shop. The shop's waiting shipments whose last poll succeeded (or that were never polled), with no lease and not polled in the last 5 minutes, become due now; shipments backing off after a failure, deferred, FINAL or SKIPPED keep their schedule. One audit row (TRACKING_RECONCILIATION_REQUESTED) is written with that pull-forward before any carrier call; then the tracking poller runs for this shop only, with its fixed batch of 50, lease, account isolation and pre-call checks, and the answer is that run's outcome. Shipments beyond the batch are polled by the scheduled runs. The route reads no body. The shop id is checked after authorization; a non-UUID or unknown shop is 404 SHOP_NOT_FOUND. With no carrier tracking source configured the answer is 409 TRACKING_POLL_UNAVAILABLE and nothing is written. Responses carry Cache-Control private, no-store. */
     post: operations['reconcileShopTracking'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/admin/shops/{merchant_id}/audit-logs': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Ship Dễ support reads one shop's audit log inside the shop's consent (FEAT-ADM-03 A3)
+     * @description Only an active PLATFORM_ADMIN user without a shop, on a live session, and only while the shop holds a FEAT-SEC-02 support access grant that is neither withdrawn nor expired (any purpose). No grant, an expired or withdrawn grant, an unknown shop and a non-UUID shop ID all answer 403 SUPPORT_ACCESS_REQUIRED. Query parameters, projection, masking, paging and errors are those of listAuditLogs and are validated after the operator and consent checks. Each served page writes one `support_access.audit_log_read` row into the shop's own audit log naming the grant, its purpose and expiry, and the number of items served; refused or invalid requests write nothing. A withdrawal committed before the read is always honoured. Any request body is ignored. Responses are sent with `Cache-Control: private, no-store` and no ETag.
+     */
+    get: operations['listSupportAuditLogs'];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -6055,7 +6113,7 @@ export interface components {
       };
       meta: components['schemas']['Meta'];
     };
-    /** @description The LiveQuoteRequest body plus the routing policy and an optional override. */
+    /** @description The LiveQuoteRequest body plus an optional routing strategy and override. Without strategy the shop's enabled routing policy decides (FEAT-SEL-03 A2). */
     RoutingDecisionRequest: {
       origin: components['schemas']['AdministrativeCodes'];
       destination: components['schemas']['AdministrativeCodes'];
@@ -6070,7 +6128,7 @@ export interface components {
       cod_amount_vnd: number;
       service_codes?: string[];
       account_ids?: string[];
-      strategy: components['schemas']['RoutingStrategy'];
+      strategy?: components['schemas']['RoutingStrategy'];
       override?: components['schemas']['RoutingOverride'] | null;
     };
     /** @enum {string} */
@@ -6094,6 +6152,8 @@ export interface components {
     };
     RoutingDecision: {
       strategy: components['schemas']['RoutingStrategy'];
+      policy: components['schemas']['RoutingPolicyUsed'];
+      weights: components['schemas']['RoutingWeightsUsed'];
       /**
        * @description POLICY when the selection holds the requested SEL-01 badge; FALLBACK when options are eligible but none holds it; OVERRIDE when an eligible override was applied; NONE when nothing is eligible.
        * @enum {string}
@@ -6108,6 +6168,51 @@ export interface components {
        * @enum {string|null}
        */
       reason_code: 'NO_ELIGIBLE_OPTION' | 'NO_BADGE_HOLDER' | null;
+    };
+    /** @description REQUEST when the body named the strategy; SHOP when the shop's policy decided. */
+    RoutingPolicyUsed: {
+      /** @enum {string} */
+      source: 'REQUEST' | 'SHOP';
+      /** @description The routing policy version used; null for REQUEST. */
+      version: number | null;
+    };
+    /** @description The recommendation weight version the BALANCED score used. Cost and speed are renormalised to 100 (50/50 when both are 0); reliability is not applied until a carrier performance source exists. */
+    RoutingWeightsUsed: {
+      /** Format: uuid */
+      id: string | null;
+      version: number;
+      /** @enum {string} */
+      source: 'DEFAULT' | 'SHOP';
+      cost_weight: components['schemas']['RecommendationWeight'];
+      speed_weight: components['schemas']['RecommendationWeight'];
+      reliability_weight: components['schemas']['RecommendationWeight'];
+      /** @enum {boolean} */
+      reliability_applied: false;
+    };
+    RoutingPolicyInput: {
+      /** @description The version last read; 0 when the shop still has the default policy. */
+      expected_version: number;
+      /** @description When true, a routing decision without strategy uses this policy. */
+      enabled: boolean;
+      strategy: components['schemas']['RoutingStrategy'];
+    };
+    RoutingPolicy: {
+      /** Format: uuid */
+      id: string | null;
+      /** @description 0 for the default policy (disabled, BALANCED), which is never stored. */
+      version: number;
+      /** @enum {string} */
+      source: 'DEFAULT' | 'SHOP';
+      enabled: boolean;
+      strategy: components['schemas']['RoutingStrategy'];
+      /** Format: uuid */
+      created_by: string | null;
+      /** Format: date-time */
+      created_at: string | null;
+    };
+    RoutingPolicyResponse: {
+      data: components['schemas']['RoutingPolicy'];
+      meta: components['schemas']['Meta'];
     };
     RoutingDecisionResponse: {
       data: {
@@ -7094,10 +7199,16 @@ export interface components {
       /** @enum {string} */
       carrier_code: 'GHN' | 'GHTK' | 'VIETTEL_POST' | 'JT';
       /**
-       * @description UNKNOWN_ERROR is a temporary outage and is never reported as unsupported.
+       * @description UNKNOWN_ERROR is a temporary outage and is never reported as unsupported. UNSUPPORTED and INPUT_REQUIRED (A2) are the FEAT-AVL-01 answers of every service of the account.
        * @enum {string}
        */
-      outcome: 'CHECKABLE' | 'UNKNOWN_ERROR' | 'ACCOUNT_ACTION_REQUIRED' | 'MANUAL_ONLY';
+      outcome:
+        | 'CHECKABLE'
+        | 'UNKNOWN_ERROR'
+        | 'ACCOUNT_ACTION_REQUIRED'
+        | 'MANUAL_ONLY'
+        | 'UNSUPPORTED'
+        | 'INPUT_REQUIRED';
       /** @enum {string|null} */
       reason:
         | 'TEMPORARILY_UNAVAILABLE'
@@ -7106,8 +7217,17 @@ export interface components {
         | 'PARTNER_CONFIRMATION_REQUIRED'
         | 'UNVERIFIED'
         | 'OBSERVE_ONLY'
+        | 'ADDRESS_LEVEL_REQUIRED'
+        | 'ROUTE_NOT_SERVED'
+        | 'WEIGHT_LIMIT_EXCEEDED'
+        | 'SIZE_LIMIT_EXCEEDED'
+        | 'COD_LIMIT_EXCEEDED'
+        | 'GOODS_PROHIBITED'
+        | 'GOODS_NOT_ALLOWED_FOR_SERVICE'
+        | 'CARRIER_REJECTED'
         | null;
-      actions: ('RETRY' | 'FIX_CONNECTION' | 'MANUAL_CARRIER')[];
+      /** @description In this fixed order, each at most once. */
+      actions: ('EDIT_INPUT' | 'RETRY' | 'FIX_CONNECTION' | 'MANUAL_CARRIER')[];
     };
     ShipmentCarrierSwitchEnvelope: {
       data: components['schemas']['ShipmentCarrierSwitchPlan'];
@@ -8854,10 +8974,16 @@ export interface components {
       };
     };
     /**
-     * @description Bank leg status, independent of the carrier report (BR-BAT-01). NO_EVIDENCE: no bank transaction is allocated, so nothing is shown as received (DEC-009, BR-BNK-04).
+     * @description Bank evidence of a set of shipments (the window, or one batch's shipments), independent of the carrier report (BR-BAT-01). NO_EVIDENCE: no shipment's bank leg is RECEIVED, so nothing is shown as received (DEC-009, BR-BNK-04). PARTLY_EVIDENCED: some but not all are RECEIVED. EVIDENCED: every one is RECEIVED.
      * @enum {string}
      */
-    CodBankStatus: 'NO_EVIDENCE';
+    CodBankStatus: 'NO_EVIDENCE' | 'PARTLY_EVIDENCED' | 'EVIDENCED';
+    CodDashboardBankStatusCount: {
+      bank_status: components['schemas']['CodLedgerBankStatus'];
+      shipment_count: number;
+      /** @description Sum of those shipments' expected COD, integer VND. */
+      expected_cod_vnd: number;
+    };
     CodDashboardAmounts: {
       shipment_count: number;
       /** @description Sum of the shipments' expected COD, integer VND. */
@@ -8901,7 +9027,9 @@ export interface components {
       /** @description COD this statement reports for those shipments only (never the statement header total, which may cover shipments outside the caller's scope or window), integer VND. */
       carrier_reported_cod_vnd: number;
       bank_status: components['schemas']['CodBankStatus'];
-      /** @description Bank-evidenced amount, integer VND; null while bank_status is NO_EVIDENCE. */
+      /** @description Those shipments whose FEAT-COD-01 bank leg is RECEIVED. */
+      bank_received_count: number;
+      /** @description Sum of the RECEIVED shipments' bank-received COD (FEAT-COD-01 bank_received_cod_vnd), integer VND; null while bank_status is NO_EVIDENCE. */
       bank_received_vnd: number | null;
     };
     CodDashboard: {
@@ -8912,10 +9040,15 @@ export interface components {
       /** @description The normalized carrier filter, or null for all carriers. */
       carrier_code: components['schemas']['CarrierCode'] | null;
       totals: components['schemas']['CodDashboardAmounts'];
+      /** @description Every window shipment counted once, whatever its carrier ledger state. */
       bank: {
         status: components['schemas']['CodBankStatus'];
-        /** @description Bank-evidenced COD, integer VND; null while status is NO_EVIDENCE. */
+        /** @description Sum of the RECEIVED shipments' bank-received COD, integer VND; null while status is NO_EVIDENCE. Never prorated from a partly paid batch. */
         received_cod_vnd: number | null;
+        /** @description Window shipments whose FEAT-COD-01 bank leg is RECEIVED. */
+        received_count: number;
+        /** @description One entry per CodLedgerBankStatus, in the enum's order, zero counts included. */
+        statuses: components['schemas']['CodDashboardBankStatusCount'][];
       };
       /** @description One entry per CodLedgerState, in the enum's order, zero counts included. */
       states: components['schemas']['CodDashboardStateCount'][];
@@ -9734,9 +9867,13 @@ export interface components {
         | 'TIER_OVERLAP'
         | 'TIER_INVALID'
         | 'TOO_MANY_TIERS'
+        | 'ZONE_UNRESOLVED'
+        | 'ZONE_NOT_PRICED'
+        | 'ABOVE_LAST_BRACKET'
+        | 'AMOUNT_OUT_OF_RANGE'
       )[];
-      /** @constant */
-      authoritative: false;
+      /** @description True only for a CALCULATED result from an approved effective rate version (FEAT-AUD-01 A2); a foundation rate card result is never authoritative. */
+      authoritative: boolean;
       rate_card: null | {
         /** Format: uuid */
         id: string;
@@ -9757,21 +9894,67 @@ export interface components {
         declared_g: number | null;
         volumetric_g: number | null;
       };
-      components: {
-        /** @enum {string} */
-        code: 'BASE_FREIGHT';
-        amount: number;
-        tier: {
-          weight_from_g: number;
-          weight_to_g: number;
-          base_fee: number;
-          step_fee: number;
-          step_weight_g: number;
-          steps: number;
-        };
-      }[];
+      components: (
+        | {
+            /** @enum {string} */
+            code: 'BASE_FREIGHT';
+            amount: number;
+            tier: {
+              weight_from_g: number;
+              weight_to_g: number;
+              base_fee: number;
+              step_fee: number;
+              step_weight_g: number;
+              steps: number;
+            };
+          }
+        | {
+            /** @enum {string} */
+            code: 'BASE_FREIGHT';
+            amount: number;
+            price_vnd: number;
+            rounded_g: number;
+            bracket: components['schemas']['RateBracket'];
+            extra_steps: {
+              step_g: number;
+              fee_vnd: number;
+              count: number;
+            } | null;
+          }
+        | {
+            /** @enum {string} */
+            code: 'VAT';
+            amount: number;
+            vat_rate_bps: number;
+            prices_include_vat: boolean;
+            /** @enum {string} */
+            vat_rounding: 'HALF_UP' | 'UP' | 'DOWN';
+          }
+      )[];
       uncovered_components: string[];
       expected_total: number | null;
+      /**
+       * @description Slice A2: APPLIED when an approved version priced the shipment; otherwise why the foundation rate card result is shown. Absent in FEAT-AUD-03 and FEAT-AUD-08 results.
+       * @enum {string}
+       */
+      rate_version_status?:
+        | 'APPLIED'
+        | 'NOT_GRANTED'
+        | 'SERVICE_UNRESOLVED'
+        | 'SERVICE_AMBIGUOUS'
+        | 'UNCOVERED';
+      /** @description The approved rate version used (Slice A2); null when none was applied. */
+      rate_version?: null | {
+        /** Format: uuid */
+        id: string;
+        version: number;
+        service_code: string;
+        /** Format: date */
+        effective_from: string;
+        /** Format: date */
+        effective_to: string | null;
+        zone: components['schemas']['RateZone'] | null;
+      };
     };
     ShipmentExpectedFeeResponse: {
       data: components['schemas']['ShipmentExpectedFee'];
@@ -9869,6 +10052,15 @@ export interface components {
       shipment_status: components['schemas']['ShipmentStatus'];
       /** @constant */
       authoritative: false;
+      /** @description FEAT-AUD-03 A2. The VAT terms the VAT check applies; the terms are null unless status is APPLIED. */
+      vat_rule: {
+        /** @enum {string} */
+        status: 'APPLIED' | 'NO_APPROVED_RATE' | 'RATE_VERSION_AMBIGUOUS';
+        vat_rate_bps: number | null;
+        prices_include_vat: boolean | null;
+        /** @enum {string|null} */
+        vat_rounding: 'HALF_UP' | 'UP' | 'DOWN' | null;
+      };
       lines: components['schemas']['FeeDiscrepancyLine'][];
       lines_truncated: boolean;
       counts: {
@@ -9917,7 +10109,14 @@ export interface components {
         /** @enum {string} */
         outcome: 'MATCHED' | 'OVERCHARGED' | 'UNDERCHARGED' | 'UNVERIFIABLE';
         /** @enum {string|null} */
-        reason: 'NOT_REPORTED' | 'EXPECTED_FEE_UNAVAILABLE' | 'NO_RULE' | null;
+        reason:
+          | 'NOT_REPORTED'
+          | 'EXPECTED_FEE_UNAVAILABLE'
+          | 'NO_RULE'
+          | 'NO_APPROVED_RATE'
+          | 'RATE_VERSION_AMBIGUOUS'
+          | 'VAT_BASE_INCOMPLETE'
+          | null;
       }[];
     };
     FeeDiscrepancyResponse: {
@@ -10437,10 +10636,18 @@ export interface components {
       /** @description Current status as getTracking reports it (latest event, else stored). */
       status: components['schemas']['ShipmentStatus'];
       /**
-       * @description Rendered by Ship Dễ from stored shipment, order and warehouse data.
+       * @description SHIPDE_NORMALIZED is rendered by Ship Dễ from stored shipment, order and warehouse data; CARRIER adds the carrier's own document in carrier_document. The other fields are the normalized data in both cases.
        * @enum {string}
        */
-      source: 'SHIPDE_NORMALIZED';
+      source: 'SHIPDE_NORMALIZED' | 'CARRIER';
+      /** @description Present only when source is CARRIER. */
+      carrier_document?: {
+        /** @enum {string} */
+        format: 'PDF' | 'ZPL' | 'PNG';
+        /** @description Padded base64 of the document bytes */
+        content_base64: string;
+        byte_length: number;
+      };
       barcode: {
         /** @enum {string} */
         symbology: 'CODE128';
@@ -11510,6 +11717,24 @@ export interface components {
       /** @constant */
       success: true;
       data: components['schemas']['ReturnIssueCaseDetail'][];
+      meta: {
+        correlation_id: string;
+      };
+    };
+    ReturnIssueLookup: {
+      /** Format: uuid */
+      return_id: string;
+      waybill: string;
+      /**
+       * Format: date-time
+       * @description When the warehouse received the return; null until then (no case can open).
+       */
+      received_at: string | null;
+    };
+    ReturnIssueLookupResponse: {
+      /** @constant */
+      success: true;
+      data: components['schemas']['ReturnIssueLookup'];
       meta: {
         correlation_id: string;
       };
@@ -15722,6 +15947,15 @@ export interface operations {
       400: components['responses']['Error'];
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
+      /** @description AUTO_ROUTING_DISABLED: no strategy was sent and the shop's routing policy is not enabled. No carrier is called. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
       413: components['responses']['Error'];
       500: components['responses']['Error'];
       /** @description As getLiveQuotes: SERVICE_UNAVAILABLE or QUOTE_BUDGET_EXHAUSTED, with no carrier called. */
@@ -16578,7 +16812,7 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description Approved normalized label */
+      /** @description The carrier label, else the approved normalized label */
       200: {
         headers: {
           [name: string]: unknown;
@@ -20019,6 +20253,62 @@ export interface operations {
       503: components['responses']['Error'];
     };
   };
+  getRoutingPolicy: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Current routing policy of the session shop */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RoutingPolicyResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  saveRoutingPolicy: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['RoutingPolicyInput'];
+      };
+    };
+    responses: {
+      /** @description New routing policy version saved */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RoutingPolicyResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
   submitClaimPolicy: {
     parameters: {
       query?: never;
@@ -20153,6 +20443,34 @@ export interface operations {
       404: components['responses']['Error'];
       409: components['responses']['Error'];
       413: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  lookupReturnForIssue: {
+    parameters: {
+      query: {
+        waybill: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The return of this waybill */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ReturnIssueLookupResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
       500: components['responses']['Error'];
       503: components['responses']['Error'];
     };
@@ -20820,6 +21138,65 @@ export interface operations {
       403: components['responses']['Error'];
       404: components['responses']['Error'];
       409: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  listSupportAuditLogs: {
+    parameters: {
+      query?: {
+        limit?: number;
+        /** @description Exclusive continuation for the same shop and filters. */
+        cursor?: string;
+        /** @description Exact recorded resource type, as in listAuditLogs. */
+        entity_type?: string;
+        /** @description Exact recorded action, as in listAuditLogs. */
+        action?: string;
+        /** @description Inclusive lower bound on the recorded time, as in listAuditLogs. */
+        from?: string;
+        /** @description Exclusive upper bound on the recorded time, as in listAuditLogs. */
+        to?: string;
+      };
+      header?: never;
+      path: {
+        merchant_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Page of the shop's committed audit events; the read itself is recorded in the shop's log. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AuditLogListResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      /** @description Not an active platform operator (FORBIDDEN), or the shop has no active support access grant (SUPPORT_ACCESS_REQUIRED). */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "error": {
+           *         "code": "SUPPORT_ACCESS_REQUIRED",
+           *         "message": "Cửa hàng chưa cấp hoặc đã thu hồi quyền truy cập hỗ trợ",
+           *         "retryable": false
+           *       },
+           *       "meta": {
+           *         "correlation_id": "123e4567-e89b-12d3-a456-426614174000"
+           *       }
+           *     }
+           */
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      500: components['responses']['Error'];
       503: components['responses']['Error'];
     };
   };

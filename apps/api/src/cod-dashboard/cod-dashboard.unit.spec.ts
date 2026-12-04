@@ -10,10 +10,14 @@ import { CHUNK, CodDashboardService } from './cod-dashboard.service';
 
 const NOW = new Date('2026-12-03T18:30:00Z'); // 01:30 on 4 December in Vietnam
 const query = dashboardQuery({}, NOW);
+/** No granted carrier account: every bank leg is RESTRICTED and no bank batch is read. */
+const none = async () => new Set<string>();
 const ship = (id: string, cod: bigint, carrier_code = 'GHN') => ({
   id,
   carrier_code,
   cod_amount: cod,
+  bank_status: 'NOT_IN_BATCH' as const,
+  received: null,
 });
 const rep = (shipment_id: string, statement_id: string, cod: bigint): StatementCod => ({
   shipment_id,
@@ -56,7 +60,8 @@ test('AC-DASH-04-01 totals, states and carriers follow the ledger rule; bank sta
     difference_vnd: -90_000,
     awaiting_report_count: 1,
   });
-  assert.deepEqual(view.bank, { status: 'NO_EVIDENCE', received_cod_vnd: null });
+  assert.equal(view.bank.status, 'NO_EVIDENCE');
+  assert.equal(view.bank.received_cod_vnd, null);
   assert.deepEqual(
     view.states.map((s) => [s.state, s.shipment_count, s.expected_cod_vnd]),
     [
@@ -95,6 +100,7 @@ test('AC-DASH-04-02 batches sum only the shipments they report, newest first, ba
     shipment_count: 1,
     carrier_reported_cod_vnd: 100_000,
     bank_status: 'NO_EVIDENCE',
+    bank_received_count: 0,
     bank_received_vnd: null,
   });
   assert.deepEqual(
@@ -189,9 +195,9 @@ test('AC-DASH-04-03 the Prisma delivered_at filter stays inside 0000-01-01..9999
   const service = new CodDashboardService({} as never, {} as never) as unknown as {
     collect: (...a: unknown[]) => Promise<unknown>;
   };
-  await service.collect(tx, 'm-1', {}, dashboardQuery({ to: '0000-01-01' }, NOW));
+  await service.collect(tx, 'm-1', {}, dashboardQuery({ to: '0000-01-01' }, NOW), none);
   const far = new Date('9999-12-31T00:00:00Z');
-  await service.collect(tx, 'm-1', {}, dashboardQuery({ to: '9999-12-31' }, far));
+  await service.collect(tx, 'm-1', {}, dashboardQuery({ to: '9999-12-31' }, far), none);
   // Prisma's DateTime parser needs a four-digit year: no `-000001-...` or `+010000-...` reaches it.
   assert.deepEqual(
     filters.map((f) => [f.gte.toISOString(), f.lt.toISOString()]),
@@ -217,7 +223,7 @@ test('AC-DASH-04-04 shipments are read in id chunks inside the same snapshot', a
   const service = new CodDashboardService({} as never, {} as never) as unknown as {
     collect: (...a: unknown[]) => Promise<{ shipments: unknown[] }>;
   };
-  const { shipments } = await service.collect(tx, 'm-1', {}, query);
+  const { shipments } = await service.collect(tx, 'm-1', {}, query, none);
   assert.equal(shipments.length, CHUNK + 1);
   assert.deepEqual(calls, [{}, { id: { gt: first[CHUNK - 1].id } }]);
 });

@@ -146,6 +146,7 @@ import {
  * FEAT-REP-01 adds its own route-scoped reader or guard in the same position.
  * FEAT-AUD-07 adds its own route-scoped reader or guard in the same position.
  * FEAT-IMP-05 adds its own route-scoped reader or guard in the same position.
+ * The recommendation weights reader (FEAT-SEL-02) also serves the routing policy (FEAT-SEL-03 A2).
  * Nest's 100 KB default would answer 413 before the attachment size check (FEAT-COM-06). An unset
  * import limit falls back to the config default. The catalog revision list (FEAT-ADM-01) and the
  * audit log list (FEAT-ADM-03) read none. The outbox requeue/discard reader (FEAT-ADM-02 D9) also

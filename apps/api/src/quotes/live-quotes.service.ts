@@ -101,11 +101,14 @@ export class LiveQuotesService {
    * answer is 503 QUOTE_BUDGET_EXHAUSTED and no carrier is asked. Budget spent after the read gives
    * TIMEOUT per account.
    */
-  async quote(
+  async quote<T = undefined>(
     actor: ActorContext,
     request: LiveQuoteRequest,
     receivedAt: number,
-    correlationId?: string
+    correlationId?: string,
+    // FEAT-SEL-03 D9: an extra read in the same snapshot, after the permission check and before any
+    // carrier is asked; a 4xx it throws is answered as is.
+    snapshot: (tx: Prisma.TransactionClient) => Promise<T> = async () => undefined as T
   ) {
     const left = this.remaining(receivedAt);
     if (left < 2) {
@@ -125,14 +128,15 @@ export class LiveQuotesService {
     // D5: permissions, grants and rows come from one snapshot; the transaction closes before any
     // carrier is asked, so slow carriers never hold a database connection. FEAT-ADR-02 D10: the
     // same snapshot resolves both ends per carrier at the receipt instant, before any carrier call.
-    const { rows, addresses } = await this.db
+    const { rows, addresses, extra } = await this.db
       .$transaction(
         async (tx) => {
           const rows = await this.eligible(tx, actor, request);
+          const extra = await snapshot(tx);
           const at = new Date(receivedAt);
           const read = this.addressReader;
           const accounts = rows.slice(0, MAX_ACCOUNTS);
-          return { rows, addresses: await quoteAddresses(read, tx, accounts, request, at) };
+          return { rows, extra, addresses: await quoteAddresses(read, tx, accounts, request, at) };
         },
         {
           isolationLevel: 'RepeatableRead',
@@ -159,7 +163,7 @@ export class LiveQuotesService {
     const accounts = rows.slice(0, MAX_ACCOUNTS);
     const { client, limits } = this;
     const results = await fanOutQuotes(client, accounts, request, limits, receivedAt, addresses);
-    return { results, truncated: rows.length > MAX_ACCOUNTS };
+    return { results, truncated: rows.length > MAX_ACCOUNTS, snapshot: extra };
   }
 
   private async eligible(
