@@ -2286,6 +2286,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/reports/dashboard': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Read today's source-order counts for the caller's role dashboard
+     * @description FEAT-DASH-01 A1, read-only. Requires order:view; the session, permission and branch/warehouse grants are re-read in one snapshot. Counts the session shop's source orders whose created_at lies between 00:00 of the current Asia/Ho_Chi_Minh calendar day (business_date), or of six days earlier, and the database clock (meta.evaluated_at), inclusive; a created_at later than meta.evaluated_at is never counted. Only orders the caller may read are counted: every order for a tenant-wide reader (Owner or search:tenant_wide, scope SHOP), otherwise those whose every named branch or warehouse is granted (scope GRANTED); an order naming neither is counted for tenant-wide readers only. Responses are Cache-Control private, no-store and carry no ETag. A request with a body gets 400 VALIDATION_ERROR.
+     */
+    get: operations['getRoleDashboard'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/shipments/{id}/expected-fee': {
     parameters: {
       query?: never;
@@ -7419,6 +7439,33 @@ export interface components {
       events: components['schemas']['ShipmentTrackingEvent'][];
       events_total: number;
       events_truncated: boolean;
+    };
+    RoleDashboard: {
+      /**
+       * Format: date
+       * @description The calendar day in time_zone that contains meta.evaluated_at.
+       */
+      business_date: string;
+      /** @enum {string} */
+      time_zone: 'Asia/Ho_Chi_Minh';
+      /**
+       * @description SHOP when every order of the shop is counted, GRANTED when only granted ones are.
+       * @enum {string}
+       */
+      scope: 'SHOP' | 'GRANTED';
+      orders: {
+        created_today: number;
+        /** @description Orders created from 00:00 six days before business_date up to meta.evaluated_at. */
+        created_last_7_days: number;
+      };
+    };
+    RoleDashboardResponse: {
+      data: components['schemas']['RoleDashboard'];
+      meta: {
+        correlation_id: string;
+        /** Format: date-time */
+        evaluated_at: string;
+      };
     };
     ShipmentTrackingResponse: {
       data: components['schemas']['ShipmentTracking'];
@@ -13123,6 +13170,31 @@ export interface operations {
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
       404: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getRoleDashboard: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Today's counts inside the caller's scope */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RoleDashboardResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
       500: components['responses']['Error'];
       503: components['responses']['Error'];
     };
