@@ -38,6 +38,7 @@ import { OrdersModule } from './orders/orders.module';
 import { SourceOrderImportsModule } from './source-order-imports/source-order-imports.module';
 import { DraftsModule } from './drafts/drafts.module';
 import { SettlementPoliciesModule } from './settlement-policies/settlement-policies.module';
+import { MissingStatementListModule } from './missing-statements/missing-statement-list.module';
 import { CarrierCatalogModule } from './carrier-catalog/carrier-catalog.module';
 import { AdminCatalogModule } from './admin-catalog/admin-catalog.module';
 import { CarrierAccountsModule } from './carrier-accounts/carrier-accounts.module';
@@ -149,6 +150,7 @@ import { BillingModule } from './billing/billing.module';
     ShipmentDraftsModule,
     PickupRequestsModule,
     SettlementPoliciesModule,
+    MissingStatementListModule,
     ShipmentCancelModule,
     ShipmentCreateModule,
     ShipmentUpdateModule,

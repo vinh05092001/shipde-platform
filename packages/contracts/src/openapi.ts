@@ -2094,6 +2094,46 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/shipment-drafts/bulk-create-jobs': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Send up to 100 shipment drafts to the carrier as a background job (FEAT-SHP-03 A2)
+     * @description Requires shipment:create_update. The body and its checks are bulkCreateShipmentsFromDrafts' with up to 100 rows; a malformed row or a draft listed twice is a 400 and nothing runs. Otherwise the answer is a 202 with the job; its rows then run in the background, each as the FEAT-SHP-02 create command under its own key, and each answered row is stored with the same per-row outcome as the synchronous route. One Idempotency-Key names one job of this shop and user: repeating it with the same rows returns the job and, when the job stalled or finished with NOT_CONFIRMED rows, runs again only the rows without a confirmed answer (a replay of their commands, never a second booking). Other rows or another user are IDEMPOTENCY_CONFLICT. Responses are not cacheable.
+     */
+    post: operations['startShipmentBulkCreateJob'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/shipment-drafts/bulk-create-jobs/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Read a bulk create job's progress and stored per-row report (FEAT-SHP-03 A2)
+     * @description Requires shipment:create_update. Only the user who started the job, in the same shop, can read it; any other id is 404. STALLED means the job has not moved for 120 seconds: repeat the start request with the same key and rows to resume it. Responses are not cacheable.
+     */
+    get: operations['getShipmentBulkCreateJob'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/shipment-drafts/{id}': {
     parameters: {
       query?: never;
@@ -2674,6 +2714,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/findings/{id}/case/money': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /**
+     * Record the verified or accepted amount of a case
+     * @description FEAT-CAS-02 A1. Requires reconciliation:run_review_audit and claim:verify_submit; the session, user, permissions and grants are re-read in one RepeatableRead snapshot after the actor rows are locked. The four money levels stay separate (BR-CAS-02): each level named in the body is set to its own amount and no level is derived from another; suspected_vnd is not writable. received_vnd needs bank/payment evidence (BR-BNK-04), so it is not writable here: naming it is 400 VALIDATION_ERROR with field received_vnd, code EVIDENCE_REQUIRED. The finding must be in the caller's branch and warehouse scope (search:tenant_wide does not widen this write). Foreign, missing, out-of-scope and malformed ids return 404 RESOURCE_NOT_FOUND; a finding without a case returns 404 CASE_NOT_OPENED; a DISMISSED or CLOSED case returns 409 CASE_CLOSED. The body must be application/json (UTF-8) of at most 1024 bytes without repeated keys, and every amount an integer literal; otherwise 400 VALIDATION_ERROR (413 PAYLOAD_TOO_LARGE when larger). An unchanged request writes nothing. Responses are Cache-Control private, no-store and carry no ETag.
+     */
+    patch: operations['updateFindingCaseMoney'];
+    trace?: never;
+  };
   '/billing/carrier-statements/{id}/billable-events': {
     parameters: {
       query?: never;
@@ -2854,6 +2914,23 @@ export interface paths {
     put?: never;
     /** @description FEAT-SET-01 A2. Rejects a PENDING_REVIEW version with a reason (PENDING_REVIEW -> REJECTED). Requires reconciliation:approve_rate_policy by a user who neither created nor submitted the version (403 SELF_REVIEW_FORBIDDEN); another status is 409 INVALID_STATE_TRANSITION. The reason is kept as review_note and never written to the audit trail. A foreign, unknown, out-of-grant or malformed id is 404. A body is read by the route-scoped reader: malformed JSON is 400, over 32 KiB is 413 and another media type, charset or content encoding is 415. Deadlocks are retried, then 503 (retryable). */
     post: operations['rejectSettlementPolicy'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/missing-statements': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-MIS-01 A2. One page of the session shop's delivered waybills that have no matched or manually linked carrier statement line, oldest delivery first (undated first), each with its missing-statement state computed at the server clock, the reason code of DATA_INCOMPLETE, the predicted milestones A, B and C and the approved settlement policy version in force on the delivery day. Only waybills visible under the caller's branch and warehouse scope whose carrier account is inside the caller's carrier-account grants are listed; a carrier_account_id outside them gives an empty page. Requires reconciliation:run_review_audit or reconciliation:view_audit. A request body is ignored. */
+    get: operations['listMissingStatements'];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -6130,6 +6207,40 @@ export interface components {
       /** @description The draft's current version on VERSION_CONFLICT when it was read. */
       current_version: number | null;
     };
+    ShipmentBulkCreateJobInput: {
+      /** @description Each draft at most once. */
+      rows: components['schemas']['ShipmentBulkCreateRowInput'][];
+    };
+    ShipmentBulkCreateJobEnvelope: {
+      data: components['schemas']['ShipmentBulkCreateJob'];
+      meta: components['schemas']['Meta'];
+    };
+    ShipmentBulkCreateJob: {
+      /** Format: uuid */
+      job_id: string;
+      /**
+       * @description STALLED is a running job with no progress for 120 seconds.
+       * @enum {string}
+       */
+      status: 'RUNNING' | 'STALLED' | 'COMPLETED';
+      /**
+       * @description POLL while running; REPEAT_BATCH when stalled or finished with NOT_CONFIRMED rows (repeat the start request with the same key and rows); null when every row is answered.
+       * @enum {string|null}
+       */
+      next_action: 'POLL' | 'REPEAT_BATCH' | null;
+      progress: {
+        processed: number;
+        total: number;
+      };
+      /** @description Counts of the rows answered so far; null before the first row is answered. */
+      summary: components['schemas']['ShipmentBulkCreateSummary'] | null;
+      /** @description The stored answer of every row answered so far, in row order. */
+      rows: components['schemas']['ShipmentBulkCreateRow'][];
+      /** Format: date-time */
+      created_at: string;
+      /** Format: date-time */
+      completed_at: string | null;
+    };
     ShipmentCreateCommandEnvelope: {
       data: components['schemas']['ShipmentCreateCommand'];
       meta: components['schemas']['Meta'];
@@ -8988,6 +9099,12 @@ export interface components {
         | 'CLOSED_UNRECOVERED';
       /** @description Suspected amount in integer VND, taken from the finding when the case opened. */
       suspected_vnd: number;
+      /** @description FEAT-CAS-02. Internally verified amount in integer VND; null until recorded. Not carrier accepted. */
+      verified_vnd: number | null;
+      /** @description FEAT-CAS-02. Carrier accepted amount in integer VND; null until recorded. May be unpaid. */
+      accepted_vnd: number | null;
+      /** @description FEAT-CAS-02. Amount actually received in integer VND, proven by bank/payment evidence (BR-BNK-04); null until a later slice records it from that evidence. */
+      received_vnd: number | null;
       /** Format: uuid */
       opened_by: string;
       /** Format: date-time */
@@ -9009,6 +9126,11 @@ export interface components {
         /** Format: uuid */
         shipment_id: string;
       };
+    };
+    /** @description FEAT-CAS-02. Any non-empty subset of the two recordable money levels, each an integer literal of VND in 0..9007199254740991. suspected_vnd is not writable; received_vnd needs bank/payment evidence (BR-BNK-04) and is refused with EVIDENCE_REQUIRED. */
+    FindingCaseMoneyUpdate: {
+      verified_vnd?: number;
+      accepted_vnd?: number;
     };
     FindingCaseResponse: {
       data: components['schemas']['FindingCase'];
@@ -9929,6 +10051,62 @@ export interface components {
         correlation_id: string;
         page: number;
         page_size: number;
+      };
+    };
+    MissingStatementMilestones: {
+      /**
+       * Format: date-time
+       * @description The waybill becomes eligible for settlement.
+       */
+      a: string;
+      /**
+       * Format: date-time
+       * @description The first batch close strictly after A.
+       */
+      b: string;
+      /**
+       * Format: date-time
+       * @description End of the expected transfer day; from here a missing line is overdue.
+       */
+      c: string;
+    };
+    MissingStatementItem: {
+      /** Format: uuid */
+      shipment_id: string;
+      tracking_code: string;
+      /** Format: uuid */
+      carrier_account_id: string;
+      /** Format: date-time */
+      delivered_at: string | null;
+      /** @enum {string} */
+      state:
+        | 'NOT_ELIGIBLE'
+        | 'ELIGIBLE_WAITING_BATCH'
+        | 'BATCH_CLOSED_WAITING_TRANSFER'
+        | 'OVERDUE_MISSING_COD_SUSPECTED'
+        | 'VALID_EXCLUSION'
+        | 'DATA_INCOMPLETE';
+      /**
+       * @description Set only for DATA_INCOMPLETE.
+       * @enum {string|null}
+       */
+      reason_code:
+        | 'NO_DELIVERY_TIME'
+        | 'NO_SETTLEMENT_POLICY'
+        | 'INVALID_SETTLEMENT_POLICY'
+        | 'NO_BATCH_CLOSE'
+        | null;
+      /** Format: uuid */
+      policy_version_id: string | null;
+      milestones: components['schemas']['MissingStatementMilestones'] | null;
+    };
+    MissingStatementListResponse: {
+      data: components['schemas']['MissingStatementItem'][];
+      meta: {
+        correlation_id: string;
+        page: number;
+        page_size: number;
+        has_more: boolean;
       };
     };
     SearchResultItem: {
@@ -14354,6 +14532,71 @@ export interface operations {
       503: components['responses']['Error'];
     };
   };
+  startShipmentBulkCreateJob: {
+    parameters: {
+      query?: never;
+      header: {
+        'Idempotency-Key': components['parameters']['IdempotencyKey'];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ShipmentBulkCreateJobInput'];
+      };
+    };
+    responses: {
+      /** @description The job, running or already finished */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShipmentBulkCreateJobEnvelope'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      /** @description IDEMPOTENCY_CONFLICT for a reused key with other rows or from another user */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      413: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getShipmentBulkCreateJob: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Job progress and the rows answered so far, in row order */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShipmentBulkCreateJobEnvelope'];
+        };
+      };
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+    };
+  };
   getShipmentDraft: {
     parameters: {
       query?: never;
@@ -15423,6 +15666,40 @@ export interface operations {
       503: components['responses']['Error'];
     };
   };
+  updateFindingCaseMoney: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['FindingCaseMoneyUpdate'];
+      };
+    };
+    responses: {
+      /** @description The case with its money levels */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FindingCaseResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
   recordBillableEvents: {
     parameters: {
       query?: never;
@@ -15833,6 +16110,35 @@ export interface operations {
       409: components['responses']['Error'];
       413: components['responses']['Error'];
       415: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  listMissingStatements: {
+    parameters: {
+      query?: {
+        carrier_account_id?: string;
+        page?: number;
+        page_size?: components['parameters']['PageSize'];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Delivered waybills without a statement line in the session shop */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['MissingStatementListResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
       500: components['responses']['Error'];
       503: components['responses']['Error'];
     };
