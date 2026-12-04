@@ -152,6 +152,10 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/f
 | AC-CAS-01-04 | `apps/api/src/finding-cases/finding-cases.unit.spec.ts` | Round 1 fix. RED at `cd8fb7a8`: an ACCOUNTANT granted every branch and warehouse, without `search:tenant_wide`, re-opened a finding naming neither origin and got its existing case although the read was 404. GREEN: 404 on both operations, nothing written; a tenant-wide reader of every scope still opens and re-opens it. |
 | AC-CAS-01-01…06 | `apps/api/src/finding-cases/finding-cases.unit.spec.ts`, `apps/api/src/finding-cases/finding-case-guard.unit.spec.ts` | GREEN: 12 of 12 pass (the body and path guard rows moved to their own file to keep each file under 300 lines). |
 | AC-CAS-01-01…06 | `apps/api/src/finding-cases/finding-cases.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Round 1: the concurrent-open row now requires exactly one 201 and one 200 with the same case id (it accepted a 409 before), and a wildcard ACCOUNTANT without `search:tenant_wide` gets 404 on both operations for an opened finding naming neither origin. Listed in `apps/api/test-manifest/850-finding-cases.txt` for the isolated gate. |
+| AC-CAS-01-08/09 | `apps/web/src/tests/finding-case-decode.test.ts` | Slice B. RED with every 404 read as "not opened": an unknown or out-of-scope finding offered the open. GREEN: only `CASE_NOT_OPENED` is the empty state. |
+| AC-CAS-01-09 | `apps/web/src/tests/finding-case-state.test.ts` | Slice B. RED with the open offered after a 404 open answer. GREEN: no open action, the read view stays. |
+| AC-CAS-01-07…11 | `apps/web/src/tests/finding-case-{decode,requests,state}.test.ts` | Slice B GREEN: 17 of 17 pass with `bun test` from `apps/web`. |
+| AC-CAS-01-07…11 | `apps/web/e2e/finding-case.interactions.spec.ts` | Slice B. Written and type-checked; Playwright is not run locally (no Node by rule), CI runs it. |
 
 ## Verification commands
 
