@@ -991,6 +991,9 @@ export interface CreateExportJobResponse {
 }
 
 export type ExportJobResponse = CreateExportJobResponse;
+/** GET /exports history item and page (FEAT-COM-05 A4a), generated from OpenAPI. */
+export type ExportJobSummary = components['schemas']['ExportJobSummary'];
+export type ExportJobListResponse = components['schemas']['ExportJobListResponse'];
 export type FormattedAttachment = components['schemas']['FormattedAttachment'];
 export type ReturnDirectEvidence = components['schemas']['ReturnDirectEvidence'];
 export type ReturnDirectEvidenceResponse = components['schemas']['ReturnDirectEvidenceResponse'];
@@ -1371,6 +1374,12 @@ export type BankStatementImportInput = components['schemas']['BankStatementImpor
 export type BankStatementImport = components['schemas']['BankStatementImport'];
 export type BankStatementImportResponse = components['schemas']['BankStatementImportResponse'];
 export type BankStatementIssue = components['schemas']['BankStatementIssue'];
+export type BankStatementImportSummary = components['schemas']['BankStatementImportSummary'];
+export type BankStatementImportListResponse =
+  components['schemas']['BankStatementImportListResponse'];
+export type BankStatementLine = components['schemas']['BankStatementLine'];
+export type BankStatementLineIssue = components['schemas']['BankStatementLineIssue'];
+export type BankStatementLineListResponse = components['schemas']['BankStatementLineListResponse'];
 export type BankExactMatchBatch = components['schemas']['BankExactMatchBatch'];
 export type BankExactMatchOutcome = components['schemas']['BankExactMatchOutcome'];
 export type BankExactMatchRun = components['schemas']['BankExactMatchRun'];
@@ -1396,6 +1405,8 @@ export type SettlementPolicyListResponse = components['schemas']['SettlementPoli
 export type SettlementPolicyEmptyActionInput =
   components['schemas']['SettlementPolicyEmptyActionInput'];
 export type SettlementPolicyRejectInput = components['schemas']['SettlementPolicyRejectInput'];
+export type MissingStatementItem = components['schemas']['MissingStatementItem'];
+export type MissingStatementListResponse = components['schemas']['MissingStatementListResponse'];
 export type CarrierHealth = components['schemas']['CarrierHealth'];
 export type CarrierHealthListResponse = components['schemas']['CarrierHealthListResponse'];
 export type CarrierCatalogRevisionSummary = components['schemas']['CarrierCatalogRevisionSummary'];
@@ -1416,6 +1427,8 @@ export type ClaimPolicyListResponse = components['schemas']['ClaimPolicyListResp
 export type ClaimPolicyEffectiveResponse = components['schemas']['ClaimPolicyEffectiveResponse'];
 export type ClaimDeadline = components['schemas']['ClaimDeadline'];
 export type ClaimDeadlineResponse = components['schemas']['ClaimDeadlineResponse'];
+export type ClaimSubmission = components['schemas']['ClaimSubmission'];
+export type ClaimSubmissionResponse = components['schemas']['ClaimSubmissionResponse'];
 export type ClaimTracking = components['schemas']['ClaimTracking'];
 export type ClaimTrackingResponse = components['schemas']['ClaimTrackingResponse'];
 export type ClaimAcceptedUnpaid = components['schemas']['ClaimAcceptedUnpaid'];
@@ -1425,6 +1438,12 @@ export type RateVersionResponse = components['schemas']['RateVersionResponse'];
 export type RateSimulationInput = components['schemas']['RateSimulationInput'];
 export type RateCalculation = components['schemas']['RateCalculation'];
 export type RateSimulationResponse = components['schemas']['RateSimulationResponse'];
+export type RateTestExampleInput = components['schemas']['RateTestExampleInput'];
+export type RateTestExample = components['schemas']['RateTestExample'];
+export type RateTestExampleResult = components['schemas']['RateTestExampleResult'];
+export type RateTestExampleResponse = components['schemas']['RateTestExampleResponse'];
+export type RateTestExampleList = components['schemas']['RateTestExampleList'];
+export type RateTestExampleListResponse = components['schemas']['RateTestExampleListResponse'];
 export type RateVersionEmptyActionInput = components['schemas']['RateVersionEmptyActionInput'];
 export type RateVersionRejectInput = components['schemas']['RateVersionRejectInput'];
 export type SettlementThreshold = components['schemas']['SettlementThreshold'];
@@ -1541,6 +1560,7 @@ export type ReturnCustodyResponse = components['schemas']['ReturnCustodyResponse
 export type ReturnCustodyHandoverResponse = components['schemas']['ReturnCustodyHandoverResponse'];
 export type FindingCase = components['schemas']['FindingCase'];
 export type FindingCaseResponse = components['schemas']['FindingCaseResponse'];
+export type FindingCaseMoneyUpdate = components['schemas']['FindingCaseMoneyUpdate'];
 export type CodBankStatus = components['schemas']['CodBankStatus'];
 export type CodDashboardAmounts = components['schemas']['CodDashboardAmounts'];
 export type CodDashboardCarrier = components['schemas']['CodDashboardCarrier'];
@@ -2408,6 +2428,10 @@ export function evaluateRecipientSchedule(params: {
 
   return { localDate, localHour, digestDue, escalationTier, claimReminderTier };
 }
+
+// FEAT-CAS-04: finding case carry-forward periods.
+export type FindingCasePeriods = components['schemas']['FindingCasePeriods'];
+export type FindingCasePeriodsResponse = components['schemas']['FindingCasePeriodsResponse'];
 
 // --- Generated OpenAPI Schema Types ---
 export type * from './openapi';
