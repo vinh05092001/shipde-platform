@@ -995,6 +995,8 @@ export interface CreateExportJobResponse {
 
 export type ExportJobResponse = CreateExportJobResponse;
 export type FormattedAttachment = components['schemas']['FormattedAttachment'];
+export type ReturnDirectEvidence = components['schemas']['ReturnDirectEvidence'];
+export type ReturnDirectEvidenceResponse = components['schemas']['ReturnDirectEvidenceResponse'];
 export type ReturnIssueCase = components['schemas']['ReturnIssueCase'];
 export type ReturnIssueCaseResponse = components['schemas']['ReturnIssueCaseResponse'];
 export type ReturnIssueCaseReplay = components['schemas']['ReturnIssueCaseReplay'];
