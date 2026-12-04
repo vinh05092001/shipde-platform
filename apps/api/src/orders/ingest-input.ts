@@ -85,11 +85,23 @@ function parseRow(raw: unknown, i: number): ParsedRow {
     fields.push({ field: `${at}.order`, code: 'INVALID', message: 'Phải là một đối tượng' });
   else
     try {
+      // FEAT-ADR-01 D12.5: an OMS row has no user who confirmed a candidate. The raw row is checked,
+      // because parsing drops a null choice: carrying the key at all, even as null, is refused.
+      const address = row.order.address;
+      if (isObject(address) && Object.hasOwn(address, 'canonical'))
+        fields.push({
+          field: `${at}.order.address.canonical`,
+          code: 'UNKNOWN_FIELD',
+          message: 'Đơn nhập từ OMS không nhận địa chỉ đã xác nhận',
+        });
       input = manualOrderInput(row.order);
     } catch (error) {
       if (!(error instanceof CanonicalApiException)) throw error;
-      for (const f of error.fields ?? [])
+      for (const f of error.fields ?? []) {
+        // The key itself is already refused above; its value is not checked again.
+        if (f.field === 'address.canonical' || f.field.startsWith('address.canonical.')) continue;
         fields.push({ ...f, field: f.field === 'body' ? `${at}.order` : `${at}.order.${f.field}` });
+      }
     }
   if (fields.length || !input || external_order_id === null) {
     const message = 'Dòng đơn hàng chưa hợp lệ';

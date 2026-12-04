@@ -1,6 +1,12 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import type { OrderValidation } from '@shipde/contracts';
+import {
+  activeReference,
+  referenceUnavailable,
+  resolveCanonical,
+} from '../addresses/canonical-address';
+import { AddressReferenceStore } from '../addresses/reference-store';
 import { CanonicalApiException } from '../auth/auth.service';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
@@ -13,8 +19,15 @@ import {
   orderWritable,
 } from './order-scope';
 import { similarOrderExists } from './order-similar';
+import {
+  ISSUE_MESSAGES,
+  issue,
+  localChecks,
+  validationResult,
+  type IssueCode,
+  type LocalChecks,
+} from './order-validation';
 import { PII_UNMASK } from './order-view';
-import { issue, localChecks, validationResult, type LocalChecks } from './order-validation';
 
 function forbidden(code: string, message: string): never {
   throw new CanonicalApiException(403, code, message);
@@ -29,7 +42,8 @@ function forbidden(code: string, message: string): never {
 export class OrdersValidateService {
   constructor(
     @Inject(PrismaService) private readonly db: PrismaService,
-    @Inject(RbacService) private readonly rbac: RbacService
+    @Inject(RbacService) private readonly rbac: RbacService,
+    @Inject(AddressReferenceStore) private readonly reference: AddressReferenceStore
   ) {}
 
   async validate(actor: ActorContext, body: unknown, correlationId: string) {
@@ -65,10 +79,32 @@ export class OrdersValidateService {
           if (await similarOrderExists(tx, merchant_id, match, scopes))
             warnings.push(issue('recipient.phone', 'POSSIBLE_DUPLICATE'));
         }
+        await this.address(tx, local, blocking);
         return validationResult(blocking, warnings);
-      }
+      },
+      // A reference read still aborted on the last snapshot is the retryable 503 (D12.8).
+      referenceUnavailable
     );
     return { data, meta: { correlation_id: correlationId } };
+  }
+
+  /** The address check create runs (FEAT-ADR-01 D12.6), reported as a blocking issue. */
+  private async address(
+    tx: Prisma.TransactionClient,
+    { input, failed }: LocalChecks,
+    blocking: LocalChecks['blocking']
+  ) {
+    if ([...failed].some((field) => field === 'address' || field.startsWith('address.'))) return;
+    const { address } = input;
+    // Read on the snapshot's own connection after its other locks, as create does (D12.2).
+    const set = await activeReference(this.reference, tx, 'snapshot');
+    try {
+      resolveCanonical(address, address.canonical ?? null, set, 'address.canonical');
+    } catch (error) {
+      if (!(error instanceof CanonicalApiException)) throw error;
+      for (const { field, code } of error.fields ?? [])
+        if (Object.hasOwn(ISSUE_MESSAGES, code)) blocking.push(issue(field, code as IssueCode));
+    }
   }
 
   /**
