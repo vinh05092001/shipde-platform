@@ -1839,12 +1839,16 @@ model ReturnRecord {
   evidence_urls        String[]          @default([])
   evidence_checksum    String?           @db.VarChar(64)
   received_by          String?           @db.VarChar(255)
+  // FEAT-RET-02: the scan that created the receipt (offline queue scan id) and its request hash.
+  receipt_idempotency_key String?        @db.VarChar(128)
+  receipt_request_hash String?           @db.Char(64)
   created_at           DateTime          @default(now()) @db.Timestamptz
 
   merchant             Merchant          @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
   shipment             Shipment          @relation(fields: [shipment_id], references: [id], onDelete: Cascade)
 
   @@unique([merchant_id, id]) // FEAT-RET-05: target of the custody events' composite key
+  @@unique([merchant_id, receipt_idempotency_key], map: "return_records_merchant_id_receipt_idempotency_key_key")
   @@index([merchant_id, expected_return_at])
   @@map("return_records")
 }
