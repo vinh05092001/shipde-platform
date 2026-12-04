@@ -31,6 +31,7 @@ import { ReturnIssueModule } from './return-issues/return-issue.module';
 import { OnboardingModule } from './onboarding/onboarding.module';
 import { SearchModule } from './search/search.module';
 import { CarrierCapabilitiesModule } from './carrier-capabilities/carrier-capabilities.module';
+import { RedeliveryModule } from './exception-redelivery/redelivery.module';
 import { SupportModule } from './support/support.module';
 import { OrdersModule } from './orders/orders.module';
 import { SourceOrderImportsModule } from './source-order-imports/source-order-imports.module';
@@ -74,6 +75,7 @@ import { ExceptionsModule } from './exceptions/exceptions.module';
 import { TrackingModule } from './tracking/tracking.module';
 import { ExpectedFeeModule } from './expected-fees/expected-fee.module';
 import { WaybillMatchModule } from './waybill-matching/waybill-match.module';
+import { StatementMatchModule } from './waybill-matching/statement-match.module';
 import { ClaimEvidenceModule } from './claim-evidence/claim-evidence.module';
 import { LabelsModule } from './labels/labels.module';
 import { TrackingPollModule } from './tracking-poll/tracking-poll.module';
@@ -120,6 +122,7 @@ import { BillingModule } from './billing/billing.module';
     CarrierIsolationModule,
     QuotesModule,
     CarrierCapabilitiesModule,
+    RedeliveryModule,
     ClaimPoliciesModule,
     ClaimDeadlinesModule,
     ClaimTrackingModule,
@@ -148,6 +151,7 @@ import { BillingModule } from './billing/billing.module';
     TrackingModule,
     ExpectedFeeModule,
     WaybillMatchModule,
+    StatementMatchModule,
     ClaimEvidenceModule,
     LabelsModule,
     TrackingPollModule,

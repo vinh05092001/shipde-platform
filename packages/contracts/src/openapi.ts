@@ -2306,6 +2306,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/exceptions/{id}/redelivery': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Request a confirmed redelivery of a delivery exception, or open its manual checklist
+     * @description FEAT-EXC-04 A1. Requires shipment:cancel_redeliver; the actor row, session and permissions are locked and re-read in one repeatable-read snapshot. A case the caller cannot read (Owner, search:tenant_wide, or every branch or warehouse it names granted) is 404, like foreign, missing and malformed ids; changing it needs branch and warehouse grants (a case naming no place needs every branch and warehouse) or it is 403 SCOPE_FORBIDDEN. The body confirms the command (`confirmed: true`) for the case `version` the caller saw. Idempotency-Key is scoped to the case: the same key and body replay the stored request with 200 and `replayed: true`; the same key with another body is 409 IDEMPOTENCY_CONFLICT. Only a DELIVERY_FAIL case whose shipment is IN_TRANSIT or OUT_FOR_DELIVERY qualifies (else 409 REDELIVERY_NOT_APPLICABLE); RESCUED, RETURNING, RETURNED and UNRESOLVED cases are 409 CASE_CLOSED; an open request or a case already in REATTEMPT_REQUESTED or WAITING_REATTEMPT is 409 REDELIVERY_ALREADY_OPEN (with request_id when a request is open); a different version is 409 VERSION_CONFLICT with current_version. When the shipment's carrier account has the REDELIVERY capability verified, the request is a CARRIER_COMMAND recorded as PENDING_DISPATCH and the case becomes REATTEMPT_REQUESTED (version + 1); a case already at version 2147483647 cannot take that increment and is 409 CASE_VERSION_EXHAUSTED (not retryable, nothing written); this slice sends nothing to the carrier. Otherwise it is a MANUAL_CHECKLIST (CHECKLIST_OPEN) naming the capability refusal, the case is unchanged and the checklist steps are returned. Each new request writes one audit row. The body must be JSON without repeated keys and with integer numbers only. Responses are Cache-Control private, no-store and carry no ETag.
+     */
+    post: operations['requestExceptionRedelivery'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/shipments/{id}/tracking': {
     parameters: {
       query?: never;
@@ -3112,6 +3132,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/carrier-statements/imports/{id}/waybill-matches': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description FEAT-MAT-01 A2. Applies the primary exact waybill rule (normalization version 1, the same rule as matchWaybill) to every line of a STAGED statement import, against the shipments of the import's own carrier account in the session shop. Each line gets one stored, immutable result: MATCHED with one shipment, NO_MATCH (reason NO_CANDIDATE) or AMBIGUOUS (reason AMBIGUOUS_CANDIDATES, two or more shipments or more than 20 candidates), with rule PRIMARY_EXACT and the normalization version. The first request runs the match (201) and later requests return the stored counts (200). Requires reconciliation:run_review_audit and the order read scope over every matched shipment (403 otherwise, nothing stored). Foreign, missing, malformed and out-of-account-scope ids return the same 404; a BLOCKED import returns 409 IMPORT_NOT_STAGED; a lost concurrent first run is retried, then 409 CONFLICT. The request takes no body (400). Responses are Cache-Control private, no-store and carry no ETag. */
+    post: operations['matchCarrierStatementWaybills'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/policies/claims': {
     parameters: {
       query?: never;
@@ -3241,7 +3278,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description FEAT-RATE-03 A1. Approves a PENDING_REVIEW rate version (PENDING_REVIEW -> APPROVED). Requires reconciliation:approve_rate_policy held by a reviewer who is neither created_by nor submitted_by, else 403 SELF_REVIEW_FORBIDDEN. Accepts no body or {}. Effective-range coverage is checked by effective selection (FEAT-RATE-04), not here. A version outside the session shop or the caller's carrier account grants, or a malformed id, is 404; a version in another status is 409 INVALID_STATE_TRANSITION. */
+    /** @description FEAT-RATE-03 A1. Approves a PENDING_REVIEW rate version (PENDING_REVIEW -> APPROVED). Requires reconciliation:approve_rate_policy held by a reviewer who is neither created_by nor submitted_by, else 403 SELF_REVIEW_FORBIDDEN. Accepts no body or {}. Effective-range coverage is checked by effective selection (FEAT-RATE-04), not here. A version outside the session shop or the caller's carrier account grants, or a malformed id, is 404; a version in another status is 409 INVALID_STATE_TRANSITION. FEAT-RATE-03 A2 (D9): the service_code must be an active service of the carrier account's carrier in the live carrier service catalog revision (exact code), else 409 SERVICE_NOT_IN_CATALOG and the version stays PENDING_REVIEW. */
     post: operations['approveRateVersion'];
     delete?: never;
     options?: never;
@@ -3376,13 +3413,37 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    get?: never;
+    /**
+     * List a return's issue cases (FEAT-RET-06)
+     * @description The return's issue cases, oldest first, each with its R1_RETURN_GOODS discrepancy and the metadata of its evidence snapshot. Evidence is limited to the attachments inside the caller's warehouse and branch scope (BR-COM06-05), so a case's evidence list may be empty. At most three cases (one per issue type), so no pagination. Requires shipment:receive_return or iam:shop_config and the return's warehouse or branch scope. Unknown, malformed or other-shop return ids give 404 RETURN_NOT_FOUND.
+     */
+    get: operations['listReturnIssueCases'];
     put?: never;
     /**
      * Open a return issue case (FEAT-RET-06)
      * @description Records missing, wrong or damaged goods found on a received return. The case opens one discrepancy (type R1_RETURN_GOODS, amount 0) and snapshots the ids of the return's stored evidence attachments; the server fixes the waybill, actor, time and evidence. One case per return and issue type: a repeat returns the stored case with 200, showing only the evidence ids inside the caller's scope (possibly none). Requires shipment:receive_return or iam:shop_config and the return's warehouse or branch scope. Unknown, malformed or other-shop return ids give 404 RETURN_NOT_FOUND. 409 codes are RETURN_NOT_RECEIVED, WAYBILL_MISSING, EVIDENCE_REQUIRED and ISSUE_CASE_CONFLICT.
      */
     post: operations['openReturnIssueCase'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/returns/{return_id}/issue-cases/{case_id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Show one return issue case (FEAT-RET-06)
+     * @description One issue case of the return with its discrepancy and in-scope evidence metadata, as in listReturnIssueCases. Same permission and scope checks. A malformed or unknown case id, or one of another return or shop, gives 404 ISSUE_CASE_NOT_FOUND.
+     */
+    get: operations['getReturnIssueCase'];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -6755,6 +6816,28 @@ export interface components {
       data: components['schemas']['WeightCheck'];
       meta: components['schemas']['Meta'];
     };
+    StatementWaybillMatch: {
+      /** Format: uuid */
+      import_id: string;
+      /** Format: uuid */
+      carrier_account_id: string;
+      normalization_version: number;
+      line_count: number;
+      /** @description Stored results per status; they add up to line_count. */
+      counts: {
+        MATCHED: number;
+        NO_MATCH: number;
+        AMBIGUOUS: number;
+      };
+      /** Format: uuid */
+      matched_by: string;
+      /** Format: date-time */
+      matched_at: string;
+    };
+    StatementWaybillMatchResponse: {
+      data: components['schemas']['StatementWaybillMatch'];
+      meta: components['schemas']['Meta'];
+    };
     ClaimPolicy: {
       /** Format: uuid */
       id: string;
@@ -8933,6 +9016,64 @@ export interface components {
       };
       meta: components['schemas']['Meta'];
     };
+    ExceptionRedeliveryInput: {
+      version: number;
+      /** @constant */
+      confirmed: true;
+    };
+    ExceptionRedelivery: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      case_id: string;
+      /** @enum {string} */
+      path: 'CARRIER_COMMAND' | 'MANUAL_CHECKLIST';
+      /** @enum {string} */
+      status: 'PENDING_DISPATCH' | 'CHECKLIST_OPEN';
+      /** @enum {string|null} */
+      capability_outcome:
+        | 'UNSUPPORTED'
+        | 'PARTNER_CONFIRMATION_REQUIRED'
+        | 'TEMPORARILY_UNAVAILABLE'
+        | null;
+      checklist: {
+        /** @enum {string} */
+        code:
+          | 'CONTACT_CARRIER'
+          | 'CONFIRM_RECIPIENT'
+          | 'RECORD_CARRIER_REFERENCE'
+          | 'MONITOR_NEXT_ATTEMPT';
+        label: string;
+      }[];
+      /** @enum {string} */
+      case_status:
+        | 'OPEN'
+        | 'ASSIGNED'
+        | 'CONTACTING'
+        | 'WAITING_CUSTOMER'
+        | 'REATTEMPT_REQUESTED'
+        | 'WAITING_REATTEMPT'
+        | 'RESCUED'
+        | 'RETURNING'
+        | 'RETURNED'
+        | 'UNRESOLVED';
+      case_version: number;
+      /** Format: date-time */
+      created_at: string;
+      replayed: boolean;
+    };
+    ExceptionRedeliveryResponse: {
+      data: components['schemas']['ExceptionRedelivery'];
+      meta: components['schemas']['Meta'];
+    };
+    /** @description 409 with the case version or the open request id when the code carries them. */
+    ExceptionRedeliveryConflictError: components['schemas']['ErrorResponse'] & {
+      error: {
+        current_version?: number;
+        /** Format: uuid */
+        request_id?: string;
+      };
+    };
     RedeliverNotificationDeliveryInput: {
       expected_attempt: number;
       expected_provider_submission_id: string;
@@ -9012,6 +9153,63 @@ export interface components {
       /** @constant */
       success: true;
       data: components['schemas']['ReturnIssueCaseReplay'];
+      meta: {
+        correlation_id: string;
+      };
+    };
+    ReturnIssueCaseDiscrepancy: {
+      /** Format: uuid */
+      id: string;
+      /** @description R1_RETURN_GOODS for every return issue case */
+      type: string;
+      /** @enum {string} */
+      status: 'OPEN' | 'CONFIRMED' | 'DISPUTED' | 'WAIVED' | 'CARRIED_FORWARD' | 'RESOLVED';
+      /** @description Discrepancy amount in VND; 0 until valued */
+      amount: number;
+      /** Format: date-time */
+      resolved_at: string | null;
+    };
+    ReturnIssueCaseEvidence: {
+      /** Format: uuid */
+      id: string;
+      mime_type: string;
+      file_size: number;
+      /** @description Server SHA-256 of the stored bytes (FEAT-COM-06) */
+      checksum_sha256: string;
+      /** @description The attachment's current status (ACTIVE */
+      status: string;
+      /** Format: date-time */
+      uploaded_at: string;
+    };
+    ReturnIssueCaseDetail: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      return_id: string;
+      /** @enum {string} */
+      issue_type: 'MISSING_ITEM' | 'WRONG_ITEM' | 'DAMAGED';
+      /** @description The return's tracking code when the case opened */
+      waybill: string;
+      /** Format: uuid */
+      opened_by: string;
+      /** Format: date-time */
+      opened_at: string;
+      discrepancy: components['schemas']['ReturnIssueCaseDiscrepancy'];
+      /** @description The case's evidence snapshot, in stored order, limited to the attachments inside the caller's warehouse and branch scope (BR-COM06-05); empty when none is */
+      evidence: components['schemas']['ReturnIssueCaseEvidence'][];
+    };
+    ReturnIssueCaseListResponse: {
+      /** @constant */
+      success: true;
+      data: components['schemas']['ReturnIssueCaseDetail'][];
+      meta: {
+        correlation_id: string;
+      };
+    };
+    ReturnIssueCaseDetailResponse: {
+      /** @constant */
+      success: true;
+      data: components['schemas']['ReturnIssueCaseDetail'];
       meta: {
         correlation_id: string;
       };
@@ -13457,6 +13655,58 @@ export interface operations {
       202: components['responses']['CommandAccepted'];
     };
   };
+  requestExceptionRedelivery: {
+    parameters: {
+      query?: never;
+      header: {
+        'Idempotency-Key': components['parameters']['IdempotencyKey'];
+      };
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ExceptionRedeliveryInput'];
+      };
+    };
+    responses: {
+      /** @description Replay of the request this Idempotency-Key already recorded */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ExceptionRedeliveryResponse'];
+        };
+      };
+      /** @description The new redelivery request */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ExceptionRedeliveryResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      /** @description IDEMPOTENCY_CONFLICT, REDELIVERY_NOT_APPLICABLE, CASE_CLOSED, REDELIVERY_ALREADY_OPEN (with request_id when a request is open), VERSION_CONFLICT (with current_version) or CASE_VERSION_EXHAUSTED */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ExceptionRedeliveryConflictError'];
+        };
+      };
+      413: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
   getTracking: {
     parameters: {
       query?: never;
@@ -15334,6 +15584,44 @@ export interface operations {
       503: components['responses']['Error'];
     };
   };
+  matchCarrierStatementWaybills: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The match had already run; the stored result counts */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['StatementWaybillMatchResponse'];
+        };
+      };
+      /** @description The match ran and one result per line was stored */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['StatementWaybillMatchResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
   listClaimPolicies: {
     parameters: {
       query?: {
@@ -15893,6 +16181,34 @@ export interface operations {
       503: components['responses']['Error'];
     };
   };
+  listReturnIssueCases: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        return_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The return's issue cases, possibly none */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ReturnIssueCaseListResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
   openReturnIssueCase: {
     parameters: {
       query?: never;
@@ -15932,6 +16248,35 @@ export interface operations {
       404: components['responses']['Error'];
       409: components['responses']['Error'];
       413: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getReturnIssueCase: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        return_id: string;
+        case_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The issue case */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ReturnIssueCaseDetailResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
       500: components['responses']['Error'];
       503: components['responses']['Error'];
     };

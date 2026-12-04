@@ -995,6 +995,11 @@ export type ReturnIssueCase = components['schemas']['ReturnIssueCase'];
 export type ReturnIssueCaseResponse = components['schemas']['ReturnIssueCaseResponse'];
 export type ReturnIssueCaseReplay = components['schemas']['ReturnIssueCaseReplay'];
 export type ReturnIssueCaseReplayResponse = components['schemas']['ReturnIssueCaseReplayResponse'];
+export type ReturnIssueCaseDetail = components['schemas']['ReturnIssueCaseDetail'];
+export type ReturnIssueCaseDiscrepancy = components['schemas']['ReturnIssueCaseDiscrepancy'];
+export type ReturnIssueCaseEvidence = components['schemas']['ReturnIssueCaseEvidence'];
+export type ReturnIssueCaseListResponse = components['schemas']['ReturnIssueCaseListResponse'];
+export type ReturnIssueCaseDetailResponse = components['schemas']['ReturnIssueCaseDetailResponse'];
 
 // --- Draft recovery (FEAT-COM-08 Slice A1) ---
 export type FormDraft = components['schemas']['FormDraft'];
@@ -1402,6 +1407,8 @@ export type CarrierStatementLineListResponse =
 export type WeightFinding = components['schemas']['WeightFinding'];
 export type WeightCheck = components['schemas']['WeightCheck'];
 export type WeightCheckResponse = components['schemas']['WeightCheckResponse'];
+export type StatementWaybillMatch = components['schemas']['StatementWaybillMatch'];
+export type StatementWaybillMatchResponse = components['schemas']['StatementWaybillMatchResponse'];
 export type CarrierStatementLineLinkInput = components['schemas']['CarrierStatementLineLinkInput'];
 export type CarrierStatementLineUnlinkInput =
   components['schemas']['CarrierStatementLineUnlinkInput'];
@@ -1427,6 +1434,9 @@ export type SettlementBatchListResponse = components['schemas']['SettlementBatch
 export type AuditPeriodReopenInput = components['schemas']['AuditPeriodReopenInput'];
 export type ShipmentTracking = components['schemas']['ShipmentTracking'];
 export type ShipmentTrackingResponse = components['schemas']['ShipmentTrackingResponse'];
+// FEAT-EXC-04 A1: confirmed redelivery request of a delivery exception.
+export type ExceptionRedelivery = components['schemas']['ExceptionRedelivery'];
+export type ExceptionRedeliveryInput = components['schemas']['ExceptionRedeliveryInput'];
 export type RoleDashboard = components['schemas']['RoleDashboard'];
 export type RoleDashboardResponse = components['schemas']['RoleDashboardResponse'];
 export type ShipmentExpectedFee = components['schemas']['ShipmentExpectedFee'];
