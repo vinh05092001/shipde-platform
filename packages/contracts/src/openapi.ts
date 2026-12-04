@@ -1557,7 +1557,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description FEAT-CAR-05. Stores a new credential version in the vault, erases the previous version and moves the account to TESTING until a connection test verifies it. Requires a built-in owner with connect permission and fresh MFA. The same Idempotency-Key and body replay the original result; a changed body returns 409 IDEMPOTENCY_CONFLICT. An account that is not TESTING, ACTIVE, DEGRADED, EXPIRED or INVALID (for example REVOKED) returns 409 CARRIER_ACCOUNT_STATE_CONFLICT. The credential is never returned or logged. A body that is not UTF-8 JSON returns 400 and one over 8 KiB returns 413, both in the canonical envelope. */
+    /** @description FEAT-CAR-05. Stores a new credential version in the vault, erases the previous version and moves the account to TESTING until a connection test verifies it. Requires a built-in owner with connect permission and fresh MFA. The same Idempotency-Key and body replay the original result; a changed body returns 409 IDEMPOTENCY_CONFLICT. An account that is not TESTING, ACTIVE, DEGRADED, EXPIRED or INVALID (for example REVOKED) returns 409 CARRIER_ACCOUNT_STATE_CONFLICT. An invalid or past expires_at returns 400 VALIDATION_ERROR naming the field. The credential is never returned or logged. A body that is not UTF-8 JSON returns 400 and one over 8 KiB returns 413, both in the canonical envelope. */
     post: operations['rotateCarrierCredential'];
     delete?: never;
     options?: never;
@@ -2526,6 +2526,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/admin/tracking-status-mappings/versions': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Publish a carrier's tracking status mapping version (FEAT-TRK-03 A2)
+     * @description Only an active PLATFORM_ADMIN user without a shop; the session and role are re-read in the write transaction and the body is validated only after authorization. Stores one immutable version with its exact raw-to-canonical entries, source and evidence, and one platform audit row, all or nothing. effective_from defaults to the request time; a given start may not be in the past, and every start must be later than the carrier's latest version, so a publication never changes how a past instant reads. A repeated start or version label, or a start not after the latest, is 409 MAPPING_VERSION_CONFLICT and nothing is stored. The body is read before the global JSON parser: at most 1 MiB (413 PAYLOAD_TOO_LARGE), UTF-8 application/json only. Responses are Cache-Control private, no-store and carry no ETag.
+     */
+    post: operations['publishTrackingStatusMappingVersion'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/billing/usage-statement': {
     parameters: {
       query?: never;
@@ -2772,6 +2792,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/bank-statements/imports/{import_id}/match-suggestions': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-BNK-02 A1. Suggests carrier settlement batches for the inbound transactions of one STAGED bank statement import of the session shop. A batch of a STAGED carrier statement for an account in the caller's scope is suggested when its net transfer (COD minus fees) equals the amount exactly and the transaction was posted (Vietnam date) on the batch's last reported day or up to 14 days later; a payer name whose masked initials name the carrier raises the confidence. A batch whose reference equals the transfer reference exactly is left to the exact-reference match. Suggestions are read-only: nothing is linked until a person confirms one. Takes no body. Requires reconciliation:allocate_bank_receipt. */
+    get: operations['listBankMatchSuggestions'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/bank-statements/imports': {
     parameters: {
       query?: never;
@@ -2935,6 +2972,23 @@ export interface paths {
     put?: never;
     /** @description FEAT-RET-05 A1. Records that the return passes from its current holder (null before the first handover) to another staff member of the shop. The receiver must be an active user holding shipment:receive_return whose own scopes allow writing this return. Requires shipment:receive_return and write scope (warehouse and branch grants) on the return. One Idempotency-Key names one handover per shop forever: the same request replays it (200), another request with the key is 409 IDEMPOTENCY_CONFLICT. */
     post: operations['recordReturnHandover'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/cod-ledger/{shipment_id}/drill-down': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-REP-01 A1. Drill-down from one COD ledger line to its sources: the line exactly as listCodLedger shows it, the rule that produced its state with the rows it counted and left out, and every statement row of the session shop that matching linked to the shipment with its file evidence (statement, line number, file SHA-256). At most 200 source rows, oldest statement first; summary and rule counts always cover every linked row. Requires reconciliation:run_review_audit; branch and warehouse scopes apply as for orders. Read-only; never cached (no ETag, never 304). A request body is ignored. */
+    get: operations['getCodLedgerDrillDown'];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -4742,6 +4796,47 @@ export interface components {
       data: components['schemas']['TrackingStatusResolution'];
       meta: components['schemas']['Meta'];
     };
+    TrackingStatusMappingEntry: {
+      /** @description Raw carrier status exactly as the carrier sends it; not blank, no control characters, unique within the version. */
+      raw_status: string;
+      canonical_status: components['schemas']['TrackingCanonicalStatus'];
+    };
+    TrackingStatusMappingVersionPublishRequest: {
+      /**
+       * @description Canonical carrier code; the read-side aliases are not accepted on a write.
+       * @enum {string}
+       */
+      carrier_code: 'GHN' | 'GHTK' | 'VIETTEL_POST' | 'JT';
+      /** @description Label unique per carrier; not blank. */
+      version: string;
+      /**
+       * Format: date-time
+       * @description Start of the version; not in the past and later than the carrier's latest start. Defaults to the request time.
+       */
+      effective_from?: string;
+      /** @description Where the mapping comes from; not blank. */
+      source: string;
+      /** @description Evidence reference (document */
+      evidence_ref: string;
+      entries: components['schemas']['TrackingStatusMappingEntry'][];
+    };
+    TrackingStatusMappingVersionPublished: {
+      /** Format: uuid */
+      id: string;
+      carrier_code: components['schemas']['CarrierCode'];
+      version: string;
+      /** Format: date-time */
+      effective_from: string;
+      source: string;
+      evidence_ref: string;
+      entries: components['schemas']['TrackingStatusMappingEntry'][];
+      /** Format: date-time */
+      created_at: string;
+    };
+    TrackingStatusMappingVersionPublishResponse: {
+      data: components['schemas']['TrackingStatusMappingVersionPublished'];
+      meta: components['schemas']['Meta'];
+    };
     CarrierAddressLevelMapping: {
       canonical_code: string;
       /** @description Null when this level has no mapping in the version. */
@@ -4922,6 +5017,11 @@ export interface components {
       credential: {
         token: string;
       };
+      /**
+       * Format: date-time
+       * @description FEAT-CAR-05 A2. Optional owner-declared expiry of the new token (RFC 3339 with offset, in the future, at most 10 years ahead). Once it passes on an ACTIVE or DEGRADED account the account becomes EXPIRED and EVT-COM-09-02 is published; the notice resolves after a newer token is rotated in and tested. Bound into the Idempotency-Key receipt.
+       */
+      expires_at?: string;
     };
     CarrierCredentialLifecycleResult: {
       /** Format: uuid */
@@ -6077,6 +6177,64 @@ export interface components {
         page_size: number;
       };
     };
+    BankMatchSuggestionCandidate: {
+      /** Format: uuid */
+      carrier_account_id: string;
+      /** @enum {string} */
+      carrier_code: 'GHN' | 'GHTK' | 'VIETTEL_POST' | 'JT';
+      /**
+       * Format: uuid
+       * @description The latest STAGED carrier statement revision that carries the batch.
+       */
+      carrier_statement_import_id: string;
+      batch_ref: string;
+      /**
+       * Format: date
+       * @description The latest reported_on of the batch's lines.
+       */
+      batch_date: string;
+      days_after_batch: number;
+      /**
+       * @description UNKNOWN when the transaction has no masked payer name.
+       * @enum {string}
+       */
+      counterparty: 'MATCH' | 'NO_MATCH' | 'UNKNOWN';
+      /**
+       * @description HIGH when the payer name matches the carrier as well as amount and date.
+       * @enum {string}
+       */
+      confidence: 'HIGH' | 'MEDIUM';
+    };
+    BankMatchSuggestionLine: {
+      row_number: number;
+      transaction_id: string;
+      /** Format: date-time */
+      posted_at: string;
+      amount_vnd: number;
+      counterparty_name_masked: string | null;
+      /** @description Best first (confidence, then fewest days after the batch). */
+      candidates: components['schemas']['BankMatchSuggestionCandidate'][];
+      candidates_truncated: boolean;
+    };
+    BankMatchSuggestionList: {
+      /** Format: uuid */
+      import_id: string;
+      /**
+       * @description A suggestion is never a link; a person must confirm it.
+       * @constant
+       */
+      requires_confirmation: true;
+      /** @description Inbound, non-error, non-duplicate lines of the import. */
+      eligible_line_count: number;
+      suggested_line_count: number;
+      /** @description The first 100 lines with at least one candidate, in row order. */
+      lines: components['schemas']['BankMatchSuggestionLine'][];
+      lines_truncated: boolean;
+    };
+    BankMatchSuggestionListResponse: {
+      data: components['schemas']['BankMatchSuggestionList'];
+      meta: components['schemas']['Meta'];
+    };
     BankStatementImportInput: {
       /** @description Ends with .csv; no path separators or control characters. */
       file_name: string;
@@ -7042,6 +7200,70 @@ export interface components {
       meta: {
         correlation_id: string;
         replayed: boolean;
+      };
+    };
+    /** @enum {string} */
+    CodDrillDownMatchStatus: 'MATCHED_EXACT' | 'MATCHED_FUZZY' | 'UNMATCHED' | 'AMBIGUOUS';
+    CodDrillDownRule: {
+      /**
+       * @description The COD ledger state rule (FEAT-COD-01 D4 and D5) that produced summary.state.
+       * @constant
+       */
+      rule_id: 'FEAT-COD-01/D5';
+      /**
+       * @description Only rows with this match status are a carrier report.
+       * @constant
+       */
+      counted_match_status: 'MATCHED_EXACT';
+      /** @description Linked rows the rule counted, over every linked row. */
+      counted_row_count: number;
+      /** @description Linked rows the rule left out (fuzzy, ambiguous or unmatched), over every linked row. */
+      excluded_row_count: number;
+    };
+    CodDrillDownEvidence: {
+      /** Format: uuid */
+      carrier_account_id: string;
+      /** Format: date */
+      period_start: string;
+      /** Format: date */
+      period_end: string;
+      /** @description SHA-256 of the imported statement file the row came from. */
+      file_sha256: string;
+      statement_status: string;
+      /** Format: date-time */
+      imported_at: string;
+    };
+    CodDrillDownSourceRow: {
+      /** Format: uuid */
+      statement_row_id: string;
+      /** Format: uuid */
+      statement_id: string;
+      /** @description Line of the row in the imported statement file. */
+      line_number: number;
+      tracking_code: string;
+      order_code: string | null;
+      fee_type: string;
+      /** @description COD the carrier reported on this row, integer VND. */
+      cod_collected_vnd: number;
+      /** Format: date */
+      cod_paid_at: string | null;
+      match_status: components['schemas']['CodDrillDownMatchStatus'];
+      /** @description True when the rule counted this row into the summary (match_status MATCHED_EXACT). */
+      counted: boolean;
+      evidence: components['schemas']['CodDrillDownEvidence'];
+    };
+    CodDrillDown: {
+      summary: components['schemas']['CodLedgerEntry'];
+      rule: components['schemas']['CodDrillDownRule'];
+      /** @description Statement rows of the session shop linked to the shipment by matching, oldest statement first, then line number. */
+      source_rows: components['schemas']['CodDrillDownSourceRow'][];
+      /** @description True when more than 200 rows are linked and only the first 200 are listed. */
+      source_rows_truncated: boolean;
+    };
+    CodDrillDownResponse: {
+      data: components['schemas']['CodDrillDown'];
+      meta: {
+        correlation_id: string;
       };
     };
     /**
@@ -14016,6 +14238,69 @@ export interface operations {
       };
     };
   };
+  publishTrackingStatusMappingVersion: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['TrackingStatusMappingVersionPublishRequest'];
+      };
+    };
+    responses: {
+      /** @description The stored version and its entries */
+      201: {
+        headers: {
+          'Cache-Control'?: 'private, no-store';
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['TrackingStatusMappingVersionPublishResponse'];
+        };
+      };
+      /** @description VALIDATION_ERROR; fields name a path (entries[3].canonical_status) and a code such as REQUIRED, INVALID_TYPE, INVALID_FORMAT, INVALID_LENGTH, UNKNOWN_FIELD, DUPLICATE, NOT_IN_TAXONOMY or IN_PAST. Submitted values are never echoed and nothing is stored. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      401: components['responses']['SessionInvalid'];
+      /** @description FORBIDDEN unless the user is an active PLATFORM_ADMIN without a shop */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      /** @description MAPPING_VERSION_CONFLICT; nothing is stored */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      413: components['responses']['Error'];
+      /** @description Retryable SERVICE_UNAVAILABLE on any unexpected failure, without detail */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+    };
+  };
   getUsageStatement: {
     parameters: {
       query: {
@@ -14571,6 +14856,36 @@ export interface operations {
       202: components['responses']['CommandAccepted'];
     };
   };
+  listBankMatchSuggestions: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        import_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Suggestions to confirm for the import's eligible inbound transactions */
+      200: {
+        headers: {
+          'Cache-Control'?: 'private, no-store';
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BankMatchSuggestionListResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
   importBankStatement: {
     parameters: {
       query?: never;
@@ -15094,6 +15409,76 @@ export interface operations {
       };
       /** @description PAYLOAD_TOO_LARGE when the body exceeds 1024 bytes (checked after authorization) */
       413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      /** @description INTERNAL_ERROR on an unexpected failure, without detail */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      /** @description Retryable SERVICE_UNAVAILABLE while the permission catalog is initializing or a permission read fails */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+    };
+  };
+  getCodLedgerDrillDown: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Shipment id of a COD ledger line. A malformed, unknown, foreign, out-of-scope or non-ledger shipment gives the same 404. */
+        shipment_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The ledger line with its rule and source rows */
+      200: {
+        headers: {
+          'Cache-Control'?: 'private, no-store';
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CodDrillDownResponse'];
+        };
+      };
+      /** @description VALIDATION_ERROR on field query when any query parameter is sent; never echoed. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      401: components['responses']['SessionInvalid'];
+      /** @description FORBIDDEN without a shop session or without reconciliation:run_review_audit */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      /** @description NOT_FOUND when the shipment is not a COD ledger line visible to the session */
+      404: {
         headers: {
           [name: string]: unknown;
         };

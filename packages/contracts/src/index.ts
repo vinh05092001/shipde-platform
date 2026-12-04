@@ -1243,6 +1243,13 @@ export type TrackingCanonicalStatus = components['schemas']['TrackingCanonicalSt
 export type TrackingStatusResolution = components['schemas']['TrackingStatusResolution'];
 export type TrackingStatusResolutionResponse =
   components['schemas']['TrackingStatusResolutionResponse'];
+export type TrackingStatusMappingEntry = components['schemas']['TrackingStatusMappingEntry'];
+export type TrackingStatusMappingVersionPublishRequest =
+  components['schemas']['TrackingStatusMappingVersionPublishRequest'];
+export type TrackingStatusMappingVersionPublished =
+  components['schemas']['TrackingStatusMappingVersionPublished'];
+export type TrackingStatusMappingVersionPublishResponse =
+  components['schemas']['TrackingStatusMappingVersionPublishResponse'];
 
 export const BRANCH_CODE_REGEX = /^[A-Za-z0-9_-]{2,64}$/;
 export const VIETNAMESE_PHONE_REGEX = /^(0|\+84)[35789][0-9]{8}$/;
@@ -1329,6 +1336,11 @@ export type SearchErrorCode = (typeof SearchErrorCode)[keyof typeof SearchErrorC
 export type SearchResultItem = components['schemas']['SearchResultItem'];
 export type SearchResponseData = components['schemas']['SearchResponseData'];
 export type SearchResponse = components['schemas']['SearchResponse'];
+export type BankMatchSuggestionCandidate = components['schemas']['BankMatchSuggestionCandidate'];
+export type BankMatchSuggestionLine = components['schemas']['BankMatchSuggestionLine'];
+export type BankMatchSuggestionList = components['schemas']['BankMatchSuggestionList'];
+export type BankMatchSuggestionListResponse =
+  components['schemas']['BankMatchSuggestionListResponse'];
 export type BankStatementImportInput = components['schemas']['BankStatementImportInput'];
 export type BankStatementImport = components['schemas']['BankStatementImport'];
 export type BankStatementImportResponse = components['schemas']['BankStatementImportResponse'];
@@ -1471,6 +1483,12 @@ export type CodLedgerState = components['schemas']['CodLedgerState'];
 export type CodLedgerEntry = components['schemas']['CodLedgerEntry'];
 export type CodLedgerStatementReport = components['schemas']['CodLedgerStatementReport'];
 export type CodLedgerListResponse = components['schemas']['CodLedgerListResponse'];
+export type CodDrillDownMatchStatus = components['schemas']['CodDrillDownMatchStatus'];
+export type CodDrillDownRule = components['schemas']['CodDrillDownRule'];
+export type CodDrillDownEvidence = components['schemas']['CodDrillDownEvidence'];
+export type CodDrillDownSourceRow = components['schemas']['CodDrillDownSourceRow'];
+export type CodDrillDown = components['schemas']['CodDrillDown'];
+export type CodDrillDownResponse = components['schemas']['CodDrillDownResponse'];
 export type ReturnCustodyEvent = components['schemas']['ReturnCustodyEvent'];
 export type ReturnCustody = components['schemas']['ReturnCustody'];
 export type ReturnCustodyResponse = components['schemas']['ReturnCustodyResponse'];
