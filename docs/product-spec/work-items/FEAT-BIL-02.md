@@ -143,6 +143,46 @@ git diff --check
 - [ ] Codex records an independent exact-head verdict. This document carries no approval.
 - [ ] Record READY-to-merge time, repair rounds, gate time and cleanup in the PR receipt.
 
+## Slice A3 — Price versions and integer VND amounts
+
+| Field | Value |
+|---|---|
+| Status | `IN_PROGRESS` (Slice A3) |
+| Assigned author | `CLAUDE` (Slice A3, 2026-12-04, under the Operator's standing authorization) |
+| Branch | `feat/feat-bil-02-a3` |
+| Implementation checkout | `.worktrees/bil02a3` from `origin/main` at `6220999c`. Independent of Slice A2 (`feat/feat-bil-02-a2`, open): A3 only reads `billing_adjustments`, which A1 created. |
+| Allowed paths | `apps/api/src/billing/usage-*.ts`, the `BillingPriceVersion` model and one back-relation on `Merchant` in `prisma/schema.prisma`, `prisma/migrations/20261205170000_feat_bil_02_price_versions/**`, `apps/api/test-manifest/1252-usage-price.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Pull Request | Pending. Proposed title `[FEAT-BIL-02] Slice A3: the usage statement prices every line and the month in integer VND from the shop's price version`. |
+
+Outcome: the owner or finance user reading a month's usage statement (A1) sees, on every line, the price version that applies to it and the line's amount in integer VND, and the month's total amount, or an explicit statement that some lines have no price yet (REP-BIL-01: "first billable event, price version and adjustments").
+
+### Slice A3 decisions (Claude, 2026-12-04)
+
+16. **D16 — Price versions belong to a shop.** New table `billing_price_versions`: `id`, `merchant_id`, `code` (`A-Z`, `0-9`, `.`, `_`, `-`, at most 32), `unit_price_vnd` (integer VND per billable unit, 0…10 000 000), `effective_from` and `created_at`; unique (shop, `code`) and (shop, `effective_from`); merchant FK `ON DELETE CASCADE`. Final pricing is still open (OI-007) and pilot shops may be priced differently, so no platform list price is invented. A published version is never changed: a `BEFORE UPDATE` trigger refuses any update; a new price is a new version.
+17. **D17 — Which version prices a line.** A line is priced by its shop's version in effect at its charge's `billed_at`: the latest `effective_from` at or before it. An adjustment is priced by its charge's version, so a waiver returns exactly what was charged even after a price change. `amount_vnd` = `units` × `unit_price_vnd`.
+18. **D18 — Unpriced is explicit.** A line whose charge predates every version of its shop has `price_version` and `amount_vnd` null. Totals add `amount_vnd`, the sum over every line of the period (all pages, the same snapshot), and `unpriced_lines`; `amount_vnd` is null when any line of the period is unpriced, so a partial sum is never shown as the bill and no default price is used.
+19. **D19 — Integer money.** Amounts are integer VND: the database sums in `bigint`; the result becomes a JSON number only when it is a safe integer, otherwise the read fails closed (500). No floating point.
+20. **D20 — Tenancy and access unchanged.** The version lookup is filtered by the session shop in the ledger query and in the totals query; another shop's versions never price this shop's lines. No new route or permission: the D1 snapshot authorization and the D8 transport apply.
+21. **D21 — Writing versions is later.** No route writes price versions in A3; a Ship Dễ operator command is Slice A3b. Because a version dated in the past would reprice earlier statements, that command must refuse an `effective_from` before the time it is published.
+
+### Slice A3 scope
+
+In scope: the price-version table and migration, line and total amounts in the usage statement read, the OpenAPI schemas and generated types, unit tests and the HTTP + PostgreSQL rows added to the A1 suite. Out of scope: writing price versions (A3b), discounts, taxes, invoices and payment, the screen (B).
+
+### Slice A3 acceptance
+
+| AC/Test ID | Scenario | Expected result | Evidence required |
+|---|---|---|---|
+| AC-BIL-02-10 | A3. The shop has version `LIST-2026-11` (1 000 VND from 1 Nov) and `LIST-2026-12` (1 500 VND from 17:00Z on 30 Nov, the instant of the first December charge); December holds two charges and the waiver of the November charge. | Both charges priced by `LIST-2026-12` (+1 500 each, the boundary inclusive), the waiver by its charge's `LIST-2026-11` (−1 000); totals `amount_vnd` 2 000, `unpriced_lines` 0; November 1 000. | unit + integration |
+| AC-BIL-02-11 | A3. Another shop whose only version starts after its charge; the same shop without versions (A1 rows). | Its lines have `price_version` and `amount_vnd` null, totals `amount_vnd` null with `unpriced_lines` 2; its version never prices the first shop's lines. | unit + integration |
+| AC-BIL-02-12 | A3. A period sum beyond the safe integer range; a negative or fractional sum. | 500 fail closed, never a rounded amount. | unit |
+
+### Slice A3 tasks
+
+- [x] T08 — A3: record D16–D21 and AC-10…12.
+- [ ] T09 — A3: write the unit tests, observe RED, implement table, read and contract; unit rows GREEN.
+- [ ] T10 — A3: run the HTTP + PostgreSQL rows in the isolated gate.
+
 ## Residual limitations
 
 Adjustments can be read but not yet written (A2); amounts wait for a price version (A3). The branch must merge after FEAT-BIL-01. The HTTP + PostgreSQL suite was not executed locally.
