@@ -123,7 +123,7 @@ test('a lost answer re-reads the list; if that fails, changing waits for Tải l
   // The row keeps the old value and cannot be changed from it.
   await expect(saved(page)).toHaveText('Thao tác');
   await expect(withdraw(page)).toHaveAttribute('aria-disabled', 'true');
-  await withdraw(page).click();
+  await withdraw(page).click({ force: true });
   expect(server.puts).toHaveLength(2);
   await control(page).getByRole('button', { name: 'Tải lại' }).click();
   await expect(saved(page)).toHaveText('Chỉ theo dõi');
@@ -160,7 +160,7 @@ test('validation allows another try; forbidden and fresh-MFA lock the control', 
   await confirm(page).click();
   await expect(control(page).getByRole('alert')).toContainText('không có quyền đổi quyền');
   await expect(grant(page)).toHaveAttribute('aria-disabled', 'true');
-  await grant(page).click();
+  await grant(page).click({ force: true });
   await expect(confirm(page)).toHaveCount(0);
   expect(server.puts).toHaveLength(3);
   await expect(saved(page)).toHaveText('Chỉ theo dõi');
