@@ -282,6 +282,56 @@ paths:
         '403': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
         '503': { $ref: '#/components/responses/Error' }
+  /support/requests/{id}/status:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    patch:
+      tags: [Support]
+      operationId: changeSupportRequestStatus
+      summary: Reopen a resolved ticket belonging to the authenticated shop
+      description: >-
+        FEAT-SUP-01 A3. Requires support:request_transition. A shop may only move RESOLVED to OPEN, within
+        14 days of resolved_at; the reason is stored as a shop reply and never audited. version must be the
+        ticket's current version. Resending the same version and reason after a lost answer returns the
+        original outcome without writing. Operator transitions follow in a later slice. Responses are sent
+        with Cache-Control private, no-store.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SupportStatusChange' }
+      responses:
+        '200':
+          description: Ticket reopened, or the original reopen replayed
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data: { $ref: '#/components/schemas/SupportStatusChanged' }
+                  meta: { $ref: '#/components/schemas/Meta' }
+        '400':
+          description: VALIDATION_ERROR for a malformed body, INVALID_STATUS_TRANSITION for any change other than RESOLVED to OPEN
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404':
+          description: RESOURCE_NOT_FOUND for a missing ticket or one belonging to another shop
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '409':
+          description: >-
+            CONCURRENT_MODIFICATION when version is not the ticket's, SUPPORT_REOPEN_WINDOW_EXPIRED 14 days after
+            resolution, IDEMPOTENCY_CONFLICT when this version was already reopened with another reason
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '413': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
   /drafts/{form_key}:
     parameters:
       - in: path
@@ -9680,7 +9730,7 @@ components:
             context_id: { type: string, format: uuid, description: Must belong to the authenticated shop. }
     SupportRequestSummary:
       type: object
-      required: [id, merchant_id, creator_id, subject, status, version, context_type, context_id, created_at, updated_at]
+      required: [id, merchant_id, creator_id, subject, status, version, context_type, context_id, created_at, updated_at, resolved_at]
       properties:
         id: { type: string, format: uuid }
         merchant_id: { type: string, format: uuid }
@@ -9692,6 +9742,24 @@ components:
         context_id: { type: [string, 'null'] }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
+        resolved_at: { type: [string, 'null'], format: date-time, description: 'When the ticket was resolved; null unless RESOLVED.' }
+    SupportStatusChange:
+      type: object
+      additionalProperties: false
+      required: [status, version, reason]
+      properties:
+        status: { $ref: '#/components/schemas/SupportStatus' }
+        version: { type: integer, minimum: 1, description: The version the caller last read. }
+        reason: { type: string, minLength: 1, maxLength: 5000, description: 'Unicode code points after NFC; must not be blank. Stored as a shop reply.' }
+    SupportStatusChanged:
+      type: object
+      required: [id, status, version, resolved_at, reply_id]
+      properties:
+        id: { type: string, format: uuid }
+        status: { type: string, enum: [OPEN] }
+        version: { type: integer }
+        resolved_at: { type: 'null' }
+        reply_id: { type: string, format: uuid, description: The shop reply that holds the reason. }
     SupportReplyCreate:
       type: object
       additionalProperties: false
@@ -12566,7 +12634,7 @@ components:
     SourceOrder:
       type: object
       # prettier-ignore
-      required: [id, source_system, source_order_code, warehouse_id, branch_id, recipient, address, items, parcels, expected_cod_vnd, fee_payer, note, created_by, created_at, version, pii_masked]
+      required: [id, source_system, source_order_code, warehouse_id, branch_id, recipient, address, items, parcels, expected_cod_vnd, fee_payer, note, created_by, created_at, version, pii_masked, shipping_status, shipping_status_at]
       properties:
         id:
           type: string
@@ -12574,6 +12642,18 @@ components:
         source_system:
           type: string
           description: MANUAL for orders created here. Imported orders keep their source.
+        shipping_status:
+          description: >-
+            FEAT-SHP-06 D15. The canonical shipping status a Ship Dễ command last synced to this
+            order; null when none has. A carrier-confirmed cancel of the order's last live shipment
+            writes CANCELLED; a waybill linked to the order afterwards clears it.
+          oneOf:
+            - $ref: '#/components/schemas/ShipmentStatus'
+            - type: 'null'
+        shipping_status_at:
+          type: [string, 'null']
+          format: date-time
+          description: When shipping_status was synced; null with it.
         source_order_code:
           type: string
         warehouse_id:
