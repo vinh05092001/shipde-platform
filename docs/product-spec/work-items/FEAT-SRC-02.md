@@ -13,10 +13,10 @@
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. Ingestion writes many orders with recipient PII and COD money in one call, and a duplicate order becomes a duplicate shipment later. |
-| Allowed paths | `apps/api/src/orders/**`, `apps/api/package.json`, `prisma/schema.prisma`, `prisma/migrations/20261202190500_feat_src_02_order_ingestion/**`, (B) `apps/web/src/app/orders/ingestions/**`, `apps/web/src/features/order-ingestion/**`, `apps/web/src/tests/order-ingestion.test.ts`, (B2) `apps/web/src/tests/order-ingestion-open.test.ts`, `apps/web/e2e/order-ingestion.interactions.spec.ts`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and its TRACEABILITY row. |
+| Allowed paths | `apps/api/src/orders/**`, `apps/api/package.json`, `prisma/schema.prisma`, `prisma/migrations/20261202190500_feat_src_02_order_ingestion/**`, (B) `apps/web/src/app/orders/ingestions/**`, `apps/web/src/features/order-ingestion/**`, `apps/web/src/tests/order-ingestion.test.ts`, (B2) `apps/web/src/tests/order-ingestion-open.test.ts`, `apps/web/e2e/order-ingestion.interactions.spec.ts`, (B3) `prisma/migrations/20261206120000_feat_src_02_ingestion_history/**`, `apps/api/test-manifest/1765-order-ingestion-history.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and its TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-src-02-b2` |
-| Pull Request | A1 #734 (merged, branch `feat/feat-src-02-a1`). B #949 (merged, branch `feat/feat-src-02-b`). B2 pending, proposed title `[FEAT-SRC-02] Slice B2: an operator opens a created or replayed order from the ingestion result`. |
+| Branch | `feat/feat-src-02-b3` |
+| Pull Request | A1 #734 (merged, branch `feat/feat-src-02-a1`). B #949 (merged, branch `feat/feat-src-02-b`). B2 #960 (merged, branch `feat/feat-src-02-b2`). B3 pending, proposed title `[FEAT-SRC-02] Slice B3: every ingestion batch keeps its row outcomes and can be read back later`. |
 
 ## Business outcome
 
@@ -68,6 +68,15 @@ D16–D19 are left for Slice A2 (revision upsert); A3 uses D11–D15 on its own 
 
 25. **D25 — Reading the order (B2).** "Xem đơn" sends `GET /api/v1/orders/{id}` with the row's order id; one read per row at a time, and closing the row or leaving the screen aborts it. A 200 is shown only when `data` is an object whose `id` is the requested id and whose shown fields have their contract types (code, source, recipient name and phone, address line, province, optional district and ward, integer COD, the items array, a date-time `created_at`, boolean `pii_masked`); other contract fields are not checked, so a later additive field does not break the view. Anything else is "outcome unknown" with the correlation id and a retry. The values are shown exactly as served: the screen never unmasks, and says "đã che" when `pii_masked` is true. 401 signs the session out as on send (D23); 403 names `order:view`, the permission `getOrder` needs; 404 says the order is not found or outside the reader's scope, since the API answers foreign, missing and out-of-scope ids alike; any other status, a network failure or a timeout is "could not load", with a retry. Every state shows the correlation id; server messages are never shown. The order stays in component memory only.
 
+### Slice B3 decisions (2026-12-04)
+
+A3 (open PR #935) uses D11–D15 and AC-07 on its own branch; B3 numbers D26–D29 and AC-11, AC-12 and builds only on `main`.
+
+26. **D26 — Stored row outcomes (B3).** Every processed batch (a 200 from `ingestOrders`) stores one `order_ingestion_batches` row (batch id, source, channel, actor, time and the three counts) and one `order_ingestion_batch_rows` row per sent row (row number, external id or null, outcome, order id for `CREATED`/`REPLAYED`, and for `REJECTED` the error status, code and each field's path and code). They are written in the batch's own snapshot after the audit row, so a batch that rolls back (a 400 envelope, a 409 `INGESTION_CONFLICT`, any failure) stores no history, and a stored batch always matches what its response said. Server messages are not stored: the screen never shows them (D22), and keeping codes only leaves no free text to carry personal data. No raw payload, recipient data or client correlation id is stored (D6). The channel CHECK already admits `FILE` (D7), so file batches from A3 can be stored without another migration.
+27. **D27 — History read API (B3).** `GET /api/v1/orders/ingestions` lists the shop's batches newest first (`ingested_at`, then `id`) with `page` (1–100000) and `page_size` (1–50, default 20) and `has_more`, like `listOrders`; each item is the batch without its rows. `GET /api/v1/orders/ingestions/{batch_id}` returns one batch with every row in row order. Unknown, repeated or malformed query keys are a 400 `VALIDATION_ERROR` that echoes no value. Both are sent with `Cache-Control: private, no-store` and no ETag, through the shared `OrderErrorFilter` (D9).
+28. **D28 — Who reads which batch (B3).** Both reads need `order:view` and a shop session; PLATFORM_ADMIN is refused. A reader whose scope covers the whole shop (the system Owner, a tenant-wide reader, or wildcard warehouse and branch grants) reads every batch; any other reader reads only the batches they sent, since a batch can mix warehouses and its rejected rows have no stored origin. A batch outside that rule, of another shop or missing is the same 404 `RESOURCE_NOT_FOUND`. The reads take no row locks: the session, user and permissions are read in the same repeatable-read snapshot as the batches (the `listOrders` reader). Order ids in a batch are references only; opening one still goes through `getOrder` and its scope.
+29. **D29 — Screen deferred (B3 → B4).** To keep B3 within size, the `/orders/ingestions` history list and batch view on the screen are a later slice (B4) over these two reads. B3 changes no web code.
+
 ## Author boundary and scope
 
 In scope (A1): `POST /api/v1/orders/ingestions`, the `order_ingestions` migration, OpenAPI and generated contracts, unit and HTTP + PostgreSQL tests. Out of scope: source revision upsert, Pancake pull/webhook adapter, file upload (FEAT-IMP-01), lineage read API, web screen.
@@ -75,6 +84,8 @@ In scope (A1): `POST /api/v1/orders/ingestions`, the `order_ingestions` migratio
 In scope (B, AC-SRC-02-08 and AC-SRC-02-09): the `/orders/ingestions` web screen over the merged `ingestOrders` (D20–D23), unit tests for parsing, decoding and failure mapping, and a Playwright interactions spec with stubbed API answers. No API, contract or migration change. Deferred to B2: opening a created order in place over `getOrder` (D24, AC-SRC-02-10). Deferred to B3: a stored row-outcome read API and a history of batches sent by an automated sync.
 
 In scope (B2, AC-SRC-02-10): "Xem đơn" on each `CREATED` or `REPLAYED` row of the result, reading the merged `getOrder` in place (D24, D25); unit tests for the order decoding and failure mapping; interactions tests with stubbed answers. No API, contract or migration change. The SCR-ORD-01/02 order pages stay with FEAT-SRC-01 Slice B.
+
+In scope (B3, AC-SRC-02-11 and AC-SRC-02-12): stored batch and row outcomes written inside the ingestion snapshot (D26), the migration `20261206120000_feat_src_02_ingestion_history`, `listOrderIngestions` and `getOrderIngestion` (D27, D28), OpenAPI and generated contracts, unit tests and an HTTP + PostgreSQL spec. Deferred to B4: the history list and batch view on the `/orders/ingestions` screen (D29).
 
 ## Business rules and edge cases
 
@@ -111,6 +122,8 @@ New `ingestOrders` at `/orders/ingestions` with `OrderIngestionInput`, `OrderIng
 | AC-SRC-02-07 | A3. A promoted FEAT-IMP-01 file is ingested. | Each row's lineage names the source file, revision and row, through the same idempotency. | integration, HTTP + PostgreSQL |
 | AC-SRC-02-08 | B. An operator loads a batch file, picks the source and sends it; the answer has a created, a replayed and a rejected row; then 400, 401, 403, 409 and an off-contract 200 answer. | The screen lists each row's number, external id, outcome, order id or the rejected row's labelled code and fields, the counts, the batch id and the correlation id; each failure has its own state with the correlation id and no server message; nothing PII-bearing is stored in the browser. | e2e, browser + stubbed API (interactions) |
 | AC-SRC-02-09 | B. Unit: batch text that is not JSON, has 0 or 101 rows or non-object rows; answers with a missing row, a wrong count, an order id on a rejected row, extra keys or an unsafe field path; each error status. | Nothing is sent for bad text; off-contract answers decode to null; unsafe paths are dropped; statuses map to D23's states. | unit |
+| AC-SRC-02-11 | B3. An owner sends a batch with a created, a replayed and a rejected row; then lists batches and opens it; an order operator scoped to one warehouse lists and opens batches; a view-only reader, no session, another shop, a malformed query. | The batch is listed newest first with its counts, and opened it shows every row's outcome, order id or error status, code and field codes, without messages. The scoped operator sees only the batches they sent and gets 404 for the owner's; another shop's batch is 404; 401 and 400 have the canonical envelope; a 400 envelope batch stores nothing. | integration, HTTP + PostgreSQL |
+| AC-SRC-02-12 | B3. Unit: query parsing (unknown key, repeated key, out-of-range page and page size), row-outcome mapping to stored rows and back, and the read rule for full-scope and scoped readers. | Bad queries give one 400 without values; a stored row reads back as the response row without its messages; only full-scope readers read every batch. | unit |
 | AC-SRC-02-10 | B2. An operator opens a created or replayed row's order from the result; then 401, 403, 404, 503 and an off-contract 200 answer. | The order shows as `getOrder` serves it (masked without `pii:unmask`, with a masked note); 401, 403, 404 and other failures each have a state with the correlation id and no server message; a rejected row has no "Xem đơn". | unit + e2e, browser + stubbed API (interactions) |
 
 ## Slice plan and task breakdown
@@ -122,7 +135,8 @@ New `ingestOrders` at `/orders/ingestions` with `OrderIngestionInput`, `OrderIng
 | A3 | File rows from FEAT-IMP-01 through the `IngestBatch` seam. AC-07. |
 | B (`feat/feat-src-02-b`) | `/orders/ingestions` screen: send a batch, review each row's outcome and order id (D20–D23). AC-08, AC-09. |
 | B2 (`feat/feat-src-02-b2`) | Open a created order in place over `getOrder` (D24, D25). AC-10. |
-| B3 | Stored row outcomes and a read API, so the screen lists past batches from an automated sync. |
+| B3 (`feat/feat-src-02-b3`) | Stored row outcomes and the history read API (D26–D28). AC-11, AC-12. |
+| B4 | The `/orders/ingestions` screen lists past batches and opens one over the B3 reads (D29). |
 | Later | Pancake pull/webhook adapter after OI-003 partner confirmation. |
 
 - [x] T01 Plan, decisions D1–D9, register and traceability rows.
@@ -135,6 +149,9 @@ New `ingestOrders` at `/orders/ingestions` with `OrderIngestionInput`, `OrderIng
 - [x] T11 B2 plan: D25, AC-10 detail, register and traceability rows.
 - [x] T12 B2 unit tests (causal RED), in-place order view, interactions tests.
 - [ ] T13 B2 interactions tests in the CI gate; independent review.
+- [x] T14 B3 plan: D26–D29, AC-11, AC-12, register and traceability rows.
+- [ ] T15 B3 unit tests, stored outcomes, read API, migration and contracts.
+- [ ] T16 B3 HTTP + PostgreSQL spec in the CI gate; independent review.
 
 ## Constitution check
 
@@ -175,4 +192,4 @@ git diff --check origin/main...HEAD
 
 ## Residual limitations
 
-The B screen shows the result of a batch it sent and opens each created or replayed order in place (B2); past batches are listed in B3. No revision upsert: a changed upstream order is flagged, not applied, until A2. Lineage keeps the payload hash, not the payload. `order_ingestions` is merchant-scoped in every query but not under the orders RLS policy. A batch holds up to 100 rows in one transaction.
+The B screen shows the result of a batch it sent and opens each created or replayed order in place (B2); B3 stores every batch's row outcomes and serves them over two reads; the screen lists them in B4. No revision upsert: a changed upstream order is flagged, not applied, until A2. Lineage keeps the payload hash, not the payload. `order_ingestions` is merchant-scoped in every query but not under the orders RLS policy. A batch holds up to 100 rows in one transaction.
