@@ -5160,6 +5160,61 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /bank-allocations:
+    post:
+      tags: [Reconciliation]
+      operationId: allocateBankLine
+      description: >-
+        FEAT-BNK-03. Confirms the allocation of part of one inbound bank line (a non-duplicate CREDIT
+        line of a STAGED bank statement import) to one carrier settlement batch: the batch reference of
+        the carrier account's latest STAGED carrier statement revision that carries it. A line may be
+        split across batches and a batch paid by several lines; each link keeps its own amount in
+        integer VND. The sum allocated from a line never exceeds its amount and the sum allocated to a
+        batch never exceeds its net transfer (COD minus fees). The same link with the same amount
+        returns the stored allocation with 200; another amount is 409 ALLOCATION_EXISTS. Requires
+        reconciliation:allocate_bank_receipt; carrier accounts outside the caller's grants are not
+        found.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BankLineAllocationInput'
+      responses:
+        '200':
+          description: The same link with the same amount already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BankAllocationResponse'
+        '201':
+          description: Allocation confirmed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BankAllocationResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          description: >-
+            IMPORT_NOT_STAGED, LINE_NOT_ELIGIBLE, ALLOCATION_EXISTS, LINE_OVER_ALLOCATED,
+            BATCH_OVER_ALLOCATED, or CONFLICT (retryable) when a concurrent write won.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /batches/{id}/bank-allocations:
     post:
       tags: [Reconciliation]
@@ -6461,6 +6516,58 @@ paths:
         '403':
           $ref: '#/components/responses/Error'
         '409':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /returns/{return_id}/direct-evidence:
+    post:
+      tags: [Attachments]
+      summary: Capture direct return evidence (FEAT-RET-04)
+      description: >-
+        Stores one original PNG privately through the FEAT-COM-06 upload and records it as direct
+        evidence of the return. The server fixes the waybill (the return's tracking code), the
+        actor, the capture time and the SHA-256 of the stored bytes; the body carries the media
+        only. Requires shipment:receive_return or iam:shop_config and the return's warehouse or
+        branch scope. Unknown, malformed or other-shop return ids give 404 RETURN_NOT_FOUND.
+      operationId: captureReturnDirectEvidence
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: return_id
+          required: true
+          schema: { type: string }
+        - in: header
+          name: Idempotency-Key
+          required: false
+          description: Replaying the same request returns the stored evidence. Reusing the key for another request returns IDEMPOTENCY_CONFLICT.
+          schema: { type: string, minLength: 1, maxLength: 128 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CaptureReturnEvidenceRequest'
+      responses:
+        '201':
+          description: Evidence captured, or the stored evidence of a replayed key
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReturnDirectEvidenceResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
@@ -10874,6 +10981,102 @@ components:
           $ref: '#/components/schemas/BankExactMatchRun'
         meta:
           $ref: '#/components/schemas/Meta'
+    BankLineAllocationInput:
+      type: object
+      additionalProperties: false
+      required: [bank_line_id, carrier_account_id, batch_ref, amount_vnd]
+      properties:
+        bank_line_id:
+          type: string
+          format: uuid
+          description: A line of a FEAT-IMP-05 bank statement import of the session shop.
+        carrier_account_id:
+          type: string
+          format: uuid
+        batch_ref:
+          type: string
+          pattern: '^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}$'
+          description: The carrier statement's batch reference, compared exactly.
+        amount_vnd:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740991
+          description: Whole VND written as a plain integer literal (no fraction or exponent).
+    BankAllocation:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - bank_line_id
+        - transaction_id
+        - carrier_account_id
+        - batch_ref
+        - carrier_statement_import_id
+        - amount_vnd
+        - allocated_by
+        - created_at
+        - line_amount_vnd
+        - line_allocated_vnd
+        - line_remaining_vnd
+        - batch_net_vnd
+        - batch_allocated_vnd
+        - batch_remaining_vnd
+      properties:
+        id:
+          type: string
+          format: uuid
+        bank_line_id:
+          type: string
+          format: uuid
+        transaction_id:
+          type: string
+        carrier_account_id:
+          type: string
+          format: uuid
+        batch_ref:
+          type: string
+        carrier_statement_import_id:
+          type: string
+          format: uuid
+          description: The carrier statement revision whose batch net was checked.
+        amount_vnd:
+          type: integer
+          minimum: 1
+        allocated_by:
+          type: string
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
+        line_amount_vnd:
+          type: integer
+          minimum: 1
+        line_allocated_vnd:
+          type: integer
+          minimum: 0
+          description: Allocated from the bank line to every batch, this link included.
+        line_remaining_vnd:
+          type: integer
+          minimum: 0
+        batch_net_vnd:
+          type: integer
+          description: COD minus fees of the batch in its latest STAGED revision; may be zero or less.
+        batch_allocated_vnd:
+          type: integer
+          minimum: 0
+          description: Allocated to the batch from every bank line, this link included.
+        batch_remaining_vnd:
+          type: integer
+          description: Negative only when a later carrier revision lowered the batch net.
+    BankAllocationResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/BankAllocation'
+        meta:
+          $ref: '#/components/schemas/Meta'
     BankAllocationInput:
       type: object
       required: [bank_transaction_id, allocated_amount_vnd]
@@ -15157,6 +15360,47 @@ components:
           properties:
             correlation_id:
               type: string
+    CaptureReturnEvidenceRequest:
+      type: object
+      additionalProperties: false
+      required: [file_name, mime_type, content_base64]
+      properties:
+        file_name: { type: string, minLength: 1, maxLength: 255 }
+        mime_type: { type: string, enum: [image/png] }
+        content_base64: { type: string, minLength: 1, description: Base64 of the original PNG bytes }
+        checksum_sha256:
+          type: string
+          pattern: '^[0-9a-fA-F]{64}$'
+          description: Optional; must equal the SHA-256 the server computes or 400 CHECKSUM_MISMATCH
+    ReturnDirectEvidence:
+      type: object
+      additionalProperties: false
+      required:
+        [id, return_id, attachment_id, waybill, actor_user_id, server_captured_at, checksum_sha256, file_size, mime_type]
+      properties:
+        id: { type: string, format: uuid }
+        return_id: { type: string, format: uuid }
+        attachment_id: { type: string, format: uuid, description: FEAT-COM-06 attachment holding the original bytes }
+        waybill: { type: string, minLength: 1, maxLength: 128, description: The return's tracking code at capture }
+        actor_user_id: { type: string, format: uuid }
+        server_captured_at: { type: string, format: date-time }
+        checksum_sha256: { type: string, pattern: '^[0-9a-f]{64}$' }
+        file_size: { type: integer, minimum: 1 }
+        mime_type: { type: string, enum: [image/png] }
+    ReturnDirectEvidenceResponse:
+      type: object
+      additionalProperties: false
+      required: [success, data, meta]
+      properties:
+        success: { type: boolean, const: true }
+        data:
+          $ref: '#/components/schemas/ReturnDirectEvidence'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id]
+          properties:
+            correlation_id: { type: string }
     UploadAttachmentRequest:
       type: object
       required:
