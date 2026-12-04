@@ -81,6 +81,7 @@ import { ExceptionsModule } from './exceptions/exceptions.module';
 import { TrackingModule } from './tracking/tracking.module';
 import { FindingCasesModule } from './finding-cases/finding-cases.module';
 import { ExpectedFeeModule } from './expected-fees/expected-fee.module';
+import { AuditRunsModule } from './audit-runs/audit-runs.module';
 import { WaybillMatchModule } from './waybill-matching/waybill-match.module';
 import { StatementMatchModule } from './waybill-matching/statement-match.module';
 import { ClaimEvidenceModule } from './claim-evidence/claim-evidence.module';
@@ -163,6 +164,7 @@ import { BillingModule } from './billing/billing.module';
     TrackingModule,
     FindingCasesModule,
     ExpectedFeeModule,
+    AuditRunsModule,
     WaybillMatchModule,
     StatementMatchModule,
     ClaimEvidenceModule,

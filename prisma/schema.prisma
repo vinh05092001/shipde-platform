@@ -181,6 +181,7 @@ model Merchant {
   claim_tracking_events ClaimTrackingEvent[]
   claim_unpaid_alerts   ClaimUnpaidAlert[]
   audit_logs        AuditLog[]
+  audit_runs        AuditRun[]
   device_sessions   DeviceSession[]
   mfa_factors       MfaFactor[]
   mfa_challenges    MfaChallenge[]
@@ -1747,6 +1748,7 @@ model Shipment {
   pickup_items         PickupRequestItem[]
   handover_items       PickupHandoverItem[]
   poll_state           TrackingPollState?
+  audit_runs           AuditRun[]
   missing_statement_evaluations MissingStatementEvaluation[]
   waybill_link         ShipmentWaybillLink?
   cancel_requests      ShipmentCancelRequest[]
@@ -2541,6 +2543,37 @@ model AttachmentOrphanCleanup {
 
   @@unique([merchant_id, idempotency_key])
   @@map("attachment_orphan_cleanups")
+}
+
+// FEAT-AUD-08 A1: one immutable audit run of a shipment's expected fee. Its inputs, rules and result
+// are snapshotted when it runs and never rewritten (DB trigger); a rerun is a new row linked to the
+// run it follows.
+model AuditRun {
+  id                  String   @id @default(uuid()) @db.Uuid
+  merchant_id         String   @db.Uuid
+  shipment_id         String   @db.Uuid
+  run_number          Int
+  previous_run_id     String?  @db.Uuid
+  rule_set            String   @db.VarChar(32)
+  rule_version        Int
+  input_snapshot_hash String   @db.Char(64)
+  inputs              Json
+  rules               Json
+  result              Json
+  idempotency_key     String   @db.VarChar(128)
+  created_by          String   @db.Uuid
+  created_at          DateTime @default(now()) @db.Timestamptz
+
+  merchant Merchant   @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  shipment Shipment   @relation(fields: [shipment_id], references: [id], onDelete: Cascade)
+  previous AuditRun?  @relation("AuditRunChain", fields: [previous_run_id, merchant_id, shipment_id], references: [id, merchant_id, shipment_id], onDelete: NoAction, onUpdate: NoAction)
+  reruns   AuditRun[] @relation("AuditRunChain")
+
+  @@unique([id, merchant_id, shipment_id])
+  @@unique([merchant_id, idempotency_key])
+  @@unique([shipment_id, run_number])
+  @@unique([previous_run_id])
+  @@map("audit_runs")
 }
 
 // ----------------------------------------------------------------------------
