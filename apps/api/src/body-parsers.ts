@@ -45,6 +45,7 @@ import { registerLabelPrintBodyParser } from './labels/label-print-body-parser';
 import { registerManualMatchBodyParser } from './manual-matching/manual-match-http';
 import { registerQuoteBodyParser } from './quotes/quote-body-parser';
 import { registerRateVersionBodyParser } from './rate-versions/rate-version-body-parser';
+import { registerReturnScanBodyParser } from './return-scans/return-scan-body-parser';
 import { registerPeriodBodyParser } from './settlement-periods/period-body-parser';
 import { registerSettlementPolicyBodyParser } from './settlement-policies/settlement-policy-body-parser';
 import { registerSettlementPolicyPathGuard } from './settlement-policies/settlement-policy-path-guard';
@@ -101,10 +102,13 @@ import {
  * FEAT-DASH-03 adds its own route-scoped reader or guard in the same position.
  * FEAT-MAT-01 adds its own route-scoped reader or guard in the same position.
  * FEAT-MAT-01 A2 adds the body-free statement match guard, which also rewrites an undecodable import id.
+ * FEAT-MAT-01 adds its own route-scoped reader or guard in the same position; it also covers the
+ * body-free processing status read FEAT-MAT-04.
  * FEAT-LBL-02 adds its own route-scoped reader or guard in the same position.
  * FEAT-BNK-02 adds its own route-scoped reader or guard in the same position.
  * FEAT-CLM-02 adds its own route-scoped reader or guard in the same position.
  * FEAT-IMP-03 adds its own route-scoped reader or guard in the same position.
+ * FEAT-RET-02 adds its own route-scoped reader or guard in the same position.
  * FEAT-PUP-01 adds its own route-scoped reader or guard in the same position.
  * FEAT-REP-01 adds its own route-scoped reader or guard in the same position.
  * Nest's 100 KB default would answer 413 before the attachment size check (FEAT-COM-06). An unset
@@ -181,6 +185,7 @@ export function applyBodyParsers(
   registerWaybillMatchBodyGuard(app);
   registerBillingRequestGuard(app);
   registerPeriodBodyParser(app);
+  registerReturnScanBodyParser(app);
   registerClaimEvidenceBodyGuard(app);
   registerClaimDeadlineBodyGuard(app);
   // FEAT-SET-02 D8: settlement threshold create and list.
