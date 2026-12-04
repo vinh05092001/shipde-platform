@@ -8163,11 +8163,12 @@ paths:
       tags: [Reconciliation]
       operationId: getCodDashboard
       description: >-
-        FEAT-DASH-04 A1. Batch/COD dashboard of the session shop over DELIVERED shipments carrying
+        FEAT-DASH-04 A1/A2. Batch/COD dashboard of the session shop over DELIVERED shipments carrying
         COD whose delivery falls in the window: expected COD against carrier-reported COD (FEAT-COD-01
         ledger states), per carrier and per carrier statement (batch), with the bank leg stated
-        separately. No bank evidence is stored yet, so bank status is NO_EVIDENCE and bank amounts
-        are null: a carrier report alone never counts as money received. Requires
+        separately. The bank leg comes from each shipment's FEAT-COD-01 bank leg (confirmed bank
+        allocations against its settlement batch's net, the caller's carrier account grants
+        applied): a carrier report alone never counts as money received. Requires
         reconciliation:run_review_audit; branch and warehouse scopes apply as for orders. Read-only;
         never cached (no ETag, never 304). A request body is ignored.
       parameters:
@@ -18734,10 +18735,26 @@ components:
               type: string
     CodBankStatus:
       type: string
-      enum: [NO_EVIDENCE]
+      enum: [NO_EVIDENCE, PARTLY_EVIDENCED, EVIDENCED]
       description: >-
-        Bank leg status, independent of the carrier report (BR-BAT-01). NO_EVIDENCE: no bank
-        transaction is allocated, so nothing is shown as received (DEC-009, BR-BNK-04).
+        Bank evidence of a set of shipments (the window, or one batch's shipments), independent of
+        the carrier report (BR-BAT-01). NO_EVIDENCE: no shipment's bank leg is RECEIVED, so nothing
+        is shown as received (DEC-009, BR-BNK-04). PARTLY_EVIDENCED: some but not all are RECEIVED.
+        EVIDENCED: every one is RECEIVED.
+    CodDashboardBankStatusCount:
+      type: object
+      additionalProperties: false
+      required: [bank_status, shipment_count, expected_cod_vnd]
+      properties:
+        bank_status:
+          $ref: '#/components/schemas/CodLedgerBankStatus'
+        shipment_count:
+          type: integer
+          minimum: 0
+        expected_cod_vnd:
+          type: integer
+          minimum: 0
+          description: Sum of those shipments' expected COD, integer VND.
     CodDashboardAmounts:
       type: object
       additionalProperties: false
@@ -18806,7 +18823,7 @@ components:
     CodDashboardBatch:
       type: object
       additionalProperties: false
-      required: [statement_id, carrier_code, period_start, period_end, statement_status, shipment_count, carrier_reported_cod_vnd, bank_status, bank_received_vnd]
+      required: [statement_id, carrier_code, period_start, period_end, statement_status, shipment_count, carrier_reported_cod_vnd, bank_status, bank_received_count, bank_received_vnd]
       properties:
         statement_id:
           type: string
@@ -18833,9 +18850,15 @@ components:
             which may cover shipments outside the caller's scope or window), integer VND.
         bank_status:
           $ref: '#/components/schemas/CodBankStatus'
+        bank_received_count:
+          type: integer
+          minimum: 0
+          description: Those shipments whose FEAT-COD-01 bank leg is RECEIVED.
         bank_received_vnd:
           type: [integer, 'null']
-          description: Bank-evidenced amount, integer VND; null while bank_status is NO_EVIDENCE.
+          description: >-
+            Sum of the RECEIVED shipments' bank-received COD (FEAT-COD-01 bank_received_cod_vnd),
+            integer VND; null while bank_status is NO_EVIDENCE.
     CodDashboard:
       type: object
       additionalProperties: false
@@ -18857,13 +18880,25 @@ components:
         bank:
           type: object
           additionalProperties: false
-          required: [status, received_cod_vnd]
+          required: [status, received_cod_vnd, received_count, statuses]
+          description: Every window shipment counted once, whatever its carrier ledger state.
           properties:
             status:
               $ref: '#/components/schemas/CodBankStatus'
             received_cod_vnd:
               type: [integer, 'null']
-              description: Bank-evidenced COD, integer VND; null while status is NO_EVIDENCE.
+              description: >-
+                Sum of the RECEIVED shipments' bank-received COD, integer VND; null while status is
+                NO_EVIDENCE. Never prorated from a partly paid batch.
+            received_count:
+              type: integer
+              minimum: 0
+              description: Window shipments whose FEAT-COD-01 bank leg is RECEIVED.
+            statuses:
+              type: array
+              description: One entry per CodLedgerBankStatus, in the enum's order, zero counts included.
+              items:
+                $ref: '#/components/schemas/CodDashboardBankStatusCount'
         states:
           type: array
           description: One entry per CodLedgerState, in the enum's order, zero counts included.

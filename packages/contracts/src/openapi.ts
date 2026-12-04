@@ -3558,7 +3558,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description FEAT-DASH-04 A1. Batch/COD dashboard of the session shop over DELIVERED shipments carrying COD whose delivery falls in the window: expected COD against carrier-reported COD (FEAT-COD-01 ledger states), per carrier and per carrier statement (batch), with the bank leg stated separately. No bank evidence is stored yet, so bank status is NO_EVIDENCE and bank amounts are null: a carrier report alone never counts as money received. Requires reconciliation:run_review_audit; branch and warehouse scopes apply as for orders. Read-only; never cached (no ETag, never 304). A request body is ignored. */
+    /** @description FEAT-DASH-04 A1/A2. Batch/COD dashboard of the session shop over DELIVERED shipments carrying COD whose delivery falls in the window: expected COD against carrier-reported COD (FEAT-COD-01 ledger states), per carrier and per carrier statement (batch), with the bank leg stated separately. The bank leg comes from each shipment's FEAT-COD-01 bank leg (confirmed bank allocations against its settlement batch's net, the caller's carrier account grants applied): a carrier report alone never counts as money received. Requires reconciliation:run_review_audit; branch and warehouse scopes apply as for orders. Read-only; never cached (no ETag, never 304). A request body is ignored. */
     get: operations['getCodDashboard'];
     put?: never;
     post?: never;
@@ -8815,10 +8815,16 @@ export interface components {
       };
     };
     /**
-     * @description Bank leg status, independent of the carrier report (BR-BAT-01). NO_EVIDENCE: no bank transaction is allocated, so nothing is shown as received (DEC-009, BR-BNK-04).
+     * @description Bank evidence of a set of shipments (the window, or one batch's shipments), independent of the carrier report (BR-BAT-01). NO_EVIDENCE: no shipment's bank leg is RECEIVED, so nothing is shown as received (DEC-009, BR-BNK-04). PARTLY_EVIDENCED: some but not all are RECEIVED. EVIDENCED: every one is RECEIVED.
      * @enum {string}
      */
-    CodBankStatus: 'NO_EVIDENCE';
+    CodBankStatus: 'NO_EVIDENCE' | 'PARTLY_EVIDENCED' | 'EVIDENCED';
+    CodDashboardBankStatusCount: {
+      bank_status: components['schemas']['CodLedgerBankStatus'];
+      shipment_count: number;
+      /** @description Sum of those shipments' expected COD, integer VND. */
+      expected_cod_vnd: number;
+    };
     CodDashboardAmounts: {
       shipment_count: number;
       /** @description Sum of the shipments' expected COD, integer VND. */
@@ -8862,7 +8868,9 @@ export interface components {
       /** @description COD this statement reports for those shipments only (never the statement header total, which may cover shipments outside the caller's scope or window), integer VND. */
       carrier_reported_cod_vnd: number;
       bank_status: components['schemas']['CodBankStatus'];
-      /** @description Bank-evidenced amount, integer VND; null while bank_status is NO_EVIDENCE. */
+      /** @description Those shipments whose FEAT-COD-01 bank leg is RECEIVED. */
+      bank_received_count: number;
+      /** @description Sum of the RECEIVED shipments' bank-received COD (FEAT-COD-01 bank_received_cod_vnd), integer VND; null while bank_status is NO_EVIDENCE. */
       bank_received_vnd: number | null;
     };
     CodDashboard: {
@@ -8873,10 +8881,15 @@ export interface components {
       /** @description The normalized carrier filter, or null for all carriers. */
       carrier_code: components['schemas']['CarrierCode'] | null;
       totals: components['schemas']['CodDashboardAmounts'];
+      /** @description Every window shipment counted once, whatever its carrier ledger state. */
       bank: {
         status: components['schemas']['CodBankStatus'];
-        /** @description Bank-evidenced COD, integer VND; null while status is NO_EVIDENCE. */
+        /** @description Sum of the RECEIVED shipments' bank-received COD, integer VND; null while status is NO_EVIDENCE. Never prorated from a partly paid batch. */
         received_cod_vnd: number | null;
+        /** @description Window shipments whose FEAT-COD-01 bank leg is RECEIVED. */
+        received_count: number;
+        /** @description One entry per CodLedgerBankStatus, in the enum's order, zero counts included. */
+        statuses: components['schemas']['CodDashboardBankStatusCount'][];
       };
       /** @description One entry per CodLedgerState, in the enum's order, zero counts included. */
       states: components['schemas']['CodDashboardStateCount'][];

@@ -15,7 +15,7 @@
 | Risk | HIGH. A wrong total hides missing cash or invents a shortfall; a total over another shop's or another branch's shipments leaks COD amounts; a carrier report shown as received money breaks DEC-009. |
 | Allowed paths | `apps/api/src/cod-dashboard/**`, the path pattern in `apps/api/src/cod-ledger/cod-ledger-body-drain.ts`, one import and one module line in `apps/api/src/app.module.ts`, `apps/api/test-manifest/1380-cod-dashboard.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. Slice A2 adds `apps/api/src/cod-ledger/cod-bank-grants.ts` (the FEAT-COD-01 carrier account grant check moved out of `cod-ledger.service.ts` so both modules share it, behaviour unchanged) and `apps/api/test-manifest/1381-cod-dashboard-a2.txt`; no migration. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-dash-04-a2` (A1 was `feat/feat-dash-04-a1`) |
+| Branch | `feat/feat-dash-04-a2` |
 | Implementation checkout | A2: `.worktrees/dash04a2` from main `6b335c6e`. A1 was `.worktrees/dash04` from main `138796bc`. |
 | Pull Request | A1: #814 (merged). A2: pending, proposed title `[FEAT-DASH-04] Slice A2: the COD dashboard shows what the bank actually received, in total and per statement batch`. |
 
@@ -84,6 +84,9 @@ New operation `getCodDashboard` and schemas `CodBankStatus`, `CodDashboardAmount
 - `apps/api/src/cod-dashboard/cod-dashboard-view.ts:56` — pure aggregate (totals, states, carriers, batches, bank leg).
 - `apps/api/src/cod-dashboard/cod-dashboard-input.ts:67` — strict window and carrier filter.
 - `apps/api/src/cod-ledger/cod-ledger-body-drain.ts:7` — drain pattern covers the dashboard.
+- `apps/api/src/cod-dashboard/cod-dashboard-bank.ts:30` — A2: evidence status of a set of shipments (D11) and the window's bank block (D12).
+- `apps/api/src/cod-dashboard/cod-dashboard.service.ts:55` — A2: per-chunk FEAT-COD-01 bank legs inside the snapshot, granted accounts only (D9, D10).
+- `apps/api/src/cod-ledger/cod-bank-grants.ts:12` — A2: the carrier account grant check shared by the ledger and the dashboard (D10).
 
 ## Acceptance matrix
 
@@ -115,7 +118,7 @@ No UI in A1. The dashboard screen (window picker, carrier and batch tables, sepa
 - [x] T02 — Write the A1 tests and observe RED on the unit rows.
 - [x] T03 — Implement the module and contract; unit rows GREEN.
 - [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
-- [ ] T05 — A2: record D9–D12 and AC-07…09; unit rows GREEN; HTTP + PostgreSQL rows written for the isolated gate.
+- [x] T05 — A2: record D9–D12 and AC-07…09; unit rows GREEN; HTTP + PostgreSQL rows written for the isolated gate.
 
 ## Constitution check
 
@@ -135,6 +138,8 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/c
 | AC-DASH-04-03 (round 1 fix) | `apps/api/src/cod-dashboard/cod-dashboard.unit.spec.ts` (years 0000–0099 round-trip) | RED with `Date.UTC`: `from=0099-06-01&to=0099-06-02` gave 400 INVALID_DATE on both fields. GREEN with `setUTCFullYear`: 6/6 pass. |
 | AC-DASH-04-03 (round 2 fix) | `apps/api/src/cod-dashboard/cod-dashboard.unit.spec.ts` (default window clamped at 0000-01-01) | RED with the unclamped default and `toISOString().slice(0, 10)`: `to=0000-01-01` without `from` gave `from: "-000001-12"`. GREEN with the clamp and `isoDay`: 7/7 pass. |
 | AC-DASH-04-03 (round 3 fix) | `apps/api/src/cod-dashboard/cod-dashboard.unit.spec.ts` (Prisma `delivered_at` filter for `to=0000-01-01` and `to=9999-12-31`) | RED with the unclamped instants: the `findMany` where-filter carried `gte: -000001-12-31T17:00:00.000Z`, which Prisma rejects. GREEN with the clamp to 0000-01-01T00:00Z–9999-12-31T23:59:59.999Z: 8/8 pass. |
+| AC-DASH-04-07…09 | `apps/api/src/cod-dashboard/cod-dashboard-a2.unit.spec.ts` (`bun test` from `apps/api`) | GREEN: 3 pass; the A1 unit file (with bank legs on its fixtures) 8 pass and the FEAT-COD-01 unit files unchanged and passing after the grant check moved to `cod-bank-grants.ts`. |
+| AC-DASH-04-07…09 | `apps/api/src/cod-dashboard/cod-dashboard-bank.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Runs from `apps/api/test-manifest/1381-cod-dashboard-a2.txt` in the isolated gate. |
 | AC-DASH-04-01…06 | `apps/api/src/cod-dashboard/cod-dashboard.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Runs from `apps/api/test-manifest/1380-cod-dashboard.txt` in the isolated gate. |
 
 ## Verification commands
