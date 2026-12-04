@@ -5,7 +5,10 @@ import { CanonicalApiException } from '../auth/auth.service';
 import { readActorPermissions } from '../carrier-address-mapping/read-actor';
 import { PrismaService } from '../prisma/prisma.service';
 import { RbacService } from '../rbac/rbac.service';
-import type { PeriodActor } from '../settlement-periods/settlement-periods.service';
+import {
+  grantedAccounts,
+  type PeriodActor,
+} from '../settlement-periods/settlement-periods.service';
 import { isUuid } from '../settlement-periods/period-input';
 import {
   bankStatusFor,
@@ -61,12 +64,19 @@ export class SettlementBatchesService {
   /**
    * D6: READ COMMITTED. The grant is re-read under row locks, then the shop's period row is locked
    * FOR SHARE: batch writes in one period run alongside each other, but a period close
-   * (FEAT-BAT-03, which must lock the period row for update) waits for them. A foreign or unknown
-   * period is the same 404. The caller decides when a closed period is 409.
+   * (FEAT-BAT-03, which must lock the period row for update) waits for them. D10: a period whose
+   * carrier account is outside the actor's live account and warehouse grants is the same 404 as a
+   * foreign or unknown one, checked before the lock. The caller decides when a closed period is 409.
    */
   private async lockPeriod(tx: Tx, actor: PeriodActor, periodId: string, permission: string) {
     const { permSet } = await this.rbac.lockAndAuthorizeActor(tx, actor, []);
     if (!permSet.has(permission)) throw forbidden();
+    const scope = await grantedAccounts(tx, actor);
+    const visible = await tx.auditPeriod.findFirst({
+      where: { id: periodId, merchant_id: actor.merchantId, carrier_account: { is: scope } },
+      select: { id: true },
+    });
+    if (!visible) throw notFound();
     const [period] = await tx.$queryRaw<{ carrier_account_id: string; status: string }[]>`
       SELECT carrier_account_id, status FROM audit_periods
       WHERE id = ${periodId}::uuid AND merchant_id = ${actor.merchantId}::uuid

@@ -108,6 +108,8 @@ test('carrier filter queries the API from page 1; paging moves through full page
 
   await next.click();
   await expect(page.getByText('Trang 2', { exact: true })).toBeVisible();
+  // "Trang 2" shows while page 2 still loads; the carrier change would abort that request.
+  await expect(page.getByTestId(`ledger-row-${short(100).shipment_id}`)).toBeVisible();
   await page.getByLabel('Hãng vận chuyển').selectOption('VIETTEL_POST');
   await expect(page.getByTestId(`ledger-row-${entry(1).shipment_id}`)).toBeVisible();
   const last = seen.at(-1)!;
