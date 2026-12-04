@@ -15,8 +15,8 @@
 | Risk | HIGH. Ingestion writes many orders with recipient PII and COD money in one call, and a duplicate order becomes a duplicate shipment later. |
 | Allowed paths | `apps/api/src/orders/**`, `apps/api/package.json`, `prisma/schema.prisma`, `prisma/migrations/20261202190500_feat_src_02_order_ingestion/**`, (B) `apps/web/src/app/orders/ingestions/**`, `apps/web/src/features/order-ingestion/**`, `apps/web/src/tests/order-ingestion.test.ts`, `apps/web/e2e/order-ingestion.interactions.spec.ts`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and its TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-src-02-b` (A1 `feat/feat-src-02-a1`, merged #734) |
-| Pull Request | A1 #734 (merged). B pending, proposed title `[FEAT-SRC-02] Slice B: an operator sends an OMS order batch and reviews each row's outcome`. |
+| Branch | `feat/feat-src-02-b` |
+| Pull Request | A1 #734 (merged, branch `feat/feat-src-02-a1`). B pending, proposed title `[FEAT-SRC-02] Slice B: an operator sends an OMS order batch and reviews each row's outcome`. |
 
 ## Business outcome
 
