@@ -6,6 +6,7 @@ import { uploadBodyLimit } from './attachments/attachments.dto';
 import { registerAllocationBodyParser } from './bank-allocations/allocation-body-parser';
 import { registerBankStatementBodyParser } from './bank-statements/bank-statement-body-parser';
 import { registerAuditLogBodySkip } from './audit-log/audit-log-body';
+import { registerCredentialBodyParser } from './carrier-credentials/credential-body-parser';
 import { registerBillingRequestGuard } from './billing/billing-request-guard';
 import { registerUsageRequestGuard } from './billing/usage-request-guard';
 import { registerExactMatchRouteGuard } from './bank-matches/exact-match-route-guard';
@@ -42,6 +43,7 @@ import { registerReturnEvidenceBodyParser } from './return-evidence/return-evide
 import { registerRecoveryPathGuard } from './shipping-recovery/recovery-path-guard';
 import { registerStatusResolveBodyGuard } from './tracking-status-mapping/resolve-body-guard';
 import { registerWaybillLinkPathGuard } from './shipment-waybill-link/waybill-link-transport';
+import { registerSupportReplyBodyParser } from './support/support-body-parser';
 import { registerTrackingBodyGuard } from './tracking/tracking-body-guard';
 import { registerTrackingPathGuard } from './tracking/tracking-path-guard';
 import { registerWaybillMatchBodyGuard } from './waybill-matching/waybill-match-body-guard';
@@ -56,7 +58,7 @@ import { registerWaybillMatchBodyGuard } from './waybill-matching/waybill-match-
  * reader (FEAT-CLM-03 D7), then every route-scoped reader
  * (import upload FEAT-IMP, drafts, address preview FEAT-ADR-01, claim policy create FEAT-CLP-01,
  * rate versions FEAT-RATE-02, carrier permission profile FEAT-CAR-03, shipment drafts FEAT-SHP-01,
- * live quotes FEAT-QTE-01, settlement policy routes FEAT-SET-01, raw import upload FEAT-IMP-01 D2, the body-free shipment
+ * support replies FEAT-SUP-01, live quotes FEAT-QTE-01, settlement policy routes FEAT-SET-01, raw import upload FEAT-IMP-01 D2, the body-free shipment
  * tracking read FEAT-TRK-04, carrier statement import FEAT-IMP-04, settlement periods FEAT-BAT-01,
  * the body-free billable-event command FEAT-BIL-01, which also replaces an undecodable statement id,
  * the body-free exception workbox read FEAT-EXC-02, the COD ledger drill-down path guard and body
@@ -73,6 +75,8 @@ import { registerWaybillMatchBodyGuard } from './waybill-matching/waybill-match-
  * rewrites an undecodable event id. The carrier statement reads (FEAT-IMP-04 A2 D20) rewrite an
  * undecodable import id and refuse a body.
  * The tracking status resolve route takes no body and rejects one canonically (FEAT-TRK-03).
+ * The carrier credential rotate/revoke reader (FEAT-CAR-05) answers malformed or oversized JSON
+ * with its canonical envelope too.
  */
 export function applyBodyParsers(
   app: NestExpressApplication,
@@ -95,6 +99,7 @@ export function applyBodyParsers(
   registerDraftBodyParser(app);
   registerAddressBodyParser(app);
   registerClaimPolicyBodyParser(app);
+  registerCredentialBodyParser(app);
   registerRateVersionBodyParser(app);
   registerCodLedgerBodyDrain(app);
   registerCodDrillDownGuard(app);
@@ -105,6 +110,7 @@ export function applyBodyParsers(
   registerAuditLogBodySkip(app);
   registerCarrierProfileBodyParser(app);
   registerShipmentDraftBodyParser(app);
+  registerSupportReplyBodyParser(app);
   registerQuoteBodyParser(app);
   registerSettlementPolicyBodyParser(app);
   registerShipmentCancelBodyParser(app);
