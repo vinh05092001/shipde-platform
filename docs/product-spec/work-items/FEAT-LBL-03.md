@@ -96,7 +96,7 @@ No route or contract change. Migration `20261204110000_feat_lbl_03_shipment_labe
 - [x] T02 A1 tests per AC; causal RED on the unit tests.
 - [x] T03 A1 implementation and migration.
 - [ ] T04 Isolated PostgreSQL run of the supertest (controller gate), cross-family review.
-- [ ] T05 A2 plan (D8, D9), unit tests per AC, refusal in `loadLabel`, screen reason.
+- [x] T05 A2 plan (D8, D9), unit tests per AC, refusal in `loadLabel`, screen reason.
 
 ## Constitution check
 
@@ -116,6 +116,8 @@ pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test --test-concur
 |---|---|---|
 | AC-LBL-03-01, 02 | `apps/api/src/labels/label-validity.unit.spec.ts` | RED (Claude, 2026-12-03): with the rule reading only the stored status and the cancel not voiding the waybill, 1 pass / 2 fail. GREEN: 3 pass / 0 fail. |
 | Review round 1 (Codex CHANGES_REQUIRED on `b76b930f`) | `apps/api/src/labels/label-validity.unit.spec.ts` | P1: the latest shipment-event query filtered by `shipment_id` only (apps/api AGENTS.md: `merchant_id` on every tenant-owned query). New test records every `where` that `readLabelValidity` and `voidLabel` send. RED (Claude, 2026-12-03): 3 pass / 1 fail (`shipmentEvent is merchant-scoped`). Fix: `where: { shipment_id, shipment: { merchant_id } }`. GREEN: 4 pass / 0 fail. Audit of the other labels queries (shipment reads, void read and insert, audit row): already merchant-scoped. Round 2: pending. |
+| AC-LBL-03-06 (A2) | `apps/api/src/labels/label.unit.spec.ts`, `apps/api/src/labels/label-print.unit.spec.ts`, `apps/api/src/labels/label-void-refusal.unit.spec.ts` | RED (Claude, 2026-12-04): with `loadLabel` not reading the voids, read 10 pass / 1 fail and print 10 pass / 1 fail (the two AC-LBL-03-06 tests). GREEN: 11/0, 11/0, 1/0 (`bun test`). |
+| AC-LBL-03-07 (A2) | `apps/web/src/tests/shipment-label.test.ts` | GREEN 8 pass / 0 fail (`bun test`). |
 | AC-LBL-03-03 to 05 | `apps/api/src/labels/label-validity.supertest.spec.ts` | Written and type-checked, not run by the author (no local database by rule). Run in the isolated gate with an injected `DATABASE_URL`. |
 
 ## Verification commands
