@@ -58,8 +58,8 @@ import {
 
 /**
  * Production body-parser order, shared by main.ts and HTTP specs: the tracking path guard first
- * (an undecodable shipment id on the tracking, label, expected-fee or cancel route becomes a fixed
- * unknown id, FEAT-TRK-04 D6), the shipment draft path
+ * (an undecodable shipment id on the tracking, label, expected-fee, fee-discrepancy (FEAT-AUD-03) or
+ * cancel route becomes a fixed unknown id, FEAT-TRK-04 D6), the shipment draft path
  * guard (the same for a draft id, FEAT-SHP-01 D11) and the same guard for the shipment draft
  * recovery read (FEAT-AVL-02 D7), the body-free bank exact-match command (FEAT-BNK-01 D10), waybill
  * link (FEAT-SHP-04 D7), the raw import id (FEAT-IMP-01 D13), the settlement policy id guard
@@ -76,8 +76,12 @@ import {
  * undecodable import id), the return issue case open (FEAT-RET-06) and the body-free usage statement
  * read (FEAT-BIL-02), and the body-free late-delivery check (FEAT-AUD-06 D10, which also rewrites an
  * undecodable import id), then the global JSON parser.
- * FEAT-IMP-02, FEAT-AUD-01, FEAT-RET-02 (return scans), FEAT-MAT-01, FEAT-LBL-02 and FEAT-CLM-02
- * each add their own route-scoped reader or guard in the same position.
+ * FEAT-AUD-01 adds its own route-scoped reader or guard in the same position; it also covers the
+ * body-free fee-discrepancy read (FEAT-AUD-03).
+ * FEAT-MAT-01 adds its own route-scoped reader or guard in the same position.
+ * FEAT-LBL-02 adds its own route-scoped reader or guard in the same position.
+ * FEAT-CLM-02 adds its own route-scoped reader or guard in the same position.
+ * FEAT-RET-02 adds its own route-scoped reader or guard in the same position.
  * Nest's 100 KB default would answer 413 before the attachment size check (FEAT-COM-06). An unset
  * import limit falls back to the config default. The catalog revision list (FEAT-ADM-01) and the
  * audit log list (FEAT-ADM-03) read none. The outbox requeue/discard reader (FEAT-ADM-02 D9) also
