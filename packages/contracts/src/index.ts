@@ -1353,6 +1353,8 @@ export type CarrierCatalogRevisionListResponse =
 export type OutboxEventSummary = components['schemas']['OutboxEventSummary'];
 export type OutboxEventListResponse = components['schemas']['OutboxEventListResponse'];
 export type OutboxEventCommandResponse = components['schemas']['OutboxEventCommandResponse'];
+export type TrackingReconciliationResponse =
+  components['schemas']['TrackingReconciliationResponse'];
 export type ClaimPolicy = components['schemas']['ClaimPolicy'];
 export type ClaimPolicyStatus = components['schemas']['ClaimPolicyStatus'];
 export type ClaimPolicyInput = components['schemas']['ClaimPolicyInput'];
@@ -1360,6 +1362,7 @@ export type ClaimPolicyEmptyActionInput = components['schemas']['ClaimPolicyEmpt
 export type ClaimPolicyRejectInput = components['schemas']['ClaimPolicyRejectInput'];
 export type ClaimPolicyResponse = components['schemas']['ClaimPolicyResponse'];
 export type ClaimPolicyListResponse = components['schemas']['ClaimPolicyListResponse'];
+export type ClaimPolicyEffectiveResponse = components['schemas']['ClaimPolicyEffectiveResponse'];
 export type ClaimDeadline = components['schemas']['ClaimDeadline'];
 export type ClaimDeadlineResponse = components['schemas']['ClaimDeadlineResponse'];
 export type RateVersion = components['schemas']['RateVersion'];
@@ -1391,6 +1394,12 @@ export type CarrierStatementLineListResponse =
 export type WeightFinding = components['schemas']['WeightFinding'];
 export type WeightCheck = components['schemas']['WeightCheck'];
 export type WeightCheckResponse = components['schemas']['WeightCheckResponse'];
+export type CarrierStatementLineLinkInput = components['schemas']['CarrierStatementLineLinkInput'];
+export type CarrierStatementLineUnlinkInput =
+  components['schemas']['CarrierStatementLineUnlinkInput'];
+export type CarrierStatementLineMatch = components['schemas']['CarrierStatementLineMatch'];
+export type CarrierStatementLineMatchResponse =
+  components['schemas']['CarrierStatementLineMatchResponse'];
 export type LateDeliveryFinding = components['schemas']['LateDeliveryFinding'];
 export type LateDeliveryCheck = components['schemas']['LateDeliveryCheck'];
 export type LateDeliveryCheckResponse = components['schemas']['LateDeliveryCheckResponse'];
